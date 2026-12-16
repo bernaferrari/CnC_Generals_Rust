@@ -755,8 +755,23 @@ impl ForwardPass {
                 snapshot,
             )
         });
+        // Frozen buildings bypass the projected material pass. Give their
+        // ambient and directional light the same midtone lift as the ground.
+        #[cfg(feature = "game_client")]
+        let softened = native_terrain.filter(|terrain| terrain.uses_explored_relief())
+            .and(lighting).map(|source| {
+                let mut adjusted = source.clone();
+                let level = source.fogged_light_fraction.unwrap_or(0.5).clamp(0., 1.);
+                adjusted.fogged_light_fraction = Some(level + 0.84 * level * (1. - level));
+                adjusted
+            });
+        #[cfg(feature = "game_client")]
+        let ghost_light = softened.as_ref().or(lighting);
+        #[cfg(not(feature = "game_client"))]
+        let ghost_light = lighting;
         self.ghost_lighting_environment =
-            Self::build_always_fogged_light_environment(lighting, &self.renderer.renderer_3d).map(Arc::new);
+            Self::build_always_fogged_light_environment(ghost_light, &self.renderer.renderer_3d)
+                .map(Arc::new);
 
         // An occluded window must not fail the frame or present into a drawable
         // the compositor will not take.

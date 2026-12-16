@@ -366,7 +366,7 @@ impl TerrainVisualImpl {
             if enabled { 1.0 } else { 0.0 },
             w as f32,
             h as f32,
-            0.0,
+            if self.surface_detail_enabled() { 1.0 } else { 0.0 },
             0.0,
             tint[0],
             tint[1],

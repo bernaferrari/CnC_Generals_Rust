@@ -200,7 +200,7 @@ impl DecalMeshCache {
 #[derive(Default)]
 struct TreeProjectedDecals {
     ready: bool,
-    casters: Vec<TreeDecalCaster>,
+    casters: Vec<(TreeDecalCaster, Vec3)>,
     sun_slope: Option<Vec2>,
     geometry_draw_window: Option<([i32; 2], [i32; 2])>,
     mesh_cache: DecalMeshCache,
@@ -584,13 +584,14 @@ impl TerrainVisualImpl {
     /// cull, then queues the decal before any push, topple or sink changes.
     /// The receiver is already shrouded; queueDecal has no extra shroud test.
     pub fn observe_projected_tree_decals(&mut self, enabled: bool) {
+        let enhanced = self.surface_detail_enabled();
         let Some(decals) = self.projected_shadow_gpu.as_mut().map(|gpu| &mut gpu.tree_decals)
         else {
             return;
         };
         let mut count = 0;
         if enabled && decals.ready && !self.tree_buffer.tree_types().is_empty() {
-            for caster in self.tree_buffer.visible_decal_casters() {
+            for caster in self.tree_buffer.posed_decal_casters(enhanced) {
                 match decals.casters.get_mut(count) {
                     Some(previous) if *previous == caster => {}
                     Some(previous) => {
@@ -843,13 +844,16 @@ impl TerrainVisualImpl {
             return 0;
         }
         let ground = TerrainReceiverHeight { map, classes: &self.source_tile_classes, surfaces: &self.source_surfaces };
-        for caster in &tree.casters {
+        for &(caster, up) in &tree.casters {
             let mut projection = caster.projection();
             let mut profile = [0.; 4];
             if let Some(slope) = slope {
-                let axis = slope.try_normalize().unwrap_or(Vec2::X);
+                // Project the tilted trunk, then add only the remaining
+                // vertical separation from the receiver along the sun.
+                let projected = up.truncate() + slope * up.z.max(0.);
+                let axis = projected.try_normalize().unwrap_or(Vec2::X);
                 let height = caster.height.max(1.);
-                let reach = height * slope.length();
+                let reach = height * projected.length();
                 let width = (projection.size.x * 0.72).clamp(height * 0.45, height);
                 projection.transform.x_axis = Vec3::new(axis.x, 0., axis.y).extend(0.);
                 projection.size = Vec2::new(reach + width, width);

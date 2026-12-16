@@ -30,6 +30,7 @@ pub const CONSTRUCTION_TREE_COLLISION_RADIUS: f32 = 2.0 * TREE_RADIUS_APPROX;
 pub const W3D_TOPPLE_OPTIONS_NONE: u32 = 0x0000_0000;
 pub const W3D_TOPPLE_OPTIONS_NO_BOUNCE: u32 = 0x0000_0001;
 pub const W3D_TOPPLE_OPTIONS_NO_FX: u32 = 0x0000_0002;
+const FALLEN_REST_TICKS: u32 = 30 * generals_sim::time::LOGIC_HZ;
 pub const ANGULAR_LIMIT: f32 = std::f32::consts::FRAC_PI_2 - std::f32::consts::PI / 64.0;
 
 /// Minimal C++ `Region2D` equivalent used by the tree partition grid.
@@ -380,6 +381,8 @@ impl Clone for TreeBufferBirth {
 #[derive(Debug)]
 pub struct TreeCpuDrawCursor {
     next: usize,
+    remaining_passes: u32,
+    first_pass: bool,
     paused: bool,
     owner_address: usize,
     generation: u64,
@@ -454,6 +457,7 @@ pub struct W3DTreeBuffer {
     sway_offsets: [Vec3; NUM_SWAY_ENTRIES],
     cur_sway_version: i32,
     last_sway_frame: Option<u32>,
+    last_motion_frame: Option<u32>,
     cur_sway_offset: [f32; MAX_SWAY_TYPES],
     cur_sway_step: [f32; MAX_SWAY_TYPES],
     cur_sway_factor: [f32; MAX_SWAY_TYPES],
@@ -498,6 +502,7 @@ impl W3DTreeBuffer {
             sway_offsets: [Vec3::ZERO; NUM_SWAY_ENTRIES],
             cur_sway_version: -1,
             last_sway_frame: None,
+            last_motion_frame: None,
             cur_sway_offset: [0.0; MAX_SWAY_TYPES],
             cur_sway_step: [0.0; MAX_SWAY_TYPES],
             cur_sway_factor: [0.0; MAX_SWAY_TYPES],
@@ -540,19 +545,49 @@ impl W3DTreeBuffer {
     /// The authored casters in admission order, after view cull and before
     /// toppling/sinking. The caller owns decal readiness and display policy.
     pub fn visible_decal_casters(&self) -> impl Iterator<Item = TreeDecalCaster> + '_ {
-        self.trees.iter().filter_map(|tree| {
-            if !tree.visible
-                || matches!(tree.topple_state, W3DToppleState::Falling | W3DToppleState::Down)
-            {
+        self.posed_decal_casters(false).map(|(caster, _)| caster)
+    }
+
+    /// The crown follows the same root-relative basis as the drawn vertices.
+    /// Return the local up axis in source (Z-up) coordinates.
+    pub(super) fn posed_decal_casters(
+        &self,
+        enhanced: bool,
+    ) -> impl Iterator<Item = (TreeDecalCaster, Vec3)> + '_ {
+        self.trees.iter().filter_map(move |tree| {
+            if !tree.visible {
                 return None;
             }
             let tree_type = self.tree_types.get(usize::try_from(tree.tree_type).ok()?)?;
-            tree_type.do_shadow.then_some(TreeDecalCaster {
+            if !tree_type.do_shadow {
+                return None;
+            }
+            let tilted = matches!(tree.topple_state, W3DToppleState::Falling | W3DToppleState::Down)
+                || (enhanced && tree.topple_state == W3DToppleState::Fogged);
+            if tilted && !enhanced {
+                return None;
+            }
+            let mut height = (tree.bounds.center.z - tree.location.z + tree.bounds.radius).max(0.);
+            let axis = if tilted {
+                let data = &tree_type.data;
+                if tree.topple_state == W3DToppleState::Down && data.kill_when_toppled {
+                    let remaining = tree.sink_frames_left.min(data.sink_frames) as f32
+                        / data.sink_frames.max(1) as f32;
+                    height = (height - (1. - remaining) * data.sink_distance) * remaining;
+                    if height < 1. {
+                        return None;
+                    }
+                }
+                tree.matrix.z_axis.truncate()
+            } else {
+                Vec3::Z
+            };
+            Some((TreeDecalCaster {
                 drawable_id: tree.drawable_id,
                 position: tree.location,
-                height: (tree.bounds.center.z - tree.location.z + tree.bounds.radius).max(0.),
+                height,
                 signed_size: Vec2::new(tree_type.shadow_size, -tree_type.shadow_size),
-            })
+            }, axis))
         })
     }
 
@@ -931,6 +966,7 @@ impl W3DTreeBuffer {
     pub fn clear_all_trees(&mut self) {
         self.native_view = None;
         self.cpu_draw_generation = self.cpu_draw_generation.wrapping_add(1);
+        self.last_motion_frame = None;
         self.trees.clear();
         self.bounds = TreeRegion2D::default();
         self.cur_num_tree_indices[0] = 0;
@@ -1410,10 +1446,19 @@ impl W3DTreeBuffer {
             self.trees[index].topple_state = W3DToppleState::Fogged;
             return None;
         }
+        // A fall already observed by the player keeps its last visible pose
+        // under fog. Resume it on reveal without a snap or premature deletion.
+        if self.last_motion_frame.is_some()
+            && self.trees[index].topple_state == W3DToppleState::Fogged
+            && self.trees[index].angular_accumulation > 0.0
+        {
+            self.trees[index].topple_state = W3DToppleState::Falling;
+        }
         if self.trees[index].topple_state == W3DToppleState::Fogged {
             self.trees[index].angular_velocity = 0.0;
             self.trees[index].topple_state = W3DToppleState::Down;
-            pre_rotate_topple_matrix(&mut self.trees[index], ANGULAR_LIMIT);
+            let remaining = ANGULAR_LIMIT - self.trees[index].angular_accumulation;
+            pre_rotate_topple_matrix(&mut self.trees[index], remaining);
             self.trees[index].angular_accumulation = ANGULAR_LIMIT;
             if data.kill_when_toppled {
                 self.trees[index].sink_frames_left = 0;
@@ -1439,7 +1484,10 @@ impl W3DTreeBuffer {
                 self.trees[index].angular_velocity = 0.0;
                 self.trees[index].topple_state = W3DToppleState::Down;
                 if data.kill_when_toppled {
-                    self.trees[index].sink_frames_left = data.sink_frames;
+                    // Count the rest in the saved countdown so a reload cannot
+                    // restart it. Only an observed landing earns the pause.
+                    let rest = if self.last_motion_frame.is_some() { FALLEN_REST_TICKS } else { 0 };
+                    self.trees[index].sink_frames_left = data.sink_frames.saturating_add(rest);
                 }
             } else if self.trees[index].angular_velocity.abs() >= VELOCITY_BOUNCE_SOUND_LIMIT
                 && self.trees[index].options & W3D_TOPPLE_OPTIONS_NO_FX == 0
@@ -1463,7 +1511,21 @@ impl W3DTreeBuffer {
         None
     }
 
+    /// Match the logic clock in enhanced views. Bound catch-up after discontinuities.
+    /// A repeat still needs a valid draw receipt, but must not advance a fall twice.
+    pub(super) fn begin_timed_cpu_draw(&mut self, frame: u32, pause: bool) -> TreeCpuDrawCursor {
+        let elapsed = self.last_motion_frame.replace(frame)
+            .and_then(|old| frame.checked_sub(old)).unwrap_or(1).min(generals_sim::time::LOGIC_HZ);
+        self.begin_motion_passes(if pause { 0 } else { elapsed })
+    }
+
     pub fn begin_cpu_draw(&mut self, pause: bool) -> TreeCpuDrawCursor {
+        self.last_motion_frame = None;
+        self.begin_motion_passes(u32::from(!pause))
+    }
+
+    fn begin_motion_passes(&mut self, passes: u32) -> TreeCpuDrawCursor {
+        let pause = passes == 0;
         self.is_terrain_pass = false;
         self.cpu_draw_generation = self.cpu_draw_generation.wrapping_add(1);
         // A fresh cursor supersedes any abandoned callback walk; keep the
@@ -1480,6 +1542,8 @@ impl W3DTreeBuffer {
         }
         TreeCpuDrawCursor {
             next: 0,
+            remaining_passes: passes.saturating_sub(1),
+            first_pass: true,
             paused: pause,
             owner_address: self as *const Self as usize,
             generation: self.cpu_draw_generation,
@@ -1554,18 +1618,39 @@ impl W3DTreeBuffer {
         if cursor.paused {
             return Ok(None);
         }
-        while cursor.next < self.trees.len() {
+        loop {
+            if cursor.next >= self.trees.len() {
+                if cursor.remaining_passes == 0 {
+                    break;
+                }
+                cursor.remaining_passes -= 1;
+                cursor.first_pass = false;
+                cursor.next = 0;
+                continue;
+            }
             let index = cursor.next;
             cursor.next += 1;
             let tree_type = self.trees[index].tree_type;
             if tree_type < 0 {
                 continue;
             }
+            // A fallen trunk at rest has no new vertices to upload. On a
+            // catch-up draw include it if sinking starts within this batch.
+            if self.trees[index].topple_state == W3DToppleState::Down {
+                let data = &self.tree_types[tree_type as usize].data;
+                if !data.kill_when_toppled {
+                    continue;
+                }
+                if self.trees[index].sink_frames_left > data.sink_frames.saturating_add(cursor.remaining_passes) {
+                    self.trees[index].sink_frames_left -= 1;
+                    continue;
+                }
+            }
             let tree_is_vertex_moving = self.trees[index].topple_state != W3DToppleState::Upright
                 || self.trees[index].push_aside_delta != 0.0;
             if tree_is_vertex_moving {
                 self.any_push_changed = true;
-                if self.trees[index].visible && self.trees[index].buffer_ndx >= 0 {
+                if cursor.first_pass && self.trees[index].visible && self.trees[index].buffer_ndx >= 0 {
                     self.queue_tree_vertex_update(index);
                 }
             }
@@ -1582,9 +1667,13 @@ impl W3DTreeBuffer {
                         if self.trees[index].sink_frames_left == 0 {
                             self.trees[index].tree_type = DELETED_TREE_TYPE;
                             self.anything_changed = true;
+                            continue;
                         }
-                        self.trees[index].sink_frames_left =
-                            self.trees[index].sink_frames_left.wrapping_sub(1);
+                        if self.trees[index].sink_frames_left > data.sink_frames {
+                            self.trees[index].sink_frames_left -= 1;
+                            continue;
+                        }
+                        self.trees[index].sink_frames_left -= 1;
                         self.trees[index].location.z -=
                             data.sink_distance / data.sink_frames.max(1) as f32;
                         set_matrix_translation(&mut self.trees[index]);
@@ -1730,6 +1819,7 @@ impl W3DTreeBuffer {
     pub fn load_records_with_rng(&mut self, records: &[TreeSaveRecord], rng: &mut impl TreeRandom) {
         self.do_full_update();
         self.cpu_draw_generation = self.cpu_draw_generation.wrapping_add(1);
+        self.last_motion_frame = None;
         self.trees.clear();
         self.area_partition.fill(END_OF_PARTITION);
         self.cur_num_tree_vertices = [0; MAX_BUFFERS];
@@ -2182,6 +2272,9 @@ fn tree_vertex_world_position(
 fn pre_rotate_topple_matrix(tree: &mut TreeEntry, angle: f32) {
     tree.matrix = Mat4::from_rotation_x(-angle * tree.topple_direction.y) * tree.matrix;
     tree.matrix = Mat4::from_rotation_y(angle * tree.topple_direction.x) * tree.matrix;
+    // WWMath In_Place_Pre_Rotate_X/Y rotates only the three basis columns.
+    // Full matrix multiplication also orbits the root around the map origin.
+    set_matrix_translation(tree);
 }
 
 fn set_matrix_translation(tree: &mut TreeEntry) {
@@ -2676,6 +2769,93 @@ mod tests {
         let [gpu] = fill_tree_gpu_upload_vertices(&cpu).try_into().unwrap();
         assert_eq!(gpu.position, [2.0, 3.0, 4.0]);
         assert_eq!(gpu.tree_effects, [7.0, 0.7, 3.0]);
+    }
+
+    #[test]
+    fn tree_fall_keeps_the_root_fixed_and_uses_elapsed_ticks() {
+        crate::test_support::ensure_ambient_host();
+        let root = Vec3::new(1400., 850., 33.);
+        let run = |frames: &[u32]| {
+            let mut buffer = W3DTreeBuffer::new();
+            buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::splat(2000.)));
+            let data = TreeModuleData {
+                model_name: "Oak".into(),
+                texture_name: "OakT".into(),
+                do_topple: true,
+                ..Default::default()
+            };
+            buffer.add_tree(7, root, 1., 0., 0., data,
+                TreeSphere { center: Vec3::ZERO, radius: 2. }).unwrap();
+            let tree = &mut buffer.trees[0];
+            tree.topple_state = W3DToppleState::Falling;
+            tree.topple_direction = Vec3::X;
+            tree.angular_velocity = 0.1;
+            tree.angular_acceleration = 0.;
+            tree.matrix = Mat4::from_translation(root);
+            for &frame in frames {
+                let mut cursor = buffer.begin_timed_cpu_draw(frame, false);
+                while buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_some() {}
+                buffer.finish_cpu_draw(cursor).unwrap();
+                assert_eq!(buffer.trees[0].matrix.transform_point3(Vec3::ZERO), root);
+            }
+            let tree = &buffer.trees[0];
+            assert!((tree.angular_accumulation - 0.4).abs() < 1e-5);
+            let tip = tree.matrix.transform_point3(Vec3::Z * 16.);
+            assert!(tip.x > root.x && tip.z < root.z + 16.);
+            assert!((tip.distance(root) - 16.).abs() < 0.001);
+            tip
+        };
+        assert_eq!(run(&[1, 2, 3, 4]), run(&[1, 1, 1, 2, 4, 4]));
+    }
+
+    #[test]
+    fn tree_rests_after_contact_before_sinking_and_survives_repeated_draws() {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        let root = Vec3::new(32., 44., 8.);
+        buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::splat(100.)));
+        let data = TreeModuleData {
+            model_name: "Oak".into(),
+            texture_name: "OakT".into(),
+            do_shadow: true,
+            do_topple: true,
+            kill_when_toppled: true,
+            bounce_velocity_percent: 0.,
+            sink_frames: 10,
+            sink_distance: 5.,
+            ..Default::default()
+        };
+        buffer.add_tree(7, root, 1., 0., 0., data,
+            TreeSphere { center: Vec3::ZERO, radius: 2. }).unwrap();
+        let tree = &mut buffer.trees[0];
+        tree.topple_state = W3DToppleState::Falling;
+        tree.topple_direction = Vec3::Y;
+        tree.visible = true;
+        tree.angular_velocity = ANGULAR_LIMIT;
+        tree.matrix = Mat4::from_translation(root);
+        let landed = 1 + FALLEN_REST_TICKS;
+        assert!(FALLEN_REST_TICKS >= 900);
+        for frame in 1..=landed + 11 {
+            for _ in 0..4 {
+                let mut cursor = buffer.begin_timed_cpu_draw(frame, false);
+                while buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_some() {}
+                buffer.finish_cpu_draw(cursor).unwrap();
+            }
+            if frame == landed {
+                assert!(buffer.visible_decal_casters().next().is_none());
+                let (caster, axis) = buffer.posed_decal_casters(true).next().unwrap();
+                assert_eq!(caster.position, root);
+                assert!(axis.y > 0.99 && axis.z.abs() < 0.06);
+            }
+            let updated = buffer.take_any_push_changed();
+            if frame > 1 && frame <= landed {
+                assert!(!updated, "resting trunk uploaded at frame {frame}");
+            }
+            let tree = &buffer.trees[0];
+            assert_eq!(tree.topple_state, W3DToppleState::Down);
+            assert_eq!(tree.location.z, root.z - (frame.saturating_sub(landed).min(10) as f32 * 0.5));
+            assert_eq!(tree.tree_type == DELETED_TREE_TYPE, frame == landed + 11);
+        }
     }
 
     #[test]

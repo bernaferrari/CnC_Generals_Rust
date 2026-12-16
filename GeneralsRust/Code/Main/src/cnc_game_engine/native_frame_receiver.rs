@@ -254,7 +254,12 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
         ) else {
             return Ok(None);
         };
-        terrain.observe_projected_tree_decals(self.use_shadow_decals);
+        // Classic queues the authored upright decal before motion. Enhanced
+        // projects the final pose, including all catch-up ticks in this draw.
+        let posed_shadows = terrain.surface_detail_enabled();
+        if !posed_shadows {
+            terrain.observe_projected_tree_decals(self.use_shadow_decals);
+        }
         loop {
             // A real shroud owner is borrowed only until the next FX suspension.
             // No guard or buffer loan spans authored FX.
@@ -321,11 +326,11 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
                     },
                 );
         }
-        terrain
-            .tree_buffer_mut()
-            .finish_cpu_draw(cursor)
-            .map(Some)
-            .map_err(str::to_owned)
+        let receipt = terrain.tree_buffer_mut().finish_cpu_draw(cursor).map_err(str::to_owned)?;
+        if posed_shadows {
+            terrain.observe_projected_tree_decals(self.use_shadow_decals);
+        }
+        Ok(Some(receipt))
     }
 }
 

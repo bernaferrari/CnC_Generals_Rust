@@ -208,6 +208,11 @@ impl TerrainVisualImpl {
         self.tree_buffer.observe_native_view(*view, *projection);
     }
 
+    pub fn uses_explored_relief(&self) -> bool {
+        self.surface_detail_enabled() && self.overlay.chart_unexplored_ground
+            && self.overlay.shroud_tint.unwrap_or([255; 3]) == [255; 3]
+    }
+
     pub fn begin_owned_tree_cpu_draw(
         &mut self,
         motion: TerrainVisualMotion,
@@ -224,7 +229,11 @@ impl TerrainVisualImpl {
         }
         self.advance_tree_sway_uniform_for_draw(motion);
         self.tree_buffer.cull_pending_native_view();
-        Some(self.tree_buffer.begin_cpu_draw(motion.paused))
+        Some(if self.surface_detail_enabled() {
+            self.tree_buffer.begin_timed_cpu_draw(motion.frame, motion.paused)
+        } else {
+            self.tree_buffer.begin_cpu_draw(motion.paused)
+        })
     }
 
     /// Receiving standalone Client keeps its historical source-axis inference.

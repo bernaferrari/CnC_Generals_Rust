@@ -1071,6 +1071,7 @@ enum RoadReceiverPass {
     Lit,
     ProjectedShadow,
     Shroud,
+    ExploredRelief,
     Unexplored,
 }
 
@@ -1196,9 +1197,13 @@ fn render_named_road_pixel(
         assert!(visual.update_projected_unit_shadow_meshes() > 0);
     }
 
-    let shrouded = matches!(receiver_pass, RoadReceiverPass::Shroud | RoadReceiverPass::Unexplored);
+    let shrouded = matches!(receiver_pass, RoadReceiverPass::Shroud | RoadReceiverPass::ExploredRelief | RoadReceiverPass::Unexplored);
     if shrouded {
         visual.create_shroud_overlay_pipelines(&device).unwrap();
+        if matches!(receiver_pass, RoadReceiverPass::ExploredRelief) {
+            visual.set_surface_detail(true, false);
+            visual.set_unexplored_ground_relief(true);
+        }
         let level = if matches!(receiver_pass, RoadReceiverPass::Unexplored) { 0 } else { 132 };
         visual.set_shroud_overlay_r8(64, 64, 1.0, [0.0; 2], &[level; 64 * 64]);
         assert!(visual.sync_shroud_dest_texture() > 0);
@@ -1311,6 +1316,19 @@ fn transparent_authored_road_receives_shroud_exactly_once() {
     let (road, ground) = render_named_road_pixel([0, 0, 0, 0], 1.0, RoadReceiverPass::Shroud);
     assert_eq!(ground, [132, 132, 132, 255]);
     assert_eq!(road, ground);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn explored_ground_and_road_share_a_lighter_midpoint() {
+    let (road, ground) = render_named_road_pixel([0; 4], 1., RoadReceiverPass::ExploredRelief);
+    // Surface detail adds fine relief to the white fixture. Allow two
+    // quantization levels around the expected 185, but no double shading.
+    for pixel in [road, ground] {
+        assert!(pixel[..3].iter().all(|c| (183..=187).contains(c)), "{pixel:?}");
+        assert_eq!(pixel[3], 255);
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

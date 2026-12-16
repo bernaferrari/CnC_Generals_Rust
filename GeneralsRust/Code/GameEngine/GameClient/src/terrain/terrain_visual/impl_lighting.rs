@@ -4,6 +4,9 @@ impl TerrainVisualImpl {
     /// Bits 0 and 1 of the camera mode belong to the map's cloud and light maps.
     /// Additional surface animation follows the terrain clock and motion preference.
     pub fn set_surface_detail(&mut self, enabled: bool, reduce_motion: bool) {
+        if self.surface_detail_enabled() != enabled {
+            self.shroud_gpu.dirty = true;
+        }
         self.surface_detail_flags = if !enabled { 0 } else if reduce_motion { 4 } else { 12 };
     }
 

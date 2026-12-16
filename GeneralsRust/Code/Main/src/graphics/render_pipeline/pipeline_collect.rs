@@ -2425,17 +2425,23 @@ impl RenderPipeline {
         // ForwardTransparent; `queue_mesh_with_shadow` filters pure-alpha sub-meshes
         // via `MeshClass::has_opaque_shadow_geometry`.
         let use_shadow_volumes = game_engine::common::game_lod::use_shadow_volumes();
+        #[cfg(feature = "game_client")]
+        let remembered = self.native_terrain().is_some_and(|terrain| terrain.surface_detail_enabled());
+        #[cfg(not(feature = "game_client"))]
+        let remembered = false;
         for item in &mut self.render_items {
-            let scale = if use_shadow_volumes
-                && !item.sea_mirror_only
-                && matches!(
-                    item.render_pass,
-                    RenderPass::ForwardOpaque | RenderPass::ForwardTransparent
-                )
-            {
-                volume_shadow_casters.get(&item.object_id).copied()
-            } else {
+            let scale = if !use_shadow_volumes || item.sea_mirror_only {
                 None
+            } else {
+                match (item.owner, item.render_pass) {
+                    (RenderItemOwner::Object(id), RenderPass::ForwardOpaque | RenderPass::ForwardTransparent) =>
+                        volume_shadow_casters.get(&id).copied(),
+                    (RenderItemOwner::W3dGhost(_), RenderPass::Ghost) if remembered =>
+                        item.ghost_render_state.as_ref()
+                            .filter(|state| state.frozen_structure_shadow)
+                            .map(|_| 0.0),
+                    _ => None,
+                }
             };
             item.casts_volume_shadow = scale.is_some();
             item.shadow_length_scale = scale.unwrap_or(0.0);

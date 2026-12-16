@@ -3,7 +3,8 @@ struct ShroudParams {
     cell_size: f32,
     enabled: f32,
     tex_size: vec2<f32>,
-    _pad: vec2<f32>,
+    enhanced: f32,
+    _pad: f32,
     tint: vec4<f32>,
 }
 
@@ -25,7 +26,11 @@ fn sample_projected_shroud(
     let tint = shroud.tint.rgb;
     if all(tint == vec3<f32>(1.0)) {
         // The filterable R8Unorm mask already returns values in [0, 1].
-        return vec3<f32>(textureSample(mask, mask_sampler, uv).r);
+        // Apply the same open-map response to ground, trees, water and
+        // wakes. Preserve authored tints and the fully dark/clear endpoints.
+        let level = textureSample(mask, mask_sampler, uv).r;
+        let lift = select(0.0, 0.84, shroud.enhanced > 0.5 && shroud.tint.w > 0.5);
+        return vec3<f32>(level + lift * level * (1.0 - level));
     }
 
     let texel = uv * shroud.tex_size - vec2<f32>(0.5);

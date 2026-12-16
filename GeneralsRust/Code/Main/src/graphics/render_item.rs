@@ -182,6 +182,8 @@ pub struct GhostRenderState {
     pub argb_color: u32,
     pub lighting_route: GhostLightingRoute,
     pub suppress_parent: bool,
+    /// Eligibility from the remembered footprint, independent of live parent state.
+    pub frozen_structure_shadow: bool,
     /// Frozen HLOD children after muzzle-hide. Mesh snapshots leave this empty.
     pub sub_objects: Vec<GhostSubObjectState>,
     /// C++ `W3DGhostObject.cpp:64-94` `disableUVAnimations`: HLOD ghosts pin
@@ -226,6 +228,7 @@ impl GhostRenderState {
             argb_color,
             lighting_route: GhostLightingRoute::AlwaysFogged,
             suppress_parent,
+            frozen_structure_shadow: false,
             sub_objects: Vec::new(),
             uv_animations_disabled: false,
         })
@@ -288,6 +291,12 @@ impl GhostRenderState {
             return None;
         }
         state.geometry_scale = geometry_scale;
+        // The scene only retains immobile objects. No live transform, damage
+        // state, visibility or even continued existence may affect this shadow.
+        state.frozen_structure_shadow = snapshot.parent_geometry.is_some_and(|g| {
+            !g.is_small && g.geometry_type == generals_sim::object::GeometryType::Box as u32
+                && g.major_radius > 0. && g.minor_radius > 0.
+        });
         let inverse_parent = world_transform.inverse();
         if !snapshot.render_object.render_object.sub_objects.is_empty()
             && !inverse_parent.is_finite()
@@ -1241,6 +1250,29 @@ mod tests {
                 0x80 as f32 / 255.0
             ]
         );
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn remembered_structure_shadow_uses_only_the_frozen_footprint() {
+        let mut frame = frozen_mesh_ghost_frame(RenderObjectClass::Mesh, vec![33]);
+        let eligible = |frame: &FrozenGhostSceneFrame| {
+            materialize_frozen_w3d_ghost_scene(frame, |name| {
+                Some(Arc::new(W3DModel::new(name.to_string())))
+            }).unwrap().items[0].state.frozen_structure_shadow
+        };
+        assert!(!eligible(&frame));
+        frame.snapshots[0].parent_geometry = Some(generals_sim::w3d_ghost::ParentGeometrySnapshot {
+            geometry_type: generals_sim::object::GeometryType::Box as u32,
+            is_small: false,
+            major_radius: 18.,
+            minor_radius: 12.,
+            position: [0.; 3],
+            angle: 0.,
+        });
+        assert!(eligible(&frame));
+        frame.snapshots[0].parent_geometry.as_mut().unwrap().is_small = true;
+        assert!(!eligible(&frame));
     }
 
     #[cfg(feature = "game_client")]

@@ -62,12 +62,15 @@ fn fs_ground(in: VertexOutput) -> @location(0) vec4f {
         + sample_projected_shroud(shroud_texture, shroud_sampler, shroud, p.xz + dz)
         + sample_projected_shroud(shroud_texture, shroud_sampler, shroud, p.xz - dz)) * 0.25;
     let filtered = mix(center, sides, 0.62);
-    let edge = min(1., length(sides - center) * 3.5);
+    // The old edge penalty could darken a clear patch as a unit approached.
+    // Keep the filter monotone: brighter neighbours can only add light.
     // Tighten only the transition at steep faces. Flat clear and explored
     // plateaus keep their authored brightness, including custom map tints.
     let phase = dot(p, vec3f(0.046, 0.075, 0.033));
     let detail = sin(phase) * sin(dot(p.xz, vec2f(0.021, -0.061)));
-    let visibility = filtered * (1.0 - edge * (0.16 + 0.50 * cliff + 0.12 * detail));
+    let edge = min(1., length(sides - center) * 3.5);
+    let authored = filtered * (1.0 - edge * (0.16 + 0.50 * cliff + 0.12 * detail));
+    let visibility = select(authored, mix(filtered, center, 0.42 * cliff), shroud.enhanced > 0.5);
     // A trace of cool reflected light lets the ground read in deep shadow.
     // A dim, cool chart for open matches. Only the terrain receives this
     // floor. Object shaders continue to use the unmodified shroud mask.
