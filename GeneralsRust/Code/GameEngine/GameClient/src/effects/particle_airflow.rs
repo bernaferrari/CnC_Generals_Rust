@@ -95,6 +95,9 @@ impl ParticleRenderFrame {
         for batch in &mut self.batches {
             let response = match batch.field {
                 FieldShader::Flame { .. } => 0.08,
+                FieldShader::Combustion { .. } => 0.25,
+                FieldShader::Mist { .. } => 0.65,
+                FieldShader::Spark { .. } => 0.38,
                 FieldShader::Spray { .. } => 0.42,
                 FieldShader::Plume { .. } => 0.85,
                 _ => continue,

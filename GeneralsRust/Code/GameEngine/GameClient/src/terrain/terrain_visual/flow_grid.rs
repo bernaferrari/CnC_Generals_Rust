@@ -26,6 +26,13 @@ impl FlowGrid {
         }
     }
 
+    pub(super) fn index_wake(&mut self, i: usize, wake: generals_sim::airflow::WingWake) {
+        let (p, reach) = wake.bounds();
+        visit_cells(p.x, p.y, reach, |row, col| {
+            self.cells[row][col][i / CAPACITY] |= 1 << (i % CAPACITY);
+        });
+    }
+
     pub(super) fn candidates(&self, point: Vec2) -> [u32; 4] {
         let cell = (point / CELL).floor().as_ivec2();
         self.cells[cell.y as usize & (SIDE - 1)][cell.x as usize & (SIDE - 1)]

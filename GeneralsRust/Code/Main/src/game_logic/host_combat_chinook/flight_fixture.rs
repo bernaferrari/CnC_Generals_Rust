@@ -6,7 +6,7 @@ use crate::command_system::{CommandResult, CommandType, DropTarget, GameCommand,
 use crate::game_logic::{AIState, GameLogic, ObjectId, Player, Team};
 use glam::Vec3;
 
-pub(super) fn authored_match() -> (GameLogic, ObjectId, ObjectId) {
+pub(super) fn flight_world() -> GameLogic {
     // C++ loads Locomotor.ini and Object INI as ordered startup content
     // (GameEngine.cpp:428-458) before any Object is created.
     let mut logic = GameLogic::new();
@@ -83,6 +83,11 @@ End
                 .to_string(),
         )])
         .expect("authored Object content admitted before NewGame");
+    logic
+}
+
+pub(super) fn authored_match() -> (GameLogic, ObjectId, ObjectId) {
+    let mut logic = flight_world();
     let transport = logic
         .create_object(
             "Hq46k12CombatChinook",

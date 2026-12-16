@@ -8,6 +8,7 @@ pub mod aircraft_producer;
 pub mod ai_economy;
 pub mod ai_placement;
 pub mod ai_player_snapshot;
+pub mod airflow;
 pub mod airfield_circling;
 pub mod airfield_healing;
 pub mod airfield_parking;

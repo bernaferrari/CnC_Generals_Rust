@@ -608,3 +608,59 @@ fn live_host_chinooks_pass_and_resume_opposing_routes() {
         panic!("aircraft failed to clear one another: {trace:?}");
     });
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn live_host_chinooks_cross_after_restore() {
+    isolated("live_host_chinooks_cross_after_restore", || {
+        use super::flight_fixture::flight_world;
+        let mut world = flight_world();
+        let start = Vec3::new(40., 100., 40.);
+        let dx = Vec3::X * 160.;
+        let dz = Vec3::Z * 160.;
+        let starts = [start, start + dx + dz, start + dx, start + dz];
+        let goals = [starts[1], starts[0], starts[3], starts[2]];
+        let ids = starts.map(|pos| world.create_object("Hq46k12CombatChinook", Team::USA, pos).unwrap());
+        for i in 0..4 {
+            let travel = goals[i] - starts[i];
+            let (actor, partition) = world.host_object_and_partition_mut(ids[i]).unwrap();
+            actor.set_orientation_with_partition_owner(travel.z.atan2(travel.x), partition);
+        }
+        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        for (id, goal) in ids.into_iter().zip(goals) {
+            world.move_object_with_pathfinding_for_test(id, goal.with_y(0.), None);
+        }
+        for _ in 0..70 {
+            world.update_with_dt(1. / 30.);
+        }
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut saves = crate::save_load::SaveFileManager::with_save_directory(dir.path());
+        saves.init().unwrap();
+        saves.quick_save(&world).unwrap();
+        let save = saves.load_game_snapshot("quicksave").unwrap();
+        let mut loaded = flight_world();
+        saves.restore_game_snapshot(&save.snapshot, &mut loaded).unwrap();
+
+        let positions = |w: &crate::game_logic::GameLogic| {
+            ids.map(|id| w.host_object(id).unwrap().get_position())
+        };
+        let mut arrived = [false; 4];
+        for tick in 70..480 {
+            world.update_with_dt(1. / 30.);
+            loaded.update_with_dt(1. / 30.);
+            let p = positions(&world);
+            let q = positions(&loaded);
+            for i in 0..4 {
+                assert!(p[i].distance(q[i]) < 0.01, "restore at {tick}: {p:?} {q:?}");
+                for peer in &p[..i] {
+                    assert!(peer.distance(p[i]) >= 13.98, "contact at {tick}: {p:?}");
+                }
+                arrived[i] |= p[i].distance(goals[i]) < 8.;
+            }
+            if arrived == [true; 4] {
+                return;
+            }
+        }
+        panic!("routes stalled: {arrived:?}, {:?}", positions(&world));
+    });
+}

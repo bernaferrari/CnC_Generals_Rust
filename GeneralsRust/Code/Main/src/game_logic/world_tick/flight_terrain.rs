@@ -154,7 +154,7 @@ impl crate::game_logic::GameLogic {
         (layer, self.contact_floor(body, end, height))
     }
 
-    fn layer_below(&self, pos: Vec3, fallback: f32, healthy: bool) -> (u8, f32) {
+    pub(in crate::game_logic) fn layer_below(&self, pos: Vec3, fallback: f32, healthy: bool) -> (u8, f32) {
         let view = FlightTerrainView {
             logical: Some(self.world_services.terrain().as_ref()),
             grid: &self.pathfinding_system.grid,

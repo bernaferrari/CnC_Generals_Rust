@@ -2,6 +2,42 @@
 use crate::game_logic::{GameLogic, ObjectId};
 
 impl GameLogic {
+    /// Sample authoritative poses only when an ember transfer is due. Neither
+    /// view visibility nor the renderer's history can select a fire recipient.
+    fn fire_airflow(&self, point: glam::Vec3) -> glam::Vec2 {
+        use crate::game_logic::{KindOf, LocomotorAppearance};
+        use generals_sim::airflow::{self, WingWake};
+        use glam::{Vec2, Vec3Swizzles};
+
+        let mut flow = Vec2::ZERO;
+        self.partition_manager.visit_radius_coi_order(point.x, point.z, airflow::MAX_REACH, |raw| {
+            let Some(o) = self.objects.lookup(&ObjectId(raw)) else { return };
+            if !o.is_kind_of(KindOf::Aircraft) || !o.is_alive() || o.is_physics_held() {
+                return;
+            }
+            let pos = o.get_position();
+            let delta = match o.loco_appearance {
+                LocomotorAppearance::Hover => {
+                    let radius = airflow::rotor_radius(o.selection_radius);
+                    airflow::rotor((point - pos).xz() / radius, pos.y - point.y, radius).0
+                }
+                LocomotorAppearance::Wings => WingWake::new(pos, o.movement.velocity, o.selection_radius)
+                    .map_or(Vec2::ZERO, |wake| wake.sample(point)),
+                _ => return,
+            };
+            if delta == Vec2::ZERO || pos.y <= point.y || pos.y <= o.ground_height + 2. {
+                return;
+            }
+            // Ask the same support query as falling bodies. A collapsed span
+            // immediately stops sheltering the layer below it.
+            let (_, ceiling) = self.layer_below(point.with_y(pos.y), point.y, true);
+            if ceiling <= point.y + 0.1 {
+                flow += delta;
+            }
+        });
+        flow.clamp_length_max(1.)
+    }
+
     /// Run flammable Body callbacks through this receiving GameLogic. Native
     /// callbacks remain synchronous at the Object observation point; headless
     /// callbacks keep the existing owner-bound Body particle operation.
@@ -341,6 +377,7 @@ impl GameLogic {
             // original strict 3-D range and first COI on ties — no
             // whole-world scan.
             let nearest = if range != 0.0 {
+                let air = self.fire_airflow(position);
                 self.partition_manager.closest_in_radius(
                     position.x,
                     position.z,
@@ -356,7 +393,18 @@ impl GameLogic {
                                 .fire_spread
                                 .as_ref()
                                 .is_some_and(|fire| fire.would_ignite()))
-                        .then(|| position.distance_squared(object.get_position()))
+                        .then(|| {
+                            let offset = object.get_position() - position;
+                            let distance = offset.length_squared();
+                            // Preserve the strict authored radius and first cell ring.
+                            // Air only breaks close contests within that ring. Calm
+                            // air retains C++ ordering, timers and random draw count.
+                            if air == glam::Vec2::ZERO || distance >= range * range {
+                                return distance;
+                            }
+                            let along = glam::Vec2::new(offset.x, offset.z).dot(air);
+                            distance * (1. - 0.45 * along.max(0.) / distance.sqrt().max(0.01))
+                        })
                     },
                 ).map(ObjectId)
             } else {
@@ -385,6 +433,54 @@ impl GameLogic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aircraft_bias_only_local_eligible_ember_transfers() {
+        use crate::game_logic::{LocomotorAppearance, Team};
+        use glam::Vec3;
+        let run = |height, held, appearance, speed, downwind| {
+            let mut world = GameLogic::new();
+            let trees = crate::game_logic::host_fire_spread::fire_fixture_ini(&["Tree"], &[]);
+            world.admit_object_ini_sources([("trees.ini".into(), trees), ("wake.ini".into(),
+                "Object WakeSource\nKindOf = AIRCRAFT VEHICLE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nEnd\n".into())]).unwrap();
+            let center = Vec3::new(105., 0., 105.);
+            let mut spawn = |name, x, y| world.create_object(name, Team::Neutral, center + Vec3::new(x, y, 0.)).unwrap();
+            let source = spawn("Tree", 0., 0.);
+            let near = spawn("Tree", -2., 0.);
+            let far = spawn("Tree", downwind, 0.);
+            let id = spawn("WakeSource", if speed > 0. { 20. } else { -14. }, height);
+            let actor = world.host_object_mut(id).unwrap();
+            actor.loco_appearance = appearance;
+            actor.selection_radius = 14.;
+            actor.movement.velocity = Vec3::X * speed;
+            actor.set_status_disabled_held(held);
+            let mut effects = crate::game_logic::ScriptPresentationEffects::default();
+            assert!(world.ignite_object_fire_spread(source, &mut effects));
+            world.update_owned_partition_with_effects(&mut effects).unwrap();
+            if height == 14. && !held && appearance == LocomotorAppearance::Hover {
+                for destroyed in [false, true] {
+                    world.pathfinding_system.grid.stamp_bridge_deck(
+                        Vec3::new(80., 8., 80.), Vec3::new(130., 8., 80.),
+                        Vec3::new(80., 8., 130.), Vec3::new(130., 8., 130.),
+                        destroyed, &crate::game_logic::pathfinding::PathfindingGround::Flat(0.),
+                    );
+                    assert_eq!(world.fire_airflow(center).x > 0., destroyed);
+                }
+            }
+            world.host_object_mut(source).unwrap().fire_spread.as_mut().unwrap().next_spread_frame = 0;
+            world.set_current_frame(30);
+            world.update_fire_spread().unwrap();
+            [near, far].map(|id| world.host_object(id).unwrap().fire_spread.as_ref().unwrap().is_aflame())
+        };
+        use LocomotorAppearance::{Hover, Wings};
+        assert_eq!(run(14., false, Hover, 0., 2.1), [false, true]);
+        assert_eq!(run(10., false, Wings, 80., 2.1), [false, true]);
+        for (y, held, kind, speed) in [(200., false, Hover, 0.), (14., true, Hover, 0.),
+            (0., false, Hover, 0.), (14., false, Wings, 0.)] {
+            assert_eq!(run(y, held, kind, speed, 2.1), [true, false]);
+        }
+        assert_eq!(run(14., false, Hover, 0., 51.), [true, false]);
+    }
 
     /// Objects whose Flammable/FireSpread clocks are all asleep must not take
     /// a mutable object loan: the test mutation counter only moves when a deadline

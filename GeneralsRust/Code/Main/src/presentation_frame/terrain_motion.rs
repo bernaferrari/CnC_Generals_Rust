@@ -251,6 +251,23 @@ impl PresentationFrame {
         self.moving_sources().map(|(o, source)| (o.id, source))
     }
 
+    pub(crate) fn wing_wakes(&self) -> impl Iterator<Item = generals_sim::airflow::WingWake> + '_ {
+        self.objects.iter().filter_map(|o| {
+            if o.destroyed || !o.kind_of.contains(&KindOf::Aircraft)
+                || o.position.y <= o.ground_height + 2. || !surface_visible(o)
+            {
+                return None;
+            }
+            let facts = self.physics_visual_facts(o.id)?;
+            if facts.object_disabled_held
+                || facts.appearance != game_client::physics_visual::PhysicsVisualAppearance::Wings
+            {
+                return None;
+            }
+            generals_sim::airflow::WingWake::new(o.position, o.velocity, o.selection_radius)
+        })
+    }
+
     fn moving_sources(&self) -> impl Iterator<Item = (&RenderableObject, [f32; 4])> {
         self.objects.iter().filter_map(|o| {
             if o.destroyed || !surface_visible(o) {
@@ -263,7 +280,7 @@ impl PresentationFrame {
                     f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
                         && !f.object_disabled_held
                 }) {
-                (o.selection_radius * 3.).clamp(28., 58.)
+                generals_sim::airflow::rotor_radius(o.selection_radius)
             } else if !o.airborne_target
                 && (o.kind_of.contains(&KindOf::Vehicle) || o.kind_of.contains(&KindOf::Boat))
             {

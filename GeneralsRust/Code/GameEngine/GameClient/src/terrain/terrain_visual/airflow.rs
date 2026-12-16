@@ -5,6 +5,7 @@ use super::{
     flow_grid::{FlowGrid, Sources, WindShelter},
 };
 use glam::Vec2;
+use generals_sim::airflow::{self, WingWake};
 
 const SAMPLE_TICKS: u32 = 6;
 
@@ -120,6 +121,8 @@ impl TerrainVisualImpl {
 #[derive(Default)]
 pub struct SurfaceAirflow {
     pub(crate) wind: Vec2,
+    wings: Vec<WingWake>,
+    wing_cells: Vec<FlowGrid>,
     live: Sources,
     history: WashSamples,
     epoch: u32,
@@ -144,6 +147,8 @@ impl TerrainVisualImpl {
     pub fn surface_airflow(&self, wind: Vec2) -> SurfaceAirflow {
         SurfaceAirflow {
             wind,
+            wings: Vec::new(),
+            wing_cells: Vec::new(),
             live: self.surface_wakes,
             history: self.surface_history.samples,
             epoch: self.surface_history.displayed_epoch,
@@ -159,6 +164,20 @@ pub(crate) struct AirSample {
 }
 
 impl SurfaceAirflow {
+    pub fn with_wings(mut self, wings: impl Iterator<Item = WingWake>) -> Self {
+        // Four 32-bit masks per grid. Keep additional groups in source
+        // order so a crowded sky never evicts a nearby wake.
+        for wing in wings {
+            let slot = self.wings.len() % 128;
+            if slot == 0 {
+                self.wing_cells.push(FlowGrid::default());
+            }
+            self.wing_cells[self.wings.len() / 128].index_wake(slot, wing);
+            self.wings.push(wing);
+        }
+        self
+    }
+
     #[cfg(test)]
     pub(crate) fn test_sources(live: [[f32; 4]; 4]) -> Self {
         let mut out = Self::default();
@@ -186,12 +205,12 @@ impl SurfaceAirflow {
     }
 
     pub(crate) fn is_still(&self) -> bool {
-        self.wind == Vec2::ZERO && self.live[0][3] == 0. && self.history.weights == [0.; 4]
+        self.wings.is_empty() && self.wind == Vec2::ZERO && self.live[0][3] == 0. && self.history.weights == [0.; 4]
     }
 
     pub(crate) fn clearance(gap: f32, radius: f32) -> f32 {
         if radius > 0. {
-            (gap / 8.).clamp(0., 1.) * (1. - 0.30 * gap / radius).max(0.)
+            airflow::rotor_clearance(gap, radius)
         } else if radius < 0. {
             (1. - 1.8 * gap.abs() / radius.abs()).max(0.)
         } else {
@@ -208,10 +227,21 @@ impl SurfaceAirflow {
         let mut downwash = 0.;
         let mut flow = self.wind;
         let masks = self.history.grid.candidates(point);
-        if masks == [0; 4] {
+        if masks == [0; 4] && self.wings.is_empty() {
             return AirSample { lateral: flow.clamp_length_max(1.), downwash };
         }
         let ceiling = self.history.shelter.ceiling(point, height);
+        for (grid, group) in self.wing_cells.iter().zip(self.wings.chunks(128)) {
+            for (offset, mut mask) in grid.candidates(point).into_iter().enumerate() {
+                while mask != 0 {
+                    let wing = group[offset * 32 + mask.trailing_zeros() as usize];
+                    mask &= mask - 1;
+                    if wing.origin.y < ceiling {
+                        flow += wing.sample(glam::Vec3::new(point.x, height, point.y));
+                    }
+                }
+            }
+        }
         let mut sample = |sources: &Sources, mut mask: u32, spread: f32, weight: f32| {
             while mask != 0 {
                 let [x, altitude, z, radius] = sources[mask.trailing_zeros() as usize];
@@ -221,11 +251,13 @@ impl SurfaceAirflow {
                 if envelope <= 0. || (radius > 0. && altitude >= ceiling) {
                     continue;
                 }
-                let strength = weight * envelope * envelope * Self::clearance(altitude - height, radius);
                 if radius > 0. {
-                    downwash += strength;
+                    let (outward, pressure) = airflow::rotor(offset, altitude - height, radius);
+                    downwash += weight * pressure;
+                    flow += weight * outward;
+                } else {
+                    flow += offset * (0.7 * weight * envelope * envelope * Self::clearance(altitude - height, radius));
                 }
-                flow += offset * (if radius > 0. { 2.4 } else { 0.7 } * strength);
             }
         };
         sample(&self.live, masks[0], 1., 1.);
@@ -243,6 +275,25 @@ impl SurfaceAirflow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wing_grid_keeps_late_sources_and_respects_intact_decks() {
+        use glam::Vec3;
+        let wake = WingWake::new(Vec3::new(15., 22., 0.), Vec3::X * 80., 15.).unwrap();
+        let far = WingWake::new(Vec3::splat(512.), Vec3::X * 80., 15.).unwrap();
+        let mut air = SurfaceAirflow::default()
+            .with_wings(std::iter::repeat_n(far, 129).chain([wake]));
+        let p = Vec2::new(-7., 0.);
+        let expected = wake.sample(Vec3::new(p.x, 5., p.y));
+        assert!(expected.x > 0.);
+        assert_eq!(air.velocity(p, 5.), expected);
+        air.history.shelter = WindShelter::collect([[
+            Vec3::new(-20., -20., 12.), Vec3::new(20., -20., 12.),
+            Vec3::new(20., 20., 12.), Vec3::new(-20., 20., 12.),
+        ]]);
+        assert_eq!(air.velocity(p, 5.), Vec2::ZERO);
+        assert!(air.velocity(p, 14.).x > 0.);
+    }
 
     #[test]
     fn sloped_shelter_separates_rotors_without_erasing_ambient_wind() {

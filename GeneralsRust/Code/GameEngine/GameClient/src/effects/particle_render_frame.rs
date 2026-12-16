@@ -1325,6 +1325,35 @@ mod owned_info_tests {
     }
 
     #[test]
+    fn passing_wing_carries_cooling_material_but_leaves_flash_and_fragments_in_place() {
+        use crate::terrain::terrain_visual::SurfaceAirflow;
+        use generals_sim::airflow::WingWake;
+        use glam::Vec3;
+        let wake = WingWake::new(Vec3::new(35., 15., 5.), Vec3::X * 100., 14.).unwrap();
+        let air = SurfaceAirflow::default().with_wings(std::iter::once(wake));
+        let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
+        let sample = |field, age| {
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&smoke], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+                false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            frame.batches[0].field = field;
+            let v = &mut frame.batches[0].vertices[0];
+            v.position = [10., 5., 7.];
+            v.uv_rect[2] = age;
+            frame.apply_airflow(&air, |_, _| true);
+            frame.batches[0].vertices[0].position
+        };
+        let cooling = FieldShader::Combustion { motion: 1., density: 1. };
+        assert_eq!(sample(cooling, 0.), [10., 5., 7.]);
+        assert!(sample(cooling, 0.7)[0] > 10.);
+        for fixed in [FieldShader::Burst { motion: 1., density: 1. },
+                      FieldShader::Fragment { motion: 1., density: 1. }, FieldShader::Classic] {
+            assert_eq!(sample(fixed, 0.7), [10., 5., 7.]);
+        }
+    }
+
+    #[test]
     fn airflow_uses_height_and_radius_and_keeps_fresh_smoke_anchored() {
         let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
         let sample = |age, altitude, x| {

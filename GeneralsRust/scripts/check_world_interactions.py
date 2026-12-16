@@ -49,8 +49,12 @@ def main():
             for archive in archives:
                 if not os.getenv(variable) or not (Path(os.environ[variable]) / "Data" / archive).is_file():
                     parser.error(f"Set {variable} to the directory containing Data/{archive}")
+    run("generals-sim", "", ["airflow::tests::"])
     run("generals_main", "gpui-menu,network", [
+        "render_limit::tests::", "fire_and_flammability::", "world_combat::fire_spread::tests::",
         "projectile_callback_owner_tests::", "contact_geometry::", "motion_sweep::", "world_contacts::", "world_tick::movement::tests::",
+        "live_flight_tests::", "aircraft_goal_ownership::", "physics_visual_host_tests::",
+        "live_host_chinooks_cross_after_restore", "authored_aircraft_save_load_continues_owned_goal_changes",
         "flight_terrain::tests::", "grid_flight::tests::", "group_destination_owner::",
         "partition_find_position::tests::", "live_host_chinooks_unstack_landing_dest", "live_host_chinooks_pass_and_resume_opposing_routes",
         "world_save::bridge_owner_tests::", "partition_grid_owner_tests::", "physics_death_phase_tests::",
