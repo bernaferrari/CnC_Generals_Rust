@@ -226,6 +226,7 @@ impl SnapshotBuilder {
             },
             status,
             stealth: super::object_stealth::ObjectStealthSnapshot::capture(object)?,
+            debris_draw: object.debris_draw.clone(),
             lifecycle: {
                 let mut lifecycle = object.capture_object_lifecycle().map_err(|error| {
                     SaveLoadError::Corrupted(format!("lifecycle capture object {}: {error}", object.id.0))

@@ -833,6 +833,9 @@ fn structure_collapse_on_lethal() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Structure);
     t.authored_structure_collapse = true;
+    t.geometry_info.authored = true;
+    t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+    t.geometry_info.height = 20.0;
     let mut b = Object::new(t, ObjectId(1), Team::Neutral);
     b.health.current = 100.0;
     let rng = game_engine::common::random_value::SessionRandom::default();
@@ -858,6 +861,67 @@ fn structure_collapse_on_lethal() {
 }
 
 #[test]
+fn structure_collapse_height_comes_from_template_geometry() {
+    use crate::game_logic::{HostGeometryType, KindOf, Team, ThingTemplate};
+    let mut template = ThingTemplate::new("CivilianBarn01");
+    template.set_health(5000.0);
+    template.add_kind_of(KindOf::Structure);
+    template.authored_structure_collapse = true;
+    template.geometry_info.authored = true;
+    template.geometry_info.geom_type = HostGeometryType::Box;
+    template.geometry_info.height = 37.0;
+    template.geometry_info.major_radius = 9.0;
+    template.geometry_info.minor_radius = 8.0;
+    let mut object = Object::new(template, ObjectId(1), Team::Neutral);
+    object.health.maximum = 5000.0;
+    let rng = game_engine::common::random_value::SessionRandom::default();
+
+    let (started, _) = object.prepare_structure_collapse(0, &rng).unwrap();
+    assert!(started);
+    assert_eq!(
+        object
+            .structure_collapse_data
+            .as_ref()
+            .unwrap()
+            .building_height,
+        37.0,
+        "StructureCollapseUpdate.cpp:228 uses template geometry height"
+    );
+}
+
+#[test]
+fn structure_collapse_uses_retail_gravity_timing() {
+    use crate::game_logic::{HostGeometryType, KindOf, Team, ThingTemplate};
+    let mut template = ThingTemplate::new("CivilianBarn01");
+    template.set_health(100.0);
+    template.add_kind_of(KindOf::Structure);
+    template.authored_structure_collapse = true;
+    template.geometry_info.authored = true;
+    template.geometry_info.geom_type = HostGeometryType::Box;
+    template.geometry_info.height = 20.0;
+    let mut object = Object::new(template, ObjectId(1), Team::Neutral);
+    let rng = game_engine::common::random_value::SessionRandom::default();
+    assert!(object.begin_structure_collapse(
+        0,
+        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        &rng,
+    ));
+    assert!(
+        (object.physics_gravity() - (-64.0 / 900.0)).abs() < 1e-6,
+        "the fixture must use retail GameData gravity in logic-frame units"
+    );
+
+    let mut done_at = None;
+    for frame in 0..60 {
+        if object.tick_structure_collapse(frame, &rng) {
+            done_at = Some(frame);
+            break;
+        }
+    }
+    assert_eq!(done_at, Some(25));
+}
+
+#[test]
 fn structure_collapse_binds_and_plays_phase_fx() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let definition = |delay: u32, phase_fx: &str| {
@@ -877,6 +941,9 @@ fn structure_collapse_binds_and_plays_phase_fx() {
         template.set_health(100.0);
         template.add_kind_of(KindOf::Structure);
         template.authored_structure_collapse = true;
+        template.geometry_info.authored = true;
+        template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        template.geometry_info.height = 20.0;
         template.receiving_object_definition = Some(std::sync::Arc::new(definition));
         Object::new(template, ObjectId(1), Team::Neutral)
     };
@@ -944,6 +1011,48 @@ fn structure_collapse_binds_and_plays_phase_fx() {
             .map(|d| d.final_played)
             .unwrap_or(false)
     );
+}
+
+#[test]
+fn structure_collapse_begin_draws_delay_then_fx_then_ocl() {
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+    let mut parser = crate::assets::IniParser::new();
+    parser
+        .parse_ini_content(
+            "Object CivilianBarn01
+  KindOf = STRUCTURE
+  Behavior = StructureCollapseUpdate ModuleTag_Sink
+    MinCollapseDelay = 0
+    MaxCollapseDelay = 100
+    FXList = INITIAL FX_InitialA FX_InitialB
+    OCL = INITIAL OCL_InitialA OCL_InitialB
+  End
+End
+",
+            "collapse-rng-owner.ini",
+        )
+        .unwrap();
+    let definition = parser.get_definition("CivilianBarn01").unwrap().clone();
+    let mut template = ThingTemplate::new("CivilianBarn01");
+    template.set_health(100.0);
+    template.add_kind_of(KindOf::Structure);
+    template.authored_structure_collapse = true;
+    template.receiving_object_definition = Some(std::sync::Arc::new(definition));
+    let mut object = Object::new(template, ObjectId(1), Team::Neutral);
+    let rng = game_engine::common::random_value::SessionRandom::default();
+    // C++ beginStructureCollapse consumes the collapse delay first. Its
+    // doPhaseStuff(SCPHASE_INITIAL) then consumes the FX candidate draw before
+    // the OCL candidate draw.
+    rng.script_int(0, 3, 2);
+    rng.script_int(0, 1, 1);
+    rng.script_int(0, 1, 1);
+    let (started, _) = object.prepare_structure_collapse(7, &rng).unwrap();
+    assert!(started);
+    let collapse = object.structure_collapse_data.as_ref().unwrap();
+    assert_eq!(collapse.collapse_start_frame, 9);
+    assert_eq!(collapse.pending_phase_fx, vec!["FX_InitialB".to_string()]);
+    assert_eq!(collapse.pending_phase_ocl, vec!["OCL_InitialB".to_string()]);
+    assert_eq!(rng.script_remaining(), 0);
 }
 
 #[test]

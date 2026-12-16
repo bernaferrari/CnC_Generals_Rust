@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 pub(super) fn default_object_snapshot() -> ObjectSnapshot {
     ObjectSnapshot {
         lifecycle: Box::default(),
+        debris_draw: None,
         native_die: Default::default(),
         spawn_behavior: None,
         id: ObjectId(0),

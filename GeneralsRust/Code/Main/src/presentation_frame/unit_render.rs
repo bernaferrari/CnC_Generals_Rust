@@ -1594,6 +1594,57 @@ mod tests {
     }
 
     #[test]
+    fn debris_instance_model_overrides_w3d_debris_draw() {
+        let source = r#"Object GenericDebris
+  KindOf = PROJECTILE
+  Body = ActiveBody Body
+    MaxHealth = 10
+    InitialHealth = 10
+  End
+  Draw = W3DDebrisDraw ModuleTag_DebrisDraw
+  End
+End
+"#;
+        let mut world = crate::game_logic::GameLogic::new();
+        world
+            .admit_object_ini_sources([("debris-visual.ini".to_string(), source.to_string())])
+            .expect("debris object fixture admitted");
+        let id = world
+            .create_object(
+                "GenericDebris",
+                crate::game_logic::Team::Neutral,
+                glam::Vec3::new(10.0, 0.0, 20.0),
+            )
+            .expect("create debris");
+        world.host_object_mut(id).unwrap().debris_draw =
+            Some(crate::game_logic::object::visual::DebrisDrawState {
+                model_name: "CVGeneric_X01".to_string(),
+                anim_initial: String::new(),
+                anim_flying: String::new(),
+                anim_final: String::new(),
+                fx_final: None,
+                allow_model_color_change: false,
+                shadow_type: 0,
+            });
+
+        let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0)
+            .unwrap();
+        let input = frame
+            .unit_render_inputs()
+            .into_iter()
+            .find(|input| input.id == id)
+            .expect("debris render input");
+        assert_eq!(input.model_key, "CVGeneric_X01");
+        assert!(
+            input
+                .draw_models
+                .iter()
+                .any(|draw| draw.model_key == "CVGeneric_X01"),
+            "the instance model must be attached to the W3DDebrisDraw module"
+        );
+    }
+
+    #[test]
     fn sticky_and_carbomb_overlay_follow_cpp_gates() {
         use crate::game_logic::host_mines::HostMineData;
         use crate::game_logic::{GameLogic, Player, Team, ThingTemplate};

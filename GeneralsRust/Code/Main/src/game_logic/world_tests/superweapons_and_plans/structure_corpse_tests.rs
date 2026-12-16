@@ -120,6 +120,503 @@ fn same_id_worlds_begin_collapse_from_their_admitted_definitions() {
     );
 }
 
+
+fn collapse_debris_owner_world() -> (GameLogic, ObjectId) {
+    let source = r#"Object CollapseDebrisProbe
+  KindOf = STRUCTURE IMMOBILE
+  Geometry = BOX
+  GeometryMajorRadius = 10
+  GeometryMinorRadius = 10
+  GeometryHeight = 12
+  Body = ActiveBody ModuleTag_Body
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Behavior = StructureCollapseUpdate ModuleTag_Sink
+    MinCollapseDelay = 0
+    MaxCollapseDelay = 0
+    MinBurstDelay = 66
+    MaxBurstDelay = 66
+    BigBurstFrequency = 4
+    CollapseDamping = 0.0
+    MaxShudder = 0.6
+    FXList = INITIAL FX_CollapseInitial
+    FXList = DELAY FX_CollapseDelay
+    FXList = BURST FX_CollapseBurst
+    FXList = FINAL FX_CollapseFinal
+    OCL = INITIAL OCL_CollapseInitial
+    OCL = DELAY OCL_CollapseDelay
+    OCL = BURST OCL_CollapseBurst
+    OCL = FINAL OCL_CollapseFinal
+  End
+End
+Object GenericDebris
+  KindOf = PROJECTILE
+  Body = ActiveBody ModuleTag_DebrisBody
+    MaxHealth = 10
+    InitialHealth = 10
+  End
+  Behavior = PhysicsBehavior ModuleTag_DebrisPhysics
+    Mass = 10
+  End
+  Behavior = LifetimeUpdate ModuleTag_DebrisLifetime
+    MinLifetime = 3000
+    MaxLifetime = 3000
+  End
+  Draw = W3DDebrisDraw ModuleTag_DebrisDraw
+  End
+End
+"#;
+    let mut world = GameLogic::new();
+    ensure_test_player_for_team(&mut world, Team::USA);
+    world
+        .admit_object_creation_list_sources([
+            r#"ObjectCreationList OCL_CollapseInitial
+CreateDebris
+ModelNames = InitialChunk
+Count = 2
+Mass = 10
+Offset = 4 0 0
+MinLifetime = 3000
+MaxLifetime = 3000
+Disposition = SEND_IT_FLYING
+DispositionIntensity = 1
+End
+End
+"#
+            .to_string(),
+            r#"ObjectCreationList OCL_CollapseBurst
+CreateDebris
+ModelNames = BurstChunk
+Count = 1
+Mass = 10
+Offset = 6 0 0
+MinLifetime = 3000
+MaxLifetime = 3000
+Disposition = SEND_IT_FLYING
+DispositionIntensity = 1
+End
+End
+"#
+            .to_string(),
+            r#"ObjectCreationList OCL_CollapseDelay
+CreateDebris
+ModelNames = DelayChunk
+Count = 1
+Mass = 10
+Offset = 8 0 0
+MinLifetime = 3000
+MaxLifetime = 3000
+Disposition = SEND_IT_FLYING
+DispositionIntensity = 1
+End
+End
+"#
+            .to_string(),
+            r#"ObjectCreationList OCL_CollapseFinal
+CreateDebris
+ModelNames = FinalChunk
+Count = 1
+Mass = 10
+Offset = 10 0 0
+MinLifetime = 3000
+MaxLifetime = 3000
+Disposition = SEND_IT_FLYING
+DispositionIntensity = 1
+End
+End
+"#
+            .to_string(),
+        ])
+        .expect("collapse phase OCLs belong to this session");
+    world
+        .admit_object_ini_sources([("collapse-debris-world.ini".to_string(), source.to_string())])
+        .expect("collapse debris object fixture admitted");
+    let id = world
+        .create_object(
+            "CollapseDebrisProbe",
+            Team::USA,
+            Vec3::new(20.0, 0.0, 30.0),
+        )
+        .expect("create admitted collapse structure");
+    (world, id)
+}
+
+fn debris_model_names(world: &GameLogic) -> Vec<String> {
+    let mut names = world
+        .objects
+        .registered_values()
+        .filter(|object| object.template_name == "GenericDebris")
+        .filter_map(|object| {
+            object
+                .debris_draw
+                .as_ref()
+                .map(|draw| draw.model_name.clone())
+        })
+        .collect::<Vec<_>>();
+    names.sort();
+    names
+}
+
+#[test]
+fn collapse_phase_ocls_emit_staged_building_debris() {
+    bind_test_world();
+    let (mut world, id) = collapse_debris_owner_world();
+    let (building, partition) = world.host_object_and_partition_mut(id).unwrap();
+    building.set_orientation_with_partition_owner(0.7, partition);
+    assert!(world.try_begin_structure_topple_instead_of_destroy(id));
+    {
+        let building = world.host_object(id).unwrap();
+        assert_eq!(building.thing().template.geometry_info.height, 12.0);
+        assert_eq!(
+            building
+                .structure_collapse_data
+                .as_ref()
+                .unwrap()
+                .building_height,
+            12.0
+        );
+    }
+
+    assert_eq!(
+        debris_model_names(&world),
+        vec!["InitialChunk".to_string(), "InitialChunk".to_string()],
+        "INITIAL OCL debris is synchronized creation at the death boundary"
+    );
+    let initial_positions = world
+        .objects
+        .registered_values()
+        .filter(|object| object.template_name == "GenericDebris")
+        .map(|object| object.get_position())
+        .collect::<Vec<_>>();
+    assert_eq!(initial_positions.len(), 2);
+    assert!(
+        initial_positions
+            .iter()
+            .all(|position| (*position - Vec3::new(24.0, 0.0, 30.0)).length() < 0.01),
+        "positional CreateDebris offsets stay world-aligned from the collapsing building: {initial_positions:?}"
+    );
+    assert!(
+        world
+            .objects
+            .registered_values()
+            .filter(|object| object.template_name == "GenericDebris")
+            .all(|object| {
+                (object.get_orientation() - 0.7).abs() < 0.01
+                    && object.team == crate::game_logic::Team::USA
+                    && object.producer_id == Some(id)
+            }),
+        "each debris child keeps the building orientation, team and producer"
+    );
+
+    // Force the mid-collapse frequency roll to DELAY while preserving the
+    // draw itself. Burst delay is min=max=2 frames, so the same fixed raw
+    // draw leaves timing unchanged.
+    world.logic_random.fix_int(1, 4, 2);
+    let mut saw_burst = false;
+    let mut saw_delay = false;
+    let mut saw_final = false;
+    let mut completed = false;
+    for _ in 0..240 {
+        world.update();
+        let models = debris_model_names(&world);
+        saw_burst |= models.iter().any(|name| name == "BurstChunk");
+        saw_delay |= models.iter().any(|name| name == "DelayChunk");
+        saw_final |= models.iter().any(|name| name == "FinalChunk");
+        completed = world
+            .host_object(id)
+            .and_then(|object| object.structure_collapse_data.as_ref())
+            .is_some_and(|data| {
+                data.state
+                    == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
+            });
+        if completed {
+            break;
+        }
+    }
+
+    assert!(completed, "fixture collapse must reach DONE");
+    assert!(saw_burst, "sink start must execute the BURST OCL");
+    assert!(
+        saw_delay,
+        "the timed frequency roll must execute the DELAY OCL"
+    );
+    assert!(saw_final, "completion must execute the FINAL OCL");
+    let final_models = debris_model_names(&world);
+    assert_eq!(
+        final_models
+            .iter()
+            .filter(|name| name.as_str() == "InitialChunk")
+            .count(),
+        2,
+        "INITIAL must execute exactly once through the death boundary"
+    );
+    assert_eq!(
+        final_models
+            .iter()
+            .filter(|name| name.as_str() == "BurstChunk")
+            .count(),
+        1,
+        "the coupled tick/poll owner must not double-execute sink-start BURST"
+    );
+    assert!(
+        final_models
+            .iter()
+            .filter(|name| name.as_str() == "DelayChunk")
+            .count()
+            >= 2,
+        "retail gravity leaves time for repeated timed DELAY debris before DONE"
+    );
+    assert_eq!(
+        final_models
+            .iter()
+            .filter(|name| name.as_str() == "FinalChunk")
+            .count(),
+        1,
+        "the coupled tick/poll owner must not double-execute FINAL"
+    );
+    let object = world.host_object(id).unwrap();
+    let data = object.structure_collapse_data.as_ref().unwrap();
+    assert!(data.initial_played && data.start_burst_played && data.final_played);
+    assert!(data.pending_phase_ocl.is_empty());
+    assert!(
+        data.ocl_initial_names
+            == vec!["OCL_CollapseInitial".to_string()]
+            && data.ocl_burst_names == vec!["OCL_CollapseBurst".to_string()]
+            && data.ocl_delay_names == vec!["OCL_CollapseDelay".to_string()]
+            && data.ocl_final_names == vec!["OCL_CollapseFinal".to_string()],
+        "the object's own admitted StructureCollapse module must retain every phase OCL"
+    );
+}
+
+
+/// Retail-backed end-to-end proof: the actual licensed `CivilianHighrise01`
+/// definition, the actual retail `ObjectCreationList.ini` collapse chains,
+/// and the production collapse/debris owners. No synthetic module values,
+/// no copied fixture rows.
+#[test]
+fn retail_collapse_content_emits_authored_debris_end_to_end() {
+    bind_test_world();
+    let mut world = GameLogic::new();
+    ensure_test_player_for_team(&mut world, Team::USA);
+    world
+        .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
+        .expect("licensed retail Object namespace admission");
+    world
+        .admit_object_creation_list_sources([crate::fixture_content::retail_ini_text(
+            "ObjectCreationList.ini",
+        )])
+        .expect("licensed retail ObjectCreationList admission");
+
+    let origin = Vec3::new(100.0, 0.0, 100.0);
+    let id = world
+        .create_object("CivilianHighrise01", Team::Neutral, origin)
+        .expect("create admitted retail civilian highrise");
+    assert!(
+        world.try_begin_structure_topple_instead_of_destroy(id),
+        "retail StructureCollapseUpdate admits the collapse death"
+    );
+
+    // Retail CivilianBuilding.ini authored module values, converted to logic
+    // frames by the production parser (500/1000ms collapse, 250/800ms burst).
+    {
+        let object = world.host_object(id).unwrap();
+        let data = object.structure_collapse_data.as_ref().unwrap();
+        assert_eq!(data.min_collapse_delay, 15);
+        assert_eq!(data.max_collapse_delay, 30);
+        assert_eq!(data.min_burst_delay, 8);
+        assert_eq!(data.max_burst_delay, 24);
+        assert_eq!(data.big_burst_frequency, 4);
+        assert_eq!(data.collapse_damping, 0.0);
+        assert_eq!(data.max_shudder, 0.6);
+        assert_eq!(
+            data.building_height, 81.0,
+            "retail GeometryHeight=81 drives the completion height"
+        );
+        assert_eq!(
+            data.ocl_initial_names,
+            vec!["OCL_StructureCollapseInitial".to_string()]
+        );
+        assert_eq!(
+            data.ocl_delay_names,
+            vec!["OCL_StructureCollapseDelay".to_string()]
+        );
+        assert!(
+            data.ocl_burst_names.is_empty(),
+            "retail authors no BURST OCL; only FX"
+        );
+        assert_eq!(
+            data.ocl_final_names,
+            vec!["OCL_StructureCollapseFinal".to_string()]
+        );
+        assert_eq!(
+            data.fx_initial_names,
+            vec!["FX_StructureCollapseInitial".to_string()]
+        );
+        assert_eq!(
+            data.fx_final_names,
+            vec!["FX_StructureCollapseFinal".to_string()]
+        );
+    }
+
+    // OCL_StructureCollapseInitial creates exactly one of each retail chunk
+    // model at its authored world-space offset from the building position.
+    let initial_offsets = [
+        (6.7_f32, 2.098_f32, 2.972_f32),
+        (6.824, -0.988, 2.972),
+        (-7.314, -1.325, 4.546),
+        (5.804, -3.499, 1.245),
+        (5.815, 3.508, 1.245),
+        (-7.615, -3.508, 1.245),
+        (-8.281, 1.964, 3.926),
+    ];
+    let debris = world
+        .objects
+        .registered_values()
+        .filter(|object| object.template_name == "GenericDebris")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        debris.len(),
+        7,
+        "retail INITIAL chain spawns one CVGeneric_X01..X07 chunk each"
+    );
+    let mut models = debris
+        .iter()
+        .filter_map(|object| object.debris_draw.as_ref())
+        .map(|draw| draw.model_name.clone())
+        .collect::<Vec<_>>();
+    models.sort();
+    assert_eq!(
+        models,
+        (1..=7)
+            .map(|n| format!("CVGeneric_X0{n}"))
+            .collect::<Vec<_>>(),
+        "instance model overrides come from the retail ModelNames rows"
+    );
+    for (ox, oy, oz) in initial_offsets {
+        // INI rows are Z-up; the world is Y-up, so the receiving owner swaps
+        // the authored vertical/lateral lanes at the boundary.
+        let expected = origin + Vec3::new(ox, oz, oy);
+        assert!(
+            debris.iter().any(|object| {
+                (object.get_position() - expected).length() < 0.02
+            }),
+            "one debris chunk sits at the authored retail offset ({ox},{oy},{oz})"
+        );
+    }
+    assert!(
+        debris
+            .iter()
+            .all(|object| object.producer_id == Some(id) && object.team == Team::Neutral),
+        "every retail chunk inherits the collapsing building as producer and team"
+    );
+
+    // GeometryHeight 81 with retail gravity leaves room for repeated timed
+    // DELAY waves before the FINAL chain at completion. Debris death only
+    // lowers the live count, so every increase is a genuine emission wave.
+    let mut emission_waves = 0usize;
+    let mut last_debris_count = 7usize;
+    let mut completed = false;
+    for _ in 0..240 {
+        world.update();
+        let debris_count = world
+            .objects
+            .registered_values()
+            .filter(|object| object.template_name == "GenericDebris")
+            .filter_map(|object| object.debris_draw.as_ref())
+            .count();
+        if debris_count > last_debris_count {
+            emission_waves += 1;
+        }
+        last_debris_count = debris_count;
+        completed = world
+            .host_object(id)
+            .and_then(|object| object.structure_collapse_data.as_ref())
+            .is_some_and(|data| {
+                data.state
+                    == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
+            });
+        if completed {
+            break;
+        }
+    }
+    assert!(completed, "retail highrise collapse reaches DONE");
+    assert!(
+        emission_waves >= 2,
+        "timed DELAY chains and the FINAL chain stage emission after INITIAL: {emission_waves} waves"
+    );
+    let data = world
+        .host_object(id)
+        .and_then(|object| object.structure_collapse_data.as_ref())
+        .unwrap();
+    assert!(data.initial_played && data.start_burst_played && data.final_played);
+    assert!(data.pending_phase_ocl.is_empty());
+}
+
+#[test]
+fn save_restore_mid_collapse_continues_phase_ocl_debris() {
+    use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
+
+    bind_test_world();
+    let (mut world, id) = collapse_debris_owner_world();
+    assert!(world.try_begin_structure_topple_instead_of_destroy(id));
+    world.update();
+    assert!(
+        debris_model_names(&world)
+            .iter()
+            .any(|name| name == "BurstChunk"),
+        "save starts after sink-start debris but before collapse completion"
+    );
+    assert!(
+        debris_model_names(&world)
+            .iter()
+            .all(|name| name != "FinalChunk")
+    );
+
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&world).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
+    let (mut restored, restored_id) = collapse_debris_owner_world();
+    builder
+        .restore_from_snapshot(&decoded, &mut restored)
+        .unwrap();
+    assert_eq!(restored_id, id);
+    assert_eq!(debris_model_names(&restored), debris_model_names(&world));
+    let saved_collapse = restored
+        .host_object(id)
+        .and_then(|object| object.structure_collapse_data.as_ref())
+        .expect("restored collapse runtime");
+    assert_eq!(
+        saved_collapse.ocl_final_names,
+        vec!["OCL_CollapseFinal".to_string()]
+    );
+    assert!(saved_collapse.pending_phase_ocl.is_empty());
+
+    for _ in 0..30 {
+        world.update();
+        restored.update();
+    }
+    assert_eq!(debris_model_names(&restored), debris_model_names(&world));
+    assert!(
+        debris_model_names(&restored)
+            .iter()
+            .any(|name| name == "FinalChunk"),
+        "the restored collapse must execute its remaining FINAL OCL"
+    );
+    for owner in [&world, &restored] {
+        assert!(
+            owner
+                .host_object(id)
+                .and_then(|object| object.structure_collapse_data.as_ref())
+                .is_some_and(|data| {
+                    data.state
+                        == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
+                })
+        );
+    }
+}
+
 fn lethal_owner(collapse: bool) -> (GameLogic, ObjectId, Option<ObjectId>) {
     let mut world = GameLogic::new();
     if !collapse {

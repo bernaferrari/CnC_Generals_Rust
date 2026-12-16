@@ -270,6 +270,22 @@ impl GameLogic {
         origin: Vec3,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
+        self.execute_receiving_positional_ocl_with_angle_and_births(
+            ocl_name, id, origin, 0.0, effects,
+        )
+    }
+
+    /// ObjectCreationList::create(list, source, position, NULL, angle). The
+    /// positional overload supplies no source transform matrix; the angle is
+    /// child orientation/flight context, not a rotation of the authored offset.
+    pub(in crate::game_logic) fn execute_receiving_positional_ocl_with_angle_and_births(
+        &mut self,
+        ocl_name: &str,
+        id: ObjectId,
+        origin: Vec3,
+        angle: f32,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> OclExecutionOutcome {
         let Some(object) = self.objects.get(&id) else {
             return OclExecutionOutcome::success(Vec::new());
         };
@@ -288,7 +304,7 @@ impl GameLogic {
             Some(id),
             object.team,
             object.experience.level,
-            0.0,
+            angle,
             source_velocity,
             origin,
             None,

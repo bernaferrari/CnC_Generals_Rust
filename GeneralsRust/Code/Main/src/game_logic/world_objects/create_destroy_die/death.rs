@@ -1600,6 +1600,43 @@ impl GameLogic {
         )
     }
 
+    /// Drain and execute the synchronized object-creation half of C++
+    /// StructureCollapseUpdate::doPhaseStuff once the Object/module loan has
+    /// ended. The positional overload has no source transform matrix; debris
+    /// offsets remain world-space offsets from the building position.
+    pub(in crate::game_logic) fn execute_structure_collapse_phase_ocls_with_effects(
+        &mut self,
+        id: ObjectId,
+        ocl_names: Vec<String>,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        for ocl_name in ocl_names {
+            let name = ocl_name.trim();
+            if name.is_empty() || name.eq_ignore_ascii_case("None") {
+                continue;
+            }
+            let Some((position, orientation)) = self
+                .objects
+                .get(&id)
+                .map(|object| (object.get_position(), object.get_orientation()))
+            else {
+                break;
+            };
+            let outcome = self.execute_receiving_positional_ocl_with_angle_and_births(
+                name,
+                id,
+                position,
+                orientation,
+                presentation_effects,
+            );
+            if let Some(error) = outcome.error {
+                log::warn!(
+                    "structure collapse OCL `{name}` failed after committed creation: {error}"
+                );
+            }
+        }
+    }
+
     fn try_begin_structure_die_with_override(
         &mut self,
         id: ObjectId,
@@ -1703,6 +1740,8 @@ impl GameLogic {
         }
         // Prefer StructureCollapse for civilian/prop peels; else StructureTopple.
         #[cfg(feature = "game_client")]
+        let mut collapse_phase_ocls = Vec::new();
+        #[cfg(feature = "game_client")]
         let collapse_started = Self::with_object_fx_services(
             &mut self.session_view,
             &mut self.queued_audio_events,
@@ -1734,6 +1773,11 @@ impl GameLogic {
                         view,
                     );
                 });
+                collapse_phase_ocls = obj
+                    .structure_collapse_data
+                    .as_mut()
+                    .map(|data| data.take_pending_phase_ocl())
+                    .unwrap_or_default();
                 true
             },
         );
@@ -1743,8 +1787,26 @@ impl GameLogic {
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             &self.logic_random,
         );
-        if collapse_started || collapse_only == Some(true) {
-            return collapse_started;
+        #[cfg(not(feature = "game_client"))]
+        let collapse_phase_ocls = if collapse_started {
+            obj.structure_collapse_data
+                .as_mut()
+                .map(|data| data.take_pending_phase_ocl())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        if collapse_started {
+            let _ = obj;
+            self.execute_structure_collapse_phase_ocls_with_effects(
+                id,
+                collapse_phase_ocls,
+                presentation_effects,
+            );
+            return true;
+        }
+        if collapse_only == Some(true) {
+            return false;
         }
         if !obj.thing().template.authored_structure_topple {
             return false;

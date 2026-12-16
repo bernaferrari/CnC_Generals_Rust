@@ -84,6 +84,9 @@ mod tests {
         let mut t = ThingTemplate::new("Barracks");
         t.add_kind_of(KindOf::Structure);
         t.authored_structure_collapse = true;
+        t.geometry_info.authored = true;
+        t.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        t.geometry_info.height = 20.0;
         let mut b = Object::new(t, ObjectId(5), Team::USA);
         b.health.current = 100.;
         b.set_position(glam::Vec3::new(64., 0., 64.));

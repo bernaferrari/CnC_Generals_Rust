@@ -106,10 +106,14 @@ impl Object {
         }
         let mut data =
             crate::game_logic::host_structure_collapse::HostStructureCollapseData::default();
-        let radius = self.selection_radius.max(10.0);
-        data.building_height = (self.health.maximum.max(100.0) * 0.12)
-            .clamp(15.0, 60.0)
-            .max(radius * 0.8);
+        // StructureCollapseUpdate.cpp:228 deliberately reads the immutable
+        // template geometry, not health, selection radius, or the object's
+        // mutable geometry stamp.
+        data.building_height = self
+            .thing
+            .template
+            .geometry_info
+            .max_height_above_position();
         let template = &self.thing.template;
         let ini = template
             .receiving_client_template
@@ -138,7 +142,7 @@ impl Object {
             data.min_collapse_delay as i32,
             data.max_collapse_delay as i32,
         ) as u32;
-        data.begin(current_frame, collapse_delay);
+        data.begin(current_frame, collapse_delay, rng);
         self.structure_collapse_data = Some(data);
         let retired = self
             .bone_fx_damage
@@ -167,10 +171,11 @@ impl Object {
         fx: &mut dyn FnMut(&str, &Object, bool),
         rng: &game_engine::common::random_value::SessionRandom,
     ) -> bool {
+        let gravity = self.physics_gravity();
         let Some(sc) = self.structure_collapse_data.as_mut() else {
             return false;
         };
-        let done = sc.tick(current_frame, rng);
+        let done = sc.tick(current_frame, rng, gravity);
         self.dispatch_pending_collapse_fx_with(fx);
         if !done {
             return false;

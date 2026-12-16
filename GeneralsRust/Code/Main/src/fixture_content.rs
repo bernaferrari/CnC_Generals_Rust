@@ -146,6 +146,94 @@ pub(crate) fn retail_ini_text(relative: &str) -> String {
     read_retail_ini(&mut retail_archive(), relative)
 }
 
+/// The complete licensed retail Object namespace in GameEngine load order:
+/// `Default/Object.ini`, then the top-level Object directory, then nested
+/// overrides. Partial retail files cannot supply prerequisite/reskin
+/// identity, so execution-grade retail fixtures admit the whole namespace.
+pub(crate) fn retail_object_namespace_sources() -> Vec<(String, String)> {
+    use std::collections::BTreeSet;
+    let mut files = retail_archive();
+    let mut current = BTreeSet::new();
+    let mut nested = BTreeSet::new();
+    for path in files.list_all_files() {
+        let path = path.replace('\\', "/");
+        let lower = path.to_ascii_lowercase();
+        if lower.starts_with("data/ini/object/") && lower.ends_with(".ini") {
+            if path["Data/INI/Object/".len()..].contains('/') {
+                nested.insert(path);
+            } else {
+                current.insert(path);
+            }
+        }
+    }
+    let paths = std::iter::once("Data/INI/Default/Object.ini".to_owned())
+        .chain(current)
+        .chain(nested)
+        .collect::<Vec<_>>();
+    assert_eq!(paths.len(), 45, "complete licensed retail Object namespace");
+    paths
+        .into_iter()
+        .map(|path| {
+            let bytes = files
+                .read_optional_definition_source(&path)
+                .expect("retail Object source read")
+                .expect("listed retail Object source exists");
+            (path, String::from_utf8(bytes).expect("retail Object UTF-8"))
+        })
+        .collect()
+}
+
+/// Execution-grade licensed retail receiving content: the complete Object
+/// namespace plus the Science and SpecialPower catalogs its prerequisite
+/// grammar validates against. Mirrors the GameEngine.cpp load order; partial
+/// retail files cannot supply prerequisite/reskin identity.
+pub(crate) fn retail_receiving_content() -> crate::assets::ReceivingObjectContent {
+    use std::sync::Arc;
+    let mut files = retail_archive();
+    let mut sciences = game_engine::common::rts::science::ScienceStore::new();
+    let science_sources = ["Data/INI/Default/Science.ini", "Data/INI/Science.ini"]
+        .into_iter()
+        .filter_map(|path| {
+            files
+                .read_optional_definition_source(path)
+                .expect("retail Science source read")
+                .map(|bytes| (path.to_owned(), bytes))
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        science_sources
+            .iter()
+            .any(|(path, _)| path == "Data/INI/Science.ini")
+    );
+    let refs = science_sources
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), bytes.as_slice(), false))
+        .collect::<Vec<_>>();
+    sciences
+        .load_from_sources(&refs)
+        .expect("owned retail Science definitions");
+    let facts =
+        Arc::new(game_engine::common::rts::science::ScienceNameFacts::from_store(&sciences));
+    let mut actions =
+        game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions::default();
+    let power_source = files
+        .read_optional_definition_source("Data/INI/SpecialPower.ini")
+        .expect("retail SpecialPower source read")
+        .expect("licensed retail SpecialPower definitions");
+    actions
+        .apply_source(
+            std::str::from_utf8(&power_source).expect("retail SpecialPower UTF-8"),
+            &facts,
+        )
+        .expect("owned retail SpecialPower definitions with receiving Science facts");
+    crate::assets::ReceivingObjectContent::from_sources_with_catalogs(
+        retail_object_namespace_sources(),
+        facts,
+        Arc::new(actions),
+    )
+    .expect("complete licensed retail receiving content")
+}
+
 pub(crate) fn retail_base_w3d_archive() -> std::path::PathBuf {
     retail_base_big_archive("W3D.big")
 }

@@ -727,6 +727,8 @@ impl GameLogic {
                 // Wave 775: under coupled shadow, StructureCollapseUpdate is owned by
                 // Optional movement authority advances the animation; DONE never deletes.
                 if !topple_kill && obj.structure_collapse_data.is_some() {
+                    let collapse_birth = (obj.visual_object_generation, self.visual_world_epoch);
+                    let mut collapse_phase_ocls = Vec::new();
                     #[cfg(feature = "game_client")]
                     let _completed = Self::with_object_fx_services(
                         &mut self.session_view,
@@ -749,11 +751,44 @@ impl GameLogic {
                                         name, object, at_object, fx_player, shroud, view,
                                     );
                                 };
-                            obj.tick_structure_collapse_with_fx(self.frame, &mut dispatch, logic_random)
+                            let completed = obj.tick_structure_collapse_with_fx(
+                                self.frame,
+                                &mut dispatch,
+                                logic_random,
+                            );
+                            collapse_phase_ocls = obj
+                                .structure_collapse_data
+                                .as_mut()
+                                .map(|data| data.take_pending_phase_ocl())
+                                .unwrap_or_default();
+                            completed
                         },
                     );
                     #[cfg(not(feature = "game_client"))]
-                    let _completed = obj.tick_structure_collapse(self.frame, &self.logic_random);
+                    let _completed = {
+                        let completed = obj.tick_structure_collapse(self.frame, &self.logic_random);
+                        collapse_phase_ocls = obj
+                            .structure_collapse_data
+                            .as_mut()
+                            .map(|data| data.take_pending_phase_ocl())
+                            .unwrap_or_default();
+                        completed
+                    };
+                    if !collapse_phase_ocls.is_empty() {
+                        let _ = obj;
+                        self.execute_structure_collapse_phase_ocls_with_effects(
+                            object_id,
+                            collapse_phase_ocls,
+                            presentation_effects,
+                        );
+                        if !self.spawn_identity_matches(object_id, collapse_birth.0, collapse_birth.1) {
+                            continue;
+                        }
+                        let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                            continue;
+                        };
+                        obj = reborrowed;
+                    }
                 }
                 // StructureTopple lends this Object only for bounded phases;
                 // its original FX/crushing callbacks run on the owner below.
@@ -780,6 +815,9 @@ impl GameLogic {
                         continue;
                     };
                     reborrowed.poll_slow_death_phase_fx(self.frame);
+                    let collapse_poll_birth =
+                        (reborrowed.visual_object_generation, self.visual_world_epoch);
+                    let mut collapse_poll_ocls = Vec::new();
                     #[cfg(feature = "game_client")]
                     if let Some(fx_operation_environment) = collapse_fx_env.as_ref() {
                         let _ = Self::with_object_fx_services(
@@ -804,14 +842,46 @@ impl GameLogic {
                                     self.frame,
                                     &mut dispatch,
                                     logic_random,
-                                )
+                                );
+                                collapse_poll_ocls = reborrowed
+                                    .structure_collapse_data
+                                    .as_mut()
+                                    .map(|data| data.take_pending_phase_ocl())
+                                    .unwrap_or_default();
                             },
                         );
                     }
                     #[cfg(not(feature = "game_client"))]
-                    let _ = reborrowed
-                        .poll_structure_collapse_phase_fx(self.frame, &self.logic_random);
-                    obj = reborrowed;
+                    {
+                        let _ = reborrowed
+                            .poll_structure_collapse_phase_fx(self.frame, &self.logic_random);
+                        collapse_poll_ocls = reborrowed
+                            .structure_collapse_data
+                            .as_mut()
+                            .map(|data| data.take_pending_phase_ocl())
+                            .unwrap_or_default();
+                    }
+                    if !collapse_poll_ocls.is_empty() {
+                        let _ = reborrowed;
+                        self.execute_structure_collapse_phase_ocls_with_effects(
+                            object_id,
+                            collapse_poll_ocls,
+                            presentation_effects,
+                        );
+                        if !self.spawn_identity_matches(
+                            object_id,
+                            collapse_poll_birth.0,
+                            collapse_poll_birth.1,
+                        ) {
+                            continue;
+                        }
+                        let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                            continue;
+                        };
+                        obj = reborrowed;
+                    } else {
+                        obj = reborrowed;
+                    }
                 }
 
                 // Fast-check rare death/effect/lifecycle tail passes while we
