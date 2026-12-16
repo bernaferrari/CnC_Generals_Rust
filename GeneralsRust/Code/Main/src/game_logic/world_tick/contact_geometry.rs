@@ -247,6 +247,46 @@ impl Hull {
 }
 
 impl crate::game_logic::GameLogic {
+    /// A landing goal is occupied even while the previous arrival is still
+    /// descending. Derive reservations from the live orders once per search.
+    pub(in crate::game_logic) fn landing_clearance(&self, actor: &Object) -> impl Fn(Vec3) -> bool {
+        use super::contact_policy::solid_pair;
+        use generals_sim::chinook::ChinookFlightStatus;
+        // Heading can change between choosing a pad and lifting off again.
+        // Reserve the turning circle plus the controller's arrival tolerance.
+        let radius = |h: Hull| {
+            let r = if h.round { h.half.x } else { h.half.x.hypot(h.half.z) };
+            r + generals_sim::chinook::ARRIVAL_DISTANCE
+        };
+        let body = Hull::of(actor);
+        let mut pads = Vec::new();
+        if self.motion_rules.enhanced() && super::contact_policy::collidable(actor, self.frame) {
+            for peer in self.objects.registered_values() {
+                if !peer.is_kind_of(super::super::KindOf::Aircraft) || !solid_pair(actor, peer, self.frame) {
+                    continue;
+                }
+                let mut hull = Hull::of(peer);
+                let clearance = (radius(body) + radius(hull)).powi(2);
+                pads.push((hull.center, hull.half.y, clearance));
+                if let Some(ai) = &peer.chinook_ai
+                    && ai.flight_status == ChinookFlightStatus::Landing
+                {
+                    hull.center += Vec3::new(ai.dest[0], ai.dest[2], ai.dest[1]) - peer.get_position();
+                    pads.push((hull.center, hull.half.y, clearance));
+                }
+            }
+        }
+        let from = actor.get_position();
+        move |point| {
+            let center = body.center + (point - from);
+            pads.iter().all(|&(other, half, clearance)| {
+                let delta = other - center;
+                delta.y.abs() >= body.half.y + half
+                    || delta.with_y(0.).length_squared() >= clearance
+            })
+        }
+    }
+
     fn air_hull(&self, id: super::super::ObjectId) -> Option<Hull> {
         let o = self.objects.lookup(&id)?;
         (o.is_kind_of(super::super::KindOf::Structure)

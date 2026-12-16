@@ -809,7 +809,18 @@ impl PathfindingGrid {
         radius: i32,
         center_in_cell: bool,
     ) -> Option<GridPos> {
-        if self.check_for_landing(dest, layer, radius, center_in_cell) {
+        self.landing_spiral(dest, max_cells, |cell| {
+            self.check_for_landing(cell, layer, radius, center_in_cell)
+        })
+    }
+
+    pub(super) fn landing_spiral(
+        &self,
+        dest: GridPos,
+        max_cells: i32,
+        mut accepts: impl FnMut(GridPos) -> bool,
+    ) -> Option<GridPos> {
+        if accepts(dest) {
             return Some(dest);
         }
         let mut i = dest.x;
@@ -821,7 +832,7 @@ impl PathfindingGrid {
                 i = i.saturating_add(1);
                 limit -= 1;
                 let c = GridPos::new(i, j);
-                if self.check_for_landing(c, layer, radius, center_in_cell) {
+                if accepts(c) {
                     return Some(c);
                 }
             }
@@ -829,7 +840,7 @@ impl PathfindingGrid {
                 j = j.saturating_add(1);
                 limit -= 1;
                 let c = GridPos::new(i, j);
-                if self.check_for_landing(c, layer, radius, center_in_cell) {
+                if accepts(c) {
                     return Some(c);
                 }
             }
@@ -838,7 +849,7 @@ impl PathfindingGrid {
                 i = i.saturating_sub(1);
                 limit -= 1;
                 let c = GridPos::new(i, j);
-                if self.check_for_landing(c, layer, radius, center_in_cell) {
+                if accepts(c) {
                     return Some(c);
                 }
             }
@@ -846,7 +857,7 @@ impl PathfindingGrid {
                 j = j.saturating_sub(1);
                 limit -= 1;
                 let c = GridPos::new(i, j);
-                if self.check_for_landing(c, layer, radius, center_in_cell) {
+                if accepts(c) {
                     return Some(c);
                 }
             }

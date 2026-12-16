@@ -117,6 +117,17 @@ impl PathfindingSystem {
         unit_radius: f32,
         ground_source: &PathfindingGround<'_>,
     ) -> Vec3 {
+        self.adjust_landing_where(from, dest, unit_radius, ground_source, |_| true)
+    }
+
+    pub(crate) fn adjust_landing_where(
+        &self,
+        from: Vec3,
+        dest: Vec3,
+        unit_radius: f32,
+        ground_source: &PathfindingGround<'_>,
+        accepts: impl Fn(Vec3) -> bool,
+    ) -> Vec3 {
         if self.leftover_should_force_direct_path_for_off_map_start(from, dest, ground_source) {
             return dest;
         }
@@ -130,18 +141,13 @@ impl PathfindingSystem {
         }
         let dest_cell = self.grid.world_to_grid(adjust);
         let layer = self.grid.layer_for_destination(dest, ground_source);
-        let Some(adj) = self.grid.adjust_to_landing_destination_for(
-            dest_cell,
-            400,
-            layer,
-            radius,
-            center_in_cell,
-        ) else {
-            return dest;
+        let point = |cell| {
+            let (landing_layer, _) = self.grid.path_cell_on_layer(cell, layer);
+            self.grid.adjust_coord_to_cell_on_layer(cell, center_in_cell, landing_layer, ground_source)
         };
-        let (landing_layer, _) = self.grid.path_cell_on_layer(adj, layer);
-        self.grid
-            .adjust_coord_to_cell_on_layer(adj, center_in_cell, landing_layer, ground_source)
+        self.grid.landing_spiral(dest_cell, 400, |cell| {
+            self.grid.check_for_landing(cell, layer, radius, center_in_cell) && accepts(point(cell))
+        }).map_or(dest, point)
     }
 
     /// C++ `Weapon::computeApproachTarget` aircraft branch + leftover

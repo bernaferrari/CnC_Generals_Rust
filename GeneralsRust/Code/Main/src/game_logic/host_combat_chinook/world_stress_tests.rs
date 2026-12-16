@@ -235,3 +235,96 @@ fn world_stress_synthetic_mixed_air_traffic() {
         },
     );
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn world_stress_synthetic_crowded_landing() {
+    isolated_in(
+        module_path!(),
+        "world_stress_synthetic_crowded_landing",
+        || {
+            use generals_sim::chinook::ChinookFlightStatus;
+            let mut world = flight_world();
+            world.motion_rules = MotionRules::Enhanced;
+            let mut spots = Vec::new();
+            let mut ids = Vec::new();
+            for y in [0., 70., 100., 130.] {
+                let pos = Vec3::new(200., y, 200.);
+                let id = world
+                    .create_object("Hq46k12CombatChinook", Team::USA, pos)
+                    .unwrap();
+                ids.push(id);
+                if y == 0. {
+                    spots.push(pos);
+                    continue;
+                }
+                world
+                    .host_object_mut(id)
+                    .unwrap()
+                    .unit_ai_runtime
+                    .update_transport_movement(|m| {
+                        m.pending_evacuate = true;
+                    });
+            }
+            world
+                .update_owned_partition_with_effects(&mut Default::default())
+                .unwrap();
+            world.tick_chinook_ai(1. / 30.).unwrap();
+            for actor in world.objects.registered_values() {
+                if actor.get_position().y == 0. {
+                    continue;
+                }
+                let ai = actor.chinook_ai.as_ref().unwrap();
+                assert_eq!(ai.flight_status, ChinookFlightStatus::Landing);
+                let dest = Vec3::new(ai.dest[0], ai.dest[2], ai.dest[1]);
+                for other in &spots {
+                    let d = (dest - *other).abs();
+                    assert!(
+                        d.x >= 44. || d.z >= 14.,
+                        "overlapping landing slots {dest:?} and {other:?}"
+                    );
+                }
+                spots.push(dest);
+            }
+            assert_eq!(spots.len(), 4);
+            let mut divergence = None;
+            let mut touched = [true, false, false, false];
+            let mut replay = None;
+            let mut worst = (0., 0, 0, 0);
+            for tick in 0..480 {
+                if tick == 30 {
+                    replay = Some(restored(&world));
+                }
+                world.update_with_dt(1. / 30.);
+                if let Some(loaded) = replay.as_mut() {
+                    loaded.update_with_dt(1. / 30.);
+                }
+                for (i, &id) in ids.iter().enumerate() {
+                    let actor = world.host_object(id).unwrap();
+                    let p = actor.get_position();
+                    assert!(actor.is_alive() && p.is_finite());
+                    touched[i] |= p.y <= 3.;
+                    if let Some(loaded) = &replay {
+                        let q = loaded.host_object(id).unwrap().get_position();
+                        if p.distance(q) >= 0.01 {
+                            divergence.get_or_insert((i, tick, p, q));
+                        }
+                    }
+                    for j in 0..i {
+                        let depth = penetration(actor, world.host_object(ids[j]).unwrap());
+                        if depth > worst.0 {
+                            worst = (depth, tick, i, j);
+                        }
+                    }
+                }
+            }
+            assert!(
+                divergence.is_none() && worst.0 < 0.02 && touched.iter().all(|&x| x),
+                "divergence {divergence:?}, landing overlap {worst:?}, touchdown {touched:?}, end {:?}",
+                ids.iter()
+                    .map(|&id| world.host_object(id).unwrap().get_position())
+                    .collect::<Vec<_>>()
+            );
+        },
+    );
+}

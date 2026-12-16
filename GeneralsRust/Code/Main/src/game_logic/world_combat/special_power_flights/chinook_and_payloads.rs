@@ -107,8 +107,8 @@ impl GameLogic {
                 self.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
-            self.pathfinding_system.adjust_to_landing_destination_radius(
-                from, found, radius, &source,
+            self.pathfinding_system.adjust_landing_where(
+                from, found, radius, &source, self.landing_clearance(&self.objects[&id]),
             )
         } else {
             seed
@@ -134,12 +134,17 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         // Flight states observe the owned locomotor's pose. Render/update dt
         // must not grant this callback a second movement integration.
-        let ids: Vec<_> = self
+        let mut ids: Vec<_> = self
             .objects
             .registered()
             .filter(|(_, o)| o.chinook_ai.is_some())
             .map(|(id, _)| *id)
             .collect();
+        // Landing entries reserve their destination for subsequent pilots.
+        // Match Enhanced movement priority even after archive reconstruction.
+        if self.motion_rules.enhanced() {
+            ids.sort_unstable_by_key(|id| std::cmp::Reverse(id.0));
+        }
         for id in ids {
             // ChinookAIUpdate.cpp: stored commands run before the parent
             // update's auto-land and state-machine advance.

@@ -140,7 +140,7 @@ struct Segment {
 }
 
 impl TravelPass {
-    /// Free flyers read earlier pilots' committed poses. Restore prepends
+    /// Aircraft read earlier pilots' committed poses. Restore prepends
     /// objects in archive order, so that list cannot decide right of way.
     /// Keep the usual newest-ID-first priority in both movement passes.
     /// Only exchange aircraft slots, leaving all other callbacks in place.
@@ -158,7 +158,9 @@ impl TravelPass {
         {
             for (slot, entry) in entries.iter().enumerate() {
                 let key = id(entry);
-                if world.objects.get(&key).is_some_and(super::contact_policy::free_flight) {
+                if world.objects.get(&key).is_some_and(|actor| {
+                    actor.chinook_ai.is_some() || super::contact_policy::free_flight(actor)
+                }) {
                     slots.push(slot);
                     pilots.push((key.0, entry));
                 }
@@ -286,6 +288,7 @@ impl GameLogic {
             // exemptions and controlled pads still have their own rules.
             && (!o.allow_invalid_position
                 || super::contact_policy::free_flight(o)
+                || (self.motion_rules.enhanced() && o.chinook_ai.is_some() && o.precise_z_pos)
                 || self.flight_owner(o).is_some())
             && !self.authored_paradrop_owns_motion(o.id, o)
     }
