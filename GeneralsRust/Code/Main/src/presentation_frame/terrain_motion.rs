@@ -116,6 +116,45 @@ mod tests {
         first.set_paused(true);
         assert!(PresentationTerrainMotion::from_logic(&first).paused);
     }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    #[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
+    fn retail_shell_transport_wake() {
+        use crate::game_logic::GameMode;
+        use crate::parallel_harness::RetailWorldDefinitions;
+
+        let definitions = RetailWorldDefinitions::load_for_verification().unwrap();
+        let mut world = definitions.boot_skirmish_world().unwrap();
+        world.with_own_services_mut(|world| {
+            world.start_new_game(GameMode::Shell).unwrap();
+            assert!(world.load_map("Maps/ShellMapMD/ShellMapMD.map"));
+        });
+        let transports = world.host_objects().registered()
+            .filter(|(_, obj)| obj.get_template().name == "AmphibiousTransport")
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>();
+        assert_eq!(transports.len(), 2);
+        for tick in 1..=120 {
+            world.with_own_services_mut(GameLogic::update);
+            if tick % 30 != 0 {
+                continue;
+            }
+            let frame = world.with_own_services_mut(|world| {
+                PresentationFrame::try_build_from_logic(world, 0).unwrap()
+            });
+            for &id in &transports {
+                let hull = frame.objects.iter().find(|o| o.id == id).unwrap();
+                assert!(hull.cell_is_underwater);
+                let (_, [x, y, z, radius]) = frame.wake_sources().find(|s| s.0 == id).unwrap();
+                let behind = hull.position - glam::Vec3::new(x, y, z);
+                assert!(radius < 0. && behind.length() < -radius);
+                assert!(behind.dot(hull.velocity) > 0.);
+                assert_eq!(behind.y, 0.);
+            }
+        }
+    }
+
     #[test]
     #[cfg(feature = "game_client")]
     fn receiving_terrain_motion_tracks_visible_horizontal_hull_travel() {
@@ -135,7 +174,18 @@ mod tests {
         frame.objects[0].velocity = Vec3::X * 60.;
         let fast = frame.surface_sources().next().unwrap().1[3];
         assert!(fast < slow && slow < 0.);
+        // A dry hull still moves air. A wet one sheds a wake behind it,
+        // even when reversing or drifting sideways.
+        assert!(frame.wake_sources().next().is_none());
+        frame.objects[0].cell_is_underwater = true;
+        let center = frame.objects[0].position;
+        let forward = frame.wake_sources().next().unwrap().1;
+        assert!(forward[0] < center.x);
+        assert_eq!(forward[2], center.z);
+        frame.objects[0].velocity *= -1.;
+        assert!(frame.wake_sources().next().unwrap().1[0] > center.x);
         frame.objects[0].effectively_stealthed = true;
+        assert!(frame.wake_sources().next().is_none());
         assert!(frame.surface_sources().next().is_none());
     }
 
@@ -210,18 +260,31 @@ impl PresentationFrame {
         })
     }
 
+    // Keep live displacement centered. Shed residual pressure at the trailing
+    // edge of the moving footprint, using travel rather than facing. The signed
+    // radius already eases down at low speed, so the offset does too.
+    fn wake_sources(&self) -> impl Iterator<Item = (ObjectId, [f32; 4])> + '_ {
+        self.moving_sources().filter_map(|(o, mut source)| {
+            if source[3] < 0. {
+                if !o.cell_is_underwater {
+                    return None;
+                }
+                let travel = glam::Vec2::new(o.velocity.x, o.velocity.z).normalize_or_zero();
+                let offset = travel * (0.75 * source[3]);
+                source[0] += offset.x;
+                source[2] += offset.y;
+            }
+            Some((o.id, source))
+        })
+    }
+
     pub(crate) fn observe_surface_motion(
         &self,
         terrain: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
     ) {
         terrain.observe_surface_motion(
             self.world_env.terrain_motion.frame,
-            // Ground vehicles displace air while present. Only rotors and
-            // waterborne movers leave a spreading surface disturbance.
-            self.moving_sources().filter_map(|(o, source)| {
-                (source[3] > 0. || o.cell_is_underwater || o.over_water
-                    || o.kind_of.contains(&KindOf::Boat)).then_some(source)
-            }),
+            self.wake_sources().map(|(_, source)| source),
         );
     }
 

@@ -147,10 +147,14 @@ fn fs_spray(input: VertexOutput) -> @location(0) vec4f {
     let flow = uv + phase.xy - vec2f(0.04,0.41)*phase.z;
     let ribbon = wisp_noise(flow*vec2f(17.0,4.0));
     let drop = wisp_noise(flow*vec2f(47.0,30.0) + ribbon);
-    let edge = 1.0 - smoothstep(0.32,0.5,abs(uv.x-0.5));
+    // Feather the whole footprint. wisp_noise already filters droplets
+    // smaller than two screen pixels.
+    let offset = uv - vec2f(0.5);
+    let edge = 1.0 - smoothstep(0.035, 0.25, dot(offset, offset));
     let tex = textureSample(particle_texture, particle_sampler, uv + vec2f(0.037*ribbon*edge,0.0));
-    let scatter = smoothstep(0.12,0.42,drop);
-    return soft_surface(input,tex,vec3f(1.0 + 0.19*scatter),1.0 + 0.43*ribbon + 0.39*scatter);
+    let scatter = smoothstep(0.12, 0.42, drop);
+    let coverage = edge * (0.83 + 0.32*ribbon + 0.22*scatter);
+    return soft_surface(input, tex, vec3f(1.0 + 0.1*scatter), coverage);
 }
 
 @fragment

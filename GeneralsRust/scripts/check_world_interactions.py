@@ -68,6 +68,7 @@ def main():
     if args.retail_shell:
         run("generals_main", "gpui-menu,network", [
             "retail_shell_battleship_keeps_hull_orientation_while_bombarding",
+            "retail_shell_transport_wake",
             "retail_shell_beach_motion",
             "retail_shell_flung_infantry_keep_shadow_until_sinking",
             "retail_shell_patrol_helicopters_keep_their_hulls_upright",
