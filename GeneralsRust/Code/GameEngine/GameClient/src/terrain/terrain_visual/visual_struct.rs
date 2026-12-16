@@ -157,6 +157,7 @@ pub struct TerrainVisualImpl {
     water_additive_blend: bool,
     river_gpu: RiverGpuState,
     shroud_gpu: ShroudGpuState,
+    ground_memory_gpu: GroundMemoryGpuState,
     water_named_bind_groups: HashMap<String, NamedWaterBind>,
     road_pipeline: Option<wgpu::RenderPipeline>,
     placement_road_pipelines: Option<[wgpu::RenderPipeline; 2]>,

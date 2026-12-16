@@ -70,9 +70,11 @@ impl TerrainVisualImpl {
         self.terrain_camera_bind_group_layout = Some(Arc::clone(&camera_layout));
         self.terrain_texture_bind_group_layout = Some(Arc::clone(&texture_layout));
 
+        let ground_memory_layout = self.ground_memory_layout(device);
         let bind_group_layouts = [
             Some(camera_layout.as_ref()),
             Some(texture_layout.as_ref()),
+            Some(ground_memory_layout.as_ref()),
         ];
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Terrain Pipeline Layout"),

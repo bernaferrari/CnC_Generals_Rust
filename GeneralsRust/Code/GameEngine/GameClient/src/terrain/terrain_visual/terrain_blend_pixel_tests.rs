@@ -147,6 +147,7 @@ fn three_way_blend_setting_changes_actual_terrain_pixels() {
             pass.set_pipeline(visual.terrain_pipeline.as_ref().unwrap());
             pass.set_bind_group(0, visual.terrain_camera_bind_group.as_ref().unwrap(), &[]);
             pass.set_bind_group(1, &base_materials, &[]);
+            pass.set_bind_group(2, visual.ground_memory_binding().unwrap(), &[]);
             pass.set_vertex_buffer(0, base.slice(..));
             pass.draw(0..6, 0..1);
             visual.record_extra_blend_pass(&mut pass);

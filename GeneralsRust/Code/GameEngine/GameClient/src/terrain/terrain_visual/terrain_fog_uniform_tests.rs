@@ -211,6 +211,7 @@ fn actual_terrain_shader_pixels_use_only_receiving_enabled_fog_range() {
             pass.set_pipeline(visual.terrain_pipeline.as_ref().unwrap());
             pass.set_bind_group(0, &camera, &[]);
             pass.set_bind_group(1, &textures, &[]);
+            pass.set_bind_group(2, visual.ground_memory_binding().unwrap(), &[]);
             pass.set_vertex_buffer(0, vertex.slice(..));
             pass.draw(0..3, 0..1);
         }

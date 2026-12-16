@@ -1220,6 +1220,9 @@ impl TerrainVisualImpl {
             if let Some(camera_bg) = &self.terrain_camera_bind_group {
                 pass.set_bind_group(0, camera_bg, &[]);
             }
+            if let Some(memory) = self.ground_memory_binding() {
+                pass.set_bind_group(2, memory, &[]);
+            }
 
             let draw_ids = self.chunk_ids_for_gpu_draw();
             for chunk_id in draw_ids {
@@ -3026,6 +3029,9 @@ impl TerrainVisualImpl {
         pass.set_pipeline(pipeline);
         if let Some(camera_bg) = &self.terrain_camera_bind_group {
             pass.set_bind_group(0, camera_bg, &[]);
+        }
+        if let Some(memory) = self.ground_memory_binding() {
+            pass.set_bind_group(2, memory, &[]);
         }
         pass.set_vertex_buffer(0, vertex_buffer.slice(..));
         pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);

@@ -86,6 +86,7 @@ include!("projected_shadows.rs");
 include!("tank_tracks_gpu.rs");
 include!("river_gpu.rs");
 include!("shroud_gpu.rs");
+include!("environment_gpu.rs");
 include!("traits.rs");
 include!("tests.rs");
 include!("api.rs");

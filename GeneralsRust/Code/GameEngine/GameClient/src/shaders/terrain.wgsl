@@ -64,6 +64,34 @@ var terrain_texture_15: texture_2d<f32>;
 @group(1) @binding(16)
 var terrain_sampler: sampler;
 
+// Enhanced ground memory: heat, wetness, disturbance and scorch packed as
+// RGBA8 per 16-unit cell. `size` is zero when nothing is bound (Classic).
+struct GroundMemory {
+    origin: vec2<f32>,
+    size: vec2<f32>,
+}
+@group(2) @binding(0)
+var<storage, read> ground_memory: array<u32>;
+@group(2) @binding(1)
+var<uniform> ground_memory_params: GroundMemory;
+
+fn ground_memory_cell(cell: vec2<i32>) -> vec4<f32> {
+    let size = vec2<i32>(ground_memory_params.size);
+    let c = clamp(cell, vec2<i32>(0), size - 1);
+    return unpack4x8unorm(ground_memory[u32(c.y * size.x + c.x)]);
+}
+
+// Bilinear between cell centres, matching `EnvironmentField::sample`.
+fn ground_memory_at(ground: vec2<f32>) -> vec4<f32> {
+    let g = (ground - ground_memory_params.origin) / 16.0 - 0.5;
+    let base = floor(g);
+    let f = g - base;
+    let c = vec2<i32>(base);
+    let near = mix(ground_memory_cell(c), ground_memory_cell(c + vec2<i32>(1, 0)), f.x);
+    let far = mix(ground_memory_cell(c + vec2<i32>(0, 1)), ground_memory_cell(c + vec2<i32>(1, 1)), f.x);
+    return mix(near, far, f.y);
+}
+
 @vertex
 fn vs_main(vertex: TerrainVertex) -> VertexOutput {
     return terrain_vertex(vertex);
@@ -274,7 +302,26 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             let weathered = dry * mix(vec3f(1.0), vec3f(0.56, 0.65, 0.69), wet);
             stone = mix(stone, weathered, mineral * (0.42 + 0.45 * face) * in.coastal_exposure.x);
         }
-        final_color = vec4f(stone * (1.0 + relief + crystals), final_color.a);
+        var glow = vec3f(0.);
+        if (ground_memory_params.size.x > 0.0) {
+            let memory = ground_memory_at(ground);
+            let open_ground = 1.0 - snow;
+            // Churned turf shows the soil under it; loose grains break up.
+            let churn = memory.b * open_ground;
+            let soil = vec3f(0.42, 0.33, 0.24) * (0.55 + 1.1 * dot(stone, vec3f(0.3, 0.55, 0.15)));
+            stone = mix(stone, soil, 0.45 * churn * green);
+            stone *= 1.0 + churn * (0.16 * grain - 0.05);
+            // Wet ground darkens, most where fine grains hold the water.
+            let wet = memory.g * open_ground * (0.7 + 0.3 * sand);
+            stone *= mix(vec3f(1.), vec3f(0.6, 0.62, 0.66), wet);
+            // Char follows the blast but breaks up at its rim.
+            let soot = smoothstep(0.08, 0.55, memory.a + 0.3 * mottle + 0.12 * grain) * memory.a;
+            stone = mix(stone, stone * vec3f(0.2, 0.19, 0.18), 0.85 * soot);
+            // Fresh heat smoulders in the cracks of charred ground.
+            let embers = smoothstep(0.55, 1.0, memory.r) * smoothstep(0.1, 0.6, grain + 0.4 * mottle);
+            glow = vec3f(1.0, 0.34, 0.07) * 0.3 * embers * soot;
+        }
+        final_color = vec4f(stone * (1.0 + relief + crystals) + glow, final_color.a);
     }
     if ((mode & 1) != 0) {
         let cloud_uv = in.world_position.xz * 0.004 + vec2<f32>(camera.time * -0.025, camera.time * -0.035);

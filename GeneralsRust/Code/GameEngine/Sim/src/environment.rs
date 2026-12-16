@@ -188,6 +188,11 @@ impl EnvironmentField {
         (self.cols, self.rows)
     }
 
+    /// World position of the first cell's corner; cells are `CELL` wide.
+    pub fn origin(&self) -> Vec2 {
+        self.origin
+    }
+
     pub fn is_empty(&self) -> bool {
         self.cells.is_empty()
     }

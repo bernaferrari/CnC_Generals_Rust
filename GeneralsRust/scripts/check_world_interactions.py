@@ -96,6 +96,7 @@ def main():
             "terrain_visual_archive::tests::", "loading_new_heightmap_discards_previous_world_shroud",
             "tree_buffer::", "terrain_visual::airflow", "terrain_visual::flow_grid", "prepared_frame::",
             "tree_material_gpu_tests", "water_tracks_gpu_tests", "surface_response_refreshes",
+            "ground_memory_gpu_tests", "terrain_fog_uniform_tests::",
             "terrain_tracks::tests::", "projected_unit_shadow_tests::",
             "beach_grit_returns_to_terrain", "particle_system::integration::tests::",
             "streak_system_emits_polyline_segments_in_creation_order",

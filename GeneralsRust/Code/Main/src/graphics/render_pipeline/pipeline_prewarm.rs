@@ -508,6 +508,7 @@ impl RenderPipeline {
                     });
                 }
                 let ground = native_after_tree.and_then(|(_, receiver, _)| receiver.ground_conditions());
+                terrain_visual.sync_ground_memory(ground);
                 terrain_visual.prepare_tank_track_draws_on_ground(ground, |path| {
                     assets.lock().unwrap_or_else(|error| error.into_inner())
                         .archive_file_system_mut().open_file_sync(path).ok()

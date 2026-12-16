@@ -220,6 +220,7 @@ impl TerrainVisualImpl {
             water_additive_blend: false,
             river_gpu: RiverGpuState::default(),
             shroud_gpu: ShroudGpuState::default(),
+            ground_memory_gpu: GroundMemoryGpuState::default(),
             water_named_bind_groups: HashMap::new(),
             road_pipeline: None,
             placement_road_pipelines: None,
