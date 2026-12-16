@@ -12,6 +12,12 @@ use glam::Vec3;
 // into another test. Mutable match state below remains owned by GameLogic.
 #[cfg(not(target_arch = "wasm32"))]
 fn isolated(test: &str, run: impl FnOnce()) {
+    isolated_in(module_path!(), test, run)
+}
+
+/// Run `test` from `module_path` in its own child process.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn isolated_in(module_path: &str, test: &str, run: impl FnOnce()) {
     const CHILD: &str = "GENERALS_CHINOOK_FLIGHT_CHILD";
     if std::env::var(CHILD).ok().as_deref() == Some(test) {
         // The child owns its process; bind one CommonServices for the run.
@@ -19,7 +25,7 @@ fn isolated(test: &str, run: impl FnOnce()) {
         game_engine::common::common_services::with_common_services(&common, run);
         return;
     }
-    let module = module_path!().split_once("::").unwrap().1;
+    let module = module_path.split_once("::").unwrap().1;
     let exact = format!("{module}::{test}");
     use std::io::Read;
     use std::process::Stdio;

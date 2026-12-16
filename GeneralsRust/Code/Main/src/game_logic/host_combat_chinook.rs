@@ -833,6 +833,9 @@ mod tests {
 #[cfg(test)]
 #[path = "host_combat_chinook/live_flight_tests.rs"]
 mod live_flight_tests;
+#[cfg(test)]
+#[path = "host_combat_chinook/world_stress_tests.rs"]
+mod world_stress_tests;
 
 #[cfg(test)]
 #[path = "host_combat_chinook/flight_fixture.rs"]
