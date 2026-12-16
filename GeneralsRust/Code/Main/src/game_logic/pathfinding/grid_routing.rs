@@ -740,6 +740,7 @@ impl PathfindingGrid {
         layer: PathfindLayerEnum,
         radius: i32,
         center_in_cell: bool,
+        owner: Option<ObjectId>,
     ) -> bool {
         if !self.is_valid_pos(cell) {
             return false;
@@ -750,20 +751,9 @@ impl PathfindingGrid {
             }
             _ => {}
         }
-        // C++ checkDestination(NULL, cell, layer, iRadius, center): footprint
-        // refuses CELL_OBSTACLE / IS_IMPASSABLE / any UNIT_GOAL / off-map.
-        // `obj == NULL` leaves checkForAircraft false, so aircraft goal claims
-        // never block a landing cell (AIPathfind.cpp:4905-4913).
-        self.check_destination_null(cell, layer, radius, center_in_cell)
-    }
-
-    pub(super) fn check_destination_null(
-        &self,
-        cell: GridPos,
-        layer: PathfindLayerEnum,
-        radius: i32,
-        center_in_cell: bool,
-    ) -> bool {
+        // Classic checkDestination(NULL) rejects every ground goal. Enhanced
+        // revalidates a live reservation, including one restored from a save.
+        // Only the actual owner can reuse it, independent of route ignores.
         let mut num_above = radius;
         if center_in_cell {
             num_above += 1;
@@ -782,8 +772,9 @@ impl PathfindingGrid {
                     }
                     _ => {}
                 }
-                // The NULL receiver never resolves an actor or ignores a goal.
-                if self.raw_occupancy_bits_with(p, layer, |_| None).goal_unit != 0 {
+                if let Some((_, goal)) = self.occupancy_unit_ids(p, layer)
+                    && goal != 0 && Some(ObjectId(goal)) != owner
+                {
                     return false;
                 }
             }
@@ -810,7 +801,7 @@ impl PathfindingGrid {
         center_in_cell: bool,
     ) -> Option<GridPos> {
         self.landing_spiral(dest, max_cells, |cell| {
-            self.check_for_landing(cell, layer, radius, center_in_cell)
+            self.check_for_landing(cell, layer, radius, center_in_cell, None)
         })
     }
 

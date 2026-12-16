@@ -296,9 +296,19 @@ fn shell_named_move_replays_after_chinook_takeoff() {
 
 #[test]
 fn shell_named_exit_orders_a_busy_airborne_chinook_to_land_before_riders_exit() {
+    check_chinook_exit_after_restore(false);
+    check_chinook_exit_after_restore(true);
+}
+
+fn check_chinook_exit_after_restore(occupied: bool) {
     use generals_sim::chinook::{ChinookAi, ChinookFlightStatus};
 
-    let (mut receiving, rider, _) = world();
+    let (mut receiving, rider, bystander) = world();
+    // The named fixture spawns a second infantryman at the transport's exact
+    // coordinates. AI loadPostProcess restores his idle ground reservation.
+    if !occupied {
+        receiving.set_fixture_object_position(bystander, Vec3::new(170., 0., 170.));
+    }
     let transport = transport(&mut receiving);
     load(&mut receiving, rider, transport);
     receiving.set_fixture_object_position(transport, Vec3::new(70.0, 100.0, 70.0));
@@ -336,8 +346,18 @@ fn shell_named_exit_orders_a_busy_airborne_chinook_to_land_before_riders_exit() 
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
 
     let dest = aircraft.chinook_ai.as_ref().unwrap().dest;
-    for world in [&mut receiving, &mut restored] {
+    for (world, must_divert) in [(&mut receiving, false), (&mut restored, occupied)] {
         world.set_fixture_object_position(transport, Vec3::new(dest[0], dest[2], dest[1]));
+        if must_divert {
+            world.tick_chinook_ai(1.0 / 30.0).unwrap();
+            let ai = world.host_object(transport).unwrap().chinook_ai.as_ref().unwrap();
+            assert_eq!(ai.flight_status, ChinookFlightStatus::Landing);
+            assert_eq!(world.host_object(rider).unwrap().ai_state(), AIState::Garrisoned);
+            assert!(ai.pad_search_applied);
+            assert_ne!(ai.dest, dest);
+            let [x, z, y] = ai.dest;
+            world.set_fixture_object_position(transport, Vec3::new(x, y, z));
+        }
         world.tick_chinook_ai(1.0 / 30.0).unwrap();
         assert_eq!(world.host_object(rider).unwrap().ai_state(), AIState::Garrisoned);
         world.tick_chinook_ai(1.0 / 30.0).unwrap();

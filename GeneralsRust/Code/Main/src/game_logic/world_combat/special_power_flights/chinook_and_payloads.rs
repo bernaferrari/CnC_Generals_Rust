@@ -124,7 +124,7 @@ impl GameLogic {
             );
             if enhanced {
                 self.pathfinding_system.adjust_landing_where(
-                    from, found, radius, &source, self.landing_clearance(object),
+                    id, from, found, radius, &source, self.landing_clearance(object),
                 )
             } else {
                 Some(self.pathfinding_system.adjust_to_landing_destination_radius(
@@ -298,59 +298,30 @@ impl GameLogic {
             let Some(ai) = obj.chinook_ai.as_mut() else {
                 continue;
             };
-            let landing_now = matches!(
-                ai.flight_status,
-                generals_sim::chinook::ChinookFlightStatus::Landing
-            );
-            let taking_off_now = matches!(
-                ai.flight_status,
-                generals_sim::chinook::ChinookFlightStatus::TakingOff
-            );
-            let precise_now = landing_now || taking_off_now;
-            let landing_dest = glam::Vec3::new(ai.dest[0], ai.dest[2], ai.dest[1]);
-            let path_fly = matches!(
-                ai.state,
-                generals_sim::chinook::ChinookAiState::MoveToAndLand
-                    | generals_sim::chinook::ChinookAiState::MoveToAndEvac
-                    | generals_sim::chinook::ChinookAiState::MoveToAndEvacAndExit
-                    | generals_sim::chinook::ChinookAiState::HeadOffMap
-            )
-            .then_some(glam::Vec3::new(ai.dest[0], ai.dest[2], ai.dest[1]));
-            let landed = matches!(
-                ai.flight_status,
-                generals_sim::chinook::ChinookFlightStatus::Landed
-            );
-            let head_off_map = matches!(
-                ai.state,
-                generals_sim::chinook::ChinookAiState::HeadOffMap
-            );
+            use generals_sim::chinook::{ChinookAiState as State, ChinookFlightStatus as Flight};
+            let [x, z, y] = ai.dest;
+            let destination = Vec3::new(x, y, z);
+            let precise_now = matches!(ai.flight_status, Flight::Landing | Flight::TakingOff);
+            let landed = ai.flight_status == Flight::Landed;
+            let head_off_map = ai.state == State::HeadOffMap;
             let entered_head_off_map = head_off_map && ai.state != previous_state;
-            let evacuating = matches!(
-                ai.state,
-                generals_sim::chinook::ChinookAiState::MoveToAndEvac
-                    | generals_sim::chinook::ChinookAiState::MoveToAndEvacAndExit
-            );
-            let preferred = if matches!(
-                ai.flight_status,
-                generals_sim::chinook::ChinookFlightStatus::Landed
-                    | generals_sim::chinook::ChinookFlightStatus::Landing
-            ) {
-                0.0
-            } else {
-                ai.preferred_height
-            };
+            let evacuating = matches!(ai.state, State::MoveToAndEvac | State::MoveToAndEvacAndExit);
+            let follows_path = evacuating || head_off_map || ai.state == State::MoveToAndLand;
             let destroyed = ai.destroyed;
-            obj.loco_preferred_height = preferred;
+            obj.loco_preferred_height = match ai.flight_status {
+                Flight::Landed | Flight::Landing => 0.,
+                _ => ai.preferred_height,
+            };
             if head_off_map {
                 // C++ ChinookHeadOffMapState::onEnter: original-position
                 // move order permits leaving the map through the locomotor.
                 obj.set_allow_invalid_position(true);
             }
-            if let Some(dest) = path_fly {
+            if follows_path {
                 if entered_head_off_map || (obj.movement.path.is_empty() && !obj.status.moving) {
-                    obj.movement.set_path_coords(vec![p, dest]);
+                    obj.movement.set_path_coords(vec![p, destination]);
                     obj.movement.path_cursor = obj.movement.path.cursor_at_ordinal(1);
-                    obj.movement.target_position = Some(dest);
+                    obj.movement.target_position = Some(destination);
                     obj.set_locomotor_goal_position_on_path();
                     obj.is_attack_path = false;
                     obj.is_exact_path = false;
@@ -394,7 +365,7 @@ impl GameLogic {
             if precise_now {
                 // C++ setLocomotorGoalPositionExplicit(m_destLoc) each update.
                 if let Some(obj) = self.objects.get_mut(&id) {
-                    obj.set_locomotor_goal_position_explicit(landing_dest);
+                    obj.set_locomotor_goal_position_explicit(destination);
                 }
             }
         }

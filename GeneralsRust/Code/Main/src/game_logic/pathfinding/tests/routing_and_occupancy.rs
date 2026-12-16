@@ -1190,6 +1190,11 @@ fn landing_checks_ground_goals_without_the_previous_routes_ignore() {
     let reserved_by = ObjectId(17);
     system.grid.mark_occupancy(requested, true, reserved_by.0, PathfindLayerEnum::Ground);
     system.set_ignore_obstacle(Some(reserved_by));
+    let available = |id| system.grid.check_for_landing(
+        requested, PathfindLayerEnum::Ground, 0, true, Some(id),
+    );
+    assert!(available(reserved_by));
+    assert!(!available(ObjectId(18)));
 
     assert_eq!(
         system.grid.adjust_to_landing_destination(requested, 400, PathfindLayerEnum::Ground),

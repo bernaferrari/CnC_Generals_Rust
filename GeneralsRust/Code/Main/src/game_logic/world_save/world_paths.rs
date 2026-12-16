@@ -10,6 +10,17 @@ enum PathRequestKind {
     Approach,
 }
 
+/// Request admission and final-hop recovery must agree. Parachutes and
+/// controlled landings already have a destination chosen by their owner.
+fn allows_final_adjustment(unit: &Object) -> bool {
+    use generals_sim::chinook::ChinookFlightStatus;
+    !unit.is_parachuting()
+        && !unit.chinook_ai.as_ref().is_some_and(|ai| {
+            ai.flight_status == ChinookFlightStatus::Landed || unit.allow_invalid_position
+        })
+        && unit.adjust_destinations()
+}
+
 impl GameLogic {
     pub(in crate::game_logic) fn route_for_points(
         &self,
@@ -1607,13 +1618,7 @@ impl GameLogic {
                 AIState::Moving | AIState::AttackMoving | AIState::Panic | AIState::Idle
             ) {
                 if let Some(unit) = self.objects.get_mut(&id) {
-                    let landed_chinook = unit.chinook_ai.as_ref().is_some_and(|ai| {
-                        ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Landed
-                    });
-                    unit.is_final_goal = !unit.is_parachuting()
-                        && !landed_chinook
-                        && !(unit.chinook_ai.is_some() && unit.allow_invalid_position)
-                        && unit.adjust_destinations();
+                    unit.is_final_goal = allows_final_adjustment(unit);
                 }
             }
             let ok = if approach_path && ignore.is_none() {
@@ -1970,13 +1975,7 @@ impl GameLogic {
             return;
         };
         let goal = unit.requested_destination;
-        let landed_chinook = unit.chinook_ai.as_ref().is_some_and(|ai| {
-            ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Landed
-        });
-        let adjusts = !unit.is_parachuting()
-            && !landed_chinook
-            && !(unit.chinook_ai.is_some() && unit.allow_invalid_position)
-            && unit.adjust_destinations();
+        let adjusts = allows_final_adjustment(unit);
         let last = unit.movement.path.last().copied();
         if adjusts {
             if let Some(last) = last {

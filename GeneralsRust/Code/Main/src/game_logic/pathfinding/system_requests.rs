@@ -147,6 +147,7 @@ impl PathfindingSystem {
     /// clearance of the aircraft already there. The seed may be on another layer.
     pub(crate) fn adjust_landing_where(
         &self,
+        owner: ObjectId,
         from: Vec3,
         dest: Vec3,
         unit_radius: f32,
@@ -170,7 +171,7 @@ impl PathfindingSystem {
             let support = self.grid.support_below(terrain, point.with_y(from.y), point.y, true);
             let layer = PathfindLayerEnum::from_u32(u32::from(support.layer));
             let point = point.with_y(support.height);
-            if self.grid.check_for_landing(cell, layer, radius, centered) && accepts(point) {
+            if self.grid.check_for_landing(cell, layer, radius, centered, Some(owner)) && accepts(point) {
                 site = Some(point);
                 return true;
             }
