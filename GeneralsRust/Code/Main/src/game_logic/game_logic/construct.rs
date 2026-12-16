@@ -152,6 +152,8 @@ impl GameLogic {
             partition_contacts_scratch: Vec::new(),
             partition_seen_scratch: Default::default(),
             movement_filtered_ids_scratch: Vec::new(),
+            #[cfg(test)]
+            observed_flight_steps: None,
             movement_mobile_ids_scratch: Vec::new(),
             combat_armed_ids_scratch: Vec::new(),
             physics_ground_cache_terrain_gen: 0,

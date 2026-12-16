@@ -1444,6 +1444,7 @@ fn owned_maintain_uses_receiving_frame_before_the_single_altitude_phase() {
         frame,
         0.0,
         &mut Default::default(),
+        &mut Default::default(),
     ));
     let after_appearance = logic.objects.get(&id).expect("receiving unit");
     assert_eq!(after_appearance.donut_timer, frame.wrapping_add(75));

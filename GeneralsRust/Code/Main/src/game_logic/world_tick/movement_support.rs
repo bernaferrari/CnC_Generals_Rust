@@ -659,7 +659,7 @@ impl GameLogic {
                                         .surface_at(obj.get_position(), obj.ground_height);
                                         let _ = obj;
                                         if !self.maintain_owned_locomotor_appearance_with_effects(
-                                            id, dt, pose_frame, surface_y, effects,
+                                            id, dt, pose_frame, surface_y, &mut travel_pass, effects,
                                         ) {
                                             break 'unit;
                                         }
@@ -688,7 +688,7 @@ impl GameLogic {
                                     .surface_at(obj.get_position(), obj.ground_height);
                                     let _ = obj;
                                     if !self.maintain_owned_locomotor_appearance_with_effects(
-                                        id, dt, pose_frame, surface_y, effects,
+                                        id, dt, pose_frame, surface_y, &mut travel_pass, effects,
                                     ) {
                                         break 'unit;
                                     }
@@ -837,7 +837,7 @@ impl GameLogic {
                         .surface_at(obj.get_position(), obj.ground_height);
                         let _ = obj;
                         if !self.maintain_owned_locomotor_appearance_with_effects(
-                            id, dt, pose_frame, surface_y, effects,
+                            id, dt, pose_frame, surface_y, &mut travel_pass, effects,
                         ) {
                             break 'unit;
                         }

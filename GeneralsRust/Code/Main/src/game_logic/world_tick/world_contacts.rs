@@ -30,7 +30,6 @@ impl Body {
     fn of(o: &Object, frame: u32) -> Option<Self> {
         if o.status.destroyed
             || !collidable(o, frame)
-            || o.allow_invalid_position
             || o.is_kind_of(KindOf::Projectile)
             || o.is_physics_held()
         {
@@ -40,7 +39,8 @@ impl Body {
             // Landing gear, parked aircraft and carried loads stay with their owners.
             return super::contact_policy::free_flight(o).then_some(Self::Flying);
         }
-        if o.pathfind_layer != PathfindLayerEnum::Ground as u8
+        if o.allow_invalid_position
+            || o.pathfind_layer != PathfindLayerEnum::Ground as u8
             || (o.get_position().y - o.ground_height).abs() > 0.05
         {
             return None;
@@ -232,7 +232,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let p = change.start;
-        let correction = change.push.clamp_length_max(change.limit);
+        let mut correction = change.push.clamp_length_max(change.limit);
         if correction.length_squared() < 0.0001 {
             return;
         }
@@ -246,6 +246,16 @@ impl GameLogic {
             || o.get_position() != p
         {
             return;
+        }
+        // A pilot who already flew this tick may redirect the step or
+        // yield distance. A second forward push would add free speed.
+        // Stationary overlaps still need passive separation.
+        if matches!(body, Body::Flying) && o.horizontal_stepped_frame == Some(self.frame) {
+            let leg = o.movement.velocity.with_y(0.) / 30.;
+            if leg.length_squared() > 0.0001 {
+                let redirected = (leg + correction.with_y(0.)).clamp_length_max(leg.length());
+                correction = (redirected - leg).with_y(correction.y);
+            }
         }
         let grid = &self.pathfinding_system.grid;
         let mut to = self.sweep_travel(o, p + correction, Vec3::ZERO).end;

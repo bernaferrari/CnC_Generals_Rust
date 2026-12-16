@@ -246,8 +246,61 @@ impl GameLogic {
         collidable(o, self.frame)
             && !o.is_kind_of(KindOf::Projectile)
             && !o.is_physics_held()
-            && (!o.allow_invalid_position || self.flight_owner(o).is_some())
+            // Off-grid navigation (e.g. ChinookAIUpdate.cpp:141) does
+            // not make a flying cabin intangible. Explicit collision
+            // exemptions and controlled pads still have their own rules.
+            && (!o.allow_invalid_position
+                || super::contact_policy::free_flight(o)
+                || self.flight_owner(o).is_some())
             && !self.authored_paradrop_owns_motion(o.id, o)
+    }
+
+    fn flight_displacement(&self, peer: &Object) -> Vec3 {
+        // Marching owns horizontal velocity in units/sec. Free physics
+        // integrates per tick. Use its own vertical prediction in both.
+        let mut motion = peer.motion_destination(self.frame) - peer.get_position();
+        if peer.horizontal_stepped_frame.is_some() && !peer.is_braking {
+            motion = (peer.movement.velocity / 30.).with_y(motion.y);
+        }
+        motion
+    }
+
+    // A free first step does not imply room to get over another body.
+    // Check the vertical column and the exit above the conflicting craft.
+    // Only a boxed-in pilot needs this scan. Fast lateral arrivals can start
+    // outside the local partition query during a slow climb.
+    fn climb_is_clear(
+        &self,
+        o: &Object,
+        rise: Vec3,
+        exit: Vec3,
+        ticks: f32,
+        pass_ticks: f32,
+    ) -> bool {
+        let hull = Hull::of(o);
+        let mut high = hull;
+        high.center += rise;
+        self.objects.registered().all(|(_, peer)| {
+            let aircraft = peer.is_kind_of(KindOf::Aircraft);
+            if !(aircraft || peer.is_kind_of(KindOf::Structure)) || !solid_pair(o, peer, self.frame)
+            {
+                return true;
+            }
+            let mut body = Hull::of(peer);
+            // Reserve space occupied now as well as predicted intersections.
+            if hull.hit(body, rise).is_some() || high.hit(body, exit).is_some() {
+                return false;
+            }
+            if !aircraft {
+                return true;
+            }
+            let motion = self.flight_displacement(peer);
+            if !motion.is_finite() || hull.hit(body, rise - motion * ticks).is_some() {
+                return false;
+            }
+            body.center += motion * ticks;
+            high.hit(body, exit - motion * pass_ticks).is_none()
+        })
     }
 
     // Predict one encounter at a time. A formation flying together has
@@ -272,7 +325,7 @@ impl GameLogic {
         let hull = Hull::of(o);
         // Bound the partition query even for large scripted strides.
         let horizon = (100. / speed).clamp(1., 15.);
-        let reach = Vec3::splat(speed * horizon * 2. + hull.span(right));
+        let reach = Vec3::splat(speed * horizon * 2. + hull.half.x.hypot(hull.half.z));
         let mut first = None;
         self.partition_manager
             .visit_sweep_candidates(from - reach, from + reach, |id| {
@@ -290,12 +343,7 @@ impl GameLogic {
                 if offset.dot(forward) <= 0. {
                     return;
                 }
-                // Marching owns horizontal velocity in units/sec. Free physics
-                // integrates per tick. Use its own vertical prediction in both.
-                let mut motion = peer.motion_destination(self.frame) - peer.get_position();
-                if peer.horizontal_stepped_frame.is_some() && !peer.is_braking {
-                    motion = (peer.movement.velocity / 30.).with_y(motion.y);
-                }
+                let motion = self.flight_displacement(peer);
                 let relative = (delta - motion) * horizon;
                 if !relative.is_finite() || offset.dot(relative) <= 0. {
                     return;
@@ -329,13 +377,32 @@ impl GameLogic {
         // Only one pilot climbs in a pinch. Never descend toward terrain
         // or feed a persistent upward impulse into the altitude controller.
         if o.id.0 > id && delta.y >= 0. {
-            let lift = (speed * 0.35).min(hull.half.y * 0.25);
-            let step = self.sweep_travel(o, from + Vec3::Y * lift, velocity);
-            if !step.blocked {
-                return Some(step);
+            let mut lift = (speed * 0.35).min(hull.half.y * 0.25);
+            if o.speed_limit_z > 0. {
+                lift = lift.min(o.speed_limit_z);
+            }
+            let height = other.center.y + other.half.y - (hull.center.y - hull.half.y) + 0.1;
+            let distance = (other.center - hull.center).dot(forward)
+                + hull.span(forward)
+                + other.span(forward);
+            if lift > 0.
+                && height > 0.
+                && self.climb_is_clear(
+                    o,
+                    Vec3::Y * height,
+                    forward * distance,
+                    height / lift,
+                    distance / speed,
+                )
+            {
+                return Some(self.sweep_travel(o, from + Vec3::Y * lift.min(height), velocity));
             }
         }
-        None
+        // Keep enough room to react next frame while the other pilot clears.
+        // Leave the vertical controller alone and retain the ordinary sweep.
+        let yield_scale = (time * horizon * 0.25).min(0.75);
+        let end = from + (delta * yield_scale).with_y(delta.y);
+        Some(self.sweep_travel(o, end, (velocity * yield_scale).with_y(velocity.y)))
     }
 
     // The same short downward probe supplies support to physics and the
@@ -492,6 +559,13 @@ impl GameLogic {
         {
             to = stop;
             velocity = along.with_y(velocity.y);
+        }
+        #[cfg(test)]
+        if let Some(steps) = &mut self.observed_flight_steps
+            && o.is_kind_of(KindOf::Aircraft)
+            && (to - o.get_position()).with_y(0.).length_squared() > 0.0001
+        {
+            steps.entry(id).or_default().push(velocity.x.hypot(velocity.z));
         }
         let step = pass.advance(self, o, to, velocity);
         if step.blocked || to != requested || step.velocity != o.movement.velocity {
@@ -715,6 +789,43 @@ mod tests {
         add_air_traffic(&mut w, actor(4, KindOf::Structure, p - Vec3::Z * 6.2));
         let step = w.divert_flight(&jet, p + v, v).unwrap();
         assert!(step.end.y > p.y && step.end.z == p.z && step.end.x == p.x);
+    }
+
+    #[test]
+    fn boxed_flight_yields_to_occupied_or_incoming_overhead_traffic() {
+        for (offset, motion, should_climb) in [
+            (Vec3::Y * 15., Vec3::ZERO, false),
+            (Vec3::new(10., 15., 0.), Vec3::ZERO, false),
+            (Vec3::new(0., 15., 24.), -Vec3::Z * 2., false),
+            (Vec3::new(0., 15., 24.), Vec3::Z * 2., true),
+            (Vec3::Y * 24., Vec3::ZERO, true),
+        ] {
+            let mut w = GameLogic::new();
+            w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+            let p = Vec3::new(100., 50., 100.);
+            let v = Vec3::X * 2.;
+            let jet = actor(2, KindOf::Aircraft, p);
+            add_air_traffic(&mut w, actor(1, KindOf::Aircraft, p + v * 5.));
+            for (id, side) in [(3, -1.), (4, 1.)] {
+                add_air_traffic(
+                    &mut w,
+                    actor(id, KindOf::Structure, p + Vec3::Z * side * 6.2),
+                );
+            }
+            let mut overhead = actor(5, KindOf::Aircraft, p + offset);
+            overhead.movement.velocity = motion;
+            add_air_traffic(&mut w, overhead);
+            let step = TravelPass::default().advance(&w, &jet, p + v, v);
+            assert_eq!(
+                step.end.y > p.y,
+                should_climb,
+                "{offset:?} {motion:?} {step:?}"
+            );
+            if !should_climb {
+                assert_eq!(step.end.y, p.y);
+                assert!(step.end.x < p.x + v.x && step.velocity.x < v.x);
+            }
+        }
     }
 
     #[test]

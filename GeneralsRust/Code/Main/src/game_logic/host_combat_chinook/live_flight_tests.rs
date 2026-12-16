@@ -574,3 +574,37 @@ fn chinook_contact_keeps_rider_attached_and_level_flight_clear() {
         assert!(p.distance(q) >= 13.98, "overlapping authored cabins {p:?} {q:?}");
     });
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn live_host_chinooks_pass_and_resume_opposing_routes() {
+    isolated("live_host_chinooks_pass_and_resume_opposing_routes", || {
+        let (mut logic, a, _) = authored_match();
+        let start = logic.host_object(a).unwrap().get_position();
+        let end = start + Vec3::X * 160.;
+        let b = logic.create_object("Hq46k12CombatChinook", Team::USA, end).unwrap();
+        let (peer, partition) = logic.host_object_and_partition_mut(b).unwrap();
+        peer.set_orientation_with_partition_owner(std::f32::consts::PI, partition);
+        logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        for (id, goal) in [(a, end), (b, start)] {
+            logic.move_object_with_pathfinding_for_test(id, goal.with_y(0.), None);
+        }
+        let mut closest = f32::MAX;
+        let mut lateral = 0.0_f32;
+        let mut trace = Vec::new();
+        for tick in 0..260 {
+            logic.update_with_dt(1. / 30.);
+            let [pa, pb] = [a, b].map(|id| logic.host_object(id).unwrap().get_position());
+            closest = closest.min(pa.distance(pb));
+            lateral = lateral.max((pa.z - pb.z).abs());
+            if tick % 20 == 0 {
+                trace.push((tick, pa, pb));
+            }
+            if pa.distance(end) < 8. && pb.distance(start) < 8. {
+                assert!(lateral >= 14. && closest >= 14., "lateral={lateral} closest={closest} {trace:?}");
+                return;
+            }
+        }
+        panic!("aircraft failed to clear one another: {trace:?}");
+    });
+}

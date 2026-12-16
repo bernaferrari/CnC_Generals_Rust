@@ -52,7 +52,7 @@ def main():
     run("generals_main", "gpui-menu,network", [
         "projectile_callback_owner_tests::", "contact_geometry::", "motion_sweep::", "world_contacts::", "world_tick::movement::tests::",
         "flight_terrain::tests::", "grid_flight::tests::", "group_destination_owner::",
-        "partition_find_position::tests::", "live_host_chinooks_unstack_landing_dest",
+        "partition_find_position::tests::", "live_host_chinooks_unstack_landing_dest", "live_host_chinooks_pass_and_resume_opposing_routes",
         "world_save::bridge_owner_tests::", "partition_grid_owner_tests::", "physics_death_phase_tests::",
         "authored_helicopter_keeps_blade_and_contact_callbacks_on_the_same_tick_after_restore",
         "authored_slow_death_flight_continues_through_save_and_first_landing",

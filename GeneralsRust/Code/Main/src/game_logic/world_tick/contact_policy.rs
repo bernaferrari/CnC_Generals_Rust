@@ -41,6 +41,9 @@ pub(super) fn free_flight(o: &Object) -> bool {
         && !o.is_disabled()
         && !o.is_parachuting()
         && !o.is_kind_of(KindOf::Immobile)
+        && o.chinook_ai
+            .as_ref()
+            .is_none_or(|ai| ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Flying)
         && !o.jet_ai.takeoff_in_progress
         && !o.jet_ai.landing_in_progress
         && !o.precise_z_pos

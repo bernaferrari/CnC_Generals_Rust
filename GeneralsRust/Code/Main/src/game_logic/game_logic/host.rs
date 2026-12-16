@@ -181,6 +181,9 @@ pub struct GameLogic {
     pub(super) partition_contacts_scratch: Vec<super::partition_manager::PartitionContact>,
     pub(super) partition_seen_scratch: game_engine::common::fast_hash::FxHashSet<(u32, u32)>,
     pub(super) movement_filtered_ids_scratch: Vec<ObjectId>,
+    /// Optional per-tick flight observations for retail integration tests.
+    #[cfg(test)]
+    pub(crate) observed_flight_steps: Option<HashMap<ObjectId, Vec<f32>>>,
     pub(super) movement_mobile_ids_scratch: Vec<ObjectId>,
     pub(super) combat_armed_ids_scratch: Vec<ObjectId>,
     pub(super) physics_ground_cache_terrain_gen: u64,

@@ -1017,7 +1017,9 @@ fn retail_shell_beach_motion() {
     let mut flight_samples = 0;
     let mut shell_peak = 0.0_f32;
     let mut shell_approached_goal = false;
+    world.observed_flight_steps = Some(HashMap::new());
     for tick in 0..1800 {
+        world.observed_flight_steps.as_mut().unwrap().clear();
         world.with_own_services_mut(GameLogic::update);
         for (id, obj) in world.host_objects().registered() {
             let name = obj.get_template().name.as_str();
@@ -1048,7 +1050,13 @@ fn retail_shell_beach_motion() {
                     assert!(pos.y > ground + 5.0, "patrol touched terrain at {tick}");
                     let delta = pos - last;
                     let horizontal = delta.x.hypot(delta.z);
-                    let speed = obj.movement.velocity.x.hypot(obj.movement.velocity.z);
+                    // Drag and contact may change velocity after XZ integration.
+                    // Check the speed used to move and count actual flight legs.
+                    let steps = world.observed_flight_steps.as_ref().unwrap().get(id)
+                        .map(Vec::as_slice).unwrap_or_default();
+                    assert!(steps.len() <= 1, "multiple flight steps at {tick}: {steps:?}");
+                    let speed = steps.first().copied().unwrap_or_else(||
+                        obj.movement.velocity.x.hypot(obj.movement.velocity.z));
                     assert!(horizontal <= speed / 30.0 + 0.25,
                         "jet advanced twice at {tick}: {horizontal}, speed {speed}");
                     flight_samples += 1;

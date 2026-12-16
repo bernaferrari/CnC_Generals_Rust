@@ -128,12 +128,13 @@ impl GameLogic {
         object.finish_owned_thrust_step(step, frame);
         true
     }
-    pub(in crate::game_logic) fn maintain_owned_locomotor_appearance_with_effects(
+    pub(in super::super) fn maintain_owned_locomotor_appearance_with_effects(
         &mut self,
         id: ObjectId,
         dt: f32,
         frame: u32,
         surface_y: f32,
+        travel_pass: &mut super::super::motion_sweep::TravelPass,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         let Some(object) = self.objects.get_mut(&id) else {
@@ -163,6 +164,9 @@ impl GameLogic {
             // phase must still know we already integrated XZ this frame.
             object.horizontal_stepped_frame = Some(frame);
             let _ = object;
+            // Circling is still a flight leg. Share the same swept segments
+            // as ordered movement before publishing the new pose.
+            let position = self.sweep_locomotor_step(id, position, false, travel_pass);
             if !self.set_owned_object_position_with_effects(id, position, frame, effects) {
                 return false;
             }

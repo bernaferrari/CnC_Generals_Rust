@@ -258,6 +258,7 @@ impl GameLogic {
         id: ObjectId,
         goal: &MarchGoal,
         outcome: &mut MarchOutcome,
+        travel_pass: &mut super::super::motion_sweep::TravelPass,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let MarchGoal {
@@ -289,7 +290,7 @@ impl GameLogic {
         .surface_at(obj.get_position(), obj.ground_height);
         let _ = obj;
         if !self.maintain_owned_locomotor_appearance_with_effects(
-            id, dt, pose_frame, surface_y, effects,
+            id, dt, pose_frame, surface_y, travel_pass, effects,
         ) {
             return Ok(false);
         }
@@ -341,7 +342,7 @@ impl GameLogic {
                 has_next_path_node: obj.movement.has_next_path_node(),
             },
         ) {
-            return Ok(self.arrive_at_goal(id, goal, Arrival::Coincident, outcome, effects));
+            return Ok(self.arrive_at_goal(id, goal, Arrival::Coincident, outcome, travel_pass, effects));
         }
         Ok(true)
     }
@@ -1007,7 +1008,7 @@ impl GameLogic {
         let direction = (flat_target - current_pos).normalize_or_zero();
 
         if !(direction.length() > 0.) {
-            return self.maintain_coincident_goal(id, &goal, outcome, effects);
+            return self.maintain_coincident_goal(id, &goal, outcome, travel_pass, effects);
         }
         // C++ locoUpdate_moveTowardsPosition clears this first
         // (Locomotor.cpp:932). Maintain-hover is the zero-delta arm.
@@ -1077,7 +1078,7 @@ impl GameLogic {
             let reached_target = goal.reached(obj, current_pos);
 
             if reached_target {
-                self.arrive_at_goal(id, &goal, Arrival::Thrust, outcome, effects);
+                self.arrive_at_goal(id, &goal, Arrival::Thrust, outcome, travel_pass, effects);
             }
             return Ok(false);
         }
@@ -1097,6 +1098,6 @@ impl GameLogic {
         if !self.advance_chassis(id, &goal, current_pos, was_braking, travel_pass, effects) {
             return Ok(false);
         }
-        Ok(!reached || self.arrive_at_goal(id, &goal, Arrival::Travel, outcome, effects))
+        Ok(!reached || self.arrive_at_goal(id, &goal, Arrival::Travel, outcome, travel_pass, effects))
     }
 }

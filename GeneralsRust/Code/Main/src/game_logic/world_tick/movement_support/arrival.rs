@@ -16,6 +16,7 @@ impl GameLogic {
         goal: &MarchGoal,
         arrival: Arrival,
         outcome: &mut MarchOutcome,
+        travel_pass: &mut super::super::motion_sweep::TravelPass,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         let Some(obj) = self.objects.get_mut(&id) else {
@@ -162,6 +163,7 @@ impl GameLogic {
             goal.dt,
             goal.pose_frame,
             surface_y,
+            travel_pass,
             effects,
         ) && self.objects.contains_key(&id)
     }
