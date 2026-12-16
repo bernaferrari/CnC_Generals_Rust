@@ -88,8 +88,21 @@ impl ParticleRenderFrame {
     /// Offset the disposable render sample, never the emitter or simulation.
     /// Legacy particles are Z-up, while visible disturbance sources are Y-up.
     pub fn apply_airflow(&mut self, air: &SurfaceAirflow, clear: impl Fn(glam::Vec3, glam::Vec3) -> bool) {
+        if !air.is_still() {
+            self.apply_environment(air, clear, |_| None);
+        }
+    }
+
+    /// Sample heat at the advected footprint so wind can carry a plume
+    /// away from its source. The caller owns exposure to the ground.
+    pub fn apply_environment(
+        &mut self,
+        air: &SurfaceAirflow,
+        clear: impl Fn(Vec3, Vec3) -> bool,
+        thermal: impl Fn(Vec3) -> Option<generals_sim::environment::EnvSample>,
+    ) {
         use glam::Vec2;
-        if self.uniforms.source_z_up == 0 || air.is_still() {
+        if self.uniforms.source_z_up == 0 {
             return;
         }
         for batch in &mut self.batches {
@@ -123,17 +136,30 @@ impl ParticleRenderFrame {
                     clear(origin.extend(z), p.extend(z)).then_some(z)
                 });
                 v.position = [end.x, end.y, height];
-                if flow.downwash > 0. && matches!(batch.field, FieldShader::Plume { .. }) {
-                    let mix = flow.downwash * (age * 3.).min(1.);
+                if !matches!(batch.field, FieldShader::Plume { .. }) {
+                    continue;
+                }
+                // One vertical displacement. Rising hot air opposes local
+                // downwash before the deck/solid sweep, never after it.
+                let warm = thermal(end.extend(height));
+                let rise = warm.as_ref().map_or(0., |s| {
+                    let glow = s.glow();
+                    for (channel, light) in v.color[..3].iter_mut().zip(glow) {
+                        *channel += (1. - *channel).max(0.) * 0.22 * light;
+                    }
+                    (s.buoyancy() * 0.42 * age.min(1.)).min(v.size[1].abs() * 0.55)
+                });
+                let mix = flow.downwash * (age * 3.).min(1.);
+                let drop = v.size[1].min(38.) * 0.30 * mix;
+                let start = end.extend(height);
+                let target = start + Vec3::Z * (rise - drop);
+                if target != start && clear(start, target) {
+                    v.position[2] = target.z;
+                }
+                if mix > 0. {
                     // Spread along the receiving surface even when a bank
                     // arrests the descent. Thin the puff as its area grows.
                     let scale = [1. + 0.64 * mix, 1. - 0.20 * mix];
-                    let drop = v.size[1].min(38.) * 0.30 * mix;
-                    let start = end.extend(height);
-                    let target = start - Vec3::Z * drop;
-                    if clear(start, target) {
-                        v.position[2] = target.z;
-                    }
                     v.size[0] *= scale[0];
                     v.size[1] *= scale[1];
                     v.alpha /= scale[0] * scale[1] * (1. + 0.45 * mix);

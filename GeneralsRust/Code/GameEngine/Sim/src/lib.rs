@@ -83,6 +83,7 @@ pub mod resource_gathering;
 pub mod supply_drop_zone;
 pub mod step;
 pub mod structure_topple;
+pub mod surface_motion;
 pub mod target_acquisition;
 pub mod world_rules;
 pub mod team;

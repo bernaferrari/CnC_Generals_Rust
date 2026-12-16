@@ -7,13 +7,14 @@
 //! sand, a scorched patch keeps a dark mark, a rotor over the surf wets the
 //! shore it later dries. The simulation never reads this owner.
 use super::{PresentationFrame, RenderableObject};
+#[cfg(test)]
 use crate::game_logic::KindOf;
 use generals_sim::environment::EnvironmentField;
 use generals_sim::material::Material;
 use glam::Vec2;
 
 /// Seconds of simulated time observed per logic frame.
-const FRAME_SECONDS: f32 = 1. / 30.;
+const FRAME_SECONDS: f32 = generals_sim::time::LOGIC_FRAME_TIMESTEP;
 /// Ambient breeze scale: the script breeze is a lean in -1..1.
 const BREEZE_SPEED: f32 = 12.;
 
@@ -85,7 +86,7 @@ impl WorldEnvironment {
         let frames = match self.last_frame {
             // A paused or repeated frame changes nothing.
             Some(last) if now == last => return,
-            Some(last) => (now - last).min(30),
+            Some(last) => (now - last).min(generals_sim::time::LOGIC_HZ),
             None => 1,
         };
         self.last_frame = Some(now);
@@ -160,6 +161,7 @@ impl WorldEnvironment {
         self.seen_scorch = Some(marks.last().copied());
     }
 
+    #[cfg(feature = "game_client")]
     fn feed_object(
         &mut self,
         frame: &PresentationFrame,
@@ -177,45 +179,8 @@ impl WorldEnvironment {
         } else if bit(smoldering_model_bit()) {
             self.field.heat(ground, radius, 0.35 * dt);
         }
-        let speed = Vec2::new(o.velocity.x, o.velocity.z).length();
-        let height = o.position.y - o.ground_height;
-        if height < -0.5 && o.kind_of.contains(&KindOf::Structure) {
-            // A collapsing building sinks into its own rubble: the whole
-            // footprint churns, and the dust it throws dries the ground.
-            self.field.disturb(ground, radius * 1.3, 2.5 * dt);
-            return;
-        }
-        if o.kind_of.contains(&KindOf::Aircraft) {
-            if height <= 2. || !hovering(frame, o) {
-                return;
-            }
-            let rotor = generals_sim::airflow::rotor_radius(o.selection_radius);
-            let strength = generals_sim::airflow::rotor_clearance(height, rotor);
-            if strength <= 0. {
-                return;
-            }
-            // Impact textures describe the bed even under water. Sample
-            // the live water column before lifting any spray from it.
-            let spray = over_water(o.position) && exposed(o.position, ground);
-            self.field
-                .rotor_wash(ground, rotor, strength * dt, spray, |p| {
-                    exposed(o.position, p)
-                });
-            return;
-        }
-        if o.airborne_target || height > 2. || !speed.is_finite() || speed <= 1. {
-            return;
-        }
-        let pace = (speed / 40.).min(1.);
-        let footprint = if o.kind_of.contains(&KindOf::Infantry) {
-            3.
-        } else {
-            radius
-        };
-        self.field.disturb(ground, footprint, 3. * pace * dt);
-        if o.over_water || o.cell_is_underwater {
-            // Hulls and waders carry water onto the banks they cross.
-            self.field.wet(ground, footprint * 1.5, (0.4 + pace) * dt);
+        if let Some(interaction) = frame.interaction(o) {
+            interaction.deposit(&mut self.field, dt, over_water, exposed);
         }
     }
 
@@ -241,19 +206,6 @@ impl WorldEnvironment {
 #[cfg(feature = "game_client")]
 fn blast_energy(radius: f32) -> f32 {
     (radius / 20.).clamp(0.3, 1.5)
-}
-
-#[cfg(feature = "game_client")]
-fn hovering(frame: &PresentationFrame, o: &RenderableObject) -> bool {
-    frame.physics_visual_facts(o.id).is_some_and(|f| {
-        f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
-            && !f.object_disabled_held
-    })
-}
-
-#[cfg(not(feature = "game_client"))]
-fn hovering(_: &PresentationFrame, _: &RenderableObject) -> bool {
-    false
 }
 
 #[cfg(all(test, feature = "game_client"))]
@@ -287,7 +239,7 @@ mod tests {
             let mut env = WorldEnvironment::default();
             env.observe(&frame, &world, |_| Material::Sand);
             for o in &frame.objects {
-                if !hovering(&frame, o) || !world.is_underwater_at(o.position) {
+                if !matches!(frame.interaction(o), Some(generals_sim::surface_motion::Interaction::Wash(..))) || !world.is_underwater_at(o.position) {
                     continue;
                 }
                 let point = Vec2::new(o.position.x, o.position.z);

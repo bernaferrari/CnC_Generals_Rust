@@ -49,7 +49,7 @@ def main():
             for archive in archives:
                 if not os.getenv(variable) or not (Path(os.environ[variable]) / "Data" / archive).is_file():
                     parser.error(f"Set {variable} to the directory containing Data/{archive}")
-    run("generals-sim", "", ["airflow::tests::", "environment::tests::", "material::tests::", "world_rules::tests::"])
+    run("generals-sim", "", ["airflow::tests::", "surface_motion::tests::", "environment::tests::", "material::tests::", "world_rules::tests::"])
     run("generals_main", "gpui-menu,network", [
         "render_limit::tests::", "fire_and_flammability::", "world_combat::fire_spread::tests::",
         "projectile_callback_owner_tests::", "contact_geometry::", "motion_sweep::", "world_contacts::", "world_tick::movement::tests::",
@@ -98,7 +98,7 @@ def main():
             "tree_material_gpu_tests", "water_tracks_gpu_tests", "surface_response_refreshes",
             "ground_memory_gpu_tests", "terrain_fog_uniform_tests::",
             "terrain_tracks::tests::", "projected_unit_shadow_tests::",
-            "beach_grit_returns_to_terrain", "particle_system::integration::tests::",
+            "hot_ground_lifts_and_lights_smoke", "beach_grit_returns_to_terrain", "particle_system::integration::tests::",
             "streak_system_emits_polyline_segments_in_creation_order",
             "terrain_fog_uniform_tests::", "terrain_blend_pixel_tests::", "road_surface::",
         ], include_ignored=True)

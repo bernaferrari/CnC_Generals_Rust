@@ -36,10 +36,11 @@ impl NativeParticleFrame {
     pub(crate) fn apply_airflow(
         &mut self, air: &game_client::terrain::terrain_visual::SurfaceAirflow,
         clear: impl Fn(Vec3, Vec3) -> bool,
+        thermal: impl Fn(Vec3) -> Option<generals_sim::environment::EnvSample>,
         sample: impl Fn(Vec3) -> Option<(f32, game_client::effects::particle_renderer::RotorSurface)>,
     ) {
         for frame in std::iter::once(&mut self.scene).chain(self.mirror.iter_mut()) {
-            frame.apply_airflow(air, &clear);
+            frame.apply_environment(air, &clear, &thermal);
         }
         self.scene.lift_surface_particles(self.mirror.as_mut(), air, clear, sample);
     }

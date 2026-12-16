@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(feature = "game_client")]
+use generals_sim::surface_motion::{Interaction, Phase};
 
 /// Read-only script/physics input to the receiving terrain renderer.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -267,7 +269,7 @@ impl PresentationFrame {
     /// Fog and stealth apply before recording history. Camera visibility
     /// applies only when projecting the local field for a draw.
     pub(crate) fn surface_sources(&self) -> impl Iterator<Item = (ObjectId, [f32; 4])> + '_ {
-        self.moving_sources().map(|(o, source)| (o.id, source))
+        self.moving_sources(Phase::Live)
     }
 
     pub(crate) fn visible_shelters(&self) -> impl Iterator<Item = ObjectId> + '_ {
@@ -276,70 +278,70 @@ impl PresentationFrame {
             .map(|o| o.id)
     }
 
+    /// Translate legacy classification once. Receivers need no unit names,
+    /// locomotor rules or knowledge of visibility and containment flags.
+    pub(super) fn interaction(&self, o: &RenderableObject) -> Option<Interaction> {
+        use game_client::physics_visual::PhysicsVisualAppearance as Appearance;
+        use generals_sim::surface_motion::{Coupling, Motion};
+        if o.destroyed || !surface_visible(o) {
+            return None;
+        }
+        let has = |kind| o.kind_of.contains(&kind);
+        let coupling = if has(KindOf::Aircraft) {
+            let facts = self.physics_visual_facts(o.id)?;
+            if facts.object_disabled_held {
+                return None;
+            }
+            match facts.appearance {
+                Appearance::Hover => Coupling::Rotor,
+                Appearance::Wings => Coupling::Wing,
+                _ => return None,
+            }
+        } else if has(KindOf::Structure) {
+            Coupling::Collapsing
+        } else if o.airborne_target {
+            return None;
+        } else if has(KindOf::Vehicle) || has(KindOf::Boat) {
+            Coupling::Hull
+        } else if has(KindOf::Infantry) {
+            Coupling::Foot
+        } else {
+            return None;
+        };
+        Motion {
+            position: o.position,
+            velocity: o.velocity,
+            radius: o.selection_radius,
+            clearance: o.position.y - o.ground_height,
+            in_water: o.cell_is_underwater || o.over_water,
+        }.resolve(coupling)
+    }
+
     pub(crate) fn wing_wakes(&self) -> impl Iterator<Item = generals_sim::airflow::WingWake> + '_ {
         self.objects.iter().filter_map(|o| {
-            if o.destroyed || !o.kind_of.contains(&KindOf::Aircraft)
-                || o.position.y <= o.ground_height + 2. || !surface_visible(o)
-            {
-                return None;
+            if !o.kind_of.contains(&KindOf::Aircraft) { return None; }
+            match self.interaction(o)? {
+                Interaction::Wake(wing) => Some(wing),
+                _ => None,
             }
-            let facts = self.physics_visual_facts(o.id)?;
-            if facts.object_disabled_held
-                || facts.appearance != game_client::physics_visual::PhysicsVisualAppearance::Wings
-            {
-                return None;
-            }
-            generals_sim::airflow::WingWake::new(o.position, o.velocity, o.selection_radius)
         })
     }
 
-    fn moving_sources(&self) -> impl Iterator<Item = (&RenderableObject, [f32; 4])> {
-        self.objects.iter().filter_map(|o| {
-            if o.destroyed || !surface_visible(o) {
-                return None;
-            }
-            let p = o.position;
-            let radius = if o.kind_of.contains(&KindOf::Aircraft)
-                && p.y > o.ground_height + 2.
-                && self.physics_visual_facts(o.id).is_some_and(|f| {
-                    f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
-                        && !f.object_disabled_held
-                }) {
-                generals_sim::airflow::rotor_radius(o.selection_radius)
-            } else if !o.airborne_target
-                && (o.kind_of.contains(&KindOf::Vehicle) || o.kind_of.contains(&KindOf::Boat))
-            {
-                // Horizontal speed is in world units per second. Ignore vertical
-                // suspension travel and ease in from rest over one hull length.
-                let speed = o.velocity.x.hypot(o.velocity.z);
-                if !speed.is_finite() || speed <= 2. {
-                    return None;
-                }
-                let beam = o.selection_radius.clamp(12., 36.);
-                -beam * ((speed - 2.) / beam).min(1.).sqrt()
-            } else {
-                return None;
+    fn moving_sources(&self, phase: Phase) -> impl Iterator<Item = (ObjectId, [f32; 4])> + '_ {
+        use generals_sim::surface_motion::Pressure;
+        self.objects.iter().filter_map(move |o| {
+            // Only the legacy terrain shader uses signed radii.
+            let (patch, sign) = match self.interaction(o)?.pressure(phase)? {
+                Pressure::Rotor(disc) => (disc, 1.),
+                Pressure::Hull(hull) => (hull, -1.),
             };
-            Some((o, [p.x, p.y, p.z, radius]))
+            let p = patch.center;
+            Some((o.id, [p.x, p.y, p.z, sign * patch.radius]))
         })
     }
 
-    // Keep live displacement centered. Shed residual pressure at the trailing
-    // edge of the moving footprint, using travel rather than facing. The signed
-    // radius already eases down at low speed, so the offset does too.
     fn wake_sources(&self) -> impl Iterator<Item = (ObjectId, [f32; 4])> + '_ {
-        self.moving_sources().filter_map(|(o, mut source)| {
-            if source[3] < 0. {
-                if !o.cell_is_underwater {
-                    return None;
-                }
-                let travel = glam::Vec2::new(o.velocity.x, o.velocity.z).normalize_or_zero();
-                let offset = travel * (0.75 * source[3]);
-                source[0] += offset.x;
-                source[2] += offset.y;
-            }
-            Some((o.id, source))
-        })
+        self.moving_sources(Phase::Residual)
     }
 
     pub(crate) fn observe_surface_motion(

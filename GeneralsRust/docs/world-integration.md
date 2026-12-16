@@ -2,6 +2,8 @@
 
 Use this review sheet with Beads **cnc-y3f4**, which owns scheduling, work status and evidence. A checked box means a concrete scenario passed. Open boxes include partial implementations that still need review. The 9/10 target is a player experience goal, not a percentage derived from test counts.
 
+See [How units interact with the environment](world-interactions.md) for ownership, contact rules and extension examples.
+
 ## How to review
 
 Start with contacts and movement, then environmental response and destruction. Prioritize land over water. Keep Classic rendering, lightweight compatibility and 30 Hz simulation throughout. Compare each new result with the same scene, camera and time in the baseline. Record the map, build, settings, test filter and any limitation in Beads.

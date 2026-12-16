@@ -2809,7 +2809,16 @@ impl CnCGameEngine {
                                 })
                         };
                         let air = map.surface_airflow(wind).with_wings(scene.wing_wakes());
-                        frame.apply_airflow(&air, clear, |pos| {
+                        let thermal = |pos: glam::Vec3| {
+                            use glam::Vec3Swizzles;
+                            self.world_environment.ground().thermal_at(pos.xzy(), || {
+                                let floor = terrain.get_ground_height(pos.x, pos.y, None);
+                                let submerged = terrain.regions().water_height_at_location(pos.x, pos.y)
+                                    .is_some_and(|water| water > floor);
+                                (!submerged && clear(pos.with_z(floor), pos)).then_some(floor)
+                            })
+                        };
+                        frame.apply_airflow(&air, clear, thermal, |pos| {
                             if wall(pos.x, pos.y) { return None; }
                             contact(pos).rotor_pickup(|| surface(pos))
                         });

@@ -105,6 +105,14 @@ impl EnvSample {
         (props.dust_yield * wet * loosened).clamp(0., 1.)
     }
 
+    /// Attenuate a ground sample once, after resolving support and shelter.
+    pub fn above_ground(mut self, clearance: f32) -> Self {
+        let fade = 1. / (1. + clearance.max(0.) / 40.);
+        self.heat *= fade;
+        self.disturbance *= fade;
+        self
+    }
+
     /// Upward smoke velocity contributed by the warm ground (units/second).
     pub fn buoyancy(&self) -> f32 {
         18. * self.heat.min(1.5)
@@ -465,14 +473,23 @@ impl EnvironmentField {
         }
     }
 
+    /// Ground heat cannot reach across decks, through roofs or out of water.
+    /// Ask the owning world for an exposed floor only when this cell is hot.
+    pub fn thermal_at(&self, point: Vec3, exposed_floor: impl FnOnce() -> Option<f32>) -> Option<EnvSample> {
+        if !point.is_finite() {
+            return None;
+        }
+        let ground = self.sample(Vec2::new(point.x, point.z));
+        if ground.heat <= 0. || ground.material == Material::Water {
+            return None;
+        }
+        let floor = exposed_floor()?;
+        (floor.is_finite() && floor <= point.y).then(|| ground.above_ground(point.y - floor))
+    }
+
     /// Sample at a 3-D point; height above the ground attenuates ground heat.
     pub fn sample_air(&self, point: Vec3, ground: f32) -> EnvSample {
-        let mut s = self.sample(Vec2::new(point.x, point.z));
-        let above = (point.y - ground).max(0.);
-        let fade = 1. / (1. + above / 40.);
-        s.heat *= fade;
-        s.disturbance *= fade;
-        s
+        self.sample(Vec2::new(point.x, point.z)).above_ground(point.y - ground)
     }
 
     /// RGBA8 texels for the given rectangle, row-major:
@@ -571,6 +588,20 @@ mod tests {
         let later = f.sample(p);
         assert!(later.wetness < 0.05, "{later:?}");
         assert!((later.dust_yield() - dry).abs() < 0.05);
+    }
+
+    #[test]
+    fn thermal_query_obeys_exposure_and_decays_with_height() {
+        let mut field = beach();
+        let p = Vec3::new(104., 2., 104.);
+        assert!(field.thermal_at(p, || unreachable!()).is_none());
+        field.heat(Vec2::splat(104.), 24., 1.);
+        assert!(field.thermal_at(p, || None).is_none());
+        assert!(field.thermal_at(p, || Some(3.)).is_none());
+        let low = field.thermal_at(p, || Some(2.)).unwrap();
+        let high = field.thermal_at(p + Vec3::Y * 40., || Some(2.)).unwrap();
+        assert!(low.buoyancy() > 0.);
+        assert_eq!(high.buoyancy(), low.buoyancy() * 0.5);
     }
 
     #[test]

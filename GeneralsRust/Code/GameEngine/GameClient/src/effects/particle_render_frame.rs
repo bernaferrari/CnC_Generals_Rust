@@ -1335,6 +1335,31 @@ mod owned_info_tests {
     }
 
     #[test]
+    fn hot_ground_lifts_and_lights_smoke_in_still_air_without_crossing_a_deck() {
+        use crate::terrain::terrain_visual::SurfaceAirflow;
+        let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
+        let sample = |heat, ceiling| {
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&smoke], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+                false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            let v = &mut frame.batches[0].vertices[0];
+            v.position = [0., 5., 6.];
+            v.color = [0.2; 4];
+            v.size = [38.; 2];
+            v.uv_rect[2] = 0.8;
+            frame.apply_environment(&SurfaceAirflow::default(), |_, to| to.z < ceiling,
+                |_| Some(generals_sim::environment::EnvSample { heat, ..Default::default() }));
+            let v = &frame.batches[0].vertices[0];
+            (v.position[2], v.color)
+        };
+        assert_eq!(sample(0., 30.), (6., [0.2; 4]));
+        let (height, color) = sample(1., 30.);
+        assert!(height > 6. && color[0] > color[1] && color[1] > color[2]);
+        assert_eq!(sample(1., 7.).0, 6.);
+    }
+
+    #[test]
     fn wind_checks_intervening_banks_and_carries_rising_smoke_over_them() {
         let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
         let mut air = crate::terrain::terrain_visual::SurfaceAirflow::default();
