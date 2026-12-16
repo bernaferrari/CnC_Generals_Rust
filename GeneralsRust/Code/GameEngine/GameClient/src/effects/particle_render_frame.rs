@@ -703,7 +703,9 @@ impl ParticleRenderFrame {
                     Some(Impact::Burst { structure })
                 } else if grit && system.template().field_shader == FieldShader::Auto {
                     let origin = system.position();
-                    Some(Impact::Grains(origin))
+                    let burst_age = system.particles().front().filter(|_| heated)
+                        .map(|p| p.lifetime.saturating_sub(p.lifetime_left));
+                    Some(Impact::Grains { origin, burst_age })
                 } else if matches!(field, FieldShader::Plume { .. }) {
                     impact::ImpactDust::observe(system).map(Impact::Dust)
                 } else { None },
@@ -1009,7 +1011,7 @@ mod owned_info_tests {
         let mut frame = ParticleRenderFrame::prepare_owned(
             &[&grit, &fire], &ParticleUniforms::default(), false, &mut |_, _| panic!("RNG"),
         );
-        assert_eq!(frame.batches[0].impact, Some(Impact::Grains(Vec3::ZERO)));
+        assert_eq!(frame.batches[0].impact, Some(Impact::Grains { origin: Vec3::ZERO, burst_age: Some(25) }));
         let mut beach = frame.clone();
         frame.apply_impact_surfaces(|_, _| ImpactSurface::from_tile("GrassMediumType37a"));
         beach.apply_impact_surfaces(|_, _| ImpactSurface::from_tile("BeachSand"));
@@ -1040,6 +1042,40 @@ mod owned_info_tests {
         assert_eq!(patch.rotation, clump.rotation);
         assert_eq!(clump.position, [3., 5., 7.]);
         assert_eq!(large.particles()[0].size, 0.01);
+    }
+
+    #[test]
+    fn loose_sediment_follows_live_grains_and_respects_surface_and_preferences() {
+        use crate::terrain::scorch_mesh::ImpactSurface::{Sand, Stone};
+        let draw = |age: u32, surface, water, classic, gentle, count| {
+            let mut grit = impact_sprite("MortarDebris", "EXDrtExp01.tga", ParticleShaderType::Alpha, false);
+            grit.particles_mut()[0].lifetime_left = 100 - age;
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &vec![&grit; count], &ParticleUniforms::default(), false, &mut |_, _| panic!("RNG"),
+            );
+            frame.apply_sprite_preferences(classic, gentle);
+            frame.apply_impact_contacts(|_| (surface, water));
+            let resolved = frame.batches.clone();
+            frame.apply_impact_contacts(|_| panic!("already resolved"));
+            assert_eq!(frame.batches, resolved);
+            assert_eq!(frame.source_particle_count, count);
+            frame.batches
+        };
+        let sand = draw(4, Sand, None, false, false, 1);
+        assert_eq!(sand.len(), 2);
+        assert!(sand[1].soil_cloud());
+        let puff = sand[1].vertices[0];
+        assert!(puff.position[0] > 0. && puff.position[0] < 3.);
+        assert!(puff.position[1] > 0. && puff.position[1] < 5.);
+        let late = draw(25, Sand, None, false, false, 1)[1].vertices[0];
+        assert!(late.color[3] == 0. && late.alpha < puff.alpha);
+        let salvo = draw(4, Sand, None, false, false, 5)[5].vertices[0];
+        assert!(salvo.size[0] > puff.size[0] && salvo.alpha < puff.alpha);
+        assert_eq!(draw(30, Sand, None, false, false, 1).len(), 1);
+        assert_eq!(draw(4, Sand, Some(5.), false, false, 1).len(), 1);
+        assert_eq!(draw(4, Stone, None, false, false, 1).len(), 1);
+        assert_eq!(draw(4, Sand, None, true, false, 1).len(), 1);
+        assert_eq!(draw(4, Sand, None, false, true, 1).len(), 1);
     }
 
     #[test]
@@ -1534,8 +1570,11 @@ impl ParticleRenderFrame {
                 if let Some(Impact::Dust(dust)) = &mut batch.impact {
                     dust.explosive = false;
                 }
+                if let Some(Impact::Grains { burst_age, .. }) = &mut batch.impact {
+                    *burst_age = None;
+                }
                 for vertex in &mut batch.vertices {
-                    if matches!(batch.impact, Some(Impact::Grains(_))) {
+                    if matches!(batch.impact, Some(Impact::Grains { .. })) {
                         vertex.color[3] = 1.;
                     } else if matches!(batch.field, FieldShader::Burst { .. } | FieldShader::Fireball) {
                         // Gentle effects attenuate the flash without prolonging it.
@@ -1563,8 +1602,12 @@ impl ParticleRenderFrame {
         sample: impl Fn(Vec3) -> (crate::terrain::scorch_mesh::ImpactSurface, Option<f32>),
     ) {
         let field = impact::Overlap::collect(&self.batches);
-        for batch in &mut self.batches {
-            batch.resolve_impact(field.neighbors(batch), &sample);
+        for i in 0..self.batches.len() {
+            let batch = &mut self.batches[i];
+            if let Some(cloud) = batch.resolve_impact(field.neighbors(batch), &sample) {
+                self.particles_rendered += cloud.vertices.len();
+                self.batches.push(cloud);
+            }
         }
     }
 

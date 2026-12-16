@@ -13,12 +13,12 @@ fn fs_soil(input: VertexOutput) -> @location(0) vec4f {
     let fold = wisp_noise(flow * 2.18 - rise * 0.37);
     let grit = wisp_noise(vec2f(flow.x - flow.y, flow.x + flow.y) * 3.45);
     let warped = p + 0.165 * roll;
-    let r = length(warped) - 0.14 * fold - 0.047 * grit;
+    let r = length(warped) - 0.21 * fold - 0.079 * grit;
     let thickness = saturate(1.0 - 5.6 * r * r);
     let edge = 1.0 - smoothstep(0.32, 0.495, length(p));
-    let density = edge * thickness * thickness * max(0., 0.88 + 0.88 * fold + 0.42 * grit);
+    let density = edge * thickness * thickness * max(0., 0.86 + 1.36 * fold + 0.81 * grit);
     let shadow = wisp_noise(flow * 2.18 + 0.57 * input.sky_dir - rise * 0.37);
-    let daylight = 0.98 - 0.39 * thickness + 0.40 * (fold - shadow) + 0.16 * grit;
+    let daylight = 0.98 - 0.39 * thickness + 0.62 * (fold - shadow) + 0.26 * grit;
     // The same cloud that occludes the ground scatters its flash. Keep
     // dense folds luminous near a source without bleaching unlit sediment.
     let energy = incident(input.scatter_pos);
@@ -27,7 +27,10 @@ fn fs_soil(input: VertexOutput) -> @location(0) vec4f {
     let soil = pigment + (1.0 - saturate(pigment)) * saturate(energy * path);
     // Thin edges cool first. Flame breaks up along the very same folds
     // that remain visible once only suspended sediment is left.
-    let core = heat * thickness * max(0., 1.15 + 0.8 * fold + 0.4 * grit);
+    // Dense curls occlude the flash. Thin gaps and the rim of each
+    // fold stay hot while the moving mass darkens against the light.
+    let cavity = saturate(0.46 + 1.35 * (shadow - fold) + 0.54 * grit);
+    let core = heat * thickness * (0.19 + 1.68 * cavity * cavity);
     let fire = mix(vec3f(1.7, 0.47, 0.08), vec3f(2.7, 2.25, 1.44), smoothstep(0.15, 0.82, core));
     let opacity = smoke_coverage(input.alpha * density * contact(input, input.position.z));
     return vec4f(mix(soil, fire, smoothstep(0., 0.34, core)), opacity);

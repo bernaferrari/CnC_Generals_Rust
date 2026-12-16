@@ -6,7 +6,7 @@ use crate::terrain::scorch_mesh::ImpactSurface;
 pub(super) enum Impact {
     Burst { structure: bool },
     Composed { scale: f32, lift: f32 },
-    Grains(Vec3),
+    Grains { origin: Vec3, burst_age: Option<u32> },
     Dust(ImpactDust),
     Solid,
     Suspended,
@@ -34,7 +34,8 @@ impl PreparedParticleBatch {
         &mut self,
         neighbors: f32,
         sample: &impl Fn(Vec3) -> (ImpactSurface, Option<f32>),
-    ) {
+    ) -> Option<Self> {
+        let mut spray = None;
         // Share optical coverage across coincident sources. The envelope
         // grows toward a limit even when the entire scene converges here.
         let scale = 1. + 0.48 * neighbors / (2. + neighbors);
@@ -52,9 +53,13 @@ impl PreparedParticleBatch {
                 }
                 Some(Impact::Composed { scale, lift })
             }
-            Some(Impact::Grains(pos)) => {
-                let (surface, water) = sample(pos);
-                Soil::at(surface).grains(&mut self.vertices, water);
+            Some(Impact::Grains { origin, burst_age }) => {
+                let (surface, water) = sample(origin);
+                let soil = Soil::at(surface);
+                if let Some(age) = burst_age.filter(|_| water.is_none()) {
+                    spray = soil.entrained_dust(&self.vertices, origin, age, scale, coverage);
+                }
+                soil.grains(&mut self.vertices, water);
                 Some(Impact::Solid)
             }
             Some(Impact::Dust(dust)) => {
@@ -63,6 +68,7 @@ impl PreparedParticleBatch {
             }
             ready => ready,
         };
+        spray
     }
 }
 
@@ -79,6 +85,7 @@ impl Overlap {
                 let v = batch.vertices.first()?;
                 (Vec3::from(v.position), v.uv_rect[2] * 2.)
             }
+            Impact::Grains { origin, burst_age: Some(age) } => (origin, age as f32 / 24.),
             Impact::Dust(dust) if dust.explosive => (dust.origin, dust.ticks as f32 / 16.),
             _ => return None,
         };
@@ -152,6 +159,59 @@ impl Soil {
             pickup,
             spread,
         }
+    }
+
+    // A sheet of fine sediment travels with the first clumps. Sample partway
+    // along their actual paths so a low trajectory fans out and a high one
+    // raises a column. No extra simulation, random draws or saved emitters.
+    fn entrained_dust(
+        &self,
+        grains: &[ParticleVertex],
+        origin: Vec3,
+        age: u32,
+        scale: f32,
+        coverage: f32,
+    ) -> Option<PreparedParticleBatch> {
+        if age >= 30 || self.pickup == 0. {
+            return None;
+        }
+        let t = age as f32;
+        let swell = 1. - (-0.32 * t).exp();
+        let heat = (1. - t / 13.).max(0.).powi(2);
+        let grains = &grains[..grains.len().min(12)];
+        let density = self.pickup * coverage * (1. - t / 30.).powi(2)
+            * 16. / (grains.len().max(1) as f32).sqrt();
+        let mut vertices = Vec::with_capacity(grains.len());
+        for g in grains {
+            if g.contact_plane[2] > 0. {
+                continue;
+            }
+            let [seed, fine, ..] = g.uv_rect;
+            let offset = Vec3::from(g.position) - origin;
+            let mut center = origin + offset * (0.28 + 0.68 * seed);
+            let width = (10. + swell * (10. + 19. * fine)) * self.spread * scale;
+            center.z += width * (0.13 + 0.12 * seed);
+            let tint = Vec3::from(self.tint) * (0.48 + 0.51 * seed);
+            vertices.push(ParticleVertex {
+                position: center.to_array(),
+                size: [width, width * (0.78 + 0.68 * seed)],
+                uv_rect: [seed, fine, t / 30., 1.],
+                color: tint.extend(heat * (0.6 + 0.8 * fine)).to_array(),
+                alpha: density,
+                rotation: g.rotation,
+                ..Default::default()
+            });
+        }
+        (!vertices.is_empty()).then(|| PreparedParticleBatch {
+            impact: Some(Impact::Suspended),
+            heat: None,
+            emits_heat: false,
+            shader_type: ParticleShaderType::Alpha,
+            field: FieldShader::Plume { motion: 1., density: 1. },
+            verify_artwork: false,
+            texture_name: String::new(),
+            vertices,
+        })
     }
 
     pub(super) fn grains(&self, vertices: &mut [ParticleVertex], water: Option<f32>) {
