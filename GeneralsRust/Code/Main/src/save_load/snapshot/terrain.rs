@@ -22,6 +22,8 @@ pub enum TerrainHeightSnapshot {
     Coarse(Vec<f32>),
     /// Appended so existing raw and coarse saves keep their original tags.
     RawWithSurface(TerrainHeightMapSnapshot, Vec<u8>),
+    /// Fixed wire order follows the original twelve material discriminants.
+    RawWithMoisture(TerrainHeightMapSnapshot, Vec<u8>, [f32; 12]),
 }
 
 impl TerrainSnapshot {
@@ -39,7 +41,13 @@ impl TerrainSnapshot {
         }
         match &self.heights {
             TerrainHeightSnapshot::Empty => Ok(()),
-            TerrainHeightSnapshot::RawWithSurface(raw, cells) => {
+            TerrainHeightSnapshot::RawWithMoisture(_, _, values)
+                if generals_sim::environment::SurfaceMoisture::restore(*values).is_none() =>
+            {
+                Err(SaveLoadError::Corrupted("invalid terrain moisture".into()))
+            }
+            TerrainHeightSnapshot::RawWithSurface(raw, cells)
+            | TerrainHeightSnapshot::RawWithMoisture(raw, cells, _) => {
                 raw.validate().map_err(SaveLoadError::Corrupted)?;
                 if cells.len() != raw.samples.len()
                     || cells.iter().any(|&c| c as usize >= generals_sim::material::Material::ALL.len())

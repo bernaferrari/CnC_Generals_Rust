@@ -170,8 +170,13 @@ impl Material {
 
     /// Authored drive acceleration assumes firm paving. Normalize the
     /// geometric mean contact friction against the same tyre on paving.
-    pub fn drive_grip(self) -> f32 {
+    pub fn drive_grip(self, wetness: f32) -> f32 {
         (self.props().friction / Self::Concrete.props().friction).sqrt().min(1.)
+            * self.wet_grip_factor(wetness)
+    }
+
+    fn wet_grip_factor(self, wetness: f32) -> f32 {
+        1. - 0.35 * wetness.clamp(0., 1.) * (1. - self.props().porosity)
     }
 
     /// Soft surfaces deform, hold tracks and throw a dense plume.
@@ -276,7 +281,7 @@ impl PhysicalProfile {
     /// Effective traction between this body and a ground material.
     pub fn traction_on(&self, ground: Material, wetness: f32) -> f32 {
         let g = ground.props().friction;
-        let wet = 1. - 0.35 * wetness.clamp(0., 1.) * (1. - ground.props().porosity);
+        let wet = ground.wet_grip_factor(wetness);
         (g * self.props().friction).sqrt() * wet
     }
 

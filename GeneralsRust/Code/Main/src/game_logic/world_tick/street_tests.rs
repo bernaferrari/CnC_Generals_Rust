@@ -364,19 +364,30 @@ fn world_stress_synthetic_surface_braking() {
     super::heli_motion_tests::isolated_at(module_path!(), "world_stress_synthetic_surface_braking", || {
         use generals_sim::material::Material;
         for appearance in ["FOUR_WHEELS", "TREADS", "MOTORCYCLE"] {
-            let dry = brake_run(appearance, Material::Concrete);
-            let snow = brake_run(appearance, Material::Snow);
+            let dry = brake_run(appearance, Material::Concrete, false);
+            let snow = brake_run(appearance, Material::Snow, false);
+            let wet = brake_run(appearance, Material::Concrete, true);
+            assert!(wet > dry, "{appearance} braking distance wet={wet} dry={dry}");
             assert!(snow > dry, "{appearance} braking distance snow={snow} paving={dry}");
         }
     });
 }
 
-fn brake_run(appearance: &str, material: generals_sim::material::Material) -> f32 {
+fn brake_run(appearance: &str, material: generals_sim::material::Material, after_rain: bool) -> f32 {
     use crate::game_logic::ground_surface::GroundSurface;
     let mut world = street(Street::Open, appearance);
     world.world_services.terrain().write().unwrap().height_map_mut()
         .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
     world.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    if after_rain {
+        world.set_weather_visible(false);
+        world.set_weather_state("rain", 1., 0., 0.);
+        for _ in 0..600 {
+            world.update_with_dt(1. / 30.);
+        }
+        world.set_weather_state("normal", 0., 0., 0.);
+        assert!(world.ground_surface.as_ref().unwrap().moisture.get(material) > 0.6);
+    }
     // Even-width vehicles plan on grid intersections, not cell centres.
     let start = Vec3::new(60., 0., 210.);
     let goal = Vec3::new(270., 0., 210.);
@@ -396,6 +407,8 @@ fn brake_run(appearance: &str, material: generals_sim::material::Material) -> f3
         last = p;
         if let Some(loaded) = &mut replay {
             loaded.update_with_dt(1. / 30.);
+            assert_eq!(loaded.ground_surface.as_ref().unwrap().moisture,
+                       world.ground_surface.as_ref().unwrap().moisture);
             let peer = loaded.host_object(id).unwrap();
             assert!(peer.get_position().distance(p) < 0.01, "{appearance} {material:?} tick {tick} {:?} vs {p:?}", peer.get_position());
             assert!(peer.movement.velocity.distance(driver.movement.velocity) < 0.01,

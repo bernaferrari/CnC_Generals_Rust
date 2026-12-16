@@ -76,6 +76,20 @@ impl RuntimeWeatherState {
             .any(|word| word.eq_ignore_ascii_case(b"snow"))
     }
 
+    /// Visibility controls the renderer only. Snow and dust storms do not wet roads.
+    pub fn rain_intensity(&self) -> f32 {
+        if self.intensity > 0. && self.intensity.is_finite()
+            && self.current_weather.split(|c: char| !c.is_ascii_alphabetic()).any(|word| {
+                ["rain", "rainy", "rainstorm", "drizzle", "downpour", "thunderstorm"]
+                    .iter().any(|kind| word.eq_ignore_ascii_case(kind))
+            })
+        {
+            self.intensity.min(1.)
+        } else {
+            0.
+        }
+    }
+
     /// Scripted/authored weather write with host normalization: the name is
     /// trimmed and falls back to `"normal"` when empty, intensity is clamped
     /// to `[0, 1]`, and both timers floor at zero. Visibility is not part of
@@ -127,6 +141,18 @@ impl RuntimeWeatherState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rain_is_independent_of_visibility_and_snow() {
+        let mut state = RuntimeWeatherState::default();
+        state.visible = false;
+        for name in ["normal", "Snowy", "Terrain", "Sandstorm"] {
+            state.set_weather(name, 0.6, 0., 0.);
+            assert_eq!(state.rain_intensity(), 0.);
+        }
+        state.set_weather("heavy_RAIN", 0.6, 0., 0.);
+        assert_eq!(state.rain_intensity(), 0.6);
+    }
 
     #[test]
     fn default_is_normal_zeroed_and_visible() {

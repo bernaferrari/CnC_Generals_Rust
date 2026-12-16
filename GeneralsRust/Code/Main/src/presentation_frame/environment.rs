@@ -80,7 +80,12 @@ impl WorldEnvironment {
         let dt = frames as f32 * FRAME_SECONDS;
         self.field
             .set_weather(env.terrain_motion.wind() * BREEZE_SPEED, 0.);
-        self.field.advance(dt);
+        // Rain has already advanced on the world clock, including unseen ticks.
+        let moisture = world.ground_surface.as_ref()
+            .filter(|_| world.motion_rules.enhanced())
+            .map(|surface| surface.moisture)
+            .unwrap_or_default();
+        self.field.advance_on_ground(dt, &moisture);
         let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
         let exposed = |from, p: Vec2| {
             let mut to = glam::Vec3::new(p.x, 0., p.y);
@@ -241,6 +246,28 @@ mod tests {
             }
         }
         panic!("no visible rotor wetted the seabed through the surface query");
+    }
+
+    #[test]
+    fn fresh_view_inherits_rain_before_any_vehicle_passes() {
+        use super::super::*;
+        use crate::game_logic::ground_surface::GroundSurface;
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        let mut map = GroundSurface::new(16, 0, vec![Material::Sand as u8; 256].into());
+        for _ in 0..300 {
+            map.moisture.advance_tick(1.);
+        }
+        let wetness = map.moisture.get(Material::Sand);
+        world.ground_surface = Some(map);
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+        frame.world_env.world_min = [0.; 3];
+        frame.world_env.world_max = [128.; 3];
+        let mut env = WorldEnvironment::default();
+        env.observe(&frame, &world, |_| Material::Sand);
+        let sample = env.ground().sample(Vec2::splat(40.));
+        assert!(wetness > 0.);
+        assert_eq!(sample.wetness, wetness);
     }
 
     #[test]

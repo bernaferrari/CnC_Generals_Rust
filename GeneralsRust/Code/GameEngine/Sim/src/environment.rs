@@ -31,6 +31,47 @@ const SCORCH_HALF_LIFE: f32 = 240.;
 /// Seconds for a fully porous, unheated surface to dry from saturated.
 const DRY_SECONDS: f32 = 90.;
 
+/// Uniform rainfall needs one accumulator per material, independent of camera coverage.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SurfaceMoisture([f32; Material::ALL.len()]);
+
+impl SurfaceMoisture {
+    pub fn advance_tick(&mut self, intensity: f32) {
+        if intensity == 0. && self.is_dry() {
+            return;
+        }
+        let dt = crate::time::LOGIC_FRAME_TIMESTEP;
+        for m in Material::ALL {
+            if m != Material::Water {
+                let w = &mut self.0[m as usize];
+                *w = next_wetness(*w, m, 0., intensity, dt);
+            }
+        }
+    }
+
+    pub fn get(&self, m: Material) -> f32 {
+        self.0[m as usize]
+    }
+
+    pub fn is_dry(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn values(&self) -> [f32; Material::ALL.len()] {
+        self.0
+    }
+
+    pub fn restore(values: [f32; Material::ALL.len()]) -> Option<Self> {
+        (values[Material::Water as usize] == 0.
+            && values.iter().all(|v| (0.0..=1.0).contains(v))).then_some(Self(values))
+    }
+}
+
+fn next_wetness(wet: f32, m: Material, heat: f32, rain: f32, dt: f32) -> f32 {
+    let dry = dt / DRY_SECONDS * (1.15 - m.props().porosity) * (1. + 4. * heat.min(1.));
+    (wet - dry + rain * dt / 20.).clamp(0., 1.)
+}
+
 /// One ground cell. All channels are 0..1 except `heat`, which may briefly
 /// exceed 1 at the core of a blast.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -201,13 +242,17 @@ impl EnvironmentField {
 
     /// Advance cooling, drying, settling and fading by `dt` seconds.
     pub fn advance(&mut self, dt: f32) {
+        self.advance_on_ground(dt, &SurfaceMoisture::default());
+    }
+
+    /// A fresh view immediately inherits rain history. Local splashes may be wetter.
+    pub fn advance_on_ground(&mut self, dt: f32, background: &SurfaceMoisture) {
         if !(dt > 0.) || self.cells.is_empty() {
             return;
         }
         let heat_k = 0.5f32.powf(dt / HEAT_HALF_LIFE);
         let settle_k = 0.5f32.powf(dt / DISTURBANCE_HALF_LIFE);
         let scorch_k = 0.5f32.powf(dt / SCORCH_HALF_LIFE);
-        let rain = self.rain * dt / 20.;
         let mut changed = false;
         for (cell, material) in self.cells.iter_mut().zip(&self.materials) {
             let before = *cell;
@@ -218,11 +263,10 @@ impl EnvironmentField {
                 cell.disturbance *= settle_k;
                 cell.scorch = 0.;
             } else {
-                let props = material.props();
                 // Wet ground cools faster; hot ground dries faster.
                 cell.heat *= heat_k.powf(1. + 2. * cell.wetness);
-                let dry = dt / DRY_SECONDS * (1.15 - props.porosity) * (1. + 4. * cell.heat.min(1.));
-                cell.wetness = (cell.wetness - dry + rain).clamp(0., 1.);
+                cell.wetness = next_wetness(cell.wetness, *material, cell.heat, self.rain, dt)
+                    .max(background.get(*material));
                 // Damp soil settles quickly; dry sand keeps drifting.
                 cell.disturbance *= settle_k.powf(1. + cell.wetness);
                 cell.scorch *= scorch_k;
@@ -472,6 +516,28 @@ mod tests {
         let dry = field.sample(center - side);
         assert_eq!(dry.wetness, 0.);
         assert!(dry.disturbance > 0.);
+    }
+
+    #[test]
+    fn uniform_rain_matches_local_water_balance_and_drains() {
+        let mut moisture = SurfaceMoisture::default();
+        let mut field = beach();
+        field.set_weather(Vec2::ZERO, 1.);
+        let p = Vec2::splat(128.);
+        let dry = field.sample(p).dust_yield();
+        for _ in 0..600 {
+            moisture.advance_tick(1.);
+            field.advance(crate::time::LOGIC_FRAME_TIMESTEP);
+        }
+        let mut fresh = beach();
+        fresh.advance_on_ground(crate::time::LOGIC_FRAME_TIMESTEP, &moisture);
+        assert_eq!(fresh.sample(p).wetness, field.sample(p).wetness);
+        assert!(fresh.sample(p).dust_yield() < dry);
+        assert!(moisture.get(Material::Sand) > moisture.get(Material::Concrete));
+        for _ in 0..20000 {
+            moisture.advance_tick(0.);
+        }
+        assert!(moisture.is_dry());
     }
 
     #[test]

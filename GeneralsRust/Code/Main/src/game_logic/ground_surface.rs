@@ -1,4 +1,4 @@
-//! Immutable support under ground traffic. WorldHeightMap base tiles use
+//! Map materials and their weather response under ground traffic. WorldHeightMap base tiles use
 //! authored XY (host XZ). The two low bits select a quarter of a texture.
 //! Decode once on admission, including painted roads, never from the camera.
 use super::script_loader::BlendTileData;
@@ -14,6 +14,7 @@ pub(crate) struct GroundSurface {
     border: i32,
     cells: Arc<[u8]>,
     pub(crate) checksum: u32,
+    pub(crate) moisture: generals_sim::environment::SurfaceMoisture,
 }
 
 impl GroundSurface {
@@ -68,11 +69,42 @@ impl GroundSurface {
             border,
             cells,
             checksum: crc.get(),
+            moisture: Default::default(),
         }
     }
 
     pub(crate) fn cells(&self) -> &[u8] {
         &self.cells
+    }
+
+    /// Approximate the supported patch by a square no wider than one tile.
+    /// Weight by area, so crossing an edge or corner never switches the entire
+    /// load at once. Outside the admitted map, extend the centre material.
+    fn contact_grip(&self, x: f32, z: f32, radius: f32) -> f32 {
+        let Some(center) = self.at(x, z) else { return 1. };
+        let grip = |m: Material| m.drive_grip(self.moisture.get(m));
+        let base = grip(center);
+        let r = radius.min(MAP_XY_FACTOR * 0.5);
+        if r <= f32::EPSILON {
+            return base;
+        }
+        let overlap = |p: f32| {
+            let offset = p - (p / MAP_XY_FACTOR).floor() * MAP_XY_FACTOR;
+            let (step, distance) = if offset < MAP_XY_FACTOR * 0.5 {
+                (-MAP_XY_FACTOR, offset)
+            } else {
+                (MAP_XY_FACTOR, MAP_XY_FACTOR - offset)
+            };
+            (p + step, ((r - distance) / (2. * r)).clamp(0., 0.5))
+        };
+        let (nx, wx) = overlap(x);
+        let (nz, wz) = overlap(z);
+        let sample = |u, v| self.at(u, v).map_or(base, grip);
+        let row = |first, v| {
+            if wx == 0. { first } else { first + (sample(nx, v) - first) * wx }
+        };
+        let here = row(base, z);
+        if wz == 0. { here } else { here + (row(sample(x, nz), nz) - here) * wz }
     }
 
     pub(crate) fn at(&self, x: f32, z: f32) -> Option<Material> {
@@ -108,8 +140,8 @@ impl super::Object {
             && matches!(self.loco_appearance, Motorcycle | WheelsFour | Treads)
         {
             let p = self.get_position();
-            if (p.y - ground_y).abs() < 0.05 && let Some(material) = map.at(p.x, p.z) {
-                return material.drive_grip();
+            if (p.y - ground_y).abs() < 0.05 {
+                return map.contact_grip(p.x, p.z, self.geometry_info().bounding_circle_radius());
             }
         }
         1.
@@ -192,6 +224,62 @@ mod tests {
     }
 
     #[test]
+    fn ground_surface_blends_by_supported_area_on_edges_and_corners() {
+        let road = Material::Concrete as u8;
+        let sand = Material::Sand as u8;
+        let mut map = GroundSurface::new(2, 0, vec![road, sand, sand, sand].into());
+        for rain in [0., 1.] {
+            for _ in 0..300 {
+                map.moisture.advance_tick(rain);
+            }
+            let paving = map.contact_grip(5., 5., 4.);
+            let loose = map.contact_grip(15., 5., 4.);
+            assert!(paving > loose);
+            for i in 0..=32 {
+                let t = i as f32 / 32.;
+                let x = 6. + 8. * t;
+                let expected = paving + (loose - paving) * t;
+                assert!((map.contact_grip(x, 5., 4.) - expected).abs() < 1e-6);
+                assert!((map.contact_grip(5., x, 4.) - expected).abs() < 1e-6);
+            }
+            let corner = map.contact_grip(10., 10., 4.);
+            assert!((corner - (paving + loose * 3.) / 4.).abs() < 1e-6);
+            assert_eq!(map.contact_grip(0., 0., 4.), paving);
+        }
+    }
+
+    #[test]
+    fn ground_surface_rain_uses_only_world_ticks() {
+        let mut world = GameLogic::new();
+        world.ground_surface = Some(fixture());
+        world.motion_rules = MotionRules::Classic;
+        let classic = world.logic_crc();
+        world.set_weather_state("rain", 1., 0., 0.);
+        assert_eq!(classic, world.logic_crc());
+        world.update_with_dt(1. / 30.);
+        assert!(world.ground_surface.as_ref().unwrap().moisture.is_dry());
+        world.motion_rules = MotionRules::Enhanced;
+        let rain = world.logic_crc();
+        world.set_weather_visible(false);
+        assert_eq!(rain, world.logic_crc());
+        world.set_weather_state("normal", 0., 0., 0.);
+        assert_ne!(rain, world.logic_crc());
+        world.set_weather_state("rain", 1., 0., 0.);
+        let mut peer = GameLogic::new();
+        peer.motion_rules = MotionRules::Enhanced;
+        peer.ground_surface = Some(fixture());
+        peer.set_weather_state("rain", 1., 0., 0.);
+        for _ in 0..60 {
+            world.update_with_dt(1. / 30.);
+            peer.update_with_dt(1. / 60.);
+            peer.update_with_dt(1. / 60.);
+        }
+        let wet = world.ground_surface.as_ref().unwrap().moisture;
+        assert!(!wet.is_dry());
+        assert_eq!(wet, peer.ground_surface.as_ref().unwrap().moisture);
+    }
+
+    #[test]
     fn ground_surface_survives_fresh_restore_and_rejects_malformed_cells() {
         let mut source = GameLogic::new();
         source.motion_rules = MotionRules::Enhanced;
@@ -228,6 +316,13 @@ mod tests {
                 .restore_from_snapshot(&snapshot, &mut receiver)
                 .is_err()
         );
+        source.ground_surface.as_mut().unwrap().moisture.advance_tick(1.);
+        let mut wet = builder.create_world_snapshot(&source).unwrap();
+        let TerrainHeightSnapshot::RawWithMoisture(_, _, values) = &mut wet.terrain.heights else {
+            panic!("wet ground lost its moisture")
+        };
+        values[0] = f32::NAN;
+        assert!(builder.restore_from_snapshot(&wet, &mut receiver).is_err());
         source.motion_rules = MotionRules::Classic;
         let classic = builder.create_world_snapshot(&source).unwrap();
         assert!(matches!(
