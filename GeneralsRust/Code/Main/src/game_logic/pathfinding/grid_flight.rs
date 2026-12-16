@@ -50,6 +50,30 @@ pub(crate) struct Support {
     pub(crate) layer: u8,
     pub(crate) height: f32,
     normal: Vec3,
+    ceiling: Option<f32>,
+}
+
+impl Support {
+    /// Fold solid faces in visitation order. Equal heights retain the first
+    /// face, as in the original layer query. An overhead face bounds the
+    /// current space even when it cannot support this body.
+    fn consider(&mut self, y: f32, layer: u8, height: f32, normal: Vec3) {
+        if !height.is_finite() {
+            return;
+        }
+        if height > y {
+            self.ceiling = Some(self.ceiling.map_or(height, |old| old.min(height)));
+        } else if y - height < (y - self.height).abs() {
+            self.layer = layer;
+            self.height = height;
+            self.normal = normal;
+        }
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(crate) fn exposed_water(&self, water: Option<f32>) -> Option<f32> {
+        water.filter(|&h| h.is_finite() && h > self.height && self.ceiling.is_none_or(|top| h < top))
+    }
 }
 
 impl PathfindingGrid {
@@ -143,24 +167,17 @@ impl PathfindingGrid {
             layer: PathfindLayerEnum::Ground as u8,
             height: raw_ground,
             normal: Vec3::Y,
+            ceiling: None,
         };
-        let mut distance = pos.y - raw_ground; // Deliberately signed in C++.
-        if distance > self.wall_height * 0.5 && self.is_point_on_wall(pos) {
-            let delta = pos.y - self.wall_height;
-            if delta >= 0.0 && delta.abs() < distance.abs() {
-                best.layer = PathfindLayerEnum::Wall as u8;
-                best.height = self.wall_height;
-                distance = delta;
-            }
+        // A wall is a solid column, so it has no open space underneath.
+        if pos.y - raw_ground > self.wall_height * 0.5 && pos.y >= self.wall_height
+            && self.is_point_on_wall(pos)
+        {
+            best.consider(pos.y, PathfindLayerEnum::Wall as u8, self.wall_height, Vec3::Y);
         }
         self.for_each_flight_bridge(terrain, pos, |layer, height, normal, destroyed| {
-            if only_healthy && destroyed {
-                return;
-            }
-            let delta = pos.y - height;
-            if delta >= 0.0 && delta.abs() < distance.abs() {
-                best = Support { layer, height, normal };
-                distance = delta;
+            if !only_healthy || !destroyed {
+                best.consider(pos.y, layer, height, normal);
             }
         });
         best
@@ -270,7 +287,7 @@ impl PathfindingGrid {
             plane: ParticleSurface {
                 height,
                 normal,
-                water: terrain.regions().water_height_at_location(source.x, source.y),
+                water: support.exposed_water(terrain.regions().water_height_at_location(source.x, source.y)),
             },
         }
     }
@@ -433,6 +450,24 @@ use generals_sim::terrain::TerrainGeometry;
             object_id: id as u32,
             ground_connect_cells: Vec::new(),
         }
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn stacked_surfaces_bound_water_in_both_directions() {
+        let mut grid = PathfindingGrid::new(100., 100., 10.);
+        grid.bridge_layers = vec![span(30., 2, false), span(10., 3, false), span(20., 4, true)];
+        grid.flight_bridge_order = vec![2, 4, 3];
+        let at = |y| grid.support_below(None, Vec3::new(5., y, 5.), 0., true);
+        let below = at(4.);
+        assert_eq!(below.exposed_water(Some(3.)), Some(3.));
+        assert_eq!(below.exposed_water(Some(12.)), None);
+        let middle = at(24.);
+        assert_eq!((middle.height, middle.ceiling), (10., Some(30.)));
+        assert_eq!(middle.exposed_water(Some(3.)), None);
+        assert_eq!(middle.exposed_water(Some(12.)), Some(12.));
+        assert_eq!(middle.exposed_water(Some(30.)), None);
+        assert_eq!(at(30.).ceiling, None);
     }
 
     #[test]

@@ -102,7 +102,9 @@ impl EnvSample {
         let props = self.material.props();
         let wet = 1. - (1. - self.material.wet_dust_factor()) * self.wetness;
         let loosened = 1. + 0.5 * self.disturbance + 0.25 * self.scorch;
-        (props.dust_yield * wet * loosened).clamp(0., 1.)
+        // Cap the available loose material first. Otherwise disturbed sand
+        // saturates even under spray and wetness has no effect at all.
+        (props.dust_yield * loosened).clamp(0., 1.) * wet
     }
 
     /// Attenuate a ground sample once, after resolving support and shelter.

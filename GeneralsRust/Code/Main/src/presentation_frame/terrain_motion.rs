@@ -148,7 +148,9 @@ mod tests {
             for &id in &transports {
                 let hull = frame.objects.iter().find(|o| o.id == id).unwrap();
                 assert!(hull.cell_is_underwater);
-                let (_, [x, y, z, radius]) = frame.wake_sources().find(|s| s.0 == id).unwrap();
+                let (_, [x, y, z, radius]) = frame.wake_sources().find(|s| s.0 == id)
+                    .unwrap_or_else(|| panic!("missing wake at tick {tick}, position {:?}, contact {:?}",
+                        hull.position, hull.surface_contact));
                 let behind = hull.position - glam::Vec3::new(x, y, z);
                 assert!(radius < 0. && behind.length() < -radius);
                 assert!(behind.dot(hull.velocity) > 0.);
@@ -299,21 +301,21 @@ impl PresentationFrame {
             }
         } else if has(KindOf::Structure) {
             Coupling::Collapsing
-        } else if o.airborne_target {
+        } else if o.airborne_target || o.disabled_held {
             return None;
-        } else if has(KindOf::Vehicle) || has(KindOf::Boat) {
-            Coupling::Hull
-        } else if has(KindOf::Infantry) {
-            Coupling::Foot
         } else {
-            return None;
+            super::surface_contact::travel_kind(has)?
         };
-        Motion {
+        let motion = Motion {
             position: o.position,
             velocity: o.velocity,
             radius: o.selection_radius,
             clearance: o.position.y - o.ground_height,
             in_water: o.cell_is_underwater || o.over_water,
+        };
+        match o.surface_contact {
+            Some(contact) => contact.apply(motion, coupling)?,
+            None => motion,
         }.resolve(coupling)
     }
 

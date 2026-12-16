@@ -14,6 +14,10 @@ For a one-minute timing sample, build the native app with `cargo build --locked 
 
 For a moving skirmish sample, append `--lone-eagle --drive --capture /tmp/lone-eagle.png` with a fresh output path. The camera follows the starting USA vehicle toward the center. Compare the reported camera targets and ticks before comparing frames. Capture starts after timing ends.
 
+## Surface integration plan
+
+The [contact adapter](world-interactions.md) joins particle support, moving units and rotor spray through the same floor and ceiling query. Native Enhanced travel deposits follow simulation ticks. The next boundary is independent state on vertically overlapping surfaces. Use stacked routes and a common opening to check isolation and exchange before adding interior geometry. Follow with tick-based observation for intermittent sources and compare normal, repeated and skipped draws. Keep gameplay consequences in deterministic world state and cosmetic history local to the observer.
+
 ## Verified integration
 
 Enhanced tree motion uses logic frames and rotates around the planted root. A Lone Eagle dozer drive showed fallen trees still present at 57 seconds after the first capture at 36 seconds. Rest time is stored in the existing sink countdown. The subsequent same-frame shadow projection, stencil reception, fog recovery and shared terrain, tree and water lighting response still need a combined visual review. Remembered building shadows use frozen box geometry and exclude small objects.

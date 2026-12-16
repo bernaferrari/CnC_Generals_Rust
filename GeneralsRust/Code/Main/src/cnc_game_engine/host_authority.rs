@@ -237,6 +237,8 @@ impl CnCGameEngine {
         #[cfg(gpui_menu_native)]
         { self.build_plans = Default::default(); }
         self.host_direct_visual_world_epoch = epoch;
+        // Same-size reloads can have the same clock and different terrain.
+        self.world_environment = Default::default();
         self.autosave_clock = Default::default();
         self.native_display.reset_world(epoch);
     }

@@ -984,6 +984,10 @@ pub struct RenderableObject {
     /// rewrite `position.y` (locomotor ground clamp residual separate).
     pub ground_height: f32,
     pub ground_height_from_terrain: bool,
+    /// Frozen contact is independent of the legacy ground-height residual.
+    #[cfg(feature = "game_client")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) surface_contact: Option<super::surface_contact::SurfaceContact>,
     /// C++ Drawable fadeIn/fadeOut residual (0 none, 1 in, 2 out).
     #[serde(default)]
     pub drawable_fade_mode: u8,

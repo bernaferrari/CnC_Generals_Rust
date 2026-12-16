@@ -9,7 +9,7 @@
 //! interface notes in `game_logic::ground_surface` for which store an
 //! Enhanced system should read.
 use super::{PresentationFrame, RenderableObject};
-#[cfg(test)]
+#[cfg(feature = "game_client")]
 use crate::game_logic::KindOf;
 use generals_sim::environment::EnvironmentField;
 use generals_sim::material::Material;
@@ -23,6 +23,8 @@ const BREEZE_SPEED: f32 = 12.;
 #[derive(Default)]
 pub(crate) struct WorldEnvironment {
     field: EnvironmentField,
+    #[cfg(feature = "game_client")]
+    travel: super::surface_contact::TravelHistory,
     last_frame: Option<u32>,
     /// Newest renderer scorch already folded in; `None` until the current
     /// field has adopted the marks that predate it.
@@ -49,6 +51,16 @@ impl WorldEnvironment {
         &self.field
     }
 
+    /// Runs after each completed native step, including steps without a draw.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn observe_travel_tick(&mut self, world: &crate::game_logic::GameLogic, player: u32) {
+        if self.field.is_empty() || !world.motion_rules.enhanced() || self.last_frame == Some(world.frame) {
+            return;
+        }
+        let rain = world.ground_surface.as_ref().map(|s| s.moisture).unwrap_or_default();
+        self.travel.advance(world, player, &mut self.field, &rain);
+    }
+
     /// Advance by the logic frames elapsed since the last observation and
     /// feed this frame's sources. `material_at` resolves a ground-plane
     /// point (x, z) to its surface material and is only called when the
@@ -66,25 +78,13 @@ impl WorldEnvironment {
         if !(size.x > 0. && size.y > 0.) || !origin.is_finite() {
             return;
         }
-        if self.field.is_empty() || !self.field.covers(origin, size.x, size.y) {
-            self.field = EnvironmentField::new(origin, size.x, size.y);
-            self.field.set_materials(&mut material_at);
-            self.last_frame = None;
-            #[cfg(feature = "game_client")]
-            {
-                self.seen_scorch = None;
-            }
-        }
         let now = frame.frame.0;
-        if self.last_frame.is_some_and(|last| now < last) {
-            // A restart or an older save: its ground has no memory of ours.
+        if self.field.is_empty() || !self.field.covers(origin, size.x, size.y)
+            || self.last_frame.is_some_and(|last| now < last)
+        {
+            *self = Self::default();
             self.field = EnvironmentField::new(origin, size.x, size.y);
             self.field.set_materials(&mut material_at);
-            self.last_frame = None;
-            #[cfg(feature = "game_client")]
-            {
-                self.seen_scorch = None;
-            }
         }
         let frames = match self.last_frame {
             // A paused or repeated frame changes nothing.
@@ -101,11 +101,19 @@ impl WorldEnvironment {
             .filter(|_| world.motion_rules.enhanced())
             .map(|surface| surface.moisture)
             .unwrap_or_default();
-        self.field.advance_on_ground(dt, &moisture);
+        if self.travel.tick != Some(now) {
+            self.field.advance_on_ground(dt, &moisture);
+        }
         let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
-        let exposed = |from, p: Vec2| {
-            let mut to = glam::Vec3::new(p.x, 0., p.y);
-            to.y = world.surface_ht_at(to).unwrap_or(0.);
+        let exposed = |from: glam::Vec3, p: Vec2| {
+            let mut to = glam::Vec3::new(p.x, from.y, p.y);
+            let Some(surface) = super::surface_contact::SurfaceContact::at(world, to, 0.) else {
+                return false;
+            };
+            if surface.isolated_from_ground() {
+                return false;
+            }
+            to.y = surface.height();
             world.airflow_reaches_surface(from, to, |id| {
                 shelters
                     .get_or_init(|| frame.visible_shelters().collect())
@@ -117,7 +125,9 @@ impl WorldEnvironment {
             .iter()
             .filter(|o| !o.destroyed && super::terrain_motion::surface_visible(o))
         {
-            self.feed_object(frame, o, dt, &exposed, &|p| world.is_underwater_at(p));
+            self.feed_object(frame, o, dt, &exposed, &|p| {
+                o.surface_contact.map_or_else(|| world.is_underwater_at(p), |c| c.water.is_some())
+            });
         }
         #[cfg(feature = "game_client")]
         for light in frame.dynamic_lights.iter().filter(|l| l.enabled) {
@@ -180,6 +190,9 @@ impl WorldEnvironment {
     ) {
         use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
         let ground = Vec2::new(o.position.x, o.position.z);
+        if o.surface_contact.is_some_and(|c| c.isolated_from_ground()) && !o.kind_of.contains(&KindOf::Aircraft) {
+            return;
+        }
         let radius = o.selection_radius.max(4.);
         let bit = |b: u32| o.model_condition_bits & (1u128 << b) != 0;
         if bit(aflame_model_bit()) {
@@ -192,6 +205,11 @@ impl WorldEnvironment {
             self.field.scar(ground, radius, 0.5);
         }
         if let Some(interaction) = frame.interaction(o) {
+            if self.travel.tick == self.last_frame
+                && matches!(interaction, generals_sim::surface_motion::Interaction::Travel { .. })
+            {
+                return;
+            }
             interaction.deposit(&mut self.field, dt, over_water, exposed);
         }
     }

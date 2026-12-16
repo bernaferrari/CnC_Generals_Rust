@@ -248,7 +248,11 @@ impl CnCGameEngine {
         } else {
             self.last_frame_timing.as_ref()
         };
+        #[cfg(feature = "game_client")]
+        let travel = (&mut self.world_environment, self.current_player_id);
         let mut observe = |logic: &mut crate::game_logic::GameLogic| {
+            #[cfg(feature = "game_client")]
+            travel.0.observe_travel_tick(logic, travel.1);
             if !shell {
                 Self::host_drain_physical_gather_dropoffs(
                     &mut *logic,

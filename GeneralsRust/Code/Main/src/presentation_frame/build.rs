@@ -95,6 +95,40 @@ fn direct_object_uses_shroud_status(
     !fow_shell_bypass && obj.owner_player_id != Some(local_player_id) && obj.team != local_team
 }
 
+/// Snapshot rendering and fixed-tick traces must agree on who is visible.
+pub(super) fn object_visibility(
+    logic: &GameLogic,
+    obj: &Object,
+    facts: &ObjectShroudFrame<'_>,
+    local_player_id: u32,
+    local_team: Team,
+    fow_shell_bypass: bool,
+) -> (ObjectVisibility, ObjectShroudStatus) {
+    let owner = obj
+        .owner_player_id
+        .or_else(|| logic.player_id_for_team(obj.team));
+    let apply_visibility = !fow_shell_bypass
+        && owner != Some(local_player_id)
+        && facts.visibility_active();
+    let apply_drawable = direct_object_uses_shroud_status(
+        obj,
+        local_player_id,
+        local_team,
+        fow_shell_bypass,
+    );
+    let status = if apply_visibility || apply_drawable {
+        facts.status(obj.id)
+    } else {
+        ObjectShroudStatus::Clear
+    };
+    let visibility = if apply_visibility {
+        ObjectVisibility::from_shroud_status(status)
+    } else {
+        ObjectVisibility::FULLY_VISIBLE
+    };
+    (visibility, if apply_drawable { status } else { ObjectShroudStatus::Clear })
+}
+
 fn freeze_direct_object_shroud_facts_from_status(
     obj: &crate::game_logic::Object,
     raw_status: ObjectShroudStatus,
@@ -439,36 +473,10 @@ impl PresentationFrame {
                 .registered_values()
                 .filter(|object| !projectile_draw_ids.contains(&object.id))
                 .map(|obj| {
-                    let owner = obj
-                        .owner_player_id
-                        .or_else(|| logic.player_id_for_team(obj.team));
-                    let apply_visibility = !fow_shell_bypass
-                        && owner != Some(local_player_id)
-                        && facts.visibility_active();
-                    let apply_drawable = direct_object_uses_shroud_status(
-                        obj,
-                        local_player_id,
-                        local_team,
-                        fow_shell_bypass,
+                    let (visibility, status) = object_visibility(
+                        logic, obj, &facts, local_player_id, local_team, fow_shell_bypass,
                     );
-                    let status = if apply_visibility || apply_drawable {
-                        facts.status(obj.id)
-                    } else {
-                        ObjectShroudStatus::Clear
-                    };
-                    let visibility = if apply_visibility {
-                        ObjectVisibility::from_shroud_status(status)
-                    } else {
-                        ObjectVisibility::FULLY_VISIBLE
-                    };
-                    let drawable = freeze_direct_object_shroud_facts_from_status(
-                        obj,
-                        if apply_drawable {
-                            status
-                        } else {
-                            ObjectShroudStatus::Clear
-                        },
-                    );
+                    let drawable = freeze_direct_object_shroud_facts_from_status(obj, status);
                     (obj, visibility, drawable)
                 })
                 .collect();
@@ -1247,6 +1255,16 @@ impl PresentationFrame {
                 drawable_shroud,
                 ground_height,
                 ground_height_from_terrain,
+                #[cfg(feature = "game_client")]
+                surface_contact: if obj.is_kind_of(KindOf::Aircraft)
+                    || obj.is_kind_of(KindOf::Structure)
+                    || obj.movement.velocity.x != 0. || obj.movement.velocity.z != 0.
+                {
+                    use super::surface_contact::SurfaceContact;
+                    SurfaceContact::at(logic, pos, SurfaceContact::ride_height(obj))
+                } else {
+                    None
+                },
                 drawable_fade_mode: obj.drawable_fade_mode,
                 drawable_fade_start_frame: obj.drawable_fade_start_frame,
                 drawable_fade_frames: obj.drawable_fade_frames,

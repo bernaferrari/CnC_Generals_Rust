@@ -57,6 +57,8 @@ mod shortcuts;
 #[cfg(feature = "game_client")]
 mod selected_portrait;
 mod environment;
+#[cfg(feature = "game_client")]
+mod surface_contact;
 mod terrain_motion;
 mod types;
 mod unit_render;

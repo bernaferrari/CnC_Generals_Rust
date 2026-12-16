@@ -15,7 +15,7 @@ A new vehicle should need a locomotor, a physical footprint and material data. I
 
 ## Worked example: a vehicle crossing a wet bank
 
-The receiving frame maps the vehicle to Hull. Horizontal speed controls the size of its displacement. Vertical suspension movement alone produces none. Live pressure stays at the hull. Residual pressure follows the trailing edge only in water, with direction taken from travel so reversing works. The same travel interaction deposits disturbance and moisture. The next dust sample sees the wet patch even after the hull leaves. A walker uses Foot and leaves a smaller disturbance without a hull wake.
+Both the completed tick and the receiving frame map the vehicle to Hull. Measure contact from the locomotor’s ride height while retaining the model position for pressure. A hover vehicle riding four units above the water can leave a wake without widening the contact tolerance for every other mover. Horizontal speed controls the size of its displacement. Vertical suspension movement alone produces none. Live pressure stays at the hull. Residual pressure follows the trailing edge only in water, with direction taken from travel so reversing works. The same travel interaction deposits disturbance and moisture. The next dust sample sees the wet patch even after the hull leaves. Cap loose material before applying moisture so even heavily disturbed sand responds to spray. Water cools a hot patch, and heat dries it over time. A walker uses Foot and leaves a smaller disturbance without a hull wake.
 
 The adapter converts typed pressure to the signed radius expected by the existing GPU path. Keep that encoding out of movement code. When adding a new mover, reuse an existing coupling whenever its physical response is the same. Add a coupling only for a genuinely different interaction. Extend the shared resolver and test the absence of the effect as well as its presence.
 
@@ -25,10 +25,16 @@ Motion uses Y-up coordinates, world units per second, and clearance relative to 
 
 GameLogic owns collisions, ignition and authoritative rainfall. Local presentation memory is rebuilt from visible observations and is not saved as authoritative simulation state. A hidden mover must not reveal itself through a wake. If an effect changes traction, movement or damage, derive it in the simulation from world facts, include persistence and deterministic continuation there, and publish a read-only result. Never feed visible effects back into gameplay.
 
-## Remaining seams
+## Which surface receives an interaction?
 
-The snapshot still estimates support from terrain height and water flags. For bridge decks, shallow crossings and jumps, the next adapter should freeze the selected support layer, surface height and exposed water together. A useful comparison is the same crossing on the deck and in the river below it. Only the river passage should leave a wake. The existing [flight grid](../Code/Main/src/game_logic/pathfinding/grid_flight.rs) already resolves layered support for particles.
+The [grid](../Code/Main/src/game_logic/pathfinding/grid_flight.rs) finds the support below the body and the closest intact overhead face in one traversal. Water must be above the floor and below that ceiling. Particles and the [motion adapter](../Code/Main/src/presentation_frame/surface_contact.rs) share this rule. A boat can disturb a river below a crossing. Traffic on the dry upper level leaves the river alone. Rotor spray also checks the receiving cells for cover.
 
-Local deposits sample the latest pose over bounded elapsed time. They cannot reconstruct a missed turn. For continuous tracks across skipped frames, publish swept contacts on logic ticks and consume them in order. Compare the same route with repeated, skipped and uninterrupted draws. Choose world-owned state for any persistent gameplay consequence. Keep selection, collision policy, and the Classic path independent of cosmetic quality.
+After the first presentation initializes materials, the native Enhanced host observes visible foot and hull travel on completed logic ticks. TravelHistory keeps two sets of positions and integrates short segments in object ID order. A missing observation, changed support layer, observer switch or teleport breaks the path. Repeated draws do not repeat a deposit. The presentation path remains available for clients without tick observations. A new world clears history even when the map size and frame number match.
+
+## Extension plan
+
+The terrain field stores one value per horizontal cell. Dry independent floors currently suppress deposits into that field. To support tunnels, first supply actual interior floor and ceiling geometry to the grid, including a floor below the outdoor height map. Give independent surfaces stable identities and separate storage for local marks. Connect them at openings where air or water can travel. Verify one route inside and another directly above it, with a shared entrance and an intact roof. A layer number alone cannot identify disconnected rooms.
+
+Foot and hull deposits follow logic ticks. Rotor, heat and light observations still use presented snapshots, and visible wake geometry has its own display budget. Extend tick observation to those sources before expecting identical results at every display cadence. Compare both repeated and skipped draws on a mixed route, and measure the cost of the roster traversal in a crowded match.
 
 Run the [world interaction gate](../scripts/check_world_interactions.py) from GeneralsRust. Its filters require at least one passing test per named group. See [world integration](world-integration.md) for asset requirements, comparison scenarios and performance capture. Beads cnc-y3f4 holds current evidence.
