@@ -181,8 +181,12 @@ impl WorldEnvironment {
         let bit = |b: u32| o.model_condition_bits & (1u128 << b) != 0;
         if bit(aflame_model_bit()) {
             self.field.heat(ground, radius * 1.5, 1.2 * dt);
+            // Whatever burns chars the ground beneath it; the char holds
+            // after the fire is out and fades on the scorch clock.
+            self.field.scar(ground, radius * 1.2, 0.9);
         } else if bit(smoldering_model_bit()) {
             self.field.heat(ground, radius, 0.35 * dt);
+            self.field.scar(ground, radius, 0.5);
         }
         if let Some(interaction) = frame.interaction(o) {
             interaction.deposit(&mut self.field, dt, over_water, exposed);
@@ -201,7 +205,7 @@ impl WorldEnvironment {
         let s = self.field.sample(ground);
         match base {
             S::Sand | S::Snow if s.wetness > 0.45 => S::Soil,
-            S::Turf if s.scorch > 0.5 || s.disturbance > 0.7 => S::Soil,
+            S::Turf if s.scorch > 0.2 || s.disturbance > 0.7 => S::Soil,
             other => other,
         }
     }
@@ -315,6 +319,38 @@ mod tests {
         frame.frame.0 = 0;
         env.observe(&frame, &world, |_| Material::Sand);
         assert_eq!(env.ground().sample(p).disturbance, 0.);
+    }
+
+    #[test]
+    fn a_burning_building_chars_the_ground_that_outlasts_its_fire() {
+        use super::super::*;
+        use crate::game_logic::host_enum_table_residual::aflame_model_bit;
+        use crate::game_logic::{Object, ThingTemplate};
+        let mut world = GameLogic::new();
+        world.add_object(Object::new(ThingTemplate::new("Barracks"), ObjectId(5), Team::USA));
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+        frame.world_env.world_min = [0.; 3];
+        frame.world_env.world_max = [128.; 3];
+        let house = &mut frame.objects[0];
+        house.kind_of = vec![KindOf::Structure];
+        house.position = glam::Vec3::new(64., 0., 64.);
+        house.selection_radius = 20.;
+        house.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
+        house.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
+        house.model_condition_bits |= 1u128 << aflame_model_bit();
+        let mut env = WorldEnvironment::default();
+        let p = Vec2::splat(64.);
+        frame.frame.0 = 1;
+        env.observe(&frame, &world, |_| Material::Turf);
+        let burning = env.ground().sample(p);
+        assert!(burning.scorch > 0.15 && burning.heat > 0., "{burning:?}");
+        frame.objects[0].model_condition_bits = 0;
+        frame.frame.0 += 30;
+        env.observe(&frame, &world, |_| unreachable!());
+        let after = env.ground().sample(p);
+        assert!(after.scorch > 0.9 * burning.scorch, "char outlasts the flames");
+        assert!(after.heat < burning.heat);
+        assert_eq!(env.impact_surface(p, S::Turf), S::Soil);
     }
 
     #[test]
