@@ -69,6 +69,7 @@ fn route_projection_uses_skipped_raw_bridge_predecessor() {
     let route = PathRoute::from_nodes(nodes, route.blocked_by_ally).expect("valid route topology");
     let (_, ordinal, layer) = PathfindingSystem::compute_point_on_route_for(
         Vec3::new(50.0, 0.0, 0.0), &route, 0, None, SURFACE_GROUND, false, None, None,
+        generals_sim::world_rules::MotionRules::Classic,
     );
     assert_eq!(ordinal, 1);
     assert_eq!(layer, Some(1), "the raw bridge predecessor makes the close node's ground layer authoritative");
@@ -85,6 +86,7 @@ fn route_projection_respects_cliff_no_optimize_flag() {
     );
     let project = |route: &PathRoute| PathfindingSystem::compute_point_on_route_for(
         Vec3::new(15.0, 0.0, 0.0), route, 0, None, SURFACE_GROUND, false, None, None,
+        generals_sim::world_rules::MotionRules::Classic,
     ).0;
     assert_eq!(project(&route), Vec3::new(20.0, 0.0, 0.0));
     let mut nodes = route.nodes().to_vec();
@@ -202,4 +204,32 @@ fn route_rejects_invalid_optimized_links() {
     let mut nodes = route.nodes().to_vec();
     nodes[1].next_optimized = Some(0);
     assert!(PathRoute::from_nodes(nodes, false).is_none());
+}
+
+#[test]
+fn ground_shortcuts_use_the_march_segment_even_at_cell_edges() {
+    use super::super::{PathRoute, PathfindingGrid};
+    use generals_sim::world_rules::MotionRules;
+    use glam::Vec3;
+
+    let mut grid = PathfindingGrid::new(100., 100., 10.);
+    let pos = Vec3::new(49.9, 0., 25.);
+    let turn = Vec3::new(49.9, 0., 5.);
+    let end = Vec3::new(80.1, 0., 5.);
+    let route = PathRoute::from_layered(
+        vec![Vec3::new(49.9, 0., 55.), turn, end],
+        vec![1; 3],
+    );
+    let mut nodes = route.nodes().to_vec();
+    nodes[1].can_optimize = true;
+    let route = PathRoute::from_nodes(nodes, false).unwrap();
+    let project = |grid: &PathfindingGrid, rules| PathfindingSystem::compute_point_on_route_for(
+        pos, &route, 0, Some(grid), SURFACE_GROUND, false, None, None, rules,
+    ).0;
+    let shortcut = (turn + end) * 0.5;
+    assert_eq!(project(&grid, MotionRules::Enhanced), shortcut);
+    grid.set_cell_obstacle(GridPos::new(5, 2), false, false);
+    assert_eq!(project(&grid, MotionRules::Classic), shortcut);
+    assert!(grid.solid_contact(pos, shortcut, false).is_some());
+    assert_eq!(project(&grid, MotionRules::Enhanced), turn);
 }

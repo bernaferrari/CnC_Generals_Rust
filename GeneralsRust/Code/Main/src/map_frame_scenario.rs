@@ -531,3 +531,37 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires Lone Eagle retail assets"]
+fn lone_eagle_church_route() {
+    use glam::Vec3;
+    let assets = SharedSkirmishAssets::load_retail().unwrap();
+    let mut world = assets.prepare_skirmish(12345).unwrap();
+    world.with_own_services_mut(|w| {
+        for _ in 0..10 { w.update(); }
+        // Pin the approach from the failing native capture. Different
+        // starting slots can otherwise miss the church entirely.
+        let id = w.host_objects().registered_values()
+            .filter(|o| o.get_template().name.eq_ignore_ascii_case("AmericaVehicleDozer"))
+            .min_by_key(|o| o.id.0).expect("USA starting dozer").id;
+        let goal = Vec3::new(1000., 0., 1000.);
+        let frame = w.get_frame();
+        let (actor, partition) = w.host_object_and_partition_mut(id).unwrap();
+        let mut previous = Vec3::new(594., 12.5, 1601.5);
+        actor.set_position_with_partition_owner(previous, frame, &mut Default::default(), partition);
+        w.move_object_with_pathfinding_for_test(id, goal, None);
+        for tick in 0..1200 {
+            w.update();
+            let o = w.host_object(id).unwrap();
+            let p = o.get_position();
+            assert!(p.is_finite(), "invalid vehicle pose at {tick}");
+            assert!(w.pathfinding_system.grid.solid_contact(previous, p, o.crusher_level > 0).is_none(),
+                "crossed solid terrain at {tick}: {previous:?} -> {p:?}");
+            previous = p;
+            if p.with_y(0.).distance(goal) < 12. { return; }
+        }
+        panic!("stalled at {:?}", w.host_object(id).unwrap().get_position());
+    });
+}

@@ -414,11 +414,12 @@ impl GameLogic {
                             | LocomotorAppearance::WheelsFour
                             | LocomotorAppearance::Treads
                     )
-                    && let Some((stop, along)) = self.pathfinding_system.grid.ground_contact(
+                    && let Some((stop, along)) = self.pathfinding_system.grid.march_contact(
                         obj,
                         posed,
                         stepped,
                         !allow_2d_motive,
+                        self.motion_rules,
                     )
                 {
                     stepped = stop;

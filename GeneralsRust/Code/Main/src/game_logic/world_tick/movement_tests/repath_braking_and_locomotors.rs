@@ -2053,3 +2053,24 @@ fn ground_contacts_leave_heavy_rock_in_place_and_respect_wall() {
     assert!(x > p.x && x < 50., "{x}");
     assert_eq!(world.objects[&ObjectId(9927)].get_position(), p - Vec3::X);
 }
+
+#[test]
+fn driven_chassis_preserves_wall_tangent_until_a_second_face() {
+    use generals_sim::world_rules::MotionRules;
+    let mut grid = PathfindingGrid::new(100., 100., 10.);
+    let from = Vec3::new(49.9, 0., 29.5);
+    let to = from + Vec3::new(0.5, 0., 1.);
+    grid.set_cell_obstacle(grid.world_to_grid(from + Vec3::X), false, false);
+    let mut unit = Object::new(ThingTemplate::new("CornerCar"), ObjectId(9681), Team::USA);
+    hand_locomotor(&mut unit, LocomotorAppearance::WheelsFour);
+    unit.movement.velocity = (to - from) * 30.;
+    let step = |grid: &PathfindingGrid, rules| grid.march_contact(&unit, from, to, false, rules).unwrap();
+    assert_eq!(step(&grid, MotionRules::Classic).1, Vec3::ZERO);
+    let (stop, velocity) = step(&grid, MotionRules::Enhanced);
+    assert!(stop.x < 50. && (stop.z - to.z).abs() < 0.001);
+    assert_eq!(velocity, Vec3::Z * 30.);
+    grid.set_cell_obstacle(grid.world_to_grid(from + Vec3::Z), false, false);
+    let (corner, velocity) = step(&grid, MotionRules::Enhanced);
+    assert!(corner.x < 50. && corner.z < 30.);
+    assert_eq!(velocity, Vec3::ZERO);
+}

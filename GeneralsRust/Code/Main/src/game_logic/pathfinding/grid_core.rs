@@ -1400,6 +1400,12 @@ impl PathfindingGrid {
     /// Traverse every cell crossed by a ground march, even when the final
     /// cell is clear. Allow units spawned inside a footprint to leave it.
     pub(crate) fn solid_contact(&self, from: Vec3, to: Vec3, crush_fences: bool) -> Option<Vec3> {
+        self.solid_crossing(from, to, crush_fences).map(|(point, _)| point)
+    }
+
+    // Return the crossed face with the safe point. A corner has no unique
+    // tangent, so keep both directions blocked there.
+    fn solid_crossing(&self, from: Vec3, to: Vec3, crush_fences: bool) -> Option<(Vec3, Vec3)> {
         let mut cell = self.world_to_grid(from);
         let end = self.world_to_grid(to);
         let solid = |c| self.is_static_blocked(c)
@@ -1432,7 +1438,8 @@ impl PathfindingGrid {
             let blocked = pinched || solid(cell);
             if blocked && !inside {
                 let skin = 0.01 / d.x.abs().max(d.z.abs());
-                return Some(from + d * (tx.min(ty) - skin).clamp(0.0, 1.0));
+                let tangent = if tx < ty { Vec3::Z } else if ty < tx { Vec3::X } else { Vec3::ZERO };
+                return Some((from + d * (tx.min(ty) - skin).clamp(0.0, 1.0), tangent));
             }
             inside = blocked;
         }
@@ -1505,6 +1512,24 @@ impl PathfindingGrid {
         if normal == Vec2::ZERO { return None; }
         let t = (earliest - 0.01 / delta.length()).max(0.);
         Some((from.lerp(to, t), normal))
+    }
+
+    /// A driven chassis can steer along a wall. Keep inertia and long
+    /// steps on the full chassis sweep, and never slide through a second face.
+    pub(crate) fn march_contact(
+        &self, obj: &crate::game_logic::Object, from: Vec3, to: Vec3,
+        free_rolling: bool, rules: generals_sim::world_rules::MotionRules,
+    ) -> Option<(Vec3, Vec3)> {
+        if !rules.enhanced() || free_rolling || (to - from).length_squared() >= self.grid_size * self.grid_size {
+            return self.ground_contact(obj, from, to, free_rolling);
+        }
+        let crush = obj.crusher_level > 0;
+        let (stop, tangent) = self.solid_crossing(from, to, crush)?;
+        let slide = stop + tangent * (to - stop).dot(tangent);
+        if let Some(corner) = self.solid_contact(stop, slide, crush) {
+            return Some((corner, Vec3::ZERO));
+        }
+        Some((slide, tangent * obj.movement.velocity.dot(tangent)))
     }
 
     pub(crate) fn ground_contact(

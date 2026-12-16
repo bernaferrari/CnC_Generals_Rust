@@ -429,6 +429,7 @@ impl GameLogic {
                                         mover,
                                         objects,
                                     }),
+                                    self.motion_rules,
                                 );
                             let layer = requested.map(|requested| {
                                 if requested == 1

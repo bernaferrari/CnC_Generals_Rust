@@ -40,7 +40,7 @@ Run `python3 scripts/sample_world_presentation.py --lone-eagle --drive --limit 6
 | Ultra surfaces and Enhanced particles | 60.01 | 29.99 | 4.16 | 1005.6 / 1005.7 |
 | Classic surfaces and particles | 59.96 | 29.98 | 4.58 | 900.0 / 1160.5 |
 
-The first route reached the vicinity of (1000, 1000). In the second run the vehicle stopped near the church. The selection stayed active and the tracked camera did not advance from tick 691 through 1889. An earlier run stopped in the same place. Check route clearance at the church before treating narrow streets as verified. Sampled process RSS in the first run rose from 947 to 985 MiB, peaking at 992 MiB. A minute is too short to establish memory stability.
+The first route reached the vicinity of (1000, 1000). In the second run the vehicle stopped near the church. The selection stayed active and the tracked camera did not advance from tick 691 through 1889. An earlier run stopped in the same place. This is the pre-fix baseline. The two graphics presets alone do not establish the cause. Sampled process RSS in the first run rose from 947 to 985 MiB, peaking at 992 MiB. A minute is too short to establish memory stability.
 
 The 87 client tests include `native_tree_decal_first_dirty_build_defers_draw_and_uses_world_aligned_uv`. It checks ground projection, reuse, sun changes and returning to Classic. At tick 285 the snow captures show a soft directional shadow attached to the trunk in Enhanced. The canopy is an approximation from scaled tree bounds. The two cameras were offset, so this is a visual review only. The native save/load gate resumed Lone Eagle in gameplay.
 
@@ -309,7 +309,8 @@ Review each case against every criterion below.
 - [x] Save before four helicopters meet at equal altitude. Compare each tick after restore within 0.01 world units, enforce minimum center separation of 13.98, and require all four arrivals. See `live_host_chinooks_cross_after_restore`.
 - [ ] Dense aircraft crossing at several altitudes.
 - [ ] Helicopters landing in crowded areas.
-- [ ] Vehicles navigating narrow streets.
+- [x] Drive the Lone Eagle dozer past the church from (594, 1601.5) toward (1000, 1000). The retail test `lone_eagle_church_route` checks every step for blocked cells and requires arrival within 12 units in 1,200 ticks. Before the fix it stalled at (899.99, 1162.63). Enhanced steering now checks the actual off-center shortcut against the same grid traversal used by movement. A glancing hit preserves velocity along the wall until a second face intervenes. Classic retains its original line test and response.
+- [ ] Check opposing vehicles, turns and dead ends in other narrow streets.
 - [ ] Infantry moving around damaged buildings.
 - [ ] Motorcycles crossing hills.
 - [ ] Large battles on snowy and sandy maps.

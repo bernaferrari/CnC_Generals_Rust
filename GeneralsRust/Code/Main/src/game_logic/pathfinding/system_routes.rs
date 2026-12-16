@@ -2272,6 +2272,7 @@ impl PathfindingSystem {
         is_crusher: bool,
         ignore_obstacle: Option<u32>,
         receiver: Option<LineReceiver<'_>>,
+        rules: generals_sim::world_rules::MotionRules,
     ) -> (Vec3, usize, Option<u8>) {
         let initial_layer = route.nodes().first().and_then(|node| node.layer)
             .or_else(|| receiver.map(|r| r.mover.pathfind_layer));
@@ -2283,10 +2284,15 @@ impl PathfindingSystem {
             receiver.map(|r| r.mover.pathfind_layer),
             receiver.map(|r| r.mover.pathfind_layer),
             |to, layer| grid.is_none_or(|g| {
-                layer.or(initial_layer).is_some_and(|layer| g.line_passable_for_receiver_on_layer(
+                let Some(layer) = layer.or(initial_layer) else { return false };
+                let layer = PathfindLayerEnum::from_u32(layer as u32);
+                // AIPathfind.cpp:909,943. A shortcut between cell centers can
+                // miss a corner crossed by the actual off-center march.
+                g.line_passable_for_receiver_on_layer(
                     g.world_to_grid(pos), g.world_to_grid(to), surfaces, is_crusher,
-                    ignore_obstacle, receiver, PathfindLayerEnum::from_u32(layer as u32),
-                ))
+                    ignore_obstacle, receiver, layer,
+                ) && (!rules.enhanced() || layer != PathfindLayerEnum::Ground
+                    || g.solid_contact(pos, to, is_crusher).is_none())
             }),
         );
         (lead.position, lead.ordinal, lead.layer)
