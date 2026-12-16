@@ -44,7 +44,7 @@ def main():
     if args.gpu:
         for variable, archives in [
             ("GENERALS_ASSETS_DIR", ["MapsZH.big", "INIZH.big", "TexturesZH.big"]),
-            ("GENERALS_BASE_DIR", ["Textures.big"]),
+            ("GENERALS_BASE_DIR", ["Textures.big", "W3D.big"]),
         ]:
             for archive in archives:
                 if not os.getenv(variable) or not (Path(os.environ[variable]) / "Data" / archive).is_file():
@@ -83,6 +83,9 @@ def main():
             "retail_shell_rotors_lift_spray_from_water_above_the_bed",
         ], include_ignored=True)
     if args.gpu:
+        run("generals_main", "gpui-menu,network", [
+            "retail_truck_dozer_binds_authored_track_and_loads_original_dds",
+        ], include_ignored=True)
         run("ww3d-renderer-3d", "", [
             "scene_choices_and_jitter_are_independent",
             "scene_depth_bloom_and_history_affect_only_the_requested_frames",

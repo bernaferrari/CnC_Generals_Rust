@@ -5,6 +5,7 @@ use crate::graphics::render_pipeline::{
     NativeDrawableMeshObservation, NativeFrameRenderReceiver, native_pose_loan::NativeInstalledPoseLoan,
 };
 pub(super) struct NativeFrameReceiver<'a> {
+    pub ground: &'a generals_sim::environment::EnvironmentField,
     pub audio: Option<super::native_audio_effects::NativeAudioService<'a>>,
     pub world: &'a mut crate::game_logic::GameLogic,
     pub drawables: game_client::core::game_client::NativeDrawableOwner<'a>,
@@ -28,6 +29,10 @@ fn transfer_tree_center_refresh(
 }
 
 impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
+    fn ground_conditions(&self) -> Option<&generals_sim::environment::EnvironmentField> {
+        Some(self.ground)
+    }
+
     fn actor_draw_candidate_is_current(
         &self,
         key: game_client::core::PresentationDirectDrawableBindingKey,

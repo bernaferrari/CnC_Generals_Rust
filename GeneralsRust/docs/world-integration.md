@@ -14,6 +14,12 @@ For a moving skirmish sample, append `--lone-eagle --drive --capture /tmp/lone-e
 
 ## Verified integration
 
+With moisture-aware tracks, two 12-second Lone Eagle drives at 3840 × 2160 (surfaces and particles at 2) averaged 60.00 and 119.92 FPS. Sampled present time p95 was 4.33 and 3.65 ms. Between ticks 60 and 420 the camera followed the dozer for 359.93 and 359.99 units from different starts. The snow captures check tread continuity. The wet comparison uses controlled WGPU readback. Neither run measures a crowded battle.
+
+A moving unit and a passing rotor share the same ground field. Enhanced treads read its current moisture at the centre of each track edge. Moisture affects contrast during the existing fade. It does not change traction or extend track lifetime. The field is presentation history and clears on a backward tick.
+
+`small_contacts_keep_their_weight_between_cell_centres` checks the sum of deposited moisture and disturbance across 17 positions on uniform sand, including the centre between four samples. `only_visible_motion_deposits_ground_memory_once_per_tick` checks stealth, motion, paused presentation and a rewind. These checks cover the ground response, not individual footprint geometry.
+
 The rotor pass ran 12 simulation checks, 65 client checks including native GPU readbacks, and 26 focused Main checks. A wider 676-check Main run preceded the final particle change. The optimized Lone Eagle save/load gate resumed gameplay. At 3840×2160 with both effects settings at 2, two 16-second menu samples starting at tick 60 averaged 59.98 FPS before adding mist and 59.97 FPS after. Sampled present time p95 was 4.38 and 4.41 ms respectively. These short capped runs do not measure sustained frame cost. The 180–450 beach captures show a subtle effect against bright surf, with small camera differences between runs. A matched moving-camera review is still needed.
 
 The live water column determines spray pickup. Terrain cells remember wetness and disturbance for presentation only. Ground impacts and rotor dust read the same wet ground classification. A deck can shield the ground, and a wall can block the direct path from a rotor. The 16-unit field blends adjacent samples, so very thin walls can still soften the edge of the wet area.
@@ -245,7 +251,7 @@ Terrain is visible constantly and deserves more attention than water.
 - [ ] Improve rock geometry and material integration.
 - [ ] Add contact darkening around embedded objects.
 - [ ] Improve road shoulders and railway ballast.
-- [ ] Make tracks respond to material and moisture.
+- [x] Make tracks respond to material and moisture. In `authored_tank_tracks_draw_in_used_order_and_fade_on_the_receiving_clock`, compare the same fading tread on asphalt, turf, sand and snow. WGPU readback changes on damp sand. Asphalt keeps its hard-surface fade over damp ground, and Classic keeps alpha 127 at half life. The original texture, strip breaks, index buffer and expiry remain unchanged.
 - [ ] Blend foundations into surrounding terrain.
 - [ ] Improve persistent disturbed ground.
 - [ ] Investigate bounded terrain deformation with matching collision and navigation support.

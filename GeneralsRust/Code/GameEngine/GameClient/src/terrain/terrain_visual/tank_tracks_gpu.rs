@@ -41,6 +41,14 @@ impl TerrainVisualImpl {
     /// order after the displayed world has completed its Drawable callbacks.
     pub fn prepare_tank_track_draws(
         &mut self,
+        read_asset: impl FnMut(&str) -> Option<Vec<u8>>,
+    ) {
+        self.prepare_tank_track_draws_on_ground(None, read_asset);
+    }
+
+    pub fn prepare_tank_track_draws_on_ground(
+        &mut self,
+        ground: Option<&generals_sim::environment::EnvironmentField>,
         mut read_asset: impl FnMut(&str) -> Option<Vec<u8>>,
     ) {
         let enhanced = self.surface_detail_enabled();
@@ -110,22 +118,23 @@ impl TerrainVisualImpl {
                 track.append_imprints(config, diffuse, &mut draws.vertices, |edge, alpha| {
                     use crate::terrain::{scorch_mesh::ImpactSurface, terrain_tracks::TerrainTrackLayer};
                     if alpha <= 0. { return 0.; }
+                    let p = (edge.endpoint_pos[0] + edge.endpoint_pos[1]) * 0.5;
                     let surface = match edge.layer {
-                        TerrainTrackLayer::Ground => {
-                            let p = (edge.endpoint_pos[0] + edge.endpoint_pos[1]) * 0.5;
-                            surface_at(map, &self.source_surfaces, p.x, p.y)
-                        }
+                        TerrainTrackLayer::Ground => surface_at(map, &self.source_surfaces, p.x, p.y),
                         TerrainTrackLayer::Other => ImpactSurface::Stone,
                     };
-                    // Soft ground holds compression. Hard ground only keeps a
-                    // short scuff. Never extend the authored pool or cap fades.
-                    match surface {
-                        ImpactSurface::Stone => 0.42 * alpha * alpha,
+                    let dry = match surface {
+                        ImpactSurface::Stone => return 0.42 * alpha * alpha,
                         ImpactSurface::Turf => 0.68 * alpha,
                         ImpactSurface::Soil => alpha,
                         ImpactSurface::Sand => alpha * (1. + 0.38 * (1. - alpha)),
                         ImpactSurface::Snow => alpha * (2. - alpha),
-                    }
+                    };
+                    // Damp impressions keep contrast while the authored edge
+                    // fades. Never change its lifetime or restart transparency.
+                    ground.map_or(dry, |field| {
+                        field.sample(glam::Vec2::new(p.x, p.y)).track_opacity(dry)
+                    })
                 });
             } else {
                 track.append_draw_vertices(config, diffuse, &mut draws.vertices);

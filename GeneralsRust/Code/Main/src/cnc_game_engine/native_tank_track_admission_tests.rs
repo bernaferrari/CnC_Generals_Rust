@@ -140,6 +140,13 @@ enum TrackExercise {
 
 fn exercise_retail_track(unit: RetailTrackUnit, exercise: TrackExercise) {
     let install = std::path::PathBuf::from(std::env::var_os("GENERALS_BASE_DIR").unwrap());
+    // The GPU gate supplies the installation root. Standalone tests
+    // also accept the archive directory itself.
+    let install = if install.join("Data/W3D.big").is_file() {
+        install.join("Data")
+    } else {
+        install
+    };
     let model_archive = if unit.expansion_model {
         std::path::PathBuf::from(std::env::var_os("GENERALS_ASSETS_DIR").unwrap())
             .join("Data/W3DZH.big")

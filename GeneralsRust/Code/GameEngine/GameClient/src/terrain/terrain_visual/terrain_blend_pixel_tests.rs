@@ -2408,8 +2408,28 @@ fn authored_tank_tracks_draw_in_used_order_and_fade_on_the_receiving_clock() {
     let sand = tracks(&mut visual, "BeachSand");
     let snow = tracks(&mut visual, "DeepSnow");
     assert!(stone < grass && grass < sand && sand < snow, "{stone} {grass} {sand} {snow}");
+    use generals_sim::{environment::EnvironmentField, material::Material};
+    let mut ground = EnvironmentField::new(glam::Vec2::ZERO, 80., 32.);
+    ground.set_materials(|_| Material::Sand);
+    ground.wet(glam::Vec2::new(56., 8.), 24., 1.);
+    let wet_tracks = |visual: &mut TerrainVisualImpl| {
+        visual.prepare_tank_track_draws_on_ground(Some(&ground), |_| panic!("track art reopened"));
+        let vertices = &visual.tank_track_draws.uploaded_vertices;
+        assert_eq!(vertices[0].diffuse >> 24, 0);
+        assert_eq!(visual.tank_track_draws.index_buffer.as_ref(), Some(&shared_indices));
+        vertices.last().unwrap().diffuse >> 24
+    };
+    assert_eq!(tracks(&mut visual, "Asphalt"), stone);
+    assert_eq!(wet_tracks(&mut visual), stone);
+    assert_eq!(tracks(&mut visual, "BeachSand"), sand);
+    let dry_pixels = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, view);
+    assert!(wet_tracks(&mut visual) > sand);
+    let wet_pixels = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, view);
+    assert_ne!(&dry_pixels[sample..sample + 3], &wet_pixels[sample..sample + 3]);
+    assert_eq!(tracks(&mut visual, "BeachSand"), sand);
     visual.set_surface_detail(false, false);
     assert_eq!(tracks(&mut visual, "DeepSnow"), 127);
+    assert_eq!(wet_tracks(&mut visual), 127);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

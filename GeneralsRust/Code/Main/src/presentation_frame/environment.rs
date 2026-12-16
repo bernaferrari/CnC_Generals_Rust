@@ -37,6 +37,10 @@ pub(crate) fn material_of(surface: game_client::terrain::scorch_mesh::ImpactSurf
 }
 
 impl WorldEnvironment {
+    pub(crate) fn ground(&self) -> &EnvironmentField {
+        &self.field
+    }
+
     /// Advance by the logic frames elapsed since the last observation and
     /// feed this frame's sources. `material_at` resolves a ground-plane
     /// point (x, z) to its surface material and is only called when the
@@ -90,7 +94,7 @@ impl WorldEnvironment {
         for o in frame
             .objects
             .iter()
-            .filter(|o| !o.destroyed && o.contained_by.is_none())
+            .filter(|o| !o.destroyed && super::terrain_motion::surface_visible(o))
         {
             self.feed_object(frame, o, dt, &exposed, &|p| world.is_underwater_at(p));
         }
@@ -181,11 +185,10 @@ impl WorldEnvironment {
 
 #[cfg(feature = "game_client")]
 fn hovering(frame: &PresentationFrame, o: &RenderableObject) -> bool {
-    super::terrain_motion::surface_visible(o)
-        && frame.physics_visual_facts(o.id).is_some_and(|f| {
-            f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
-                && !f.object_disabled_held
-        })
+    frame.physics_visual_facts(o.id).is_some_and(|f| {
+        f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
+            && !f.object_disabled_held
+    })
 }
 
 #[cfg(not(feature = "game_client"))]
@@ -238,6 +241,41 @@ mod tests {
             }
         }
         panic!("no visible rotor wetted the seabed through the surface query");
+    }
+
+    #[test]
+    fn only_visible_motion_deposits_ground_memory_once_per_tick() {
+        use super::super::*;
+        use crate::game_logic::{Object, ThingTemplate};
+        let mut world = GameLogic::new();
+        world.add_object(Object::new(ThingTemplate::new("Walker"), ObjectId(77), Team::USA));
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+        frame.world_env.world_min = [0.; 3];
+        frame.world_env.world_max = [128.; 3];
+        let walker = &mut frame.objects[0];
+        walker.kind_of = vec![KindOf::Infantry];
+        walker.position = glam::Vec3::new(32., 0., 32.);
+        walker.ground_height = 0.;
+        walker.velocity = glam::Vec3::X * 20.;
+        walker.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
+        walker.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
+        walker.effectively_stealthed = true;
+        let mut env = WorldEnvironment::default();
+        let p = Vec2::splat(32.);
+        frame.frame.0 = 1;
+        env.observe(&frame, &world, |_| Material::Sand);
+        assert_eq!(env.ground().sample(p).disturbance, 0.);
+        frame.objects[0].effectively_stealthed = false;
+        frame.frame.0 += 1;
+        env.observe(&frame, &world, |_| unreachable!());
+        let disturbed = env.ground().sample(p).disturbance;
+        assert!(disturbed > 0.);
+        env.observe(&frame, &world, |_| unreachable!());
+        assert_eq!(env.ground().sample(p).disturbance, disturbed);
+        frame.objects[0].velocity = glam::Vec3::ZERO;
+        frame.frame.0 = 0;
+        env.observe(&frame, &world, |_| Material::Sand);
+        assert_eq!(env.ground().sample(p).disturbance, 0.);
     }
 
     #[test]

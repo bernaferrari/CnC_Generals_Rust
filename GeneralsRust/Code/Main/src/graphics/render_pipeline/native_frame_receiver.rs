@@ -13,6 +13,11 @@ pub struct NativeDrawableMeshObservation {
 }
 
 pub trait NativeFrameRenderReceiver {
+    /// Preview receivers may lack a driving world's surface history.
+    fn ground_conditions(&self) -> Option<&generals_sim::environment::EnvironmentField> {
+        None
+    }
+
     fn actor_draw_candidate_is_current(
         &self,
         key: game_client::core::PresentationDirectDrawableBindingKey,

@@ -2937,6 +2937,7 @@ impl CnCGameEngine {
                     }
                 };
             let mut receiver = super::native_frame_receiver::NativeFrameReceiver {
+                ground: self.world_environment.ground(),
                 audio: super::native_audio_effects::NativeAudioService::receiving(
                     &mut self.subsystem_manager,
                 ),

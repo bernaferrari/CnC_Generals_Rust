@@ -303,6 +303,7 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
             pipeline.set_presentation_frame(Some(presentation));
             let mut modes = crate::cnc_game_engine::mouse::LookAtHostModes::default();
             let mut receiver = super::NativeFrameReceiver {
+                ground: &Default::default(),
                 audio: None,
                 world,
                 drawables: client.borrow_native_drawable_owner(),

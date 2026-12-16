@@ -2184,6 +2184,7 @@ End
             .unwrap();
         pipeline.set_presentation_frame(Some(frame));
         let mut receiver = super::native_frame_receiver::NativeFrameReceiver {
+            ground: &Default::default(),
             audio: None,
             world: &mut world,
             drawables,

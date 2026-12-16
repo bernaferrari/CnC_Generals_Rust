@@ -103,6 +103,12 @@ impl EnvSample {
         let soft = (1. - props.hardness).max(0.);
         (soft * (0.6 + 0.6 * self.wetness * props.porosity)).clamp(0., 1.)
     }
+
+    /// Wet grains bind under load. The correction peaks mid-fade and
+    /// vanishes at both endpoints, including transparent restart edges.
+    pub fn track_opacity(&self, dry: f32) -> f32 {
+        dry + dry * (1. - dry) * self.wetness * self.track_depth()
+    }
 }
 
 /// Persistent cell grid with per-cell surface material.
@@ -236,10 +242,14 @@ impl EnvironmentField {
     /// Visit every cell whose center lies within `radius` of `center` with a
     /// smooth falloff weight (1 at the center, 0 at the rim).
     fn splat(&mut self, center: Vec2, radius: f32, mut f: impl FnMut(&mut EnvCell, Material, f32, Vec2)) {
-        if self.cells.is_empty() || !center.is_finite() || !(radius > 0.) {
+        if self.cells.is_empty() || !center.is_finite() || !radius.is_finite() || radius <= 0. {
             return;
         }
-        let reach = radius.max(CELL * 0.5);
+        // Tiny contacts can fall between all four sample centres. Deposit
+        // their weight bilinearly, blending back to the radial profile as
+        // the footprint becomes large enough to resolve.
+        let small = ((CELL - radius) / (CELL * 0.5)).clamp(0., 1.);
+        let reach = radius.max(CELL);
         let lo = ((center - reach - self.origin) / CELL).floor();
         let hi = ((center + reach - self.origin) / CELL).floor();
         if hi.x < 0. || hi.y < 0. || lo.x >= self.cols as f32 || lo.y >= self.rows as f32 {
@@ -253,11 +263,20 @@ impl EnvironmentField {
         for row in r0..=r1 {
             for col in c0..=c1 {
                 let point = self.cell_center(col, row);
-                let d = point.distance(center) / reach;
-                if d >= 1. {
+                let mut w = 0.;
+                if small < 1. {
+                    let d = point.distance(center) / radius;
+                    if d < 1. {
+                        w = (1. - d * d) * (1. - d * d);
+                    }
+                }
+                if small > 0. {
+                    let axis = (Vec2::ONE - (point - center).abs() / CELL).max(Vec2::ZERO);
+                    w += small * (axis.x * axis.y - w);
+                }
+                if w <= 0. {
                     continue;
                 }
-                let w = (1. - d * d) * (1. - d * d);
                 let i = row * self.cols + col;
                 f(&mut self.cells[i], self.materials[i], w, point);
                 any = true;
@@ -421,6 +440,22 @@ mod tests {
     }
 
     #[test]
+    fn small_contacts_keep_their_weight_between_cell_centres() {
+        let mut reference = None;
+        for step in 0..=16 {
+            let mut field = beach();
+            let p = Vec2::new(104., 24.) + Vec2::splat(step as f32);
+            field.disturb(p, 3., 0.4);
+            field.wet(p, 4.5, 0.2);
+            let total = field.cells.iter().fold(Vec2::ZERO, |sum, c| {
+                sum + Vec2::new(c.disturbance, c.wetness)
+            });
+            assert!(total.abs_diff_eq(*reference.get_or_insert(total), 1e-6));
+            assert!(field.sample(p).disturbance > 0. && field.sample(p).wetness > 0.);
+        }
+    }
+
+    #[test]
     fn sheltered_cells_receive_neither_spray_nor_pressure() {
         let mut field = beach();
         let center = Vec2::new(136., 120.);
@@ -519,6 +554,23 @@ mod tests {
             f.texels([0, 0, 15, 15])
         };
         assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn wet_tracks_keep_contrast_until_dry_without_reversing_the_fade() {
+        let mut field = beach();
+        let point = Vec2::new(120., 120.);
+        field.wet(point, 24., 1.);
+        let wet = field.sample(point);
+        assert!(wet.track_opacity(0.5) > 0.5);
+        assert_eq!(wet.track_opacity(0.), 0.);
+        assert_eq!(wet.track_opacity(1.), 1.);
+        for i in 1..=255 {
+            let alpha = i as f32 / 255.;
+            assert!(wet.track_opacity(alpha) >= wet.track_opacity(alpha - 1. / 255.));
+        }
+        field.advance(300.);
+        assert_eq!(field.sample(point).track_opacity(0.5), 0.5);
     }
 
     #[test]
