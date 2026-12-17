@@ -639,6 +639,15 @@ impl Renderer {
         // frame (W3DShadowManager). The former live cascade (4 depth passes
         // and a PCF term in opaque.wgsl) is gone (renderer plan R9 / G8).
 
+        // Enhanced surface detail resolves the shadow stencil with soft edges;
+        // Classic keeps the single in-pass hard multiply.
+        let soft_depth = frame.depth_view_arc().filter(|depth| {
+            !prepared.shadow_casters.is_empty()
+                && rendering::mesh_system::soft_shadow_edges(
+                    info.camera.surface_detail,
+                    depth.texture(),
+                )
+        });
         let size = frame.size();
         let render_pass = match clear_color {
             Some(color) => frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
@@ -658,15 +667,33 @@ impl Renderer {
         // the stencil when the frame opened it, so the shadow-volume counts
         // start at zero.
         Self::apply_camera_viewport(self.camera.as_ref(), render_pass, size);
-        let render_result = mesh_manager.render_pass_with_shadow_volumes(
-            render_pass,
-            &prepared.opaque,
-            &prepared.shadow_casters,
-            &blended_and_decals,
-            info,
-            arena,
-        );
-        render_result?;
+        if let Some(depth) = soft_depth {
+            let drawn = mesh_manager.render_opaque_and_shadow_stencil(
+                render_pass,
+                &prepared.opaque,
+                &prepared.shadow_casters,
+                info,
+                arena,
+            )?;
+            if drawn {
+                mesh_manager.resolve_soft_shadow_mask(frame.encoder(), &depth);
+            }
+            let render_pass = frame.scene_pass();
+            Self::apply_camera_viewport(self.camera.as_ref(), render_pass, size);
+            if drawn {
+                mesh_manager.composite_soft_shadow(render_pass);
+            }
+            mesh_manager.render_blended_meshes(render_pass, &blended_and_decals, info, arena)?;
+        } else {
+            mesh_manager.render_pass_with_shadow_volumes(
+                render_pass,
+                &prepared.opaque,
+                &prepared.shadow_casters,
+                &blended_and_decals,
+                info,
+                arena,
+            )?;
+        }
 
         for render_obj in non_mesh_static.drain(..) {
             render_obj.render(info)?;

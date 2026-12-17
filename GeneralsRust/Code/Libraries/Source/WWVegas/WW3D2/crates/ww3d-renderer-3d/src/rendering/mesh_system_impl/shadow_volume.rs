@@ -410,6 +410,11 @@ impl ShadowVolumeRenderer {
         self.shadow_color = [r, g, b, 1.0];
     }
 
+    /// Map-authored multiply tint applied wherever a volume covers the scene.
+    pub(super) fn shadow_color(&self) -> [f32; 4] {
+        self.shadow_color
+    }
+
     /// Build this frame's volumes for `casters` and record the stencil and
     /// fill draws. The pass must carry a stencil aspect cleared to zero.
     pub(super) fn record(
@@ -421,9 +426,30 @@ impl ShadowVolumeRenderer {
         view_proj: Mat4,
         light_dir: Vec3,
     ) -> u32 {
+        let Some(quads) = self.record_stencil(device, queue, pass, casters, view_proj, light_dir)
+        else {
+            return 0;
+        };
+        pass.set_pipeline(&self.fill_pipeline);
+        pass.draw(0..3, 0..1);
+        quads
+    }
+
+    /// Record only the stencil counts. The caller resolves them, either with
+    /// the hard fill of [`Self::record`] or the Enhanced soft mask. `None`
+    /// when no volume was drawn and the stencil is untouched.
+    pub(super) fn record_stencil(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pass: &mut wgpu::RenderPass<'_>,
+        casters: &[Arc<MeshClass>],
+        view_proj: Mat4,
+        light_dir: Vec3,
+    ) -> Option<u32> {
         let light_dir = light_dir.normalize_or_zero();
         if casters.is_empty() || light_dir == Vec3::ZERO {
-            return 0;
+            return None;
         }
         let light = light_dir.to_array().map(f32::to_bits);
         let eligible = || {
@@ -470,7 +496,7 @@ impl ShadowVolumeRenderer {
         }
         let vertex_count = self.uploaded_vertex_count;
         if vertex_count == 0 {
-            return 0;
+            return None;
         }
         let needed = (vertex_count * std::mem::size_of::<[f32; 4]>()) as u64;
         let (buffer, _) = self.vertices.as_ref().expect("volume buffer");
@@ -486,9 +512,7 @@ impl ShadowVolumeRenderer {
         pass.draw(0..vertex_count as u32, 0..1);
         pass.set_pipeline(&self.back_volume_pipeline);
         pass.draw(0..vertex_count as u32, 0..1);
-        pass.set_pipeline(&self.fill_pipeline);
-        pass.draw(0..3, 0..1);
-        (vertex_count / 6) as u32
+        Some((vertex_count / 6) as u32)
     }
 }
 

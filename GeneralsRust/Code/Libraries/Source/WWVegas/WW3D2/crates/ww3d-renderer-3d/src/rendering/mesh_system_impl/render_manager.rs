@@ -507,6 +507,8 @@ pub struct MeshRenderManager {
         crate::rendering::wgpu_renderer::wgpu_material_binds::SingleDynamicGroupCache,
     /// Stencil shadow volumes for SHADOW_VOLUME casters (created on first use).
     shadow_volumes: Option<super::shadow_volume::ShadowVolumeRenderer>,
+    /// Enhanced soft-edge resolve of the shadow stencil (created on first use).
+    soft_shadows: Option<super::soft_shadow::SoftShadowResolve>,
     /// Optional map-authored ARGB shadow color (`WorldHeightMap.cpp:822-827`).
     shadow_color_argb: Option<u32>,
     /// Silhouette quads drawn by the last shadow pass (frame stats).
@@ -598,6 +600,7 @@ impl MeshRenderManager {
             skinned_groups: Default::default(),
             dynamic_uniform_groups: Default::default(),
             shadow_volumes: None,
+            soft_shadows: None,
             shadow_color_argb: None,
             last_shadow_volume_quads: 0,
 
@@ -906,6 +909,85 @@ impl MeshRenderManager {
         result
     }
 
+    /// Enhanced first half of [`Self::render_pass_with_shadow_volumes`]:
+    /// opaque meshes and the volume stencil counts, without the hard fill.
+    /// Returns whether volumes were drawn; the caller then closes the pass,
+    /// calls [`Self::resolve_soft_shadow_mask`], reopens the scene pass,
+    /// calls [`Self::composite_soft_shadow`] and [`Self::render_blended_meshes`].
+    pub fn render_opaque_and_shadow_stencil(
+        &mut self,
+        render_pass: &mut wgpu::RenderPass<'_>,
+        opaque_meshes: &[Arc<MeshClass>],
+        shadow_casters: &[Arc<MeshClass>],
+        render_info: &RenderInfoClass,
+        arena: &mut FrameUniformArena,
+    ) -> W3dResult<bool> {
+        let mut pass_resources = RenderPassResources::default();
+        self.last_shadow_volume_quads = 0;
+        let result = (|| {
+            for mesh in opaque_meshes {
+                self.render_mesh(mesh, render_info, render_pass, arena, &mut pass_resources)?;
+            }
+            let mut drawn = false;
+            if !shadow_casters.is_empty() && self.stencil_available() {
+                drawn = self
+                    .record_shadow_volume_stencil(render_pass, shadow_casters, render_info, true)
+                    .is_some();
+            }
+            Ok(drawn)
+        })();
+        arena.flush(self.gpu_device.as_ref());
+        result
+    }
+
+    /// Resolve this frame's shadow stencil into the blurred soft mask. Records
+    /// on `encoder` (the scene pass must be closed); `depth` is the scene
+    /// depth/stencil attachment.
+    pub fn resolve_soft_shadow_mask(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        depth: &wgpu::TextureView,
+    ) {
+        let (Some(depth_format), Some(volumes)) = (self.depth_format, self.shadow_volumes.as_ref())
+        else {
+            return;
+        };
+        let shadow_color = volumes.shadow_color();
+        let device = self.gpu_device.wgpu_device();
+        let color_format = self.color_format;
+        self.soft_shadows
+            .get_or_insert_with(|| {
+                super::soft_shadow::SoftShadowResolve::new(device, color_format, depth_format)
+            })
+            .record_mask(device, self.gpu_device.queue(), encoder, depth, shadow_color);
+    }
+
+    /// Multiply the soft mask into the reopened scene pass.
+    pub fn composite_soft_shadow(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+        if let Some(soft) = self.soft_shadows.as_ref() {
+            soft.composite(self.gpu_device.wgpu_device(), render_pass);
+        }
+    }
+
+    /// Second half of the Enhanced split: the blended meshes.
+    pub fn render_blended_meshes(
+        &mut self,
+        render_pass: &mut wgpu::RenderPass<'_>,
+        blended_meshes: &[Arc<MeshClass>],
+        render_info: &RenderInfoClass,
+        arena: &mut FrameUniformArena,
+    ) -> W3dResult<()> {
+        let mut pass_resources = RenderPassResources::default();
+        let result = (|| {
+            for mesh in blended_meshes {
+                self.render_mesh(mesh, render_info, render_pass, arena, &mut pass_resources)?;
+            }
+            Ok(())
+        })();
+        arena.flush(self.gpu_device.as_ref());
+        result
+    }
+
     /// Whether the scene depth format has the stencil the shadow pass needs.
     pub fn stencil_available(&self) -> bool {
         self.depth_format
@@ -923,9 +1005,18 @@ impl MeshRenderManager {
         casters: &[Arc<MeshClass>],
         render_info: &RenderInfoClass,
     ) {
-        let Some(depth_format) = self.depth_format else {
-            return;
-        };
+        self.record_shadow_volume_stencil(render_pass, casters, render_info, false);
+    }
+
+    /// Record the volumes; `stencil_only` skips the hard fill.
+    fn record_shadow_volume_stencil(
+        &mut self,
+        render_pass: &mut wgpu::RenderPass<'_>,
+        casters: &[Arc<MeshClass>],
+        render_info: &RenderInfoClass,
+        stencil_only: bool,
+    ) -> Option<u32> {
+        let depth_format = self.depth_format?;
         let device = self.gpu_device.wgpu_device();
         let color_format = self.color_format;
         let shadow_color = self.shadow_color_argb;
@@ -937,14 +1028,16 @@ impl MeshRenderManager {
             }
             renderer
         });
-        self.last_shadow_volume_quads = volumes.record(
-            device,
-            self.gpu_device.queue(),
-            render_pass,
-            casters,
-            render_info.camera.get_cached_view_projection_matrix(),
-            sun_direction(render_info),
-        );
+        let (queue, view_proj) =
+            (self.gpu_device.queue(), render_info.camera.get_cached_view_projection_matrix());
+        let light = sun_direction(render_info);
+        let drawn = if stencil_only {
+            volumes.record_stencil(device, queue, render_pass, casters, view_proj, light)
+        } else {
+            Some(volumes.record(device, queue, render_pass, casters, view_proj, light))
+        };
+        self.last_shadow_volume_quads = drawn.unwrap_or(0);
+        drawn
     }
 
     /// Select the lighting environment owned by this MeshClass when one has

@@ -82,6 +82,7 @@ mod model_collision;
 mod render_manager;
 mod render_obj;
 mod shadow_volume;
+mod soft_shadow;
 mod skin_deform;
 mod static_sort;
 
@@ -413,4 +414,5 @@ pub const MESH_SYSTEM_SRC: &str = concat!(
     include_str!("render_obj.rs"),
 );
 
+pub(crate) use soft_shadow::soft_shadow_edges;
 pub(crate) use static_sort::{StaticSortState, default_static_sort_state};
