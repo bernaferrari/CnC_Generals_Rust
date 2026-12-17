@@ -257,6 +257,10 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         reflected += layers.diffuse * ambient * ((0.12 + 0.19 * gloss) * fresnel);
     }
     var lit = paint * (ambient + diffuse_sum * shadow) + specular * shadow + reflected;
+    if enhanced {
+        // Authored emissive layers are added afterwards and stay untouched.
+        lit = highlight_rolloff(lit);
+    }
     if enhanced && lighting.fog_params.z <= 0.0 {
         let haze = 0.125 * smoothstep(360.0, 940.0, distance(camera.eye_position.xyz, position));
         lit = mix(lit, lighting.ambient_color.xyz * vec3f(0.62,0.72,0.86), haze);
