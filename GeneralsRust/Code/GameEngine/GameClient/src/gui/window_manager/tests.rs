@@ -1171,6 +1171,7 @@ fn handled_mouse_down_outside_lone_window_closes_it_like_cpp() {
 
 #[test]
 fn mouse_release_over_empty_space_preserves_lone_popup_like_cpp() {
+    crate::test_support::ensure_ambient_host();
     let mut manager = WindowManager::new();
     let lone = manager.test_create_window(None, 0, 0, 100, 100).unwrap();
     manager.test_create_window(None, 200, 0, 100, 100).unwrap();

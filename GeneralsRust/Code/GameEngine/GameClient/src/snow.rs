@@ -541,16 +541,18 @@ mod tests {
             .apply_field("SnowAmplitude", &["=", "7.5f"])
             .expect("amplitude");
         setting
-            .apply_field("SnowPointSprites", &["=", "false"])
+            .apply_field("SnowPointSprites", &["=", "No"])
             .expect("point sprites");
         setting
-            .apply_field("SnowEnabled", &["=", "true"])
+            .apply_field("SnowEnabled", &["=", "Yes"])
             .expect("enabled");
 
         assert_eq!(setting.snow_texture, "CustomSnow.tga");
         assert!((setting.snow_amplitude - 7.5).abs() < f32::EPSILON);
         assert!(!setting.use_point_sprites);
         assert!(setting.snow_enabled);
+        // C++ INI::scanBool accepts only Yes/No.
+        assert!(setting.apply_field("SnowEnabled", &["=", "true"]).is_err());
     }
 
     #[test]

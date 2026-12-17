@@ -628,6 +628,7 @@ mod replay_game_info_tests {
 
     #[test]
     fn lan_lobby_to_replay_game_info_preserves_slots_observer_and_local_index() {
+        crate::test_support::ensure_ambient_host();
         let mut lobby = SkirmishLobby::default();
         lobby.enter_game();
         lobby.set_map("Maps\\TournamentDesert\\TournamentDesert.map".into());

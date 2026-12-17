@@ -185,6 +185,7 @@ mod residual_owner_tests {
 
     #[test]
     fn control_bar_print_residuals_are_independent_per_owner() {
+        crate::test_support::ensure_ambient_host();
         let owner = crate::gui::window_manager::WindowManagerOwner::new();
         let peer = crate::gui::window_manager::WindowManagerOwner::new();
 

@@ -59,6 +59,7 @@ mod tests {
 
     #[test]
     fn each_owner_has_its_own_lobby_and_menu_state_edits_it() {
+        crate::test_support::ensure_ambient_host();
         let a = WindowManagerOwner::new();
         let b = WindowManagerOwner::new();
         // The options menu bound to owner `a` writes through to a's lobby only.
