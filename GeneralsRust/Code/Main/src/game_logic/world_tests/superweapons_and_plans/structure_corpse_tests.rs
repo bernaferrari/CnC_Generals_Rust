@@ -1628,6 +1628,8 @@ fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down()
     assert_eq!(data.slump_offset(), (0.0, 0.0));
     data.fall_dir = Some([0.0, 1.0]);
     assert_eq!(data.slump_offset(), (0.0, 4.0));
+    assert!((data.lean_radians() - 0.09).abs() < 1e-6, "half sunk, half the ten-degree lean");
     data.state = HostStructureCollapseState::Done;
     assert_eq!(data.slump_offset(), (0.0, 0.0), "rubble settles on the footprint");
+    assert_eq!(data.lean_radians(), 0.0);
 }

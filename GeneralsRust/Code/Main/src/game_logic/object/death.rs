@@ -257,6 +257,14 @@ impl Object {
     }
 
     /// Presentation shudder residual from structure collapse.
+    /// Render-only collapse tilt as a ground vector: direction times radians.
+    pub fn presentation_collapse_lean(&self) -> [f32; 2] {
+        self.structure_collapse_data
+            .as_ref()
+            .and_then(|d| d.fall_dir.map(|[x, z]| [x * d.lean_radians(), z * d.lean_radians()]))
+            .unwrap_or([0.0, 0.0])
+    }
+
     pub fn presentation_collapse_shudder(&self) -> (f32, f32) {
         self.structure_collapse_data
             .as_ref()

@@ -249,6 +249,18 @@ impl HostStructureCollapseData {
         (x * reach, z * reach)
     }
 
+    /// Enhanced render-only tilt (radians) toward `fall_dir`, growing to
+    /// ten degrees as the building sinks. It never sets TOPPLED.
+    pub fn lean_radians(&self) -> f32 {
+        if self.fall_dir.is_none()
+            || self.state == HostStructureCollapseState::Done
+            || self.building_height <= 0.0
+        {
+            return 0.0;
+        }
+        0.18 * (-self.current_height / self.building_height).clamp(0.0, 1.0)
+    }
+
     /// Presentation vertical offset (negative sinks mesh).
     pub fn collapse_height_offset(&self) -> f32 {
         self.current_height

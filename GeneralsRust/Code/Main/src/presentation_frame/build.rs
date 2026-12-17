@@ -763,6 +763,7 @@ impl PresentationFrame {
                 float_pitch: obj.float_update.as_ref().map(|f| f.pitch).unwrap_or(0.0),
                 topple_lean_radians: obj.presentation_topple_lean_radians(),
                 topple_dir_x: obj.presentation_topple_dir().0,
+                collapse_lean: obj.presentation_collapse_lean(),
                 topple_dir_y: obj.presentation_topple_dir().1,
                 shadows_enabled: obj.presentation_shadows_enabled_for(shadow_type_bits),
                 shadow_type_bits,
