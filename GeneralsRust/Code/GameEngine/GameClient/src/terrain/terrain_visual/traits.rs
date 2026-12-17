@@ -76,6 +76,9 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.shroud_gpu.bind_group = None;
         self.shroud_gpu.dest_texture = None;
         self.shroud_gpu.dest_view = None;
+        self.shroud_gpu.fade_texture = None;
+        self.shroud_gpu.fade_view = None;
+        self.shroud_gpu.fade = Default::default();
 
         self.terrain_props.clear();
         self.construction_removals.clear();
@@ -276,6 +279,8 @@ impl TerrainVisualImpl {
             self.sync_water_plane(device.as_ref())?;
             self.ensure_water_materials(device.as_ref());
         }
+        // Enhanced only: ease the ground's copy of the shroud by real frame time.
+        self.advance_shroud_fade();
 
         if tree_cpu_completed {
             self.update_tree_meshes_after_cpu(motion, None);

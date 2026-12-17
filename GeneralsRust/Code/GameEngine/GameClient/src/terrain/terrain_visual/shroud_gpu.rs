@@ -275,17 +275,17 @@ impl TerrainVisualImpl {
             return 0;
         }
         let (Some(device), Some(queue), Some(layout), Some(sampler), Some(buf)) = (
-            self.device.as_ref(),
-            self.queue.as_ref(),
-            self.shroud_gpu.bind_layout.as_ref(),
-            self.shroud_gpu.sampler.as_ref(),
-            self.shroud_gpu.params.as_ref(),
+            self.device.clone(),
+            self.queue.clone(),
+            self.shroud_gpu.bind_layout.clone(),
+            self.shroud_gpu.sampler.clone(),
+            self.shroud_gpu.params.clone(),
         ) else {
             return 0;
         };
         let width = self.overlay.shroud_width.max(0) as u32;
         let height = self.overlay.shroud_height.max(0) as u32;
-        let cells = &self.overlay.shroud_cells;
+        let cells = Arc::clone(&self.overlay.shroud_cells);
         let enabled = width > 0 && height > 0 && !cells.is_empty();
         let (w, h) = if enabled { (width, height) } else { (1, 1) };
         let texel_count = w as usize * h as usize;
@@ -325,8 +325,8 @@ impl TerrainVisualImpl {
             self.shroud_gpu.bind_group = None;
         }
         let (Some(texture), Some(view)) = (
-            self.shroud_gpu.dest_texture.as_ref(),
-            self.shroud_gpu.dest_view.as_ref(),
+            self.shroud_gpu.dest_texture.clone(),
+            self.shroud_gpu.dest_view.clone(),
         ) else {
             return 0;
         };
@@ -358,6 +358,7 @@ impl TerrainVisualImpl {
                 uploaded = width as usize * height as usize;
             }
         }
+        let faded = self.sync_shroud_fade(enabled, w, h, &pixels, rect);
         let tint = self.overlay.shroud_tint.unwrap_or([255; 3]);
         let tint = tint.map(|channel| f32::from(channel) / 255.0);
         let params = [
@@ -376,15 +377,85 @@ impl TerrainVisualImpl {
         ];
         let param_bits = params.map(f32::to_bits);
         if self.shroud_gpu.uploaded_params != Some(param_bits) {
-            queue.write_buffer(buf, 0, bytemuck::bytes_of(&params));
+            queue.write_buffer(&buf, 0, bytemuck::bytes_of(&params));
             self.shroud_gpu.uploaded_params = Some(param_bits);
         }
+        if self.shroud_gpu.bound_faded != faded {
+            self.shroud_gpu.bind_group = None;
+        }
         if self.shroud_gpu.bind_group.is_none() {
+            let view = if faded { self.shroud_gpu.fade_view.as_ref().unwrap_or(&view) } else { &view };
             self.shroud_gpu.bind_group =
-                Some(Self::make_shroud_bind_group(device, layout, view, sampler, buf));
+                Some(Self::make_shroud_bind_group(&device, &layout, view, &sampler, &buf));
+            self.shroud_gpu.bound_faded = faded;
         }
         self.shroud_gpu.dirty = false;
         uploaded
+    }
+
+    /// Enhanced keeps a second, temporally faded mask for the terrain-owned
+    /// passes. Returns whether that copy exists and should be bound. Classic
+    /// drops it so its binding is the exact mask, as before.
+    fn sync_shroud_fade(
+        &mut self,
+        enabled: bool,
+        w: u32,
+        h: u32,
+        pixels: &[u8],
+        changed: Option<ShroudRect>,
+    ) -> bool {
+        let (Some(device), Some(queue)) = (self.device.as_ref(), self.queue.as_ref()) else {
+            return false;
+        };
+        let gpu = &mut self.shroud_gpu;
+        if !shroud_fade::wanted(enabled, self.surface_detail_flags) {
+            gpu.fade_texture = None;
+            gpu.fade_view = None;
+            gpu.fade = Default::default();
+            return false;
+        }
+        let fresh = gpu.fade_texture.as_ref().is_none_or(|t| t.width() != w || t.height() != h)
+            || !gpu.fade.matches(w, h);
+        if fresh {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("W3DShroud faded ground"),
+                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::R8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            gpu.fade.snap(w, h, pixels);
+            upload_shroud_fade(queue, &texture, &gpu.fade, [0, 0, w, h]);
+            gpu.fade_view = Some(texture.create_view(&Default::default()));
+            gpu.fade_texture = Some(texture);
+            gpu.bind_group = None;
+        } else if let Some(ShroudRect { min: [x, y], end: [end_x, end_y] }) = changed {
+            gpu.fade.retarget([x, y, end_x, end_y]);
+        }
+        true
+    }
+
+    /// Per presented frame, by real elapsed time. The exact mask, the
+    /// particles' lookup and the dirty state are untouched.
+    pub(crate) fn advance_shroud_fade(&mut self) {
+        let dt = self.shroud_gpu.fade.frame_seconds();
+        self.advance_shroud_fade_by(dt);
+    }
+
+    fn advance_shroud_fade_by(&mut self, dt: f32) {
+        let gpu = &mut self.shroud_gpu;
+        let (Some(queue), Some(texture)) = (self.queue.as_ref(), gpu.fade_texture.as_ref()) else {
+            return;
+        };
+        if gpu.fade.settled() {
+            return;
+        }
+        if let Some(rect) = gpu.fade.advance(&self.overlay.shroud_cells, dt) {
+            upload_shroud_fade(queue, texture, &gpu.fade, rect);
+        }
     }
 
     /// W3DWater.cpp:2906-2918 applies the secondary pass after the
@@ -482,4 +553,23 @@ fn changed_shroud_rectangle(previous: &[u8], next: &[u8], width: usize) -> Shrou
         end[1] = y as u32 + 1;
     }
     ShroudRect { min, end }
+}
+
+fn upload_shroud_fade(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    fade: &shroud_fade::ShroudFade,
+    [x, y, end_x, end_y]: shroud_fade::FadeRect,
+) {
+    let w = fade.width();
+    let (width, height) = (end_x.saturating_sub(x), end_y.saturating_sub(y));
+    if width == 0 || height == 0 {
+        return;
+    }
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x, y, z: 0 }, ..texture.as_image_copy() },
+        &fade.texels()[y as usize * w as usize + x as usize..],
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w), rows_per_image: None },
+        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+    );
 }

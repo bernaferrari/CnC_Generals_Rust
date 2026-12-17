@@ -8,6 +8,11 @@ const WIDTH: u32 = CELLS * PIXELS_PER_CELL;
 /// half is clear, through the shipped ST_SHROUD terrain pipeline. Returns the
 /// red channel of one row (the pass multiplies a white target by the mask).
 fn shroud_row(enhanced: bool) -> Vec<u8> {
+    let (visual, device, queue) = shroud_visual(enhanced);
+    draw_shroud_row(&visual, &device, &queue)
+}
+
+fn shroud_visual(enhanced: bool) -> (TerrainVisualImpl, Arc<wgpu::Device>, Arc<wgpu::Queue>) {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
@@ -28,7 +33,10 @@ fn shroud_row(enhanced: bool) -> Vec<u8> {
         .into();
     visual.shroud_gpu.dirty = true;
     visual.sync_shroud_dest_texture();
+    (visual, device, queue)
+}
 
+fn draw_shroud_row(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
     // World x in [0, 80] spans the target; world z follows clip y; depth 0.5.
     let span = (CELLS as f32) * 10.0;
     let view_proj = Mat4::from_cols(
@@ -143,4 +151,40 @@ fn enhanced_widens_the_sight_edge_and_classic_keeps_its_pixels() {
         transition_width(&enhanced) >= transition_width(&CLASSIC_ROW) + PIXELS_PER_CELL as usize,
         "Enhanced edge should be clearly wider: {enhanced:?}"
     );
+}
+
+/// Reveal the dark half. Classic and the particles' exact lookup switch at
+/// once; the Enhanced ground eases toward the same clear row by frame time.
+#[test]
+#[ignore = "requires native WGPU readback for the shroud ground pass"]
+fn enhanced_ground_fades_in_while_the_exact_mask_switches_at_once() {
+    let clear: Arc<[u8]> = Arc::from(vec![255u8; (CELLS * CELLS) as usize]);
+    let reveal = |visual: &mut TerrainVisualImpl| {
+        visual.set_projected_shroud_overlay_r8(CELLS as i32, CELLS as i32, 10.0, [0.; 2], [255; 3], &clear);
+        visual.sync_shroud_dest_texture();
+    };
+    let (mut classic, device, queue) = shroud_visual(false);
+    assert!(classic.shroud_gpu.fade_texture.is_none() && !classic.shroud_gpu.bound_faded);
+    reveal(&mut classic);
+    classic.advance_shroud_fade_by(1. / 60.);
+    assert!(draw_shroud_row(&classic, &device, &queue).iter().all(|&v| v == 255));
+
+    let (mut enhanced, device, queue) = shroud_visual(true);
+    assert!(enhanced.shroud_gpu.bound_faded);
+    let before = draw_shroud_row(&enhanced, &device, &queue);
+    reveal(&mut enhanced);
+    // Particles still borrow the exact mask, already fully clear.
+    let (view, _) = enhanced
+        .matching_shroud_sampling_resources(&device, (CELLS, CELLS), &clear)
+        .expect("exact mask shared with particles");
+    assert!(Arc::ptr_eq(view, enhanced.shroud_gpu.dest_view.as_ref().unwrap()));
+    assert_eq!(draw_shroud_row(&enhanced, &device, &queue), before, "no time has passed");
+    enhanced.advance_shroud_fade_by(1. / 30.);
+    let early = draw_shroud_row(&enhanced, &device, &queue);
+    assert!(early[0] > before[0] && early[0] < 200, "partly revealed: {early:?}");
+    for _ in 0..60 {
+        enhanced.advance_shroud_fade_by(1. / 60.);
+    }
+    assert!(enhanced.shroud_gpu.fade.settled());
+    assert!(draw_shroud_row(&enhanced, &device, &queue).iter().all(|&v| v == 255));
 }

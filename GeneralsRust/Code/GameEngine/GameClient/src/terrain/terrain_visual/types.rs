@@ -486,6 +486,12 @@ struct ShroudGpuState {
     dirty: bool,
     changed_cells: Option<ShroudRect>,
     uploaded_params: Option<[u32; 12]>,
+    /// Enhanced only: the ground's temporally faded copy of the exact mask.
+    fade_texture: Option<wgpu::Texture>,
+    fade_view: Option<TextureView>,
+    fade: shroud_fade::ShroudFade,
+    /// Whether `bind_group` samples the faded copy instead of `dest_view`.
+    bound_faded: bool,
 }
 
 #[derive(Clone, Copy)]
