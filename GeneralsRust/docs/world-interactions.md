@@ -88,12 +88,17 @@ WORLD_SCENARIO_UNITS=400 cargo test -p generals_main --features gpui-menu,networ
 
 Set `WORLD_SCENARIO_RULES=classic` to run the same scene under Classic, and `WORLD_SCENARIO_TICKS` to change the length (default 300). These numbers come from an Apple M2 Max (12 cores, 32 GB) using the workspace dev profile (opt-level 2, not release or LTO) and a single test thread. Other builds ran in parallel, so treat them as relative.
 
+The test also prints a `state digest`, a hash of every body's fingerprint at the end of the run. A performance change must leave it unchanged for both rule sets.
+
 | Scene | Logic tick mean (worst) | `observe_travel_tick` | Frame build | `observe` per frame |
 | --- | --- | --- | --- | --- |
-| 200 units, Classic | 9.0 ms (93 ms) | 0.0002 ms (inactive) | — | — |
-| 200 units, Enhanced | 43–45 ms (133–166 ms) | 0.32–0.36 ms | 2.6 ms | 0.05 ms |
-| 400 units, Enhanced | 120–122 ms (232 ms) | 0.44–0.47 ms | 4.6–5.0 ms | 0.09–0.10 ms |
+| 200 units, Classic | 8.0 ms (88 ms) | 0.0002 ms (inactive) | — | — |
+| 200 units, Enhanced | 12.1 ms (95 ms) | 0.32–0.36 ms | 2.6 ms | 0.05 ms |
+| 400 units, Classic | 14.5 ms (96 ms) | 0.0002 ms (inactive) | — | — |
+| 400 units, Enhanced | 25.5 ms (117 ms) | 0.44–0.47 ms | 4.6–5.0 ms | 0.09–0.10 ms |
 
-After the first 2 seconds the logic tick stays about the same, so route planning is not the main cost. The Enhanced simulation tick is about 5 times the Classic one for the same crowd, and it misses the 33 ms budget at 200 units. The presentation field costs under 0.5 ms per tick. At 16-unit cells this map's field is 40×40 cells, about 28 KiB (18 B per cell, counting material and schedule flag), plus sparse maps for any upper floors. The grid grows with the map's area. A 4K draw cannot be reached headlessly and is not measured.
+The presentation columns come from the earlier run; the look-ahead change does not touch them. Enhanced used to cost 42–45 ms at 200 units and 120 ms at 400 (Classic 8 and 15.6 ms), with the same digests. Almost all of that went to the road look-ahead in `street_traffic.rs`. Each driver checks a box up to 200 units long. This scene's partition cells are 1 unit wide, since no `PartitionCellSize` is configured. So each query scanned every occupied cell, more than 4,000 of them. It also visited each peer once for every cell that peer covered, about 1,200 visits for 225 objects. `visit_distinct_sweep_candidates` now visits each object once. It skips any partition module whose cell rectangle lies outside the box. Enhanced still costs about 1.5 to 1.8 times Classic. Most of the gap is the look-ahead, which still checks every registered object once per driver.
+
+The presentation field costs under 0.5 ms per tick. At 16-unit cells this map's field is 40×40 cells, about 28 KiB (18 B per cell, counting material and schedule flag), plus sparse maps for any upper floors. The grid grows with the map's area. A 4K draw cannot be reached headlessly and is not measured.
 
 Run the [world interaction gate](../scripts/check_world_interactions.py) from GeneralsRust. Its filters require at least one passing test per named group. See [world integration](world-integration.md) for asset requirements, comparison scenarios and performance capture. Beads cnc-y3f4 holds current evidence.
