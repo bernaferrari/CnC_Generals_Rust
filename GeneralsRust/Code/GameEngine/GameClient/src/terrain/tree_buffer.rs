@@ -1432,6 +1432,44 @@ impl W3DTreeBuffer {
         }
     }
 
+    /// Optimized trees have no gameplay Object. Visit only occupied tree links
+    /// in the blast rectangle. The caller owns the force and cover policy.
+    pub fn apply_radial_load(
+        &mut self,
+        origin: Vec3,
+        radius: f32,
+        mut speed_at: impl FnMut(Vec3, f32) -> Option<f32>,
+    ) {
+        if self.trees.is_empty() || !origin.is_finite() || !radius.is_finite() || radius <= 0. {
+            return;
+        }
+        let (x0, y0) = self.partition_min_indices(origin, radius);
+        let (x1, y1) = self.partition_max_indices(origin, radius);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let bucket = x + y * PARTITION_WIDTH_HEIGHT as i32;
+                let Some(&head) = self.area_partition.get(bucket as usize) else { continue };
+                let mut link = head;
+                while link != END_OF_PARTITION {
+                    let index = link as usize;
+                    let Some(tree) = self.trees.get(index) else { break };
+                    link = tree.next_in_partition;
+                    let away = (tree.location - origin).with_z(0.);
+                    if tree.tree_type < 0 || tree.topple_state != W3DToppleState::Upright
+                        || !self.tree_types[tree.tree_type as usize].data.do_topple
+                        || away.length_squared() >= radius * radius
+                    {
+                        continue;
+                    }
+                    if let Some(speed) = speed_at(tree.location, tree.bounds.radius) {
+                        let direction = if away.length_squared() > 1e-6 { away } else { Vec3::X };
+                        self.apply_toppling_force_by_index(index, direction, speed, W3D_TOPPLE_OPTIONS_NONE);
+                    }
+                }
+            }
+        }
+    }
+
     pub fn apply_toppling_force(
         &mut self,
         drawable_id: u32,

@@ -65,13 +65,19 @@ impl GameLogic {
         if !self.motion_rules.enhanced() || victim.is_kind_of(KindOf::Structure) {
             return 1.;
         }
+        let height = super::partition_geometry::max_height_above(victim.geometry_info());
+        self.blast_exposure_at(blast, radius, victim.get_position(), height, Some(victim.id), shooter)
+    }
+
+    pub(in crate::game_logic) fn blast_exposure_at(
+        &self, blast: Vec3, radius: f32, root: Vec3, height: f32,
+        victim_id: Option<ObjectId>, shooter: ObjectId,
+    ) -> f32 {
         let from = blast + Vec3::Y;
-        let aim = victim.get_position()
-            + Vec3::Y * (super::partition_geometry::max_height_above(victim.geometry_info()) * 0.5).clamp(0.5, 3.);
-        let victim_id = victim.id;
-        let clear = !self.separated_by_floor(blast, victim.get_position())
+        let aim = root + Vec3::Y * (height * 0.5).clamp(0.5, 3.);
+        let clear = !self.separated_by_floor(blast, root)
             && self.airflow_clear(from, aim, |id| {
-                id != victim_id
+                Some(id) != victim_id
                     && id != shooter
                     && self.air_obstacle(id).is_none_or(|hull| !hull_contains(&hull, from))
             });
@@ -81,6 +87,31 @@ impl GameLogic {
         // Huge blasts wrap around a single building.
         let wrap = (radius / BLAST_WRAPS_RADIUS).clamp(0., 1.);
         BLAST_SHELTER + (1. - BLAST_SHELTER) * wrap * wrap
+    }
+
+    /// Optimized map trees have no Object or health pool. Their crown
+    /// bounds supply size and their root is in native Z-up coordinates.
+    #[cfg(feature = "game_client")]
+    pub(in crate::game_logic) fn apply_terrain_tree_pressure(
+        &self, area: &super::combat::AreaDamage<'_>, reach: f32,
+        trees: &mut game_client::terrain::W3DTreeBuffer,
+    ) {
+        use generals_sim::material::{
+            Material, Mobility, PhysicalProfile, SizeClass, Support, scenery_mass,
+        };
+        let swap = |p: Vec3| Vec3::new(p.x, p.z, p.y);
+        trees.apply_radial_load(swap(area.origin()), reach, |location, crown| {
+            let root = swap(location);
+            let radius = (0.3 * crown).max(0.5);
+            let size = SizeClass::from_radius(radius);
+            let material = Material::Foliage;
+            let body = PhysicalProfile {
+                material, size, mobility: Mobility::Fixed, support: Support::Terrain,
+                mass: scenery_mass(material, size), radius, height: 2. * crown,
+                heat: 0., velocity: [0.; 3], moisture: 0., integrity: 1.,
+            };
+            area.tree_speed(self, root, None, &body, root.distance(area.origin()), reach)
+        });
     }
 
     /// Enhanced: a crashing aircraft that reaches the ground lands on whatever

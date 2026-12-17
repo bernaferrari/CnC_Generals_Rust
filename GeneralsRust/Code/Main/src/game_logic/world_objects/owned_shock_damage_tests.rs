@@ -287,7 +287,12 @@ use crate::game_logic::physical_consequences::tests::{
 use generals_sim::world_rules::MotionRules;
 
 fn shelter_blast(world: &mut GameLogic, shooter: ObjectId) {
-    let event = DamageEvent::Area {
+    let event = shelter_event(shooter);
+    world.apply_owned_combat_damage_with_effects(&event, &mut Default::default()).unwrap();
+}
+
+fn shelter_event(shooter: ObjectId) -> DamageEvent {
+    DamageEvent::Area {
         position: CENTER,
         damage: 100.0,
         damage_type: DamageType::Explosive,
@@ -313,8 +318,7 @@ fn shelter_blast(world: &mut GameLogic, shooter: ObjectId) {
         radius_damage_angle: std::f32::consts::PI,
         damage_at_self: false,
         damage_status_type: None,
-    };
-    let _ = world.apply_owned_combat_damage_with_effects(&event, &mut Default::default());
+    }
 }
 
 #[test]
@@ -356,4 +360,73 @@ fn enhanced_structures_remember_which_side_a_blast_broke() {
     }
     assert_eq!(weakened_side(&[0.; 4]), None);
     assert_eq!(weakened_side(&[3., 3., 2., 2.]), None, "evenly battered walls set no side");
+}
+
+#[test]
+fn blast_load_fells_exposed_trees_outward_and_spares_sheltered_or_distant_trees() {
+    use crate::game_logic::host_topple::HostToppleState;
+
+    let mut world = consequence_world(MotionRules::Enhanced);
+    let shooter = spawn(&mut world, "Rifleman", Vec3::new(0., 0., 40.));
+    let open = spawn(&mut world, "Tree", Vec3::X * 8.);
+    let near = spawn(&mut world, "Tree", -Vec3::Z * 3.);
+    let hidden = spawn(&mut world, "Tree", -Vec3::X * 8.);
+    let far = spawn(&mut world, "Tree", Vec3::Z * 16.);
+    spawn(&mut world, "Shelter", -Vec3::X * 4.);
+    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    shelter_blast(&mut world, shooter);
+    let fall = |id| world.objects[&id].topple_data.as_ref().unwrap();
+    assert_eq!(fall(open).state, HostToppleState::Falling);
+    assert!(fall(open).dir_x > 0.99 && fall(near).dir_y < -0.99);
+    assert!(fall(near).angular_velocity > fall(open).angular_velocity);
+    for id in [hidden, far] {
+        assert!(world.objects[&id].topple_data.as_ref().is_none_or(|t| t.is_able_to_be_toppled()));
+        assert_eq!(health(&world, id), 50.);
+    }
+    for _ in 0..90 {
+        world.frame += 1;
+        world.update_ai(&[open, near], 1. / 30.).unwrap();
+    }
+    shelter_blast(&mut world, shooter);
+    for id in [open, near] {
+        let tree = &world.objects[&id];
+        assert!(tree.is_alive());
+        assert_eq!(tree.topple_data.as_ref().unwrap().state, HostToppleState::Down);
+    }
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn optimized_tree_blast_uses_world_cover_and_vertical_distance() {
+    use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DToppleState};
+
+    let mut world = consequence_world(MotionRules::Enhanced);
+    let shooter = spawn(&mut world, "Rifleman", Vec3::Z * 40.);
+    spawn(&mut world, "Shelter", -Vec3::X * 4.);
+    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
+    let trees = visual.tree_buffer_mut();
+    trees.set_bounds(TreeRegion2D::new(glam::Vec2::ZERO, glam::Vec2::splat(500.)));
+    let center = Vec3::new(CENTER.x, CENTER.z, CENTER.y);
+    for (id, offset) in [(1, Vec3::Y * 6.), (2, -Vec3::X * 8.),
+                         (3, Vec3::Z * 30.), (4, Vec3::X * 14.)] {
+        trees.add_tree(id, center + offset, 1., 0., 0., TreeModuleData {
+            model_name: "Fir".into(), texture_name: "FirT".into(), do_topple: true,
+            ..Default::default()
+        }, TreeSphere { center: Vec3::ZERO, radius: 3. }).unwrap();
+    }
+    let mut event = shelter_event(shooter);
+    let hit = |world: &mut GameLogic, visual: &mut game_client::terrain::terrain_visual::TerrainVisualImpl, event: &DamageEvent| {
+        world.apply_owned_combat_damage_with_effects(event, &mut crate::game_logic::ScriptPresentationEffects {
+            terrain: Some(visual), ..Default::default()
+        }).unwrap();
+    };
+    if let DamageEvent::Area { damage_type, .. } = &mut event { *damage_type = DamageType::Toxin; }
+    hit(&mut world, &mut visual, &event);
+    assert!(visual.tree_buffer_mut().trees().iter().all(|t| t.topple_state == W3DToppleState::Upright));
+    hit(&mut world, &mut visual, &shelter_event(shooter));
+    let entries = visual.tree_buffer_mut().trees();
+    assert_eq!(entries[0].topple_state, W3DToppleState::Falling);
+    assert_eq!(entries[0].topple_direction, Vec3::Y);
+    assert!(entries[1..].iter().all(|t| t.topple_state == W3DToppleState::Upright));
 }

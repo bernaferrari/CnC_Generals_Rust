@@ -648,9 +648,27 @@ impl GameLogic {
         if !crate::game_logic::host_topple::crusher_can_topple(level) {
             return Ok(false);
         }
+        self.topple_away_from_with_effects(
+            prop_id,
+            cpos,
+            speed.max(crate::game_logic::host_topple::TOPPLE_MIN_CRUSH_SPEED),
+            presentation_effects,
+        )
+    }
+
+    /// ToppleUpdate owns fall, FX, stump and retirement for every source of force.
+    pub(in crate::game_logic) fn topple_away_from_with_effects(
+        &mut self,
+        prop_id: ObjectId,
+        origin: glam::Vec3,
+        speed: f32,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        use crate::game_logic::host_topple::TOPPLE_OPTIONS_NONE;
         let Some(prop) = self.objects.get(&prop_id) else {
             return Ok(false);
         };
+        let away = prop.get_position() - origin;
         // A collision with no ToppleUpdate has no stump or callback to dispatch.
         if prop.topple_data.is_none()
             && !crate::game_logic::host_topple::is_topple_capable_template(&prop.template_name)
@@ -677,11 +695,11 @@ impl GameLogic {
                 &self.pathfinding_system.grid,
                 &self.logic_random,
                 |view| {
-                    prop.try_topple_from_crusher_with_fx(
-                        level,
-                        cpos.x,
-                        cpos.z,
+                    prop.apply_topple_with_fx(
+                        away.x,
+                        away.z,
                         speed,
+                        TOPPLE_OPTIONS_NONE,
                         &mut |name, object, at_object| {
                             Self::dispatch_object_phase_fx_with_view(
                                 name,
@@ -696,7 +714,7 @@ impl GameLogic {
                 },
             );
             #[cfg(not(feature = "game_client"))]
-            let kill_now = prop.try_topple_from_crusher(level, cpos.x, cpos.z, speed);
+            let kill_now = prop.apply_topple(away.x, away.z, speed, TOPPLE_OPTIONS_NONE);
             let handled = prop
                 .topple_data
                 .as_ref()

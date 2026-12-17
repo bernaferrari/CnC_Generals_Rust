@@ -2955,6 +2955,7 @@ impl GameLogic {
         use crate::game_logic::combat::{AreaDamage, DamageEvent};
         let DamageEvent::Area {
             shooter_id,
+            radius,
             damage_type,
             death_type,
             shooter_owner_player_id,
@@ -2971,12 +2972,40 @@ impl GameLogic {
             .unwrap_or(0);
         let area = AreaDamage::new(event, self.objects.read()).expect("Area event");
         let candidates = area.candidates(self.objects.read(), position_at_contact);
+        let pressure = if self.motion_rules.enhanced() { area.pressure_radius() } else { None };
+        #[cfg(feature = "game_client")]
+        if let Some(reach) = pressure
+            && let Some(terrain) = effects.terrain.as_deref_mut().and_then(|t| t.track_terrain())
+        {
+            self.apply_terrain_tree_pressure(&area, reach, terrain.tree_buffer_mut());
+        }
         let mut applied = AppliedCombatDamage::default();
         let reached: Vec<ObjectId> = candidates.iter().map(|c| c.0).collect();
         for (victim_id, distance_squared, contact_pos) in candidates {
             let Some(victim) = self.objects.get(&victim_id) else {
                 continue;
             };
+            if let Some(reach) = pressure
+                && victim.is_kind_of(crate::game_logic::KindOf::Shrubbery)
+                && !victim.is_kind_of(crate::game_logic::KindOf::Structure)
+                && !victim.is_kind_of(crate::game_logic::KindOf::Vehicle)
+                && victim.contained_by.is_none() && victim.is_alive()
+                && (victim.topple_data.is_some()
+                    || crate::game_logic::host_topple::is_topple_capable_template(&victim.template_name))
+            {
+                // A passive tree breaks at the roots instead of disappearing
+                // on an HP kill. A second hit cannot reset an ongoing fall.
+                if victim.topple_data.as_ref().is_none_or(|t| t.is_able_to_be_toppled())
+                    && let Some(speed) = area.tree_speed(
+                        self, contact_pos, Some(victim_id),
+                        &victim.physical_profile(self.ground_surface.as_ref(), self.frame),
+                        distance_squared.sqrt(), reach,
+                    )
+                {
+                    self.topple_away_from_with_effects(victim_id, area.origin(), speed, effects)?;
+                }
+                continue;
+            }
             let Some((mut damage, mut shock)) = area.impact(
                 victim_id,
                 victim,
@@ -2988,11 +3017,9 @@ impl GameLogic {
             ) else {
                 continue;
             };
-            if self.motion_rules.enhanced()
-                && let DamageEvent::Area { position, radius, .. } = event
-            {
+            if self.motion_rules.enhanced() {
                 // Enhanced: an intact building between blast and body soaks most of it.
-                let exposure = self.blast_exposure(*position, *radius, victim, *shooter_id);
+                let exposure = self.blast_exposure(area.origin(), *radius, victim, *shooter_id);
                 if exposure < 1. {
                     damage *= exposure;
                     shock = shock.map(|f| f * exposure);

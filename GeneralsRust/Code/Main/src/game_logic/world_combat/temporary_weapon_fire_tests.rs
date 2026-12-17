@@ -1636,3 +1636,37 @@ fn fire_weapon_update_leech_range_weapon_latches_during_private_fire() {
     });
     assert!(latched);
 }
+
+#[test]
+fn death_weapon_pressure_reaches_neutral_trees_without_changing_enemy_damage() {
+    use crate::game_logic::host_topple::HostToppleState;
+    use crate::game_logic::object::OnDieInput;
+    use generals_sim::world_rules::MotionRules;
+
+    let modules = "Behavior = FireWeaponWhenDeadBehavior Death\n StartsActive = Yes\n DeathWeapon = OwnedTemporary\n End\n Behavior = DestroyDie Retire\n End";
+    let weapons = "Weapon OwnedTemporary\n PrimaryDamage = 2000\n PrimaryDamageRadius = 50\n SecondaryDamage = 200\n SecondaryDamageRadius = 85\n DamageType = EXPLOSION\n RadiusDamageAffects = ENEMIES\n DamageDealtAtSelfPosition = Yes\n ProjectileObject = NONE\n WeaponSpeed = 999999\nEnd";
+    for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+        let (mut logic, source, victim) =
+            authored_temporary_world_with_victim_health(modules, weapons, 3000);
+        logic.motion_rules = rules;
+        let mut tree = ThingTemplate::new("TreePine");
+        tree.add_kind_of(KindOf::Shrubbery).add_kind_of(KindOf::Immobile).set_health(50.);
+        let pine = ObjectId(20004);
+        let mut prop = Object::new(tree, pine, Team::Neutral);
+        prop.set_position(glam::Vec3::Z * 20.);
+        logic.objects.insert(pine, prop);
+        logic.mark_object_for_destruction_with_topple(
+            source, None, OnDieInput {
+                source: None,
+                damage_type: crate::game_logic::combat::DamageType::Unresistable,
+                death_type: crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                actual_damage_dealt: 100.,
+                actual_damage_clipped: 100.,
+            }, None,
+        ).unwrap();
+        assert_eq!(logic.objects[&victim].health.current, 1000.);
+        let falling = logic.objects[&pine].topple_data.as_ref()
+            .is_some_and(|t| t.state == HostToppleState::Falling && t.dir_y > 0.99);
+        assert_eq!(falling, rules.enhanced());
+    }
+}

@@ -58,6 +58,60 @@ impl<'a> AreaDamage<'a> {
             },
         })
     }
+    pub(in crate::game_logic) fn origin(&self) -> Vec3 {
+        self.position
+    }
+
+    /// Pressure belongs to the detonation, including when the weapon's team
+    /// mask omits neutral scenery. Health damage still uses impact() below.
+    pub(in crate::game_logic) fn pressure_radius(&self) -> Option<f32> {
+        use DamageType::*;
+        let DamageEvent::Area { radius, secondary_radius, damage_type, shock_wave_amount, .. }
+            = self.event else { return None };
+        let reach = radius.max(*secondary_radius);
+        let explosive = matches!(damage_type, Explosive | LandMine | AuroraBomb
+            | InfantryMissile | JetMissiles | StealthJetMissiles);
+        (reach > 0. && (explosive || *shock_wave_amount > 0.)).then_some(reach)
+    }
+
+    fn cone_allows(&self, point: Vec3, angle: f32) -> bool {
+        let cpp = |p: Vec3| Vec3::new(p.x, p.z, p.y);
+        generals_sim::combat::damage_admission::radius_damage_cone_allows(
+            angle, self.shooter_pos.map(cpp),
+            self.shooter_dir_xz.map(|(x, z)| Vec3::new(x, z, 0.)), cpp(point),
+        )
+    }
+
+    /// Both terrain-buffer trees and gameplay props use the same damage
+    /// bands, pressure falloff, shelter, and material breaking threshold.
+    pub(in crate::game_logic) fn tree_speed(
+        &self, world: &GameLogic, root: Vec3, id: Option<ObjectId>,
+        body: &generals_sim::material::PhysicalProfile, distance: f32, reach: f32,
+    ) -> Option<f32> {
+        let DamageEvent::Area {
+            damage, secondary_damage, radius, radius_damage_angle, shooter_id,
+            shock_wave_amount, shock_wave_radius, shock_wave_taper_off, ..
+        } = self.event else { return None };
+        if distance >= reach || !self.cone_allows(root, *radius_damage_angle) {
+            return None;
+        }
+        let band = if distance < *radius { *damage } else { *secondary_damage };
+        let away = root - self.position;
+        let shock = generals_sim::combat::damage_admission::evaluate_shockwave_force(
+            Vec3::new(away.x, away.z, away.y), *shock_wave_amount,
+            *shock_wave_radius, *shock_wave_taper_off,
+        ).map_or(0., |f| f.length());
+        // Shock already includes its authored taper. Don't count the same
+        // explosion twice when it supplies both damage and impulse.
+        let energy = (band * (1. - distance / reach)).max(shock);
+        let load = energy / (2. * body.resistance());
+        if load < 1. { return None; }
+        let exposed = load * world.blast_exposure_at(
+            self.position, *radius, root, body.height, id, *shooter_id,
+        );
+        (exposed >= 1.).then(|| (0.28 * exposed.sqrt()).min(0.95))
+    }
+
     /// Freeze candidate distances in this world's current HashMap encounter order.
     /// Reentrant victim callbacks must not change another candidate's damage band.
     pub(in crate::game_logic) fn candidates(
@@ -204,12 +258,7 @@ impl<'a> AreaDamage<'a> {
         let source_x_axis = shooter_dir_xz.map(|(x, z)| host_to_cpp(Vec3::new(x, 0.0, z)));
         // Weapon.cpp:1393-1408. Missing source facts reject directional damage
         // instead of silently falling back to a full circle.
-        if !generals_sim::combat::damage_admission::radius_damage_cone_allows(
-            *radius_damage_angle,
-            source_position,
-            source_x_axis,
-            host_to_cpp(op),
-        ) {
+        if !self.cone_allows(op, *radius_damage_angle) {
             return None;
         }
         // Weapon.cpp:1378-1468. Sim owns amount-band selection, KILLS_SELF,
