@@ -496,11 +496,15 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     let (mut logic, mut travel, mut build, mut observe) = (Duration::ZERO, Duration::ZERO, Duration::ZERO, Duration::ZERO);
     let mut worst = Duration::ZERO;
     let start = movers.iter().map(|(id, _)| w.host_object(*id).unwrap().get_position()).collect::<Vec<_>>();
-    for _ in 0..ticks {
+    let mut steady = Duration::ZERO;
+    for tick in 0..ticks {
         let t = Instant::now();
         w.update();
         let step = t.elapsed();
         logic += step;
+        if tick >= 60 {
+            steady += step;
+        }
         worst = worst.max(step);
         let t = Instant::now();
         env.observe_travel_tick(&w, 0);
@@ -528,6 +532,10 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
         w.objects.registered().count(),
     );
     println!("  logic tick        {:.3} ms mean, {:.3} ms worst", ms(logic), worst.as_secs_f64() * 1000.);
+    println!(
+        "  logic after 2 s   {:.3} ms mean (route planning settled)",
+        steady.as_secs_f64() * 1000. / ticks.saturating_sub(60).max(1) as f64
+    );
     println!("  observe_travel_tick {:.4} ms mean", ms(travel));
     println!("  frame build       {:.3} ms mean", ms(build));
     println!("  env observe       {:.4} ms mean", ms(observe));
