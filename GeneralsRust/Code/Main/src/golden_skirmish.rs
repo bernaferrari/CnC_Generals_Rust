@@ -2266,8 +2266,16 @@ mod tests {
 
     #[test]
     fn golden_skirmish_full_vertical_slice() {
-        // Resolve only after boot has mounted MapsZH.big.
-        let result = run_golden_skirmish(None, 8).unwrap();
+        // Resolve only after boot has mounted MapsZH.big. Run on the
+        // harness stack like every other full skirmish: a debug build of the
+        // whole boot plus eight logic frames does not fit the 2 MB test thread.
+        let result = std::thread::Builder::new()
+            .stack_size(crate::parallel_harness::HARNESS_THREAD_STACK)
+            .spawn(|| run_golden_skirmish(None, 8))
+            .unwrap()
+            .join()
+            .unwrap()
+            .unwrap();
         assert!(result.map_loaded, "Lone Eagle must load from the retail installation");
         assert!(result.config_applied, "skirmish config must apply");
         assert_eq!(result.slots_active, 2);
