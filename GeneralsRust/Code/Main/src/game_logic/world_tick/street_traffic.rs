@@ -59,7 +59,8 @@ fn stopping_speed(braking: f32, distance: f32) -> f32 {
 impl GameLogic {
     // One partition query for both following distance and opposing traffic.
     // The minimum gap and the (distance, ID) tie-break do not depend on the
-    // order in which the spatial index was rebuilt after a save.
+    // order in which the spatial index was rebuilt after a save, or on how
+    // many cells a peer covers, so each peer is visited once.
     fn road_clearance(&self, o: &Object, body: Hull, forward: Vec3) -> (Option<Oncoming>, f32) {
         let right = forward.cross(Vec3::Y);
         let pos = o.get_position();
@@ -70,7 +71,7 @@ impl GameLogic {
             Vec3::splat(length + body.span(right) + self.partition_manager.sweep_cell_margin());
         let mut nearest = None;
         let mut room = f32::INFINITY;
-        self.partition_manager.visit_sweep_candidates(
+        self.partition_manager.visit_distinct_sweep_candidates(
             pos.min(end) - margin,
             pos.max(end) + margin,
             |key| {

@@ -547,5 +547,13 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
         generals_sim::environment::CELL,
         cols * rows * per_cell / 1024,
     );
+    // Compare this across a performance change: it must not move.
+    let digest = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::hash::DefaultHasher::new();
+        fingerprint(&w).hash(&mut hasher);
+        hasher.finish()
+    };
+    println!("  state digest      {digest:016x}");
     assert!(moved > units / 2, "the crowd is actually moving: {moved}/{units}");
 }

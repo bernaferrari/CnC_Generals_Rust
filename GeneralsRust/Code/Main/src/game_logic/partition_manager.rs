@@ -539,6 +539,38 @@ impl PartitionManager {
         }
     }
 
+    /// Each object registered in a cell that overlaps the box, once and in
+    /// ascending ID order. Long look-ahead boxes can span thousands of fine
+    /// cells, and a body covering many of them would otherwise be visited
+    /// once per cell. Scan whichever is smaller: the box's cells or the
+    /// registered objects. The candidate set is the same as
+    /// `visit_sweep_candidates`.
+    pub(in crate::game_logic) fn visit_distinct_sweep_candidates(
+        &self, lo: glam::Vec3, hi: glam::Vec3, mut visit: impl FnMut(u32),
+    ) {
+        let (x0, z0) = self.receiving_cell_coords(lo.x, lo.z);
+        let (x1, z1) = self.receiving_cell_coords(hi.x, hi.z);
+        let area = (i64::from(x1) - i64::from(x0) + 1)
+            .saturating_mul(i64::from(z1) - i64::from(z0) + 1);
+        let mut ids = Vec::new();
+        if area <= self.object_cells.len() as i64 {
+            self.for_each_in_xz_aabb(lo.x, hi.x, lo.z, hi.z, |id| ids.push(id));
+        } else {
+            let inside = |&(x, z): &(i32, i32)| (x0..=x1).contains(&x) && (z0..=z1).contains(&z);
+            ids.extend(
+                self.object_cells
+                    .iter()
+                    .filter(|(_, module)| module.cells.iter().any(inside))
+                    .map(|(&id, _)| id),
+            );
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        for id in ids {
+            visit(id);
+        }
+    }
+
     /// Zero-allocation broadphase visitor for all objects in partition cells
     /// overlapping `[min_x..=max_x] x [min_z..=max_z]`. Objects spanning
     /// multiple cells may be visited more than once; callers selecting the
