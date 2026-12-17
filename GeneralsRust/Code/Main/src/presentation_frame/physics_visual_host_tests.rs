@@ -25,6 +25,7 @@ fn registered_physics_objects(
 
 fn hover_facts(motive_accel_x: f32, frozen: bool) -> HostPhysicsVisualFacts {
     HostPhysicsVisualFacts {
+        support_lift: 0.,
         appearance: PhysicsVisualAppearance::Hover,
         params: LocomotorVisualParams {
             forward_accel_coef: 0.5,
@@ -63,6 +64,7 @@ fn frozen_test_frame(
         objects: HashMap::from([(
             id,
             FrozenHostPhysicsObject {
+                layer: 0,
                 generation: 1,
                 facts,
             },
@@ -929,6 +931,7 @@ fn completion_order_repeat_freeze_and_generation_prune_preserve_rng() {
     frame.objects.insert(
         ObjectId(2),
         FrozenHostPhysicsObject {
+            layer: 0,
             generation: 1,
             facts,
         },
@@ -1098,7 +1101,7 @@ fn suspension_recovers_consumed_acceleration_only_across_contiguous_draws() {
         let mut facts = hover_facts(accel, false);
         facts.appearance = PhysicsVisualAppearance::WheelsFour;
         facts.body.vel_x = speed;
-        let mut object = FrozenHostPhysicsObject { generation, facts };
+        let mut object = FrozenHostPhysicsObject { layer: 0, generation, facts };
         state.sample_motion(id, 1, tick, &mut object);
         object.facts.body.accel_x
     };
@@ -1120,7 +1123,7 @@ fn coordinated_turns_bank_symmetrically_only_in_flight() {
         facts.body.significantly_above_terrain = airborne;
         facts.body.vel_x = 3.0;
         facts.body.vel_y = side;
-        let mut object = FrozenHostPhysicsObject { generation: 1, facts };
+        let mut object = FrozenHostPhysicsObject { layer: 0, generation: 1, facts };
         state.sample_motion(ObjectId(1), 1, 1, &mut object);
         object.facts.body.vel_y = 0.0;
         state.sample_motion(ObjectId(1), epoch, 2, &mut object);

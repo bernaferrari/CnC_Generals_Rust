@@ -823,7 +823,6 @@ pub struct RenderPipeline {
     /// boundary. It is not a normal Drawable/FOW-alpha stream.
     #[cfg(feature = "game_client")]
     frozen_ghost_scene: Option<game_client::render_bridge::FrozenGhostSceneFrame>,
-    last_frame_time: f32,
     /// Last actual WW3D Sync admitted by NativeDisplay; not a refresh clock.
     animation_sync_ms: u32,
     /// When set, collect_render_items prefers presentation-owned transforms/model keys.
@@ -908,12 +907,10 @@ fn clear_visual_world_state_components<T>(
     drawable_visual_states: &mut native_draw_world::DrawableVisualStates,
     render_items: &mut Vec<T>,
     current_pass: &mut Option<RenderPass>,
-    last_frame_time: &mut f32,
 ) {
     drawable_visual_states.clear();
     render_items.clear();
     *current_pass = None;
-    *last_frame_time = 0.0;
 }
 
 /// Forward rendering pass powered by the WW3D renderer backend.

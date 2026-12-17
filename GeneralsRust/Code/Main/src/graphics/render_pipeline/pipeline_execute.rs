@@ -223,8 +223,8 @@ impl RenderPipeline {
             prepared_particles,
         );
 
-        let delta_time = time - self.last_frame_time;
-        self.last_frame_time = time;
+        // The host already supplies elapsed visual seconds (zero while frozen).
+        let delta_time = time;
 
         // The frozen session is the source of both scene and terrain light.
         // A changed time of day must replace the previous frame's values.

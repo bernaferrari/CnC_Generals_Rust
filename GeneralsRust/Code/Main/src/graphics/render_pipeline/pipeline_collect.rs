@@ -946,6 +946,7 @@ impl RenderPipeline {
                             let mesh_pose =
                                 admitted_mesh_pose.as_ref().unwrap_or(&pre_cull_mesh_pose);
 
+                            let mut chassis = None;
                             for (mesh_idx, mesh) in w3d_model.meshes.iter().enumerate() {
                                 // Run all cheap visibility, LOD, headlight, and transform
                                 // guards BEFORE cloning materials or touching asset caches.
@@ -1077,12 +1078,31 @@ impl RenderPipeline {
                                 );
                                 let mut local = mesh_local_transform;
                                 if wheel_motion::tire(&mesh.name)
+                                    && !crate::assets::W3DModel::mesh_declares_skin(mesh)
                                     && let Some(bounds) = &mesh.source_object_bounds
+                                    && let Some((fitted, radius)) = wheel_motion::fit(local, bounds.min, bounds.max)
                                 {
-                                    // Bounds are still in Z-up source coordinates.
-                                    let radius = (bounds.max.z - bounds.min.z) * 0.5;
-                                    let root = self.interpolation.projected_shadow_world(object_id, world_matrix);
-                                    local *= self.wheels.roll((object_id, mesh_idx), root * local, radius);
+                                    let rig = chassis.get_or_insert_with(|| {
+                                        let mut rear = local.w_axis.x;
+                                        let mut front = rear;
+                                        for (index, part) in w3d_model.meshes.iter().enumerate() {
+                                            if wheel_motion::tire(&part.name)
+                                                && let Some((pose, true)) = mesh_pose(index)
+                                            {
+                                                rear = rear.min(pose.w_axis.x);
+                                                front = front.max(pose.w_axis.x);
+                                            }
+                                        }
+                                        wheel_motion::Chassis {
+                                            root: self.interpolation.projected_shadow_world(object_id, world_matrix),
+                                            generation: u.draw_playback_identity.as_ref().map_or(0, |id| id.object_generation()),
+                                            rear, front, dt: delta_time,
+                                        }
+                                    });
+                                    local = self.wheels.articulate(
+                                        (object_id, draw_module_index, mesh_idx), rig, fitted,
+                                        radius, presentation.as_deref(),
+                                    );
                                 }
                                 render_item.set_mesh_local_transform(local);
                                 stamp_skinned_hierarchy_bind_pose(&mut render_item, mesh);

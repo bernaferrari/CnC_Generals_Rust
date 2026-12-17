@@ -122,7 +122,6 @@ impl RenderPipeline {
             native_draw_world: Default::default(),
             #[cfg(feature = "game_client")]
             frozen_ghost_scene: None,
-            last_frame_time: 0.0,
             animation_sync_ms: 0,
             presentation_frame: None,
             #[cfg(feature = "game_client")]
@@ -360,7 +359,6 @@ impl RenderPipeline {
             &mut self.native_draw_world.drawable_visual_states,
             &mut self.render_items,
             &mut self.current_pass,
-            &mut self.last_frame_time,
         );
         self.presentation_frame = None;
         self.forward_pass.object_scene_lights = Default::default();

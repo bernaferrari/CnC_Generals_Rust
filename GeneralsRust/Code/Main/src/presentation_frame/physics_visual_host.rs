@@ -24,6 +24,7 @@ pub struct HostPhysicsVisualFacts {
     pub appearance: PhysicsVisualAppearance,
     pub params: LocomotorVisualParams,
     pub body: PhysicsVisualBody,
+    pub support_lift: f32,
     pub object_disabled_held: bool,
     pub show_client_physics: bool,
     pub tactical_view_time_frozen: bool,
@@ -55,6 +56,7 @@ impl PartialEq for FrozenHostPhysicsVisuals {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct FrozenHostPhysicsObject {
+    pub layer: u8,
     pub generation: u64,
     pub facts: HostPhysicsVisualFacts,
 }
@@ -131,12 +133,19 @@ impl HostPhysicsVisualState {
                         camera_frozen,
                         &mut show_client_physics,
                         || logic.lighting_rules_baseline().show_client_physics,
-                        |pos| logic.terrain_height_at(pos),
+                        |pos| {
+                            if object.pathfind_layer == 0 {
+                                logic.terrain_ground_height_at(pos)
+                            } else {
+                                logic.terrain_height_at(pos)
+                            }
+                        },
                         &mut visual_ini_cache,
                     )?;
                     Some((
                         *id,
                         FrozenHostPhysicsObject {
+                            layer: object.pathfind_layer,
                             generation: object.visual_object_generation,
                             facts,
                         },
@@ -379,7 +388,9 @@ impl HostPhysicsVisualState {
             &facts.body,
             rng,
         )?;
-        Some(glam_yup_physics_visual_local(xform))
+        let mut pose = glam_yup_physics_visual_local(xform);
+        pose.w_axis.y += facts.support_lift;
+        Some(pose)
     }
 
     #[cfg(test)]
@@ -435,7 +446,7 @@ fn collect_facts_cached(
         return None;
     }
     let params = params_for_object(obj);
-    let body = body_for_object(obj, objects, frame, sample_height, |target| {
+    let (body, support_lift) = body_with_support(obj, objects, frame, sample_height, |target| {
         let key = target.get_template() as *const crate::game_logic::ThingTemplate;
         visual_ini_cache
             .entry(key)
@@ -448,6 +459,7 @@ fn collect_facts_cached(
         appearance,
         params,
         body,
+        support_lift,
         object_disabled_held: obj.contained_by.is_some(),
         show_client_physics,
         tactical_view_time_frozen: script_camera_time_frozen,
@@ -517,13 +529,24 @@ pub(super) fn params_for_object(obj: &Object) -> LocomotorVisualParams {
 }
 
 /// Shared body sampling uses each actual Object's immutable content.
+#[cfg(test)]
 pub(super) fn body_for_object(
     obj: &Object,
     objects: crate::game_logic::HostObjectRead<'_>,
     frame: u32,
     sample_height: impl Fn(glam::Vec3) -> Option<f32>,
-    mut definition: impl FnMut(&Object) -> ObjectVisualIni,
+    definition: impl FnMut(&Object) -> ObjectVisualIni,
 ) -> PhysicsVisualBody {
+    body_with_support(obj, objects, frame, sample_height, definition).0
+}
+
+fn body_with_support(
+    obj: &Object,
+    objects: crate::game_logic::HostObjectRead<'_>,
+    frame: u32,
+    sample_height: impl Fn(glam::Vec3) -> Option<f32>,
+    mut definition: impl FnMut(&Object) -> ObjectVisualIni,
+) -> (PhysicsVisualBody, f32) {
     let pos = obj.get_position();
     // Drawable.cpp:1580-1606 consumes per-frame vectors. Wings and wheeled vehicles
     // march XZ in units/sec, but the lift and contact owners already use
@@ -545,9 +568,18 @@ pub(super) fn body_for_object(
     let contact = matches!(obj.loco_appearance, LocomotorAppearance::WheelsFour
         | LocomotorAppearance::Motorcycle | LocomotorAppearance::Treads)
         && obj.pathfind_layer == 0 && !obj.is_significantly_above_terrain();
-    let (terrain_normal_x, terrain_normal_y, terrain_normal_z) = contact.then(|| {
-        chassis_normal(&sample_height, pos, dir, major_radius, minor_radius)
-    }).flatten().unwrap_or_else(|| terrain_normal_zup_from_height_samples(sample_height, pos));
+    let support = contact.then(|| {
+        let bike = obj.loco_appearance == LocomotorAppearance::Motorcycle;
+        chassis_support(&sample_height, pos, dir, major_radius, if bike { 0. } else { minor_radius })
+    }).flatten();
+    let (terrain_normal_x, terrain_normal_y, terrain_normal_z) = support
+        .map(|(n, _)| n)
+        .unwrap_or_else(|| terrain_normal_zup_from_height_samples(sample_height, pos));
+    // The gameplay origin sits on the center sample. A vehicle bridging
+    // a depression instead rests on its axles, even with a one-piece mesh.
+    let support_lift = support.map_or(0., |(_, height)| {
+        (height - obj.ground_height).clamp(0., (major_radius * 0.12).min(1.8).max(0.))
+    });
     let overlap = obj
         .collision_interaction.current_overlap
         .and_then(|id| objects.lookup(&id))
@@ -567,7 +599,7 @@ pub(super) fn body_for_object(
                 max_height_above_position: other_height,
             }
         });
-    PhysicsVisualBody {
+    let body = PhysicsVisualBody {
         has_object: true,
         has_ai: true,
         has_physics: true,
@@ -601,7 +633,8 @@ pub(super) fn body_for_object(
         bounding_circle_radius,
         current_overlap: overlap,
         previous_overlap_valid: obj.collision_interaction.previous_overlap.is_some(),
-    }
+    };
+    (body, support_lift)
 }
 
 #[cfg(test)]
@@ -660,31 +693,39 @@ mod significantly_above_terrain_tests {
 
 /// Fit a support plane through four contact points instead of pivoting on
 /// the single heightmap triangle under the center of a long vehicle.
-fn chassis_normal(
+fn chassis_support(
     height: impl Fn(glam::Vec3) -> Option<f32>, pos: glam::Vec3, dir: Vec2, major: f32, minor: f32,
-) -> Option<(f32, f32, f32)> {
+) -> Option<((f32, f32, f32), f32)> {
     let wheelbase = 0.75 * major;
     let track = 0.8 * minor;
-    if !(wheelbase > 0.1 && track > 0.1) { return None; }
+    if !(wheelbase > 0.1 && track >= 0.) { return None; }
     let axle = |x: f32, y: f32| {
         let d = dir * x + dir.perp() * y;
         height(pos + glam::Vec3::new(d.x, 0., d.y))
     };
     let a = axle(wheelbase, track)?;
-    let b = axle(wheelbase, -track)?;
+    let b = if track > 0.1 { axle(wheelbase, -track)? } else { a };
     let c = axle(-wheelbase, track)?;
-    let d = axle(-wheelbase, -track)?;
+    let d = if track > 0.1 { axle(-wheelbase, -track)? } else { c };
     let slope = dir * ((a + b - c - d) / (4. * wheelbase))
-        + dir.perp() * ((a + c - b - d) / (4. * track));
+        + dir.perp() * ((a + c - b - d) / (4. * track.max(0.1)));
     let n = (-slope).extend(1.).try_normalize()?;
-    Some((n.x, n.y, n.z))
+    Some(((n.x, n.y, n.z), (a + b + c + d) * 0.25))
 }
 
 #[test]
 fn chassis_contact_plane_is_independent_of_heading_on_a_ramp() {
     for dir in [Vec2::X, Vec2::Y, Vec2::splat(0.5_f32.sqrt())] {
-        let (x, y, z) = chassis_normal(|p| Some(0.25 * p.x - 0.5 * p.z),
+        let ((x, y, z), _) = chassis_support(|p| Some(0.25 * p.x - 0.5 * p.z),
             glam::Vec3::ZERO, dir, 10., 4.).unwrap();
         assert!((x / z + 0.25).abs() < 1e-5 && (y / z - 0.5).abs() < 1e-5);
     }
+}
+
+#[test]
+fn wheel_contacts_bridge_a_rut_and_bikes_follow_one_track() {
+    let height = |p: glam::Vec3| Some(if p.x.abs() < 1. { 0. } else { 1. + p.z.abs() });
+    let sample = |width| chassis_support(height, glam::Vec3::ZERO, Vec2::X, 8., width).unwrap();
+    assert_eq!(sample(0.), ((0., 0., 1.), 1.));
+    assert_eq!(sample(2.5), ((0., 0., 1.), 3.));
 }

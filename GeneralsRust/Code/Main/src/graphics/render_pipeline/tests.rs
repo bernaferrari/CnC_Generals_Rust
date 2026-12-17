@@ -66,13 +66,11 @@ fn visual_world_state_reset_clears_object_timeline_components() {
     )]);
     let mut stale_render_items = vec!["old-world-item"];
     let mut current_pass = Some(RenderPass::ForwardOpaque);
-    let mut last_frame_time = 17.25;
 
     clear_visual_world_state_components(
         &mut animation_states,
         &mut stale_render_items,
         &mut current_pass,
-        &mut last_frame_time,
     );
 
     assert!(
@@ -84,7 +82,6 @@ fn visual_world_state_reset_clears_object_timeline_components() {
         "old-world submissions must drop"
     );
     assert_eq!(current_pass, None);
-    assert_eq!(last_frame_time, 0.0, "new world starts with a fresh delta");
 }
 
 #[test]
