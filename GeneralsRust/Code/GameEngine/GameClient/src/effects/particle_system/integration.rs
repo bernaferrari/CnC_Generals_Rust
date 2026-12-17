@@ -48,6 +48,16 @@ const METAL_FRAGMENT_SYSTEMS: &[&str] = &[
     "BuggyNewExplosionDebris2",
 ];
 
+/// Broken construction material. Every retail building shares these three
+/// emitters, so the name is the only evidence separating a masonry fragment
+/// from the soil clumps a mortar throws; wood and concrete buildings cannot
+/// be told apart at this boundary.
+const STRUCTURE_FRAGMENT_SYSTEMS: &[&str] = &[
+    "StructureDamagedDebris",
+    "StructureExplosionDebris",
+    "StructureExplosionSmallDebris",
+];
+
 impl ParticleSystem {
     // The dirt atlas is also used by gas, waves and leaflets. Only these
     // impact emitters describe clumps that should come to rest.
@@ -74,6 +84,19 @@ impl ParticleSystem {
     /// shared with soil, so the system name is the only authored material
     /// evidence available at this boundary.
     fn is_metal_fragment(&self) -> bool {
+        self.is_fragment_emitter(METAL_FRAGMENT_SYSTEMS)
+    }
+
+    /// Retail reuses one dirt atlas for the debris of every building, so a
+    /// concrete tower and a steel factory throw the same brown clumps as a
+    /// mortar strike. The system names are the authored evidence that these
+    /// fragments are broken construction material — masonry, not soil — just
+    /// as the vehicle names above are evidence of steel.
+    fn is_structure_fragment(&self) -> bool {
+        self.is_fragment_emitter(STRUCTURE_FRAGMENT_SYSTEMS)
+    }
+
+    fn is_fragment_emitter(&self, systems: &[&str]) -> bool {
         let info = self.info();
         info.particle_type == super::ParticleType::Particle
             && matches!(info.shader_type, ParticleShaderType::Alpha | ParticleShaderType::AlphaTest)
@@ -82,7 +105,7 @@ impl ParticleSystem {
             && ["EXDrtExp01.tga", "EXDirtDebris.tga"]
                 .iter()
                 .any(|image| info.particle_type_name.eq_ignore_ascii_case(image))
-            && METAL_FRAGMENT_SYSTEMS
+            && systems
                 .iter()
                 .any(|name| self.template().name().eq_ignore_ascii_case(name))
     }
@@ -91,15 +114,23 @@ impl ParticleSystem {
     /// artwork boundary. Soil impact grit remains separate because it takes
     /// its material from the terrain it strikes.
     pub(in crate::effects) fn fragment_material(&self) -> Option<Material> {
-        self.is_metal_fragment().then_some(Material::Metal)
+        if self.is_metal_fragment() {
+            Some(Material::Metal)
+        } else if self.is_structure_fragment() {
+            Some(Material::Concrete)
+        } else {
+            None
+        }
     }
 
-    /// Most of these emitters come from impacts or explosions. A crush is
-    /// mechanical damage, so its fragments keep cold metal rather than
-    /// glowing as if the pressure itself had ignited them.
+    /// Most of these emitters come from impacts or explosions. A crush or a
+    /// shedding damaged wall is mechanical damage, so its fragments keep cold
+    /// material rather than glowing as if the pressure itself had ignited them.
     pub(in crate::effects) fn emits_hot_fragments(&self) -> bool {
-        self.fragment_material() == Some(Material::Metal)
-            && !self.template().name().eq_ignore_ascii_case("CarCrushDebris")
+        self.fragment_material().is_some()
+            && !["CarCrushDebris", "StructureDamagedDebris"]
+                .iter()
+                .any(|name| self.template().name().eq_ignore_ascii_case(name))
     }
 
     // Keep ambient sprites and mod replacements on their authored paths.

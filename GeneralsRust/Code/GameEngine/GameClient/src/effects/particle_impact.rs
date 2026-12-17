@@ -8,7 +8,7 @@ pub(super) enum Impact {
     Composed { scale: f32, lift: f32 },
     Grains { origin: Vec3, burst_age: Option<u32> },
     Dust(ImpactDust),
-    Metal { max_size: f32 },
+    Fragment { max_size: f32, material: generals_sim::material::Material },
     Solid,
     Suspended,
 }
@@ -77,8 +77,8 @@ impl PreparedParticleBatch {
                 generated.extend(dust.apply(&mut self.vertices, scale, coverage, sample));
                 Some(Impact::Suspended)
             }
-            Some(Impact::Metal { max_size }) => {
-                metal_fragments(&mut self.vertices, max_size);
+            Some(Impact::Fragment { max_size, material }) => {
+                fragments(&mut self.vertices, max_size, material);
                 Some(Impact::Solid)
             }
             ready => ready,
@@ -154,21 +154,32 @@ impl Overlap {
     }
 }
 
-// The authored debris bitmap represents a cluster of dirt. For a metal
-// source, each simulated particle instead becomes one bounded shard. Its
-// cool temper color keeps a blue edge; selected fast particles carry the
-// transient ember encoding already understood by the grain shader.
-fn metal_fragments(vertices: &mut [ParticleVertex], max_size: f32) {
+// The authored debris bitmap represents a cluster of dirt. For a hard
+// fragment source, each simulated particle instead becomes one bounded shard
+// of the source material. Cool steel keeps a blue temper edge; masonry reads
+// as pale mineral chunks. Selected fast particles carry the transient ember
+// encoding already understood by the grain shader.
+fn fragments(
+    vertices: &mut [ParticleVertex],
+    max_size: f32,
+    material: generals_sim::material::Material,
+) {
+    use generals_sim::material::Material;
     for v in vertices {
         let [seed, fine, ..] = v.uv_rect;
         let cap = if max_size > 0. { max_size } else { v.size[0] };
         let source_width = v.size[0].clamp(0.1, cap);
         let width = source_width.sqrt() * (0.95 + 0.35 * seed) * (1.12 - 0.28 * fine);
-        let aspect = 0.30 + 0.32 * fine;
+        // Steel shears into flat flakes; brittle masonry breaks into chunks.
+        let aspect = if material == Material::Metal {
+            0.30 + 0.32 * fine
+        } else {
+            0.50 + 0.35 * fine
+        };
         v.size = [width, width * aspect];
         let authored = (v.color[0] + v.color[1] + v.color[2]) / 3.;
         let exposure = 0.58 + 0.42 * authored.clamp(0., 1.);
-        let albedo = generals_sim::material::Material::Metal.props().albedo;
+        let albedo = material.props().albedo;
         v.color[0] = (albedo[0] + 0.025 * fine) * exposure;
         v.color[1] = (albedo[1] + 0.012 * fine) * exposure;
         v.color[2] = (albedo[2] + 0.004 * fine) * exposure;

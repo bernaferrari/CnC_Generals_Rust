@@ -191,7 +191,7 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         FieldShader::Point { motion: 1., density: 1. }
     } else if texture("EXRedSmokePuff.tga") && matches(&["LandingZoneSmoke"]) {
         FieldShader::Puff { motion: 1., density: 1. }
-    } else if system.fragment_material() == Some(generals_sim::material::Material::Metal) {
+    } else if system.fragment_material().is_some() {
         FieldShader::Grit { motion: 1., density: 1. }
     } else if info.particle_type_name.eq_ignore_ascii_case(&template.info().particle_type_name) {
         // Named presets above take precedence over the shared material. Some
@@ -226,7 +226,7 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         FieldShader::Grit { .. } =>
             info.shader_type == ParticleShaderType::Alpha
                 || (info.shader_type == ParticleShaderType::AlphaTest
-                    && system.fragment_material() == Some(generals_sim::material::Material::Metal)),
+                    && system.fragment_material().is_some()),
         FieldShader::Beacon { .. } | FieldShader::Point { .. } |
         FieldShader::Glow { .. } |
         FieldShader::Spark { .. } |
@@ -564,11 +564,15 @@ impl ParticleRenderFrame {
             && ["NukeFlare", "NukeGLAFlare", "NukeBaikonurFlare", "NukeCannonFlare"]
                 .iter().any(|name| system.template().name().eq_ignore_ascii_case(name));
         let grit = matches!(field, FieldShader::Grit { .. }) && system.is_impact_grit();
-        let metal = matches!(field, FieldShader::Grit { .. })
-            && system.fragment_material() == Some(generals_sim::material::Material::Metal)
-            && system.template().field_shader == FieldShader::Auto;
+        let fragment = if matches!(field, FieldShader::Grit { .. })
+            && system.template().field_shader == FieldShader::Auto
+        {
+            system.fragment_material()
+        } else {
+            None
+        };
         let heated = system.template().field_shader == FieldShader::Auto
-            && ((metal && system.emits_hot_fragments())
+            && ((fragment.is_some() && system.emits_hot_fragments())
                 || (grit && !system.template().name().eq_ignore_ascii_case("InfantryMortarDebris")));
         let (motion, density) = match field {
             FieldShader::Mist { motion, density }
@@ -669,10 +673,10 @@ impl ParticleRenderFrame {
                             let trail = (local / particle.size.max(0.01)).clamp_length_max(1.);
                             vertex.uv_rect[..2].copy_from_slice(&trail.to_array());
                         }
-                        if grit || metal {
+                        if grit || fragment.is_some() {
                             vertex.uv_rect[1] = particle.fineness();
                             if heated {
-                                if metal {
+                                if fragment.is_some() {
                                     impact::heat_fragment(&mut vertex, particle, &self.uniforms, age);
                                 } else {
                                     impact::heat_grain(&mut vertex, particle, &self.uniforms, age);
@@ -722,10 +726,10 @@ impl ParticleRenderFrame {
                 impact: if matches!(field, FieldShader::Burst { .. }) && system.template().field_shader == FieldShader::Auto {
                     let structure = system.template().name().get(..9).is_some_and(|s| s.eq_ignore_ascii_case("Structure"));
                     Some(Impact::Burst { structure })
-                } else if metal {
+                } else if let Some(material) = fragment {
                     let size = system.info().start_size;
                     let max_size = size.max.max(size.min);
-                    Some(Impact::Metal { max_size })
+                    Some(Impact::Fragment { max_size, material })
                 } else if grit && system.template().field_shader == FieldShader::Auto {
                     let origin = system.position();
                     let burst_age = system.particles().front().filter(|_| heated)
@@ -822,15 +826,17 @@ mod owned_info_tests {
     }
 
     #[test]
-    fn metal_fragment_material_covers_vehicle_debris_without_claiming_soil_or_masonry() {
+    fn fragment_material_covers_vehicle_and_structure_debris_without_claiming_soil() {
         use generals_sim::material::Material;
         use ParticleShaderType::{Alpha, AlphaTest};
         for (name, texture, blend, expected) in [
             ("TankStruckDebris", "EXDrtExp01.tga", Alpha, Some(Material::Metal)),
             ("JetDebris", "EXDrtExp01.tga", AlphaTest, Some(Material::Metal)),
             ("OverlordTankExplosionDebris", "EXDirtDebris.tga", AlphaTest, Some(Material::Metal)),
+            ("StructureExplosionDebris", "EXDirtDebris.tga", AlphaTest, Some(Material::Concrete)),
+            ("StructureExplosionSmallDebris", "EXDirtDebris.tga", AlphaTest, Some(Material::Concrete)),
+            ("StructureDamagedDebris", "EXDrtExp01.tga", Alpha, Some(Material::Concrete)),
             ("MortarDebris", "EXDrtExp01.tga", Alpha, None),
-            ("StructureExplosionDebris", "EXDirtDebris.tga", AlphaTest, None),
             ("AvalncheExplosionDebris", "EXDrtExp01.tga", Alpha, None),
             ("TankStruckDebris", "Replacement.tga", Alpha, None),
         ] {
@@ -840,7 +846,9 @@ mod owned_info_tests {
         let jet = impact_sprite("JetDebris", "EXDrtExp01.tga", AlphaTest, false);
         assert!(matches!(sprite_shader(&jet), FieldShader::Grit { .. }));
         assert!(impact_sprite("TankStruckDebris", "EXDrtExp01.tga", Alpha, false).emits_hot_fragments());
+        assert!(impact_sprite("StructureExplosionDebris", "EXDirtDebris.tga", AlphaTest, false).emits_hot_fragments());
         assert!(!impact_sprite("CarCrushDebris", "EXDrtExp01.tga", Alpha, false).emits_hot_fragments());
+        assert!(!impact_sprite("StructureDamagedDebris", "EXDrtExp01.tga", Alpha, false).emits_hot_fragments());
     }
 
     #[test]
@@ -884,7 +892,7 @@ mod owned_info_tests {
         let mut frame = ParticleRenderFrame::prepare_owned(
             &[&system], &ParticleUniforms::default(), false, &mut |_, _| unreachable!(),
         );
-        assert!(matches!(frame.batches[0].impact, Some(Impact::Metal { .. })));
+        assert!(matches!(frame.batches[0].impact, Some(Impact::Fragment { material: generals_sim::material::Material::Metal, .. })));
         frame.apply_impact_surfaces(|_, _| ImpactSurface::Concrete);
         let vertex = frame.batches[0].vertices[0];
         assert_eq!(vertex.color[3], 1.);
@@ -911,7 +919,7 @@ mod owned_info_tests {
         );
         let mut frame = prepare(&system);
         assert!(matches!(frame.batches[0].field, FieldShader::Grit { .. }));
-        assert!(matches!(frame.batches[0].impact, Some(Impact::Metal { .. })));
+        assert!(matches!(frame.batches[0].impact, Some(Impact::Fragment { material: generals_sim::material::Material::Metal, .. })));
         assert!(frame.batches[0].vertices[0].color[3] > 1.);
 
         let mut classic = prepare(&system);
@@ -937,6 +945,68 @@ mod owned_info_tests {
         assert!(v.size[1] < v.size[0] * 0.7, "metal shard size: {:?}", v.size);
         assert!(v.color[2] > v.color[0], "heat-tempered steel color: {:?}", v.color);
         assert!(v.color[3] > 1., "impact heat should survive cooling resolution");
+    }
+
+    #[test]
+    fn structure_explosion_debris_becomes_masonry_fragments_and_damage_stays_cool() {
+        use crate::terrain::scorch_mesh::ImpactSurface;
+        use generals_sim::material::Material;
+        let prepare = |system: &ParticleSystem| ParticleRenderFrame::prepare_owned(
+            &[system], &ParticleUniforms::default(), false, &mut |_, _| unreachable!(),
+        );
+        let hot_particle = |system: &mut ParticleSystem| {
+            let particle = &mut system.particles_mut()[0];
+            particle.personality = 2;
+            particle.create_timestamp = 0;
+            particle.lifetime = 15;
+            particle.lifetime_left = 10;
+            particle.size = 30.;
+            particle.velocity = Vec3::new(1.5, 0.25, 0.0);
+            particle.last_position = particle.position - particle.velocity;
+        };
+
+        // The explosion hurls heated masonry: pale neutral mineral fragments,
+        // chunky rather than flaked, never the blue of heat-tempered steel
+        // and never the brown of thrown soil.
+        let mut system = impact_sprite(
+            "StructureExplosionDebris", "EXDirtDebris.tga", ParticleShaderType::AlphaTest, false,
+        );
+        hot_particle(&mut system);
+        let mut frame = prepare(&system);
+        assert!(matches!(frame.batches[0].field, FieldShader::Grit { .. }));
+        assert!(matches!(
+            frame.batches[0].impact,
+            Some(Impact::Fragment { material: Material::Concrete, .. })
+        ));
+        let mut classic = prepare(&system);
+        classic.apply_sprite_preferences(true, false);
+        let before = classic.batches.clone();
+        classic.apply_impact_surfaces(|_, _| ImpactSurface::Sand);
+        assert_eq!(classic.batches, before);
+        frame.apply_impact_surfaces(|_, _| ImpactSurface::Sand);
+        let v = frame.batches[0].vertices[0];
+        assert!(v.color[0] > v.color[2], "masonry is warm-neutral, never steel blue: {:?}", v.color);
+        assert!(
+            v.color[0] - v.color[2] < 0.12,
+            "masonry is nearly neutral, never saturated soil brown: {:?}", v.color,
+        );
+        assert!(v.color[3] > 1., "the explosion flash catches fast fragments");
+        assert!(v.size[1] >= v.size[0] * 0.45, "masonry breaks into chunks, not flakes: {:?}", v.size);
+
+        // Debris shed by mechanical damage is the same masonry, but cold.
+        let mut damaged = impact_sprite(
+            "StructureDamagedDebris", "EXDrtExp01.tga", ParticleShaderType::Alpha, false,
+        );
+        hot_particle(&mut damaged);
+        let mut frame = prepare(&damaged);
+        assert!(matches!(
+            frame.batches[0].impact,
+            Some(Impact::Fragment { material: Material::Concrete, .. })
+        ));
+        frame.apply_impact_surfaces(|_, _| ImpactSurface::Sand);
+        let v = frame.batches[0].vertices[0];
+        assert_eq!(v.color[3], 1.);
+        assert!(v.color[0] > v.color[2], "cold masonry stays warm-neutral: {:?}", v.color);
     }
 
     #[test]
@@ -2133,7 +2203,7 @@ impl ParticleRenderFrame {
                     *burst_age = None;
                 }
                 for vertex in &mut batch.vertices {
-                    if matches!(batch.impact, Some(Impact::Grains { .. }) | Some(Impact::Metal { .. })) {
+                    if matches!(batch.impact, Some(Impact::Grains { .. }) | Some(Impact::Fragment { .. })) {
                         vertex.color[3] = 1.;
                     } else if matches!(batch.field, FieldShader::Burst { .. } | FieldShader::Fireball) {
                         // Gentle effects attenuate the flash without prolonging it.
