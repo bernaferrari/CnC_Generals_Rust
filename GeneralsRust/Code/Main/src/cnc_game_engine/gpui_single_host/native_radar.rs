@@ -59,21 +59,35 @@ impl GeneralsGpuiHostView {
             .w(px(w))
             .h(px(h))
             .overflow_hidden()
-            .bg(gpui::rgb(0x071321));
+            .bg(gpui::rgb(0x060d11));
         let panel = if self.radar.is_empty() {
             panel
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_xs()
-                .text_color(gpui::rgb(0x8faabd))
-                .child("RADAR OFFLINE")
+                .flex_col()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .size(px(9.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(rgba(0x6f8f9c80))
+                        .bg(rgba(0x0a1a2200)),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgba(0x7f9cabcc))
+                        .child("RADAR OFFLINE"),
+                )
         } else {
             self.radar.paint(panel, 1., 1.)
         };
-        // An etched reference grid on the side radar. The fog and live
+        // An etched reference grid on both radar docks. The fog and live
         // camera outline below still come entirely from the game radar.
-        let panel = panel.when(engine.side_hud(), |panel| {
+        let panel = panel.child({
             let mut lens = div()
                 .absolute()
                 .inset_0()
@@ -127,7 +141,7 @@ impl GeneralsGpuiHostView {
                         );
                 }
             }
-            panel.child(lens)
+            lens
         });
         let mut panel = panel
             .id("native-radar")

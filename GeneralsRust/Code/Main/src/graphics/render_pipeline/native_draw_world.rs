@@ -82,7 +82,11 @@ impl<'a> NativeDrawServices<'a> {
         self,
         world: &'a mut NativeDrawWorld,
     ) -> native_pose_loan::NativeInstalledPoseLoan<'a> {
-        world.borrow_installed_poses(self.failed_model_resolutions, self.animation_sync_ms, self.application_assets)
+        world.borrow_installed_poses(
+            self.failed_model_resolutions,
+            self.animation_sync_ms,
+            self.application_assets,
+        )
     }
 }
 
@@ -104,7 +108,8 @@ pub(crate) struct NativeDrawWorld {
     pub(super) pending_native_props: game_client::terrain::terrain_visual::TerrainPropQueue,
     #[cfg(feature = "game_client")]
     pub(super) pending_native_trees: game_client::terrain::terrain_visual::TerrainTreeQueue,
-    pub(super) native_drawable_lifetimes: game_engine::common::fast_hash::FxHashMap<NativeDrawOwnerId, NativeDrawableLifetime>,
+    pub(super) native_drawable_lifetimes:
+        game_engine::common::fast_hash::FxHashMap<NativeDrawOwnerId, NativeDrawableLifetime>,
     /// Runtime identity and current state for each original Draw module.
     pub(super) drawable_visual_states: DrawableVisualStates,
     pub(super) live_draw_playback:

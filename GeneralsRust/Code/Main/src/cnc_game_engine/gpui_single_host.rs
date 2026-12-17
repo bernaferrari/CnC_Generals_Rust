@@ -8,6 +8,7 @@ mod factory_tools;
 mod native_bar;
 mod native_briefing;
 mod native_commands;
+mod native_dock;
 mod native_economy;
 mod native_promotions;
 mod native_radar;
@@ -327,6 +328,7 @@ struct GeneralsGpuiHostView {
     held_buttons: Vec<winit::event::MouseButton>,
     radar: super::gpui_menu_host::radar::Radar,
     housing: native_side::Housing,
+    dock: native_dock::DockHousing,
     hovered_order: Option<usize>,
     factory_tools: factory_tools::FactoryTools,
     economy: native_economy::Economy,
@@ -470,6 +472,7 @@ impl GeneralsGpuiHostView {
             held_buttons: Vec::new(),
             radar: Default::default(),
             housing: Default::default(),
+            dock: Default::default(),
             hovered_order: None,
             factory_tools: Default::default(),
             economy: Default::default(),
@@ -2155,6 +2158,7 @@ pub fn run_cnc_game_in_gpui(
                                     held_buttons: Vec::new(),
                                     radar: Default::default(),
                                     housing: Default::default(),
+                                    dock: Default::default(),
                                     hovered_order: None,
                                     factory_tools: Default::default(),
                                     economy: Default::default(),

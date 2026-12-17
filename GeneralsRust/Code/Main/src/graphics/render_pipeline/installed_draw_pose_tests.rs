@@ -1,5 +1,5 @@
-use crate::assets::models::test_animation::{motion, raw_animation, visibility};
 use super::*;
+use crate::assets::models::test_animation::{motion, raw_animation, visibility};
 use crate::assets::{W3dAnimation, W3dHierarchy, W3dPivot};
 
 fn pivot(name: &str, parent_idx: u32, translation: [f32; 3], rotation: [f32; 4]) -> W3dPivot {
@@ -129,14 +129,24 @@ fn installed_named_bones_are_scoped_to_their_render_object() {
     let mut third = state(model_with_camera([7., 8., 9.], [0., 0., 0., 1.]), None);
 
     let sample = |owner: &mut ObjectVisualState| {
-        owner.installed_client_bone_transform(0, "CAMERA").unwrap().unwrap().w_axis.truncate()
+        owner
+            .installed_client_bone_transform(0, "CAMERA")
+            .unwrap()
+            .unwrap()
+            .w_axis
+            .truncate()
     };
     assert_eq!(sample(&mut first), Vec3::new(1., 2., 3.));
     assert_eq!(sample(&mut second), Vec3::new(4., 5., 6.));
     assert_eq!(sample(&mut third), Vec3::new(7., 8., 9.));
 
-    assert_eq!(second.installed_client_bone_transform(0, "missing"), Ok(None));
-    let InstalledDrawObject::Ready(pose) = &mut first.installed_draw_pose else { panic!() };
+    assert_eq!(
+        second.installed_client_bone_transform(0, "missing"),
+        Ok(None)
+    );
+    let InstalledDrawObject::Ready(pose) = &mut first.installed_draw_pose else {
+        panic!()
+    };
     pose.supported_controls = false;
     assert_eq!(
         first.installed_client_bone_transform(0, "CAMERA"),
@@ -178,7 +188,14 @@ fn missing_bone_is_full_source_identity_without_hierarchy_or_animation_advance()
 #[test]
 fn installed_hierarchy_validity_controls_lazy_sync_not_refresh_or_sync_identity() {
     let mut model = model_with_camera([0.; 3], [0., 0., 0., 1.]);
-    model.animations.push(raw_animation("MOVE", "TREE", 4, 1, vec![motion(1, 0, 0, 3, vec![0., 10., 20., 30.])], Vec::new()));
+    model.animations.push(raw_animation(
+        "MOVE",
+        "TREE",
+        4,
+        1,
+        vec![motion(1, 0, 0, 3, vec![0., 10., 20., 30.])],
+        Vec::new(),
+    ));
     let mut owner = state(model, Some(crate::assets::W3dAnimationBinding::local(0)));
     owner.animation = Some(ObjectAnimationState {
         animation_binding_key: Some(crate::assets::W3dAnimationBindingKey::Local(0)),
@@ -225,7 +242,14 @@ fn installed_hierarchy_validity_controls_lazy_sync_not_refresh_or_sync_identity(
 #[test]
 fn retained_hanim_survives_animationless_draw_and_is_saved_as_actual_motion() {
     let mut model = model_with_camera([0.; 3], [0., 0., 0., 1.]);
-    model.animations.push(raw_animation("MOVE", "TREE", 4, 1, vec![motion(1, 0, 0, 3, vec![0., 10., 20., 30.])], Vec::new()));
+    model.animations.push(raw_animation(
+        "MOVE",
+        "TREE",
+        4,
+        1,
+        vec![motion(1, 0, 0, 3, vec![0., 10., 20., 30.])],
+        Vec::new(),
+    ));
     let mut owner = state(model, Some(crate::assets::W3dAnimationBinding::local(0)));
     owner.identity = Some(FrozenVisualDrawIdentity {
         source_template_name: "CameraObject".into(),
@@ -297,16 +321,24 @@ fn alt_bone_change_invalidates_installed_pose_reuse_hq_2qedt_107() {
     a.primary_turret.alternate_pitch_bone_present = true;
     a.primary_turret.alternate_pitch_bone = Some("turretpitch02".into());
     let pose = InstalledDrawPose::created(model.clone(), Mat4::IDENTITY, &a, None);
-    assert!(pose.can_reuse_for(model.as_ref(), &a), "same MAIN+ALT bones reuse");
+    assert!(
+        pose.can_reuse_for(model.as_ref(), &a),
+        "same MAIN+ALT bones reuse"
+    );
     let mut b = a.clone();
     b.primary_turret.alternate_yaw_bone = Some("turret03".into());
-    assert!(!pose.can_reuse_for(model.as_ref(), &b), "ALT yaw differs: no reuse");
+    assert!(
+        !pose.can_reuse_for(model.as_ref(), &b),
+        "ALT yaw differs: no reuse"
+    );
     let mut c = a.clone();
     c.primary_turret.alternate_pitch_bone = None;
     c.primary_turret.alternate_pitch_bone_present = false;
-    assert!(!pose.can_reuse_for(model.as_ref(), &c), "ALT pitch differs: no reuse");
+    assert!(
+        !pose.can_reuse_for(model.as_ref(), &c),
+        "ALT pitch differs: no reuse"
+    );
 }
-
 
 #[cfg(feature = "game_client")]
 #[test]
@@ -325,7 +357,8 @@ fn retained_supply_child_writes_follow_last_applicable_ancestor() {
         }],
         ..Default::default()
     };
-    let mut pose = owner.create_installed_draw_pose(Arc::clone(&model), Mat4::IDENTITY, &first, None);
+    let mut pose =
+        owner.create_installed_draw_pose(Arc::clone(&model), Mat4::IDENTITY, &first, None);
     let visibility = |pose: &InstalledDrawPose| {
         [0, 1, 2, 3].map(|index| {
             pose.model.mesh_visible_for_authored_subobject_directives(

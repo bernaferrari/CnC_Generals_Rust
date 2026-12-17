@@ -53,7 +53,9 @@ impl RenderPipeline {
         self.native_draw_world
             .pending_native_props
             .bind_epoch(epoch);
-        self.native_draw_world.pending_native_trees.bind_epoch(epoch);
+        self.native_draw_world
+            .pending_native_trees
+            .bind_epoch(epoch);
     }
 
     #[cfg(feature = "game_client")]
@@ -179,9 +181,11 @@ impl RenderPipeline {
         native_pose_loan::NativeInstalledPoseLoan<'_>,
         Option<&mut game_client::terrain::terrain_visual::TerrainVisualImpl>,
     ) {
-        let poses = self
-            .native_draw_world
-            .borrow_installed_poses(&mut self.failed_model_resolutions, self.animation_sync_ms, self.forward_pass.application_assets.clone());
+        let poses = self.native_draw_world.borrow_installed_poses(
+            &mut self.failed_model_resolutions,
+            self.animation_sync_ms,
+            self.forward_pass.application_assets.clone(),
+        );
         (poses, self.native_terrain.as_mut())
     }
     #[cfg(feature = "game_client")]
@@ -217,8 +221,7 @@ impl RenderPipeline {
         self.native_draw_world.pending_native_props.clear();
         self.native_draw_world.pending_native_trees.clear();
         self.radar_terrain_colors = None;
-        self.radar_terrain_colors_generation =
-            self.radar_terrain_colors_generation.wrapping_add(1);
+        self.radar_terrain_colors_generation = self.radar_terrain_colors_generation.wrapping_add(1);
         self.heightmap_world_size = None;
     }
 }

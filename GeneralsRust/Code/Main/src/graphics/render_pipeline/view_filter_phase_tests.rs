@@ -13,7 +13,8 @@ fn borrowed_filter_finishes_on_current_renderer_frame_and_peak_is_not_replayed()
     })
     .expect("native filter acceptance requires a headless device");
     let _engine_scope = engine.clone();
-    let mut renderer = WgpuMainRenderer::from_engine(engine.clone(), WgpuMainRendererConfig::default()).unwrap();
+    let mut renderer =
+        WgpuMainRenderer::from_engine(engine.clone(), WgpuMainRendererConfig::default()).unwrap();
     // One guard for these reads: separate lock() temporaries in one call
     // keep the first guard until the statement ends (non-reentrant Mutex).
     let (device, queue, color_format, depth_format) = {
@@ -25,12 +26,12 @@ fn borrowed_filter_finishes_on_current_renderer_frame_and_peak_is_not_replayed()
             engine.depth_format(),
         )
     };
-    let graphics = GraphicsSystem::new(device, queue, color_format, depth_format)
-        .unwrap();
+    let graphics = GraphicsSystem::new(device, queue, color_format, depth_format).unwrap();
     let mut pipeline = RenderPipeline::initialize(engine.clone(), &graphics).unwrap();
     let mut logic = crate::game_logic::GameLogic::new();
-    let presentation =
-        Rc::new(crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap());
+    let presentation = Rc::new(
+        crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap(),
+    );
     let mut filter = ViewFilterState::new();
     filter.set_filter(FilterType::MotionBlur);
     filter.set_mode(FilterMode::MBInAndOutAlpha);
@@ -103,11 +104,9 @@ fn borrowed_filter_finishes_on_current_renderer_frame_and_peak_is_not_replayed()
     assert_eq!(completions, 52);
     pipeline.invalidate_world_visual_state();
     assert!(
-        !pipeline.view_filter_resources.has_scene_capture_for(
-            32,
-            32,
-            engine.lock().color_format()
-        ),
+        !pipeline
+            .view_filter_resources
+            .has_scene_capture_for(32, 32, engine.lock().color_format()),
         "world replacement must invalidate another world's capture"
     );
 }

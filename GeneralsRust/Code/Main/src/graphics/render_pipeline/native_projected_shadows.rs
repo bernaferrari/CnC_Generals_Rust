@@ -14,10 +14,9 @@ fn live_shadow_object<'a>(
     allow_contact: bool,
 ) -> Option<&'a Object> {
     if !crate::graphics::selection_renderer::shadow_visible_through_shroud(
-            unit.drawable_shroud,
-            unit.fow_visibility,
-        )
-    {
+        unit.drawable_shroud,
+        unit.fow_visibility,
+    ) {
         return None;
     }
     let object = world.host_object(unit.id)?;
@@ -47,9 +46,12 @@ fn shadow_layer_height(
         return Some(None);
     }
     let terrain = world.world_services.terrain().read().ok()?;
-    Some(Some(world.pathfinding_system.grid.receiving_surface_height(
-        &terrain, unit.position, layer,
-    )))
+    Some(Some(
+        world
+            .pathfinding_system
+            .grid
+            .receiving_surface_height(&terrain, unit.position, layer),
+    ))
 }
 
 fn projected_size(authored: Vec2, bounds: Option<Vec2>) -> Option<Vec2> {
@@ -75,13 +77,14 @@ impl RenderPipeline {
         };
         let mut shadows = Vec::new();
         let mut handled = HashSet::new();
-        if use_shadow_decals && let Some(frame) = self.presentation_frame.as_ref()
-        {
+        if use_shadow_decals && let Some(frame) = self.presentation_frame.as_ref() {
             for direct in &frame.direct_host_drawables {
                 let unit = &direct.object;
                 // A tree Draw queues its own shared decal from the terrain
                 // roster. A missing decal asset cannot become a model disc.
-                if direct.receiving_client_template.as_ref()
+                if direct
+                    .receiving_client_template
+                    .as_ref()
                     .is_some_and(|template| template.has_only_tree_draws())
                 {
                     handled.insert(unit.id.0);
@@ -205,8 +208,10 @@ impl RenderPipeline {
             if !visible_modules.contains(&(shadow.object_id, module_index)) {
                 return None;
             }
-            let state = poses.get_mut(&(NativeDrawOwnerId::Actor(shadow.object_id), module_index))?;
-            let installed_draw_pose::InstalledDrawObject::Ready(pose) = &mut state.installed_draw_pose
+            let state =
+                poses.get_mut(&(NativeDrawOwnerId::Actor(shadow.object_id), module_index))?;
+            let installed_draw_pose::InstalledDrawObject::Ready(pose) =
+                &mut state.installed_draw_pose
             else {
                 return None;
             };
@@ -216,7 +221,8 @@ impl RenderPipeline {
             // W3DProjectedShadowManager::queueDecal reads Get_Transform()
             // from the displayed object. Apply the same root correction as
             // the visible meshes without advancing the stored animation pose.
-            let world = interpolation.projected_shadow_world(ObjectID(shadow.object_id), pose.world);
+            let world =
+                interpolation.projected_shadow_world(ObjectID(shadow.object_id), pose.world);
             let contacts = if retail_infantry && shadow.offset == Vec2::ZERO {
                 pose.infantry_contacts(world)
             } else {

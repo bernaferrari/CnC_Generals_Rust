@@ -559,7 +559,9 @@ impl GameLogic {
                         if let Some(fall) = crate::game_logic::falling_tree::Sweep::from_object(
                             obj, self.ground_surface.as_ref(), self.frame,
                         ) {
-                            falls.push(fall);
+                            fall.advance_object(self, &mut falls);
+                            let Some(current) = self.objects.get_mut(&object_id) else { continue };
+                            obj = current;
                         }
                     }
                     // Enhanced: a toppled prop lies where it fell instead of

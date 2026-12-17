@@ -118,7 +118,8 @@ impl RenderPipeline {
         let Some(animation_name) = animation_name else {
             return (None, 0.0);
         };
-        let Some(animation_binding) = Self::cached_draw_animation_binding(application_assets, model, animation_name)
+        let Some(animation_binding) =
+            Self::cached_draw_animation_binding(application_assets, model, animation_name)
         else {
             return (None, 0.0);
         };
@@ -324,7 +325,10 @@ impl RenderPipeline {
         enum Candidate {
             Mesh(usize),
             #[cfg(feature = "game_client")]
-            NativeActor(usize, game_client::core::PresentationDirectDrawableBindingKey),
+            NativeActor(
+                usize,
+                game_client::core::PresentationDirectDrawableBindingKey,
+            ),
             #[cfg(feature = "game_client")]
             Aux(game_client::core::game_client::NativeAuxiliaryReceipt),
         }
@@ -441,12 +445,16 @@ impl RenderPipeline {
             // for this draw. Its canonical mutable owner remains in GameClient;
             // asset drawScale is baked separately from frozen instance scale.
             #[cfg(feature = "game_client")]
-            let NativeDrawableMeshObservation { instance, scene_light_tint } =
-                if let Some(receiver) = native_receiver.as_deref() {
-                    receiver.observe_drawable_mesh(u).map_err(anyhow::Error::msg)?
-                } else {
-                    NativeDrawableMeshObservation::default()
-                };
+            let NativeDrawableMeshObservation {
+                instance,
+                scene_light_tint,
+            } = if let Some(receiver) = native_receiver.as_deref() {
+                receiver
+                    .observe_drawable_mesh(u)
+                    .map_err(anyhow::Error::msg)?
+            } else {
+                NativeDrawableMeshObservation::default()
+            };
             #[cfg(not(feature = "game_client"))]
             let scene_light_tint = None;
             #[cfg(not(feature = "game_client"))]
@@ -461,7 +469,10 @@ impl RenderPipeline {
             // Presentation froze the exact destination models; apply the
             // drawable runtime at collection before borrowing any per-input
             // specialized draw payloads.
-            u.apply_live_draw_transition_playback(self.forward_pass.application_assets.as_deref(), &mut self.native_draw_world.live_draw_playback);
+            u.apply_live_draw_transition_playback(
+                self.forward_pass.application_assets.as_deref(),
+                &mut self.native_draw_world.live_draw_playback,
+            );
             #[cfg(feature = "game_client")]
             let particle_draw_modules = match (
                 native_receiver.as_deref_mut(),
@@ -471,22 +482,32 @@ impl RenderPipeline {
                 (Some(receiver), Some(source), Some(identity)) => {
                     let mut pending = Vec::new();
                     for (module, module_tag) in source.transition_particle_modules() {
-                        let Some(phase) = self.native_draw_world.live_draw_playback
+                        let Some(phase) = self
+                            .native_draw_world
+                            .live_draw_playback
                             .get(&identity.playback_key(*module))
                         else {
                             continue;
                         };
-                        let Some(rows) = source.state_particle_rows(*module, phase.current_index) else {
+                        let Some(rows) = source.state_particle_rows(*module, phase.current_index)
+                        else {
                             continue;
                         };
                         // This stage also retires previous particles from a
                         // Model=None or transition row that submits no mesh.
                         match receiver.receive_installed_state_particles(
-                            u, module_tag, phase.current_index, rows.is_empty().then_some(&[]),
+                            u,
+                            module_tag,
+                            phase.current_index,
+                            rows.is_empty().then_some(&[]),
                         ) {
-                            Ok(true) => pending.push((*module, module_tag, phase.current_index, rows)),
+                            Ok(true) => {
+                                pending.push((*module, module_tag, phase.current_index, rows))
+                            }
                             Ok(false) => {}
-                            Err(error) => warn!("Receiving Draw state particles for {object_id:?} module {module}: {error}"),
+                            Err(error) => warn!(
+                                "Receiving Draw state particles for {object_id:?} module {module}: {error}"
+                            ),
                         }
                     }
                     pending
@@ -579,7 +600,8 @@ impl RenderPipeline {
                 let draw_module_index = draw_model.module_index;
                 #[cfg(feature = "game_client")]
                 if u.receiving_draw_models.as_ref().is_some_and(|models| {
-                    models.module_class_name(draw_module_index)
+                    models
+                        .module_class_name(draw_module_index)
                         .is_some_and(|class| class.eq_ignore_ascii_case("W3DTreeDraw"))
                 }) {
                     // C++ W3DTreeDraw::doDrawModule is empty. Its authored
@@ -688,7 +710,8 @@ impl RenderPipeline {
                             let (animation_binding, anim_frame, weapon_controls) = self
                                 .advance_authored_draw_animation(
                                     object_id,
-                                    animation_roster.as_ref()
+                                    animation_roster
+                                        .as_ref()
                                         .and_then(|objects| objects.get(&object_id).copied()),
                                     draw_module_index,
                                     &w3d_model,
@@ -724,25 +747,42 @@ impl RenderPipeline {
                             // child state across rows. Direct meshes and the fog
                             // copy use the same child writes and final upgrades.
                             #[cfg(feature = "game_client")]
-                            let installed_children = self.native_draw_world.drawable_visual_states
+                            let installed_children = self
+                                .native_draw_world
+                                .drawable_visual_states
                                 .get(&(NativeDrawOwnerId::Actor(object_id.0), draw_module_index))
                                 .filter(|state| state.native_supply_draw)
-                                .filter(|state| state.native_host_identity.as_ref().is_some_and(|identity| {
-                                    Some(identity) == u.draw_playback_identity.as_ref()
-                                }))
-                                .filter(|state| state.native_selected_condition.as_ref().is_some_and(|selected| {
-                                    selected.model_key.eq_ignore_ascii_case(&draw_model.model_key)
-                                }))
+                                .filter(|state| {
+                                    state.native_host_identity.as_ref().is_some_and(|identity| {
+                                        Some(identity) == u.draw_playback_identity.as_ref()
+                                    })
+                                })
+                                .filter(|state| {
+                                    state.native_selected_condition.as_ref().is_some_and(
+                                        |selected| {
+                                            selected
+                                                .model_key
+                                                .eq_ignore_ascii_case(&draw_model.model_key)
+                                        },
+                                    )
+                                })
                                 .and_then(|state| match &state.installed_draw_pose {
                                     installed_draw_pose::InstalledDrawObject::Ready(pose)
                                         if Arc::ptr_eq(&pose.model, &w3d_model)
-                                            && pose.turret_names.matches(&draw_model.primary_turret) =>
-                                            Some(pose.supply_child_visibility.as_slice()),
+                                            && pose
+                                                .turret_names
+                                                .matches(&draw_model.primary_turret) =>
+                                    {
+                                        Some(pose.supply_child_visibility.as_slice())
+                                    }
                                     _ => None,
                                 });
                             #[cfg(feature = "game_client")]
                             let authored_subobject_visibility = u
-                                .authored_subobject_visibility_with_installed_children(draw_model, installed_children);
+                                .authored_subobject_visibility_with_installed_children(
+                                    draw_model,
+                                    installed_children,
+                                );
                             #[cfg(not(feature = "game_client"))]
                             let authored_subobject_visibility =
                                 u.authored_subobject_visibility_for_draw_model(draw_model);
@@ -822,34 +862,57 @@ impl RenderPipeline {
                             };
 
                             #[cfg(feature = "game_client")]
-                            if let Some((_, module_tag, state_index, rows)) = particle_draw_modules.iter()
+                            if let Some((_, module_tag, state_index, rows)) = particle_draw_modules
+                                .iter()
                                 .find(|(module, _, _, _)| *module == draw_module_index)
                                 && let Some(receiver) = native_receiver.as_deref_mut()
                             {
                                 use generals_presentation::draw::InstalledStateParticleRow;
-                                let state = self.native_draw_world.drawable_visual_states
-                                    .get_mut(&(NativeDrawOwnerId::Actor(object_id.0), draw_module_index))
+                                let state = self
+                                    .native_draw_world
+                                    .drawable_visual_states
+                                    .get_mut(&(
+                                        NativeDrawOwnerId::Actor(object_id.0),
+                                        draw_module_index,
+                                    ))
                                     .expect("the accepted Draw owns its installed particle pose");
                                 let instance_scale = Mat4::from_scale(Vec3::splat(u.mesh_scale));
                                 let axis = super::gameplay_to_render_axis_matrix();
                                 let cpp_world = axis * world_matrix * axis;
-                                let prepared: Result<Vec<_>, _> = rows.iter()
+                                let prepared: Result<Vec<_>, _> = rows
+                                    .iter()
                                     .map(|(bone_name, template)| {
-                                        let bone = state.installed_client_bone(self.animation_sync_ms, bone_name)?;
+                                        let bone = state.installed_client_bone(
+                                            self.animation_sync_ms,
+                                            bone_name,
+                                        )?;
                                         Ok(InstalledStateParticleRow {
                                             template: template.clone(),
                                             bone_name: bone_name.clone(),
-                                            bone: bone.map(|(index, local)| (index as i32, instance_scale * local)),
+                                            bone: bone.map(|(index, local)| {
+                                                (index as i32, instance_scale * local)
+                                            }),
                                             world_bone: bone.map(|(_, local)| cpp_world * local),
                                         })
                                     })
-                                    .collect::<Result<_, super::installed_draw_pose::NativeCameraPoseUnavailable>>();
-                                if let Err(error) = prepared.map_err(|error| format!("{error:?}"))
-                                    .and_then(|rows| receiver.receive_installed_state_particles(
-                                        u, module_tag, *state_index, Some(&rows),
-                                    ))
+                                    .collect::<Result<
+                                        _,
+                                        super::installed_draw_pose::NativeCameraPoseUnavailable,
+                                    >>();
+                                if let Err(error) = prepared
+                                    .map_err(|error| format!("{error:?}"))
+                                    .and_then(|rows| {
+                                        receiver.receive_installed_state_particles(
+                                            u,
+                                            module_tag,
+                                            *state_index,
+                                            Some(&rows),
+                                        )
+                                    })
                                 {
-                                    warn!("Receiving installed particle pose for {object_id:?} module {draw_module_index}: {error}");
+                                    warn!(
+                                        "Receiving installed particle pose for {object_id:?} module {draw_module_index}: {error}"
+                                    );
                                 }
                             }
 
@@ -876,9 +939,11 @@ impl RenderPipeline {
                             // A newly admitted hierarchy can return a different
                             // HAnim frame. Reuse the fog pose only for the exact
                             // same source sample.
-                            let admitted_mesh_pose = (anim_frame.to_bits() != pre_cull_frame.to_bits())
-                                .then(|| mesh_pose_at(anim_frame));
-                            let mesh_pose = admitted_mesh_pose.as_ref().unwrap_or(&pre_cull_mesh_pose);
+                            let admitted_mesh_pose = (anim_frame.to_bits()
+                                != pre_cull_frame.to_bits())
+                            .then(|| mesh_pose_at(anim_frame));
+                            let mesh_pose =
+                                admitted_mesh_pose.as_ref().unwrap_or(&pre_cull_mesh_pose);
 
                             for (mesh_idx, mesh) in w3d_model.meshes.iter().enumerate() {
                                 // Run all cheap visibility, LOD, headlight, and transform
@@ -931,8 +996,9 @@ impl RenderPipeline {
                                 {
                                     &mesh.material
                                 } else {
-                                    let resolved_fallback = if let Some(cached) =
-                                        self.template_fallback_texture_cache.get(&template_name_owned)
+                                    let resolved_fallback = if let Some(cached) = self
+                                        .template_fallback_texture_cache
+                                        .get(&template_name_owned)
                                     {
                                         cached.as_deref()
                                     } else {
@@ -1105,12 +1171,15 @@ impl RenderPipeline {
                             if self.render_items.len() > render_item_count_before_model {
                                 #[cfg(feature = "game_client")]
                                 if mirror_only {
-                                    for item in &mut self.render_items[render_item_count_before_model..] {
+                                    for item in
+                                        &mut self.render_items[render_item_count_before_model..]
+                                    {
                                         item.sea_mirror_only = true;
                                     }
                                 } else {
                                     self.render_items[render_item_count_before_model]
-                                        .native_projected_shadow_module_index = Some(draw_module_index);
+                                        .native_projected_shadow_module_index =
+                                        Some(draw_module_index);
                                 }
                                 if let Some(candidate) = frozen_direct_scene_candidate(
                                     &self.presentation_direct_shroud_states,
@@ -1597,7 +1666,8 @@ impl RenderPipeline {
             resolve_mesh_for_model_key,
         };
 
-        let startup_model_trace_count = &crate::main_services::main_services().startup_model_trace_count;
+        let startup_model_trace_count =
+            &crate::main_services::main_services().startup_model_trace_count;
         let trace_this_attempt = !allow_sync_model_loads
             && startup_model_trace_count
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
@@ -2598,7 +2668,16 @@ mod w3d_live_path_tests {
     #[test]
     fn w3d_hlod_visibility_bridge_uses_frozen_animation_identity_and_fraction() {
         let mut model = crate::assets::W3DModel::new("bridge_probe".to_string());
-        model.animations.push(crate::assets::models::test_animation::raw_animation("BridgeClip".to_string(), "BridgeHier".to_string(), 10, 30, Vec::new(), Vec::new()));
+        model
+            .animations
+            .push(crate::assets::models::test_animation::raw_animation(
+                "BridgeClip".to_string(),
+                "BridgeHier".to_string(),
+                10,
+                30,
+                Vec::new(),
+                Vec::new(),
+            ));
 
         model.hierarchy = Some(crate::assets::W3dHierarchy {
             name: "BridgeHier".to_string(),
@@ -2695,7 +2774,10 @@ mod w3d_live_path_tests {
             (item.presentation_opacity - 0.45).abs() < 1e-5,
             "placement ghost must use C++ placementOpacity 0.45"
         );
-        assert!((item.material.opacity - 0.8).abs() < 1e-5, "authored material opacity must not absorb drawable opacity");
+        assert!(
+            (item.material.opacity - 0.8).abs() < 1e-5,
+            "authored material opacity must not absorb drawable opacity"
+        );
         assert!(
             (item.fow_visibility.visibility_alpha - 1.0).abs() < 1e-5,
             "placement opacity is not FOW"
@@ -2833,14 +2915,16 @@ impl RenderPipeline {
             None,
         )
         .unwrap();
-        let installed = self.native_draw_world
+        let installed = self
+            .native_draw_world
             .drawable_visual_states
             .iter()
             .filter(|((id, _), state)| {
                 *id == NativeDrawOwnerId::Actor(object) && state.identity.is_some()
             })
             .count();
-        let items = self.render_items
+        let items = self
+            .render_items
             .iter()
             .filter(|item| item.owner == RenderItemOwner::Object(ObjectID(object)))
             .count();

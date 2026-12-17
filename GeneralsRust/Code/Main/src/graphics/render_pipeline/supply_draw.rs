@@ -25,7 +25,8 @@ impl NativeInstalledPoseLoan<'_> {
             .map_err(str::to_owned)?;
         let owner = NativeDrawOwnerId::Actor(source.identity.object_id());
         for listener in &draw_plan.listeners {
-            let index = u32::try_from(listener.module_index).map_err(|_| "invalid supply module index")?;
+            let index =
+                u32::try_from(listener.module_index).map_err(|_| "invalid supply module index")?;
             self.validate_binding(&source.identity, binding, index)
                 .map_err(|error| format!("receiving supply binding unavailable: {error:?}"))?;
             let Some(module) = self.drawable_visual_states.get(&(owner, index)) else {
@@ -46,7 +47,10 @@ impl NativeInstalledPoseLoan<'_> {
                 } else {
                     let global_data = global_data.read();
                     self.count_public_supply_bones(
-                        draw_plan, condition_bits, &global_data.standard_public_bones, prefix,
+                        draw_plan,
+                        condition_bits,
+                        &global_data.standard_public_bones,
+                        prefix,
                     )?
                 };
                 self.drawable_visual_states
@@ -95,7 +99,8 @@ impl NativeInstalledPoseLoan<'_> {
             .map_err(|_| "receiving supply asset owner poisoned")?;
         let mut count = 0;
         for model in &draw_plan.pristine_models {
-            let model = model.as_ref()
+            let model = model
+                .as_ref()
                 .map_err(|class| format!("unsupported pristine supply Draw type '{class}'"))?;
             let Some(state) = model.selected_state(condition_bits) else {
                 continue;
@@ -104,7 +109,8 @@ impl NativeInstalledPoseLoan<'_> {
             if key.is_empty() {
                 continue;
             }
-            let public = standard_public.iter()
+            let public = standard_public
+                .iter()
                 .chain(&model.module_bones)
                 .chain(&state.bones)
                 .map(String::as_str);
@@ -239,8 +245,10 @@ impl RenderPipeline {
                     })
             })
             .filter(|(index, _)| {
-                pose.model
-                    .mesh_visible_for_authored_subobject_directives(*index, &pose.supply_child_visibility)
+                pose.model.mesh_visible_for_authored_subobject_directives(
+                    *index,
+                    &pose.supply_child_visibility,
+                )
             })
             .map(|(_, mesh)| mesh.name.to_ascii_uppercase())
             .collect();

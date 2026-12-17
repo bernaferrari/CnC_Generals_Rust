@@ -220,7 +220,8 @@ impl ForwardPass {
             let inv = 1.0 / mesh.vertices.len() as f32;
             let avg = color_sum * inv;
             if avg.x.max(avg.y).max(avg.z) <= 0.05 {
-                let low_vertex_color_warnings = &crate::main_services::main_services().low_vertex_color_warnings;
+                let low_vertex_color_warnings =
+                    &crate::main_services::main_services().low_vertex_color_warnings;
                 let count = low_vertex_color_warnings.fetch_add(1, Ordering::Relaxed);
                 if count < 20 {
                     warn!(
@@ -229,7 +230,8 @@ impl ForwardPass {
                     );
                 }
             } else {
-                let explicit_vertex_color_debugs = &crate::main_services::main_services().explicit_vertex_color_debugs;
+                let explicit_vertex_color_debugs =
+                    &crate::main_services::main_services().explicit_vertex_color_debugs;
                 let count = explicit_vertex_color_debugs.fetch_add(1, Ordering::Relaxed);
                 if count < 8 {
                     debug!(
@@ -489,7 +491,8 @@ impl ForwardPass {
         if pass.shader.get_color_mask()
             == ww3d_renderer_3d::rendering::shader_system::shader::ColorMaskType::Disable
         {
-            let disabled_color_mask_warnings = &crate::main_services::main_services().disabled_color_mask_warnings;
+            let disabled_color_mask_warnings =
+                &crate::main_services::main_services().disabled_color_mask_warnings;
             let count = disabled_color_mask_warnings.fetch_add(1, Ordering::Relaxed);
             if count < 40 {
                 warn!(
@@ -846,7 +849,9 @@ impl ForwardPass {
         &self,
         texture_name: &str,
     ) -> Result<Arc<TextureClass>> {
-        let asset_manager = self.application_assets.as_ref()
+        let asset_manager = self
+            .application_assets
+            .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Asset manager unavailable"))?;
         let mut asset_manager = asset_manager
             .lock()
@@ -857,9 +862,15 @@ impl ForwardPass {
             .get_raw_texture_shared(&texture_key)
             .ok_or_else(|| anyhow::anyhow!("Texture '{}' not cached", texture_name))?;
         if raw.dds_compression.is_some() {
-            let gpu = asset_manager.gpu_texture_for_cached_raw(&self.device, &self.queue, &texture_key)?;
-            return Ok(Arc::new(TextureClass::from_gpu_texture(texture_name, gpu.view.clone())
-                .map_err(|e| anyhow::anyhow!("Invalid GPU texture '{}': {e}", texture_name))?));
+            let gpu = asset_manager.gpu_texture_for_cached_raw(
+                &self.device,
+                &self.queue,
+                &texture_key,
+            )?;
+            return Ok(Arc::new(
+                TextureClass::from_gpu_texture(texture_name, gpu.view.clone())
+                    .map_err(|e| anyhow::anyhow!("Invalid GPU texture '{}': {e}", texture_name))?,
+            ));
         }
         drop(asset_manager);
         // One CPU TextureClass per exact archive payload for the whole host.
@@ -882,7 +893,9 @@ impl ForwardPass {
     }
 
     pub(super) fn prime_texture_raw_blocking(&self, texture_name: &str) -> Result<()> {
-        let asset_manager = self.application_assets.as_ref()
+        let asset_manager = self
+            .application_assets
+            .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Asset manager unavailable"))?;
         let mut asset_manager = asset_manager
             .lock()

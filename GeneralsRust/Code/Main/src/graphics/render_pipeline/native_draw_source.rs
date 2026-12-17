@@ -28,10 +28,22 @@ mod tests {
              Body = ActiveBody Body\nMaxHealth = 100\nInitialHealth = 100\nEnd\n\
              Draw = W3DModelDraw MainDraw\nDefaultConditionState\nModel = ObserverMesh\nEnd\nEnd\nEnd\n".into(),
         )]).unwrap()).unwrap();
-        let id = world.create_object_for_player("DisplayObserver", 0, glam::Vec3::ZERO).unwrap();
-        let mut frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-        let index = frame.direct_host_drawables.iter().position(|entry| entry.object.id == id).unwrap();
-        let models = frame.direct_host_drawables[index].object.receiving_draw_models.clone().unwrap();
+        let id = world
+            .create_object_for_player("DisplayObserver", 0, glam::Vec3::ZERO)
+            .unwrap();
+        let mut frame =
+            crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0)
+                .unwrap();
+        let index = frame
+            .direct_host_drawables
+            .iter()
+            .position(|entry| entry.object.id == id)
+            .unwrap();
+        let models = frame.direct_host_drawables[index]
+            .object
+            .receiving_draw_models
+            .clone()
+            .unwrap();
 
         for (template, visual_scale, base_scale) in [
             ("VisualOverride", 0.75, 1.25),
@@ -49,7 +61,11 @@ mod tests {
             entry.object.float_yaw = 0.55;
             entry.object.float_pitch = 0.66;
 
-            let old = frame.native_resident_drawable_inputs().into_iter().find(|unit| unit.id == id).unwrap();
+            let old = frame
+                .native_resident_drawable_inputs()
+                .into_iter()
+                .find(|unit| unit.id == id)
+                .unwrap();
             let old = NativeDrawSource::display(&old);
             let new = NativeDrawSource::display_resident(&frame.direct_host_drawables[index]);
             assert_eq!(new.identity, old.identity);
@@ -82,7 +98,10 @@ impl<'a> NativeDrawSource<'a> {
     pub(super) fn mirrored_pose(
         self,
         sync: &game_client::core::game_client::PresentationDrawableSync,
-    ) -> Option<(&'a crate::assets::LiveDrawPlaybackIdentity, MirroredDrawablePose)> {
+    ) -> Option<(
+        &'a crate::assets::LiveDrawPlaybackIdentity,
+        MirroredDrawablePose,
+    )> {
         let identity = self.identity?;
         let (revision, _) = identity.native_pose()?;
         Some((
@@ -150,7 +169,11 @@ impl<'a> NativeDrawSource<'a> {
                 source.visual_mesh_scale,
             )
         } else {
-            (&object.template_name, object.receiving_draw_models.as_deref(), object.mesh_scale)
+            (
+                &object.template_name,
+                object.receiving_draw_models.as_deref(),
+                object.mesh_scale,
+            )
         };
         let mesh_scale = if scale.is_finite() {
             scale

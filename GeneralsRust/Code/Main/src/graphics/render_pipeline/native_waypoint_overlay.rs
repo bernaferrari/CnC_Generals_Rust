@@ -7,7 +7,10 @@ const NODE_MODEL: &str = "SCMNode";
 const LINE_TEXTURE: &str = "EXLaser.tga";
 
 fn needs_nodes(style: WaypointPathStyle) -> bool {
-    matches!(style, WaypointPathStyle::Selected | WaypointPathStyle::RevealedEnemy)
+    matches!(
+        style,
+        WaypointPathStyle::Selected | WaypointPathStyle::RevealedEnemy
+    )
 }
 
 impl RenderPipeline {
@@ -86,8 +89,12 @@ impl ForwardPass {
         if paths.is_empty() {
             return None;
         }
-        let node_assets = paths.iter().any(|p| needs_nodes(p.style))
-            .then(|| graphics.get_model(NODE_MODEL)).flatten().map(|model| {
+        let node_assets = paths
+            .iter()
+            .any(|p| needs_nodes(p.style))
+            .then(|| graphics.get_model(NODE_MODEL))
+            .flatten()
+            .map(|model| {
                 let mut ambient = LightEnvironmentClass::new();
                 ambient.reset(Vec3::ZERO, Vec3::ONE);
                 (model, Arc::new(ambient))
@@ -129,7 +136,9 @@ impl ForwardPass {
             }
             // Adjacent ribbons share a pipeline and per-vertex style. Only
             // a node mesh between them requires a new draw in submission order.
-            if nodes.is_empty() && let Some(previous) = draws.last_mut() {
+            if nodes.is_empty()
+                && let Some(previous) = draws.last_mut()
+            {
                 previous.ribbon.end = vertices.len() as u32;
                 continue;
             }

@@ -30,7 +30,11 @@ impl RenderPipeline {
         source: Option<&crate::presentation_frame::UnitRenderInput>,
         graphics: &mut GraphicsSystem,
     ) {
-        self.receive_native_display_mutation(mutation, source.map(NativeDrawSource::display), graphics);
+        self.receive_native_display_mutation(
+            mutation,
+            source.map(NativeDrawSource::display),
+            graphics,
+        );
     }
 
     pub(crate) fn receive_native_display_mutation(
@@ -199,7 +203,9 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
         if let Some(expected) = expected {
             let actual = self
                 .drawable_visual_states
-                .range(native_draw_world::owner_module_keys(NativeDrawOwnerId::Actor(id)))
+                .range(native_draw_world::owner_module_keys(
+                    NativeDrawOwnerId::Actor(id),
+                ))
                 .filter(|((object, _), _)| *object == NativeDrawOwnerId::Actor(id))
                 .collect::<Vec<_>>();
             if actual.len() != expected.len()
@@ -323,7 +329,11 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
             }
             return;
         }
-        if let PresentationDrawableMutation::TerrainTreeAdded { source: sync, mut request } = mutation {
+        if let PresentationDrawableMutation::TerrainTreeAdded {
+            source: sync,
+            mut request,
+        } = mutation
+        {
             if let Some(source) = source {
                 request.scale = source.mesh_scale;
             }
@@ -431,7 +441,8 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                     state.native_source_template = source.template.to_owned();
                     #[cfg(feature = "game_client")]
                     {
-                        state.native_supply_draw = receiving.module_class_name(index)
+                        state.native_supply_draw = receiving
+                            .module_class_name(index)
                             .is_some_and(|class| class.eq_ignore_ascii_case("W3DSupplyDraw"));
                     }
                     state.native_instance_scale =
@@ -465,9 +476,9 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                     // A malformed sibling cannot leave an earlier module's
                     // previous condition looking like a successful admission.
                     for ((object, _), state) in self
-                    .drawable_visual_states
-                    .range_mut(native_draw_world::owner_module_keys(owner))
-                {
+                        .drawable_visual_states
+                        .range_mut(native_draw_world::owner_module_keys(owner))
+                    {
                         if *object == owner {
                             state.native_condition_supported = false;
                             state.native_pending_condition = None;
@@ -516,7 +527,9 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
         let modules: Vec<_> = self
             .drawable_visual_states
             .range(native_draw_world::owner_module_keys(owner))
-            .filter_map(|((_, index), state)| state.native_pending_condition.is_some().then_some(*index))
+            .filter_map(|((_, index), state)| {
+                state.native_pending_condition.is_some().then_some(*index)
+            })
             .collect();
         for index in modules {
             let world = match self
@@ -608,9 +621,12 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
         let template = state.native_source_template.clone();
         #[cfg(feature = "game_client")]
         let supply_replaced_prototype = state.native_supply_draw
-            && state.native_selected_condition.as_ref().is_some_and(|current| {
-                !current.model_key.eq_ignore_ascii_case(&selected.model_key)
-            });
+            && state
+                .native_selected_condition
+                .as_ref()
+                .is_some_and(|current| {
+                    !current.model_key.eq_ignore_ascii_case(&selected.model_key)
+                });
         state.native_selected_condition = Some(selected.clone());
         if selected.model_key.is_empty() {
             state.installed_draw_pose = InstalledDrawObject::NoRenderObject;
@@ -648,7 +664,11 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
             return;
         };
         let binding = identity.animation.as_ref().and_then(|animation| {
-            RenderPipeline::cached_draw_animation_binding(self.application_assets.as_deref(), &model, &animation.hierarchy_animation)
+            RenderPipeline::cached_draw_animation_binding(
+                self.application_assets.as_deref(),
+                &model,
+                &animation.hierarchy_animation,
+            )
         });
         let state = self
             .drawable_visual_states
@@ -678,8 +698,9 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                     state.installed_draw_pose = InstalledDrawObject::AwaitingAdmission;
                     return;
                 }
-                let start =
-                    super::pipeline_drawable_state::authored_animation_start_frame(&selected, frames);
+                let start = super::pipeline_drawable_state::authored_animation_start_frame(
+                    &selected, frames,
+                );
                 state.animation = Some(ObjectAnimationState {
                     animation_binding_key: Some(binding.state_key()),
                     animation_identity: animation.hierarchy_animation.clone(),

@@ -1,7 +1,7 @@
 //! Actual GameClient → receiving RenderPipeline lifecycle regression.
 //! Synthetic immutable art; no rendered-match or whole-game parity claim.
-use crate::assets::models::test_animation::{motion, raw_animation, visibility};
 use super::*;
+use crate::assets::models::test_animation::{motion, raw_animation, visibility};
 use crate::assets::{W3dAnimation, W3dHierarchy, W3dPivot};
 use crate::game_logic::{GameLogic, Object, ObjectId, Team, ThingTemplate};
 use crate::presentation_frame::{PresentationFrame, UnitRenderInput};
@@ -71,7 +71,14 @@ fn model() -> W3DModel {
         has_unrendered_aggregates: false,
         has_invalid_trailing_records: false,
     });
-    model.animations.push(raw_animation("MOVE", "TREE", 4, 1, vec![motion(1, 0, 0, 3, vec![0., 10., 20., 30.])], vec![]));
+    model.animations.push(raw_animation(
+        "MOVE",
+        "TREE",
+        4,
+        1,
+        vec![motion(1, 0, 0, 3, vec![0., 10., 20., 30.])],
+        vec![],
+    ));
     model
 }
 // Only fixture payload construction. Admission and all mutable lifecycle state
@@ -168,7 +175,12 @@ fn scaled_actor_particles_read_the_installed_animated_bone() {
     .unwrap();
     let (device, queue, color_format, depth_format) = {
         let engine = engine.lock();
-        (engine.device(), engine.queue(), engine.color_format(), engine.depth_format())
+        (
+            engine.device(),
+            engine.queue(),
+            engine.color_format(),
+            engine.depth_format(),
+        )
     };
     let mut graphics = GraphicsSystem::new(device, queue, color_format, depth_format).unwrap();
     graphics.cache_model(
@@ -185,10 +197,16 @@ fn scaled_actor_particles_read_the_installed_animated_bone() {
     let unit = source(&mut world);
     sync(&mut client, &mut pipeline, &mut graphics, &unit, 0);
     let source = world.current_native_slave_source(ID, 0).unwrap();
-    let key = client.borrow_native_drawable_owner().binding_key(19, ID.0).unwrap();
-    pipeline.admit_native_drawable_binding(&source.identity, key).unwrap();
+    let key = client
+        .borrow_native_drawable_owner()
+        .binding_key(19, ID.0)
+        .unwrap();
+    pipeline
+        .admit_native_drawable_binding(&source.identity, key)
+        .unwrap();
     pipeline.observe_animation_sync(1000);
-    let transforms = pipeline.borrow_native_installed_poses()
+    let transforms = pipeline
+        .borrow_native_installed_poses()
         .sample_current_client_bone_transforms(&source, key, "CAMERA", 0, 1, &mut graphics)
         .unwrap();
     assert_eq!(transforms.len(), 1);
@@ -202,11 +220,19 @@ fn scaled_actor_particles_read_the_installed_animated_bone() {
 #[ignore = "requires native WGPU; run explicit isolated receiver acceptance"]
 fn detonation_fx_samples_first_armed_draw_module_and_preserves_birth_identity() {
     let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
-        width: 32, height: 32, ..Default::default()
-    }).unwrap();
+        width: 32,
+        height: 32,
+        ..Default::default()
+    })
+    .unwrap();
     let (device, queue, color_format, depth_format) = {
         let engine = engine.lock();
-        (engine.device(), engine.queue(), engine.color_format(), engine.depth_format())
+        (
+            engine.device(),
+            engine.queue(),
+            engine.color_format(),
+            engine.depth_format(),
+        )
     };
     let mut graphics = GraphicsSystem::new(device, queue, color_format, depth_format).unwrap();
     graphics.cache_model(
@@ -216,8 +242,11 @@ fn detonation_fx_samples_first_armed_draw_module_and_preserves_birth_identity() 
     let mut pipeline = RenderPipeline::initialize(engine, &graphics).unwrap();
     let mut client = GameClient::new().unwrap();
     let mut world = GameLogic::new();
-    let recoil_draw = DRAW.replace(" Model = CameraModel", " Model = CameraModel
- WeaponRecoilBone = PRIMARY CAMERA");
+    let recoil_draw = DRAW.replace(
+        " Model = CameraModel",
+        " Model = CameraModel
+ WeaponRecoilBone = PRIMARY CAMERA",
+    );
     let armed_draw = recoil_draw.replace(" First", " Second").replace(
         " Model = CameraModel",
         " Model = CameraModel
@@ -229,17 +258,25 @@ fn detonation_fx_samples_first_armed_draw_module_and_preserves_birth_identity() 
     let render_unit = source(&mut world);
     sync(&mut client, &mut pipeline, &mut graphics, &render_unit, 0);
     let actor = world.current_native_slave_source(ID, 0).unwrap();
-    let drawable = client.borrow_native_drawable_owner().direct_drawable_state(19, ID.0).unwrap();
-    pipeline.admit_native_drawable_binding(&actor.identity, drawable.binding_key).unwrap();
+    let drawable = client
+        .borrow_native_drawable_owner()
+        .direct_drawable_state(19, ID.0)
+        .unwrap();
+    pipeline
+        .admit_native_drawable_binding(&actor.identity, drawable.binding_key)
+        .unwrap();
     pipeline.observe_animation_sync(1000);
     let mut poses = pipeline.borrow_native_installed_poses();
     let phase = |poses: &super::native_pose_loan::NativeInstalledPoseLoan<'_>, module| {
         poses.drawable_visual_states[&(actor.identity.owner_id(), module)].recoil_slots[0]
-            .first().map(|recoil| recoil.phase)
+            .first()
+            .map(|recoil| recoil.phase)
     };
     let started = Some(crate::save_load::snapshot::ClientDrawableRecoilPhase::RecoilStart);
-    let current = poses.begin_detonation_draw(&actor, drawable, None, true, &mut graphics)
-        .unwrap().expect("the second Draw module owns the authored FX pivot");
+    let current = poses
+        .begin_detonation_draw(&actor, drawable, None, true, &mut graphics)
+        .unwrap()
+        .expect("the second Draw module owns the authored FX pivot");
     assert_eq!(current.pose.w_axis.truncate(), Vec3::new(113.0, 5.0, 7.0));
     assert_eq!(current.module_index, 1);
     assert_eq!(phase(&poses, 0), started);
@@ -249,26 +286,43 @@ fn detonation_fx_samples_first_armed_draw_module_and_preserves_birth_identity() 
     assert_eq!(phase(&poses, 1), started);
     assert_ne!(phase(&poses, 2), started);
     let earlier = Mat4::from_translation(Vec3::new(40.0, 5.0, 7.0));
-    let captured = poses.begin_detonation_draw(&actor, drawable, Some(earlier), true, &mut graphics)
-        .unwrap().unwrap();
+    let captured = poses
+        .begin_detonation_draw(&actor, drawable, Some(earlier), true, &mut graphics)
+        .unwrap()
+        .unwrap();
     assert_eq!(captured.pose.w_axis.truncate(), Vec3::new(50.0, 5.0, 7.0));
     let hidden = game_client::core::game_client::PresentationDirectDrawableState {
-        scene_effectively_hidden: true, ..drawable
+        scene_effectively_hidden: true,
+        ..drawable
     };
     assert_eq!(
-        poses.begin_detonation_draw(&actor, hidden, Some(earlier), true, &mut graphics)
-            .unwrap().unwrap().pose,
+        poses
+            .begin_detonation_draw(&actor, hidden, Some(earlier), true, &mut graphics)
+            .unwrap()
+            .unwrap()
+            .pose,
         earlier,
     );
-    assert!(poses.begin_detonation_draw(&actor, drawable, None, false, &mut graphics)
-        .unwrap().is_none());
-    assert_eq!(phase(&poses, 2), started, "null FX must visit the final Draw module");
+    assert!(
+        poses
+            .begin_detonation_draw(&actor, drawable, None, false, &mut graphics)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        phase(&poses, 2),
+        started,
+        "null FX must visit the final Draw module"
+    );
 
     let mut peer = GameLogic::new();
     admit(&mut peer, &draws, 3.0);
     let foreign = peer.current_native_slave_source(ID, 0).unwrap();
-    assert!(poses.begin_detonation_draw(&foreign, drawable, None, true, &mut graphics).is_err());
-
+    assert!(
+        poses
+            .begin_detonation_draw(&foreign, drawable, None, true, &mut graphics)
+            .is_err()
+    );
 }
 
 #[test]
@@ -292,8 +346,7 @@ fn real_receiver_owns_constructor_dirty_setters_and_peer_reset_lifetimes_before_
             engine.depth_format(),
         )
     };
-    let mut graphics = GraphicsSystem::new(device, queue, color_format, depth_format)
-        .unwrap();
+    let mut graphics = GraphicsSystem::new(device, queue, color_format, depth_format).unwrap();
     // Production canonicalization preserves authored case; the cache is an
     // exact-key map, so lowercase-only fixture insertion is a missing asset.
     graphics.cache_model(
@@ -535,7 +588,10 @@ fn same_named_w3d_receivers_keep_distinct_owned_models_and_caches() {
     fn source_bytes(x: f32) -> Vec<u8> {
         let mut bytes = crate::assets::models::tests::visibility_hlod_fixture();
         let original = b"NOT_A_MESH_NAME";
-        let offset = bytes.windows(original.len()).position(|window| window == original).unwrap();
+        let offset = bytes
+            .windows(original.len())
+            .position(|window| window == original)
+            .unwrap();
         bytes[offset..offset + 16].fill(0);
         bytes[offset..offset + 6].copy_from_slice(b"CAMERA");
         // W3dPivotStruct: fixed name[16], parent u32, then translation.

@@ -105,8 +105,7 @@ impl RenderPipeline {
         self.native_terrain = visual;
         self.flush_native_props();
         self.radar_terrain_colors = None;
-        self.radar_terrain_colors_generation =
-            self.radar_terrain_colors_generation.wrapping_add(1);
+        self.radar_terrain_colors_generation = self.radar_terrain_colors_generation.wrapping_add(1);
         self.heightmap_world_size = self
             .native_terrain
             .as_ref()
@@ -230,8 +229,7 @@ impl RenderPipeline {
             );
         }
         self.radar_terrain_colors = visual.freeze_radar_terrain_colors();
-        self.radar_terrain_colors_generation =
-            self.radar_terrain_colors_generation.wrapping_add(1);
+        self.radar_terrain_colors_generation = self.radar_terrain_colors_generation.wrapping_add(1);
         self.heightmap_world_size = Some(visual.world_size());
         self.pending_heightmap_hint_load = false;
         info!(

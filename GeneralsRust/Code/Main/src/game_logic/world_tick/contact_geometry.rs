@@ -302,7 +302,7 @@ impl crate::game_logic::GameLogic {
         }
     }
 
-    fn air_hull(&self, id: super::super::ObjectId) -> Option<Hull> {
+    fn structure_hull(&self, id: super::super::ObjectId) -> Option<Hull> {
         let o = self.objects.lookup(&id)?;
         if !o.is_kind_of(super::super::KindOf::Structure) {
             return None;
@@ -352,11 +352,47 @@ impl crate::game_logic::GameLogic {
         (super::contact_policy::solid_obstacle(o, self.frame)).then(|| Hull::of(o))
     }
 
+    /// First hinge angle at which a round trunk touches an upright solid.
+    /// Sweep its footprint once, then intersect the near face with the
+    /// circle described by the tip. A low roof can catch the middle instead.
+    pub(crate) fn trunk_support(
+        &self, root: Vec3, direction: Vec3, length: f32, radius: f32, end: f32,
+    ) -> Option<f32> {
+        let travel = direction * length;
+        // The partition is horizontal. Only query cells reached so far,
+        // while keeping the full length for the exact near-face intersection.
+        let tip = root + travel * end.sin();
+        // Retail stamps a box from one corner in half-cell steps. Its near
+        // face may be in a neighbouring cell, especially on the short axis.
+        let search = Vec3::splat(radius + self.partition_manager.sweep_cell_margin());
+        let mut first: Option<f32> = None;
+        self.partition_manager.visit_sweep_candidates(
+            root.min(tip) - search, root.max(tip) + search, |raw| {
+                let Some(hull) = self.structure_hull(super::super::ObjectId(raw)) else { return };
+                let top = hull.center.y + hull.half.y + radius - root.y;
+                if top <= 0. { return; }
+                let probe = Hull {
+                    center: root.with_y(hull.center.y), axes: [Vec3::X, Vec3::Z],
+                    half: Vec3::splat(radius), round: true,
+                };
+                let Some((t, _)) = probe.hit(hull, travel) else { return };
+                let reach = t * length;
+                let height = (length * length - reach * reach).max(0.).sqrt().min(top);
+                if root.y + height + radius < hull.center.y - hull.half.y { return; }
+                let angle = reach.atan2(height);
+                if angle <= end && first.is_none_or(|a| angle < a) {
+                    first = Some(angle);
+                }
+            },
+        );
+        first
+    }
+
     pub(crate) fn air_obstacle(
         &self, id: super::super::ObjectId,
     ) -> Option<generals_sim::airflow::AirObstacle> {
         use glam::Vec3Swizzles;
-        let h = self.air_hull(id)?;
+        let h = self.structure_hull(id)?;
         Some(generals_sim::airflow::AirObstacle {
             center: h.center, half: h.half, axis: h.axes[0].xz(), round: h.round,
         })
@@ -411,12 +447,15 @@ impl crate::game_logic::GameLogic {
         }
         let pad = Vec3::splat(0.005);
         let probe = Hull { center: from, axes: [Vec3::X, Vec3::Z], half: pad, round: true };
-        let blocks = |id| self.air_hull(id).is_some_and(|h| probe.hit(h, to - from).is_some()) && visible(id);
+        let blocks = |id| self.structure_hull(id).is_some_and(|h| probe.hit(h, to - from).is_some()) && visible(id);
         if let Some(ids) = candidates.filter(|ids| ids.len() <= 4) {
             return !ids.iter().copied().any(blocks);
         }
         let mut clear = true;
-        self.partition_manager.visit_sweep_candidates(from.min(to) - pad, from.max(to) + pad, |raw| {
+        let search = if self.motion_rules.enhanced() {
+            pad + Vec3::splat(self.partition_manager.sweep_cell_margin())
+        } else { pad };
+        self.partition_manager.visit_sweep_candidates(from.min(to) - search, from.max(to) + search, |raw| {
             clear = clear && !blocks(ObjectId(raw));
         });
         clear

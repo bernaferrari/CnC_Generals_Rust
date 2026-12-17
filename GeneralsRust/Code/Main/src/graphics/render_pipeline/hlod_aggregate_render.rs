@@ -124,8 +124,9 @@ pub(super) fn collect_cached_hlod_aggregate_render_items(
     parent_attachment_poses: &[W3dHlodAggregatePose],
     camera_position: Vec3,
 ) -> Vec<RenderItem> {
-    let mut resolve =
-        |full_name: &str| resolve_cached_hlod_aggregate_render_object(asset_manager, graphics_system, full_name);
+    let mut resolve = |full_name: &str| {
+        resolve_cached_hlod_aggregate_render_object(asset_manager, graphics_system, full_name)
+    };
     collect_hlod_aggregate_render_items_with_resolver(
         parent_item,
         parent_item.world_matrix,

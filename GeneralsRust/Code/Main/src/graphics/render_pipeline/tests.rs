@@ -1,15 +1,14 @@
-use crate::assets::models::test_animation::{motion, raw_animation, visibility};
 use super::*;
 use crate::assets::models::BlendMode;
+use crate::assets::models::test_animation::{motion, raw_animation, visibility};
 
 #[test]
 fn scene_visibility_admits_only_the_reflected_frustum_beyond_the_main_view() {
     let projection =
         glam::camera::rh::proj::directx::orthographic(-100., 100., -100., 100., 1., 2000.);
     let planes = extract_frustum_planes(&projection);
-    let classify = |x, y, level| {
-        scene_visibility(&planes, Vec3::new(x, y, -500.), 1., Vec3::ZERO, level)
-    };
+    let classify =
+        |x, y, level| scene_visibility(&planes, Vec3::new(x, y, -500.), 1., Vec3::ZERO, level);
     // The top of an object above the camera frame is inside it at y = -50
     // only when the active sea is at height 60.
     assert_eq!(classify(0., 170., None), SceneVisibility::Culled);
@@ -31,13 +30,20 @@ fn bridge_test_pivot(name: &str, parent_idx: u32) -> crate::assets::W3dPivot {
 }
 
 fn bridge_test_animation(name: &str, x: f32) -> crate::assets::W3dAnimation {
-    raw_animation(name.to_string(), "RANGER_SKL".to_string(), 2, 30, vec![motion(1, 0, 0, 1, vec![x, x])], Vec::new())
+    raw_animation(
+        name.to_string(),
+        "RANGER_SKL".to_string(),
+        2,
+        30,
+        vec![motion(1, 0, 0, 1, vec![x, x])],
+        Vec::new(),
+    )
 }
 
 #[test]
 fn visual_world_state_reset_clears_object_timeline_components() {
-    use std::collections::HashMap;
     use crate::assets::NativeDrawOwnerId;
+    use std::collections::HashMap;
 
     let mut animation_states = std::collections::BTreeMap::from([(
         (NativeDrawOwnerId::Actor(1), 2_u32),
@@ -775,15 +781,14 @@ fn unit_render_collection_uses_presentation_frame_without_logic() {
     let cfg = golden_skirmish_config("UnitMeshPres");
     crate::fixture_content::admit_fixture_objects(
         &mut logic,
-        &[
-            crate::fixture_content::FixtureObject::new("PresMeshUnit")
-                .kind_of("VEHICLE SELECTABLE")
-                .health(55.0)
-                .walker()
-                .model("avhummer"),
-        ],
+        &[crate::fixture_content::FixtureObject::new("PresMeshUnit")
+            .kind_of("VEHICLE SELECTABLE")
+            .health(55.0)
+            .walker()
+            .model("avhummer")],
     );
-    crate::skirmish_config::lobby_definition_tests::start_slot_skirmish(&mut logic, &cfg).expect("config");
+    crate::skirmish_config::lobby_definition_tests::start_slot_skirmish(&mut logic, &cfg)
+        .expect("config");
     let id = logic
         .create_object("PresMeshUnit", Team::USA, Vec3::new(15.0, 0.0, -3.0))
         .expect("unit");
@@ -827,8 +832,14 @@ fn presentation_fow_never_explored_skip_is_snapshot_owned() {
 
     let mut logic = GameLogic::new();
     let cfg = golden_skirmish_config("FowSnapSkip");
-    logic.admit_object_ini_sources([("fixture-objects.ini".into(), "Object FowSkipUnit\nEnd\n".into())]).expect("fixture Object content admitted before NewGame");
-    crate::skirmish_config::lobby_definition_tests::start_slot_skirmish(&mut logic, &cfg).expect("config");
+    logic
+        .admit_object_ini_sources([(
+            "fixture-objects.ini".into(),
+            "Object FowSkipUnit\nEnd\n".into(),
+        )])
+        .expect("fixture Object content admitted before NewGame");
+    crate::skirmish_config::lobby_definition_tests::start_slot_skirmish(&mut logic, &cfg)
+        .expect("config");
     let mut t = ThingTemplate::new("FowSkipUnit");
     t.set_health(40.0);
     t.add_kind_of(KindOf::Infantry);

@@ -1,6 +1,6 @@
-use crate::assets::models::test_animation::{motion, raw_animation, visibility};
 use super::*;
 use crate::assets::AuthoredDrawAnimationMode as Mode;
+use crate::assets::models::test_animation::{motion, raw_animation, visibility};
 fn animated_owner(
     mode: Mode,
     start: f32,
@@ -10,7 +10,14 @@ fn animated_owner(
     mult: f32,
 ) -> ObjectVisualState {
     let mut model = model_with_camera([0.; 3], [0., 0., 0., 1.]);
-    model.animations.push(raw_animation("MOVE", "TREE", count, 30, Vec::new(), Vec::new()));
+    model.animations.push(raw_animation(
+        "MOVE",
+        "TREE",
+        count,
+        30,
+        Vec::new(),
+        Vec::new(),
+    ));
     let mut owner = state(model, Some(crate::assets::W3dAnimationBinding::local(0)));
     owner.animation = Some(ObjectAnimationState {
         animation_binding_key: Some(crate::assets::W3dAnimationBindingKey::Local(0)),

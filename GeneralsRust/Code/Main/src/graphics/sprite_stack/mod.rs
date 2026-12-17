@@ -24,16 +24,26 @@ pub mod web_export;
 use crate::graphics::graphics_system::GraphicsSystem;
 use crate::graphics::render_item::{RenderItem, house_color_rgb};
 use cache::{DiskSliceCache, sanitize_cache_key};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use log::{debug, info, warn};
 use renderer::{PreparedSpriteFrame, SpriteStackGpu, SpriteStackInstance};
 use slicer::{
     DecodedRgbaTexture, primary_diffuse_texture_name, referenced_stage0_texture_names,
     should_bypass_sprite_stack, slice_w3d_mesh_with_textures,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+
+struct SpritePickMesh {
+    object_to_local: Mat4,
+    bounds_min: Vec3,
+    bounds_max: Vec3,
+    slice_count: u32,
+    slice_width: u32,
+    slice_height: u32,
+    alpha: Arc<Vec<u8>>,
+}
 
 /// Runtime configuration for the sprite-stacking renderer experiment.
 #[derive(Debug, Clone)]
@@ -105,6 +115,7 @@ pub struct SpriteStackRenderer {
     /// Decoded CPU RGBA8 source textures memoized only during initial slicing.
     source_texture_memo: std::collections::HashMap<String, Option<DecodedRgbaTexture>>,
     frame_counter: u64,
+    pick_meshes: HashMap<crate::game_logic::ObjectId, Vec<SpritePickMesh>>,
     pub stats: SpriteStackStats,
 }
 
@@ -122,11 +133,8 @@ impl SpriteStackRenderer {
             config.max_slices,
             config.web_export_dir
         );
-        let cache = DiskSliceCache::new(
-            config.cache_dir.clone(),
-            config.max_res,
-            config.max_slices,
-        );
+        let cache =
+            DiskSliceCache::new(config.cache_dir.clone(), config.max_res, config.max_slices);
         let gpu = SpriteStackGpu::new(device, color_format, depth_format);
         Self {
             config,
@@ -135,6 +143,7 @@ impl SpriteStackRenderer {
             failed_keys: HashSet::new(),
             source_texture_memo: std::collections::HashMap::new(),
             frame_counter: 0,
+            pick_meshes: HashMap::new(),
             stats: SpriteStackStats::default(),
         }
     }
@@ -145,6 +154,7 @@ impl SpriteStackRenderer {
 
     pub fn begin_frame(&mut self) {
         self.gpu.clear_frame_queue();
+        self.pick_meshes.clear();
         self.stats.queued_objects = 0;
         self.stats.skipped_empty = 0;
     }
@@ -240,7 +250,11 @@ impl SpriteStackRenderer {
                 self.stats.skipped_empty += 1;
                 return false;
             };
-            if self.gpu.upload_strip(device, queue, key.clone(), &strip).is_none() {
+            if self
+                .gpu
+                .upload_strip(device, queue, key.clone(), &strip)
+                .is_none()
+            {
                 self.failed_keys.insert(key);
                 self.stats.skipped_empty += 1;
                 return false;
@@ -250,6 +264,14 @@ impl SpriteStackRenderer {
         let Some(gpu_strip) = self.gpu.get_strip(&key) else {
             return false;
         };
+        let (bounds_min, bounds_max, slice_count, slice_width, slice_height, alpha) = (
+            gpu_strip.bounds_min,
+            gpu_strip.bounds_max,
+            gpu_strip.slice_count,
+            gpu_strip.slice_width,
+            gpu_strip.slice_height,
+            Arc::clone(&gpu_strip.alpha),
+        );
 
         let world_transform = item.world_matrix * item.mesh_local_transform;
         let house_rgb = house_color_rgb(item.house_color).map(|v| [v.x, v.y, v.z]);
@@ -290,17 +312,201 @@ impl SpriteStackRenderer {
 
         let instance = SpriteStackInstance::new(
             world_transform,
-            gpu_strip.bounds_min,
-            gpu_strip.bounds_max,
-            gpu_strip.slice_count,
+            bounds_min,
+            bounds_max,
+            slice_count,
             fow_alpha,
             house_rgb,
             tint,
             opacity,
         );
         self.gpu.push_instance(&key, instance, translucent);
+        let local_to_object = world_transform;
+        let object_to_local = local_to_object.inverse();
+        if object_to_local.is_finite() {
+            self.pick_meshes
+                .entry(item.object_id)
+                .or_default()
+                .push(SpritePickMesh {
+                    object_to_local,
+                    bounds_min: Vec3::from_array(bounds_min),
+                    bounds_max: Vec3::from_array(bounds_max),
+                    slice_count,
+                    slice_width,
+                    slice_height,
+                    alpha,
+                });
+        }
         self.stats.queued_objects += 1;
         true
+    }
+
+    /// `Some(Some(t))` means the stack has an opaque pixel at ray parameter t;
+    /// `Some(None)` means this object was stacked but the ray crossed only holes;
+    /// `None` means the object was not rendered by this backend this frame.
+    pub fn pick_hit(
+        &self,
+        id: crate::game_logic::ObjectId,
+        start: Vec3,
+        delta: Vec3,
+    ) -> Option<Option<f32>> {
+        let meshes = self.pick_meshes.get(&id)?;
+        let mut nearest: Option<f32> = None;
+        for mesh in meshes {
+            let local_start = mesh.object_to_local.transform_point3(start);
+            let local_delta = mesh.object_to_local.transform_vector3(delta);
+            let extent_y = mesh.bounds_max.y - mesh.bounds_min.y;
+            if !local_start.is_finite()
+                || !local_delta.is_finite()
+                || extent_y <= 0.0
+                || mesh.slice_count == 0
+            {
+                continue;
+            }
+            for slice in 0..mesh.slice_count {
+                let y =
+                    mesh.bounds_min.y + (slice as f32 + 0.5) / mesh.slice_count as f32 * extent_y;
+                if local_delta.y.abs() <= 1.0e-6 {
+                    continue;
+                }
+                let t = (y - local_start.y) / local_delta.y;
+                if !(0.0..=1.0).contains(&t) || nearest.is_some_and(|n| t >= n) {
+                    continue;
+                }
+                let point = local_start + local_delta * t;
+                let u = (point.x - mesh.bounds_min.x) / (mesh.bounds_max.x - mesh.bounds_min.x);
+                let v = (point.z - mesh.bounds_min.z) / (mesh.bounds_max.z - mesh.bounds_min.z);
+                if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                    continue;
+                }
+                let x = (u * mesh.slice_width as f32) as usize;
+                let z = (v * mesh.slice_height as f32) as usize;
+                let strip_width = mesh.slice_width as usize * mesh.slice_count as usize;
+                let index = z * strip_width + slice as usize * mesh.slice_width as usize + x;
+                if mesh.alpha.get(index).is_some_and(|alpha| *alpha >= 128) {
+                    nearest = Some(t);
+                }
+            }
+        }
+        Some(nearest)
+    }
+
+    /// Whether an opaque sprite texel projects inside a screen-space selection rectangle.
+    /// `Some(false)` means this stacked object is transparent throughout the box;
+    /// `None` means it was not stacked and normal 3D selection should apply.
+    pub fn overlaps_screen_rect(
+        &self,
+        id: crate::game_logic::ObjectId,
+        inv_view_proj: Mat4,
+        lo: Vec2,
+        hi: Vec2,
+        viewport: Vec2,
+    ) -> Option<bool> {
+        let meshes = self.pick_meshes.get(&id)?;
+        for mesh in meshes {
+            let strip_width = mesh.slice_width as usize * mesh.slice_count as usize;
+            let screen_corners = [
+                Vec2::new(lo.x, lo.y),
+                Vec2::new(hi.x, lo.y),
+                Vec2::new(hi.x, hi.y),
+                Vec2::new(lo.x, hi.y),
+            ];
+            for slice in 0..mesh.slice_count {
+                let y = mesh.bounds_min.y
+                    + (slice as f32 + 0.5) / mesh.slice_count as f32
+                        * (mesh.bounds_max.y - mesh.bounds_min.y);
+                let Some(footprint) = screen_corners
+                    .map(|screen| {
+                        let ndc = Vec2::new(
+                            screen.x / viewport.x.max(1.0) * 2.0 - 1.0,
+                            1.0 - screen.y / viewport.y.max(1.0) * 2.0,
+                        );
+                        let near_h = inv_view_proj * glam::Vec4::new(ndc.x, ndc.y, 0.0, 1.0);
+                        let far_h = inv_view_proj * glam::Vec4::new(ndc.x, ndc.y, 1.0, 1.0);
+                        if near_h.w.abs() <= 1.0e-5 || far_h.w.abs() <= 1.0e-5 {
+                            return None;
+                        }
+                        let near = mesh
+                            .object_to_local
+                            .transform_point3(near_h.truncate() / near_h.w);
+                        let far = mesh
+                            .object_to_local
+                            .transform_point3(far_h.truncate() / far_h.w);
+                        let ray = far - near;
+                        if ray.y.abs() <= 1.0e-6 {
+                            return None;
+                        }
+                        let t = (y - near.y) / ray.y;
+                        (0.0..=1.0)
+                            .contains(&t)
+                            .then_some(Vec2::new(near.x + ray.x * t, near.z + ray.z * t))
+                    })
+                    .into_iter()
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    continue;
+                };
+                let min_x = footprint.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
+                let max_x = footprint
+                    .iter()
+                    .map(|p| p.x)
+                    .fold(f32::NEG_INFINITY, f32::max);
+                let min_z = footprint.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+                let max_z = footprint
+                    .iter()
+                    .map(|p| p.y)
+                    .fold(f32::NEG_INFINITY, f32::max);
+                let x_extent = mesh.bounds_max.x - mesh.bounds_min.x;
+                let z_extent = mesh.bounds_max.z - mesh.bounds_min.z;
+                if x_extent <= 0.0 || z_extent <= 0.0 {
+                    continue;
+                }
+                let x0 = (((min_x - mesh.bounds_min.x) / x_extent * mesh.slice_width as f32).floor()
+                    as i32)
+                    .clamp(0, mesh.slice_width as i32 - 1) as usize;
+                let x1 = (((max_x - mesh.bounds_min.x) / x_extent * mesh.slice_width as f32).ceil()
+                    as i32)
+                    .clamp(0, mesh.slice_width as i32) as usize;
+                let z0 = (((min_z - mesh.bounds_min.z) / z_extent * mesh.slice_height as f32)
+                    .floor() as i32)
+                    .clamp(0, mesh.slice_height as i32 - 1) as usize;
+                let z1 = (((max_z - mesh.bounds_min.z) / z_extent * mesh.slice_height as f32).ceil()
+                    as i32)
+                    .clamp(0, mesh.slice_height as i32) as usize;
+                if x0 >= x1 || z0 >= z1 {
+                    continue;
+                }
+                for z in z0..z1 {
+                    for x in x0..x1 {
+                        let index =
+                            z * strip_width + slice as usize * mesh.slice_width as usize + x;
+                        if !mesh.alpha.get(index).is_some_and(|alpha| *alpha >= 128) {
+                            continue;
+                        }
+                        let point = Vec2::new(
+                            mesh.bounds_min.x
+                                + (x as f32 + 0.5) / mesh.slice_width as f32 * x_extent,
+                            mesh.bounds_min.z
+                                + (z as f32 + 0.5) / mesh.slice_height as f32 * z_extent,
+                        );
+                        let mut positive = false;
+                        let mut negative = false;
+                        for edge in 0..4 {
+                            let a = footprint[edge];
+                            let b = footprint[(edge + 1) % 4];
+                            let cross =
+                                (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+                            positive |= cross > 1.0e-4;
+                            negative |= cross < -1.0e-4;
+                        }
+                        if !(positive && negative) {
+                            return Some(true);
+                        }
+                    }
+                }
+            }
+        }
+        Some(false)
     }
 
     /// Finalize GPU uploads, flush disk manifest periodically, and return the frame draw batch.
@@ -315,16 +521,13 @@ impl SpriteStackRenderer {
     ) -> Option<PreparedSpriteFrame> {
         self.frame_counter += 1;
 
-        let prepared = self.gpu.prepare_frame(
-            device,
-            queue,
-            view_proj,
-            sun_dir,
-            sun_color,
-            ambient_color,
-        );
+        let prepared =
+            self.gpu
+                .prepare_frame(device, queue, view_proj, sun_dir, sun_color, ambient_color);
 
-        self.stats.draw_batches = prepared.as_ref().map_or(0, PreparedSpriteFrame::total_batches);
+        self.stats.draw_batches = prepared
+            .as_ref()
+            .map_or(0, PreparedSpriteFrame::total_batches);
         self.stats.gpu_strips_cached = self.gpu.cached_strip_count();
         self.stats.disk_cache_hits = self.cache.disk_hits;
         self.stats.freshly_sliced = self.cache.disk_misses;
@@ -486,7 +689,10 @@ mod tests {
             .chunks_exact(4)
             .filter(|px| px[3] == slicer::HOUSE_COLOR_ALPHA_TAG)
             .count();
-        assert!(tagged > 0, "expected HOUSECOLOR voxels tagged with alpha=254");
+        assert!(
+            tagged > 0,
+            "expected HOUSECOLOR voxels tagged with alpha=254"
+        );
     }
 
     #[test]
@@ -496,8 +702,8 @@ mod tests {
         let web_dir = tmp.path().join("chrome_web");
 
         let mesh = make_unit_cube_mesh("AVPaladin.TURRET");
-        let strip = slice_w3d_mesh("AVPaladin", 0, &mesh, None, None, 32, 20)
-            .expect("slice succeeded");
+        let strip =
+            slice_w3d_mesh("AVPaladin", 0, &mesh, None, None, 32, 20).expect("slice succeeded");
         let key = sanitize_cache_key("AVPaladin", 0);
 
         {

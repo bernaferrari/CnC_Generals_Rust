@@ -81,9 +81,9 @@ impl RenderPipeline {
                 Some(_) => {
                     let model_key =
                         crate::assets::mesh_asset_resolve::canonical_model_key(&model_key);
-                    if asset_manager.try_load_w3d_companion_for_cached_geometry(
-                        &model_key, &identity,
-                    ) {
+                    if asset_manager
+                        .try_load_w3d_companion_for_cached_geometry(&model_key, &identity)
+                    {
                         companion_load_attempts += 1;
                     }
                 }
@@ -503,15 +503,23 @@ impl RenderPipeline {
                 // first dirty-build request pending until a real terrain pass.
                 if native_after_tree.is_some_and(|(_, _, draw_scene)| draw_scene) {
                     terrain_visual.prepare_projected_tree_decal_texture(|path| {
-                        assets.lock().unwrap_or_else(|error| error.into_inner())
-                            .archive_file_system_mut().open_file_sync(path).ok()
+                        assets
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                            .archive_file_system_mut()
+                            .open_file_sync(path)
+                            .ok()
                     });
                 }
                 let ground = native_after_tree.and_then(|(_, receiver, _)| receiver.ground_conditions());
                 terrain_visual.sync_ground_memory(ground);
                 terrain_visual.prepare_tank_track_draws_on_ground(ground, |path| {
-                    assets.lock().unwrap_or_else(|error| error.into_inner())
-                        .archive_file_system_mut().open_file_sync(path).ok()
+                    assets
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .archive_file_system_mut()
+                        .open_file_sync(path)
+                        .ok()
                 });
             }
             let terrain_update_elapsed = terrain_update_started.elapsed();
@@ -562,7 +570,11 @@ impl RenderPipeline {
             ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase::Terrain,
             ww3d_renderer_3d::rendering::wgpu_main_renderer::ScopedNativePass::TerrainGround,
         );
-        if self.native_terrain.as_ref().is_some_and(|visual| visual.has_native_tree_scene_draws()) {
+        if self
+            .native_terrain
+            .as_ref()
+            .is_some_and(|visual| visual.has_native_tree_scene_draws())
+        {
             self.forward_pass.renderer.enqueue_scoped_native_pass(
                 ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase::Trees,
                 ww3d_renderer_3d::rendering::wgpu_main_renderer::ScopedNativePass::TerrainTrees,
@@ -593,12 +605,13 @@ mod animation_tests {
             animation_mode: AuthoredDrawAnimationMode::LoopPingPong,
             ..Default::default()
         };
-        let selected = super::super::pipeline_drawable_state::frozen_visual_identity_for_draw_model(
-            "Infantry", &draw,
-        )
-        .unwrap()
-        .animation
-        .unwrap();
+        let selected =
+            super::super::pipeline_drawable_state::frozen_visual_identity_for_draw_model(
+                "Infantry", &draw,
+            )
+            .unwrap()
+            .animation
+            .unwrap();
         assert_eq!(
             draw_animation_for_prewarm(&draw),
             Some(selected.hierarchy_animation.as_str())
@@ -629,29 +642,33 @@ mod animation_tests {
                 "expected {expected}, got {requested}"
             );
             if condition == 0 {
-                assert!(!assets.try_load_w3d_companion_for_cached_geometry(
-                    &draw.model_key, requested,
-                ));
+                assert!(
+                    !assets.try_load_w3d_companion_for_cached_geometry(&draw.model_key, requested,)
+                );
                 assert!(assets.get_cached_model_ref(&draw.model_key).is_none());
             }
-            let model = assets.load_w3d_model(&draw.model_key).expect("retail Rebel model");
+            let model = assets
+                .load_w3d_model(&draw.model_key)
+                .expect("retail Rebel model");
             assert!(
                 model
                     .local_animation_binding_for_draw_identity(requested)
                     .is_none(),
                 "the Rebel uses a separate W3D animation file"
             );
-            assert!(assets.try_load_w3d_companion_for_cached_geometry(
-                &draw.model_key, requested,
-            ));
-            assert!(!assets.try_load_w3d_companion_for_cached_geometry(
-                &draw.model_key, requested,
-            ));
+            assert!(assets.try_load_w3d_companion_for_cached_geometry(&draw.model_key, requested,));
+            assert!(
+                !assets.try_load_w3d_companion_for_cached_geometry(&draw.model_key, requested,)
+            );
             let binding = assets
                 .cached_w3d_draw_animation_binding(&model, requested)
                 .expect("exact compatible retail HAnim");
-            let (frames, fps) = model.animation_binding_metadata(&binding).expect("clip metadata");
-            let first = model.sample_animation_binding(&binding, 0.0).expect("first pose");
+            let (frames, fps) = model
+                .animation_binding_metadata(&binding)
+                .expect("clip metadata");
+            let first = model
+                .sample_animation_binding(&binding, 0.0)
+                .expect("first pose");
             let later = model
                 .sample_animation_binding(&binding, (frames / 2) as f32)
                 .expect("later pose");

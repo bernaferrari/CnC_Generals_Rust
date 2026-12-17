@@ -44,11 +44,7 @@ fn collection_borrows_selected_modules_and_nested_payloads_in_source_order() {
         collected, expected,
         "source order, repeated identities and directives stay exact"
     );
-    assert_eq!(
-        collected.as_ptr(),
-        vector,
-        "reuse the existing model list"
-    );
+    assert_eq!(collected.as_ptr(), vector, "reuse the existing model list");
     assert_eq!(collected[0].model_key.as_ptr(), key);
     assert_eq!(collected[0].animations.as_ptr(), animations);
     assert_eq!(collected[0].subobject_visibility.as_ptr(), visibility);

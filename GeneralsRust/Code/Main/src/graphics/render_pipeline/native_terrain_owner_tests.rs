@@ -28,12 +28,19 @@ fn installed_terrain_water_tracks_completed_frame_changes() {
     };
     let mut render = RenderPipeline::initialize(engine, &graphics).unwrap();
     render.install_native_terrain_cpu(Some(visual(0)));
-    render.hydrate_native_terrain_gpu(&graphics.device_arc(), &graphics.queue_arc()).unwrap();
+    render
+        .hydrate_native_terrain_gpu(&graphics.device_arc(), &graphics.queue_arc())
+        .unwrap();
     let mut logic = crate::game_logic::GameLogic::new();
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let dry = Rc::new(frame.clone());
     frame.world_env.water_areas.push(PresentationWaterArea {
-        points: vec![[10., 10., 12.], [40., 10., 12.], [40., 40., 12.], [10., 40., 12.]],
+        points: vec![
+            [10., 10., 12.],
+            [40., 10., 12.],
+            [40., 40., 12.],
+            [10., 40., 12.],
+        ],
         is_river: false,
         river_start: 0,
     });
@@ -67,8 +74,7 @@ fn two_actual_pipeline_terrain_owners_accept_canonical_bytes_without_global_sele
             engine.depth_format(),
         )
     };
-    let graphics = GraphicsSystem::new(device, queue, color_format, depth_format)
-        .unwrap();
+    let graphics = GraphicsSystem::new(device, queue, color_format, depth_format).unwrap();
     let mut a = RenderPipeline::initialize(engine.clone(), &graphics).unwrap();
     assert!(
         a.native_terrain().is_none(),
@@ -130,14 +136,13 @@ fn two_actual_pipeline_terrain_owners_accept_canonical_bytes_without_global_sele
     );
     a.clear_native_terrain();
     b.clear_native_terrain();
-    let request =
-        |name: &str, position| generals_presentation::draw::TerrainPropAddRequest {
-            drawable_id: 42,
-            location: glam::Vec3::new(position, 2.0, 3.0),
-            orientation: 0.5,
-            scale: 1.5,
-            model_name: name.into(),
-        };
+    let request = |name: &str, position| generals_presentation::draw::TerrainPropAddRequest {
+        drawable_id: 42,
+        location: glam::Vec3::new(position, 2.0, 3.0),
+        orientation: 0.5,
+        scale: 1.5,
+        model_name: name.into(),
+    };
     a.receive_native_prop(1, request("stale", 1.0));
     a.clear_native_terrain();
     a.receive_native_prop(2, request("oak", 10.0));
@@ -371,7 +376,8 @@ fn terrain_shroud_draw_uses_frozen_border_levels_and_tint() {
             PresentationFowGrid::CELL_EXPLORED,
             PresentationFowGrid::CELL_HIDDEN,
             PresentationFowGrid::CELL_VISIBLE,
-        ].into(),
+        ]
+        .into(),
         active: true,
     };
     let mut metadata = ProjectedShroudMetadata {

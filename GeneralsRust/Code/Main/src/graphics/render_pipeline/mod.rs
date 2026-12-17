@@ -12,6 +12,7 @@
 use crate::assets::NativeDrawOwnerId;
 use crate::fow_rendering::ObjectVisibility;
 use crate::game_logic::ObjectId as ObjectID;
+use crate::platform::MonotonicInstant as Instant;
 use crate::ui::UiTextureId;
 use anyhow::Result;
 use glam::{Mat4, Vec2, Vec3, Vec4};
@@ -21,7 +22,6 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use crate::platform::MonotonicInstant as Instant;
 use std::time::Duration;
 
 use super::graphics_system::GraphicsSystem;
@@ -29,9 +29,9 @@ use super::minimap_renderer::{
     MinimapCoordinates, MinimapDimensions, MinimapTextureRenderer, UiTextureRegistrar,
 };
 use super::render_item::{
-    DrawableSceneLightTint, FrozenDirectSceneShroudRenderState, FrozenObjectlessDrawableShroudRenderState,
-    GhostLightingRoute, RenderItem, RenderItemBonePaletteSource, RenderItemOwner,
-    house_color_from_argb,
+    DrawableSceneLightTint, FrozenDirectSceneShroudRenderState,
+    FrozenObjectlessDrawableShroudRenderState, GhostLightingRoute, RenderItem,
+    RenderItemBonePaletteSource, RenderItemOwner, house_color_from_argb,
 };
 use crate::assets::textures::RawTexture;
 use crate::assets::{ModelPrewarmStats, W3DMaterial, W3DModel};
@@ -94,10 +94,13 @@ fn resolve_archive_pass_texture(
     manager.prime_texture_raw_blocking(requested);
     let raw = manager.get_raw_texture(requested)?;
     if raw.dds_compression.is_some() {
-        let gpu = manager.gpu_texture_for_cached_raw(device, queue, requested).ok()?;
+        let gpu = manager
+            .gpu_texture_for_cached_raw(device, queue, requested)
+            .ok()?;
         return TextureClass::from_gpu_texture(requested, gpu.view.clone()).ok();
     }
-    let mut texture = TextureClass::with_format(requested, raw.width, raw.height, TextureFormat::Rgba8Unorm);
+    let mut texture =
+        TextureClass::with_format(requested, raw.width, raw.height, TextureFormat::Rgba8Unorm);
     texture.replace_pixels(raw.data.clone()).ok()?;
     Some(texture)
 }
@@ -606,8 +609,7 @@ pub(super) const fn frozen_direct_scene_outcome_has_valid_pass_eligibility(
             pushes_projected_shroud_pass,
         } => {
             pushes_projected_shroud_pass
-                == ((final_status as u8)
-                    > (generals_sim::object::ObjectShroudStatus::Clear as u8))
+                == ((final_status as u8) > (generals_sim::object::ObjectShroudStatus::Clear as u8))
         }
     }
 }
@@ -714,11 +716,11 @@ mod native_tree_mesh;
 #[cfg(feature = "game_client")]
 pub use native_terrain_owner::append_terrain_prop_model_items;
 #[cfg(feature = "game_client")]
+mod native_projected_shadows;
+#[cfg(feature = "game_client")]
 mod native_terrain_pass;
 #[cfg(feature = "game_client")]
 mod native_waypoint_overlay;
-#[cfg(feature = "game_client")]
-mod native_projected_shadows;
 
 /// Main render pipeline - equivalent to C++ SAGE RenderPipeline
 pub struct RenderPipeline {
@@ -1024,6 +1026,27 @@ fn native_ghost_color(color: [f32; 4]) -> Option<u32> {
 }
 
 impl RenderPipeline {
+    pub(crate) fn sprite_stack_pick_hit(
+        &self,
+        id: crate::game_logic::ObjectId,
+        start: glam::Vec3,
+        delta: glam::Vec3,
+    ) -> Option<Option<f32>> {
+        self.forward_pass.sprite_stack_pick_hit(id, start, delta)
+    }
+
+    pub(crate) fn sprite_stack_overlaps_screen_rect(
+        &self,
+        id: crate::game_logic::ObjectId,
+        inv_view_proj: glam::Mat4,
+        lo: glam::Vec2,
+        hi: glam::Vec2,
+        viewport: glam::Vec2,
+    ) -> Option<bool> {
+        self.forward_pass
+            .sprite_stack_overlaps_screen_rect(id, inv_view_proj, lo, hi, viewport)
+    }
+
     pub(crate) fn take_committed_host_ghost_draws(
         &mut self,
     ) -> Vec<crate::game_logic::game_logic::world_objects::fog_ghosts::CommittedHostGhostDraw> {

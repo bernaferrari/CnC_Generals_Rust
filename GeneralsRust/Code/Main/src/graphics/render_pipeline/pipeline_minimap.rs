@@ -191,7 +191,8 @@ impl RenderPipeline {
                     );
                 if let Some(frame) = self.presentation_frame.as_ref() {
                     candidate.admit_water_rules(frame.world_env.terrain_water_rules);
-                    candidate.admit_road_presentation(frame.world_env.terrain_roads.as_ref().clone());
+                    candidate
+                        .admit_road_presentation(frame.world_env.terrain_roads.as_ref().clone());
                     candidate.admit_water_presentation(&frame.world_env.terrain_water)?;
                 }
                 candidate.set_skybox_enabled(self.skybox_enabled);
@@ -418,15 +419,14 @@ impl RenderPipeline {
     /// frame's frozen `fow_grid` when available so terrain/minimap overlay does
     /// not re-query the live shroud manager mid-render.
     pub fn update_minimap_fow_texture(&mut self) -> Result<()> {
-        let grid = self.presentation_frame.as_ref().map(|frame| frame.fow_grid());
+        let grid = self
+            .presentation_frame
+            .as_ref()
+            .map(|frame| frame.fow_grid());
         let player_id = self.current_player_id as usize;
         let frame_number = self.frame_number;
         if let Some(ref mut minimap_renderer) = self.minimap_renderer {
-            minimap_renderer.update_texture_from_fow_with_grid(
-                player_id,
-                frame_number,
-                grid,
-            )?;
+            minimap_renderer.update_texture_from_fow_with_grid(player_id, frame_number, grid)?;
 
             trace!(
                 "Updated minimap FOW texture for player {} at frame {} (grid_active={})",
@@ -449,9 +449,17 @@ impl RenderPipeline {
                 // The native mask origin includes W3D's leading border texel.
                 let origin = projection.draw_origin_xy.map(|origin| origin - cell_size);
                 use crate::game_logic::GameMode;
-                visual.set_unexplored_ground_relief(self.presentation_frame.as_ref().is_some_and(|frame| {
-                    matches!(frame.game_mode, GameMode::Skirmish | GameMode::Multiplayer | GameMode::Lan | GameMode::Internet)
-                }));
+                visual.set_unexplored_ground_relief(self.presentation_frame.as_ref().is_some_and(
+                    |frame| {
+                        matches!(
+                            frame.game_mode,
+                            GameMode::Skirmish
+                                | GameMode::Multiplayer
+                                | GameMode::Lan
+                                | GameMode::Internet
+                        )
+                    },
+                ));
                 visual.set_shared_projected_shroud_overlay_r8(
                     projection.texture_width as i32,
                     projection.texture_height as i32,
@@ -704,16 +712,22 @@ impl RenderPipeline {
     /// Queue frame work for `phase` of the next WW3D frame
     /// (see `ww3d_renderer_3d::rendering::frame_schedule`).
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn enqueue_frame_work<F>(&mut self, phase: ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase, work: F)
-    where
+    pub fn enqueue_frame_work<F>(
+        &mut self,
+        phase: ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase,
+        work: F,
+    ) where
         F: FnOnce(&mut ww3d_engine::RenderFrame) -> RendererResult<()> + Send + 'static,
     {
         self.forward_pass.enqueue_frame_work(phase, work);
     }
 
     #[cfg(target_arch = "wasm32")]
-    pub fn enqueue_frame_work<F>(&mut self, phase: ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase, work: F)
-    where
+    pub fn enqueue_frame_work<F>(
+        &mut self,
+        phase: ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase,
+        work: F,
+    ) where
         F: FnOnce(&mut ww3d_engine::RenderFrame) -> RendererResult<()> + 'static,
     {
         self.forward_pass.enqueue_frame_work(phase, work);

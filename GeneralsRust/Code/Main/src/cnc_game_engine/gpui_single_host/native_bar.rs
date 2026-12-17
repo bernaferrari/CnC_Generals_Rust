@@ -546,7 +546,7 @@ pub(super) fn meter(fraction: f32, color: u32) -> gpui::Div {
         .h(px(4.))
         .rounded_sm()
         .overflow_hidden()
-        .bg(rgba(0x314960ff))
+        .bg(rgba(0x1a252cff))
         .child(
             div()
                 .h_full()
@@ -722,14 +722,29 @@ impl GeneralsGpuiHostView {
         {
             self.economy.open = false;
         }
+        let dock = super::native_dock::Dock::new(width, height);
+        let backing = side
+            .is_none()
+            .then(|| self.dock.backing(dock, frame.local_team(), window));
         let mut strip = div()
             .absolute()
             .bottom_0()
             .left(px(side.map_or(0., |s| s.x)))
             .w(px(side.map_or(width, |s| s.width)))
             .h(px(side.map_or(height + 34., |s| s.screen_h)))
+            .children(backing)
             .when(side.is_none(), |d| {
-                d.occlude().bg(rgba(console.recess)).border_t_1()
+                // Only the pods and their tabs own pointer events; the
+                // battlefield between them stays live for orders.
+                d.children(dock.islands().map(|[x, y, w, h]| {
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(y))
+                        .w(px(w))
+                        .h(px(h))
+                        .occlude()
+                }))
             })
             .when_some(side, |d, s| {
                 // Only the two opaque islands own pointer events. Terrain in
@@ -762,9 +777,14 @@ impl GeneralsGpuiHostView {
             let tip = HudTip::new(label.into(), help.into(), "");
             // The primary action is always written out. Only add a symbol
             // alongside it when it leaves room for the count.
+            let docked = side.is_none() && !compact;
             let icon = match id {
-                "hud-rank" if side.is_some_and(|s| s.width >= 208.) => Some("icons/star.svg"),
-                "hud-idle" if side.is_some() => Some("icons/hard-hat.svg"),
+                "hud-rank" if docked || side.is_some_and(|s| s.width >= 208.) => {
+                    Some("icons/star.svg")
+                }
+                "hud-idle" if docked || side.is_some() => Some("icons/hard-hat.svg"),
+                "hud-menu" if docked => Some("icons/pause.svg"),
+                "hud-briefing" if docked => Some("icons/users.svg"),
                 _ => None,
             };
             let pressed = steel(console.recess, console.key);
@@ -776,14 +796,14 @@ impl GeneralsGpuiHostView {
             let highlighted = steel(console.reflection, console.key);
             div()
                 .id(id)
-                .h(px(side.map_or(25., |s| s.action_h())))
+                .h(px(side.map_or(24., |s| s.action_h())))
                 .when_some(side, |d, s| {
                     d.flex_1()
                         .justify_center()
                         .text_size(px(if s.width < 170. { 10. } else { font }))
                         .whitespace_nowrap()
                 })
-                .rounded(px(4.))
+                .rounded(px(3.))
                 .flex()
                 .items_center()
                 .gap_1()
@@ -794,13 +814,10 @@ impl GeneralsGpuiHostView {
                 } else {
                     9.
                 }))
-                .bg(rgba(if accent { 0x68451cff } else { console.key }))
                 .cursor_pointer()
                 .font_weight(FontWeight::SEMIBOLD)
-                .when(side.is_none(), |d| {
-                    d.hover(move |d| d.bg(rgba(console.reflection)).text_color(rgba(0xffffffff)))
-                })
-                .when(side.is_some(), |d| {
+                .when(side.is_none(), |d| d.shadow_sm())
+                .map(|d| {
                     d.relative()
                         .border_1()
                         .border_color(rgba(if accent { 0xc8a467ff } else { console.rim }))
@@ -821,15 +838,15 @@ impl GeneralsGpuiHostView {
                     d.child(
                         gpui_kit::component::Icon::default()
                             .path(path)
-                            .size(px(font + 3.)),
+                            .size(px(if side.is_some() { font + 3. } else { font })),
                     )
                 })
                 .child(label)
                 .children(count.map(|value| {
                     div()
                         .min_w(px(15.))
-                        .when(side.is_some(), |d| {
-                            d.px(px(2.))
+                        .map(|d| {
+                            d.px(px(3.))
                                 .rounded(px(2.))
                                 .bg(rgba(0x05121bd1))
                                 .line_height(px(font + 3.))
@@ -849,31 +866,109 @@ impl GeneralsGpuiHostView {
                     }
                 }))
         };
+        // Bottom dock: icon keys stacked beside the radar, like the retail
+        // Options / Idle Worker / Beacon / Communicator column.
+        let utility = dock.utility();
+        let key_gap = 3.;
+        let key_h = |n: usize| ((utility[3] - key_gap * (n as f32 - 1.)) / n as f32).floor();
+        let key = |id: &'static str,
+                   icon: &'static str,
+                   title: &'static str,
+                   count: Option<u32>,
+                   help: &'static str,
+                   action: fn(&mut CnCGameEngine)| {
+            let accent = count.is_some_and(|n| n > 0);
+            let tip = HudTip::new(title.into(), help.into(), "");
+            let highlighted = steel(console.reflection, console.key);
+            let pressed = steel(console.recess, console.key);
+            div()
+                .id(id)
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(3.))
+                .border_1()
+                .border_color(rgba(if accent { 0xc8a467ff } else { console.rim }))
+                .bg(if accent {
+                    steel(0x936327ff, 0x382214ff)
+                } else {
+                    steel(console.reflection, console.recess)
+                })
+                .shadow_sm()
+                .cursor_pointer()
+                .text_color(rgba(if accent { 0xffdd94ff } else { console.light }))
+                .hover(move |d| {
+                    d.bg(highlighted)
+                        .border_color(rgba(console.light))
+                        .text_color(rgba(0xffffffff))
+                })
+                .active(move |d| d.bg(pressed).border_color(rgba(console.panel)))
+                .child(
+                    gpui_kit::component::Icon::default()
+                        .path(icon)
+                        .size(px((utility[2] * 0.5).clamp(13., 20.).round())),
+                )
+                .children(count.filter(|&n| n > 0).map(|value| {
+                    div()
+                        .absolute()
+                        .top(px(-3.))
+                        .right(px(-3.))
+                        .min_w(px(14.))
+                        .px(px(2.))
+                        .rounded(px(2.))
+                        .bg(rgba(0x05121bf0))
+                        .border_1()
+                        .border_color(rgba(0xc8a467ff))
+                        .flex()
+                        .justify_center()
+                        .text_size(px(10.))
+                        .line_height(px(12.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(0xffd184ff))
+                        .child(value.to_string())
+                }))
+                .when(tips, |b| {
+                    b.tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
+                })
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if let Some(engine) = view.engine.as_mut() {
+                        action(engine);
+                        cx.notify();
+                    }
+                }))
+                .into_any_element()
+        };
+        let mut column: Vec<gpui::AnyElement> = Vec::new();
         let mut left = div().flex_1().min_w_0().flex().items_center().gap_1();
         if side.is_none() {
-            left = left
-                .child(button(
-                    "hud-menu",
-                    "Menu",
-                    None,
-                    "Open the pause menu",
-                    |e| {
-                        if let Err(err) = e.host_toggle_retail_quit_menu() {
-                            warn!("Cannot open pause menu: {err}");
-                        }
-                    },
-                ))
-                .child(button(
-                    "hud-briefing",
-                    if frame.game_mode == crate::game_logic::GameMode::SinglePlayer {
-                        "Briefing"
-                    } else {
-                        "Roster"
-                    },
-                    None,
-                    "View mission and player information",
-                    CnCGameEngine::toggle_diplomacy_panel_hotkey,
-                ));
+            column.push(key(
+                "hud-menu",
+                "icons/pause.svg",
+                "Menu",
+                None,
+                "Open the pause menu",
+                |e| {
+                    if let Err(err) = e.host_toggle_retail_quit_menu() {
+                        warn!("Cannot open pause menu: {err}");
+                    }
+                },
+            ));
+            column.push(key(
+                "hud-briefing",
+                "icons/users.svg",
+                if frame.game_mode == crate::game_logic::GameMode::SinglePlayer {
+                    "Briefing"
+                } else {
+                    "Roster"
+                },
+                None,
+                "View mission and player information",
+                CnCGameEngine::toggle_diplomacy_panel_hotkey,
+            ));
         }
         let mut actions = div().flex().items_center().gap(px(2.));
         let mut right = div()
@@ -893,16 +988,17 @@ impl GeneralsGpuiHostView {
                     .gap_0()
                     .px(px(6.))
             });
+        let [centre_tab, right_tab] = dock.tabs();
         let mut tools = div()
-            .w_full()
-            .h(px(33.))
+            .absolute()
+            .top(px(3.))
+            .left(px(centre_tab[0]))
+            .w(px(centre_tab[2]))
+            .h(px(super::native_dock::RAIL_H - 3.))
             .flex()
             .items_center()
             .justify_between()
-            .bg(rgba(console.panel))
-            .border_b_1()
-            .border_color(rgba(console.rim))
-            .px(px(padding));
+            .px(px(dock.margin()));
         let mut queued = 0;
         let mut producers = 0;
         let mut furthest = 0_f32;
@@ -937,17 +1033,37 @@ impl GeneralsGpuiHostView {
             if side.is_some() {
                 actions = actions.child(idle_button);
             } else {
-                left = left.child(idle_button);
+                column.push(key(
+                    "hud-idle",
+                    "icons/hard-hat.svg",
+                    "Idle builders",
+                    Some(idle as u32),
+                    if modern {
+                        "Select the next idle builder (.) or the previous one (,)"
+                    } else {
+                        "Select the next idle builder"
+                    },
+                    CnCGameEngine::host_select_next_idle_worker_from_control_bar,
+                ));
             }
             if side.is_none() && (modern || low) {
-                left = left.child(button(
+                column.push(key(
                     "hud-density",
-                    if low { "+" } else { "−" },
-                    None,
+                    if low {
+                        "icons/maximize-2.svg"
+                    } else {
+                        "icons/minimize-2.svg"
+                    },
                     if low {
                         "Expand the command bar"
                     } else {
-                        "Use a compact command bar"
+                        "Compact command bar"
+                    },
+                    None,
+                    if low {
+                        "Show the full console"
+                    } else {
+                        "Shrink the console to a single strip"
                     },
                     |e| {
                         e.control_bar
@@ -955,25 +1071,19 @@ impl GeneralsGpuiHostView {
                     },
                 ));
             }
-            if side.is_none() && (frame.local_power_consumed > 0 || frame.local_power_produced > 0)
-            {
+            if side.is_none() {
+                // Always-on energy bar, like retail `PowerWindow`: one LED per
+                // segment of capacity. Lit = drawn, dim = spare capacity,
+                // red = demand beyond supply.
                 let used = frame.local_power_consumed;
                 let supplied = frame.local_power_produced;
                 let margin = i64::from(supplied) - i64::from(used);
-                let ratio = used as f32 / (supplied as f32).max(1.);
                 let color = if margin < 0 {
-                    0xff946bff
-                } else if margin == 0 {
+                    0xff6a4dff
+                } else if supplied > 0 && margin == 0 {
                     0xffce75ff
                 } else {
-                    0x82d8baff
-                };
-                let power = if margin < 0 && modern {
-                    format!("Power  −{}", -margin)
-                } else if (side.map_or(width >= 1060., |s| s.width >= 260.)) && modern {
-                    format!("Power  {used} / {supplied}  ·  +{margin}")
-                } else {
-                    format!("Power  {used} / {supplied}")
+                    0x6fe0b0ff
                 };
                 let hint = HudTip::new(
                     if margin < 0 {
@@ -982,20 +1092,71 @@ impl GeneralsGpuiHostView {
                         format!("Power available  {margin}")
                     },
                     format!("{used} consumed · {supplied} produced"),
-                    if margin < 0 { "Low power" } else { "" },
+                    if margin < 0 {
+                        "Low power: production and defenses slow down"
+                    } else {
+                        ""
+                    },
                 );
-                right = right.child(
+                const LEDS: usize = 18;
+                let scale = used.max(supplied).max(1) as f32;
+                let lit = ((used as f32 / scale) * LEDS as f32).ceil() as usize;
+                let cap = ((supplied as f32 / scale) * LEDS as f32).round() as usize;
+                let leds = div()
+                    .flex_1()
+                    .min_w(px(60.))
+                    .h(px(10.))
+                    .flex()
+                    .gap(px(2.))
+                    .children((0..LEDS).map(|i| {
+                        let on = i < lit.min(cap);
+                        let over = i >= cap && i < lit;
+                        let spare = !on && !over && i < cap;
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .rounded(px(1.))
+                            .bg(rgba(if over {
+                                0xff4a33ff
+                            } else if on {
+                                color
+                            } else if spare {
+                                (color & 0xffffff00) | 0x40
+                            } else {
+                                0x0a1116ff
+                            }))
+                            .when(on || over, |d| d.shadow_sm())
+                    }));
+                left = left.child(
                     div()
                         .id("hud-energy")
-                        .flex()
-                        .flex_col()
-                        .justify_center()
-                        .gap(px(2.))
+                        .flex_1()
+                        .max_w(px(300.))
                         .min_w_0()
-                        .line_height(px(font + 2.))
+                        .h(px(25.))
+                        .px(px(7.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .rounded(px(3.))
+                        .border_1()
+                        .border_color(rgba(console.rim))
+                        .bg(steel(0x020507ff, console.recess))
+                        .shadow_sm()
                         .text_color(rgba(color))
-                        .child(div().truncate().child(power))
-                        .child(meter(ratio, color))
+                        .child(
+                            gpui_kit::component::Icon::default()
+                                .path("icons/zap.svg")
+                                .size(px(font)),
+                        )
+                        .child(leds)
+                        .child(
+                            div()
+                                .flex_none()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px((font - 1.).max(11.)))
+                                .child(format!("{used}/{supplied}")),
+                        )
                         .when(tips, |b| {
                             b.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
                         }),
@@ -1059,16 +1220,30 @@ impl GeneralsGpuiHostView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .min_w(px(if compact { 84. } else { 124. }))
-                .px_2()
+                .min_w(px(if compact { 96. } else { 150. }))
+                .px_3()
                 .gap_2()
-                .when(side.is_none(), |d| d.border_x_1())
-                .border_color(rgba(0x365169ff))
-                .bg(rgba(if self.economy.open {
-                    console.key
-                } else {
-                    console.recess
-                }))
+                .when(side.is_none(), |d| {
+                    // A recessed readout plate, like the retail money window.
+                    d.h(px(25.))
+                        .rounded(px(3.))
+                        .border_1()
+                        .border_color(rgba(console.rim))
+                        .shadow_sm()
+                        .bg(if self.economy.open {
+                            steel(console.key, console.recess)
+                        } else {
+                            steel(0x020507ff, console.recess)
+                        })
+                })
+                .when(side.is_some(), |d| {
+                    d.border_color(rgba(0x365169ff))
+                        .bg(rgba(if self.economy.open {
+                            console.key
+                        } else {
+                            console.recess
+                        }))
+                })
                 .child(balance)
                 .when(show_badge, |d| {
                     let count = if queued > 99 {
@@ -1229,7 +1404,99 @@ impl GeneralsGpuiHostView {
                     ))
                 })
         } else {
-            strip.child(tools.child(right))
+            let n = column.len().max(1);
+            let keys = div()
+                .absolute()
+                .left(px(utility[0]))
+                .top(px(super::native_dock::RAIL_H + utility[1]))
+                .w(px(utility[2]))
+                .h(px(key_h(n) * n as f32 + key_gap * (n as f32 - 1.)))
+                .flex()
+                .flex_col()
+                .gap(px(key_gap))
+                .children(column);
+            // Tab above the unit card: the selected unit's name, as in Red
+            // Alert 3, and one rank badge. Details live in the tooltip.
+            let level = (frame.local_rank_level as i64).clamp(1, 5);
+            let points = frame.local_science_purchase_points.max(0);
+            let ready = points > 0;
+            let tip = HudTip::new(
+                format!("General rank {level}"),
+                if level >= 5 {
+                    "Highest rank reached".into()
+                } else {
+                    format!(
+                        "{}% of the way to rank {}",
+                        frame.local_rank_progress_percent(),
+                        level + 1
+                    )
+                },
+                if ready {
+                    "Click to spend a promotion point"
+                } else {
+                    ""
+                },
+            );
+            let title = match frame.selected.as_slice() {
+                [id] => engine
+                    .presentation_ro(*id)
+                    .map(|o| engine.hud_template_label(&o.template_name)),
+                _ => None,
+            };
+            let tab_h = super::native_dock::RAIL_H - 3.;
+            let badge = tab_h - 8.;
+            let plaque = div()
+                .absolute()
+                .top(px(3.))
+                .left(px(right_tab[0] + 8.))
+                .w(px((width - right_tab[0] - 18.).max(0.)))
+                .h(px(tab_h))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba(0xeef4f8ff))
+                        .children(title),
+                )
+                .child(
+                    div()
+                        .id("hud-rank")
+                        .relative()
+                        .flex_none()
+                        .size(px(badge))
+                        .rounded_full()
+                        .border_2()
+                        .border_color(rgba(if ready { 0xffd36cff } else { 0x9c7a3eff }))
+                        .bg(steel(0x4a3616ff, 0x0c0904ff))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px((badge * 0.55).round()))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(0xffd98cff))
+                        .cursor_pointer()
+                        .when(ready, |d| d.shadow_md())
+                        .hover(|d| d.border_color(rgba(0xffe7a8ff)))
+                        .child(level.to_string())
+                        .when(tips, |b| {
+                            b.tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
+                        })
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if let Some(engine) = view.engine.as_mut() {
+                                engine.try_purchase_next_generals_science();
+                                cx.notify();
+                            }
+                        })),
+                );
+            strip
+                .child(tools.child(div().flex_1()))
+                .child(keys)
+                .when(!replay, |d| d.child(plaque))
         };
         if !replay
             && !self.economy.open
@@ -1237,7 +1504,7 @@ impl GeneralsGpuiHostView {
         {
             let mut groups = div()
                 .absolute()
-                .left(px(side.map_or(width * 0.24, |s| {
+                .left(px(side.map_or(dock.grid()[0], |s| {
                     if s.left { s.width + 8. } else { 8. - s.x }
                 })))
                 .bottom(px(if side.is_some() { 8. } else { height + 40. }))
@@ -1292,10 +1559,15 @@ impl GeneralsGpuiHostView {
                     .flex_col()
                     .w(px(cell_width))
                     .overflow_hidden()
-                    .rounded_sm()
+                    .rounded(px(3.))
+                    .shadow_md()
                     .border_1()
                     .border_color(rgba(if selected { console.light } else { console.rim }))
-                    .bg(rgba(if selected { console.key } else { console.panel }))
+                    .bg(if selected {
+                        steel(console.reflection, console.key)
+                    } else {
+                        steel(console.key, console.recess)
+                    })
                     .hover(move |d| d.bg(rgba(console.reflection)))
                     .child(
                         div()
@@ -1385,13 +1657,17 @@ impl GeneralsGpuiHostView {
                         .justify_center()
                         .h(px(26.))
                         .px(px(8.))
-                        .rounded_sm()
+                        .rounded(px(3.))
                         .border_1()
-                        .border_color(rgba(0x52778fff))
-                        .bg(rgba(0x0d2339ed))
-                        .hover(|d| d.bg(rgba(0x27526aff)))
+                        .border_color(rgba(console.rim))
+                        .bg(steel(console.reflection, console.recess))
+                        .shadow_md()
+                        .hover(move |d| {
+                            d.bg(steel(console.reflection, console.key))
+                                .border_color(rgba(console.light))
+                        })
                         .text_size(px(12.))
-                        .text_color(rgba(0xdaf5ffff))
+                        .text_color(rgba(console.light))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(label)
                         .when(tips, |d| {
@@ -1451,13 +1727,16 @@ impl GeneralsGpuiHostView {
             }
             strip = strip.child(groups);
         }
+        // On the bottom dock the bay sits in the right-hand housing well.
+        let well = dock.detail();
+        let detail_width = side.map_or(well[2], |_| detail_width);
+        let height = side.map_or(well[3], |_| height);
         let mut detail = div()
             .absolute()
-            .bottom_0()
-            .right_0()
+            .bottom(px(side.map_or(dock.margin(), |_| 0.)))
+            .right(px(side.map_or(width - well[0] - well[2], |_| 0.)))
             .w(px(detail_width))
             .h(px(height))
-            .when(side.is_none(), |d| d.border_l_1())
             .when(side.is_some(), |d| {
                 d.right_0()
                     .w(px(detail_width + 12.))
@@ -1635,7 +1914,7 @@ impl GeneralsGpuiHostView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(rgba(0x162f40ff));
+                        .bg(rgba(0x0d161bff));
                     if let Some(art) = group
                         .key
                         .as_deref()
@@ -1721,7 +2000,7 @@ impl GeneralsGpuiHostView {
                     if interactive {
                         card = card
                             .cursor_pointer()
-                            .hover(|d| d.bg(rgba(0x416479ff)))
+                            .hover(move |d| d.bg(rgba(console.key)))
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 if let Some(e) = view.engine.as_mut() {
                                     let mods = window.modifiers();
@@ -1892,7 +2171,8 @@ impl GeneralsGpuiHostView {
                     );
                 return Some(strip.child(detail).into_any_element());
             }
-            if side.is_some() && !show_queue && frame.selected.len() == 1 {
+            // A single unit gets a full-bleed portrait card in both docks.
+            if !show_queue && frame.selected.len() == 1 {
                 let hp = object.health_current.max(0.);
                 let max_hp = object.health_max;
                 let condition = if object.under_construction {
@@ -1958,20 +2238,24 @@ impl GeneralsGpuiHostView {
                                 .object_fit(ObjectFit::Cover),
                         )
                     })
-                    .child(
-                        div()
-                            .absolute()
-                            .bottom_0()
-                            .left_0()
-                            .w_full()
-                            .h(px(caption_h * 1.8))
-                            .bg(gpui::linear_gradient(
-                                180.,
-                                gpui::linear_color_stop(rgba(0x030b1000), 0.),
-                                gpui::linear_color_stop(rgba(0x030b10fa), 0.67),
-                            )),
-                    )
-                    .when_some(condition, |d, status| {
+                    // The bottom dock names the unit on its tab: keep the
+                    // card to the portrait and a health line.
+                    .when(side.is_some(), |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .w_full()
+                                .h(px(caption_h * 1.8))
+                                .bg(gpui::linear_gradient(
+                                    180.,
+                                    gpui::linear_color_stop(rgba(0x030b1000), 0.),
+                                    gpui::linear_color_stop(rgba(0x030b10fa), 0.67),
+                                )),
+                        )
+                    })
+                    .when_some(condition.filter(|_| side.is_some()), |d, status| {
                         d.child(
                             div()
                                 .absolute()
@@ -1984,7 +2268,7 @@ impl GeneralsGpuiHostView {
                                 .child(status),
                         )
                     })
-                    .child(caption)
+                    .when(side.is_some(), |d| d.child(caption))
                     .when(max_hp > 0., |d| {
                         d.child(
                             div()
@@ -2307,19 +2591,9 @@ impl GeneralsGpuiHostView {
                         .object_fit(ObjectFit::Contain),
                 );
             }
-        } else if side.is_some() {
-            return Some(strip.into_any_element());
         } else {
-            detail = detail
-                .child(
-                    div()
-                        .text_color(rgba(0xffce80ff))
-                        .child(format!("Rank {}", frame.local_rank_level)),
-                )
-                .child(meter(
-                    frame.local_rank_progress_percent() as f32 / 100.,
-                    0xffce80ff,
-                ));
+            // Nothing selected: the card stays dark glass.
+            return Some(strip.into_any_element());
         }
         Some(strip.child(detail).into_any_element())
     }

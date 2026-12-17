@@ -374,17 +374,17 @@ pub fn primary_diffuse_texture_name(mesh: &W3DMesh) -> Option<String> {
 }
 
 /// Collect all unique pass-0 stage-0 texture names referenced by a `W3DMesh`.
-pub fn referenced_stage0_texture_names(
-    mesh: &W3DMesh,
-    item_override: Option<&str>,
-) -> Vec<String> {
+pub fn referenced_stage0_texture_names(mesh: &W3DMesh, item_override: Option<&str>) -> Vec<String> {
     let mut names = Vec::new();
     let mut push_unique = |name: &str| {
         let trimmed = name.trim();
         if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
             return;
         }
-        if !names.iter().any(|n: &String| n.eq_ignore_ascii_case(trimmed)) {
+        if !names
+            .iter()
+            .any(|n: &String| n.eq_ignore_ascii_case(trimmed))
+        {
             names.push(trimmed.to_owned());
         }
     };
@@ -492,8 +492,10 @@ fn solidify_slice_interiors(rgba: &mut [u8], slice_w: usize, slice_h: usize, sli
                     // Blend dark interior fill from boundary wall colors so roof openings
                     // and shadowed undersides look solid rather than glowing bright.
                     let fill_r = (((rgba[loff] as u16 + rgba[roff] as u16) / 2) * 3 / 4) as u8;
-                    let fill_g = (((rgba[loff + 1] as u16 + rgba[roff + 1] as u16) / 2) * 3 / 4) as u8;
-                    let fill_b = (((rgba[loff + 2] as u16 + rgba[roff + 2] as u16) / 2) * 3 / 4) as u8;
+                    let fill_g =
+                        (((rgba[loff + 1] as u16 + rgba[roff + 1] as u16) / 2) * 3 / 4) as u8;
+                    let fill_b =
+                        (((rgba[loff + 2] as u16 + rgba[roff + 2] as u16) / 2) * 3 / 4) as u8;
                     for px in (l + 1)..r {
                         let off = (py * strip_w + x_base + px) * 4;
                         if rgba[off + 3] == 0 {
@@ -768,70 +770,66 @@ pub fn slice_w3d_mesh_with_textures<'a>(
         v1.normal = blend_normal(v1.normal);
         v2.normal = blend_normal(v2.normal);
 
-        let mut write_voxel = |px: i32,
-                               py: i32,
-                               slice_idx: i32,
-                               uv: Vec2,
-                               normal: Vec3,
-                               color: Vec4| {
-            if px < 0
-                || py < 0
-                || slice_idx < 0
-                || px >= slice_w as i32
-                || py >= slice_h as i32
-                || slice_idx >= slice_count as i32
-            {
-                return;
-            }
-            let texel = face_tex
-                .map(|tex| tex.sample_nearest(uv))
-                .unwrap_or([255, 255, 255, 255]);
-            let tex_alpha = (texel[3] as f32 / 255.0) * color.w;
-            if tex_alpha < alpha_cutout_threshold {
-                return;
-            }
+        let mut write_voxel =
+            |px: i32, py: i32, slice_idx: i32, uv: Vec2, normal: Vec3, color: Vec4| {
+                if px < 0
+                    || py < 0
+                    || slice_idx < 0
+                    || px >= slice_w as i32
+                    || py >= slice_h as i32
+                    || slice_idx >= slice_count as i32
+                {
+                    return;
+                }
+                let texel = face_tex
+                    .map(|tex| tex.sample_nearest(uv))
+                    .unwrap_or([255, 255, 255, 255]);
+                let tex_alpha = (texel[3] as f32 / 255.0) * color.w;
+                if tex_alpha < alpha_cutout_threshold {
+                    return;
+                }
 
-            // Crisp directional top/side shading relief (vertical AO is applied once in WGSL).
-            let top_light = 0.86 + 0.16 * normal.y.clamp(-0.6, 1.0);
-            let house_pixel = is_house_mesh
-                || (face_is_zhc
-                    && face_tex_name.is_some_and(|n| is_zhc_house_pixel(n, texel, zhc_pal)));
-            let out_alpha = if house_pixel {
-                tagged_house_color = true;
-                HOUSE_COLOR_ALPHA_TAG
-            } else {
-                255u8
+                // Crisp directional top/side shading relief (vertical AO is applied once in WGSL).
+                let top_light = 0.86 + 0.16 * normal.y.clamp(-0.6, 1.0);
+                let house_pixel = is_house_mesh
+                    || (face_is_zhc
+                        && face_tex_name.is_some_and(|n| is_zhc_house_pixel(n, texel, zhc_pal)));
+                let out_alpha = if house_pixel {
+                    tagged_house_color = true;
+                    HOUSE_COLOR_ALPHA_TAG
+                } else {
+                    255u8
+                };
+
+                let (r, g, b) = if is_house_mesh {
+                    // Store neutral luminance for HOUSECOLOR meshes so faction tint stays pure.
+                    let lum = ((texel[0] as f32 * 0.299
+                        + texel[1] as f32 * 0.587
+                        + texel[2] as f32 * 0.114)
+                        * top_light)
+                        .clamp(80.0, 245.0) as u8;
+                    (lum, lum, lum)
+                } else {
+                    (
+                        ((texel[0] as f32 * color.x * top_light).round()).clamp(0.0, 255.0) as u8,
+                        ((texel[1] as f32 * color.y * top_light).round()).clamp(0.0, 255.0) as u8,
+                        ((texel[2] as f32 * color.z * top_light).round()).clamp(0.0, 255.0) as u8,
+                    )
+                };
+
+                let gx = (slice_idx as usize) * (slice_w as usize) + (px as usize);
+                let gy = py as usize;
+                let cell = gy * strip_w + gx;
+                let priority = normal.y + tex_alpha * 0.5;
+                if priority >= score_buf[cell] {
+                    score_buf[cell] = priority;
+                    let off = cell * 4;
+                    rgba[off] = r;
+                    rgba[off + 1] = g;
+                    rgba[off + 2] = b;
+                    rgba[off + 3] = out_alpha;
+                }
             };
-
-            let (r, g, b) = if is_house_mesh {
-                // Store neutral luminance for HOUSECOLOR meshes so faction tint stays pure.
-                let lum = ((texel[0] as f32 * 0.299
-                    + texel[1] as f32 * 0.587
-                    + texel[2] as f32 * 0.114)
-                    * top_light)
-                    .clamp(80.0, 245.0) as u8;
-                (lum, lum, lum)
-            } else {
-                (
-                    ((texel[0] as f32 * color.x * top_light).round()).clamp(0.0, 255.0) as u8,
-                    ((texel[1] as f32 * color.y * top_light).round()).clamp(0.0, 255.0) as u8,
-                    ((texel[2] as f32 * color.z * top_light).round()).clamp(0.0, 255.0) as u8,
-                )
-            };
-
-            let gx = (slice_idx as usize) * (slice_w as usize) + (px as usize);
-            let gy = py as usize;
-            let cell = gy * strip_w + gx;
-            let priority = normal.y + tex_alpha * 0.5;
-            if priority >= score_buf[cell] {
-                score_buf[cell] = priority;
-                let off = cell * 4;
-                rgba[off] = r;
-                rgba[off + 1] = g;
-                rgba[off + 2] = b;
-                rgba[off + 3] = out_alpha;
-            }
-        };
 
         // Pass 1: Horizontal XZ planar rasterization in exact [0, slice_w] x [0, slice_h].
         let x0 = (v0.pos.x - bounds_min.x) * inv_ex * sw_f;
@@ -960,7 +958,12 @@ pub fn slice_w3d_mesh_with_textures<'a>(
     }
 
     // Solidify enclosed building/hull interiors so vertical walls never look see-through!
-    solidify_slice_interiors(&mut rgba, slice_w as usize, slice_h as usize, slice_count as usize);
+    solidify_slice_interiors(
+        &mut rgba,
+        slice_w as usize,
+        slice_h as usize,
+        slice_count as usize,
+    );
 
     let solid_voxels = rgba.chunks_exact(4).filter(|px| px[3] > 0).count() as u32;
     if solid_voxels == 0 {

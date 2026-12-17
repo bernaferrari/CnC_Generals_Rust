@@ -38,7 +38,10 @@ impl RenderPipeline {
     }
 
     /// Initialize render pipeline - equivalent to C++ RenderPipeline::Initialize()
-    pub fn initialize(engine: ww3d_engine::SharedEngine, graphics_system: &GraphicsSystem) -> Result<Self> {
+    pub fn initialize(
+        engine: ww3d_engine::SharedEngine,
+        graphics_system: &GraphicsSystem,
+    ) -> Result<Self> {
         info!("Initializing RenderPipeline (C++ SAGE equivalent)");
 
         // Initialize forward pass
@@ -178,15 +181,19 @@ impl RenderPipeline {
     ) {
         #[cfg(feature = "game_client")]
         if let (Some(terrain), Some(frame)) = (self.native_terrain.as_mut(), frame.as_ref()) {
-            terrain.set_use_3way_terrain_blends(
-                frame.world_env.use_3way_terrain_blends.unwrap_or(1),
-            );
+            terrain
+                .set_use_3way_terrain_blends(frame.world_env.use_3way_terrain_blends.unwrap_or(1));
             let water_areas = &frame.world_env.water_areas;
-            if self.presentation_frame.as_ref().is_none_or(|previous| {
-                &previous.world_env.water_areas != water_areas
-            }) {
+            if self
+                .presentation_frame
+                .as_ref()
+                .is_none_or(|previous| &previous.world_env.water_areas != water_areas)
+            {
                 terrain.set_map_water_areas(
-                    water_areas.iter().map(|area| area.to_terrain_water_area()).collect(),
+                    water_areas
+                        .iter()
+                        .map(|area| area.to_terrain_water_area())
+                        .collect(),
                 );
             }
         }
@@ -212,10 +219,10 @@ impl RenderPipeline {
         self.native_draw_world
             .pending_client_drawable_imports
             .clear();
-        self.forward_pass.object_scene_lights = frame.as_ref().map_or_else(
-            Default::default,
-            |frame| frame.world_env.object_global_lights,
-        );
+        self.forward_pass.object_scene_lights =
+            frame.as_ref().map_or_else(Default::default, |frame| {
+                frame.world_env.object_global_lights
+            });
         self.presentation_frame = frame;
     }
 
@@ -284,7 +291,9 @@ impl RenderPipeline {
         self.forward_pass.tactical_viewport = viewport;
     }
 
-    pub(crate) fn tactical_viewport(&self) -> crate::presentation_frame::camera::viewport::TacticalViewport {
+    pub(crate) fn tactical_viewport(
+        &self,
+    ) -> crate::presentation_frame::camera::viewport::TacticalViewport {
         self.tactical_viewport
     }
 
@@ -467,7 +476,9 @@ mod presentation_handle_tests {
     fn presentation_handles_share_frozen_frame_and_mutation_detaches() {
         let mut logic = crate::game_logic::GameLogic::new();
         let mut host: Rc<crate::presentation_frame::PresentationFrame> =
-            crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap().into();
+            crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0)
+                .unwrap()
+                .into();
         let original_supplies = host.local_supplies;
         let renderer = host.clone();
         let ui = renderer.clone();
@@ -502,9 +513,7 @@ impl RenderPipeline {
     }
 
     /// Drain WW3D attachment records from the owned session renderer.
-    pub(crate) fn drain_pending_attachments(
-        &mut self,
-    ) -> Vec<ww3d_renderer_3d::AttachmentRecord> {
+    pub(crate) fn drain_pending_attachments(&mut self) -> Vec<ww3d_renderer_3d::AttachmentRecord> {
         ww3d_renderer_3d::Renderer::with_global_mut(&self.forward_pass.renderer.ww3d, |renderer| {
             Ok(renderer.take_pending_attachments())
         })

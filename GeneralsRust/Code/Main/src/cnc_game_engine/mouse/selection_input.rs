@@ -33,13 +33,21 @@ fn ground_context_order(
 ) -> crate::command_system::CommandType {
     use crate::command_system::CommandType;
     if factory_rally {
-        CommandType::SetRallyPoint { location: destination }
+        CommandType::SetRallyPoint {
+            location: destination,
+        }
     } else if auto_attack {
-        CommandType::AttackMoveTo { destination, max_shots: -1 }
+        CommandType::AttackMoveTo {
+            destination,
+            max_shots: -1,
+        }
     } else if queue_move {
         CommandType::AddWaypoint { destination }
     } else {
-        CommandType::MoveTo { destination, waypoints: Vec::new() }
+        CommandType::MoveTo {
+            destination,
+            waypoints: Vec::new(),
+        }
     }
 }
 
@@ -53,10 +61,24 @@ fn right_release_is_click(
     camera_delta: f32,
     modern_order: bool,
 ) -> bool {
-    right_release_with_threshold(anchor, cursor, elapsed_ms, camera_delta, modern_order, host_mouse_drag_tolerance_px())
+    right_release_with_threshold(
+        anchor,
+        cursor,
+        elapsed_ms,
+        camera_delta,
+        modern_order,
+        host_mouse_drag_tolerance_px(),
+    )
 }
 
-fn right_release_with_threshold(anchor: Option<(f32,f32)>, cursor: (f32,f32), elapsed_ms:u128, camera_delta:f32, modern_order:bool, tolerance:f32) -> bool {
+fn right_release_with_threshold(
+    anchor: Option<(f32, f32)>,
+    cursor: (f32, f32),
+    elapsed_ms: u128,
+    camera_delta: f32,
+    modern_order: bool,
+    tolerance: f32,
+) -> bool {
     let Some((x, y)) = anchor else { return false };
     let (dx, dy) = (cursor.0 - x, cursor.1 - y);
     if modern_order {
@@ -81,7 +103,11 @@ fn modern_order_click_survives_holding_but_never_a_pan() {
         true,
     ));
     assert!(!right_release_is_click(
-        Some(point), point, 1, host_mouse_drag_tolerance_3d() + 1., true,
+        Some(point),
+        point,
+        1,
+        host_mouse_drag_tolerance_3d() + 1.,
+        true,
     ));
 }
 
@@ -95,7 +121,10 @@ fn modern_ground_waypoints_preserve_factory_rally_and_active_orders() {
     );
     assert_eq!(
         ground_context_order(p, false, false, false),
-        CommandType::MoveTo { destination: p, waypoints: Vec::new() }
+        CommandType::MoveTo {
+            destination: p,
+            waypoints: Vec::new()
+        }
     );
     for queue_move in [false, true] {
         assert_eq!(
@@ -104,7 +133,10 @@ fn modern_ground_waypoints_preserve_factory_rally_and_active_orders() {
         );
         assert_eq!(
             ground_context_order(p, false, true, queue_move),
-            CommandType::AttackMoveTo { destination: p, max_shots: -1 }
+            CommandType::AttackMoveTo {
+                destination: p,
+                max_shots: -1
+            }
         );
     }
 }
@@ -129,7 +161,11 @@ impl CnCGameEngine {
     /// release over the control bar cancels the marquee without applying
     /// the area selection.
     pub(in crate::cnc_game_engine) fn cancel_area_select_from_control_bar(&mut self) {
-        if self.pending_structure_placement.as_ref().is_some_and(|p| p.anchor.is_some()) {
+        if self
+            .pending_structure_placement
+            .as_ref()
+            .is_some_and(|p| p.anchor.is_some())
+        {
             self.clear_structure_placement_anchor();
         }
         self.is_dragging = false;
@@ -218,7 +254,11 @@ impl CnCGameEngine {
                 self.left_click_release_behavior,
                 anchor,
                 self.mouse_position,
-                if self.modern_camera_enabled() { self.drag_threshold() } else { host_mouse_drag_tolerance_px() },
+                if self.modern_camera_enabled() {
+                    self.drag_threshold()
+                } else {
+                    host_mouse_drag_tolerance_px()
+                },
             );
         }
         self.sync_host_selecting_flag();
@@ -301,7 +341,10 @@ impl CnCGameEngine {
         if self.build_grid_mode() != 2 {
             return point;
         }
-        let sites = self.pending_structure_placement.as_ref().map_or([None; 2], |p| p.grid_sites);
+        let sites = self
+            .pending_structure_placement
+            .as_ref()
+            .map_or([None; 2], |p| p.grid_sites);
         let mut snapped = Self::aligned_grid_point(point, sites);
         snapped.y = self.sample_presentation_height_under(snapped);
         snapped
@@ -345,7 +388,11 @@ impl CnCGameEngine {
         }
         let half = Self::BUILD_GRID_STEP * 0.5;
         let c = cells.round();
-        Vec3::new(last.x + (c.x + c.y) * half, point.y, last.z + (c.x - c.y) * half)
+        Vec3::new(
+            last.x + (c.x + c.y) * half,
+            point.y,
+            last.z + (c.x - c.y) * half,
+        )
     }
 
     /// Signed length in cells. Positive selects the first diamond axis,
@@ -378,8 +425,12 @@ impl CnCGameEngine {
         &self,
         anchor: Option<StructurePlacementAnchor>,
     ) -> Vec3 {
-        let origin = placement_ground_point(anchor, self.mouse_world_position, self.modern_camera_enabled(),
-            |screen| self.screen_to_terrain(screen));
+        let origin = placement_ground_point(
+            anchor,
+            self.mouse_world_position,
+            self.modern_camera_enabled(),
+            |screen| self.screen_to_terrain(screen),
+        );
         self.align_build_point(origin)
     }
 
@@ -392,7 +443,12 @@ impl CnCGameEngine {
         else {
             return;
         };
-        if !self.is_dragging || self.pending_structure_placement.as_ref().is_some_and(|p| p.row_drag) {
+        if !self.is_dragging
+            || self
+                .pending_structure_placement
+                .as_ref()
+                .is_some_and(|p| p.row_drag)
+        {
             return;
         }
         let dx = self.mouse_position.0 - anchor.screen.0;
@@ -403,7 +459,11 @@ impl CnCGameEngine {
         self.mirror_structure_placement_end();
         // Measure rotation from the raw press. The offset to the nearest
         // grid intersection must never contribute to the drag direction.
-        let start_world = if self.build_grid_mode() == 2 { anchor.world } else { self.placement_origin(Some(anchor)) };
+        let start_world = if self.build_grid_mode() == 2 {
+            anchor.world
+        } else {
+            self.placement_origin(Some(anchor))
+        };
         let end_world = self.mouse_world_position;
         let wdx = end_world.x - start_world.x;
         let wdz = end_world.z - start_world.z;
@@ -473,22 +533,20 @@ impl CnCGameEngine {
             if waypoint {
                 let selected = self.ui_selected_ids(self.current_player_id);
                 if !selected.is_empty() {
-                    self.host_admit_user_command(
-                        crate::command_system::GameCommand {
-                            command_type: crate::command_system::CommandType::AddWaypoint {
-                                destination: mouse_pos,
-                            },
-                            player_id: self.current_player_id,
-                            command_id: 0,
-                            timestamp: crate::platform::wall_time_now(),
-                            selected_units: selected,
-                            modifier_keys: crate::command_system::ModifierKeys {
-                                ctrl: false,
-                                shift: false,
-                                alt: true,
-                            },
+                    self.host_admit_user_command(crate::command_system::GameCommand {
+                        command_type: crate::command_system::CommandType::AddWaypoint {
+                            destination: mouse_pos,
                         },
-                    );
+                        player_id: self.current_player_id,
+                        command_id: 0,
+                        timestamp: crate::platform::wall_time_now(),
+                        selected_units: selected,
+                        modifier_keys: crate::command_system::ModifierKeys {
+                            ctrl: false,
+                            shift: false,
+                            alt: true,
+                        },
+                    });
                 }
                 self.left_click_release_behavior = LeftMouseReleaseBehavior::Suppress;
                 return;
@@ -1033,7 +1091,11 @@ impl CnCGameEngine {
                 self.release_build_row(&template, start_world);
                 return;
             }
-            let pivot = if self.build_grid_mode() == 2 { anchor.world } else { start_world };
+            let pivot = if self.build_grid_mode() == 2 {
+                anchor.world
+            } else {
+                start_world
+            };
             let dx = end.x - pivot.x;
             let dz = end.z - pivot.z;
             if placement_screen_drag_exceeds_threshold(drag_dx, drag_dy)
@@ -1056,7 +1118,11 @@ impl CnCGameEngine {
         let (region_lo, region_hi) = left_release_with_threshold(
             selection_start_screen.unwrap_or(self.mouse_position),
             self.mouse_position,
-            if self.modern_camera_enabled() { self.drag_threshold() } else { host_mouse_drag_tolerance_px() },
+            if self.modern_camera_enabled() {
+                self.drag_threshold()
+            } else {
+                host_mouse_drag_tolerance_px()
+            },
         );
         if region_lo == region_hi {
             // C++'s SelectionXlat and CommandXlat both pick the same point
@@ -1155,6 +1221,9 @@ impl CnCGameEngine {
                 garrison_candidates.len(),
             )
             .then(|| garrison_candidates[0]);
+            let inv_view_proj = (self.game_logic.session_view.camera.projection_matrix
+                * self.displayed_view_matrix())
+                .inverse();
             let boxed: Vec<ObjectId> = frame
                 .box_select_unit_ids_in_screen_rect(
                     player_team,
@@ -1165,7 +1234,16 @@ impl CnCGameEngine {
                     viewport,
                 )
                 .into_iter()
-                .filter(|&id| !self.host_object_id_blocked_by_opaque_hud(id))
+                .filter(|&id| {
+                    let matches_stack = self.render_pipeline.sprite_stack_overlaps_screen_rect(
+                        id,
+                        inv_view_proj,
+                        region_lo,
+                        region_hi,
+                        viewport,
+                    );
+                    matches_stack.unwrap_or(true) && !self.host_object_id_blocked_by_opaque_hud(id)
+                })
                 .collect();
             (garrison_target, boxed, add_to_group, current)
         };
@@ -1393,11 +1471,7 @@ impl CnCGameEngine {
                     };
                 }
             }
-            self.host_admit_context_click_command(
-                command,
-                origin,
-                physical_context_gesture,
-            );
+            self.host_admit_context_click_command(command, origin, physical_context_gesture);
             return true;
         }
 
@@ -1540,7 +1614,6 @@ impl CnCGameEngine {
         }
     }
 
-
     /// A physical Gather proof is valid only in a visible, non-headless,
     /// offline match. This intentionally does not infer input provenance from
     /// `CommandSourceType::FromUser` or a runtime-host command name.
@@ -1580,12 +1653,21 @@ fn placement_drag_rotates_at_press_and_releases_back_to_hover() {
     let cursor = Vec3::new(380., 4., 240.);
     let shifted = press.world + Vec3::X * 30.;
     for modern in [false, true] {
-        assert_eq!(placement_ground_point(None, cursor, modern, |_| unreachable!()), cursor);
-        assert_eq!(placement_ground_point(Some(press), cursor, modern, |pixel| {
-            assert_eq!(pixel, press.screen);
-            Some(shifted)
-        }), if modern { press.world } else { shifted });
-        assert_eq!(placement_ground_point(Some(press), cursor, modern, |_| None), press.world);
+        assert_eq!(
+            placement_ground_point(None, cursor, modern, |_| unreachable!()),
+            cursor
+        );
+        assert_eq!(
+            placement_ground_point(Some(press), cursor, modern, |pixel| {
+                assert_eq!(pixel, press.screen);
+                Some(shifted)
+            }),
+            if modern { press.world } else { shifted }
+        );
+        assert_eq!(
+            placement_ground_point(Some(press), cursor, modern, |_| None),
+            press.world
+        );
     }
 }
 
@@ -1594,14 +1676,22 @@ fn modern_build_grid_is_stable_across_ground_quadrants_and_drag() {
     let p = Vec3::new(29.8, 7., -31.);
     let snapped = CnCGameEngine::nearest_grid_point(p);
     assert_eq!(snapped, Vec3::new(30., 7., -30.));
-    assert_eq!(snapped, CnCGameEngine::nearest_grid_point(p + Vec3::new(3., 0., 2.)));
-    assert_eq!(CnCGameEngine::nearest_grid_point(p + Vec3::new(10., 0., 10.)), Vec3::new(40., 7., -20.));
+    assert_eq!(
+        snapped,
+        CnCGameEngine::nearest_grid_point(p + Vec3::new(3., 0., 2.))
+    );
+    assert_eq!(
+        CnCGameEngine::nearest_grid_point(p + Vec3::new(10., 0., 10.)),
+        Vec3::new(40., 7., -20.)
+    );
     assert_eq!(CnCGameEngine::nearest_grid_point(snapped), snapped);
-    let press = StructurePlacementAnchor { screen: (50., 90.), world: p };
+    let press = StructurePlacementAnchor {
+        screen: (50., 90.),
+        world: p,
+    };
     let origin = placement_ground_point(Some(press), Vec3::ZERO, true, |_| None);
     assert_eq!(CnCGameEngine::nearest_grid_point(origin), snapped);
 }
-
 
 #[test]
 fn modern_build_grid_chain_tracks_rows_and_repeats_intervals_without_height_drift() {

@@ -104,9 +104,13 @@ impl PartialEq for InstalledDrawPose {
         Arc::ptr_eq(&self.model, &other.model)
             && {
                 #[cfg(feature = "game_client")]
-                { self.supply_child_visibility == other.supply_child_visibility }
+                {
+                    self.supply_child_visibility == other.supply_child_visibility
+                }
                 #[cfg(not(feature = "game_client"))]
-                { true }
+                {
+                    true
+                }
             }
             && self.asset_scale == other.asset_scale
             && self.world == other.world
@@ -226,7 +230,9 @@ impl InstalledDrawPose {
     /// Sample the displayed skeleton at the already admitted animation frame.
     /// Never advance the clip or alter the source model for a shadow pass.
     pub(super) fn infantry_contacts(&mut self, world: Mat4) -> Option<[glam::Vec3; 4]> {
-        let indices = (*self.contact_indices.get_or_insert_with(|| self.model.infantry_contact_indices()))?;
+        let indices = (*self
+            .contact_indices
+            .get_or_insert_with(|| self.model.infantry_contact_indices()))?;
         if !self.hierarchy_valid || self.hierarchy_transforms.is_empty() {
             self.resample_hierarchy().ok()?;
             self.hierarchy_valid = true;
@@ -475,7 +481,8 @@ impl ObjectVisualState {
         sync_ms: u32,
         bone_name: &str,
     ) -> Result<Option<Mat4>, NativeCameraPoseUnavailable> {
-        self.installed_client_bone(sync_ms, bone_name).map(|bone| bone.map(|(_, local)| local))
+        self.installed_client_bone(sync_ms, bone_name)
+            .map(|bone| bone.map(|(_, local)| local))
     }
 
     pub(super) fn installed_client_bone(

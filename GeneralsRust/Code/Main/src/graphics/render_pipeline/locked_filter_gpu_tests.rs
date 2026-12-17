@@ -450,13 +450,18 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
         width: 32,
         height: 32,
         ..Default::default()
-    }).unwrap();
+    })
+    .unwrap();
     let device = engine.lock().device();
     let queue = engine.lock().queue();
     let format = engine.lock().color_format();
     let mut graphics = GraphicsSystem::new(
-        device.clone(), queue.clone(), format, engine.lock().depth_format(),
-    ).unwrap();
+        device.clone(),
+        queue.clone(),
+        format,
+        engine.lock().depth_format(),
+    )
+    .unwrap();
     let mut forward = ForwardPass::initialize(engine.clone(), &graphics).unwrap();
     let mut terrain = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
     let map = game_client::terrain::height_map::HeightMap::new(8, 8, 159.375, 10.);
@@ -467,13 +472,24 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
     rules.extent = [100., 100.];
     terrain.admit_water_rules(rules);
     assert_eq!(terrain.visible_sea_level(Mat4::IDENTITY), Some(-0.2));
-    terrain.init_gpu_resources(device.clone(), queue.clone()).unwrap();
+    terrain
+        .init_gpu_resources(device.clone(), queue.clone())
+        .unwrap();
     let (_, mirror, _) = terrain.sea_mirror_targets(Mat4::IDENTITY).unwrap();
     assert_eq!(mirror.texture().width(), 256);
-    assert!(terrain.sea_mirror_targets(Mat4::from_translation(Vec3::X * 4.)).is_none());
+    assert!(
+        terrain
+            .sea_mirror_targets(Mat4::from_translation(Vec3::X * 4.))
+            .is_none()
+    );
     let boat = item(8, "boat", Vec3::new(0., 0.35, 0.));
-    let key = format!("{}::{}::{}", boat.model_name, boat.mesh_index, boat.material_key);
-    forward.mesh_cache.insert(key, triangle(&boat.model_name, Vec3::X));
+    let key = format!(
+        "{}::{}::{}",
+        boat.model_name, boat.mesh_index, boat.material_key
+    );
+    forward
+        .mesh_cache
+        .insert(key, triangle(&boat.model_name, Vec3::X));
     // First share the normal boat, then route the same geometry exclusively
     // to the mirror (a leak would light up the main pixel). Finally move it
     // completely above the main frame while preserving its reflected center.
@@ -489,7 +505,11 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
         let view = Mat4::from_translation(Vec3::Y * offset);
         let mut boat = item(8, "boat", Vec3::new(0., 0.35 + offset, 0.));
         boat.sea_mirror_only = mirror_only;
-        let items = if present { std::slice::from_ref(&boat) } else { &[] };
+        let items = if present {
+            std::slice::from_ref(&boat)
+        } else {
+            &[]
+        };
         let scene = readback_buffer(&device, "normal camera");
         let reflected = readback_buffer(&device, "reflected camera");
         let mut read = |frame: &mut ww3d_engine::RenderFrame| {
@@ -497,7 +517,11 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
             // The reflected center is y = 2 * -0.2 - 0.35 = -0.75.
             // The pre-flipped target therefore stores the center at row 32.
             let mut src = mirror.texture().as_image_copy();
-            src.origin = wgpu::Origin3d { x: 112, y: 16, z: 0 };
+            src.origin = wgpu::Origin3d {
+                x: 112,
+                y: 16,
+                z: 0,
+            };
             frame.encoder().copy_texture_to_buffer(
                 src,
                 wgpu::TexelCopyBufferInfo {
@@ -508,12 +532,20 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
                         rows_per_image: Some(32),
                     },
                 },
-                wgpu::Extent3d { width: 32, height: 32, depth_or_array_layers: 1 },
+                wgpu::Extent3d {
+                    width: 32,
+                    height: 32,
+                    depth_or_array_layers: 1,
+                },
             );
             Ok(())
         };
-        forward.renderer.enqueue_scoped_native_pass(FramePhase::Terrain, ScopedNativePass::TerrainGround);
-        forward.renderer.enqueue_scoped_native_pass(FramePhase::StaticSort, ScopedNativePass::TerrainWater);
+        forward
+            .renderer
+            .enqueue_scoped_native_pass(FramePhase::Terrain, ScopedNativePass::TerrainGround);
+        forward
+            .renderer
+            .enqueue_scoped_native_pass(FramePhase::StaticSort, ScopedNativePass::TerrainWater);
         if particles {
             use game_client::effects::particle_manager::{
                 ParticlePriorityType, ParticleShaderType, ParticleSystemManager,
@@ -529,9 +561,14 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
             info.priority = ParticlePriorityType::AlwaysRender;
             info.particle_type_name = "default".into();
             info.is_ground_aligned = false;
-            manager.create_particle_system_with_id_and_random(
-                &Arc::new(template), 1, false, &mut |lo, _| lo,
-            ).unwrap();
+            manager
+                .create_particle_system_with_id_and_random(
+                    &Arc::new(template),
+                    1,
+                    false,
+                    &mut |lo, _| lo,
+                )
+                .unwrap();
             let mut particle = Particle::new(&ParticleInfo::default(), 0, 0);
             particle.position = Vec3::new(0., 0.5, 0.35);
             particle.color = [1.; 3];
@@ -540,20 +577,50 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
             particle.lifetime_left = 10;
             manager.admit_particle(1, particle).unwrap();
             let prepared = ForwardPass::prepare_client_particles(
-                &mut manager, view, Mat4::IDENTITY, Vec3::ZERO, 0., -1., Some(-0.2),
-            ).unwrap();
+                &mut manager,
+                view,
+                Mat4::IDENTITY,
+                Vec3::ZERO,
+                0.,
+                -1.,
+                Some(-0.2),
+            )
+            .unwrap();
             assert!(forward.enqueue_client_effect_draw(
-                &view, &Mat4::IDENTITY, Vec3::ZERO, 0., -1., vec![], Some(prepared),
+                &view,
+                &Mat4::IDENTITY,
+                Vec3::ZERO,
+                0.,
+                -1.,
+                vec![],
+                Some(prepared),
             ));
         }
-        forward.render(
-            &mut graphics, items, &view, &Mat4::IDENTITY, -Vec3::Y * offset,
-            None, None, false, None, None, Some(&mut read), None, Some(&terrain),
-            wgpu::Color::BLACK,
-        ).unwrap();
+        forward
+            .render(
+                &mut graphics,
+                items,
+                &view,
+                &Mat4::IDENTITY,
+                -Vec3::Y * offset,
+                None,
+                None,
+                false,
+                None,
+                None,
+                Some(&mut read),
+                None,
+                Some(&terrain),
+                wgpu::Color::BLACK,
+            )
+            .unwrap();
         let mirror_pixels = pixels(&device, &reflected);
         let sample = pixel(&mirror_pixels, 16, 16);
-        assert_eq!(brightness(sample) > 32, present || particles, "mirror pixel {sample:?} particles={particles}");
+        assert_eq!(
+            brightness(sample) > 32,
+            present || particles,
+            "mirror pixel {sample:?} particles={particles}"
+        );
         if present || particles {
             let main = pixels(&device, &scene);
             assert_eq!(brightness(pixel(&main, 16, 10)) > 32, !mirror_only);
@@ -570,7 +637,10 @@ fn building_pick_leaves_space_beside_an_animated_tower_for_the_unit_behind() {
     use super::forward_render::rigid_building_pick;
     let mut tower = item(7, "tower", Vec3::new(4., 0., 0.));
     tower.set_mesh_local_transform(Mat4::from_translation(Vec3::Y));
-    let key = format!("{}::{}::{}", tower.model_name, tower.mesh_index, tower.material_key);
+    let key = format!(
+        "{}::{}::{}",
+        tower.model_name, tower.mesh_index, tower.material_key
+    );
     let cache = HashMap::from([(key, triangle("tower", Vec3::ONE))]);
     let pick = |x, id| {
         rigid_building_pick(
@@ -594,21 +664,30 @@ fn mesh_zoom_keeps_diffuse_lighting_stable_across_camera_distances() {
         width: 32,
         height: 32,
         ..Default::default()
-    }).unwrap();
+    })
+    .unwrap();
     let device = engine.lock().device();
     let queue = engine.lock().queue();
     let format = engine.lock().color_format();
-    let mut graphics = GraphicsSystem::new(
-        device.clone(), queue, format, engine.lock().depth_format(),
-    ).unwrap();
+    let mut graphics =
+        GraphicsSystem::new(device.clone(), queue, format, engine.lock().depth_format()).unwrap();
     let mut forward = ForwardPass::initialize(engine.clone(), &graphics).unwrap();
     let panel = item(7, "paint", Vec3::ZERO);
     let mut mesh = triangle("paint", Vec3::splat(0.65));
     let model = Arc::get_mut(&mut mesh).unwrap();
-    model.normals = (0..3).map(|_| W3dVectorStruct { x: 0., y: 0., z: 1. }).collect();
+    model.normals = (0..3)
+        .map(|_| W3dVectorStruct {
+            x: 0.,
+            y: 0.,
+            z: 1.,
+        })
+        .collect();
     let material = model.material_passes[0].vertex_material.as_mut().unwrap();
     Arc::get_mut(material).unwrap().use_lighting = true;
-    let key = format!("{}::{}::{}", panel.model_name, panel.mesh_index, panel.material_key);
+    let key = format!(
+        "{}::{}::{}",
+        panel.model_name, panel.mesh_index, panel.material_key
+    );
     forward.mesh_cache.insert(key, mesh);
     let lighting = CachedLighting {
         sun_direction: Some([0., 0., -1.]),
@@ -626,13 +705,29 @@ fn mesh_zoom_keeps_diffuse_lighting_stable_across_camera_distances() {
             copy_frame(frame, &scene);
             Ok(())
         };
-        forward.render(
-            &mut graphics, std::slice::from_ref(&panel), &view, &projection, eye,
-            Some(&lighting), None, false, None, None, Some(&mut read), None, None,
-            wgpu::Color::BLACK,
-        ).unwrap();
+        forward
+            .render(
+                &mut graphics,
+                std::slice::from_ref(&panel),
+                &view,
+                &projection,
+                eye,
+                Some(&lighting),
+                None,
+                false,
+                None,
+                None,
+                Some(&mut read),
+                None,
+                None,
+                wgpu::Color::BLACK,
+            )
+            .unwrap();
         samples.push(brightness(pixel(&pixels(&device, &scene), 16, 16)));
     }
     assert!(samples[0] > 16, "lit panel missing: {samples:?}");
-    assert!(samples.iter().all(|v| v.abs_diff(samples[0]) <= 1), "{samples:?}");
+    assert!(
+        samples.iter().all(|v| v.abs_diff(samples[0]) <= 1),
+        "{samples:?}"
+    );
 }

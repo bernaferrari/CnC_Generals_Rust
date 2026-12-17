@@ -85,9 +85,20 @@ impl RenderPipeline {
     /// empty space around towers and rooflines using the last submitted
     /// rigid meshes, without loading assets or reading back GPU data.
     pub(crate) fn building_pick(
-        &self, id: ObjectID, start: Vec3, end: Vec3, fallback: f32,
+        &self,
+        id: ObjectID,
+        start: Vec3,
+        end: Vec3,
+        fallback: f32,
     ) -> Option<f32> {
-        rigid_building_pick(&self.render_items, &self.forward_pass.mesh_cache, id, start, end, fallback)
+        rigid_building_pick(
+            &self.render_items,
+            &self.forward_pass.mesh_cache,
+            id,
+            start,
+            end,
+            fallback,
+        )
     }
 }
 
@@ -99,8 +110,8 @@ pub(super) fn rigid_building_pick(
     end: Vec3,
     fallback: f32,
 ) -> Option<f32> {
-    use ww3d_renderer_3d::{LineSegment, render_object_system::RayCollisionTestClass};
     use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
+    use ww3d_renderer_3d::{LineSegment, render_object_system::RayCollisionTestClass};
 
     let mut tested = false;
     let mut nearest = None::<f32>;
@@ -110,7 +121,9 @@ pub(super) fn rigid_building_pick(
             continue;
         }
         mesh_cache_key(&mut key, item);
-        let Some(model) = cache.get(&key) else { continue };
+        let Some(model) = cache.get(&key) else {
+            continue;
+        };
         if model.triangles.is_empty() || model.get_flag(MeshGeometryClass::SKIN) {
             continue;
         }
@@ -119,7 +132,10 @@ pub(super) fn rigid_building_pick(
             continue;
         }
         let inverse = matrix.inverse();
-        let segment = LineSegment::new(inverse.transform_point3(start), inverse.transform_point3(end));
+        let segment = LineSegment::new(
+            inverse.transform_point3(start),
+            inverse.transform_point3(end),
+        );
         let mut ray = RayCollisionTestClass::new(segment, 1);
         tested = true;
         if model.cast_ray(&mut ray) {
@@ -231,7 +247,10 @@ impl ForwardPass {
             })
     }
 
-    pub(super) fn initialize(engine: ww3d_engine::SharedEngine, graphics_system: &GraphicsSystem) -> Result<Self> {
+    pub(super) fn initialize(
+        engine: ww3d_engine::SharedEngine,
+        graphics_system: &GraphicsSystem,
+    ) -> Result<Self> {
         // Initialize WW3D renderer - this may fail if engine is not initialized
         let clear_color = if std::env::var_os("GENERALS_DEBUG_WW3D_CLEAR_COLOR").is_some() {
             Vec4::new(0.0, 0.55, 0.0, 1.0)
@@ -244,7 +263,6 @@ impl ForwardPass {
         };
         let renderer = WgpuMainRenderer::from_engine(engine.clone(), renderer_config)
             .map_err(|e| anyhow::anyhow!("Failed to initialize WW3D renderer: {e:?}"))?;
-
 
         // Get engine device and queue - these are Arc clones of the global engine resources
         let device = engine.lock().device();
@@ -290,7 +308,8 @@ impl ForwardPass {
             mesh_cache: HashMap::new(),
             mesh_cache_key: String::new(),
             texture_cache: HashMap::new(),
-            shared_retail: crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application(),
+            shared_retail:
+                crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application(),
             pending_texture_stream: VecDeque::new(),
             queued_texture_stream: HashSet::new(),
             fallback_texture: None,
@@ -341,6 +360,28 @@ impl ForwardPass {
 
     pub fn is_sprite_stack_enabled(&self) -> bool {
         self.sprite_stack.is_some()
+    }
+
+    pub(super) fn sprite_stack_pick_hit(
+        &self,
+        id: crate::game_logic::ObjectId,
+        start: glam::Vec3,
+        delta: glam::Vec3,
+    ) -> Option<Option<f32>> {
+        self.sprite_stack.as_ref()?.pick_hit(id, start, delta)
+    }
+
+    pub(super) fn sprite_stack_overlaps_screen_rect(
+        &self,
+        id: crate::game_logic::ObjectId,
+        inv_view_proj: glam::Mat4,
+        lo: glam::Vec2,
+        hi: glam::Vec2,
+        viewport: glam::Vec2,
+    ) -> Option<bool> {
+        self.sprite_stack
+            .as_ref()?
+            .overlaps_screen_rect(id, inv_view_proj, lo, hi, viewport)
     }
 
     /// Upload the packed line vertices and retain their draw count.
@@ -934,7 +975,10 @@ impl ForwardPass {
             let (viewport_min, viewport_max) = self.tactical_viewport.normalized_bounds();
             self.camera.set_viewport(viewport_min, viewport_max);
             renderer.set_camera(self.camera.clone());
-            renderer.set_light_environment(Self::build_light_environment(lighting, &self.renderer.renderer_3d));
+            renderer.set_light_environment(Self::build_light_environment(
+                lighting,
+                &self.renderer.renderer_3d,
+            ));
             renderer.set_projected_shroud(projected_shroud_binding);
             Self::log_visibility_probe(
                 render_items,
@@ -1075,15 +1119,13 @@ impl ForwardPass {
                     ambient_color,
                 ) {
                     let viewport = self.tactical_viewport;
-                    self.renderer.enqueue_frame_work(
-                        FramePhase::OccludedStencil,
-                        move |frame| {
+                    self.renderer
+                        .enqueue_frame_work(FramePhase::OccludedStencil, move |frame| {
                             let size = frame.size();
                             let rect = viewport.attachment_rect(size);
                             prepared.record(frame.scene_pass(), rect, size);
                             Ok(())
-                        },
-                    );
+                        });
                 }
             }
         }
@@ -1198,7 +1240,9 @@ impl ForwardPass {
                     frame,
                     rect,
                     terrain_clear_color,
-                    prepared_waypoints.as_ref().map(|_| &mut draw_waypoints as &mut _),
+                    prepared_waypoints
+                        .as_ref()
+                        .map(|_| &mut draw_waypoints as &mut _),
                 )
             };
             self.renderer
@@ -1336,11 +1380,8 @@ impl ForwardPass {
             } else {
                 -authored_direction
             };
-            let light = LightClass::directional(
-                direction,
-                Vec3::from_array(authored.diffuse) + tint,
-                1.0,
-            );
+            let light =
+                LightClass::directional(direction, Vec3::from_array(authored.diffuse) + tint, 1.0);
             env.add_light(&self.renderer.renderer_3d, light);
         }
         // W3DScene adds the signed tint after the global lights and before dynamic lighting.
@@ -1556,7 +1597,9 @@ impl ForwardPass {
         // A rigid HLOD child already carries its animated pivot in mesh_local_transform.
         let palette = if requires_exact_palette || mesh_model.get_flag(MeshGeometryClass::SKIN) {
             Self::sample_bone_palette_for_item_with_model_resolver(item, |model_key| {
-                graphics_system.get_model(model_key).map(|model| model.as_ref())
+                graphics_system
+                    .get_model(model_key)
+                    .map(|model| model.as_ref())
             })
         } else {
             None
@@ -1953,7 +1996,9 @@ mod tests {
             dynamic_lights: scene.lights().to_vec(),
             ..Default::default()
         };
-        let light = ForwardPass::dynamic_scene_lights(Some(&lighting)).next().unwrap();
+        let light = ForwardPass::dynamic_scene_lights(Some(&lighting))
+            .next()
+            .unwrap();
         assert_eq!(light.position, Vec3::new(1., 3., 2.));
         assert_eq!(light.color * light.intensity, Vec3::new(0.5, 0.25, 0.125));
         assert_eq!(light.far_atten_start, 10.);
@@ -1974,10 +2019,16 @@ mod tests {
             fogged_light_fraction: Some(0.25),
         };
 
-        let ordinary = ForwardPass::build_light_environment(Some(&lighting), &ww3d_renderer_3d::Renderer3dRuntime::new())
-            .expect("frozen lighting metadata builds an ordinary environment");
-        let fogged = ForwardPass::build_always_fogged_light_environment(Some(&lighting), &ww3d_renderer_3d::Renderer3dRuntime::new())
-            .expect("the same frozen metadata builds the dedicated ghost environment");
+        let ordinary = ForwardPass::build_light_environment(
+            Some(&lighting),
+            &ww3d_renderer_3d::Renderer3dRuntime::new(),
+        )
+        .expect("frozen lighting metadata builds an ordinary environment");
+        let fogged = ForwardPass::build_always_fogged_light_environment(
+            Some(&lighting),
+            &ww3d_renderer_3d::Renderer3dRuntime::new(),
+        )
+        .expect("the same frozen metadata builds the dedicated ghost environment");
 
         assert_eq!(fogged.ambient, ordinary.ambient * 0.25);
         let ordinary_color = ordinary.lights[0].color;

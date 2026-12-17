@@ -365,12 +365,8 @@ impl CnCGameEngine {
         }
         let width = f32::from(window.viewport_size().width);
         let height = self.control_bar.native_panel_height(width);
-        [
-            0.,
-            f32::from(window.viewport_size().height) - height,
-            (width * 0.23).round(),
-            height,
-        ]
+        let [x, y, w, h] = super::native_dock::Dock::new(width, height).radar();
+        [x, f32::from(window.viewport_size().height) - height + y, w, h]
     }
 }
 

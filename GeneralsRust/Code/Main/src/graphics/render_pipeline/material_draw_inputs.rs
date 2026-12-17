@@ -14,7 +14,10 @@ struct CompletedMaterialDraw {
 
 pub(super) struct FrozenMaterialDrawFrame {
     frame: Weak<PresentationFrame>,
-    values: game_engine::common::fast_hash::FxHashMap<PresentationDirectDrawableBindingKey, CompletedMaterialDraw>,
+    values: game_engine::common::fast_hash::FxHashMap<
+        PresentationDirectDrawableBindingKey,
+        CompletedMaterialDraw,
+    >,
 }
 
 impl FrozenMaterialDrawFrame {

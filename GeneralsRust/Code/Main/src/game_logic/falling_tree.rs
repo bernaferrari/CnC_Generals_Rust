@@ -38,29 +38,37 @@ pub(super) struct Sweep {
     direction: Vec3,
     angle: f32,
     step: f32,
+    end: f32,
 }
+
+const LANDED: u32 = 1 << 31;
+const BRACED: u32 = 1 << 30;
 
 impl Sweep {
     pub(super) fn from_object(
-        tree: &mut Object,
+        tree: &Object,
         surface: Option<&super::ground_surface::GroundSurface>,
         frame: u32,
     ) -> Option<Self> {
-        // The existing saved options word travels with this fall. Rebounds
-        // after the first landing must not crush the same body again.
-        const LANDED: u32 = 1 << 31;
-        let td = tree.topple_data.as_mut()?;
-        if td.state != HostToppleState::Falling
+        let td = tree.topple_data.as_ref()?;
+        let resting = td.options & BRACED != 0;
+        if resting {
+            // Stagger sleeping supports. A demolished house releases its trees.
+            if (frame ^ tree.id.0) & 7 != 0 {
+                return None;
+            }
+        } else if td.state != HostToppleState::Falling
             || td.options & LANDED != 0
             || td.angular_velocity <= 0.
         {
             return None;
         }
         let angle = td.angular_accumulation;
-        let step = td.angular_velocity;
-        if angle + step >= TOPPLE_ANGULAR_LIMIT - 1e-6 {
-            td.options |= LANDED;
-        }
+        let step = if resting {
+            td.angular_acceleration.max(0.002)
+        } else {
+            td.angular_velocity
+        };
         let direction = Vec3::new(td.dir_x, 0., td.dir_y);
         Some(Self {
             source: Some(tree.id),
@@ -69,7 +77,58 @@ impl Sweep {
             direction,
             angle,
             step,
+            end: angle + step,
         })
+    }
+
+    /// Restrict both damage and pose to the reachable part of this tick.
+    /// Keep incoming angular speed for impact energy even on a short final arc.
+    fn advance(mut self, world: &GameLogic, falls: &mut Vec<Self>) -> Option<f32> {
+        let end = (self.angle + self.step).min(TOPPLE_ANGULAR_LIMIT);
+        let stop = world.trunk_support(
+            self.root,
+            self.direction,
+            self.body.height,
+            self.trunk_radius(),
+            end,
+        );
+        self.end = stop.unwrap_or(end);
+        if self.end > self.angle + 1e-6 {
+            falls.push(self);
+        }
+        stop
+    }
+
+    fn trunk_radius(&self) -> f32 {
+        (self.body.radius * 0.25).clamp(0.08, 1.)
+    }
+
+    pub(super) fn advance_object(self, world: &mut GameLogic, falls: &mut Vec<Self>) {
+        let Some(id) = self.source else { return };
+        let end = self.angle + self.step;
+        let speed = self.step;
+        let stop = self.advance(world, falls);
+        let Some(td) = world
+            .objects
+            .get_mut(&id)
+            .and_then(|o| o.topple_data.as_mut())
+        else {
+            return;
+        };
+        if let Some(angle) = stop {
+            td.angular_accumulation = angle;
+            td.lean_radians = angle;
+            td.angular_velocity = 0.;
+            td.options |= BRACED;
+            td.state = HostToppleState::Down;
+        } else {
+            td.options &= !BRACED;
+            td.state = HostToppleState::Falling;
+            td.angular_velocity = speed;
+            if end >= TOPPLE_ANGULAR_LIMIT - 1e-6 {
+                td.options |= LANDED;
+            }
+        }
     }
 
     /// Intersect the falling line with a vertical body. First contact requires
@@ -81,7 +140,7 @@ impl Sweep {
         if along <= 0. || along > length || length <= 0. {
             return None;
         }
-        let width = target.contact_radius() + (self.body.radius * 0.25).min(1.);
+        let width = target.contact_radius() + self.trunk_radius();
         let lateral = delta.cross(self.direction).y.abs();
         if lateral >= width {
             return None;
@@ -95,7 +154,7 @@ impl Sweep {
             return None;
         }
         let entry = along.atan2(height).min(TOPPLE_ANGULAR_LIMIT);
-        if entry <= self.angle || entry > self.angle + self.step + 1e-6 {
+        if entry <= self.angle || entry > self.end + 1e-6 {
             return None;
         }
         let arm = along.hypot(height);
@@ -147,20 +206,22 @@ impl GameLogic {
             terrain
                 .tree_buffer_mut()
                 .step_falling_trees(self.frame, |tree| {
-                    falls.push(Sweep {
+                    Sweep {
                         source: None,
                         root: swap(tree.location),
                         body: terrain_profile(tree.bounds.radius),
                         direction: swap(tree.topple_direction).with_y(0.).normalize_or_zero(),
                         angle: tree.angular_accumulation,
                         step: tree.angular_velocity,
-                    });
+                        end: tree.angular_accumulation + tree.angular_velocity,
+                    }
+                    .advance(self, &mut falls)
                 });
         }
         let mut ids = Vec::new();
         for fall in falls {
-            let tip = fall.root + fall.direction * fall.body.height;
-            let pad = Vec3::splat(7.);
+            let tip = fall.root + fall.direction * (fall.body.height * fall.end.sin());
+            let pad = Vec3::splat(self.partition_manager.sweep_cell_margin().max(7.));
             ids.clear();
             self.partition_manager.visit_sweep_candidates(
                 fall.root.min(tip) - pad,
@@ -216,7 +277,7 @@ impl GameLogic {
             {
                 terrain.tree_buffer_mut().apply_radial_load(
                     swap(fall.root),
-                    fall.body.height + 1.,
+                    fall.body.height * fall.end.sin() + 1.,
                     |location, crown| {
                         fall.impact(self, swap(location), &terrain_profile(crown), None)
                     },
@@ -273,7 +334,7 @@ mod tests {
         let mut w = world(MotionRules::Enhanced);
         let first = spawn(&mut w, "Tree", Vec3::ZERO);
         let tank = spawn(&mut w, "Tank", Vec3::X * 4.);
-        spawn(&mut w, "Shelter", Vec3::X * 6.);
+        let house = spawn(&mut w, "Shelter", Vec3::X * 6.);
         let hidden = spawn(&mut w, "Rifleman", Vec3::X * 9.);
         w.update_owned_partition_with_effects(&mut Default::default())
             .unwrap();
@@ -287,6 +348,18 @@ mod tests {
             hits += usize::from(health(&w, tank) < before);
         }
         assert_eq!(health(&w, hidden), 100.);
+        assert_eq!(hits, 0, "trunk caught above the tank");
+        let lean = w.objects[&first].presentation_topple_lean_radians();
+        assert!((0.35..0.65).contains(&lean), "lean = {lean}");
+        w.objects.get_mut(&house).unwrap().status.destroyed = true;
+        for _ in 0..90 {
+            let before = health(&w, tank);
+            w.frame += 1;
+            w.update_ai(&[first], 1. / 30.).unwrap();
+            hits += usize::from(health(&w, tank) < before);
+        }
+        assert!(w.objects[&first].presentation_topple_lean_radians() > 1.4);
+        assert!(health(&w, hidden) < 100.);
         assert_eq!(hits, 1);
     }
 
@@ -296,8 +369,13 @@ mod tests {
         use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DToppleState};
         let mut w = world(MotionRules::Enhanced);
         let target = spawn(&mut w, "Rifleman", Vec3::Z * 7.);
+        let house = spawn(&mut w, "Shelter", Vec3::Z * 10.);
         w.update_owned_partition_with_effects(&mut Default::default())
             .unwrap();
+        let expected = w
+            .trunk_support(CENTER, Vec3::Z, 10., 0.375, TOPPLE_ANGULAR_LIMIT)
+            .unwrap_or_else(|| panic!("unreachable shelter {:?}", w.air_obstacle(house)));
+        assert!((expected - (3.625_f32 / 10.).asin()).abs() < 1e-5);
         let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
         let trees = visual.tree_buffer_mut();
         trees.set_bounds(TreeRegion2D::new(glam::Vec2::ZERO, glam::Vec2::splat(500.)));
@@ -323,7 +401,20 @@ mod tests {
                 .unwrap();
         }
         assert!(trees.apply_toppling_force(1, Vec3::Y, 0.8, 0));
-        for _ in 0..45 {
+        for tick in 0..100 {
+            if tick == 30 {
+                let pine = &visual.tree_buffer_mut().trees()[0];
+                assert!(
+                    (pine.angular_accumulation - expected).abs() < 1e-5,
+                    "sweep expected {expected}, got {} at {:?}",
+                    pine.angular_accumulation,
+                    pine.location
+                );
+                assert_eq!(pine.angular_velocity, 0.);
+                assert!((pine.matrix.z_axis.y - pine.angular_accumulation.sin()).abs() < 1e-5);
+                assert_eq!(health(&w, target), 100.);
+                w.objects.get_mut(&house).unwrap().status.destroyed = true;
+            }
             w.frame += 1;
             w.update_ai_with_effects(
                 &[],

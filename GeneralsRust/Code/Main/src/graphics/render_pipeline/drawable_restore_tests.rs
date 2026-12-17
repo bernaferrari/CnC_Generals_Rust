@@ -1,5 +1,5 @@
-use crate::assets::models::test_animation::{motion, raw_animation, visibility};
 use super::*;
+use crate::assets::models::test_animation::{motion, raw_animation, visibility};
 use crate::assets::{
     AuthoredDrawAnimation, AuthoredDrawAnimationMode as Mode, W3DModel, W3dAnimation, W3dHierarchy,
     W3dPivot,
@@ -44,7 +44,9 @@ fn fixture() -> (
         has_unrendered_aggregates: false,
         has_invalid_trailing_records: false,
     });
-    model.animations.push(raw_animation("MOVE", "TREE", 4, 30, Vec::new(), Vec::new()));
+    model
+        .animations
+        .push(raw_animation("MOVE", "TREE", 4, 30, Vec::new(), Vec::new()));
     let selected = crate::assets::AuthoredDrawModel {
         model_key: "RESTORE_MODEL".into(),
         animation_mode: Mode::LoopBackwards,
@@ -155,15 +157,19 @@ fn malformed_or_foreign_restore_is_transactional_and_retained_motion_remains_sup
     let mut foreign = saved.clone();
     foreign.model_key = "OTHER_MODEL".into();
     assert!(
-        restore_client_drawable_state(None, &mut owner, &identity, &model, &selected, &foreign, 5000)
-            .is_none()
+        restore_client_drawable_state(
+            None, &mut owner, &identity, &model, &selected, &foreign, 5000
+        )
+        .is_none()
     );
     assert_eq!(owner, before);
     let mut malformed = saved.clone();
     malformed.recoil_slots[0].push(ClientDrawableRecoilSnapshot::default());
     assert!(
-        restore_client_drawable_state(None, &mut owner, &identity, &model, &selected, &malformed, 5000)
-            .is_none()
+        restore_client_drawable_state(
+            None, &mut owner, &identity, &model, &selected, &malformed, 5000
+        )
+        .is_none()
     );
     assert_eq!(owner, before);
     selected.animations.clear();

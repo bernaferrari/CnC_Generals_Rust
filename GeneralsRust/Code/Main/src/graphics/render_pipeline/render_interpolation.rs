@@ -198,11 +198,7 @@ fn roots_blendable(prev: &Mat4, curr: &Mat4) -> bool {
         && curr.is_finite()
         && prev.determinant().abs() > MIN_ROOT_DETERMINANT
         && curr.determinant().abs() > MIN_ROOT_DETERMINANT
-        && prev
-            .w_axis
-            .truncate()
-            .distance(curr.w_axis.truncate())
-            <= TELEPORT_DISTANCE
+        && prev.w_axis.truncate().distance(curr.w_axis.truncate()) <= TELEPORT_DISTANCE
 }
 
 impl super::RenderPipeline {
@@ -250,9 +246,9 @@ impl super::RenderPipeline {
 
 #[cfg(test)]
 mod tests {
+    use super::super::RenderPass;
     use super::*;
     use crate::assets::W3DMaterial;
-    use super::super::RenderPass;
     use glam::Vec3;
 
     fn object_item(id: u32, matrix: Mat4) -> RenderItem {
@@ -277,10 +273,14 @@ mod tests {
             ..Default::default()
         };
         for (id, root) in prev {
-            interp.prev_roots.insert(InterpKey::Object(ObjectId(*id)), *root);
+            interp
+                .prev_roots
+                .insert(InterpKey::Object(ObjectId(*id)), *root);
         }
         for (id, root) in curr {
-            interp.curr_roots.insert(InterpKey::Object(ObjectId(*id)), *root);
+            interp
+                .curr_roots
+                .insert(InterpKey::Object(ObjectId(*id)), *root);
         }
         interp.curr_frame = Some(2);
         interp.rebuild_moving();
@@ -316,18 +316,25 @@ mod tests {
 
         // Root mesh plus a child mesh with a +2 Z local offset.
         let local_offset = Mat4::from_translation(Vec3::new(0.0, 0.0, 2.0));
-        let mut items = vec![
-            object_item(1, curr),
-            object_item(1, curr * local_offset),
-        ];
+        let mut items = vec![object_item(1, curr), object_item(1, curr * local_offset)];
         interp.apply_to_items(&mut items);
 
-        assert!(items[0].world_position.abs_diff_eq(Vec3::new(5.0, 0.0, 0.0), 1e-4));
+        assert!(
+            items[0]
+                .world_position
+                .abs_diff_eq(Vec3::new(5.0, 0.0, 0.0), 1e-4)
+        );
         // Child keeps its local offset relative to the blended root.
-        assert!(items[1].world_position.abs_diff_eq(Vec3::new(5.0, 0.0, 2.0), 1e-4));
-        assert!(items[1]
-            .world_matrix
-            .abs_diff_eq(Mat4::from_translation(Vec3::new(5.0, 0.0, 2.0)), 1e-4));
+        assert!(
+            items[1]
+                .world_position
+                .abs_diff_eq(Vec3::new(5.0, 0.0, 2.0), 1e-4)
+        );
+        assert!(
+            items[1]
+                .world_matrix
+                .abs_diff_eq(Mat4::from_translation(Vec3::new(5.0, 0.0, 2.0)), 1e-4)
+        );
     }
 
     #[test]
@@ -402,7 +409,10 @@ mod tests {
             6,
             &[(1, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)))],
         );
-        let mut items = vec![object_item(1, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)))];
+        let mut items = vec![object_item(
+            1,
+            Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)),
+        )];
         interp.apply_to_items(&mut items);
         assert_eq!(items[0].world_position, Vec3::new(10.0, 0.0, 0.0));
 
@@ -412,9 +422,16 @@ mod tests {
             7,
             &[(1, Mat4::from_translation(Vec3::new(20.0, 0.0, 0.0)))],
         );
-        let mut items = vec![object_item(1, Mat4::from_translation(Vec3::new(20.0, 0.0, 0.0)))];
+        let mut items = vec![object_item(
+            1,
+            Mat4::from_translation(Vec3::new(20.0, 0.0, 0.0)),
+        )];
         interp.apply_to_items(&mut items);
-        assert!(items[0].world_position.abs_diff_eq(Vec3::new(15.0, 0.0, 0.0), 1e-4));
+        assert!(
+            items[0]
+                .world_position
+                .abs_diff_eq(Vec3::new(15.0, 0.0, 0.0), 1e-4)
+        );
 
         // Decrease 7 -> 5 (load/replay seek): prev cleared, no blend.
         prepare_frame(&mut interp, 5, &[(1, Mat4::IDENTITY)]);
@@ -468,9 +485,16 @@ mod tests {
             Some(&Mat4::IDENTITY)
         );
 
-        let mut items = vec![object_item(1, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)))];
+        let mut items = vec![object_item(
+            1,
+            Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)),
+        )];
         interp.apply_to_items(&mut items);
-        assert!(items[0].world_position.abs_diff_eq(Vec3::new(5.0, 0.0, 0.0), 1e-4));
+        assert!(
+            items[0]
+                .world_position
+                .abs_diff_eq(Vec3::new(5.0, 0.0, 0.0), 1e-4)
+        );
     }
 
     #[test]
@@ -493,9 +517,11 @@ mod tests {
         // 4 spawn (no prev) -> excluded.
         assert_eq!(interp.moving.len(), 1);
         assert_eq!(interp.moving[0].key, InterpKey::Object(ObjectId(1)));
-        assert!(interp
-            .corrections
-            .contains_key(&InterpKey::Object(ObjectId(1))));
+        assert!(
+            interp
+                .corrections
+                .contains_key(&InterpKey::Object(ObjectId(1)))
+        );
         assert_eq!(interp.corrections.len(), 1);
         interp.alpha = None;
         interp.refresh_corrections();
@@ -529,9 +555,9 @@ mod tests {
         // so collect's `gameplay_to_render_transform(root)` equals the root.
         #[cfg(feature = "game_client")]
         assert_eq!(
-            super::super::gameplay_to_render_transform(Mat4::from_translation(
-                Vec3::new(1.0, 2.0, 3.0)
-            )),
+            super::super::gameplay_to_render_transform(Mat4::from_translation(Vec3::new(
+                1.0, 2.0, 3.0
+            ))),
             Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0))
         );
 
@@ -575,10 +601,19 @@ mod tests {
             interp.prev_roots.get(&InterpKey::Object(id)),
             Some(&expected_root)
         );
-        assert!(interp.moving.iter().any(|root| root.key == InterpKey::Object(id)));
+        assert!(
+            interp
+                .moving
+                .iter()
+                .any(|root| root.key == InterpKey::Object(id))
+        );
         let c = interp.object_correction(id).unwrap();
         let moved = c.transform_point3(Vec3::new(14.0, 0.0, 8.0));
-        assert!((moved.x - 9.0).abs() < 0.1, "alpha 0.5 blends 4->14 to ~9, got {}", moved.x);
+        assert!(
+            (moved.x - 9.0).abs() < 0.1,
+            "alpha 0.5 blends 4->14 to ~9, got {}",
+            moved.x
+        );
 
         // Same frame re-prepared: snapshots stable, correction recomputed.
         let prev_roots = interp.prev_roots.clone();
@@ -589,7 +624,11 @@ mod tests {
             .object_correction(id)
             .unwrap()
             .transform_point3(Vec3::new(14.0, 0.0, 8.0));
-        assert!((moved.x - 6.5).abs() < 0.1, "alpha 0.25 blends 4->14 to ~6.5, got {}", moved.x);
+        assert!(
+            (moved.x - 6.5).abs() < 0.1,
+            "alpha 0.25 blends 4->14 to ~6.5, got {}",
+            moved.x
+        );
     }
 
     #[test]
@@ -616,6 +655,10 @@ mod tests {
             RenderPass::ForwardOpaque,
         )];
         interp.apply_to_items(&mut items);
-        assert!(items[0].world_position.abs_diff_eq(Vec3::new(0.0, 5.0, 0.0), 1e-4));
+        assert!(
+            items[0]
+                .world_position
+                .abs_diff_eq(Vec3::new(0.0, 5.0, 0.0), 1e-4)
+        );
     }
 }

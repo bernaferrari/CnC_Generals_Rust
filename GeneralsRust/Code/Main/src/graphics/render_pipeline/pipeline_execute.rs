@@ -198,10 +198,12 @@ impl RenderPipeline {
         }
         graphics_system.begin_frame();
 
-        let laser = self.presentation_frame.as_ref().map_or_else(
-            LaserSegmentUpload::empty,
-            |frame| LaserSegmentUpload::pack_from_presentation(frame),
-        );
+        let laser = self
+            .presentation_frame
+            .as_ref()
+            .map_or_else(LaserSegmentUpload::empty, |frame| {
+                LaserSegmentUpload::pack_from_presentation(frame)
+            });
         if self.forward_pass.upload_laser_segments(&laser) {
             let _ = self
                 .forward_pass
@@ -386,10 +388,9 @@ impl RenderPipeline {
             sort_elapsed = sort_started.elapsed();
             // Removed excessive logging
 
-            static LOGGED_STARTUP_RENDER_ITEM_SUMMARY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-            if !self.render_items.is_empty()
-                && LOGGED_STARTUP_RENDER_ITEM_SUMMARY.set(()).is_ok()
-            {
+            static LOGGED_STARTUP_RENDER_ITEM_SUMMARY: std::sync::OnceLock<()> =
+                std::sync::OnceLock::new();
+            if !self.render_items.is_empty() && LOGGED_STARTUP_RENDER_ITEM_SUMMARY.set(()).is_ok() {
                 let sample_items: Vec<String> = self
                     .render_items
                     .iter()
@@ -559,9 +560,11 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")]
         let filter_resources = &mut self.view_filter_resources;
         #[cfg(feature = "game_client")]
-        let mut native_poses = self
-            .native_draw_world
-            .borrow_installed_poses(&mut self.failed_model_resolutions, self.animation_sync_ms, self.forward_pass.application_assets.clone());
+        let mut native_poses = self.native_draw_world.borrow_installed_poses(
+            &mut self.failed_model_resolutions,
+            self.animation_sync_ms,
+            self.forward_pass.application_assets.clone(),
+        );
         #[cfg(feature = "game_client")]
         let mut finish_filters = |gpu_frame: &mut ww3d_engine::RenderFrame,
                                   graphics: &mut GraphicsSystem| {

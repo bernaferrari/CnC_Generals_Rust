@@ -210,7 +210,12 @@ impl SpriteStackInstance {
             model_col1: cols[1],
             model_col2: cols[2],
             model_col3: cols[3],
-            bounds_min_slices: [bounds_min[0], bounds_min[1], bounds_min[2], slice_count as f32],
+            bounds_min_slices: [
+                bounds_min[0],
+                bounds_min[1],
+                bounds_min[2],
+                slice_count as f32,
+            ],
             bounds_max_fow: [bounds_max[0], bounds_max[1], bounds_max[2], fow_alpha],
             house_color: hc,
             tint_opacity: [tint_rgb[0], tint_rgb[1], tint_rgb[2], opacity],
@@ -257,6 +262,11 @@ pub struct GpuSpriteStrip {
     pub slice_count: u32,
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
+    /// CPU alpha plane kept in lockstep with the uploaded pixels for cursor and
+    /// drag picking. One byte per texel avoids retaining unused color channels.
+    pub alpha: Arc<Vec<u8>>,
+    pub slice_width: u32,
+    pub slice_height: u32,
 }
 
 /// One batched GPU draw call (all live instances sharing the same model strip).
@@ -339,86 +349,88 @@ fn create_sprite_pipeline(
 ) -> Arc<wgpu::RenderPipeline> {
     let stride = std::mem::size_of::<SpriteStackInstance>() as u64;
     let blend = (!depth_write).then_some(wgpu::BlendState::ALPHA_BLENDING);
-    Arc::new(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: stride,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &[
-                    wgpu::VertexAttribute {
-                        offset: 0,
-                        shader_location: 0,
-                        format: wgpu::VertexFormat::Float32x4,
-                    },
-                    wgpu::VertexAttribute {
-                        offset: 16,
-                        shader_location: 1,
-                        format: wgpu::VertexFormat::Float32x4,
-                    },
-                    wgpu::VertexAttribute {
-                        offset: 32,
-                        shader_location: 2,
-                        format: wgpu::VertexFormat::Float32x4,
-                    },
-                    wgpu::VertexAttribute {
-                        offset: 48,
-                        shader_location: 3,
-                        format: wgpu::VertexFormat::Float32x4,
-                    },
-                    wgpu::VertexAttribute {
-                        offset: 64,
-                        shader_location: 4,
-                        format: wgpu::VertexFormat::Float32x4,
-                    },
-                    wgpu::VertexAttribute {
-                        offset: 80,
-                        shader_location: 5,
-                        format: wgpu::VertexFormat::Float32x4,
-                    },
-                    wgpu::VertexAttribute {
-                        offset: 96,
-                        shader_location: 6,
-                        format: wgpu::VertexFormat::Float32x4,
-                    },
-                    wgpu::VertexAttribute {
-                        offset: 112,
-                        shader_location: 7,
-                        format: wgpu::VertexFormat::Float32x4,
-                    },
-                ],
-            })],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: color_format,
-                blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+    Arc::new(
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: stride,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &[
+                        wgpu::VertexAttribute {
+                            offset: 0,
+                            shader_location: 0,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 16,
+                            shader_location: 1,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 32,
+                            shader_location: 2,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 48,
+                            shader_location: 3,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 64,
+                            shader_location: 4,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 80,
+                            shader_location: 5,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 96,
+                            shader_location: 6,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 112,
+                            shader_location: 7,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                    ],
+                })],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: Some(depth_write),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
         }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: depth_format,
-            depth_write_enabled: Some(depth_write),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    }))
+    )
 }
 
 /// Owned GPU state for the sprite-stack renderer (zero globals).
@@ -580,7 +592,12 @@ impl SpriteStackGpu {
         let expected_len = (width as usize)
             .checked_mul(height as usize)?
             .checked_mul(4)?;
-        if width == 0 || height == 0 || width > max_dim || height > max_dim || strip.rgba.len() != expected_len {
+        if width == 0
+            || height == 0
+            || width > max_dim
+            || height > max_dim
+            || strip.rgba.len() != expected_len
+        {
             log::warn!(
                 "SpriteStackGpu: refusing invalid strip '{}' ({}x{}, bytes={}, limit={})",
                 key,
@@ -651,6 +668,9 @@ impl SpriteStackGpu {
             slice_count: strip.meta.slice_count,
             bounds_min: strip.meta.bounds_min,
             bounds_max: strip.meta.bounds_max,
+            alpha: Arc::new(strip.rgba.chunks_exact(4).map(|pixel| pixel[3]).collect()),
+            slice_width: strip.meta.slice_width,
+            slice_height: strip.meta.slice_height,
         };
         Some(self.strips.entry(key).or_insert(gpu_strip))
     }

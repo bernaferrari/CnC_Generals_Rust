@@ -302,14 +302,14 @@ fn socket([x, y, w, h]: [f32; 4]) -> gpui::Div {
         .top(px(y))
         .w(px(w))
         .h(px(h))
-        .rounded(px(4.))
+        .rounded(px(3.))
         .border_1()
-        .border_color(rgba(0x536976ff))
+        .border_color(rgba(0x2c363cff))
         .overflow_hidden()
         .bg(linear_gradient(
             180.,
-            linear_color_stop(rgba(0x02080eff), 0.),
-            linear_color_stop(rgba(0x142632ff), 1.),
+            linear_color_stop(rgba(0x020507ff), 0.),
+            linear_color_stop(rgba(0x0d171cff), 1.),
         ))
         .child(
             div()
@@ -466,16 +466,17 @@ impl GeneralsGpuiHostView {
             // The outgoing construction portrait still occupies the full bay.
             s.portrait_w = s.width;
         }
-        let panel_w = side.map_or(width * 0.52, |s| s.width);
-        let panel_h = side.map_or_else(
-            || engine.control_bar.native_panel_height(width),
-            |s| s.visible_grid_h(),
-        );
+        // The bottom dock seats the grid in the centre well of its housing.
+        let dock =
+            super::native_dock::Dock::new(width, engine.control_bar.native_panel_height(width));
+        let well = dock.grid();
+        let panel_w = side.map_or(well[2], |s| s.width);
+        let panel_h = side.map_or(well[3], |s| s.visible_grid_h());
         let mut grid = div()
             .id("native-command-grid")
             .absolute()
-            .left(px(side.map_or(width * 0.24, |s| s.x)))
-            .bottom(px(side.map_or(0., |s| height - s.deck_end())))
+            .left(px(side.map_or(well[0], |s| s.x)))
+            .bottom(px(side.map_or(dock.margin(), |s| height - s.deck_end())))
             .w(px(panel_w))
             .h(px(panel_h))
             .occlude();
@@ -507,6 +508,12 @@ impl GeneralsGpuiHostView {
                     grid = grid.child(socket(side.command(slot)));
                 }
             }
+        } else if side.is_none() {
+            for (slot, filled) in occupied.into_iter().enumerate().take(14) {
+                if !filled {
+                    grid = grid.child(socket(grid_rect(panel_w, panel_h, slot)));
+                }
+            }
         } else if let Some(side) = side
             && commands.len() == shortcuts
             && side.shows_quick_selection()
@@ -516,7 +523,11 @@ impl GeneralsGpuiHostView {
                 grid.child(side.quick_selection(frame, engine.host_direct_visual_world_epoch, cx));
         }
         // Keep the first power anchored to the bottom socket as more unlock.
-        let tray_bottom = if side.is_some() { 1. } else { panel_h + 42. };
+        let tray_bottom = if side.is_some() {
+            1.
+        } else {
+            dock.panel_h + 42.
+        };
         let available = (height - tray_bottom - 36.) / shortcuts.max(1) as f32;
         let (shortcut_w, shortcut_h) = if let Some(side) = side {
             let [_, _, w, h] = side.command(0);
@@ -657,16 +668,17 @@ impl GeneralsGpuiHostView {
                 })
                 .group(COMMAND_FACE)
                 .occlude()
-                .rounded(px(4.))
+                .rounded(px(3.))
                 .overflow_hidden()
-                .bg(rgba(0x081521ff))
+                .bg(rgba(0x060b0eff))
+                .shadow_md()
                 .border_1()
                 .border_color(rgba(if active {
                     0xffb740ff
                 } else if command.enabled {
-                    0x7796a7ff
+                    0x93a4adff
                 } else {
-                    0x30475eff
+                    0x323c43ff
                 }))
                 .flex()
                 .items_center()

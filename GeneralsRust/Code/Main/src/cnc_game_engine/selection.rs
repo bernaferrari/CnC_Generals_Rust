@@ -283,7 +283,9 @@ fn modern_cycle_target(
         delta.x * delta.x + delta.z * delta.z
     };
     targets.iter().copied().min_by(|a, b| {
-        distance(a).total_cmp(&distance(b)).then(a.cycle_id.0.cmp(&b.cycle_id.0))
+        distance(a)
+            .total_cmp(&distance(b))
+            .then(a.cycle_id.0.cmp(&b.cycle_id.0))
     })
 }
 
@@ -442,9 +444,10 @@ impl CnCGameEngine {
             return false;
         };
         let selected = self.ui_selected_ids(self.current_player_id);
-        frame.objects.iter().any(|object| {
-            object.has_flame_weapon && selected.contains(&object.id)
-        })
+        frame
+            .objects
+            .iter()
+            .any(|object| object.has_flame_weapon && selected.contains(&object.id))
     }
 
     pub(super) fn host_find_object_at_position(
@@ -567,16 +570,33 @@ impl CnCGameEngine {
         }
         let ray_dir = ray_end - ray_start;
         let hit = |object: &crate::presentation_frame::RenderableObject| {
+            if let Some(sprite_hit) = self
+                .render_pipeline
+                .sprite_stack_pick_hit(object.id, ray_start, ray_dir)
+            {
+                return sprite_hit;
+            }
             let t = crate::pick_ray::object_hit_along_ray(
-                object, frame.frame.0, now_logic_frame, ray_start, ray_dir,
+                object,
+                frame.frame.0,
+                now_logic_frame,
+                ray_start,
+                ray_dir,
             )?;
             if object.pick_box_half_extents.is_some() {
-                return self.render_pipeline.building_pick(object.id, ray_start, ray_end, t);
+                return self
+                    .render_pipeline
+                    .building_pick(object.id, ray_start, ray_end, t);
             }
             Some(t)
         };
         let standard = crate::pick_ray::pick_with_hits(
-            frame, ray_start, ray_dir, player_team, prioritize_enemy_targets, hit,
+            frame,
+            ray_start,
+            ray_dir,
+            player_team,
+            prioritize_enemy_targets,
+            hit,
         );
         let extra = pick_widened_context_target_along_ray(frame, profile, hit);
         let picked = closer_presentation_pick_along_ray(frame, hit, standard, extra)?;
@@ -681,9 +701,7 @@ impl CnCGameEngine {
             };
             (
                 frame.local_player_id,
-                idle_worker_selection_targets_from_presentation(
-                    frame, frame.local_team(), modern,
-                ),
+                idle_worker_selection_targets_from_presentation(frame, frame.local_team(), modern),
             )
         };
         let target = if modern {
@@ -718,7 +736,9 @@ impl CnCGameEngine {
         matches: impl Fn(&crate::presentation_frame::RenderableObject) -> bool,
         empty: &str,
     ) {
-        let Some(frame) = self.last_presentation_frame.as_ref() else { return };
+        let Some(frame) = self.last_presentation_frame.as_ref() else {
+            return;
+        };
         let targets = modern_cycle_candidates(frame, matches);
         let Some(target) = modern_cycle_target(
             &targets,
@@ -737,11 +757,7 @@ impl CnCGameEngine {
     /// Retail SELECT_NEXT/PREV_UNIT residual.
     pub(super) fn cycle_friendly_selection(&mut self, delta: i32) {
         if self.modern_production_enabled() {
-            return self.modern_cycle_selection(
-                delta,
-                |o| o.is_mobile,
-                "No mobile units.",
-            );
+            return self.modern_cycle_selection(delta, |o| o.is_mobile, "No mobile units.");
         }
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
@@ -846,11 +862,7 @@ impl CnCGameEngine {
     /// Retail-ish SELECT_NEXT/PREV_STRUCTURE residual.
     pub(super) fn cycle_friendly_structure_selection(&mut self, delta: i32) {
         if self.modern_production_enabled() {
-            return self.modern_cycle_selection(
-                delta,
-                |o| o.is_structure,
-                "No structures.",
-            );
+            return self.modern_cycle_selection(delta, |o| o.is_structure, "No structures.");
         }
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1037,8 +1049,12 @@ impl CnCGameEngine {
         if self.modern_production_enabled() {
             return self.modern_cycle_selection(
                 delta,
-                |o| o.is_structure && !o.under_construction
-                    && o.health_max > 0. && o.health_current + 1e-3 < o.health_max,
+                |o| {
+                    o.is_structure
+                        && !o.under_construction
+                        && o.health_max > 0.
+                        && o.health_current + 1e-3 < o.health_max
+                },
                 "No damaged structures.",
             );
         }
@@ -1285,8 +1301,12 @@ impl CnCGameEngine {
         if self.modern_production_enabled() {
             return self.modern_cycle_selection(
                 delta,
-                |o| o.is_mobile && !o.is_structure
-                    && o.health_max > 0. && o.health_current + 1e-3 < o.health_max,
+                |o| {
+                    o.is_mobile
+                        && !o.is_structure
+                        && o.health_max > 0.
+                        && o.health_current + 1e-3 < o.health_max
+                },
                 "No damaged units.",
             );
         }
@@ -2113,7 +2133,9 @@ mod idle_worker_selection_tests {
         template.add_kind_of(KindOf::Vehicle);
         template.set_health(80.);
         logic.templates.insert("Dozer".into(), template);
-        let id = logic.create_object("Dozer", Team::USA, glam::Vec3::ZERO).unwrap();
+        let id = logic
+            .create_object("Dozer", Team::USA, glam::Vec3::ZERO)
+            .unwrap();
         let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         let worker = frame.objects.iter_mut().find(|o| o.id == id).unwrap();
         worker.owner_player_id = Some(0);
@@ -2270,7 +2292,10 @@ mod idle_worker_selection_tests {
     fn flame_weapon_selection_freezes_the_receiving_definition() {
         use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
         use crate::presentation_frame::PresentationFrame;
-        use generals_sim::{damage::DamageType, weapon::{WeaponCatalog, WeaponDefinition}};
+        use generals_sim::{
+            damage::DamageType,
+            weapon::{WeaponCatalog, WeaponDefinition},
+        };
 
         fn world(damage_type: DamageType) -> (GameLogic, ObjectId) {
             let mut world = GameLogic::new();
@@ -2297,8 +2322,16 @@ mod idle_worker_selection_tests {
         assert_eq!(first_id, peer_id);
         let first_frame = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
         let peer_frame = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
-        let first_actor = first_frame.objects.iter().find(|actor| actor.id == first_id).unwrap();
-        let peer_actor = peer_frame.objects.iter().find(|actor| actor.id == peer_id).unwrap();
+        let first_actor = first_frame
+            .objects
+            .iter()
+            .find(|actor| actor.id == first_id)
+            .unwrap();
+        let peer_actor = peer_frame
+            .objects
+            .iter()
+            .find(|actor| actor.id == peer_id)
+            .unwrap();
         assert!(first_actor.has_flame_weapon);
         assert!(!peer_actor.has_flame_weapon);
     }
@@ -2343,11 +2376,15 @@ mod idle_worker_selection_tests {
         );
         let camera = glam::Vec3::new(0.0, 80.0, 80.0);
         assert_eq!(
-            pick_widened_context_target_along_ray(
-                &frame,
-                armed,
-                |o| crate::pick_ray::object_hit_along_ray(o, frame.frame.0, frame.frame.0, camera, -camera),
-            ),
+            pick_widened_context_target_along_ray(&frame, armed, |o| {
+                crate::pick_ray::object_hit_along_ray(
+                    o,
+                    frame.frame.0,
+                    frame.frame.0,
+                    camera,
+                    -camera,
+                )
+            },),
             Some(id)
         );
     }

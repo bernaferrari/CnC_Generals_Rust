@@ -496,6 +496,18 @@ impl PresentationFrame {
             // These facts also belong to registered Objects with hidden meshes.
             if obj.structure_topple_data.is_some() {
                 object_poses.insert(obj.id, super::FrozenObjectPose::Topple(obj.get_transform_matrix()));
+            } else if logic.motion_rules.enhanced() && obj.is_kind_of(KindOf::Shrubbery)
+                && let Some(td) = &obj.topple_data
+                && td.lean_radians > 0.
+            {
+                // The trunk sweeps in world space regardless of planting yaw.
+                let hinge = Vec3::new(td.dir_y, 0., -td.dir_x).normalize_or_zero();
+                if hinge != Vec3::ZERO {
+                    let mut pose = glam::Mat4::from_axis_angle(hinge, td.lean_radians)
+                        * obj.get_transform_matrix();
+                    pose.w_axis = obj.get_position().extend(1.);
+                    object_poses.insert(obj.id, super::FrozenObjectPose::Topple(pose));
+                }
             } else if obj.is_kind_of(KindOf::Projectile) {
                 // The standalone shell pass was excluded above. Drawable.cpp:4278
                 // uses the full object transform for the remaining flight actors.

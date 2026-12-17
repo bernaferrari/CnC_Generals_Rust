@@ -31,6 +31,7 @@ pub const W3D_TOPPLE_OPTIONS_NONE: u32 = 0x0000_0000;
 pub const W3D_TOPPLE_OPTIONS_NO_BOUNCE: u32 = 0x0000_0001;
 pub const W3D_TOPPLE_OPTIONS_NO_FX: u32 = 0x0000_0002;
 const FALLEN_REST_TICKS: u32 = 30 * generals_sim::time::LOGIC_HZ;
+const TREE_BRACED: u32 = 1 << 30;
 pub const ANGULAR_LIMIT: f32 = std::f32::consts::FRAC_PI_2 - std::f32::consts::PI / 64.0;
 
 /// Minimal C++ `Region2D` equivalent used by the tree partition grid.
@@ -1501,7 +1502,7 @@ impl W3DTreeBuffer {
     pub fn step_falling_trees(
         &mut self,
         frame: u32,
-        mut sweep: impl FnMut(&TreeEntry),
+        mut sweep: impl FnMut(&TreeEntry) -> Option<f32>,
     ) {
         const LANDED: u32 = 1 << 31;
         let first = self.simulation_frame.is_none();
@@ -1521,8 +1522,25 @@ impl W3DTreeBuffer {
             if tree.topple_state == W3DToppleState::Fogged {
                 tree.topple_state = W3DToppleState::Falling;
             }
+            let braced = tree.options & TREE_BRACED != 0;
+            if braced {
+                if (frame ^ index as u32) & 7 != 0 { return true; }
+                tree.angular_velocity = tree.angular_acceleration.max(0.002);
+            }
             if tree.options & LANDED == 0 && tree.angular_velocity > 0. {
-                sweep(tree);
+                if let Some(angle) = sweep(tree) {
+                    let delta = angle - tree.angular_accumulation;
+                    if !braced || delta.abs() > 1e-5 {
+                        pre_rotate_topple_matrix(tree, delta, true);
+                        tree.angular_accumulation = angle;
+                        self.any_push_changed = true;
+                        self.pending_landings.push(index);
+                    }
+                    tree.options |= TREE_BRACED;
+                    tree.angular_velocity = 0.;
+                    return true;
+                }
+                tree.options &= !TREE_BRACED;
                 if tree.angular_accumulation + tree.angular_velocity >= ANGULAR_LIMIT {
                     tree.options |= LANDED;
                 }
@@ -1779,6 +1797,12 @@ impl W3DTreeBuffer {
                     self.trees[index].sink_frames_left -= 1;
                     continue;
                 }
+            }
+            if self.simulation_frame.is_some()
+                && self.trees[index].topple_state == W3DToppleState::Falling
+                && self.trees[index].options & TREE_BRACED != 0
+            {
+                continue;
             }
             let tree_is_vertex_moving = self.trees[index].topple_state != W3DToppleState::Upright
                 || self.trees[index].push_aside_delta != 0.0;
@@ -2451,8 +2475,15 @@ fn tree_vertex_pose(
             let contact = t * t * (3. - 2. * t);
             let crown = ((along - 0.16) / 0.36).clamp(0., 1.);
             let dz = location.z - tree.location.z;
-            let settled = 0.12 + dz.max(0.) * 0.62;
-            location.z += (settled - dz) * contact * crown;
+            // A fallen spruce rests on its lower boughs. Fold their tips
+            // back along the trunk instead of clipping a row of flat cards
+            // into the snow. The root stays pinned, including during rebound.
+            let flex = contact * crown;
+            let cushion = (tree.bounds.radius * 0.072).clamp(0.18, 1.6);
+            let settled = cushion + dz.max(0.) * 0.70;
+            let fold = (-dz).max(0.) * 0.48 + dz.max(0.) * 0.14;
+            location -= tree.topple_direction * (fold * flex);
+            location.z += (settled - dz) * flex;
             fall = [contact, along];
         }
     } else {
@@ -3094,16 +3125,16 @@ mod tests {
         tree.matrix = Mat4::from_translation(root);
         buffer.active_falls.push(0);
         let mut contacts = 0;
-        buffer.step_falling_trees(1, |_| contacts += 1);
+        buffer.step_falling_trees(1, |_| { contacts += 1; None });
         let pose = buffer.trees[0].matrix;
         for _ in 0..3 {
             let mut cursor = buffer.begin_timed_cpu_draw(1, false);
             while buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Fogged).is_some() {}
             buffer.finish_cpu_draw(cursor).unwrap();
-            buffer.step_falling_trees(1, |_| contacts += 1);
+            buffer.step_falling_trees(1, |_| { contacts += 1; None });
         }
         assert_eq!(buffer.trees[0].matrix, pose);
-        buffer.step_falling_trees(2, |_| contacts += 1);
+        buffer.step_falling_trees(2, |_| { contacts += 1; None });
         assert_eq!(contacts, 2);
         assert_eq!(buffer.trees[0].topple_state, W3DToppleState::Down);
         assert_eq!(buffer.pending_landings, [0]);

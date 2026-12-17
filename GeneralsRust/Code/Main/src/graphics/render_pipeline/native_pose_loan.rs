@@ -8,8 +8,10 @@ pub struct NativeInstalledPoseLoan<'a> {
     pub(super) pending_native_props: &'a mut game_client::terrain::terrain_visual::TerrainPropQueue,
     #[cfg(feature = "game_client")]
     pub(super) pending_native_trees: &'a mut game_client::terrain::terrain_visual::TerrainTreeQueue,
-    pub(super) native_drawable_lifetimes:
-        &'a mut game_engine::common::fast_hash::FxHashMap<NativeDrawOwnerId, native_draw_world::NativeDrawableLifetime>,
+    pub(super) native_drawable_lifetimes: &'a mut game_engine::common::fast_hash::FxHashMap<
+        NativeDrawOwnerId,
+        native_draw_world::NativeDrawableLifetime,
+    >,
     pub(super) live_draw_playback:
         &'a mut HashMap<crate::assets::LiveDrawPlaybackKey, crate::assets::LiveDrawPlayback>,
     pub(super) drawable_visual_states: &'a mut native_draw_world::DrawableVisualStates,
@@ -54,8 +56,11 @@ impl RenderPipeline {
     }
 
     pub(crate) fn borrow_native_installed_poses(&mut self) -> NativeInstalledPoseLoan<'_> {
-        self.native_draw_world
-            .borrow_installed_poses(&mut self.failed_model_resolutions, self.animation_sync_ms, self.forward_pass.application_assets.clone())
+        self.native_draw_world.borrow_installed_poses(
+            &mut self.failed_model_resolutions,
+            self.animation_sync_ms,
+            self.forward_pass.application_assets.clone(),
+        )
     }
 }
 impl NativeInstalledPoseLoan<'_> {
@@ -79,7 +84,9 @@ impl NativeInstalledPoseLoan<'_> {
         }
         let trees = terrain.tree_buffer_mut();
         if trees.need_to_update_texture() {
-            let mut assets = assets.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut assets = assets
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             trees.hydrate_tree_texture_sources(|path| {
                 assets.archive_file_system_mut().open_file_sync(path).ok()
             });
@@ -105,7 +112,9 @@ impl NativeInstalledPoseLoan<'_> {
         terrain.admit_authored_tree(
             request,
             |name| {
-                let mut assets = assets.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let mut assets = assets
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
                 super::native_tree_mesh::load_native_tree_mesh(&mut assets, name)
             },
             rng,
@@ -141,9 +150,12 @@ impl NativeInstalledPoseLoan<'_> {
         key: game_client::core::PresentationDirectDrawableBindingKey,
     ) -> bool {
         key.object_id == identity.object_id()
-            && self.native_drawable_lifetimes
+            && self
+                .native_drawable_lifetimes
                 .get(&NativeDrawOwnerId::Actor(identity.object_id()))
-                .is_some_and(|lifetime| lifetime.identity == *identity && lifetime.binding == Some(key))
+                .is_some_and(|lifetime| {
+                    lifetime.identity == *identity && lifetime.binding == Some(key)
+                })
     }
 
     pub(crate) fn current_animation_sync_ms(&self) -> u32 {
@@ -157,12 +169,13 @@ impl NativeInstalledPoseLoan<'_> {
         key: game_client::core::PresentationDirectDrawableBindingKey,
         module_index: u32,
     ) -> Result<f32, NativeCameraPoseUnavailable> {
+        use NativeCameraPoseUnavailable::*;
         use game_client::terrain::terrain_tracks::compute_track_spacing;
         use installed_draw_pose::InstalledDrawObject;
-        use NativeCameraPoseUnavailable::*;
 
         self.validate_binding(identity, key, module_index)?;
-        let state = self.drawable_visual_states
+        let state = self
+            .drawable_visual_states
             .get_mut(&(identity.owner_id(), module_index))
             .ok_or(UnadmittedDrawableLifecycle)?;
         if state.native_instance_scale != Some(1.0) || !state.native_condition_supported {
@@ -175,7 +188,8 @@ impl NativeInstalledPoseLoan<'_> {
         };
 
         let has_pivot = |name| {
-            pose.model.source_named_bone_index(name)
+            pose.model
+                .source_named_bone_index(name)
                 .map(|index| index.is_some_and(|index| index != 0))
                 .map_err(Bone)
         };
@@ -183,9 +197,11 @@ impl NativeInstalledPoseLoan<'_> {
         if !has_pivot("TREADFX01")? || !has_pivot("TREADFX02")? {
             return Ok(compute_track_spacing(None, None));
         }
-        let left = state.installed_client_bone_transform(self.animation_sync_ms, "TREADFX01")?
+        let left = state
+            .installed_client_bone_transform(self.animation_sync_ms, "TREADFX01")?
             .ok_or(UnadmittedDrawableLifecycle)?;
-        let right = state.installed_client_bone_transform(self.animation_sync_ms, "TREADFX02")?
+        let right = state
+            .installed_client_bone_transform(self.animation_sync_ms, "TREADFX02")?
             .ok_or(UnadmittedDrawableLifecycle)?;
         Ok(compute_track_spacing(
             Some(left.w_axis.truncate()),
@@ -272,9 +288,9 @@ impl NativeInstalledPoseLoan<'_> {
         }
         if self
             .drawable_visual_states
-            .range(native_draw_world::owner_module_keys(NativeDrawOwnerId::Actor(
-                identity.object_id(),
-            )))
+            .range(native_draw_world::owner_module_keys(
+                NativeDrawOwnerId::Actor(identity.object_id()),
+            ))
             .any(|((object, _), state)| {
                 *object == NativeDrawOwnerId::Actor(identity.object_id())
                     && (state.native_host_identity.as_ref() != Some(identity)
@@ -331,10 +347,10 @@ impl NativeInstalledPoseLoan<'_> {
             .map_err(|_| NativeCameraPoseUnavailable::UnadmittedDrawableLifecycle)?;
         // Retirement validates the constructor and each installed module's
         // identity and binding. A pose query additionally needs this module.
-        if !self.drawable_visual_states.contains_key(&(
-            NativeDrawOwnerId::Actor(identity.object_id()),
-            module_index,
-        )) {
+        if !self
+            .drawable_visual_states
+            .contains_key(&(NativeDrawOwnerId::Actor(identity.object_id()), module_index))
+        {
             return Err(NativeCameraPoseUnavailable::UnadmittedDrawableLifecycle);
         }
         Ok(())
@@ -359,7 +375,9 @@ impl NativeInstalledPoseLoan<'_> {
         if state.native_host_identity.as_ref() != Some(identity)
             || self
                 .drawable_visual_states
-                .range(native_draw_world::owner_module_keys(NativeDrawOwnerId::Actor(id)))
+                .range(native_draw_world::owner_module_keys(
+                    NativeDrawOwnerId::Actor(id),
+                ))
                 .any(|((object, _), state)| {
                     *object == NativeDrawOwnerId::Actor(id)
                         && state.native_host_identity.as_ref() != Some(identity)
@@ -418,9 +436,9 @@ impl NativeInstalledPoseLoan<'_> {
             ))
         }) || self
             .drawable_visual_states
-            .range(native_draw_world::owner_module_keys(NativeDrawOwnerId::Actor(
-                identity.object_id(),
-            )))
+            .range(native_draw_world::owner_module_keys(
+                NativeDrawOwnerId::Actor(identity.object_id()),
+            ))
             .any(|((object, _), state)| {
                 *object == NativeDrawOwnerId::Actor(identity.object_id())
                     && state.native_source_template != source.template_name
@@ -535,8 +553,8 @@ impl NativeInstalledPoseLoan<'_> {
         has_fx: bool,
         graphics: &mut GraphicsSystem,
     ) -> Result<Option<crate::game_logic::NativeDetonationFx>, NativeCameraPoseUnavailable> {
-        use installed_draw_pose::InstalledDrawObject;
         use NativeCameraPoseUnavailable::*;
+        use installed_draw_pose::InstalledDrawObject;
 
         let key = drawable.binding_key;
         let identity = &source.identity;
@@ -544,19 +562,27 @@ impl NativeInstalledPoseLoan<'_> {
         let modules = self.receive_current_bone_source(source, key, graphics)?;
         let slot = generals_sim::weapon::WeaponSlotType::Primary as u8;
         for module_index in modules {
-            let state = self.drawable_visual_states.get_mut(&(identity.owner_id(), module_index))
+            let state = self
+                .drawable_visual_states
+                .get_mut(&(identity.owner_id(), module_index))
                 .ok_or(UnadmittedDrawableLifecycle)?;
             if state.native_instance_scale.is_none() || !state.native_condition_supported {
                 return Err(UnsupportedSourceControls);
             }
-            let (Some(selected), InstalledDrawObject::Ready(pose)) = (
-                &state.native_selected_condition, &state.installed_draw_pose,
-            ) else { continue };
-            let Some(topology) = pose.model
+            let (Some(selected), InstalledDrawObject::Ready(pose)) =
+                (&state.native_selected_condition, &state.installed_draw_pose)
+            else {
+                continue;
+            };
+            let Some(topology) = pose
+                .model
                 .weapon_barrel_topology_for_authored_bindings(&selected.weapon_bone_bindings)
-            else { continue };
-            let Some(barrel) = topology.slot(slot).and_then(|barrels| barrels.first())
-            else { continue };
+            else {
+                continue;
+            };
+            let Some(barrel) = topology.slot(slot).and_then(|barrels| barrels.first()) else {
+                continue;
+            };
             if let Some(pivot) = barrel.fire_fx_pivot_index.filter(|_| has_fx) {
                 let fx_pose = if drawable.scene_effectively_hidden {
                     pre_physics_pose.unwrap_or(actor_pose)
@@ -569,7 +595,8 @@ impl NativeInstalledPoseLoan<'_> {
                             return Err(UnsupportedSourceControls);
                         }
                     }
-                    let local = state.installed_client_bone_at_index(self.animation_sync_ms, pivot as usize)?;
+                    let local = state
+                        .installed_client_bone_at_index(self.animation_sync_ms, pivot as usize)?;
                     world * crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(local)
                 };
                 return Ok(Some(crate::game_logic::NativeDetonationFx {
@@ -580,7 +607,11 @@ impl NativeInstalledPoseLoan<'_> {
             }
             let kinematics = selected.recoil_kinematics.clone();
             pipeline_drawable_state::start_weapon_barrel_recoil(
-                state, &topology, &kinematics, slot, 0,
+                state,
+                &topology,
+                &kinematics,
+                slot,
+                0,
             );
         }
         Ok(None)
@@ -595,23 +626,39 @@ impl NativeInstalledPoseLoan<'_> {
     ) {
         use installed_draw_pose::InstalledDrawObject;
 
-        if self.validate_binding(identity, key, fx.module_index).is_err() {
+        if self
+            .validate_binding(identity, key, fx.module_index)
+            .is_err()
+        {
             return;
         }
-        let Some(state) = self.drawable_visual_states.get_mut(&(identity.owner_id(), fx.module_index))
-        else { return };
+        let Some(state) = self
+            .drawable_visual_states
+            .get_mut(&(identity.owner_id(), fx.module_index))
+        else {
+            return;
+        };
         if state.native_condition_bits != fx.condition_bits {
             return;
         }
-        let (Some(selected), InstalledDrawObject::Ready(pose)) = (
-            &state.native_selected_condition, &state.installed_draw_pose,
-        ) else { return };
-        let Some(topology) = pose.model
+        let (Some(selected), InstalledDrawObject::Ready(pose)) =
+            (&state.native_selected_condition, &state.installed_draw_pose)
+        else {
+            return;
+        };
+        let Some(topology) = pose
+            .model
             .weapon_barrel_topology_for_authored_bindings(&selected.weapon_bone_bindings)
-        else { return };
+        else {
+            return;
+        };
         let kinematics = selected.recoil_kinematics.clone();
         pipeline_drawable_state::start_weapon_barrel_recoil(
-            state, &topology, &kinematics, generals_sim::weapon::WeaponSlotType::Primary as u8, 0,
+            state,
+            &topology,
+            &kinematics,
+            generals_sim::weapon::WeaponSlotType::Primary as u8,
+            0,
         );
     }
 
@@ -667,8 +714,12 @@ impl NativeInstalledPoseLoan<'_> {
             // frame zero (or the explicit PRISTINE_BONE_POS_IN_FINAL_FRAME).
             let binding = match selected.animations.first() {
                 Some(animation) => Some(
-                    RenderPipeline::cached_draw_animation_binding(self.application_assets.as_deref(), &model, &animation.name)
-                        .ok_or(UnsupportedSourceControls)?,
+                    RenderPipeline::cached_draw_animation_binding(
+                        self.application_assets.as_deref(),
+                        &model,
+                        &animation.name,
+                    )
+                    .ok_or(UnsupportedSourceControls)?,
                 ),
                 None => None,
             };

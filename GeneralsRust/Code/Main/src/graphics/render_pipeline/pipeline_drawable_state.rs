@@ -185,7 +185,8 @@ pub(super) fn movement_synced_animation_multiplier_for_speed(
 pub(super) fn deterministic_authored_animation_rate(
     draw: &crate::assets::AuthoredDrawModel,
 ) -> Option<f32> {
-    let [low, high] = draw.animation_speed_range_bits
+    let [low, high] = draw
+        .animation_speed_range_bits
         .unwrap_or([1f32.to_bits(); 2])
         .map(f32::from_bits);
     // GameClientRandomValueReal returns hi without consuming RNG when delta <= 0.
@@ -367,7 +368,10 @@ fn restored_recoil_slots_for_topology(
                 }
                 continue;
             }
-            if state.shift < 0.0 || state.recoil_rate < 0.0 || state.shift > kinematics.max_recoil_distance() {
+            if state.shift < 0.0
+                || state.recoil_rate < 0.0
+                || state.shift > kinematics.max_recoil_distance()
+            {
                 return None;
             }
             // C++ leaves the last rate in an idle barrel. A muzzle-only
@@ -376,7 +380,10 @@ fn restored_recoil_slots_for_topology(
                 if state.phase == BarrelRecoilPhase::Idle && state.shift != 0.0 {
                     return None;
                 }
-            } else if !matches!(state.phase, BarrelRecoilPhase::Idle | BarrelRecoilPhase::RecoilStart) {
+            } else if !matches!(
+                state.phase,
+                BarrelRecoilPhase::Idle | BarrelRecoilPhase::RecoilStart
+            ) {
                 return None;
             }
         }
@@ -420,7 +427,8 @@ fn retain_fire_starts_from_plans(
             }
             if let Some(recoil) = state.recoil_slots[slot].get_mut(barrel) {
                 recoil.start(
-                    crate::assets::AuthoredDrawRecoilKinematics::default().initial_recoil_per_logic_frame(),
+                    crate::assets::AuthoredDrawRecoilKinematics::default()
+                        .initial_recoil_per_logic_frame(),
                 );
             }
             state.last_seen_weapon_discharge_sequence = plan.discharge.sequence;
@@ -511,7 +519,10 @@ pub(super) fn start_weapon_barrel_recoil(
     if !kinematics.is_visual_usable() {
         return;
     }
-    let Some(binding) = topology.slot(slot).and_then(|barrels| barrels.get(usize::from(barrel))) else {
+    let Some(binding) = topology
+        .slot(slot)
+        .and_then(|barrels| barrels.get(usize::from(barrel)))
+    else {
         return;
     };
     if !binding.has_recoil_or_muzzle() {
@@ -539,7 +550,13 @@ fn evolve_recoil_and_build_controls(
         if sequence == 0 || sequence <= visual_state.last_seen_weapon_discharge_sequence {
             continue;
         }
-        start_weapon_barrel_recoil(visual_state, topology, kinematics, weapon_slot, fired_barrel);
+        start_weapon_barrel_recoil(
+            visual_state,
+            topology,
+            kinematics,
+            weapon_slot,
+            fired_barrel,
+        );
         visual_state.last_seen_weapon_discharge_sequence = sequence;
     }
 
@@ -998,7 +1015,11 @@ impl RenderPipeline {
                 completion_target,
                 draw_model,
             );
-            return (None, 0.0, hidden_muzzle_controls_for_topology(topology.as_ref()));
+            return (
+                None,
+                0.0,
+                hidden_muzzle_controls_for_topology(topology.as_ref()),
+            );
         };
         let animation_binding_key = animation_binding.state_key();
         let start_frame =
@@ -1027,7 +1048,8 @@ impl RenderPipeline {
                 mode: draw_model.animation_mode.clone(),
                 last_sync_ms: self.animation_sync_ms,
                 previous_frame: start_frame,
-                frame_rate_multiplier: deterministic_authored_animation_rate(draw_model).unwrap_or(1.),
+                frame_rate_multiplier: deterministic_authored_animation_rate(draw_model)
+                    .unwrap_or(1.),
                 direction: ObjectAnimationState::initial_direction(&draw_model.animation_mode),
                 playback_mode: draw_model.animation_mode.clone(),
             });
@@ -1094,7 +1116,9 @@ mod tests {
 
     #[test]
     fn recoil_and_muzzle_follow_original_draws_across_snapshot_restore() {
-        use crate::assets::{AuthoredDrawRecoilKinematics, W3dWeaponBarrelBinding, W3dWeaponBarrelTopology};
+        use crate::assets::{
+            AuthoredDrawRecoilKinematics, W3dWeaponBarrelBinding, W3dWeaponBarrelTopology,
+        };
         use crate::save_load::snapshot::ClientDrawableRecoilPhase::{Idle, RecoilStart, Settle};
 
         let topology = W3dWeaponBarrelTopology {
@@ -1140,10 +1164,12 @@ mod tests {
 
         let saved = snapshot_from_visual_state(7, 0, &live).unwrap();
         let bytes = generals_save::codec::encode(&saved).unwrap();
-        let decoded: ClientDrawableStateSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
+        let decoded: ClientDrawableStateSnapshot =
+            generals_save::codec::decode_exact(&bytes).unwrap();
         let mut restored = ObjectVisualState {
             identity: Some(identity),
-            recoil_slots: restored_recoil_slots_for_topology(&decoded, &topology, &kinematics).unwrap(),
+            recoil_slots: restored_recoil_slots_for_topology(&decoded, &topology, &kinematics)
+                .unwrap(),
             ..Default::default()
         };
         assert_eq!(restored.recoil_slots, live.recoil_slots);
@@ -1222,38 +1248,59 @@ End
         let identity = LiveDrawPlaybackIdentity::new(Arc::clone(&world), Arc::new(()), 1, 7, 1);
         let key = identity.playback_key(0);
         let mut playback = std::collections::HashMap::new();
-        let partially = 1u128 << crate::game_logic::host_enum_table_residual::partially_constructed_model_bit();
+        let partially =
+            1u128 << crate::game_logic::host_enum_table_residual::partially_constructed_model_bit();
 
-        let absent = receiving.apply_live_draw_transition_playback(0, &identity, &mut playback).unwrap();
+        let absent = receiving
+            .apply_live_draw_transition_playback(0, &identity, &mut playback)
+            .unwrap();
         assert!(absent.is_empty());
         assert_eq!(playback[&key].current_index, 0);
         assert!(Arc::ptr_eq(&absent, &receiving.select(0)));
-        let forward = receiving.apply_live_draw_transition_playback(partially, &identity, &mut playback).unwrap();
+        let forward = receiving
+            .apply_live_draw_transition_playback(partially, &identity, &mut playback)
+            .unwrap();
         assert_eq!(forward[0].animation_mode, Mode::Once);
         assert_eq!(playback[&key].next_index, Some(1));
         assert_eq!(authored_animation_start_frame(&forward[0], 4), 0.0);
 
-        let pending = receiving.apply_live_draw_transition_playback(partially, &identity, &mut playback).unwrap();
-        assert_eq!(pending, forward, "repeating the request must not install the destination");
+        let pending = receiving
+            .apply_live_draw_transition_playback(partially, &identity, &mut playback)
+            .unwrap();
+        assert_eq!(
+            pending, forward,
+            "repeating the request must not install the destination"
+        );
         playback.get_mut(&key).unwrap().animation_complete = true;
-        let active = receiving.apply_live_draw_transition_playback(partially, &identity, &mut playback).unwrap();
+        let active = receiving
+            .apply_live_draw_transition_playback(partially, &identity, &mut playback)
+            .unwrap();
         assert_eq!(active[0].animation_mode, Mode::Manual);
         assert!(Arc::ptr_eq(&active, &receiving.select(partially)));
         assert_eq!(playback[&key].next_index, None);
         assert_eq!(authored_animation_start_frame(&active[0], 4), 3.0);
 
-        let reverse = receiving.apply_live_draw_transition_playback(0, &identity, &mut playback).unwrap();
+        let reverse = receiving
+            .apply_live_draw_transition_playback(0, &identity, &mut playback)
+            .unwrap();
         assert_eq!(reverse[0].animation_mode, Mode::OnceBackwards);
-        assert_eq!(deterministic_authored_animation_rate(&reverse[0]), Some(2.0));
+        assert_eq!(
+            deterministic_authored_animation_rate(&reverse[0]),
+            Some(2.0)
+        );
         assert_eq!(playback[&key].next_index, Some(0));
         playback.get_mut(&key).unwrap().animation_complete = true;
-        let retired = receiving.apply_live_draw_transition_playback(0, &identity, &mut playback).unwrap();
+        let retired = receiving
+            .apply_live_draw_transition_playback(0, &identity, &mut playback)
+            .unwrap();
         assert!(Arc::ptr_eq(&retired, &absent));
         assert_eq!(playback[&key].current_index, 0);
         assert_eq!(playback[&key].next_index, None);
 
         let reborn = LiveDrawPlaybackIdentity::new(world, Arc::new(()), 2, 7, 1);
-        let fresh = receiving.apply_live_draw_transition_playback(0, &reborn, &mut playback).unwrap();
+        let fresh = receiving
+            .apply_live_draw_transition_playback(0, &reborn, &mut playback)
+            .unwrap();
         assert!(Arc::ptr_eq(&fresh, &absent));
         assert_eq!(playback[&reborn.playback_key(0)].current_index, 0);
         assert_ne!(reborn.playback_key(0), key);
@@ -1419,7 +1466,9 @@ End
         assert!(plan.is_valid());
         let mut states = std::collections::BTreeMap::new();
         retain_fire_starts_from_plans(&mut states, &[plan]);
-        let state = states.get(&(crate::assets::NativeDrawOwnerId::Actor(41), 2)).expect("retained visual state");
+        let state = states
+            .get(&(crate::assets::NativeDrawOwnerId::Actor(41), 2))
+            .expect("retained visual state");
         assert_eq!(state.last_seen_weapon_discharge_sequence, 4);
         assert_eq!(
             state.recoil_slots[0][0].phase,
@@ -1437,11 +1486,18 @@ End
             let mut world = GameLogic::new();
             admit_fixture_objects(
                 &mut world,
-                &[FixtureObject::new("AnimationProbe").kind_of(kinds).health(100.0)],
+                &[FixtureObject::new("AnimationProbe")
+                    .kind_of(kinds)
+                    .health(100.0)],
             );
-            let id = world.create_object("AnimationProbe", Team::USA, glam::Vec3::ZERO)
+            let id = world
+                .create_object("AnimationProbe", Team::USA, glam::Vec3::ZERO)
                 .expect("admitted vehicle");
-            world.host_object_mut(id).expect("vehicle").status.disabled_emp = true;
+            world
+                .host_object_mut(id)
+                .expect("vehicle")
+                .status
+                .disabled_emp = true;
             (world, id)
         }
 
@@ -1456,7 +1512,11 @@ End
         assert!(should_animate_for_presentation(a, true));
         assert!(!should_animate_for_presentation(b, false));
 
-        helipad.host_object_mut(id).unwrap().status.disabled_underpowered = true;
+        helipad
+            .host_object_mut(id)
+            .unwrap()
+            .status
+            .disabled_underpowered = true;
         let low_power = PresentationFrame::try_build_from_logic(&mut helipad, 0).unwrap();
         let low_power = low_power.objects.iter().find(|object| object.id == id);
         assert!(!should_animate_for_presentation(low_power, true));
@@ -1467,12 +1527,8 @@ End
 
     #[test]
     fn effective_drawable_visibility_combines_hidden_and_stealth() {
-        assert!(generals_presentation::draw::drawable_is_hidden(
-            true, false
-        ));
-        assert!(generals_presentation::draw::drawable_is_hidden(
-            false, true
-        ));
+        assert!(generals_presentation::draw::drawable_is_hidden(true, false));
+        assert!(generals_presentation::draw::drawable_is_hidden(false, true));
         assert!(!generals_presentation::draw::drawable_is_hidden(
             false, false
         ));

@@ -37,7 +37,9 @@ fn stock_battlemaster_width_comes_from_the_installed_source_tread_pivots() {
 
     let base = std::path::PathBuf::from(std::env::var_os("GENERALS_BASE_DIR").unwrap());
     let mut archive = ArchiveFileSystem::new();
-    archive.open_archive_file(base.join("W3D.big").to_str().unwrap()).unwrap();
+    archive
+        .open_archive_file(base.join("W3D.big").to_str().unwrap())
+        .unwrap();
     let actual = identity(&Arc::new(()), &Arc::new(()), 9);
     let peer = identity(&Arc::new(()), &Arc::new(()), 9);
     let mut world = NativeDrawWorld::default();
@@ -54,31 +56,52 @@ fn stock_battlemaster_width_comes_from_the_installed_source_tread_pivots() {
     let selected = crate::assets::AuthoredDrawModel::default();
     for model in ["NVBtMstr", "NVBtMstr_D"] {
         let mut source = Vec::new();
-        archive.open_file(&format!("Art/W3D/{model}.w3d"), 0).unwrap()
-            .read_to_end(&mut source).unwrap();
-        let stock = W3DLoader::new().load_model_from_bytes(&source, model).unwrap();
+        archive
+            .open_file(&format!("Art/W3D/{model}.w3d"), 0)
+            .unwrap()
+            .read_to_end(&mut source)
+            .unwrap();
+        let stock = W3DLoader::new()
+            .load_model_from_bytes(&source, model)
+            .unwrap();
         let mut state = admitted(actual.clone());
         state.installed_draw_pose = InstalledDrawObject::Ready(InstalledDrawPose::created(
-            Arc::new(stock), Mat4::from_translation(Vec3::new(30., 50., 20.)), &selected, None,
+            Arc::new(stock),
+            Mat4::from_translation(Vec3::new(30., 50., 20.)),
+            &selected,
+            None,
         ));
         state.native_pending_condition = None;
-        world.drawable_visual_states.insert((actual.owner_id(), 2), state);
+        world
+            .drawable_visual_states
+            .insert((actual.owner_id(), 2), state);
         let mut loan = world.borrow_installed_poses(&mut failed, 1_234, None);
         assert_eq!(
             loan.installed_track_width(&peer, key(3), 2),
             Err(NativeCameraPoseUnavailable::UnadmittedDrawableLifecycle),
         );
         let width = loan.installed_track_width(&actual, key(3), 2).unwrap();
-        assert!((width - 18.573_772).abs() < 1e-5, "unexpected source width {width}");
+        assert!(
+            (width - 18.573_772).abs() < 1e-5,
+            "unexpected source width {width}"
+        );
     }
     let mut state = admitted(actual.clone());
     let mut loan = world.borrow_installed_poses(&mut failed, 1_234, None);
-    loan.drawable_visual_states.insert((actual.owner_id(), 2), state.clone());
-    assert_eq!(loan.installed_track_width(&actual, key(3), 2), Err(NativeCameraPoseUnavailable::NoRenderObject));
+    loan.drawable_visual_states
+        .insert((actual.owner_id(), 2), state.clone());
+    assert_eq!(
+        loan.installed_track_width(&actual, key(3), 2),
+        Err(NativeCameraPoseUnavailable::NoRenderObject)
+    );
     state.installed_draw_pose = InstalledDrawObject::Ready(InstalledDrawPose::created(
-        Arc::new(W3DModel::new("MeshWithoutTreadPivots".into())), Mat4::IDENTITY, &selected, None,
+        Arc::new(W3DModel::new("MeshWithoutTreadPivots".into())),
+        Mat4::IDENTITY,
+        &selected,
+        None,
     ));
-    loan.drawable_visual_states.insert((actual.owner_id(), 2), state);
+    loan.drawable_visual_states
+        .insert((actual.owner_id(), 2), state);
     assert_eq!(loan.installed_track_width(&actual, key(3), 2), Ok(14.0));
 }
 
@@ -90,7 +113,10 @@ fn same_id_peer_reset_and_replacement_cannot_query_or_consume_installed_owner() 
     let peer = identity(&Arc::new(()), &Arc::new(()), 9);
     let replacement = identity(&world, &Arc::new(()), 10);
     let reset = identity(&Arc::new(()), &object, 9);
-    let mut states = std::collections::BTreeMap::from([((NativeDrawOwnerId::Actor(42), 2), admitted(actual.clone()))]);
+    let mut states = std::collections::BTreeMap::from([(
+        (NativeDrawOwnerId::Actor(42), 2),
+        admitted(actual.clone()),
+    )]);
     let before = states.clone();
     let mut failed = pipeline_collect::FailedModelResolutions::default();
     let mut pending = None;
@@ -180,7 +206,7 @@ fn residual_same_id_sibling_from_prior_generation_rejects_whole_source_query() {
     let loan = NativeInstalledPoseLoan {
         #[cfg(feature = "game_client")]
         pending_native_props: &mut Default::default(),
-            pending_native_trees: &mut Default::default(),
+        pending_native_trees: &mut Default::default(),
         native_drawable_lifetimes: &mut lifetimes,
         live_draw_playback: &mut playback,
         drawable_visual_states: &mut states,
@@ -226,7 +252,10 @@ fn same_object_same_template_client_replacement_requires_actual_constructor_befo
     let world = Arc::new(());
     let object = Arc::new(());
     let actual = identity(&world, &object, 9);
-    let mut states = std::collections::BTreeMap::from([((NativeDrawOwnerId::Actor(42), 2), admitted(actual.clone()))]);
+    let mut states = std::collections::BTreeMap::from([(
+        (NativeDrawOwnerId::Actor(42), 2),
+        admitted(actual.clone()),
+    )]);
     let before = states.clone();
     let mut failed = pipeline_collect::FailedModelResolutions::default();
     let mut pending = None;
@@ -251,7 +280,7 @@ fn same_object_same_template_client_replacement_requires_actual_constructor_befo
     let mut loan = NativeInstalledPoseLoan {
         #[cfg(feature = "game_client")]
         pending_native_props: &mut Default::default(),
-            pending_native_trees: &mut Default::default(),
+        pending_native_trees: &mut Default::default(),
         native_drawable_lifetimes: &mut lifetimes,
         live_draw_playback: &mut playback,
         drawable_visual_states: &mut states,
@@ -326,8 +355,16 @@ fn native_destroy_loan_retires_only_its_actual_render_and_playback_owner() {
     world
         .borrow_installed_poses(&mut failed, 999, None)
         .retire_native_drawable(crate::game_logic::ObjectId(42));
-    assert!(!world.drawable_visual_states.contains_key(&(NativeDrawOwnerId::Actor(42), 2)));
-    assert!(world.drawable_visual_states.contains_key(&(NativeDrawOwnerId::Actor(43), 2)));
+    assert!(
+        !world
+            .drawable_visual_states
+            .contains_key(&(NativeDrawOwnerId::Actor(42), 2))
+    );
+    assert!(
+        world
+            .drawable_visual_states
+            .contains_key(&(NativeDrawOwnerId::Actor(43), 2))
+    );
     assert!(
         !world
             .live_draw_playback
