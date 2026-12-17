@@ -213,7 +213,7 @@ fn ground_shortcuts_use_the_march_segment_even_at_cell_edges() {
     use glam::Vec3;
 
     let mut grid = PathfindingGrid::new(100., 100., 10.);
-    let pos = Vec3::new(49.9, 0., 25.);
+    let pos = Vec3::new(49.9, 0., 15.);
     let turn = Vec3::new(49.9, 0., 5.);
     let end = Vec3::new(80.1, 0., 5.);
     let route = PathRoute::from_layered(
@@ -227,9 +227,60 @@ fn ground_shortcuts_use_the_march_segment_even_at_cell_edges() {
         pos, &route, 0, Some(grid), SURFACE_GROUND, false, None, None, rules,
     ).0;
     let shortcut = (turn + end) * 0.5;
-    assert_eq!(project(&grid, MotionRules::Enhanced), shortcut);
-    grid.set_cell_obstacle(GridPos::new(5, 2), false, false);
+    let aim = project(&grid, MotionRules::Enhanced);
+    assert!(aim.x > turn.x && aim.x < shortcut.x);
+    grid.set_cell_obstacle(GridPos::new(5, 1), false, false);
     assert_eq!(project(&grid, MotionRules::Classic), shortcut);
     assert!(grid.solid_contact(pos, shortcut, false).is_some());
+    assert!(grid.solid_contact(pos, aim, false).is_some());
     assert_eq!(project(&grid, MotionRules::Enhanced), turn);
+}
+
+#[test]
+fn enhanced_turn_lead_is_local_continuous_and_respects_mandatory_bends() {
+    use super::super::PathRoute;
+    use generals_sim::world_rules::MotionRules;
+    use glam::Vec3;
+
+    let bend = Vec3::X * 100.;
+    let project = |route: &PathRoute, x| PathfindingSystem::compute_point_on_route_for(
+        Vec3::X * x, route, 0, None, SURFACE_GROUND, false, None, None, MotionRules::Enhanced,
+    ).0;
+    for length in [40., 500.] {
+        let mut route = PathRoute::from_layered(
+            vec![Vec3::ZERO, bend, bend + Vec3::Z * length], vec![1; 3],
+        );
+        route.set_node_can_optimize(1, true);
+        let mut previous = bend;
+        for x in 1..100 {
+            let aim = project(&route, x as f32);
+            assert_eq!(aim.x, bend.x);
+            assert!((0.0..=0.76).contains(&(aim.z - previous.z)));
+            if x <= 80 { assert_eq!(aim, bend); }
+            previous = aim;
+        }
+        assert!(previous.z > 9. && previous.z <= 10.);
+        route.set_node_can_optimize(1, false);
+        assert_eq!(project(&route, 99.5), bend);
+        route.set_node_can_optimize(1, true);
+        route.set_node_layer(2, Some(2));
+        assert_eq!(project(&route, 99.5), bend);
+    }
+}
+
+#[test]
+fn nearby_return_lane_cannot_steal_the_ground_cursor() {
+    use super::super::PathRoute;
+    use generals_sim::object::path_progression::ground_progress;
+    use glam::Vec3;
+
+    let bend = Vec3::X * 100.;
+    let offset = Vec3::Z * 8.;
+    let mut route = PathRoute::from_coords(vec![Vec3::ZERO, bend, bend + offset, offset]);
+    route.set_node_can_optimize(1, true);
+    let cursor = route.cursor_at_ordinal(1);
+    assert_eq!(ground_progress(&route, cursor, bend * 0.5 + offset * 0.8), cursor);
+    let exit = ground_progress(&route, cursor, bend - Vec3::X + Vec3::Z * 2.);
+    assert_eq!(exit.current(), Some(2));
+    assert_eq!(ground_progress(&route, exit, bend - Vec3::X), exit);
 }

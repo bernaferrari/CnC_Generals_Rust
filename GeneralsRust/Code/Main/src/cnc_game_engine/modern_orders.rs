@@ -766,6 +766,25 @@ impl PlannedOrders {
                 goals.extend(movement.path.iter_from_raw(movement.path_cursor.current())
                     .take(waypoint_overlay::MAX_RIBBON_GOALS)
                     .map(|(_, node)| node.position));
+                // The checked steering point may already be on the exit leg.
+                // Trim only that corner, keeping later bends and the dash
+                // anchor fixed. An off-route avoidance target isn't a new plan.
+                if world.motion_rules.enhanced()
+                    && let [bend, exit, ..] = goals.as_mut_slice()
+                    && let Some(aim) = movement.target_position
+                {
+                    let leg = *exit - *bend;
+                    let flat = Vec3::new(leg.x, 0., leg.z);
+                    let offset = aim - *bend;
+                    let along = offset.dot(flat);
+                    if along > 0. && along < flat.length_squared() {
+                        let t = along / flat.length_squared();
+                        let error = offset - flat * t;
+                        if error.x * error.x + error.z * error.z < 0.0001 {
+                            *bend += leg * t;
+                        }
+                    }
+                }
             }
             let mut pending = self.points(id).peekable();
             let preview = cursor.is_some() && actor.can_move() && !actor.is_contained();
@@ -993,6 +1012,12 @@ mod tests {
         unit.movement.target_position = Some(bend);
         world.selected_objects = vec![id];
         let plan = PlannedOrders::default();
+        assert_eq!(plan.paths(&world, None, None)[0].goals, [bend, end]);
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        let aim = bend + Vec3::Z * 4.;
+        world.host_object_mut(id).unwrap().movement.target_position = Some(aim);
+        assert_eq!(plan.paths(&world, None, None)[0].goals, [aim, end]);
+        world.host_object_mut(id).unwrap().movement.target_position = Some(aim + Vec3::X);
         assert_eq!(plan.paths(&world, None, None)[0].goals, [bend, end]);
         let unit = world.host_object_mut(id).unwrap();
         unit.movement.path_cursor.advance(&unit.movement.path);

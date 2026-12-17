@@ -396,6 +396,7 @@ impl GameLogic {
                     // AIUpdate.cpp:2185-2189 projects the raw/optimized path
                     // once, then updates the layer before the locomotor runs.
                     let mut ground_path_lead = None;
+                    let mut ground_progress = None;
                     if angle_position_goal.is_none()
                         && !obj.host_skip_dead_locomotor()
                         && obj.locomotor_goal_type == LocoGoalType::PositionOnPath
@@ -417,11 +418,23 @@ impl GameLogic {
                             } else {
                                 generals_sim::pathfinding::SURFACE_GROUND
                             };
+                            // Use the same forward-only cursor for steering and
+                            // waypoint consumption, including optimized links.
+                            let movement = &mover.movement;
+                            let start = if self.motion_rules.enhanced() {
+                                let cursor = generals_sim::object::path_progression::ground_progress(
+                                    &movement.path, movement.path_cursor, mover.get_position(),
+                                );
+                                ground_progress = Some(cursor);
+                                movement.path.cursor_ordinal(&cursor).saturating_sub(1)
+                            } else {
+                                0
+                            };
                             let (lead, _, requested) =
                                 crate::game_logic::PathfindingSystem::compute_point_on_route_for(
                                     mover.get_position(),
                                     &mover.movement.path,
-                                    0,
+                                    start,
                                     Some(&self.pathfinding_system.grid),
                                     surfaces,
                                     mover.crusher_level > 0,
@@ -616,11 +629,11 @@ impl GameLogic {
                         // a node radius stalled corner-cutting units in
                         // stop-go loops. Advance while the projection is past
                         // node[i]; arrival is a separate final-goal check.
-                        let advanced = Self::advance_path_index_by_projection(
+                        let advanced = ground_progress.unwrap_or_else(|| Self::advance_path_index_by_projection(
                             &obj.movement.path,
                             obj.movement.path_cursor,
                             current_pos,
-                        );
+                        ));
                         if advanced != obj.movement.path_cursor {
                             obj.movement.path_cursor = advanced;
                             obj.refresh_follow_path_extra_distance();

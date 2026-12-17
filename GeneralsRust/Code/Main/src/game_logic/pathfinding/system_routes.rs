@@ -2283,6 +2283,7 @@ impl PathfindingSystem {
             grid.map_or(10.0, |g| g.grid_size()),
             receiver.map(|r| r.mover.pathfind_layer),
             receiver.map(|r| r.mover.pathfind_layer),
+            rules,
             |to, layer| grid.is_none_or(|g| {
                 let Some(layer) = layer.or(initial_layer) else { return false };
                 let layer = PathfindLayerEnum::from_u32(layer as u32);

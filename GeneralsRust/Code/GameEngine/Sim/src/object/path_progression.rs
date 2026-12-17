@@ -263,6 +263,47 @@ pub fn select_path_lead(
     }
 }
 
+/// Enhanced ground travel stays on the current leg until the vehicle passes
+/// the bend or starts following the outgoing leg. A parallel road farther
+/// along a switchback cannot steal the cursor through a wall.
+pub fn ground_progress(path: &PathRoute, mut cursor: PathCursor, pos: Vec3) -> PathCursor {
+    let Some(a) = cursor.previous().and_then(|i| path.node(i)) else {
+        return cursor;
+    };
+    let Some(b) = cursor.current().and_then(|i| path.node(i)) else {
+        return cursor;
+    };
+    let Some(c) = b.next_optimized.and_then(|i| path.node(i)) else {
+        return cursor;
+    };
+    let flat = |v: Vec3| Vec3::new(v.x, 0., v.z);
+    let incoming = flat(b.position - a.position).normalize_or_zero();
+    let outgoing = flat(c.position - b.position).normalize_or_zero();
+    let delta = flat(pos - b.position);
+    let along = delta.dot(incoming);
+    let rounded = b.can_optimize && a.layer == b.layer && b.layer == c.layer
+        && delta.length_squared() <= PATHFIND_CELL_SIZE_F.powi(2)
+        && delta.dot(outgoing) > -along;
+    if along >= 0. || rounded {
+        cursor.advance(path);
+    }
+    cursor
+}
+
+/// Ease the steering target around an ordinary ground bend. Bound both the
+/// approach and departure distances so a long following straight cannot
+/// pull the vehicle across the inside of a turn.
+fn corner_target(pos: Vec3, a: Vec3, b: Vec3, c: Vec3, cell: f32) -> Vec3 {
+    let reach = (horizontal_distance(a, b) * 0.5).min(2. * cell);
+    let exit = horizontal_distance(b, c);
+    if reach < 0.001 || exit < 0.001 {
+        return b;
+    }
+    let t = (1. - horizontal_distance(pos, b) / reach).clamp(0., 1.);
+    let advance = t * t * (3. - 2. * t) * cell.min(exit * 0.5);
+    b + Vec3::new(c.x - b.x, 0., c.z - b.z) * (advance / exit)
+}
+
 /// Result of route-aware lead selection.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RouteLead {
@@ -286,6 +327,7 @@ pub fn select_route_lead(
     cell_size: f32,
     initial_layer_fallback: Option<u8>,
     object_layer: Option<u8>,
+    rules: crate::world_rules::MotionRules,
     mut line_passable: impl FnMut(Vec3, Option<u8>) -> bool,
 ) -> RouteLead {
     let Some(mut raw) = route.raw_index(start_ordinal) else {
@@ -312,7 +354,7 @@ pub fn select_route_lead(
         } else {
             ((pos.x - a.x) * sx + (pos.z - a.z) * sz) / len2
         };
-        if projected > 1.0 && route.nodes()[next].next_optimized.is_some() {
+        if !rules.enhanced() && projected > 1.0 && route.nodes()[next].next_optimized.is_some() {
             raw = next;
             ordinal += 1;
             continue;
@@ -325,6 +367,8 @@ pub fn select_route_lead(
         {
             best = Some((raw, next, ordinal, t, d2));
         }
+        // Enhanced callers already projected the active cursor.
+        if rules.enhanced() { break; }
         raw = next;
         ordinal += 1;
     }
@@ -357,6 +401,17 @@ pub fn select_route_lead(
     let along = t * length;
     let k = (d2.sqrt() / (3.0 * cell_size)).clamp(0.0, 1.0);
     let result = if line_passable(next, layer) {
+        if rules.enhanced() {
+            let aim = b_node.next_optimized
+                .filter(|_| b_node.can_optimize && a_node.layer == b_node.layer
+                    && layer.unwrap_or(1) == 1 && object_layer.unwrap_or(1) == 1)
+                .and_then(|i| route.node(i))
+                .filter(|c| c.layer == b_node.layer)
+                .map(|c| corner_target(pos, a, next, c.position, cell_size))
+                .filter(|&p| p != next && line_passable(p, layer))
+                .unwrap_or(next);
+            return RouteLead { position: aim, ordinal, layer };
+        }
         let remaining = length - along;
         let mut try_ahead = t > 0.5
             && b_node.can_optimize
@@ -392,7 +447,7 @@ pub fn select_route_lead(
             } else {
                 let fraction = if length > 1.0e-6 { forward / length } else { 0.0 };
                 let point = Vec3::new(a.x + sx * fraction, a.y, a.z + sz * fraction);
-                if (pos.x - point.x).abs() < 1.0 && (pos.z - point.z).abs() < 1.0 {
+                if !rules.enhanced() && (pos.x - point.x).abs() < 1.0 && (pos.z - point.z).abs() < 1.0 {
                     b_node
                         .next_optimized
                         .map_or(point, |i| route.nodes()[i].position)

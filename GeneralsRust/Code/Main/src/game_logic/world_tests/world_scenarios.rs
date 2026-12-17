@@ -564,3 +564,49 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     println!("  state digest      {digest:016x}");
     assert!(moved > units / 2, "the crowd is actually moving: {moved}/{units}");
 }
+
+#[test]
+fn world_scenarios_crawler_anticipates_a_turn_and_finishes_the_order() {
+    use crate::game_logic::pathfinding::PathRoute;
+
+    let mut w = world();
+    let mut map = game_engine::map_data::MapData::new();
+    map.width = 64;
+    map.height = 64;
+    map.heightmap = vec![0; 64 * 64];
+    map.boundaries = vec![glam::IVec2::new(64, 64)];
+    w.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    w.initialize_receiving_partition_grid().unwrap();
+    let id = spawn(&mut w, "ScenarioCrawler", Vec3::ZERO);
+    let bend = CENTER + Vec3::X * 80.;
+    let end = bend + Vec3::Z * 150.;
+    w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    w.move_object_with_pathfinding_for_test(id, end, None);
+    // Fix the optimized route so the test isolates steering from A* tie breaks.
+    let movement = &mut w.host_object_mut(id).unwrap().movement;
+    movement.path = PathRoute::from_layered(vec![CENTER, bend, end], vec![1; 3]);
+    movement.path.set_node_can_optimize(1, true);
+    movement.path_cursor = movement.path.cursor_at_ordinal(1);
+    movement.target_position = Some(bend);
+
+    let mut anticipated = false;
+    let mut exited = false;
+    for _ in 0..360 {
+        w.update();
+        let unit = w.host_object(id).unwrap();
+        let pos = unit.get_position();
+        if let Some(aim) = unit.movement.target_position {
+            if aim.z > bend.z + 0.1 && pos.x < bend.x - 2. && aim.z < end.z {
+                anticipated = true;
+            }
+            if pos.z > bend.z + 12. {
+                exited = true;
+                assert!(aim.z >= pos.z - 1., "turned back at {pos:?} toward {aim:?}");
+            }
+        }
+        if pos.distance(end) < 5. { break; }
+    }
+    let pos = w.host_object(id).unwrap().get_position();
+    assert!(anticipated && exited && pos.distance(end) < 5.,
+        "anticipated={anticipated}, exited={exited}, stopped at {pos:?}");
+}

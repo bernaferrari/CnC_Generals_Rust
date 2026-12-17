@@ -28,6 +28,11 @@ impl GameLogic {
                 obj.movement.path_cursor.advance(&obj.movement.path);
             } else if goal.advanced_index_this_frame {
                 return true;
+            } else if self.motion_rules.enhanced()
+                && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(obj)
+            {
+                // The steering lead reaches at most one bend ahead.
+                obj.movement.path_cursor.advance(&obj.movement.path);
             } else {
                 // Same projection advance as the
                 // top-of-loop; reaching the lead's vicinity
