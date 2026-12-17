@@ -106,7 +106,15 @@ The supplied reference assessment reports 252 world checks, six retail scenarios
 
 ## Phase 1 — Finish the unified physics foundation
 
-Check these properties against their authoritative owners.
+Check these properties against their authoritative owners. Audit note: the
+shared `Material` taxonomy and the `PhysicalProfile` unified description live
+in `generals_sim::material`; `Object::physical_profile` builds the canonical
+per-body description from live state, and loose-stone contact resolution now
+consumes it — chassis-stone contacts conserve momentum through the inelastic
+mass coupling pinned by
+`loose_stones_couple_to_chassis_mass_with_conserved_momentum`. Objects still
+carry no temperature continuum beyond the flame flag, and most interactions
+still read piecemeal state instead of the profile.
 
 - [ ] **Mass** — Resistance to movement
 - [ ] **Momentum** — How movement continues

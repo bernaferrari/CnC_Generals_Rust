@@ -1980,6 +1980,9 @@ fn ground_contacts_transfer_only_closing_motion_to_loose_stones() {
     world.pathfinding_system.grid = PathfindingGrid::new(200., 200., 10.);
     let mut chassis = ranger_at(9923, Vec3::new(45., 0., 50.));
     chassis.loco_appearance = LocomotorAppearance::Treads;
+    // Heavy enough that the mass coupling keeps the closing transfer within
+    // a percent of the full pre-coupling displacement this test pins.
+    chassis.physics_mass = 1000.;
     let id = ObjectId(9924);
     let mut template = ThingTemplate::new("RockClusterSmall01");
     template.add_kind_of(KindOf::Immobile);
@@ -1993,7 +1996,8 @@ fn ground_contacts_transfer_only_closing_motion_to_loose_stones() {
         let (a, b) = if reverse { (stone, &chassis) } else { (&chassis, stone) };
         assert!(contacts.receive(&world, a, b));
         contacts.commit(&mut world, &mut Default::default());
-        assert_eq!(world.objects[&id].get_position().x, expected);
+        let x = world.objects[&id].get_position().x;
+        assert!((x - expected).abs() < 0.02, "speed {speed} reverse {reverse}: {x} vs {expected}");
     }
 }
 

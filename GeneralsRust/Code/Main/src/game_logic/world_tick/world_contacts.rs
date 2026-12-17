@@ -24,12 +24,12 @@ enum Body {
     Flying,
     Walker(f32),
     Chassis(Vec3),
-    LooseStone,
+    LooseStone(generals_sim::material::PhysicalProfile),
     FixedStone(f32),
 }
 
 impl Body {
-    fn of(o: &Object, frame: u32) -> Option<Self> {
+    fn of(o: &Object, frame: u32, surface: Option<&crate::game_logic::ground_surface::GroundSurface>) -> Option<Self> {
         if o.status.destroyed
             || !collidable(o, frame)
             || o.is_kind_of(KindOf::Projectile)
@@ -59,7 +59,10 @@ impl Body {
             use generals_sim::material::{Mobility, scenery_mobility};
             let (material, size) = o.get_template().physical_class();
             return match scenery_mobility(material, size) {
-                Some(Mobility::Loose) => Some(Self::LooseStone),
+                // The unified physical description enters contact resolution
+                // here: the same canonical profile that crash impacts and
+                // blasts read, never a per-interaction rebuild.
+                Some(Mobility::Loose) => Some(Self::LooseStone(o.physical_profile(surface))),
                 Some(_) => Some(Self::FixedStone(o.physics_collide_circle_radius().min(6.))),
                 None => None,
             };
@@ -141,17 +144,18 @@ impl WorldContacts {
         if !world.motion_rules.enhanced() || !pair_allowed(a, b) {
             return false;
         }
-        let Some(left) = Body::of(a, world.frame) else {
+        let surface = world.ground_surface.as_ref();
+        let Some(left) = Body::of(a, world.frame, surface) else {
             return false;
         };
-        let Some(right) = Body::of(b, world.frame) else {
+        let Some(right) = Body::of(b, world.frame, surface) else {
             return false;
         };
         // Orient asymmetric pairs once. Partition order must never decide
         // whether a stone moves or which actor yields.
         use Body::*;
         let (a, b, left, right) = match (&left, &right) {
-            (LooseStone | FixedStone(_), Walker(_) | Chassis(_))
+            (LooseStone(_) | FixedStone(_), Walker(_) | Chassis(_))
             | (Walker(_) | Chassis(_), Flying)
             | (Chassis(_), Walker(_)) => (b, a, right, left),
             _ => (a, b, left, right),
@@ -198,7 +202,7 @@ impl WorldContacts {
             (Chassis(_), FixedStone(r)) => {
                 self.add(a, -Hull::of(a).push_disc(delta, r), 0.8);
             }
-            (Chassis(v), LooseStone) => {
+            (Chassis(v), LooseStone(profile)) => {
                 let hull = Hull::of(a);
                 let normal = if delta == Vec3::ZERO {
                     v.normalize_or_zero()
@@ -206,9 +210,16 @@ impl WorldContacts {
                     hull.disc_contact(delta).0
                 };
                 // Transfer only the closing component of this tick's travel.
+                // The split is the inelastic mass coupling: a heavy hull carries
+                // almost all of it into the stone, a light one keeps the
+                // complementary share as resistance against its own travel. The
+                // momentum the stone gains is the momentum the chassis loses.
                 let distance = (v.dot(normal) / 30.).max(0.);
                 if distance > 0. {
-                    self.add(b, normal * distance, 2.);
+                    let mass = a.physics_get_mass();
+                    let share = mass / (mass + profile.mass);
+                    self.add(b, normal * (distance * share), 2.);
+                    self.add(a, -normal * (distance * (1. - share)), 0.8);
                 }
                 return true;
             }
@@ -276,7 +287,7 @@ impl GameLogic {
         let Some(o) = self.objects.get(&id) else {
             return;
         };
-        let Some(body) = Body::of(o, self.frame) else {
+        let Some(body) = Body::of(o, self.frame, self.ground_surface.as_ref()) else {
             return;
         };
         if !std::sync::Arc::ptr_eq(&change.actor, &o.visual_draw_identity_token)
@@ -370,13 +381,13 @@ mod tests {
                 "RockClusterMedium01" => false,
                 _ => continue,
             };
-            let response = Body::of(o, world.frame);
+            let response = Body::of(o, world.frame, world.ground_surface.as_ref());
             if (o.get_position().y - o.ground_height).abs() > 0.05 {
                 assert!(response.is_none(), "unsupported scenery must stay out of ground contacts");
                 continue;
             }
             assert!(
-                matches!((small, response), (true, Some(Body::LooseStone)) | (false, Some(Body::FixedStone(_)))),
+                matches!((small, response), (true, Some(Body::LooseStone(_))) | (false, Some(Body::FixedStone(_)))),
                 "stone {:?} {:?} immobile={} structure={} active={} layer={} invalid={} held={} destroyed={}",
                 o.id, o.geometry_info(), o.is_kind_of(KindOf::Immobile), o.is_kind_of(KindOf::Structure),
                 collidable(o, world.frame), o.pathfind_layer, o.allow_invalid_position, o.is_physics_held(), o.status.destroyed,
@@ -395,6 +406,9 @@ mod tests {
         car.set_position(p);
         car.set_orientation(0.);
         car.loco_appearance = LocomotorAppearance::WheelsFour;
+        // Heavy enough that the mass coupling stays within a percent of the
+        // full closing transfer this test was written for.
+        car.physics_mass = 1000.;
         let mut shape = *car.geometry_info();
         shape.authored = true;
         shape.geom_type = crate::game_logic::HostGeometryType::Box;
@@ -420,8 +434,100 @@ mod tests {
                 let mut contacts = WorldContacts::default();
                 assert!(contacts.receive(&world, a, b));
                 contacts.commit(&mut world, &mut Default::default());
-                assert_eq!(world.objects[&id].get_position(), start + Vec3::Z * expected);
+                let displacement = world.objects[&id].get_position() - start;
+                assert!(
+                    (displacement - Vec3::Z * expected).length() < 0.01,
+                    "side {side}: {displacement:?} vs {expected}"
+                );
             }
+        }
+    }
+
+    fn loose_stone_fixture(mass: f32) -> (GameLogic, ObjectId, ObjectId, Vec3) {
+        let mut world = GameLogic::new();
+        world.pathfinding_system.grid = PathfindingGrid::new(200., 200., 10.);
+        let p = Vec3::new(50., 0., 50.);
+        let car_id = ObjectId(1);
+        let mut car = Object::new(ThingTemplate::new("Car"), car_id, Team::USA);
+        car.set_position(p);
+        car.set_orientation(0.);
+        car.loco_appearance = LocomotorAppearance::WheelsFour;
+        car.physics_mass = mass;
+        car.movement.velocity = Vec3::new(30., 0., 15.);
+        let mut shape = *car.geometry_info();
+        shape.authored = true;
+        shape.geom_type = crate::game_logic::HostGeometryType::Box;
+        shape.major_radius = 8.;
+        shape.minor_radius = 3.;
+        car.set_geometry_shape(shape);
+        world.objects.insert(car_id, car);
+        let start = p + Vec3::new(5., 0., 3.5);
+        let stone_id = ObjectId(2);
+        let mut template = ThingTemplate::new("RockClusterSmall01");
+        template.add_kind_of(KindOf::Immobile);
+        template.geometry_info.authored = true;
+        template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+        template.geometry_info.major_radius = 1.;
+        let mut stone = Object::new(template, stone_id, Team::USA);
+        stone.set_position(start);
+        world.objects.insert(stone_id, stone);
+        (world, car_id, stone_id, start)
+    }
+
+    #[test]
+    fn loose_stones_couple_to_chassis_mass_with_conserved_momentum() {
+        // The same closing travel moves a small stone almost fully under a
+        // heavy hull and barely under a light one; whatever the stone does
+        // not take resists the chassis instead. Positional momentum transfer
+        // is exactly conserved between the pair.
+        let stone_mass = generals_sim::material::scenery_mass(
+            generals_sim::material::Material::Stone,
+            generals_sim::material::SizeClass::Small,
+        );
+        let mut outcomes = Vec::new();
+        for mass in [50., 5.] {
+            let (mut world, car_id, stone_id, start) = loose_stone_fixture(mass);
+            {
+                let car = &world.objects[&car_id];
+                let stone = &world.objects[&stone_id];
+                assert!(super::super::collide_dispatch::host_geom_collides(car, stone).is_some());
+                let mut contacts = WorldContacts::default();
+                assert!(contacts.receive(&world, car, stone));
+                contacts.commit(&mut world, &mut Default::default());
+            }
+            let stone_push = world.objects[&stone_id].get_position() - start;
+            let car_push =
+                world.objects[&car_id].get_position() - Vec3::new(50., 0., 50.);
+            outcomes.push((mass, stone_push, car_push));
+        }
+        let (_heavy_mass, heavy_stone, heavy_car) = outcomes[0];
+        let (_light_mass, light_stone, light_car) = outcomes[1];
+        // Ordering: the heavy hull carries the stone further and is resisted less.
+        assert!(
+            heavy_stone.length() > light_stone.length(),
+            "heavy {heavy_stone:?} light {light_stone:?}"
+        );
+        assert!(
+            light_car.length() > heavy_car.length(),
+            "heavy {heavy_car:?} light {light_car:?}"
+        );
+        // Mass ratio and conservation: each hull carries its inelastic share
+        // of the 0.5-unit closing travel into the stone, and the momentum the
+        // stone gains is the momentum the hull loses.
+        for (mass, stone_push, car_push) in outcomes {
+            let share = mass / (mass + stone_mass);
+            assert!(
+                (stone_push.length() - 0.5 * share).abs() < 0.01,
+                "mass {mass}: stone {} vs {}",
+                stone_push.length(),
+                0.5 * share
+            );
+            let gained = stone_mass * stone_push.length();
+            let lost = mass * car_push.length();
+            assert!(
+                (gained - lost).abs() < 0.02,
+                "mass {mass}: gained {gained} lost {lost}"
+            );
         }
     }
 
