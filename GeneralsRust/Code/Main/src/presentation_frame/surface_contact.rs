@@ -92,6 +92,20 @@ pub(super) struct TravelHistory {
     previous: HashMap<u32, (u8, Vec3)>,
     current: HashMap<u32, (u8, Vec3)>,
     movers: Vec<(u32, Coupling, Motion, f32)>,
+    /// Burning bodies and low aircraft seen on the last completed tick, in
+    /// object ID order. The environment owner deposits them once per tick.
+    pub sources: Vec<(u32, TickSource)>,
+    /// Structures visible on the last completed tick; they shelter air.
+    pub shelters: std::collections::HashSet<crate::game_logic::ObjectId>,
+}
+
+/// A non-travel deposit observed on a completed logic tick.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TickSource {
+    /// Fire (`burning`) or embers under a body of this footprint.
+    Heat { contact: Option<SurfaceContact>, at: glam::Vec2, radius: f32, burning: bool },
+    /// Rotor or wing air against the surface below.
+    Air { coupling: Coupling, motion: Motion, contact: SurfaceContact },
 }
 
 impl TravelHistory {
@@ -112,38 +126,86 @@ impl TravelHistory {
             return;
         }
         self.movers.clear();
+        self.sources.clear();
+        self.shelters.clear();
         {
+            use crate::game_logic::LocomotorAppearance;
+            use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
             let team = super::live_draw_source::receiving_local_team(world, player);
             let shroud = world.world_services.shroud().lock().ok();
             let visibility = ObjectShroudFrame::new(shroud.as_deref(), player);
             let shell = world.isInShellGame();
+            let seen = |obj: &crate::game_logic::Object| {
+                let (visible, status) =
+                    super::build::object_visibility(world, obj, &visibility, player, team, shell);
+                !((!shell && shroud.is_none())
+                    || visible.fully_obscures_drawable()
+                    || matches!(
+                        status,
+                        ObjectShroudStatus::Fogged | ObjectShroudStatus::Shrouded
+                    ))
+            };
+            let bit = |obj: &crate::game_logic::Object, b: u32| obj.model_condition_bits & (1u128 << b) != 0;
             for obj in world.host_objects().registered_values() {
-                let velocity = obj.movement.velocity;
-                if velocity.xz().length_squared() <= 1.
-                    || obj.status.destroyed
-                    || obj.health.current <= 0.01
-                    || obj.status.airborne_target
-                    || obj.status.disabled_held
+                if obj.status.destroyed
                     || obj.drawable_hidden
                     || obj.contained_by.is_some()
                     || obj.is_effectively_stealthed()
                 {
                     continue;
                 }
-                let Some(kind) = travel_kind(|k| obj.is_kind_of(k)) else {
-                    continue;
+                let burning = bit(obj, aflame_model_bit());
+                let air = if obj.is_kind_of(KindOf::Aircraft) && !obj.status.disabled_held {
+                    match obj.loco_appearance {
+                        LocomotorAppearance::Hover => Some(Coupling::Rotor),
+                        LocomotorAppearance::Wings => Some(Coupling::Wing),
+                        _ => None,
+                    }
+                } else {
+                    None
                 };
-                let (visible, status) =
-                    super::build::object_visibility(world, obj, &visibility, player, team, shell);
-                if (!shell && shroud.is_none())
-                    || visible.fully_obscures_drawable()
-                    || matches!(
-                        status,
-                        ObjectShroudStatus::Fogged | ObjectShroudStatus::Shrouded
-                    )
-                {
+                let structure = obj.is_kind_of(KindOf::Structure);
+                let heat = burning || bit(obj, smoldering_model_bit());
+                let traveling = obj.movement.velocity.xz().length_squared() > 1.
+                    && obj.health.current > 0.01
+                    && !obj.status.airborne_target
+                    && !obj.status.disabled_held;
+                let kind = traveling.then(|| travel_kind(|k| obj.is_kind_of(k))).flatten();
+                if !(heat || air.is_some() || structure || kind.is_some()) || !seen(obj) {
                     continue;
                 }
+                let position = obj.get_position();
+                if structure {
+                    self.shelters.insert(obj.id);
+                }
+                if heat {
+                    let contact = SurfaceContact::at(world, position, 0.);
+                    self.sources.push((obj.id.0, TickSource::Heat {
+                        contact,
+                        at: position.xz(),
+                        radius: obj.selection_radius.max(5.).max(4.),
+                        burning,
+                    }));
+                }
+                if let Some(coupling) = air
+                    && let Some(contact) = SurfaceContact::at(world, position, 0.)
+                {
+                    self.sources.push((obj.id.0, TickSource::Air {
+                        coupling,
+                        motion: Motion {
+                            position,
+                            velocity: obj.movement.velocity,
+                            radius: obj.selection_radius.max(5.),
+                            clearance: 0.,
+                            in_water: false,
+                        },
+                        contact,
+                    }));
+                }
+                let Some(kind) = kind else {
+                    continue;
+                };
+                let velocity = obj.movement.velocity;
                 self.movers.push((
                     obj.id.0,
                     kind,

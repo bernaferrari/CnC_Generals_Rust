@@ -80,7 +80,52 @@ impl WorldEnvironment {
         }
         self.reconcile_floors(world);
         let rain = world.ground_surface.as_ref().map(|s| s.moisture).unwrap_or_default();
+        let before = self.travel.tick;
         self.travel.advance(world, player, &mut self.field, &rain);
+        if self.travel.tick != before {
+            self.feed_tick_sources(world);
+        }
+    }
+
+    /// Heat and air observed on the completed tick, deposited for exactly one
+    /// logic frame. Presented frames then skip these sources, so the field is
+    /// the same however often (or rarely) the display draws.
+    #[cfg(feature = "game_client")]
+    fn feed_tick_sources(&mut self, world: &crate::game_logic::GameLogic) {
+        use super::surface_contact::TickSource;
+        let dt = FRAME_SECONDS;
+        let shelters = &self.travel.shelters;
+        let exposed = |from: glam::Vec3, p: Vec2| {
+            let mut to = glam::Vec3::new(p.x, from.y, p.y);
+            let Some(surface) = super::surface_contact::SurfaceContact::at(world, to, 0.) else {
+                return false;
+            };
+            if surface.isolated_from_ground() {
+                return false;
+            }
+            to.y = surface.height();
+            world.airflow_reaches_surface(from, to, |id| shelters.contains(&id))
+        };
+        for &(_, source) in &self.travel.sources {
+            match source {
+                TickSource::Heat { contact, at, radius, burning } => {
+                    let target = contact.map_or(Receiver::Terrain, |c| Receiver::from_layer(c.layer));
+                    if burning {
+                        self.field.heat_on(target, at, radius * 1.5, 1.2 * dt);
+                        self.field.scar_on(target, at, radius * 1.2, 0.9);
+                    } else {
+                        self.field.heat_on(target, at, radius, 0.35 * dt);
+                        self.field.scar_on(target, at, radius, 0.5);
+                    }
+                }
+                TickSource::Air { coupling, motion, contact } => {
+                    if let Some(interaction) = contact.apply(motion, coupling).and_then(|m| m.resolve(coupling)) {
+                        let wet = contact.water.is_some();
+                        interaction.deposit(&mut self.field, dt, |_| wet, &exposed);
+                    }
+                }
+            }
+        }
     }
 
     /// Advance by the logic frames elapsed since the last observation and
@@ -143,17 +188,19 @@ impl WorldEnvironment {
                     .contains(&id)
             })
         };
+        // Enhanced: heat and air already arrived on the completed ticks.
+        let ticked = self.travel.tick == Some(now);
         for o in frame
             .objects
             .iter()
             .filter(|o| !o.destroyed && super::terrain_motion::surface_visible(o))
         {
-            self.feed_object(frame, o, dt, &exposed, &|p| {
+            self.feed_object(frame, o, dt, ticked, &exposed, &|p| {
                 o.surface_contact.map_or_else(|| world.is_underwater_at(p), |c| c.water.is_some())
             });
         }
         #[cfg(feature = "game_client")]
-        for light in frame.dynamic_lights.iter().filter(|l| l.enabled) {
+        for light in frame.dynamic_lights.iter().filter(|l| l.enabled && !ticked) {
             // FX light is Z-up. Bright, short pulses are blasts; the
             // field only remembers the warmth they leave behind.
             let [x, y, _] = light.pos;
@@ -219,6 +266,7 @@ impl WorldEnvironment {
         frame: &PresentationFrame,
         o: &RenderableObject,
         dt: f32,
+        ticked: bool,
         exposed: &impl Fn(glam::Vec3, Vec2) -> bool,
         over_water: &impl Fn(glam::Vec3) -> bool,
     ) {
@@ -227,7 +275,9 @@ impl WorldEnvironment {
         let target = o.surface_contact.map_or(Receiver::Terrain, |c| Receiver::from_layer(c.layer));
         let radius = o.selection_radius.max(4.);
         let bit = |b: u32| o.model_condition_bits & (1u128 << b) != 0;
-        if bit(aflame_model_bit()) {
+        if ticked {
+            // Only a sinking structure still deposits per presented frame.
+        } else if bit(aflame_model_bit()) {
             self.field.heat_on(target, ground, radius * 1.5, 1.2 * dt);
             // Whatever burns chars the ground beneath it; the char holds
             // after the fire is out and fades on the scorch clock.
@@ -237,8 +287,9 @@ impl WorldEnvironment {
             self.field.scar_on(target, ground, radius, 0.5);
         }
         if let Some(interaction) = frame.interaction(o) {
-            if self.travel.tick == self.last_frame
-                && matches!(interaction, generals_sim::surface_motion::Interaction::Travel { .. })
+            use generals_sim::surface_motion::Interaction;
+            if (self.travel.tick == self.last_frame && matches!(interaction, Interaction::Travel { .. }))
+                || (ticked && matches!(interaction, Interaction::Wash(..) | Interaction::Wake(..)))
             {
                 return;
             }
@@ -372,6 +423,79 @@ mod tests {
         frame.frame.0 = 0;
         env.observe(&frame, &world, |_| Material::Sand);
         assert_eq!(env.ground().sample(p).disturbance, 0.);
+    }
+
+    /// One simulation clock: the same 3 seconds of a walker, a burning hull
+    /// and a hovering rotor leave the same ground memory whether the display
+    /// draws at 20, 30, 60 or 144 frames per second.
+    #[test]
+    fn enhanced_ground_memory_is_identical_at_every_display_rate() {
+        use super::super::*;
+        use crate::game_logic::host_enum_table_residual::aflame_model_bit;
+        use crate::game_logic::{LocomotorAppearance, Object, ThingTemplate};
+        let run = |fps: u32| {
+            let mut world = GameLogic::new();
+            world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+            // A flat map so travel and rotor wash find their supporting ground.
+            let mut map = game_engine::map_data::MapData::new();
+            map.width = 32;
+            map.height = 32;
+            map.heightmap = vec![0; 1024];
+            map.boundaries = vec![glam::IVec2::new(32, 32)];
+            world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+            world.initialize_receiving_partition_grid().unwrap();
+            let mut add = |id: u32, kind: KindOf, at: glam::Vec3| {
+                let mut template = ThingTemplate::new("ClockProbe");
+                template.add_kind_of(kind).set_health(100.);
+                let mut o = Object::new(template, ObjectId(id), Team::USA);
+                o.set_position(at);
+                world.add_object(o);
+            };
+            add(1, KindOf::Infantry, glam::Vec3::new(20., 0., 40.));
+            add(2, KindOf::Vehicle, glam::Vec3::new(64., 0., 64.));
+            add(3, KindOf::Aircraft, glam::Vec3::new(96., 8., 96.));
+            {
+                let truck = world.objects.get_mut(&ObjectId(2)).unwrap();
+                truck.model_condition_bits |= 1u128 << aflame_model_bit();
+                let copter = world.objects.get_mut(&ObjectId(3)).unwrap();
+                copter.loco_appearance = LocomotorAppearance::Hover;
+            }
+            let mut env = WorldEnvironment::default();
+            let present = |env: &mut WorldEnvironment, world: &mut GameLogic| {
+                let mut frame = PresentationFrame::try_build_from_logic(world, 0).unwrap();
+                frame.world_env.world_min = [0.; 3];
+                frame.world_env.world_max = [128.; 3];
+                env.observe(&frame, world, |_| Material::Sand);
+            };
+            present(&mut env, &mut world);
+            let mut shown = 0u32;
+            for tick in 1..=90u32 {
+                world.frame = tick;
+                world.objects.get_mut(&ObjectId(1)).unwrap().movement.velocity = glam::Vec3::X * 24.;
+                let to = glam::Vec3::new(20. + 0.8 * tick as f32, 0., 40.);
+                let (walker, partition) = world.host_object_and_partition_mut(ObjectId(1)).unwrap();
+                walker.set_position_with_partition_owner(to, tick, &mut Default::default(), partition);
+                env.observe_travel_tick(&world, 0);
+                // Draw every display frame whose time has been reached.
+                while (shown + 1) * 30 <= tick * fps {
+                    shown += 1;
+                    present(&mut env, &mut world);
+                }
+            }
+            let mut samples = Vec::new();
+            for z in (4..128).step_by(8) {
+                for x in (4..128).step_by(8) {
+                    samples.push(env.ground().sample(Vec2::new(x as f32, z as f32)));
+                }
+            }
+            samples
+        };
+        let reference = run(30);
+        assert!(reference.iter().any(|s| s.heat > 0.), "the fire warmed the ground");
+        assert!(reference.iter().any(|s| s.disturbance > 0.), "travel and wash churned it");
+        for fps in [20, 60, 144] {
+            assert_eq!(run(fps), reference, "{fps} fps diverged from 30 fps");
+        }
     }
 
     #[test]
