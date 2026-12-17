@@ -4,19 +4,18 @@ use super::super::*;
 use super::contact_geometry::Hull;
 use super::contact_policy::{collidable, road_vehicle, separate_traffic, solid_pair};
 
+// Every test is a pure read, so the cheap field checks go first: most
+// look-ahead candidates are infantry and fail on the locomotor alone.
 pub(super) fn driver(o: &Object) -> bool {
-    road_vehicle(o)
+    matches!(
+        o.loco_appearance,
+        LocomotorAppearance::Treads | LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
+    ) && !o.allow_invalid_position
+        && !o.moving_backwards
+        && road_vehicle(o)
         && o.is_alive()
         && !o.is_disabled()
-        && !o.allow_invalid_position
-        && !o.moving_backwards
         && !o.is_physics_held()
-        && matches!(
-            o.loco_appearance,
-            LocomotorAppearance::Treads
-                | LocomotorAppearance::WheelsFour
-                | LocomotorAppearance::Motorcycle
-        )
 }
 
 // Use the route tangent instead of the temporary steering angle, so drivers
