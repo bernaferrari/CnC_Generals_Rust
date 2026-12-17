@@ -3302,3 +3302,183 @@ fn collapse_dust_vents_above_the_settling_skirt_on_native_gpu() {
         "a fully crushed structure keeps only the skirt: {venting_count} -> {crushed_count}"
     );
 }
+
+/// Renders the canonical retail explosion fireball at six points along its
+/// authored hundred-frame life, so the cooling and dissipation curve can be
+/// inspected as frames rather than inferred from shader constants. PNGs land
+/// in GENERALS_EXPLOSION_REVIEW_DIR or /tmp/explosion-review.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn explosion_fireball_cools_gradually_and_dissipates_before_dying() {
+    use crate::system::particle_sys::ParticleInfo;
+    use wgpu::*;
+    crate::test_support::ensure_ambient_host();
+    let Some(base) = std::env::var_os("GENERALS_BASE_DIR") else {
+        eprintln!("explosion review skips without GENERALS_BASE_DIR");
+        return;
+    };
+    {
+        use game_engine::common::system::big_file_system::BigArchiveBackend;
+        use game_engine::common::system::file_system::{FileSystemBackend, get_file_system};
+        let fs = get_file_system();
+        let mut files = fs.lock().unwrap();
+        let big = files.ensure_backend(BigArchiveBackend::new);
+        if let Some(zh) = std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT") {
+            big.add_search_path(zh);
+        }
+        big.add_search_path(base);
+        big.init();
+    }
+    let instance = Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let (device, queue) = (Arc::new(device), Arc::new(queue));
+    let format = TextureFormat::Rgba8Unorm;
+    let mut renderer = ParticleRenderer::new(device.clone(), queue.clone(), format).unwrap();
+    renderer.ensure_authored_texture_loaded("EXexplo03.tga");
+    assert!(
+        renderer.retail_field_textures.contains("EXexplo03.tga"),
+        "retail EXexplo03 missing"
+    );
+    let size = Extent3d { width: 256, height: 256, depth_or_array_layers: 1 };
+    let color = device.create_texture(&TextureDescriptor {
+        label: None, size, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
+        format, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[],
+    });
+    let depth = device.create_texture(&TextureDescriptor {
+        label: None, size, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
+        format: ww3d_gpu::SCENE_DEPTH_FORMAT, usage: TextureUsages::RENDER_ATTACHMENT, view_formats: &[],
+    });
+    let projection = Mat4::orthographic_rh(-30., 30., -30., 30., -30., 30.).to_cols_array_2d();
+    let mut render = |lifetime_left: u32, style| {
+        let mut template = ParticleSystemTemplate::new("Explosion".into());
+        template.field_shader = style;
+        let info = template.info_mut();
+        info.particle_type = ParticleType::Particle;
+        info.shader_type = ParticleShaderType::Additive;
+        info.particle_type_name = "EXexplo03.tga".into();
+        info.is_ground_aligned = false;
+        let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+        let mut particle = Particle::new(&ParticleInfo::default(), 3, 60);
+        particle.lifetime = 100;
+        particle.lifetime_left = lifetime_left;
+        particle.position = Vec3::new(0., 0., 0.);
+        particle.size = 22.;
+        particle.color = [1., 0.68, 0.36];
+        particle.alpha = 1.;
+        system.push_particle(particle);
+        let uniforms = ParticleUniforms { source_z_up: 1, projection_matrix: projection, ..Default::default() };
+        let mut frame = ParticleRenderFrame::prepare_owned(&[&system], &uniforms, false, &mut |lo, _| lo);
+        frame.scatter.index();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &color.create_view(&Default::default()), depth_slice: None, resolve_target: None,
+                    ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &depth.create_view(&Default::default()),
+                    depth_ops: Some(Operations { load: LoadOp::Clear(1.), store: StoreOp::Store }),
+                    stencil_ops: None,
+                }), ..Default::default()
+            });
+            renderer.render_prepared_particles(&mut pass, &frame);
+        }
+        let buffer = device.create_buffer(&BufferDescriptor {
+            label: None, size: 256 * 1024, usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ, mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(color.as_image_copy(), TexelCopyBufferInfo {
+            buffer: &buffer, layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(1024), rows_per_image: None },
+        }, size);
+        queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer.slice(..).map_async(MapMode::Read, move |result| tx.send(result).unwrap());
+        device.poll(PollType::wait_indefinitely()).unwrap();
+        rx.recv().unwrap().unwrap();
+        buffer.slice(..).get_mapped_range().unwrap().to_vec()
+    };
+    let directory = std::env::var_os("GENERALS_EXPLOSION_REVIEW_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("/tmp/explosion-review"));
+    std::fs::create_dir_all(&directory).unwrap();
+    let mut frames = Vec::new();
+    for remaining in [95u32, 75, 55, 35, 15, 3] {
+        let pixels = render(remaining, FieldShader::Auto);
+        image::save_buffer(
+            directory.join(format!("explosion-life-{remaining}.png")),
+            &pixels, 256, 256, image::ColorType::Rgba8,
+        ).unwrap();
+        frames.push((remaining, pixels));
+    }
+    let classic = render(75, FieldShader::Classic);
+    image::save_buffer(directory.join("explosion-life-75-classic.png"), &classic, 256, 256, image::ColorType::Rgba8).unwrap();
+
+    // Cooling is gradual and monotonic: once the flash settles, the fireball
+    // never rebrightens and never pops. Mid-life keeps a sustained rolling
+    // flame instead of crashing to black, and the tail dissipates fully
+    // before the particle dies so nothing vanishes at the lifetime edge.
+    let luminosity = |pixels: &[u8]| {
+        let mut total = 0u64;
+        let mut lit = 0u32;
+        let mut peak = 0u32;
+        for px in pixels.chunks_exact(4) {
+            let l = u32::from(px[0]) + u32::from(px[1]) + u32::from(px[2]);
+            total += u64::from(l);
+            lit += u32::from(l > 24);
+            peak = peak.max(l);
+        }
+        (total, lit, peak)
+    };
+    let curve: Vec<(u32, u64, u32, u32)> = frames.iter()
+        .map(|(remaining, pixels)| {
+            let (total, lit, peak) = luminosity(pixels);
+            (*remaining, total, lit, peak)
+        })
+        .collect();
+    // The flash is bright but tiny, so total light physically grows a little
+    // as the fireball expands past it; decay is monotonic once the rolling
+    // fireball phase begins.
+    for (young, old) in curve[1..].iter().zip(&curve[2..]) {
+        assert!(
+            young.1 >= old.1,
+            "cooling never rebrightens: life {} total {} -> life {} total {}",
+            young.0, young.1, old.0, old.1,
+        );
+    }
+    let sustained = curve[2].1;
+    let rolling = curve[1].1;
+    assert!(
+        sustained * 2 > rolling,
+        "the fireball sustains its rolling flame through mid-life: {sustained} vs {rolling}"
+    );
+    assert!(
+        curve[4].1 < sustained / 4,
+        "the tail cools toward embers: life {} total {} vs mid-life {sustained}",
+        curve[4].0, curve[4].1,
+    );
+    assert_eq!(curve[5].1, 0, "dissipation completes before the particle dies");
+    // The flame color cools red-ward: the young core is yellow-white while
+    // mid-life embers are dominated by red.
+    let hue = |pixels: &[u8]| {
+        let mut red = 0u64;
+        let mut green = 0u64;
+        for px in pixels.chunks_exact(4) {
+            red += u64::from(px[0]);
+            green += u64::from(px[1]);
+        }
+        red as f64 / green.max(1) as f64
+    };
+    let young_hue = hue(&frames[0].1);
+    let mid_hue = hue(&frames[2].1);
+    assert!(
+        mid_hue > young_hue + 0.15,
+        "cooling shifts the flame red-ward: young {young_hue:.2} -> mid {mid_hue:.2}"
+    );
+    // Classic keeps the stock flat sprite: it neither cools nor dissipates
+    // through the field shader, so its mid-life frame stays byte-stable.
+    assert_eq!(classic, render(75, FieldShader::Classic));
+    assert_ne!(classic, frames[1].1);
+}

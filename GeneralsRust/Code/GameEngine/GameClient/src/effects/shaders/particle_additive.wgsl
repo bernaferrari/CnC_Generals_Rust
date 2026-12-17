@@ -159,7 +159,10 @@ fn fs_burst(input: VertexOutput) -> BurstOutput {
     let dz = input.cap_zw * (thickness * input.position.w);
     let depth = saturate((input.position.z + dz.x) / max(0.0001, 1.0 + dz.y));
     let flash = exp2(-21.0 * age - 66.0 * dot(p,p));
-    let heat = 1.24 - age * 2.4 - front * 0.94 + fuel * 0.32 + fold * 0.32;
+    // A fireball radiates like a blackbody: fast early cooling that levels
+    // into a long incandescent roll before the fuel is spent. The linear
+    // drain spent the whole flame in the first half of its authored life.
+    let heat = 1.24 - 2.4 * age * (0.35 + 0.65 * age) - front * 0.94 + fuel * 0.32 + fold * 0.32;
     let coal = vec3f(0.16, 0.105, 0.072) * (1.0 + 0.51 * fold);
     let flame = mix(vec3f(1.0, 0.21, 0.024), vec3f(1.0, 0.81, 0.29), smoothstep(0.22, 0.80, heat));
     let hot = mix(flame, vec3f(1.0, 0.99, 0.85), smoothstep(0.76, 1.25, heat + flash));
@@ -179,8 +182,14 @@ fn fs_burst(input: VertexOutput) -> BurstOutput {
     let trail = smoothstep(head * (0.12 + 0.7 * travel), head, along)
               * (1.0 - smoothstep(head, head + 0.017, along));
     let sparks = dot(line * trail, 1.0 - travel) * (0.32 + 0.68 * input.color.a);
-    let fade = 1.0 - smoothstep(0.26, 0.75, age);
-    let density = body * (0.54 + 0.46 * fuel) * fade;
+    // Dissipation tears the thinning body apart along its own turbulence
+    // rather than dimming it in place: late in life the cooler folds thin
+    // out first while the hotter filaments linger, so the last frames read
+    // as ragged embers breaking up instead of a blob fading out.
+    let dissolve = smoothstep(0.42, 0.88, age);
+    let ragged = mix(1.0, smoothstep(-0.25, 0.85, fold + 0.35 * detail.x), dissolve * 0.85);
+    let fade = 1.0 - smoothstep(0.42, 0.92, age);
+    let density = body * (0.54 + 0.46 * fuel) * fade * ragged;
     let mask = contact(input, depth) * input.alpha * (1.0 - smoothstep(0.43, 0.5, r));
     let power = max(input.color.r, max(input.color.g, input.color.b));
     // Split optical depth, not final opacity. Five translucent layers
