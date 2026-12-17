@@ -38,6 +38,7 @@ mod scatter_and_chain;
 mod science_and_upgrades;
 mod sale_and_refund_tests;
 mod upgrade_completion_owner;
+mod world_scenarios;
 mod ordinary_frame_tests;
 mod shells_and_missiles;
 mod slow_death_definition_owner;
