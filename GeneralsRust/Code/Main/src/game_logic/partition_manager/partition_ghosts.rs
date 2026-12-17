@@ -72,6 +72,7 @@ impl PartitionManager {
         };
         let cells = self.orphan_cells(geometry);
         if let Some(module) = self.ghost_cells.get_mut(&ghost) {
+            module.cell_bounds = super::cell_bounds(&cells);
             module.cells = cells;
             module.footprint_stamp = None;
         }

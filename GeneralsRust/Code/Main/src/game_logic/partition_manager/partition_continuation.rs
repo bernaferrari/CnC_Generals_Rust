@@ -220,6 +220,7 @@ impl GameLogic {
             self.partition_manager.object_cells.insert(
                 id,
                 PartitionObject {
+                    cell_bounds: super::cell_bounds(&cells),
                     cells,
                     // Saved COIs have their own order and can precede a dirty pose.
                     footprint_stamp: None,

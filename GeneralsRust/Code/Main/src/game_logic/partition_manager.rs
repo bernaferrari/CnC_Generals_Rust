@@ -29,6 +29,14 @@ pub struct HostPartitionAffectStamp {
     pub mask: u32,
 }
 
+/// Bounding rectangle of a module's cells; `None` when it has none.
+fn cell_bounds(cells: &[(i32, i32)]) -> Option<[i32; 4]> {
+    let (&(x, z), rest) = cells.split_first()?;
+    Some(rest.iter().fold([x, z, x, z], |[ax, az, bx, bz], &(x, z)| {
+        [ax.min(x), az.min(z), bx.max(x), bz.max(z)]
+    }))
+}
+
 /// Minimal partition manager mirroring WW3D map reveal + collide broadphase residual.
 #[derive(Debug, Default)]
 pub struct PartitionManager {
@@ -353,6 +361,7 @@ impl PartitionManager {
             self.cells.entry(*key).or_default().push(id);
         }
         let module = self.object_cells.entry(id).or_default();
+        module.cell_bounds = cell_bounds(&keys);
         module.cells = keys;
         module.footprint_stamp = Some(PartitionFootprintStamp::new(x, z, fp));
     }
@@ -373,6 +382,7 @@ impl PartitionManager {
     fn clear_object_coverage(&mut self, id: u32) {
         if let Some(module) = self.object_cells.get_mut(&id) {
             module.footprint_stamp = None;
+            module.cell_bounds = None;
             let cells = std::mem::take(&mut module.cells);
             self.remove_live_cell_membership(id, &cells);
         }
@@ -560,7 +570,11 @@ impl PartitionManager {
             ids.extend(
                 self.object_cells
                     .iter()
-                    .filter(|(_, module)| module.cells.iter().any(inside))
+                    .filter(|(_, module)| match module.cell_bounds {
+                        Some([ax, az, bx, bz]) if ax > x1 || bx < x0 || az > z1 || bz < z0 => false,
+                        Some([ax, az, bx, bz]) if ax >= x0 && bx <= x1 && az >= z0 && bz <= z1 => true,
+                        _ => module.cells.iter().any(inside),
+                    })
                     .map(|(&id, _)| id),
             );
         }
