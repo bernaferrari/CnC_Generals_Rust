@@ -1043,7 +1043,9 @@ impl GameLogic {
             return self.maintain_coincident_goal(id, &goal, outcome, travel_pass, effects);
         }
         let grip = obj.ground_grip(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
-        let rates = DriveRates { grip, braking: obj.braking * grip };
+        let tracked = obj.loco_appearance == LocomotorAppearance::Treads;
+        let braking = obj.braking * crate::game_logic::ground_surface::braking_bite(grip, tracked);
+        let rates = DriveRates { grip, braking };
         let footing =
             obj.ground_footing(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
         let traffic = if angle_position_goal.is_none() {

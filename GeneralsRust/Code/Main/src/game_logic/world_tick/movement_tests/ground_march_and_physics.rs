@@ -941,3 +941,51 @@ fn ground_surface_controls_side_slip_only_at_contact() {
     assert_eq!(drift(Material::Snow, MotionRules::Classic, 0.), road);
     assert_eq!(drift(Material::Snow, MotionRules::Enhanced, 10.), drift(Material::Concrete, MotionRules::Enhanced, 10.));
 }
+
+#[test]
+fn loose_ground_keeps_a_breaking_slide_and_classic_keeps_authored_friction() {
+    use crate::game_logic::ground_surface::GroundSurface;
+    use generals_sim::{material::Material, world_rules::MotionRules};
+    // Side speed left after a few ticks for a hull sliding sideways.
+    let drift = |material: Material, rules, appearance, slip: f32| {
+        let map = GroundSurface::new(4, 0, vec![material as u8; 16].into());
+        let mut unit = Object::new(ThingTemplate::new("Slider"), ObjectId(78), Team::USA);
+        hand_locomotor(&mut unit, appearance);
+        unit.set_position(Vec3::new(10., 0., 10.));
+        unit.set_orientation(0.);
+        unit.lateral_friction = 0.3;
+        unit.physics_mass = 1.;
+        unit.movement.velocity = Vec3::Z * slip;
+        for frame in 1..=4 {
+            let grip = unit.ground_grip(rules, Some(&map), 0.);
+            unit.integrate_force_with_grip(frame, grip);
+        }
+        unit.movement.velocity.z / slip
+    };
+    use LocomotorAppearance::{Treads, WheelsFour};
+    let enhanced = MotionRules::Enhanced;
+    // A gentle creep holds with the linear grip; a fast slide breaks loose.
+    let creep = drift(Material::Mud, enhanced, WheelsFour, 0.5);
+    let slide = drift(Material::Mud, enhanced, WheelsFour, 20.);
+    assert!(slide > creep, "kinetic friction keeps the slide: {creep} {slide}");
+    // Tracks dig in harder than tyres once sliding.
+    assert!(drift(Material::Mud, enhanced, Treads, 20.) < slide);
+    // Paving and Classic never change.
+    let road = drift(Material::Concrete, enhanced, WheelsFour, 20.);
+    assert!((drift(Material::Concrete, enhanced, WheelsFour, 0.5) - road).abs() < 1e-5);
+    for material in [Material::Mud, Material::Sand, Material::Snow] {
+        assert_eq!(drift(material, MotionRules::Classic, WheelsFour, 20.), road);
+        assert_eq!(drift(material, MotionRules::Classic, Treads, 20.), drift(Material::Concrete, enhanced, Treads, 20.));
+    }
+}
+
+#[test]
+fn loose_ground_lengthens_tyre_braking_only_in_enhanced() {
+    use crate::game_logic::ground_surface::{braking_bite, sliding_bite};
+    assert_eq!(braking_bite(1., false), 1.);
+    assert_eq!(braking_bite(0.6, true), 0.6);
+    assert!((braking_bite(0.6, false) - 0.36).abs() < 1e-6);
+    assert_eq!(sliding_bite(1., 100., false), 1.);
+    assert_eq!(sliding_bite(0.6, 1., false), 0.6);
+    assert!(sliding_bite(0.6, 10., false) < sliding_bite(0.6, 10., true));
+}

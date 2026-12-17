@@ -155,6 +155,28 @@ impl GroundSurface {
     }
 }
 
+/// Side slip (dist/sec) a fully gripping contact holds before it breaks
+/// loose. Scaled by grip, so loose or wet ground lets go sooner.
+const SLIP_ONSET: f32 = 3.0;
+
+/// Enhanced lateral bite once a contact slides. Below the onset the contact
+/// holds with its full grip; past it, kinetic friction is lower than static,
+/// so a hull that starts to drift on sand, snow, mud or rain keeps drifting.
+/// Tracks dig in and lose less than tyres. Firm paving and Classic pass
+/// `grip == 1`, which returns it unchanged.
+pub(super) fn sliding_bite(grip: f32, slip: f32, tracked: bool) -> f32 {
+    if !(grip < 1.) || slip.abs() <= SLIP_ONSET * grip {
+        return grip;
+    }
+    if tracked { grip * grip.sqrt() } else { grip * grip }
+}
+
+/// Enhanced braking on loose or wet ground: tyres lock and slide, tracks
+/// keep their linear bite. `grip == 1` returns the authored braking.
+pub(super) fn braking_bite(grip: f32, tracked: bool) -> f32 {
+    if !(grip < 1.) || tracked { grip } else { grip * grip }
+}
+
 impl super::Object {
     /// Sample at the supported pose for this phase. Keep authored rates
     /// on decks, in the air, and when no map materials were admitted.

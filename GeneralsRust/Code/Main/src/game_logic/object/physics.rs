@@ -1175,7 +1175,9 @@ impl Object {
                 let lateral_dot = v.x * (-dir.y) + v.z * dir.x;
                 let lat_x = lateral_dot * (-dir.y);
                 let lat_z = lateral_dot * dir.x;
-                let lf = mass * self.get_lateral_friction() * grip * drag;
+                let tracked = self.loco_appearance == LocomotorAppearance::Treads;
+                let bite = crate::game_logic::ground_surface::sliding_bite(grip, lateral_dot, tracked);
+                let lf = mass * self.get_lateral_friction() * bite * drag;
                 let mut accel = glam::Vec3::new(-(lf * lat_x), 0.0, -(lf * lat_z));
                 if !self.is_motive(frame) {
                     let forward_dot = v.x * dir.x + v.z * dir.y;
