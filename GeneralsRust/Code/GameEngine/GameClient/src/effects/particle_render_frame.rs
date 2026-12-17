@@ -732,12 +732,14 @@ impl ParticleRenderFrame {
                     let origin = system.position();
                     let burst_age = system.particles().front().filter(|_| heated)
                         .map(|p| p.lifetime.saturating_sub(p.lifetime_left));
-                    Some(Impact::Fragment { max_size, material, origin, burst_age })
+                    let energy = impact::burst_energy(system.info());
+                    Some(Impact::Fragment { max_size, material, origin, burst_age, energy })
                 } else if grit && system.template().field_shader == FieldShader::Auto {
                     let origin = system.position();
                     let burst_age = system.particles().front().filter(|_| heated)
                         .map(|p| p.lifetime.saturating_sub(p.lifetime_left));
-                    Some(Impact::Grains { origin, burst_age })
+                    let energy = impact::burst_energy(system.info());
+                    Some(Impact::Grains { origin, burst_age, energy })
                 } else if matches!(field, FieldShader::Plume { .. }) {
                     impact::ImpactDust::observe(system).map(Impact::Dust)
                 } else { None },
@@ -942,7 +944,8 @@ mod owned_info_tests {
             samples.set(samples.get() + 1);
             ImpactSurface::Sand
         });
-        assert_eq!(samples.get(), 0);
+        // One lookup per hot burst: only to find water to ring.
+        assert_eq!(samples.get(), 1);
         let v = frame.batches[0].vertices[0];
         assert!((2.4..4.8).contains(&v.size[0]), "metal shard width: {}", v.size[0]);
         assert!(v.size[1] < v.size[0] * 0.7, "metal shard size: {:?}", v.size);
@@ -1252,7 +1255,7 @@ mod owned_info_tests {
         let mut frame = ParticleRenderFrame::prepare_owned(
             &[&grit, &fire], &ParticleUniforms::default(), false, &mut |_, _| panic!("RNG"),
         );
-        assert_eq!(frame.batches[0].impact, Some(Impact::Grains { origin: Vec3::ZERO, burst_age: Some(25) }));
+        assert_eq!(frame.batches[0].impact, Some(Impact::Grains { origin: Vec3::ZERO, burst_age: Some(25), energy: impact::burst_energy(grit.info()) }));
         let mut beach = frame.clone();
         frame.apply_impact_surfaces(|_, _| ImpactSurface::from_tile("GrassMediumType37a"));
         beach.apply_impact_surfaces(|_, _| ImpactSurface::from_tile("BeachSand"));
@@ -1371,7 +1374,9 @@ mod owned_info_tests {
         let stone_fragment = draw(4, Stone, None, false, false, 1)[0].vertices[0];
         let aspect = |v: crate::effects::particle_renderer::ParticleVertex| v.size[1] / v.size[0];
         assert!(aspect(concrete_fragment) < aspect(stone_fragment));
-        assert_eq!(draw(4, Sand, Some(5.), false, false, 1).len(), 1);
+        let splash = draw(4, Sand, Some(5.), false, false, 1);
+        assert_eq!(splash.len(), 2, "a hot burst in water rings the surface");
+        assert_eq!(splash[1].texture_name, "EXShockWav.tga");
         assert_eq!(draw(4, Stone, None, false, false, 1).len(), 1);
         assert_eq!(draw(4, Sand, None, true, false, 1).len(), 1);
         assert_eq!(draw(4, Sand, None, false, true, 1).len(), 1);

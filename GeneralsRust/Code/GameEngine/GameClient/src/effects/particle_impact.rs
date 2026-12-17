@@ -6,13 +6,14 @@ use crate::terrain::scorch_mesh::ImpactSurface;
 pub(super) enum Impact {
     Burst { structure: bool },
     Composed { scale: f32, lift: f32 },
-    Grains { origin: Vec3, burst_age: Option<u32> },
+    Grains { origin: Vec3, burst_age: Option<u32>, energy: f32 },
     Dust(ImpactDust),
     Fragment {
         max_size: f32,
         material: generals_sim::material::Material,
         origin: Vec3,
         burst_age: Option<u32>,
+        energy: f32,
     },
     Solid,
     Suspended,
@@ -65,24 +66,27 @@ impl PreparedParticleBatch {
                 }
                 Some(Impact::Composed { scale, lift })
             }
-            Some(Impact::Grains { origin, burst_age }) => {
+            Some(Impact::Grains { origin, burst_age, energy }) => {
                 let (surface, water) = sample(origin);
                 let soil = Soil::at(surface);
                 if let Some(age) = burst_age.filter(|_| water.is_none()) {
                     if let Some(cloud) =
-                        soil.entrained_dust(&self.vertices, origin, age, scale, coverage)
+                        soil.entrained_dust(&self.vertices, origin, age, scale * energy.sqrt(), coverage, energy)
                     {
                         generated.push(cloud);
                     }
                 }
-                soil.grains(&mut self.vertices, water);
+                generated.extend(water_ring(origin, burst_age, energy, water, scale, coverage));
+                soil.grains(&mut self.vertices, water, energy);
                 Some(Impact::Solid)
             }
             Some(Impact::Dust(dust)) => {
                 generated.extend(dust.apply(&mut self.vertices, scale, coverage, sample));
                 Some(Impact::Suspended)
             }
-            Some(Impact::Fragment { max_size, material, .. }) => {
+            Some(Impact::Fragment { max_size, material, origin, burst_age, energy }) => {
+                let water = burst_age.and_then(|_| sample(origin).1);
+                generated.extend(water_ring(origin, burst_age, energy, water, scale, coverage));
                 // Coincident showers share the air: each keeps a stable,
                 // seed-chosen share of its shards, so a salvo throws more
                 // debris than one shell but never the sum of all of them.
@@ -90,13 +94,35 @@ impl PreparedParticleBatch {
                     let keep = 0.35 + 0.65 * coverage;
                     self.vertices.retain(|v| v.uv_rect[0] <= keep);
                 }
-                fragments(&mut self.vertices, max_size, material);
+                fragments(&mut self.vertices, max_size, material, energy);
                 Some(Impact::Solid)
             }
             ready => ready,
         };
         generated
     }
+}
+
+/// Authored blast size, read once per emitter from its burst: a shell that
+/// throws more debris is a bigger blast. Unity at a dozen pieces.
+pub(super) fn burst_energy(info: &ParticleSystemInfo) -> f32 {
+    let count = info.burst_count.max.max(info.burst_count.min).max(1.);
+    (count / 12.).sqrt().clamp(0.6, 1.6)
+}
+
+/// A heated blast that lands in water rings its surface as the mortar dust
+/// does, scaled by the same energy.
+fn water_ring(
+    origin: Vec3,
+    burst_age: Option<u32>,
+    energy: f32,
+    water: Option<f32>,
+    scale: f32,
+    coverage: f32,
+) -> Option<PreparedParticleBatch> {
+    let (age, level) = (burst_age?, water?);
+    let dust = ImpactDust { origin, ticks: age, explosive: true, energy: energy.clamp(0.55, 1.45) };
+    dust.expanding_ripple(level, scale, coverage)
 }
 
 // Splat one pulse per emitter, never one per sprite. The normalized
@@ -112,7 +138,7 @@ impl Overlap {
                 let v = batch.vertices.first()?;
                 (Vec3::from(v.position), v.uv_rect[2] * 2.)
             }
-            Impact::Grains { origin, burst_age: Some(age) }
+            Impact::Grains { origin, burst_age: Some(age), .. }
             | Impact::Fragment { origin, burst_age: Some(age), .. } => (origin, plume_phase(age) / 0.8),
             Impact::Dust(dust) if dust.explosive => (dust.origin, dust.ticks as f32 / 16.),
             _ => return None,
@@ -176,13 +202,16 @@ fn fragments(
     vertices: &mut [ParticleVertex],
     max_size: f32,
     material: generals_sim::material::Material,
+    energy: f32,
 ) {
     use generals_sim::material::Material;
+    // Harder blasts break off larger pieces; the count stays authored.
+    let reach = energy.powf(0.3);
     for v in vertices {
         let [seed, fine, ..] = v.uv_rect;
         let cap = if max_size > 0. { max_size } else { v.size[0] };
         let source_width = v.size[0].clamp(0.1, cap);
-        let width = source_width.sqrt() * (0.95 + 0.35 * seed) * (1.12 - 0.28 * fine);
+        let width = source_width.sqrt() * (0.95 + 0.35 * seed) * (1.12 - 0.28 * fine) * reach;
         // Steel shears into flat flakes; brittle masonry breaks into chunks.
         let aspect = if material == Material::Metal {
             0.30 + 0.32 * fine
@@ -239,6 +268,7 @@ impl Soil {
         age: u32,
         scale: f32,
         coverage: f32,
+        energy: f32,
     ) -> Option<PreparedParticleBatch> {
         let phase = plume_phase(age);
         let load = self.pickup + self.bound;
@@ -271,7 +301,9 @@ impl Soil {
             let mut center = origin + offset * (0.28 + 0.68 * seed);
             let width = (9. + swell * (10. + 15. * fine) + phase * 12.) * self.spread * scale;
             let height = (center.z - origin.z).max(0.);
-            center.z = origin.z + height * (1. - lift) + lift * (8. + 38. * fine)
+            // Loose sand and powder throw a taller column from a harder blast.
+            let column = (8. + 38. * fine) * (1. + (energy - 1.) * (0.4 + self.pickup));
+            center.z = origin.z + height * (1. - lift) + lift * column
                 + width * (0.13 + 0.12 * seed);
             let tint = cooled * (0.48 + 0.51 * seed);
             vertices.push(ParticleVertex {
@@ -299,12 +331,13 @@ impl Soil {
         })
     }
 
-    pub(super) fn grains(&self, vertices: &mut [ParticleVertex], water: Option<f32>) {
+    pub(super) fn grains(&self, vertices: &mut [ParticleVertex], water: Option<f32>, energy: f32) {
+        let reach = energy.powf(0.35);
         for v in vertices {
             // Finer particles experience more drag and have a smaller silhouette.
             let [seed, fine, ..] = v.uv_rect;
             let clod = if water.is_none() { (self.pickup + self.sod) * (1. - fine).powi(2) } else { 0. };
-            let width = self.spread * (3.9 - 1.85 * fine + 1.35 * clod) * (1. - 0.18 * self.shard);
+            let width = self.spread * (3.9 - 1.85 * fine + 1.35 * clod) * (1. - 0.18 * self.shard) * reach;
             let clod_aspect = 0.66 + 0.26 * seed;
             let shard_aspect = 0.38 + 0.42 * seed;
             let aspect = clod_aspect * (1. - self.shard) + shard_aspect * self.shard;
@@ -784,7 +817,7 @@ mod tests {
     fn coincident_shard_showers_thin_while_distant_or_cold_ones_keep_every_shard() {
         use generals_sim::material::Material;
         let shower = |origin: Vec3, burst_age| PreparedParticleBatch {
-            impact: Some(Impact::Fragment { max_size: 4., material: Material::Concrete, origin, burst_age }),
+            impact: Some(Impact::Fragment { max_size: 4., material: Material::Concrete, origin, burst_age, energy: 1. }),
             plume_base: None,
             heat: None,
             emits_heat: false,
@@ -815,5 +848,46 @@ mod tests {
         let apart = vec![shower(Vec3::ZERO, Some(3)), shower(Vec3::X * 200., Some(3))];
         assert_eq!(shards(apart), 20);
         assert_eq!(shards(vec![shower(Vec3::ZERO, None); 4]), 20, "gentle debris is not a blast");
+    }
+
+    #[test]
+    fn harder_blasts_throw_bigger_debris_and_taller_sand_columns() {
+        use generals_sim::material::Material;
+        let grain = |seed: f32| ParticleVertex {
+            position: [4., 2., 9.],
+            size: [3., 3.],
+            color: [0.5, 0.5, 0.5, 1.],
+            uv_rect: [seed, 0.5, 0., 1.],
+            alpha: 1.,
+            ..Default::default()
+        };
+        let sand = Soil::at(ImpactSurface::Sand);
+        let width = |energy| {
+            let mut v = [grain(0.4)];
+            sand.grains(&mut v, None, energy);
+            v[0].size[0]
+        };
+        assert!(width(1.5) > width(1.) && width(1.) > width(0.6));
+        let shard = |energy| {
+            let mut v = [grain(0.4)];
+            fragments(&mut v, 4., Material::Concrete, energy);
+            v[0].size[0]
+        };
+        assert!(shard(1.5) > shard(1.));
+        let column = |surface, energy| {
+            let cloud = Soil::at(surface)
+                .entrained_dust(&[grain(0.3), grain(0.7)], Vec3::ZERO, 30, 1., 1., energy)
+                .unwrap();
+            cloud.vertices.iter().map(|v| v.position[2]).fold(0., f32::max)
+        };
+        let sand_gain = column(ImpactSurface::Sand, 1.5) / column(ImpactSurface::Sand, 1.);
+        let turf_gain = column(ImpactSurface::Turf, 1.5) / column(ImpactSurface::Turf, 1.);
+        assert!(sand_gain > turf_gain && turf_gain > 1., "{sand_gain} {turf_gain}");
+        let mut info = ParticleSystemInfo::default();
+        info.burst_count.min = 12.;
+        info.burst_count.max = 12.;
+        assert_eq!(burst_energy(&info), 1.);
+        info.burst_count.max = 400.;
+        assert_eq!(burst_energy(&info), 1.6);
     }
 }

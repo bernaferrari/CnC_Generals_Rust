@@ -252,9 +252,13 @@ impl WorldEnvironment {
                 let target = receiver(mark.location);
                 let energy = blast_energy(mark.radius) * shared_blast(fresh, i);
                 self.field.blast_on(target, at, mark.radius * 1.25, energy);
-                if target == Receiver::Terrain && self.field.sample(at).material == Material::Water {
+                let ground = (target == Receiver::Terrain).then(|| self.field.sample(at).material);
+                if ground == Some(Material::Water) {
                     // A blast in the shallows throws its water onto the banks.
                     self.field.wet(at, mark.radius * 3., 2.5 * energy);
+                } else if matches!(ground, Some(Material::Turf | Material::Foliage)) {
+                    // Burning wadding and hot grit singe the grass past the crater.
+                    self.field.scar_on(target, at, mark.radius * 2.2, 1.2 * energy);
                 }
             }
         }
@@ -637,6 +641,21 @@ mod tests {
         assert!(salvo < 2. * one, "a salvo of three adds up: {salvo} vs {one}");
         // Distant shells do not share ground.
         assert_eq!(super::shared_blast(&[mark(0.), mark(500.)], 0), 1.);
+    }
+
+    #[test]
+    fn blasts_on_grass_singe_beyond_the_crater_and_bare_soil_does_not() {
+        use game_client::terrain::ScorchMark;
+        let singed = |material| {
+            let mut env = WorldEnvironment::default();
+            env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
+            env.field.set_materials(|_| material);
+            env.record_marks(&[], |_| Receiver::Terrain);
+            env.record_marks(&[ScorchMark { location: [64., 64., 0.], radius: 10., scorch_type: 0 }], |_| Receiver::Terrain);
+            env.field.sample(Vec2::new(64. + 15., 64.)).scorch
+        };
+        let (grass, soil) = (singed(Material::Turf), singed(Material::Soil));
+        assert!(grass > 3. * soil, "grass {grass}, soil {soil}");
     }
 
     #[test]
