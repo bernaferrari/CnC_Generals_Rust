@@ -39,6 +39,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return final_color;
 }
 
+// Scattered fire light by sprite position. `sky_dir` points to the sky in
+// sprite space; the lower half gains what the upper half loses (mean ~1).
+fn underside_light(p: vec2f, sky_dir: vec2f) -> f32 {
+    return 0.72 + 0.62 * saturate(0.5 - 1.6 * dot(p, sky_dir));
+}
+
 // Smooth value noise in moving sprite coordinates. A cell smaller than
 // two screen pixels fades to its mean, including in oblique views.
 fn wisp_noise(p: vec2f) -> f32 {
@@ -83,8 +89,11 @@ fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
     let skylight = 0.54 + 0.49 * transmission + 0.27 * (fold - blocker) + 0.12 * fine;
     let ash = vec3f(0.115, 0.105, 0.096);
     let pigment = max(ash, input.color.rgb * mix(vec3f(1.), tex.rgb, 0.74));
-    let scatter = incident(input.scatter_pos) * (0.39 + 0.72 * transmission);
-    return vec4f(pigment * skylight + scatter, smoke_coverage(thickness));
+    // Fires and blasts sit below their smoke: the side facing away from the
+    // sky catches more of their light, the sunlit crown a little less.
+    let scatter = incident(input.scatter_pos) * (0.39 + 0.72 * transmission) * underside_light(p, input.sky_dir);
+    let ambient = pigment * skylight;
+    return vec4f(light_rolloff(ambient, ambient + scatter), smoke_coverage(thickness));
 }
 
 // A sparse mask of individual grains. Warp its spacing in sprite space,
@@ -109,7 +118,9 @@ fn fs_grit(input: VertexOutput) -> @location(0) vec4<f32> {
     let roll = wisp_noise(uv * 9.0 + phase.xy - p * phase.z * 3.0);
     let ridge = smoothstep(0.04, 0.16, contour);
     let scattering = 0.89 + ridge * 0.20 + roll * 0.38 - 0.12 * p.y;
-    return vec4f(input.color.rgb * dirt.rgb * scattering + 0.38 * incident(input.scatter_pos), saturate(alpha * (1.0 + roll * 0.42)));
+    let shade = input.color.rgb * dirt.rgb * scattering;
+    let lit = shade + 0.38 * incident(input.scatter_pos) * underside_light(p, input.sky_dir);
+    return vec4f(light_rolloff(shade, lit), saturate(alpha * (1.0 + roll * 0.42)));
 }
 
 // Ripples shear only the interior, preserving the wake's orientation and ends.
@@ -243,11 +254,16 @@ fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
     let relief = 0.86 + 0.48 * curl.y + 0.32 * fold + 0.14 * fine;
     let bounce = (1.0 - age) * (1.0 - age) * select(0.32, 0.64, crown);
     let glow = select(vec3f(1.0, 0.43, 0.13) * bounce * (1.0 - rim), vec3f(0.0), front);
-    let pigment = input.color.rgb * mask.rgb + 0.42 * incident(input.scatter_pos);
+    let flash = 0.42 * incident(input.scatter_pos) * underside_light(p, input.sky_dir);
+    let pigment = input.color.rgb * mask.rgb + flash;
     let grey = dot(pigment, vec3f(0.28, 0.57, 0.15));
     let cooling = select(0.72 * smoothstep(0.07, 0.54, age), 0.0, front);
     let smoke = mix(pigment, grey * vec3f(0.86, 0.83, 0.8), cooling);
-    let light = smoke * (relief + rim * 0.22) + glow * (1.0 - cooling);
+    let raw = smoke * (relief + rim * 0.22) + glow * (1.0 - cooling);
+    // Cooling is linear in the pigment, so the flash's own share is known.
+    // Roll off only what it added; an unlit lobe keeps its exact colour.
+    let flash_smoke = mix(flash, dot(flash, vec3f(0.28, 0.57, 0.15)) * vec3f(0.86, 0.83, 0.8), cooling);
+    let light = light_rolloff(raw - flash_smoke * (relief + rim * 0.22), raw);
     let density = mask.a * (1.0 + 0.54 * fold + 0.24 * fine);
     // The expanding front is thin airborne dust. Soften individual puffs
     // before their edges separate and the underlying ring becomes visible.

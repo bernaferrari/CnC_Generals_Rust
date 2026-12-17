@@ -16,6 +16,9 @@ fn ground_light(point: vec3f, normal: vec3f, albedo: vec3f, lit: vec3f) -> vec3f
         bounce += max(camera.pulses.lights[i].rgb.rgb, vec3f(0.)) * falloff * (0.22 + 0.49 * facing);
     }
     let incident = bounce * (0.27 + 0.73 * albedo);
-    return lit + (1. - saturate(lit)) *
-        incident / (1. + incident);
+    // Add the light, softly capped so stacked flashes cannot run away, then
+    // roll the result onto a shoulder. Hue survives where a per-channel
+    // limit would have pushed every channel toward white.
+    let strength = max(incident.r, max(incident.g, incident.b));
+    return light_rolloff(lit, lit + incident * (0.8 / (1. + 0.5 * strength)));
 }

@@ -61,6 +61,8 @@ pub mod ray_effects;
 pub mod shadow_system;
 pub mod tracer_fx;
 pub mod weather_complete;
+#[cfg(test)]
+mod fire_light_tests;
 
 
 /// Receiving-client ownership for legacy tracer/ray effect bookkeeping.

@@ -2,6 +2,7 @@ const ROAD_SHADER: &str = concat!(
     include_str!("../../shaders/surface_lights.wgsl"),
     include_str!("../shaders/terrain_camera.wgsl"),
     include_str!("../../shaders/ground_placement.wgsl"),
+    include_str!("../../shaders/light_rolloff.wgsl"),
     include_str!("../../shaders/ground_lighting.wgsl"),
     include_str!("../../shaders/road.wgsl"),
 );
@@ -10,6 +11,7 @@ const TERRAIN_SHADER: &str = concat!(
     include_str!("../../shaders/surface_lights.wgsl"),
     include_str!("../shaders/terrain_camera.wgsl"),
     include_str!("../../shaders/ground_placement.wgsl"),
+    include_str!("../../shaders/light_rolloff.wgsl"),
     include_str!("../../shaders/ground_lighting.wgsl"),
     include_str!("../../shaders/ground_memory.wgsl"),
     include_str!("../../shaders/terrain.wgsl"),

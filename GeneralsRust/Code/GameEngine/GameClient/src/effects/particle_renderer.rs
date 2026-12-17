@@ -889,6 +889,16 @@ impl ParticleRenderStats {
     }
 }
 
+/// Smoke, dust and other straight-alpha fields, including their fire light.
+pub(crate) const PARTICLE_ALPHA_SHADER: &str = concat!(
+    include_str!("../shaders/surface_lights.wgsl"),
+    include_str!("../shaders/light_rolloff.wgsl"),
+    include_str!("shaders/particle_view.wgsl"), "\n",
+    include_str!("shaders/particle_contact.wgsl"), "\n",
+    include_str!("shaders/particle_alpha.wgsl"), "\n",
+    include_str!("shaders/particle_soil.wgsl"),
+);
+
 impl ParticleRenderer {
     /// Create new particle renderer
     pub fn new(
@@ -994,13 +1004,7 @@ impl ParticleRenderer {
 
         let alpha_fragment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Particle Alpha Fragment Shader"),
-            source: wgpu::ShaderSource::Wgsl(concat!(
-                include_str!("../shaders/surface_lights.wgsl"),
-                include_str!("shaders/particle_view.wgsl"), "\n",
-                include_str!("shaders/particle_contact.wgsl"), "\n",
-                include_str!("shaders/particle_alpha.wgsl"), "\n",
-                include_str!("shaders/particle_soil.wgsl"),
-            ).into()),
+            source: wgpu::ShaderSource::Wgsl(PARTICLE_ALPHA_SHADER.into()),
         });
 
         let alpha_test_fragment_shader =

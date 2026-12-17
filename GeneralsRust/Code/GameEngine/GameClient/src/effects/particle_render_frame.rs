@@ -3046,7 +3046,9 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         assert_eq!(lit, draw(80, style, "AnthraxFieldLarge"));
         preceding.set(0);
         assert!(lit.chunks_exact(4).zip(unlit.chunks_exact(4)).any(|(a,b)| a[0] > b[0]));
-        assert!(lit.chunks_exact(4).zip(unlit.chunks_exact(4)).all(|(a,b)| a[1..] == b[1..]));
+        // A red light adds no green or blue. Where it saturates, the highlight
+        // rolloff may only scale them down to keep the hue (Enhanced lighting).
+        assert!(lit.chunks_exact(4).zip(unlit.chunks_exact(4)).all(|(a,b)| a[1] <= b[1] && a[2] <= b[2] && a[3] == b[3]));
         flash.center_inv_range[0] = 20.;
         light.set(flash);
         assert_eq!(unlit, draw(80, style, "AnthraxFieldLarge"));
