@@ -174,6 +174,11 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         projection += vec3f(drift.x, drift.x - drift.y, drift.y) * vec3f(24., 9., 24.);
         variation = 0.16 + 0.59 * smoothstep(-0.34, 0.35,
             surface_noise(plane * 0.021 + drift));
+        // The mix exists to break tiling where texture features still
+        // resolve. Past that regime the base sample mips flat on its own and
+        // any residual structure the second sample carries only reads as
+        // muddy patches, so the mix dissolves with the footprint instead.
+        variation *= 1.0 - smoothstep(0.30, 0.85, footprint);
         let n = max(abs(in.normal) - 0.19, vec3f(0.0));
         let w = n*n*n;
         axes = w / max(0.0001, dot(w, vec3f(1.)));
@@ -244,8 +249,12 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         // retaining their highlights. Follow contours across tile boundaries.
         let pocket = surface_noise(projection.xz * vec2f(0.039, 0.052)
             + vec2f(0.024, -0.017) * in.world_position.y + 0.24 * mottle);
+        // Open mineral ground drains at once, so random moisture pockets
+        // cannot survive on a beach or bare dirt the way they do in turf.
+        // Sheltered damp patches stay a vegetated-soil phenomenon; open
+        // ground keeps its ripples, mottle and grain instead of stamps.
         let damp = smoothstep(-0.06, 0.36, pocket) * (1.0 - slope)
-            * (1.0 - snow) * (0.45 + 0.55 * variation);
+            * (1.0 - snow) * (1.0 - sand) * (0.45 + 0.55 * variation);
         var stone = a * (vec3f(1.) - damp * vec3f(0.14, 0.105, 0.069));
         // Intersect two irregular joint sets in world space. Wider ledges
         // survive a zoom out, while narrow fissures fade before they alias.
@@ -388,7 +397,14 @@ fn ground_sample(slot: u32, uv: vec2f, dx: vec2f, dy: vec2f, p: vec3f,
     var top = base.rgb;
     if (variation > 0.001) {
         let rot = mat2x2f(vec2f(0.009, 0.014), vec2f(-0.014, 0.009));
-        let second = sample_slot(slot, rot*p.xz, rot*wx.xz, rot*wy.xz);
+        // The compressed projection resolves roughly six times as many texels
+        // per pixel as the authored tiling. Left unscaled, the second sample
+        // always resolves crisper texture structure than the base sample, so
+        // its clumps ghost through as muddy patches wherever the base blurs.
+        // Deepening the derivatives by the tiling ratio keeps both samples in
+        // the same mip regime: crisp counter-detail up close, the same flat
+        // average in the distance.
+        let second = sample_slot(slot, rot*p.xz, 6.0*rot*wx.xz, 6.0*rot*wy.xz);
         top = mix(top, second.rgb, variation);
     }
     var rgb = top;

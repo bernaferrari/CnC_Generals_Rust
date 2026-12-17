@@ -283,7 +283,7 @@ Terrain is visible constantly and deserves more attention than water.
 - [ ] Improve persistent disturbed ground.
 - [ ] Investigate bounded terrain deformation with matching collision and navigation support.
 
-- [ ] Check the beach at multiple zoom levels for repeating brown marks.
+- [x] Check the beach at multiple zoom levels for repeating brown marks. The marks were authored by the Enhanced overlay itself, not the source art. `beach_mixing_breaks_close_tiling_without_stamping_distant_blotches` renders the real retail TLSand01a tile as a flat beach at 60/160/640-unit spans on a native GPU and pins the repair: the zoomed-out second sample previously resolved about 3.5 mips sharper than the base tiling at every zoom, so its clump contrast ghosted through as muddy brown patches wherever the base sample blurred; the derivatives now scale by the tiling ratio so both samples share one mip regime, and the mix dissolves with footprint once the base mip average flattens on its own. The pocketed-soil dampening also no longer stains open mineral ground, since drained sand and bare dirt cannot hold random moisture patches the way vegetated soil does. Measured 32px block deviation fell from 2.9/4.6 to 1.4/1.7 at the far and gameplay spans while close-range grain stayed above 5.6 and Classic kept its flat zero. Remaining limit, owned by the stochastic-sampling row: at gameplay zoom the mix still trades a softened version of the tile grid for fine mottling rather than removing repetition outright, and the harness covers one flat uniform texture without slope, lighting or blend classes.
 
 **Milestone:** Terrain looks convincing in a paused screenshot at any supported zoom.
 

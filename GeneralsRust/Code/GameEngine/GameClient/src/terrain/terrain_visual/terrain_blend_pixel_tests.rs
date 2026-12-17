@@ -2589,8 +2589,13 @@ fn sand_scorch_displaces_grains_into_an_irregular_depression_and_classic_is_unch
     assert!(count > 1_000, "depression pixel count {count}");
     let centroid_x = sum_x / count as f32 - 128.;
     let centroid_y = sum_y / count as f32 - 128.;
+    // The exact direction is incidental: before the moisture pockets stopped
+    // staining open sand, their noise-shaped darkening superimposed on the pit
+    // and dragged the measured mass with it. What matters semantically is
+    // that the displaced mass sits well off the strike centre at all.
+    let displacement = (centroid_x * centroid_x + centroid_y * centroid_y).sqrt();
     assert!(
-        centroid_x < -2. && centroid_y > 1.5,
+        displacement > 3.,
         "the depression should be irregular rather than centred: ({centroid_x}, {centroid_y})",
     );
 }
@@ -3096,4 +3101,177 @@ fn native_tree_decal_first_dirty_build_defers_draw_and_uses_world_aligned_uv() {
     visual.observe_projected_tree_decals(true);
     visual.update_projected_tree_decal_mesh();
     assert!(visual.projected_shadow_gpu.as_ref().unwrap().tree_decals.indices.is_empty());
+}
+
+/// Renders a flat beach of the real retail TLSand01a tile at several zooms,
+/// enhanced and classic, so repeating texture features can be inspected
+/// directly rather than inferred. PNGs land in GENERALS_BEACH_REVIEW_DIR.
+/// The assertions pin the anti-repetition contract: the second sample must
+/// break close-range tiling without ghosting the texture's own clumps as
+/// muddy large-scale blotches once the base sample mips flat, and Classic
+/// must stay exactly as uniform as its deep mips already are.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn beach_mixing_breaks_close_tiling_without_stamping_distant_blotches() {
+    use game_engine::common::system::big_file_system::BigArchiveBackend;
+    use game_engine::common::system::file::FileAccess;
+    use game_engine::common::system::file_system::{FileSystemBackend, get_file_system};
+    crate::test_support::ensure_ambient_host();
+    let Some(base) = std::env::var_os("GENERALS_BASE_DIR") else {
+        eprintln!("beach review skips without GENERALS_BASE_DIR");
+        return;
+    };
+    {
+        let fs = get_file_system();
+        let mut files = fs.lock().unwrap();
+        let big = files.ensure_backend(BigArchiveBackend::new);
+        if let Some(zh) = std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT") {
+            big.add_search_path(zh);
+        }
+        big.add_search_path(base);
+        big.init();
+    }
+    let read_bytes = |resource: &str| -> Option<Vec<u8>> {
+        let fs = get_file_system();
+        let mut files = fs.lock().unwrap();
+        let access = FileAccess::READ.combine(FileAccess::BINARY);
+        let big = files.get_backend_mut::<BigArchiveBackend>()?;
+        let mut file = FileSystemBackend::open_file(big, resource, access)?;
+        file.read_entire_and_close().ok()
+    };
+    // Resolve the real sand tile through the production candidate list.
+    let sand = ["Art/Terrain/TLSand01a.tga", "Art\\Terrain\\TLSand01a.tga", "TLSand01a.tga"]
+        .iter()
+        .find_map(|candidate| read_bytes(candidate));
+    let Some(sand) = sand else {
+        eprintln!("beach review skips without retail TLSand01a.tga");
+        return;
+    };
+    let (device, queue) = terrain_pixel_device();
+    let sand = std::sync::Arc::new(sand);
+    let build = |enhanced: bool| {
+        let classes = [(TerrainSourceTileClass {
+            first_tile: 0, num_tiles: 1, width: 1, name: "TLSand01a".into(),
+        }, [0u8; 3])];
+        let metadata: Vec<_> = classes.iter().map(|(class, _)| class.clone()).collect();
+        let mut visual = TerrainVisualImpl::new();
+        visual.admit_static_lighting(crate::terrain::chunk::TerrainStaticLighting {
+            lights: Vec::new(), ambient: [1.0; 3], scorch_diffuse: [1.0; 3],
+        });
+        let sand = std::sync::Arc::clone(&sand);
+        visual.load_source_tiles_from_texture_classes_with_reader(&metadata, move |path| {
+            path.to_ascii_lowercase().contains("tlsand01a").then(|| (*sand).clone())
+        }).unwrap();
+        visual.load_heightmap_from_data(HeightMap::new(64, 64, 0.0, 10.0), None, None).unwrap();
+        visual.create_terrain_pipeline(&device).unwrap();
+        visual.device = Some(std::sync::Arc::clone(&device));
+        visual.queue = Some(std::sync::Arc::clone(&queue));
+        visual.set_surface_detail(enhanced, false);
+        visual
+    };
+    // Flat terrain spans [0, 640] world units in x and z. Frame spans of 640,
+    // 160 and 60 units around the centre for far, gameplay and close zooms.
+    let transform = |span: f32| {
+        let scale = 2.0 / span;
+        let center = 320.0;
+        Mat4::from_cols_array_2d(&[
+            [scale, 0.0, 0.0, 0.0], [0.0, 0.0, -0.4 * scale, 0.0],
+            [0.0, scale, 0.0, 0.0], [-center * scale, -center * scale, 0.5, 1.0],
+        ])
+    };
+    let render = |visual: &mut TerrainVisualImpl, span: f32| {
+        render_live_terrain_visual_with_transform_and_size(
+            &device, &queue, visual, transform(span), 512, 512,
+        )
+    };
+    let mut enhanced = build(true);
+    let mut classic = build(false);
+    let directory = std::env::var_os("GENERALS_BEACH_REVIEW_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("/tmp/beach-review"));
+    std::fs::create_dir_all(&directory).unwrap();
+    for (name, span) in [
+        ("beach-enhanced-far.png", 640.0),
+        ("beach-enhanced-mid.png", 160.0),
+        ("beach-enhanced-close.png", 60.0),
+    ] {
+        let pixels = render(&mut enhanced, span);
+        write_bgra_png(&directory.join(name), &pixels, 512, 512);
+    }
+    for (name, span) in [
+        ("beach-classic-far.png", 640.0),
+        ("beach-classic-mid.png", 160.0),
+        ("beach-classic-close.png", 60.0),
+    ] {
+        let pixels = render(&mut classic, span);
+        write_bgra_png(&directory.join(name), &pixels, 512, 512);
+    }
+    for (name, span) in [("beach-enhanced-320.png", 320.0), ("beach-classic-320.png", 320.0)] {
+        let source = if name.contains("enhanced") { &mut enhanced } else { &mut classic };
+        let pixels = render(source, span);
+        write_bgra_png(&directory.join(name), &pixels, 512, 512);
+    }
+
+    let enhanced_far = render(&mut enhanced, 640.0);
+    let enhanced_mid = render(&mut enhanced, 160.0);
+    let enhanced_close = render(&mut enhanced, 60.0);
+    let classic_far = render(&mut classic, 640.0);
+    let classic_mid = render(&mut classic, 160.0);
+    let luma = |pixels: &[u8], x: usize, y: usize| {
+        let i = (y * 512 + x) * 4;
+        (u32::from(pixels[i]) + u32::from(pixels[i + 1]) + u32::from(pixels[i + 2])) as f32 / 3.0
+    };
+    // Large-scale staining: average each interior 32px block, then measure
+    // how much the block means disagree. A uniform beach stays near zero;
+    // the ghosted clump patches this regression removes measured 2.9 far
+    // and 4.6 at gameplay zoom.
+    let blotch = |pixels: &[u8]| {
+        let mut means = Vec::new();
+        for by in (16..512 - 48).step_by(32) {
+            for bx in (16..512 - 48).step_by(32) {
+                let mut sum = 0.0;
+                for y in (by..by + 32).step_by(2) {
+                    for x in (bx..bx + 32).step_by(2) {
+                        sum += luma(pixels, x, y);
+                    }
+                }
+                means.push(sum / 256.0);
+            }
+        }
+        let mean = means.iter().sum::<f32>() / means.len() as f32;
+        (means.iter().map(|m| (m - mean) * (m - mean)).sum::<f32>() / means.len() as f32).sqrt()
+    };
+    // Fine detail: pixel-level disagreement inside one central 64px square,
+    // which is what living texture grain looks like up close.
+    let grain = |pixels: &[u8]| {
+        let mut values = Vec::new();
+        for y in 224..288 {
+            for x in 224..288 {
+                values.push(luma(pixels, x, y));
+            }
+        }
+        let mean = values.iter().sum::<f32>() / values.len() as f32;
+        (values.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / values.len() as f32).sqrt()
+    };
+    assert!(
+        blotch(&enhanced_far) < 2.0,
+        "enhanced far zoom still stains the beach: block deviation {}",
+        blotch(&enhanced_far)
+    );
+    assert!(
+        blotch(&enhanced_mid) < 2.6,
+        "enhanced gameplay zoom still stains the beach: block deviation {}",
+        blotch(&enhanced_mid)
+    );
+    assert!(
+        blotch(&classic_far) < 0.5 && blotch(&classic_mid) < 0.5,
+        "classic beach lost its uniform mip average: far {} mid {}",
+        blotch(&classic_far),
+        blotch(&classic_mid)
+    );
+    assert!(
+        grain(&enhanced_close) > 4.0,
+        "enhanced close zoom lost the sand grain the mix exists to protect: {}",
+        grain(&enhanced_close)
+    );
 }
