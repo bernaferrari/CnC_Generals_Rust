@@ -269,6 +269,10 @@ pub struct RenderableObject {
     /// C++ FloatUpdate pitch residual (radians).
     #[serde(default)]
     pub float_pitch: f32,
+    /// C++ FloatUpdate `m_enabled`: the hull is snapped to the water surface.
+    /// Enhanced rendering rides it on the swell instead of the authored sway.
+    #[serde(default)]
+    pub float_enabled: bool,
     /// C++ ToppleUpdate lean residual (radians fallen about fall axis).
     #[serde(default)]
     pub topple_lean_radians: f32,

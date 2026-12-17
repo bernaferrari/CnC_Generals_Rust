@@ -143,6 +143,8 @@ pub struct UnitRenderInput {
     /// object pose. The renderer never looks up another world or frame.
     pub float_yaw: f32,
     pub float_pitch: f32,
+    /// FloatUpdate is enabled: Enhanced rendering floats the hull on the swell.
+    pub float_enabled: bool,
     /// C++ ToppleUpdate lean residual for mesh tilt.
     pub topple_lean_radians: f32,
     /// C++ `m_toppleDirection.x` (host X).
@@ -450,6 +452,7 @@ impl UnitRenderInput {
             orientation: ro.orientation,
             float_yaw: ro.float_yaw,
             float_pitch: ro.float_pitch,
+            float_enabled: ro.float_enabled,
             topple_lean_radians: ro.topple_lean_radians,
             topple_dir_x: ro.topple_dir_x,
             topple_dir_y: ro.topple_dir_y,
@@ -768,6 +771,33 @@ impl UnitRenderInput {
     pub(crate) fn world_matrix_with_mesh_scale(&self, mesh_scale: f32) -> glam::Mat4 {
         self.world_matrix_with_mesh_scale_and_instance(mesh_scale, None)
     }
+    /// Enhanced surface detail floats an enabled FloatUpdate hull on the
+    /// swell (pitch, roll and heave from bow, stern, port and starboard,
+    /// plus wake churn) instead of the authored sine sway. Classic, and
+    /// anything not snapped to water, keeps the receiving instance.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn enhanced_float_instance(
+        &self,
+        instance: Option<glam::Mat4>,
+        terrain: Option<&game_client::terrain::terrain_visual::TerrainVisualImpl>,
+        ground: Option<&generals_sim::environment::EnvironmentField>,
+    ) -> Option<glam::Mat4> {
+        if !self.float_enabled {
+            return instance;
+        }
+        let Some(terrain) = terrain else {
+            return instance;
+        };
+        let at = glam::Vec2::new(self.position.x, self.position.z);
+        let stir = ground.filter(|g| !g.is_empty()).map_or(0.0, |g| g.sample(at).disturbance);
+        let Some(pose) =
+            terrain.float_pose(self.position, self.orientation, self.selection_radius, stir)
+        else {
+            return instance;
+        };
+        Some(pose.instance(game_client::terrain::water_buoyancy::kept_instance_yaw(instance)))
+    }
+
     pub(crate) fn world_matrix_with_drawable_instance(
         &self,
         instance: Option<glam::Mat4>,

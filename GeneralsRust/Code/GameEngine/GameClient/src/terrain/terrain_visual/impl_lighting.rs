@@ -26,6 +26,36 @@ impl TerrainVisualImpl {
         self.surface_detail_flags != 0
     }
 
+    /// Enhanced render-side buoyancy for a FloatUpdate hull at `position`
+    /// with Y-up `heading`. `None` in Classic, which keeps the authored sway.
+    /// Uses the water shader's clock: frozen when motion is reduced.
+    pub fn float_pose(
+        &self,
+        position: Vec3,
+        heading: f32,
+        radius: f32,
+        stir: f32,
+    ) -> Option<crate::terrain::water_buoyancy::FloatPose> {
+        use crate::terrain::water_buoyancy::{afloat_weight, float_pose, HullSpan};
+        if !self.surface_detail_enabled() || !position.is_finite() {
+            return None;
+        }
+        let time = if self.surface_detail_flags & 8 != 0 { self.time } else { 0.0 };
+        let column = self
+            .height_map
+            .as_ref()
+            .map_or(f32::INFINITY, |hm| position.y - hm.get_height_at(position.x, position.z));
+        let weight = if column.is_infinite() { 1.0 } else { afloat_weight(column) };
+        let pose = float_pose(
+            glam::Vec2::new(position.x, position.z),
+            heading,
+            HullSpan::from_radius(radius),
+            time,
+            stir,
+        );
+        Some(pose.scaled(weight))
+    }
+
     pub fn night_surface_detail(&self) -> bool {
         self.surface_detail_enabled()
             && self.water_rules.time_of_day == game_engine::common::global_data::TimeOfDay::Night as u8

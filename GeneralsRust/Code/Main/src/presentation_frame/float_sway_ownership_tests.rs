@@ -117,3 +117,35 @@ fn zero_sway_and_serialized_frozen_pose_keep_defaults() {
     assert_eq!(restored_input.world_matrix(), input.world_matrix());
     assert_eq!((restored.float_yaw, restored.float_pitch), (0.25, -0.15));
 }
+
+#[cfg(feature = "game_client")]
+#[test]
+fn enhanced_floats_enabled_hulls_on_the_swell_and_classic_keeps_the_authored_sway() {
+    let mut world = boat_world(0.3, -0.1);
+    world.objects.get_mut(&ObjectId(77)).unwrap().float_update.as_mut().unwrap().enabled = true;
+    let frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+    let mut input = boat_input(&frame);
+    assert!(input.float_enabled, "presentation carries FloatUpdate m_enabled");
+    let authored = Some(sway_instance(&input));
+    let mut terrain = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
+    // Classic: no terrain, or terrain without surface detail, keeps C++.
+    assert_eq!(input.enhanced_float_instance(authored, None, None), authored);
+    terrain.set_surface_detail(false, false);
+    assert_eq!(input.enhanced_float_instance(authored, Some(&terrain), None), authored);
+    // Enhanced replaces the sine sway with the swell pose, keeping the
+    // instance heading and leaving the object transform untouched.
+    terrain.set_surface_detail(true, false);
+    let enhanced = input.enhanced_float_instance(authored, Some(&terrain), None).unwrap();
+    assert_ne!(Some(enhanced), authored);
+    let pose = terrain.float_pose(input.position, input.orientation, input.selection_radius, 0.0).unwrap();
+    assert!(enhanced.abs_diff_eq(pose.instance(0.0), 1e-6));
+    // Disabled FloatUpdate (sway only, not snapped to water) stays authored.
+    input.float_enabled = false;
+    assert_eq!(input.enhanced_float_instance(authored, Some(&terrain), None), authored);
+    // Old presentation snapshots without the field default to not afloat.
+    let object = frame.objects.iter().find(|object| object.id == ObjectId(77)).unwrap();
+    let mut json = serde_json::to_value(object).unwrap();
+    json.as_object_mut().unwrap().remove("float_enabled");
+    let restored: RenderableObject = serde_json::from_value(json).unwrap();
+    assert!(!restored.float_enabled);
+}

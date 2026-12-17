@@ -515,6 +515,12 @@ impl RenderPipeline {
                 }
                 _ => Vec::new(),
             };
+            #[cfg(feature = "game_client")]
+            let instance = u.enhanced_float_instance(
+                instance,
+                self.native_terrain(),
+                native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
+            );
             let drawable_world_matrix = u.world_matrix_with_drawable_instance(instance);
             #[cfg(feature = "game_client")]
             let specialized_draw = u.specialized_draw.as_deref();

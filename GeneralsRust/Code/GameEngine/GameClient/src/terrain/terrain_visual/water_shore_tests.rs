@@ -236,3 +236,32 @@ fn refraction_bends_the_column_along_the_seabed_slope() {
     // Coverage at the rim keeps the exact, unbent column.
     assert!(river.contains("coverage = river.shore.y * smoothstep(0., river.shore.x, depth);"));
 }
+
+#[test]
+fn buoyancy_is_enhanced_only_settles_when_grounded_and_honours_reduced_motion() {
+    use super::TerrainVisualImpl;
+    use crate::terrain::HeightMap;
+    use glam::Vec3;
+    let mut visual = TerrainVisualImpl::new();
+    // Flat bed at height zero; a hull afloat ten units above it.
+    visual.height_map = Some(HeightMap::new(32, 32, 255.0, 10.0));
+    let afloat = Vec3::new(120.0, 10.0, 130.0);
+    visual.set_surface_detail(false, false);
+    assert!(visual.float_pose(afloat, 0.5, 25.0, 0.0).is_none(), "Classic keeps FloatUpdate");
+    visual.set_surface_detail(true, false);
+    visual.time = 3.0;
+    let riding = visual.float_pose(afloat, 0.5, 25.0, 0.0).expect("Enhanced floats");
+    assert!(riding.pitch != 0.0 || riding.roll != 0.0 || riding.heave != 0.0);
+    visual.time = 5.5;
+    assert_ne!(visual.float_pose(afloat, 0.5, 25.0, 0.0), Some(riding), "rides the moving swell");
+    // A wreck resting on the bed settles flat.
+    let grounded = visual.float_pose(Vec3::new(120.0, 0.1, 130.0), 0.5, 25.0, 1.0).unwrap();
+    assert_eq!(grounded, crate::terrain::water_buoyancy::FloatPose::default());
+    // Reduced motion freezes the swell clock, matching the water shader.
+    visual.set_surface_detail(true, true);
+    visual.time = 3.0;
+    let still = visual.float_pose(afloat, 0.5, 25.0, 0.0);
+    visual.time = 9.0;
+    assert_eq!(visual.float_pose(afloat, 0.5, 25.0, 0.0), still);
+    assert!(visual.float_pose(Vec3::NAN, 0.5, 25.0, 0.0).is_none());
+}

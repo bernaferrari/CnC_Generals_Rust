@@ -62,6 +62,7 @@ pub mod tree_buffer;
 pub mod vertex;
 pub mod w3d_overlay_mesh;
 pub mod water;
+pub mod water_buoyancy;
 pub mod water_tracks;
 
 use glam::{Mat4, Vec3};

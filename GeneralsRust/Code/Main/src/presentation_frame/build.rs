@@ -774,6 +774,7 @@ impl PresentationFrame {
                 orientation: obj.get_orientation(),
                 float_yaw: obj.float_update.as_ref().map(|f| f.yaw).unwrap_or(0.0),
                 float_pitch: obj.float_update.as_ref().map(|f| f.pitch).unwrap_or(0.0),
+                float_enabled: obj.float_update.as_ref().is_some_and(|f| f.enabled),
                 topple_lean_radians: obj.presentation_topple_lean_radians(),
                 topple_dir_x: obj.presentation_topple_dir().0,
                 collapse_lean: obj.presentation_collapse_lean(),
