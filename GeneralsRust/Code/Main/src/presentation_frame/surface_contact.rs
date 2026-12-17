@@ -104,7 +104,7 @@ pub(super) struct TravelHistory {
 pub(crate) enum TickSource {
     /// Fire (`burning`) or embers under a body of this footprint.
     Heat { contact: Option<SurfaceContact>, at: glam::Vec2, radius: f32, burning: bool },
-    /// Rotor or wing air against the surface below.
+    /// Rotor or wing air, or a sinking structure, against the surface below.
     Air { coupling: Coupling, motion: Motion, contact: SurfaceContact },
 }
 
@@ -177,6 +177,23 @@ impl TravelHistory {
                 let position = obj.get_position();
                 if structure {
                     self.shelters.insert(obj.id);
+                    // A collapsing structure churns its footprint while it sinks.
+                    let sink = obj.presentation_collapse_height_offset();
+                    if sink < -0.5
+                        && let Some(contact) = SurfaceContact::at(world, position, 0.)
+                    {
+                        self.sources.push((obj.id.0, TickSource::Air {
+                            coupling: Coupling::Collapsing,
+                            motion: Motion {
+                                position: position + Vec3::Y * sink,
+                                velocity: Vec3::ZERO,
+                                radius: obj.selection_radius.max(5.),
+                                clearance: 0.,
+                                in_water: false,
+                            },
+                            contact,
+                        }));
+                    }
                 }
                 if heat {
                     let contact = SurfaceContact::at(world, position, 0.);

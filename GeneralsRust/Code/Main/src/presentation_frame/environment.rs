@@ -276,7 +276,7 @@ impl WorldEnvironment {
         let radius = o.selection_radius.max(4.);
         let bit = |b: u32| o.model_condition_bits & (1u128 << b) != 0;
         if ticked {
-            // Only a sinking structure still deposits per presented frame.
+            // Heat, air and collapse all arrived on the completed ticks.
         } else if bit(aflame_model_bit()) {
             self.field.heat_on(target, ground, radius * 1.5, 1.2 * dt);
             // Whatever burns chars the ground beneath it; the char holds
@@ -289,7 +289,7 @@ impl WorldEnvironment {
         if let Some(interaction) = frame.interaction(o) {
             use generals_sim::surface_motion::Interaction;
             if (self.travel.tick == self.last_frame && matches!(interaction, Interaction::Travel { .. }))
-                || (ticked && matches!(interaction, Interaction::Wash(..) | Interaction::Wake(..)))
+                || (ticked && matches!(interaction, Interaction::Wash(..) | Interaction::Wake(..) | Interaction::Collapse(..)))
             {
                 return;
             }
@@ -454,6 +454,7 @@ mod tests {
             add(1, KindOf::Infantry, glam::Vec3::new(20., 0., 40.));
             add(2, KindOf::Vehicle, glam::Vec3::new(64., 0., 64.));
             add(3, KindOf::Aircraft, glam::Vec3::new(96., 8., 96.));
+            add(4, KindOf::Structure, glam::Vec3::new(40., 0., 100.));
             {
                 let truck = world.objects.get_mut(&ObjectId(2)).unwrap();
                 truck.model_condition_bits |= 1u128 << aflame_model_bit();
@@ -473,6 +474,10 @@ mod tests {
                 world.frame = tick;
                 world.objects.get_mut(&ObjectId(1)).unwrap().movement.velocity = glam::Vec3::X * 24.;
                 let to = glam::Vec3::new(20. + 0.8 * tick as f32, 0., 40.);
+                // The structure sinks a little further every tick.
+                let mut collapse = crate::game_logic::host_structure_collapse::HostStructureCollapseData::default();
+                collapse.current_height = -0.05 * tick as f32;
+                world.objects.get_mut(&ObjectId(4)).unwrap().structure_collapse_data = Some(collapse);
                 let (walker, partition) = world.host_object_and_partition_mut(ObjectId(1)).unwrap();
                 walker.set_position_with_partition_owner(to, tick, &mut Default::default(), partition);
                 env.observe_travel_tick(&world, 0);
