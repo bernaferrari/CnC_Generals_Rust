@@ -172,3 +172,34 @@ fn shallows_are_clearer_than_deep_water_and_the_rim_is_untouched() {
         last = next;
     }
 }
+
+/// Largest column the surf band can reach: base run-up, full swell surge
+/// and fully stirred water, plus the receding line's tail.
+fn foam_reach(surge: f32, stir: f32) -> f32 {
+    0.7 + 1.0 * surge + 1.8 * stir
+}
+
+#[test]
+fn shoreline_foam_hugs_the_waterline_and_widens_with_wakes() {
+    let shader = include_str!("../shaders/water_shore.wgsl");
+    assert!(shader.contains("let reach = 0.7 + 1.0 * surge + 1.8 * stir;"));
+    assert!(shader.contains("if (depth > reach + 0.6) { return 0.0; }"));
+    assert!(shader.contains("let wet = smoothstep(0.0, 0.2, depth);"), "bare dry rim");
+    // Calm surf stays within a couple of units of the beach; a passing wake
+    // or a blast pushes it out but never into open water.
+    assert!(foam_reach(0.0, 0.0) + 0.6 < 1.5);
+    assert!(foam_reach(1.0, 0.0) + 0.6 < 2.5);
+    assert!(foam_reach(1.0, 1.0) + 0.6 <= 4.1);
+    assert!(foam_reach(0.5, 1.0) > foam_reach(0.5, 0.0) + 1.5);
+    // Every pass whitens with the same night-dimmed foam and adds coverage
+    // only in proportion to the painted water so dry texels stay clear.
+    for (label, source) in [
+        ("standing", include_str!("../shaders/water.wgsl")),
+        ("sea", include_str!("../shaders/water_sea.wgsl")),
+        ("river", include_str!("../shaders/water_river.wgsl")),
+    ] {
+        assert_eq!(source.matches("water_shore_foam(").count(), 1, "{label}");
+        assert!(source.contains("0.5 * shore * saturate("), "{label}");
+        assert!(source.contains("churn + 0.6 * flow.z"), "{label}: wakes stir the surf");
+    }
+}

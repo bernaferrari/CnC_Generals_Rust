@@ -104,6 +104,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Churned water remembered by the shared ground memory: blasts, rotor
     // downwash and passing hulls leave a choppy, foaming patch that settles.
     var churn = 0.0;
+    var shore = 0.0;
     if (enhanced) {
         surface = wind_sea(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0), swell, flow);
         duv -= surface.slope * 0.041;
@@ -177,6 +178,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let breaking = smoothstep(0.24, 0.58, length(crossing)) * crest * detail;
         rgb = mix(rgb, in.color * vec3f(0.84, 0.96, 1.0), (0.12 + 0.43 * swell.z) * breaking);
         rgb = surface_response(rgb, in.world_position, surface.detail, in.depth);
+        // Soft surf along the waterline, stirred by wakes and churned water.
+        shore = water_shore_foam(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0),
+                                 in.depth, swell, saturate(churn + 0.6 * flow.z), surface.detail);
+        rgb = mix(rgb, in.color * vec3f(0.84, 0.94, 0.97) * select(1.0, 0.28, (flags & 16) != 0), 0.7 * shore);
         let foam = smoothstep(0.15, 0.8, churn) * (0.55 + 0.45 * bump_h);
         rgb = mix(rgb, in.color * vec3f(0.86, 0.93, 0.96), 0.5 * foam);
     }
@@ -187,6 +192,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var alpha = saturate(base.a * in.alpha);
     if (enhanced) {
         alpha = water_depth_clarity(sea_opacity(in.alpha, base.a, in.depth), in.depth);
+        alpha += (1.0 - alpha) * 0.5 * shore * saturate(base.a);
     }
     return vec4<f32>(rgb, alpha);
 }

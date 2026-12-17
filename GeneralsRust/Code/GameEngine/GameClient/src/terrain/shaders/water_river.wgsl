@@ -144,6 +144,11 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
             let foam = in.color * vec3f(0.78, 0.92, 0.93) * select(1., 0.28, (flags & 16) != 0);
             rgb = mix(rgb, foam, wash);
             opacity += (1. - opacity) * wash * saturate(water.a);
+            // Gentle beaches get the soft surf band the steep banks break into.
+            let shore = (1. - steep) * water_shore_foam(in.world_position.xz, time, depth, swell,
+                saturate(churn + 0.6 * flow.z), surface.detail);
+            rgb = mix(rgb, foam, 0.7 * shore);
+            opacity += (1. - opacity) * 0.5 * shore * saturate(water.a);
             // Blasts, downwash and hulls remembered in the shared ground
             // memory leave a broken foam patch after the initial ring passes.
             let churned = smoothstep(0.15, 0.8, churn) * (0.55 + 0.45 * surface.detail);

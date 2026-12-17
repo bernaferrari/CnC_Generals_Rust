@@ -71,8 +71,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         rgb = water_depth_colour(rgb, in.color, in.depth, (flags & 16) != 0);
         let foam = smoothstep(0.2, 0.85, churn) * (0.6 + 0.4 * rings.x);
         rgb = mix(rgb, in.color * vec3f(0.86, 0.93, 0.96), 0.4 * foam);
-        let opacity = water_depth_clarity(sea_opacity(in.alpha, tex.a, in.depth), in.depth);
-        return vec4f(surface_response(rgb, in.world_position, surface.detail, in.depth), opacity);
+        rgb = surface_response(rgb, in.world_position, surface.detail, in.depth);
+        // Soft surf along the waterline, stirred by wakes and churned water.
+        let shore = water_shore_foam(p, t, in.depth, swell, saturate(churn + 0.6 * flow.z), surface.detail);
+        rgb = mix(rgb, in.color * vec3f(0.84, 0.94, 0.97) * select(1.0, 0.28, (flags & 16) != 0), 0.7 * shore);
+        var opacity = water_depth_clarity(sea_opacity(in.alpha, tex.a, in.depth), in.depth);
+        opacity += (1.0 - opacity) * 0.5 * shore * saturate(tex.a);
+        return vec4f(rgb, opacity);
     }
     let tex = textureSample(water_texture, water_sampler, in.tex_coords);
     let rgb = in.color * tex.rgb;
