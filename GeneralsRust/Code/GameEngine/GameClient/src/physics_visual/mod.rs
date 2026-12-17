@@ -6,6 +6,7 @@
 
 mod apply;
 mod calc;
+pub mod flight_attitude;
 mod hover;
 mod loco_state;
 mod motorcycle;

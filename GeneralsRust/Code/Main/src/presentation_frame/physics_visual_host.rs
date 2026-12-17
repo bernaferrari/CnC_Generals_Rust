@@ -31,6 +31,8 @@ pub struct HostPhysicsVisualFacts {
     pub camera_movement_finished: bool,
     pub script_time_frozen_debug: bool,
     pub script_time_frozen_script: bool,
+    /// The object is `KindOf::Aircraft` (Enhanced attitude applies).
+    pub aircraft: bool,
 }
 
 /// Immutable facts captured at a host presentation boundary. The ordinal is
@@ -41,6 +43,8 @@ pub(crate) struct FrozenHostPhysicsVisuals {
     pub ordinal: u64,
     pub world_epoch: u64,
     pub frozen: bool,
+    /// Captured `MotionRules::Enhanced`; Classic never reads the flight owner.
+    pub enhanced: bool,
     pub objects: HashMap<ObjectId, FrozenHostPhysicsObject>,
 }
 
@@ -50,6 +54,7 @@ impl PartialEq for FrozenHostPhysicsVisuals {
             && self.ordinal == other.ordinal
             && self.world_epoch == other.world_epoch
             && self.frozen == other.frozen
+            && self.enhanced == other.enhanced
             && self.objects == other.objects
     }
 }
@@ -65,6 +70,7 @@ pub(crate) struct FrozenHostPhysicsObject {
 pub(crate) struct HostPhysicsVisualCapture {
     world_epoch: u64,
     frozen: bool,
+    enhanced: bool,
     #[cfg(test)]
     live_generations: HashMap<ObjectId, u64>,
     objects: HashMap<ObjectId, FrozenHostPhysicsObject>,
@@ -88,6 +94,8 @@ pub(crate) struct HostPhysicsVisualState {
     active_ordinal: u64,
     shell_aircraft_tick: Option<(u64, generals_presentation::LogicFrame)>,
     shell_aircraft_poses: HashMap<ObjectId, (u64, Mat4)>,
+    /// Enhanced aircraft attitude, advanced once per logic tick.
+    flight: super::flight_attitude_host::FlightAttitudeOwner,
     #[cfg(test)]
     world_epoch: u64,
     #[cfg(test)]
@@ -112,6 +120,7 @@ impl HostPhysicsVisualState {
         HostPhysicsVisualCapture {
             world_epoch: logic.host_visual_world_epoch(),
             frozen: script_frozen || camera_frozen,
+            enhanced: logic.motion_rules.enhanced(),
             #[cfg(test)]
             live_generations: logic
                 .host_objects()
@@ -157,6 +166,7 @@ impl HostPhysicsVisualState {
 
     pub(crate) fn freeze(&mut self, capture: HostPhysicsVisualCapture) -> FrozenHostPhysicsVisuals {
         self.motion.retain(|id, _| capture.objects.contains_key(id));
+        self.flight.retain(|id| capture.objects.contains_key(id));
         self.next_ordinal = self
             .next_ordinal
             .checked_add(1)
@@ -169,6 +179,7 @@ impl HostPhysicsVisualState {
             ordinal: self.next_ordinal,
             world_epoch: capture.world_epoch,
             frozen: capture.frozen,
+            enhanced: capture.enhanced,
             objects: capture.objects,
         }
     }
@@ -262,6 +273,7 @@ impl HostPhysicsVisualState {
         generation: u64,
         drawable_loco: &mut Option<game_client::drawable::LocoInfo>,
         client_random: &mut game_engine::common::random_value::RandomState,
+        display_alpha: f32,
     ) -> Option<Mat4> {
         let frozen = &frame.host_physics_visuals;
         if frozen.frozen || !self.begin(frozen) {
@@ -270,6 +282,9 @@ impl HostPhysicsVisualState {
         let object = frozen.objects.get(&id).filter(|object| object.generation == generation)?;
         if !Self::permits_application(object.facts) {
             return None;
+        }
+        if let Some(body) = super::flight_attitude_host::enhanced_flight_body(frame, object) {
+            return Some(self.flight.pose(frame, id, object, body, display_alpha));
         }
         let mut sampled = *object;
         self.sample_motion(id, frozen.world_epoch, frame.frame.0, &mut sampled);
@@ -466,6 +481,7 @@ fn collect_facts_cached(
         camera_movement_finished: true,
         script_time_frozen_debug: false,
         script_time_frozen_script: script_time_frozen,
+        aircraft: obj.is_kind_of(KindOf::Aircraft),
     })
 }
 

@@ -47,6 +47,7 @@ fn hover_facts(motive_accel_x: f32, frozen: bool) -> HostPhysicsVisualFacts {
         camera_movement_finished: true,
         script_time_frozen_debug: false,
         script_time_frozen_script: frozen,
+        aircraft: false,
     }
 }
 
@@ -61,6 +62,7 @@ fn frozen_test_frame(
         ordinal,
         world_epoch: 1,
         frozen: false,
+        enhanced: false,
         objects: HashMap::from([(
             id,
             FrozenHostPhysicsObject {
@@ -255,7 +257,7 @@ fn assert_one_aircraft_pose_per_tick(appearance: crate::game_logic::LocomotorApp
         };
         let pose = world
             .host_physics_visuals
-            .advance_native_draw(&frame, id, generation, &mut drawable_loco, &mut random)
+            .advance_native_draw(&frame, id, generation, &mut drawable_loco, &mut random, 1.0)
             .unwrap();
         (pose, drawable_loco.clone())
     };

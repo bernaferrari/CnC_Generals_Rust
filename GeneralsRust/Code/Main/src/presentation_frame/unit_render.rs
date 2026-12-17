@@ -18,6 +18,10 @@ pub(crate) mod physics_visual_host;
 #[cfg(feature = "game_client")]
 pub use physics_visual_host::HostPhysicsVisualFacts;
 
+#[cfg(feature = "game_client")]
+#[path = "flight_attitude_host.rs"]
+pub(crate) mod flight_attitude_host;
+
 #[cfg(all(test, feature = "game_client"))]
 #[path = "physics_visual_host_tests.rs"]
 mod physics_visual_host_tests;

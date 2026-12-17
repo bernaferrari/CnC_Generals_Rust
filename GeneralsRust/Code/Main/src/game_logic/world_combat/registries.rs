@@ -447,6 +447,7 @@ impl crate::game_logic::GameLogic {
             &mut game_client::core::game_client::NativeDrawPhysics<'_>,
         ) -> R,
     ) -> R {
+        let display_alpha = self.logic_interpolation_alpha();
         let player = self.local_player_id();
         let shroud = self.world_services.shroud();
         let objects = &self.objects;
@@ -496,6 +497,7 @@ impl crate::game_logic::GameLogic {
                 let object = objects.lookup(&id)?;
                 physics.advance_native_draw(
                     frame, id, object.visual_object_generation, loco, client_random,
+                    display_alpha,
                 )
             };
         operation(
