@@ -1549,3 +1549,40 @@ fn lethal_structure_corpse_is_published_until_explicit_delete() {
         },
     );
 }
+
+#[test]
+fn enhanced_collapse_opens_the_footprint_as_rubble_while_classic_waits_for_removal() {
+    use crate::game_logic::host_structure_collapse::HostStructureCollapseState;
+    use generals_sim::world_rules::MotionRules;
+    bind_test_world();
+    for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+        let (mut world, id) = collapse_owner_world(0, "FX_Probe");
+        world.motion_rules = rules;
+        assert!(world.try_begin_structure_topple_instead_of_destroy(id));
+        let mut released = None;
+        for _ in 0..120 {
+            world.update();
+            let Some(data) = world
+                .host_object(id)
+                .and_then(|o| o.structure_collapse_data.as_ref())
+            else {
+                break;
+            };
+            if data.state == HostStructureCollapseState::Collapsing {
+                released = Some(data.nav_released);
+                break;
+            }
+        }
+        let released = released.expect("the structure begins to collapse");
+        assert_eq!(released, rules.enhanced(), "{rules:?}");
+        if rules.enhanced() {
+            let grid = &world.pathfinding_system.grid;
+            let cell = grid.world_to_grid(world.host_object(id).unwrap().get_position());
+            assert_eq!(
+                grid.cell_type(cell),
+                generals_sim::pathfinding::PathfindCellType::Rubble,
+                "routes may cross the falling building's rubble"
+            );
+        }
+    }
+}

@@ -1461,3 +1461,26 @@ End
         );
     }
 }
+
+impl GameLogic {
+    /// Enhanced: a collapsing structure stops blocking routes and leaves
+    /// rubble cells as it comes down. Removal later repeats the same
+    /// idempotent clear and stamp.
+    pub(in crate::game_logic) fn release_collapsing_footprint(&mut self, id: ObjectId) {
+        let Some(obj) = self.objects.get(&id) else { return };
+        let gs = self.pathfinding_system.grid.grid_size();
+        let cells = ((obj.selection_radius / gs.max(1.0)).ceil() as i32).clamp(1, 4);
+        let at = obj.get_position();
+        let ground_owner = self.world_services.terrain();
+        let ground_loan = ground_owner.read().unwrap_or_else(|error| error.into_inner());
+        let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+            ground_loan.geometry(),
+            self.map_loaded,
+            self.terrain.as_ref(),
+            &self.pathfinding_system.grid,
+        );
+        self.pathfinding_system.unclassify_and_pinch_object(obj, &ground_source);
+        drop(ground_loan);
+        self.pathfinding_system.stamp_rubble_at_world(at, cells);
+    }
+}

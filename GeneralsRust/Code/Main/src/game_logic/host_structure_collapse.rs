@@ -161,6 +161,10 @@ pub struct HostStructureCollapseData {
     pub start_burst_played: bool,
     #[serde(default)]
     pub final_played: bool,
+    /// Enhanced: the footprint already left the pathfinding grid as rubble
+    /// when the collapse began. Saved so a restore never releases it twice.
+    #[serde(default)]
+    pub nav_released: bool,
 }
 
 fn default_min_burst_delay() -> u32 {
@@ -210,6 +214,7 @@ impl Default for HostStructureCollapseData {
             initial_played: false,
             start_burst_played: false,
             final_played: false,
+            nav_released: false,
         }
     }
 }

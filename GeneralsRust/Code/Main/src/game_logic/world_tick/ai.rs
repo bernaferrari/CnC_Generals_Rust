@@ -782,6 +782,21 @@ impl GameLogic {
                             .unwrap_or_default();
                         completed
                     };
+                    // Enhanced: release the footprint as rubble once the
+                    // building starts to come down, not when it is removed.
+                    if self.motion_rules.enhanced()
+                        && let Some(data) = obj.structure_collapse_data.as_mut()
+                        && data.state == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Collapsing
+                        && !data.nav_released
+                    {
+                        data.nav_released = true;
+                        let _ = obj;
+                        self.release_collapsing_footprint(object_id);
+                        let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                            continue;
+                        };
+                        obj = reborrowed;
+                    }
                     if !collapse_phase_ocls.is_empty() {
                         let _ = obj;
                         self.execute_structure_collapse_phase_ocls_with_effects(
