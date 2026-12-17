@@ -232,6 +232,7 @@ impl GameLogic {
             );
         }
         self.partition_manager.cells = state.cells.into_iter().collect();
+        self.partition_manager.reindex_module_bounds();
         for (id, cell) in state.observations {
             self.partition_manager
                 .object_cells

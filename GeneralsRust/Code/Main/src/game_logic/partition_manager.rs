@@ -52,6 +52,11 @@ pub struct PartitionManager {
     cells: FxHashMap<(i32, i32), Vec<u32>>,
     /// Object id → every overlapping cell (C++ COI list).
     object_cells: FxHashMap<u32, PartitionObject>,
+    /// Every module of `object_cells` that covers at least one cell, with its
+    /// `cell_bounds`, in ascending ID order. Updated wherever a module's cells
+    /// change, so wide queries read the live membership without hashing or
+    /// sorting. Derived from `object_cells`; never saved.
+    bounds_by_id: Vec<(u32, [i32; 4])>,
     /// Detached modules retain the ghost's footprint without live cell membership.
     ghost_cells: FxHashMap<u64, PartitionObject>,
     ghost_scene: generals_sim::w3d_ghost::W3DGhostObjectManager,
@@ -95,6 +100,7 @@ impl PartitionManager {
             revealed_players: FxHashSet::default(),
             cells: FxHashMap::default(),
             object_cells: FxHashMap::default(),
+            bounds_by_id: Vec::new(),
             ghost_cells: FxHashMap::default(),
             ghost_scene: Default::default(),
             dirty: Vec::new(),
@@ -360,10 +366,34 @@ impl PartitionManager {
         for key in &keys {
             self.cells.entry(*key).or_default().push(id);
         }
+        let bounds = cell_bounds(&keys);
         let module = self.object_cells.entry(id).or_default();
-        module.cell_bounds = cell_bounds(&keys);
+        module.cell_bounds = bounds;
         module.cells = keys;
         module.footprint_stamp = Some(PartitionFootprintStamp::new(x, z, fp));
+        self.index_module_bounds(id, bounds);
+    }
+
+    /// Keep `bounds_by_id` in step with a module whose cells just changed.
+    fn index_module_bounds(&mut self, id: u32, bounds: Option<[i32; 4]>) {
+        match (self.bounds_by_id.binary_search_by_key(&id, |row| row.0), bounds) {
+            (Ok(at), Some(bounds)) => self.bounds_by_id[at].1 = bounds,
+            (Ok(at), None) => {
+                self.bounds_by_id.remove(at);
+            }
+            (Err(at), Some(bounds)) => self.bounds_by_id.insert(at, (id, bounds)),
+            (Err(_), None) => {}
+        }
+    }
+
+    /// Rebuild `bounds_by_id` after `object_cells` was replaced wholesale.
+    pub(super) fn reindex_module_bounds(&mut self) {
+        self.bounds_by_id = self
+            .object_cells
+            .iter()
+            .filter_map(|(&id, module)| Some((id, module.cell_bounds?)))
+            .collect();
+        self.bounds_by_id.sort_unstable_by_key(|row| row.0);
     }
 
     /// C++ unRegisterObject completes the live membership change even when
@@ -372,6 +402,7 @@ impl PartitionManager {
         let Some(module) = self.object_cells.remove(&id) else {
             return false;
         };
+        self.index_module_bounds(id, None);
         self.remove_live_cell_membership(id, &module.cells);
         let retained = self.release_object_ghost(id, module);
         self.detach_dirty_partition(id, retained);
@@ -385,6 +416,7 @@ impl PartitionManager {
             module.cell_bounds = None;
             let cells = std::mem::take(&mut module.cells);
             self.remove_live_cell_membership(id, &cells);
+            self.index_module_bounds(id, None);
         }
     }
 
@@ -554,7 +586,8 @@ impl PartitionManager {
     /// cells, and a body covering many of them would otherwise be visited
     /// once per cell. Scan whichever is smaller: the box's cells or the
     /// registered objects. The candidate set is the same as
-    /// `visit_sweep_candidates`.
+    /// `visit_sweep_candidates`, read from the live membership, so a module
+    /// that moved earlier in the tick is found where it is registered now.
     pub(in crate::game_logic) fn visit_distinct_sweep_candidates(
         &self, lo: glam::Vec3, hi: glam::Vec3, mut visit: impl FnMut(u32),
     ) {
@@ -562,26 +595,30 @@ impl PartitionManager {
         let (x1, z1) = self.receiving_cell_coords(hi.x, hi.z);
         let area = (i64::from(x1) - i64::from(x0) + 1)
             .saturating_mul(i64::from(z1) - i64::from(z0) + 1);
-        let mut ids = Vec::new();
         if area <= self.object_cells.len() as i64 {
+            let mut ids = Vec::new();
             self.for_each_in_xz_aabb(lo.x, hi.x, lo.z, hi.z, |id| ids.push(id));
-        } else {
-            let inside = |&(x, z): &(i32, i32)| (x0..=x1).contains(&x) && (z0..=z1).contains(&z);
-            ids.extend(
-                self.object_cells
-                    .iter()
-                    .filter(|(_, module)| match module.cell_bounds {
-                        Some([ax, az, bx, bz]) if ax > x1 || bx < x0 || az > z1 || bz < z0 => false,
-                        Some([ax, az, bx, bz]) if ax >= x0 && bx <= x1 && az >= z0 && bz <= z1 => true,
-                        _ => module.cells.iter().any(inside),
-                    })
-                    .map(|(&id, _)| id),
-            );
+            ids.sort_unstable();
+            ids.dedup();
+            for id in ids {
+                visit(id);
+            }
+            return;
         }
-        ids.sort_unstable();
-        ids.dedup();
-        for id in ids {
-            visit(id);
+        // `bounds_by_id` holds exactly the modules with cells, already in
+        // ascending ID order, so each one is visited once without sorting.
+        let inside = |&(x, z): &(i32, i32)| (x0..=x1).contains(&x) && (z0..=z1).contains(&z);
+        for &(id, [ax, az, bx, bz]) in &self.bounds_by_id {
+            let hit = if ax > x1 || bx < x0 || az > z1 || bz < z0 {
+                false
+            } else if ax >= x0 && bx <= x1 && az >= z0 && bz <= z1 {
+                true
+            } else {
+                self.object_cells.get(&id).is_some_and(|module| module.cells.iter().any(inside))
+            };
+            if hit {
+                visit(id);
+            }
         }
     }
 
@@ -682,6 +719,7 @@ impl PartitionManager {
     pub fn clear_registered_objects(&mut self) {
         self.cells.clear();
         self.object_cells.clear();
+        self.bounds_by_id.clear();
         self.dirty.clear();
     }
 }
@@ -753,6 +791,55 @@ mod tests {
         assert!(wide.contains(&2) && wide.contains(&3));
         let tight = pm.ids_in_radius(10.0, 10.0, 5.0);
         assert!(!tight.contains(&3));
+    }
+
+    #[test]
+    fn distinct_sweep_candidates_follow_live_membership_in_id_order() {
+        let mut pm = PartitionManager::new();
+        let tilted = HostPartitionFootprint {
+            major_radius: 90.0,
+            minor_radius: 10.0,
+            angle: 0.7,
+            is_small: false,
+            is_box: true,
+        };
+        let check = |pm: &PartitionManager| {
+            for (lo, hi) in [
+                ((-500.0, -500.0), (500.0, 500.0)),
+                ((-60.0, -20.0), (300.0, 10.0)),
+                ((30.0, 40.0), (220.0, 400.0)),
+                ((-200.0, 50.0), (-10.0, 90.0)),
+            ] {
+                let lo = glam::Vec3::new(lo.0, 0.0, lo.1);
+                let hi = glam::Vec3::new(hi.0, 0.0, hi.1);
+                let mut every = Vec::new();
+                pm.visit_sweep_candidates(lo, hi, |id| every.push(id));
+                every.sort_unstable();
+                every.dedup();
+                let mut distinct = Vec::new();
+                pm.visit_distinct_sweep_candidates(lo, hi, |id| distinct.push(id));
+                assert_eq!(distinct, every, "box {lo} .. {hi}");
+            }
+        };
+        for id in (1..40).rev() {
+            let at = id as f32 * 13.0 - 200.0;
+            if id % 5 == 0 {
+                pm.register_object_geometry(id, at, -at * 0.5, tilted);
+            } else {
+                pm.register_object_footprint(id, at, at * 0.3, (id % 4) as f32 * 9.0);
+            }
+        }
+        check(&pm);
+        for id in (2..40).step_by(3) {
+            pm.register_object_at(id, -(id as f32) * 7.0, 120.0);
+        }
+        pm.unregister_object(7);
+        pm.unregister_object(20);
+        check(&pm);
+        pm.clear_registered_objects();
+        check(&pm);
+        pm.register_object_geometry(3, 10.0, 10.0, tilted);
+        check(&pm);
     }
 
     #[test]
