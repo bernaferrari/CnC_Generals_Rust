@@ -49,6 +49,7 @@ fn hover_facts(motive_accel_x: f32, frozen: bool) -> HostPhysicsVisualFacts {
         script_time_frozen_script: frozen,
         aircraft: false,
         crash_tumble: None,
+        enhanced: None,
     }
 }
 
@@ -1187,4 +1188,96 @@ fn wheeled_jump_pitch_follows_velocity_and_levels_before_touchdown() {
         for _ in 0..8 { step(&body); }
         assert!(step(&body).abs() < dive);
     }
+}
+
+/// Drive one tracked hull through acceleration then braking and return the
+/// presented pose next to the pure C++ calc of the same frozen facts.
+fn tracked_hull_poses(rules: generals_sim::world_rules::MotionRules) -> Vec<(Mat4, Mat4)> {
+    use crate::game_logic::{GameLogic, GameMode};
+    use crate::presentation_frame::PresentationFrame;
+    use game_client::physics_visual::{
+        LiveClientRng, calc_physics_visual_xform, glam_yup_physics_visual_local,
+    };
+
+    let mut world = GameLogic::new();
+    world.motion_rules = rules;
+    crate::fixture_content::admit_fixture_objects(
+        &mut world,
+        &[crate::fixture_content::FixtureObject::new("LoadTransferTank")
+            .kind_of("VEHICLE")
+            .health(100.0)],
+    );
+    world.start_new_game(GameMode::Shell).unwrap();
+    let id = world.create_object("LoadTransferTank", Team::USA, Vec3::ZERO).unwrap();
+    world.host_object_mut(id).unwrap().loco_appearance =
+        crate::game_logic::LocomotorAppearance::Treads;
+    let generation = world.host_object(id).unwrap().visual_object_generation;
+    let mut drawable_loco = None;
+    let mut random = game_engine::common::random_value::RandomState::default();
+    let mut expected_random = random.clone();
+    let mut expected_loco = PhysicsVisualLocoState::default();
+    let mut expected_motion = HostPhysicsVisualState::default();
+    let speeds = [0.0, 6.0, 12.0, 18.0, 24.0, 24.0, 24.0, 18.0, 12.0, 6.0, 0.0, 0.0];
+    let mut poses = Vec::new();
+    for speed in speeds {
+        world.frame += 1;
+        world.host_object_mut(id).unwrap().movement.velocity = Vec3::new(speed, 0.0, 0.0);
+        let frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+        let frozen = &frame.host_physics_visuals;
+        let mut sampled = frozen.objects[&id];
+        assert_eq!(sampled.facts.enhanced.is_some(), rules.enhanced());
+        let pose = world
+            .host_physics_visuals
+            .advance_native_draw(&frame, id, generation, &mut drawable_loco, &mut random, 1.0)
+            .unwrap();
+        expected_motion.sample_motion(id, frozen.world_epoch, frame.frame.0, &mut sampled);
+        let facts = sampled.facts;
+        let xform = calc_physics_visual_xform(
+            facts.appearance,
+            &mut expected_loco,
+            &facts.params,
+            &facts.body,
+            &mut LiveClientRng(&mut expected_random),
+        )
+        .unwrap();
+        poses.push((pose, glam_yup_physics_visual_local(xform)));
+    }
+    poses
+}
+
+#[test]
+fn classic_tracked_pose_is_the_exact_cpp_calc() {
+    for (pose, cpp) in tracked_hull_poses(generals_sim::world_rules::MotionRules::Classic) {
+        assert_eq!(pose, cpp);
+    }
+}
+
+#[test]
+fn enhanced_tracked_hull_squats_on_acceleration_and_dips_on_braking() {
+    let poses = tracked_hull_poses(generals_sim::world_rules::MotionRules::Enhanced);
+    // Nose height of the hull's forward axis relative to the C++ pose.
+    let nose = |(pose, cpp): &(Mat4, Mat4)| {
+        pose.transform_vector3(Vec3::X).y - cpp.transform_vector3(Vec3::X).y
+    };
+    let lift = poses[1..6].iter().map(nose).fold(f32::MIN, f32::max);
+    let dip = poses[7..].iter().map(nose).fold(f32::MAX, f32::min);
+    assert!(lift > 0.005, "accelerating lifts the nose: {lift}");
+    assert!(dip < -0.005, "braking dips the nose: {dip}");
+}
+
+#[test]
+fn both_modes_share_the_contact_plane_and_only_enhanced_adds_load_sway() {
+    let mut tank = test_object(1, "RoughTank");
+    tank.loco_appearance = crate::game_logic::LocomotorAppearance::Treads;
+    let objects = registered_physics_objects([(tank.id, tank.clone())]);
+    // A rock under the front-left of the hull, flat under its center.
+    let rock = |p: Vec3| Some(if p.x > 0.1 && p.z > 0.1 { 1.0 } else { 0.0 });
+    let classic = super::physics_visual_host::collect_facts_with_rules(&tank, objects.read(), false, rock)
+        .unwrap();
+    let enhanced = super::physics_visual_host::collect_facts_with_rules(&tank, objects.read(), true, rock)
+        .unwrap();
+    assert_eq!(classic.enhanced, None);
+    assert!(enhanced.enhanced.is_some_and(|c| c.compliance > 0.0));
+    assert_eq!(classic.body, enhanced.body);
+    assert_eq!(classic.support_lift, enhanced.support_lift);
 }

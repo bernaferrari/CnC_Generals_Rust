@@ -15,6 +15,9 @@ use game_client::physics_visual::{
     PhysicsVisualAppearance, PhysicsVisualBody, PhysicsVisualInput, PhysicsVisualLocoState,
     calc_physics_visual_xform, glam_yup_physics_visual_local,
 };
+use super::physics_visual_enhanced::{
+    EnhancedChassisFacts, WeightTransfer, load_compliance,
+};
 use glam::{Mat4, Vec2};
 use std::collections::HashMap;
 
@@ -35,6 +38,8 @@ pub struct HostPhysicsVisualFacts {
     pub aircraft: bool,
     /// Enhanced crash tumble `(yaw, pitch, roll)` of a skidding wreck.
     pub crash_tumble: Option<[f32; 3]>,
+    /// Enhanced multi-contact support and load transfer; `None` in Classic.
+    pub enhanced: Option<EnhancedChassisFacts>,
 }
 
 /// Immutable facts captured at a host presentation boundary. The ordinal is
@@ -92,6 +97,7 @@ struct MotionSample {
 pub(crate) struct HostPhysicsVisualState {
     pub(super) origin: std::sync::Arc<()>,
     motion: HashMap<ObjectId, MotionSample>,
+    weight: HashMap<ObjectId, WeightTransfer>,
     next_ordinal: u64,
     active_ordinal: u64,
     shell_aircraft_tick: Option<(u64, generals_presentation::LogicFrame)>,
@@ -108,6 +114,7 @@ pub(crate) struct HostPhysicsVisualState {
 
 impl HostPhysicsVisualState {
     pub(crate) fn capture(logic: &GameLogic) -> HostPhysicsVisualCapture {
+        let enhanced = logic.motion_rules.enhanced();
         let script_frozen = logic.is_script_time_frozen();
         let camera_frozen = logic.is_script_camera_time_frozen();
         // Drawable::applyPhysicsXform gates each drawable on this global option.
@@ -140,6 +147,7 @@ impl HostPhysicsVisualState {
                         object,
                         logic.host_objects(),
                         logic.frame,
+                        enhanced,
                         script_frozen,
                         camera_frozen,
                         &mut show_client_physics,
@@ -169,6 +177,7 @@ impl HostPhysicsVisualState {
     pub(crate) fn freeze(&mut self, capture: HostPhysicsVisualCapture) -> FrozenHostPhysicsVisuals {
         self.motion.retain(|id, _| capture.objects.contains_key(id));
         self.flight.retain(|id| capture.objects.contains_key(id));
+        self.weight.retain(|id, _| capture.objects.contains_key(id));
         self.next_ordinal = self
             .next_ordinal
             .checked_add(1)
@@ -292,6 +301,10 @@ impl HostPhysicsVisualState {
         self.sample_motion(id, frozen.world_epoch, frame.frame.0, &mut sampled);
         let object = &sampled;
         let rng = &mut LiveClientRng(client_random);
+        if let Some(chassis) = object.facts.enhanced {
+            let local = Self::calculate_matrix(object, drawable_loco, rng)?;
+            return Some(self.enhanced_chassis(id, frozen.world_epoch, frame.frame.0, object, chassis) * local);
+        }
         if frame.game_mode != crate::game_logic::GameMode::Shell
             || !matches!(
                 object.facts.appearance,
@@ -318,6 +331,35 @@ impl HostPhysicsVisualState {
         let pose = Self::calculate_matrix(object, drawable_loco, rng)?;
         self.shell_aircraft_poses.insert(id, (generation, pose));
         Some(pose)
+    }
+
+    /// Enhanced hull lift and load sway, applied before the C++ local pose.
+    /// The spring steps once per logic tick, so every display rate agrees.
+    fn enhanced_chassis(
+        &mut self,
+        id: ObjectId,
+        epoch: u64,
+        tick: u32,
+        object: &FrozenHostPhysicsObject,
+        chassis: EnhancedChassisFacts,
+    ) -> Mat4 {
+        let body = &object.facts.body;
+        let accel = self
+            .motion
+            .get(&id)
+            .filter(|s| s.epoch == epoch && s.generation == object.generation && s.tick == tick)
+            .map_or(Vec2::ZERO, |s| s.delta);
+        let dir = Vec2::new(body.dir_x, body.dir_y);
+        let target =
+            WeightTransfer::targets(&chassis, accel, dir, !body.significantly_above_terrain);
+        let (pitch, roll) =
+            self.weight.entry(id).or_default().advance(epoch, object.generation, tick, target);
+        glam_yup_physics_visual_local(game_client::physics_visual::PhysicsVisualXform {
+            total_pitch: pitch,
+            total_roll: roll,
+            total_yaw: 0.0,
+            total_z: 0.0,
+        })
     }
 
     /// Compare consecutive logic velocities only. Repeated views of a tick
@@ -435,6 +477,7 @@ pub(super) fn collect_facts(
         obj,
         objects,
         frame,
+        false,
         script_time_frozen,
         script_camera_time_frozen,
         show_client_physics,
@@ -444,10 +487,24 @@ pub(super) fn collect_facts(
     )
 }
 
+#[cfg(test)]
+pub(super) fn collect_facts_with_rules(
+    obj: &Object,
+    objects: crate::game_logic::HostObjectRead<'_>,
+    enhanced: bool,
+    sample_height: impl Fn(glam::Vec3) -> Option<f32>,
+) -> Option<HostPhysicsVisualFacts> {
+    let mut cache = Default::default();
+    collect_facts_cached(
+        obj, objects, 0, enhanced, false, false, &mut None, || true, sample_height, &mut cache,
+    )
+}
+
 fn collect_facts_cached(
     obj: &Object,
     objects: crate::game_logic::HostObjectRead<'_>,
     frame: u32,
+    enhanced: bool,
     script_time_frozen: bool,
     script_camera_time_frozen: bool,
     show_client_physics: &mut Option<bool>,
@@ -470,6 +527,7 @@ fn collect_facts_cached(
             .or_insert_with(|| object_visual_ini(target))
             .clone()
     });
+    let enhanced = enhanced.then(|| enhanced_chassis_facts(obj, appearance));
     let show_client_physics =
         cached_show_client_physics(show_client_physics, read_show_client_physics);
     Some(HostPhysicsVisualFacts {
@@ -488,6 +546,17 @@ fn collect_facts_cached(
             let (yaw, pitch, roll) = skid.tumble(frame.wrapping_sub(skid.impact_frame) as f32);
             [yaw, pitch, roll]
         }),
+        enhanced: enhanced.flatten(),
+    })
+}
+
+/// Enhanced ground vehicles sway with load transfer on top of the shared
+/// wheel/track contact plane from `body_with_support`.
+fn enhanced_chassis_facts(obj: &Object, appearance: PhysicsVisualAppearance) -> Option<EnhancedChassisFacts> {
+    let compliance = load_compliance(appearance);
+    (compliance != 0.0).then(|| EnhancedChassisFacts {
+        compliance,
+        gravity: obj.physics_rules.gravity.abs(),
     })
 }
 
