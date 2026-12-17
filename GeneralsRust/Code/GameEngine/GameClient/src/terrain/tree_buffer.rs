@@ -425,6 +425,7 @@ pub struct TreeMoveCursor {
 
 #[derive(Debug, Clone, Copy)]
 struct NativeTreeView {
+    enhanced: bool,
     view: Mat4,
     projection: Mat4,
 }
@@ -908,13 +909,15 @@ impl W3DTreeBuffer {
     }
 
     pub(super) fn observe_native_view(&mut self, view: Mat4, projection: Mat4, enhanced: bool) {
-        if self.native_view.is_none_or(|old| enhanced && (old.view != view || old.projection != projection))
+        if self.native_view.is_none_or(|old| {
+            old.enhanced != enhanced || (enhanced && (old.view != view || old.projection != projection))
+        })
             || (enhanced && self.anything_changed)
         {
             self.do_full_update();
         }
         // Classic keeps the original updateCenter refresh schedule.
-        self.native_view = Some(NativeTreeView { view, projection });
+        self.native_view = Some(NativeTreeView { view, projection, enhanced });
     }
 
     pub(super) fn has_native_view(&self) -> bool {
@@ -936,9 +939,11 @@ impl W3DTreeBuffer {
         // Tree spheres and sort keys stay in source Z-up coordinates.
         self.cull_trees(Vec3::new(look.x, look.z, look.y), |sphere| {
             let center = Vec4::new(sphere.center.x, sphere.center.z, sphere.center.y, 1.0);
-            !inward_planes
-                .iter()
-                .any(|plane| plane.dot(center) < -sphere.radius)
+            // A fallen crown can be a full trunk length from its root,
+            // and low sun projects an upright tree up to 1.6 heights away.
+            // Keep the caster while either can still reach the viewport.
+            let radius = if camera.enhanced { 3.6 * sphere.radius } else { sphere.radius };
+            !inward_planes.iter().any(|plane| plane.dot(center) < -radius)
         });
     }
 
@@ -1165,6 +1170,18 @@ impl W3DTreeBuffer {
     pub fn update_tree_position(&mut self, drawable_id: u32, location: Vec3, angle: f32) -> bool {
         for i in 0..self.trees.len() {
             if self.trees[i].drawable_id == drawable_id {
+                if self.trees[i].tree_type < 0 {
+                    // A retired entry must never index the tree type array.
+                    continue;
+                }
+                // Registration may repeat after a camera or scene refresh.
+                // Once a fall starts the physics pose owns the root, including
+                // its saved sink depth. Never replant it at the map height.
+                if self.last_motion_frame.is_some()
+                    && self.trees[i].topple_state != W3DToppleState::Upright
+                {
+                    return true;
+                }
                 self.trees[i].location = location;
                 self.trees[i].sin = angle.sin();
                 self.trees[i].cos = angle.cos();
@@ -2129,7 +2146,11 @@ impl W3DTreeBuffer {
             if end_vertex > self.cpu_vertices.len() {
                 continue;
             }
-            if tree.topple_state == W3DToppleState::Upright && tree.push_aside_delta == 0.0 {
+            // A queued branch can reach rest during the last pass. Enhanced
+            // must upload that last pose or it snaps back on the next recull.
+            if self.last_motion_frame.is_none()
+                && tree.topple_state == W3DToppleState::Upright && tree.push_aside_delta == 0.0
+            {
                 continue;
             }
             self.any_push_changed = true;
@@ -2828,6 +2849,26 @@ mod tests {
     }
 
     #[test]
+    fn enhanced_culling_keeps_nearby_offscreen_casters_and_rejects_distant_ones() {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::splat(10.)));
+        for (id, x) in [(1, 1.5), (2, 5.)] {
+            buffer.add_tree(id, Vec3::new(x, 0.5, 0.), 1., 0., 0.,
+                TreeModuleData { model_name: "Fir".into(), texture_name: "FirT".into(),
+                    ..Default::default() },
+                TreeSphere { center: Vec3::ZERO, radius: 0.25 }).unwrap();
+        }
+        buffer.observe_native_view(Mat4::IDENTITY, Mat4::IDENTITY, false);
+        buffer.cull_pending_native_view();
+        assert!(!buffer.trees[0].visible);
+        buffer.observe_native_view(Mat4::IDENTITY, Mat4::IDENTITY, true);
+        buffer.cull_pending_native_view();
+        assert!(buffer.trees[0].visible);
+        assert!(!buffer.trees[1].visible);
+    }
+
+    #[test]
     fn hard_diagonal_impact_cannot_spring_the_tree_upright() {
         crate::test_support::ensure_ambient_host();
         let root = Vec3::new(1400., 850., 33.);
@@ -2857,6 +2898,8 @@ mod tests {
             assert!(tree.matrix.z_axis.z.abs() < 0.16);
         }
         assert_eq!(buffer.trees[0].topple_state, W3DToppleState::Down);
+        assert!(buffer.update_tree_position(7, root + Vec3::Z * 5., 1.));
+        assert_eq!(buffer.trees[0].location, root);
     }
 
     #[test]
@@ -3041,6 +3084,14 @@ mod tests {
 
         buffer.trees[0].push_aside = 0.2;
         buffer.trees[0].push_aside_delta = -0.3;
+        let mut enhanced = buffer.clone();
+        let mut timed = enhanced.begin_timed_cpu_draw(1, false);
+        assert!(enhanced.advance_cpu_draw(&mut timed, |_| TreeShroudStatus::Clear).is_none());
+        enhanced.finish_cpu_draw(timed).unwrap();
+        let [rest] = enhanced.update_moving_tree_vertex_ranges().try_into().unwrap();
+        assert_eq!(rest.dynamic_vertices[1].position, [10., 5., 20.]);
+        assert_eq!(rest.dynamic_vertices[1].darkening, 1.);
+
         let mut cursor = buffer.begin_cpu_draw(false);
         assert!(buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_none());
         assert!(buffer.take_any_push_changed());

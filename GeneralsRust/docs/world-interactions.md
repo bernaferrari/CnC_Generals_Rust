@@ -107,6 +107,8 @@ The earlier presentation field cost under 0.5 ms per tick. At 16-unit cells this
 
 A later unoptimized test run with obstacle screening and sparse route records moved all 400 units over 300 ticks with the same digest (`c0efbc81ed8064a7`). Initial routing took 7.66 s. Logic averaged 23.15 ms, with 27.12 ms at p95 and 61.45 ms at p99. Five ticks exceeded the 33.33 ms budget, including all three periodic checksum ticks. Checking where effects can travel raised the field update to 1.24 ms per tick. These measurements describe one run on the development machine.
 
+After folding the fixed player lanes directly in the fog checksum, the same unoptimized scenario moved all 400 units and retained the same digest. Initial routing took 7.60 s. Logic averaged 21.86 ms, with 25.65 ms at p95 and 28.02 ms at p99. Only the three checksum ticks exceeded budget (38.2–40.3 ms). The p99 excludes those three samples. The checksum still reads the full grid in simulation order. These are CPU timings from a test build and exclude GPU presentation.
+
 ### Visibility and contact
 
 Enhanced presentation can initialize a neutral, undamaged map structure from its native mesh while it is outside sight. The per-viewer scene retains that exterior until observation resumes. Hidden demolition must preserve the last image at the old location. The rendering decision never grants sight or a target. Check by approaching a village, moving away, destroying a house out of view and returning. Enemy construction and mobile units must stay hidden until discovered.

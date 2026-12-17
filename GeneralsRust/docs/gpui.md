@@ -44,6 +44,7 @@ In **Options → Controls → Control style**, choose **Modern** or **Legacy** a
 | Toggle tactical pause when enabled | P |
 | Cancel building placement and keep the builder selected | Right-click |
 | Pan | Two-finger scroll, middle-drag, right-drag, or Space + left drag |
+| Keep the hand tool active | Shift + Space toggles left-drag panning in Modern controls. Escape exits. A custom shortcut takes priority. |
 | Rotate the camera | Alt + middle drag |
 | Back or forward through camera jumps | Alt + Left or Alt + Right |
 | Cancel a queued unit | Right-click its production icon. Hold Shift to cancel up to five. |

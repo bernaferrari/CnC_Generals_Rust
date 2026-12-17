@@ -9,7 +9,7 @@
 // Author: Matthew D. Campbell, October 2001
 
 /// C++ `XferCRC::addCRC` (XferCRC.cpp): `htonl` then rotate-add with high bit.
-#[inline]
+#[inline(always)]
 pub fn add_crc_word(crc: u32, word: u32) -> u32 {
     crc.rotate_left(1).wrapping_add(word.to_be())
 }
@@ -49,7 +49,7 @@ impl WordCrc {
         self.0 = fold_crc_bytes(self.0, bytes);
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn write_ne_u32_word(&mut self, word: u32) {
         self.0 = add_crc_word(self.0, word);
     }
@@ -76,14 +76,14 @@ impl WordCrc {
         self.update(&[u8::from(value)]);
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn write_u16(&mut self, value: u16) {
         // A short transfer flushes separately. The two htonl operations
         // cancel, leaving the native bytes decoded in little-endian order.
         self.0 = self.0.rotate_left(1).wrapping_add(value.to_le() as u32);
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn write_i16(&mut self, value: i16) {
         self.write_u16(value as u16);
     }

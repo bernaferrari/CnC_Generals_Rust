@@ -142,6 +142,8 @@ impl WindowLayoutScale {
 /// first, so neither edge of that click can issue a gameplay command.
 #[derive(Default)]
 struct HandTool {
+    pinned: bool,
+    cancelled: bool,
     held: bool,
     plane: f32,
     used: bool,
@@ -149,6 +151,24 @@ struct HandTool {
 }
 
 impl HandTool {
+    fn active(&self) -> bool {
+        self.pinned || self.held
+    }
+
+    fn cancel(&mut self) -> bool {
+        if !self.active() && self.anchor.is_none() {
+            return false;
+        }
+        self.pinned = false;
+        self.used = true;
+        // Keep swallowing the captured release. Dropping the owner here
+        // could send half a click to the selection or command handler.
+        if self.anchor.is_some() {
+            self.cancelled = true;
+        }
+        true
+    }
+
     fn press(&mut self) {
         self.held = true;
         self.used = self.anchor.is_some();
@@ -160,7 +180,7 @@ impl HandTool {
 
     fn wants_pan(&self, button: NativeButton, alt: bool) -> bool {
         match button {
-            NativeButton::Left => self.held,
+            NativeButton::Left => self.active(),
             NativeButton::Middle => !alt,
             _ => false,
         }
@@ -168,6 +188,7 @@ impl HandTool {
 
     fn begin_drag(&mut self, button: NativeButton, position: gpui::Point<gpui::Pixels>) {
         self.used = true;
+        self.cancelled = false;
         self.anchor = Some((button, position));
     }
 
@@ -176,6 +197,9 @@ impl HandTool {
     }
 
     fn drag_to(&mut self, position: gpui::Point<gpui::Pixels>) -> Option<(f32, f32)> {
+        if self.cancelled {
+            return None;
+        }
         let (_, anchor) = self.anchor.as_mut()?;
         let previous = std::mem::replace(anchor, position);
         Some((f32::from(position.x - previous.x), f32::from(position.y - previous.y)))
@@ -985,7 +1009,7 @@ impl GeneralsGpuiHostView {
         {
             let current = if self.hand.anchor.is_some() {
                 gpui::CursorStyle::ClosedHand
-            } else if self.hand.held && self.can_navigate(true) {
+            } else if self.hand.active() && self.can_navigate(true) {
                 gpui::CursorStyle::OpenHand
             } else {
                 map_winit_cursor(host.current_cursor())
@@ -1067,7 +1091,7 @@ impl GeneralsGpuiHostView {
             if self.can_navigate(false) {
                 self.navigate(Navigation::Pan(x, y));
             } else {
-                self.hand.anchor = None;
+                self.hand.cancel();
             }
         }
     }
@@ -1219,7 +1243,7 @@ impl GeneralsGpuiHostView {
             return;
         }
         let modern = self.engine.as_ref().is_some_and(|engine| engine.modern_camera_enabled());
-        if pressed && modern && (button == NativeButton::Middle || self.hand.held) {
+        if pressed && modern && (button == NativeButton::Middle || self.hand.active()) {
             self.hand.used = true;
             let logical = (f32::from(position.x), f32::from(position.y));
             let world = self.can_navigate(false) && self.engine.as_ref().is_some_and(|engine| {
@@ -1321,10 +1345,26 @@ impl GeneralsGpuiHostView {
             self.translated.insert(keystroke.key.clone(),None);
             return;
         }
-        if pressed && keystroke.key == "escape" && self.hand.anchor.take().is_some() {
+        if pressed && keystroke.key == "escape" && self.hand.cancel() {
             return;
         }
         if keystroke.key == "space" {
+            // Shift+Space latches the temporary hand. Leave authored and
+            // user-remapped hotkeys alone, including plain Space on tap.
+            if pressed && mods.shift && !mods.platform && !mods.control && !mods.alt
+                && !self.hand.held && self.hand.anchor.is_none() && self.can_navigate(false)
+                && let Some(engine) = self.engine.as_ref()
+                && engine.lookup_command_map_remap(
+                    &Key::Named(NamedKey::Space), Some(&PhysicalKey::Code(KeyCode::Space)),
+                    false, true,
+                ).is_none()
+            {
+                if !repeat {
+                    self.hand.pinned = !self.hand.pinned;
+                    self.translated.insert(keystroke.key.clone(), None);
+                }
+                return;
+            }
             if self.hand.held {
                 if !pressed && self.hand.release_is_tap() && self.can_navigate(false)
                     && let Some(engine) = self.engine.as_mut()
@@ -2308,6 +2348,18 @@ mod tests {
         hand.anchor = None;
         assert!(!hand.owns(NativeButton::Middle));
         assert_eq!(hand.drag_to(point(13., 25.)), None);
+    }
+
+    #[test]
+    fn pinned_hand_keeps_drag_ownership_until_release_even_when_cancelled() {
+        let mut hand = HandTool { pinned: true, ..Default::default() };
+        assert!(hand.wants_pan(NativeButton::Left, false));
+        assert!(!hand.wants_pan(NativeButton::Right, false));
+        hand.begin_drag(NativeButton::Left, gpui::point(gpui::px(0.), gpui::px(0.)));
+        assert!(hand.cancel());
+        assert!(hand.owns(NativeButton::Left));
+        assert!(!hand.wants_pan(NativeButton::Left, false));
+        assert_eq!(hand.drag_to(gpui::point(gpui::px(8.), gpui::px(2.))), None);
     }
 
     #[test]

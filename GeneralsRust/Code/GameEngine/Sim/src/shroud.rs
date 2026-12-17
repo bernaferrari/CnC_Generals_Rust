@@ -1780,16 +1780,23 @@ impl ShroudManager {
             let row_offset = y * grid.width;
             let row = &grid.cells[row_offset..row_offset + grid.width];
             for (x, cell) in row.iter().enumerate() {
-                for level in &cell.shroud_levels {
-                    let lo = (level.current_shroud as i16 as u16) as u32;
-                    let hi = (level.active_shroud_level as i16 as u16) as u32;
-                    let word = if cfg!(target_endian = "little") {
-                        lo | (hi << 16)
-                    } else {
-                        (lo << 16) | hi
-                    };
-                    crc.write_ne_u32_word(word);
+                // The player count is fixed. Fold all lanes without an
+                // iterator and bounds checks per player in debug battles.
+                // Keep the two coordinate writes separate (short transfers).
+                macro_rules! players {
+                    ($($slot:literal),*) => {$({
+                        let level = &cell.shroud_levels[$slot];
+                        let lo = level.current_shroud as u16 as u32;
+                        let hi = level.active_shroud_level as u16 as u32;
+                        crc.write_ne_u32_word(if cfg!(target_endian = "little") {
+                            lo | (hi << 16)
+                        } else {
+                            (lo << 16) | hi
+                        });
+                    })*};
                 }
+                const { assert!(MAX_PLAYER_COUNT == 16) }
+                players!(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
                 crc.write_i16(x as i16);
                 crc.write_i16(y as i16);
             }
@@ -3617,6 +3624,30 @@ mod receiving_prop_shroud_tests {
             Some(ObjectShroudStatus::Fogged)
         );
         assert_eq!(ShroudManager::new().prop_shroud_status(0, &position), None);
+    }
+
+    #[test]
+    fn shroud_write_crc_matches_the_native_transfer_for_every_player() {
+        use game_engine::common::crc::WordCrc;
+        let mut mgr = ShroudManager::new();
+        mgr.init_shroud_grid(90., 60.);
+        let grid = mgr.shroud_grid.as_mut().unwrap();
+        let mut expected = WordCrc::new();
+        for (index, cell) in grid.cells.iter_mut().enumerate() {
+            for (player, level) in cell.shroud_levels.iter_mut().enumerate() {
+                level.current_shroud = -(index as i32) - player as i32;
+                level.active_shroud_level = player as i32 * 101;
+                let mut pair = [0; 4];
+                pair[..2].copy_from_slice(&(level.current_shroud as i16).to_ne_bytes());
+                pair[2..].copy_from_slice(&(level.active_shroud_level as i16).to_ne_bytes());
+                expected.update(&pair);
+            }
+            expected.update(&((index % grid.width) as i16).to_ne_bytes());
+            expected.update(&((index / grid.width) as i16).to_ne_bytes());
+        }
+        let mut actual = WordCrc::new();
+        mgr.write_crc(&mut actual);
+        assert_eq!(actual.digest(), expected.digest());
     }
 
     #[test]
