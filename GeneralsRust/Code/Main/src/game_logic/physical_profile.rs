@@ -37,8 +37,8 @@ impl Object {
         if self.is_kind_of(KindOf::Structure) {
             return Mobility::Fixed;
         }
-        let airborne = self.pathfind_layer != PathfindLayerEnum::Ground as u8
-            || self.get_position().y - self.ground_height > 1.;
+        // Ground height follows the current support. A deck is a floor.
+        let airborne = self.get_position().y - self.ground_height > 1.;
         if self.is_kind_of(KindOf::Aircraft) && airborne {
             return if self.is_alive() { Mobility::Flying } else { Mobility::Ballistic };
         }
@@ -58,10 +58,15 @@ impl Object {
     pub(crate) fn physical_profile(
         &self,
         surface: Option<&super::ground_surface::GroundSurface>,
+        frame: u32,
     ) -> PhysicalProfile {
         let material = self.body_material();
         let radius = self.geometry_info().bounding_circle_radius().max(0.5);
-        let size = if self.is_kind_of(KindOf::Structure) || self.is_kind_of(KindOf::Immobile) {
+        let shape = self.geometry_info();
+        // Decorative clusters often carry a unit marker in place of a hull.
+        let marker = !shape.authored || (matches!(shape.geom_type, super::HostGeometryType::Sphere)
+            && shape.major_radius == 1.);
+        let size = if self.is_kind_of(KindOf::Structure) || (self.is_kind_of(KindOf::Immobile) && !marker) {
             SizeClass::from_radius(radius)
         } else {
             self.get_template().physical_class().1
@@ -85,7 +90,7 @@ impl Object {
             Support::Terrain => surface.and_then(|s| s.ground_at(p.x, p.z)).map_or(0., |(_, w)| w),
             _ => 0.,
         };
-        let heat = if self.fire_spread.as_ref().is_some_and(|f| f.is_aflame()) { 1. } else { 0. };
+        let heat = self.fire_spread.as_ref().map_or(0., |fire| fire.heat_at(frame));
         let v = self.movement.velocity;
         PhysicalProfile {
             material,

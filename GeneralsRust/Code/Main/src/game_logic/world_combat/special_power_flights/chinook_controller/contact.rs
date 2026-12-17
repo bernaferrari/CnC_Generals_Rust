@@ -119,12 +119,15 @@ impl GameLogic {
             let ground = view.raw_ground(pos, fallback_ground);
             view.support_below(pos, ground, true)
         };
-        let (_, seed_height) = landing_surface(from);
-        let seed = Vec3::new(from.x, seed_height, from.z);
         let enhanced = self.motion_rules.enhanced();
-        let found = match recheck {
-            Some(site) => Some(site),
-            None => self.find_owned_chinook_landing_position(seed, radius)?,
+        // A reservation is already in world coordinates. Only initial planning
+        // needs the support under the cabin and the authored search.
+        let (seed, found) = match recheck {
+            Some(site) => (site, Some(site)),
+            None => {
+                let seed = from.with_y(landing_surface(from).1);
+                (seed, self.find_owned_chinook_landing_position(seed, radius)?)
+            }
         };
         let selected = if let Some(found) = found.or(enhanced.then_some(seed)) {
             let ground_owner = self.world_services.terrain();

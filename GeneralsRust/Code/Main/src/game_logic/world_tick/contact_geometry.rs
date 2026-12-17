@@ -362,6 +362,15 @@ impl crate::game_logic::GameLogic {
         })
     }
 
+    /// Test the actual segment, including oblique travel across a floor edge.
+    /// Lift both ends just clear of their supports for same-floor transfers.
+    pub(crate) fn separated_by_floor(&self, from: Vec3, to: Vec3) -> bool {
+        let owner = self.world_services.terrain();
+        let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
+        let lift = Vec3::Y * 0.05;
+        self.pathfinding_system.grid.crosses_solid_span(terrain.geometry(), from + lift, to + lift)
+    }
+
     /// A surface under an intact deck is sheltered even if the direct
     /// line to the aircraft misses every building. Use live support so
     /// collapse immediately opens the same path for spray and embers.
@@ -372,7 +381,9 @@ impl crate::game_logic::GameLogic {
             return false;
         }
         let (_, ceiling) = self.layer_below(to.with_y(from.y), to.y, true);
-        ceiling <= to.y + 0.1 && self.airflow_clear(from, to, visible)
+        ceiling <= to.y + 0.1
+            && !self.separated_by_floor(from, to)
+            && self.airflow_clear(from, to, visible)
     }
 
     /// Reuse locomotion's swept hulls for air crossing a solid building.

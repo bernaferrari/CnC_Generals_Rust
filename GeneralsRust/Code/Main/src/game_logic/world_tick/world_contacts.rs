@@ -23,7 +23,7 @@ struct Correction {
 enum Body {
     Flying,
     Walker(f32),
-    Chassis(Vec3),
+    Chassis,
     LooseStone(generals_sim::material::PhysicalProfile),
     FixedStone(f32),
 }
@@ -62,7 +62,7 @@ impl Body {
                 // The unified physical description enters contact resolution
                 // here: the same canonical profile that crash impacts and
                 // blasts read, never a per-interaction rebuild.
-                Some(Mobility::Loose) => Some(Self::LooseStone(o.physical_profile(surface))),
+                Some(Mobility::Loose) => Some(Self::LooseStone(o.physical_profile(surface, frame))),
                 Some(_) => Some(Self::FixedStone(o.physics_collide_circle_radius().min(6.))),
                 None => None,
             };
@@ -77,7 +77,7 @@ impl Body {
             LocomotorAppearance::Motorcycle
             | LocomotorAppearance::Treads
             | LocomotorAppearance::WheelsFour => {
-                Some(Self::Chassis(o.movement.velocity.with_y(0.)))
+                Some(Self::Chassis)
             }
             _ => None,
         }
@@ -155,9 +155,9 @@ impl WorldContacts {
         // whether a stone moves or which actor yields.
         use Body::*;
         let (a, b, left, right) = match (&left, &right) {
-            (LooseStone(_) | FixedStone(_), Walker(_) | Chassis(_))
-            | (Walker(_) | Chassis(_), Flying)
-            | (Chassis(_), Walker(_)) => (b, a, right, left),
+            (LooseStone(_) | FixedStone(_), Walker(_) | Chassis)
+            | (Walker(_) | Chassis, Flying)
+            | (Chassis, Walker(_)) => (b, a, right, left),
             _ => (a, b, left, right),
         };
         let delta = (b.get_position() - a.get_position()).with_y(0.);
@@ -167,14 +167,14 @@ impl WorldContacts {
             }
             // A low pass may touch a ground body. Leave traction with the
             // ground controller and never move the flying body down into it.
-            (Flying, Walker(_) | Chassis(_)) => {
+            (Flying, Walker(_) | Chassis) => {
                 let push = -air_separation(a, b, delta);
                 self.add(a, push.with_y(push.y.max(0.)), 0.8);
             }
             // The normal dispatcher owns run-over contacts. A simultaneous
             // passive push would move the victim out of that interaction.
-            (Walker(_) | Chassis(_), Chassis(_)) if !separate_traffic(world, a, b) => {}
-            (Chassis(_), Chassis(_)) if a.allow_collide_force && b.allow_collide_force => {
+            (Walker(_) | Chassis, Chassis) if !separate_traffic(world, a, b) => {}
+            (Chassis, Chassis) if a.allow_collide_force && b.allow_collide_force => {
                 self.split(a, b, separation(a, b, delta), 0.8);
             }
             (Walker(r), Walker(s)) => {
@@ -189,7 +189,7 @@ impl WorldContacts {
                     self.add(b, axis * (0.5 * overlap), 0.8);
                 }
             }
-            (Walker(r), Chassis(_)) => {
+            (Walker(r), Chassis) => {
                 self.add(a, Hull::of(b).push_disc(-delta, r), 0.8);
             }
             (Walker(r), FixedStone(s)) => {
@@ -199,27 +199,22 @@ impl WorldContacts {
                     0.8,
                 );
             }
-            (Chassis(_), FixedStone(r)) => {
+            (Chassis, FixedStone(r)) => {
                 self.add(a, -Hull::of(a).push_disc(delta, r), 0.8);
             }
-            (Chassis(v), LooseStone(profile)) => {
-                let hull = Hull::of(a);
+            (Walker(_) | Chassis, LooseStone(stone)) => {
+                let mover = a.physical_profile(surface, world.frame);
+                let relative = (Vec3::from_array(mover.velocity) - Vec3::from_array(stone.velocity)).with_y(0.);
                 let normal = if delta == Vec3::ZERO {
-                    v.normalize_or_zero()
+                    relative.normalize_or_zero()
                 } else {
-                    hull.disc_contact(delta).0
+                    Hull::of(a).disc_contact(delta).0
                 };
-                // Transfer only the closing component of this tick's travel.
-                // The split is the inelastic mass coupling: a heavy hull carries
-                // almost all of it into the stone, a light one keeps the
-                // complementary share as resistance against its own travel. The
-                // momentum the stone gains is the momentum the chassis loses.
-                let distance = (v.dot(normal) / 30.).max(0.);
-                if distance > 0. {
-                    let mass = a.physics_get_mass();
-                    let share = mass / (mass + profile.mass);
-                    self.add(b, normal * (distance * share), 2.);
-                    self.add(a, -normal * (distance * (1. - share)), 0.8);
+                let closing = relative.dot(normal).max(0.) * generals_sim::time::LOGIC_FRAME_TIMESTEP;
+                if closing > 0. {
+                    let share = stone.yield_share(&mover);
+                    self.add(b, normal * (closing * share), 2.);
+                    self.add(a, -normal * (closing * (1. - share)), 0.8);
                 }
                 return true;
             }
@@ -472,6 +467,29 @@ mod tests {
         stone.set_position(start);
         world.objects.insert(stone_id, stone);
         (world, car_id, stone_id, start)
+    }
+
+    #[test]
+    fn walkers_share_the_same_loose_contact_and_do_not_pull_receding_stones() {
+        for reverse in [true, false] {
+            let (mut world, id, stone, start) = loose_stone_fixture(1.);
+            let mut template = ThingTemplate::new("Walker");
+            template.add_kind_of(KindOf::Infantry);
+            let mut walker = Object::new(template, id, Team::USA);
+            walker.set_position(start - Vec3::X);
+            walker.loco_appearance = LocomotorAppearance::LegsTwo;
+            walker.movement.velocity = Vec3::X * 15.;
+            world.objects.insert(id, walker);
+            let mut contacts = WorldContacts::default();
+            let (a, b) = if reverse { (stone, id) } else { (id, stone) };
+            assert!(contacts.receive(&world, &world.objects[&a], &world.objects[&b]));
+            contacts.commit(&mut world, &mut Default::default());
+            assert!(world.objects[&stone].get_position().x > start.x);
+            world.objects.get_mut(&stone).unwrap().movement.velocity = Vec3::X * 20.;
+            let mut contacts = WorldContacts::default();
+            contacts.receive(&world, &world.objects[&a], &world.objects[&b]);
+            assert!(!contacts.separated_last_pair());
+        }
     }
 
     #[test]

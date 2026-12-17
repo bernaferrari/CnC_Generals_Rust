@@ -266,9 +266,18 @@ impl GameLogic {
             )
         };
         let mut heading = (forward + right * (sign * slope)).normalize();
-        // Check the tail as well as the nose before turning out of the opening.
-        if turn_contact(pos - forward * length * 2., heading, length * 2.).is_some()
-            || turn_contact(pos, heading, length * 2.).is_some()
+        // A near-stationary pivot must not alternate between clearing and
+        // hitting the same corner as yaw changes. When the driver can stop
+        // in one tick, probe the intended pose. Otherwise allow for the
+        // moving tail's current projection through a narrow opening.
+        let can_stop = braking * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;
+        let probe = 2. * if o.movement.velocity.with_y(0.).length_squared() <= can_stop * can_stop {
+            body.half.x
+        } else {
+            length
+        };
+        if turn_contact(pos - forward * probe, heading, probe).is_some()
+            || turn_contact(pos, heading, probe).is_some()
         {
             heading = goal;
         }

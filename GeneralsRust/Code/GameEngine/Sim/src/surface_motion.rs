@@ -1,7 +1,7 @@
 //! Motion-to-environment coupling. Y-up, world units per second.
 //! A contact is a value, never an emitter with a second clock.
 use crate::airflow::{self, WingWake};
-use crate::environment::EnvironmentField;
+use crate::environment::{EnvironmentField, Receiver};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,6 +140,17 @@ impl Interaction {
         water_at: impl Fn(Vec3) -> bool,
         exposed: impl Fn(Vec3, Vec2) -> bool,
     ) {
+        self.deposit_on(field, Receiver::Terrain, dt, water_at, exposed);
+    }
+
+    pub fn deposit_on(
+        self,
+        field: &mut EnvironmentField,
+        receiver: Receiver,
+        dt: f32,
+        water_at: impl Fn(Vec3) -> bool,
+        exposed: impl Fn(Vec3, Vec2) -> bool,
+    ) {
         if !dt.is_finite() || dt <= 0. {
             return;
         }
@@ -148,12 +159,12 @@ impl Interaction {
                 patch, pace, wet, ..
             } => {
                 let p = patch.center.xz();
-                field.disturb(p, patch.radius, 3. * pace * dt);
-                if wet {
+                field.disturb_on(receiver, p, patch.radius, 3. * pace * dt);
+                if wet && receiver == Receiver::Terrain {
                     field.wet(p, patch.radius * 1.5, (0.4 + pace) * dt);
                 }
             }
-            Self::Collapse(patch) => field.disturb(patch.center.xz(), patch.radius, 2.5 * dt),
+            Self::Collapse(patch) => field.disturb_on(receiver, patch.center.xz(), patch.radius, 2.5 * dt),
             Self::Wash(patch, strength) if strength > 0. => {
                 let p = patch.center.xz();
                 let spray = water_at(patch.center) && exposed(patch.center, p);
@@ -205,6 +216,17 @@ mod tests {
         }
         m.velocity = Vec3::Y * 50.;
         assert!(m.resolve(Coupling::Hull).is_none());
+    }
+
+    #[test]
+    fn collapse_disturbs_its_own_floor_only() {
+        let p = Vec2::splat(40.);
+        let mut field = EnvironmentField::new(Vec2::ZERO, 128., 128.);
+        let floor = Receiver::Layer(2);
+        Interaction::Collapse(Footprint { center: Vec3::new(40., 12., 40.), radius: 16. })
+            .deposit_on(&mut field, floor, 0.1, |_| false, |_, _| true);
+        assert!(field.sample_on(floor, p).disturbance > 0.);
+        assert_eq!(field.sample(p).disturbance, 0.);
     }
 
     #[test]

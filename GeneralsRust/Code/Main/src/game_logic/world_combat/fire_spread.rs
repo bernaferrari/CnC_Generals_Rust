@@ -6,14 +6,8 @@ impl GameLogic {
     /// just above their support so travel along a floor remains possible.
     fn ember_path_clear(&self, source: ObjectId, target: ObjectId, from: glam::Vec3, to: glam::Vec3) -> bool {
         let lift = glam::Vec3::Y * 0.05;
-        let (from, to) = (from + lift, to + lift);
-        let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
-        if self.pathfinding_system.grid.crosses_solid_span(terrain.geometry(), from, to) {
-            return false;
-        }
-        drop(terrain);
-        self.airflow_clear(from, to, |other| other != source && other != target)
+        !self.separated_by_floor(from, to)
+            && self.airflow_clear(from + lift, to + lift, |other| other != source && other != target)
     }
 
     /// Sample authoritative poses only when an ember transfer is due. Neither
@@ -417,12 +411,16 @@ impl GameLogic {
                         {
                             return None;
                         }
-                        // Air only breaks close contests within the first cell ring.
-                        if air == glam::Vec2::ZERO {
+                        if !self.motion_rules.enhanced() {
                             return Some(distance);
                         }
+                        // Authored fire eligibility and radius remain hard limits.
+                        // Only bias the rank inside the current partition ring.
+                        let body = object.physical_profile(self.ground_surface.as_ref(), self.frame);
                         let along = glam::Vec2::new(offset.x, offset.z).dot(air);
-                        Some(distance * (1. - 0.45 * along.max(0.) / distance.sqrt().max(0.01)))
+                        let wind = 0.45 * along.max(0.) / distance.sqrt().max(0.01);
+                        let warmth = body.heat * body.ignition_readiness();
+                        Some(distance * (1. - wind) * (1. - 0.25 * warmth))
                     },
                 ).map(ObjectId)
             } else {

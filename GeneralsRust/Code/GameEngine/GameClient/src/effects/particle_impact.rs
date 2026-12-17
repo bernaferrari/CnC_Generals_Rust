@@ -1,5 +1,6 @@
 //! Surface response for material thrown up by impacts and rotor wash.
 use super::*;
+use generals_sim::environment::blast::{self, Pulse};
 use crate::terrain::scorch_mesh::ImpactSurface;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -52,7 +53,7 @@ impl PreparedParticleBatch {
         // Share optical coverage across coincident sources. The envelope
         // grows toward a limit even when the entire scene converges here.
         let scale = 1. + 0.48 * neighbors / (2. + neighbors);
-        let coverage = 1. / (1. + 0.63 * neighbors);
+        let coverage = blast::coverage(neighbors);
         self.impact = match self.impact {
             Some(Impact::Burst { structure }) => {
                 let mut lift = 0.;
@@ -129,10 +130,10 @@ fn water_ring(
 // trilinear footprint has unit self-overlap even across cell boundaries.
 // Eight deposits and eight reads per source, including a dense pile-up.
 #[derive(Default)]
-pub(super) struct Overlap(std::collections::HashMap<glam::IVec3, f32>);
+pub(super) struct Overlap(blast::Overlap);
 
 impl Overlap {
-    fn source(batch: &PreparedParticleBatch) -> Option<(Vec3, f32)> {
+    fn source(batch: &PreparedParticleBatch) -> Option<Pulse> {
         let (point, age) = match batch.impact? {
             Impact::Burst { .. } => {
                 let v = batch.vertices.first()?;
@@ -146,50 +147,17 @@ impl Overlap {
         if !point.is_finite() || !(0. ..1.).contains(&age) {
             return None;
         }
-        Some((point / 18., (1. - age * age * (3. - 2. * age)).sqrt()))
-    }
-
-    fn footprint(p: Vec3) -> impl Iterator<Item = (glam::IVec3, f32)> {
-        let base = p.floor();
-        let high = p - base;
-        let low = Vec3::ONE - high;
-        let norm = (low * low + high * high).element_product().sqrt();
-        (0..8).map(move |i| {
-            let d = glam::IVec3::new(i & 1, (i >> 1) & 1, i >> 2);
-            let weights = Vec3::select(d.cmpeq(glam::IVec3::ZERO), low, high);
-            (base.as_ivec3() + d, weights.element_product() / norm)
-        })
+        Some(Pulse::airborne(point, (1. - age * age * (3. - 2. * age)).sqrt()))
     }
 
     pub(super) fn collect(batches: &[PreparedParticleBatch]) -> Self {
-        let mut sources = batches.iter().filter_map(Self::source);
         let mut field = Self::default();
-        let (Some(first), Some(second)) = (sources.next(), sources.next()) else {
-            return field;
-        };
-        for (p, energy) in [first, second].into_iter().chain(sources) {
-            for (node, weight) in Self::footprint(p) {
-                *field.0.entry(node).or_default() += weight * energy;
-            }
-        }
+        field.0.rebuild(batches.iter().filter_map(Self::source));
         field
     }
 
     pub(super) fn neighbors(&self, batch: &PreparedParticleBatch) -> f32 {
-        if self.0.is_empty() {
-            return 0.;
-        }
-        let Some((point, own)) = Self::source(batch) else {
-            return 0.;
-        };
-        let total = Self::footprint(point)
-            .map(|(node, w)| w * self.0[&node])
-            .sum::<f32>();
-        if total - own < 0.00001 {
-            0.
-        } else {
-            (total - own) * own
-        }
+        Self::source(batch).map_or(0., |pulse| self.0.neighbors(pulse))
     }
 }
 

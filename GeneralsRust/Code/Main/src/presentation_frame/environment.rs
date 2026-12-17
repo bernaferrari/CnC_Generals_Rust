@@ -13,7 +13,7 @@ use super::{PresentationFrame, RenderableObject};
 use crate::game_logic::KindOf;
 use generals_sim::environment::EnvironmentField;
 #[cfg(feature = "game_client")]
-use generals_sim::environment::Receiver;
+use generals_sim::environment::{Receiver, blast};
 
 #[cfg(feature = "game_client")]
 fn fx_receiver(world: &crate::game_logic::GameLogic, [x, z, y]: [f32; 3]) -> Receiver {
@@ -31,13 +31,18 @@ const BREEZE_SPEED: f32 = 12.;
 #[derive(Default)]
 pub(crate) struct WorldEnvironment {
     field: EnvironmentField,
+    /// Resolve the floor once per new impact. Reuse the allocation across batches.
+    #[cfg(feature = "game_client")]
+    impacts: Vec<(Receiver, blast::Pulse)>,
+    #[cfg(feature = "game_client")]
+    overlap: blast::Overlap,
     #[cfg(feature = "game_client")]
     travel: super::surface_contact::TravelHistory,
     last_frame: Option<u32>,
     /// Newest renderer scorch already folded in; `None` until the current
     /// field has adopted the marks that predate it.
     #[cfg(feature = "game_client")]
-    seen_scorch: Option<Option<game_client::terrain::ScorchMark>>,
+    seen_scorch: Option<(usize, Option<game_client::terrain::ScorchMark>)>,
 }
 
 /// Terrain impact classes that the renderer already resolves per position.
@@ -52,6 +57,21 @@ pub(crate) fn material_of(surface: game_client::terrain::scorch_mesh::ImpactSurf
         S::Stone => Material::Stone,
         S::Concrete => Material::Concrete,
     }
+}
+
+#[cfg(feature = "game_client")]
+fn exposed_ground(
+    world: &crate::game_logic::GameLogic,
+    from: glam::Vec3,
+    p: Vec2,
+    visible: impl Fn(crate::game_logic::ObjectId) -> bool,
+) -> bool {
+    let to = glam::Vec3::new(p.x, from.y, p.y);
+    let Some(surface) = super::surface_contact::SurfaceContact::at(world, to, 0.) else {
+        return false;
+    };
+    !surface.isolated_from_ground()
+        && world.airflow_reaches_surface(from, to.with_y(surface.height()), visible)
 }
 
 impl WorldEnvironment {
@@ -75,16 +95,15 @@ impl WorldEnvironment {
     /// Runs after each completed native step, including steps without a draw.
     #[cfg(feature = "game_client")]
     pub(crate) fn observe_travel_tick(&mut self, world: &crate::game_logic::GameLogic, player: u32) {
-        if self.field.is_empty() || !world.motion_rules.enhanced() || self.last_frame == Some(world.frame) {
+        if self.field.is_empty() || !world.motion_rules.enhanced() || self.last_frame == Some(world.frame) || self.travel.tick == Some(world.frame) {
             return;
         }
         self.reconcile_floors(world);
         let rain = world.ground_surface.as_ref().map(|s| s.moisture).unwrap_or_default();
-        let before = self.travel.tick;
         self.travel.advance(world, player, &mut self.field, &rain);
-        if self.travel.tick != before {
-            self.feed_tick_sources(world);
-        }
+        self.feed_tick_sources(world);
+        // Bind newly occupied floors before a skipped draw can hide replacement.
+        self.reconcile_floors(world);
     }
 
     /// Heat and air observed on the completed tick, deposited for exactly one
@@ -95,17 +114,7 @@ impl WorldEnvironment {
         use super::surface_contact::TickSource;
         let dt = FRAME_SECONDS;
         let shelters = &self.travel.shelters;
-        let exposed = |from: glam::Vec3, p: Vec2| {
-            let mut to = glam::Vec3::new(p.x, from.y, p.y);
-            let Some(surface) = super::surface_contact::SurfaceContact::at(world, to, 0.) else {
-                return false;
-            };
-            if surface.isolated_from_ground() {
-                return false;
-            }
-            to.y = surface.height();
-            world.airflow_reaches_surface(from, to, |id| shelters.contains(&id))
-        };
+        let exposed = |from, p| exposed_ground(world, from, p, |id| shelters.contains(&id));
         for &(_, source) in &self.travel.sources {
             match source {
                 TickSource::Heat { contact, at, radius, burning, warmth } => {
@@ -121,7 +130,7 @@ impl WorldEnvironment {
                 TickSource::Air { coupling, motion, contact } => {
                     if let Some(interaction) = contact.apply(motion, coupling).and_then(|m| m.resolve(coupling)) {
                         let wet = contact.water.is_some();
-                        interaction.deposit(&mut self.field, dt, |_| wet, &exposed);
+                        interaction.deposit_on(&mut self.field, Receiver::from_layer(contact.layer), dt, |_| wet, &exposed);
                     }
                 }
             }
@@ -168,39 +177,28 @@ impl WorldEnvironment {
             .filter(|_| world.motion_rules.enhanced())
             .map(|surface| surface.moisture)
             .unwrap_or_default();
-        if self.travel.tick != Some(now) {
-            self.reconcile_floors(world);
-            self.field.advance_on_ground(dt, &moisture);
+        // All four interactions, heat and collapse were already deposited.
+        // Avoid a second roster traversal and surface resolution per draw.
+        if self.travel.tick == Some(now) {
+            return;
         }
+        self.reconcile_floors(world);
+        self.field.advance_on_ground(dt, &moisture);
         let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
-        let exposed = |from: glam::Vec3, p: Vec2| {
-            let mut to = glam::Vec3::new(p.x, from.y, p.y);
-            let Some(surface) = super::surface_contact::SurfaceContact::at(world, to, 0.) else {
-                return false;
-            };
-            if surface.isolated_from_ground() {
-                return false;
-            }
-            to.y = surface.height();
-            world.airflow_reaches_surface(from, to, |id| {
-                shelters
-                    .get_or_init(|| frame.visible_shelters().collect())
-                    .contains(&id)
-            })
-        };
-        // Enhanced: heat and air already arrived on the completed ticks.
-        let ticked = self.travel.tick == Some(now);
+        let exposed = |from, p| exposed_ground(world, from, p, |id| {
+            shelters.get_or_init(|| frame.visible_shelters().collect()).contains(&id)
+        });
         for o in frame
             .objects
             .iter()
             .filter(|o| !o.destroyed && super::terrain_motion::surface_visible(o))
         {
-            self.feed_object(frame, o, dt, ticked, &exposed, &|p| {
+            self.feed_object(frame, o, dt, &exposed, &|p| {
                 o.surface_contact.map_or_else(|| world.is_underwater_at(p), |c| c.water.is_some())
             });
         }
         #[cfg(feature = "game_client")]
-        for light in frame.dynamic_lights.iter().filter(|l| l.enabled && !ticked) {
+        for light in frame.dynamic_lights.iter().filter(|l| l.enabled) {
             // FX light is Z-up. Bright, short pulses are blasts; the
             // field only remembers the warmth they leave behind.
             let [x, y, _] = light.pos;
@@ -229,40 +227,50 @@ impl WorldEnvironment {
     }
 
     #[cfg(feature = "game_client")]
-    fn record_marks(&mut self, marks: &[game_client::terrain::ScorchMark], receiver: impl Fn([f32; 3]) -> Receiver) {
+    fn record_marks(&mut self, marks: &[game_client::terrain::ScorchMark], mut receiver: impl FnMut([f32; 3]) -> Receiver) {
         if self.field.is_empty() {
             return;
         }
-        let Some(seen) = self.seen_scorch else {
-            for mark in marks {
+        let cursor = (marks.len(), marks.last().copied());
+        let Some((count, seen)) = self.seen_scorch.replace(cursor) else {
+            for mark in marks.iter().filter(|m| valid_mark(m)) {
                 let [x, y, _] = mark.location;
                 self.field.scar_on(receiver(mark.location), Vec2::new(x, y), mark.radius, blast_energy(mark.radius));
             }
-            self.seen_scorch = Some(marks.last().copied());
             return;
         };
-        // The buffer only appends, drops its oldest mark when full, or clears.
-        let fresh = seen
-            .and_then(|last| marks.iter().rposition(|m| *m == last))
-            .map_or(marks, |i| &marks[i + 1..]);
-        for (i, mark) in fresh.iter().enumerate() {
+        // Prefer the append boundary. A later shell can land exactly on the
+        // last crater. Search for the old tail only after eviction or reset.
+        let fresh = if count <= marks.len() && marks[..count].last().copied() == seen {
+            &marks[count..]
+        } else {
+            seen.and_then(|last| marks.iter().rposition(|m| *m == last))
+                .map_or(marks, |i| &marks[i + 1..])
+        };
+        if fresh.is_empty() {
+            return;
+        }
+        self.impacts.clear();
+        self.impacts.extend(fresh.iter().filter(|m| valid_mark(m)).map(|mark| {
             let [x, y, _] = mark.location;
-            if x.is_finite() && y.is_finite() && mark.radius > 0. {
-                let at = Vec2::new(x, y);
-                let target = receiver(mark.location);
-                let energy = blast_energy(mark.radius) * shared_blast(fresh, i);
-                self.field.blast_on(target, at, mark.radius * 1.25, energy);
-                let ground = (target == Receiver::Terrain).then(|| self.field.sample(at).material);
-                if ground == Some(Material::Water) {
-                    // A blast in the shallows throws its water onto the banks.
-                    self.field.wet(at, mark.radius * 3., 2.5 * energy);
-                } else if matches!(ground, Some(Material::Turf | Material::Foliage)) {
-                    // Burning wadding and hot grit singe the grass past the crater.
-                    self.field.scar_on(target, at, mark.radius * 2.2, 1.2 * energy);
-                }
+            let target = receiver(mark.location);
+            (target, blast::Pulse::on_floor(Vec2::new(x, y), target))
+        }));
+        self.overlap.rebuild(self.impacts.iter().map(|&(_, pulse)| pulse));
+        for (mark, &(target, pulse)) in fresh.iter().filter(|m| valid_mark(m)).zip(&self.impacts) {
+            let [x, y, _] = mark.location;
+            let at = Vec2::new(x, y);
+            let energy = blast_energy(mark.radius) * blast::coverage(self.overlap.neighbors(pulse));
+            self.field.blast_on(target, at, mark.radius * 1.25, energy);
+            let ground = (target == Receiver::Terrain).then(|| self.field.sample(at).material);
+            if ground == Some(Material::Water) {
+                // A blast in the shallows throws its water onto the banks.
+                self.field.wet(at, mark.radius * 3., 2.5 * energy);
+            } else if matches!(ground, Some(Material::Turf | Material::Foliage)) {
+                // Burning wadding and hot grit singe the grass past the crater.
+                self.field.scar_on(target, at, mark.radius * 2.2, 1.2 * energy);
             }
         }
-        self.seen_scorch = Some(marks.last().copied());
     }
 
     #[cfg(feature = "game_client")]
@@ -271,7 +279,6 @@ impl WorldEnvironment {
         frame: &PresentationFrame,
         o: &RenderableObject,
         dt: f32,
-        ticked: bool,
         exposed: &impl Fn(glam::Vec3, Vec2) -> bool,
         over_water: &impl Fn(glam::Vec3) -> bool,
     ) {
@@ -280,9 +287,7 @@ impl WorldEnvironment {
         let target = o.surface_contact.map_or(Receiver::Terrain, |c| Receiver::from_layer(c.layer));
         let radius = o.selection_radius.max(4.);
         let bit = |b: u32| o.model_condition_bits & (1u128 << b) != 0;
-        if ticked {
-            // Heat, air and collapse all arrived on the completed ticks.
-        } else if bit(aflame_model_bit()) {
+        if bit(aflame_model_bit()) {
             self.field.heat_on(target, ground, radius * 1.5, 1.2 * dt);
             // Whatever burns chars the ground beneath it; the char holds
             // after the fire is out and fades on the scorch clock.
@@ -292,13 +297,7 @@ impl WorldEnvironment {
             self.field.scar_on(target, ground, radius, 0.5);
         }
         if let Some(interaction) = frame.interaction(o) {
-            use generals_sim::surface_motion::Interaction;
-            if (self.travel.tick == self.last_frame && matches!(interaction, Interaction::Travel { .. }))
-                || (ticked && matches!(interaction, Interaction::Wash(..) | Interaction::Wake(..) | Interaction::Collapse(..)))
-            {
-                return;
-            }
-            interaction.deposit(&mut self.field, dt, over_water, exposed);
+            interaction.deposit_on(&mut self.field, target, dt, over_water, exposed);
         }
     }
 
@@ -320,22 +319,9 @@ impl WorldEnvironment {
     }
 }
 
-/// Blasts landing together on overlapping ground share it: each keeps
-/// `1 / (1 + 0.63 n)` of its energy for `n` overlapping fresh neighbours, so
-/// a salvo marks more than one shell but far less than the sum of all of them
-/// (the same law the particle plumes use for coincident sources).
 #[cfg(feature = "game_client")]
-fn shared_blast(fresh: &[game_client::terrain::ScorchMark], i: usize) -> f32 {
-    let own = fresh[i];
-    let neighbors = fresh
-        .iter()
-        .enumerate()
-        .filter(|&(j, m)| {
-            let (dx, dy) = (m.location[0] - own.location[0], m.location[1] - own.location[1]);
-            j != i && m.radius > 0. && (dx * dx + dy * dy).sqrt() < m.radius + own.radius
-        })
-        .count();
-    1. / (1. + 0.63 * neighbors as f32)
+fn valid_mark(m: &game_client::terrain::ScorchMark) -> bool {
+    m.radius.is_finite() && m.radius > 0. && m.location.iter().all(|v| v.is_finite())
 }
 
 /// Bigger scorches come from bigger warheads; the field saturates at 2.
@@ -601,6 +587,18 @@ mod tests {
         env.record_marks(&[mark(200.)], |_| Receiver::Terrain);
         assert_eq!(env.field.sample(new), blasted);
         assert_eq!(env.impact_surface(new, S::Turf), S::Soil);
+        let mut hits = 0;
+        env.record_marks(&[mark(200.), mark(200.)], |_| {
+            hits += 1;
+            Receiver::Terrain
+        });
+        assert_eq!(hits, 1, "an identical follow-up shell still hits");
+        env.record_marks(&[], |_| unreachable!());
+        env.record_marks(&[mark(200.)], |_| {
+            hits += 1;
+            Receiver::Terrain
+        });
+        assert_eq!(hits, 2, "clearing the buffer resets its cursor");
     }
 
     #[test]
@@ -640,7 +638,18 @@ mod tests {
         assert!(salvo > one, "{salvo} <= {one}");
         assert!(salvo < 2. * one, "a salvo of three adds up: {salvo} vs {one}");
         // Distant shells do not share ground.
-        assert_eq!(super::shared_blast(&[mark(0.), mark(500.)], 0), 1.);
+        assert_eq!(blasted(&[mark(64.), mark(200.)]), one);
+
+        let mut env = WorldEnvironment::default();
+        env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
+        env.field.set_materials(|_| Material::Soil);
+        let mut above = mark(64.);
+        above.location[2] = 30.;
+        env.record_marks(&[], |_| unreachable!());
+        env.record_marks(&[mark(64.), above], |p| {
+            if p[2] > 0. { Receiver::Layer(2) } else { Receiver::Terrain }
+        });
+        assert_eq!(env.field.sample(Vec2::splat(64.)).disturbance, one);
     }
 
     #[test]

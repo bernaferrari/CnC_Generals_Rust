@@ -559,6 +559,21 @@ impl HostFireSpreadData {
         delay.max(1)
     }
 
+    /// Read the saved flame budget without mutating the authored ignition
+    /// timer or consuming random numbers. Residual warmth fades between hits.
+    pub fn heat_at(&self, frame: u32) -> f32 {
+        if self.is_aflame() {
+            return 1.;
+        }
+        if !self.would_ignite() || self.flame_damage_limit_data <= 0. || self.flame_damage_expiration == 0 {
+            return 0.;
+        }
+        let age = frame.wrapping_sub(self.last_flame_damage_dealt);
+        let remaining = self.flame_damage_expiration.saturating_sub(age);
+        (self.flame_damage_accum / self.flame_damage_limit_data).clamp(0., 1.)
+            * (remaining as f32 / self.flame_damage_expiration as f32)
+    }
+
     pub fn is_aflame(&self) -> bool {
         matches!(self.state, HostFlammableState::Aflame)
     }
@@ -944,4 +959,17 @@ mod tests {
         assert_eq!(real, 0.0);
         assert_eq!(text.as_str(), "");
     }
+}
+
+#[test]
+fn residual_heat_uses_saved_damage_and_expires_without_ticking() {
+    let mut fire = HostFireSpreadData::tree_default();
+    fire.flame_damage_limit_data = 10.;
+    fire.flame_damage_expiration = 20;
+    fire.last_flame_damage_dealt = 100;
+    fire.flame_damage_accum = 5.;
+    assert_eq!(fire.heat_at(100), 0.5);
+    assert_eq!(fire.heat_at(110), 0.25);
+    assert_eq!(fire.heat_at(120), 0.);
+    assert_eq!(fire.flame_damage_accum, 5.);
 }

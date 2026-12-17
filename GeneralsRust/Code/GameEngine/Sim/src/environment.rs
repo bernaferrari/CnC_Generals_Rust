@@ -17,6 +17,8 @@
 //! Coordinates are Y-up world units (x, z on the ground plane).
 
 use crate::material::Material;
+pub mod blast;
+
 use glam::{Vec2, Vec3};
 
 /// Ground resolution of the field in world units.
@@ -194,8 +196,9 @@ impl EnvSample {
     /// Emitted light from smouldering ground, linear RGB, 0 when cold.
     pub fn glow(&self) -> [f32; 3] {
         let t = ((self.heat - 0.35) / 0.65).clamp(0., 1.);
-        let i = t * t;
-        [1.0 * i, 0.42 * i * t, 0.12 * i * t * t]
+        // A smooth shoulder keeps cooling smoke from popping at peak heat.
+        let i = t * t * (3. - 2. * t);
+        [i, 0.42 * i * t, 0.12 * i * t * t]
     }
 
     /// Darkening factor applied to the surface albedo (1 = unchanged).
@@ -222,7 +225,7 @@ impl EnvSample {
 
 /// The outdoor raster has one GPU texture. Other supporting surfaces only
 /// allocate CPU cells where something actually happened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Receiver {
     Terrain,
     Layer(u8),
@@ -391,6 +394,10 @@ impl EnvironmentField {
                 cell.wetness = 1.;
                 cell.heat = 0.;
                 cell.disturbance *= settle_k;
+                // Retire the wake once it is below the upload precision.
+                if cell.disturbance < 1.0e-3 {
+                    cell.disturbance = 0.;
+                }
                 cell.scorch = 0.;
             } else {
                 // Wet ground cools faster; hot ground dries faster. Most of a
@@ -541,7 +548,11 @@ impl EnvironmentField {
                 return;
             }
             cell.heat = (cell.heat + amount * w).min(2.);
-            cell.wetness = (cell.wetness - 0.25 * amount * w).max(0.);
+            // Snow melts on the environment clock. Repeated flame deposits
+            // must not evaporate the slush before the next tick.
+            if material != Material::Snow {
+                cell.wetness = (cell.wetness - 0.25 * amount * w).max(0.);
+            }
         });
     }
 
@@ -565,7 +576,11 @@ impl EnvironmentField {
 
     /// Wheels, feet, rotor wash and shock fronts loosen the surface.
     pub fn disturb(&mut self, center: Vec2, radius: f32, amount: f32) {
-        self.splat(Receiver::Terrain, center, radius, |cell, material, w, _| {
+        self.disturb_on(Receiver::Terrain, center, radius, amount);
+    }
+
+    pub fn disturb_on(&mut self, receiver: Receiver, center: Vec2, radius: f32, amount: f32) {
+        self.splat(receiver, center, radius, |cell, material, w, _| {
             Self::loosen(cell, material, amount * w);
         });
     }
@@ -954,6 +969,19 @@ mod tests {
         let cold = f.sample(p);
         assert_eq!(cold.glow(), [0., 0., 0.]);
         assert!(cold.heat < 0.01);
+    }
+
+    #[test]
+    fn a_quiet_water_patch_retires_without_permanent_tick_work() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 64., 64.);
+        field.set_materials(|_| Material::Water);
+        field.disturb(Vec2::splat(24.), 12., 1.);
+        assert!(!field.active.is_empty());
+        field.advance(12. * DISTURBANCE_HALF_LIFE);
+        assert!(field.active.is_empty());
+        field.take_dirty();
+        field.advance(0.1);
+        assert!(field.take_dirty().is_none());
     }
 
     #[test]

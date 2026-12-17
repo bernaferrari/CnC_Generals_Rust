@@ -128,18 +128,23 @@ impl ParticleRenderFrame {
                     continue;
                 }
                 let [x, y, height] = v.position;
-                let flow = air.sample_exposed(Vec2::new(x, y), height, |source| {
-                    use glam::Vec3Swizzles;
-                    clear(source.xzy(), Vec3::new(x, y, height))
-                });
-                let drift = flow.lateral * (response * age * v.size[0].min(38.));
-                // Advect across open space before testing the downward path.
                 let origin = Vec2::new(x, y);
-                let (end, _, _) = trace_drift(origin, height, drift, |p, z, _| {
-                    // Test the whole prefix, including during contact refinement.
-                    clear(origin.extend(z), p.extend(z)).then_some(z)
-                });
-                v.position = [end.x, end.y, height];
+                // Inert grit and dust still scatter light. Skip their airflow
+                // queries and wall sweeps entirely.
+                let (end, downwash) = if response > 0. {
+                    let flow = air.sample_exposed(origin, height, |source| {
+                        use glam::Vec3Swizzles;
+                        clear(source.xzy(), origin.extend(height))
+                    });
+                    let drift = flow.lateral * (response * age * v.size[0].min(38.));
+                    let (end, _, _) = trace_drift(origin, height, drift, |p, z, _| {
+                        clear(origin.extend(z), p.extend(z)).then_some(z)
+                    });
+                    v.position = [end.x, end.y, height];
+                    (end, flow.downwash)
+                } else {
+                    (origin, 0.)
+                };
                 let is_plume = matches!(batch.field, FieldShader::Plume { .. });
                 // Fire light reaches every non-emissive airborne particle,
                 // weighted by how pale and large its scattering surface is:
@@ -156,13 +161,13 @@ impl ParticleRenderFrame {
                     FieldShader::Foam { .. } => 0.4,
                     _ => 0.,
                 };
-                if scatter == 0. && !is_plume {
+                if scatter == 0. {
                     continue;
                 }
                 // One vertical displacement. Rising hot air opposes local
                 // downwash before the deck/solid sweep, never after it.
                 let warm = thermal(end.extend(height));
-                if scatter > 0. && let Some(sample) = warm.as_ref() {
+                if let Some(sample) = warm.as_ref() {
                     let glow = sample.glow();
                     for (channel, light) in v.color[..3].iter_mut().zip(glow) {
                         *channel += (1. - *channel).max(0.) * 0.22 * light * scatter;
@@ -174,7 +179,7 @@ impl ParticleRenderFrame {
                 let rise = warm.as_ref().map_or(0., |s| {
                     (s.buoyancy() * 0.42 * age.min(1.)).min(v.size[1].abs() * 0.55)
                 });
-                let mix = flow.downwash * (age * 3.).min(1.);
+                let mix = downwash * (age * 3.).min(1.);
                 let drop = v.size[1].min(38.) * 0.30 * mix;
                 let start = end.extend(height);
                 let target = start + Vec3::Z * (rise - drop);

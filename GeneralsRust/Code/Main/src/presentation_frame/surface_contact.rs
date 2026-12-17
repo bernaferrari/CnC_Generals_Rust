@@ -62,7 +62,7 @@ impl SurfaceContact {
     pub fn apply(self, mut motion: Motion, coupling: Coupling) -> Option<Motion> {
         // The environment texture describes the bed, not a second surface
         // on top of a bridge. A dry deck cannot churn the river below.
-        if self.isolated_from_ground() && !matches!(coupling, Coupling::Wing | Coupling::Rotor) {
+        if self.isolated_from_ground() && matches!(coupling, Coupling::Foot | Coupling::Hull) {
             return None;
         }
         motion.clearance = motion.position.y - self.height() - self.ride_height;
@@ -219,7 +219,7 @@ impl TravelHistory {
                     self.sources.push((obj.id.0, TickSource::Heat {
                         contact,
                         at: position.xz(),
-                        radius: obj.selection_radius.max(5.).max(4.),
+                        radius: obj.selection_radius.max(5.),
                         burning,
                         warmth,
                     }));

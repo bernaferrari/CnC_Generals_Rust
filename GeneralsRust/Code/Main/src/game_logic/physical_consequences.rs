@@ -69,11 +69,12 @@ impl GameLogic {
         let aim = victim.get_position()
             + Vec3::Y * (super::partition_geometry::max_height_above(victim.geometry_info()) * 0.5).clamp(0.5, 3.);
         let victim_id = victim.id;
-        let clear = self.airflow_clear(from, aim, |id| {
-            id != victim_id
-                && id != shooter
-                && self.air_obstacle(id).is_none_or(|hull| !hull_contains(&hull, from))
-        });
+        let clear = !self.separated_by_floor(blast, victim.get_position())
+            && self.airflow_clear(from, aim, |id| {
+                id != victim_id
+                    && id != shooter
+                    && self.air_obstacle(id).is_none_or(|hull| !hull_contains(&hull, from))
+            });
         if clear {
             return 1.;
         }
@@ -96,7 +97,7 @@ impl GameLogic {
         }
         let Some(wreck) = self.objects.get(&id) else { return Ok(()) };
         let surface = self.ground_surface.as_ref();
-        let mut striker = wreck.physical_profile(surface);
+        let mut striker = wreck.physical_profile(surface, self.frame);
         let at = wreck.get_position();
         let reach = striker.radius;
         // The wreck falls at least as fast as a drop from where it began
@@ -107,22 +108,28 @@ impl GameLogic {
         let mut ids = Vec::new();
         self.partition_manager.visit_radius_coi_order(at.x, at.z, reach + 12., |raw| ids.push(ObjectId(raw)));
         ids.sort_unstable_by_key(|o| o.0);
+        ids.dedup();
         let mut hits = Vec::new();
         for other in ids {
             if other == id {
                 continue;
             }
             let Some(o) = self.objects.get(&other) else { continue };
-            if o.status.destroyed || !o.is_alive() || o.is_kind_of(KindOf::Projectile) {
+            if o.status.destroyed || !o.is_alive() || o.contained_by.is_some()
+                || o.is_physics_held() || o.is_kind_of(KindOf::Projectile)
+            {
                 continue;
             }
             let p = o.get_position();
             let flat = (p - at).with_y(0.).length();
             let top = p.y + super::partition_geometry::max_height_above(o.geometry_info());
-            if flat > reach + o.geometry_info().bounding_circle_radius() * 0.5 || at.y > top + 2. {
+            if flat > reach + o.geometry_info().bounding_circle_radius() * 0.5
+                || at.y > top + 2. || p.y > at.y + striker.height
+                || self.separated_by_floor(at, p)
+            {
                 continue;
             }
-            let struck = o.physical_profile(surface);
+            let struck = o.physical_profile(surface, self.frame);
             if matches!(struck.mobility, generals_sim::material::Mobility::Flying) {
                 continue;
             }
@@ -255,6 +262,22 @@ End
 
     pub(crate) fn health(world: &GameLogic, id: ObjectId) -> f32 {
         world.objects[&id].health.current
+    }
+
+    #[test]
+    fn a_crash_respects_vertical_clearance_and_deck_support() {
+        use generals_sim::material::{Mobility, Support};
+        let mut world = world(MotionRules::Enhanced);
+        let wreck = spawn(&mut world, "Copter", Vec3::ZERO);
+        let upper = spawn(&mut world, "Tank", Vec3::Y * 25.);
+        let tank = world.objects.get_mut(&upper).unwrap();
+        tank.pathfind_layer = 2;
+        tank.ground_height = tank.get_position().y;
+        let body = tank.physical_profile(None, 0);
+        assert_eq!((body.mobility, body.support), (Mobility::Chassis, Support::Deck));
+        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        world.apply_crash_landing_impact(wreck, &mut Default::default()).unwrap();
+        assert_eq!(health(&world, upper), 400.);
     }
 
     #[test]
