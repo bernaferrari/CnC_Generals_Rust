@@ -68,9 +68,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         surface.slope += 0.6 * churn * rings;
         var rgb = light_wind_sea(in.color * tex.rgb, in.color, camera.position.xyz - in.world_position,
                              surface, in.depth, (flags & 16) != 0);
+        rgb = water_depth_colour(rgb, in.color, in.depth, (flags & 16) != 0);
         let foam = smoothstep(0.2, 0.85, churn) * (0.6 + 0.4 * rings.x);
         rgb = mix(rgb, in.color * vec3f(0.86, 0.93, 0.96), 0.4 * foam);
-        return vec4f(surface_response(rgb, in.world_position, surface.detail, in.depth), sea_opacity(in.alpha, tex.a, in.depth));
+        let opacity = water_depth_clarity(sea_opacity(in.alpha, tex.a, in.depth), in.depth);
+        return vec4f(surface_response(rgb, in.world_position, surface.detail, in.depth), opacity);
     }
     let tex = textureSample(water_texture, water_sampler, in.tex_coords);
     let rgb = in.color * tex.rgb;

@@ -1,0 +1,174 @@
+//! Enhanced shallow-water optics: depth colour, clear shallows, shoreline
+//! foam and refraction validate in every water module and stay behind the
+//! surface-detail bit, so Classic water shades exactly as before.
+
+const STANDING: &str = concat!(
+    include_str!("../../shaders/surface_lights.wgsl"),
+    include_str!("../shaders/terrain_camera.wgsl"),
+    include_str!("../shaders/surface_flow.wgsl"),
+    include_str!("../shaders/water_swell.wgsl"),
+    include_str!("../shaders/water_shore.wgsl"),
+    include_str!("../../shaders/ground_memory.wgsl"),
+    include_str!("../shaders/water_churn.wgsl"),
+    include_str!("../shaders/water.wgsl"),
+);
+const SHROUDED_TRACKS: &str = concat!(
+    include_str!("../shaders/projected_shroud_sample.wgsl"),
+    include_str!("../../shaders/surface_lights.wgsl"),
+    include_str!("../shaders/terrain_camera.wgsl"),
+    include_str!("../shaders/surface_flow.wgsl"),
+    include_str!("../shaders/water_swell.wgsl"),
+    include_str!("../shaders/water_shore.wgsl"),
+    include_str!("../shaders/water_churn_none.wgsl"),
+    include_str!("../shaders/water.wgsl"),
+    include_str!("../shaders/water_tracks.wgsl"),
+);
+const RIVER: &str = concat!(
+    include_str!("../shaders/projected_shroud_sample.wgsl"),
+    include_str!("../../shaders/surface_lights.wgsl"),
+    include_str!("../shaders/terrain_camera.wgsl"),
+    include_str!("../shaders/surface_flow.wgsl"),
+    include_str!("../shaders/water_swell.wgsl"),
+    include_str!("../shaders/water_shore.wgsl"),
+    include_str!("../../shaders/ground_memory.wgsl"),
+    include_str!("../shaders/water_churn.wgsl"),
+    include_str!("../shaders/water_river.wgsl"),
+);
+const SEA: &str = concat!(
+    include_str!("../../shaders/surface_lights.wgsl"),
+    include_str!("../shaders/terrain_camera.wgsl"),
+    include_str!("../shaders/surface_flow.wgsl"),
+    include_str!("../shaders/water_swell.wgsl"),
+    include_str!("../shaders/water_shore.wgsl"),
+    include_str!("../../shaders/ground_memory.wgsl"),
+    include_str!("../shaders/water_sea.wgsl"),
+);
+
+const SHORE_FUNCTIONS: &[&str] = &[
+    "water_depth_colour(",
+    "water_depth_clarity(",
+    "water_shore_foam(",
+    "water_refracted_depth(",
+    "water_refraction_offset(",
+    "water_caustics(",
+];
+
+fn validate(label: &str, source: &str) {
+    let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {e}"));
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+}
+
+#[test]
+fn every_water_module_with_shore_optics_validates() {
+    validate("standing water", STANDING);
+    validate("shrouded water tracks", SHROUDED_TRACKS);
+    validate("river and trapezoid", RIVER);
+    validate("sea", SEA);
+}
+
+#[test]
+fn production_water_modules_include_the_shore_optics() {
+    let sources = [
+        include_str!("impl_pipelines.rs"),
+        include_str!("shroud_gpu.rs"),
+        include_str!("river_gpu.rs"),
+    ];
+    let mut modules = 0;
+    for source in sources {
+        for (i, _) in source.match_indices("include_str!(\"../shaders/water_swell.wgsl\"),") {
+            let next = source[i..].lines().nth(1).unwrap_or_default();
+            assert!(next.contains("water_shore.wgsl"), "shore optics follow the swell: {next}");
+            modules += 1;
+        }
+    }
+    assert_eq!(modules, 4, "standing, shrouded tracks, river and sea");
+}
+
+/// Headers of every block enclosing byte `at`, innermost first.
+fn enclosing_headers(source: &str, at: usize) -> Vec<&str> {
+    let mut depth = 0i32;
+    let mut headers = Vec::new();
+    for (i, c) in source[..at].char_indices().rev() {
+        match c {
+            '}' => depth += 1,
+            '{' if depth > 0 => depth -= 1,
+            '{' => {
+                let line_start = source[..i].rfind('\n').map_or(0, |n| n + 1);
+                headers.push(source[line_start..=i].trim());
+            }
+            _ => {}
+        }
+    }
+    headers
+}
+
+fn assert_enhanced_only(label: &str, source: &str) {
+    let mut calls = 0;
+    for name in SHORE_FUNCTIONS {
+        for (i, _) in source.match_indices(name) {
+            let line_start = source[..i].rfind('\n').map_or(0, |n| n + 1);
+            if source[line_start..i].trim_start().starts_with("fn ") {
+                continue;
+            }
+            calls += 1;
+            let headers = enclosing_headers(source, i);
+            assert!(
+                headers.iter().any(|h| h.contains("enhanced") || h.contains("& 4) != 0")),
+                "{label}: {name} must be gated on Enhanced surface detail, got {headers:?}"
+            );
+        }
+    }
+    assert!(calls > 0, "{label} uses the shore optics");
+}
+
+#[test]
+fn classic_water_never_reaches_the_shore_optics() {
+    assert_enhanced_only("standing", include_str!("../shaders/water.wgsl"));
+    assert_enhanced_only("river", include_str!("../shaders/water_river.wgsl"));
+    assert_enhanced_only("sea", include_str!("../shaders/water_sea.wgsl"));
+    // The shared library itself only defines functions.
+    let shore = include_str!("../shaders/water_shore.wgsl");
+    assert!(!shore.contains("@fragment") && !shore.contains("@group"));
+}
+
+#[test]
+fn classic_sea_alpha_keeps_the_cpp_product() {
+    let sea = include_str!("../shaders/water_sea.wgsl");
+    assert!(sea.contains("var alpha = saturate(base.a * in.alpha);"));
+    let water = include_str!("../shaders/water.wgsl");
+    assert!(water.contains("let alpha = clamp(tex.a * in.alpha, 0.0, 1.0);"));
+}
+
+/// CPU mirrors of the shore optics. Keep in step with water_shore.wgsl.
+fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn depth_clarity(opacity: f32, depth: f32) -> f32 {
+    if depth < 0.0 {
+        return opacity;
+    }
+    let clear = 1.0 - smoothstep(0.4, 4.5, depth);
+    opacity * (1.0 - 0.38 * clear * smoothstep(0.0, 0.4, depth))
+}
+
+#[test]
+fn shallows_are_clearer_than_deep_water_and_the_rim_is_untouched() {
+    let shader = include_str!("../shaders/water_shore.wgsl");
+    assert!(shader.contains("let clear = 1.0 - smoothstep(0.4, 4.5, depth);"));
+    assert!(shader.contains("return opacity * (1.0 - 0.38 * clear * smoothstep(0.0, 0.4, depth));"));
+    assert_eq!(depth_clarity(0.8, -1.0), 0.8, "unsampled planes keep their opacity");
+    assert_eq!(depth_clarity(0.8, 0.0), 0.8, "the dry rim is not thinned");
+    assert_eq!(depth_clarity(0.8, 9.0), 0.8, "deep water is not thinned");
+    let shallow = depth_clarity(0.8, 1.2);
+    assert!(shallow < 0.65 && shallow > 0.45, "{shallow}");
+    let mut last = depth_clarity(0.8, 1.0);
+    for step in 1..40 {
+        let next = depth_clarity(0.8, 1.0 + step as f32 * 0.1);
+        assert!(next >= last - 1e-6, "opacity grows with the column");
+        last = next;
+    }
+}

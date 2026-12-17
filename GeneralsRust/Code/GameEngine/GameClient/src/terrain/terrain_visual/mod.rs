@@ -102,3 +102,5 @@ mod tree_material_gpu_tests;
 mod shroud_edge_gpu_tests;
 #[cfg(test)]
 mod fire_light_tests;
+#[cfg(test)]
+mod water_shore_tests;
