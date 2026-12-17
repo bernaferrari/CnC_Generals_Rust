@@ -1,5 +1,5 @@
 {
-  "input_digest": "ff15f0f9811990468ca07af9cecc4c5700c1c1ca10de1cd3907152f3765eca6f",
+  "input_digest": "360fce3919117e6df5bf3015c421aa531ad28d1b75d8a9f72ead5dbe6cffbfce",
   "metric_contract": {
     "behavior_requires_explicit_evidence": true,
     "candidate_mapping_is_reviewed": false,
@@ -48,25 +48,25 @@
     },
     "behavior_verified": 1,
     "blockers_by_kind": {
-      "duplicate_implementation_destination": 755,
-      "missing_mapping": 598,
-      "no_reachable_implementation": 810,
-      "ownership_range": 1,
-      "ownership_symbol": 6,
+      "duplicate_implementation_destination": 748,
+      "missing_mapping": 601,
+      "no_reachable_implementation": 811,
+      "ownership_range": 2,
+      "ownership_symbol": 12,
       "unreviewed_mapping": 1378,
-      "unreviewed_source_range_ownership": 69,
-      "unreviewed_symbol_ownership": 1387
+      "unreviewed_source_range_ownership": 70,
+      "unreviewed_symbol_ownership": 1388
     },
     "by_scope": {
       "game_engine": {
         "behavior_evidence_units": 1,
         "behavior_verified": 1,
         "deferred_network": 47,
-        "reachable_implementation_candidates": 483,
+        "reachable_implementation_candidates": 482,
         "required": 539,
         "reviewed_path_implementations": 11,
-        "source_range_ownership_reviewed": 3,
-        "symbol_ownership_reviewed": 2,
+        "source_range_ownership_reviewed": 2,
+        "symbol_ownership_reviewed": 1,
         "translation_units": 586
       },
       "game_engine_device": {
@@ -115,14 +115,14 @@
       }
     },
     "deferred_network_translation_units": 47,
-    "duplicate_implementation_destinations": 352,
+    "duplicate_implementation_destinations": 349,
     "orphan_ownership_records": 0,
-    "reachable_implementation_candidates": 579,
+    "reachable_implementation_candidates": 578,
     "required_translation_units": 1389,
     "reviewed_path_implementations": 11,
-    "source_range_ownership_reviewed": 3,
-    "strict_blockers": 5004,
-    "symbol_ownership_reviewed": 2,
+    "source_range_ownership_reviewed": 2,
+    "strict_blockers": 5010,
+    "symbol_ownership_reviewed": 1,
     "translation_units": 1436
   }
 }
