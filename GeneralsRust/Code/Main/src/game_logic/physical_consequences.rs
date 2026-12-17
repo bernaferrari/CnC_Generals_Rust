@@ -276,4 +276,37 @@ End
         assert!(alive && lying, "{states:?}");
         assert!(lean > 1.4, "lying flat, not upright: {lean}");
     }
+
+    /// cnc-svbd: a fast crusher used to hand ToppleUpdate its per-second
+    /// speed, so the trunk bounced forever a few degrees off the ground.
+    #[test]
+    fn trees_crushed_at_speed_finish_falling_in_both_modes() {
+        for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+            let mut world = world(rules);
+            let tree = spawn(&mut world, "Tree", Vec3::ZERO);
+            let tank = spawn(&mut world, "Tank", Vec3::new(-4., 0., 0.));
+            {
+                let tank = world.objects.get_mut(&tank).unwrap();
+                tank.crusher_level = 2;
+                tank.movement.velocity = Vec3::X * 90.;
+            }
+            world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+            world.try_topple_on_collide_with_effects(tank, tree, &mut Default::default()).unwrap();
+            let mut landed = None;
+            for frame in 0..300 {
+                world.frame += 1;
+                world.update_ai(&[tree], 1. / 30.).unwrap();
+                let down = world.objects.get(&tree).is_none_or(|o| {
+                    o.status.destroyed
+                        || o.topple_data.as_ref().is_some_and(|t| t.state == crate::game_logic::host_topple::HostToppleState::Down)
+                });
+                if down {
+                    landed = Some(frame);
+                    break;
+                }
+            }
+            let landed = landed.unwrap_or_else(|| panic!("{rules:?}: the trunk never settled"));
+            assert!(landed > 5, "{rules:?}: a tree falls over time, not at once ({landed})");
+        }
+    }
 }

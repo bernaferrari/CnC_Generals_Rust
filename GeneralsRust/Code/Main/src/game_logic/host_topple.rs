@@ -29,6 +29,8 @@ pub const TOPPLE_INITIAL_VELOCITY_PERCENT: f32 = 0.2;
 pub const TOPPLE_INITIAL_ACCEL_PERCENT: f32 = 0.01;
 /// C++ VELOCITY_BOUNCE_PERCENT
 pub const TOPPLE_BOUNCE_VELOCITY_PERCENT: f32 = 0.3;
+/// Rust-only floor on a crusher's per-frame speed (see `try_topple_from_crusher`).
+pub const TOPPLE_MIN_CRUSH_SPEED: f32 = 0.05;
 /// C++ VELOCITY_BOUNCE_LIMIT
 pub const TOPPLE_VELOCITY_BOUNCE_LIMIT: f32 = 0.01;
 

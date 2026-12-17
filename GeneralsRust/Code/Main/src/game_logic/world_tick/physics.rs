@@ -624,7 +624,7 @@ impl GameLogic {
         Some(operation(actor?, obstacle?))
     }
 
-    pub(in super::super) fn try_topple_on_collide_with_effects(
+    pub(in crate::game_logic) fn try_topple_on_collide_with_effects(
         &mut self,
         crusher_id: ObjectId,
         prop_id: ObjectId,
@@ -641,7 +641,9 @@ impl GameLogic {
             let sp = (c.movement.velocity.x * c.movement.velocity.x
                 + c.movement.velocity.z * c.movement.velocity.z)
                 .sqrt();
-            (c.crusher_level, pos, sp)
+            // C++ ToppleUpdate::onCollide passes PhysicsBehavior velocity
+            // length, which is per logic frame; Rust velocity is per second.
+            (c.crusher_level, pos, sp * generals_sim::time::LOGIC_FRAME_TIMESTEP)
         };
         if !crate::game_logic::host_topple::crusher_can_topple(level) {
             return Ok(false);
@@ -679,7 +681,7 @@ impl GameLogic {
                         level,
                         cpos.x,
                         cpos.z,
-                        speed.max(1.0),
+                        speed,
                         &mut |name, object, at_object| {
                             Self::dispatch_object_phase_fx_with_view(
                                 name,
@@ -694,7 +696,7 @@ impl GameLogic {
                 },
             );
             #[cfg(not(feature = "game_client"))]
-            let kill_now = prop.try_topple_from_crusher(level, cpos.x, cpos.z, speed.max(1.0));
+            let kill_now = prop.try_topple_from_crusher(level, cpos.x, cpos.z, speed);
             let handled = prop
                 .topple_data
                 .as_ref()

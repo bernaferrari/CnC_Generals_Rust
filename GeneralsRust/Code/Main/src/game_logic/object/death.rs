@@ -1557,7 +1557,10 @@ impl Object {
         self.apply_topple_with_fx(
             dx,
             dz,
-            speed.max(1.0),
+            // Per-frame crusher speed (C++ has no floor). A tiny floor keeps a
+            // crusher stopped at the instant of contact from leaving the prop
+            // falling forever with zero angular velocity and acceleration.
+            speed.max(crate::game_logic::host_topple::TOPPLE_MIN_CRUSH_SPEED),
             crate::game_logic::host_topple::TOPPLE_OPTIONS_NONE,
             dispatch,
         )
