@@ -70,7 +70,16 @@ fn fs_ground(in: VertexOutput) -> @location(0) vec4f {
     let detail = sin(phase) * sin(dot(p.xz, vec2f(0.021, -0.061)));
     let edge = min(1., length(sides - center) * 3.5);
     let authored = filtered * (1.0 - edge * (0.16 + 0.50 * cliff + 0.12 * detail));
-    let visibility = select(authored, mix(filtered, center, 0.42 * cliff), shroud.enhanced > 0.5);
+    // Enhanced: a second, wider diagonal ring turns the sight boundary into a
+    // gradual dusk of about four cells instead of two. Uniform plateaus keep
+    // their exact level, and steep faces still pull back toward the centre.
+    let wide_step = shroud.cell_size * mix(1.55, 0.50, cliff);
+    let ring = (sample_projected_shroud(shroud_texture, shroud_sampler, shroud, p.xz + vec2f(wide_step, wide_step))
+        + sample_projected_shroud(shroud_texture, shroud_sampler, shroud, p.xz + vec2f(-wide_step, wide_step))
+        + sample_projected_shroud(shroud_texture, shroud_sampler, shroud, p.xz + vec2f(wide_step, -wide_step))
+        + sample_projected_shroud(shroud_texture, shroud_sampler, shroud, p.xz - vec2f(wide_step, wide_step))) * 0.25;
+    let dusk = center * 0.24 + sides * 0.38 + ring * 0.38;
+    let visibility = select(authored, mix(dusk, center, 0.42 * cliff), shroud.enhanced > 0.5);
     // A trace of cool reflected light lets the ground read in deep shadow.
     // A dim, cool chart for open matches. Only the terrain receives this
     // floor. Object shaders continue to use the unmodified shroud mask.

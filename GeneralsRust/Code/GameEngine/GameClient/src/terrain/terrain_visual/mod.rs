@@ -97,3 +97,5 @@ mod snow_camera;
 mod water_tracks_gpu_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tree_material_gpu_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod shroud_edge_gpu_tests;
