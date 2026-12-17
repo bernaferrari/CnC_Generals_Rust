@@ -31,6 +31,7 @@ pub(crate) fn enhanced_flight_body(
     }
     match object.facts.appearance {
         PhysicsVisualAppearance::Hover => Some(FlightBody::Rotor),
+        PhysicsVisualAppearance::Wings => Some(FlightBody::Jet),
         _ => None,
     }
 }
@@ -245,6 +246,19 @@ mod tests {
     fn classic_rotor_keeps_the_retail_spring() {
         let (_, loco) = fly(MotionRules::Classic, 5, 1);
         assert!(loco.is_some(), "Classic advances the retail Drawable spring");
+    }
+
+    #[test]
+    fn enhanced_jets_take_the_wing_attitude_and_classic_keeps_retail() {
+        use game_client::physics_visual::PhysicsVisualAppearance as A;
+        for (rules, expected) in [(MotionRules::Enhanced, Some(FlightBody::Jet)), (MotionRules::Classic, None)] {
+            let (mut world, id) = world(rules);
+            world.host_object_mut(id).unwrap().loco_appearance = LocomotorAppearance::Wings;
+            let frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+            let object = &frame.host_physics_visuals.objects[&id];
+            assert_eq!(object.facts.appearance, A::Wings);
+            assert_eq!(enhanced_flight_body(&frame, object), expected);
+        }
     }
 
     #[test]
