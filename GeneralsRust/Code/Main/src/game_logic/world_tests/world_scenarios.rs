@@ -295,11 +295,9 @@ fn world_scenarios_collapse_saved_mid_sink_finishes_identically() {
 }
 
 /// The Enhanced rubble stamp (`release_collapsing_footprint`) lives only in
-/// the transient pathfinder grid. The restore rebuilds cells from the
-/// surviving objects and does not stamp rubble again for a collapse whose
-/// `nav_released` is already set, so the footprint comes back Clear.
+/// the transient pathfinder grid; the restore stamps it again for every
+/// collapse whose `nav_released` is set (`restamp_collapse_rubble_after_load`).
 #[test]
-#[ignore = "bug: Enhanced collapse rubble nav cells are not restamped on load (restored cells are Clear)"]
 fn world_scenarios_collapse_rubble_cells_survive_reload() {
     let (mut live, mut restored, _) = collapse_saved_mid_sink();
     assert_eq!(nav_cells(&restored, CENTER, 15.), nav_cells(&live, CENTER, 15.), "on reload");

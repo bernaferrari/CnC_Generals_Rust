@@ -1477,6 +1477,21 @@ impl GameLogic {
         (away.length() > 1.0).then(|| away.normalize().to_array())
     }
 
+    /// Re-release every footprint an Enhanced collapse already opened, in id
+    /// order, after a load has rebuilt the grid from standing footprints.
+    pub(crate) fn restamp_collapse_rubble_after_load(&mut self) {
+        let mut fallen: Vec<ObjectId> = self
+            .objects
+            .registered()
+            .filter(|(_, o)| o.structure_collapse_data.as_ref().is_some_and(|d| d.nav_released))
+            .map(|(id, _)| *id)
+            .collect();
+        fallen.sort_unstable();
+        for id in fallen {
+            self.release_collapsing_footprint(id);
+        }
+    }
+
     pub(in crate::game_logic) fn release_collapsing_footprint(&mut self, id: ObjectId) {
         let Some(obj) = self.objects.get(&id) else { return };
         let gs = self.pathfinding_system.grid.grid_size();
