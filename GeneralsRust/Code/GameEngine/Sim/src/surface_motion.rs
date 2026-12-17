@@ -156,11 +156,15 @@ impl Interaction {
         }
         match self {
             Self::Travel {
-                patch, pace, wet, ..
+                patch, pace, wet, direction, displacement,
             } => {
                 let p = patch.center.xz();
                 let reaches = |q| exposed(patch.center, q);
                 field.deposit(receiver, p, patch.radius, SurfaceEffect::Disturb(3. * pace * dt), reaches);
+                // Rolling hulls wear ruts into open ground; feet and wading do not.
+                if displacement.is_some() && !wet && receiver == Receiver::Terrain {
+                    field.wear(p, direction, patch.radius, (0.5 + pace) * dt);
+                }
                 if wet && receiver == Receiver::Terrain {
                     field.deposit(receiver, p, patch.radius * 1.5, SurfaceEffect::Spray((0.4 + pace) * dt), reaches);
                 }

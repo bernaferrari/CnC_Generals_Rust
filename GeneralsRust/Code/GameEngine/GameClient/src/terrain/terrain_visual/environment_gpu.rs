@@ -1,6 +1,6 @@
 // Enhanced ground memory sampled by the terrain base pass: one packed RGBA8
 // word per 16-unit cell of the shared `EnvironmentField` (heat, wetness,
-// disturbance, scorch). The material group already uses all sixteen sampled
+// disturbance, scorch), plus the field's finer crater/rut relief. The material group already uses all sixteen sampled
 // textures, so the cells live in a read-only storage buffer and the shader
 // filters them itself. Classic binds a zero word with zeroed parameters, and
 // the shader only reads group 2 inside enhanced surface detail.
@@ -13,10 +13,33 @@ struct GroundMemoryGpuState {
     layout: Option<Arc<BindGroupLayout>>,
     neutral: Option<BindGroup>,
     cells: Option<Buffer>,
+    params: Option<Buffer>,
+    /// Crater/rut words, one per relief cell (one zero word until marked).
+    relief: Option<Buffer>,
     bind_group: Option<BindGroup>,
-    /// Columns, rows and world origin of the uploaded field.
-    key: Option<(u32, u32, [u32; 2])>,
+    /// Columns, rows and world origin of the uploaded field, then relief
+    /// columns and rows (zero while the ground is unmarked).
+    key: Option<(u32, u32, [u32; 2], [u32; 2])>,
+    /// Relief revision already on the GPU.
+    relief_revision: u64,
     frames: u32,
+}
+
+/// `GroundMemory` in `ground_memory.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+struct GroundMemoryParams {
+    origin: [f32; 2],
+    size: [f32; 2],
+    relief_origin: [f32; 2],
+    relief_size: [f32; 2],
+    light: [f32; 4],
+}
+
+/// Unit vector toward the sun from the Y-up light direction, straight up when unset.
+fn toward_sun(sun_direction: Vec3) -> [f32; 4] {
+    let l = (-sun_direction).normalize_or(Vec3::Y);
+    [l.x, l.y, l.z, 0.]
 }
 
 impl TerrainVisualImpl {
@@ -25,53 +48,63 @@ impl TerrainVisualImpl {
         if let Some(layout) = &self.ground_memory_gpu.layout {
             return Arc::clone(layout);
         }
-        let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
+        let buffer = |binding, ty, visibility| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility,
             ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
             count: None,
         };
+        let storage = wgpu::BufferBindingType::Storage { read_only: true };
         let layout = Arc::new(device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Terrain ground memory layout"),
             entries: &[
-                buffer(0, wgpu::BufferBindingType::Storage { read_only: true }),
-                buffer(1, wgpu::BufferBindingType::Uniform),
+                buffer(0, storage, wgpu::ShaderStages::FRAGMENT),
+                // The terrain vertex stage sinks craters by the relief.
+                buffer(1, wgpu::BufferBindingType::Uniform, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                buffer(2, storage, wgpu::ShaderStages::VERTEX_FRAGMENT),
             ],
         }));
-        let zero = Self::ground_memory_cells(device, 1);
-        let neutral = Self::ground_memory_bind_group(device, &layout, &zero, [0.; 4]);
+        let zero = Self::ground_memory_words(device, "Terrain ground memory cells", 1);
+        let relief = Self::ground_memory_words(device, "Terrain ground relief", 1);
+        let params = Self::ground_memory_params(device);
+        let neutral = Self::ground_memory_bind_group(device, &layout, &zero, &params, &relief);
         self.ground_memory_gpu.neutral = Some(neutral);
         self.ground_memory_gpu.layout = Some(Arc::clone(&layout));
         layout
     }
 
-    fn ground_memory_cells(device: &wgpu::Device, count: usize) -> Buffer {
+    fn ground_memory_words(device: &wgpu::Device, label: &str, count: usize) -> Buffer {
         device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Terrain ground memory cells"),
+            label: Some(label),
             size: 4 * count.max(1) as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
     }
 
-    /// `params` = world origin x, z, then columns and rows (0 = disabled).
+    /// Zeroed parameters disable every group 2 read (Classic and neutral).
+    fn ground_memory_params(device: &wgpu::Device) -> Buffer {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Terrain ground memory params"),
+            contents: bytemuck::bytes_of(&GroundMemoryParams::default()),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        })
+    }
+
     fn ground_memory_bind_group(
         device: &wgpu::Device,
         layout: &BindGroupLayout,
         cells: &Buffer,
-        params: [f32; 4],
+        params: &Buffer,
+        relief: &Buffer,
     ) -> BindGroup {
-        let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Terrain ground memory params"),
-            contents: bytemuck::cast_slice(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Terrain ground memory"),
             layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: cells.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: relief.as_entire_binding() },
             ],
         })
     }
@@ -90,24 +123,53 @@ impl TerrainVisualImpl {
         let layout = self.ground_memory_layout(&device);
         let (cols, rows) = ground.dimensions();
         let origin = ground.origin();
-        let key = (cols as u32, rows as u32, [origin.x.to_bits(), origin.y.to_bits()]);
+        let relief = ground.relief();
+        let (relief_cols, relief_rows) = if relief.is_empty() { (0, 0) } else { relief.dimensions() };
+        let key = (cols as u32, rows as u32, [origin.x.to_bits(), origin.y.to_bits()],
+            [relief_cols as u32, relief_rows as u32]);
+        let light = toward_sun(self.sun_direction);
         let state = &mut self.ground_memory_gpu;
         let fresh = state.key != Some(key) || state.bind_group.is_none();
         if fresh {
-            let cells = Self::ground_memory_cells(&device, cols * rows);
-            let params = [origin.x, origin.y, cols as f32, rows as f32];
-            state.bind_group = Some(Self::ground_memory_bind_group(&device, &layout, &cells, params));
+            let cells = Self::ground_memory_words(&device, "Terrain ground memory cells", cols * rows);
+            let relief_words = Self::ground_memory_words(&device, "Terrain ground relief", relief_cols * relief_rows);
+            let params = Self::ground_memory_params(&device);
+            state.bind_group = Some(Self::ground_memory_bind_group(&device, &layout, &cells, &params, &relief_words));
             state.cells = Some(cells);
+            state.params = Some(params);
+            state.relief = Some(relief_words);
             state.key = Some(key);
+            state.relief_revision = 0;
             state.frames = 0;
         }
         state.frames = state.frames.wrapping_add(1);
         if !fresh && state.frames % GROUND_MEMORY_UPLOAD_INTERVAL != 0 {
             return;
         }
+        if let Some(params) = &state.params {
+            let relief_origin = relief.origin();
+            let data = GroundMemoryParams {
+                origin: [origin.x, origin.y],
+                size: [cols as f32, rows as f32],
+                relief_origin: [relief_origin.x, relief_origin.y],
+                relief_size: [relief_cols as f32, relief_rows as f32],
+                light,
+            };
+            queue.write_buffer(params, 0, bytemuck::bytes_of(&data));
+        }
         if let Some(cells) = &state.cells {
             let texels = ground.texels([0, 0, cols - 1, rows - 1]);
             queue.write_buffer(cells, 0, bytemuck::cast_slice(&texels));
+        }
+        // Craters and ruts only touch a few rows; upload just those.
+        if let (Some(words), false) = (&state.relief, relief.is_empty()) {
+            if relief.revision() != state.relief_revision {
+                for (r0, r1) in relief.changed_rows(state.relief_revision) {
+                    let offset = (4 * r0 * relief_cols) as u64;
+                    queue.write_buffer(words, offset, bytemuck::cast_slice(&relief.packed_rows(r0, r1)));
+                }
+                state.relief_revision = relief.revision();
+            }
         }
     }
 
@@ -153,14 +215,55 @@ mod ground_memory_gpu_tests {
         visual.sync_ground_memory(Some(&field));
         assert_eq!(
             visual.ground_memory_gpu.key,
-            Some((20, 10, [(-32f32).to_bits(), 16f32.to_bits()]))
+            Some((20, 10, [(-32f32).to_bits(), 16f32.to_bits()], [0, 0]))
         );
+        // The first crater allocates the relief and rebinds group 2 with it.
+        field.crater(Vec2::new(100., 80.), 24., 1.);
+        visual.sync_ground_memory(Some(&field));
+        let (cols, rows) = field.relief().dimensions();
+        assert_eq!(visual.ground_memory_gpu.key.unwrap().3, [cols as u32, rows as u32]);
+        assert_eq!(visual.ground_memory_gpu.relief_revision, field.relief().revision());
         let live = visual.ground_memory_binding().unwrap() as *const BindGroup;
         assert_ne!(Some(live), visual.ground_memory_gpu.neutral.as_ref().map(|b| b as *const _));
         visual.sync_ground_memory(None);
         assert!(visual.ground_memory_gpu.bind_group.is_none());
         queue.submit([]);
         assert!(pollster::block_on(scope.pop()).is_none());
+    }
+
+    #[test]
+    fn params_match_the_wgsl_struct_and_light_points_at_the_sun() {
+        assert_eq!(std::mem::size_of::<GroundMemoryParams>(), 48);
+        assert_eq!(GroundMemoryParams::default(), bytemuck::Zeroable::zeroed());
+        let l = toward_sun(Vec3::new(1., -1., 0.));
+        assert!((l[0] + std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6 && l[1] > 0.7);
+        assert_eq!(toward_sun(Vec3::ZERO), [0., 1., 0., 0.]);
+    }
+
+    /// Every relief read in the terrain shader sits behind the Enhanced
+    /// surface bit, so Classic draws never touch group 2's relief.
+    #[test]
+    fn classic_terrain_never_reads_the_relief() {
+        let terrain = include_str!("../../shaders/terrain.wgsl");
+        let calls: Vec<_> = terrain.match_indices("relief_").map(|(i, _)| i).collect();
+        assert!(calls.len() >= 4, "{calls:?}");
+        for i in calls {
+            let head = &terrain[..i];
+            let guard = head.rfind("& 4").expect("Enhanced guard");
+            let opened = head[guard..].matches('{').count();
+            let closed = head[guard..].matches('}').count();
+            let same_condition = !head[guard..].contains(['{', '}', ';']);
+            assert!(opened > closed || same_condition, "relief read outside the Enhanced guard at {i}");
+        }
+        let relief = include_str!("../../shaders/ground_relief.wgsl");
+        for (name, value) in [
+            ("RELIEF_CELL", generals_sim::environment::relief::RELIEF_CELL),
+            ("RELIEF_STEP", generals_sim::environment::relief::RELIEF_STEP),
+            ("CRATER_RANGE", generals_sim::environment::relief::CRATER_RANGE),
+            ("RUT_RANGE", generals_sim::environment::relief::RUT_RANGE),
+        ] {
+            assert!(relief.contains(&format!("const {name}: f32 = {value:?};")), "{name} = {value}");
+        }
     }
 
     /// Draw one white terrain triangle through the shipped pipeline and read

@@ -1,8 +1,14 @@
 // Enhanced ground memory (group 2 of the terrain and sea passes): heat, wetness, disturbance and scorch packed as
 // RGBA8 per 16-unit cell. `size` is zero when nothing is bound (Classic).
+// The relief fields describe the finer crater/rut grid read by the terrain
+// pass (`ground_relief.wgsl`); `relief_size` is zero until the ground is marked.
+// `light` points toward the sun (Y-up) for relighting dented ground.
 struct GroundMemory {
     origin: vec2<f32>,
     size: vec2<f32>,
+    relief_origin: vec2<f32>,
+    relief_size: vec2<f32>,
+    light: vec4<f32>,
 }
 @group(2) @binding(0)
 var<storage, read> ground_memory: array<u32>;

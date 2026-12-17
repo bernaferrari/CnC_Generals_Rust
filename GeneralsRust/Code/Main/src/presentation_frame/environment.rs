@@ -276,7 +276,12 @@ impl WorldEnvironment {
         let Some((count, seen)) = self.seen_scorch.replace(cursor) else {
             for mark in marks.iter().filter(|m| valid_mark(m)) {
                 let [x, y, _] = mark.location;
-                self.field.scar_on(receiver(mark.location), Vec2::new(x, y), mark.radius, blast_energy(mark.radius));
+                let target = receiver(mark.location);
+                self.field.scar_on(target, Vec2::new(x, y), mark.radius, blast_energy(mark.radius));
+                // The bowl outlives the char: an adopted crater keeps its shape.
+                if target == Receiver::Terrain {
+                    self.field.crater(Vec2::new(x, y), mark.radius, blast_energy(mark.radius));
+                }
             }
             return;
         };
@@ -316,6 +321,9 @@ impl WorldEnvironment {
             let reaches = |p| world.is_none_or(|w| reaches_cell(w, shelters, None, from, target, p));
             self.field.deposit(target, at, mark.radius * 1.25, SurfaceEffect::Blast(energy), reaches);
             let ground = (target == Receiver::Terrain).then(|| self.field.sample(at).material);
+            if target == Receiver::Terrain {
+                self.field.crater(at, mark.radius, energy);
+            }
             if ground == Some(Material::Water) {
                 // A blast in the shallows throws its water onto the banks.
                 self.field.deposit(target, at, mark.radius * 3., SurfaceEffect::Spray(2.5 * energy), reaches);
@@ -701,6 +709,31 @@ End
             Receiver::Terrain
         });
         assert_eq!(hits, 2, "clearing the buffer resets its cursor");
+    }
+
+    #[test]
+    fn terrain_blasts_dig_one_bowl_and_adopted_marks_keep_theirs() {
+        use game_client::terrain::ScorchMark;
+        let mark = |x: f32| ScorchMark { location: [x, 64., 0.], radius: 20., scorch_type: 0 };
+        let mut env = WorldEnvironment::default();
+        env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
+        env.field.set_materials(|_| Material::Soil);
+        env.record_marks(&[mark(40.)], |_| Receiver::Terrain);
+        let adopted = env.field.relief().height_at(Vec2::new(40., 64.));
+        assert!(adopted < -0.5, "an adopted mark keeps its bowl: {adopted}");
+        env.record_marks(&[mark(40.), mark(200.)], |_| Receiver::Terrain);
+        let fresh = env.field.relief().height_at(Vec2::new(200., 64.));
+        assert!(fresh < -0.5, "{fresh}");
+        let revision = env.field.relief().revision();
+        env.record_marks(&[mark(40.), mark(200.)], |_| Receiver::Terrain);
+        assert_eq!(env.field.relief().revision(), revision, "a repeated frame digs nothing");
+        // Decks and bridges never dent the terrain under them.
+        let mut deck = WorldEnvironment::default();
+        deck.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
+        deck.field.set_materials(|_| Material::Soil);
+        deck.record_marks(&[], |_| Receiver::Terrain);
+        deck.record_marks(&[mark(64.)], |_| Receiver::Layer(2));
+        assert!(deck.field.relief().is_empty());
     }
 
     #[test]

@@ -101,7 +101,11 @@ fn vs_extra_blend(vertex: TerrainVertex) -> VertexOutput {
 fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
     var out: VertexOutput;
     
-    let world_position = vertex.position;
+    var world_position = vertex.position;
+    // Enhanced craters and ruts sink the mesh; Classic keeps retail heights.
+    if ((u32(camera.position.w) & 4u) != 0u && relief_enabled()) {
+        world_position.y += relief_sink(world_position.xz);
+    }
     out.world_position = world_position;
     // The outcrops and scattered rocks are separate terrain and model draws.
     // Interpolate proximity on the terrain mesh, not per fragment at 4K.
@@ -315,6 +319,13 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             let embers = smoothstep(0.55, 1.0, memory.r) * smoothstep(0.1, 0.6, grain + 0.4 * mottle);
             glow = vec3f(1.0, 0.34, 0.07) * 0.3 * embers * soot;
         }
+        if (relief_enabled()) {
+            // Worn lanes rub the turf down to packed soil along the ruts.
+            let rut = relief_sample(ground).y;
+            let worn = smoothstep(0.1, 0.9, rut + 0.15 * mottle) * (1.0 - snow);
+            let packed = vec3f(0.40, 0.33, 0.25) * (0.6 + dot(stone, vec3f(0.3, 0.55, 0.15)));
+            stone = mix(stone, packed, worn * (0.55 * green + 0.2));
+        }
         final_color = vec4f(stone * (1.0 + relief + crystals) + glow, final_color.a);
     }
     if ((mode & 1) != 0) {
@@ -334,6 +345,9 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     // bounce inside each pulse here, including flashes smaller than one tile.
     if ((mode & 4) != 0) {
         lit_color = vec4f(ground_light(in.world_position, in.normal, final_color.rgb, lit_color.rgb), lit_color.a);
+    }
+    if ((mode & 4) != 0 && relief_enabled()) {
+        lit_color = vec4f(lit_color.rgb * relief_shade(in.world_position.xz, in.normal, footprint), lit_color.a);
     }
     if ((mode & 16) != 0) {
         // Cool the dim slopes without shifting warm pools of local light.

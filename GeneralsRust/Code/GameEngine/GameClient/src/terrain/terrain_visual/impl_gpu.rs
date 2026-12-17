@@ -1278,9 +1278,9 @@ impl TerrainVisualImpl {
 
         if let Some(pipeline) = &self.terrain_depth_pipeline {
             pass.set_pipeline(pipeline);
-            if let Some(camera_bg) = &self.terrain_camera_bind_group {
-                pass.set_bind_group(0, camera_bg, &[]);
-            }
+            if let Some(camera_bg) = &self.terrain_camera_bind_group { pass.set_bind_group(0, camera_bg, &[]); }
+            // vs_main sinks Enhanced craters; group 2 carries the relief.
+            if let Some(memory) = self.ground_memory_binding() { pass.set_bind_group(2, memory, &[]); }
 
             let chunk_meshes = &self.chunk_meshes;
             // render_pass_draw already visits only frustum-visible geometry.

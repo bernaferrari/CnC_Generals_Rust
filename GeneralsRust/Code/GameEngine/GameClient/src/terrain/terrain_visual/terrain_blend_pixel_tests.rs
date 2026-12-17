@@ -1379,6 +1379,10 @@ fn transparent_authored_road_and_unexplored_ground_keep_dim_relief() {
 mod snow;
 
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "terrain_blend_pixel_tests/enhanced_relief.rs"]
+mod enhanced_relief;
+
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native GPU adapter"]
 fn consecutive_road_textures_batch_with_identical_lit_and_shrouded_pixels() {

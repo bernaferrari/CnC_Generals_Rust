@@ -14,6 +14,7 @@ const TERRAIN_SHADER: &str = concat!(
     include_str!("../../shaders/light_rolloff.wgsl"),
     include_str!("../../shaders/ground_lighting.wgsl"),
     include_str!("../../shaders/ground_memory.wgsl"),
+    include_str!("../../shaders/ground_relief.wgsl"),
     include_str!("../../shaders/terrain.wgsl"),
 );
 
@@ -136,7 +137,8 @@ impl TerrainVisualImpl {
         let depth_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("Terrain Depth Pipeline Layout"),
-                bind_group_layouts: &[Some(camera_layout.as_ref())],
+                // vs_main sinks Enhanced craters, so depth reads group 2 too.
+                bind_group_layouts: &[Some(camera_layout.as_ref()), None, Some(ground_memory_layout.as_ref())],
                 immediate_size: 0,
             });
 

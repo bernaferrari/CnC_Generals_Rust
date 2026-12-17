@@ -18,6 +18,7 @@
 
 use crate::material::Material;
 pub mod blast;
+pub mod relief;
 
 use glam::{Vec2, Vec3};
 
@@ -267,6 +268,8 @@ pub struct EnvironmentField {
     /// Inclusive dirty rectangle [col0, row0, col1, row1] since the last take.
     dirty: Option<[usize; 4]>,
     climate: Climate,
+    /// Enhanced crater bowls and ruts, finer than the cells.
+    relief: relief::GroundRelief,
 }
 
 impl EnvironmentField {
@@ -287,7 +290,44 @@ impl EnvironmentField {
             scheduled: vec![false; cols * rows],
             dirty: None,
             climate: Climate::default(),
+            relief: relief::GroundRelief::new(origin, width, depth),
         }
+    }
+
+    /// Crater bowls and worn ruts, sampled by the Enhanced terrain shader.
+    pub fn relief(&self) -> &relief::GroundRelief {
+        &self.relief
+    }
+
+    fn material_at(materials: &[Material], origin: Vec2, cols: usize, rows: usize, point: Vec2) -> Material {
+        let p = ((point - origin) / CELL).floor();
+        let c = (p.x.max(0.) as usize).min(cols - 1);
+        let r = (p.y.max(0.) as usize).min(rows - 1);
+        materials[r * cols + c]
+    }
+
+    /// Dig the bowl a terrain blast leaves (`radius` = scorch radius).
+    pub fn crater(&mut self, center: Vec2, radius: f32, energy: f32) {
+        let (materials, origin, cols, rows) = (&self.materials, self.origin, self.cols, self.rows);
+        if materials.is_empty() {
+            return;
+        }
+        self.relief.crater(center, radius, energy, |p| Self::material_at(materials, origin, cols, rows, p));
+    }
+
+    /// Wear ruts under a rolling hull for `amount` = pace x seconds.
+    pub fn wear(&mut self, center: Vec2, direction: Vec2, radius: f32, amount: f32) {
+        let (materials, cells, origin, cols, rows) = (&self.materials, &self.cells, self.origin, self.cols, self.rows);
+        if materials.is_empty() {
+            return;
+        }
+        self.relief.wear(center, direction, radius, amount, |p| {
+            let m = Self::material_at(materials, origin, cols, rows, p);
+            let q = ((p - origin) / CELL).floor();
+            let c = (q.x.max(0.) as usize).min(cols - 1);
+            let r = (q.y.max(0.) as usize).min(rows - 1);
+            (m, cells[r * cols + c].wetness)
+        });
     }
 
     pub fn dimensions(&self) -> (usize, usize) {
@@ -380,6 +420,7 @@ impl EnvironmentField {
         if !(dt > 0.) || self.cells.is_empty() {
             return;
         }
+        self.relief.advance(dt);
         let heat_k = 0.5f32.powf(dt / HEAT_HALF_LIFE);
         let settle_k = 0.5f32.powf(dt / DISTURBANCE_HALF_LIFE);
         let scorch_k = 0.5f32.powf(dt / SCORCH_HALF_LIFE);
