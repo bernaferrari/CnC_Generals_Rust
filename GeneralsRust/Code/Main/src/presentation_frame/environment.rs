@@ -162,7 +162,7 @@ impl WorldEnvironment {
         self.last_frame = Some(now);
         let dt = frames as f32 * FRAME_SECONDS;
         self.field
-            .set_weather(env.terrain_motion.wind() * BREEZE_SPEED, 0.);
+            .set_weather(env.terrain_motion.wind() * BREEZE_SPEED * self.field.climate().breeze(), 0.);
         // Rain has already advanced on the world clock, including unseen ticks.
         let moisture = world.ground_surface.as_ref()
             .filter(|_| world.motion_rules.enhanced())

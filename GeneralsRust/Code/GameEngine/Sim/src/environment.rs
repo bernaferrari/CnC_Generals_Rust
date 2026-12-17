@@ -44,7 +44,7 @@ impl SurfaceMoisture {
         for m in Material::ALL {
             if m != Material::Water {
                 let w = &mut self.0[m as usize];
-                *w = next_wetness(*w, m, 0., intensity, dt);
+                *w = next_wetness(*w, m, 0., intensity, dt, 1.);
             }
         }
     }
@@ -67,8 +67,52 @@ impl SurfaceMoisture {
     }
 }
 
-fn next_wetness(wet: f32, m: Material, heat: f32, rain: f32, dt: f32) -> f32 {
-    let dry = dt / DRY_SECONDS * (1.15 - m.props().porosity) * (1. + 4. * heat.min(1.));
+/// A map's own character, read from the ground it is made of rather than a
+/// per-map script: sand and bare soil make an arid map that dries fast under
+/// a stiffer breeze; grass, foliage, snow and open water make a humid one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Climate {
+    /// 0 = humid, 1 = arid; 0.5 is the neutral climate the constants assume.
+    pub aridity: f32,
+}
+
+impl Default for Climate {
+    fn default() -> Self {
+        Self { aridity: 0.5 }
+    }
+}
+
+impl Climate {
+    pub fn from_materials(materials: &[Material]) -> Self {
+        if materials.is_empty() {
+            return Self::default();
+        }
+        let (mut dry, mut humid) = (0f32, 0f32);
+        for m in materials {
+            match m {
+                Material::Sand => dry += 1.,
+                Material::Soil | Material::Stone => dry += 0.5,
+                Material::Turf | Material::Foliage | Material::Snow | Material::Water => humid += 1.,
+                _ => {}
+            }
+        }
+        let n = materials.len() as f32;
+        Self { aridity: (0.5 + 0.5 * (dry - humid) / n).clamp(0., 1.) }
+    }
+
+    /// Drying-rate multiplier: 0.6 humid, 1 neutral, 1.4 arid.
+    pub fn drying(&self) -> f32 {
+        1. + 0.8 * (self.aridity - 0.5)
+    }
+
+    /// Ambient breeze multiplier: 0.8 humid, 1 neutral, 1.2 arid.
+    pub fn breeze(&self) -> f32 {
+        1. + 0.4 * (self.aridity - 0.5)
+    }
+}
+
+fn next_wetness(wet: f32, m: Material, heat: f32, rain: f32, dt: f32, drying: f32) -> f32 {
+    let dry = drying * dt / DRY_SECONDS * (1.15 - m.props().porosity) * (1. + 4. * heat.min(1.));
     // Fire and blast heat turn snow to slush long before it can dry it.
     let melt = if m == Material::Snow { dt / MELT_SECONDS * heat.min(1.5) } else { 0. };
     (wet - dry + melt + rain * dt / 20.).clamp(0., 1.)
@@ -219,6 +263,7 @@ pub struct EnvironmentField {
     rain: f32,
     /// Inclusive dirty rectangle [col0, row0, col1, row1] since the last take.
     dirty: Option<[usize; 4]>,
+    climate: Climate,
 }
 
 impl EnvironmentField {
@@ -238,6 +283,7 @@ impl EnvironmentField {
             active: Vec::new(),
             scheduled: vec![false; cols * rows],
             dirty: None,
+            climate: Climate::default(),
         }
     }
 
@@ -279,7 +325,13 @@ impl EnvironmentField {
                 }
             }
         }
+        self.climate = Climate::from_materials(&self.materials);
         self.mark_all();
+    }
+
+    /// The map's character, derived when its materials are installed.
+    pub fn climate(&self) -> Climate {
+        self.climate
     }
 
     fn cell_center(&self, col: usize, row: usize) -> Vec2 {
@@ -329,6 +381,9 @@ impl EnvironmentField {
         let settle_k = 0.5f32.powf(dt / DISTURBANCE_HALF_LIFE);
         let scorch_k = 0.5f32.powf(dt / SCORCH_HALF_LIFE);
         let rain = self.rain;
+        // Under rain the field keeps the world's water balance; the map's
+        // climate shapes how fast local splashes and soakings dry out.
+        let drying = if rain > 0. { 1. } else { self.climate.drying() };
         let evolve = |cell: &mut EnvCell, material: Material| {
             let before = *cell;
             if material == Material::Water {
@@ -343,7 +398,7 @@ impl EnvironmentField {
                 if cell.heat != 0. {
                     cell.heat *= heat_k.powf(1. + 2. * cell.wetness);
                 }
-                cell.wetness = next_wetness(cell.wetness, material, cell.heat, rain, dt)
+                cell.wetness = next_wetness(cell.wetness, material, cell.heat, rain, dt, drying)
                     .max(background.get(material));
                 // Damp soil settles quickly; dry sand keeps drifting.
                 if cell.disturbance != 0. {
@@ -1031,5 +1086,31 @@ mod tests {
         field.set_materials(|_| Material::Snow);
         field.blast(Vec2::splat(32.), 20., 1.);
         assert!(field.sample(Vec2::splat(32.)).wetness > 0.1, "a shell crater in snow is wet");
+    }
+
+    #[test]
+    fn a_map_draws_its_climate_from_its_own_ground() {
+        let desert = Climate::from_materials(&[Material::Sand; 8]);
+        let meadow = Climate::from_materials(&[Material::Turf; 8]);
+        assert_eq!(desert.aridity, 1.);
+        assert_eq!(meadow.aridity, 0.);
+        assert_eq!(Climate::from_materials(&[Material::Sand, Material::Turf]), Climate::default());
+        assert!(desert.breeze() > 1. && meadow.breeze() < 1.);
+        // The same patch of soil dries faster on a desert map than in a meadow.
+        let soil_after = |surroundings: Material| {
+            let mut field = EnvironmentField::new(Vec2::ZERO, 128., 128.);
+            let soil = Vec2::splat(64.);
+            field.set_materials(|p| if p.distance(soil) < 12. { Material::Soil } else { surroundings });
+            field.wet(soil, 4., 1.);
+            for _ in 0..30 {
+                field.advance(1.);
+            }
+            field.sample(soil).wetness
+        };
+        let (desert_soil, meadow_soil) = (soil_after(Material::Sand), soil_after(Material::Turf));
+        assert!(desert_soil < meadow_soil, "desert {desert_soil}, meadow {meadow_soil}");
+        let mut field = EnvironmentField::new(Vec2::ZERO, 64., 64.);
+        field.set_materials(|_| Material::Sand);
+        assert_eq!(field.climate(), desert);
     }
 }
