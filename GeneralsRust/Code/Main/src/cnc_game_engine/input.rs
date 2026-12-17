@@ -2706,7 +2706,7 @@ impl CnCGameEngine {
                 .map_or((0, SceneEffects::default()), |host| {
                     let detail = host.play_value("SurfaceDetail");
                     (detail, SceneEffects::from_options(
-                        detail == 2, host.play_value("SceneAA"),
+                        detail, host.play_value("SceneAA"),
                         host.play_value("SceneOcclusion"), host.play_value("SceneBloom"),
                     ))
                 });

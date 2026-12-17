@@ -4,6 +4,7 @@ struct Params {
     previous_clip_from_current: mat4x4f,
     viewport: vec4f, // normalized min and max
     effects: vec4f,  // occlusion, bloom, AA mode, valid history
+    occlusion_shape: vec4f, // falloff near and far (view units), disk stride
 };
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
@@ -75,7 +76,8 @@ fn occlusion(uv: vec2f, p: vec3f) -> f32 {
     let y = nearer(view_point(clip_at(bounded(uv+dy)))-p,p-view_point(clip_at(bounded(uv-dy))));
     let n = cross(y,x);
     let normal = n*inverseSqrt(max(dot(n,n),1e-14));
-    let stride = clamp(5.0/max(length(x),0.001),3.0,48.0);
+    let shape = params.occlusion_shape;
+    let stride = clamp(shape.z/max(length(x),0.001),3.0,48.0);
     let disk = array<vec2f,12>(
         vec2f(0.20,0.0),vec2f(-0.16,0.16),vec2f(0.02,-0.28),vec2f(0.23,0.30),
         vec2f(-0.42,-0.08),vec2f(0.43,-0.27),vec2f(-0.15,0.54),vec2f(-0.29,-0.55),
@@ -85,7 +87,7 @@ fn occlusion(uv: vec2f, p: vec3f) -> f32 {
         let sample_uv = bounded(uv+round(disk[i]*stride)*texel());
         let delta = view_point(clip_at(sample_uv))-p;
         let r = length(delta);
-        sum += max(dot(normal,delta)/max(r,0.001)-0.10,0.0)*(1.0-smoothstep(1.5,7.0,r));
+        sum += max(dot(normal,delta)/max(r,0.001)-0.10,0.0)*(1.0-smoothstep(shape.x,shape.y,r));
     }
     return min(0.39,sum*(params.effects.x/12.0));
 }

@@ -558,11 +558,42 @@ pub struct SceneEffects {
     pub aa: EdgeFilter,
     pub occlusion: f32,
     pub bloom: f32,
+    /// Occlusion falloff in view units and sample stride; zero with no AO.
+    pub occlusion_shape: OcclusionShape,
 }
 
+/// Where the ambient occlusion reaches: samples fade from `near` to `far`
+/// view units, and the screen disk spans `stride` view units at the pixel.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OcclusionShape {
+    pub near: f32,
+    pub far: f32,
+    pub stride: f32,
+}
+
+impl OcclusionShape {
+    /// The Low, Medium and High choices.
+    pub const SCENE: Self = Self { near: 1.5, far: 7.0, stride: 5.0 };
+    /// The Enhanced preset: tight contact shading where units, buildings and
+    /// props meet the ground, without wide halos around silhouettes.
+    pub const CONTACT: Self = Self { near: 1.0, far: 4.5, stride: 3.5 };
+}
+
+/// Surface detail choice (`SurfaceDetail` option): 0 Original, 1 Enhanced, 2 Ultra.
+pub const SURFACE_ORIGINAL: i32 = 0;
+pub const SURFACE_ENHANCED: i32 = 1;
+pub const SURFACE_ULTRA: i32 = 2;
+
+/// Strength of the Enhanced contact preset (Low is 0.65).
+const CONTACT_OCCLUSION: f32 = 0.55;
+
 impl SceneEffects {
-    /// -1 follows the preset. Each explicit override works with any surface style.
-    pub fn from_options(ultra: bool, aa: i32, occlusion: i32, bloom: i32) -> Self {
+    /// -1 follows the surface preset. Each explicit override works with any
+    /// surface style and means the same thing under every preset: 0 is off.
+    /// Original leaves every effect off. Enhanced adds only contact
+    /// occlusion. Ultra uses temporal smoothing, medium occlusion and bloom.
+    pub fn from_options(surface: i32, aa: i32, occlusion: i32, bloom: i32) -> Self {
+        let ultra = surface == SURFACE_ULTRA;
         let value = |v| {
             if v == -1 {
                 if ultra { 2 } else { 0 }
@@ -570,24 +601,29 @@ impl SceneEffects {
                 v
             }
         };
+        let (occlusion, occlusion_shape) = match (occlusion, surface) {
+            (-1, SURFACE_ENHANCED) => (CONTACT_OCCLUSION, OcclusionShape::CONTACT),
+            (choice, _) => match value(choice) {
+                1 => (0.65, OcclusionShape::SCENE),
+                2 => (1.15, OcclusionShape::SCENE),
+                3 => (1.65, OcclusionShape::SCENE),
+                _ => (0.0, OcclusionShape::default()),
+            },
+        };
         Self {
             aa: match value(aa) {
                 1 => EdgeFilter::Fxaa,
                 2 => EdgeFilter::Temporal,
                 _ => EdgeFilter::Off,
             },
-            occlusion: match value(occlusion) {
-                1 => 0.65,
-                2 => 1.15,
-                3 => 1.65,
-                _ => 0.0,
-            },
+            occlusion,
             bloom: match value(bloom) {
                 1 => 0.13,
                 2 => 0.26,
                 3 => 0.42,
                 _ => 0.0,
             },
+            occlusion_shape,
         }
     }
     pub fn jitter(self, sample: u32, size: (f32, f32), projection: glam::Mat4) -> glam::Mat4 {
@@ -683,7 +719,7 @@ impl SceneFinish {
         });
         let params = device.create_buffer(&BufferDescriptor {
             label: Some("Scene reprojection"),
-            size: 160,
+            size: 176,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -803,16 +839,18 @@ impl SceneFinish {
         let transform = previous.map_or(glam::Mat4::IDENTITY, |(_, old)| {
             old.view_projection * request.view_projection.inverse()
         });
-        let mut data = [0f32; 40];
+        let mut data = [0f32; 44];
         data[..16].copy_from_slice(&request.projection.inverse().to_cols_array());
         data[16..32].copy_from_slice(&transform.to_cols_array());
         data[32..36].copy_from_slice(&request.viewport);
-        data[36..].copy_from_slice(&[
+        data[36..40].copy_from_slice(&[
             settings.occlusion,
             settings.bloom,
             settings.aa as u8 as f32,
             if previous.is_some() { 1. } else { 0. },
         ]);
+        let shape = settings.occlusion_shape;
+        data[40..].copy_from_slice(&[shape.near, shape.far, shape.stride, 0.]);
         frame
             .queue()
             .write_buffer(&state.params, 0, bytemuck::cast_slice(&data));
@@ -892,5 +930,81 @@ impl SceneFinish {
         pass.draw(0..3, 0..1);
         state.write = prev;
         state.previous = Some((index, request));
+    }
+}
+
+#[cfg(test)]
+mod scene_preset_tests {
+    use super::*;
+
+    const PRESET: i32 = -1;
+
+    #[test]
+    fn original_surfaces_keep_every_scene_effect_off() {
+        // Classic never requests the scene finish (request_scene_effects
+        // skips default settings), so its frames stay untouched.
+        assert_eq!(
+            SceneEffects::from_options(SURFACE_ORIGINAL, PRESET, PRESET, PRESET),
+            SceneEffects::default()
+        );
+    }
+
+    #[test]
+    fn enhanced_preset_adds_only_contact_occlusion() {
+        let enhanced = SceneEffects::from_options(SURFACE_ENHANCED, PRESET, PRESET, PRESET);
+        assert!(enhanced.occlusion > 0.0);
+        assert!(enhanced.occlusion < SceneEffects::from_options(0, 0, 1, 0).occlusion);
+        assert_eq!(enhanced.occlusion_shape, OcclusionShape::CONTACT);
+        assert!(OcclusionShape::CONTACT.far < OcclusionShape::SCENE.far);
+        assert_eq!(enhanced.aa, EdgeFilter::Off);
+        assert_eq!(enhanced.bloom, 0.0);
+    }
+
+    #[test]
+    fn an_explicit_choice_means_the_same_under_every_preset() {
+        // Off stays off in Enhanced; Low/Medium/High keep their meaning.
+        assert_eq!(
+            SceneEffects::from_options(SURFACE_ENHANCED, PRESET, 0, PRESET),
+            SceneEffects::default()
+        );
+        for choice in 0..=3 {
+            let original = SceneEffects::from_options(SURFACE_ORIGINAL, 0, choice, 0);
+            for surface in [SURFACE_ENHANCED, SURFACE_ULTRA] {
+                assert_eq!(SceneEffects::from_options(surface, 0, choice, 0), original);
+            }
+            let expected = [0.0, 0.65, 1.15, 1.65][choice as usize];
+            assert_eq!(original.occlusion, expected);
+            let shape = if choice == 0 { OcclusionShape::default() } else { OcclusionShape::SCENE };
+            assert_eq!(original.occlusion_shape, shape);
+        }
+    }
+
+    #[test]
+    fn ultra_preset_is_unchanged() {
+        let ultra = SceneEffects::from_options(SURFACE_ULTRA, PRESET, PRESET, PRESET);
+        assert_eq!(ultra, SceneEffects::from_options(SURFACE_ULTRA, 2, 2, 2));
+        assert_eq!(ultra.occlusion, 1.15);
+        assert_eq!(ultra.occlusion_shape, OcclusionShape::SCENE);
+        assert_eq!(ultra.aa, EdgeFilter::Temporal);
+    }
+
+    #[test]
+    fn scene_finish_shader_validates() {
+        let module = naga::front::wgsl::parse_str(include_str!("shader_system/scene_finish.wgsl"))
+            .expect("scene finish parses");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("scene finish validates");
+        // The params block grew by the occlusion shape vec4 (160 -> 176 bytes).
+        let params = module
+            .global_variables
+            .iter()
+            .find(|(_, var)| var.space == naga::AddressSpace::Uniform)
+            .map(|(_, var)| var.ty)
+            .unwrap();
+        assert_eq!(module.types[params].inner.size(module.to_ctx()), 176);
     }
 }

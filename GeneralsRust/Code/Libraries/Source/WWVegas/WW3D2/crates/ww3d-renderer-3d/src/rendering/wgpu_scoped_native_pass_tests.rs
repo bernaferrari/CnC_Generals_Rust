@@ -987,14 +987,14 @@ fn scene_finish_filters_before_overlay_and_expires_after_one_frame() {
 #[test]
 fn scene_choices_and_jitter_are_independent() {
     use crate::rendering::post_process::{EdgeFilter, SceneEffects};
-    let aa = SceneEffects::from_options(false, 2, 0, 0);
+    let aa = SceneEffects::from_options(0, 2, 0, 0);
     assert_eq!(aa.aa, EdgeFilter::Temporal);
     assert_eq!(aa.bloom + aa.occlusion, 0.);
     assert_eq!(
-        SceneEffects::from_options(true, 0, 0, 0),
+        SceneEffects::from_options(2, 0, 0, 0),
         SceneEffects::default()
     );
-    let preset = SceneEffects::from_options(true, -1, -1, -1);
+    let preset = SceneEffects::from_options(2, -1, -1, -1);
     assert!(preset.bloom > 0. && preset.occlusion > 0.);
     let mut total = glam::Vec2::ZERO;
     for i in 0..8 {
@@ -1033,8 +1033,8 @@ fn scene_depth_bloom_and_history_affect_only_the_requested_frames() {
     };
     let wall = panel("wall", 0.44, glam::Vec3::ZERO);
     let ledge = panel("ledge", 1., glam::Vec3::new(0.33, 0.0, 0.22));
-    let mut render = |aa, ao, bloom, sample| {
-        let effects = SceneEffects::from_options(false, aa, ao, bloom);
+    let mut render = |surface, aa, ao, bloom, sample| {
+        let effects = SceneEffects::from_options(surface, aa, ao, bloom);
         let mut camera = CameraClass::new();
         camera.set_clip_planes(0.1, 100.);
         camera.set_view_matrix(glam::Mat4::IDENTITY);
@@ -1091,18 +1091,28 @@ fn scene_depth_bloom_and_history_affect_only_the_requested_frames() {
         let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
         bytes
     };
-    let stock = render(0, 0, 0, 0);
-    let ao = render(0, 3, 0, 0);
-    let bloom = render(0, 0, 3, 0);
+    let stock = render(0, 0, 0, 0, 0);
+    let ao = render(0, 0, 3, 0, 0);
+    let bloom = render(0, 0, 0, 3, 0);
     assert!(stock.iter().zip(&ao).any(|(a, b)| a > b));
     assert!(stock.iter().zip(&bloom).any(|(a, b)| a < b));
-    let first = render(2, 2, 2, 0);
-    let _ = render(2, 2, 2, 1);
-    let accumulated = render(2, 2, 2, 0);
+    let first = render(0, 2, 2, 2, 0);
+    let _ = render(0, 2, 2, 2, 1);
+    let accumulated = render(0, 2, 2, 2, 0);
     assert!(first != accumulated, "temporal history was not sampled");
-    assert!(stock == render(0, 0, 0, 0));
-    assert!(first == render(2, 2, 2, 0), "stale history after disabling");
-    for pass in [&ao, &bloom, &accumulated] {
+    assert!(stock == render(0, 0, 0, 0, 0));
+    assert!(first == render(0, 2, 2, 2, 0), "stale history after disabling");
+    // Enhanced's preset adds lighter contact shading; an explicit Off and
+    // the Original preset leave the frame untouched.
+    let enhanced = render(1, -1, -1, -1, 0);
+    let darkening = |pass: &[u8]| -> u32 {
+        stock.iter().zip(pass).map(|(a, b)| u32::from(a.saturating_sub(*b))).sum()
+    };
+    assert!(darkening(&enhanced) > 0, "Enhanced preset adds contact shading");
+    assert!(darkening(&enhanced) < darkening(&ao), "lighter than High");
+    assert!(stock == render(1, -1, 0, -1, 0), "explicit Off stays off in Enhanced");
+    assert!(stock == render(0, -1, -1, -1, 0), "Original preset is untouched");
+    for pass in [&ao, &bloom, &accumulated, &enhanced] {
         assert!(
             stock
                 .chunks_exact(4)
