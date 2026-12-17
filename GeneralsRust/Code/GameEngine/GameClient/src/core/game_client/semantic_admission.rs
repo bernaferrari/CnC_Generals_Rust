@@ -382,6 +382,7 @@ impl NativeDrawableOwner<'_> {
         stealthed: bool,
         stamp: i32,
         gravity: f32,
+        weight: f32,
     ) where
         L: std::ops::Deref<Target = gamelogic::terrain::TerrainLogic>,
     {
@@ -401,7 +402,7 @@ impl NativeDrawableOwner<'_> {
             }
             if let Some(logic) = logic.as_deref() {
                 terrain.apply_receiving_track_motion(
-                    binding, logic, position, layer, stamp, shrouded || stealthed, gravity,
+                    binding, logic, position, layer, stamp, shrouded || stealthed, gravity, weight,
                 );
             }
         });

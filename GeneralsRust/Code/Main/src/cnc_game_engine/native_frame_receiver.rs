@@ -308,6 +308,7 @@ impl NativeFrameRenderReceiver for NativeFrameReceiver<'_> {
                 policy,
                 &mut retirement,
             );
+            view.set_motion_rules(self.world.motion_rules);
             let audio = &mut self.audio;
             self.world
                 .dispatch_fx_list_at_host_position_oriented_with_effects(

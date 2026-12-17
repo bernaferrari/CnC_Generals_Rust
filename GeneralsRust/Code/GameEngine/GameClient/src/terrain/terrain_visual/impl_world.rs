@@ -589,6 +589,7 @@ impl TerrainVisualImpl {
         stamp: i32,
         cap: bool,
         gravity: f32,
+        weight: f32,
     ) {
         use crate::terrain::terrain_tracks::TerrainTrackLayer;
         if !self.terrain_tracks.receives_track(binding) {
@@ -597,6 +598,7 @@ impl TerrainVisualImpl {
         let x = position.x;
         let y = position.y;
         let start = self.terrain_tracks.track_mut(binding.slot()).unwrap();
+        start.set_weight(weight);
         start.set_owner_layer(if layer == generals_sim::pathfinding::PathfindLayerEnum::Ground {
             TerrainTrackLayer::Ground
         } else {

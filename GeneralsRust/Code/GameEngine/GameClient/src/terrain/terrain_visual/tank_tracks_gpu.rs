@@ -117,25 +117,26 @@ impl TerrainVisualImpl {
             if enhanced {
                 track.append_imprints(config, diffuse, &mut draws.vertices, |edge, alpha| {
                     use crate::terrain::{scorch_mesh::ImpactSurface, terrain_tracks::TerrainTrackLayer};
-                    if alpha <= 0. { return 0.; }
+                    if alpha <= 0. { return (0., 1.); }
                     let p = (edge.endpoint_pos[0] + edge.endpoint_pos[1]) * 0.5;
                     let surface = match edge.layer {
                         TerrainTrackLayer::Ground => self.road_impact_surfaces.at(p.x, p.y)
                             .unwrap_or_else(|| surface_at(map, &self.source_surfaces, p.x, p.y)),
                         TerrainTrackLayer::Other => ImpactSurface::Stone,
                     };
-                    let dry = match surface {
-                        ImpactSurface::Stone | ImpactSurface::Concrete => return 0.42 * alpha * alpha,
-                        ImpactSurface::Turf => 0.68 * alpha,
-                        ImpactSurface::Soil => alpha,
-                        ImpactSurface::Sand => alpha * (1. + 0.38 * (1. - alpha)),
-                        ImpactSurface::Snow => alpha * (2. - alpha),
+                    let (dry, softness) = match surface {
+                        ImpactSurface::Stone | ImpactSurface::Concrete => (0.42 * alpha * alpha, 0.),
+                        ImpactSurface::Turf => (0.68 * alpha, 0.35),
+                        ImpactSurface::Soil => (alpha, 0.7),
+                        ImpactSurface::Sand => (alpha * (1. + 0.38 * (1. - alpha)), 0.9),
+                        ImpactSurface::Snow => (alpha * (2. - alpha), 1.),
                     };
                     // Damp impressions keep contrast while the authored edge
                     // fades. Never change its lifetime or restart transparency.
-                    ground.map_or(dry, |field| {
+                    let opacity = ground.map_or(dry, |field| {
                         field.sample(glam::Vec2::new(p.x, p.y)).track_opacity(dry)
-                    })
+                    });
+                    crate::terrain::terrain_tracks::weighted_imprint(opacity, edge.weight, softness)
                 });
             } else {
                 track.append_draw_vertices(config, diffuse, &mut draws.vertices);

@@ -104,6 +104,8 @@ pub struct TerrainTrackEdge {
     pub layer: TerrainTrackLayer,
     /// Current alpha.
     pub alpha: f32,
+    /// Enhanced load of the vehicle that pressed this edge (1 = authored).
+    pub weight: f32,
 }
 
 impl Default for TerrainTrackEdge {
@@ -114,6 +116,7 @@ impl Default for TerrainTrackEdge {
             time_added: 0,
             layer: TerrainTrackLayer::Ground,
             alpha: 0.0,
+            weight: 1.0,
         }
     }
 }
@@ -138,6 +141,7 @@ pub struct TerrainTracksRenderObjClass {
     owner_layer: TerrainTrackLayer,
     receiving_binding: Option<NativeTerrainTrackBinding>,
     really_visible: bool,
+    weight: f32,
 }
 
 impl TerrainTracksRenderObjClass {
@@ -161,6 +165,7 @@ impl TerrainTracksRenderObjClass {
             owner_layer: TerrainTrackLayer::Ground,
             receiving_binding: None,
             really_visible: true,
+            weight: 1.0,
         }
     }
 
@@ -176,6 +181,7 @@ impl TerrainTracksRenderObjClass {
         self.airborne = false;
         self.owner_layer = TerrainTrackLayer::Ground;
         self.receiving_binding = None;
+        self.weight = 1.0;
         self.texture_name.clear();
         self.lowercase_texture_name = None;
     }
@@ -198,6 +204,12 @@ impl TerrainTracksRenderObjClass {
     /// C++ `setAirborne`.
     pub fn set_airborne(&mut self) {
         self.airborne = true;
+    }
+
+    /// Enhanced vehicle load stamped on the following edges. Classic never
+    /// calls this, so every edge keeps the authored weight of 1.
+    pub fn set_weight(&mut self, weight: f32) {
+        self.weight = if weight.is_finite() { weight } else { 1.0 };
     }
 
     /// Set owner layer used for bridge height selection.
@@ -331,7 +343,7 @@ impl TerrainTracksRenderObjClass {
         diffuse_light: u32,
         vertices: &mut Vec<TerrainTrackVertex>,
     ) {
-        self.append_imprints(config, diffuse_light, vertices, |_, alpha| alpha);
+        self.append_imprints(config, diffuse_light, vertices, |_, alpha| (alpha, 1.0));
     }
 
     pub(crate) fn append_imprints(
@@ -339,7 +351,8 @@ impl TerrainTracksRenderObjClass {
         config: TerrainTracksConfig,
         diffuse_light: u32,
         vertices: &mut Vec<TerrainTrackVertex>,
-        response: impl Fn(&TerrainTrackEdge, f32) -> f32,
+        // Returns the edge alpha and an RGB shade (1 keeps the lighting).
+        response: impl Fn(&TerrainTrackEdge, f32) -> (f32, f32),
     ) {
         let count = self.active_edge_count;
         let max_edges = config.max_tank_track_edges;
@@ -357,7 +370,9 @@ impl TerrainTracksRenderObjClass {
             if count - 1 - i >= opaque {
                 distance_fade = 1.0 - (count - i - opaque) as f32 / num_faded_edges;
             }
-            let alpha = ((distance_fade * response(edge, edge.alpha) * 255.0) as u32).min(255);
+            let (opacity, shade) = response(edge, edge.alpha);
+            let alpha = ((distance_fade * opacity * 255.0) as u32).min(255);
+            let rgb = if shade == 1.0 { rgb } else { shade_rgb(rgb, shade) };
             let diffuse = rgb | (alpha << 24);
             for (pos, uv) in edge.endpoint_pos.into_iter().zip(edge.endpoint_uv) {
                 vertices.push(TerrainTrackVertex {
@@ -417,6 +432,7 @@ impl TerrainTracksRenderObjClass {
             time_added: sync_time,
             layer: self.owner_layer,
             alpha,
+            weight: self.weight,
         };
     }
 
@@ -429,6 +445,30 @@ impl TerrainTracksRenderObjClass {
         self.active_edge_count = 0;
         self.total_edges_added = 0;
     }
+}
+
+fn shade_rgb(rgb: u32, shade: f32) -> u32 {
+    let shade = shade.clamp(0.0, 1.0);
+    [0, 8, 16].into_iter().fold(0, |out, shift| {
+        let channel = ((rgb >> shift) & 0xff) as f32 * shade;
+        out | ((channel as u32).min(255) << shift)
+    })
+}
+
+/// Enhanced imprint of one edge: heavier vehicles and softer ground press
+/// deeper, darker ruts; light ones leave fainter marks. `softness` is 0 on
+/// rock or paving, 1 in snow. A weight of 1 returns `opacity` unchanged. Returns the opacity and RGB shade for `append_imprints`.
+#[must_use]
+pub fn weighted_imprint(opacity: f32, weight: f32, softness: f32) -> (f32, f32) {
+    if opacity <= 0.0 {
+        return (0.0, 1.0);
+    }
+    let load = weight.clamp(0.5, 1.6);
+    let soft = softness.clamp(0.0, 1.0);
+    let opacity = (opacity * (1.0 + (load - 1.0) * (0.5 + soft))).clamp(0.0, 1.0);
+    // Only extra load darkens; a load of exactly 1 is the existing imprint.
+    let shade = 1.0 - 0.45 * soft * (load - 1.0).max(0.0);
+    (opacity, shade)
 }
 
 /// Track system configuration matching GlobalData inputs.
@@ -799,6 +839,53 @@ mod tests {
             max_tank_track_fade_delay: 100,
             make_track_marks: true,
         }
+    }
+
+    #[test]
+    fn heavier_loads_press_deeper_darker_ruts_on_soft_ground_only() {
+        // A load of 1 is the existing imprint on every surface.
+        for soft in [0.0, 0.35, 0.7, 1.0] {
+            assert_eq!(weighted_imprint(0.6, 1.0, soft), (0.6, 1.0));
+        }
+        let (light, light_shade) = weighted_imprint(0.6, 0.7, 0.9);
+        let (heavy, heavy_shade) = weighted_imprint(0.6, 1.4, 0.9);
+        assert!(light < 0.6 && heavy > 0.6);
+        assert_eq!(light_shade, 1.0);
+        assert!(heavy_shade < 1.0);
+        // Paving does not darken; softer ground darkens more.
+        assert_eq!(weighted_imprint(0.6, 1.4, 0.0).1, 1.0);
+        assert!(weighted_imprint(0.6, 1.4, 1.0).1 < weighted_imprint(0.6, 1.4, 0.35).1);
+        assert_eq!(weighted_imprint(0.0, 1.4, 1.0), (0.0, 1.0));
+    }
+
+    #[test]
+    fn edges_remember_the_load_that_pressed_them() {
+        crate::test_support::ensure_ambient_host();
+        let terrain = FlatTerrain;
+        let mut system = TerrainTracksRenderObjClassSystem::new(config());
+        let handle = system.bind_track(4.0, 10.0, "tracks.tga").unwrap();
+        system.add_edge_to_track(handle, &terrain, 0.0, 0.0, 0);
+        system.add_edge_to_track(handle, &terrain, 20.0, 0.0, 1);
+        system.track_mut(handle).unwrap().set_weight(1.3);
+        system.add_edge_to_track(handle, &terrain, 40.0, 0.0, 2);
+        let edges = system.track(handle).unwrap().active_edges(4);
+        assert_eq!(edges[0].weight, 1.0, "Classic edges keep the authored load");
+        assert_eq!(edges.last().unwrap().weight, 1.3);
+        let mut plain = Vec::new();
+        system.track(handle).unwrap().append_draw_vertices(config(), 0x0012_3456, &mut plain);
+        assert!(plain.iter().all(|v| v.diffuse & 0x00ff_ffff == 0x0012_3456));
+        let mut shaded = Vec::new();
+        system.track(handle).unwrap().append_imprints(config(), 0x0064_6464, &mut shaded, |edge, alpha| {
+            // Judge the shade alone; a far restart edge is transparent.
+            let _ = alpha;
+            weighted_imprint(1.0, edge.weight, 1.0)
+        });
+        assert!(shaded.last().unwrap().diffuse & 0xff < 0x64);
+        // Rebinding the slot restores the authored load.
+        system.unbind_track(handle);
+        system.update(1000);
+        let handle = system.bind_track(4.0, 10.0, "tracks.tga").unwrap();
+        assert_eq!(system.track(handle).unwrap().weight, 1.0);
     }
 
     #[test]

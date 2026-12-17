@@ -22,6 +22,8 @@ pub(super) struct NativeRendererViewEffects<'a> {
     host_epoch: u64,
     local_player_id: u32,
     map_rank_ui: Option<NativeMapRankUi<'a>>,
+    /// Enhanced motion stamps each tread edge with its vehicle's load.
+    enhanced_motion: bool,
 }
 #[cfg(feature = "game_client")]
 impl<'a> NativeRendererViewEffects<'a> {
@@ -44,7 +46,13 @@ impl<'a> NativeRendererViewEffects<'a> {
             host_epoch,
             map_rank_ui: None,
             local_player_id,
+            enhanced_motion: false,
         }
+    }
+
+    /// Bind the driving world's motion rules (Classic keeps authored tracks).
+    pub(super) fn set_motion_rules(&mut self, rules: generals_sim::world_rules::MotionRules) {
+        self.enhanced_motion = rules.enhanced();
     }
     pub(super) fn with_map_rank_ui(
         &mut self,
@@ -354,6 +362,7 @@ impl<'a> NativeRendererViewEffects<'a> {
             force_cap || object.status.stealthed,
             self.poses.current_animation_sync_ms() as i32,
             object.physics_gravity(),
+            if self.enhanced_motion { tread_load(object) } else { 1.0 },
         );
     }
     pub(super) fn on_level_start(
@@ -1016,6 +1025,7 @@ impl CnCGameEngine {
                 policy,
                 &mut retirement,
             );
+            view.set_motion_rules(self.game_logic.motion_rules);
             body(
                 &mut self.game_logic,
                 &mut crate::game_logic::ScriptPresentationEffects {
@@ -1072,6 +1082,17 @@ pub(super) fn receiving_native_drawable_policy()
         use_tree_sway: data.use_tree_sway,
         static_game_lod: native_static_lod(current),
     }
+}
+
+/// Enhanced tread load: heavier hulls have larger footprints and press
+/// deeper ruts. 1 is the authored mark.
+#[cfg(feature = "game_client")]
+pub(super) fn tread_load(object: &crate::game_logic::Object) -> f32 {
+    let geometry = object.geometry_info();
+    let footprint = (geometry.major_radius * geometry.minor_radius.max(geometry.major_radius * 0.5)).max(0.0);
+    // A main battle tank's footprint is about 15 x 9 units.
+    let load = (footprint / 135.0).sqrt();
+    if load.is_finite() { load.clamp(0.6, 1.5) } else { 1.0 }
 }
 
 #[cfg(feature = "game_client")]

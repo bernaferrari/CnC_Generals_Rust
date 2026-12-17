@@ -910,6 +910,7 @@ fn actual_tank_track_retires_with_its_own_drawable_and_keeps_the_peer() {
             false,
             1234,
             world.host_object(actor).unwrap().physics_gravity(),
+            1.0,
         );
         assert_eq!(logic_queries, expected_queries);
     }
