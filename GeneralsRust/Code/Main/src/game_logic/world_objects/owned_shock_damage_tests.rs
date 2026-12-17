@@ -335,3 +335,25 @@ fn enhanced_buildings_shelter_bodies_behind_them_and_classic_keeps_open_blasts()
     assert_eq!(open, classic_open, "an exposed body takes the full blast");
     assert!(hidden > 0. && hidden < 0.5 * open, "cover soaks most of it: {taken:?}");
 }
+
+#[test]
+fn enhanced_structures_remember_which_side_a_blast_broke() {
+    use crate::game_logic::physical_consequences::weakened_side;
+    for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+        let mut world = consequence_world(rules);
+        let shooter = spawn(&mut world, "Rifleman", Vec3::new(0., 0., 40.));
+        // The blast lands on the shelter's +X side.
+        let shelter = spawn(&mut world, "Shelter", Vec3::new(-4., 0., 0.));
+        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        shelter_blast(&mut world, shooter);
+        let sections = world.host_object(shelter).unwrap().section_damage;
+        if rules.enhanced() {
+            assert!(sections[0] > 0. && sections[1..] == [0.; 3], "{sections:?}");
+            assert_eq!(weakened_side(&sections), Some([1., 0.]));
+        } else {
+            assert_eq!(sections, [0.; 4], "Classic keeps no sections");
+        }
+    }
+    assert_eq!(weakened_side(&[0.; 4]), None);
+    assert_eq!(weakened_side(&[3., 3., 2., 2.]), None, "evenly battered walls set no side");
+}

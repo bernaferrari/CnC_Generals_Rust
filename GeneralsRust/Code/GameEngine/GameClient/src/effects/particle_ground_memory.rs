@@ -33,6 +33,10 @@ pub struct CollapseDust {
     /// down and are crushed as the depth reaches their storey, so venting is
     /// a depth progression and survives a mid-collapse save/load unchanged.
     pub depth: f32,
+    /// Ground direction of the broken side the building falls toward; zero
+    /// for an intact shell. Dust pours out of the opening and less leaks
+    /// through the standing walls.
+    pub opening: Vec2,
 }
 
 /// How much more or less dust this ground gives than the dry, settled
@@ -98,8 +102,10 @@ pub fn collapse_jets(
             );
             // Expelled dust keeps the height it was vented at and
             // billows outward a bounded distance as it disperses.
+            let open = ray.dot(source.opening);
             let outward = source.radius
-                * (0.12 + 0.5 * (1. - (-2.2 * source.age).exp()) * (0.7 + 0.6 * seed));
+                * (0.12 + 0.5 * (1. - (-2.2 * source.age).exp()) * (0.7 + 0.6 * seed))
+                * (1. + 0.6 * open.max(0.));
             let drift = ground.wind * (source.age * 0.3);
             let at = source.center + ray * (source.radius * 0.92 + outward) + drift;
             let lift = source.radius * 0.06 * (1. - (-1.5 * source.age).exp());
@@ -115,7 +121,7 @@ pub fn collapse_jets(
                 color: shade.extend(1.).to_array(),
                 uv_rect: [seed, band as f32 / bands as f32, t, 1.],
                 rotation: seed * std::f32::consts::TAU,
-                alpha: jet_load * pressure * crush * flutter,
+                alpha: jet_load * pressure * crush * flutter * (1. + 0.9 * open).max(0.25),
                 billboard: 1.,
                 ..Default::default()
             });
@@ -333,6 +339,7 @@ mod tests {
             seed: 7,
             height: 0.,
             depth: 0.,
+            opening: Vec2::ZERO,
         }
     }
 
@@ -368,6 +375,22 @@ mod tests {
 
     fn jet_vertices(age: f32, depth: f32) -> Vec<ParticleVertex> {
         collapse_jets(&venting(age, depth), &ground(Material::Soil, 0., 0.), 0.3, 0.)
+    }
+
+    #[test]
+    fn dust_pours_out_of_the_broken_side() {
+        let east = CollapseDust { opening: Vec2::X, ..venting(1., 6.) };
+        let jets = collapse_jets(&east, &ground(Material::Soil, 0., 0.), 0.3, 0.);
+        let side = |sign: f32| -> f32 {
+            jets.iter()
+                .filter(|v| (v.position[0] - east.center.x) * sign > east.radius * 0.5)
+                .map(|v| v.alpha)
+                .sum()
+        };
+        assert!(side(1.) > 2. * side(-1.), "open {} vs walled {}", side(1.), side(-1.));
+        let intact = jet_vertices(1., 6.);
+        let total = |v: &[ParticleVertex]| v.iter().map(|v| v.alpha).sum::<f32>();
+        assert!((total(&jets) - total(&intact)).abs() < 0.35 * total(&intact), "redirected, not multiplied");
     }
 
     #[test]

@@ -2880,6 +2880,9 @@ impl GameLogic {
             )? {
                 // Preserve excluded special-body deferred death fallback. Ordinary
                 // owned deaths have already set on_die_started and are never queued twice.
+                if let Some(from) = self.objects.get(&shooter_id).map(Object::get_position) {
+                    self.note_section_damage(target_id, from, result.hp_lost);
+                }
                 if let Some(target) = self.objects.get(&target_id) {
                     self.combat_system.note_kill_for_on_die(
                         target_id,
@@ -3034,6 +3037,9 @@ impl GameLogic {
                 }
             }
             if let Some(result) = result {
+                if let DamageEvent::Area { position, .. } = event {
+                    self.note_section_damage(victim_id, *position, result.hp_lost);
+                }
                 applied.record(&result);
                 self.combat_system.queue_under_attack_if_dealt(
                     victim_id,

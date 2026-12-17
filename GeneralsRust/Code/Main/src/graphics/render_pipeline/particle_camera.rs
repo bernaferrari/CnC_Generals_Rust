@@ -228,6 +228,7 @@ mod tests {
                     seed: 3,
                     height: 30.,
                     depth: 8.,
+                    opening: glam::Vec2::ZERO,
                 }],
             );
             // The empty downwash frame has no soft-depth particles; a grown

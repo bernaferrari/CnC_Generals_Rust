@@ -12,7 +12,46 @@ const BLAST_SHELTER: f32 = 0.35;
 /// Blasts wider than this wrap around single buildings.
 const BLAST_WRAPS_RADIUS: f32 = 200.;
 
+/// Ground directions (x, z) of a structure's four sides, in `section_damage` order.
+const SIDES: [[f32; 2]; 4] = [[1., 0.], [-1., 0.], [0., 1.], [0., -1.]];
+
+/// The side of a structure centred at `center` that a hit from `from` lands on.
+pub(crate) fn section_of(center: Vec3, from: Vec3) -> usize {
+    let (dx, dz) = (from.x - center.x, from.z - center.z);
+    if dx.abs() >= dz.abs() {
+        if dx >= 0. { 0 } else { 1 }
+    } else if dz >= 0. {
+        2
+    } else {
+        3
+    }
+}
+
+/// The side that took at least 40% of a structure's damage, as a ground
+/// direction: a building gives way where its supports were broken.
+pub(crate) fn weakened_side(sections: &[f32; 4]) -> Option<[f32; 2]> {
+    let total: f32 = sections.iter().sum();
+    let (i, worst) = sections
+        .iter()
+        .enumerate()
+        .fold((0, 0.), |best, (i, &d)| if d > best.1 { (i, d) } else { best });
+    (total > 0. && worst >= 0.4 * total).then_some(SIDES[i])
+}
+
 impl GameLogic {
+    /// Enhanced: remember which side of a structure lost `lost` health to a
+    /// hit arriving from `from`.
+    pub(crate) fn note_section_damage(&mut self, victim: ObjectId, from: Vec3, lost: f32) {
+        if !self.motion_rules.enhanced() || !(lost > 0.) || !from.is_finite() {
+            return;
+        }
+        let Some(o) = self.objects.get_mut(&victim) else { return };
+        if o.is_kind_of(KindOf::Structure) {
+            let side = section_of(o.get_position(), from);
+            o.section_damage[side] += lost;
+        }
+    }
+
     /// Fraction of a blast at `blast` that reaches `victim`: 1 in the open,
     /// less behind an intact solid building. The struck building itself, the
     /// shooter and anything the blast started inside never shelter.

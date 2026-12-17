@@ -3241,6 +3241,7 @@ fn collapse_dust_vents_above_the_settling_skirt_on_native_gpu() {
         seed: 7,
         height,
         depth: depth_sink,
+        opening: glam::Vec2::ZERO,
     };
     let mut render_in_view = |height: f32, depth_sink: f32, clear: Color, view: [[f32; 4]; 4]| {
         let uniforms = ParticleUniforms {

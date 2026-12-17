@@ -27,6 +27,8 @@ struct Cloud {
     /// bands vent and crush by depth, never by cloud age, and a mid-collapse
     /// save/load resumes the same progression.
     depth: f32,
+    /// Ground direction of the broken side (zero when it falls straight).
+    opening: Vec2,
 }
 
 #[derive(Default)]
@@ -59,11 +61,9 @@ impl CollapseDustTracker {
                 continue;
             }
             let p = obj.get_position();
-            let height = obj
-                .structure_collapse_data
-                .as_ref()
-                .map(|d| d.building_height)
-                .unwrap_or(0.);
+            let collapse = obj.structure_collapse_data.as_ref();
+            let height = collapse.map(|d| d.building_height).unwrap_or(0.);
+            let opening = collapse.and_then(|d| d.fall_dir).map_or(Vec2::ZERO, Vec2::from);
             self.clouds.push(Cloud {
                 id: o.id,
                 center: Vec2::new(p.x, p.z),
@@ -72,6 +72,7 @@ impl CollapseDustTracker {
                 start: now,
                 height,
                 depth: sink,
+                opening,
             });
         }
     }
@@ -89,6 +90,7 @@ impl CollapseDustTracker {
                 seed: c.id.0,
                 height: c.height,
                 depth: c.depth,
+                opening: c.opening,
             })
             .collect()
     }

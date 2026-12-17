@@ -1466,11 +1466,14 @@ impl GameLogic {
     /// Enhanced: a collapsing structure stops blocking routes and leaves
     /// rubble cells as it comes down. Removal later repeats the same
     /// idempotent clear and stamp.
-    /// Enhanced: a building falls away from whatever last hurt it. No
-    /// attacker on record (or one standing on the centre) keeps the
-    /// original straight-down collapse.
+    /// Enhanced: a building falls toward the side that took most of its
+    /// damage, else away from whatever last hurt it. With neither, it keeps
+    /// the original straight-down collapse.
     pub(in crate::game_logic) fn collapse_fall_direction(&self, id: ObjectId) -> Option<[f32; 2]> {
         let obj = self.objects.get(&id)?;
+        if let Some(side) = crate::game_logic::physical_consequences::weakened_side(&obj.section_damage) {
+            return Some(side);
+        }
         let from = self.objects.get(&obj.last_damage_source?)?.get_position();
         let at = obj.get_position();
         let away = glam::Vec2::new(at.x - from.x, at.z - from.z);

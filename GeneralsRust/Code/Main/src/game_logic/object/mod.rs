@@ -1876,6 +1876,10 @@ pub struct Object {
     /// projectile radius hits this is the projectile controller mask and must
     /// stay independent of a later launcher rewrite of last_damage_source.
     pub last_damage_source_player_mask: u32,
+    /// Enhanced localized damage: health lost on each side of a structure
+    /// (+X, -X, +Z, -Z from its centre). The weakest side gives way first.
+    #[serde(default)]
+    pub section_damage: [f32; 4],
     /// Team admitted at lethal onDie for Slow/Jet/Heli final destroyObject credit.
     /// C++ destroyObject itself carries no killer; Main's DestructionEvent does.
     #[serde(default)]
