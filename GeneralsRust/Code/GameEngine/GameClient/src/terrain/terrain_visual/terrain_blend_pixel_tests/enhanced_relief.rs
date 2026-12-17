@@ -60,3 +60,103 @@ fn a_crater_relights_its_flanks_in_enhanced_and_classic_is_unchanged() {
     // Well outside the rim the ground is untouched.
     assert!((mean(&dented, 2, 2, 12, 12) - mean(&flat, 2, 2, 12, 12)).abs() < 0.5);
 }
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn enhanced_transitions_favour_the_brighter_art_and_classic_stays_linear() {
+    use crate::terrain::textures::BlendTileInfo;
+    let (device, queue) = terrain_pixel_device();
+    let classes: Vec<_> = [("LiveBlue", [0, 0, 255]), ("LiveGreen", [0, 255, 0]), ("LiveRed", [255, 0, 0])]
+        .into_iter().enumerate().map(|(i, (name, color))| (TerrainSourceTileClass {
+            first_tile: i as i32, num_tiles: 1, width: 1, name: name.to_string(),
+        }, color)).collect();
+    let map = || {
+        let mut map = HeightMap::new(35, 4, 0.0, 1.0);
+        let mut blend = BlendTileInfo::new();
+        blend.blend_ndx = 8;
+        blend.horiz = 1;
+        map.blended_tiles = vec![BlendTileInfo::new(), blend];
+        for x in [31, 32] {
+            map.blend_tile_ndxes[35 + x] = 1;
+        }
+        map.tile_ndxes[35 + 33] = 4;
+        map
+    };
+    let render = |enhanced: bool| {
+        let mut visual = live_terrain_visual(&device, &queue, &classes, map(), 1.0);
+        visual.set_surface_detail(enhanced, false);
+        render_live_terrain_visual(&device, &queue, &mut visual)
+    };
+    let pixel = |p: &[u8], x: usize| -> [u8; 4] { p[4 * 256 + x * 4..4 * 256 + x * 4 + 4].try_into().unwrap() };
+    let classic = render(false);
+    assert_eq!(render(false), classic);
+    let enhanced = render(true);
+    // BGRA: index 2 is red, index 0 is blue.
+    let red_share = |p: [u8; 4]| f32::from(p[2]) / (f32::from(p[2]) + f32::from(p[0])).max(1.);
+    for x in [12, 20] {
+        let (c, e) = (pixel(&classic, x), pixel(&enhanced, x));
+        assert!(red_share(e) > red_share(c) + 0.05, "brighter red rises through: {c:?} -> {e:?}");
+    }
+    // Both sides of the chunk seam sit at the same point of the authored ramp.
+    let (l, r) = (red_share(pixel(&enhanced, 12)), red_share(pixel(&enhanced, 20)));
+    assert!((l - r).abs() < 0.08, "chunk seam: {l} vs {r}");
+}
+
+/// CPU mirror of `height_blend` in terrain.wgsl.
+fn height_blend(lum: [f32; 4], w: [f32; 4], slope: f32, footprint: f32) -> [f32; 4] {
+    let total: f32 = w.iter().sum();
+    let h: Vec<f32> = (0..4).map(|i| if w[i] > 0. { w[i] + 0.55 * lum[i] } else { -1.0e3 }).collect();
+    let top = h.iter().copied().fold(f32::MIN, f32::max);
+    let band = 0.2 + (0.1 - 0.2) * slope;
+    let mut hw: Vec<f32> = h.iter().map(|v| (v - (top - band)).max(0.)).collect();
+    let sum: f32 = hw.iter().sum();
+    hw.iter_mut().for_each(|v| *v *= total / sum.max(1.0e-5));
+    let t = ((footprint - 0.6) / 1.8).clamp(0., 1.);
+    let sharp = 0.85 * (1. - t * t * (3. - 2. * t));
+    std::array::from_fn(|i| w[i] + (hw[i] - w[i]) * sharp)
+}
+
+#[test]
+fn height_blend_keeps_coverage_and_absent_layers() {
+    for (w, lum) in [
+        ([0.5, 0.5, 0., 0.], [0.1, 0.3, 0.9, 0.9]),
+        ([0.2, 0.3, 0.1, 0.], [0.6, 0.2, 0.4, 0.]),
+        ([0.9, 0.05, 0.05, 0.], [0.0, 1.0, 1.0, 0.]),
+    ] {
+        let b = height_blend(lum, w, 0.3, 0.2);
+        assert!((b.iter().sum::<f32>() - w.iter().sum::<f32>()).abs() < 1e-5, "{b:?}");
+        for i in 0..4 {
+            if w[i] == 0. {
+                assert_eq!(b[i], 0., "an absent material never appears");
+            }
+        }
+    }
+    // A lone material and fully unresolved features keep the retail weights.
+    assert_eq!(height_blend([0.4, 0.9, 0., 0.], [1., 0., 0., 0.], 0., 0.2), [1., 0., 0., 0.]);
+    assert_eq!(height_blend([0.1, 0.9, 0., 0.], [0.5, 0.5, 0., 0.], 0., 5.), [0.5, 0.5, 0., 0.]);
+}
+
+#[test]
+fn height_blend_sharpens_toward_brighter_art_and_more_on_slopes() {
+    let flat = height_blend([0.1, 0.3, 0., 0.], [0.5, 0.5, 0., 0.], 0., 0.2);
+    let steep = height_blend([0.1, 0.3, 0., 0.], [0.5, 0.5, 0., 0.], 1., 0.2);
+    assert!(flat[1] > 0.6, "{flat:?}");
+    assert!(steep[1] > flat[1], "{steep:?} vs {flat:?}");
+    // Where one material clearly dominates the ramp, it still wins.
+    let edge = height_blend([0.9, 0.1, 0., 0.], [0.1, 0.9, 0., 0.], 0., 0.2);
+    assert!(edge[1] > 0.85, "{edge:?}");
+}
+
+/// The blend and the macro tone run only inside the Enhanced surface branch.
+#[test]
+fn classic_terrain_never_runs_the_enhanced_blend_or_macro_tone() {
+    let terrain = include_str!("../../../shaders/terrain.wgsl");
+    for needle in ["= height_blend(", "let swell = "] {
+        let i = terrain.find(needle).unwrap_or_else(|| panic!("{needle}"));
+        let head = &terrain[..i];
+        let guard = head.rfind("if ((mode & 4) != 0) {").expect("Enhanced guard");
+        let opened = head[guard..].matches('{').count();
+        let closed = head[guard..].matches('}').count();
+        assert!(opened > closed, "{needle} outside the Enhanced guard");
+    }
+}

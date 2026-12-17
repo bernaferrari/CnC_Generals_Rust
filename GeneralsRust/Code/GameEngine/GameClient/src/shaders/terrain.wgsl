@@ -191,12 +191,15 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     let proj_dx = dpdx(projection);
     let proj_dy = dpdy(projection);
     var final_color = vec4<f32>(0.0);
+    // Each material's own sample, kept for the Enhanced height blend.
+    var layers = array<vec4f, 4>(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
     if (blend.x > 0.0) {
         let is_blend = in.blend_texture_slot == 0u;
         let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
         let dx = select(ddx, blend_ddx, is_blend);
         let dy = select(ddy, blend_ddy, is_blend);
-        final_color = ground_sample(in.blend_indices.x, uv, dx, dy, projection, proj_dx, proj_dy, axes, variation) * blend.x;
+        layers[0] = ground_sample(in.blend_indices.x, uv, dx, dy, projection, proj_dx, proj_dy, axes, variation);
+        final_color = layers[0] * blend.x;
     }
     if any(blend.yzw > vec3<f32>(0.0)) {
         for (var i = 1u; i < 4u; i = i + 1u) {
@@ -206,8 +209,15 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
                 let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
                 let dx = select(ddx, blend_ddx, is_blend);
                 let dy = select(ddy, blend_ddy, is_blend);
-                final_color = final_color + ground_sample(in.blend_indices[i], uv, dx, dy, projection, proj_dx, proj_dy, axes, variation) * w;
+                layers[i] = ground_sample(in.blend_indices[i], uv, dx, dy, projection, proj_dx, proj_dy, axes, variation);
+                final_color = final_color + layers[i] * w;
             }
+        }
+        // Enhanced transitions follow the art: brighter grains (stones,
+        // tufts, sand crests) read as higher and break through first.
+        if ((mode & 4) != 0) {
+            let slope = smoothstep(0.12, 0.58, 1.0 - abs(in.normal.y));
+            final_color = height_blend(layers, blend, slope, footprint);
         }
     }
 
@@ -291,6 +301,11 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             let weathered = dry * mix(vec3f(1.0), vec3f(0.56, 0.65, 0.69), wet);
             stone = mix(stone, weathered, mineral * (0.42 + 0.45 * face) * in.coastal_exposure.x);
         }
+        // Broad, slow swells of tone and warmth break the tile repetition
+        // the RTS camera sees, without touching the authored texels.
+        let swell = surface_noise(ground * 0.0041 + 7.3) + 0.5 * surface_noise(ground * 0.0113 - 3.1);
+        let warmth = surface_noise(ground * 0.0067 + vec2f(19.2, -4.4)) * (1.0 - snow);
+        stone *= (1.0 + 0.085 * swell) * (vec3f(1.0) + vec3f(0.03, 0.004, -0.034) * warmth);
         var glow = vec3f(0.);
         if (ground_memory_params.size.x > 0.0) {
             let memory = ground_memory_at(ground);
@@ -371,6 +386,25 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         lit_color = vec4f(mix(lit_color.rgb, sky, haze), lit_color.a);
     }
     return apply_placement(lit_color, in.world_position.xz);
+}
+
+// Height-aware blend of up to four materials. Luminance stands in for
+// height so the transition follows texture features instead of the linear
+// ramp; slopes sharpen it, and it relaxes to the linear blend where the
+// features are no longer resolved. The total weight (coverage) is kept.
+fn height_blend(layers: array<vec4f, 4>, w: vec4f, slope: f32, footprint: f32) -> vec4f {
+    let luma = vec3f(0.299, 0.587, 0.114);
+    let lum = vec4f(dot(layers[0].rgb, luma), dot(layers[1].rgb, luma),
+                    dot(layers[2].rgb, luma), dot(layers[3].rgb, luma));
+    let total = w.x + w.y + w.z + w.w;
+    let h = select(vec4f(-1.0e3), w + 0.55 * lum, w > vec4f(0.0));
+    let top = max(max(h.x, h.y), max(h.z, h.w));
+    let band = mix(0.2, 0.1, slope);
+    var hw = max(h - vec4f(top - band), vec4f(0.0));
+    hw = hw * (total / max(hw.x + hw.y + hw.z + hw.w, 1.0e-5));
+    let sharp = 0.85 * (1.0 - smoothstep(0.6, 2.4, footprint));
+    let bw = mix(w, hw, sharp);
+    return layers[0] * bw.x + layers[1] * bw.y + layers[2] * bw.z + layers[3] * bw.w;
 }
 
 fn hash2(p: vec2<f32>) -> f32 {
