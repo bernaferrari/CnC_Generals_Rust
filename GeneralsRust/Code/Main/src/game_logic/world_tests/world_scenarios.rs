@@ -441,6 +441,10 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     const EXTENT: f32 = 640.;
 
     let mut w = world();
+    // WORLD_SCENARIO_RULES=classic measures the same scene under Classic.
+    if std::env::var("WORLD_SCENARIO_RULES").is_ok_and(|r| r.eq_ignore_ascii_case("classic")) {
+        w.motion_rules = MotionRules::Classic;
+    }
     let mut map = game_engine::map_data::MapData::new();
     map.width = 64;
     map.height = 64;
@@ -527,7 +531,8 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     let per_cell = std::mem::size_of::<EnvCell>() + std::mem::size_of::<Material>() + std::mem::size_of::<bool>();
     let ms = |d: Duration| d.as_secs_f64() * 1000. / ticks as f64;
     println!(
-        "world_scenarios perf: {units} units ({moved} moved), {} pines ({burning} aflame at end), 1 collapse, {ticks} ticks, {} objects at end",
+        "world_scenarios perf ({:?}): {units} units ({moved} moved), {} pines ({burning} aflame at end), 1 collapse, {ticks} ticks, {} objects at end",
+        w.motion_rules,
         fires.len(),
         w.objects.registered().count(),
     );

@@ -64,4 +64,34 @@ Disconnected rooms sharing one layer still need footprint clipping at barriers a
 
 Foot, hull, fire heat and rotor or wing deposits follow logic ticks in Enhanced. Light warmth is skipped there because blasts already arrive as scorch events. Sinking structures and cooling wreckage deposit on ticks too; visible wake geometry has its own display budget. Measure the cost of the roster traversal in a crowded match.
 
+## Scenario suite and measured cost
+
+[world_scenarios.rs](../Code/Main/src/game_logic/world_tests/world_scenarios.rs) runs four short Enhanced interactions. Each one saves the whole world partway through, using `SnapshotBuilder`, `generals_save::codec::encode` and a decode. The save is restored into a fresh world, and both worlds then advance in lock step. After every tick the test compares a fingerprint of every body: position, velocity, health, topple, collapse and fire state, the frame and the logic random stream.
+
+- A hall is struck from the west and saved while it sinks. The test checks that it slumps east, that its footprint was already released as rubble, and that both copies finish the collapse.
+- A crusher topples a tree and the save happens partway through the fall. Both trunks must end lying flat and still alive.
+- A stand of pines is saved while burning, then runs another 8 seconds. The source tree must keep losing health, and embers must reach a neighbour in both worlds.
+- A helicopter wreck is saved in mid-air. After the reload, both worlds must crush the tank and the soldier beneath it and leave the far tank untouched.
+
+The fire fingerprint ignores `burning_sound_active`. `FlammableUpdate::xfer` does not save the loop's audio handle, so that flag is a playback receipt and is not saved.
+
+An ignored test, `world_scenarios_collapse_rubble_cells_survive_reload`, records a known bug. The rubble that `release_collapsing_footprint` stamps exists only in the transient pathfinder grid, and the load path does not stamp it again. After a reload, the footprint of a collapse in progress is Clear instead of Rubble.
+
+`world_scenarios_crowded_enhanced_tick_cost` is an ignored measurement. Its scene is a flat 640-unit map with N movers crossing it, six burning stands of four pines and one collapsing hall. A `WorldEnvironment` observes every completed tick, the way the native host does. Run it from GeneralsRust:
+
+```
+WORLD_SCENARIO_UNITS=400 cargo test -p generals_main --features gpui-menu,network --lib \
+  -- world_scenarios_crowded_enhanced_tick_cost --ignored --nocapture
+```
+
+Set `WORLD_SCENARIO_RULES=classic` to run the same scene under Classic, and `WORLD_SCENARIO_TICKS` to change the length (default 300). These numbers come from an Apple M2 Max (12 cores, 32 GB) using the workspace dev profile (opt-level 2, not release or LTO) and a single test thread. Other builds ran in parallel, so treat them as relative.
+
+| Scene | Logic tick mean (worst) | `observe_travel_tick` | Frame build | `observe` per frame |
+| --- | --- | --- | --- | --- |
+| 200 units, Classic | 9.0 ms (93 ms) | 0.0002 ms (inactive) | — | — |
+| 200 units, Enhanced | 43–45 ms (133–166 ms) | 0.32–0.36 ms | 2.6 ms | 0.05 ms |
+| 400 units, Enhanced | 120–122 ms (232 ms) | 0.44–0.47 ms | 4.6–5.0 ms | 0.09–0.10 ms |
+
+After the first 2 seconds the logic tick stays about the same, so route planning is not the main cost. The Enhanced simulation tick is about 5 times the Classic one for the same crowd, and it misses the 33 ms budget at 200 units. The presentation field costs under 0.5 ms per tick. At 16-unit cells this map's field is 40×40 cells, about 28 KiB (18 B per cell, counting material and schedule flag), plus sparse maps for any upper floors. The grid grows with the map's area. A 4K draw cannot be reached headlessly and is not measured.
+
 Run the [world interaction gate](../scripts/check_world_interactions.py) from GeneralsRust. Its filters require at least one passing test per named group. See [world integration](world-integration.md) for asset requirements, comparison scenarios and performance capture. Beads cnc-y3f4 holds current evidence.
