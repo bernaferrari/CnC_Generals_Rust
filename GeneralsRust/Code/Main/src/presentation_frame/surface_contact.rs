@@ -108,6 +108,9 @@ pub(crate) enum TickSource {
     Heat { contact: Option<SurfaceContact>, at: glam::Vec2, radius: f32, burning: bool, warmth: f32 },
     /// Rotor or wing air, or a sinking structure, against the surface below.
     Air { coupling: Coupling, motion: Motion, contact: SurfaceContact },
+    /// Enhanced: a skidding wreck ploughed the ground from `from` to `to`
+    /// (x, z) on the completed tick.
+    Furrow { contact: SurfaceContact, from: glam::Vec2, to: glam::Vec2, radius: f32 },
 }
 
 /// Logic frames a collapsed building's wreckage stays warm (30 seconds).
@@ -190,10 +193,21 @@ impl TravelHistory {
                     && !obj.status.airborne_target
                     && !obj.status.disabled_held;
                 let kind = traveling.then(|| travel_kind(|k| obj.is_kind_of(k))).flatten();
-                if !(heat || air.is_some() || structure || kind.is_some()) || !seen(obj) {
+                let furrow = crate::game_logic::crash_skid::furrow_segment(obj);
+                if !(heat || air.is_some() || structure || kind.is_some() || furrow.is_some()) || !seen(obj) {
                     continue;
                 }
                 let position = obj.get_position();
+                if let Some((from, to)) = furrow
+                    && let Some(contact) = SurfaceContact::at(world, position, 0.)
+                {
+                    self.sources.push((obj.id.0, TickSource::Furrow {
+                        contact,
+                        from,
+                        to,
+                        radius: (obj.selection_radius * 0.6).clamp(3., 14.),
+                    }));
+                }
                 if structure {
                     self.shelters.insert(obj.id);
                     // A collapsing structure churns its footprint while it sinks.

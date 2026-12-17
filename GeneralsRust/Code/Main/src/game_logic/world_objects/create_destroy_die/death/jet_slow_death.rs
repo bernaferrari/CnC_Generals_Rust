@@ -119,6 +119,13 @@ impl GameLogic {
         if !self.spawn_identity_matches(id, birth.0, birth.1) {
             return Ok(base_done);
         }
+        if self.objects[&id].jet_slow_death.as_ref().is_some_and(|s| s.hit_ground) {
+            // Enhanced: the wreck ploughs on until friction stops it.
+            self.tick_crash_skid(id, effects)?;
+            if !self.spawn_identity_matches(id, birth.0, birth.1) {
+                return Ok(base_done);
+            }
+        }
         let object = self.objects.get_mut(&id).unwrap();
         let state = object.jet_slow_death.as_mut().unwrap();
         object.shock.roll_rate = state.roll_rate;
@@ -197,6 +204,7 @@ impl GameLogic {
             state.hit_ground = true;
             state.hit_ground_frame = self.frame;
             object.shock.pitch_rate = definition.pitch_rate;
+            self.begin_crash_skid(id, &[]);
         }
         // C++ evaluates this even on the first ground contact frame.
         if secondary_due

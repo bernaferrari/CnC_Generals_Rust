@@ -73,7 +73,7 @@ def main():
         "native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation",
         "save_after_bridge_actor_retirement_drops_the_orphaned_span_on_load",
         "particle_camera::tests::", "receiving_session_hag_fx_and_encoded_restore_feed_the_same_draw_observation",
-        "street_tests::", "ground_rebound_tests::", "owned_shock_damage_tests::", "footing_tests::", "stride_fallback::tests::", "collapse_dust::tests::", "physical_consequences::tests::", "world_scenarios::", "ground_contacts_", "render_interpolation::tests::", "receiving_terrain_motion",
+        "street_tests::", "ground_rebound_tests::", "owned_shock_damage_tests::", "footing_tests::", "stride_fallback::tests::", "collapse_dust::tests::", "physical_consequences::tests::", "crash_skid::tests::", "flight_attitude_host::tests::", "world_scenarios::", "ground_contacts_", "render_interpolation::tests::", "receiving_terrain_motion",
     ])
     if args.retail_shell:
         run("generals_main", "gpui-menu,network", [
@@ -106,6 +106,7 @@ def main():
             "streak_system_emits_polyline_segments_in_creation_order",
             "terrain_fog_uniform_tests::", "terrain_blend_pixel_tests::", "road_surface::",
         ], include_ignored=True)
+    run("game-client-rust", "internal", ["physics_visual::flight_attitude::tests::"])
 
 
 if __name__ == "__main__":

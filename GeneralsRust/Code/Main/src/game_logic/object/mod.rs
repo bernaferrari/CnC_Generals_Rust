@@ -1880,6 +1880,9 @@ pub struct Object {
     /// (+X, -X, +Z, -Z from its centre). The weakest side gives way first.
     #[serde(default)]
     pub section_damage: [f32; 4],
+    /// Enhanced crash skid of a wreck that touched down at speed.
+    #[serde(default)]
+    pub crash_skid: Option<crate::game_logic::crash_skid::CrashSkid>,
     /// Team admitted at lethal onDie for Slow/Jet/Heli final destroyObject credit.
     /// C++ destroyObject itself carries no killer; Main's DestructionEvent does.
     #[serde(default)]

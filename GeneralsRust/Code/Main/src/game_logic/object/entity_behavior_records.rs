@@ -61,6 +61,9 @@ pub(crate) struct ObjectBehaviorRecords {
     pub(crate) smart_bomb_target_homing: Option<crate::game_logic::host_smart_bomb_target_homing::HostSmartBombTargetHomingData>,
     pub(crate) helicopter_slow_death: Option<crate::game_logic::host_helicopter_slow_death::HostHelicopterSlowDeathData>,
     pub(crate) jet_slow_death: Option<crate::game_logic::host_jet_slow_death::HostJetSlowDeathData>,
+    /// Enhanced crash skid; absent in Classic and in older saves.
+    #[serde(default)]
+    pub(crate) crash_skid: Option<crate::game_logic::crash_skid::CrashSkid>,
     pub(crate) mine_data: Option<crate::game_logic::host_mines::HostMineData>,
     pub(crate) firing_tracker: Option<FiringTrackerPersist>,
     pub(crate) assault_transport: Option<crate::game_logic::host_troop_crawler::HostAssaultTransportState>,
@@ -96,6 +99,7 @@ impl ObjectBehaviorRecords {
             topple_data: object.topple_data.clone(),
             structure_topple_data: object.structure_topple_data.clone(),
             structure_collapse_data: object.structure_collapse_data.clone(),
+            crash_skid: object.crash_skid.clone(),
             keep_object_die: object.keep_object_die.clone(),
             wave_guide_data: object.wave_guide_data.clone(),
             bone_fx_damage: object
@@ -249,6 +253,9 @@ impl ObjectBehaviorRecords {
         }
         if let Some(saved) = self.structure_collapse_data {
             object.structure_collapse_data = Some(saved);
+        }
+        if let Some(saved) = self.crash_skid {
+            object.crash_skid = Some(saved);
         }
         if let Some(saved) = self.keep_object_die {
             object.keep_object_die = Some(saved);

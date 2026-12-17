@@ -112,19 +112,36 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         effects: &mut ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
+    ) -> generals_sim::GameLogicResult<Vec<ObjectId>> {
         if !self.motion_rules.enhanced() {
-            return Ok(());
+            return Ok(Vec::new());
         }
-        let Some(wreck) = self.objects.get(&id) else { return Ok(()) };
-        let surface = self.ground_surface.as_ref();
-        let mut striker = wreck.physical_profile(surface, self.frame);
+        let Some(wreck) = self.objects.get(&id) else { return Ok(Vec::new()) };
         let at = wreck.get_position();
-        let reach = striker.radius;
         // The wreck falls at least as fast as a drop from where it began
         // tipping; never slower than a hard landing.
         let closing = (-wreck.movement.velocity.y).max(CRASH_MIN_SPEED)
             + wreck.movement.velocity.with_y(0.).length() * 0.25;
+        let hits = self.crash_strikes(id, at, closing, |_| true);
+        let struck = hits.iter().map(|&(victim, _)| victim).collect();
+        self.apply_crash_hits(id, hits, effects)?;
+        Ok(struck)
+    }
+
+    /// Bodies under a wreck's footprint at `at`, with the crush damage each
+    /// takes from a contact at `closing` units per second. `admit` filters
+    /// victims (a skid strikes each body once).
+    pub(crate) fn crash_strikes(
+        &self,
+        id: ObjectId,
+        at: Vec3,
+        closing: f32,
+        admit: impl Fn(ObjectId) -> bool,
+    ) -> Vec<(ObjectId, f32)> {
+        let Some(wreck) = self.objects.get(&id) else { return Vec::new() };
+        let surface = self.ground_surface.as_ref();
+        let mut striker = wreck.physical_profile(surface, self.frame);
+        let reach = striker.radius;
         striker.integrity = 1.;
         let mut ids = Vec::new();
         self.partition_manager.visit_radius_coi_order(at.x, at.z, reach + 12., |raw| ids.push(ObjectId(raw)));
@@ -132,7 +149,7 @@ impl GameLogic {
         ids.dedup();
         let mut hits = Vec::new();
         for other in ids {
-            if other == id {
+            if other == id || !admit(other) {
                 continue;
             }
             let Some(o) = self.objects.get(&other) else { continue };
@@ -162,6 +179,16 @@ impl GameLogic {
                 hits.push((other, damage));
             }
         }
+        hits
+    }
+
+    /// Apply crush damage attributed to the wreck `id`.
+    pub(crate) fn apply_crash_hits(
+        &mut self,
+        id: ObjectId,
+        hits: Vec<(ObjectId, f32)>,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
         for (victim, damage) in hits {
             self.apply_crushing_impact(Some(id), victim, damage, effects)?;
         }

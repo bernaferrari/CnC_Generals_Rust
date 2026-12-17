@@ -156,6 +156,16 @@ impl WorldEnvironment {
                     self.field.deposit(target, at, radius * spread, SurfaceEffect::Heat(heat * dt), reaches);
                     self.field.deposit(target, at, radius * spread.min(1.2), SurfaceEffect::Char(char), reaches);
                 }
+                TickSource::Furrow { contact, from, to, radius } => {
+                    // Churned, scorched earth at half-cell pitch along the slide.
+                    let target = Receiver::from_layer(contact.layer);
+                    let steps = ((from.distance(to) / (generals_sim::environment::CELL * 0.5)).ceil() as u32).clamp(1, 16);
+                    for i in 1..=steps {
+                        let at = from.lerp(to, i as f32 / steps as f32);
+                        self.field.deposit(target, at, radius, SurfaceEffect::Disturb(0.9), |_| true);
+                        self.field.deposit(target, at, radius * 0.7, SurfaceEffect::Char(0.7), |_| true);
+                    }
+                }
                 TickSource::Air { coupling, motion, contact } => {
                     if let Some(interaction) = contact.apply(motion, coupling).and_then(|m| m.resolve(coupling)) {
                         let wet = contact.water.is_some();
@@ -620,6 +630,49 @@ End
         for fps in [20, 60, 144] {
             assert_eq!(run(fps), reference, "{fps} fps diverged from 30 fps");
         }
+    }
+
+    /// Enhanced: a skidding wreck ploughs a churned, scorched furrow along
+    /// its slide, deposited once per completed logic tick.
+    #[test]
+    fn a_skidding_wreck_ploughs_a_furrow_along_its_slide() {
+        use super::super::*;
+        use crate::game_logic::crash_skid::CrashSkid;
+        use crate::game_logic::{LocomotorAppearance, Object, ThingTemplate};
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        let mut map = game_engine::map_data::MapData::new();
+        map.width = 32;
+        map.height = 32;
+        map.heightmap = vec![0; 1024];
+        map.boundaries = vec![glam::IVec2::new(32, 32)];
+        world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+        world.initialize_receiving_partition_grid().unwrap();
+        let mut template = ThingTemplate::new("Wreck");
+        template.add_kind_of(KindOf::Aircraft).set_health(100.);
+        let mut o = Object::new(template, ObjectId(9), Team::USA);
+        o.set_position(glam::Vec3::new(20., 0., 64.));
+        o.loco_appearance = LocomotorAppearance::Hover;
+        o.crash_skid = Some(CrashSkid { velocity: [3., 0.], impact_speed: 3., spin: 1., ..Default::default() });
+        world.add_object(o);
+        let mut env = WorldEnvironment::default();
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        frame.world_env.world_min = [0.; 3];
+        frame.world_env.world_max = [128.; 3];
+        env.observe(&frame, &world, |_| Material::Turf);
+        for tick in 1..=20u32 {
+            world.frame = tick;
+            let to = glam::Vec3::new(20. + 3. * tick as f32, 0., 64.);
+            let (wreck, partition) = world.host_object_and_partition_mut(ObjectId(9)).unwrap();
+            wreck.set_position_with_partition_owner(to, tick, &mut Default::default(), partition);
+            env.observe_travel_tick(&world, 0);
+        }
+        for x in [30., 50., 70.] {
+            let s = env.ground().sample(Vec2::new(x, 64.));
+            assert!(s.disturbance > 0.3 && s.scorch > 0.1, "furrow at {x}: {s:?}");
+        }
+        let beside = env.ground().sample(Vec2::new(50., 100.));
+        assert_eq!((beside.disturbance, beside.scorch), (0., 0.));
     }
 
     #[test]

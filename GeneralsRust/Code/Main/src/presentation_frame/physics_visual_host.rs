@@ -33,6 +33,8 @@ pub struct HostPhysicsVisualFacts {
     pub script_time_frozen_script: bool,
     /// The object is `KindOf::Aircraft` (Enhanced attitude applies).
     pub aircraft: bool,
+    /// Enhanced crash tumble `(yaw, pitch, roll)` of a skidding wreck.
+    pub crash_tumble: Option<[f32; 3]>,
 }
 
 /// Immutable facts captured at a host presentation boundary. The ordinal is
@@ -482,6 +484,10 @@ fn collect_facts_cached(
         script_time_frozen_debug: false,
         script_time_frozen_script: script_time_frozen,
         aircraft: obj.is_kind_of(KindOf::Aircraft),
+        crash_tumble: obj.crash_skid.as_ref().map(|skid| {
+            let (yaw, pitch, roll) = skid.tumble(frame.wrapping_sub(skid.impact_frame) as f32);
+            [yaw, pitch, roll]
+        }),
     })
 }
 

@@ -135,6 +135,11 @@ impl GameLogic {
             .helicopter
             .unwrap();
         if let Some(ground_frame) = flight.hit_ground {
+            // Enhanced: the wreck ploughs on until friction stops it.
+            self.tick_crash_skid(id, effects)?;
+            if !self.spawn_identity_matches(id, birth.0, birth.1) {
+                return Ok(base_done);
+            }
             if self.frame.wrapping_sub(ground_frame) as f32
                 > definition.effects.delay_from_ground_frames
             {
@@ -282,11 +287,12 @@ impl GameLogic {
             .as_mut()
             .unwrap()
             .hit_ground = Some(self.frame);
-        // Enhanced: the wreck lands on whatever is beneath it.
-        self.apply_crash_landing_impact(id, effects)?;
+        // Enhanced: the wreck lands on whatever is beneath it, then skids.
+        let landed = self.apply_crash_landing_impact(id, effects)?;
         if !self.spawn_identity_matches(id, birth.0, birth.1) {
             return Ok(());
         }
+        self.begin_crash_skid(id, &landed);
         if !self.run_authored_death_fx_and_ocl(
             id,
             definition.effects.fx_hit_ground.as_deref(),

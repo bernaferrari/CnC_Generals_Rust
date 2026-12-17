@@ -182,6 +182,7 @@ pub mod special_power_strikes;
 pub mod terrain;
 pub(crate) mod ground_surface;
 mod physical_consequences;
+pub(crate) mod crash_skid;
 mod falling_tree;
 mod physical_profile;
 pub mod thing;

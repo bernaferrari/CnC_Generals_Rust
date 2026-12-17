@@ -48,6 +48,7 @@ fn hover_facts(motive_accel_x: f32, frozen: bool) -> HostPhysicsVisualFacts {
         script_time_frozen_debug: false,
         script_time_frozen_script: frozen,
         aircraft: false,
+        crash_tumble: None,
     }
 }
 

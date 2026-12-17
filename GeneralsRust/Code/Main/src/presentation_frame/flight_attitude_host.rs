@@ -102,11 +102,20 @@ impl FlightAttitudeOwner {
             // Authored rudder/elevator hunting, once per logic tick as the
             // original 30 Hz engine loop drew it.
             track.modulators += Vec2::new(params.rudder_correction_rate, params.elevator_correction_rate);
-            let xform = PhysicsVisualXform {
-                total_pitch: pitch + params.elevator_correction_degree * track.modulators.y.cos(),
-                total_roll: roll,
-                total_yaw: params.rudder_correction_degree * track.modulators.x.sin(),
-                total_z: 0.0,
+            let xform = match object.facts.crash_tumble {
+                // A skidding wreck slews and rocks on the ground instead.
+                Some([yaw, pitch, roll]) => PhysicsVisualXform {
+                    total_pitch: pitch,
+                    total_roll: roll,
+                    total_yaw: yaw,
+                    total_z: 0.0,
+                },
+                None => PhysicsVisualXform {
+                    total_pitch: pitch + params.elevator_correction_degree * track.modulators.y.cos(),
+                    total_roll: roll,
+                    total_yaw: params.rudder_correction_degree * track.modulators.x.sin(),
+                    total_z: 0.0,
+                },
             };
             track.previous = if continuing { track.current } else { xform };
             track.current = xform;
@@ -246,6 +255,28 @@ mod tests {
     fn classic_rotor_keeps_the_retail_spring() {
         let (_, loco) = fly(MotionRules::Classic, 5, 1);
         assert!(loco.is_some(), "Classic advances the retail Drawable spring");
+    }
+
+    #[test]
+    fn enhanced_skidding_wreck_slews_on_the_ground() {
+        use crate::game_logic::crash_skid::CrashSkid;
+        let (mut world, id) = world(MotionRules::Enhanced);
+        let generation = world.host_object(id).unwrap().visual_object_generation;
+        world.host_object_mut(id).unwrap().crash_skid =
+            Some(CrashSkid { velocity: [3., 0.], impact_speed: 4., spin: 1., ..Default::default() });
+        let mut loco = None;
+        let mut random = Default::default();
+        let mut pose = Mat4::IDENTITY;
+        for _ in 0..30 {
+            let frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+            pose = world
+                .host_physics_visuals
+                .advance_native_draw(&frame, id, generation, &mut loco, &mut random, 1.0)
+                .unwrap();
+            world.frame += 1;
+        }
+        let nose = pose.transform_vector3(Vec3::X);
+        assert!(nose.x < 0.95, "the wreck slewed: {nose}");
     }
 
     #[test]
