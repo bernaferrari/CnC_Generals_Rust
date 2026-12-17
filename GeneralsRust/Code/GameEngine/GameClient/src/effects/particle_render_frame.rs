@@ -1801,6 +1801,60 @@ mod owned_info_tests {
         }
     }
 
+    /// One airflow field, every reader: a rotor arriving over a burning hull
+    /// bends its smoke away, leans its flames less, lifts dust under the
+    /// disc, is blocked by a building, and leaves still air once it departs.
+    #[test]
+    fn a_rotor_over_a_burning_hull_bends_smoke_and_flame_then_settles() {
+        use crate::terrain::terrain_visual::TerrainVisualImpl;
+        let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
+        let flame = impact_sprite_with_artwork(
+            "FireSmall", "EXFire01.tga", ParticleShaderType::Additive, false,
+            FieldShader::Flame { motion: 1., density: 1. },
+        );
+        let mut map = TerrainVisualImpl::new();
+        map.set_surface_detail(true, false);
+        let rotor = [10., 30., 20., 30.];
+        map.admit_surface_wakes([[rotor, rotor]], 6);
+        let wind = glam::Vec2::ZERO;
+        // A wall across x = 15 shelters anything whose path to the rotor crosses it.
+        let walled = |from: glam::Vec3, to: glam::Vec3| (from.x - 15.).signum() == (to.x - 15.).signum();
+        let shift = |system: &ParticleSystem, air: &crate::terrain::terrain_visual::SurfaceAirflow,
+                     at: [f32; 3], clear: &dyn Fn(glam::Vec3, glam::Vec3) -> bool| {
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[system], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+                false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            let v = &mut frame.batches[0].vertices[0];
+            v.position = at;
+            v.size = [20.; 2];
+            v.uv_rect[2] = 0.8;
+            frame.apply_airflow(air, |a, b| clear(a, b));
+            let p = frame.batches[0].vertices[0].position;
+            glam::Vec3::from(p) - glam::Vec3::from(at)
+        };
+        let open = |_: glam::Vec3, _: glam::Vec3| true;
+        let air = map.surface_airflow(wind);
+        let fire = [22., 20., 4.];
+        let smoke_shift = shift(&smoke, &air, fire, &open);
+        let flame_shift = shift(&flame, &air, fire, &open);
+        assert!(smoke_shift.x > 0., "smoke is pushed out from under the disc: {smoke_shift:?}");
+        assert!(smoke_shift.z < 0., "and pressed down by the wash");
+        assert!(flame_shift.x > 0. && flame_shift.x < smoke_shift.x, "flames lean, smoke bends more");
+        assert!(air.dust_sources().next().is_some(), "dust rises under the rotor");
+        // The same field, read past a building: sheltered smoke holds still.
+        let sheltered = shift(&smoke, &air, fire, &walled);
+        assert!(sheltered.x.abs() < 0.25 * smoke_shift.x, "{sheltered:?}");
+        // After the aircraft leaves, the remembered wash decays to still air.
+        map.admit_surface_wakes([], 12);
+        let echo = shift(&smoke, &map.surface_airflow(wind), fire, &open);
+        assert!(echo.x > 0. && echo.x < smoke_shift.x, "residual wash fades: {echo:?}");
+        map.admit_surface_wakes([], 60);
+        let calm = map.surface_airflow(wind);
+        assert_eq!(shift(&smoke, &calm, fire, &open), glam::Vec3::ZERO, "settled");
+        assert_eq!(shift(&flame, &calm, fire, &open), glam::Vec3::ZERO);
+    }
+
     #[test]
     fn wind_checks_intervening_banks_and_carries_rising_smoke_over_them() {
         let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
