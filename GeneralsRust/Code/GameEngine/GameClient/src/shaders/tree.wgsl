@@ -88,7 +88,12 @@ fn vs_main(vertex: TreeVertex) -> VertexOutput {
                 position += vec3f(bend.x, 0.0, bend.y) * flex;
             }
         }
-        leaf_light *= mix(0.92, 1.04, crown);
+        // Optical depth increases below the outer tips. Keep the same
+        // branch coordinates while the crown rotates into ground contact.
+        let exposure = smoothstep(0.10, 0.94, vertex.fall.y);
+        let standing = mix(0.77, 1.12, exposure);
+        let grounded = mix(0.67, 1.02, smoothstep(0., 2.8, height_above_base));
+        leaf_light *= mix(standing, grounded, vertex.fall.x);
     }
     // Grounded branches stop moving with the breeze but still receive light.
     out.fall = vertex.fall;
@@ -115,6 +120,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
     var albedo = tex.rgb;
+    if ((u32(camera.position.w) & 4u) != 0u) {
+        // Thin, backlit leaf edges transmit more gold than the cool,
+        // occluded interior. Leave snow, bare branches and bark neutral.
+        let green = smoothstep(0.008, 0.105, tex.g - max(tex.r, tex.b));
+        let leaf = green * smoothstep(0.12, 0.38, in.fall.y);
+        let fringe = 1. - smoothstep(0.38, 0.92, tex.a);
+        let sun = saturate(in.fall.y * 0.72 + fringe * 0.46);
+        let tint = mix(vec3f(0.81, 0.94, 1.09), vec3f(1.17, 1.08, 0.91), sun);
+        albedo *= mix(vec3f(1.), tint, leaf);
+    }
     if (in.fall.x > 0.) {
         // Anchor the fracture and bark to the mesh, so they follow the log
         // through a bounce. Keep the atlas alpha and snowy branch tips.

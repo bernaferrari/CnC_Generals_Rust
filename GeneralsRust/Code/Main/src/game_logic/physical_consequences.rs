@@ -96,20 +96,10 @@ impl GameLogic {
         &self, area: &super::combat::AreaDamage<'_>, reach: f32,
         trees: &mut game_client::terrain::W3DTreeBuffer,
     ) {
-        use generals_sim::material::{
-            Material, Mobility, PhysicalProfile, SizeClass, Support, scenery_mass,
-        };
         let swap = |p: Vec3| Vec3::new(p.x, p.z, p.y);
         trees.apply_radial_load(swap(area.origin()), reach, |location, crown| {
             let root = swap(location);
-            let radius = (0.3 * crown).max(0.5);
-            let size = SizeClass::from_radius(radius);
-            let material = Material::Foliage;
-            let body = PhysicalProfile {
-                material, size, mobility: Mobility::Fixed, support: Support::Terrain,
-                mass: scenery_mass(material, size), radius, height: 2. * crown,
-                heat: 0., velocity: [0.; 3], moisture: 0., integrity: 1.,
-            };
+            let body = super::falling_tree::terrain_profile(crown);
             area.tree_speed(self, root, None, &body, root.distance(area.origin()), reach)
         });
     }
@@ -173,23 +163,34 @@ impl GameLogic {
             }
         }
         for (victim, damage) in hits {
-            use crate::game_logic::combat::DamageType;
-            let context = crate::game_logic::object::DamageHitContext::new(
-                self.objects.get(&id),
-                None,
-                DamageType::Crush,
-            );
-            self.apply_owned_damage_with_effects(
-                victim,
-                damage,
-                Some(id),
-                DamageType::Crush,
-                crate::game_logic::host_usa_pilot::HostDeathType::Crushed,
-                None,
-                &context,
-                effects,
-            )?;
+            self.apply_crushing_impact(Some(id), victim, damage, effects)?;
         }
+        Ok(())
+    }
+
+    pub(in crate::game_logic) fn apply_crushing_impact(
+        &mut self,
+        source: Option<ObjectId>,
+        victim: ObjectId,
+        damage: f32,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        use crate::game_logic::combat::DamageType;
+        let context = crate::game_logic::object::DamageHitContext::new(
+            source.and_then(|id| self.objects.get(&id)),
+            None,
+            DamageType::Crush,
+        );
+        self.apply_owned_damage_with_effects(
+            victim,
+            damage,
+            source,
+            DamageType::Crush,
+            crate::game_logic::host_usa_pilot::HostDeathType::Crushed,
+            None,
+            &context,
+            effects,
+        )?;
         Ok(())
     }
 }

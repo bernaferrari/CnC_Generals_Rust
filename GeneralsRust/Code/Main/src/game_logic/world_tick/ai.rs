@@ -119,6 +119,7 @@ impl GameLogic {
         let auto_heal_scan_due =
             crate::game_logic::host_usa_pilot::auto_find_healing_scan_frame(self.frame);
         let enable_repulsors = self.enable_repulsors;
+        let mut falls = Vec::new();
         // First pass: Dispatch object AI through the existing state machine.
         for &object_id in object_ids {
             // Advance local update timers. DISABLED_HACKED/EMP expire in
@@ -554,6 +555,13 @@ impl GameLogic {
                 }
                 // Advance the receiving object's topple state before height death.
                 if obj.topple_data.is_some() {
+                    if self.motion_rules.enhanced() && obj.is_kind_of(KindOf::Shrubbery) {
+                        if let Some(fall) = crate::game_logic::falling_tree::Sweep::from_object(
+                            obj, self.ground_surface.as_ref(), self.frame,
+                        ) {
+                            falls.push(fall);
+                        }
+                    }
                     // Enhanced: a toppled prop lies where it fell instead of
                     // dying on landing. The choice is saved with the topple.
                     if self.motion_rules.enhanced()
@@ -1496,6 +1504,12 @@ impl GameLogic {
             // C++ DozerAIUpdate::update invokes the retained derived machine
             // immediately after this actor's inherited AI update and command.
             self.dozer_update_primary_owned_with_effects(object_id, presentation_effects)?;
+        }
+
+        // Resolve after all trees advance so a newly struck neighbour
+        // cannot fall an extra tick just because of object iteration order.
+        if self.motion_rules.enhanced() {
+            self.resolve_tree_falls(falls, presentation_effects)?;
         }
 
         // Second pass: Handle production buildings

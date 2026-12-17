@@ -296,6 +296,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     let mut canopy = vertices.clone();
     for vertex in &mut canopy {
         vertex.tree_effects = [0., 1., -20.];
+        vertex.fall[1] = 0.5 + 0.5 * vertex.position[1];
     }
     visual.tree_meshes = vec![TerrainVisualImpl::upload_tree_mesh(
         &device, &canopy, &[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
@@ -309,6 +310,12 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
         render(&visual)
     };
     let calm = draw(&uniforms);
+    // Same white texel at two branch heights: the outer crown catches
+    // more light without changing cutout coverage or washing snow green.
+    assert!(calm[12] > calm[256 + 12] + 12);
+    assert_eq!(calm[12], calm[13]);
+    assert_eq!(calm[13], calm[14]);
+    assert_eq!(calm[15], calm[256 + 15]);
     let rotor = [12., 15., 0.5, 30.];
     uniforms.wakes[31] = rotor;
     uniforms.wakes[..31].fill([300.,15.,300.,24.]);
