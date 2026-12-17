@@ -66,9 +66,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let tex = sea_albedo(water_texture, water_sampler, in.tex_coords, in.world_position.xz, swell);
         var surface = wind_sea(in.world_position.xz, t, swell, flow);
         surface.slope += 0.6 * churn * rings;
+        // Shade the bed column the wave-bent view ray actually reaches.
+        let bent = water_refracted_depth(in.depth, in.world_position, surface.slope);
         var rgb = light_wind_sea(in.color * tex.rgb, in.color, camera.position.xyz - in.world_position,
-                             surface, in.depth, (flags & 16) != 0);
-        rgb = water_depth_colour(rgb, in.color, in.depth, (flags & 16) != 0);
+                             surface, bent, (flags & 16) != 0);
+        rgb = water_depth_colour(rgb, in.color, bent, (flags & 16) != 0);
+        rgb += in.color * vec3f(0.80, 0.97, 0.90)
+             * (0.17 * water_caustics(p, t, bent, surface.slope) * select(1.0, 0.2, (flags & 16) != 0));
         let foam = smoothstep(0.2, 0.85, churn) * (0.6 + 0.4 * rings.x);
         rgb = mix(rgb, in.color * vec3f(0.86, 0.93, 0.96), 0.4 * foam);
         rgb = surface_response(rgb, in.world_position, surface.detail, in.depth);

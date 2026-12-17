@@ -171,10 +171,15 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         + in.color * (vec3f(0.06, 0.105, 0.12) * crest * bump_h);
 
     if (enhanced) {
+        // Shade the bed column the wave-bent view ray actually reaches.
+        let bent = water_refracted_depth(in.depth, in.world_position, surface.slope);
         let lit = light_wind_sea(stage0, in.color, camera.position.xyz - in.world_position,
-                                 surface, in.depth, (flags & 16) != 0);
+                                 surface, bent, (flags & 16) != 0);
         rgb += (lit - stage0) * (1.0 - refl_blend * 0.72);
-        rgb = water_depth_colour(rgb, in.color, in.depth, (flags & 16) != 0);
+        rgb = water_depth_colour(rgb, in.color, bent, (flags & 16) != 0);
+        let caustic = water_caustics(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0),
+                                     bent, surface.slope);
+        rgb += in.color * vec3f(0.80, 0.97, 0.90) * (0.17 * caustic * select(1.0, 0.2, (flags & 16) != 0));
         let breaking = smoothstep(0.24, 0.58, length(crossing)) * crest * detail;
         rgb = mix(rgb, in.color * vec3f(0.84, 0.96, 1.0), (0.12 + 0.43 * swell.z) * breaking);
         rgb = surface_response(rgb, in.world_position, surface.detail, in.depth);

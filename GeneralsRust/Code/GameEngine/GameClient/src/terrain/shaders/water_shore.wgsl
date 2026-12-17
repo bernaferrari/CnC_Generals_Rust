@@ -43,3 +43,41 @@ fn water_shore_foam(p: vec2f, time: f32, depth: f32, swell: vec3f, stir: f32, de
     let wet = smoothstep(0.0, 0.2, depth);
     return saturate((band * 0.78 + line * 0.4 * surge) * froth) * wet;
 }
+
+// The passes draw over the already-shaded bed and cannot sample it, so
+// refract the column instead. A tilted surface bends the view ray by about
+// a quarter of the slope (water index 1.33); the bed then appears at the
+// column found that far along the local depth gradient.
+fn water_refraction_offset(slope: vec2f, depth: f32) -> vec2f {
+    return slope * 0.25 * clamp(depth, 0.0, 12.0);
+}
+
+fn water_refracted_depth(depth: f32, p: vec3f, slope: vec2f) -> f32 {
+    if (depth < 0.0) { return depth; }
+    // World-space depth gradient from screen derivatives.
+    let px = dpdx(p.xz);
+    let py = dpdy(p.xz);
+    let dx = dpdx(depth);
+    let dy = dpdy(depth);
+    let det = px.x * py.y - px.y * py.x;
+    var gradient = vec2f(0.0);
+    if (abs(det) > 1e-6) {
+        gradient = vec2f(dx * py.y - dy * px.y, px.x * dy - py.x * dx) / det;
+    }
+    gradient = clamp(gradient, vec2f(-1.5), vec2f(1.5));
+    return max(depth + dot(gradient, water_refraction_offset(slope, depth)), 0.0);
+}
+
+// Caustics: the wave lens focuses sunlight into a moving net on the bed.
+// Seen through the shallow column only, and filtered once it aliases.
+fn water_caustics(p: vec2f, time: f32, depth: f32, slope: vec2f) -> f32 {
+    if (depth < 0.0) { return 0.0; }
+    let q = p * 0.19 + slope * 2.6;
+    let a = sea_facets(q + time * vec2f(0.21, -0.13));
+    let b = sea_facets(q * 1.37 - time * vec2f(0.09, 0.24) + a * 0.6);
+    let ridge = 1.0 - abs(a.x + b.y) * 0.9;
+    let net = pow(saturate(ridge), 5.0);
+    let resolve = 1.0 - smoothstep(0.6, 1.6, length(fwidth(q)));
+    let column = smoothstep(0.15, 0.9, depth) * (1.0 - smoothstep(2.5, 9.0, depth));
+    return net * column * resolve;
+}

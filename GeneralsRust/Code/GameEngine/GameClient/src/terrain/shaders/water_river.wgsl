@@ -126,9 +126,18 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
             var surface = wind_sea(in.world_position.xz, time, swell, flow);
             surface.slope += 0.6 * churn * rings;
             let water = sea_albedo(river_texture, river_sampler, in.tex_coords, in.world_position.xz, swell);
+            // Shade the bed column the wave-bent view ray actually reaches.
+            // With the bed bound, look it up; otherwise bend the column.
+            var bent = water_refracted_depth(depth, in.world_position, surface.slope);
+            if (river.bed.x > 0. && river.shore.x > 0.) {
+                let offset = water_refraction_offset(surface.slope, depth);
+                bent = water_column(in.world_position + vec3f(offset.x, 0., offset.y)).z;
+            }
             let lit = light_wind_sea(in.color * water.rgb, in.color,
-                camera.position.xyz - in.world_position, surface, depth, (flags & 16) != 0);
-            let tinted = water_depth_colour(lit, in.color, depth, (flags & 16) != 0);
+                camera.position.xyz - in.world_position, surface, bent, (flags & 16) != 0);
+            var tinted = water_depth_colour(lit, in.color, bent, (flags & 16) != 0);
+            tinted += in.color * vec3f(0.80, 0.97, 0.90)
+                * (0.17 * water_caustics(in.world_position.xz, time, bent, surface.slope) * select(1., 0.2, (flags & 16) != 0));
             var rgb = surface_response(tinted, in.world_position, surface.detail, depth);
             var opacity = water_depth_clarity(sea_opacity(coverage, water.a, depth), depth);
             // A steep bank turns the incoming crest into short, broken wash.

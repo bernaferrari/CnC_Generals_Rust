@@ -203,3 +203,36 @@ fn shoreline_foam_hugs_the_waterline_and_widens_with_wakes() {
         assert!(source.contains("churn + 0.6 * flow.z"), "{label}: wakes stir the surf");
     }
 }
+
+/// CPU mirror of the world-space depth gradient water_refracted_depth
+/// recovers from screen derivatives.
+fn depth_gradient(px: [f32; 2], py: [f32; 2], dx: f32, dy: f32) -> [f32; 2] {
+    let det = px[0] * py[1] - px[1] * py[0];
+    if det.abs() <= 1e-6 {
+        return [0.0; 2];
+    }
+    [(dx * py[1] - dy * px[1]) / det, (px[0] * dy - py[0] * dx) / det]
+}
+
+#[test]
+fn refraction_bends_the_column_along_the_seabed_slope() {
+    let shader = include_str!("../shaders/water_shore.wgsl");
+    assert!(shader.contains("gradient = vec2f(dx * py.y - dy * px.y, px.x * dy - py.x * dx) / det;"));
+    assert!(shader.contains("return slope * 0.25 * clamp(depth, 0.0, 12.0);"));
+    // A bed shelving at 0.3 along x and -0.1 along z, seen through a
+    // rotated and sheared screen footprint, is recovered exactly.
+    let grad = [0.3f32, -0.1];
+    let px = [0.8f32, 0.35];
+    let py = [-0.2f32, 1.1];
+    let dx = grad[0] * px[0] + grad[1] * px[1];
+    let dy = grad[0] * py[0] + grad[1] * py[1];
+    let solved = depth_gradient(px, py, dx, dy);
+    assert!((solved[0] - grad[0]).abs() < 1e-5 && (solved[1] - grad[1]).abs() < 1e-5, "{solved:?}");
+    // A degenerate footprint (edge-on) leaves the column unbent.
+    assert_eq!(depth_gradient([1.0, 0.0], [2.0, 0.0], 0.4, 0.8), [0.0; 2]);
+    // The trapezoid pass reads the true bed at the bent point instead.
+    let river = include_str!("../shaders/water_river.wgsl");
+    assert!(river.contains("bent = water_column(in.world_position + vec3f(offset.x, 0., offset.y)).z;"));
+    // Coverage at the rim keeps the exact, unbent column.
+    assert!(river.contains("coverage = river.shore.y * smoothstep(0., river.shore.x, depth);"));
+}
