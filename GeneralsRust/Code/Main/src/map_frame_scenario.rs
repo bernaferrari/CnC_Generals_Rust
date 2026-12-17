@@ -565,3 +565,44 @@ fn lone_eagle_church_route() {
         panic!("stalled at {:?}", w.host_object(id).unwrap().get_position());
     });
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires Lone Eagle retail assets"]
+fn lone_eagle_snow_departure() {
+    use glam::Vec3;
+    let assets = SharedSkirmishAssets::load_retail().unwrap();
+    let mut world = assets.prepare_skirmish(12345).unwrap();
+    world.with_own_services_mut(|w| {
+        w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        for _ in 0..10 { w.update(); }
+        let id = w.host_objects().registered_values()
+            .filter(|o| o.get_template().name.eq_ignore_ascii_case("AmericaVehicleDozer"))
+            .min_by_key(|o| o.id.0).expect("USA starting dozer").id;
+        let goal = Vec3::new(668., 0., 1525.);
+        let frame = w.get_frame();
+        let (actor, partition) = w.host_object_and_partition_mut(id).unwrap();
+        let mut previous = Vec3::new(565., 12.5, 1665.);
+        actor.set_position_with_partition_owner(previous, frame, &mut Default::default(), partition);
+        actor.set_orientation_with_partition_owner(0., partition);
+        assert!(w.assign_unit_path(id, goal, &[]));
+        let mut committed = None;
+        for tick in 0..360 {
+            w.update();
+            let o = w.host_object(id).unwrap();
+            let p = o.get_position();
+            if !o.waiting_for_path && !o.movement.path.is_empty() {
+                let route = committed.get_or_insert_with(|| o.movement.path.clone());
+                assert_eq!(&o.movement.path, route, "replanned open ground at tick {tick}");
+            }
+            assert!(p.x >= previous.x - 0.05, "reversed course at {tick}: {previous:?} -> {p:?}");
+            assert!(w.pathfinding_system.grid.solid_contact(previous, p, o.crusher_level > 0).is_none());
+            previous = p;
+            if p.with_y(0.).distance(goal) < 12. {
+                assert!(committed.is_some());
+                return;
+            }
+        }
+        panic!("stalled at {previous:?}");
+    });
+}

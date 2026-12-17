@@ -266,10 +266,18 @@ mod ground_memory_gpu_tests {
         let enhanced = centre_pixel(&visual, &device, &queue, 4.);
 
         let mut field = EnvironmentField::new(Vec2::splat(-64.), 128., 128.);
-        field.set_materials(|_| Material::Soil);
-        field.blast(Vec2::ZERO, 60., 1.5);
+        field.set_materials(|_| Material::Snow);
         visual.set_surface_detail(true, false);
+        field.wet(Vec2::ZERO, 60., 0.8);
         visual.sync_ground_memory(Some(&field));
+        let slush = centre_pixel(&visual, &device, &queue, 4.);
+        // The render target is BGRA. Meltwater darkens red more than blue.
+        assert!(slush[2] < enhanced[2] && slush[0] > slush[2], "{slush:?} vs {enhanced:?}");
+
+        field.blast(Vec2::ZERO, 60., 1.5);
+        for _ in 0..GROUND_MEMORY_UPLOAD_INTERVAL {
+            visual.sync_ground_memory(Some(&field));
+        }
         let scorched = centre_pixel(&visual, &device, &queue, 4.);
         assert_eq!(centre_pixel(&visual, &device, &queue, 0.), classic, "Classic never reads ground memory");
         let luma = |p: [u8; 4]| p[0] as u32 + p[1] as u32 + p[2] as u32;

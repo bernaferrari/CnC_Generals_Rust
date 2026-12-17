@@ -89,6 +89,7 @@ impl RenderPipeline {
             hlod_aggregate_prewarm_attempts: HashSet::new(),
             render_items: Vec::new(),
             interpolation: Default::default(),
+            wheels: Default::default(),
             committed_host_ghost_draws: Vec::new(),
             frame_number: 0,
             current_pass: None,
@@ -354,6 +355,7 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")]
         self.native_draw_world.pending_native_trees.clear();
         self.native_draw_world.native_drawable_lifetimes.clear();
+        self.wheels = Default::default();
         clear_visual_world_state_components(
             &mut self.native_draw_world.drawable_visual_states,
             &mut self.render_items,

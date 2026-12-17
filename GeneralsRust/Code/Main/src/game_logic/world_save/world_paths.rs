@@ -1058,6 +1058,9 @@ impl GameLogic {
 
             match segment.filter(|path| !path.is_empty()) {
                 Some(mut segment) => {
+                    if !flying && !leftover_quick && goal_count == 1 {
+                        self.plan_departure(unit_id, &mut segment, loco);
+                    }
                     ground_search |= !leftover_quick && !flying;
                     let path_len: f32 = segment
                         .iter()

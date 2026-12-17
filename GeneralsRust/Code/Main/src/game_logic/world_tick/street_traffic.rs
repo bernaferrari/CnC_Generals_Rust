@@ -56,6 +56,32 @@ fn stopping_speed(braking: f32, distance: f32) -> f32 {
 }
 
 impl GameLogic {
+    /// A grid detour around a pinched start can point behind the vehicle.
+    /// Only remove it if both the live occupancy and the swept chassis fit.
+    pub(in crate::game_logic) fn plan_departure(
+        &self, id: ObjectId, route: &mut crate::game_logic::pathfinding::PathRoute, surfaces: u32,
+    ) {
+        use crate::game_logic::pathfinding::LineReceiver;
+        use generals_sim::pathfinding::PathfindLayerEnum;
+        if !self.motion_rules.enhanced() || route.len() < 3 { return; }
+        let objects = self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory);
+        let Some(mover) = objects.lookup(&id).filter(|o| driver(o)) else { return };
+        let grid = &self.pathfinding_system.grid;
+        let hull = Hull::of(mover);
+        let radii = glam::Vec2::new(hull.half.x, hull.half.z);
+        let crush = mover.crusher_level > 0;
+        route.straighten_departure(grid.grid_size(), |from, to| {
+            let Some(forward) = glam::Vec2::new(to.x - from.x, to.z - from.z).try_normalize() else {
+                return false;
+            };
+            grid.line_passable_for_receiver_on_layer(
+                grid.world_to_grid(from), grid.world_to_grid(to), surfaces, crush,
+                mover.ignored_obstacle_id.map(|i| i.0), Some(LineReceiver { mover, objects }),
+                PathfindLayerEnum::Ground,
+            ) && grid.steering_contact(from, to, forward, radii, crush).is_none()
+        });
+    }
+
     // One partition query for both following distance and opposing traffic.
     // The minimum gap and the (distance, ID) tie-break do not depend on the
     // order in which the spatial index was rebuilt after a save, or on how

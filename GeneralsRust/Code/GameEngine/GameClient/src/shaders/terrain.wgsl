@@ -244,7 +244,10 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let rock = (1.0 - green) * (1.0 - sand) * (1.0 - snow);
         let relief = fine * (grain * (0.06 + 0.10 * rock) + 0.23 * green * blades)
             + near * (0.08 * mottle + 0.058 * sand * ripples * fine + 0.19 * slope * strata);
-        let crystals = snow * fine * (0.077 * smoothstep(0.31, 0.46, grain) - 0.003);
+        // Wind combs loose snow into soft ridges. Reuse the filtered ground
+        // detail so the crystals resolve into a broad drift at a distance.
+        let crystals = snow * (fine * (0.048 * smoothstep(0.31, 0.46, grain) - 0.003)
+            + near * (0.055 * ripples + 0.038 * mottle) * (1.0 - smoothstep(0.91, 1.0, min(a.r, min(a.g, a.b)))));
         // Pocketed soil in sheltered patches, with exposed sand and snow
         // retaining their highlights. Follow contours across tile boundaries.
         let pocket = surface_noise(projection.xz * vec2f(0.039, 0.052)
@@ -296,6 +299,15 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             // Wet ground darkens, most where fine grains hold the water.
             let wet = memory.g * open_ground * (0.7 + 0.3 * sand);
             stone *= mix(vec3f(1.), vec3f(0.6, 0.62, 0.66), wet);
+            // Snow retains meltwater after heat subsides. Disturbance alone
+            // packs it down, while sustained thaw exposes the soil in patches.
+            let thaw = saturate(memory.g + 0.42 * memory.r);
+            let packed = snow * saturate(0.55 * memory.b + thaw);
+            let crust = 0.22 * pocket + 0.13 * mottle + 0.09 * grain * fine;
+            let bare = snow * smoothstep(0.43, 0.93, thaw * (1.0 + crust))
+                * saturate(memory.b + memory.a + memory.r);
+            stone *= mix(vec3f(1.), vec3f(0.64, 0.73, 0.82), packed);
+            stone = mix(stone, soil * 0.76, bare);
             // Char follows the blast but breaks up at its rim.
             let soot = smoothstep(0.08, 0.55, memory.a + 0.3 * mottle + 0.12 * grain) * memory.a;
             stone = mix(stone, stone * vec3f(0.2, 0.19, 0.18), 0.85 * soot);

@@ -88,7 +88,9 @@ fn replacement_even_at_same_logic_frame_and_none_clear_bundle() {
 #[test]
 fn one_lookup_per_object_shares_names_across_all_meshes_and_freezes_old_inputs() {
     let (frame, input) = frame_and_input();
-    let old_state = snapshot(input.id, 0.25);
+    let mut old_state = snapshot(input.id, 0.25);
+    // Pivot turn: preserve distinct offsets for the two independently driven tracks.
+    old_state.tread_uv_right = 0.75;
     let bundle = FrozenSpecializedDrawFrame::capture(&frame, 1, [(input.id.0, &old_state)]);
     let mut inputs = vec![input.clone(), input.clone(), input];
     inputs[1].id = ObjectID(99_999);

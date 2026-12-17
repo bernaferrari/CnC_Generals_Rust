@@ -335,6 +335,39 @@ impl PathRoute {
         })
     }
 
+    /// Collapse short departure doglegs once, before any cursor is issued.
+    /// Keep the raw search chain for saves and repairs. Never skip an
+    /// authored stop or layer transition, even inside an optimized span.
+    pub fn straighten_departure(&mut self, cell: f32, mut clear: impl FnMut(Vec3, Vec3) -> bool) {
+        let Some(start) = self.nodes.first() else { return };
+        let ground = Some(PathfindLayerEnum::Ground as u8);
+        if start.layer != ground || self.blocked_by_ally { return; }
+        let from = start.position;
+        let mut best = None;
+        let mut anchor = 0;
+        for skipped in 1..=3 {
+            let Some(bend) = self.nodes[anchor].next_optimized else { break };
+            let Some(next) = self.nodes[bend].next_optimized else { break };
+            let turn = (self.nodes[bend].position - from).with_y(0.);
+            let span = self.nodes[next].position - from;
+            if turn.length_squared() > (3. * cell).powi(2)
+                || span.with_y(0.).length_squared() > (32. * cell).powi(2)
+                || self.nodes[next].layer != ground
+                || self.nodes[anchor + 1..next].iter().any(|n| n.layer != ground || !n.can_optimize)
+            {
+                break;
+            }
+            if clear(from, self.nodes[next].position) {
+                best = Some((next, skipped));
+            }
+            anchor = bend;
+        }
+        if let Some((next, skipped)) = best {
+            self.nodes[0].next_optimized = Some(next);
+            self.optimized_count -= skipped;
+        }
+    }
+
     pub fn set_node_position(&mut self, index: usize, position: Vec3) {
         self.nodes[index].position = position;
     }

@@ -2406,7 +2406,7 @@ impl PathfindingGrid {
         }
     }
 
-    pub(super) fn line_passable_for_receiver_on_layer(
+    pub(in crate::game_logic) fn line_passable_for_receiver_on_layer(
         &self,
         from: GridPos,
         to: GridPos,

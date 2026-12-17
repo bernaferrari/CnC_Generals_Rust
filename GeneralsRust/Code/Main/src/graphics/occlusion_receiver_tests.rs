@@ -108,7 +108,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         ],
         &primitive,
     );
-    let mut paint = |markers: bool, outline: bool| {
+    let mut paint = |markers: bool, outline: bool, compact: bool| {
         renderer.begin_frame().unwrap();
         let handle = renderer.renderer_handle();
         {
@@ -116,6 +116,9 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
             let mut camera = CameraClass::new();
             camera.set_view_matrix(Mat4::IDENTITY);
             camera.set_projection_matrix(Mat4::IDENTITY);
+            if compact {
+                camera.set_viewport(glam::Vec2::ZERO, glam::Vec2::new(1., 0.5));
+            }
             renderer.set_camera(camera);
             for mesh in [&terrain_back, &terrain_near, &building, &unit, &selected] {
                 renderer.queue_mesh(Arc::clone(mesh)).unwrap();
@@ -227,14 +230,14 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         readback.unmap();
         (pixels, color_bindings.creation_count())
     };
-    let (baseline, creations_after_baseline) = paint(false, false);
+    let (baseline, creations_after_baseline) = paint(false, false, false);
     assert_eq!(
         creations_after_baseline, 0,
         "empty marker frames allocate no color bindings"
     );
-    let (marked, creations_after_first_marked_frame) = paint(true, false);
+    let (marked, creations_after_first_marked_frame) = paint(true, false, false);
     assert_eq!(creations_after_first_marked_frame, 1);
-    let (marked_again, creations_after_second_marked_frame) = paint(true, false);
+    let (marked_again, creations_after_second_marked_frame) = paint(true, false, false);
     assert_eq!(
         creations_after_second_marked_frame, 1,
         "same typed player color reuses its cached uniform binding"
@@ -243,9 +246,13 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         marked, marked_again,
         "cached binding preserves exact pixels"
     );
-    let (outlined, _) = paint(true, true);
-    let (deselected, _) = paint(true, false);
+    let (outlined, _) = paint(true, true, false);
+    let (deselected, _) = paint(true, false, false);
     assert_eq!(marked, deselected, "deselecting clears the stroke");
+    // A HUD reduces the tactical viewport. At half height the top
+    // rectangle occupies rows 1..4 and its left edge must follow it.
+    let (compact, _) = paint(false, false, true);
+    let (compact_edge, _) = paint(false, true, true);
     for index in 0..=MAX_CACHED_OCCLUSION_COLORS {
         color_bindings.get_or_create(
             &gpu.device,
@@ -262,6 +269,8 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         let offset = y * ROW as usize + x * 4;
         pixels[offset..offset + 4].try_into().unwrap()
     };
+    assert_ne!(at(&compact_edge, 15, 2), at(&compact, 15, 2));
+    assert_eq!(at(&compact_edge, 15, 6), at(&compact, 15, 6));
     assert_ne!(at(&outlined, 15, 5), at(&marked, 15, 5), "outer edge");
     for (x, y) in [(14, 5), (16, 5), (22, 5), (48, 5), (21, 39)] {
         assert_eq!(

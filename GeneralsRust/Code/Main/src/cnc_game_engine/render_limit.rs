@@ -6,6 +6,7 @@ pub(super) const DEFAULT_RATE: u32 = 60;
 pub const RATES: &[u32] = &[0, 15, 20, 24, 30, 45, 60, 90, 120, 144, 165, 240];
 
 pub(super) struct RenderLimit {
+    wheel: Option<WheelZoom>,
     path: PathBuf,
     rate: u32,
     pub(super) pending: u32,
@@ -20,7 +21,40 @@ pub(super) struct RenderLimit {
     displayed: Option<(glam::Vec3, glam::Vec3)>,
 }
 
+// Wheel notches are logarithmic zoom distances. Spend the remainder on
+// presentation frames, independent of simulation rate and OS key repeat.
+struct WheelZoom {
+    anchor: Option<glam::Vec3>,
+    remaining: f32,
+    last: Instant,
+}
+
 impl RenderLimit {
+    pub(super) fn queue_wheel(&mut self, steps: f32, anchor: Option<glam::Vec3>, now: Instant) {
+        let carry = self.wheel.as_ref().filter(|w| w.remaining * steps > 0.)
+            .map_or(0., |w| w.remaining);
+        self.wheel = Some(WheelZoom { anchor, remaining: carry + steps, last: now });
+    }
+
+    pub(super) fn take_wheel(&mut self, now: Instant) -> Option<(f32, Option<glam::Vec3>)> {
+        let w = self.wheel.as_mut()?;
+        let dt = now.saturating_duration_since(w.last).as_secs_f32();
+        let fraction = 1. - (-dt / 0.032).exp();
+        let mut step = w.remaining * fraction;
+        w.remaining -= step;
+        w.last = now;
+        let anchor = w.anchor;
+        if w.remaining.abs() < 0.008 {
+            step += w.remaining;
+            self.wheel = None;
+        }
+        Some((step, anchor))
+    }
+
+    pub(super) fn cancel_wheel(&mut self) {
+        self.wheel = None;
+    }
+
     pub(super) fn load(root: &Path) -> Self {
         // Keep the extension separate from Options.ini, which the WND writer replaces.
         let path = root.join("RenderLimit.txt");
@@ -30,6 +64,7 @@ impl RenderLimit {
             .filter(|rate| RATES.contains(rate))
             .unwrap_or(DEFAULT_RATE);
         Self {
+            wheel: None,
             path,
             rate,
             pending: rate,
@@ -46,6 +81,18 @@ impl RenderLimit {
 
     pub(super) fn begin_camera_tick(&mut self, eye: glam::Vec3) {
         self.tick_eye = self.paced().then_some(eye);
+    }
+
+    /// Pointer gestures already moved the camera between logic ticks.
+    /// Never replay the pre-gesture pose on the next presentation frame.
+    pub(super) fn direct_camera_input(&mut self) {
+        self.cancel_wheel();
+        self.snap_camera();
+    }
+
+    pub(super) fn snap_camera(&mut self) {
+        self.tick_eye = None;
+        self.displayed = None;
     }
 
     /// Only continuous motion owned by the fixed tick shares the unit blend.
@@ -102,6 +149,7 @@ impl RenderLimit {
     pub(super) fn begin(&mut self, now: Instant, cadence: Option<(u64, Duration)>) -> bool {
         if self.cadence != cadence {
             self.cadence = cadence;
+            self.wheel = None;
             self.next = None;
             self.next_tick = None;
             self.last_draw = None;
@@ -173,6 +221,43 @@ impl RenderLimit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wheel_conserves_notches_at_different_rates_and_reverses_immediately() {
+        let start = Instant::now();
+        for rate in [30, 60, 144] {
+            let mut limit = RenderLimit::load(Path::new("."));
+            limit.queue_wheel(-1., None, start);
+            let mut sum = 0.;
+            for i in 1..=rate {
+                let now = start + Duration::from_secs_f32(i as f32 / rate as f32);
+                let Some((step, _)) = limit.take_wheel(now) else { break };
+                assert!(step < 0. && step > -0.7);
+                sum += step;
+            }
+            assert!((sum + 1.).abs() < 1e-5);
+            limit.queue_wheel(-3., None, start);
+            limit.queue_wheel(1., None, start);
+            assert!(limit.take_wheel(start + Duration::from_millis(16)).unwrap().0 > 0.);
+            limit.direct_camera_input();
+            assert!(limit.take_wheel(start).is_none());
+        }
+    }
+
+    #[test]
+    fn direct_drag_interrupts_tracking_until_the_next_tick() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 60;
+        limit.begin(Instant::now(), Some((60, Duration::from_secs_f64(1. / 30.))));
+        limit.begin_camera_tick(glam::Vec3::ZERO);
+        let eye = glam::Vec3::X;
+        assert_eq!(limit.present_camera(eye, Some(0.5), true), eye * 0.5);
+        limit.direct_camera_input();
+        assert_eq!(limit.displayed_eye(eye), eye);
+        assert_eq!(limit.present_camera(eye, Some(0.1), true), eye);
+        limit.begin_camera_tick(eye);
+        assert_eq!(limit.present_camera(eye * 2., Some(0.5), true), eye * 1.5);
+    }
 
     #[test]
     fn tracking_advances_on_every_draw_and_never_blends_camera_cuts() {

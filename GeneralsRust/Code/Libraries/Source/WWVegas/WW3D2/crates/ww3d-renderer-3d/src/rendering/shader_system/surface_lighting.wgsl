@@ -231,6 +231,14 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
             let local = (position - model.model[3].xyz) * mat3x3f(
                 model.model[0].xyz, model.model[1].xyz, model.model[2].xyz);
             let grit = stone_grain(local.xz * 0.91 + local.y * vec2f(0.57, -0.36));
+            // Snow variants carry their own damage state. Keep roof thaw
+            // local to bright upward faces, independent of heat a floor below.
+            if (model.texture_stage_mask.w & 65536u) != 0u {
+                let snow = smoothstep(0.42, 0.78, min(paint.r, min(paint.g, paint.b)))
+                    * smoothstep(0.34, 0.88, normal.y);
+                let melt = smoothstep(0.12, 0.93, damage + 0.48 * (grit - 0.5));
+                paint *= mix(vec3f(1.), vec3f(0.47, 0.54, 0.61), snow * melt);
+            }
             let deposit = smoothstep(0.56, 0.98, sky + grit * 0.32) * damage * damage;
             paint = mix(paint, vec3f(0.33, 0.29, 0.25) * (0.86 + grit), deposit * 0.34);
         }

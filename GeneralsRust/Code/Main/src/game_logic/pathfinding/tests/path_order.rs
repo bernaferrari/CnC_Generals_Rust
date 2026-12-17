@@ -284,3 +284,35 @@ fn nearby_return_lane_cannot_steal_the_ground_cursor() {
     assert_eq!(exit.current(), Some(2));
     assert_eq!(ground_progress(&route, exit, bend - Vec3::X), exit);
 }
+
+#[test]
+fn departure_shortcuts_respect_clearance_layers_and_required_bends() {
+    use super::super::PathRoute;
+    use glam::Vec3;
+
+    let points = vec![Vec3::ZERO, Vec3::new(-10., 0., -10.), -20. * Vec3::Z, Vec3::new(120., 0., -120.)];
+    let mut route = PathRoute::from_layered(points.clone(), vec![1; 4]);
+    for i in 1..=2 {
+        route.set_node_can_optimize(i, true);
+    }
+    let mut blocked = route.clone();
+    blocked.straighten_departure(10., |_, _| false);
+    assert_eq!(blocked, route);
+    let mut partial = route.clone();
+    partial.straighten_departure(10., |_, to| to == points[2]);
+    assert_eq!(partial.coords(), vec![points[0], points[2], points[3]]);
+    for layer in [true, false] {
+        let mut pinned = route.clone();
+        if layer {
+            pinned.set_node_layer(1, Some(2));
+        } else {
+            pinned.set_node_can_optimize(1, false);
+        }
+        pinned.straighten_departure(10., |_, _| panic!("mandatory turn"));
+        assert_eq!(pinned.len(), 4);
+    }
+    route.straighten_departure(10., |_, _| true);
+    assert_eq!(route.coords(), vec![points[0], points[3]]);
+    assert_eq!(route.nodes().len(), 4);
+    assert_eq!(route.cursor_at_ordinal(1).current(), Some(3));
+}

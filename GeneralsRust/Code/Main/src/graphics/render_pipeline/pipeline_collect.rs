@@ -184,6 +184,7 @@ impl RenderPipeline {
             .map_err(anyhow::Error::msg)?;
         self.committed_host_ghost_draws.clear();
         let collect_started = Instant::now();
+        self.wheels.begin_draw();
         let object_ids_started = Instant::now();
         // Snapshot ownership: when presentation is present, drive the main unit
         // mesh pass from unit_render_inputs (no live object identity / FOW re-read).
@@ -1074,7 +1075,16 @@ impl RenderPipeline {
                                     material,
                                     Self::render_pass_for_material(material),
                                 );
-                                render_item.set_mesh_local_transform(mesh_local_transform);
+                                let mut local = mesh_local_transform;
+                                if wheel_motion::tire(&mesh.name)
+                                    && let Some(bounds) = &mesh.source_object_bounds
+                                {
+                                    // Bounds are still in Z-up source coordinates.
+                                    let radius = (bounds.max.z - bounds.min.z) * 0.5;
+                                    let root = self.interpolation.projected_shadow_world(object_id, world_matrix);
+                                    local *= self.wheels.roll((object_id, mesh_idx), root * local, radius);
+                                }
+                                render_item.set_mesh_local_transform(local);
                                 stamp_skinned_hierarchy_bind_pose(&mut render_item, mesh);
                                 render_item.distance = world_position.distance(camera_position);
                                 render_item.apply_frozen_presentation_visuals(

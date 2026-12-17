@@ -2308,6 +2308,7 @@ impl CnCGameEngine {
     }
 
     fn render_frozen_frame(&mut self) -> Result<()> {
+        self.present_wheel_zoom(Instant::now());
         self.render_pipeline.reset_surface_presented();
         let render_started = Instant::now();
         #[cfg(feature = "game_client")]

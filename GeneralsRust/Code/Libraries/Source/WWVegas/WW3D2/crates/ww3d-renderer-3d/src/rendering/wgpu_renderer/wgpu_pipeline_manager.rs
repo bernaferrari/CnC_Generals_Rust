@@ -76,6 +76,8 @@ pub const OCCLUSION_UNIT_BIT: u32 = 0x40;
 pub enum OcclusionMaskLayer {
     Building,
     Unit,
+    /// Unshifted coverage, independent of depth quantization or scene batching.
+    SelectionInterior,
     /// Offset selected geometry outside the visible, unshifted silhouette.
     SelectionEdge,
 }
@@ -83,7 +85,7 @@ pub enum OcclusionMaskLayer {
 impl OcclusionMaskLayer {
     pub const fn reference(self) -> u32 {
         match self {
-            Self::Building => OCCLUSION_BUILDING_BIT,
+            Self::Building | Self::SelectionInterior => OCCLUSION_BUILDING_BIT,
             Self::Unit | Self::SelectionEdge => OCCLUSION_BUILDING_BIT | OCCLUSION_UNIT_BIT,
         }
     }
@@ -92,6 +94,7 @@ impl OcclusionMaskLayer {
         state.depth_write_enabled = Some(false);
         let (compare, depth, read_mask, write_mask) = match self {
             Self::Building => (wgpu::CompareFunction::Always, wgpu::CompareFunction::Equal, 0, OCCLUSION_BUILDING_BIT),
+            Self::SelectionInterior => (wgpu::CompareFunction::Always, wgpu::CompareFunction::Always, 0, OCCLUSION_BUILDING_BIT),
             // The center mask owns the high bit. Reject it and nearer scenery,
             // then mark both bits for the existing full-screen color resolve.
             Self::SelectionEdge => (

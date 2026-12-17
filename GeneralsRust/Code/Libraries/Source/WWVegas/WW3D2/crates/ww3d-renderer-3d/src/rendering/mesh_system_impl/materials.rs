@@ -21,37 +21,43 @@ pub(super) struct StageMasks {
 // Retail W3D base textures use D for damage, E for heavy damage and R
 // for rubble, optionally followed by snow/night variants. Never classify
 // environment masks, decals in later stages, or arbitrary substring matches.
-fn damage_grade(name: &str) -> u32 {
+fn damage_bits(name: &str) -> u32 {
+    const SNOW: u32 = 1 << 16;
     let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let stem = file.rsplit_once('.').map_or(file, |(base, _)| base);
     if ["cvcarhulk", "pmrubble1", "pmrubble2", "rubble", "rubble snow"]
         .iter().any(|known| stem.eq_ignore_ascii_case(known))
     {
-        return 3;
+        return 3 << 11;
     }
     let Some((_, suffix)) = stem.rsplit_once('_') else { return 0 };
-    if suffix.eq_ignore_ascii_case("dm2") { return 2; }
-    if suffix.eq_ignore_ascii_case("dm3") { return 3; }
+    if suffix.eq_ignore_ascii_case("dm2") { return 2 << 11; }
+    if suffix.eq_ignore_ascii_case("dm3") { return 3 << 11; }
     let Some((&stage, variant)) = suffix.as_bytes().split_first() else { return 0 };
     if ![b"".as_slice(), b"s", b"n", b"sn", b"ns"].iter().any(|v| variant.eq_ignore_ascii_case(v)) {
         return 0;
     }
-    match stage.to_ascii_lowercase() {
+    let grade = match stage.to_ascii_lowercase() {
         b'd' => 1,
         b'e' => 2,
         b'r' => 3,
-        _ => 0,
-    }
+        _ => return 0,
+    };
+    let snow = variant.iter().any(|v| v.eq_ignore_ascii_case(&b's'));
+    (grade << 11) | if snow { SNOW } else { 0 }
 }
 
 #[test]
 fn damage_grade_recognizes_damage_and_seasonal_variants_only() {
+    assert_eq!(damage_bits("ABPwrPlant_ES.dds"), (2 << 11) | (1 << 16));
+    assert_eq!(damage_bits("CBTower_DNS.tga"), (1 << 11) | (1 << 16));
+    assert_eq!(damage_bits("CBTower_DN.tga"), 1 << 11);
     for (name, grade) in [
         (r"Art\Textures\ABPwrPlant_ES.dds", 2), ("CBTower02_R.tga", 3),
         ("avhummer_d", 1), ("CVCarHulk.dds", 3), ("CBTemple_N.dds", 0),
         ("EXDirtDebris.tga", 0), ("floor_detail.dds", 0), ("base_red.dds", 0),
     ] {
-        assert_eq!(damage_grade(name), grade, "{name}");
+        assert_eq!((damage_bits(name) >> 11) & 3, grade, "{name}");
     }
 }
 
@@ -70,6 +76,7 @@ pub(super) fn compute_stage_masks(pass: &MaterialPassClass) -> StageMasks {
     //   bit 10    dynamic lighting enabled (VertexMaterialClass::UseLighting);
     //             prelit meshes (lighting OFF, COLOR1 on) skip the light loop
     //   bits 11-12  surface damage grade from the base texture
+    //   bit 16     snow variant of the damaged base texture
     const VERTEX_DIFFUSE_BIT: u32 = 1 << 8;
     const VERTEX_ILLUMINATION_BIT: u32 = 1 << 9;
     const USE_LIGHTING_BIT: u32 = 1 << 10;
@@ -101,7 +108,7 @@ pub(super) fn compute_stage_masks(pass: &MaterialPassClass) -> StageMasks {
     for stage in 0..MAX_TEXTURE_STAGES {
         if let Some(texture) = pass.get_texture(stage) {
             if stage == 0 && use_lighting {
-                cube_mask |= damage_grade(texture.get_name()) << 11;
+                cube_mask |= damage_bits(texture.get_name());
             }
             mask |= 1 << stage;
             let hint_bits = texture.stage_settings.hint.to_bits() & 0x0F;

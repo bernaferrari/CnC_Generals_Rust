@@ -715,9 +715,14 @@ impl Renderer {
         }
         let mut info = self.build_render_info()?;
         info.time = frame.timing.total_seconds();
+        // scene_pass() resets viewport and scissor on every call. Keep
+        // this borrow through the draw so the mask matches scene depth.
+        let size = frame.size();
+        let pass = frame.scene_pass();
+        Self::apply_camera_viewport(Some(&info.camera), pass, size);
         let arena = &mut self.frame_uniform_arenas[self.frame_uniform_index];
         let result = self.mesh_render_manager.record_occlusion_meshes(
-            frame.scene_pass(), meshes, &info, arena, layer,
+            pass, meshes, &info, arena, layer,
         );
         arena.flush(self.gpu_device.as_ref());
         result?;
@@ -743,16 +748,23 @@ impl Renderer {
         let dx = 2.0 * radius / (viewport.x * width as f32).max(1.0);
         let dy = 2.0 * radius / (viewport.y * height as f32).max(1.0);
         let projection = info.camera.get_cached_projection_matrix();
+        // scene_pass() resets viewport and scissor on every call. Keep
+        // this borrow through the draw so the mask matches scene depth.
+        let size = frame.size();
+        let pass = frame.scene_pass();
+        Self::apply_camera_viewport(Some(&info.camera), pass, size);
         let arena = &mut self.frame_uniform_arenas[self.frame_uniform_index];
-        // Reuse the depth-equal mask after the behind-building pass has cleared it.
+        // Subtract the entire silhouette. A depth-equal replay can leave holes
+        // where a moving mesh differs from the batched scene by even one ULP.
+        // Only the offset strokes need to test visibility against the scene.
         self.mesh_render_manager.record_occlusion_meshes(
-            frame.scene_pass(), meshes, &info, arena, OcclusionMaskLayer::Building,
+            pass, meshes, &info, arena, OcclusionMaskLayer::SelectionInterior,
         )?;
         for (x, y) in [(dx, 0.0), (-dx, 0.0), (0.0, dy), (0.0, -dy)] {
             let shift = glam::Mat4::from_translation(glam::Vec3::new(x, y, 0.0));
             Arc::make_mut(&mut info.camera).set_projection_matrix(shift * projection);
             self.mesh_render_manager.record_occlusion_meshes(
-                frame.scene_pass(), meshes, &info, arena, OcclusionMaskLayer::SelectionEdge,
+                pass, meshes, &info, arena, OcclusionMaskLayer::SelectionEdge,
             )?;
         }
         arena.flush(self.gpu_device.as_ref());

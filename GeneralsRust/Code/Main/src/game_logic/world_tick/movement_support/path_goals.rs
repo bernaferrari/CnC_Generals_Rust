@@ -72,7 +72,7 @@ impl GameLogic {
             self.pathfinding_system
                 .set_adjust_goal(unit.is_final_goal && unit.adjust_destinations() && !projectile);
         }
-        let path = ({
+        let mut path = ({
             let ground_owner = self.world_services.terrain();
             let ground_loan = ground_owner
                 .read()
@@ -99,6 +99,9 @@ impl GameLogic {
         });
         self.pathfinding_system.set_adjust_goal(saved_adjust);
 
+        if let Some(route) = &mut path {
+            self.plan_departure(object_id, route, loco);
+        }
         let mut need_closest = path.is_none();
         let mut state_to_apply: Option<AIState> = None;
         let fallback_state = ai_state_override.unwrap_or(AIState::Moving);

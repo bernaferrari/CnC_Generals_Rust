@@ -225,6 +225,7 @@ impl CnCGameEngine {
         ) else { return };
         if delta.length_squared() > f32::EPSILON {
             self.cancel_scripted_camera_from_player_scroll();
+            self.render_limit.direct_camera_input();
             self.game_logic.session_view.target += delta;
             if let Err(err) = self.set_native_camera_transform() {
                 log::error!("terrain drag camera transform: {err}");
@@ -260,6 +261,7 @@ impl CnCGameEngine {
         let Some(delta) = movement else { return };
         self.break_camera_follow_lock();
         self.cancel_scripted_camera_from_player_scroll();
+        self.render_limit.direct_camera_input();
         self.game_logic.session_view.target += delta;
         if let Err(error) = self.set_native_camera_transform() {
             log::error!("camera pan: {error}");
@@ -465,6 +467,21 @@ impl CnCGameEngine {
         let anchor = self.mouse_cursor_seen
             .then(|| self.mouse_world_position_at_screen(self.mouse_position))
             .flatten();
+        self.render_limit.cancel_wheel();
+        self.apply_zoom_step(steps, anchor);
+    }
+
+    pub(in crate::cnc_game_engine) fn present_wheel_zoom(&mut self, now: std::time::Instant) {
+        if let Some((steps, anchor)) = self.render_limit.take_wheel(now) {
+            if self.modern_navigation_available() {
+                self.apply_zoom_step(steps, anchor);
+            } else {
+                self.render_limit.cancel_wheel();
+            }
+        }
+    }
+
+    fn apply_zoom_step(&mut self, steps: f32, anchor: Option<glam::Vec3>) {
         let before = self.game_logic.session_view.camera.camera_zoom;
         let terrain = self.native_camera_terrain_height_around(self.game_logic.session_view.target)
             .unwrap_or(0.);
@@ -477,6 +494,8 @@ impl CnCGameEngine {
         if before == self.game_logic.session_view.camera.camera_zoom {
             return;
         }
+        self.break_camera_follow_lock();
+        self.render_limit.snap_camera();
         // The anchor correction can move the view center uphill. Rebase
         // the height goal at the final constrained target to avoid drift.
         if let Some(ground) = self.native_camera_terrain_height_around(self.game_logic.session_view.target) {
@@ -515,7 +534,18 @@ impl CnCGameEngine {
         // W3DView clamps to GameData Min/MaxCameraHeight when zoomLimited.
         let modern = self.modern_camera_enabled();
         let (admitted, result) = if modern {
-            self.modern_zoom_at_cursor(modern_zoom_steps(delta) * self.modern_setting("ModernWheel", 100) as f32 / 100.);
+            let steps = modern_zoom_steps(delta) * self.modern_setting("ModernWheel", 100) as f32 / 100.;
+            if matches!(delta, winit::event::MouseScrollDelta::LineDelta(..))
+                && self.modern_navigation_available() && steps.is_finite() && steps != 0.
+            {
+                let anchor = self.mouse_cursor_seen
+                    .then(|| self.mouse_world_position_at_screen(self.mouse_position)).flatten();
+                // Respond immediately, then ease out around the same terrain point.
+                self.render_limit.queue_wheel(steps * 0.80, anchor, std::time::Instant::now());
+                self.apply_zoom_step(steps * 0.20, anchor);
+            } else {
+                self.modern_zoom_at_cursor(steps);
+            }
             (false, Ok(()))
         } else {
             self.with_native_camera_input_effects(|world, effects, mut input| {

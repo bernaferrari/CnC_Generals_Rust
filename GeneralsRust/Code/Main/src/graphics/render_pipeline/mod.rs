@@ -773,6 +773,7 @@ pub struct RenderPipeline {
 
     /// Opt-in `-interpolate` root-blend state; disabled leaves collect untouched.
     interpolation: render_interpolation::RenderInterpolation,
+    wheels: wheel_motion::Wheels,
 
     /// Immutable native W3D observations from the completed model collection.
     committed_host_ghost_draws:
@@ -1003,6 +1004,7 @@ mod pipeline_lifecycle;
 mod pipeline_minimap;
 mod pipeline_prewarm;
 mod render_interpolation;
+mod wheel_motion;
 
 #[cfg(feature = "game_client")]
 mod specialized_draw_inputs;
