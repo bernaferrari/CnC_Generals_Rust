@@ -566,7 +566,9 @@ impl W3DTreeBuffer {
                 return None;
             }
             let tree_type = self.tree_types.get(usize::try_from(tree.tree_type).ok()?)?;
-            if !tree_type.do_shadow {
+            // Many map trees opt out of the old circular blob. Enhanced
+            // projects the actual stem, including the resting pose.
+            if !tree_type.do_shadow && !(enhanced && tree_type.data.do_topple) {
                 return None;
             }
             let tilted = matches!(tree.topple_state, W3DToppleState::Falling | W3DToppleState::Down)
@@ -905,12 +907,13 @@ impl W3DTreeBuffer {
         self.update_all_keys = true;
     }
 
-    pub(super) fn observe_native_view(&mut self, view: Mat4, projection: Mat4) {
-        if self.native_view.is_none() {
+    pub(super) fn observe_native_view(&mut self, view: Mat4, projection: Mat4, enhanced: bool) {
+        if self.native_view.is_none_or(|old| enhanced && (old.view != view || old.projection != projection))
+            || (enhanced && self.anything_changed)
+        {
             self.do_full_update();
         }
-        // The current matrices are used when a refresh is pending. A lens
-        // change in W3DView::setHeight alone does not call updateCenter.
+        // Classic keeps the original updateCenter refresh schedule.
         self.native_view = Some(NativeTreeView { view, projection });
     }
 
@@ -1465,7 +1468,7 @@ impl W3DTreeBuffer {
             self.trees[index].angular_velocity = 0.0;
             self.trees[index].topple_state = W3DToppleState::Down;
             let remaining = ANGULAR_LIMIT - self.trees[index].angular_accumulation;
-            pre_rotate_topple_matrix(&mut self.trees[index], remaining);
+            pre_rotate_topple_matrix(&mut self.trees[index], remaining, self.last_motion_frame.is_some());
             self.trees[index].angular_accumulation = ANGULAR_LIMIT;
             if data.kill_when_toppled {
                 self.trees[index].sink_frames_left = 0;
@@ -1479,12 +1482,26 @@ impl W3DTreeBuffer {
         if self.trees[index].angular_accumulation + cur_vel_to_use > ANGULAR_LIMIT {
             cur_vel_to_use = ANGULAR_LIMIT - self.trees[index].angular_accumulation;
         }
-        pre_rotate_topple_matrix(&mut self.trees[index], cur_vel_to_use);
+        let enhanced = self.last_motion_frame.is_some();
+        if enhanced {
+            cur_vel_to_use = cur_vel_to_use.max(-self.trees[index].angular_accumulation);
+        }
+        pre_rotate_topple_matrix(&mut self.trees[index], cur_vel_to_use, enhanced);
         self.trees[index].angular_accumulation += cur_vel_to_use;
         if self.trees[index].angular_accumulation >= ANGULAR_LIMIT
             && self.trees[index].angular_velocity > 0.0
         {
             self.trees[index].angular_velocity *= -data.bounce_velocity_percent;
+            if enhanced {
+                // Limit spring-back to roughly six degrees, including the
+                // first discrete tick. Without acceleration there is no return.
+                let tree = &mut self.trees[index];
+                let a = tree.angular_acceleration.max(0.);
+                let rebound = ((2. * a * 0.10).sqrt() - 0.5 * a).clamp(0., 0.045);
+                // Discrete integration can gain up to two velocity
+                // increments crossing the contact plane on a round trip.
+                tree.angular_velocity = (tree.angular_velocity + 2. * a).clamp(-rebound, 0.);
+            }
             if self.trees[index].options & W3D_TOPPLE_OPTIONS_NO_BOUNCE != 0
                 || self.trees[index].angular_velocity.abs() < VELOCITY_BOUNCE_LIMIT
             {
@@ -2280,7 +2297,7 @@ fn tree_vertex_pose(
             let contact = t * t * (3. - 2. * t);
             let crown = ((along - 0.16) / 0.36).clamp(0., 1.);
             let dz = location.z - tree.location.z;
-            let settled = if dz < 0. { dz * 0.12 } else { dz * 0.62 };
+            let settled = 0.12 + dz.max(0.) * 0.62;
             location.z += (settled - dz) * contact * crown;
             fall = [contact, along];
         }
@@ -2300,9 +2317,15 @@ fn tree_vertex_pose(
     (location, fall)
 }
 
-fn pre_rotate_topple_matrix(tree: &mut TreeEntry, angle: f32) {
-    tree.matrix = Mat4::from_rotation_x(-angle * tree.topple_direction.y) * tree.matrix;
-    tree.matrix = Mat4::from_rotation_y(angle * tree.topple_direction.x) * tree.matrix;
+fn pre_rotate_topple_matrix(tree: &mut TreeEntry, angle: f32, enhanced: bool) {
+    if enhanced {
+        // A fixed horizontal hinge prevents diagonal impacts twisting the trunk.
+        let axis = Vec3::Z.cross(tree.topple_direction).try_normalize().unwrap_or(Vec3::Y);
+        tree.matrix = Mat4::from_axis_angle(axis, angle) * tree.matrix;
+    } else {
+        tree.matrix = Mat4::from_rotation_x(-angle * tree.topple_direction.y) * tree.matrix;
+        tree.matrix = Mat4::from_rotation_y(angle * tree.topple_direction.x) * tree.matrix;
+    }
     // WWMath In_Place_Pre_Rotate_X/Y rotates only the three basis columns.
     // Full matrix multiplication also orbits the root around the map origin.
     set_matrix_translation(tree);
@@ -2802,6 +2825,38 @@ mod tests {
         let [gpu] = fill_tree_gpu_upload_vertices(&cpu).try_into().unwrap();
         assert_eq!(gpu.position, [2.0, 3.0, 4.0]);
         assert_eq!(gpu.tree_effects, [7.0, 0.7, 3.0]);
+    }
+
+    #[test]
+    fn hard_diagonal_impact_cannot_spring_the_tree_upright() {
+        crate::test_support::ensure_ambient_host();
+        let root = Vec3::new(1400., 850., 33.);
+        let mut buffer = W3DTreeBuffer::new();
+        buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::splat(2000.)));
+        let data = TreeModuleData {
+            model_name: "Oak".into(),
+            texture_name: "OakT".into(),
+            do_topple: true,
+            bounce_velocity_percent: 0.85,
+            ..Default::default()
+        };
+        buffer.add_tree(7, root, 1., 0., 0., data,
+            TreeSphere { center: Vec3::ZERO, radius: 2. }).unwrap();
+        let tree = &mut buffer.trees[0];
+        tree.topple_state = W3DToppleState::Falling;
+        tree.topple_direction = Vec3::ONE.normalize();
+        tree.angular_velocity = 2.;
+        tree.angular_acceleration = 0.008;
+        tree.matrix = Mat4::from_translation(root);
+        for frame in 1..=60 {
+            let mut cursor = buffer.begin_timed_cpu_draw(frame, false);
+            while buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_some() {}
+            buffer.finish_cpu_draw(cursor).unwrap();
+            let tree = &buffer.trees[0];
+            assert_eq!(tree.matrix.transform_point3(Vec3::ZERO), root);
+            assert!(tree.matrix.z_axis.z.abs() < 0.16);
+        }
+        assert_eq!(buffer.trees[0].topple_state, W3DToppleState::Down);
     }
 
     #[test]

@@ -58,13 +58,15 @@ A dry tick visits outdoor cells changed by a deposit or still cooling, drying, s
 
 Only presentation reads this memory. A falling body reaching the floor, a nearby unit taking damage and a cloud appearing are separate observations. If gameplay needs a new consequence, start with the simulation contact and preserve actor identity through the existing ordered commit. Verify health, replay and save continuation before adding feedback. A renderer callback must never apply damage, change path occupancy or grant visibility.
 
-## Extension plan
+## Contact and surface history
 
 The native world epoch owns floor memory. Only layers with deposits allocate cell maps. A completed Enhanced tick checks each occupied layer against the live support geometry, even between draws. A missing or broken surface loses its cells. A different owner or changed corners invalidate a reused slot. A replacement with identical owner and geometry needs an observed retirement to distinguish it. The shared wall layer retires as a whole when its pieces change. These fingerprints are presentation-local and never serialized.
 
-Disconnected rooms sharing one layer still need footprint clipping at barriers and interior surfaces below the outdoor height map. Then model transfer at openings. Compare two routes above and below a roof, first sealed and then joined by an entrance.
+Enhanced checks each receiving cell against support, finite floors and visible solid hulls. A gap between separate walls passes heat, blast and spray along clear paths. The emitting structure is excluded from its own fire and collapse checks. This is straight-line transmission at 16-unit resolution. Sampling can blur an edge within a cell. A window painted on a solid box has no opening, and the outdoor height map still sets the lowest support.
 
-Foot, hull, fire heat and rotor or wing deposits follow logic ticks in Enhanced. Light warmth is skipped there because blasts already arrive as scorch events. Sinking structures and cooling wreckage deposit on ticks too; visible wake geometry has its own display budget. Measure the cost of the roster traversal in a crowded match.
+A loose stone uses the same swept correction for a shove and for travel after release. Accepted displacement drives its rotation and velocity. Slope, surface friction and moisture determine the next step. A rejected sweep stops motion. Only supported bodies roll. The correction stops at drops beyond its ground tolerance.
+
+The native terrain adapter records each impact before decal deduplication or eviction. A completed Enhanced tick exchanges that batch with the world, including when a command resumes. Once the view has initialized, the field consumes one batch per tick alongside travel, heat, collapse and airflow. Multiple shells can hit the same crater. Display refreshes cannot replay their energy. Initial adoption treats old marks as cold char. Classic retains its mark cursor.
 
 ## Scenario suite and measured cost
 
@@ -101,6 +103,14 @@ The presentation columns come from the earlier run; the look-ahead change does n
 
 That still left the look-ahead at about a quarter of the Enhanced tick at 400 units (12.2 and 25.3 ms before the next change). Most of it went to iterating the partition's hash map and sorting every registered ID once per driver. `PartitionManager` now keeps each module's cell rectangle in a vector sorted by ID. Every place that changes a module's cells updates it, and a restore rebuilds it. A wide query walks that vector in order, so it needs no hash iteration, sort or allocation. The vector is derived from live membership and is never saved, so a module that moved earlier in the tick is found where it is registered now, as before. `driver()` also tests the locomotor before the kind-of lookups, so infantry candidates fail cheaply. The look-ahead is now about 12% of the Enhanced tick, almost all of it the per-candidate checks. The digests did not change. Enhanced costs about 1.35 to 1.5 times Classic.
 
-The presentation field costs under 0.5 ms per tick. At 16-unit cells this map's field is 40×40 cells, about 28 KiB (18 B per cell, counting material and schedule flag), plus sparse maps for any upper floors. The grid grows with the map's area. A 4K draw cannot be reached headlessly and is not measured.
+The earlier presentation field cost under 0.5 ms per tick. At 16-unit cells this map's field is 40×40 cells, about 28 KiB (18 B per cell, counting material and schedule flag), plus sparse maps for any upper floors. The grid grows with the map's area. This headless measurement excludes GPU presentation.
+
+A later unoptimized test run with obstacle screening and sparse route records moved all 400 units over 300 ticks with the same digest (`c0efbc81ed8064a7`). Initial routing took 7.66 s. Logic averaged 23.15 ms, with 27.12 ms at p95 and 61.45 ms at p99. Five ticks exceeded the 33.33 ms budget, including all three periodic checksum ticks. Checking where effects can travel raised the field update to 1.24 ms per tick. These measurements describe one run on the development machine.
+
+### Visibility and contact
+
+Enhanced presentation can initialize a neutral, undamaged map structure from its native mesh while it is outside sight. The per-viewer scene retains that exterior until observation resumes. Hidden demolition must preserve the last image at the old location. The rendering decision never grants sight or a target. Check by approaching a village, moving away, destroying a house out of view and returning. Enemy construction and mobile units must stay hidden until discovered.
+
+For trees, inspect a diagonal impact in the snow and move the camera across the crown during the fall. The root stays in place and the shadow should follow the trunk. Enhanced rebound is limited by angular acceleration and loses energy on each contact. Classic retains its original rotation and bounce.
 
 Run the [world interaction gate](../scripts/check_world_interactions.py) from GeneralsRust. Its filters require at least one passing test per named group. See [world integration](world-integration.md) for asset requirements, comparison scenarios and performance capture. Beads cnc-y3f4 holds current evidence.

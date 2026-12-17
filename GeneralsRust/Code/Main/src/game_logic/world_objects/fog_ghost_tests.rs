@@ -9,16 +9,23 @@ use glam::{Mat4, Vec3};
 
 const PARENT: ObjectId = ObjectId(42);
 fn world() -> GameLogic {
+    building_world(Team::China)
+}
+
+fn building_world(team: Team) -> GameLogic {
     let mut world = GameLogic::new();
     world.add_player(Player::new(1, Team::USA, "Viewer", true));
     world.add_player(Player::new(2, Team::China, "Enemy", false));
     let mut template = ThingTemplate::new("FogBuilding");
     template.add_kind_of(KindOf::Immobile).set_health(100.0);
+    if team == Team::Neutral {
+        template.add_kind_of(KindOf::Structure);
+    }
     world
         .templates
         .insert(template.name.clone(), template.clone());
-    let mut object = Object::new(template, PARENT, Team::China);
-    object.owner_player_id = Some(2);
+    let mut object = Object::new(template, PARENT, team);
+    object.owner_player_id = (team != Team::Neutral).then_some(2);
     object.set_position(Vec3::new(80.0, 3.0, 80.0));
     object.shroud_clearing_range = 0.0;
     world.add_object(object);
@@ -802,4 +809,26 @@ fn frozen_native_capture_sources_include_only_original_eligible_actors() {
             .native_ghost_scale_sources
             .contains_key(&ObjectId(100))
     );
+}
+
+#[test]
+fn enhanced_landmark_keeps_its_last_exterior_until_reveal() {
+    let mut w = building_world(Team::Neutral);
+    w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    assert!(w.needs_landmark_capture(&w.objects[&PARENT]));
+    w.world_services.shroud().lock().unwrap()
+        .set_host_object_shroud_status(1, PARENT.0, ObjectShroudStatus::Shrouded);
+    w.update_host_fog_ghosts_for_viewer(1).unwrap();
+    w.admit_host_ghost_draws(vec![native_draw(&w, "VillageHouse", 11)]);
+    w.update_host_fog_ghosts_for_viewer(1).unwrap();
+    assert_eq!(captured_name(&w), "VillageHouse");
+    assert_eq!(status(&w), Some(ObjectShroudStatus::Shrouded));
+    w.objects.get_mut(&PARENT).unwrap().health.current = 20.;
+    w.update_host_fog_ghosts_for_viewer(1).unwrap();
+    assert_eq!(captured_name(&w), "VillageHouse");
+    w.world_services.shroud().lock().unwrap()
+        .set_host_object_shroud_status(1, PARENT.0, ObjectShroudStatus::Clear);
+    w.update_host_fog_ghosts_for_viewer(1).unwrap();
+    assert!(!w.fog_ghost_scene().used()[0].has_snapshot(1));
+    assert!(!w.needs_landmark_capture(&w.objects[&PARENT]));
 }

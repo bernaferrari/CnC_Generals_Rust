@@ -520,6 +520,7 @@ impl PresentationFrame {
                     HostGhostScaleSource {
                         identity: draw_identity.clone(),
                         asset_scale: scale,
+                        chart_only: fow_visibility.fully_obscures_drawable() && logic.needs_landmark_capture(obj),
                         instance_scale: scale,
                     },
                 );

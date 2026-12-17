@@ -60,6 +60,24 @@ fn modern_pan_step(step: Vec2) -> Vec2 {
     }
 }
 
+// Relative scroll uses the ground scale at the view centre. Measure
+// each axis over a fixed span so hills at the cursor, tiny deltas and
+// event coalescing cannot change the gain within a gesture.
+fn scroll_pan(
+    view: Mat4,
+    projection: Mat4,
+    viewport: (f32, f32),
+    height: f32,
+    dx: f32,
+    dy: f32,
+) -> Option<Vec3> {
+    let (x, y) = (viewport.0 * 0.5, viewport.1 * 0.5);
+    let axis = |a, b| terrain_drag(view, projection, viewport, height,
+        (x - a, y - b), (x + a, y + b));
+    let delta = (axis(8., 0.)? * dx + axis(0., 8.)? * dy) / 16.;
+    (delta.is_finite() && delta != Vec3::ZERO).then_some(delta)
+}
+
 /// Translating the camera by the difference between two ray intersections
 /// keeps the grabbed terrain point under the cursor at any heading or zoom.
 /// Both rays use one horizontal plane so bumps cannot change the drag speed.
@@ -231,11 +249,15 @@ impl CnCGameEngine {
         }
         let (w, h) = self.tactical_viewport_size();
         let camera = &self.game_logic.session_view.camera;
-        let (x, y) = self.tactical_pointer(self.mouse_position);
-        let Some(delta) = terrain_drag(
-            camera.view_matrix, camera.projection_matrix, (w, h),
-            plane.unwrap_or(self.mouse_world_position.y), (x - dx, y - dy), (x, y),
-        ) else { return };
+        let movement = if let Some(height) = plane {
+            let (x, y) = self.tactical_pointer(self.mouse_position);
+            terrain_drag(camera.view_matrix, camera.projection_matrix, (w, h),
+                height, (x - dx, y - dy), (x, y))
+        } else {
+            scroll_pan(camera.view_matrix, camera.projection_matrix, (w, h),
+                self.game_logic.session_view.target.y, dx, dy)
+        };
+        let Some(delta) = movement else { return };
         self.break_camera_follow_lock();
         self.cancel_scripted_camera_from_player_scroll();
         self.game_logic.session_view.target += delta;
@@ -1718,6 +1740,18 @@ mod modern_camera_tests {
             }
             assert!((outer - 0.82).abs() < 0.001);
         }
+    }
+
+    #[test]
+    fn modern_camera_scroll_is_reversible_and_independent_of_event_batching() {
+        let target = Vec3::new(1200., 35., 900.);
+        let view = Mat4::look_at_rh(target + Vec3::new(120., 350., 240.), target, Vec3::Y);
+        let projection = Mat4::perspective_rh(0.9, 1280. / 720., 1., 4000.);
+        let pan = |x, y| scroll_pan(view, projection, (1280., 720.), target.y, x, y).unwrap();
+        assert_eq!(pan(-10., 30.), -pan(10., -30.));
+        assert!(pan(1., 3.).abs_diff_eq(pan(0.125, 0.375) * 8., 0.0001));
+        assert!(pan(32., 0.).abs_diff_eq(terrain_drag(view, projection,
+            (1280., 720.), target.y, (624., 360.), (656., 360.)).unwrap(), 0.001));
     }
 
     #[test]

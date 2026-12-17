@@ -22,6 +22,7 @@ pub(crate) struct CommittedHostGhostDraw {
 pub(crate) struct HostGhostScaleSource {
     pub identity: LiveDrawPlaybackIdentity,
     pub asset_scale: f32,
+    pub chart_only: bool,
     pub instance_scale: f32,
 }
 
@@ -41,6 +42,27 @@ fn snapshot_parent_geometry(object: &Object) -> ParentGeometrySnapshot {
 }
 
 impl GameLogic {
+    // A civilian landmark is map information. Only seed its undamaged
+    // exterior, then let the regular per-viewer ghost own the last sighting.
+    // Neither the shroud nor targeting learns anything from this draw.
+    pub(crate) fn chart_landmark(&self, object: &Object) -> bool {
+        self.motion_rules.enhanced()
+            && object.team == Team::Neutral
+            && object.is_kind_of(KindOf::Structure)
+            && object.is_kind_of(KindOf::Immobile)
+            && !object.is_kind_of(KindOf::TechBuilding)
+            && !object.is_effectively_stealthed()
+            && !object.drawable_is_effectively_hidden()
+            && object.contained_by.is_none()
+            && object.is_alive()
+            && !object.status.under_construction
+            && object.health.current >= object.health.maximum
+    }
+
+    pub(crate) fn needs_landmark_capture(&self, object: &Object) -> bool {
+        self.chart_landmark(object) && !self.host_ghost_draws.contains_key(&object.id)
+    }
+
     /// The engine calls this after the actual native draw completes. Partial
     /// or unavailable assets are absent; they never create fabricated ghosts.
     pub(crate) fn admit_host_ghost_draws(&mut self, draws: Vec<CommittedHostGhostDraw>) {
@@ -203,11 +225,22 @@ impl GameLogic {
             if self.partition_manager.object_ghost(id.0) != Some(ghost.scene_id()) {
                 continue;
             }
-            let Some(status) = shroud.get_host_object_shroud_status(local as u32, id.0) else {
-                continue;
-            };
             let Some(object) = self.objects.get(&id) else {
                 continue;
+            };
+            let status = match shroud.get_host_object_shroud_status(local as u32, id.0) {
+                Some(status) => status,
+                None if self.chart_landmark(object) => ObjectShroudStatus::Shrouded,
+                None => continue,
+            };
+            let status = if status == ObjectShroudStatus::Shrouded
+                && self.motion_rules.enhanced()
+                && ((ghost.has_snapshot(local) && object.is_kind_of(KindOf::Structure))
+                    || self.chart_landmark(object))
+            {
+                ObjectShroudStatus::Fogged
+            } else {
+                status
             };
             let position = object.get_position();
             let footprint = crate::game_logic::game_logic::host_object_footprint(object);
@@ -267,6 +300,14 @@ impl GameLogic {
             } else {
                 ObjectShroudStatus::Clear
             };
+            // An unseen demolition must not make the last sighting vanish.
+            let status = if self.motion_rules.enhanced() && ghost.has_snapshot(local)
+                && status == ObjectShroudStatus::Shrouded
+            {
+                ObjectShroudStatus::Fogged
+            } else {
+                status
+            };
             transitions.push((
                 ghost.scene_id(),
                 None,
@@ -279,8 +320,9 @@ impl GameLogic {
         for (scene_id, parent, previous, current, all_cells_shrouded) in transitions {
             if current == ObjectShroudStatus::Fogged
                 && parent.is_some()
-                && previous.unwrap_or(ObjectShroudStatus::Invalid as u8)
+                && (previous.unwrap_or(ObjectShroudStatus::Invalid as u8)
                     < ObjectShroudStatus::Fogged as u8
+                    || parent.and_then(|id| self.objects.get(&id)).is_some_and(|o| self.chart_landmark(o)))
             {
                 let id = parent.unwrap();
                 let Some(draw) = self.host_ghost_draws.get(&id) else {

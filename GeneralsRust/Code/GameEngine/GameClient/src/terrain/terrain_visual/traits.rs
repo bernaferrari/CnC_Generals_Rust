@@ -210,7 +210,7 @@ impl TerrainVisualImpl {
     }
     /// Observes the effective native Y-up camera before its terrain draw.
     pub fn observe_native_tree_view(&mut self, view: &Mat4, projection: &Mat4) {
-        self.tree_buffer.observe_native_view(*view, *projection);
+        self.tree_buffer.observe_native_view(*view, *projection, self.surface_detail_enabled());
     }
 
     pub fn uses_explored_relief(&self) -> bool {

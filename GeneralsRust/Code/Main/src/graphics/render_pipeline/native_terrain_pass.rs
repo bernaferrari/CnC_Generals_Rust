@@ -13,6 +13,13 @@ pub(super) fn record(
         ww3d_renderer_3d::Error::InvalidOperation("native terrain pass has no receiving map".into())
     })?;
     let (vp_x, vp_y, vp_w, vp_h) = viewport;
+    // Each scene_pass() loan resets dynamic state to the entire attachment,
+    // even when the GPU pass stays open. All ground receivers and casters
+    // must use the same camera rectangle, excluding the tactical HUD.
+    let apply_viewport = |pass: &mut wgpu::RenderPass<'_>| {
+        pass.set_viewport(vp_x, vp_y, vp_w, vp_h, 0.0, 1.0);
+        pass.set_scissor_rect(vp_x as u32, vp_y as u32, vp_w as u32, vp_h as u32);
+    };
     match kind {
         ScopedNativePass::ClientEffects => Err(ww3d_renderer_3d::Error::InvalidOperation(
             "client effects require receiving particle renderer".into(),
@@ -25,8 +32,7 @@ pub(super) fn record(
                 color: clear_color,
                 depth: 1.0,
             });
-            render_pass.set_viewport(vp_x, vp_y, vp_w, vp_h, 0.0, 1.0);
-            render_pass.set_scissor_rect(vp_x as u32, vp_y as u32, vp_w as u32, vp_h as u32);
+            apply_viewport(render_pass);
 
             if let Some(draw_waypoints) = draw_waypoints {
                 terrain_visual.record_native_terrain_ground(render_pass, false);
@@ -34,8 +40,7 @@ pub(super) fn record(
                 // Reopen with Load before painting the bibs.
                 draw_waypoints(frame)?;
                 let render_pass = frame.scene_pass();
-                render_pass.set_viewport(vp_x, vp_y, vp_w, vp_h, 0.0, 1.0);
-                render_pass.set_scissor_rect(vp_x as u32, vp_y as u32, vp_w as u32, vp_h as u32);
+                apply_viewport(render_pass);
                 terrain_visual.record_bib_draws(render_pass);
             } else {
                 terrain_visual.record_native_terrain_ground(render_pass, true);
@@ -45,7 +50,9 @@ pub(super) fn record(
             // flush. Depth-writing cutouts must already be present to receive
             // those shadows. The later tree slot remains the Classic route.
             if terrain_visual.surface_detail_enabled() {
-                terrain_visual.record_native_tree_scene(frame.scene_pass());
+                let render_pass = frame.scene_pass();
+                apply_viewport(render_pass);
+                terrain_visual.record_native_tree_scene(render_pass);
             }
             let terrain_draw_elapsed = terrain_draw_started.elapsed();
             if terrain_draw_elapsed >= PROFILE_STEP_LOG_THRESHOLD {
@@ -60,15 +67,13 @@ pub(super) fn record(
         ScopedNativePass::TerrainTrees if terrain_visual.surface_detail_enabled() => Ok(()),
         ScopedNativePass::TerrainTrees => {
             let render_pass = frame.scene_pass();
-            render_pass.set_viewport(vp_x, vp_y, vp_w, vp_h, 0.0, 1.0);
-            render_pass.set_scissor_rect(vp_x as u32, vp_y as u32, vp_w as u32, vp_h as u32);
+            apply_viewport(render_pass);
             terrain_visual.record_native_tree_scene(render_pass);
             Ok(())
         }
         ScopedNativePass::ProjectedDecalShadows => {
             let render_pass = frame.scene_pass();
-            render_pass.set_viewport(vp_x, vp_y, vp_w, vp_h, 0.0, 1.0);
-            render_pass.set_scissor_rect(vp_x as u32, vp_y as u32, vp_w as u32, vp_h as u32);
+            apply_viewport(render_pass);
             terrain_visual.record_projected_unit_shadows(render_pass);
             Ok(())
         }
@@ -77,8 +82,7 @@ pub(super) fn record(
                 return Ok(());
             }
             let render_pass = frame.scene_pass();
-            render_pass.set_viewport(vp_x, vp_y, vp_w, vp_h, 0.0, 1.0);
-            render_pass.set_scissor_rect(vp_x as u32, vp_y as u32, vp_w as u32, vp_h as u32);
+            apply_viewport(render_pass);
             terrain_visual.record_water_scene_draws(render_pass);
             Ok(())
         }

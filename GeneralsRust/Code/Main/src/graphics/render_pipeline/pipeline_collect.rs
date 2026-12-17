@@ -552,10 +552,13 @@ impl RenderPipeline {
 
             // FOW never-explored skip: presentation path uses snapshot only.
             // Wave 213: unit inputs always carry presentation FOW snapshot.
+            // Resolve an unseen map landmark once for the frozen scene.
+            // Never submit the live mesh or its effects to the main pass.
+            let chart_only = native_ghost_scales.is_some_and(|scales| scales.chart_only);
             let fow_visibility = {
                 let snap_vis =
                     snapshot_fow.expect("unit_render_inputs always stamp fow_visibility");
-                if !bypass_fow && !snap_vis.should_render() {
+                if !chart_only && !bypass_fow && !snap_vis.should_render() {
                     fow_filtered += 1;
                     trace!(
                         "Skipping object {} - never explored (presentation FOW) by player {}",
@@ -645,7 +648,7 @@ impl RenderPipeline {
                 // do not query or mutate GameClient here, and do not turn
                 // this into the later `renderOneObject` clear-frame/material
                 // decision.
-                let scene_culled = frozen_direct_candidate_is_scene_culled(
+                let scene_culled = chart_only || frozen_direct_candidate_is_scene_culled(
                     &self.presentation_direct_shroud_states,
                     self.presentation_direct_shroud_host_epoch,
                     object_id,
@@ -1263,7 +1266,7 @@ impl RenderPipeline {
                 }
                 render_item_build_elapsed += render_item_build_started.elapsed();
             }
-            if native_ghost_scales.is_some()
+            if chart_only || native_ghost_scales.is_some()
                 && matches!(
                     u.drawable_shroud.raw_status,
                     crate::presentation_frame::PresentationObjectShroudStatus::Clear
