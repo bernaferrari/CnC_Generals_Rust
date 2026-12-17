@@ -92,12 +92,14 @@ The test also prints a `state digest`, a hash of every body's fingerprint at the
 
 | Scene | Logic tick mean (worst) | `observe_travel_tick` | Frame build | `observe` per frame |
 | --- | --- | --- | --- | --- |
-| 200 units, Classic | 8.0 ms (88 ms) | 0.0002 ms (inactive) | — | — |
-| 200 units, Enhanced | 12.1 ms (95 ms) | 0.32–0.36 ms | 2.6 ms | 0.05 ms |
-| 400 units, Classic | 14.5 ms (96 ms) | 0.0002 ms (inactive) | — | — |
-| 400 units, Enhanced | 25.5 ms (117 ms) | 0.44–0.47 ms | 4.6–5.0 ms | 0.09–0.10 ms |
+| 200 units, Classic | 8.1 ms (90 ms) | 0.0002 ms (inactive) | — | — |
+| 200 units, Enhanced | 11.0 ms (91 ms) | 0.32–0.36 ms | 2.6 ms | 0.05 ms |
+| 400 units, Classic | 14.4 ms (98 ms) | 0.0002 ms (inactive) | — | — |
+| 400 units, Enhanced | 21.5 ms (110 ms) | 0.44–0.47 ms | 4.6–5.0 ms | 0.09–0.10 ms |
 
-The presentation columns come from the earlier run; the look-ahead change does not touch them. Enhanced used to cost 42–45 ms at 200 units and 120 ms at 400 (Classic 8 and 15.6 ms), with the same digests. Almost all of that went to the road look-ahead in `street_traffic.rs`. Each driver checks a box up to 200 units long. This scene's partition cells are 1 unit wide, since no `PartitionCellSize` is configured. So each query scanned every occupied cell, more than 4,000 of them. It also visited each peer once for every cell that peer covered, about 1,200 visits for 225 objects. `visit_distinct_sweep_candidates` now visits each object once. It skips any partition module whose cell rectangle lies outside the box. Enhanced still costs about 1.5 to 1.8 times Classic. Most of the gap is the look-ahead, which still checks every registered object once per driver.
+The presentation columns come from the earlier run; the look-ahead change does not touch them. Enhanced used to cost 42–45 ms at 200 units and 120 ms at 400 (Classic 8 and 15.6 ms), with the same digests. Almost all of that went to the road look-ahead in `street_traffic.rs`. Each driver checks a box up to 200 units long. This scene's partition cells are 1 unit wide, since no `PartitionCellSize` is configured. So each query scanned every occupied cell, more than 4,000 of them. It also visited each peer once for every cell that peer covered, about 1,200 visits for 225 objects. `visit_distinct_sweep_candidates` now visits each object once. It skips any partition module whose cell rectangle lies outside the box.
+
+That still left the look-ahead at about a quarter of the Enhanced tick at 400 units (12.2 and 25.3 ms before the next change). Most of it went to iterating the partition's hash map and sorting every registered ID once per driver. `PartitionManager` now keeps each module's cell rectangle in a vector sorted by ID. Every place that changes a module's cells updates it, and a restore rebuilds it. A wide query walks that vector in order, so it needs no hash iteration, sort or allocation. The vector is derived from live membership and is never saved, so a module that moved earlier in the tick is found where it is registered now, as before. `driver()` also tests the locomotor before the kind-of lookups, so infantry candidates fail cheaply. The look-ahead is now about 12% of the Enhanced tick, almost all of it the per-candidate checks. The digests did not change. Enhanced costs about 1.35 to 1.5 times Classic.
 
 The presentation field costs under 0.5 ms per tick. At 16-unit cells this map's field is 40×40 cells, about 28 KiB (18 B per cell, counting material and schedule flag), plus sparse maps for any upper floors. The grid grows with the map's area. A 4K draw cannot be reached headlessly and is not measured.
 
