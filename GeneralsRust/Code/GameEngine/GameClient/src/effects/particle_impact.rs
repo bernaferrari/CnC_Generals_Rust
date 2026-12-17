@@ -8,7 +8,12 @@ pub(super) enum Impact {
     Composed { scale: f32, lift: f32 },
     Grains { origin: Vec3, burst_age: Option<u32> },
     Dust(ImpactDust),
-    Fragment { max_size: f32, material: generals_sim::material::Material },
+    Fragment {
+        max_size: f32,
+        material: generals_sim::material::Material,
+        origin: Vec3,
+        burst_age: Option<u32>,
+    },
     Solid,
     Suspended,
 }
@@ -77,7 +82,14 @@ impl PreparedParticleBatch {
                 generated.extend(dust.apply(&mut self.vertices, scale, coverage, sample));
                 Some(Impact::Suspended)
             }
-            Some(Impact::Fragment { max_size, material }) => {
+            Some(Impact::Fragment { max_size, material, .. }) => {
+                // Coincident showers share the air: each keeps a stable,
+                // seed-chosen share of its shards, so a salvo throws more
+                // debris than one shell but never the sum of all of them.
+                if neighbors > 0. {
+                    let keep = 0.35 + 0.65 * coverage;
+                    self.vertices.retain(|v| v.uv_rect[0] <= keep);
+                }
                 fragments(&mut self.vertices, max_size, material);
                 Some(Impact::Solid)
             }
@@ -100,7 +112,8 @@ impl Overlap {
                 let v = batch.vertices.first()?;
                 (Vec3::from(v.position), v.uv_rect[2] * 2.)
             }
-            Impact::Grains { origin, burst_age: Some(age) } => (origin, plume_phase(age) / 0.8),
+            Impact::Grains { origin, burst_age: Some(age) }
+            | Impact::Fragment { origin, burst_age: Some(age), .. } => (origin, plume_phase(age) / 0.8),
             Impact::Dust(dust) if dust.explosive => (dust.origin, dust.ticks as f32 / 16.),
             _ => return None,
         };
@@ -766,5 +779,41 @@ mod tests {
         assert_eq!(v.color[3], 1.);
         heat_fragment(&mut v, &p, &ParticleUniforms::default(), 1);
         assert!(v.color[3] > 1.);
+    }
+    #[test]
+    fn coincident_shard_showers_thin_while_distant_or_cold_ones_keep_every_shard() {
+        use generals_sim::material::Material;
+        let shower = |origin: Vec3, burst_age| PreparedParticleBatch {
+            impact: Some(Impact::Fragment { max_size: 4., material: Material::Concrete, origin, burst_age }),
+            plume_base: None,
+            heat: None,
+            emits_heat: false,
+            shader_type: ParticleShaderType::Alpha,
+            field: FieldShader::Plume { motion: 1., density: 1. },
+            verify_artwork: false,
+            texture_name: String::new(),
+            vertices: (0..20)
+                .map(|i| ParticleVertex {
+                    position: origin.to_array(),
+                    size: [3., 3.],
+                    color: [0.5, 0.5, 0.5, 1.],
+                    uv_rect: [i as f32 / 19., 0.5, 0., 1.],
+                    ..Default::default()
+                })
+                .collect(),
+        };
+        let shards = |batches: Vec<PreparedParticleBatch>| {
+            let field = Overlap::collect(&batches);
+            let mut first = batches[0].clone();
+            first.resolve_impact(field.neighbors(&first), &|_| (ImpactSurface::Concrete, None));
+            first.vertices.len()
+        };
+        let one = shards(vec![shower(Vec3::ZERO, Some(3))]);
+        let salvo = shards(vec![shower(Vec3::ZERO, Some(3)); 4]);
+        assert_eq!(one, 20);
+        assert!(salvo < one && salvo >= 7, "{salvo}");
+        let apart = vec![shower(Vec3::ZERO, Some(3)), shower(Vec3::X * 200., Some(3))];
+        assert_eq!(shards(apart), 20);
+        assert_eq!(shards(vec![shower(Vec3::ZERO, None); 4]), 20, "gentle debris is not a blast");
     }
 }

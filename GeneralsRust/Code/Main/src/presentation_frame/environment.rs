@@ -245,15 +245,16 @@ impl WorldEnvironment {
         let fresh = seen
             .and_then(|last| marks.iter().rposition(|m| *m == last))
             .map_or(marks, |i| &marks[i + 1..]);
-        for mark in fresh {
+        for (i, mark) in fresh.iter().enumerate() {
             let [x, y, _] = mark.location;
             if x.is_finite() && y.is_finite() && mark.radius > 0. {
                 let at = Vec2::new(x, y);
                 let target = receiver(mark.location);
-                self.field.blast_on(target, at, mark.radius * 1.25, blast_energy(mark.radius));
+                let energy = blast_energy(mark.radius) * shared_blast(fresh, i);
+                self.field.blast_on(target, at, mark.radius * 1.25, energy);
                 if target == Receiver::Terrain && self.field.sample(at).material == Material::Water {
                     // A blast in the shallows throws its water onto the banks.
-                    self.field.wet(at, mark.radius * 3., 2.5 * blast_energy(mark.radius));
+                    self.field.wet(at, mark.radius * 3., 2.5 * energy);
                 }
             }
         }
@@ -313,6 +314,24 @@ impl WorldEnvironment {
             other => other,
         }
     }
+}
+
+/// Blasts landing together on overlapping ground share it: each keeps
+/// `1 / (1 + 0.63 n)` of its energy for `n` overlapping fresh neighbours, so
+/// a salvo marks more than one shell but far less than the sum of all of them
+/// (the same law the particle plumes use for coincident sources).
+#[cfg(feature = "game_client")]
+fn shared_blast(fresh: &[game_client::terrain::ScorchMark], i: usize) -> f32 {
+    let own = fresh[i];
+    let neighbors = fresh
+        .iter()
+        .enumerate()
+        .filter(|&(j, m)| {
+            let (dx, dy) = (m.location[0] - own.location[0], m.location[1] - own.location[1]);
+            j != i && m.radius > 0. && (dx * dx + dy * dy).sqrt() < m.radius + own.radius
+        })
+        .count();
+    1. / (1. + 0.63 * neighbors as f32)
 }
 
 /// Bigger scorches come from bigger warheads; the field saturates at 2.
@@ -597,6 +616,27 @@ mod tests {
         assert_eq!(env.field.sample(p).disturbance, 0.);
         assert!(env.field.thermal_on(layer, glam::Vec3::new(40., 28., 40.), || Some(24.)).is_some());
         assert!(env.field.thermal_at(glam::Vec3::new(40., 8., 40.), || Some(0.)).is_none());
+    }
+
+    #[test]
+    fn a_salvo_marks_more_than_one_shell_but_less_than_their_sum() {
+        use game_client::terrain::ScorchMark;
+        let mark = |x: f32| ScorchMark { location: [x, 64., 0.], radius: 8., scorch_type: 0 };
+        let blasted = |marks: &[ScorchMark]| {
+            let mut env = WorldEnvironment::default();
+            env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
+            env.field.set_materials(|_| Material::Soil);
+            env.record_marks(&[], |_| Receiver::Terrain);
+            env.record_marks(marks, |_| Receiver::Terrain);
+            env.field.sample(Vec2::new(64., 64.)).disturbance
+        };
+        let one = blasted(&[mark(64.)]);
+        let salvo = blasted(&[mark(64.), mark(65.), mark(63.)]);
+        assert!(one > 0.);
+        assert!(salvo > one, "{salvo} <= {one}");
+        assert!(salvo < 2. * one, "a salvo of three adds up: {salvo} vs {one}");
+        // Distant shells do not share ground.
+        assert_eq!(super::shared_blast(&[mark(0.), mark(500.)], 0), 1.);
     }
 
     #[test]

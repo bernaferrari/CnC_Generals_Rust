@@ -729,7 +729,10 @@ impl ParticleRenderFrame {
                 } else if let Some(material) = fragment {
                     let size = system.info().start_size;
                     let max_size = size.max.max(size.min);
-                    Some(Impact::Fragment { max_size, material })
+                    let origin = system.position();
+                    let burst_age = system.particles().front().filter(|_| heated)
+                        .map(|p| p.lifetime.saturating_sub(p.lifetime_left));
+                    Some(Impact::Fragment { max_size, material, origin, burst_age })
                 } else if grit && system.template().field_shader == FieldShader::Auto {
                     let origin = system.position();
                     let burst_age = system.particles().front().filter(|_| heated)
@@ -2253,7 +2256,7 @@ impl ParticleRenderFrame {
                 if let Some(Impact::Dust(dust)) = &mut batch.impact {
                     dust.explosive = false;
                 }
-                if let Some(Impact::Grains { burst_age, .. }) = &mut batch.impact {
+                if let Some(Impact::Grains { burst_age, .. } | Impact::Fragment { burst_age, .. }) = &mut batch.impact {
                     *burst_age = None;
                 }
                 for vertex in &mut batch.vertices {
