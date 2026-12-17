@@ -7,6 +7,7 @@ mod anthrax_cluster_emp_flights;
 mod markers_and_pings;
 mod tunnel_cave_bridge;
 mod chinook_and_payloads;
+mod chinook_controller;
 #[cfg(test)]
 mod bridge_ocl_receiving_owner_tests;
 #[cfg(test)]
