@@ -6,7 +6,7 @@
 // ladder and its main expansion loop, the examineCellsCallback line seed,
 // path reconstruction and checkChangeLayers.
 
-use std::collections::{BTreeSet, HashMap, HashSet, hash_map::Entry};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::cell::{
     COST_DIAGONAL, COST_ORTHOGONAL, GridCoord, PATHFIND_CELL_SIZE_F, PathfindCell,
@@ -774,7 +774,7 @@ impl AStarPathfinder {
         // The heap alone orders work (C++ putOnSortedOpenList). Membership,
         // costs, ancestry and ally flags share one record per search cell.
         let mut open_set = OpenSet::new();
-        let mut visits = SearchVisits::default();
+        let mut visits = SearchVisits::for_grid(self.width, self.height);
 
         let start_layer = match start_layer {
             PathfindLayerEnum::Invalid => PathfindLayerEnum::Ground,
@@ -934,9 +934,9 @@ impl AStarPathfinder {
                 let neighbor_key: SearchKey = (neighbor_coord, neighbor_layer);
                 // C++ AIPathfind.cpp:6167-6180: onList = getOpen() || getClosed(); skip.
                 // Never update g / never reopen from examineNeighboringCells.
-                let Entry::Vacant(neighbor) = visits.entry(neighbor_key) else {
+                if visits.contains_key(&neighbor_key) {
                     continue;
-                };
+                }
 
                 // C++ isHuman logical extent clamp (examineNeighboringCells).
                 if let Some(ok) = cell_allowed {
@@ -1105,7 +1105,7 @@ impl AStarPathfinder {
                 // after the 6177-6180 continue.
                 let ally_blocked =
                     blocked_by_ally.is_some_and(|observe| observe(neighbor_coord, expansion_layer));
-                neighbor.insert(SearchVisit::open(tentative_g, Some(current_key), ally_blocked));
+                visits.insert(neighbor_key, SearchVisit::open(tentative_g, Some(current_key), ally_blocked));
 
                 // Calculate h_score and f_score
                 // C++: if m_isTunneling, costRemaining = 0 (closest valid cell).
@@ -1187,20 +1187,16 @@ impl AStarPathfinder {
             let new_g = from_g.saturating_add(COST_ORTHOGONAL / 2);
             let to_key: SearchKey = (to, to_layer);
             let parent = Some((from, from_layer));
-            match visits.entry(to_key) {
-                Entry::Occupied(mut old) => {
-                    let visit = old.get_mut();
-                    // C++ clears the ally flag even when it retains the existing parent.
-                    if visit.g_score <= new_g {
-                        visit.blocked_by_ally = false;
-                        from_g = visit.g_score;
-                        return true;
-                    }
-                    *visit = SearchVisit::open(new_g, parent, false);
+            if let Some(visit) = visits.get_mut(&to_key) {
+                if new_g >= visit.g_score {
+                    // C++ clears ally blockage even when keeping the parent.
+                    visit.blocked_by_ally = false;
+                    from_g = visit.g_score;
+                    return true;
                 }
-                Entry::Vacant(new) => {
-                    new.insert(SearchVisit::open(new_g, parent, false));
-                }
+                *visit = SearchVisit::open(new_g, parent, false);
+            } else {
+                visits.insert(to_key, SearchVisit::open(new_g, parent, false));
             }
             let h_score = to.diagonal_distance(&goal);
             open_set.push(AStarNode {
@@ -1272,11 +1268,11 @@ impl AStarPathfinder {
             PathfindLayerEnum::Ground
         };
         let key: SearchKey = (coord, resolved_connect);
-        let Entry::Vacant(visit) = visits.entry(key) else {
+        if visits.contains_key(&key) {
             return false;
-        };
+        }
         let parent_key: SearchKey = (coord, current_layer);
-        visit.insert(SearchVisit::open(parent_g, Some(parent_key), false));
+        visits.insert(key, SearchVisit::open(parent_g, Some(parent_key), false));
         open_set.push(AStarNode {
             coord,
             layer: resolved_connect,

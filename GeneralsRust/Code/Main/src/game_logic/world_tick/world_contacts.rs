@@ -18,6 +18,7 @@ struct Correction {
     start: Vec3,
     push: Vec3,
     limit: f32,
+    rolling: bool,
 }
 
 enum Body {
@@ -132,6 +133,7 @@ impl WorldContacts {
                 start: o.get_position(),
                 push: Vec3::ZERO,
                 limit,
+                rolling: false,
             })
             .push += push;
     }
@@ -239,6 +241,46 @@ impl WorldContacts {
 }
 
 impl GameLogic {
+    // Only a moving, supported loose body needs slope samples. Sleeping
+    // scenery stays out of the active motion list until another impact.
+    pub(super) fn rolling_body(o: &Object, frame: u32) -> bool {
+        o.is_kind_of(KindOf::Immobile)
+            && o.movement.velocity.y.abs() < 0.001
+            && o.movement.velocity.with_y(0.).length_squared() > 1e-6
+            && o.physics_accel.length_squared() <= 1e-6
+            && !o.physics_motion.allow_to_fall && !o.physics_motion.pending_ground_collide
+            && matches!(Body::of(o, frame, None), Some(Body::LooseStone(_)))
+    }
+
+    pub(super) fn roll_supported_body(
+        &mut self, id: ObjectId, effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        use generals_sim::time::LOGIC_FRAME_TIMESTEP as DT;
+        let o = &self.objects[&id];
+        let start = o.get_position();
+        let actor = o.visual_draw_identity_token.clone();
+        let slope = |axis| {
+            (self.raw_terrain_ground_height_at(start + axis)
+                - self.raw_terrain_ground_height_at(start - axis)) * 0.5
+        };
+        let gradient = Vec3::new(slope(Vec3::X), 0., slope(Vec3::Z));
+        let gravity = o.physics_gravity().abs() / (DT * DT);
+        let (ground, wet) = self.ground_surface.as_ref()
+            .and_then(|s| s.ground_at(start.x, start.z)).unwrap_or_default();
+        let drag = ground.slide_drag(wet, o.body_material());
+        // Gravity tangent to the supporting plane, with rolling resistance
+        // proportional to normal load. Friction cannot reverse a resting body.
+        let load = gravity / (1. + gradient.length_squared());
+        let velocity = o.movement.velocity.with_y(0.) - gradient * (load * DT);
+        let speed = (velocity.length() - load * 0.22 * drag * DT).max(0.);
+        let push = velocity.normalize_or_zero() * (speed * DT);
+        // Stop by default on a rejected sweep or a drop outside support.
+        let o = self.objects.get_mut(&id).unwrap();
+        o.movement.velocity = Vec3::ZERO;
+        o.invalidate_velocity_magnitude();
+        self.apply_contact_correction(id, Correction { actor, start, push, limit: 2., rolling: true }, effects);
+    }
+
     // Scenery has no roof support. A falling body brushing its side
     // must retain tangential velocity even on repeated partition contacts.
     pub(super) fn resolve_falling_scenery_contact(&mut self, id: ObjectId, obstacle: ObjectId) -> bool {
@@ -347,6 +389,23 @@ impl GameLogic {
             && o.get_position() == to
         {
             o.set_ground_height_residual(ground, true);
+            if matches!(body, Body::LooseStone(_)) {
+                // Carry only accepted travel. Contact adds to existing motion,
+                // while an inertial step replaces it after the collision sweep.
+                let step = (to - p).with_y(0.);
+                let dt = generals_sim::time::LOGIC_FRAME_TIMESTEP;
+                let previous = if change.rolling { Vec3::ZERO } else { o.movement.velocity.with_y(0.) };
+                o.movement.velocity = (previous + step / dt).clamp_length_max(change.limit / dt);
+                o.invalidate_velocity_magnitude();
+                let turn = step.length() / o.geometry_info().major_radius.max(1.);
+                let axis = Vec3::Y.cross(step).normalize_or_zero();
+                if axis != Vec3::ZERO {
+                    let pose = o.get_transform_matrix();
+                    let mut rolled = glam::Mat4::from_axis_angle(axis, turn) * pose;
+                    rolled.w_axis = pose.w_axis;
+                    o.set_transform_matrix_with_partition_owner(rolled, self.frame, effects, &mut self.partition_manager);
+                }
+            }
         }
     }
 }
@@ -467,6 +526,49 @@ mod tests {
         stone.set_position(start);
         world.objects.insert(stone_id, stone);
         (world, car_id, stone_id, start)
+    }
+
+    #[test]
+    fn a_rolling_body_accelerates_downhill_and_turns_about_its_center() {
+        let (mut world, _, stone, start) = loose_stone_fixture(8.);
+        let mut map = game_engine::map_data::MapData::new();
+        map.width = 32;
+        map.height = 32;
+        map.heightmap = (0..1024).map(|i| ((i % 32) * 6) as u8).collect();
+        map.boundaries = vec![glam::IVec2::new(32, 32)];
+        world.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+        let start = start.with_y(world.raw_terrain_ground_height_at(start));
+        place(&mut world, stone, start);
+        let o = world.objects.get_mut(&stone).unwrap();
+        o.set_ground_height_residual(start.y, true);
+        o.movement.velocity = -Vec3::X * 3.;
+        let before = o.get_transform_matrix();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.integrate_owned_physics_motion_with_effects(&mut Default::default()).unwrap();
+        let o = &world.objects[&stone];
+        assert!(o.movement.velocity.x < -3.);
+        assert!(o.get_position().y < start.y);
+        assert_ne!(before.y_axis, o.get_transform_matrix().y_axis);
+        assert_eq!(o.get_transform_matrix().w_axis.truncate(), o.get_position());
+    }
+
+    #[test]
+    fn loose_contact_coasts_then_sleeps_without_another_push() {
+        let (mut world, car, stone, start) = loose_stone_fixture(8.);
+        let mut contacts = WorldContacts::default();
+        assert!(contacts.receive(&world, &world.objects[&car], &world.objects[&stone]));
+        contacts.commit(&mut world, &mut Default::default());
+        let first = world.objects[&stone].get_position();
+        assert!(first.z > start.z);
+        assert!(GameLogic::rolling_body(&world.objects[&stone], world.frame));
+        for _ in 0..120 {
+            if !GameLogic::rolling_body(&world.objects[&stone], world.frame) { break; }
+            world.roll_supported_body(stone, &mut Default::default());
+        }
+        let o = &world.objects[&stone];
+        assert!(o.get_position().z > first.z);
+        assert_eq!(o.movement.velocity, Vec3::ZERO);
+        assert_eq!(o.get_position().y, o.ground_height);
     }
 
     #[test]

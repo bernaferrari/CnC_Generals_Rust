@@ -150,6 +150,8 @@ impl GameLogic {
             particle_bone_sync_cache: Default::default(),
             particle_bone_owners_scratch: Default::default(),
             radar_sync_specs_scratch: Vec::new(),
+            #[cfg(feature = "game_client")]
+            surface_impacts: Vec::new(),
             physics_ground_heights_scratch: Vec::new(),
             partition_contacts_scratch: Vec::new(),
             partition_seen_scratch: Default::default(),
@@ -970,6 +972,8 @@ impl GameLogic {
         self.particle_bone_sync_cache.clear();
         self.particle_bone_owners_scratch.clear();
         self.radar_sync_specs_scratch.clear();
+        #[cfg(feature = "game_client")]
+        self.surface_impacts.clear();
         self.physics_ground_heights_scratch.clear();
         self.partition_contacts_scratch.clear();
         self.partition_seen_scratch.clear();

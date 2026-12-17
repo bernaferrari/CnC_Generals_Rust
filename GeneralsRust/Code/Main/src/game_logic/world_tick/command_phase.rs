@@ -138,6 +138,28 @@ impl GameLogic {
         Ok(roster)
     }
 
+    // Only a completed simulation step owns a batch. A command boundary
+    // can suspend the same step several times before its post-command tail.
+    fn finish_surface_impacts(&mut self, _ui: &mut crate::game_logic::ScriptPresentationEffects<'_>) {
+        #[cfg(feature = "game_client")]
+        {
+            self.surface_impacts.clear();
+            if let Some(terrain) = _ui.terrain.as_deref_mut() {
+                terrain.finish_impacts(&mut self.surface_impacts);
+            }
+        }
+    }
+
+    fn advance_native_step(
+        &mut self, fixed: f32, ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> SimulationStepOutcome {
+        let outcome = self.update_simulation_with_command_phase(fixed, ui.reborrow(), CommandPhase::Native);
+        if matches!(outcome, SimulationStepOutcome::Advanced) {
+            self.finish_surface_impacts(ui);
+        }
+        outcome
+    }
+
     pub(crate) fn begin_native_logic_tick(
         &mut self,
         dt: f32,
@@ -160,11 +182,7 @@ impl GameLogic {
                 if let Some(ui) = ui.ui.as_deref_mut() {
                     ui.admit_command_hint_client_frame(client_frame);
                 }
-                world.update_simulation_with_command_phase(
-                    fixed,
-                    ui.reborrow(),
-                    CommandPhase::Native,
-                )
+                world.advance_native_step(fixed, &mut ui)
             },
             after,
         );
@@ -259,6 +277,7 @@ impl GameLogic {
             matches!(outcome, SimulationStepOutcome::Advanced),
             "post-command tail cannot freeze again"
         );
+        self.finish_surface_impacts(&mut ui);
         let diagnostics =
             match pending
                 .step
@@ -279,11 +298,7 @@ impl GameLogic {
                             if let Some(ui) = ui.ui.as_deref_mut() {
                                 ui.admit_command_hint_client_frame(client_frame);
                             }
-                            world.update_simulation_with_command_phase(
-                                fixed,
-                                ui.reborrow(),
-                                CommandPhase::Native,
-                            )
+                            world.advance_native_step(fixed, &mut ui)
                         },
                         &mut after,
                     );

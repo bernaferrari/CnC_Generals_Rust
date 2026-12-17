@@ -392,6 +392,16 @@ impl crate::game_logic::GameLogic {
     pub(crate) fn airflow_clear(
         &self, from: Vec3, to: Vec3, visible: impl Fn(super::super::ObjectId) -> bool,
     ) -> bool {
+        self.airflow_clear_with_candidates(from, to, None, visible)
+    }
+
+    // With just a few known blockers, skip the partition walk through every
+    // nearby moving unit. Both paths use the same swept shape and exclusions.
+    pub(crate) fn airflow_clear_with_candidates(
+        &self, from: Vec3, to: Vec3,
+        candidates: Option<&std::collections::HashSet<super::super::ObjectId>>,
+        visible: impl Fn(super::super::ObjectId) -> bool,
+    ) -> bool {
         use super::super::ObjectId;
         if !from.is_finite() || !to.is_finite() {
             return false;
@@ -401,17 +411,13 @@ impl crate::game_logic::GameLogic {
         }
         let pad = Vec3::splat(0.005);
         let probe = Hull { center: from, axes: [Vec3::X, Vec3::Z], half: pad, round: true };
+        let blocks = |id| self.air_hull(id).is_some_and(|h| probe.hit(h, to - from).is_some()) && visible(id);
+        if let Some(ids) = candidates.filter(|ids| ids.len() <= 4) {
+            return !ids.iter().copied().any(blocks);
+        }
         let mut clear = true;
         self.partition_manager.visit_sweep_candidates(from.min(to) - pad, from.max(to) + pad, |raw| {
-            if !clear {
-                return;
-            }
-            let id = ObjectId(raw);
-            let Some(hull) = self.air_hull(id) else { return };
-            if probe.hit(hull, to - from).is_some() && visible(id)
-            {
-                clear = false;
-            }
+            clear = clear && !blocks(ObjectId(raw));
         });
         clear
     }

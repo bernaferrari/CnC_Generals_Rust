@@ -1989,7 +1989,12 @@ fn ground_contacts_transfer_only_closing_motion_to_loose_stones() {
     let mut stone = Object::new(template, id, Team::USA);
     stone.set_position(Vec3::new(50., 0., 50.));
     world.objects.insert(id, stone);
-    for (speed, expected, reverse) in [(30., 51., false), (0., 51., false), (-30., 51., false), (30., 52., true)] {
+    // The first shove leaves the stone moving at nearly 30. Matching its
+    // speed transfers no second impulse. Catching up at 60 closes at 30.
+    for (speed, expected, reverse) in [
+        (30., 51., false), (0., 51., false), (-30., 51., false),
+        (30., 51., true), (60., 52., true),
+    ] {
         chassis.movement.velocity = Vec3::X * speed;
         let mut contacts = crate::game_logic::game_logic::world_tick::world_contacts::WorldContacts::default();
         let stone = &world.objects[&id];

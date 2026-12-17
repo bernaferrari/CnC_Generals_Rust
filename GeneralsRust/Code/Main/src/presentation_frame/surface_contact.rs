@@ -259,6 +259,10 @@ impl TravelHistory {
         }
         self.record(world.frame, field, rain, |p, ride| {
             SurfaceContact::at(world, p, ride)
+        }, |history, from, point| {
+            super::environment::reaches_cell(
+                world, &history.shelters, None, from, generals_sim::environment::Receiver::Terrain, point,
+            )
         });
     }
 
@@ -268,6 +272,7 @@ impl TravelHistory {
         field: &mut EnvironmentField,
         rain: &SurfaceMoisture,
         support: impl Fn(Vec3, f32) -> Option<SurfaceContact>,
+        reaches: impl Fn(&Self, Vec3, glam::Vec2) -> bool,
     ) {
         if self.tick == Some(tick) {
             return;
@@ -326,7 +331,7 @@ impl TravelHistory {
                     };
                     hit
                 };
-                hit.deposit(field, dt, |_| false, |_, _| true);
+                hit.deposit(field, dt, |_| false, |from, point| reaches(self, from, point));
             }
         }
         std::mem::swap(&mut self.previous, &mut self.current);
@@ -408,7 +413,7 @@ mod tests {
                     solid: 0.,
                     water: None,
                 })
-            });
+            }, |_, _, _| true);
         };
         record(1, Some(hull(24., 24.)), &mut field);
         record(2, Some(hull(72., 24.)), &mut field);

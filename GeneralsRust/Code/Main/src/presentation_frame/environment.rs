@@ -13,7 +13,7 @@ use super::{PresentationFrame, RenderableObject};
 use crate::game_logic::KindOf;
 use generals_sim::environment::EnvironmentField;
 #[cfg(feature = "game_client")]
-use generals_sim::environment::{Receiver, blast};
+use generals_sim::environment::{Receiver, SurfaceEffect, blast};
 
 #[cfg(feature = "game_client")]
 fn fx_receiver(world: &crate::game_logic::GameLogic, [x, z, y]: [f32; 3]) -> Receiver {
@@ -74,6 +74,32 @@ fn exposed_ground(
         && world.airflow_reaches_surface(from, to.with_y(surface.height()), visible)
 }
 
+/// Trace against the live finite surfaces and the same visible hulls as
+/// airflow. A gap between walls admits heat and spray without a room graph.
+/// The emitting body must never shade its own footprint.
+#[cfg(feature = "game_client")]
+pub(super) fn reaches_cell(
+    world: &crate::game_logic::GameLogic,
+    shelters: &std::collections::HashSet<crate::game_logic::ObjectId>,
+    source: Option<u32>,
+    from: glam::Vec3,
+    floor: Receiver,
+    point: Vec2,
+) -> bool {
+    let mut to = glam::Vec3::new(point.x, from.y, point.y);
+    if let Some(support) = super::surface_contact::SurfaceContact::at(world, to, 0.) {
+        if Receiver::from_layer(support.layer) != floor {
+            return false;
+        }
+        to.y = support.height();
+    }
+    let lift = glam::Vec3::Y * 0.3;
+    !world.separated_by_floor(from, to)
+        && (shelters.is_empty() || world.airflow_clear_with_candidates(from + lift, to + lift, Some(shelters), |id| {
+            Some(id.0) != source && shelters.contains(&id)
+        }))
+}
+
 impl WorldEnvironment {
     pub(crate) fn ground(&self) -> &EnvironmentField {
         &self.field
@@ -102,6 +128,7 @@ impl WorldEnvironment {
         let rain = world.ground_surface.as_ref().map(|s| s.moisture).unwrap_or_default();
         self.travel.advance(world, player, &mut self.field, &rain);
         self.feed_tick_sources(world);
+        self.apply_hits(&world.surface_impacts, |p| fx_receiver(world, p), Some(world));
         // Bind newly occupied floors before a skipped draw can hide replacement.
         self.reconcile_floors(world);
     }
@@ -115,22 +142,31 @@ impl WorldEnvironment {
         let dt = FRAME_SECONDS;
         let shelters = &self.travel.shelters;
         let exposed = |from, p| exposed_ground(world, from, p, |id| shelters.contains(&id));
-        for &(_, source) in &self.travel.sources {
+        for &(id, source) in &self.travel.sources {
             match source {
                 TickSource::Heat { contact, at, radius, burning, warmth } => {
                     let target = contact.map_or(Receiver::Terrain, |c| Receiver::from_layer(c.layer));
-                    if burning {
-                        self.field.heat_on(target, at, radius * 1.5, 1.2 * dt);
-                        self.field.scar_on(target, at, radius * 1.2, 0.9);
+                    let from = glam::Vec3::new(at.x, contact.map_or(0., |c| c.height()), at.y);
+                    let reaches = |p| reaches_cell(world, shelters, Some(id), from, target, p);
+                    let (heat, char, spread) = if burning {
+                        (1.2, 0.9, 1.5)
                     } else {
-                        self.field.heat_on(target, at, radius, 0.35 * warmth * dt);
-                        self.field.scar_on(target, at, radius, 0.5 * warmth);
-                    }
+                        (0.35 * warmth, 0.5 * warmth, 1.)
+                    };
+                    self.field.deposit(target, at, radius * spread, SurfaceEffect::Heat(heat * dt), reaches);
+                    self.field.deposit(target, at, radius * spread.min(1.2), SurfaceEffect::Char(char), reaches);
                 }
                 TickSource::Air { coupling, motion, contact } => {
                     if let Some(interaction) = contact.apply(motion, coupling).and_then(|m| m.resolve(coupling)) {
                         let wet = contact.water.is_some();
-                        interaction.deposit_on(&mut self.field, Receiver::from_layer(contact.layer), dt, |_| wet, &exposed);
+                        let target = Receiver::from_layer(contact.layer);
+                        interaction.deposit_on(&mut self.field, target, dt, |_| wet, |from, p| {
+                            if matches!(interaction, generals_sim::surface_motion::Interaction::Collapse(_)) {
+                                reaches_cell(world, shelters, Some(id), from.with_y(contact.height()), target, p)
+                            } else {
+                                exposed(from, p)
+                            }
+                        });
                     }
                 }
             }
@@ -219,6 +255,11 @@ impl WorldEnvironment {
     /// their heat is long gone.
     #[cfg(feature = "game_client")]
     pub(crate) fn observe_scorches(&mut self, marks: &[game_client::terrain::ScorchMark], world: &crate::game_logic::GameLogic) {
+        // Enhanced native impacts are delivered before decal de-duplication.
+        // The renderer only supplies the cold history on initial adoption.
+        if world.motion_rules.enhanced() && self.seen_scorch.is_some() && self.travel.tick.is_some() {
+            return;
+        }
         let previous = self.seen_scorch;
         self.record_marks(marks, |position| fx_receiver(world, position));
         if previous != self.seen_scorch {
@@ -247,6 +288,15 @@ impl WorldEnvironment {
             seen.and_then(|last| marks.iter().rposition(|m| *m == last))
                 .map_or(marks, |i| &marks[i + 1..])
         };
+        self.apply_hits(fresh, receiver, None);
+    }
+
+    #[cfg(feature = "game_client")]
+    fn apply_hits(
+        &mut self, fresh: &[game_client::terrain::ScorchMark],
+        mut receiver: impl FnMut([f32; 3]) -> Receiver,
+        world: Option<&crate::game_logic::GameLogic>,
+    ) {
         if fresh.is_empty() {
             return;
         }
@@ -261,14 +311,17 @@ impl WorldEnvironment {
             let [x, y, _] = mark.location;
             let at = Vec2::new(x, y);
             let energy = blast_energy(mark.radius) * blast::coverage(self.overlap.neighbors(pulse));
-            self.field.blast_on(target, at, mark.radius * 1.25, energy);
+            let from = glam::Vec3::new(x, mark.location[2], y);
+            let shelters = &self.travel.shelters;
+            let reaches = |p| world.is_none_or(|w| reaches_cell(w, shelters, None, from, target, p));
+            self.field.deposit(target, at, mark.radius * 1.25, SurfaceEffect::Blast(energy), reaches);
             let ground = (target == Receiver::Terrain).then(|| self.field.sample(at).material);
             if ground == Some(Material::Water) {
                 // A blast in the shallows throws its water onto the banks.
-                self.field.wet(at, mark.radius * 3., 2.5 * energy);
+                self.field.deposit(target, at, mark.radius * 3., SurfaceEffect::Spray(2.5 * energy), reaches);
             } else if matches!(ground, Some(Material::Turf | Material::Foliage)) {
                 // Burning wadding and hot grit singe the grass past the crater.
-                self.field.scar_on(target, at, mark.radius * 2.2, 1.2 * energy);
+                self.field.deposit(target, at, mark.radius * 2.2, SurfaceEffect::Char(1.2 * energy), reaches);
             }
         }
     }
@@ -297,7 +350,13 @@ impl WorldEnvironment {
             self.field.scar_on(target, ground, radius, 0.5);
         }
         if let Some(interaction) = frame.interaction(o) {
-            interaction.deposit_on(&mut self.field, target, dt, over_water, exposed);
+            // Classic and initial frames already carry the contact. Only air
+            // sources need the downward exposure query on this fallback path.
+            use generals_sim::surface_motion::Interaction;
+            let direct = matches!(interaction, Interaction::Travel { .. } | Interaction::Collapse(_));
+            interaction.deposit_on(&mut self.field, target, dt, over_water, |from, p| {
+                direct || exposed(from, p)
+            });
         }
     }
 
@@ -434,7 +493,43 @@ mod tests {
         assert_eq!(env.ground().sample(p).disturbance, 0.);
     }
 
-    /// One simulation clock: the same 3 seconds of a walker, a burning hull
+    #[test]
+    fn a_gap_in_a_wall_transmits_heat_blast_and_spray_only_along_open_paths() {
+        use crate::game_logic::{GameLogic, Team};
+        use glam::Vec3;
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.admit_object_ini_sources([("wall.ini".into(), r#"
+Object Barrier
+  KindOf = STRUCTURE IMMOBILE
+  Geometry = BOX
+  GeometryMajorRadius = 1
+  GeometryMinorRadius = 6
+  GeometryHeight = 10
+  Body = ActiveBody BodyTag
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
+"#.to_string())]).unwrap();
+        let walls = [24., 56.].map(|z| {
+            world.create_object("Barrier", Team::Neutral, Vec3::new(48., 0., z)).unwrap()
+        }).into_iter().collect();
+        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        for effect in [SurfaceEffect::Heat(1.), SurfaceEffect::Blast(1.), SurfaceEffect::Spray(1.)] {
+            for z in [24., 40., 56.] {
+                let mut field = EnvironmentField::new(Vec2::ZERO, 128., 128.);
+                let from = Vec3::new(40., 0., z);
+                field.deposit(Receiver::Terrain, Vec2::new(40., z), 28., effect, |point| {
+                    reaches_cell(&world, &walls, None, from, Receiver::Terrain, point)
+                });
+                let s = field.sample(Vec2::new(56., z));
+                assert_eq!(s.heat + s.wetness > 0., z == 40., "{effect:?} at {z}");
+            }
+        }
+    }
+
+    /// One simulation clock: the same 3 seconds of a walker, a salvo, a burning hull
     /// and a hovering rotor leave the same ground memory whether the display
     /// draws at 20, 30, 60 or 144 frames per second.
     #[test]
@@ -481,6 +576,12 @@ mod tests {
             let mut shown = 0u32;
             for tick in 1..=90u32 {
                 world.frame = tick;
+                world.surface_impacts.clear();
+                if (30..=32).contains(&tick) {
+                    world.surface_impacts.resize(5, game_client::terrain::ScorchMark {
+                        location: [120., 24., 0.], radius: 14., scorch_type: 0,
+                    });
+                }
                 world.objects.get_mut(&ObjectId(1)).unwrap().movement.velocity = glam::Vec3::X * 24.;
                 let to = glam::Vec3::new(20. + 0.8 * tick as f32, 0., 40.);
                 // The structure sinks a little further every tick.
@@ -496,6 +597,7 @@ mod tests {
                     present(&mut env, &mut world);
                 }
             }
+            assert!(env.ground().sample(Vec2::new(120., 24.)).scorch > 0.);
             let mut samples = Vec::new();
             for z in (4..128).step_by(8) {
                 for x in (4..128).step_by(8) {

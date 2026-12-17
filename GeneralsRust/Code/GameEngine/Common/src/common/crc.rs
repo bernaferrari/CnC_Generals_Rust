@@ -11,9 +11,7 @@
 /// C++ `XferCRC::addCRC` (XferCRC.cpp): `htonl` then rotate-add with high bit.
 #[inline]
 pub fn add_crc_word(crc: u32, word: u32) -> u32 {
-    let word = word.to_be();
-    let hibit = u32::from((crc & 0x8000_0000) != 0);
-    crc.wrapping_shl(1).wrapping_add(word).wrapping_add(hibit)
+    crc.rotate_left(1).wrapping_add(word.to_be())
 }
 
 /// C++ `XferCRC::xferImplementation`: full words via `addCRC`, leftover `htonl` then `addCRC`
@@ -80,12 +78,14 @@ impl WordCrc {
 
     #[inline]
     pub fn write_u16(&mut self, value: u16) {
-        self.update(&value.to_ne_bytes());
+        // A short transfer flushes separately. The two htonl operations
+        // cancel, leaving the native bytes decoded in little-endian order.
+        self.0 = self.0.rotate_left(1).wrapping_add(value.to_le() as u32);
     }
 
     #[inline]
     pub fn write_i16(&mut self, value: i16) {
-        self.update(&value.to_ne_bytes());
+        self.write_u16(value as u16);
     }
 
     #[inline]
@@ -647,6 +647,17 @@ mod tests {
         crc.write_bytes(&[]);
         crc.write_bytes(&[1, 2, 3, 4, 5]);
         assert_eq!(crc.digest(), 0x0d06_0402);
+    }
+
+    #[test]
+    fn short_transfers_match_byte_folding_across_the_full_range() {
+        let mut crc = WordCrc::new();
+        let mut reference = WordCrc::new();
+        for word in 0..=u16::MAX {
+            crc.write_i16(word as i16);
+            reference.update(&word.to_ne_bytes());
+            assert_eq!(crc.digest(), reference.digest());
+        }
     }
 
     #[test]

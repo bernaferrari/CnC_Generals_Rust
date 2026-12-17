@@ -722,6 +722,8 @@ pub(crate) trait NativeTerrainEffects {
     fn retain_placement_bibs(&mut self, owners: &[u32]);
     fn clear_placement_bibs(&mut self);
     fn add_water_velocity(&mut self, x: f32, y: f32, velocity: f32, preferred_height: f32);
+    #[cfg(feature = "game_client")]
+    fn finish_impacts(&mut self, _output: &mut Vec<game_client::terrain::ScorchMark>) {}
     fn add_scorch(&mut self, location: [f32; 3], radius: f32, kind: i32);
     fn accepted_height(&mut self, change: generals_sim::terrain::TerrainHeightChange);
     fn water_state(&mut self, state: &generals_sim::terrain::WaterGridState);
@@ -810,9 +812,13 @@ impl NativeTerrainEffects for game_client::terrain::terrain_visual::TerrainVisua
     }
 
     fn add_scorch(&mut self, location: [f32; 3], radius: f32, kind: i32) {
-        game_client::terrain::terrain_visual::TerrainVisualImpl::add_scorch(
-            self, location, radius, kind,
-        );
+        self.scorches_mut().impact(game_client::terrain::ScorchMark {
+            location, radius, scorch_type: kind,
+        });
+    }
+
+    fn finish_impacts(&mut self, output: &mut Vec<game_client::terrain::ScorchMark>) {
+        self.scorches_mut().finish_impacts(output);
     }
 
     fn accepted_height(&mut self, change: generals_sim::terrain::TerrainHeightChange) {

@@ -361,8 +361,28 @@ impl PartitionManager {
         z: f32,
         fp: HostPartitionFootprint,
     ) {
-        self.clear_object_coverage(id);
         let keys = self.footprint_cells(x, z, fp);
+        // Re-stamping appends the actor to each cell. Preserve that order
+        // without deleting and rebuilding identical coverage or its index.
+        if let Some(module) = self.object_cells.get_mut(&id)
+            && module.cells == keys
+        {
+            for key in &keys {
+                let list = self.cells.get_mut(key).expect("registered partition cell");
+                if list.last() != Some(&id)
+                    && let Some(at) = list.iter().position(|&actor| actor == id)
+                {
+                    list[at..].rotate_left(1);
+                }
+            }
+            module.footprint_stamp = Some(PartitionFootprintStamp::new(x, z, fp));
+            return;
+        }
+        // Replace the bounds in place once the new footprint is known.
+        if let Some(module) = self.object_cells.get_mut(&id) {
+            let old = std::mem::take(&mut module.cells);
+            self.remove_live_cell_membership(id, &old);
+        }
         for key in &keys {
             self.cells.entry(*key).or_default().push(id);
         }
@@ -407,17 +427,6 @@ impl PartitionManager {
         let retained = self.release_object_ghost(id, module);
         self.detach_dirty_partition(id, retained);
         true
-    }
-
-    /// Drop coverage while retaining the original attached module/dirty identity.
-    fn clear_object_coverage(&mut self, id: u32) {
-        if let Some(module) = self.object_cells.get_mut(&id) {
-            module.footprint_stamp = None;
-            module.cell_bounds = None;
-            let cells = std::mem::take(&mut module.cells);
-            self.remove_live_cell_membership(id, &cells);
-            self.index_module_bounds(id, None);
-        }
     }
 
     fn remove_live_cell_membership(&mut self, id: u32, cells: &[(i32, i32)]) {
@@ -765,7 +774,12 @@ mod tests {
         }).is_none());
         assert!(partition.matching_shroud_grid([origin[0] + 1.0, origin[1]], dimensions, cell_size).is_none());
 
-        partition.clear_object_coverage(7);
+        partition.register_object_geometry(8, x, z, footprint);
+        partition.register_object_geometry(7, x, z, footprint);
+        for key in &expected {
+            assert_eq!(partition.cells[key].as_slice(), &[8, 7]);
+        }
+        assert!(partition.unregister_object(7));
         assert!(partition.stamped_footprint_cells(7, x, z, footprint).is_none());
     }
 

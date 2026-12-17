@@ -180,6 +180,9 @@ pub struct GameLogic {
         game_engine::common::fast_hash::FxHashMap<ObjectId, Vec<u32>>,
     pub(super) radar_sync_specs_scratch:
         Vec<game_engine::common::system::radar::RadarObjectInsert>,
+    /// Presentation receipt for the last completed step, never serialized.
+    #[cfg(feature = "game_client")]
+    pub(crate) surface_impacts: Vec<game_client::terrain::ScorchMark>,
     pub(super) physics_ground_heights_scratch: Vec<(ObjectId, std::sync::Weak<()>, f32)>,
     pub(super) partition_contacts_scratch: Vec<super::partition_manager::PartitionContact>,
     pub(super) partition_seen_scratch: game_engine::common::fast_hash::FxHashSet<(u32, u32)>,

@@ -155,6 +155,9 @@ impl ScorchHeightSource for crate::terrain::height_map::HeightMap {
 #[derive(Debug, Clone, Default)]
 pub struct TerrainScorchBuffer {
     scorches: Vec<ScorchMark>,
+    // Physical hits precede decal deduplication. Only the live native FX
+    // adapter writes here. Loading authored decals does not ignite them.
+    impacts: Vec<ScorchMark>,
     /// C++ `m_scorchesInBuffer`; `0` after add forces a rebuild.
     pub scorches_in_buffer: i32,
 }
@@ -163,6 +166,7 @@ impl TerrainScorchBuffer {
     pub fn new() -> Self {
         Self {
             scorches: Vec::with_capacity(MAX_SCORCH_MARKS),
+            impacts: Vec::new(),
             scorches_in_buffer: 0,
         }
     }
@@ -182,7 +186,18 @@ impl TerrainScorchBuffer {
     /// C++ `clearAllScorches`.
     pub fn clear(&mut self) {
         self.scorches.clear();
+        self.impacts.clear();
         self.scorches_in_buffer = 0;
+    }
+
+    pub fn impact(&mut self, mark: ScorchMark) {
+        self.impacts.push(mark);
+        self.add_scorch(mark.location, mark.radius, mark.scorch_type);
+    }
+
+    pub fn finish_impacts(&mut self, output: &mut Vec<ScorchMark>) {
+        output.clear();
+        std::mem::swap(output, &mut self.impacts);
     }
 
     /// C++ `BaseHeightMapRenderObjClass::addScorch`.
@@ -546,4 +561,25 @@ mod tests {
         );
         assert_eq!(first, second);
     }
+}
+
+
+#[test]
+fn physical_hits_survive_decal_deduplication_and_eviction() {
+    let mut buffer = TerrainScorchBuffer::new();
+    let hit = ScorchMark { location: [5., 9., 0.], radius: 2., scorch_type: 0 };
+    for i in 0..MAX_SCORCH_MARKS {
+        buffer.add_scorch([100. + i as f32, 0., 0.], 1., 0);
+    }
+    let mut batch = Vec::new();
+    for n in [5, 0, 1] {
+        for _ in 0..n { buffer.impact(hit); }
+        buffer.finish_impacts(&mut batch);
+        assert_eq!(batch, vec![hit; n]);
+        assert_eq!(buffer.marks().iter().filter(|m| **m == hit).count(), 1);
+    }
+    buffer.impact(hit);
+    buffer.clear();
+    buffer.finish_impacts(&mut batch);
+    assert!(batch.is_empty());
 }

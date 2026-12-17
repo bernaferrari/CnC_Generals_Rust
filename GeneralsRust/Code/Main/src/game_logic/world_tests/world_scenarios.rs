@@ -435,7 +435,7 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     use generals_sim::material::Material;
     use std::time::{Duration, Instant};
     let units: usize = std::env::var("WORLD_SCENARIO_UNITS").ok().and_then(|v| v.parse().ok()).unwrap_or(400);
-    let ticks: u32 = std::env::var("WORLD_SCENARIO_TICKS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
+    let ticks: u32 = std::env::var("WORLD_SCENARIO_TICKS").ok().and_then(|v| v.parse().ok()).unwrap_or(300).max(1);
     const EXTENT: f32 = 640.;
 
     let mut w = world();
@@ -476,9 +476,11 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
         assert!(w.ignite_object_fire_spread(stand[0], &mut effects));
     }
     w.update_owned_partition_with_effects(&mut effects).unwrap();
+    let planning = Instant::now();
     for &(id, goal) in &movers {
         w.move_object_with_pathfinding_for_test(id, goal, None);
     }
+    let planning = planning.elapsed();
     w.update();
     assert!(w.try_begin_structure_topple_instead_of_destroy(hall));
 
@@ -496,7 +498,7 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     present(&mut env, &mut w);
 
     let (mut logic, mut travel, mut build, mut observe) = (Duration::ZERO, Duration::ZERO, Duration::ZERO, Duration::ZERO);
-    let mut worst = Duration::ZERO;
+    let mut timings = Vec::with_capacity(ticks as usize);
     let start = movers.iter().map(|(id, _)| w.host_object(*id).unwrap().get_position()).collect::<Vec<_>>();
     let mut steady = Duration::ZERO;
     for tick in 0..ticks {
@@ -507,7 +509,7 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
         if tick >= 60 {
             steady += step;
         }
-        worst = worst.max(step);
+        timings.push((step, tick));
         let t = Instant::now();
         env.observe_travel_tick(&w, 0);
         travel += t.elapsed();
@@ -534,7 +536,12 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
         fires.len(),
         w.objects.registered().count(),
     );
-    println!("  logic tick        {:.3} ms mean, {:.3} ms worst", ms(logic), worst.as_secs_f64() * 1000.);
+    timings.sort_unstable();
+    let over = timings.iter().filter(|(dt, _)| dt.as_secs_f64() > 1. / 30.).count();
+    let percentile = |p: usize| timings[(timings.len() - 1) * p / 100usize].0;
+    println!("  initial routes    {planning:?}");
+    println!("  logic tick        {:.3} ms mean, {:?} p95, {:?} p99, {over} over budget", ms(logic), percentile(95usize), percentile(99));
+    println!("  slowest (duration, tick) {:?}", &timings[timings.len().saturating_sub(5)..]);
     println!(
         "  logic after 2 s   {:.3} ms mean (route planning settled)",
         steady.as_secs_f64() * 1000. / ticks.saturating_sub(60).max(1) as f64

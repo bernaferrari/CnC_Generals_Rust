@@ -33,7 +33,76 @@ impl SearchVisit {
     }
 }
 
-pub(super) type SearchVisits = rustc_hash::FxHashMap<SearchKey, SearchVisit>;
+/// Most probes hit the ground. One-based indices let a short route
+/// allocate only the visits it uses. Decks and unusually large maps
+/// keep sparse membership. Neither storage order influences the heap.
+#[derive(Default)]
+pub(super) struct SearchVisits {
+    width: usize,
+    ground: Vec<u32>,
+    records: Vec<SearchVisit>,
+    sparse: rustc_hash::FxHashMap<SearchKey, SearchVisit>,
+}
+
+impl SearchVisits {
+    pub(super) fn for_grid(width: usize, height: usize) -> Self {
+        // Bound zero-initialization to 256 KiB even for a one-cell query.
+        let cells = width.saturating_mul(height);
+        if cells > 65536 { return Self::default(); }
+        Self { width, ground: vec![0; cells], ..Self::default() }
+    }
+
+    fn slot(&self, &(coord, layer): &SearchKey) -> Option<usize> {
+        if layer != PathfindLayerEnum::Ground || coord.x as usize >= self.width || coord.y < 0 {
+            return None;
+        }
+        let index = coord.y as usize * self.width + coord.x as usize;
+        (index < self.ground.len()).then_some(index)
+    }
+
+    pub(super) fn get(&self, key: &SearchKey) -> Option<&SearchVisit> {
+        match self.slot(key) {
+            Some(i) => self.records.get(self.ground[i].wrapping_sub(1) as usize),
+            None => self.sparse.get(key),
+        }
+    }
+
+    pub(super) fn get_mut(&mut self, key: &SearchKey) -> Option<&mut SearchVisit> {
+        match self.slot(key) {
+            Some(i) => self.records.get_mut(self.ground[i].wrapping_sub(1) as usize),
+            None => self.sparse.get_mut(key),
+        }
+    }
+
+    pub(super) fn insert(&mut self, key: SearchKey, visit: SearchVisit) {
+        match self.slot(&key) {
+            Some(i) if self.ground[i] == 0 => {
+                self.records.push(visit);
+                self.ground[i] = self.records.len() as u32;
+            }
+            Some(i) => self.records[self.ground[i] as usize - 1] = visit,
+            None => { self.sparse.insert(key, visit); }
+        }
+    }
+
+    pub(super) fn contains_key(&self, key: &SearchKey) -> bool {
+        match self.slot(key) {
+            Some(i) => self.ground[i] != 0,
+            None => self.sparse.contains_key(key),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize { self.records.len() + self.sparse.len() }
+}
+
+impl std::ops::Index<&SearchKey> for SearchVisits {
+    type Output = SearchVisit;
+
+    fn index(&self, key: &SearchKey) -> &Self::Output {
+        self.get(key).expect("a queued cell has a visit")
+    }
+}
 
 /// A* node for priority queue
 /// Matches C++ PathfindCell structure at AIPathfind.cpp:6137-6357

@@ -219,6 +219,9 @@ impl GameLogic {
                 object.observe_gait();
             }
             if let Some((_, _, ground_y)) = physics_due.next_if(|entry| entry.0 == id) {
+                if rules.enhanced() && Self::rolling_body(object, frame) {
+                    return;
+                }
                 let grip = object.ground_grip(rules, surface, *ground_y);
                 let drag = object.ground_drag(rules, surface);
                 object.integrate_force_with_contact(frame, grip, drag);
@@ -235,6 +238,10 @@ impl GameLogic {
                     std::sync::Arc::as_ptr(&object.visual_draw_identity_token),
                 )
             }) {
+                continue;
+            }
+            if rules.enhanced() && Self::rolling_body(&self.objects[&id], frame) {
+                self.roll_supported_body(id, effects);
                 continue;
             }
             let motion = self.swept_motion_start(id, ground_y, &mut travel_pass);

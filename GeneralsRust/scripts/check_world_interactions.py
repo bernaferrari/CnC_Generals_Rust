@@ -49,9 +49,9 @@ def main():
             for archive in archives:
                 if not os.getenv(variable) or not (Path(os.environ[variable]) / "Data" / archive).is_file():
                     parser.error(f"Set {variable} to the directory containing Data/{archive}")
-    run("generals-sim", "", ["environment::blast::", "fire_spread::residual_heat_", "airflow::tests::", "surface_motion::tests::", "environment::tests::", "material::tests::", "world_rules::tests::"])
+    run("generals-sim", "", ["pathfinding::", "environment::blast::", "fire_spread::residual_heat_", "airflow::tests::", "surface_motion::tests::", "environment::tests::", "material::tests::", "world_rules::tests::"])
     run("generals_main", "gpui-menu,network", [
-        "render_limit::tests::", "fire_and_flammability::", "world_combat::fire_spread::tests::",
+        "partition_manager::", "render_limit::tests::", "fire_and_flammability::", "world_combat::fire_spread::tests::",
         "projectile_callback_owner_tests::", "contact_geometry::", "motion_sweep::", "world_contacts::", "world_tick::movement::tests::",
         "live_flight_tests::", "aircraft_goal_ownership::", "physics_visual_host_tests::",
         "landing_checks_ground_goals_without_the_previous_routes_ignore",
@@ -97,7 +97,7 @@ def main():
             "scene_finish_filters_before_overlay_and_expires_after_one_frame",
         ], include_ignored=True)
         run("game-client-rust", "internal", [
-            "terrain_visual_archive::tests::", "loading_new_heightmap_discards_previous_world_shroud",
+            "physical_hits_survive_decal_deduplication", "terrain_visual_archive::tests::", "loading_new_heightmap_discards_previous_world_shroud",
             "tree_buffer::", "terrain_visual::airflow", "terrain_visual::flow_grid", "prepared_frame::",
             "tree_material_gpu_tests", "water_tracks_gpu_tests", "surface_response_refreshes",
             "ground_memory_gpu_tests", "ground_memory::tests::", "terrain_fog_uniform_tests::",

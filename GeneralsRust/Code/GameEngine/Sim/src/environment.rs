@@ -537,23 +537,67 @@ impl EnvironmentField {
         }
     }
 
+    /// Geometry belongs to the host. Every receiving cell uses the same
+    /// material response whether the route is open or selectively screened.
+    pub fn deposit(
+        &mut self, receiver: Receiver, center: Vec2, radius: f32, effect: SurfaceEffect,
+        mut reaches: impl FnMut(Vec2) -> bool,
+    ) {
+        self.splat(receiver, center, radius, |cell, material, w, point| {
+            if !reaches(point) {
+                return;
+            }
+            match effect {
+                SurfaceEffect::Heat(amount) => {
+                    if material == Material::Water {
+                        return;
+                    }
+                    cell.heat = (cell.heat + amount * w).min(2.);
+                    // Snow melts on the environment clock. Repeated flame deposits
+                    // must not evaporate the slush before the next tick.
+                    if material != Material::Snow {
+                        cell.wetness = (cell.wetness - 0.25 * amount * w).max(0.);
+                    }
+                }
+                SurfaceEffect::Char(energy) => {
+                    let energy = energy.clamp(0., 2.);
+                    if material != Material::Water {
+                        let char_ = 1. - 0.6 * material.props().hardness * 0.5;
+                        cell.scorch = cell.scorch.max((0.8 * energy * w * w * char_).min(1.));
+                    }
+                }
+                SurfaceEffect::Blast(energy) => {
+                    let energy = energy.clamp(0., 2.);
+                    if material == Material::Water {
+                        cell.disturbance = (cell.disturbance + energy * w).min(1.);
+                        return;
+                    }
+                    cell.heat = (cell.heat + 1.2 * energy * w * w).min(2.);
+                    if material == Material::Snow {
+                        // A blast in snow throws meltwater instead of drying the crater.
+                        cell.wetness = (cell.wetness + 0.5 * energy * w).min(1.);
+                    } else {
+                        cell.wetness *= 1. - 0.8 * (energy * w).min(1.);
+                    }
+                    cell.disturbance = (cell.disturbance + energy * w).min(1.);
+                    let char_ = 1. - 0.6 * material.props().hardness * 0.5;
+                    cell.scorch = (cell.scorch + 0.8 * energy * w * w * char_).min(1.);
+                }
+                SurfaceEffect::Disturb(amount) => Self::loosen(cell, material, amount * w),
+                SurfaceEffect::Spray(amount) => {
+                    Self::moisten(cell, material, amount * w);
+                }
+            }
+        });
+    }
+
     /// A fire, burning hull or hot exhaust warms the ground and dries it.
     pub fn heat(&mut self, center: Vec2, radius: f32, amount: f32) {
         self.heat_on(Receiver::Terrain, center, radius, amount);
     }
 
     pub fn heat_on(&mut self, receiver: Receiver, center: Vec2, radius: f32, amount: f32) {
-        self.splat(receiver, center, radius, |cell, material, w, _| {
-            if material == Material::Water {
-                return;
-            }
-            cell.heat = (cell.heat + amount * w).min(2.);
-            // Snow melts on the environment clock. Repeated flame deposits
-            // must not evaporate the slush before the next tick.
-            if material != Material::Snow {
-                cell.wetness = (cell.wetness - 0.25 * amount * w).max(0.);
-            }
-        });
+        self.deposit(receiver, center, radius, SurfaceEffect::Heat(amount), |_| true);
     }
 
     fn moisten(cell: &mut EnvCell, material: Material, amount: f32) {
@@ -569,9 +613,7 @@ impl EnvironmentField {
 
     /// Spray, wading, wakes and rotor mist wet porous ground.
     pub fn wet(&mut self, center: Vec2, radius: f32, amount: f32) {
-        self.splat(Receiver::Terrain, center, radius, |cell, material, w, _| {
-            Self::moisten(cell, material, amount * w);
-        });
+        self.deposit(Receiver::Terrain, center, radius, SurfaceEffect::Spray(amount), |_| true);
     }
 
     /// Wheels, feet, rotor wash and shock fronts loosen the surface.
@@ -580,9 +622,7 @@ impl EnvironmentField {
     }
 
     pub fn disturb_on(&mut self, receiver: Receiver, center: Vec2, radius: f32, amount: f32) {
-        self.splat(receiver, center, radius, |cell, material, w, _| {
-            Self::loosen(cell, material, amount * w);
-        });
+        self.deposit(receiver, center, radius, SurfaceEffect::Disturb(amount), |_| true);
     }
 
     /// Spray travels beyond the pressure disc. Test each receiving cell
@@ -615,23 +655,7 @@ impl EnvironmentField {
     }
 
     pub fn blast_on(&mut self, receiver: Receiver, center: Vec2, radius: f32, energy: f32) {
-        let energy = energy.clamp(0., 2.);
-        self.splat(receiver, center, radius, |cell, material, w, _| {
-            if material == Material::Water {
-                cell.disturbance = (cell.disturbance + energy * w).min(1.);
-                return;
-            }
-            cell.heat = (cell.heat + 1.2 * energy * w * w).min(2.);
-            if material == Material::Snow {
-                // A blast in snow throws meltwater instead of drying the crater.
-                cell.wetness = (cell.wetness + 0.5 * energy * w).min(1.);
-            } else {
-                cell.wetness *= 1. - 0.8 * (energy * w).min(1.);
-            }
-            cell.disturbance = (cell.disturbance + energy * w).min(1.);
-            let char_ = 1. - 0.6 * material.props().hardness * 0.5;
-            cell.scorch = (cell.scorch + 0.8 * energy * w * w * char_).min(1.);
-        });
+        self.deposit(receiver, center, radius, SurfaceEffect::Blast(energy), |_| true);
     }
 
     /// The char an old blast left, without its heat or loose soil: a field
@@ -641,13 +665,7 @@ impl EnvironmentField {
     }
 
     pub fn scar_on(&mut self, receiver: Receiver, center: Vec2, radius: f32, energy: f32) {
-        let energy = energy.clamp(0., 2.);
-        self.splat(receiver, center, radius, |cell, material, w, _| {
-            if material != Material::Water {
-                let char_ = 1. - 0.6 * material.props().hardness * 0.5;
-                cell.scorch = cell.scorch.max((0.8 * energy * w * w * char_).min(1.));
-            }
-        });
+        self.deposit(receiver, center, radius, SurfaceEffect::Char(energy), |_| true);
     }
 
     pub fn cell_at(&self, point: Vec2) -> Option<(&EnvCell, Material)> {
@@ -1141,4 +1159,14 @@ mod tests {
         field.set_materials(|_| Material::Sand);
         assert_eq!(field.climate(), desert);
     }
+}
+
+/// Thermal and surface consequences of one local source.
+#[derive(Clone, Copy, Debug)]
+pub enum SurfaceEffect {
+    Heat(f32),
+    Char(f32),
+    Blast(f32),
+    Spray(f32),
+    Disturb(f32),
 }

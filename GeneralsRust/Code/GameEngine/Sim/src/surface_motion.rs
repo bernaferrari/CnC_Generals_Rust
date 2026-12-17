@@ -1,7 +1,7 @@
 //! Motion-to-environment coupling. Y-up, world units per second.
 //! A contact is a value, never an emitter with a second clock.
 use crate::airflow::{self, WingWake};
-use crate::environment::{EnvironmentField, Receiver};
+use crate::environment::{EnvironmentField, Receiver, SurfaceEffect};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,12 +159,16 @@ impl Interaction {
                 patch, pace, wet, ..
             } => {
                 let p = patch.center.xz();
-                field.disturb_on(receiver, p, patch.radius, 3. * pace * dt);
+                let reaches = |q| exposed(patch.center, q);
+                field.deposit(receiver, p, patch.radius, SurfaceEffect::Disturb(3. * pace * dt), reaches);
                 if wet && receiver == Receiver::Terrain {
-                    field.wet(p, patch.radius * 1.5, (0.4 + pace) * dt);
+                    field.deposit(receiver, p, patch.radius * 1.5, SurfaceEffect::Spray((0.4 + pace) * dt), reaches);
                 }
             }
-            Self::Collapse(patch) => field.disturb_on(receiver, patch.center.xz(), patch.radius, 2.5 * dt),
+            Self::Collapse(patch) => field.deposit(
+                receiver, patch.center.xz(), patch.radius, SurfaceEffect::Disturb(2.5 * dt),
+                |q| exposed(patch.center, q),
+            ),
             Self::Wash(patch, strength) if strength > 0. => {
                 let p = patch.center.xz();
                 let spray = water_at(patch.center) && exposed(patch.center, p);
@@ -210,7 +214,7 @@ mod tests {
                 &mut ground,
                 1. / 30.,
                 |_| unreachable!(),
-                |_, _| unreachable!(),
+                |from, _| from == m.position,
             );
             assert!(ground.sample(m.position.xz()).disturbance > before);
         }
@@ -247,7 +251,10 @@ mod tests {
         assert!(wake.center.x < live.center.x);
         let mut ground = EnvironmentField::new(Vec2::ZERO, 96., 96.);
         ground.set_materials(|_| Material::Sand);
-        wet.deposit(&mut ground, 0.2, |_| unreachable!(), |_, _| unreachable!());
+        wet.deposit(&mut ground, 0.2, |_| unreachable!(), |_, _| false);
+        assert_eq!(ground.sample(m.position.xz()).wetness, 0.);
+        assert_eq!(ground.sample(m.position.xz()).disturbance, 0.);
+        wet.deposit(&mut ground, 0.2, |_| unreachable!(), |_, _| true);
         assert!(ground.sample(m.position.xz()).wetness > 0.);
         assert!(
             m.resolve(Coupling::Foot)
