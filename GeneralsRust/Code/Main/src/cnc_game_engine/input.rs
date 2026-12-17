@@ -2276,6 +2276,18 @@ impl CnCGameEngine {
         self.host_seed_presentation_after_match_start()
     }
 
+    /// Keep selection and terrain rays in the same view as the displayed scene.
+    /// Commands and saves still read the unmodified simulation camera.
+    pub(super) fn displayed_view_matrix(&self) -> glam::Mat4 {
+        let camera = &self.game_logic.session_view.camera;
+        let offset = camera.camera_position - self.render_limit.displayed_eye(camera.camera_position);
+        if offset == glam::Vec3::ZERO {
+            camera.view_matrix
+        } else {
+            camera.view_matrix * glam::Mat4::from_translation(offset)
+        }
+    }
+
     pub fn render(&mut self) -> Result<()> {
         // One render sees one frozen frame: its per-frame derivations are
         // computed once for every consumer, never across renders.
@@ -2526,6 +2538,15 @@ impl CnCGameEngine {
         self.render_pipeline
             .set_interpolation_alpha(interpolation_alpha);
         self.render_pipeline.prepare_interpolation();
+        let continuous = self.camera_tracking_selection
+            || self.presentation_or_boot_camera_follow_active()
+            || self.look_at_modes.look_at_host_is_scrolling();
+        let camera = &self.game_logic.session_view.camera;
+        let camera_position = self.render_limit.present_camera(
+            camera.camera_position, interpolation_alpha, continuous,
+        );
+        let view_matrix = self.displayed_view_matrix();
+        let projection_matrix = camera.projection_matrix;
         #[cfg(feature = "game_client")]
         {
             let ui = self.game_client.in_game_ui_subsystem();
@@ -2627,8 +2648,8 @@ impl CnCGameEngine {
             let hovered_drawable = None;
             crate::graphics::selection_renderer::enqueue_selection_render(
                 &mut self.render_pipeline,
-                &self.game_logic.session_view.camera.view_matrix,
-                &self.game_logic.session_view.camera.projection_matrix,
+                &view_matrix,
+                &projection_matrix,
                 drag_rect,
                 rmb_scroll_anchor,
                 self.last_presentation_frame.as_deref(),
@@ -2644,7 +2665,7 @@ impl CnCGameEngine {
             crate::graphics::occlusion_bridge::stage_occluded_player_color_pass(
                 &mut self.render_pipeline,
                 self.last_presentation_frame.as_deref(),
-                self.game_logic.session_view.camera.camera_position,
+                camera_position,
                 occluded_luminance,
                 outline_units,
             );
@@ -2658,9 +2679,6 @@ impl CnCGameEngine {
             .last_presentation_frame
             .as_ref()
             .map_or(0, |presentation| presentation.frame.0);
-        let view_matrix = self.game_logic.session_view.camera.view_matrix;
-        let projection_matrix = self.game_logic.session_view.camera.projection_matrix;
-        let camera_position = self.game_logic.session_view.camera.camera_position;
         #[cfg(feature = "game_client")]
         {
             self.game_logic.session_view.camera.native_filter_scroll =

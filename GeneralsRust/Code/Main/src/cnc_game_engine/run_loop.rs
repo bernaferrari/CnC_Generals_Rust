@@ -1291,7 +1291,11 @@ impl CnCGameEngine {
     pub(super) fn begin_window_frame(&mut self, now: Instant, visible: bool) -> bool {
         let cadence = visible.then(|| self.window_tick_period()).flatten()
             .map(|period| (self.host_direct_visual_world_epoch, period));
-        self.render_limit.begin(now, cadence)
+        let tick = self.render_limit.begin(now, cadence);
+        if tick {
+            self.render_limit.begin_camera_tick(self.game_logic.session_view.camera.camera_position);
+        }
+        tick
     }
 
     pub(super) fn window_deadline(&self, started: Instant) -> Instant {

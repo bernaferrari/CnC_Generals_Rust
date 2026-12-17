@@ -260,7 +260,7 @@ impl CnCGameEngine {
             .or(self.last_presentation_frame.as_deref())
             .map(|frame| &frame.world_env);
         unproject_mouse_ray(
-            self.game_logic.session_view.camera.view_matrix,
+            self.displayed_view_matrix(),
             self.game_logic.session_view.camera.projection_matrix,
             self.tactical_pointer(screen),
             view_w,
@@ -859,7 +859,7 @@ impl CnCGameEngine {
                 frame.similar_unit_ids_across_screen(
                     *seed,
                     player_team,
-                    self.game_logic.session_view.camera.view_matrix,
+                    self.displayed_view_matrix(),
                     self.game_logic.session_view.camera.projection_matrix,
                     viewport,
                 ),
@@ -914,7 +914,7 @@ impl CnCGameEngine {
                 clicked_object_id,
                 player_team,
                 across_map,
-                self.game_logic.session_view.camera.view_matrix,
+                self.displayed_view_matrix(),
                 self.game_logic.session_view.camera.projection_matrix,
                 glam::Vec2::new(vw, vh),
             )
@@ -1142,7 +1142,7 @@ impl CnCGameEngine {
             let region_lo = region_lo - origin;
             let region_hi = region_hi - origin;
             let garrison_candidates = frame.garrisonable_building_ids_in_screen_rect(
-                self.game_logic.session_view.camera.view_matrix,
+                self.displayed_view_matrix(),
                 self.game_logic.session_view.camera.projection_matrix,
                 region_lo,
                 region_hi,
@@ -1158,7 +1158,7 @@ impl CnCGameEngine {
             let boxed: Vec<ObjectId> = frame
                 .box_select_unit_ids_in_screen_rect(
                     player_team,
-                    self.game_logic.session_view.camera.view_matrix,
+                    self.displayed_view_matrix(),
                     self.game_logic.session_view.camera.projection_matrix,
                     region_lo,
                     region_hi,

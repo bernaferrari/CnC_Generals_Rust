@@ -7,6 +7,7 @@ so FPS uses the monotonic presented-frame counter instead of sample count.
 """
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import statistics
@@ -90,12 +91,33 @@ def resident_mib(pid):
     return round(int(value) / 1024, 2)
 
 
+def camera_motion(positions):
+    """Measure displayed travel only between adjacent frames. A stationary
+    camera should repeat, so interpret this alongside the drive and targets.
+    """
+    steps = [
+        math.dist(a, b)
+        for (i, a), (j, b) in zip(positions, positions[1:])
+        if j == i + 1
+    ]
+    if len(steps) < 2:
+        return None
+    return {
+        "adjacent_frames": len(steps),
+        "repeated_positions": steps.count(0.0),
+        "median_step": statistics.median(steps),
+        "p95_step": statistics.quantiles(steps, n=20, method="inclusive")[-1],
+        "max_step": max(steps),
+    }
+
+
 def sample(process, directory, seconds, warmup, states=MENU, memory=False):
     deadline = time.monotonic() + 90 + warmup / 30
     first = None
     last = None
     elapsed = 0.
     timings = []
+    positions = []
     samples = []
     next_sample = 0.
     while process.poll() is None:
@@ -115,6 +137,9 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False):
                 if status["render_size"] != first["render_size"] or (last and tick < int(last["logic_frame"])):
                     raise RuntimeError("Resolution or simulation clock changed during sampling")
                 timings.append(float(status["present_ms"]))
+                if camera := status.get("displayed_camera_pos"):
+                    positions.append((int(status["windowed_presented_frames"]),
+                                      tuple(map(float, camera.split(",")))))
                 last = status
                 elapsed = now - start
                 if elapsed >= next_sample or elapsed >= seconds:
@@ -141,6 +166,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False):
         "seconds": elapsed,
         "ticks": [int(s["logic_frame"]) for s in (first, last)],
         "fps": rate("windowed_presented_frames"),
+        "displayed_camera_motion": camera_motion(positions),
         "camera_targets": [s.get("camera_target") for s in (first, last)],
         "logic_hz": rate("logic_frame"),
         "status_samples": len(timings),

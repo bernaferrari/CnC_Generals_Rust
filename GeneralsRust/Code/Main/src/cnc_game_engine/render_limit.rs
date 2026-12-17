@@ -15,6 +15,9 @@ pub(super) struct RenderLimit {
     last_draw: Option<Instant>,
     draw_delta: Option<Duration>,
     alpha: Option<f32>,
+    tick_eye: Option<glam::Vec3>,
+    // Authoritative eye at draw time and its presentation-only counterpart.
+    displayed: Option<(glam::Vec3, glam::Vec3)>,
 }
 
 impl RenderLimit {
@@ -36,7 +39,37 @@ impl RenderLimit {
             last_draw: None,
             draw_delta: None,
             alpha: None,
+            tick_eye: None,
+            displayed: None,
         }
+    }
+
+    pub(super) fn begin_camera_tick(&mut self, eye: glam::Vec3) {
+        self.tick_eye = self.paced().then_some(eye);
+    }
+
+    /// Only continuous motion owned by the fixed tick shares the unit blend.
+    /// A direct gesture, a cut or a paused frame must show the actual camera.
+    pub(super) fn present_camera(
+        &mut self, eye: glam::Vec3, alpha: Option<f32>, continuous: bool,
+    ) -> glam::Vec3 {
+        let display = match (continuous, self.tick_eye, alpha) {
+            (true, Some(from), Some(t)) if from.distance_squared(eye) <= 64. * 64. => {
+                from.lerp(eye, t)
+            }
+            _ => eye,
+        };
+        self.displayed = Some((eye, display));
+        display
+    }
+
+    pub(super) fn last_draw_eye(&self, fallback: glam::Vec3) -> glam::Vec3 {
+        self.displayed.map_or(fallback, |(_, display)| display)
+    }
+
+    pub(super) fn displayed_eye(&self, eye: glam::Vec3) -> glam::Vec3 {
+        self.displayed.filter(|(source, _)| *source == eye)
+            .map_or(eye, |(_, display)| display)
     }
 
     pub(super) fn cancel(&mut self) {
@@ -74,6 +107,8 @@ impl RenderLimit {
             self.last_draw = None;
             self.draw_delta = None;
             self.alpha = None;
+            self.tick_eye = None;
+            self.displayed = None;
         }
         let Some((_, period)) = cadence else {
             return true;
@@ -106,16 +141,22 @@ impl RenderLimit {
 
     pub(super) fn due(&mut self, now: Instant) -> bool {
         let period = self.period();
+        let mut sample = now;
         if let Some(period) = period {
             let deadline = self.next.unwrap_or(now);
             if now + Duration::from_micros(20) < deadline {
                 return false;
             }
-            self.next = Some(Self::advance(deadline, now, period));
+            // A late wake followed by an on-time wake should still sample
+            // two evenly spaced poses. After a missed frame advance() rebases
+            // the schedule to now. Input and elapsed clocks keep real time.
+            let next_draw = Self::advance(deadline, now, period);
+            sample = next_draw - period;
+            self.next = Some(next_draw);
         }
         if let (Some((_, tick)), Some(next)) = (self.cadence, self.next_tick) {
             self.alpha = Some(if period.is_none_or(|draw| draw < tick) {
-                (1. - next.saturating_duration_since(now).as_secs_f32() / tick.as_secs_f32())
+                (1. - next.saturating_duration_since(sample).as_secs_f32() / tick.as_secs_f32())
                     .clamp(0., 1.)
             } else {
                 1.
@@ -132,6 +173,58 @@ impl RenderLimit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tracking_advances_on_every_draw_and_never_blends_camera_cuts() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        let start = Instant::now();
+        let tick = Duration::from_secs_f64(1. / 30.);
+        for fps in [60, 120, 144] {
+            limit.rate = fps;
+            let mut eye = glam::Vec3::ZERO;
+            let mut now = start;
+            let mut draws = 0;
+            let cadence = Some((u64::from(fps), tick));
+            while draws < fps {
+                if limit.begin(now, cadence) {
+                    limit.begin_camera_tick(eye);
+                    eye.x += 2.;
+                }
+                if limit.due(now) {
+                    let display = limit.present_camera(eye, limit.alpha(), true);
+                    let expected = draws as f32 * 60. / fps as f32;
+                    assert!((display.x - expected).abs() < 0.001, "{fps} Hz draw {draws}: {display:?}");
+                    assert_eq!(limit.displayed_eye(eye), display);
+                    draws += 1;
+                }
+                now = limit.wake().unwrap();
+            }
+            let cut = eye + glam::Vec3::X * 500.;
+            assert_eq!(limit.displayed_eye(cut), cut);
+            assert_eq!(limit.present_camera(cut, Some(0.2), true), cut);
+            assert_eq!(limit.present_camera(eye, Some(0.2), false), eye);
+            assert_eq!(limit.present_camera(eye, None, true), eye);
+        }
+    }
+
+    #[test]
+    fn late_wake_does_not_shift_the_midpoint_or_rewrite_the_last_draw() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 60;
+        let start = Instant::now();
+        let cadence = Some((1, Duration::from_secs_f64(1. / 30.)));
+        assert!(limit.begin(start, cadence));
+        limit.begin_camera_tick(glam::Vec3::ZERO);
+        assert!(limit.due(start));
+        let late = start + Duration::from_millis(21);
+        assert!(!limit.begin(late, cadence));
+        assert!(limit.due(late));
+        let midpoint = limit.present_camera(glam::Vec3::X, limit.alpha(), true);
+        assert!((midpoint.x - 0.5).abs() < 0.001);
+        assert!(limit.begin(start + Duration::from_millis(34), cadence));
+        limit.begin_camera_tick(glam::Vec3::X);
+        assert_eq!(limit.last_draw_eye(glam::Vec3::X * 2.), midpoint);
+    }
 
     #[test]
     fn independent_deadlines_and_blends() {

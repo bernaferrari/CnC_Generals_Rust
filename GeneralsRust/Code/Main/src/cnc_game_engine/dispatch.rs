@@ -1529,6 +1529,9 @@ impl CnCGameEngine {
             present_forward_ms: self.render_pipeline.debug_last_forward_ms(),
             render_size,
             render_frame_stats,
+            displayed_camera_pos: self.render_limit.last_draw_eye(
+                self.game_logic.session_view.camera.camera_position,
+            ).to_array(),
             camera_pos: format!(
                 "{:.1},{:.1},{:.1}",
                 self.game_logic.session_view.camera.camera_position.x,

@@ -145,7 +145,7 @@ impl CnCGameEngine {
             .or(self.last_presentation_frame.as_deref())
             .map(|frame| &frame.world_env);
         let (near, far) = unproject_mouse_ray(
-            self.game_logic.session_view.camera.view_matrix,
+            self.displayed_view_matrix(),
             self.game_logic.session_view.camera.projection_matrix,
             screen,
             view_w,
