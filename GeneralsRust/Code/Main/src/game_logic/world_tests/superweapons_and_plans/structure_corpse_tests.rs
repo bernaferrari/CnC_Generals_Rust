@@ -1586,3 +1586,48 @@ fn enhanced_collapse_opens_the_footprint_as_rubble_while_classic_waits_for_remov
         }
     }
 }
+
+#[test]
+fn enhanced_buildings_slump_away_from_the_blow_and_classic_sinks_straight_down() {
+    use crate::game_logic::host_structure_collapse::{
+        HostStructureCollapseData, HostStructureCollapseState,
+    };
+    use generals_sim::world_rules::MotionRules;
+    bind_test_world();
+    for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+        let (mut world, id) = collapse_owner_world(0, "FX_Probe");
+        world.motion_rules = rules;
+        let attacker = world
+            .create_object("SameNameCollapseProbe", Team::USA, Vec3::new(-60.0, 0.0, 0.0))
+            .unwrap();
+        world.host_object_mut(id).unwrap().last_damage_source = Some(attacker);
+        assert!(world.try_begin_structure_topple_instead_of_destroy(id));
+        let mut fall = None;
+        for _ in 0..120 {
+            world.update();
+            let data = world.host_object(id).unwrap().structure_collapse_data.as_ref().unwrap();
+            if data.state == HostStructureCollapseState::Collapsing {
+                fall = Some(data.fall_dir);
+                break;
+            }
+        }
+        let fall = fall.expect("the structure begins to collapse");
+        if rules.enhanced() {
+            let [x, z] = fall.expect("an attacker on record sets the fall");
+            assert!((x - 1.0).abs() < 1e-4 && z.abs() < 1e-4, "{x},{z}");
+        } else {
+            assert_eq!(fall, None, "Classic keeps the original vertical collapse");
+        }
+    }
+    let mut data = HostStructureCollapseData {
+        state: HostStructureCollapseState::Collapsing,
+        building_height: 40.0,
+        current_height: -20.0,
+        ..Default::default()
+    };
+    assert_eq!(data.slump_offset(), (0.0, 0.0));
+    data.fall_dir = Some([0.0, 1.0]);
+    assert_eq!(data.slump_offset(), (0.0, 4.0));
+    data.state = HostStructureCollapseState::Done;
+    assert_eq!(data.slump_offset(), (0.0, 0.0), "rubble settles on the footprint");
+}

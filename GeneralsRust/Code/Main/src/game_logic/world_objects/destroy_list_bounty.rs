@@ -1466,11 +1466,27 @@ impl GameLogic {
     /// Enhanced: a collapsing structure stops blocking routes and leaves
     /// rubble cells as it comes down. Removal later repeats the same
     /// idempotent clear and stamp.
+    /// Enhanced: a building falls away from whatever last hurt it. No
+    /// attacker on record (or one standing on the centre) keeps the
+    /// original straight-down collapse.
+    pub(in crate::game_logic) fn collapse_fall_direction(&self, id: ObjectId) -> Option<[f32; 2]> {
+        let obj = self.objects.get(&id)?;
+        let from = self.objects.get(&obj.last_damage_source?)?.get_position();
+        let at = obj.get_position();
+        let away = glam::Vec2::new(at.x - from.x, at.z - from.z);
+        (away.length() > 1.0).then(|| away.normalize().to_array())
+    }
+
     pub(in crate::game_logic) fn release_collapsing_footprint(&mut self, id: ObjectId) {
         let Some(obj) = self.objects.get(&id) else { return };
         let gs = self.pathfinding_system.grid.grid_size();
         let cells = ((obj.selection_radius / gs.max(1.0)).ceil() as i32).clamp(1, 4);
-        let at = obj.get_position();
+        let mut at = obj.get_position();
+        if let Some([x, z]) = obj.structure_collapse_data.as_ref().and_then(|d| d.fall_dir) {
+            // The rubble spills toward the side the building falls to.
+            at.x += x * obj.selection_radius * 0.5;
+            at.z += z * obj.selection_radius * 0.5;
+        }
         let ground_owner = self.world_services.terrain();
         let ground_loan = ground_owner.read().unwrap_or_else(|error| error.into_inner());
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(

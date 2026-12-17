@@ -103,9 +103,26 @@ pub(super) struct TravelHistory {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum TickSource {
     /// Fire (`burning`) or embers under a body of this footprint.
-    Heat { contact: Option<SurfaceContact>, at: glam::Vec2, radius: f32, burning: bool },
+    /// `warmth` scales embers: 1 for smouldering bodies, falling to 0 as a
+    /// collapsed building's wreckage cools.
+    Heat { contact: Option<SurfaceContact>, at: glam::Vec2, radius: f32, burning: bool, warmth: f32 },
     /// Rotor or wing air, or a sinking structure, against the surface below.
     Air { coupling: Coupling, motion: Motion, contact: SurfaceContact },
+}
+
+/// Logic frames a collapsed building's wreckage stays warm (30 seconds).
+pub(crate) const WRECK_COOLING_FRAMES: u32 = 900;
+
+/// The rubble of a building that has begun to collapse holds its heat, then
+/// cools linearly over [`WRECK_COOLING_FRAMES`].
+fn wreck_warmth(obj: &crate::game_logic::Object, now: u32) -> f32 {
+    use crate::game_logic::host_structure_collapse::HostStructureCollapseState as S;
+    let Some(data) = obj.structure_collapse_data.as_ref() else { return 0. };
+    if !matches!(data.state, S::Collapsing | S::Done) {
+        return 0.;
+    }
+    let age = now.saturating_sub(data.collapse_start_frame);
+    (1. - age as f32 / WRECK_COOLING_FRAMES as f32).max(0.)
 }
 
 impl TravelHistory {
@@ -165,7 +182,9 @@ impl TravelHistory {
                     None
                 };
                 let structure = obj.is_kind_of(KindOf::Structure);
-                let heat = burning || bit(obj, smoldering_model_bit());
+                let smoldering = burning || bit(obj, smoldering_model_bit());
+                let warmth = if smoldering { 1. } else { wreck_warmth(obj, world.get_current_frame() as u32) };
+                let heat = warmth > 0.;
                 let traveling = obj.movement.velocity.xz().length_squared() > 1.
                     && obj.health.current > 0.01
                     && !obj.status.airborne_target
@@ -202,6 +221,7 @@ impl TravelHistory {
                         at: position.xz(),
                         radius: obj.selection_radius.max(5.).max(4.),
                         burning,
+                        warmth,
                     }));
                 }
                 if let Some(coupling) = air
@@ -448,5 +468,24 @@ mod tests {
         let sprayed = field.sample(bank);
         assert!(sprayed.heat < damp.heat && sprayed.wetness > damp.wetness);
         assert!(sprayed.dust_yield() < hot.dust_yield());
+    }
+
+    #[test]
+    fn collapsed_wreckage_holds_its_heat_then_cools() {
+        use crate::game_logic::host_structure_collapse::{HostStructureCollapseData, HostStructureCollapseState as S};
+        use crate::game_logic::{Object, ObjectId, Team, ThingTemplate};
+        let mut obj = Object::new(ThingTemplate::new("Barracks"), ObjectId(9), Team::USA);
+        assert_eq!(super::wreck_warmth(&obj, 100), 0.);
+        let mut data = HostStructureCollapseData { collapse_start_frame: 100, ..Default::default() };
+        obj.structure_collapse_data = Some(data.clone());
+        assert_eq!(super::wreck_warmth(&obj, 100), 0., "a standing building is cold");
+        data.state = S::Collapsing;
+        obj.structure_collapse_data = Some(data.clone());
+        assert_eq!(super::wreck_warmth(&obj, 100), 1.);
+        data.state = S::Done;
+        obj.structure_collapse_data = Some(data);
+        let half = super::wreck_warmth(&obj, 100 + super::WRECK_COOLING_FRAMES / 2);
+        assert!((half - 0.5).abs() < 1e-4);
+        assert_eq!(super::wreck_warmth(&obj, 100 + super::WRECK_COOLING_FRAMES), 0.);
     }
 }

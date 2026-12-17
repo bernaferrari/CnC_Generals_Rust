@@ -791,6 +791,14 @@ impl GameLogic {
                     {
                         data.nav_released = true;
                         let _ = obj;
+                        let fall_dir = self.collapse_fall_direction(object_id);
+                        if let Some(data) = self
+                            .objects
+                            .get_mut(&object_id)
+                            .and_then(|o| o.structure_collapse_data.as_mut())
+                        {
+                            data.fall_dir = fall_dir;
+                        }
                         self.release_collapsing_footprint(object_id);
                         let Some(reborrowed) = self.objects.get_mut(&object_id) else {
                             continue;

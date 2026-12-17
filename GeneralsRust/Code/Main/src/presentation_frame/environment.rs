@@ -108,14 +108,14 @@ impl WorldEnvironment {
         };
         for &(_, source) in &self.travel.sources {
             match source {
-                TickSource::Heat { contact, at, radius, burning } => {
+                TickSource::Heat { contact, at, radius, burning, warmth } => {
                     let target = contact.map_or(Receiver::Terrain, |c| Receiver::from_layer(c.layer));
                     if burning {
                         self.field.heat_on(target, at, radius * 1.5, 1.2 * dt);
                         self.field.scar_on(target, at, radius * 1.2, 0.9);
                     } else {
-                        self.field.heat_on(target, at, radius, 0.35 * dt);
-                        self.field.scar_on(target, at, radius, 0.5);
+                        self.field.heat_on(target, at, radius, 0.35 * warmth * dt);
+                        self.field.scar_on(target, at, radius, 0.5 * warmth);
                     }
                 }
                 TickSource::Air { coupling, motion, contact } => {

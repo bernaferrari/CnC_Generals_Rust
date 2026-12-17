@@ -165,6 +165,10 @@ pub struct HostStructureCollapseData {
     /// when the collapse began. Saved so a restore never releases it twice.
     #[serde(default)]
     pub nav_released: bool,
+    /// Enhanced: unit ground direction the building slumps toward (away from
+    /// the blow that brought it down). `None` keeps the original vertical sink.
+    #[serde(default)]
+    pub fall_dir: Option<[f32; 2]>,
 }
 
 fn default_min_burst_delay() -> u32 {
@@ -215,6 +219,7 @@ impl Default for HostStructureCollapseData {
             start_burst_played: false,
             final_played: false,
             nav_released: false,
+            fall_dir: None,
         }
     }
 }
@@ -229,6 +234,19 @@ impl HostStructureCollapseData {
             self.state,
             HostStructureCollapseState::WaitingForStart | HostStructureCollapseState::Collapsing
         )
+    }
+
+    /// Enhanced presentation slump: the sinking mass drifts toward the side
+    /// it was struck away from, up to a fifth of its height, then the
+    /// flattened rubble returns to the footprint like the vertical sink.
+    pub fn slump_offset(&self) -> (f32, f32) {
+        let Some([x, z]) = self.fall_dir else { return (0.0, 0.0) };
+        if self.state == HostStructureCollapseState::Done || self.building_height <= 0.0 {
+            return (0.0, 0.0);
+        }
+        let sunk = (-self.current_height / self.building_height).clamp(0.0, 1.0);
+        let reach = 0.2 * self.building_height * sunk;
+        (x * reach, z * reach)
     }
 
     /// Presentation vertical offset (negative sinks mesh).

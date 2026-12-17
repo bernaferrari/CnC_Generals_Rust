@@ -260,7 +260,10 @@ impl Object {
     pub fn presentation_collapse_shudder(&self) -> (f32, f32) {
         self.structure_collapse_data
             .as_ref()
-            .map(|d| (d.shudder_x, d.shudder_z))
+            .map(|d| {
+                let (x, z) = d.slump_offset();
+                (d.shudder_x + x, d.shudder_z + z)
+            })
             .unwrap_or((0.0, 0.0))
     }
 
