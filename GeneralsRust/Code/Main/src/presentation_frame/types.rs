@@ -986,7 +986,9 @@ pub struct RenderableObject {
     pub ground_height_from_terrain: bool,
     /// Frozen contact is independent of the legacy ground-height residual.
     #[cfg(feature = "game_client")]
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    // Always written: the save codec is positional, so a skipped `None`
+    // would leave the decoder reading past the end of the row.
+    #[serde(default)]
     pub(crate) surface_contact: Option<super::surface_contact::SurfaceContact>,
     /// C++ Drawable fadeIn/fadeOut residual (0 none, 1 in, 2 out).
     #[serde(default)]
