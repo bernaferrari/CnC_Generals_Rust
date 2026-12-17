@@ -213,6 +213,9 @@ pub struct LocomotorDefinition {
     /// Authored `SlideIntoPlaceTime` expressed in logic frames (Locomotor.cpp:474).
     pub ultra_accurate_slide_factor: f32,
     pub locomotor_surfaces: u32,
+    /// C++ `LocomotorTemplate::m_movePriority` (`GroupMovementPriority`):
+    /// 0 = MOVES_BACK, 1 = MOVES_MIDDLE (default), 2 = MOVES_FRONT.
+    pub move_priority: i32,
 }
 
 pub fn movement_rates(t: &LocomotorTemplate) -> LocomotorMovementRates {
@@ -356,5 +359,6 @@ pub fn admit_locomotor_definition(t: &LocomotorTemplate) -> Option<LocomotorDefi
             t.ultra_accurate_slide_into_place_factor,
         ),
         locomotor_surfaces: surface_mask,
+        move_priority: t.move_priority as i32,
     })
 }

@@ -13,11 +13,15 @@
 //! - Always seed a small set of golden-unit locomotors if still missing
 //! - Bind SET_NORMAL locomotor names on known host unit templates
 //!
-//! Fail-closed residual:
-//! - Not a full multi-locomotor set / surface-type matrix / SET_PANIC upgrades
-//! - Host binds only primary SET_NORMAL speed/accel/turn for create_object
-//! - Common store stores per-frame values (C++ parity); host Movement is
-//!   dist/sec and rads/sec, so we convert when resolving for Object.movement
+//! Every `LocomotorTemplate` field the C++ reads is admitted through
+//! `admit_locomotor_definition`: rates and their damaged variants, Braking,
+//! MinSpeed/MinTurnSpeed, Z behavior, friction, lift, the Drawable ride
+//! values (pitch/roll stiffness and damping, accel/decel pitch limits,
+//! bounce, wheel extension and turn angle) and GroupMovementPriority.
+//! MaximumWheelCompression is parsed and retained; the original never reads
+//! it (Drawable.cpp:1912 and :2207 comment it out).
+//! Common stores per-frame values (C++ parity); host Movement is dist/sec and
+//! rads/sec, so rates are converted when resolving for Object.movement.
 
 use game_engine::common::ini::ini_locomotor::{
     LocomotorAppearance as SourceLocomotorAppearance, LocomotorStore, LocomotorTemplate,

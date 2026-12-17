@@ -1415,6 +1415,9 @@ impl GameLogic {
                             generals_sim::object::BodyDamageType::ReallyDamaged
                                 | generals_sim::object::BodyDamageType::Rubble
                         ),
+                        move_priority: obj
+                            .selected_locomotor_definition
+                            .map(|loco| loco.move_priority),
                     }
                 })
             })

@@ -16,8 +16,9 @@
 //!
 //! Shipped Main adaptations preserved here rather than silently "corrected":
 //! bounding radii are host-normalized geometry facts (unauthored geometry may
-//! use selection radius); locomotor move priority is derived from march-speed
-//! tertiles because the host does not parse the locomotor INI priority field;
+//! use selection radius); locomotor move priority is the authored
+//! `GroupMovementPriority` when every member has a bound locomotor, and
+//! otherwise falls back to march-speed tertiles;
 //! coordinates are the host Y-up XZ ground plane rather than original XY; and
 //! zero-length scatter/relative offsets use the host's deterministic fallback
 //! instead of relying on normalized zero-vector behavior.
@@ -64,10 +65,12 @@ pub struct GroupMovementFacts {
     pub mob_nexus: bool,
     pub doing_ground_movement: bool,
     pub cliff_jumper: bool,
-    /// Raw authored/template march speed. The shipped Main adaptation uses
-    /// this for locomotor-priority tertiles because locomotor INI priority is
-    /// not parsed.
+    /// Raw authored/template march speed. Members without a bound locomotor
+    /// fall back to march-speed priority tertiles.
     pub max_speed: f32,
+    /// Authored C++ `LocomotorTemplate::m_movePriority` of the current
+    /// locomotor (0 back, 1 middle, 2 front), when one is bound.
+    pub move_priority: Option<i32>,
     /// Effective current maximum speed used by C++ `AIGroup::getSpeed`.
     pub effective_max_speed: f32,
     /// Body damage state at the C++ movement-penalty state or worse.
@@ -261,6 +264,10 @@ pub fn plan_free_move_destinations(
 }
 
 fn column_priorities(kind: &[GroupMovementFacts]) -> HashMap<ObjectId, i32> {
+    // C++ AIGroup.cpp:819-848 reads getCurLocomotor()->getMovePriority().
+    if kind.iter().all(|m| m.move_priority.is_some()) {
+        return kind.iter().map(|m| (m.id, m.move_priority.unwrap_or(1))).collect();
+    }
     let mut speeds: Vec<(ObjectId, f32)> = kind.iter().map(|m| (m.id, m.max_speed)).collect();
     speeds.sort_by(|a, b| b.1.total_cmp(&a.1));
     let n = speeds.len() as i32;
@@ -1109,6 +1116,7 @@ mod tests {
             max_speed: 20.0,
             effective_max_speed: 20.0,
             movement_penalty_or_worse: false,
+            move_priority: None,
         }
     }
 
@@ -1172,6 +1180,32 @@ mod tests {
         assert!(middle - front >= 9.5, "depths=({front},{middle},{back})");
         assert!(back - middle >= 9.5, "depths=({front},{middle},{back})");
         assert!(middle - front <= 55.0 && back - middle <= 55.0);
+    }
+
+    #[test]
+    fn authored_move_priority_overrides_march_speed() {
+        let destination = Vec3::new(0.0, 0.0, 500.0);
+        let mut movers: Vec<_> = (0..9_u32)
+            .map(|i| member(i + 1, (i as f32 - 4.0) * 12.0, 0.0))
+            .collect();
+        // Fastest members author MOVES_BACK; slowest author MOVES_FRONT.
+        for (index, mover) in movers.iter_mut().enumerate() {
+            mover.max_speed = 30.0 - 10.0 * (index / 3) as f32;
+            mover.move_priority = Some((index / 3) as i32);
+        }
+        let packed = plan_column_kind(&movers, destination, 3, 3, 100.0).unwrap();
+        let depth = |id: u32| {
+            packed.iter().find(|(oid, _)| oid.0 == id).map(|(_, g)| destination.z - g.z).unwrap()
+        };
+        assert!(depth(1) > depth(9) + 9.5, "authored back trails authored front");
+        // One unbound member keeps the whole group on the speed proxy.
+        movers[0].move_priority = None;
+        let proxy = plan_column_kind(&movers, destination, 3, 3, 100.0).unwrap();
+        let mut unbound = movers.clone();
+        for mover in &mut unbound {
+            mover.move_priority = None;
+        }
+        assert_eq!(proxy, plan_column_kind(&unbound, destination, 3, 3, 100.0).unwrap());
     }
 
     #[test]

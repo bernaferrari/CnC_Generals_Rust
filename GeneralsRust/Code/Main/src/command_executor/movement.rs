@@ -86,6 +86,7 @@ impl<'a> CommandExecutor<'a> {
                 generals_sim::object::BodyDamageType::ReallyDamaged
                     | generals_sim::object::BodyDamageType::Rubble
             ),
+            move_priority: obj.selected_locomotor_definition.map(|loco| loco.move_priority),
         }
     }
 
@@ -952,6 +953,7 @@ mod column_pack_tests {
             max_speed: 20.0,
             effective_max_speed: 20.0,
             movement_penalty_or_worse: false,
+            move_priority: None,
         }
     }
 
