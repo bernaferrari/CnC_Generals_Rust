@@ -181,6 +181,8 @@ pub mod script_loader;
 pub mod special_power_strikes;
 pub mod terrain;
 pub(crate) mod ground_surface;
+mod physical_consequences;
+mod physical_profile;
 pub mod thing;
 pub mod units;
 pub mod victory;

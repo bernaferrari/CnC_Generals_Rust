@@ -1,0 +1,104 @@
+//! Builds the shared [`PhysicalProfile`] for a live object, per query.
+//!
+//! Every Enhanced consequence (a crash landing on a tank, a hull pushing a
+//! rock, a tree snapping) asks for the two profiles and reads
+//! [`PhysicalProfile::strike`] instead of matching template names. The
+//! profile is derived from saved fields (KindOf, mass, health, velocity, fire
+//! state) and the saved [`GroundSurface`](super::ground_surface::GroundSurface),
+//! so it is never serialized and cannot drift from the state it summarizes.
+use super::{KindOf, Object};
+use generals_sim::material::{
+    Material, Mobility, PhysicalProfile, SizeClass, Support, scenery_mass, scenery_mobility,
+};
+use generals_sim::pathfinding::PathfindLayerEnum;
+
+impl Object {
+    /// What this body is made of. Gameplay categories decide first; names
+    /// only refine scenery and structures.
+    pub(crate) fn body_material(&self) -> Material {
+        let (named, _) = self.get_template().physical_class();
+        if self.is_kind_of(KindOf::Infantry) {
+            Material::Flesh
+        } else if self.is_kind_of(KindOf::Vehicle) || self.is_kind_of(KindOf::Aircraft) {
+            Material::Metal
+        } else if self.is_kind_of(KindOf::Shrubbery) {
+            Material::Foliage
+        } else if self.is_kind_of(KindOf::Structure) {
+            match named {
+                Material::Wood | Material::Metal | Material::Stone | Material::Foliage => named,
+                _ => Material::Concrete,
+            }
+        } else {
+            named
+        }
+    }
+
+    fn body_mobility(&self, material: Material, size: SizeClass) -> Mobility {
+        if self.is_kind_of(KindOf::Structure) {
+            return Mobility::Fixed;
+        }
+        let airborne = self.pathfind_layer != PathfindLayerEnum::Ground as u8
+            || self.get_position().y - self.ground_height > 1.;
+        if self.is_kind_of(KindOf::Aircraft) && airborne {
+            return if self.is_alive() { Mobility::Flying } else { Mobility::Ballistic };
+        }
+        if self.is_kind_of(KindOf::Immobile) || self.is_kind_of(KindOf::Shrubbery) {
+            return scenery_mobility(material, size).unwrap_or(Mobility::Fixed);
+        }
+        if self.is_kind_of(KindOf::Infantry) {
+            Mobility::Walker
+        } else if self.debris_draw.is_some() || airborne {
+            Mobility::Ballistic
+        } else {
+            Mobility::Chassis
+        }
+    }
+
+    /// The complete physical description of this body right now.
+    pub(crate) fn physical_profile(
+        &self,
+        surface: Option<&super::ground_surface::GroundSurface>,
+    ) -> PhysicalProfile {
+        let material = self.body_material();
+        let radius = self.geometry_info().bounding_circle_radius().max(0.5);
+        let size = if self.is_kind_of(KindOf::Structure) || self.is_kind_of(KindOf::Immobile) {
+            SizeClass::from_radius(radius)
+        } else {
+            self.get_template().physical_class().1
+        };
+        let mobility = self.body_mobility(material, size);
+        // Structures and scenery carry no authored PhysicsBehavior mass.
+        let mass = if self.is_kind_of(KindOf::Structure) {
+            material.props().density * radius * radius
+        } else if self.is_kind_of(KindOf::Immobile) || self.is_kind_of(KindOf::Shrubbery) {
+            scenery_mass(material, size)
+        } else {
+            self.physics_get_mass()
+        };
+        let p = self.get_position();
+        let support = match mobility {
+            Mobility::Flying | Mobility::Ballistic => Support::Air,
+            _ if self.pathfind_layer != PathfindLayerEnum::Ground as u8 => Support::Deck,
+            _ => Support::Terrain,
+        };
+        let moisture = match support {
+            Support::Terrain => surface.and_then(|s| s.ground_at(p.x, p.z)).map_or(0., |(_, w)| w),
+            _ => 0.,
+        };
+        let heat = if self.fire_spread.as_ref().is_some_and(|f| f.is_aflame()) { 1. } else { 0. };
+        let v = self.movement.velocity;
+        PhysicalProfile {
+            material,
+            size,
+            mobility,
+            support,
+            mass,
+            radius,
+            height: super::partition_geometry::max_height_above(self.geometry_info()).max(0.5),
+            heat,
+            velocity: [v.x, v.y, v.z],
+            moisture,
+            integrity: if self.status.destroyed { 0. } else { self.get_health_percentage().clamp(0., 1.) },
+        }
+    }
+}

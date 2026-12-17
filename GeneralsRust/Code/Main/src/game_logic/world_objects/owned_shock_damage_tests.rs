@@ -280,3 +280,58 @@ fn enhanced_near_miss_shakes_infantry_without_damage_and_classic_ignores_it() {
     assert_eq!(shaken(MotionRules::Classic, KindOf::Infantry), Vec3::ZERO);
     assert_eq!(shaken(MotionRules::Enhanced, KindOf::Vehicle), Vec3::ZERO);
 }
+
+use crate::game_logic::physical_consequences::tests::{
+    CENTER, health, spawn, world as consequence_world,
+};
+use generals_sim::world_rules::MotionRules;
+
+fn shelter_blast(world: &mut GameLogic, shooter: ObjectId) {
+    let event = DamageEvent::Area {
+        position: CENTER,
+        damage: 100.0,
+        damage_type: DamageType::Explosive,
+        death_type: HostDeathType::Normal,
+        radius: 12.0,
+        shooter_id: shooter,
+        secondary_damage: 0.0,
+        secondary_radius: 0.0,
+        shock_wave_amount: 0.0,
+        shock_wave_radius: 0.0,
+        shock_wave_taper_off: 0.0,
+        radius_damage_affects: 0,
+        shooter_team: Team::China,
+        radius_source_present: false,
+        radius_source_id: shooter,
+        radius_source_producer: None,
+        radius_source_team_id: None,
+        radius_source_pose: None,
+        shooter_owner_player_id: None,
+        shooter_team_instance_name: String::new(),
+        shooter_template: String::new(),
+        primary_victim: None,
+        radius_damage_angle: std::f32::consts::PI,
+        damage_at_self: false,
+        damage_status_type: None,
+    };
+    let _ = world.apply_owned_combat_damage_with_effects(&event, &mut Default::default());
+}
+
+#[test]
+fn enhanced_buildings_shelter_bodies_behind_them_and_classic_keeps_open_blasts() {
+    let mut taken = Vec::new();
+    for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+        let mut world = consequence_world(rules);
+        let shooter = spawn(&mut world, "Rifleman", Vec3::new(0., 0., 40.));
+        let open = spawn(&mut world, "Tank", Vec3::new(8., 0., 0.));
+        let hidden = spawn(&mut world, "Tank", Vec3::new(-8., 0., 0.));
+        spawn(&mut world, "Shelter", Vec3::new(-4., 0., 0.));
+        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        shelter_blast(&mut world, shooter);
+        taken.push((400. - health(&world, open), 400. - health(&world, hidden)));
+    }
+    let [(classic_open, classic_hidden), (open, hidden)] = taken[..] else { unreachable!() };
+    assert!(classic_open > 0. && classic_open == classic_hidden, "Classic ignores cover: {taken:?}");
+    assert_eq!(open, classic_open, "an exposed body takes the full blast");
+    assert!(hidden > 0. && hidden < 0.5 * open, "cover soaks most of it: {taken:?}");
+}

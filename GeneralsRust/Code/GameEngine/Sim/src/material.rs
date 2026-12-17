@@ -342,6 +342,28 @@ pub struct PhysicalProfile {
     pub height: f32,
     /// Heat above ambient, 0 = cold, 1 = burning.
     pub heat: f32,
+    /// World velocity in units per second (Y up).
+    pub velocity: [f32; 3],
+    /// Water held by the body or its footing, 0 = dry, 1 = soaked.
+    pub moisture: f32,
+    /// Remaining structural integrity, 1 = intact, 0 = destroyed.
+    pub integrity: f32,
+}
+
+/// What one body does to another when they meet. Every field is derived from
+/// the two [`PhysicalProfile`]s and the closing speed, never from names.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ImpactOutcome {
+    /// Kinetic energy available in the contact (mass units x (units/s)^2).
+    pub energy: f32,
+    /// Fraction of the struck body's integrity the contact removes.
+    pub struck_damage: f32,
+    /// Fraction of the striker's integrity the contact removes.
+    pub striker_damage: f32,
+    /// The struck body is unanchored and light enough to be pushed aside.
+    pub displaces: bool,
+    /// The struck body gives way completely (snaps, shatters, collapses).
+    pub breaks: bool,
 }
 
 impl PhysicalProfile {
@@ -375,6 +397,67 @@ impl PhysicalProfile {
         self.mobility == Mobility::Loose
     }
 
+    /// Horizontal and vertical speed magnitude.
+    pub fn speed(&self) -> f32 {
+        let [x, y, z] = self.velocity;
+        (x * x + y * y + z * z).sqrt()
+    }
+
+    pub fn momentum(&self) -> f32 {
+        self.mass * self.speed()
+    }
+
+    /// How readily the body fails under load, 0 = indestructible, 1 = gives
+    /// way at a touch. Soft materials and damaged bodies are fragile.
+    pub fn fragility(&self) -> f32 {
+        let hard = self.props().hardness;
+        (1. - hard * (0.35 + 0.65 * self.integrity.clamp(0., 1.))).clamp(0., 1.)
+    }
+
+    /// Energy the body absorbs before it breaks: bulk times toughness.
+    pub fn resistance(&self) -> f32 {
+        let toughness = 0.05 + 0.95 * (1. - self.fragility());
+        self.mass.max(1.0e-3) * toughness * BREAK_ENERGY_PER_MASS
+    }
+
+    /// Current readiness to catch fire, 0..1: flammable, dry and hot bodies
+    /// ignite; water and stone do not.
+    pub fn ignition_readiness(&self) -> f32 {
+        let props = self.props();
+        let dry = 1. - self.moisture.clamp(0., 1.);
+        (props.flammability * dry * (0.5 + 0.5 * self.heat.clamp(0., 1.))).clamp(0., 1.)
+    }
+
+    /// Resolve this body striking `struck` at `closing_speed` (units/s along
+    /// the contact normal). One rule for helicopters landing on tanks, hulls
+    /// pushing rocks and logs, and debris hitting a wall.
+    pub fn strike(&self, struck: &PhysicalProfile, closing_speed: f32) -> ImpactOutcome {
+        let v = closing_speed.max(0.);
+        if v <= 0. || self.mass <= 0. {
+            return ImpactOutcome::default();
+        }
+        let m1 = self.mass.max(1.0e-3);
+        let m2 = if struck.mobility == Mobility::Fixed {
+            // Anchored bodies take the whole blow.
+            f32::INFINITY
+        } else {
+            struck.mass.max(1.0e-3)
+        };
+        let reduced = if m2.is_finite() { m1 * m2 / (m1 + m2) } else { m1 };
+        let bounce = self.restitution_with(struck);
+        let energy = 0.5 * reduced * v * v * (1. - bounce * bounce);
+        // Share the absorbed energy by how much each side yields.
+        let (fs, ft) = (struck.fragility(), self.fragility());
+        let struck_share = (fs + 0.05) / (fs + ft + 0.1);
+        let struck_damage = (energy * struck_share / struck.resistance()).clamp(0., 1.);
+        let striker_damage = (energy * (1. - struck_share) / self.resistance()).clamp(0., 1.);
+        let breaks = struck_damage >= struck.integrity.clamp(0., 1.) && struck.integrity > 0.;
+        let displaces = !breaks
+            && matches!(struck.mobility, Mobility::Loose | Mobility::Ballistic)
+            && self.momentum().max(m1 * v) > struck.mass * struck.props().friction * DISPLACE_SPEED;
+        ImpactOutcome { energy, struck_damage, striker_damage, displaces, breaks }
+    }
+
     /// Radius used to resolve a contact against this body's footprint.
     pub fn contact_radius(&self) -> f32 {
         match (self.mobility, self.size) {
@@ -383,6 +466,13 @@ impl PhysicalProfile {
         }
     }
 }
+
+/// Kinetic energy per unit mass a fully tough body absorbs before failing.
+/// One unit mass at 20 units/s carries 200; a hardened hull of the same mass
+/// survives that, a sapling does not.
+pub const BREAK_ENERGY_PER_MASS: f32 = 400.;
+/// Speed at which a striker's momentum overcomes a loose body's footing.
+pub const DISPLACE_SPEED: f32 = 2.;
 
 /// Scenery that is neither authored nor alive: decide looseness from what it
 /// is and how big it is, instead of a list of template names.
@@ -455,6 +545,9 @@ mod tests {
             radius: 3.,
             height: 2.,
             heat: 0.,
+            velocity: [0.; 3],
+            moisture: 0.,
+            integrity: 1.,
         };
         let a = body(Material::Metal, Mobility::Chassis, 3.);
         let b = body(Material::Metal, Mobility::Chassis, 1.);
@@ -469,6 +562,68 @@ mod tests {
             assert!(a.traction_on(ground, 1.) <= t);
         }
         assert!(a.traction_on(Material::Concrete, 0.) > a.traction_on(Material::Sand, 0.));
+    }
+
+    fn body(material: Material, mobility: Mobility, mass: f32) -> PhysicalProfile {
+        PhysicalProfile {
+            material,
+            size: SizeClass::Medium,
+            mobility,
+            support: Support::Terrain,
+            mass,
+            radius: 3.,
+            height: 2.,
+            heat: 0.,
+            velocity: [0.; 3],
+            moisture: 0.,
+            integrity: 1.,
+        }
+    }
+
+    #[test]
+    fn outcomes_follow_properties_not_names() {
+        let tank = body(Material::Metal, Mobility::Chassis, 60.);
+        let tree = body(Material::Foliage, Mobility::Fixed, 4.);
+        let stone = body(Material::Stone, Mobility::Loose, 6.);
+        let wall = body(Material::Concrete, Mobility::Fixed, 400.);
+        let soldier = body(Material::Flesh, Mobility::Walker, 1.);
+
+        // A tank snaps a tree at walking pace; a soldier does not.
+        assert!(tank.strike(&tree, 6.).breaks);
+        assert!(!soldier.strike(&tree, 6.).breaks);
+        // A small stone gives way to a hull, not to a walker's brush.
+        assert!(tank.strike(&stone, 4.).displaces);
+        assert!(!soldier.strike(&stone, 1.).displaces);
+        // A wall survives a crawl but takes damage from a fast heavy body.
+        let crawl = tank.strike(&wall, 1.);
+        assert!(!crawl.breaks && !crawl.displaces);
+        assert!(tank.strike(&wall, 30.).struck_damage > crawl.struck_damage);
+        // Harder strikes always do at least as much.
+        for v in [0., 1., 5., 20., 60.] {
+            let a = tank.strike(&tree, v);
+            let b = tank.strike(&tree, v + 1.);
+            assert!(b.energy >= a.energy && b.struck_damage >= a.struck_damage);
+        }
+        // Nothing happens without closing speed.
+        assert_eq!(tank.strike(&wall, 0.), ImpactOutcome::default());
+    }
+
+    #[test]
+    fn damage_weakens_and_water_protects() {
+        let tank = body(Material::Metal, Mobility::Chassis, 60.);
+        let mut house = body(Material::Wood, Mobility::Fixed, 200.);
+        let fresh = tank.strike(&house, 10.).struck_damage;
+        house.integrity = 0.3;
+        assert!(house.fragility() > body(Material::Wood, Mobility::Fixed, 200.).fragility());
+        assert!(tank.strike(&house, 10.).struck_damage >= fresh);
+        let mut grass = body(Material::Foliage, Mobility::Fixed, 1.);
+        let dry = grass.ignition_readiness();
+        grass.moisture = 1.;
+        assert!(grass.ignition_readiness() < dry && grass.ignition_readiness() == 0.);
+        assert_eq!(body(Material::Stone, Mobility::Fixed, 1.).ignition_readiness(), 0.);
+        grass.moisture = 0.;
+        grass.heat = 1.;
+        assert!(grass.ignition_readiness() > dry);
     }
 
     #[test]

@@ -8,6 +8,16 @@ pub(super) fn collidable(o: &Object, frame: u32) -> bool {
         && !o.is_kind_of(KindOf::NoCollide)
         && o.contained_by.is_none()
         && frame >= o.ignore_collisions_until_frame
+        && !lies_fallen(o)
+}
+
+/// Enhanced keeps a toppled prop on the ground (`kill_when_toppled` cleared
+/// at topple time). Traffic rolls over the fallen trunk; Classic never
+/// reaches this state because its topples always kill on landing.
+fn lies_fallen(o: &Object) -> bool {
+    o.topple_data.as_ref().is_some_and(|t| {
+        !t.kill_when_toppled && t.state == crate::game_logic::host_topple::HostToppleState::Down
+    })
 }
 
 pub(super) fn solid_obstacle(other: &Object, frame: u32) -> bool {

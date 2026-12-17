@@ -2974,7 +2974,7 @@ impl GameLogic {
             let Some(victim) = self.objects.get(&victim_id) else {
                 continue;
             };
-            let Some((damage, shock)) = area.impact(
+            let Some((mut damage, mut shock)) = area.impact(
                 victim_id,
                 victim,
                 distance_squared,
@@ -2985,6 +2985,16 @@ impl GameLogic {
             ) else {
                 continue;
             };
+            if self.motion_rules.enhanced()
+                && let DamageEvent::Area { position, radius, .. } = event
+            {
+                // Enhanced: an intact building between blast and body soaks most of it.
+                let exposure = self.blast_exposure(*position, *radius, victim, *shooter_id);
+                if exposure < 1. {
+                    damage *= exposure;
+                    shock = shock.map(|f| f * exposure);
+                }
+            }
             let before = victim.health.current;
             // Weapon.cpp:1470 attempts every admitted victim, including a
             // zero-damage hit. ActiveBody/Object decide whether that input has

@@ -282,6 +282,11 @@ impl GameLogic {
             .as_mut()
             .unwrap()
             .hit_ground = Some(self.frame);
+        // Enhanced: the wreck lands on whatever is beneath it.
+        self.apply_crash_landing_impact(id, effects)?;
+        if !self.spawn_identity_matches(id, birth.0, birth.1) {
+            return Ok(());
+        }
         if !self.run_authored_death_fx_and_ocl(
             id,
             definition.effects.fx_hit_ground.as_deref(),

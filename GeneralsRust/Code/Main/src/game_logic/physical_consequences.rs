@@ -1,0 +1,279 @@
+//! Enhanced consequences that follow from two bodies' physical profiles.
+//!
+//! Each rule asks [`Object::physical_profile`] for both participants and
+//! applies [`PhysicalProfile::strike`]; nothing here matches template names.
+//! Classic never reaches these paths: every entry point checks
+//! `motion_rules.enhanced()` first.
+use super::{GameLogic, KindOf, Object, ObjectId, ScriptPresentationEffects};
+use glam::Vec3;
+
+/// Damage fraction that leaks past an intact building to a sheltered body.
+const BLAST_SHELTER: f32 = 0.35;
+/// Blasts wider than this wrap around single buildings.
+const BLAST_WRAPS_RADIUS: f32 = 200.;
+
+impl GameLogic {
+    /// Fraction of a blast at `blast` that reaches `victim`: 1 in the open,
+    /// less behind an intact solid building. The struck building itself, the
+    /// shooter and anything the blast started inside never shelter.
+    pub(crate) fn blast_exposure(
+        &self,
+        blast: Vec3,
+        radius: f32,
+        victim: &Object,
+        shooter: ObjectId,
+    ) -> f32 {
+        if !self.motion_rules.enhanced() || victim.is_kind_of(KindOf::Structure) {
+            return 1.;
+        }
+        let from = blast + Vec3::Y;
+        let aim = victim.get_position()
+            + Vec3::Y * (super::partition_geometry::max_height_above(victim.geometry_info()) * 0.5).clamp(0.5, 3.);
+        let victim_id = victim.id;
+        let clear = self.airflow_clear(from, aim, |id| {
+            id != victim_id
+                && id != shooter
+                && self.air_obstacle(id).is_none_or(|hull| !hull_contains(&hull, from))
+        });
+        if clear {
+            return 1.;
+        }
+        // Huge blasts wrap around a single building.
+        let wrap = (radius / BLAST_WRAPS_RADIUS).clamp(0., 1.);
+        BLAST_SHELTER + (1. - BLAST_SHELTER) * wrap * wrap
+    }
+
+    /// Enhanced: a crashing aircraft that reaches the ground lands on whatever
+    /// is beneath it. Each body under the wreck's footprint takes the share of
+    /// the impact its own profile cannot absorb, as crush damage attributed to
+    /// the wreck.
+    pub(crate) fn apply_crash_landing_impact(
+        &mut self,
+        id: ObjectId,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        if !self.motion_rules.enhanced() {
+            return Ok(());
+        }
+        let Some(wreck) = self.objects.get(&id) else { return Ok(()) };
+        let surface = self.ground_surface.as_ref();
+        let mut striker = wreck.physical_profile(surface);
+        let at = wreck.get_position();
+        let reach = striker.radius;
+        // The wreck falls at least as fast as a drop from where it began
+        // tipping; never slower than a hard landing.
+        let closing = (-wreck.movement.velocity.y).max(CRASH_MIN_SPEED)
+            + wreck.movement.velocity.with_y(0.).length() * 0.25;
+        striker.integrity = 1.;
+        let mut ids = Vec::new();
+        self.partition_manager.visit_radius_coi_order(at.x, at.z, reach + 12., |raw| ids.push(ObjectId(raw)));
+        ids.sort_unstable_by_key(|o| o.0);
+        let mut hits = Vec::new();
+        for other in ids {
+            if other == id {
+                continue;
+            }
+            let Some(o) = self.objects.get(&other) else { continue };
+            if o.status.destroyed || !o.is_alive() || o.is_kind_of(KindOf::Projectile) {
+                continue;
+            }
+            let p = o.get_position();
+            let flat = (p - at).with_y(0.).length();
+            let top = p.y + super::partition_geometry::max_height_above(o.geometry_info());
+            if flat > reach + o.geometry_info().bounding_circle_radius() * 0.5 || at.y > top + 2. {
+                continue;
+            }
+            let struck = o.physical_profile(surface);
+            if matches!(struck.mobility, generals_sim::material::Mobility::Flying) {
+                continue;
+            }
+            // Bodies at the edge of the footprint take a glancing share.
+            let centered = 1. - (flat / (reach + 1.)).clamp(0., 0.7);
+            let outcome = striker.strike(&struck, closing * centered);
+            let damage = outcome.struck_damage * o.max_health.max(o.health.maximum);
+            if damage > 0. {
+                hits.push((other, damage));
+            }
+        }
+        for (victim, damage) in hits {
+            use crate::game_logic::combat::DamageType;
+            let context = crate::game_logic::object::DamageHitContext::new(
+                self.objects.get(&id),
+                None,
+                DamageType::Crush,
+            );
+            self.apply_owned_damage_with_effects(
+                victim,
+                damage,
+                Some(id),
+                DamageType::Crush,
+                crate::game_logic::host_usa_pilot::HostDeathType::Crushed,
+                None,
+                &context,
+                effects,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// A blast that starts inside a building's hull (a direct hit on it) is
+/// not sheltered by that building.
+fn hull_contains(hull: &generals_sim::airflow::AirObstacle, p: Vec3) -> bool {
+    let d = p - hull.center;
+    if d.y.abs() > hull.half.y {
+        return false;
+    }
+    if hull.round {
+        return d.with_y(0.).length() <= hull.half.x;
+    }
+    let along = Vec3::new(hull.axis.x, 0., hull.axis.y);
+    let across = Vec3::new(-hull.axis.y, 0., hull.axis.x);
+    d.dot(along).abs() <= hull.half.x && d.dot(across).abs() <= hull.half.z
+}
+
+/// Slowest touchdown a crash is treated as, in units per second.
+const CRASH_MIN_SPEED: f32 = 12.;
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use crate::game_logic::{GameLogic, ObjectId, Team};
+    use generals_sim::world_rules::MotionRules;
+    use glam::Vec3;
+
+    pub(crate) const CENTER: Vec3 = Vec3::new(105., 0., 105.);
+
+    pub(crate) fn world(rules: MotionRules) -> GameLogic {
+        let mut world = GameLogic::new();
+        world.motion_rules = rules;
+        let ini = r#"
+Object Shelter
+  KindOf = STRUCTURE IMMOBILE
+  Geometry = BOX
+  GeometryMajorRadius = 0.6
+  GeometryMinorRadius = 6
+  GeometryHeight = 12
+  Body = ActiveBody BodyTag
+    MaxHealth = 1000
+    InitialHealth = 1000
+  End
+End
+Object Tank
+  KindOf = VEHICLE
+  Geometry = BOX
+  GeometryMajorRadius = 3
+  GeometryMinorRadius = 2
+  GeometryHeight = 3
+  Body = ActiveBody BodyTag
+    MaxHealth = 400
+    InitialHealth = 400
+  End
+  Behavior = PhysicsBehavior Physics
+    Mass = 50
+  End
+End
+Object Rifleman
+  KindOf = INFANTRY
+  Geometry = CYLINDER
+  GeometryMajorRadius = 1
+  GeometryHeight = 2
+  Body = ActiveBody BodyTag
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
+Object Tree
+  KindOf = IMMOBILE SHRUBBERY
+  Geometry = CYLINDER
+  GeometryMajorRadius = 2
+  GeometryHeight = 10
+  Body = ActiveBody BodyTag
+    MaxHealth = 50
+    InitialHealth = 50
+  End
+End
+Object Copter
+  KindOf = AIRCRAFT VEHICLE
+  Geometry = CYLINDER
+  GeometryMajorRadius = 8
+  GeometryHeight = 4
+  Body = ActiveBody BodyTag
+    MaxHealth = 300
+    InitialHealth = 300
+  End
+  Behavior = PhysicsBehavior Physics
+    Mass = 80
+  End
+End
+"#;
+        world.admit_object_ini_sources([("consequences.ini".into(), ini.into())]).unwrap();
+        world
+    }
+
+    pub(crate) fn spawn(world: &mut GameLogic, name: &str, offset: Vec3) -> ObjectId {
+        world.create_object(name, Team::Neutral, CENTER + offset).unwrap()
+    }
+
+    pub(crate) fn health(world: &GameLogic, id: ObjectId) -> f32 {
+        world.objects[&id].health.current
+    }
+
+    #[test]
+    fn enhanced_crash_landing_damages_what_it_lands_on_by_its_properties() {
+        let mut outcomes = Vec::new();
+        for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+            let mut world = world(rules);
+            let wreck = spawn(&mut world, "Copter", Vec3::new(0., 1., 0.));
+            let tank = spawn(&mut world, "Tank", Vec3::ZERO);
+            let soldier = spawn(&mut world, "Rifleman", Vec3::new(5., 0., 0.));
+            let far = spawn(&mut world, "Tank", Vec3::new(40., 0., 0.));
+            world.objects.get_mut(&wreck).unwrap().movement.velocity = Vec3::new(0., -20., 0.);
+            world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+            world.apply_crash_landing_impact(wreck, &mut Default::default()).unwrap();
+            let lost = |id: ObjectId, max: f32| {
+                let o = &world.objects[&id];
+                if o.is_alive() { 1. - o.health.current / max } else { 1. }
+            };
+            outcomes.push((lost(tank, 400.), lost(soldier, 100.), lost(far, 400.)));
+        }
+        assert_eq!(outcomes[0], (0., 0., 0.), "Classic: authored OCLs only");
+        let (tank, soldier, far) = outcomes[1];
+        assert!(tank > 0., "the hull under the wreck is hit: {outcomes:?}");
+        assert!(soldier > tank, "flesh gives way before armour: {outcomes:?}");
+        assert_eq!(far, 0., "outside the footprint nothing happens");
+    }
+
+    #[test]
+    fn enhanced_toppled_trees_stay_where_they_fall_and_classic_removes_them() {
+        let mut states = Vec::new();
+        for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+            let mut world = world(rules);
+            let tree = spawn(&mut world, "Tree", Vec3::ZERO);
+            world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+            let trunk = world.objects.get_mut(&tree).unwrap();
+            assert!(!trunk.try_topple_from_crusher(2, CENTER.x - 5., CENTER.z, 1.), "not killed at once");
+            assert_eq!(
+                trunk.topple_data.as_ref().map(|t| t.state),
+                Some(crate::game_logic::host_topple::HostToppleState::Falling)
+            );
+            for _ in 0..300 {
+                world.frame += 1;
+                world.update_ai(&[tree], 1. / 30.).unwrap();
+            }
+            let fallen = world.objects.get(&tree).map(|o| {
+                (
+                    o.is_alive() && !o.status.destroyed,
+                    o.topple_data.as_ref().is_some_and(|t| !t.kill_when_toppled && t.state == crate::game_logic::host_topple::HostToppleState::Down),
+                    o.topple_data.as_ref().map(|t| t.lean_radians).unwrap_or(0.),
+                    o.topple_data.as_ref().map(|t| (t.state, t.kill_when_toppled, t.angular_velocity)),
+                )
+            });
+            states.push(fallen);
+        }
+        let classic = states[0];
+        assert!(classic.is_none_or(|(alive, lying, _, _)| !alive && !lying), "Classic kills on landing: {states:?}");
+        let (alive, lying, lean, _) = states[1].expect("Enhanced keeps the trunk");
+        assert!(alive && lying, "{states:?}");
+        assert!(lean > 1.4, "lying flat, not upright: {lean}");
+    }
+}

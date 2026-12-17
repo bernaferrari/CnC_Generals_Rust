@@ -192,7 +192,7 @@ fn collision_info(position: Vec3, host: &HostGeometryInfo, orientation: f32) -> 
     )
 }
 
-fn max_height_above(geometry: &HostGeometryInfo) -> f32 {
+pub(crate) fn max_height_above(geometry: &HostGeometryInfo) -> f32 {
     match geometry.geom_type {
         HostGeometryType::Sphere => geometry.major_radius,
         HostGeometryType::Cylinder | HostGeometryType::Box => geometry.height,

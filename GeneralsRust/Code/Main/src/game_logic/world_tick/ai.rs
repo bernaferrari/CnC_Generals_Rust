@@ -554,6 +554,14 @@ impl GameLogic {
                 }
                 // Advance the receiving object's topple state before height death.
                 if obj.topple_data.is_some() {
+                    // Enhanced: a toppled prop lies where it fell instead of
+                    // dying on landing. The choice is saved with the topple.
+                    if self.motion_rules.enhanced()
+                        && let Some(td) = obj.topple_data.as_mut()
+                        && td.state == crate::game_logic::host_topple::HostToppleState::Falling
+                    {
+                        td.kill_when_toppled = false;
+                    }
                     #[cfg(feature = "game_client")]
                     {
                         topple_kill = if let Some(fx_operation_environment) =
