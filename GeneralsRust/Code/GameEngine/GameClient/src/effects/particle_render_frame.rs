@@ -3404,6 +3404,13 @@ fn explosion_fireball_cools_gradually_and_dissipates_before_dying() {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from("/tmp/explosion-review"));
     std::fs::create_dir_all(&directory).unwrap();
+    for remaining in [100u32, 98, 96] {
+        let pixels = render(remaining, FieldShader::Auto);
+        image::save_buffer(
+            directory.join(format!("explosion-flash-{remaining}.png")),
+            &pixels, 256, 256, image::ColorType::Rgba8,
+        ).unwrap();
+    }
     let mut frames = Vec::new();
     for remaining in [95u32, 75, 55, 35, 15, 3] {
         let pixels = render(remaining, FieldShader::Auto);
@@ -3481,4 +3488,176 @@ fn explosion_fireball_cools_gradually_and_dissipates_before_dying() {
     // through the field shader, so its mid-life frame stays byte-stable.
     assert_eq!(classic, render(75, FieldShader::Classic));
     assert_ne!(classic, frames[1].1);
+}
+
+/// Renders four personalities of the same authored smoke system at matched
+/// age side by side, so repetition can be judged rather than inferred. PNGs
+/// land in GENERALS_SMOKE_REVIEW_DIR or /tmp/smoke-review.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn smoke_personalities_differ_across_most_of_their_visible_content() {
+    use crate::system::particle_sys::ParticleInfo;
+    use wgpu::*;
+    crate::test_support::ensure_ambient_host();
+    let Some(base) = std::env::var_os("GENERALS_BASE_DIR") else {
+        eprintln!("smoke review skips without GENERALS_BASE_DIR");
+        return;
+    };
+    {
+        use game_engine::common::system::big_file_system::BigArchiveBackend;
+        use game_engine::common::system::file_system::{FileSystemBackend, get_file_system};
+        let fs = get_file_system();
+        let mut files = fs.lock().unwrap();
+        let big = files.ensure_backend(BigArchiveBackend::new);
+        if let Some(zh) = std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT") {
+            big.add_search_path(zh);
+        }
+        big.add_search_path(base);
+        big.init();
+    }
+    let instance = Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let (device, queue) = (Arc::new(device), Arc::new(queue));
+    let format = TextureFormat::Rgba8Unorm;
+    let mut renderer = ParticleRenderer::new(device.clone(), queue.clone(), format).unwrap();
+    renderer.ensure_authored_texture_loaded("EXCloud01.tga");
+    assert!(renderer.retail_field_textures.contains("EXCloud01.tga"), "retail EXCloud01 missing");
+    let size = Extent3d { width: 512, height: 256, depth_or_array_layers: 1 };
+    let color = device.create_texture(&TextureDescriptor {
+        label: None, size, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
+        format, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[],
+    });
+    let depth = device.create_texture(&TextureDescriptor {
+        label: None, size, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
+        format: ww3d_gpu::SCENE_DEPTH_FORMAT, usage: TextureUsages::RENDER_ATTACHMENT, view_formats: &[],
+    });
+    let projection = Mat4::orthographic_rh(-60., 60., -30., 30., -30., 30.).to_cols_array_2d();
+    let mut render = |lifetime_left: u32, classic| {
+        let mut template = ParticleSystemTemplate::new("StructureTransitionLargeSmoke".into());
+        if classic { template.field_shader = FieldShader::Classic; }
+        let info = template.info_mut();
+        info.particle_type = ParticleType::Particle;
+        info.shader_type = ParticleShaderType::Alpha;
+        info.particle_type_name = "EXCloud01.tga".into();
+        info.is_ground_aligned = false;
+        let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+        for (i, personality) in [3u32, 11, 47, 102].into_iter().enumerate() {
+            let mut particle = Particle::new(&ParticleInfo::default(), personality, 60);
+            particle.lifetime = 200;
+            particle.lifetime_left = lifetime_left;
+            particle.position = Vec3::new(-45. + 30. * i as f32, 0., 0.);
+            particle.size = 24.;
+            particle.color = [0.62, 0.58, 0.55];
+            particle.alpha = 0.85;
+            system.push_particle(particle);
+        }
+        let uniforms = ParticleUniforms { source_z_up: 1, projection_matrix: projection, ..Default::default() };
+        let mut frame = ParticleRenderFrame::prepare_owned(&[&system], &uniforms, false, &mut |lo, _| lo);
+        frame.scatter.index();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &color.create_view(&Default::default()), depth_slice: None, resolve_target: None,
+                    ops: Operations { load: LoadOp::Clear(Color { r: 0.35, g: 0.42, b: 0.5, a: 1. }), store: StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &depth.create_view(&Default::default()),
+                    depth_ops: Some(Operations { load: LoadOp::Clear(1.), store: StoreOp::Store }),
+                    stencil_ops: None,
+                }), ..Default::default()
+            });
+            renderer.render_prepared_particles(&mut pass, &frame);
+        }
+        let buffer = device.create_buffer(&BufferDescriptor {
+            label: None, size: 512 * 1024, usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ, mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(color.as_image_copy(), TexelCopyBufferInfo {
+            buffer: &buffer, layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(2048), rows_per_image: None },
+        }, size);
+        queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer.slice(..).map_async(MapMode::Read, move |result| tx.send(result).unwrap());
+        device.poll(PollType::wait_indefinitely()).unwrap();
+        rx.recv().unwrap().unwrap();
+        buffer.slice(..).get_mapped_range().unwrap().to_vec()
+    };
+    let directory = std::env::var_os("GENERALS_SMOKE_REVIEW_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("/tmp/smoke-review"));
+    std::fs::create_dir_all(&directory).unwrap();
+    for remaining in [170u32, 100, 40] {
+        let pixels = render(remaining, false);
+        image::save_buffer(directory.join(format!("smoke-personalities-{remaining}.png")), &pixels, 512, 256, image::ColorType::Rgba8).unwrap();
+    }
+    let classic = render(100, true);
+    image::save_buffer(directory.join("smoke-personalities-100-classic.png"), &classic, 512, 256, image::ColorType::Rgba8).unwrap();
+
+    // Repetition is measurable: compare the four strips pairwise. Classic
+    // renders the authored sprite four times literally unchanged — zero
+    // diversity is the retail baseline the row complains about. Enhanced
+    // smoke draws its silhouette and shading from per-personality noise, so
+    // most of the visible content differs between any two puffs.
+    let strips = |pixels: &[u8]| {
+        let mut out = Vec::new();
+        for k in 0..4usize {
+            let x0 = k * 128;
+            let mut strip = Vec::new();
+            for y in 40..216usize {
+                for x in x0 + 20..x0 + 108 {
+                    let i = (y * 512 + x) * 4;
+                    strip.push((pixels[i], pixels[i + 1], pixels[i + 2]));
+                }
+            }
+            out.push(strip);
+        }
+        out
+    };
+    let diversity = |pixels: &[u8]| {
+        let strips = strips(pixels);
+        let mut total = 0u64;
+        let mut pairs = 0u32;
+        for a in 0..4 {
+            for b in a + 1..4 {
+                pairs += 1;
+                for i in 0..strips[0].len() {
+                    let (x, y) = (strips[a][i], strips[b][i]);
+                    total += u64::from(x.0.abs_diff(y.0))
+                        + u64::from(x.1.abs_diff(y.1))
+                        + u64::from(x.2.abs_diff(y.2));
+                }
+            }
+        }
+        total / pairs.max(1) as u64
+    };
+    let backdrop = [89u8, 107, 128];
+    let signal = |pixels: &[u8]| {
+        let mut total = 0u64;
+        let mut count = 0u64;
+        for y in 40..216usize {
+            for x in 20..108usize {
+                let i = (y * 512 + x) * 4;
+                total += (0..3).map(|c| pixels[i + c].abs_diff(backdrop[c]) as u64).sum::<u64>();
+                count += 1;
+            }
+        }
+        total / count.max(1)
+    };
+    let young = render(170, false);
+    let mid = render(100, false);
+    assert_eq!(mid, render(100, false), "enhanced smoke is deterministic");
+    let mid_diversity = diversity(&mid) as f64 / signal(&mid).max(1) as f64;
+    let young_diversity = diversity(&young) as f64 / signal(&young).max(1) as f64;
+    assert_eq!(diversity(&classic), 0, "classic repetition is the invariant retail baseline");
+    assert!(
+        mid_diversity > 0.35,
+        "any two enhanced puffs differ across most of their visible content: {mid_diversity:.2}"
+    );
+    assert!(
+        young_diversity > 0.35,
+        "young puffs are just as diverse as mid-life ones: {young_diversity:.2}"
+    );
 }
