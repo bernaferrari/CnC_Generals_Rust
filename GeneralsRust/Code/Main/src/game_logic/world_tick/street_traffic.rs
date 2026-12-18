@@ -2,30 +2,14 @@
 //! distance intact, and let the locomotor own acceleration and turning.
 use super::super::*;
 use super::contact_geometry::Hull;
-use super::contact_policy::{collidable, road_vehicle, separate_traffic, solid_pair};
+use super::contact_policy::{GroundRole, collidable, separate_traffic, solid_pair};
 
-fn can_steer(o: &Object) -> bool {
-    !o.allow_invalid_position
-        && !o.moving_backwards
-        && o.is_alive()
-        && !o.is_disabled()
-        && !o.is_physics_held()
-}
-
-fn driver(o: &Object) -> bool {
-    o.road_chassis() && road_vehicle(o) && can_steer(o)
-}
-
-fn pedestrian(o: &Object) -> bool {
-    matches!(o.loco_appearance, LocomotorAppearance::LegsTwo)
-        && o.is_kind_of(KindOf::Infantry)
-        && !o.is_kind_of(KindOf::Immobile)
-        && !o.is_parachuting()
-        && can_steer(o)
-}
-
-pub(super) fn participant(o: &Object) -> bool {
-    driver(o) || pedestrian(o)
+pub(super) fn steering_role(o: &Object) -> Option<GroundRole> {
+    if o.moving_backwards {
+        None
+    } else {
+        GroundRole::active(o)
+    }
 }
 
 // Use the route tangent instead of the temporary steering angle, so drivers
@@ -121,8 +105,8 @@ impl TrafficFrame {
         }
         let mut lanes = Vec::new();
         for (_, o) in world.objects.registered() {
-            if !participant(o)
-                || !collidable(o, world.frame)
+            let Some(role) = steering_role(o) else { continue };
+            if !collidable(o, world.frame)
                 || !world.partition_manager.is_registered(o.id.0)
             {
                 continue;
@@ -130,7 +114,7 @@ impl TrafficFrame {
             let Some(axis) = course(o) else { continue };
             lanes.push(Lane {
                 approach: Approach::new(o, Hull::of(o), axis),
-                walking: pedestrian(o),
+                walking: role == GroundRole::Walker,
                 layer: o.pathfind_layer,
             });
         }
@@ -196,7 +180,7 @@ impl GameLogic {
         use generals_sim::pathfinding::PathfindLayerEnum;
         if !self.motion_rules.enhanced() || route.len() < 3 { return; }
         let objects = self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory);
-        let Some(mover) = objects.lookup(&id).filter(|o| driver(o)) else { return };
+        let Some(mover) = objects.lookup(&id).filter(|o| steering_role(o) == Some(GroundRole::Vehicle)) else { return };
         let grid = &self.pathfinding_system.grid;
         let hull = Hull::of(mover);
         let radii = glam::Vec2::new(hull.half.x, hull.half.z);
@@ -341,10 +325,11 @@ impl GameLogic {
         goal: Vec3,
         braking: f32,
     ) -> Option<TrafficPlan> {
-        if !self.motion_rules.enhanced() || !participant(o) || !collidable(o, self.frame) {
+        if !self.motion_rules.enhanced() || !collidable(o, self.frame) {
             return None;
         }
-        let plan = self.plan_ground_motion(lanes, o, goal, braking)?;
+        let walking = steering_role(o)? == GroundRole::Walker;
+        let plan = self.plan_ground_motion(lanes, o, goal, braking, walking)?;
         debug_assert!(plan.heading.is_normalized() && plan.speed_limit >= 0.,
             "frame {} driver {:?} invalid steering {:?}", self.frame, o.id, plan);
         log::trace!(target: "world::traffic",
@@ -360,6 +345,7 @@ impl GameLogic {
         o: &Object,
         goal: Vec3,
         braking: f32,
+        walking: bool,
     ) -> Option<TrafficPlan> {
         let forward = course(o)?;
         if goal.dot(forward) < 0.85 {
@@ -369,7 +355,6 @@ impl GameLogic {
         let body = Hull::of(o);
         let pos = o.get_position();
         let length = body.span(forward);
-        let walking = pedestrian(o);
         let (nearest, mut room) = self.traffic_clearance(lanes, o, body, forward, walking);
         let mut speed_limit = stopping_speed(braking, room);
         if walking {

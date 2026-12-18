@@ -69,8 +69,43 @@ fn can_run_over(world: &GameLogic, a: &Object, b: &Object) -> bool {
     a.can_crush_or_squish(b, false) && world.object_relationship(a, b) != Relationship::Allies
 }
 
-pub(super) fn road_vehicle(o: &Object) -> bool {
-    o.is_kind_of(KindOf::Vehicle) && !o.is_kind_of(KindOf::Aircraft) && mobile(o)
+// Identify the physical body separately from its ability to steer. A
+// disabled vehicle still occupies its lane and a reversing one still collides.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum GroundRole {
+    Walker,
+    Vehicle,
+}
+
+impl GroundRole {
+    pub(super) fn of(o: &Object) -> Option<Self> {
+        if o.is_kind_of(KindOf::Immobile) || o.is_kind_of(KindOf::Aircraft) {
+            return None;
+        }
+        if o.is_kind_of(KindOf::Vehicle) || o.road_chassis() {
+            Some(Self::Vehicle)
+        } else if matches!(o.loco_appearance, LocomotorAppearance::LegsTwo)
+            && o.is_kind_of(KindOf::Infantry)
+        {
+            Some(Self::Walker)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn active(o: &Object) -> Option<Self> {
+        let role = Self::of(o)?;
+        if (role == Self::Vehicle && !o.road_chassis())
+            || o.allow_invalid_position
+            || o.is_parachuting()
+            || !o.is_alive()
+            || o.is_disabled()
+            || o.is_physics_held()
+        {
+            return None;
+        }
+        Some(role)
+    }
 }
 
 pub(super) fn separate_traffic(world: &GameLogic, a: &Object, b: &Object) -> bool {
@@ -92,12 +127,18 @@ pub(super) struct TravelRules {
     airborne: bool,
     airfield: bool,
     fast: bool,
-    road: bool,
+    ground: Option<GroundRole>,
     overrun: bool,
 }
 
 impl TravelRules {
-    pub(super) fn new(o: &Object, airborne: bool, airfield: bool, fast: bool, road: bool) -> Self {
+    pub(super) fn new(
+        o: &Object,
+        airborne: bool,
+        airfield: bool,
+        fast: bool,
+        ground: Option<GroundRole>,
+    ) -> Self {
         let overrun = fast
             && !airborne
             && o.is_kind_of(KindOf::Vehicle)
@@ -110,13 +151,22 @@ impl TravelRules {
             airborne,
             airfield,
             fast,
-            road,
+            ground,
             overrun,
         }
     }
 
     fn traffic(&self, other: &Object) -> bool {
-        (self.fast && mobile(other)) || (self.road && road_vehicle(other))
+        if self.fast && mobile(other) {
+            return true;
+        }
+        // Walking formations use local separation. A mixed pair must also
+        // sweep at walking speed, even if the other body never takes a step.
+        match self.ground {
+            None => false,
+            Some(GroundRole::Walker) => GroundRole::of(other) == Some(GroundRole::Vehicle),
+            Some(GroundRole::Vehicle) => GroundRole::of(other).is_some(),
+        }
     }
 
     // Cull ordinary scenery before constructing its oriented hull.

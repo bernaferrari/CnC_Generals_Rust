@@ -1,7 +1,8 @@
 //! Continuous contact checks before publishing a locomotor or inertial step.
 use super::super::*;
 use super::contact_policy::{
-    ContactPhase, Response, TravelRules, collidable, mobile, separate_traffic, solid_pair,
+    ContactPhase, GroundRole, Response, TravelRules, collidable, mobile, separate_traffic,
+    solid_pair,
 };
 use generals_sim::pathfinding::PathfindLayerEnum;
 
@@ -161,7 +162,7 @@ impl TravelPass {
                 let key = id(entry);
                 if world.objects.get(&key).is_some_and(|actor| {
                     actor.chinook_ai.is_some() || super::contact_policy::free_flight(actor)
-                        || super::street_traffic::participant(actor)
+                        || super::street_traffic::steering_role(actor).is_some()
                 }) {
                     slots.push(slot);
                     traffic.push((key.0, entry));
@@ -502,18 +503,28 @@ impl GameLogic {
         }
         let grid = &self.pathfinding_system.grid;
         let airborne = from.y > o.ground_height + 0.05;
-        if owner.is_none() && !airborne && o.pathfind_layer != PathfindLayerEnum::Ground as u8 {
+        let ground = if self.motion_rules.enhanced() {
+            GroundRole::of(o)
+        } else {
+            None
+        };
+        if ground.is_none()
+            && owner.is_none()
+            && !airborne
+            && o.pathfind_layer != PathfindLayerEnum::Ground as u8
+        {
             return TravelStep::free(to, velocity);
         }
         let hull = Hull::of(o);
         let size = (hull.half.x * hull.half.x + hull.half.z * hull.half.z).sqrt();
         // Slow drivers still need to see parked vehicles. The segment
         // pass only records bodies that actually moved this tick.
-        let road = self.motion_rules.enhanced() && super::contact_policy::road_vehicle(o);
         // Reserve stationary footprints when a full body could be skipped.
         let fast =
             mobile(o) && travel.length_squared() > (2. * hull.half.x.min(hull.half.z)).powi(2);
-        let margin = if road || (self.motion_rules.enhanced() && o.is_kind_of(KindOf::Aircraft)) {
+        let margin = if ground.is_some()
+            || (self.motion_rules.enhanced() && o.is_kind_of(KindOf::Aircraft))
+        {
             self.partition_manager.sweep_cell_margin()
         } else {
             0.
@@ -521,7 +532,13 @@ impl GameLogic {
         let reach = Vec3::splat(size + margin);
         let lo = from.min(to) - reach;
         let hi = from.max(to) + reach;
-        let rules = TravelRules::new(o, airborne, owner.is_some(), fast, road);
+        // Enclose the whole stride, including both endpoints. Reuse the
+        // partition contact bound before constructing each oriented hull.
+        let bounds = ContactBounds {
+            position: from + travel * 0.5,
+            radius: size + travel.with_y(0.).length() * 0.5,
+        };
+        let rules = TravelRules::new(o, airborne, owner.is_some(), fast, ground);
         let mut event_time = 1.0_f32;
         let mut earliest = 1.0_f32;
         let mut normal = Vec3::ZERO;
@@ -534,7 +551,10 @@ impl GameLogic {
             let Some(other) = self.objects.get(&id) else {
                 return;
             };
-            if !rules.candidate(other) || !solid_pair(o, other, self.frame) {
+            if !bounds.may_touch(other)
+                || !rules.candidate(other)
+                || !solid_pair(o, other, self.frame)
+            {
                 return;
             }
             let Some((t, n)) = hull.hit(Hull::of(other), travel) else {
@@ -814,7 +834,7 @@ mod tests {
         assert!((world.fall_support(&jet, p, p.y).1 - 10.).abs() < 0.001);
     }
 
-    fn add_air_traffic(w: &mut GameLogic, obj: Object) {
+    fn register_body(w: &mut GameLogic, obj: Object) {
         let p = obj.get_position();
         w.partition_manager.register_object_geometry(
             obj.id.0,
@@ -826,10 +846,46 @@ mod tests {
     }
 
     #[test]
+    fn slow_mixed_traffic_respects_same_floor_stationary_bodies_in_both_directions() {
+        for walking in [true, false] {
+            for layer in [PathfindLayerEnum::Ground, PathfindLayerEnum::Top] {
+                let mut world = GameLogic::new();
+                let start = Vec3::new(100., 0., 100.);
+                let make = |id, pos, walker| {
+                    let mut o = actor(
+                        id,
+                        if walker {
+                            KindOf::Infantry
+                        } else {
+                            KindOf::Vehicle
+                        },
+                        pos,
+                    );
+                    o.loco_appearance = if walker {
+                        LocomotorAppearance::LegsTwo
+                    } else {
+                        LocomotorAppearance::WheelsFour
+                    };
+                    o.pathfind_layer = layer as u8;
+                    o
+                };
+                let mover = make(1, start, walking);
+                let parked = make(2, start + Vec3::X * 4.5, !walking);
+                register_body(&mut world, parked);
+                let step = |w: &GameLogic| w.sweep_travel(&mover, start + Vec3::X, Vec3::X);
+                assert!(step(&world).blocked);
+                world.objects.get_mut(&ObjectId(2)).unwrap().pathfind_layer =
+                    PathfindLayerEnum::Bridge1 as u8;
+                assert!(!step(&world).blocked);
+            }
+        }
+    }
+
+    #[test]
     fn airborne_sweep_catches_unsampled_tip_across_cell_boundary() {
         let mut world = GameLogic::new();
         let peer = actor(1, KindOf::Aircraft, Vec3::new(39.9, 50., 100.));
-        add_air_traffic(&mut world, peer);
+        register_body(&mut world, peer);
         let pos = Vec3::new(45., 50., 100.);
         let flyer = actor(2, KindOf::Aircraft, pos);
         // The peer extends to 41.9 but legacy COI only stamps x=37.9.
@@ -867,7 +923,7 @@ mod tests {
         for (id, x, vx) in [(1, 100., 2.), (2, 140., -2.)] {
             let mut jet = actor(id, KindOf::Aircraft, Vec3::new(x, 50., 100.));
             jet.movement.velocity = Vec3::X * vx;
-            add_air_traffic(&mut w, jet);
+            register_body(&mut w, jet);
         }
         for id in [1, 2] {
             let jet = &w.objects[&ObjectId(id)];
@@ -889,7 +945,7 @@ mod tests {
         let v = Vec3::X * 2.;
         let mut lead = actor(1, KindOf::Aircraft, p + v * 8.);
         lead.movement.velocity = v;
-        add_air_traffic(&mut w, lead);
+        register_body(&mut w, lead);
         let mut jet = actor(2, KindOf::Aircraft, p);
         assert!(w.divert_flight(&jet, p + v, v).is_none());
         w.objects.get_mut(&ObjectId(1)).unwrap().movement.velocity = -v;
@@ -911,9 +967,9 @@ mod tests {
         let p = Vec3::new(100., 50., 100.);
         let v = Vec3::X * 2.;
         let jet = actor(2, KindOf::Aircraft, p);
-        add_air_traffic(&mut w, actor(1, KindOf::Aircraft, p + v * 8.));
+        register_body(&mut w, actor(1, KindOf::Aircraft, p + v * 8.));
         // Right is clear for the first step, blocked before the encounter.
-        add_air_traffic(
+        register_body(
             &mut w,
             actor(3, KindOf::Structure, p + Vec3::new(9., 0., 9.)),
         );
@@ -928,11 +984,11 @@ mod tests {
         let p = Vec3::new(100., 50., 100.);
         let v = Vec3::X * 2.;
         let jet = actor(2, KindOf::Aircraft, p);
-        add_air_traffic(&mut w, actor(1, KindOf::Aircraft, p + v * 5.));
-        add_air_traffic(&mut w, actor(3, KindOf::Structure, p + Vec3::Z * 6.2));
+        register_body(&mut w, actor(1, KindOf::Aircraft, p + v * 5.));
+        register_body(&mut w, actor(3, KindOf::Structure, p + Vec3::Z * 6.2));
         let step = w.divert_flight(&jet, p + v, v).unwrap();
         assert!(step.end.z < p.z && step.end.y == p.y);
-        add_air_traffic(&mut w, actor(4, KindOf::Structure, p - Vec3::Z * 6.2));
+        register_body(&mut w, actor(4, KindOf::Structure, p - Vec3::Z * 6.2));
         let step = w.divert_flight(&jet, p + v, v).unwrap();
         assert!(step.end.y > p.y && step.end.z == p.z && step.end.x == p.x);
     }
@@ -951,16 +1007,16 @@ mod tests {
             let p = Vec3::new(100., 50., 100.);
             let v = Vec3::X * 2.;
             let jet = actor(2, KindOf::Aircraft, p);
-            add_air_traffic(&mut w, actor(1, KindOf::Aircraft, p + v * 5.));
+            register_body(&mut w, actor(1, KindOf::Aircraft, p + v * 5.));
             for (id, side) in [(3, -1.), (4, 1.)] {
-                add_air_traffic(
+                register_body(
                     &mut w,
                     actor(id, KindOf::Structure, p + Vec3::Z * side * 6.2),
                 );
             }
             let mut overhead = actor(5, KindOf::Aircraft, p + offset);
             overhead.movement.velocity = motion;
-            add_air_traffic(&mut w, overhead);
+            register_body(&mut w, overhead);
             let step = TravelPass::default().advance(&w, &jet, p + v, v);
             assert_eq!(
                 step.end.y > p.y,

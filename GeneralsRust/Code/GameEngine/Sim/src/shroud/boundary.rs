@@ -49,7 +49,7 @@ impl ShroudManager {
         if grid.width != store.width || grid.height != store.height {
             return Err("shroud grid changed during boundary capture".into());
         }
-        for (saved, cell) in store.cells.iter_mut().zip(&grid.cells) {
+        for (saved, cell) in store.cells.iter_mut().zip(grid.cells.iter()) {
             *saved = [StoredCell::Untouched; MAX_PLAYER_COUNT];
             for (player, level) in cell.shroud_levels.iter().enumerate() {
                 if level.get_shroud_status() == ShroudState::Explored {
@@ -75,7 +75,7 @@ impl ShroudManager {
         if grid.width != store.width || grid.height != store.height {
             return Err("shroud grid changed during boundary capture".into());
         }
-        for (saved, cell) in store.cells.iter_mut().zip(&grid.cells) {
+        for (saved, cell) in store.cells.iter_mut().zip(grid.cells.iter()) {
             for (player, level) in cell.shroud_levels.iter().enumerate() {
                 if level.get_shroud_status() == ShroudState::Visible {
                     saved[player] = StoredCell::PermanentlyRevealed;
@@ -125,7 +125,7 @@ impl ShroudManager {
                         break;
                     }
                     let saved = &store.cells[y * store.width + x];
-                    let cell = &mut grid.cells[y * grid.width + x];
+                    let cell = grid.cells.edit(y * grid.width + x);
                     if saved[player] == kind {
                         cell.add_looker(player);
                         if kind == StoredCell::Fogged {

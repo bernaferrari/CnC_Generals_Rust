@@ -573,21 +573,9 @@ impl PartitionManager {
     /// Sweeps reduce to a minimum time of impact, independent of visit order.
     /// Bound sparse diagonal queries by occupied cells, even far off the map.
     pub(in crate::game_logic) fn visit_sweep_candidates(
-        &self, lo: glam::Vec3, hi: glam::Vec3, mut visit: impl FnMut(u32),
+        &self, lo: glam::Vec3, hi: glam::Vec3, visit: impl FnMut(u32),
     ) {
-        let (x0, z0) = self.receiving_cell_coords(lo.x, lo.z);
-        let (x1, z1) = self.receiving_cell_coords(hi.x, hi.z);
-        let area = (i64::from(x1) - i64::from(x0) + 1)
-            .saturating_mul(i64::from(z1) - i64::from(z0) + 1);
-        if area <= self.cells.len() as i64 {
-            self.for_each_in_xz_aabb(lo.x, hi.x, lo.z, hi.z, visit);
-        } else {
-            for (&(x, z), occupants) in &self.cells {
-                if (x0..=x1).contains(&x) && (z0..=z1).contains(&z) {
-                    for &id in occupants { visit(id); }
-                }
-            }
-        }
+        self.visit_sweep::<false>(lo, hi, visit);
     }
 
     /// Each object registered in a cell that overlaps the box, once and in
@@ -598,17 +586,27 @@ impl PartitionManager {
     /// `visit_sweep_candidates`, read from the live membership, so a module
     /// that moved earlier in the tick is found where it is registered now.
     pub(in crate::game_logic) fn visit_distinct_sweep_candidates(
+        &self, lo: glam::Vec3, hi: glam::Vec3, visit: impl FnMut(u32),
+    ) {
+        self.visit_sweep::<true>(lo, hi, visit);
+    }
+
+    fn visit_sweep<const DISTINCT: bool>(
         &self, lo: glam::Vec3, hi: glam::Vec3, mut visit: impl FnMut(u32),
     ) {
         let (x0, z0) = self.receiving_cell_coords(lo.x, lo.z);
         let (x1, z1) = self.receiving_cell_coords(hi.x, hi.z);
         let area = (i64::from(x1) - i64::from(x0) + 1)
             .saturating_mul(i64::from(z1) - i64::from(z0) + 1);
-        // On a crowded map a small number of cells can contain most of
-        // the fleet. Avoid allocating and sorting a large duplicate list
-        // when the query already spans a quarter of the occupied cells.
-        let local_limit = self.object_cells.len().min(self.cells.len() / 4);
+        // A hash probe can cost several sequential bounds checks. Keep
+        // small boxes local, but avoid rechecking a large body in every
+        // fine cell. Sorting duplicates also costs more in dense cells.
+        let cell_limit = if DISTINCT { self.cells.len() / 4 } else { self.cells.len() };
+        let local_limit = (self.bounds_by_id.len() / 8).min(cell_limit);
         if area <= local_limit as i64 {
+            if !DISTINCT {
+                return self.for_each_in_xz_aabb(lo.x, hi.x, lo.z, hi.z, visit);
+            }
             let mut ids = Vec::new();
             self.for_each_in_xz_aabb(lo.x, hi.x, lo.z, hi.z, |id| ids.push(id));
             ids.sort_unstable();
@@ -823,6 +821,7 @@ mod tests {
         };
         let check = |pm: &PartitionManager| {
             for (lo, hi) in [
+                ((0.0, 0.0), (0.0, 0.0)),
                 ((-500.0, -500.0), (500.0, 500.0)),
                 ((-60.0, -20.0), (300.0, 10.0)),
                 ((30.0, 40.0), (220.0, 400.0)),
@@ -830,10 +829,23 @@ mod tests {
             ] {
                 let lo = glam::Vec3::new(lo.0, 0.0, lo.1);
                 let hi = glam::Vec3::new(hi.0, 0.0, hi.1);
+                // Both visitors share the broad query. Compare them against
+                // actual cell membership, including gaps in rotated boxes.
+                let (x0, z0) = pm.receiving_cell_coords(lo.x, lo.z);
+                let (x1, z1) = pm.receiving_cell_coords(hi.x, hi.z);
+                let mut expected = Vec::new();
+                for (&(x, z), ids) in &pm.cells {
+                    if (x0..=x1).contains(&x) && (z0..=z1).contains(&z) {
+                        expected.extend_from_slice(ids);
+                    }
+                }
+                expected.sort_unstable();
+                expected.dedup();
                 let mut every = Vec::new();
                 pm.visit_sweep_candidates(lo, hi, |id| every.push(id));
                 every.sort_unstable();
                 every.dedup();
+                assert_eq!(every, expected, "box {lo} .. {hi}");
                 let mut distinct = Vec::new();
                 pm.visit_distinct_sweep_candidates(lo, hi, |id| distinct.push(id));
                 assert_eq!(distinct, every, "box {lo} .. {hi}");

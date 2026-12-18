@@ -126,16 +126,11 @@ impl WordCrc {
     /// C++ `xferUser((Matrix3D *)getTransformMatrix(), sizeof(Matrix3D))`:
     /// WWMath `Matrix3D` is 3x4 `Real`s (48 bytes), row-major.
     pub fn write_matrix3d_from_cols(&mut self, cols: [f32; 16]) {
-        const CPP_MATRIX3D_FLOATS: usize = 12;
-        let mut bytes = [0u8; CPP_MATRIX3D_FLOATS * std::mem::size_of::<f32>()];
         for row in 0..3 {
             for col in 0..4 {
-                let value = cols[col * 4 + row];
-                let offset = (row * 4 + col) * 4;
-                bytes[offset..offset + 4].copy_from_slice(&value.to_ne_bytes());
+                self.write_f32(cols[col * 4 + row]);
             }
         }
-        self.write_bytes(&bytes);
     }
 
     pub fn digest(&self) -> u32 {

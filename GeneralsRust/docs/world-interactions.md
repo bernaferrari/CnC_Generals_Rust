@@ -35,6 +35,8 @@ A new vehicle should need a locomotor, a physical footprint and material data. I
 
 Start with the existing category, locomotor and oriented collision geometry. An ordinary road vehicle uses `VEHICLE` and `FOUR_WHEELS`, `MOTORCYCLE` or `TREADS`. [Object::road_chassis](../Code/Main/src/game_logic/physical_profile.rs) admits these appearances to shared steering and contact. The vehicle needs no junction callbacks. The route owner chooses the destination, [street traffic](../Code/Main/src/game_logic/world_tick/street_traffic.rs) limits speed and heading, and the swept collision pass checks the actual step.
 
+[GroundRole](../Code/Main/src/game_logic/world_tick/contact_policy.rs) distinguishes a physical footprint from an active controller. A disabled truck still blocks a walking soldier. A reversing truck still sweeps for soldiers even though it does not steer into a passing lane. Slow mixed pairs use the same contact checks on elevated routes, with traffic on separate path layers allowed to pass. Passive overlap correction for ground units still samples bare terrain, so it stays off elevated routes.
+
 After route refresh, Enhanced records one approach per eligible ground mover with a route. The movement pass owns this list and sorts by X and object ID. Each query searches just the strip ahead. Both sides see the same initial headings and hulls. Drivers in close quarters recheck the live pose and route before passing or joining a queue. Live checks still decide whether a pair may collide or crush, and the final sweep uses committed movement. A new accepted route cancels the old move-aside timer while preserving pending contact requests.
 
 At a crossing, road vehicles and pedestrians project both hulls onto the other lane. They yield for overlapping arrival windows on the same floor. A mover inside goes first, then the nearest approach, then the higher object ID on a tie. Infantry formations still use separation with each other. Only drivers use the shoulder or follow a queue. Flight checks use three-dimensional sweeps through the proposed diversion or climb and its exit, including predicted motion of other aircraft.
@@ -108,6 +110,24 @@ WORLD_SCENARIO_UNITS=400 cargo test -p generals_main --features gpui-menu,networ
 ```
 
 Set `WORLD_SCENARIO_RULES=classic` to run the same scene under Classic, and `WORLD_SCENARIO_TICKS` to change the length (default 300). The synthetic map now has matching terrain, navigation and simulation bounds from 0 to 640. It uses a 40-unit partition cell by default. Set `WORLD_SCENARIO_CELL_SIZE=1` for an extreme visibility grid. Each run retains the full checksum at the native cadence.
+
+The two sweep visitors in [PartitionManager](../Code/Main/src/game_logic/partition_manager.rs) share a live index. Local boxes read cell lists. Wider boxes scan sorted body bounds and check partial overlaps against actual occupied cells, since rotated hulls can leave empty corners. Only callers requiring distinct IDs in order pay for sorting local results.
+
+The visibility checksum still visits every cell every 100 ticks. One flag per 64 cells lets untouched blocks read the default counters from cache. Any unrestricted edit invalidates all flags. Restore derives them from the native counters, including changes invisible in the rendered fog. They are local optimization data and never enter the save or checksum.
+
+### Enhanced traffic with mixed walking-speed contacts
+
+With only `generals-sim` optimized at level 2, all 400 movers advanced in each 300-tick run. Initial routing is timed separately. The new mixed contact rules changed the state digests. Both digests matched before and after the partition lookup and matrix checksum optimizations with those rules held fixed.
+
+| Cell width | Initial routes | Logic p95 | Worst tick | Over 33.33 ms | Final digest |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 40 | 32.99 ms | 22.55 ms | 27.63 ms | 0 | `5694971fdcd7f902` |
+| 1 | 33.47 ms | 25.50 ms | 30.53 ms | 0 | `9b275a0e7bb7d6c6` |
+| 1 repeat | 33.38 ms | 25.72 ms | 31.14 ms | 0 | `9b275a0e7bb7d6c6` |
+
+A 1,200-tick repeat with one-unit cells covered 12 checksum cycles with zero overruns, p95 23.67 ms and a 31.21 ms peak at tick 99. Final digest was `a3cdc63bfba5d7c3`. The separate convoy probe moved 384 of 384 drivers with a 12.55 ms p95 and 16.02 ms maximum. These CPU probes exclude rendering and do not measure input latency.
+
+### Before mixed walking-speed contacts
 
 The corrected fixture produced these CPU timings for 400 movers over 300 ticks. The second build used `cargo --config 'profile.test.package.generals-sim.opt-level=2' test` to isolate simulation optimization. Host code stayed unoptimized. The budget is 33.33 ms per logic tick and excludes presentation.
 

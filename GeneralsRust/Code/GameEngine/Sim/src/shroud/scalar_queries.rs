@@ -161,10 +161,7 @@ impl ShroudManager {
     }
     pub fn clear_host_scalar_grid(&mut self) {
         if let Some(grid) = self.shroud_grid.as_mut() {
-            for cell in &mut grid.cells {
-                cell.cash_values.fill(0);
-                cell.threat_values.fill(0);
-            }
+            grid.cells.clear_scalars();
         }
     }
     pub fn restore_host_scalar_grid(
@@ -182,9 +179,7 @@ impl ShroudManager {
             .as_mut()
             .expect("validated receiving scalar grid");
         for (index, cash, threat) in &snapshot.cells {
-            let cell = &mut grid.cells[*index as usize];
-            cell.cash_values = *cash;
-            cell.threat_values = *threat;
+            grid.cells.restore_scalars(*index as usize, *cash, *threat);
         }
         Ok(())
     }

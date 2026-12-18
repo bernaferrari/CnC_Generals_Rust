@@ -2,7 +2,7 @@
 //! Accumulate before committing so crowded objects never move once per neighbor.
 use super::super::*;
 use super::contact_geometry::Hull;
-use super::contact_policy::{collidable, pair_allowed, separate_traffic};
+use super::contact_policy::{GroundRole, collidable, pair_allowed, separate_traffic};
 use super::movement_support::valid_movement_terrain_at;
 use generals_sim::pathfinding::PathfindLayerEnum;
 
@@ -68,16 +68,10 @@ impl Body {
                 None => None,
             };
         }
-        if !o.is_alive() || o.is_disabled() || o.is_parachuting() {
-            return None;
-        }
-        match o.loco_appearance {
-            LocomotorAppearance::LegsTwo if o.is_kind_of(KindOf::Infantry) => Some(Self::Walker(
-                o.physics_collide_circle_radius().clamp(1.5, 3.0),
-            )),
-            _ if o.road_chassis() => Some(Self::Chassis),
-            _ => None,
-        }
+        Some(match GroundRole::active(o)? {
+            GroundRole::Walker => Self::Walker(o.physics_collide_circle_radius().clamp(1.5, 3.0)),
+            GroundRole::Vehicle => Self::Chassis,
+        })
     }
 }
 

@@ -16,6 +16,7 @@
 pub mod radar_scan;
 pub mod spy_drone;
 
+mod cells;
 mod object_sightings;
 pub use object_sightings::{ObjectSightings, ObjectSightingsSnapshot, Sighting, SightingLayer};
 
@@ -301,7 +302,7 @@ impl Default for ShroudState {
 
 /// Per-player shroud level information for a cell
 /// Matches C++ PartitionCell::ShroudLevel from PartitionManager.cpp
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct CellShroudLevel {
     /// Current shroud state counter
     /// - Negative values (-N): N units are looking at this cell (CLEAR)
@@ -560,7 +561,7 @@ struct ShroudGrid {
     cell_size: f32,
     /// Grid of partition cells
     sight_terrain: Option<Arc<[(f32, bool)]>>,
-    cells: Vec<PartitionCell>,
+    cells: cells::Cells,
     // Tokens are created when a radar first reads a player's statuses and
     // dropped when those statuses change. Clones can then diverge independently.
     radar_sources: [Option<Arc<()>>; MAX_PLAYER_COUNT],
@@ -640,7 +641,7 @@ impl ShroudGrid {
             width,
             height,
             cell_size,
-            cells,
+            cells: cells::Cells::new(cells),
             sight_terrain: None,
             radar_sources: Default::default(),
             presentation_cells: None,
@@ -703,7 +704,7 @@ impl ShroudGrid {
             return None;
         }
         let index = y * self.width + x;
-        self.cells.get_mut(index)
+        Some(self.cells.edit(index))
     }
 
     /// Get state for a grid cell and player
@@ -776,7 +777,7 @@ impl ShroudGrid {
             return;
         }
 
-        for cell in &mut self.cells {
+        for cell in self.cells.iter_mut() {
             cell.add_looker(player_id);
             cell.remove_looker(player_id);
         }
@@ -790,7 +791,7 @@ impl ShroudGrid {
             return;
         }
 
-        for cell in &mut self.cells {
+        for cell in self.cells.iter_mut() {
             cell.add_looker(player_id);
         }
         self.invalidate_cell_status_views(player_id, true);
@@ -803,7 +804,7 @@ impl ShroudGrid {
             return;
         }
 
-        for cell in &mut self.cells {
+        for cell in self.cells.iter_mut() {
             cell.remove_looker(player_id);
         }
         self.invalidate_cell_status_views(player_id, true);
@@ -816,7 +817,7 @@ impl ShroudGrid {
             return;
         }
 
-        for cell in &mut self.cells {
+        for cell in self.cells.iter_mut() {
             cell.add_shrouder(player_id);
             cell.remove_shrouder(player_id);
         }
@@ -1021,7 +1022,7 @@ impl ShroudGrid {
         let row_start = y_pos as usize * self.width;
 
         let mut changed = false;
-        for cell in &mut self.cells[row_start + x_start..=row_start + x_end] {
+        for cell in self.cells.span(row_start + x_start, row_start + x_end) {
             changed |= cell.add_looker(player_id);
         }
         self.invalidate_cell_status_views(player_id, changed);
@@ -1044,7 +1045,7 @@ impl ShroudGrid {
         let row_start = y_pos as usize * self.width;
 
         let mut changed = false;
-        for cell in &mut self.cells[row_start + x_start..=row_start + x_end] {
+        for cell in self.cells.span(row_start + x_start, row_start + x_end) {
             changed |= cell.add_shrouder(player_id);
         }
         self.invalidate_cell_status_views(player_id, changed);
@@ -1067,7 +1068,7 @@ impl ShroudGrid {
         let row_start = y_pos as usize * self.width;
 
         let mut changed = false;
-        for cell in &mut self.cells[row_start + x_start..=row_start + x_end] {
+        for cell in self.cells.span(row_start + x_start, row_start + x_end) {
             changed |= cell.remove_looker(player_id);
         }
         self.invalidate_cell_status_views(player_id, changed);
@@ -1089,7 +1090,7 @@ impl ShroudGrid {
         let x_end = (x_end.min(self.width as i32 - 1)) as usize;
         let row_start = y_pos as usize * self.width;
 
-        for cell in &mut self.cells[row_start + x_start..=row_start + x_end] {
+        for cell in self.cells.span(row_start + x_start, row_start + x_end) {
             cell.remove_shrouder(player_id);
         }
     }
@@ -1776,31 +1777,7 @@ impl ShroudManager {
         let Some(grid) = &self.shroud_grid else {
             return;
         };
-        for y in 0..grid.height {
-            let row_offset = y * grid.width;
-            let row = &grid.cells[row_offset..row_offset + grid.width];
-            for (x, cell) in row.iter().enumerate() {
-                // The player count is fixed. Fold all lanes without an
-                // iterator and bounds checks per player in debug battles.
-                // Keep the two coordinate writes separate (short transfers).
-                macro_rules! players {
-                    ($($slot:literal),*) => {$({
-                        let level = &cell.shroud_levels[$slot];
-                        let lo = level.current_shroud as u16 as u32;
-                        let hi = level.active_shroud_level as u16 as u32;
-                        crc.write_ne_u32_word(if cfg!(target_endian = "little") {
-                            lo | (hi << 16)
-                        } else {
-                            (lo << 16) | hi
-                        });
-                    })*};
-                }
-                const { assert!(MAX_PLAYER_COUNT == 16) }
-                players!(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
-                crc.write_i16(x as i16);
-                crc.write_i16(y as i16);
-            }
-        }
+        grid.cells.write_crc(grid.width, crc);
     }
 
     /// Grid dimensions when initialized: `(width_cells, height_cells, cell_size_world)`.
@@ -2089,7 +2066,7 @@ impl ShroudManager {
                 width,
                 height,
                 cell_size: grid.cell_size,
-                cells,
+                cells: cells::Cells::restored(cells),
                 sight_terrain: self.shroud_grid.as_ref()
                     .filter(|g| g.width == width && g.height == height && g.cell_size == grid.cell_size)
                     .and_then(|g| g.sight_terrain.clone()),
@@ -2279,7 +2256,7 @@ impl ShroudManager {
                 if !seen {
                     continue;
                 }
-                let cell = &mut grid.cells[row as usize * w + col as usize];
+                let cell = grid.cells.edit(row as usize * w + col as usize);
                 let mut players = mask;
                 while players != 0 {
                     let p = players.trailing_zeros() as usize;
