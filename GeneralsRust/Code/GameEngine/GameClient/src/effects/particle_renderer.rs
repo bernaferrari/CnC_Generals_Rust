@@ -99,7 +99,9 @@ pub struct ParticleVertex {
     /// 1 = camera billboard (C++ shouldBillboard), 0 = world-XZ ground quad (Y-up host).
     pub billboard: f32,
     /// Normalized terrain distance at the center (w) and its gradient
-    /// in particle space (xyz). A constant one keeps full coverage.
+    /// in particle space (xyz). A constant one keeps full coverage. Hot
+    /// additive trails instead carry previous-endpoint RGB in xyz and
+    /// reserve w for shared exposure.
     pub contact_plane: [f32; 4],
     /// Signed clearance below an overhead span, independent of the floor.
     pub ceiling_plane: [f32; 4],
@@ -609,7 +611,8 @@ fn append_streak_polyline(
         }
         if ribbon && system.info().shader_type == ParticleShaderType::Additive {
             // A luminous ribbon has no ground plane. Carry the previous
-            // endpoint in that lane so color is continuous across joints.
+            // endpoint RGB in xyz so color is continuous across joints;
+            // w is reserved for the hot-trail exposure multiplier.
             let start = if index > 1 { live[index].color } else { [0.; 3] };
             vertex.contact_plane = [start[0], start[1], start[2], 1.];
         }

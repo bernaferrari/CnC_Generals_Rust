@@ -38,6 +38,19 @@ impl Edge {
             Self::Selected => [1.0, 0.80, 0.12, 0.94],
         }
     }
+
+    fn selection_color(self, count: usize, high_contrast: bool) -> [f32; 4] {
+        let mut color = self.color();
+        if self == Self::Selected && !high_contrast {
+            color[3] = match count {
+                0..=8 => color[3],
+                9..=24 => 0.80,
+                25..=48 => 0.69,
+                _ => 0.60,
+            };
+        }
+        color
+    }
 }
 
 #[test]
@@ -46,6 +59,25 @@ fn hover_edge_is_subtle_and_never_overrides_selection() {
     assert_eq!(Edge::for_unit(true, true), Some(Edge::Selected));
     let hover = Edge::for_unit(false, true).unwrap();
     assert!(hover.color()[3] < Edge::Selected.color()[3]);
+}
+
+#[test]
+fn crowded_selection_edges_fade_without_overtaking_hover_or_changing_rgb() {
+    let base = Edge::Selected.color();
+    let alphas = [1, 8, 16, 32, 64]
+        .map(|count| Edge::Selected.selection_color(count, false));
+    for color in alphas {
+        assert_eq!(color[..3], base[..3]);
+        assert!(color[3] > Edge::Hover.color()[3]);
+    }
+    assert_eq!(alphas[0][3], base[3]);
+    assert_eq!(alphas[1][3], base[3]);
+    assert!(alphas.windows(2).all(|pair| pair[0][3] >= pair[1][3]));
+    assert_eq!(alphas[2][3], 0.80);
+    assert_eq!(alphas[3][3], 0.69);
+    assert_eq!(alphas[4][3], 0.60);
+    assert_eq!(Edge::Selected.selection_color(64, true), base);
+    assert_eq!(Edge::Hover.selection_color(64, false), Edge::Hover.color());
 }
 
 enum Role {
@@ -65,6 +97,7 @@ pub(in crate::graphics) struct OcclusionFrame {
     buildings: Vec<Arc<MeshClass>>,
     units: Vec<Unit>,
     selection: Vec<Arc<MeshClass>>,
+    selection_color: [f32; 4],
     hover: Vec<Arc<MeshClass>>,
     gpu: Arc<OcclusionOverlayPipeline>,
 }
@@ -84,6 +117,7 @@ pub(crate) fn stage_occluded_player_color_pass(
     let mut units = Vec::new();
     let mut roles = HashMap::new();
     let mut any_edge = false;
+    let mut selected_count = 0;
     for object in frame.drawable_objects() {
         if object.destroyed {
             continue;
@@ -102,6 +136,7 @@ pub(crate) fn stage_occluded_player_color_pass(
             && object.contained_by.is_none()
             && !object.fow_visibility.fully_obscures_drawable()
             && !frame.local_viewer_hides_stealthed(object));
+        selected_count += usize::from(edge == Some(Edge::Selected));
         let marker = luminance
             .filter(|_| is_potential_occludee(object, frame.frame.0))
             .map(|luminance| {
@@ -145,6 +180,7 @@ pub(crate) fn stage_occluded_player_color_pass(
         roles,
         buildings: Vec::new(),
         selection: Vec::new(),
+        selection_color: Edge::Selected.selection_color(selected_count, frame.high_contrast),
         hover: Vec::new(),
         units,
         gpu,
@@ -204,13 +240,15 @@ impl OcclusionFrame {
             (Edge::Selected, std::mem::take(&mut self.selection)),
         ];
         let pipeline = Arc::clone(&self.gpu);
+        let selection_color = self.selection_color;
         self.enqueue_markers(renderer, color_bindings);
         for (edge, meshes) in groups {
             if meshes.is_empty() {
                 continue;
             }
             let gpu = Arc::clone(&pipeline);
-            let tint = color_bindings.get_or_create(&gpu.device, &gpu.color_layout, edge.color());
+            let color = if edge == Edge::Selected { selection_color } else { edge.color() };
+            let tint = color_bindings.get_or_create(&gpu.device, &gpu.color_layout, color);
             let handle = renderer.renderer_handle();
             renderer.enqueue_frame_work(FramePhase::OccludedStencil, move |frame| {
                 let mut renderer = handle.lock().map_err(|_| {

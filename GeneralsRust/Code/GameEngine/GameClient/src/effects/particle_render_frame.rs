@@ -2280,6 +2280,124 @@ mod owned_info_tests {
         assert!(Arc::ptr_eq(saved.template(), &authored));
     }
 
+    fn contrail_system(blend: ParticleShaderType, texture: &str) -> ParticleSystem {
+        let mut template = ParticleSystemTemplate::new("MissileDefenderMissileExhaust".into());
+        template.artwork_shader = FieldShader::Trail;
+        let info = template.info_mut();
+        info.priority = ParticlePriorityType::WeaponTrail;
+        info.particle_type_name = texture.into();
+        info.particle_type = ParticleType::Streak;
+        info.shader_type = blend;
+        info.is_ground_aligned = false;
+        let mut system =
+            ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+        for (id, x, color) in [
+            (0, 0., [1.0, 0.2, 0.0]),
+            (1, 4., [1.0, 0.6, 0.1]),
+            (2, 8., [1.0, 0.9, 0.3]),
+        ] {
+            let mut info = ParticleInfo::default();
+            info.position = Vec3::new(x, 0., 2.);
+            info.size = 0.5;
+            info.color_keys[0].color = color;
+            system.push_particle(Particle::new(&info, id, 0));
+        }
+        system
+    }
+
+    fn prepare_contrails(count: usize) -> ParticleRenderFrame {
+        let systems = (0..count)
+            .map(|_| contrail_system(ParticleShaderType::Additive, "EXContrail.tga"))
+            .collect::<Vec<_>>();
+        let refs = systems.iter().collect::<Vec<_>>();
+        let frame = ParticleRenderFrame::prepare_owned(
+            &refs,
+            &ParticleUniforms::default(),
+            false,
+            &mut |_, _| unreachable!(),
+        );
+        assert!(frame.batches.iter().all(|batch| batch.field == FieldShader::Trail));
+        frame
+    }
+
+    #[test]
+    fn contrail_single_ribbon_is_identical_at_default_exposure() {
+        let mut frame = prepare_contrails(1);
+        let before = frame.clone();
+        frame.apply_sprite_preferences(false, false);
+        assert_eq!(frame, before);
+    }
+
+    #[test]
+    fn contrail_crowd_dims_every_ribbon_endpoint_without_compounding() {
+        let mut frame = prepare_contrails(20);
+        frame.apply_sprite_preferences(false, false);
+        for batch in &frame.batches {
+            assert_eq!(batch.vertices.len(), 2);
+            assert!((batch.vertices.first().unwrap().contact_plane[3] - 0.58).abs() < 1e-6);
+            assert!((batch.vertices.last().unwrap().contact_plane[3] - 0.58).abs() < 1e-6);
+        }
+        let once = frame.clone();
+        frame.apply_sprite_preferences(false, false);
+        assert_eq!(frame, once);
+    }
+
+    #[test]
+    fn contrail_gentle_preference_dims_even_a_single_ribbon() {
+        let mut frame = prepare_contrails(1);
+        frame.apply_sprite_preferences(false, true);
+        assert!(frame
+            .batches
+            .iter()
+            .flat_map(|batch| &batch.vertices)
+            .all(|vertex| vertex.contact_plane[3] == 0.52));
+    }
+
+    #[test]
+    fn contrail_dimming_leaves_alpha_and_other_trails_unchanged() {
+        let mut systems = (0..5)
+            .map(|_| contrail_system(ParticleShaderType::Additive, "EXContrail.tga"))
+            .collect::<Vec<_>>();
+        systems.push(contrail_system(ParticleShaderType::Alpha, "EXContrail.tga"));
+        systems.push(contrail_system(ParticleShaderType::Additive, "EXOtherTrail.tga"));
+        let refs = systems.iter().collect::<Vec<_>>();
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &refs,
+            &ParticleUniforms::default(),
+            false,
+            &mut |_, _| unreachable!(),
+        );
+        frame.apply_sprite_preferences(false, false);
+        let dimmed = 1.0 - 0.42 / 16.;
+        for batch in &frame.batches[..5] {
+            assert!(batch
+                .vertices
+                .iter()
+                .all(|vertex| (vertex.contact_plane[3] - dimmed).abs() < 1e-6));
+        }
+        for batch in &frame.batches[5..] {
+            assert!(batch
+                .vertices
+                .iter()
+                .all(|vertex| vertex.contact_plane[3] == 1.));
+        }
+    }
+
+    #[test]
+    fn contrail_original_preference_restores_neutral_exposure_and_the_atlas() {
+        let mut frame = prepare_contrails(20);
+        frame.apply_sprite_preferences(false, false);
+        assert!((frame.batches[0].vertices[0].contact_plane[3] - 0.58).abs() < 1e-6);
+        frame.apply_sprite_preferences(true, false);
+        for batch in &frame.batches {
+            assert_eq!(batch.field, FieldShader::Classic);
+            for vertex in &batch.vertices {
+                assert_eq!(vertex.contact_plane, [0., 0., 0., 1.]);
+                assert_eq!(vertex.uv_rect, [0., 0., 1., 1.]);
+            }
+        }
+    }
+
     #[test]
     fn volume_source_count_excludes_layer_instances() {
         // hq-twhpt — on-screen diagnostic uses source points, not 6x layers.
@@ -2316,6 +2434,30 @@ impl ParticleRenderFrame {
     /// Apply accessibility and display preferences to this view only. The
     /// simulation, replay state and the mod's authored template are unchanged.
     pub fn apply_sprite_preferences(&mut self, original: bool, gentle: bool) {
+        if !original {
+            // Hot additive trails carry the previous endpoint RGB in
+            // contact_plane.xyz; reserve w for their shared exposure. Classic
+            // restoration below returns the whole lane to its neutral plane.
+            let is_contrail = |batch: &PreparedParticleBatch| {
+                batch.field == FieldShader::Trail
+                    && batch.shader_type == ParticleShaderType::Additive
+                    && batch.texture_name.eq_ignore_ascii_case("EXContrail.tga")
+                    && !batch.vertices.is_empty()
+            };
+            let count = self.batches.iter().filter(|batch| is_contrail(batch)).count();
+            if count > 0 {
+                let exposure = if gentle {
+                    0.52
+                } else {
+                    1.0 - 0.42 * ((count.saturating_sub(4) as f32) / 16.).min(1.)
+                };
+                for batch in self.batches.iter_mut().filter(|batch| is_contrail(batch)) {
+                    for vertex in &mut batch.vertices {
+                        vertex.contact_plane[3] = exposure;
+                    }
+                }
+            }
+        }
         if !original && !gentle {
             return;
         }

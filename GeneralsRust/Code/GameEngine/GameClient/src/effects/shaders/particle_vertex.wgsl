@@ -129,7 +129,10 @@ fn vs_trail(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
 @vertex
 fn vs_hot_trail(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
     var out = trail_sprite(vertex, particle);
-    out.color = vec4f(mix(particle.contact_plane.xyz, particle.color.rgb, vertex.tex_coord.x), particle.color.a);
+    out.color = vec4f(
+        mix(particle.contact_plane.xyz, particle.color.rgb, vertex.tex_coord.x) * particle.contact_plane.w,
+        particle.color.a,
+    );
     out.overhead = 1.;
     out.clearance = 1.;
     return out;

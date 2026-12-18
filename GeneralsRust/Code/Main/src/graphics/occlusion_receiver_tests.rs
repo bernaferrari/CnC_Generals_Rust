@@ -130,6 +130,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                 buildings: vec![Arc::clone(&building)],
                 hover: Vec::new(),
                 selection: Vec::new(),
+                selection_color: Edge::Selected.color(),
                 units: vec![Unit {
                     id: ObjectId(2),
                     distance: 1.0,
@@ -167,6 +168,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                     buildings,
                     hover: Vec::new(),
                     selection: Vec::new(),
+                    selection_color: Edge::Selected.color(),
                     units,
                     gpu: Arc::clone(&gpu),
                 }
@@ -181,6 +183,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                 units: Vec::new(),
                 hover: if edge == Edge::Hover { vec![Arc::clone(&selected)] } else { vec![] },
                 selection: if edge == Edge::Selected { vec![Arc::clone(&selected)] } else { vec![] },
+                selection_color: Edge::Selected.color(),
                 gpu: Arc::clone(&gpu),
             }
             .enqueue(&mut renderer, &mut color_bindings);
