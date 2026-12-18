@@ -77,6 +77,59 @@ pub(super) struct Hull {
     round: bool,
 }
 
+// Only traffic reserves turret space. A narrow, oriented gun proxy lets
+// adjacent chassis pass without reserving the entire turret turning circle.
+#[derive(Clone, Copy)]
+pub(super) struct TrafficShape {
+    body: Hull,
+    gun: Option<Hull>,
+}
+
+impl TrafficShape {
+    pub(super) const EXTRA_REACH: f32 = 16.;
+
+    pub(super) fn new(body: Hull, o: &Object) -> Self {
+        use super::super::LocomotorAppearance;
+        let tracked = o.loco_appearance == LocomotorAppearance::Treads;
+        if !tracked || !o.turret_ai.turret_enabled {
+            return Self {
+                body,
+                gun: None,
+            };
+        }
+        // Use the authored chassis scale until exact barrel sockets are available.
+        // Positive host yaw turns from +X toward -Z. Pitch reduces the reach.
+        let (sin, cos) = o.turret_ai.turret_angle_deg.to_radians().sin_cos();
+        let [x, z] = body.axes;
+        let axis = x * cos - z * sin;
+        let width = (0.14 * body.half.z).min(1.2);
+        let length = (body.half.x * 1.85)
+            .min(body.half.z + Self::EXTRA_REACH - width)
+            * o.turret_ai.turret_pitch_deg.to_radians().cos();
+        let gun = (length > body.span(axis)).then(|| Hull {
+            center: body.center + axis * (length * 0.5) + Vec3::Y * (body.half.y * 0.52),
+            axes: [axis, x * sin + z * cos],
+            half: Vec3::new(length * 0.5, width.min(body.half.y * 0.4), width),
+            round: false,
+        });
+        Self { body, gun }
+    }
+
+    fn parts(self) -> impl Iterator<Item = Hull> + Clone {
+        std::iter::once(self.body).chain(self.gun)
+    }
+
+    pub(super) fn pairs(self, peer: Self) -> impl Iterator<Item = (Hull, Hull)> {
+        self.parts().flat_map(move |a| peer.parts().map(move |b| (a, b)))
+    }
+
+    pub(super) fn hit(self, peer: Self, travel: Vec3) -> Option<(f32, Vec3)> {
+        self.pairs(peer)
+            .filter_map(|(a, b)| a.chassis_hit(b, travel))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+}
+
 impl Hull {
     pub(super) fn of(o: &Object) -> Self {
         let g = super::collide_dispatch::host_object_footprint(o);
@@ -106,17 +159,6 @@ impl Hull {
             return self.half.x;
         }
         self.half.x * self.axes[0].dot(axis).abs() + self.half.z * self.axes[1].dot(axis).abs()
-    }
-
-    // Use only for chassis traffic. Reserve forward overhang without
-    // inflating damage geometry or preventing crush contacts.
-    pub(super) fn traffic_hull(mut self, tracked: bool) -> Self {
-        if tracked && !self.round {
-            let extension = (0.30 * self.half.x).min(5.);
-            self.half.x += extension;
-            self.center += self.axes[0] * extension;
-        }
-        self
     }
 
     pub(super) fn chassis_hit(self, other: Self, travel: Vec3) -> Option<(f32, Vec3)> {
@@ -498,9 +540,9 @@ mod tests {
     }
 
     #[test]
-    fn chassis_hit_reserves_the_nose_but_permits_reverse_and_sliding() {
-        let moving = probe(Vec3::ZERO, false).traffic_hull(true);
-        let parked = probe(Vec3::X * 2.5, false);
+    fn chassis_contact_permits_reverse_and_sliding() {
+        let moving = probe(Vec3::ZERO, false);
+        let parked = probe(Vec3::X * 1.9, false);
         assert_eq!(moving.chassis_hit(parked, Vec3::X), Some((0., -Vec3::X)));
         assert!(moving.chassis_hit(parked, -Vec3::X).is_none());
         assert!(moving.chassis_hit(parked, Vec3::Z).is_none());

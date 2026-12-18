@@ -6,7 +6,7 @@ use super::contact_policy::{
 };
 use generals_sim::pathfinding::PathfindLayerEnum;
 
-use super::contact_geometry::Hull;
+use super::contact_geometry::{Hull, TrafficShape};
 
 // A heightfield is linear between grid and triangle-edge crossings.
 // Visit both possible diagonals so even a ridge between clear endpoints
@@ -135,6 +135,7 @@ struct Segment {
     id: ObjectId,
     birth: std::sync::Weak<()>,
     hull: Hull,
+    traffic: Option<TrafficShape>,
     delta: Vec3,
     end: Vec3,
     midpoint: Vec3,
@@ -196,7 +197,12 @@ impl TravelPass {
             return step;
         }
         let hull = Hull::of(o);
-        let span = Vec3::new(hull.span(Vec3::X), hull.half.y, hull.span(Vec3::Z));
+        let traffic = (GroundRole::of(o) == Some(GroundRole::Vehicle))
+            .then(|| TrafficShape::new(hull, o));
+        let mut span = Vec3::new(hull.span(Vec3::X), hull.half.y, hull.span(Vec3::Z));
+        if traffic.is_some() && o.loco_appearance == LocomotorAppearance::Treads {
+            span += Vec3::new(1., 0., 1.) * TrafficShape::EXTRA_REACH;
+        }
         let band = |x: f32| (x / 40.).floor() as i32;
         let delta = end - start;
         let mid = hull.center + delta * 0.5;
@@ -227,9 +233,12 @@ impl TravelPass {
                 }
                 // Compare positions at the same fractional tick. A spatial
                 // intersection alone must not stop a later arrival.
-                if let Some((t, n)) = hull.hit(prev.hull, delta - prev.delta) {
+                let mut check = |hull: Hull, peer: Hull| {
+                    let Some((t, n)) = hull.hit(peer, delta - prev.delta) else {
+                        return;
+                    };
                     let (stop, n) = if n.dot(prev.delta) > 0. {
-                        hull.hit_corridor(prev.hull, delta, prev.delta)
+                        hull.hit_corridor(peer, delta, prev.delta)
                             .unwrap_or((0., n))
                     } else {
                         (t, n)
@@ -238,6 +247,13 @@ impl TravelPass {
                         first = stop;
                         normal = n;
                     }
+                };
+                if let (Some(a), Some(b)) = (traffic, prev.traffic) {
+                    for (left, right) in a.pairs(b) {
+                        check(left, right);
+                    }
+                } else {
+                    check(hull, prev.hull);
                 }
             }
         }
@@ -257,6 +273,7 @@ impl TravelPass {
                     id: o.id,
                     birth: std::sync::Arc::downgrade(&o.visual_draw_identity_token),
                     hull,
+                    traffic,
                     delta,
                     end,
                     midpoint,
@@ -536,10 +553,15 @@ impl GameLogic {
         } else {
             0.
         };
-        // A pair of tracked vehicles can reserve up to ten units each
-        // ahead of their collision boxes.
+        // Allow both guns to reach outside their partition boxes.
         let chassis = ground == Some(GroundRole::Vehicle);
-        let size = if chassis { size + 20. } else { size };
+        let size = if chassis {
+            let tracked = o.loco_appearance == LocomotorAppearance::Treads;
+            size + TrafficShape::EXTRA_REACH * if tracked { 2. } else { 1. }
+        } else {
+            size
+        };
+        let mut traffic = None;
         let reach = Vec3::splat(size + margin);
         let lo = from.min(to) - reach;
         let hi = from.max(to) + reach;
@@ -577,8 +599,8 @@ impl GameLogic {
             } else if chassis && GroundRole::of(other) == Some(GroundRole::Vehicle)
                 && separate_traffic(self, o, other)
             {
-                hull.traffic_hull(o.loco_appearance == LocomotorAppearance::Treads)
-                    .chassis_hit(peer.traffic_hull(other.loco_appearance == LocomotorAppearance::Treads), travel)
+                traffic.get_or_insert_with(|| TrafficShape::new(hull, o))
+                    .hit(TrafficShape::new(peer, other), travel)
             } else {
                 hull.hit(peer, travel)
             };
@@ -833,6 +855,31 @@ mod tests {
         let mut o = Object::new(t, ObjectId(id), Team::USA);
         o.set_position(pos);
         o
+    }
+
+    #[test]
+    fn tracked_gun_clearance_turns_with_turret_and_leaves_reverse_open() {
+        let mut a = actor(1, KindOf::Vehicle, Vec3::ZERO);
+        a.loco_appearance = LocomotorAppearance::Treads;
+        a.turret_ai.turret_enabled = true;
+        let mut b = actor(2, KindOf::Vehicle, Vec3::X * 6.);
+        let shape = |o: &Object| TrafficShape::new(Hull::of(o), o);
+        let peer = shape(&b);
+        let (t, _) = shape(&a).hit(peer, Vec3::X * 10.).unwrap();
+        assert!((t - 0.03).abs() < 0.001);
+        assert!(shape(&a).hit(peer, -Vec3::X).is_none());
+        b.loco_appearance = LocomotorAppearance::Treads;
+        b.turret_ai.turret_enabled = true;
+        b.turret_ai.turret_angle_deg = 180.;
+        b.set_position(Vec3::X * 8.);
+        let (t, _) = shape(&a).hit(shape(&b), Vec3::X * 10.).unwrap();
+        assert!((t - 0.06).abs() < 0.001);
+        a.turret_ai.turret_angle_deg = 90.;
+        assert!(shape(&a).hit(peer, Vec3::X).is_none());
+        let side = actor(3, KindOf::Vehicle, -Vec3::Z * 7.);
+        assert!(shape(&a).hit(shape(&side), -Vec3::Z * 0.5).is_some());
+        a.turret_ai.turret_pitch_deg = 75.;
+        assert!(shape(&a).hit(shape(&side), -Vec3::Z * 0.5).is_none());
     }
 
     #[test]
