@@ -370,6 +370,7 @@ impl TerrainVisualImpl {
                 wakes: self.surface_wakes,
                 coastal_rocks: self.reef_waterlines(),
                 wash: self.surface_history.samples,
+                sink_rings: self.sink_ring_uniforms(),
                 grid_footprint: [self.build_grid[4], self.build_grid[5], self.build_grid[6], self.build_grid[7]],
             };
 
@@ -461,6 +462,7 @@ struct TerrainUniforms {
     wakes: flow_grid::Sources,
     coastal_rocks: [[f32; 4]; 8],
     wash: WashSamples,
+    sink_rings: [[f32; 4]; 16],
 }
 
 impl TerrainVisualImpl {

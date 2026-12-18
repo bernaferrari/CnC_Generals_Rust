@@ -265,3 +265,25 @@ fn buoyancy_is_enhanced_only_settles_when_grounded_and_honours_reduced_motion() 
     assert_eq!(visual.float_pose(afloat, 0.5, 25.0, 0.0), still);
     assert!(visual.float_pose(Vec3::NAN, 0.5, 25.0, 0.0).is_none());
 }
+
+#[test]
+fn sinking_hull_air_reaches_the_water_shader_only_with_surface_detail() {
+    let swell = include_str!("../shaders/water_swell.wgsl");
+    // Classic leaves every slot empty and the loop ends at the first one.
+    assert!(swell.contains("if (site.w <= 0.0) { break; }"));
+    assert!(swell.contains("foam += sink_air(p, detail, motion);"));
+    assert!(include_str!("../shaders/terrain_camera.wgsl").contains("sink_rings: array<vec4f, 16>,"));
+    let site = |x: f32, release: f32| [[x, 2.0, 5.0, 8.0], [3.0, release, 1.5, 0.0]];
+    let mut visual = super::TerrainVisualImpl::new();
+    visual.admit_sink_rings([site(1.0, 0.8)]);
+    assert_eq!(visual.sink_ring_uniforms(), [[0.0; 4]; 16], "Classic");
+    visual.set_surface_detail(true, false);
+    // Spent and non-finite sites are dropped; at most eight are kept.
+    let sources = (0..12).map(|i| site(i as f32, 0.5)).chain([site(f32::NAN, 1.0), site(99.0, 0.0)]);
+    visual.admit_sink_rings([site(-1.0, 0.0)].into_iter().chain(sources));
+    let rings = visual.sink_ring_uniforms();
+    assert_eq!(rings[0], [0.0, 2.0, 5.0, 8.0]);
+    assert_eq!(rings[14][0], 7.0);
+    visual.set_surface_detail(false, false);
+    assert_eq!(visual.sink_ring_uniforms(), [[0.0; 4]; 16]);
+}

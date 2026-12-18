@@ -273,6 +273,12 @@ pub struct RenderableObject {
     /// Enhanced rendering rides it on the swell instead of the authored sway.
     #[serde(default)]
     pub float_enabled: bool,
+    /// Logic frame an afloat hull's slow death began (Enhanced sinking).
+    #[serde(default)]
+    pub float_sink_since: Option<u32>,
+    /// Logic frame the authored lifetime or slow death removes the object.
+    #[serde(default)]
+    pub float_sink_until: Option<u32>,
     /// C++ ToppleUpdate lean residual (radians fallen about fall axis).
     #[serde(default)]
     pub topple_lean_radians: f32,

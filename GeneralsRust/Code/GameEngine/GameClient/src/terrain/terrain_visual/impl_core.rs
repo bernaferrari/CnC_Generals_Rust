@@ -310,6 +310,7 @@ impl TerrainVisualImpl {
             surface_wakes: Default::default(),
             surface_history: Default::default(),
             coastal_rocks: [[0.; 4]; 8],
+            sink_rings: [[0.; 4]; 16],
             dynamic_lights: Arc::default(),
             dynamic_light_revision: 0,
             build_grid: [0.; 9],

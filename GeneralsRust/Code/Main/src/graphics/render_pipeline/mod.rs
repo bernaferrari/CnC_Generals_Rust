@@ -792,6 +792,8 @@ pub struct RenderPipeline {
     /// Failed asset resolutions are local to this renderer; no global lock or
     /// cross-pipeline suppression of retries. Fresh instances start empty.
     failed_model_resolutions: pipeline_collect::FailedModelResolutions,
+    /// Enhanced sinking-wreck clocks and air sites owned by this renderer.
+    sinking_hulls: crate::presentation_frame::SinkingHulls,
     debug_last_alive_objects: usize,
     pub(crate) debug_last_terrain_chunks: usize,
     pub(crate) debug_last_terrain_visible_chunks: usize,

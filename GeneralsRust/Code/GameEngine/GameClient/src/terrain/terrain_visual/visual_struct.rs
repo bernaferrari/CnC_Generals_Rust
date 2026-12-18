@@ -183,6 +183,8 @@ pub struct TerrainVisualImpl {
     surface_history: SurfaceHistory,
     /// Shared X, local water elevation, Z and radius for terrain, water and models.
     coastal_rocks: [[f32; 4]; 8],
+    /// Enhanced sinking hulls: site and phase pairs for the water shader.
+    sink_rings: [[f32; 4]; 16],
     dynamic_lights: Arc<[DisplayDynamicLight]>,
     dynamic_light_revision: u64,
     /// Fog color

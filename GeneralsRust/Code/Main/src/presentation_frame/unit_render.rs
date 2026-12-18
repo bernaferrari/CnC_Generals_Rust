@@ -159,6 +159,9 @@ pub struct UnitRenderInput {
     /// Rests on the logic ground (not a structure, aircraft, rider, bridge
     /// deck or hover height): Enhanced draws it down into crater relief.
     pub rests_on_ground: bool,
+    /// Enhanced sinking clock: slow-death start and scheduled removal frames.
+    pub float_sink_since: Option<u32>,
+    pub float_sink_until: Option<u32>,
     /// C++ ToppleUpdate lean residual for mesh tilt.
     pub topple_lean_radians: f32,
     /// C++ `m_toppleDirection.x` (host X).
@@ -472,6 +475,8 @@ impl UnitRenderInput {
                 ro.position.y,
                 ro.is_structure || ro.airborne_target || ro.parachuting || ro.contained_by.is_some(),
             ),
+            float_sink_since: ro.float_sink_since,
+            float_sink_until: ro.float_sink_until,
             topple_lean_radians: ro.topple_lean_radians,
             topple_dir_x: ro.topple_dir_x,
             topple_dir_y: ro.topple_dir_y,

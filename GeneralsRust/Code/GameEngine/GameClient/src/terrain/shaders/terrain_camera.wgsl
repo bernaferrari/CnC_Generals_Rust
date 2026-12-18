@@ -25,6 +25,7 @@ struct Camera {
     wing_cells: array<vec4u, 8>,
     walls: array<array<vec4f, 2>, 32>,
     wall_masks: array<vec4u, 36>,
+    sink_rings: array<vec4f, 16>,
 }
 
 fn surface_mask(p: vec3f) -> u32 {

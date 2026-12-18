@@ -774,6 +774,33 @@ impl Object {
             .unwrap_or(0.0)
     }
 
+    /// Logic frame the authored lifetime or slow death removes this object,
+    /// if one is scheduled. Enhanced sinking wrecks settle before it.
+    pub fn presentation_removal_frame(&self) -> Option<u32> {
+        use generals_sim::object::slow_death::HostSlowDeathPhase as Phase;
+        let native = self.native_lifecycle.as_ref().and_then(|l| l.first_lifetime_deadline());
+        let fallback = self
+            .lifetime_update
+            .as_ref()
+            .filter(|l| l.active)
+            .map(|l| l.expire_at_frame);
+        let slow = self
+            .slow_death
+            .as_ref()
+            .filter(|s| !matches!(s.phase, Phase::Inactive | Phase::Done))
+            .map(|s| s.destroy_at_frame);
+        [native, fallback, slow].into_iter().flatten().filter(|f| *f != 0).min()
+    }
+
+    /// Logic frame an ordinary slow death began, while it is running.
+    pub fn presentation_slow_death_began(&self) -> Option<u32> {
+        use generals_sim::object::slow_death::HostSlowDeathPhase as Phase;
+        self.slow_death
+            .as_ref()
+            .filter(|s| !matches!(s.phase, Phase::Inactive))
+            .map(|s| s.begin_frame)
+    }
+
     pub fn ensure_create_object_die(&mut self) {
         // Receiving Object definitions own their Die declarations. The
         // legacy template-name fallback reads the process AssetManager and

@@ -394,6 +394,7 @@ impl RenderPipeline {
         }
         let object_ids_elapsed = object_ids_started.elapsed();
 
+        self.sinking_hulls.begin_draw();
         // C++ constructor-prepended Drawable visitation; render depth sorting
         // remains a later stage and never chooses callback execution priority.
         for candidate in candidates {
@@ -516,10 +517,12 @@ impl RenderPipeline {
                 _ => Vec::new(),
             };
             #[cfg(feature = "game_client")]
-            let instance = u.enhanced_float_instance(
+            let instance = self.sinking_hulls.instance(
+                u,
                 instance,
-                self.native_terrain(),
+                self.native_terrain.as_ref(),
                 native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
+                camera_position,
             );
             let drawable_world_matrix = u.world_matrix_with_drawable_instance(instance);
             // Enhanced: ground-resting bodies follow the terrain's relief sink.
@@ -1402,6 +1405,8 @@ impl RenderPipeline {
                 }
             }
         }
+        #[cfg(feature = "game_client")]
+        self.sinking_hulls.finish_draw(self.native_terrain.as_mut());
 
         // Presentation projectile mesh residual: enqueue model_key instances without
         // live GameLogic. Fail-closed when W3D missing (trail pack still primary).

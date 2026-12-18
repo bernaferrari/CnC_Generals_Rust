@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn terrain_fog_uniform_layout_and_receiving_inputs_match_wgsl() {
     crate::test_support::ensure_ambient_host();
-    assert_eq!(std::mem::size_of::<TerrainUniforms>(), 9008);
+    assert_eq!(std::mem::size_of::<TerrainUniforms>(), 9264);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, pulses), 352);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, wakes), 1760);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, time), 208);
@@ -132,7 +132,7 @@ fn actual_terrain_shader_pixels_use_only_receiving_enabled_fog_range() {
         });
         let (fog_color, fog_range) = visual.terrain_fog_uniforms();
         let data = TerrainUniforms {
-            pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(),
+            pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(), sink_rings: Default::default(),
             view_proj: Mat4::IDENTITY.to_cols_array_2d(),
             view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
             projection_matrix: Mat4::IDENTITY.to_cols_array_2d(),

@@ -97,6 +97,7 @@ impl RenderPipeline {
             missing_ini_objects: HashSet::new(),
             template_fallback_texture_cache: HashMap::new(),
             failed_model_resolutions: Default::default(),
+            sinking_hulls: Default::default(),
             debug_last_alive_objects: 0,
             debug_last_terrain_chunks: 0,
             debug_last_terrain_visible_chunks: 0,

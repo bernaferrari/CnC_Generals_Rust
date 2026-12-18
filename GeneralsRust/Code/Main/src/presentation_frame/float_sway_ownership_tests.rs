@@ -149,3 +149,90 @@ fn enhanced_floats_enabled_hulls_on_the_swell_and_classic_keeps_the_authored_swa
     let restored: RenderableObject = serde_json::from_value(json).unwrap();
     assert!(!restored.float_enabled);
 }
+
+#[cfg(feature = "game_client")]
+#[test]
+fn enhanced_wrecks_bob_flood_list_and_settle_before_removal_and_classic_keeps_the_sway() {
+    use game_client::terrain::water_buoyancy::{SINK_BOB_FRAMES, SINK_FLOOD_FRAMES};
+    let mut world = boat_world(0.3, -0.1);
+    {
+        let wreck = world.objects.get_mut(&ObjectId(77)).unwrap();
+        wreck.float_update.as_mut().unwrap().enabled = true;
+        // An OCL wreck thrown into the water with an authored lifetime.
+        wreck.lifetime_update = Some(generals_sim::object::lifetime::LifetimeTimer {
+            expire_at_frame: 1 + 900,
+            active: true,
+        });
+    }
+    let frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+    let mut input = boat_input(&frame);
+    assert_eq!(input.float_sink_until, Some(901));
+    assert!(input.is_sinking_wreck());
+    let authored = Some(sway_instance(&input));
+    type Terrain = game_client::terrain::terrain_visual::TerrainVisualImpl;
+    let at = |hulls: &mut SinkingHulls, input: &mut UnitRenderInput, terrain: Option<&Terrain>, f: u32| {
+        input.logic_frame = f;
+        hulls.instance(input, authored, terrain, None, glam::Vec3::ZERO)
+    };
+
+    // Classic: authored sway, no clock started, no air in the water.
+    let mut terrain = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
+    let mut hulls = SinkingHulls::default();
+    terrain.set_surface_detail(false, false);
+    hulls.begin_draw();
+    assert_eq!(at(&mut hulls, &mut input, Some(&terrain), 400), authored);
+    assert_eq!(at(&mut hulls, &mut input, None, 400), authored);
+    hulls.finish_draw(Some(&mut terrain));
+    assert_eq!(hulls.tracked(), 0);
+    assert_eq!(terrain.sink_ring_uniforms(), [[0.; 4]; 16]);
+
+    // Enhanced: first rides the swell exactly like a live hull.
+    terrain.set_surface_detail(true, false);
+    let swell = input.enhanced_float_instance(authored, Some(&terrain), None);
+    hulls.begin_draw();
+    assert_eq!(at(&mut hulls, &mut input, Some(&terrain), 10), swell);
+    hulls.finish_draw(Some(&mut terrain));
+    assert_eq!(terrain.sink_ring_uniforms()[0][3], 0.0, "no air while bobbing");
+
+    // Flooding: lists toward one end, goes lower, air rings at the surface.
+    hulls.begin_draw();
+    let mid = at(&mut hulls, &mut input, Some(&terrain), 10 + SINK_BOB_FRAMES + SINK_FLOOD_FRAMES / 2).unwrap();
+    hulls.finish_draw(Some(&mut terrain));
+    let rings = terrain.sink_ring_uniforms();
+    assert!(rings[0][3] > 0.0 && rings[1][1] > 0.5, "{rings:?}");
+    assert_eq!([rings[0][0], rings[0][1], rings[0][2]], input.position.to_array());
+    let tip = mid.transform_point3(glam::Vec3::X * 10.0).y - mid.w_axis.y;
+    assert!(tip.abs() > 1.0, "bow or stern dips: {tip}");
+
+    // Settled well below the waterline before the lifetime removes it.
+    hulls.begin_draw();
+    let settled = at(&mut hulls, &mut input, Some(&terrain), 10 + SINK_BOB_FRAMES + SINK_FLOOD_FRAMES).unwrap();
+    hulls.finish_draw(Some(&mut terrain));
+    assert!(settled.w_axis.y < -4.0, "{settled:?}");
+    assert!(10 + SINK_BOB_FRAMES + SINK_FLOOD_FRAMES < 901);
+    // Same logic frame, same pose: independent of how often we draw.
+    hulls.begin_draw();
+    assert_eq!(at(&mut hulls, &mut input, Some(&terrain), 10 + SINK_BOB_FRAMES + SINK_FLOOD_FRAMES), Some(settled));
+    hulls.finish_draw(Some(&mut terrain));
+
+    // A short remaining life compresses the timeline: settled by removal.
+    let mut short = input.clone();
+    short.id = ObjectId(78);
+    short.float_sink_until = Some(2000 + 120);
+    let mut fresh = SinkingHulls::default();
+    hulls.begin_draw();
+    at(&mut fresh, &mut short, Some(&terrain), 2000);
+    let near_end = at(&mut fresh, &mut short, Some(&terrain), 2000 + 105).unwrap();
+    assert!(near_end.w_axis.y < -4.0, "{near_end:?}");
+
+    // A live afloat hull keeps riding the swell.
+    let mut live = input.clone();
+    live.float_sink_until = None;
+    live.destroyed = false;
+    assert_eq!(at(&mut hulls, &mut live, Some(&terrain), 5000), swell);
+    // Wrecks that stop drawing are forgotten.
+    hulls.begin_draw();
+    at(&mut hulls, &mut short, Some(&terrain), 5000);
+    hulls.finish_draw(Some(&mut terrain));
+    assert_eq!(hulls.tracked(), 1, "frame 5000 forgets the frame-460 wreck clock");
+}

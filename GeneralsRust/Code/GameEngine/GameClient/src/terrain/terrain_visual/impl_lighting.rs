@@ -56,6 +56,49 @@ impl TerrainVisualImpl {
         Some(pose.scaled(weight))
     }
 
+    /// Enhanced pose of a wreck taking on water: the swell pose fades while
+    /// the hull lists toward bow or stern and settles below the surface,
+    /// no deeper than the bed. `None` in Classic.
+    pub fn sinking_float_pose(
+        &self,
+        position: Vec3,
+        heading: f32,
+        radius: f32,
+        stir: f32,
+        fraction: f32,
+        bow_first: bool,
+    ) -> Option<crate::terrain::water_buoyancy::FloatPose> {
+        use crate::terrain::water_buoyancy::{sinking_pose, HullSpan};
+        let swell = self.float_pose(position, heading, radius, stir)?;
+        let column = self
+            .height_map
+            .as_ref()
+            .map_or(f32::INFINITY, |hm| position.y - hm.get_height_at(position.x, position.z));
+        let column = if column.is_infinite() { 64.0 } else { column };
+        Some(sinking_pose(swell, HullSpan::from_radius(radius), fraction, column, bow_first))
+    }
+
+    /// Air escaping from up to eight sinking hulls, nearest first: per hull
+    /// `[x, waterline, z, radius]` then `[flood seconds, release, seed, 0]`.
+    /// The water shader draws bubbles and widening rings. Classic clears it.
+    pub fn admit_sink_rings(&mut self, sources: impl IntoIterator<Item = [[f32; 4]; 2]>) {
+        self.sink_rings.fill([0.; 4]);
+        if !self.surface_detail_enabled() {
+            return;
+        }
+        let live = sources
+            .into_iter()
+            .filter(|[site, phase]| site[3] > 0. && phase[1] > 0. && site.iter().chain(phase).all(|v| v.is_finite()));
+        for (slot, [site, phase]) in self.sink_rings.chunks_exact_mut(2).zip(live) {
+            slot[0] = site;
+            slot[1] = phase;
+        }
+    }
+
+    pub fn sink_ring_uniforms(&self) -> [[f32; 4]; 16] {
+        if self.surface_detail_enabled() { self.sink_rings } else { [[0.; 4]; 16] }
+    }
+
     pub fn night_surface_detail(&self) -> bool {
         self.surface_detail_enabled()
             && self.water_rules.time_of_day == game_engine::common::global_data::TimeOfDay::Night as u8

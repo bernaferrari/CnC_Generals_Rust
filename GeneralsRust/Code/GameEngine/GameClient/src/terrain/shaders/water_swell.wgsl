@@ -150,6 +150,48 @@ fn light_wind_sea(base: vec3f, tint: vec3f, eye: vec3f, surface: WindSea, depth:
          + tint * vec3f(1.0, 0.97, 0.85) * spec * day;
 }
 
+// Air escaping from sinking hulls: a boil of popping bubbles over the hull
+// and rings widening from it. Slots pair [x, waterline, z, radius] with
+// [flood seconds, release, seed, 0]; an empty slot ends the list, so
+// Classic (all slots empty) is unchanged.
+fn sink_air(p: vec3f, detail: f32, motion: bool) -> f32 {
+    var foam = 0.0;
+    for (var i = 0u; i < 8u; i++) {
+        let site = camera.sink_rings[2u * i];
+        if (site.w <= 0.0) { break; }
+        let phase = camera.sink_rings[2u * i + 1u];
+        let delta = p - site.xyz;
+        let d = length(delta.xz) / site.w;
+        // Another pool at a different elevation cannot see this hull.
+        if (abs(delta.y) > 12.0 || d > 4.0) { continue; }
+        let release = saturate(phase.y);
+        let t = select(0.0, camera.time, motion);
+        let boil = 1.0 - smoothstep(0.2, 1.05, d);
+        let cell = p.xz * 0.55 + phase.z;
+        let h = fract(sin(dot(floor(cell), vec2f(12.99, 78.23))) * 43758.5);
+        let life = fract(t * (0.7 + 0.6 * h) + h * 7.0);
+        let centre = 0.3 + 0.4 * vec2f(h, fract(h * 31.7));
+        let rim = abs(length(fract(cell) - centre) - 0.06 - 0.22 * life);
+        let bubble = (1.0 - smoothstep(0.0, 0.05, rim)) * (1.0 - life)
+                   * step(h, 0.35 + 0.6 * release);
+        let froth = smoothstep(0.1, 0.9, sea_facets(p.xz * 0.21 + vec2f(0.3, -0.2) * t).x + detail * 0.4);
+        foam += boil * release * (0.55 * bubble + 0.3 * froth + 0.12);
+        if (motion && phase.x > 0.0) {
+            // A ring leaves the hull every 0.8 s and widens as it fades.
+            for (var k = 0u; k < 3u; k++) {
+                let age = fract(phase.x / 2.4 + f32(k) / 3.0);
+                if (phase.x < age * 2.4) { continue; }
+                let radius = 0.85 + 2.8 * age * (1.6 - 0.6 * age);
+                let rough = sea_facets(p.xz * 0.35 + vec2f(age, phase.z)).x;
+                let edge = abs(d - radius + rough * 0.05);
+                foam += 0.8 * release * pow(1.0 - age, 1.5)
+                      * (1.0 - smoothstep(0.0, 0.04 + 0.06 * age, edge));
+            }
+        }
+    }
+    return foam;
+}
+
 // Keep temporary illumination and disturbed water on the same terrain clock.
 // Input light pulses and wakes are packed from the current view only.
 fn surface_response(base: vec3f, p: vec3f, detail: f32, depth: f32) -> vec3f {
@@ -211,6 +253,7 @@ fn surface_response(base: vec3f, p: vec3f, detail: f32, depth: f32) -> vec3f {
         color *= mix(vec3f(1.0), vec3f(0.58, 0.79, 0.83), reef);
         foam += 0.44 * reef * froth;
     }
+    foam += sink_air(p, detail, motion);
     if (motion) {
         if ((flags & 64u) != 0u) {
             let cell = p.xz * 0.14;

@@ -124,9 +124,131 @@ pub fn kept_instance_yaw(instance: Option<Mat4>) -> f32 {
     instance.map_or(0.0, |m| (-m.x_axis.z).atan2(m.x_axis.x))
 }
 
+/// Logic frames a fresh wreck rides the swell before it takes on water.
+pub const SINK_BOB_FRAMES: u32 = 90;
+/// Logic frames from first flooding to resting below the surface.
+pub const SINK_FLOOD_FRAMES: u32 = 360;
+/// Logic frames the last trapped air keeps surfacing after the settle.
+pub const SINK_TAIL_FRAMES: u32 = 120;
+/// Steepest list toward bow or stern while flooding, in radians.
+pub const SINK_MAX_LIST: f32 = 0.42;
+
+/// Where a sinking hull is on its timeline. Everything is counted in logic
+/// frames from the first frame the renderer saw it doomed, so the result
+/// does not depend on the display rate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SinkPhase {
+    /// 0 while bobbing, rising to 1 once settled below the surface.
+    pub fraction: f32,
+    /// Strength of the air escaping at the surface (0..1).
+    pub release: f32,
+    /// Seconds since flooding began (negative while still bobbing).
+    pub flood_seconds: f32,
+}
+
+/// `remaining` is the logic frames the authored lifetime still allows from
+/// the first sighting; a shorter life compresses the bob and the flood so
+/// the hull has settled before removal.
+pub fn sink_phase(elapsed: u32, remaining: Option<u32>) -> SinkPhase {
+    let natural = SINK_BOB_FRAMES + SINK_FLOOD_FRAMES;
+    let (bob, flood) = match remaining {
+        Some(life) if life < natural + natural / 8 => {
+            // Settle by 85 % of the remaining life: a fifth bobbing.
+            let life = life.max(4) as f32;
+            ((life * 0.2) as u32, ((life * 0.65) as u32).max(2))
+        }
+        _ => (SINK_BOB_FRAMES, SINK_FLOOD_FRAMES),
+    };
+    let since_flood = elapsed as i64 - bob as i64;
+    let fraction = (since_flood.max(0) as f32 / flood as f32).clamp(0.0, 1.0);
+    let release = if since_flood < 0 {
+        0.0
+    } else if fraction < 1.0 {
+        // Air pours out as the hull goes under, strongest mid-flood.
+        (std::f32::consts::PI * (0.15 + 0.85 * fraction)).sin().max(0.0).sqrt().max(0.35)
+    } else {
+        let after = (since_flood as u32 - flood) as f32 / SINK_TAIL_FRAMES as f32;
+        0.35 * (1.0 - after).max(0.0)
+    };
+    SinkPhase {
+        fraction,
+        release,
+        flood_seconds: since_flood as f32 / 30.0,
+    }
+}
+
+/// Pose of a flooding hull: the swell pose fades as it loses buoyancy, the
+/// hull lists toward bow or stern and goes down until it rests below the
+/// surface, never deeper than the water `column` under it.
+pub fn sinking_pose(swell: FloatPose, hull: HullSpan, fraction: f32, column: f32, bow_first: bool) -> FloatPose {
+    let s = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
+    let column = if column.is_finite() { column.max(0.0) } else { 0.0 };
+    // The flooded end grows heavy first; the list eases a little as the
+    // hull settles. In shallow water the bed limits how far an end can dip.
+    let room = column.atan2(hull.half_length).min(SINK_MAX_LIST);
+    let list_ease = { let t = (s / 0.6).min(1.0); t * t * (3.0 - 2.0 * t) };
+    let list = room * list_ease * (1.0 - 0.35 * ((s - 0.6).max(0.0) / 0.4));
+    let pitch = if bow_first { -list } else { list };
+    let roll = 0.3 * list * if bow_first { 1.0 } else { -1.0 };
+    // Buoyancy is lost slowly at first, then the hull slips under.
+    let depth = (hull.half_beam * 1.6 + 3.0).min((column - 0.4).max(0.0));
+    let heave = -depth * s * s * (3.0 - 2.0 * s);
+    let keep = 1.0 - s;
+    FloatPose {
+        pitch: swell.pitch * keep + pitch,
+        roll: swell.roll * keep + roll,
+        heave: swell.heave * keep + heave,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrecks_bob_then_flood_and_settle_before_the_authored_lifetime_ends() {
+        let start = sink_phase(0, None);
+        assert_eq!((start.fraction, start.release), (0.0, 0.0));
+        assert_eq!(sink_phase(SINK_BOB_FRAMES - 1, None).fraction, 0.0);
+        let mid = sink_phase(SINK_BOB_FRAMES + SINK_FLOOD_FRAMES / 2, None);
+        assert!((mid.fraction - 0.5).abs() < 1e-3 && mid.release > 0.9);
+        let done = sink_phase(SINK_BOB_FRAMES + SINK_FLOOD_FRAMES, None);
+        assert_eq!(done.fraction, 1.0);
+        assert!(done.release > 0.0, "a tail of bubbles after the settle");
+        assert_eq!(sink_phase(SINK_BOB_FRAMES + SINK_FLOOD_FRAMES + SINK_TAIL_FRAMES, None).release, 0.0);
+        // Monotonic in logic frames.
+        let mut last = 0.0;
+        for f in 0..600 {
+            let p = sink_phase(f, Some(900));
+            assert!(p.fraction >= last);
+            last = p.fraction;
+        }
+        // A short life compresses the timeline and settles before removal.
+        for life in [20u32, 150, 300, 500] {
+            assert_eq!(sink_phase(life * 86 / 100, Some(life)).fraction, 1.0, "{life}");
+            assert_eq!(sink_phase(0, Some(life)).fraction, 0.0);
+        }
+    }
+
+    #[test]
+    fn flooding_lists_toward_one_end_and_rests_below_the_waterline() {
+        let swell = FloatPose { pitch: 0.1, roll: -0.05, heave: 0.8 };
+        let span = hull();
+        assert_eq!(sinking_pose(swell, span, 0.0, 30.0, true), swell);
+        let bow = sinking_pose(swell, span, 0.6, 30.0, true);
+        let stern = sinking_pose(swell, span, 0.6, 30.0, false);
+        assert!(bow.pitch < -0.3 && stern.pitch > 0.3, "{bow:?} {stern:?}");
+        // The bow really points down in world space.
+        let tip = bow.instance(0.0).transform_point3(Vec3::X * span.half_length);
+        assert!(tip.y < bow.heave);
+        let settled = sinking_pose(swell, span, 1.0, 30.0, true);
+        assert!(settled.heave <= -(span.half_beam * 1.6 + 3.0) + 1e-4);
+        // Shallow water: rests on the bed, ends can't dig into it.
+        let shallow = sinking_pose(swell, span, 1.0, 4.0, true);
+        assert!((shallow.heave + 3.6).abs() < 1e-4, "{shallow:?}");
+        assert!(shallow.pitch.abs() * span.half_length <= 4.0 + 1e-3);
+        assert!(sinking_pose(swell, span, f32::NAN, f32::NAN, true).heave.is_finite());
+    }
 
     fn hull() -> HullSpan {
         HullSpan { half_length: 20.0, half_beam: 8.0 }
