@@ -1125,7 +1125,7 @@ impl RenderPipeline {
                                 render_item.set_mesh_local_transform(local);
                                 stamp_skinned_hierarchy_bind_pose(&mut render_item, mesh);
                                 render_item.field_skin = u.enhanced_models
-                                    && (mesh.vertex_influences.is_some() || field_model::missile::supported(mesh));
+                                    && (mesh.vertex_influences.is_some() || wheel_motion::tire(&mesh.name) || field_model::missile::supported(mesh));
                                 render_item.distance = world_position.distance(camera_position);
                                 render_item.apply_frozen_presentation_visuals(
                                     visibility,
