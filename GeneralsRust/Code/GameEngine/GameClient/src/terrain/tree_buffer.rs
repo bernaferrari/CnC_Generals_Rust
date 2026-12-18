@@ -241,6 +241,9 @@ pub struct TreeEntry {
     pub options: u32,
     pub matrix: Mat4,
     pub sink_frames_left: u32,
+    /// Enhanced render-only drop into the terrain's crater relief (<= 0).
+    /// Never saved; the logic root stays at `location`.
+    pub relief_sink: f32,
 }
 
 impl Default for TreeEntry {
@@ -273,6 +276,7 @@ impl Default for TreeEntry {
             options: W3D_TOPPLE_OPTIONS_NONE,
             matrix: Mat4::IDENTITY,
             sink_frames_left: 0,
+            relief_sink: 0.,
         }
     }
 }
@@ -634,6 +638,24 @@ impl W3DTreeBuffer {
         let changed = self.any_push_changed;
         self.any_push_changed = false;
         changed
+    }
+
+    /// Enhanced: rest each tree on the terrain's relief sink at its root
+    /// (`sink` maps the C++ ground plane to the drop; `None` in Classic).
+    /// Rebuilds the vertices only when some tree visibly moved.
+    pub fn settle_on_relief(&mut self, sink: Option<&dyn Fn(Vec2) -> f32>) {
+        let mut moved = false;
+        for tree in self.trees.iter_mut().filter(|t| t.tree_type >= 0) {
+            let next = sink.map_or(0., |sink| sink(tree.location.truncate()));
+            let next = if next.is_finite() { next.min(0.) } else { 0. };
+            if (next - tree.relief_sink).abs() > 0.02 || (next == 0.) != (tree.relief_sink == 0.) {
+                tree.relief_sink = next;
+                moved = true;
+            }
+        }
+        if moved {
+            self.force_vertex_rebuild();
+        }
     }
 
     fn queue_tree_vertex_update(&mut self, tree_index: usize) {
@@ -2499,6 +2521,7 @@ fn tree_vertex_pose(
         }
         location += tree.location;
     }
+    location.z += tree.relief_sink;
     (location, fall)
 }
 
@@ -3686,6 +3709,10 @@ mod tests {
         assert_eq!(buffer.atlas_upload_levels()[0], expected[2]);
     }
 }
+
+#[cfg(test)]
+#[path = "tree_relief_tests.rs"]
+mod tree_relief_tests;
 
 #[cfg(test)]
 mod game_fs_tree_tests {

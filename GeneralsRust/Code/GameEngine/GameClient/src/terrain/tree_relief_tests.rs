@@ -1,0 +1,53 @@
+//! Enhanced trees rest on the terrain's crater relief; Classic stays put.
+use super::*;
+
+fn planted() -> (W3DTreeBuffer, Vec3) {
+    crate::test_support::ensure_ambient_host();
+    let mut buffer = W3DTreeBuffer::new();
+    let root = Vec3::new(40., 60., 8.);
+    buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::splat(100.)));
+    let data = TreeModuleData { model_name: "Oak".into(), texture_name: "OakT".into(), ..Default::default() };
+    buffer.add_tree(3, root, 1., 0., 0., data, TreeSphere { center: Vec3::ZERO, radius: 2. }).unwrap();
+    buffer.anything_changed = false;
+    (buffer, root)
+}
+
+fn root_vertex(buffer: &W3DTreeBuffer) -> Vec3 {
+    let tree = &buffer.trees[0];
+    tree_vertex_pose(tree, &buffer.tree_types[0], [0., 0., 0.], true).0
+}
+
+#[test]
+fn trees_drop_by_the_relief_sink_and_return_in_classic() {
+    let (mut buffer, root) = planted();
+    let logic = root_vertex(&buffer);
+    assert_eq!(logic.z, root.z);
+
+    // Classic (no relief) never marks anything dirty.
+    buffer.settle_on_relief(None);
+    assert!(!buffer.anything_changed());
+    assert_eq!(root_vertex(&buffer).to_array().map(f32::to_bits), logic.to_array().map(f32::to_bits));
+
+    let bowl = |p: Vec2| if p.distance(Vec2::new(40., 60.)) < 5. { -1.25 } else { 0. };
+    buffer.settle_on_relief(Some(&bowl));
+    assert!(buffer.anything_changed(), "a sunk tree rebuilds its vertices");
+    let sunk = root_vertex(&buffer);
+    assert_eq!(sunk, logic - Vec3::Z * 1.25);
+    assert_eq!(buffer.trees[0].location, root, "logic root untouched");
+
+    // Sub-threshold drift does not rebuild every relaxation sweep.
+    buffer.anything_changed = false;
+    let drift = |p: Vec2| bowl(p) + 0.01;
+    buffer.settle_on_relief(Some(&drift));
+    assert!(!buffer.anything_changed());
+
+    // Rims never lift; switching to Classic restores the logic pose.
+    let rim = |_: Vec2| 0.6;
+    buffer.settle_on_relief(Some(&rim));
+    assert_eq!(buffer.trees[0].relief_sink, 0.);
+    buffer.settle_on_relief(Some(&bowl));
+    buffer.anything_changed = false;
+    buffer.settle_on_relief(None);
+    assert!(buffer.anything_changed());
+    assert_eq!(root_vertex(&buffer).to_array().map(f32::to_bits), logic.to_array().map(f32::to_bits));
+}
