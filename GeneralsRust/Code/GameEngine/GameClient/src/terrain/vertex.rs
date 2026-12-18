@@ -20,6 +20,8 @@ pub struct TerrainVertex {
     pub blend_texture_slot: u32,
     /// Shared soil and turf tint (RGB) and blending strength (A).
     pub meadow_edge: [u8; 4],
+    /// Corner coverage of sand, snow, stone and paving. Soil and turf share the remainder.
+    pub surface_cover: [u8; 4],
 }
 
 impl TerrainVertex {
@@ -42,6 +44,7 @@ impl TerrainVertex {
             blend_tex_coords: [tex_coords.0, tex_coords.1],
             blend_texture_slot: u32::MAX,
             meadow_edge: [0; 4],
+            surface_cover: [0; 4],
         }
     }
 
@@ -126,6 +129,11 @@ impl TerrainVertex {
                 wgpu::VertexAttribute {
                     offset: std::mem::offset_of!(TerrainVertex, meadow_edge) as wgpu::BufferAddress,
                     shader_location: 8,
+                    format: wgpu::VertexFormat::Unorm8x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: std::mem::offset_of!(TerrainVertex, surface_cover) as wgpu::BufferAddress,
+                    shader_location: 9,
                     format: wgpu::VertexFormat::Unorm8x4,
                 },
             ],

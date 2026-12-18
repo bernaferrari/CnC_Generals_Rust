@@ -497,7 +497,7 @@ impl TerrainVisualImpl {
                     let batch = batch_for_vertex[vert_index];
                     let slots = &materials[batch].3;
                     if let Some(hm) = self.height_map.as_ref() {
-                        vertex.meadow_edge = meadow_corner(hm, &self.source_surfaces, &self.source_tiles, vertex.position);
+                        (vertex.meadow_edge, vertex.surface_cover) = surface_corner(hm, &self.source_surfaces, &self.source_tiles, vertex.position);
                         vertex.tex_coords = cell_class_uv(
                             hm,
                             &self.source_tile_classes,
@@ -2878,6 +2878,11 @@ impl TerrainVisualImpl {
                     blend_tex_coords: vertex.tex_coords,
                     blend_texture_slot: u32::MAX,
                     meadow_edge: [0; 4],
+                    surface_cover: blend.map_or([0; 4], |layer| {
+                        let id = (layer.blend_ndx >> 2).max(0) as usize;
+                        surface_channels(self.source_surfaces.get(id).copied().unwrap_or_default())
+                            .map(|v| (255. * v) as u8)
+                    }),
                     color,
                 });
             }
@@ -3521,24 +3526,59 @@ fn authored_blend_vertex(
     Some((base_slot, blend_slot, alpha, uv))
 }
 
+fn surface_channels(surface: crate::terrain::scorch_mesh::ImpactSurface) -> [f32; 4] {
+    use crate::terrain::scorch_mesh::ImpactSurface::*;
+    match surface {
+        Sand => [1., 0., 0., 0.],
+        Snow => [0., 1., 0., 0.],
+        Stone => [0., 0., 1., 0.],
+        Concrete => [0., 0., 0., 1.],
+        Turf | Soil => [0.; 4],
+    }
+}
+
 // A duplicated vertex gets the same cover on either side of a material
 // batch or chunk seam. Calculate once at mesh upload, never per frame.
-fn meadow_corner(
+fn surface_corner(
     map: &HeightMap, surfaces: &[crate::terrain::scorch_mesh::ImpactSurface],
     tiles: &[Option<TileData>], p: [f32; 3],
-) -> [u8; 4] {
+) -> ([u8; 4], [u8; 4]) {
     use crate::terrain::scorch_mesh::ImpactSurface;
     let half = 0.5 * map.scale;
+    let mut coverage = [0f32; 4];
+    let mut natural = true;
+    let mut authored = false;
     let mut sum = [0u16; 3];
     let mut green_min = 255;
     let mut green_max = -255;
     for dx in [-half, half] {
         for dz in [-half, half] {
-            let id = map.get_packed_terrain_tile_at_world(p[0] + dx, p[2] + dz) as usize;
-            if !matches!(surfaces.get(id), Some(ImpactSurface::Soil | ImpactSurface::Turf)) {
-                return [0; 4];
+            let (x, y) = height_map_cell_at_world(map, p[0] + dx, p[2] + dz);
+            let id = (map.get_tile_index(x, y) >> 2).max(0) as usize;
+            let surface = surfaces.get(id).copied().unwrap_or_default();
+            let mut channels = surface_channels(surface);
+            let layer = map.get_blend_tile_index(x, y);
+            if layer > 0 && let Some(blend) = map.blended_tiles.get(layer as usize) {
+                authored = true;
+                let other = (blend.blend_ndx >> 2).max(0) as usize;
+                let target = surface_channels(surfaces.get(other).copied().unwrap_or_default());
+                let corner = cell_corner(u8::from(dx < 0.) as f32, u8::from(dz < 0.) as f32);
+                let alpha = cpp_blend_corner_alpha(blend).0[corner];
+                for (value, to) in channels.iter_mut().zip(target) {
+                    *value += (to - *value) * alpha;
+                }
             }
-            let Some(Some(tile)) = tiles.get(id) else { return [0; 4] };
+            for (total, weight) in coverage.iter_mut().zip(channels) {
+                *total += weight;
+            }
+            if matches!(surface, ImpactSurface::Stone | ImpactSurface::Concrete) {
+                natural = false;
+                continue;
+            }
+            let Some(Some(tile)) = tiles.get(id) else {
+                natural = false;
+                continue;
+            };
             // Even two quarters of one Grass class can depict bare soil
             // and lush foliage. Use their existing 1x1 mip to tell them apart.
             let bgra = tile.get_rgb_data_for_width(1);
@@ -3548,8 +3588,18 @@ fn meadow_corner(
             for k in 0..3 { sum[k] += u16::from(bgra[2 - k]); }
         }
     }
-    let strength = ((green_max - green_min - 2) * 14).min(green_max * 24).clamp(0, 255);
-    [(sum[0]/4) as u8, (sum[1]/4) as u8, (sum[2]/4) as u8, strength as u8]
+    let cover = coverage.map(|w| (w * (255. / 4.)).round() as u8);
+    if !natural { return ([0; 4], cover); }
+    // Never override a map-painted blend with the mean of unrelated neighbours.
+    // On raw natural seams share the tint, including transitions without green.
+    let strength = if authored {
+        0
+    } else if coverage[..2].iter().any(|&w| w > 0. && w < 4.) {
+        255
+    } else {
+        ((green_max - green_min - 2) * 14).min(green_max * 24).clamp(0, 255)
+    };
+    ([(sum[0]/4) as u8, (sum[1]/4) as u8, (sum[2]/4) as u8, strength as u8], cover)
 }
 
 fn surface_at(
@@ -4095,7 +4145,8 @@ fn meadow_buffer(
             let i = index as usize;
             let v = &vertices[i];
             let [r, g, b, _] = v.meadow_edge.map(f32::from);
-            let cover = ((g - r.max(b) + 1.) / 18.).clamp(0., 1.)
+            let earth = 1. - v.surface_cover.iter().map(|&w| f32::from(w)).sum::<f32>().min(255.) / 255.;
+            let cover = earth * ((g - r.max(b) + 1.) / 18.).clamp(0., 1.)
                 * ((g - b - 6.) / 24.).clamp(0., 1.)
                 * ((v.normal[1].abs() - 0.72) / 0.22).clamp(0., 1.);
             let [red, green, blue, _] = light[i];

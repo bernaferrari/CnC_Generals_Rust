@@ -11,6 +11,7 @@ struct TerrainVertex {
     @location(6) blend_tex_coords: vec2<f32>,
     @location(7) blend_texture_slot: u32,
     @location(8) meadow_edge: vec4f,
+    @location(9) surface_cover: vec4f,
 }
 
 struct VertexOutput {
@@ -28,6 +29,7 @@ struct VertexOutput {
     @location(8) @interpolate(flat) blend_texture_slot: u32,
     @location(9) coastal_exposure: vec2f,
     @location(10) meadow_edge: vec4f,
+    @location(11) surface_cover: vec4f,
 }
 
 
@@ -127,6 +129,7 @@ fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
     out.blend_indices = vertex.blend_indices;
     out.blend_tex_coords = vertex.blend_tex_coords;
     out.meadow_edge = vertex.meadow_edge;
+    out.surface_cover = vertex.surface_cover;
     out.blend_texture_slot = vertex.blend_texture_slot;
     // C++ HeightMap VB `diffuse` already includes doTheDynamicLight.
     out.color = vertex.color;
@@ -302,9 +305,13 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         // Modulate contrast, leaving palette, geometry and baked lighting intact.
         let edge = smoothstep(0.01, 0.81, in.meadow_edge.a);
         let a = mix(final_color.rgb, in.meadow_edge.rgb, 0.85 * edge);
-        let green = smoothstep(0.01, 0.14, a.g - max(a.r, a.b));
-        let sand = smoothstep(0.055, 0.23, a.r - a.b) * (1.0 - green);
-        let snow = smoothstep(0.57, 0.9, min(a.r, min(a.g, a.b)));
+        // Same tile classes as contact, traction and scorch. Tint alone
+        // cannot tell shadowed snow from concrete or a dune from dry soil.
+        let sand = in.surface_cover.x;
+        let snow = in.surface_cover.y;
+        let hard = saturate(in.surface_cover.z + in.surface_cover.w);
+        let earth = saturate(1. - sand - snow - hard);
+        let green = smoothstep(0.01, 0.14, a.g - max(a.r, a.b)) * earth;
         let ground = in.world_position.xz;
         let fine = 1.0 - smoothstep(0.18, 0.68, footprint);
         let near = 1.0 - smoothstep(0.55, 2.2, footprint);
@@ -342,7 +349,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         // cannot survive on a beach or bare dirt the way they do in turf.
         // Sheltered damp patches stay a vegetated-soil phenomenon; open
         // ground keeps its ripples, mottle and grain instead of stamps.
-        let damp = smoothstep(-0.06, 0.36, pocket) * (1.0 - slope)
+        let damp = smoothstep(-0.06, 0.36, pocket) * (1.0 - slope) * (1. - hard)
             * (1.0 - snow) * (1.0 - sand) * (0.45 + 0.55 * variation);
         var stone = a * (vec3f(1.) - damp * vec3f(0.14, 0.105, 0.069));
         // Intersect two irregular joint sets in world space. Wider ledges
@@ -377,26 +384,39 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         // the RTS camera sees, without touching the authored texels.
         let swell = surface_noise(ground * 0.0041 + 7.3) + 0.5 * surface_noise(ground * 0.0113 - 3.1);
         let warmth = surface_noise(ground * 0.0067 + vec2f(19.2, -4.4)) * (1.0 - snow);
-        stone *= (1.0 + 0.085 * swell) * (vec3f(1.0) + vec3f(0.03, 0.004, -0.034) * warmth);
+        // Bare dunes need fine contrast, but broad tonal patches look like
+        // stains once the camera can no longer resolve individual crests.
+        let macro_strength = mix(0.085, 0.024 + 0.018 * fine, sand);
+        stone *= (1.0 + macro_strength * swell) * (vec3f(1.0) + vec3f(0.03, 0.004, -0.034) * warmth);
         // Broaden the response into olive turf without painting dirt, snow
         // or neutral concrete. Let low-frequency growth break up tile edges.
         let pigment = select(grass_cover(a), mixed_cover, mixed_cover >= 0.);
         // Anchor both sides of a hard tile transition to the same vertex field.
         let cover = mix(pigment, grass_cover(in.meadow_edge.rgb), edge);
         let breakup = (0.86 * pocket + 0.47 * mottle) * cover * (1.0 - cover);
-        let turf = saturate(cover + breakup) * (1.0 - slope) * (1.0 - snow);
+        let turf = saturate(cover + breakup) * (1.0 - slope) * earth;
         let has_memory = ground_memory_params.size.x > 0.0;
         var memory = vec4f(0.);
         if has_memory { memory = ground_memory_at(ground); }
         let has_relief = relief_enabled();
         var worn = 0.;
         if has_relief {
-            worn = smoothstep(0.1, 0.9, relief_sample(ground).y + 0.15 * mottle) * (1.0 - snow);
+            worn = smoothstep(0.1, 0.9, relief_sample(ground).y + 0.15 * mottle);
         }
         let standing = turf * (1. - saturate(max(worn, memory.b + memory.a)));
+        // Only the dry, loose top layer can lift. The base texture, track
+        // positions and compressed ridges remain fixed in world space.
+        let compression = saturate(max(worn, memory.b));
+        let powder = (sand + snow) * near * (1. - slope)
+            * (1. - saturate(compression + memory.g + memory.a + memory.r));
+        var flow = vec3f(0.);
+        if ((mode & 8) != 0 && standing + powder > 0.002) {
+            flow = surface_flow(in.world_position, in.world_position, 0.6);
+            if powder > 0.002 {
+                stone = drifting_grains(stone, ground, flow, powder, snow, mottle, fine);
+            }
+        }
         if standing > 0.002 {
-            var flow = vec3f(0.);
-            if ((mode & 8) != 0) { flow = surface_flow(in.world_position, in.world_position, 0.6); }
             let growth = 0.68 * swell + 0.63 * pocket + 0.18 * mottle;
             stone = mix(stone, meadow(stone, in.world_position, footprint, growth, flow, standing), standing);
             if flow.z > 0.002 {
@@ -407,7 +427,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         if has_memory {
             let open_ground = 1.0 - snow;
             // Churned turf shows the soil under it; loose grains break up.
-            let churn = memory.b * open_ground;
+            let churn = memory.b * open_ground * (1. - hard);
             let soil = vec3f(0.42, 0.33, 0.24) * (0.55 + 1.1 * dot(stone, vec3f(0.3, 0.55, 0.15)));
             stone = mix(stone, soil, 0.45 * churn * green);
             stone *= 1.0 + churn * (0.16 * grain - 0.05);
@@ -433,9 +453,17 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         if has_relief {
             // Worn lanes rub the turf down to packed soil along the ruts.
             let packed = vec3f(0.40, 0.33, 0.25) * (0.6 + dot(stone, vec3f(0.3, 0.55, 0.15)));
-            stone = mix(stone, packed, worn * (0.55 * green + 0.2));
+            stone = mix(stone, packed, worn * (0.55 * green + 0.2 * earth));
+            // Long-lived ruts persist after the short disturbance has faded.
+            let extra = max(0., worn - memory.b);
+            stone *= vec3f(1.) - extra * snow * vec3f(0.20, 0.15, 0.10);
         }
-        final_color = vec4f(stone * (1.0 + relief + crystals) + glow, final_color.a);
+        if compression > 0. {
+            stone *= 1. - sand * compression * (0.14 + 0.04 * mottle);
+            // Concrete only picks up a faint scuff. It never exposes brown soil.
+            stone *= 1. - hard * compression * (0.035 + 0.025 * grain);
+        }
+        final_color = vec4f(stone * (1.0 + (relief + crystals) * (1. - 0.72 * compression * (sand + snow))) + glow, final_color.a);
     }
     if ((mode & 1) != 0) {
         let cloud_uv = in.world_position.xz * 0.004 + vec2<f32>(camera.time * -0.025, camera.time * -0.035);
@@ -482,10 +510,28 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     return apply_placement(lit_color, in.world_position.xz);
 }
 
+// Gusts carry fine grains over fixed ridges. A bounded local phase
+// offset lets a passing wake die away without dragging the whole pattern.
+fn drifting_grains(base: vec3f, p: vec2f, flow: vec3f, loose: f32,
+                   snow: f32, mottle: f32, fine: f32) -> vec3f {
+    let wind = camera.foliage_wind;
+    let gust = foliage_gust(foliage_phase(p), 0.);
+    let breeze = wind.xy * (wind.z + wind.w * 0.52 * gust);
+    let force = saturate(length(flow.xy) + flow.z);
+    let lift = loose * smoothstep(0.045, 0.42, length(breeze) + force);
+    if lift < 0.002 { return base; }
+    let drift = p - wind.xy * camera.time * (2.1 * saturate(wind.w * 6.))
+        - flow.xy * (1.6 + 0.6 * sin(camera.time * 3.1 + mottle));
+    let veil = surface_noise(drift * 0.35 + 0.32 * mottle);
+    let flecks = smoothstep(0.16, 0.47, veil + 0.22 * mottle) * fine;
+    let tint = mix(vec3f(1., 0.81, 0.51), vec3f(0.84, 0.94, 1.), snow);
+    return base * (1. + lift * 0.12 * veil)
+         + tint * lift * (0.065 * flecks + 0.026 * force);
+}
+
 // Enhanced rotor downwash lays standing turf flat under the disc. Blades
 // combed outward along the flow show their pale undersides as a sheen, and
-// gust rings run out from the rotor axis across it. Bare ground, sand and
-// snow are left alone: their dust and spray belong to the particles.
+// gust rings run out from the rotor axis across it. Loose grains use the same flow above.
 // camera.time is simulation time, so the rings keep their speed at any
 // display rate.
 fn rotor_laid_turf(stone: vec3f, p: vec3f, turf: f32, footprint: f32, flow: vec3f) -> vec3f {

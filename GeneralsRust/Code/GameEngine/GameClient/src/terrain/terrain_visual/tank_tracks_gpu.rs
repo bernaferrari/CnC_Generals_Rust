@@ -133,7 +133,9 @@ impl TerrainVisualImpl {
                     };
                     // Damp impressions keep contrast while the authored edge
                     // fades. Never change its lifetime or restart transparency.
-                    let opacity = ground.map_or(dry, |field| {
+                    // A road or bridge can cover wet sand. Its hard surface
+                    // must not inherit the buried material's track depth.
+                    let opacity = ground.filter(|_| softness > 0.).map_or(dry, |field| {
                         field.sample(glam::Vec2::new(p.x, p.y)).track_opacity(dry)
                     });
                     crate::terrain::terrain_tracks::weighted_imprint(opacity, edge.weight, softness)

@@ -1,5 +1,5 @@
 //! Enhanced rotor downwash lays turf flat under a hovering helicopter,
-//! through the shipped terrain pipeline. Classic and bare ground are unchanged.
+//! through the shipped terrain pipeline. Classic and firm ground are unchanged.
 use super::*;
 
 /// Top-down over x, z in [20, 60] at 256 px (same view as the relief tests).
@@ -25,9 +25,9 @@ fn mean(pixels: &[u8], x0: usize, y0: usize, x1: usize, y1: usize) -> f32 {
 #[ignore = "requires a native GPU adapter"]
 fn a_hovering_rotor_lays_turf_flat_in_moving_rings_and_classic_is_unchanged() {
     let (device, queue) = terrain_pixel_device();
-    let render = |rgb: [u8; 3], enhanced: bool, rotor: bool, time: f32| {
+    let render = |name: &str, rgb: [u8; 3], enhanced: bool, rotor: bool, time: f32| {
         let classes = [(TerrainSourceTileClass {
-            first_tile: 0, num_tiles: 1, width: 1, name: "Grass".into(),
+            first_tile: 0, num_tiles: 1, width: 1, name: name.into(),
         }, rgb)];
         let mut visual = live_terrain_visual(&device, &queue, &classes, HeightMap::new(8, 8, 0.0, 10.0), 1.0);
         visual.set_surface_detail(enhanced, false);
@@ -40,18 +40,26 @@ fn a_hovering_rotor_lays_turf_flat_in_moving_rings_and_classic_is_unchanged() {
         render_live_terrain_visual_with_transform_and_size(&device, &queue, &mut visual, top_down(), 256, 256)
     };
     let grass = [70, 140, 55];
-    let still = render(grass, true, false, 1.);
-    let washed = render(grass, true, true, 1.);
+    let still = render("Grass", grass, true, false, 1.);
+    let washed = render("Grass", grass, true, true, 1.);
     // Inside the disc the laid turf reads paler; outside it is untouched.
     let core = mean(&washed, 100, 100, 156, 156) - mean(&still, 100, 100, 156, 156);
     assert!(core > 2., "flattened turf under the rotor: {core}");
     assert!((mean(&washed, 0, 0, 12, 12) - mean(&still, 0, 0, 12, 12)).abs() < 0.5);
     // The gust rings travel: a later instant lays a different pattern.
-    assert_ne!(render(grass, true, true, 1.3), washed, "rings move with time");
-    // Classic and bare ground never read the downwash.
-    assert_eq!(render(grass, false, true, 1.), render(grass, false, false, 1.));
+    assert_ne!(render("Grass", grass, true, true, 1.3), washed, "rings move with time");
+    for name in ["DeepSnow", "BeachSand"] {
+        let gray = [141; 3];
+        let bare = render(name, gray, true, false, 1.);
+        let swept = render(name, gray, true, true, 1.);
+        assert!(mean(&swept, 100, 100, 156, 156) > mean(&bare, 100, 100, 156, 156) + 1., "{name}");
+        assert!(swept != render(name, gray, true, true, 1.3), "{name} must move");
+        assert!(render(name, gray, false, true, 1.) == render(name, gray, false, false, 1.));
+    }
+    // Classic and firm ground never read the downwash.
+    assert_eq!(render("Grass", grass, false, true, 1.), render("Grass", grass, false, false, 1.));
     let dirt = [120, 100, 80];
-    assert_eq!(render(dirt, true, true, 1.), render(dirt, true, false, 1.), "bare soil keeps its dust to the particles");
+    assert_eq!(render("Dirt", dirt, true, true, 1.), render("Dirt", dirt, true, false, 1.), "bare soil keeps its dust to the particles");
 }
 
 #[test]
@@ -80,11 +88,22 @@ fn meadow_follows_map_wind_and_respects_reduced_motion() {
 
 #[test]
 #[ignore = "requires a native GPU adapter"]
-fn meadow_softens_unblended_steps_between_two_grass_textures() {
+fn natural_surfaces_soften_unblended_steps_without_losing_contrast() {
     let (device, queue) = terrain_pixel_device();
-    let classes = [("GrassDry", [104, 81, 44]), ("GrassFresh", [89, 142, 52])]
+    for (left, right) in [
+        (("GrassDry", [104, 81, 44]), ("GrassFresh", [89, 142, 52])),
+        (("BeachSand", [185, 157, 88]), ("Dirt", [101, 79, 49])),
+        (("Snow", [209, 219, 236]), ("Dirt", [101, 79, 49])),
+    ] {
+        check_natural_seam(&device, &queue, left, right);
+    }
+}
+
+fn check_natural_seam(device: &Arc<wgpu::Device>, queue: &Arc<wgpu::Queue>,
+    left: (&str, [u8; 3]), right: (&str, [u8; 3])) {
+    let classes = [left, right]
         .map(|(name, rgb)| (TerrainSourceTileClass {
-            first_tile: i32::from(name == "GrassFresh"), num_tiles: 1, width: 1, name: name.into(),
+            first_tile: i32::from(name == right.0), num_tiles: 1, width: 1, name: name.into(),
         }, rgb));
     let mut map = HeightMap::new(8, 8, 0.0, 10.0);
     for row in map.tile_ndxes.chunks_exact_mut(8) { row[4..].fill(4); }
@@ -130,4 +149,47 @@ fn meadow_geometry_has_depth_and_follows_wind_without_animating_reduced_motion()
     assert_ne!(first, blades(oblique, 1., false));
     assert_eq!(blades(oblique, 0., true), blades(oblique, 1., true));
     assert!(!blades(top_down(), 0., false).contains(&true));
+}
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn surface_motion_uses_the_contact_material_and_respects_wetness_and_reduced_motion() {
+    use generals_sim::{environment::EnvironmentField, material::Material};
+    let (device, queue) = terrain_pixel_device();
+    // Deliberately identical gray art. Only the tile classification differs.
+    for name in ["DeepSnow", "BeachSand", "Concrete", "Granite", "Dirt"] {
+        let classes = [(TerrainSourceTileClass {
+            first_tile: 0, num_tiles: 1, width: 1, name: name.into(),
+        }, [157; 3])];
+        let mut visual = live_terrain_visual(&device, &queue, &classes, HeightMap::new(8, 8, 0., 10.), 1.);
+        let material = Material::from_tile(name);
+        let mut field = EnvironmentField::new(Vec2::ZERO, 80., 80.);
+        field.set_materials(|_| material);
+        let mut render = |field: &EnvironmentField, time, reduced, axis: f32| {
+            visual.time = time;
+            visual.set_surface_detail(true, reduced);
+            for _ in 0..GROUND_MEMORY_UPLOAD_INTERVAL {
+                visual.sync_ground_memory(Some(field));
+            }
+            render_terrain_in_wind(&device, &queue, &mut visual, top_down(), 256, 256,
+                [axis, 0., 0.4 * axis, 0.4 * axis])
+        };
+        let dry = render(&field, 0., false, 1.);
+        let moving = dry != render(&field, 0.75, false, 1.);
+        assert_eq!(moving, matches!(material, Material::Snow | Material::Sand), "{name}");
+        assert!(dry == render(&field, 0., false, 1.), "paused {name}");
+        assert!(render(&field, 0., true, 1.) == render(&field, 1., true, 1.), "{name}");
+        let still = render(&field, 0., false, 0.);
+        let mut tracks = field.clone();
+        tracks.disturb(Vec2::splat(40.), 60., 4.);
+        let packed = render(&tracks, 0., false, 0.);
+        let darkening = mean(&still, 96, 96, 160, 160) - mean(&packed, 96, 96, 160, 160);
+        if moving {
+            assert!(darkening > 10., "{name} compression {darkening}");
+            field.wet(Vec2::splat(40.), 120., 8.);
+            assert!(render(&field, 0., false, 1.) == render(&field, 1., false, 1.), "wet {name}");
+        } else if matches!(material, Material::Concrete | Material::Stone) {
+            assert!((0.0..10.).contains(&darkening), "{name} scuff {darkening}");
+        }
+    }
 }
