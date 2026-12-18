@@ -333,6 +333,9 @@ struct MeshFallbackTextures {
 pub struct RenderPassResources {
     buffers: Vec<Arc<wgpu::Buffer>>,
     command_state: ConsecutiveCommandState<wgpu::RenderPipeline, wgpu::BindGroup>,
+    // Slot zero and the index buffer are always bound as full slices.
+    vertex_zero: Option<Arc<wgpu::Buffer>>,
+    index: Option<(Arc<wgpu::Buffer>, wgpu::IndexFormat)>,
     /// Single CameraUniform slice staged once per render pass and shared across
     /// every mesh draw in that pass.
     camera_slice: Option<crate::rendering::frame_uniform_arena::FrameUniformSlice>,
@@ -386,6 +389,8 @@ impl RenderPassResources {
 
     fn invalidate_command_state(&mut self) {
         self.command_state = ConsecutiveCommandState::default();
+        self.vertex_zero = None;
+        self.index = None;
     }
 
     fn set_vertex_buffer(
@@ -394,8 +399,15 @@ impl RenderPassResources {
         slot: u32,
         buffer: Arc<wgpu::Buffer>,
     ) {
+        if slot == 0 && self.vertex_zero.as_ref().is_some_and(|old| Arc::ptr_eq(old, &buffer)) {
+            return;
+        }
         render_pass.set_vertex_buffer(slot, buffer.slice(..));
-        self.buffers.push(buffer);
+        if slot == 0 {
+            self.vertex_zero = Some(buffer);
+        } else {
+            self.buffers.push(buffer);
+        }
     }
 
     fn set_index_buffer(
@@ -404,8 +416,11 @@ impl RenderPassResources {
         buffer: Arc<wgpu::Buffer>,
         format: wgpu::IndexFormat,
     ) {
+        if self.index.as_ref().is_some_and(|(old, kind)| *kind == format && Arc::ptr_eq(old, &buffer)) {
+            return;
+        }
         render_pass.set_index_buffer(buffer.slice(..), format);
-        self.buffers.push(buffer);
+        self.index = Some((buffer, format));
     }
 
     fn retain_buffer(&mut self, buffer: Arc<wgpu::Buffer>) {

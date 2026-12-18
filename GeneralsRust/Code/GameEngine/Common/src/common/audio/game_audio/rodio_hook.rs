@@ -435,30 +435,30 @@ impl RodioPlaybackHook {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn resolve_audio_data(&self, event: &AudioEventRts) -> Option<(String, Arc<Vec<u8>>)> {
-        let mut names = vec![Self::portion_filename(event).to_string()];
+        let portion = Self::portion_filename(event);
         let fallback = event.get_filename();
-        if fallback != names[0] {
-            names.push(fallback.to_string());
-        }
         let cache = live_audio_file_cache();
-        for name in names {
-            let resolved = crate::common::audio::audio_event_rts::resolve_extracted_audiozh_path(&name);
-            for candidate in Self::build_path_candidates(resolved.as_deref().unwrap_or(&name)) {
-                let Some(data) = cache.get_or_insert_named(&candidate, || {
-                    AudioManager::read_from_virtual_file_system(&candidate)
-                        .or_else(|| std::fs::read(&candidate).ok())
+        for name in std::iter::once(portion).chain((fallback != portion).then_some(fallback)) {
+            let candidates = cache.playback_paths(name, |name| {
+                let resolved = crate::common::audio::audio_event_rts::resolve_extracted_audiozh_path(name);
+                Self::build_path_candidates(resolved.as_deref().unwrap_or(name))
+            });
+            for candidate in candidates.iter() {
+                let Some(data) = cache.get_or_insert_named(candidate, || {
+                    AudioManager::read_from_virtual_file_system(candidate)
+                        .or_else(|| std::fs::read(candidate).ok())
                 }) else {
                     continue;
                 };
                 if event.is_positional_audio() {
                     if let Some(channels) = wav_channel_count(data.as_ref()) {
                         if channels > 1 {
-                            cache.close_named(&candidate);
+                            cache.close_named(candidate);
                             return None;
                         }
                     }
                 }
-                return Some((candidate, data));
+                return Some((candidate.clone(), data));
             }
         }
         None

@@ -120,6 +120,22 @@ impl LocalFileSystem {
             return Some(path.to_path_buf());
         }
 
+        // A texture lookup can miss several loose roots before hitting a BIG.
+        // Walk up to the *nearest* existing directory, so a long install prefix
+        // costs no per-component stats. Never assume all mounts fold case or
+        // remember a miss after this lookup (mods can add loose files).
+        #[cfg(target_os = "macos")]
+        if !path.components().any(|part| matches!(part, Component::ParentDir)) {
+            for parent in path.ancestors().skip(1) {
+                let dir = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+                match dir.try_exists() {
+                    Ok(false) => continue,
+                    Ok(true) if folds_case(dir) => return None,
+                    _ => break,
+                }
+            }
+        }
+
         let mut resolved = PathBuf::new();
 
         for component in path.components() {
@@ -860,6 +876,19 @@ mod tests {
 
         FileSystemBackend::init(&mut fs);
         assert!(fs.initialized);
+    }
+
+    #[test]
+    fn missing_asset_subtree_can_be_installed_after_a_probe() -> std::io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let request = root.path().join("Art/Textures/Marine.tga");
+        assert!(LocalFileSystem::resolve_existing_path_case_insensitive(&request).is_none());
+        let actual = root.path().join("art/textures/MARINE.tga");
+        fs::create_dir_all(actual.parent().unwrap())?;
+        fs::write(&actual, b"override")?;
+        let found = LocalFileSystem::resolve_existing_path_case_insensitive(&request).unwrap();
+        assert_eq!(fs::read(found)?, b"override");
+        Ok(())
     }
 
     #[test]

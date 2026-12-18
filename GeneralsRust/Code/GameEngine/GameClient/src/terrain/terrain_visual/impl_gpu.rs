@@ -3825,73 +3825,84 @@ fn pack_water_rgba_int(color: (f32, f32, f32, f32)) -> u32 {
     (a << 24) | (r << 16) | (g << 8) | b
 }
 
-/// The immutable static diffuse and projected vertex bounds for a road batch.
+/// Keep the full GPU batch and authored triangle order, but bound CPU lighting
+/// to small contiguous stretches of road. A flash near one end of a highway
+/// should not relight every vertex on the map.
 struct RoadVertexLighting {
     vertices: Vec<RoadVertex>,
     static_diffuse: Vec<u32>,
-    map_bounds: Option<(Vec2, Vec2)>,
-    has_pulse_colors: bool,
+    spans: Vec<RoadLightSpan>,
+}
+
+struct RoadLightSpan {
+    bounds: Option<(Vec2, Vec2)>,
+    lit: bool,
+}
+
+impl RoadLightSpan {
+    fn new(vertices: &[RoadVertex]) -> Self {
+        let mut min = Vec2::splat(f32::INFINITY);
+        let mut max = Vec2::splat(f32::NEG_INFINITY);
+        for vertex in vertices {
+            let point = Vec2::new(vertex.position[0], vertex.position[2]);
+            if !point.is_finite() {
+                return Self { bounds: None, lit: false };
+            }
+            min = min.min(point);
+            max = max.max(point);
+        }
+        Self { bounds: Some((min, max)), lit: false }
+    }
+
+    fn intersects(&self, light: &DisplayDynamicLight) -> bool {
+        // Same inclusive XY rejection as do_road_dynamic_light.
+        light.enabled && light.far_attenuation && self.bounds.is_none_or(|(min, max)| {
+            let [x, y, _] = light.pos;
+            let radius = light.far_atten_end;
+            !(x - radius > max.x || x + radius < min.x
+                || y - radius > max.y || y + radius < min.y)
+        })
+    }
 }
 
 impl RoadVertexLighting {
+    const SPAN: usize = 32;
+
     fn new(vertices: Vec<RoadVertex>) -> Self {
-        let mut min = Vec2::splat(f32::INFINITY);
-        let mut max = Vec2::splat(f32::NEG_INFINITY);
-        let mut finite = true;
-        let static_diffuse = vertices
-            .iter()
-            .map(|vertex| {
-                let point = Vec2::new(vertex.position[0], vertex.position[2]);
-                finite &= point.is_finite();
-                min = min.min(point);
-                max = max.max(point);
-                vertex.diffuse
-            })
-            .collect();
         Self {
-            map_bounds: (finite && !vertices.is_empty()).then_some((min, max)),
+            static_diffuse: vertices.iter().map(|vertex| vertex.diffuse).collect(),
+            spans: vertices.chunks(Self::SPAN).map(RoadLightSpan::new).collect(),
             vertices,
-            static_diffuse,
-            has_pulse_colors: false,
         }
     }
 
     fn relight(&mut self, lights: &[DisplayDynamicLight]) -> bool {
-        // Use the same inclusive XY footprint as do_road_dynamic_light.
-        // A batch with non-finite coordinates falls back to the vertex loop.
-        let pulse_intersects = lights.iter().any(|light| {
-            light.enabled
-                && light.far_attenuation
-                && self.map_bounds.is_none_or(|(min, max)| {
-                    let [x, y, _] = light.pos;
-                    let radius = light.far_atten_end;
-                    !(x - radius > max.x
-                        || x + radius < min.x
-                        || y - radius > max.y
-                        || y + radius < min.y)
-                })
-        });
-        if !pulse_intersects && !self.has_pulse_colors {
-            return false;
-        }
-
         let mut changed = false;
-        let mut has_pulse_colors = false;
-        for (vertex, &base) in self.vertices.iter_mut().zip(&self.static_diffuse) {
-            let [x, z, y] = vertex.position;
-            let diffuse = if pulse_intersects {
-                super::w3d_overlay_mesh::do_road_dynamic_light([x, y, z], base, lights)
-            } else {
-                base
-            };
-            has_pulse_colors |= diffuse != base;
-            if diffuse != vertex.diffuse {
-                changed = true;
-                vertex.diffuse = diffuse;
-                vertex.color = super::w3d_overlay_mesh::unpack_bgra_rgb(diffuse);
+        for ((vertices, bases), span) in self.vertices.chunks_mut(Self::SPAN)
+            .zip(self.static_diffuse.chunks(Self::SPAN))
+            .zip(&mut self.spans)
+        {
+            let active = lights.iter().any(|light| span.intersects(light));
+            if !active && !span.lit {
+                continue;
+            }
+            // Visit a previously lit span once more when the last light leaves.
+            span.lit = false;
+            for (vertex, &base) in vertices.iter_mut().zip(bases) {
+                let [x, z, y] = vertex.position;
+                let diffuse = if active {
+                    super::w3d_overlay_mesh::do_road_dynamic_light([x, y, z], base, lights)
+                } else {
+                    base
+                };
+                span.lit |= diffuse != base;
+                if diffuse != vertex.diffuse {
+                    changed = true;
+                    vertex.diffuse = diffuse;
+                    vertex.color = super::w3d_overlay_mesh::unpack_bgra_rgb(diffuse);
+                }
             }
         }
-        self.has_pulse_colors = has_pulse_colors;
         changed
     }
 }

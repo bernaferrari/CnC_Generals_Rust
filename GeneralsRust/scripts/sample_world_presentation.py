@@ -117,16 +117,22 @@ def camera_motion(positions):
     """Measure displayed travel only between adjacent frames. A stationary
     camera should repeat, so interpret this alongside the drive and targets.
     """
-    steps = [
-        math.dist(a, b)
-        for (i, a), (j, b) in zip(positions, positions[1:])
-        if j == i + 1
-    ]
+    steps = []
+    streak = longest = 0
+    for (i, a), (j, b) in zip(positions, positions[1:]):
+        if j != i + 1:
+            streak = 0
+            continue
+        step = math.dist(a, b)
+        steps.append(step)
+        streak = streak + 1 if step == 0 else 0
+        longest = max(longest, streak)
     if len(steps) < 2:
         return None
     return {
         "adjacent_frames": len(steps),
         "repeated_positions": steps.count(0.0),
+        "longest_repeat_run": longest,
         "median_step": statistics.median(steps),
         "p95_step": statistics.quantiles(steps, n=20, method="inclusive")[-1],
         "max_step": max(steps),
@@ -139,6 +145,8 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     last = None
     elapsed = 0.
     timings = []
+    by_tick = {"advanced": [], "unchanged": []}
+    worst = {}
     stages = {key: [] for key in ("host_update_ms", "present_collect_ms",
                                   "present_terrain_ms", "present_forward_ms",
                                   "begin_frame_ms", "finish_frame_ms", "record_estimate_ms")}
@@ -170,6 +178,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 timings.append(float(status["present_ms"]))
                 if "forward_draw_calls" in status:
                     draws.append(int(status["forward_draw_calls"]))
+                counters = {}
                 if "begin_frame_ms" in status:
                     counters = dict(field.split("=", 1) for field in
                                     status.get("render_frame_stats", "").split() if "=" in field)
@@ -179,6 +188,19 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 for key, values in stages.items():
                     if key in status:
                         values.append(float(status[key]))
+                # A missed status poll can hide the actual simulation step.
+                if (last and "host_update_ms" in status and
+                        int(status["windowed_presented_frames"]) == int(last["windowed_presented_frames"]) + 1):
+                    group = "advanced" if tick > int(last["logic_frame"]) else "unchanged"
+                    by_tick[group].append(float(status["host_update_ms"]))
+                for key in ("host_update_ms", "record_estimate_ms", "begin_frame_ms", "finish_frame_ms"):
+                    if key in status and float(status[key]) > worst.get(key, {}).get(key, -1):
+                        worst[key] = {
+                            "tick": tick,
+                            "frame": int(status["windowed_presented_frames"]),
+                            **{k: float(status[k]) for k in stages if k in status},
+                            **{k: int(v) for k, v in counters.items() if k.startswith("created_")},
+                        }
                 if camera := status.get("displayed_camera_pos"):
                     positions.append((int(status["windowed_presented_frames"]),
                                       tuple(map(float, camera.split(",")))))
@@ -233,6 +255,12 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "forward_draw_calls": {
             "min": min(draws), "median": statistics.median(draws), "max": max(draws)
         } if draws else None,
+        "slowest_stage_samples": worst,
+        "host_update_by_logic_tick": {
+            key: {"count": len(values), "median_ms": statistics.median(values),
+                  "p95_ms": statistics.quantiles(values, n=20, method="inclusive")[-1]}
+            for key, values in by_tick.items() if len(values) >= 2
+        },
         "sampled_stages_p95_ms": {
             key: statistics.quantiles(values, n=20, method="inclusive")[-1]
             for key, values in stages.items() if len(values) >= 2
@@ -311,6 +339,8 @@ def main():
                     motion = report["displayed_camera_motion"]
                     if not motion or motion["max_step"] == 0:
                         raise RuntimeError("No measured pan. Check debug pointer support and camera settings.")
+                    if motion["longest_repeat_run"] >= 5:
+                        report["pan_warning"] = "Camera stopped for five or more consecutive frames. Check drag capture."
                     report["order"] = "gpui_pointer right drag"
                 report["scene"] = "Lone Eagle" if args.lone_eagle else "Menu"
                 if args.drive:

@@ -150,6 +150,9 @@ struct AudioCacheState {
     /// the Rust live host requeues failed ambient loops, so remembering misses
     /// avoids repeating path probes on every frame. clear_cache rearms them.
     negative_cache: HashSet<PathBuf>,
+    // Native lookup can probe hundreds of extracted paths before reaching
+    // the VFS. Keep search results with the session that owns those bytes.
+    playback_paths: HashMap<String, Arc<[String]>>,
 }
 
 /// Main audio file cache implementation
@@ -188,8 +191,24 @@ impl AudioFileCache {
                     PathBuf::from("./audio/"),
                 ],
                 negative_cache: HashSet::new(),
+                playback_paths: HashMap::new(),
             }),
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn playback_paths(
+        &self,
+        name: &str,
+        resolve: impl FnOnce(&str) -> Vec<String>,
+    ) -> Arc<[String]> {
+        let _lock = self.operation_lock.lock().unwrap();
+        if let Some(paths) = self.state.read().unwrap().playback_paths.get(name) {
+            return Arc::clone(paths);
+        }
+        let paths: Arc<[String]> = resolve(name).into();
+        self.state.write().unwrap().playback_paths.insert(name.to_owned(), Arc::clone(&paths));
+        paths
     }
 
     /// Add a search path for audio files
@@ -359,6 +378,7 @@ impl AudioFileCache {
         state.access_order.clear();
         // Miss tombstones are session state keyed to cache contents.
         state.negative_cache.clear();
+        state.playback_paths.clear();
         state.stats.entry_count = 0;
         state.stats.current_size = 0;
     }
@@ -801,6 +821,19 @@ mod tests {
 
         assert!(!open_file.release_ref()); // No more references
         assert_eq!(open_file.open_count, 0);
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn playback_search_is_local_and_rearmed_on_clear() {
+        let cache = AudioFileCache::new(1024);
+        let peer = AudioFileCache::new(1024);
+        let first = cache.playback_paths("shot", |_| vec!["a.wav".into(), "b.wav".into()]);
+        assert!(Arc::ptr_eq(&first, &cache.playback_paths("shot", |_| panic!())));
+        assert!(peer.playback_paths("shot", |_| vec![]).is_empty());
+        cache.clear_cache();
+        assert_eq!(cache.playback_paths("shot", |_| vec!["c.wav".into()])[0], "c.wav");
+        assert_eq!(first[0], "a.wav");
     }
 
     #[test]

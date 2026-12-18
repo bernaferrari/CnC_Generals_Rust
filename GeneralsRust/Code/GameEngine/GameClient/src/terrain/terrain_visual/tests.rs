@@ -136,6 +136,10 @@ mod tests {
         assert!(cached.relight(&lights));
         compare(&cached, &lights);
         assert!(!cached.relight(&lights));
+        // Move the pulse across several CPU spans of the same GPU batch.
+        lights[0].pos[0] = 145.0;
+        assert!(cached.relight(&lights));
+        compare(&cached, &lights);
         lights[0].pos[0] = 10_000.0;
         assert!(cached.relight(&lights));
         compare(&cached, &lights);
