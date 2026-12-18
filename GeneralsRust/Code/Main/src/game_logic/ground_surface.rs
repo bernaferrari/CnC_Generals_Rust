@@ -177,7 +177,93 @@ pub(super) fn braking_bite(grip: f32, tracked: bool) -> f32 {
     if !(grip < 1.) || tracked { grip } else { grip * grip }
 }
 
+/// Heading bias (radians) a full split between the two sides of the hull
+/// (perfect grip against none) pulls toward the weaker side at full speed.
+const SIDE_PULL: f32 = 0.6;
+
+/// Hard limit on that bias, well inside any path follower's correction, so
+/// the hull crabs and drifts but the pursuit still converges on its goal.
+const MAX_SIDE_PULL: f32 = 0.3;
+
+/// Enhanced grip under the left and right running gear. Mud, sand or snow
+/// under one side drags it, yawing the hull toward that side; the stronger
+/// side cannot put all its drive down either. Even ground (and Classic)
+/// returns [`SideGrip::EVEN`], which changes nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct SideGrip {
+    pub(super) left: f32,
+    pub(super) right: f32,
+}
+
+impl SideGrip {
+    pub(super) const EVEN: Self = Self { left: 1., right: 1. };
+
+    /// Signed heading bias at full forward speed. Positive raises the
+    /// orientation angle, which turns toward the left contact.
+    pub(super) fn pull(self) -> f32 {
+        let split = self.right - self.left;
+        if !split.is_finite() {
+            return 0.;
+        }
+        (SIDE_PULL * split).clamp(-MAX_SIDE_PULL, MAX_SIDE_PULL)
+    }
+
+    /// Straight-line drive lost to the split: the gripping side fights the
+    /// dragging one instead of pushing the hull forward.
+    pub(super) fn traction(self) -> f32 {
+        let split = (self.right - self.left).abs();
+        if split.is_finite() { 1. - 0.5 * split.min(1.) } else { 1. }
+    }
+}
+
 impl super::Object {
+    /// The admitted map under a supported wheel or track contact.
+    fn drive_contact<'a>(
+        &self,
+        rules: generals_sim::world_rules::MotionRules,
+        surface: Option<&'a GroundSurface>,
+        ground_y: f32,
+    ) -> Option<&'a GroundSurface> {
+        use super::LocomotorAppearance::{Motorcycle, Treads, WheelsFour};
+        use generals_sim::pathfinding::PathfindLayerEnum;
+        let map = surface.filter(|_| rules.enhanced())?;
+        (self.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && matches!(self.loco_appearance, Motorcycle | WheelsFour | Treads)
+            && (self.get_position().y - ground_y).abs() < 0.05)
+            .then_some(map)
+    }
+
+    /// Grip under each side of the running gear, from the saved surface
+    /// only. A motorcycle has a single track and never splits.
+    pub(super) fn side_grip(
+        &self,
+        rules: generals_sim::world_rules::MotionRules,
+        surface: Option<&GroundSurface>,
+        ground_y: f32,
+    ) -> SideGrip {
+        let Some(map) = self.drive_contact(rules, surface, ground_y) else {
+            return SideGrip::EVEN;
+        };
+        if self.loco_appearance == super::LocomotorAppearance::Motorcycle {
+            return SideGrip::EVEN;
+        }
+        let geometry = self.geometry_info();
+        let half_width =
+            if geometry.authored { geometry.minor_radius } else { self.selection_radius };
+        if !(half_width > 0.) {
+            return SideGrip::EVEN;
+        }
+        let p = self.get_position();
+        let angle = self.get_orientation();
+        // Heading is (cos, -sin) in host XZ; left is a quarter turn up.
+        let left = Vec2::new(-angle.sin(), -angle.cos()) * (half_width * 0.75);
+        let patch = half_width * 0.5;
+        SideGrip {
+            left: map.contact_grip(p.x + left.x, p.z + left.y, patch),
+            right: map.contact_grip(p.x - left.x, p.z - left.y, patch),
+        }
+    }
+
     /// Sample at the supported pose for this phase. Keep authored rates
     /// on decks, in the air, and when no map materials were admitted.
     pub(super) fn ground_grip(
@@ -186,19 +272,10 @@ impl super::Object {
         surface: Option<&GroundSurface>,
         ground_y: f32,
     ) -> f32 {
-        use super::LocomotorAppearance::{Motorcycle, Treads, WheelsFour};
-        use generals_sim::pathfinding::PathfindLayerEnum;
-        if rules.enhanced()
-            && let Some(map) = surface
-            && self.pathfind_layer == PathfindLayerEnum::Ground as u8
-            && matches!(self.loco_appearance, Motorcycle | WheelsFour | Treads)
-        {
+        self.drive_contact(rules, surface, ground_y).map_or(1., |map| {
             let p = self.get_position();
-            if (p.y - ground_y).abs() < 0.05 {
-                return map.contact_grip(p.x, p.z, self.geometry_info().bounding_circle_radius());
-            }
-        }
-        1.
+            map.contact_grip(p.x, p.z, self.geometry_info().bounding_circle_radius())
+        })
     }
 
     /// Enhanced thrown chunks slide by the ground they land on and their

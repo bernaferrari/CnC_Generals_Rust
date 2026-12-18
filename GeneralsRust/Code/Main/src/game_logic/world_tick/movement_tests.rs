@@ -25,3 +25,6 @@ mod tree_owner;
 
 #[path = "movement_tests/angle_position_owner.rs"]
 mod angle_position_owner;
+
+#[path = "movement_tests/side_grip.rs"]
+mod side_grip;

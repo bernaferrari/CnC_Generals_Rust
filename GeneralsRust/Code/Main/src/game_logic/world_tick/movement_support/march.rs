@@ -27,6 +27,10 @@ use super::arrival::Arrival;
 struct DriveRates {
     grip: f32,
     braking: f32,
+    /// Enhanced split grip: heading bias toward the weak side at full speed.
+    pull: f32,
+    /// Enhanced split grip: share of the drive the hull still puts down.
+    traction: f32,
 }
 
 struct Approach {
@@ -529,7 +533,12 @@ impl GameLogic {
             return Ok(Step::Interrupted);
         };
 
-        let DriveRates { grip, braking } = approach.rates;
+        let DriveRates {
+            grip,
+            braking,
+            pull,
+            traction,
+        } = approach.rates;
         let Steering::Drive {
             speed,
             desired_angle,
@@ -617,6 +626,7 @@ impl GameLogic {
                         current_pos.z + (-desired_angle.sin()) * 1000.0,
                     )
                 };
+                let rotate_goal = side_drag_aim(obj, rotate_goal, current_pos, pull, move_backwards);
                 // A small lead inside the hull can change bearing sharply,
                 // especially as neighbours separate. Carry the same angular
                 // limit through the last node, but honor explicit facing.
@@ -663,7 +673,7 @@ impl GameLogic {
             // the hull and its turret frame facing forwards.
             let heading = if back_into_post { -heading } else { heading };
             let force_direction = other_force_direction.unwrap_or(heading);
-            let accel = obj.effective_acceleration() * grip;
+            let accel = obj.effective_acceleration() * grip * traction;
             // Host speed is dist/sec. C++ speedDelta is dist/frame
             // and m_vel += m_accel has no extra dt, so one host
             // frame adds min(A*dt, gap) along the force direction.
@@ -985,6 +995,30 @@ impl MarchAim {
     }
 }
 
+/// Enhanced split grip: the dragging side yaws the hull toward it. Bias the
+/// steering point by the side pull, faded with forward speed so a hull
+/// creeping onto its goal steers true and still arrives. Even ground
+/// (`pull == 0`, always in Classic) returns the point unchanged.
+fn side_drag_aim(obj: &Object, aim: Vec3, from: Vec3, pull: f32, reverse: bool) -> Vec3 {
+    if pull == 0. || reverse {
+        return aim;
+    }
+    let max_speed = obj.effective_max_speed();
+    if !(max_speed > 0.) {
+        return aim;
+    }
+    let heading = obj.unit_direction_vector_2d();
+    let forward = obj.movement.velocity.x * heading.x + obj.movement.velocity.z * heading.y;
+    let bias = pull * (forward / max_speed).clamp(0., 1.);
+    if bias == 0. {
+        return aim;
+    }
+    // Orientation angle a faces (cos a, -sin a); raise it by `bias`.
+    let (sin, cos) = bias.sin_cos();
+    let (x, z) = (aim.x - from.x, aim.z - from.z);
+    Vec3::new(from.x + x * cos + z * sin, aim.y, from.z - x * sin + z * cos)
+}
+
 struct MarchAim {
     current_pos: Vec3,
     flat_target: Vec3,
@@ -1045,7 +1079,13 @@ impl GameLogic {
         let grip = obj.ground_grip(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
         let tracked = obj.loco_appearance == LocomotorAppearance::Treads;
         let braking = obj.braking * crate::game_logic::ground_surface::braking_bite(grip, tracked);
-        let rates = DriveRates { grip, braking };
+        let sides = obj.side_grip(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
+        let rates = DriveRates {
+            grip,
+            braking,
+            pull: sides.pull(),
+            traction: sides.traction(),
+        };
         let footing =
             obj.ground_footing(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
         let traffic = if angle_position_goal.is_none() {
