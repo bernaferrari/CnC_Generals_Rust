@@ -2842,11 +2842,14 @@ impl CnCGameEngine {
                         });
                         if self.game_logic.motion_rules.enhanced() {
                             let ground = self.world_environment.ground();
+                            let sample = |p: glam::Vec3| ground.sample_on(contact(p).receiver(), p.truncate());
                             frame.apply_ground_memory(
-                                |p| ground.sample_on(contact(p).receiver(), p.truncate()),
+                                &sample,
                                 self.game_logic.weather_state().rain_intensity(),
                                 &self.collapse_dust.sources(scene.frame.0),
                             );
+                            let lag = interpolation_alpha.map_or(0., |a| 1. - a);
+                            frame.add_crash_breakup(&self.crash_breakup.sources(scene.frame.0, lag), &sample);
                         }
                     }
                 }

@@ -76,6 +76,19 @@ impl NativeParticleFrame {
         self.scene.add_collapse_dust(self.mirror.as_mut(), collapses, &sample, rain);
     }
 
+    /// Enhanced only: sparks, flakes and clods a wreck throws as it strikes
+    /// the ground. Original and gentle presentation show none.
+    pub(crate) fn add_crash_breakup(
+        &mut self,
+        sources: &[game_client::effects::particle_renderer::CrashBreakup],
+        sample: impl Fn(glam::Vec3) -> generals_sim::environment::EnvSample,
+    ) {
+        if !self.enhance_scene {
+            return;
+        }
+        self.scene.add_crash_breakup(self.mirror.as_mut(), sources, sample);
+    }
+
     pub(crate) fn apply_sprite_preferences(&mut self, original: bool, gentle: bool) {
         self.enhance_scene = !original && !gentle;
         self.scene.apply_sprite_preferences(original, gentle);

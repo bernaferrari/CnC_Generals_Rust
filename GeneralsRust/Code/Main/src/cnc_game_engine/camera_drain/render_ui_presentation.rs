@@ -182,6 +182,7 @@ impl CnCGameEngine {
                 });
                 self.world_environment.observe_scorches(map.scorch_marks(), &self.game_logic);
                 self.collapse_dust.observe(&frame, &self.game_logic);
+                self.crash_breakup.observe(&frame, &self.game_logic);
             }
         }
         #[cfg(feature = "game_client")]

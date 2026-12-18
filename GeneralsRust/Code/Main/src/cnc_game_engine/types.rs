@@ -1016,6 +1016,8 @@ pub struct CnCGameEngine {
     pub(crate) world_environment: crate::presentation_frame::WorldEnvironment,
     #[cfg(feature = "game_client")]
     pub(crate) collapse_dust: super::collapse_dust::CollapseDustTracker,
+    #[cfg(feature = "game_client")]
+    pub(crate) crash_breakup: super::crash_breakup::CrashBreakupTracker,
     /// Headless multi-instance runner only: skip the post-logic presentation
     /// build for frames that will not be rendered (see [`PresentationDefer`]).
     pub(crate) presentation_defer: PresentationDefer,

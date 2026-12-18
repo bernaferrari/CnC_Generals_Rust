@@ -1455,6 +1455,8 @@ impl CnCGameEngine {
             world_environment: Default::default(),
             #[cfg(feature = "game_client")]
             collapse_dust: Default::default(),
+            #[cfg(feature = "game_client")]
+            crash_breakup: Default::default(),
             presentation_defer: PresentationDefer::default(),
             host_direct_visual_world_epoch: 1,
             #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]

@@ -10,6 +10,9 @@ mod impact;
 #[path = "particle_ground_memory.rs"]
 mod ground_memory;
 pub use ground_memory::{CollapseDust, COLLAPSE_DUST_SECONDS, collapse_jets};
+#[path = "particle_crash_breakup.rs"]
+mod crash_breakup;
+pub use crash_breakup::{CrashBreakup, CRASH_BREAKUP_SECONDS};
 use impact::Impact;
 
 fn sprite_shader(system: &ParticleSystem) -> FieldShader {

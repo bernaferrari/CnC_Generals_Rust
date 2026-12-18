@@ -109,6 +109,7 @@ mod hotkeys;
 pub(crate) mod ini_crc_boot;
 mod input;
 pub(crate) mod collapse_dust;
+pub(crate) mod crash_breakup;
 mod receiving_menu_bridge;
 #[cfg(feature = "game_client")]
 mod map_cache_io;
