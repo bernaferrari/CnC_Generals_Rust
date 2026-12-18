@@ -1012,7 +1012,7 @@ mod pipeline_minimap;
 mod pipeline_prewarm;
 mod render_interpolation;
 mod wheel_motion;
-mod wheel_mesh;
+pub(super) mod wheel_mesh;
 
 #[cfg(feature = "game_client")]
 mod specialized_draw_inputs;

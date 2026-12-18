@@ -964,6 +964,7 @@ impl RenderPipeline {
                             let mesh_pose =
                                 admitted_mesh_pose.as_ref().unwrap_or(&pre_cull_mesh_pose);
 
+                            let first_part = self.render_items.len();
                             let mut chassis = None;
                             for (mesh_idx, mesh) in w3d_model.meshes.iter().enumerate() {
                                 // Run all cheap visibility, LOD, headlight, and transform
@@ -1098,7 +1099,7 @@ impl RenderPipeline {
                                 if wheel_motion::tire(&mesh.name)
                                     && !crate::assets::W3DModel::mesh_declares_skin(mesh)
                                     && let Some(bounds) = &mesh.source_object_bounds
-                                    && let Some((fitted, radius)) = wheel_motion::fit(local, bounds.min, bounds.max)
+                                    && let Some((fitted, radius, half_width)) = wheel_motion::fit(local, bounds.min, bounds.max)
                                 {
                                     let rig = chassis.get_or_insert_with(|| {
                                         let mut rear = local.w_axis.x;
@@ -1119,7 +1120,19 @@ impl RenderPipeline {
                                     });
                                     local = self.wheels.articulate(
                                         (object_id, draw_module_index, mesh_idx), rig, fitted,
-                                        radius, presentation.as_deref(),
+                                        radius, presentation.as_deref().map(|frame| wheel_motion::Contact {
+                                            frame, half_width, item: self.render_items.len(),
+                                            #[cfg(feature = "game_client")]
+                                            terrain: self.native_terrain.as_ref(),
+                                            grounded: u.rests_on_ground,
+                                            #[cfg(feature = "game_client")]
+                                            relief: crate::presentation_frame::relief_grounding::drawn_relief(
+                                                self.native_terrain.as_ref().is_some_and(|t| t.surface_detail_enabled()),
+                                                native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
+                                            ),
+                                            #[cfg(not(feature = "game_client"))]
+                                            relief: None,
+                                        }),
                                     );
                                 }
                                 render_item.set_mesh_local_transform(local);
@@ -1155,6 +1168,10 @@ impl RenderPipeline {
                                 self.render_items.push(render_item);
                             }
 
+                            let mut world_matrix = world_matrix;
+                            if chassis.is_some() {
+                                world_matrix.w_axis.y += self.wheels.settle(&mut self.render_items, first_part);
+                            }
                             // `HLodClass` renders each AdditionalModel after
                             // its selected parent LOD. The independently
                             // created child keeps the parent Drawable's world

@@ -69,7 +69,7 @@ fn frozen_test_frame(
         objects: HashMap::from([(
             id,
             FrozenHostPhysicsObject {
-                layer: 0,
+                layer: generals_sim::pathfinding::PathfindLayerEnum::Ground,
                 generation: 1,
                 facts,
             },
@@ -936,7 +936,7 @@ fn completion_order_repeat_freeze_and_generation_prune_preserve_rng() {
     frame.objects.insert(
         ObjectId(2),
         FrozenHostPhysicsObject {
-            layer: 0,
+            layer: generals_sim::pathfinding::PathfindLayerEnum::Ground,
             generation: 1,
             facts,
         },
@@ -1106,7 +1106,7 @@ fn suspension_recovers_consumed_acceleration_only_across_contiguous_draws() {
         let mut facts = hover_facts(accel, false);
         facts.appearance = PhysicsVisualAppearance::WheelsFour;
         facts.body.vel_x = speed;
-        let mut object = FrozenHostPhysicsObject { layer: 0, generation, facts };
+        let mut object = FrozenHostPhysicsObject { layer: generals_sim::pathfinding::PathfindLayerEnum::Ground, generation, facts };
         state.sample_motion(id, 1, tick, &mut object);
         object.facts.body.accel_x
     };
@@ -1128,7 +1128,7 @@ fn coordinated_turns_bank_symmetrically_only_in_flight() {
         facts.body.significantly_above_terrain = airborne;
         facts.body.vel_x = 3.0;
         facts.body.vel_y = side;
-        let mut object = FrozenHostPhysicsObject { layer: 0, generation: 1, facts };
+        let mut object = FrozenHostPhysicsObject { layer: generals_sim::pathfinding::PathfindLayerEnum::Ground, generation: 1, facts };
         state.sample_motion(ObjectId(1), 1, 1, &mut object);
         object.facts.body.vel_y = 0.0;
         state.sample_motion(ObjectId(1), epoch, 2, &mut object);
@@ -1281,4 +1281,23 @@ fn both_modes_share_the_contact_plane_and_only_enhanced_adds_load_sway() {
     assert!(enhanced.enhanced.is_some_and(|c| c.compliance > 0.0));
     assert_eq!(classic.body, enhanced.body);
     assert_eq!(classic.support_lift, enhanced.support_lift);
+}
+
+#[test]
+fn ground_vehicle_uses_axle_support_but_a_deck_ignores_the_terrain_below() {
+    use generals_sim::pathfinding::PathfindLayerEnum;
+    let mut truck = test_object(1, "RoughTruck");
+    truck.loco_appearance = crate::game_logic::LocomotorAppearance::WheelsFour;
+    truck.selection_radius = 8.;
+    assert_eq!(truck.pathfind_layer, PathfindLayerEnum::Ground as u8);
+    let objects = registered_physics_objects([(truck.id, truck.clone())]);
+    let lift = |vehicle: &Object| {
+        super::physics_visual_host::collect_facts_with_rules(
+            vehicle, objects.read(), true,
+            |p| Some(if p.x.abs() > 1. { 0.5 } else { 0. }),
+        ).unwrap().support_lift
+    };
+    assert_eq!(lift(&truck), 0.5);
+    truck.pathfind_layer = PathfindLayerEnum::Top as u8;
+    assert_eq!(lift(&truck), 0.);
 }

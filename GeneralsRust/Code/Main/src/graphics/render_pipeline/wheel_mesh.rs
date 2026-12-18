@@ -3,7 +3,10 @@
 use crate::assets::models::W3DMesh;
 use glam::{Vec2, Vec3};
 
-pub(super) fn rounded(source: &W3DMesh) -> Option<W3DMesh> {
+pub(in crate::graphics) fn rounded(source: &W3DMesh) -> Option<W3DMesh> {
+    if !super::wheel_motion::tire(&source.name) {
+        return None;
+    }
     let n = source.vertices.len();
     if source.vertex_influences.is_some()
         || !(10..=128).contains(&n)

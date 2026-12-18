@@ -176,7 +176,10 @@ impl SpriteStackRenderer {
         if item.presentation_opacity <= 0.01 {
             return true;
         }
-        let key = sanitize_cache_key(&item.model_name, item.mesh_index);
+        let mut key = sanitize_cache_key(&item.model_name, item.mesh_index);
+        if item.field_skin {
+            key.push_str("_enhanced_v1");
+        }
         if self.failed_keys.contains(&key) {
             self.stats.skipped_empty += 1;
             return false;
@@ -231,6 +234,8 @@ impl SpriteStackRenderer {
                         .and_then(|opt| opt.as_ref())
                 };
 
+                let rounded = item.field_skin.then(|| super::render_pipeline::wheel_mesh::rounded(mesh)).flatten();
+                let mesh = rounded.as_ref().unwrap_or(mesh);
                 let sliced = slice_w3d_mesh_with_textures(
                     &item.model_name,
                     item.mesh_index,

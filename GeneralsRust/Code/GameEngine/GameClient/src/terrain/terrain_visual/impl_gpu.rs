@@ -4114,3 +4114,38 @@ fn meadow_buffer(
     });
     Some((buffer, patches.len() as u32))
 }
+
+impl TerrainVisualImpl {
+    /// Contact on the actual triangle submitted to GPU, including authored
+    /// diagonal flips and the vertex displacement used for ruts and craters.
+    pub fn rendered_ground_height(
+        &self, x: f32, z: f32,
+        relief: Option<&generals_sim::environment::relief::GroundRelief>,
+    ) -> Option<f32> {
+        let map = self.height_map.as_ref()?;
+        if map.scale <= 0. || !x.is_finite() || !z.is_finite() { return None; }
+        let (i, j) = height_map_cell_at_world(map, x, z);
+        let ground = TerrainReceiverHeight {
+            map, classes: &self.source_tile_classes, surfaces: &self.source_surfaces,
+        };
+        let corner = |a: i32, b: i32| {
+            let p = glam::Vec2::new((a-map.border_size) as f32, (b-map.border_size) as f32) * map.scale;
+            ground.clip_height_world(a,b) + relief.map_or(0., |r| r.sink_at(p))
+        };
+        let a = corner(i,j);
+        let b = corner(i+1,j);
+        let c = corner(i,j+1);
+        let d = corner(i+1,j+1);
+        if a == b && b == c && c == d { return Some(a); }
+        let u = (x / map.scale - (i-map.border_size) as f32).clamp(0.,1.);
+        let v = (z / map.scale - (j-map.border_size) as f32).clamp(0.,1.);
+        Some(if ground.flip_state(i,j) {
+            if u+v <= 1. { a + u*(b-a) + v*(c-a) }
+            else { d + (1.-u)*(c-d) + (1.-v)*(b-d) }
+        } else if v > u {
+            a + v*(c-a) + u*(d-c)
+        } else {
+            a + u*(b-a) + v*(d-b)
+        })
+    }
+}

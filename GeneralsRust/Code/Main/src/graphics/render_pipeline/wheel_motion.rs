@@ -6,6 +6,7 @@ use game_engine::common::fast_hash::FxHashMap;
 
 #[derive(Default)]
 pub(super) struct Wheels {
+    contacts: Vec<(usize, f32, f32, f32)>,
     hubs: FxHashMap<(ObjectID, u32, usize), Hub>,
 }
 
@@ -27,7 +28,63 @@ pub(super) struct Chassis {
     pub dt: f32,
 }
 
+pub(super) struct Contact<'a> {
+    pub frame: &'a PresentationFrame,
+    pub grounded: bool,
+    #[cfg(feature = "game_client")]
+    pub terrain: Option<&'a game_client::terrain::terrain_visual::TerrainVisualImpl>,
+    pub item: usize,
+    pub half_width: f32,
+    pub relief: Option<&'a generals_sim::environment::relief::GroundRelief>,
+}
+
+// Trace the bottom arc at both shoulders and the middle. The tire can
+// contact a bank before the terrain directly beneath its hub rises.
+fn tread_support(
+    hub: Vec3,
+    radius: f32,
+    shoulder: Vec3,
+    forward: Vec3,
+    up: Vec3,
+    sample: impl Fn(Vec3) -> Option<f32>,
+) -> Option<f32> {
+    let mut lift = None;
+    for lateral in [-1., 0., 1.] {
+        let center = hub + shoulder * lateral;
+        for (x, y) in [(0., 1.), (-0.3846154, 0.9230769), (0.3846154, 0.9230769)] {
+            let p = center + (forward * x - up * y) * radius;
+            if let Some(h) = sample(p).filter(|v| v.is_finite()) {
+                let gap = h - p.y;
+                lift = Some(lift.map_or(gap, |v: f32| v.max(gap)));
+            }
+        }
+    }
+    lift
+}
+
 impl Wheels {
+    // At full compression move the chassis, allowing other wheels to extend
+    // by the same amount until they reach their own droop limit.
+    pub(super) fn settle(&mut self, items: &mut [super::RenderItem], first: usize) -> f32 {
+        let rise = self
+            .contacts
+            .iter()
+            .map(|&(_, lift, stroke, _)| lift - stroke)
+            .fold(0., f32::max);
+        if rise > 0. {
+            for item in &mut items[first..] {
+                item.world_matrix.w_axis.y += rise;
+                item.world_position.y += rise;
+            }
+            for &(i, lift, stroke, scale) in &self.contacts {
+                let offset = (lift - rise).clamp(-stroke, stroke) - lift.min(stroke);
+                items[i].mesh_local_transform.w_axis.y += offset / scale;
+            }
+        }
+        self.contacts.clear();
+        rise
+    }
+
     pub(super) fn begin_draw(&mut self) {
         self.hubs.retain(|_, hub| std::mem::take(&mut hub.seen));
     }
@@ -38,7 +95,7 @@ impl Wheels {
         chassis: &Chassis,
         local: Mat4,
         radius: f32,
-        frame: Option<&PresentationFrame>,
+        contact: Option<Contact<'_>>,
     ) -> Mat4 {
         let pose = chassis.root * local;
         let position = pose.w_axis.truncate();
@@ -52,35 +109,64 @@ impl Wheels {
         let mut stroke = radius * 0.33;
         let mut ground: Option<f32> = None;
         #[cfg(feature = "game_client")]
-        if let Some(frame) = frame
-            && let Some(object) = frame.host_physics_visuals.objects.get(&key.0)
-            && object.generation == chassis.generation
-        {
+        if let Some(contact) = contact.as_ref() {
             use game_client::physics_visual::PhysicsVisualAppearance::*;
-            let facts = &object.facts;
-            let params = facts.params;
-            if !matches!(facts.appearance, WheelsFour | Motorcycle | Treads) {
-                return local;
+            let object = contact
+                .frame
+                .host_physics_visuals
+                .objects
+                .get(&key.0)
+                .filter(|o| o.generation == chassis.generation);
+            let mut grounded = contact.grounded;
+            if let Some(object) = object {
+                let facts = &object.facts;
+                let params = facts.params;
+                if !matches!(facts.appearance, WheelsFour | Motorcycle | Treads) {
+                    return local;
+                }
+                if facts.appearance == Treads {
+                    steer_limit = 0.;
+                } else if params.wheel_turn_angle.abs() > 0.01 {
+                    steer_limit = params.wheel_turn_angle.abs().min(0.75);
+                }
+                if params.max_wheel_extension.abs() > 0.01 {
+                    stroke = stroke.min(params.max_wheel_extension.abs());
+                }
+                grounded = object.layer == generals_sim::pathfinding::PathfindLayerEnum::Ground
+                    && !facts.object_disabled_held;
+                if facts.body.significantly_above_terrain && !contact.grounded {
+                    ground = Some(position.y - radius - stroke);
+                    grounded = false;
+                }
             }
-            if facts.appearance == Treads {
-                steer_limit = 0.;
-            } else if params.wheel_turn_angle.abs() > 0.01 {
-                steer_limit = params.wheel_turn_angle.abs().min(0.75);
+            if grounded {
+                let steer = self.hubs.get(&key).map_or(0., |hub| hub.steer);
+                let axes = chassis.root * Mat4::from_rotation_y(steer);
+                let shoulder = axes.z_axis.truncate() * contact.half_width;
+                let up = axes.y_axis.truncate() / scale;
+                let heading = axes.x_axis.truncate().normalize_or_zero();
+                let lift = tread_support(position, radius, shoulder, heading, up, |p| {
+                    contact
+                        .terrain
+                        .and_then(|t| t.rendered_ground_height(p.x, p.z, contact.relief))
+                        .or_else(|| {
+                            contact
+                                .frame
+                                .world_env
+                                .sample_gameplay_terrain_height(p.x, p.z)
+                        })
+                });
+                ground = lift.map(|d| position.y - radius + d);
             }
-            if params.max_wheel_extension.abs() > 0.01 {
-                stroke = stroke.min(params.max_wheel_extension.abs());
-            }
-            // A deck is its own floor. Never pull a wheel down to terrain
-            // beneath a bridge, or push a jumping vehicle up a cliff.
-            if facts.body.significantly_above_terrain {
-                ground = Some(position.y - radius - stroke);
-            } else if object.layer == 0 && !facts.object_disabled_held {
-                ground = frame
-                    .world_env
-                    .sample_gameplay_terrain_height(position.x, position.z);
-            }
+            log::trace!(target: "wheel_contact", "key={key:?} hub={position:?} r={radius} grounded={grounded} layer={:?} support={ground:?} sample={:?} visual={:?}", object.map(|o|o.layer),contact.frame.world_env.sample_gameplay_terrain_height(position.x,position.z),contact.terrain.and_then(|t|t.rendered_ground_height(position.x,position.z,contact.relief)));
         }
+        let vertical = chassis.root.y_axis.y.max(scale * 0.5);
         let target = contact_lift(position.y, radius, stroke, ground);
+        if let (Some(contact), Some(height)) = (contact, ground) {
+            // A vertical cliff is an obstacle, never a new support plane.
+            let lift = (height + radius - position.y).clamp(-stroke, radius.max(stroke));
+            self.contacts.push((contact.item, lift, stroke, vertical));
+        }
         let start = || Hub {
             position,
             forward,
@@ -129,14 +215,14 @@ impl Wheels {
         basis.w_axis = glam::Vec4::W;
         let mut result = Mat4::from_rotation_y(hub.steer) * Mat4::from_rotation_z(hub.roll) * basis;
         result.w_axis = local.w_axis;
-        result.w_axis.y += hub.lift / scale;
+        result.w_axis.y += hub.lift / vertical;
         result
     }
 }
 
 // Source bounds are Z-up. Use the hub as the pivot, including dual tires
 // whose geometry extends farther inward on one side of that pivot.
-pub(super) fn fit(mut local: Mat4, min: Vec3, max: Vec3) -> Option<(Mat4, f32)> {
+pub(super) fn fit(mut local: Mat4, min: Vec3, max: Vec3) -> Option<(Mat4, f32, f32)> {
     let center = (min + max) * 0.5;
     let offset = local.transform_vector3(Vec3::new(center.x, center.z, center.y));
     let half = (max - min) * 0.5;
@@ -156,7 +242,7 @@ pub(super) fn fit(mut local: Mat4, min: Vec3, max: Vec3) -> Option<(Mat4, f32)> 
     // Wide, single tires authored almost flush with the body need clearance
     // for their inside shoulder to sweep past the fender. Keep the outside
     // track fixed and fit once in bind space, never resize while turning.
-    let half_width = extent(2);
+    let mut half_width = extent(2);
     let side = local.w_axis.z;
     if half_width > 0.68 * r && side.abs() > r && offset.z.abs() < 0.1 * r {
         let width = (0.68 * r).max(half_width * 0.8);
@@ -165,8 +251,9 @@ pub(super) fn fit(mut local: Mat4, min: Vec3, max: Vec3) -> Option<(Mat4, f32)> 
         local.y_axis.z *= ratio;
         local.z_axis.z *= ratio;
         local.w_axis.z += side.signum() * (half_width - width) + offset.z * (1. - ratio);
+        half_width = width;
     }
-    Some((local, r))
+    Some((local, r, half_width))
 }
 
 pub(super) fn tire(name: &str) -> bool {
@@ -257,7 +344,9 @@ mod tests {
         let basis = Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
         let min = Vec3::new(-3., -3., -1.);
         let max = Vec3::new(3., 3., 3.);
-        assert_eq!(fit(basis, min, max), Some((basis, 3.)));
+        let (fitted, radius, half_width) = fit(basis, min, max).unwrap();
+        assert_eq!((fitted, radius), (basis, 3.));
+        assert!((half_width - 2.).abs() < 1e-5);
         assert_eq!(fit(Mat4::IDENTITY, min, max), None);
         let mut wheels = Wheels::default();
         let mut car = rig();
@@ -273,13 +362,56 @@ mod tests {
         let half = Vec3::new(3.32, 2.86, 3.32);
         for side in [-1., 1.] {
             let local = Mat4::from_translation(Vec3::Z * (side * 7.1));
-            let (fit, radius) = fit(local, -half, half).unwrap();
+            let (fit, radius, _) = fit(local, -half, half).unwrap();
             let width = half.y * fit.z_axis.z;
             assert!((fit.w_axis.z.abs() + width - (7.1 + half.y)).abs() < 1e-5);
             let lock = 30_f32.to_radians();
             let inner = fit.w_axis.z.abs() - radius * lock.sin() - width * lock.cos();
             assert!(inner > 3.7);
         }
+    }
+
+    #[test]
+    fn compression_overflow_lifts_only_this_chassis_and_extends_the_other_wheel() {
+        use super::super::{RenderItem, RenderPass, W3DMaterial};
+        let mut items: Vec<_> = (0..4)
+            .map(|i| {
+                RenderItem::new(
+                    ObjectID(1),
+                    "truck".into(),
+                    i,
+                    Vec3::ZERO,
+                    Mat4::IDENTITY,
+                    &W3DMaterial::default(),
+                    RenderPass::ForwardOpaque,
+                )
+            })
+            .collect();
+        let mut wheels = Wheels::default();
+        items[2].mesh_local_transform.w_axis.y = 1.;
+        wheels.contacts.extend([(2, 1.75, 1., 1.), (3, 0., 1., 1.)]);
+        assert_eq!(wheels.settle(&mut items, 1), 0.75);
+        assert_eq!(items[0].world_matrix.w_axis.y, 0.);
+        assert_eq!(items[1].world_matrix.w_axis.y, 0.75);
+        for (idx, height) in [(2, 1.75), (3, 0.)] {
+            let pose = items[idx].world_matrix * items[idx].mesh_local_transform;
+            assert_eq!(pose.w_axis.y, height);
+        }
+        assert_eq!(wheels.settle(&mut items, 1), 0.);
+    }
+
+    #[test]
+    fn uphill_shoulder_and_leading_arc_support_the_tire() {
+        let support = |slope: Vec3| {
+            tread_support(Vec3::Y * 3., 3., Vec3::Z * 2., Vec3::X, Vec3::Y, |p| {
+                Some(p.dot(slope))
+            })
+            .unwrap()
+        };
+        assert_eq!(support(Vec3::ZERO), 0.);
+        assert_eq!(support(Vec3::Z * 0.4), 0.8);
+        assert_eq!(support(-Vec3::Z * 0.4), 0.8);
+        assert!(support(Vec3::X * 0.45) > 0.28);
     }
 
     #[test]

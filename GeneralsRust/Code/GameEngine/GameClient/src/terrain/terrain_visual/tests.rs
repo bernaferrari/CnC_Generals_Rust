@@ -5,6 +5,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wheel_support_uses_the_same_diagonal_as_the_drawn_ridge() {
+        use crate::terrain::textures::BlendTileInfo;
+        let mut visual = TerrainVisualImpl::new();
+        let mut map = HeightMap::new(3, 3, 20., 10.);
+        map.set_raw_height(1, 0, 255);
+        let peak = map.world_height_at_index(1, 0);
+        assert!(peak > 0.);
+        visual.height_map = Some(map);
+        assert_eq!(visual.rendered_ground_height(5., 5., None), Some(0.));
+        let map = visual.height_map.as_mut().unwrap();
+        map.blended_tiles = vec![BlendTileInfo::default(),
+            BlendTileInfo { right_diagonal: 1, ..Default::default() }];
+        map.blend_tile_ndxes[0] = 1;
+        for (x,z,fraction) in [(5.,5.,0.5), (2.5,2.5,0.25), (7.5,7.5,0.25)] {
+            assert_eq!(visual.rendered_ground_height(x,z,None), Some(peak*fraction));
+        }
+    }
+
+    #[test]
     fn surface_response_refreshes_with_the_map_and_visible_sources() {
         use crate::terrain::scorch_mesh::ImpactSurface;
         let mut visual = TerrainVisualImpl::new();

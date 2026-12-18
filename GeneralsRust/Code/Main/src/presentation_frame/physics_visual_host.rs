@@ -3,6 +3,7 @@
 //! Facts are collected at the presentation-frame boundary (previous logic
 //! frame) and each admitted CPU view Draw advances the owner’s loco state.
 
+use generals_sim::pathfinding::PathfindLayerEnum;
 use super::physics_visual_host_inputs::{
     ObjectVisualIni, host_geometry_radii, host_kindof_token, object_visual_ini,
     terrain_normal_zup_from_height_samples,
@@ -71,7 +72,7 @@ impl PartialEq for FrozenHostPhysicsVisuals {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct FrozenHostPhysicsObject {
-    pub layer: u8,
+    pub layer: PathfindLayerEnum,
     pub generation: u64,
     pub facts: HostPhysicsVisualFacts,
 }
@@ -156,7 +157,7 @@ impl HostPhysicsVisualState {
                         &mut show_client_physics,
                         || logic.lighting_rules_baseline().show_client_physics,
                         |pos| {
-                            if object.pathfind_layer == 0 {
+                            if object.pathfind_layer == PathfindLayerEnum::Ground as u8 {
                                 logic.terrain_ground_height_at(pos)
                             } else {
                                 logic.terrain_height_at(pos)
@@ -167,7 +168,7 @@ impl HostPhysicsVisualState {
                     Some((
                         *id,
                         FrozenHostPhysicsObject {
-                            layer: object.pathfind_layer,
+                            layer: PathfindLayerEnum::from_u32(object.pathfind_layer.into()),
                             generation: object.visual_object_generation,
                             facts,
                         },
@@ -662,7 +663,7 @@ fn body_with_support(
         host_geometry_radii(obj, &self_ini);
     let contact = matches!(obj.loco_appearance, LocomotorAppearance::WheelsFour
         | LocomotorAppearance::Motorcycle | LocomotorAppearance::Treads)
-        && obj.pathfind_layer == 0 && !obj.is_significantly_above_terrain();
+        && obj.pathfind_layer == PathfindLayerEnum::Ground as u8 && !obj.is_significantly_above_terrain();
     let support = contact.then(|| {
         let bike = obj.loco_appearance == LocomotorAppearance::Motorcycle;
         chassis_support(&sample_height, pos, dir, major_radius, if bike { 0. } else { minor_radius })
