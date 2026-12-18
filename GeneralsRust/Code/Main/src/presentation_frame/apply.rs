@@ -1045,7 +1045,7 @@ impl PresentationFrame {
                 panel.under_construction = ro.under_construction;
                 panel.construction_percent = ro.construction_percent;
                 panel.applied_upgrades = ro.applied_upgrades.clone();
-                panel.upgrade_cameo_names = ro.upgrade_cameo_names.clone();
+                panel.upgrade_cameo_names.clone_from(ro.upgrade_cameo_names.as_ref());
                 panel.rally_point = ro.rally_point.map(|p| [p.x, p.y, p.z]);
                 panel.special_power_ready = ro.special_power_ready;
                 panel.special_power_cooldown_remaining = ro.special_power_cooldown_remaining;

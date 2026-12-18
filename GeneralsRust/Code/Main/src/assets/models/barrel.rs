@@ -6,6 +6,7 @@ use glam::{Mat4, Vec3};
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Barrel {
     pub art_angles: (f32, f32),
+    pub pitches: bool,
     pub pivot: Vec3,
     pub hinge: Vec3,
     pub center: Vec3,
@@ -29,6 +30,7 @@ impl W3DModel {
         let mut lo = Vec3::splat(f32::INFINITY);
         let mut hi = -lo;
         let mut hinge = None;
+        let mut fused = None;
         for (i, m) in self.meshes.iter().enumerate() {
             let Some(b) = self.rigid_hlod_bone_index_for_mesh(i) else {
                 continue;
@@ -39,6 +41,21 @@ impl W3DModel {
                 base.eq_ignore_ascii_case("BARREL")
                     || recoil.is_some_and(|r| !r.is_empty() && base.eq_ignore_ascii_case(r))
             };
+            // Some guns are part of the yaw mesh. Use a direct muzzle
+            // child only as corroboration, never as geometry (it may sit
+            // well beyond the tip). A separate articulated gun wins.
+            if b == yaw && pitch.is_none() && fused.is_none() {
+                let muzzle = h.pivots.iter().enumerate().find(|(_, child)| {
+                    child.parent_idx as usize == yaw
+                        && child
+                            .name
+                            .trim_end_matches(|c: char| c.is_ascii_digit())
+                            .eq_ignore_ascii_case("MUZZLE")
+                });
+                if let Some((i, _)) = muzzle {
+                    fused = fused_barrel(m, at(yaw), at(i).w_axis.truncate(), scale);
+                }
+            }
             if b == yaw || !(Some(b) == pitch || named(&p.name) || named(&m.name)) {
                 continue;
             }
@@ -57,17 +74,14 @@ impl W3DModel {
             }
             let transform = at(b);
             for &v in &m.indices {
-                let [x, y, z] = m.vertices.get(v as usize)?.position;
-                let local = if m.vertices_in_render_space {
-                    Vec3::new(x, z, y)
-                } else {
-                    Vec3::new(x, y, z)
-                };
-                let point = transform.transform_point3(local) * scale;
+                let point = transform.transform_point3(vertex(m, v)?) * scale;
                 lo = lo.min(point);
                 hi = hi.max(point);
             }
             hinge.get_or_insert(b);
+        }
+        if hinge.is_none() {
+            return fused;
         }
         let half = (hi - lo) * 0.5;
         if !half.is_finite() || half.min_element() <= 0. || half.x <= half.z {
@@ -75,12 +89,71 @@ impl W3DModel {
         }
         Some(Barrel {
             art_angles: (0., 0.),
+            pitches: pitch.is_some(),
             pivot: at(yaw).w_axis.truncate() * scale,
             hinge: at(pitch.unwrap_or(hinge?)).w_axis.truncate() * scale,
             center: (lo + hi) * 0.5,
             half,
         })
     }
+}
+
+fn vertex(mesh: &super::W3DMesh, index: u32) -> Option<Vec3> {
+    let [x, y, z] = mesh.vertices.get(index as usize)?.position;
+    Some(if mesh.vertices_in_render_space {
+        Vec3::new(x, z, y)
+    } else {
+        Vec3::new(x, y, z)
+    })
+}
+
+/// Keep only the faces meeting the leading edge of a long, narrow
+/// projection. Broad mantlets, launch boxes and off-axis decorations
+/// must not turn the full turret into a second hull.
+fn fused_barrel(mesh: &super::W3DMesh, pose: Mat4, muzzle: Vec3, scale: f32) -> Option<Barrel> {
+    let point = |i| vertex(mesh, i).map(|p| pose.transform_point3(p));
+    let mut tip = f32::NEG_INFINITY;
+    for &i in &mesh.indices {
+        tip = tip.max(point(i)?.x);
+    }
+    let pivot = pose.w_axis.truncate();
+    let reach = tip - pivot.x;
+    if !reach.is_finite()
+        || reach <= 0.
+        || !muzzle.is_finite()
+        || (muzzle.x - tip).abs() > reach * 0.5
+    {
+        return None;
+    }
+    let mut lo = Vec3::splat(f32::INFINITY);
+    let mut hi = -lo;
+    for face in mesh.indices.chunks_exact(3) {
+        let triangle = [point(face[0])?, point(face[1])?, point(face[2])?];
+        if triangle.iter().any(|p| tip - p.x <= reach * 0.01) {
+            for p in triangle {
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+        }
+    }
+    let half = (hi - lo) * 0.5;
+    let center = (hi + lo) * 0.5;
+    if !half.is_finite()
+        || half.min_element() <= 0.
+        || half.x <= 2. * half.y.max(half.z)
+        || (muzzle.y - center.y).abs() > half.y
+        || (muzzle.z - center.z).abs() > half.z
+    {
+        return None;
+    }
+    Some(Barrel {
+        art_angles: (0., 0.),
+        pitches: false,
+        pivot: pivot * scale,
+        hinge: pivot * scale,
+        center: center * scale,
+        half: half * scale,
+    })
 }
 
 #[test]
@@ -113,4 +186,23 @@ fn crusader_barrel_uses_authored_pivots_and_indexed_tip() {
         .unwrap();
     assert!(scaled.half.abs_diff_eq(gun.half * 0.5, 1e-4));
     assert!(scaled.center.abs_diff_eq(gun.center * 0.5, 1e-4));
+
+    let mut bytes = Vec::new();
+    archive
+        .open_file("Art/W3D/AVHummer.w3d", 0)
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let model = super::W3DLoader::new()
+        .load_model_from_bytes(&bytes, "AVHummer")
+        .unwrap();
+    let fused = model.barrel("Turret", None, None, 1.).unwrap();
+    assert!(!fused.pitches);
+    assert!((fused.center.x + fused.half.x - fused.pivot.x - 7.73).abs() < 0.05);
+    assert!(fused.half.y < 0.8);
+    let bytes = super::geometry_glb::encode(&model, "test", "stamp").unwrap();
+    let decoded: W3DModel = super::geometry_glb::decode(&bytes, "test", None).unwrap();
+    let gun = decoded.barrel("Turret", None, None, 1.).unwrap();
+    assert!(gun.half.abs_diff_eq(fused.half, 1e-4));
+    assert!(gun.center.abs_diff_eq(fused.center, 1e-4));
 }

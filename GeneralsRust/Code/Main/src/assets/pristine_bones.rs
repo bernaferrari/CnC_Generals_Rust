@@ -93,12 +93,21 @@ pub(super) struct GunBinding {
 }
 
 impl GunBinding {
-    fn from_draw(draw: &AuthoredDrawModel) -> Option<Self> {
+    fn from_draw(draw: &AuthoredDrawModel, alternate: bool, weapons: u32) -> Option<Self> {
+        let turret = &draw.primary_turret;
+        let (yaw, pitch) = if alternate {
+            if !turret.alternate_fields_valid { return None; }
+            (&turret.alternate_yaw_bone, &turret.alternate_pitch_bone)
+        } else {
+            (&turret.yaw_bone, &turret.pitch_bone)
+        };
+        let mask = if weapons == 0 { 1 << u32::from(alternate) } else { weapons };
         Some(Self {
-            yaw: draw.primary_turret.yaw_bone.clone()?,
+            yaw: yaw.clone()?,
             model: draw.model_key.clone(),
-            pitch: draw.primary_turret.pitch_bone.clone(),
-            recoil: draw.weapon_bone_bindings.slot(0).and_then(|s| s.recoil_bone_base.clone()),
+            pitch: pitch.clone(),
+            recoil: (0..3).filter(|&slot| mask & (1 << slot) != 0)
+                .find_map(|slot| draw.weapon_bone_bindings.slot(slot)?.recoil_bone_base.clone()),
         })
     }
 
@@ -113,17 +122,19 @@ impl GunBinding {
 }
 
 impl GunProbe {
-    fn instance(self, draw: &AuthoredDrawModel, scale: f32) -> Self {
+    fn instance(self, draw: &AuthoredDrawModel, scale: f32, alternate: bool) -> Self {
         let Self::Ready(Some(mut gun)) = self else { return self };
         if !scale.is_finite() || scale <= 0. { return Self::Ready(None) }
         gun.pivot *= scale;
         gun.hinge *= scale;
         gun.center *= scale;
         gun.half *= scale;
-        gun.art_angles = (
-            draw.primary_turret.yaw_art_angle_radians(),
-            draw.primary_turret.pitch_art_angle_radians(),
-        );
+        let t = &draw.primary_turret;
+        gun.art_angles = if alternate {
+            (t.alternate_yaw_art_angle_radians(), t.alternate_pitch_art_angle_radians())
+        } else {
+            (t.yaw_art_angle_radians(), t.pitch_art_angle_radians())
+        };
         Self::Ready(Some(gun))
     }
 }
@@ -131,7 +142,7 @@ impl GunProbe {
 /// Device-independent content capability borrowed from the driving session.
 /// Missing authored assets are errors; an empty result means a genuine bone miss.
 pub(crate) trait PristineBoneAssets {
-    fn barrel_bounds(&self, _draw: &AuthoredDrawModel, _scale: f32) -> GunProbe { GunProbe::Ready(None) }
+    fn barrel_bounds(&self, _draw: &AuthoredDrawModel, _scale: f32, _alternate: bool, _weapons: u32) -> GunProbe { GunProbe::Ready(None) }
     fn pristine_bone_transforms(
         &self,
         source: &crate::game_logic::NativeSlaveSource,
@@ -171,9 +182,9 @@ pub(crate) trait PristineBoneAssets {
     }
 }
 impl PristineBoneAssets for crate::assets::AssetManager {
-    fn barrel_bounds(&self, draw: &AuthoredDrawModel, scale: f32) -> GunProbe {
-        let Some(key) = GunBinding::from_draw(draw) else { return GunProbe::Ready(None) };
-        key.measure(self).instance(draw, scale)
+    fn barrel_bounds(&self, draw: &AuthoredDrawModel, scale: f32, alternate: bool, weapons: u32) -> GunProbe {
+        let Some(key) = GunBinding::from_draw(draw, alternate, weapons) else { return GunProbe::Ready(None) };
+        key.measure(self).instance(draw, scale, alternate)
     }
     fn pristine_bones_for_selected_draw(
         &self, draw: &AuthoredDrawModel, scale: f32, prefix: &str, start: i32, limit: usize,
@@ -264,8 +275,8 @@ fn load_pristine_draw(
 /// synchronous query. Its mutex protects real asset-loader concurrency. The
 /// guard ends before returning transforms and before gameplay callbacks run.
 impl PristineBoneAssets for std::sync::Mutex<crate::assets::AssetManager> {
-    fn barrel_bounds(&self, draw: &AuthoredDrawModel, scale: f32) -> GunProbe {
-        let Some(key) = GunBinding::from_draw(draw) else { return GunProbe::Ready(None) };
+    fn barrel_bounds(&self, draw: &AuthoredDrawModel, scale: f32, alternate: bool, weapons: u32) -> GunProbe {
+        let Some(key) = GunBinding::from_draw(draw, alternate, weapons) else { return GunProbe::Ready(None) };
         let Ok(mut assets) = self.lock() else { return GunProbe::Pending };
         // Never do archive I/O on the combat tick. Share one unscaled
         // measurement across vehicles, regardless of team, size or pose.
@@ -276,7 +287,7 @@ impl PristineBoneAssets for std::sync::Mutex<crate::assets::AssetManager> {
             assets.gun_shapes.insert(key, shape);
             shape
         };
-        GunProbe::Ready(shape).instance(draw, scale)
+        GunProbe::Ready(shape).instance(draw, scale, alternate)
     }
     fn pristine_bones_for_selected_draw(
         &self, draw: &AuthoredDrawModel, scale: f32, prefix: &str, start: i32, limit: usize,
@@ -385,20 +396,27 @@ mod tests {
         let mut draw = AuthoredDrawModel { model_key: "AVLeopard".into(), ..Default::default() };
         draw.primary_turret.yaw_bone = Some("TURRET".into());
         draw.primary_turret.pitch_bone = Some("BARREL01".into());
-        assert!(matches!(assets.barrel_bounds(&draw, 1.), GunProbe::Pending));
+        assert!(matches!(assets.barrel_bounds(&draw, 1., false, 1), GunProbe::Pending));
         {
             let mut manager = assets.lock().unwrap();
             assert!(manager.gun_shapes.is_empty());
             manager.resolve_w3d_render_object_prototype_blocking("AVLeopard").unwrap();
         }
-        let GunProbe::Ready(Some(first)) = assets.barrel_bounds(&draw, 1.) else { panic!() };
+        let GunProbe::Ready(Some(first)) = assets.barrel_bounds(&draw, 1., false, 1) else { panic!() };
         draw.primary_turret.yaw_art_angle_radians_bits = 0.25_f32.to_bits();
-        let GunProbe::Ready(Some(second)) = assets.barrel_bounds(&draw, 2.) else { panic!() };
+        let GunProbe::Ready(Some(second)) = assets.barrel_bounds(&draw, 2., false, 1) else { panic!() };
         assert_eq!(second.half, first.half * 2.);
         assert_eq!(second.art_angles.0, 0.25);
+        draw.primary_turret.alternate_yaw_bone = draw.primary_turret.yaw_bone.take();
+        draw.primary_turret.alternate_pitch_bone = draw.primary_turret.pitch_bone.take();
+        draw.primary_turret.alternate_yaw_art_angle_radians_bits = 0.75_f32.to_bits();
+        let GunProbe::Ready(Some(alt)) = assets.barrel_bounds(&draw, 1., true, 2) else { panic!() };
+        assert_eq!(alt.half, first.half);
+        assert_eq!(alt.art_angles.0, 0.75);
+        draw.primary_turret.yaw_bone = draw.primary_turret.alternate_yaw_bone.take();
         assert_eq!(assets.lock().unwrap().gun_shapes.len(), 1);
         assets.lock().unwrap().clear_caches();
-        assert!(matches!(assets.barrel_bounds(&draw, 1.), GunProbe::Pending));
+        assert!(matches!(assets.barrel_bounds(&draw, 1., false, 1), GunProbe::Pending));
     }
 
     #[test]

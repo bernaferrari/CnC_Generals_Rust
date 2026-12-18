@@ -1956,23 +1956,35 @@ impl GameLogic {
                     if disabled {
                         continue;
                     }
-                    if main_candidate && o.turret_runtime.gun_probe_frame.is_some_and(|due| logic_frame >= due)
+                    let due = |frame: Option<u32>| frame.is_some_and(|f| logic_frame >= f);
+                    let primary = main_candidate && due(o.turret_runtime.gun_probe_frame);
+                    let alternate = alt_candidate && o.alt_turret_runtime.as_ref()
+                        .is_some_and(|rt| due(rt.gun_probe_frame));
+                    if (primary || alternate) && self.motion_rules.enhanced()
                         && GroundRole::of(o) == Some(GroundRole::Vehicle)
-                        && self.motion_rules.enhanced()
                         && let Some(assets) = presentation_effects.pristine_bones
                     {
                         use crate::assets::pristine_bones::GunProbe;
-                        let mut pending = false;
-                        o.turret_runtime.gun = o.get_template().receiving_draw_models_ref()
-                            .and_then(|d| d.object_draws(o.model_condition_bits).ok())
-                            .and_then(|draws| draws.iter().find_map(|draw| {
-                                match assets.barrel_bounds(draw, o.drawable_instance_scale) {
+                        let draws = o.get_template()
+                            .authored_draw_models_for_conditions(o.model_condition_bits);
+                        let scale = o.drawable_instance_scale;
+                        for (alt, rt) in [
+                            (false, primary.then_some(&mut o.turret_runtime)),
+                            (true, o.alt_turret_runtime.as_mut().filter(|_| alternate)),
+                        ] {
+                            let Some(rt) = rt else { continue };
+                            let weapons = rt.controlled_weapon_slots;
+                            let mut pending = false;
+                            let gun = draws.as_ref().and_then(|draws| draws.iter().find_map(|draw| {
+                                match assets.barrel_bounds(draw, scale, alt, weapons) {
                                     GunProbe::Ready(shape) => shape,
                                     GunProbe::Pending => { pending = true; None }
                                 }
                             }));
-                        o.turret_runtime.gun_probe_frame = (pending && o.turret_runtime.gun.is_none())
-                            .then(|| logic_frame.saturating_add(15 + id.0 % 15));
+                            rt.gun = gun;
+                            rt.gun_probe_frame = (pending && gun.is_none())
+                                .then(|| logic_frame.saturating_add(15 + id.0 % 15));
+                        }
                     }
                     (main_candidate, alt_candidate)
                 }

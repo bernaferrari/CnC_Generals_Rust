@@ -88,7 +88,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        self.sync_all_contained_items_mass();
+        let mut carriers = Vec::new();
         let mut any_stun_or_bounce = false;
         // Per-frame blocked bookkeeping residual (before new collide pairs).
         // Snapshot ground heights before mut pass (terrain borrow).
@@ -116,6 +116,11 @@ impl GameLogic {
             }
             let mut ground_cache = std::mem::take(&mut self.physics_ground_cache);
             for (id, o) in self.objects.registered() {
+                // Collect even stationary and scripted containers before
+                // motion filtering, in the original registration order.
+                if !o.contained_unit_ids().is_empty() {
+                    carriers.push(*id);
+                }
                 // The cargo delivery update already installs this plane's position.
                 if self.authored_paradrop_owns_motion(*id, o) {
                     continue;
@@ -192,6 +197,11 @@ impl GameLogic {
             }
             self.physics_ground_cache = ground_cache;
         }
+        // Ground sampling is mass independent. Refresh nested payloads
+        // before the first force is applied without another roster walk.
+        for carrier in carriers {
+            self.sync_contained_items_mass(carrier);
+        }
         // The terrain reads above and this force pass visit the same receiving
         // registrations in order. Per-object work here cannot add or retire
         // Objects, so the sampled actors can be consumed as a subsequence.
@@ -232,15 +242,11 @@ impl GameLogic {
         let mut travel_pass = super::motion_sweep::TravelPass::default();
         let order = super::motion_sweep::TravelPass::traffic_order(self, &ground_heights, |entry| entry.0);
         for &(id, ref birth, ground_y) in order {
-            if !self.objects.get(&id).is_some_and(|object| {
-                std::ptr::eq(
-                    birth.as_ptr(),
-                    std::sync::Arc::as_ptr(&object.visual_draw_identity_token),
-                )
-            }) {
+            let Some(object) = self.objects.get(&id) else { continue };
+            if !std::ptr::eq(birth.as_ptr(), std::sync::Arc::as_ptr(&object.visual_draw_identity_token)) {
                 continue;
             }
-            if rules.enhanced() && Self::rolling_body(&self.objects[&id], frame) {
+            if rules.enhanced() && Self::rolling_body(object, frame) {
                 self.roll_supported_body(id, effects);
                 continue;
             }

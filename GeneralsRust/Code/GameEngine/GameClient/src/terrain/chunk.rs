@@ -528,6 +528,19 @@ impl TerrainChunk {
         if self.light_mode == Some(mode) && mode != ChunkLightMode::PossiblyLit {
             return;
         }
+        // Preserve scene order and the quantization of an entirely distant
+        // light list. Only mixed lists need temporary storage.
+        let local;
+        let lights = match &self.light_bounds {
+            Some(bounds) if mode == ChunkLightMode::PossiblyLit && lights.len() > 1
+                && lights.iter().any(|light| !bounds.can_be_lit_by(light)) =>
+            {
+                local = lights.iter().filter(|light| bounds.can_be_lit_by(light))
+                    .cloned().collect::<Vec<_>>();
+                local.as_slice()
+            }
+            _ => lights,
+        };
         for (i, vertex) in self.vertices.iter_mut().enumerate() {
             let base = self
                 .base_colors
@@ -1738,167 +1751,62 @@ impl ChunkManager {
 
         let view_projection = projection * view;
         let fallback_camera_position = view.inverse().transform_point3(Vec3::ZERO);
-        // Only fan out to Rayon when multiple chunks need expensive full
-        // geometry rebuilds (`chunk.dirty`). Dynamic-light-only passes mostly
-        // early-out on `ChunkLightMode` in nanoseconds; waking the Rayon pool
-        // every frame when a muzzle flash ticks costs far more than the serial
-        // loop itself.
-        let dirty_geometry_count = self
-            .chunks
-            .values()
-            .filter(|chunk| chunk.dirty)
-            .take(4)
-            .count();
-
-        if dirty_geometry_count < 4 {
-            for chunk in self.chunks.values_mut() {
-                if view_changed || chunk.view_dirty {
-                    let old_lod = chunk.lod_level;
-                    chunk.update_lod(&camera_position, &self.config);
-                    if old_lod != chunk.lod_level {
-                        self.stats.lod_transitions += 1;
-                    }
-                    chunk.visible =
-                        chunk.is_visible_in(view_projection, || fallback_camera_position);
-                    chunk.view_dirty = false;
+        // Admit work before scheduling. Distant dirty chunks can remain
+        // pending indefinitely and must never wake workers on a quiet frame.
+        let mut rebuild = Vec::new();
+        for chunk in self.chunks.values_mut() {
+            if view_changed || chunk.view_dirty {
+                let old_lod = chunk.lod_level;
+                chunk.update_lod(&camera_position, &self.config);
+                if old_lod != chunk.lod_level {
+                    self.stats.lod_transitions += 1;
                 }
-                if chunk.visible {
-                    self.stats.visible_chunks += 1;
-                }
-
-                let lighting_stale = chunk.baked_light_revision != light_revision
-                    && !chunk.vertices.is_empty()
-                    && (lights_active || chunk.dynamic_lit);
-                if !chunk.dirty && !lighting_stale {
+                chunk.visible = chunk.is_visible_in(view_projection, || fallback_camera_position);
+                chunk.view_dirty = false;
+            }
+            self.stats.visible_chunks += u32::from(chunk.visible);
+            let lighting_stale = chunk.baked_light_revision != light_revision
+                && !chunk.vertices.is_empty()
+                && (lights_active || chunk.dynamic_lit);
+            if !chunk.dirty && !lighting_stale {
+                continue;
+            }
+            if !chunk.visible {
+                let center = (chunk.bounds.min + chunk.bounds.max) * 0.5;
+                let delta = center - camera_position;
+                if delta.x * delta.x + delta.z * delta.z > 512.0 * 512.0 {
                     continue;
                 }
-                // Frustum rejection still admits dirty or relit chunks near the look-at.
-                if !chunk.visible {
-                    let cx = (chunk.bounds.min.x + chunk.bounds.max.x) * 0.5;
-                    let cz = (chunk.bounds.min.z + chunk.bounds.max.z) * 0.5;
-                    let dx = cx - camera_position.x;
-                    let dz = cz - camera_position.z;
-                    if dx * dx + dz * dz > 512.0 * 512.0 {
-                        continue;
-                    }
-                }
-                if chunk.dirty {
-                    if let Err(error) = chunk
-                        .generate_cell_geometry_with_lights(scene_lights, &self.static_lighting)
-                    {
-                        log::warn!(
-                            "Failed to generate geometry for chunk {}: {}",
-                            chunk.id,
-                            error
-                        );
-                    } else {
-                        chunk.light_bounds = ChunkLightBounds::new(&chunk.vertices);
-                        chunk.light_mode = Some(ChunkLightMode::for_scene(
-                            chunk.light_bounds.as_ref(),
-                            scene_lights,
-                        ));
-                        chunk.baked_light_revision = light_revision;
-                        self.stats.geometry_updates += 1;
-                    }
-                } else {
-                    chunk.apply_managed_lights(scene_lights, lights_active);
-                    chunk.baked_light_revision = light_revision;
-                }
             }
-            self.stats.rendered_chunks = self.stats.visible_chunks;
-            self.stats.update_time = start_time.elapsed();
-            return Ok(());
+            if chunk.dirty {
+                rebuild.push(chunk);
+            } else {
+                chunk.apply_managed_lights(scene_lights, lights_active);
+                chunk.baked_light_revision = light_revision;
+            }
         }
 
-        // Chunk meshes are independent CPU derivations from already-populated
-        // height samples plus the immutable light scene. Fan that bake out
-        // when several chunks need it; all manager statistics and diagnostics
-        // are folded back on the driving thread in chunk-id order so admission
-        // remains deterministic.
-        let config = self.config.clone();
-        let static_lighting = self.static_lighting.clone();
-        let mut outcomes: Vec<(ChunkId, bool, bool, bool, Option<String>)> = self
-            .chunks
-            .par_iter_mut()
-            .map(|(_, chunk)| {
-                let mut lod_transition = false;
-                if view_changed || chunk.view_dirty {
-                    let old_lod = chunk.lod_level;
-                    chunk.update_lod(&camera_position, &config);
-                    lod_transition = old_lod != chunk.lod_level;
-                    chunk.visible = chunk.is_visible_in(view_projection, || fallback_camera_position);
-                    chunk.view_dirty = false;
-                }
-
-                let lighting_stale = chunk.baked_light_revision != light_revision
-                    && !chunk.vertices.is_empty()
-                    && (lights_active || chunk.dynamic_lit);
-                let mut geometry_update = false;
-                let mut warning = None;
-                if chunk.dirty || lighting_stale {
-                    // Frustum rejection still admits dirty or relit chunks near the look-at.
-                    let near_camera = if chunk.visible {
-                        true
-                    } else {
-                        let cx = (chunk.bounds.min.x + chunk.bounds.max.x) * 0.5;
-                        let cz = (chunk.bounds.min.z + chunk.bounds.max.z) * 0.5;
-                        let dx = cx - camera_position.x;
-                        let dz = cz - camera_position.z;
-                        dx * dx + dz * dz <= 512.0 * 512.0
-                    };
-                    if near_camera {
-                        if chunk.dirty {
-                            match chunk.generate_cell_geometry_with_lights(
-                                scene_lights,
-                                &static_lighting,
-                            ) {
-                                Err(error) => {
-                                    warning = Some(format!(
-                                        "Failed to generate geometry for chunk {}: {}",
-                                        chunk.id, error
-                                    ));
-                                }
-                                Ok(()) => {
-                                    // Only manager-built geometry can retain bounds. Public
-                                    // mutable chunk access may change vertices directly.
-                                    chunk.light_bounds = ChunkLightBounds::new(&chunk.vertices);
-                                    chunk.light_mode = Some(ChunkLightMode::for_scene(
-                                        chunk.light_bounds.as_ref(),
-                                        scene_lights,
-                                    ));
-                                    chunk.baked_light_revision = light_revision;
-                                    geometry_update = true;
-                                }
-                            }
-                        } else {
-                            chunk.apply_managed_lights(scene_lights, lights_active);
-                            chunk.baked_light_revision = light_revision;
-                        }
-                    }
-                }
-
-                (
-                    chunk.id,
-                    chunk.visible,
-                    lod_transition,
-                    geometry_update,
-                    warning,
-                )
-            })
-            .collect();
-        outcomes.sort_unstable_by_key(|(id, _, _, _, _)| *id);
-        for (_, visible, lod_transition, geometry_update, warning) in outcomes {
-            if visible {
-                self.stats.visible_chunks += 1;
+        let bake = |chunk: &mut TerrainChunk| {
+            let result = chunk.generate_cell_geometry_with_lights(scene_lights, &self.static_lighting);
+            if result.is_ok() {
+                chunk.light_bounds = ChunkLightBounds::new(&chunk.vertices);
+                chunk.light_mode = Some(ChunkLightMode::for_scene(chunk.light_bounds.as_ref(), scene_lights));
+                chunk.baked_light_revision = light_revision;
             }
-            if lod_transition {
-                self.stats.lod_transitions += 1;
-            }
-            if geometry_update {
-                self.stats.geometry_updates += 1;
-            }
-            if let Some(warning) = warning {
-                log::warn!("{warning}");
+            (chunk.id, result)
+        };
+        let mut record = |(id, result): (ChunkId, TerrainResult<()>)| match result {
+            Ok(()) => self.stats.geometry_updates += 1,
+            Err(error) => log::warn!("Failed to generate geometry for chunk {}: {}", id, error),
+        };
+        rebuild.sort_unstable_by_key(|chunk| chunk.id);
+        if rebuild.len() >= 4 {
+            // Indexed parallel collection preserves diagnostic order.
+            let results: Vec<_> = rebuild.into_par_iter().map(bake).collect();
+            results.into_iter().for_each(record);
+        } else {
+            for chunk in rebuild {
+                record(bake(chunk));
             }
         }
 
@@ -2410,7 +2318,9 @@ mod tests {
         far[0].pos[0] = 5_000.0;
         let mut farther = far.clone();
         farther[0].pos[1] = 5_000.0;
+        let mixed = [far[0].clone(), near[0].clone(), farther[0].clone(), near[0].clone()];
         for (lights, mode) in [
+            (mixed.as_slice(), ChunkLightMode::PossiblyLit),
             (near.as_slice(), ChunkLightMode::PossiblyLit),
             (far.as_slice(), ChunkLightMode::Quantized),
             (farther.as_slice(), ChunkLightMode::Quantized),

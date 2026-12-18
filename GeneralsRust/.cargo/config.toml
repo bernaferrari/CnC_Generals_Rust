@@ -96,3 +96,7 @@ build-linux-musl = "build -p generals_main --target x86_64-unknown-linux-musl --
 test-quick = "test -p generals_main --lib"
 clean-all = "clean --workspace"
 clean-dev = "clean --profile dev"
+
+# Profile Metal submission without objc2's per-message method signature checks.
+# Ordinary dev builds and tests retain them. WGPU validation stays enabled.
+build-metal-battle = ["build", "--config", "profile.dev.package.generals-sim.opt-level=2", "--config", "profile.dev.package.objc2.debug-assertions=false", "-p", "generals_main", "--features", "gpui-menu,network", "--bin", "generals"]

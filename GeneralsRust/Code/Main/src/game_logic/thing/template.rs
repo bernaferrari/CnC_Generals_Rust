@@ -1710,7 +1710,7 @@ pub struct ThingTemplate {
     pub sound_ambient_rubble: Option<String>,
     /// C++ `ThingTemplate::m_upgradeCameoUpgradeNames` (`UpgradeCameo1..5`).
     #[serde(default)]
-    pub upgrade_cameo_names: [String; 5],
+    pub upgrade_cameo_names: std::sync::Arc<[String; 5]>,
 
     /// C++ `ThingTemplate::m_geometryInfo` from Object INI Geometry*.
     #[serde(default)]

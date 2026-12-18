@@ -782,7 +782,7 @@ impl GameLogic {
                 if let Some(name) = Self::object_definition_attr(definition, key) {
                     let trimmed = name.trim();
                     if !trimmed.is_empty() {
-                        template.upgrade_cameo_names[i] = trimmed.to_string();
+                        std::sync::Arc::make_mut(&mut template.upgrade_cameo_names)[i] = trimmed.to_string();
                     }
                 }
             }

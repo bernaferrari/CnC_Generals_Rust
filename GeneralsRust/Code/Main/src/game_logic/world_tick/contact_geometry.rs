@@ -83,38 +83,48 @@ pub(super) struct Hull {
 pub(super) struct TrafficShape {
     body: Hull,
     gun: Option<Hull>,
+    alternate: Option<Hull>,
 }
 
 impl TrafficShape {
     pub(super) const EXTRA_REACH: f32 = 16.;
 
-    pub(super) fn has_gun(o: &Object) -> bool {
+    fn primary_enabled(o: &Object) -> bool {
         o.turret_ai.turret_enabled && (o.turret_runtime.gun.is_some()
             || o.loco_appearance == super::super::LocomotorAppearance::Treads)
     }
 
-    pub(super) fn new(body: Hull, o: &Object) -> Self {
-        Self::at(
-            body,
-            o,
-            o.turret_ai.turret_angle_deg,
-            o.turret_ai.turret_pitch_deg,
-        )
+    fn alternate(o: &Object) -> Option<crate::assets::models::Barrel> {
+        o.alt_turret_ai.as_ref().filter(|ai| ai.turret_enabled)?;
+        o.alt_turret_runtime.as_ref()?.gun
     }
 
-    fn at(body: Hull, o: &Object, yaw: f32, pitch: f32) -> Self {
-        if !Self::has_gun(o) {
-            return Self { body, gun: None };
-        }
+    pub(super) fn has_gun(o: &Object) -> bool {
+        Self::primary_enabled(o) || Self::alternate(o).is_some()
+    }
+
+    pub(super) fn new(body: Hull, o: &Object) -> Self {
+        let gun = Self::primary_enabled(o).then(|| Self::gun_at(
+            body, o, o.turret_runtime.gun, o.turret_ai.turret_angle_deg, o.turret_ai.turret_pitch_deg,
+        )).flatten();
+        let alternate = Self::alternate(o).and_then(|g| {
+            let ai = o.alt_turret_ai.as_ref()?;
+            Self::gun_at(body, o, Some(g), ai.turret_angle_deg, ai.turret_pitch_deg)
+        });
+        Self { body, gun, alternate }
+    }
+
+    fn gun_at(body: Hull, o: &Object, measured: Option<crate::assets::models::Barrel>,
+              yaw: f32, pitch: f32) -> Option<Hull> {
         // Positive host yaw turns from +X toward -Z. Pitch reduces the reach.
-        let art = o.turret_runtime.gun.map_or((0., 0.), |g| g.art_angles);
+        let art = measured.map_or((0., 0.), |g| g.art_angles);
         let (sin, cos) = (yaw.to_radians() + art.0).sin_cos();
         let [x, z] = body.axes;
         let axis = x * cos - z * sin;
-        if let Some(g) = o.turret_runtime.gun {
+        if let Some(g) = measured {
             let side = x * sin + z * cos;
             let origin = o.get_position() + x * g.pivot.x - z * g.pivot.y + Vec3::Y * g.pivot.z;
-            let (s, c) = (pitch.to_radians() + art.1).sin_cos();
+            let (s, c) = if g.pitches { (pitch.to_radians() + art.1).sin_cos() } else { (0., 1.) };
             let d = g.center - g.hinge;
             let mid = g.hinge - g.pivot + Vec3::new(c*d.x - s*d.z, d.y, s*d.x + c*d.z);
             let h = g.half;
@@ -128,28 +138,26 @@ impl TrafficShape {
                 ),
                 round: false,
             };
-            return Self {
-                body,
-                gun: Some(gun),
-            };
+            return Some(gun);
         }
         // Legacy models without a separately articulated barrel.
         let width = (0.14 * body.half.z).min(1.2);
         let length = (body.half.x * 1.85).min(body.half.z + Self::EXTRA_REACH - width)
             * pitch.to_radians().cos();
-        let gun = (length > body.span(axis)).then(|| Hull {
+        (length > body.span(axis)).then(|| Hull {
             center: body.center + axis * (length * 0.5) + Vec3::Y * (body.half.y * 0.52),
             axes: [axis, x * sin + z * cos],
             half: Vec3::new(length * 0.5, width.min(body.half.y * 0.4), width),
             round: false,
-        });
-        Self { body, gun }
+        })
     }
 
     pub(super) fn extent(self) -> Vec3 {
         let span = |h: Hull| Vec3::new(h.span(Vec3::X), h.half.y, h.span(Vec3::Z));
         let body = span(self.body);
-        self.gun.map_or(body, |g| body.max((g.center-self.body.center).abs()+span(g)))
+        self.gun.into_iter().chain(self.alternate).fold(body, |size, g| {
+            size.max((g.center - self.body.center).abs() + span(g))
+        })
     }
 
     pub(super) fn obstacle_hit(self, obstacle: Hull, travel: Vec3) -> Option<(f32, Vec3)> {
@@ -159,7 +167,7 @@ impl TrafficShape {
     }
 
     fn parts(self) -> impl Iterator<Item = Hull> + Clone {
-        std::iter::once(self.body).chain(self.gun)
+        std::iter::once(self.body).chain(self.gun).chain(self.alternate)
     }
 
     pub(super) fn pairs(self, peer: Self) -> impl Iterator<Item = (Hull, Hull)> {
@@ -185,7 +193,7 @@ impl super::super::GameLogic {
         let o = &self.objects[&id];
         let ai = &o.turret_ai;
         if !self.motion_rules.enhanced()
-            || !TrafficShape::has_gun(o)
+            || !TrafficShape::primary_enabled(o)
             || from == (ai.turret_angle_deg, ai.turret_pitch_deg)
         {
             return true;
@@ -231,7 +239,7 @@ impl super::super::GameLogic {
                     let mut depth = |i: usize| {
                         let pose = || {
                             let t = i as f32 / steps as f32;
-                            TrafficShape::at(body, o, from.0 + t * dy, from.1 + t * dp).gun
+                            TrafficShape::gun_at(body, o, o.turret_runtime.gun, from.0 + t * dy, from.1 + t * dp)
                         };
                         let gun = match poses.get_mut(i) {
                             Some(slot) => *slot.get_or_insert_with(pose),

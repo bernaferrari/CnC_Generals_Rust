@@ -777,7 +777,7 @@ pub struct RenderableObject {
     pub applied_upgrades: Vec<String>,
     /// C++ `ThingTemplate::m_upgradeCameoUpgradeNames` (`UpgradeCameo1..5`).
     #[serde(default)]
-    pub upgrade_cameo_names: [String; 5],
+    pub upgrade_cameo_names: std::sync::Arc<[String; 5]>,
     /// C++ SubObjectsUpgrade show/hide residual (Bombload / BombWing).
     /// Reveal halfpoint `forceRefreshSubObjectUpgradeStatus` rebuilds this
     /// after the disguise drawable discarded the previous W3D children.

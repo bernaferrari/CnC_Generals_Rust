@@ -861,6 +861,24 @@ mod tests {
     }
 
     #[test]
+    fn stationary_carrier_refreshes_nested_payload_before_motion() {
+        let mut world = GameLogic::new();
+        let mut carrier = actor(1, KindOf::Immobile, Vec3::ZERO);
+        carrier.occupants.push(ObjectId(2));
+        let mut vehicle = actor(2, KindOf::Vehicle, Vec3::X * 20.);
+        vehicle.physics_mass = 12.;
+        vehicle.occupants.push(ObjectId(3));
+        let mut passenger = actor(3, KindOf::Infantry, Vec3::X * 40.);
+        passenger.physics_mass = 3.;
+        for unit in [carrier, vehicle, passenger] {
+            register_body(&mut world, unit);
+        }
+        world.tick_physics_collisions_all();
+        assert_eq!(world.objects[&ObjectId(1)].contained_items_mass, 15.);
+        assert_eq!(world.objects[&ObjectId(2)].contained_items_mass, 3.);
+    }
+
+    #[test]
     fn long_gun_stops_at_a_building_but_clears_a_low_wall() {
         let mut w = GameLogic::new();
         w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
@@ -870,6 +888,7 @@ mod tests {
         a.turret_ai.turret_enabled = true;
         a.turret_runtime.gun = Some(crate::assets::models::Barrel {
             art_angles: (0., 0.),
+            pitches: true,
             pivot: Vec3::Z * 7.,
             hinge: Vec3::Z * 7.,
             center: Vec3::new(22., 0., 7.),
@@ -880,6 +899,11 @@ mod tests {
         let sweep = |w: &GameLogic| w.sweep_travel(&a, pos, Vec3::X * 50.);
         let stop = sweep(&w);
         assert!(stop.blocked && (57.0..=58.).contains(&stop.end.x), "{:?}", stop.end);
+        // Identical geometry on ALT must still block with the main turret off.
+        a.alt_turret_ai = Some(std::mem::take(&mut a.turret_ai));
+        a.alt_turret_runtime = Some(std::mem::take(&mut a.turret_runtime));
+        let sweep = |w: &GameLogic| w.sweep_travel(&a, pos, Vec3::X * 50.);
+        assert_eq!(sweep(&w).end, stop.end);
         w.objects.get_mut(&ObjectId(2)).unwrap().set_position(pos - Vec3::Y * 6.);
         let stop = sweep(&w);
         assert!(stop.blocked && (95.0..=96.).contains(&stop.end.x), "{:?}", stop.end);
@@ -896,6 +920,7 @@ mod tests {
         a.turret_ai.turret_angle_deg = 90.;
         a.turret_runtime.gun = Some(crate::assets::models::Barrel {
             art_angles: (0., 0.),
+            pitches: true,
             pivot: Vec3::Z * 7.,
             hinge: Vec3::Z * 7.,
             center: Vec3::new(8., 0., 7.),

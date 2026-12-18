@@ -862,7 +862,7 @@ fn presentation_feeds_control_bar_upgrade_cameos() {
         String::new(),
         String::new(),
         String::new(),
-    ];
+    ].into();
     t.set_health(150.0);
     t.add_kind_of(KindOf::Infantry);
     t.add_kind_of(KindOf::Selectable);

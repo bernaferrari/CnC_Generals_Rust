@@ -149,18 +149,14 @@ impl MeshClass {
         if let Some(model_arc) = &mut self.model {
             Arc::make_mut(model_arc).set_vertex_bone_links(links);
         }
-        if !self.bone_palette.is_empty() {
-            let _ = self.recompute_deformed_vertices_from_palette();
-        }
+        self.clear_deformed_world_vertices();
     }
 
     pub fn set_vertex_influences(&mut self, influences: Vec<W3dVertInfStruct>) {
         if let Some(model_arc) = &mut self.model {
             Arc::make_mut(model_arc).set_vertex_influences(influences);
         }
-        if !self.bone_palette.is_empty() {
-            let _ = self.recompute_deformed_vertices_from_palette();
-        }
+        self.clear_deformed_world_vertices();
     }
 
     pub fn vertex_bone_links(&self) -> Option<&[u16]> {
@@ -176,7 +172,7 @@ impl MeshClass {
         }
     }
 
-    /// Update the cached bone palette and recompute skinned vertices when possible.
+    /// Replace the pose. CPU queries materialize deformed vertices on demand.
     pub fn set_bone_palette_slice(&mut self, matrices: &[Mat4]) {
         self.bone_palette.clear();
         self.bone_palette.extend_from_slice(matrices);
@@ -193,18 +189,15 @@ impl MeshClass {
 
     fn refresh_bone_palette(&mut self) {
         self.bone_palette_version = self.bone_palette_version.wrapping_add(1);
-        if self.bone_palette.is_empty() {
-            self.deformed_world_vertices = None;
-        } else {
-            let _ = self.recompute_deformed_vertices_from_palette();
-        }
+        // GPU skinning consumes the matrices directly. A previous CPU
+        // collision query must never leak its positions into the new pose.
+        self.clear_deformed_world_vertices();
     }
 
     /// Remove any cached palette information.
     pub fn clear_bone_palette(&mut self) {
         self.bone_palette.clear();
-        self.bone_palette_version = self.bone_palette_version.wrapping_add(1);
-        self.deformed_world_vertices = None;
+        self.refresh_bone_palette();
     }
 
     /// Borrow the current palette together with its version counter.

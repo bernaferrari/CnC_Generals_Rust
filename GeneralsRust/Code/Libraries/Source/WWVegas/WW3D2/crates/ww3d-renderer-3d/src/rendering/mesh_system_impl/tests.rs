@@ -385,10 +385,12 @@ fn owned_bone_palette_matches_slice_deformation_and_preserves_instance_fields() 
     owned_mesh.set_transform(transform);
 
     owned_mesh.set_bone_palette(matrices);
+    assert!(owned_mesh.deformed_world_vertices.is_none());
+    assert!(borrowed_mesh.deformed_world_vertices.is_none());
 
     assert_eq!(
-        owned_mesh.deformed_world_vertices,
-        borrowed_mesh.deformed_world_vertices
+        owned_mesh.ensure_deformed_vertices_for_skin(),
+        borrowed_mesh.ensure_deformed_vertices_for_skin()
     );
     assert_eq!(
         owned_mesh.deformed_world_vertices.as_deref(),
@@ -409,6 +411,13 @@ fn owned_bone_palette_matches_slice_deformation_and_preserves_instance_fields() 
     assert!(owned_mesh.projected_shroud_eligible());
     assert_eq!(owned_mesh.uv_offset_override, Some([0.125, 0.25]));
     assert_eq!(owned_mesh.transform, transform);
+
+    owned_mesh.set_bone_palette(vec![Mat4::IDENTITY; 2]);
+    assert!(owned_mesh.deformed_world_vertices.is_none());
+    assert_eq!(
+        owned_mesh.ensure_deformed_vertices_for_skin(),
+        Some(&[Vec3::new(1.0, 2.0, 3.0)][..])
+    );
 }
 
 #[test]
