@@ -1,20 +1,10 @@
 //! Experimental toggleable 2D Sprite-Stacking renderer (`GENERALS_SPRITE_STACK=1`).
 //!
 //! Inspired by `danielwh2/sprite-stacking`:
-//! - Converts each 3D `W3DMesh` once into a compact 2D horizontal RGBA8 slice
-//!   strip (`z = 0` ground on the left, roof on the right) and persists it to
-//!   disk (`<cache_dir>/<key>.png` + `.meta.json` + `manifest.json`).
-//! - Renders every live game object as a GPU-instanced vertical stack of
-//!   nearest-neighbor 2D pixel slices (`1` draw call per unique model strip,
-//!   `1` instance per object) directly into Generals' `FramePhase::Opaque`
-//!   scene pass so terrain, shadows, selection, lasers, particles, and HUD all
-//!   stay 100% playable.
-//! - Optionally exports a lightweight, zero-dependency Chrome HTML5 Canvas 2D
-//!   RTS sandbox (`GENERALS_SPRITE_STACK_EXPORT_WEB=<dir>`) using the cached
-//!   PNG strips (a few MB instead of 4 GB!).
-//!
-//! When disabled (`GENERALS_SPRITE_STACK` unset/0), `ForwardPass::sprite_stack`
-//! remains `None` with zero allocations, zero disk I/O, and zero runtime cost.
+//! Rigid meshes share disk-cached RGBA strips. Animated meshes share
+//! in-memory strips in joint space and follow the live bone palette.
+//! WGPU batches instances by strip, preserving depth and world picking.
+//! The optional web export only includes the disk-cached rigid strips.
 
 pub mod cache;
 pub mod renderer;
@@ -22,7 +12,8 @@ pub mod slicer;
 mod surface;
 pub mod web_export;
 
-use crate::graphics::graphics_system::GraphicsSystem;
+mod parts;
+use crate::assets::W3DMesh;
 use crate::graphics::render_item::{RenderItem, house_color_rgb};
 use cache::{DiskSliceCache, sanitize_cache_key};
 use glam::{Mat4, Vec2, Vec3};
@@ -113,6 +104,7 @@ pub struct SpriteStackRenderer {
     cache: DiskSliceCache,
     gpu: SpriteStackGpu,
     failed_keys: HashSet<String>,
+    rigs: HashMap<String, Arc<[(usize, String)]>>,
     /// Decoded CPU RGBA8 source textures memoized only during initial slicing.
     source_texture_memo: std::collections::HashMap<String, Option<DecodedRgbaTexture>>,
     frame_counter: u64,
@@ -142,6 +134,7 @@ impl SpriteStackRenderer {
             cache,
             gpu,
             failed_keys: HashSet::new(),
+            rigs: HashMap::new(),
             source_texture_memo: std::collections::HashMap::new(),
             frame_counter: 0,
             pick_meshes: HashMap::new(),
@@ -160,114 +153,187 @@ impl SpriteStackRenderer {
         self.stats.skipped_empty = 0;
     }
 
-    /// Queue one visible `RenderItem` as a 2D sprite stack.
-    ///
-    /// Returns `true` if the item was handled by the sprite-stack renderer, or
-    /// `false` if it should fall back to standard 3D rendering (skinned infantry,
-    /// camera-aligned billboards, additive FX, etc.).
-    pub fn queue_item(
+    /// Only the first encounter bakes strips. Animation updates the transforms
+    /// of the same pieces used for rendering and picking.
+    pub(crate) fn queue_item(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        graphics_system: &GraphicsSystem,
+        mesh: &W3DMesh,
         item: &RenderItem,
         decode_texture: &mut dyn FnMut(&str) -> Option<DecodedRgbaTexture>,
+        pose: Option<&[Mat4]>,
+        bind: impl FnOnce() -> Option<Vec<Mat4>>,
+        replacement: impl FnOnce() -> Option<(W3DMesh, Vec<u8>)>,
     ) -> bool {
         if item.presentation_opacity <= 0.01 {
             return true;
         }
         let mut key = sanitize_cache_key(&item.model_name, item.mesh_index);
         if item.field_skin {
-            key.push_str("_enhanced_v1");
+            key.push_str("_enhanced_v2");
+            if pose.is_some() {
+                let color = item
+                    .house_color
+                    .map(|c| (c.clamp(0., 1.) * 220.).round() as u8);
+                key.push_str(&format!("_{:08x}", u32::from_le_bytes(color)));
+            }
         }
         if self.failed_keys.contains(&key) {
             self.stats.skipped_empty += 1;
             return false;
         }
 
-        if !self.gpu.has_strip(&key) {
-            // Fast path: try disk cache before slicing W3D geometry/textures.
-            let strip = if let Some(cached) = self.cache.load(&key) {
-                Some(cached)
-            } else {
-                let model = graphics_system.get_model(&item.model_name);
-                let mesh = model.as_deref().and_then(|m| m.meshes.get(item.mesh_index));
-                // Bypass skinned infantry, additive FX, camera billboards, and hidden proxies.
-                if let Some(m) = mesh {
-                    if should_bypass_sprite_stack(m) {
-                        self.failed_keys.insert(key);
-                        self.stats.skipped_empty += 1;
-                        return false;
-                    }
-                }
-
-                let Some(mesh) = mesh else {
-                    self.stats.skipped_empty += 1;
-                    return false;
-                };
-
-                let item_tex_override = item
-                    .material
-                    .stage0_mapping
-                    .texture_name
-                    .as_deref()
-                    .or(item.material.texture_name.as_deref())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"));
-
-                // Decode every unique pass-0 stage-0 texture referenced by this mesh
-                // so multi-texture W3D buildings (e.g. ABBtCmdHQ_S with 23 textures) slice accurately!
-                let needed_names = referenced_stage0_texture_names(mesh, item_tex_override);
-                for name in &needed_names {
-                    let norm = name.to_ascii_lowercase();
-                    self.source_texture_memo
-                        .entry(norm)
-                        .or_insert_with(|| decode_texture(name));
-                }
-
-                let fallback_name = item_tex_override
-                    .map(str::to_owned)
-                    .or_else(|| primary_diffuse_texture_name(mesh));
-                let lookup = |name: &str| -> Option<&DecodedRgbaTexture> {
-                    self.source_texture_memo
-                        .get(&name.to_ascii_lowercase())
-                        .and_then(|opt| opt.as_ref())
-                };
-
-                let rounded = item.field_skin.then(|| super::render_pipeline::wheel_mesh::rounded(mesh)).flatten();
-                let mesh = rounded.as_ref().unwrap_or(mesh);
-                let sliced = slice_w3d_mesh_with_textures(
-                    &item.model_name,
-                    item.mesh_index,
-                    mesh,
-                    fallback_name.as_deref(),
-                    &lookup,
-                    self.config.max_res,
-                    self.config.max_slices,
-                );
-                if let Some(ref strip) = sliced {
-                    self.cache.store(&key, strip);
-                }
-                sliced
-            };
-
-            let Some(strip) = strip else {
-                self.failed_keys.insert(key);
-                self.stats.skipped_empty += 1;
-                return false;
-            };
-            if self
+        let world = item.world_matrix * item.mesh_local_transform;
+        if let Some(rig) = self.rigs.get(&key).cloned() {
+            return self.queue_rig(&rig, item, world, pose);
+        }
+        if self.gpu.has_strip(&key) {
+            return self.queue_strip(&key, item, world, false);
+        }
+        let skinned = mesh.vertex_influences.is_some();
+        if skinned && pose.is_none() {
+            return false;
+        }
+        if !skinned && should_bypass_sprite_stack(mesh) {
+            self.failed_keys.insert(key);
+            return false;
+        }
+        if !skinned && let Some(strip) = self.cache.load(&key) {
+            return self
                 .gpu
                 .upload_strip(device, queue, key.clone(), &strip)
-                .is_none()
-            {
-                self.failed_keys.insert(key);
-                self.stats.skipped_empty += 1;
-                return false;
+                .is_some()
+                && self.queue_strip(&key, item, world, false);
+        }
+        let replacement = item.field_skin.then(replacement).flatten();
+        let palette = replacement.as_ref().map(|(_, pixels)| DecodedRgbaTexture {
+            width: (pixels.len() / 4) as u32,
+            height: 1,
+            rgba: pixels.clone(),
+        });
+        let mesh = replacement.as_ref().map_or(mesh, |(m, _)| m);
+        let item_tex_override = if palette.is_some() {
+            Some("field.palette")
+        } else {
+            item.material
+                .stage0_mapping
+                .texture_name
+                .as_deref()
+                .or(item.material.texture_name.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
+        };
+
+        // Decode every unique pass-0 stage-0 texture referenced by this mesh
+        // so multi-texture W3D buildings (e.g. ABBtCmdHQ_S with 23 textures) slice accurately!
+        let needed_names = referenced_stage0_texture_names(mesh, item_tex_override);
+        for name in &needed_names {
+            if palette.is_some() {
+                continue;
             }
+            let norm = name.to_ascii_lowercase();
+            self.source_texture_memo
+                .entry(norm)
+                .or_insert_with(|| decode_texture(name));
         }
 
-        let Some(gpu_strip) = self.gpu.get_strip(&key) else {
+        let fallback_name = item_tex_override
+            .map(str::to_owned)
+            .or_else(|| primary_diffuse_texture_name(mesh));
+        let lookup = |name: &str| -> Option<&DecodedRgbaTexture> {
+            if palette.is_some() {
+                return palette.as_ref();
+            }
+            self.source_texture_memo
+                .get(&name.to_ascii_lowercase())
+                .and_then(|opt| opt.as_ref())
+        };
+
+        if let Some(pose) = pose {
+            let reference = bind();
+            let Some(parts) = parts::split(mesh, reference.as_deref().unwrap_or(pose)) else {
+                return false;
+            };
+            let mut rig = Vec::new();
+            for (joint, part) in parts {
+                let part_key = format!("{key}_joint{joint}");
+                let Some(strip) = slice_w3d_mesh_with_textures(
+                    &item.model_name,
+                    item.mesh_index,
+                    &part,
+                    fallback_name.as_deref(),
+                    &lookup,
+                    self.config.max_res.min(24),
+                    self.config.max_slices.min(24),
+                ) else {
+                    continue;
+                };
+                if self
+                    .gpu
+                    .upload_strip(device, queue, part_key.clone(), &strip)
+                    .is_none()
+                {
+                    return false;
+                }
+                rig.push((joint, part_key));
+            }
+            if rig.is_empty() {
+                self.failed_keys.insert(key);
+                return false;
+            }
+            let rig: Arc<[_]> = rig.into();
+            self.rigs.insert(key, rig.clone());
+            return self.queue_rig(&rig, item, world, Some(pose));
+        }
+        let rounded = item
+            .field_skin
+            .then(|| super::render_pipeline::wheel_mesh::rounded(mesh))
+            .flatten();
+        let Some(strip) = slice_w3d_mesh_with_textures(
+            &item.model_name,
+            item.mesh_index,
+            rounded.as_ref().unwrap_or(mesh),
+            fallback_name.as_deref(),
+            &lookup,
+            self.config.max_res,
+            self.config.max_slices,
+        ) else {
+            self.failed_keys.insert(key);
+            return false;
+        };
+        self.cache.store(&key, &strip);
+        self.gpu
+            .upload_strip(device, queue, key.clone(), &strip)
+            .is_some()
+            && self.queue_strip(&key, item, world, false)
+    }
+
+    fn queue_rig(
+        &mut self,
+        rig: &[(usize, String)],
+        item: &RenderItem,
+        world: Mat4,
+        pose: Option<&[Mat4]>,
+    ) -> bool {
+        let Some(pose) = pose else { return false };
+        if rig.iter().any(|(joint, _)| *joint >= pose.len()) {
+            return false;
+        }
+        for (joint, key) in rig {
+            self.queue_strip(key, item, world * pose[*joint], true);
+        }
+        true
+    }
+
+    fn queue_strip(
+        &mut self,
+        key: &str,
+        item: &RenderItem,
+        world_transform: Mat4,
+        articulated: bool,
+    ) -> bool {
+        let Some(gpu_strip) = self.gpu.get_strip(key) else {
             return false;
         };
         let (bounds_min, bounds_max, slice_count, slice_width, slice_height, alpha) = (
@@ -279,7 +345,6 @@ impl SpriteStackRenderer {
             Arc::clone(&gpu_strip.alpha),
         );
 
-        let world_transform = item.world_matrix * item.mesh_local_transform;
         let house_rgb = house_color_rgb(item.house_color).map(|v| [v.x, v.y, v.z]);
 
         let is_ghost = item.ghost_render_state.is_some()
@@ -316,7 +381,7 @@ impl SpriteStackRenderer {
                 || item.render_pass
                     == crate::graphics::render_pipeline::RenderPass::ForwardTransparent);
 
-        let instance = SpriteStackInstance::new(
+        let mut instance = SpriteStackInstance::new(
             world_transform,
             bounds_min,
             bounds_max,
@@ -326,7 +391,9 @@ impl SpriteStackRenderer {
             tint,
             opacity,
         );
-        self.gpu.push_instance(&key, instance, translucent);
+        // The model is affine. The vertex shader restores the unused row.
+        instance.model_col2[3] = u8::from(articulated) as f32;
+        self.gpu.push_instance(key, instance, translucent);
         let local_to_object = world_transform;
         let object_to_local = local_to_object.inverse();
         if object_to_local.is_finite() {
@@ -687,15 +754,29 @@ mod tests {
     #[test]
     fn stack_pixels_keep_faction_and_face_information_separate() {
         let mesh = make_unit_cube_mesh("BUILDING");
-        let mut strip = slice_w3d_mesh("ABBtCmdHQ", 0, &mesh, None, Some("HouseColor2.tga"), 128, 64)
-            .unwrap();
+        let mut strip = slice_w3d_mesh(
+            "ABBtCmdHQ",
+            0,
+            &mesh,
+            None,
+            Some("HouseColor2.tga"),
+            128,
+            64,
+        )
+        .unwrap();
         assert!(strip.meta.has_house_color);
-        assert!(strip.meta.slice_width < 64, "tiny parts should not take a full atlas");
+        assert!(
+            strip.meta.slice_width < 64,
+            "tiny parts should not take a full atlas"
+        );
         // Two adjacent tiles, both two pixels wide. X must stop at the seam.
         strip.meta.slice_width = 2;
         strip.meta.slice_height = 1;
         strip.meta.slice_count = 2;
-        strip.rgba = [255, 254, 255, 0].into_iter().flat_map(|a| [0, 0, 0, a]).collect();
+        strip.rgba = [255, 254, 255, 0]
+            .into_iter()
+            .flat_map(|a| [0, 0, 0, a])
+            .collect();
         let packed = surface::pack(&strip);
         assert_eq!(packed[3], 128 | 1 | 4 | 48);
         assert_eq!(packed[7], 128 | 64 | 2 | 4 | 8 | 48);

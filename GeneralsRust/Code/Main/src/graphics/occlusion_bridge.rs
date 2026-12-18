@@ -164,10 +164,14 @@ fn is_potential_occludee(object: &RenderableObject, frame: u32) -> bool {
 }
 
 impl OcclusionFrame {
-    pub(in crate::graphics) fn accepts(&self, item: &RenderItem, mesh: &MeshClass) -> bool {
+    pub(in crate::graphics) fn wants(&self, item: &RenderItem) -> bool {
         item.render_pass == RenderPass::ForwardOpaque
             && matches!(item.owner, RenderItemOwner::Object(_))
             && self.roles.contains_key(&item.object_id)
+    }
+
+    pub(in crate::graphics) fn accepts(&self, item: &RenderItem, mesh: &MeshClass) -> bool {
+        self.wants(item)
             && mesh.is_not_hidden_at_all()
             && !mesh.is_disabled_by_debugger
             && !mesh.is_alpha()

@@ -76,7 +76,7 @@ fn vs_main(
     }
 
     let slice_count_u = max(u32(inst.bounds_min_slices.w + 0.5), 1u);
-    // Rigid vehicle parts can present their stacks edge-on. Reslice the
+    // Any animated part can present its stack edge-on. Reslice the
     // same atlas along X or Z without storing a second texture.
     let side = inst.model_col0.w;
     let planes = select(slice_count_u, u32(abs(side)), side != 0.0);
@@ -96,8 +96,8 @@ fn vs_main(
     let local_pos = mix(inst.bounds_min_slices.xyz, inst.bounds_max_fow.xyz, pos);
     let model = mat4x4<f32>(
         vec4f(inst.model_col0.xyz, 0.0),
-        inst.model_col1,
-        inst.model_col2,
+        vec4f(inst.model_col1.xyz, 0.),
+        vec4f(inst.model_col2.xyz, 0.),
         inst.model_col3,
     );
     let world_pos = model * vec4<f32>(local_pos, 1.0);
@@ -105,11 +105,11 @@ fn vs_main(
     var out: VsOut;
     out.clip_position = scene.view_proj * world_pos;
     // Batches share the largest plane count. Degenerate surplus quads.
-    if layer >= 2u * planes - 1u {
+    if layer >= 2u * planes - 1u || (bridge && inst.model_col1.w > 0.) {
         out.clip_position = vec4f(0., 0., 0., 1.);
     }
     out.corner_uv = uvw.xz;
-    out.slice_meta = vec2<u32>(0u, slice_count_u);
+    out.slice_meta = vec2<u32>(u32(inst.model_col2.w), slice_count_u);
     out.height_frac = uvw.y;
     out.fow_alpha = inst.bounds_max_fow.w;
     out.house_color = inst.house_color;
@@ -161,7 +161,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let ao = 0.85 + 0.15 * in.height_frac;
     let edge = bevel * (0.017 + 0.045 * max(facing, 0.)) * scene.sun_color.rgb;
     let bounce = sky * 0.12 * (1.0 - albedo.g);
-    let lit = albedo * clamp(light, vec3f(0.16), vec3f(1.47)) * ao + edge + bounce;
+    var lit = albedo * clamp(light, vec3f(0.16), vec3f(1.47)) * ao + edge + bounce;
+
+    // Subpixel joints frequently change exposed voxel faces. Wrap their
+    // diffuse response and avoid treating local joint Y as world height.
+    if in.slice_meta.x != 0u {
+        let cloth = sky * 1.12 + scene.sun_color.rgb * (0.73 + 0.16 * facing);
+        lit = albedo * clamp(cloth, vec3f(0.22), vec3f(1.4)) + bounce;
+    }
 
     // Apply status/selection tint and Fog of War visibility dimming.
     let fow = clamp(in.fow_alpha, 0.0, 1.0);
@@ -266,7 +273,7 @@ fn vehicle_reslicing_follows_rotating_parts() {
 
 /// GPU-resident cached 2D slice strip texture + bind group for one model mesh.
 pub struct GpuSpriteStrip {
-    vehicle_grid: Option<[u32; 2]>,
+
     pub _texture: wgpu::Texture,
     pub bind_group: Arc<wgpu::BindGroup>,
     pub slice_count: u32,
@@ -671,8 +678,7 @@ impl SpriteStackGpu {
         }));
 
         let gpu_strip = GpuSpriteStrip {
-            vehicle_grid: super::slicer::vehicle_stack(&strip.meta.model_name)
-                .then_some([strip.meta.slice_width, strip.meta.slice_height]),
+
             _texture: texture,
             bind_group,
             slice_count: strip.meta.slice_count,
@@ -722,46 +728,29 @@ impl SpriteStackGpu {
         let mut opaque_batches = Vec::new();
         let mut translucent_batches = Vec::new();
 
-        for (key, list) in &self.opaque_staging {
-            if list.is_empty() {
-                continue;
-            }
-            let Some(strip) = self.strips.get(key) else {
-                continue;
-            };
-            let start = self.flat_instances.len() as u32;
-            let mut planes = strip.slice_count;
-            self.flat_instances.extend(list.iter().copied().map(|mut instance| {
-                if let Some(grid) = strip.vehicle_grid {
+        for (staging, batches, translucent) in [
+            (&self.opaque_staging, &mut opaque_batches, 0.),
+            (&self.translucent_staging, &mut translucent_batches, 1.),
+        ] {
+            for (key, list) in staging {
+                if list.is_empty() { continue; }
+                let Some(strip) = self.strips.get(key) else { continue };
+                let start = self.flat_instances.len() as u32;
+                let grid = [strip.slice_width, strip.slice_height];
+                let mut planes = 0;
+                self.flat_instances.extend(list.iter().copied().map(|mut instance| {
                     let side = side_planes(&instance, view_proj, grid);
                     instance.model_col0[3] = side;
-                    planes = planes.max(side.abs() as u32);
-                }
-                instance
-            }));
-            let end = self.flat_instances.len() as u32;
-            opaque_batches.push(SpriteDrawBatch {
-                bind_group: Arc::clone(&strip.bind_group),
-                slice_count: planes,
-                instances: start..end,
-            });
-        }
-
-        for (key, list) in &self.translucent_staging {
-            if list.is_empty() {
-                continue;
+                    instance.model_col1[3] = translucent;
+                    planes = planes.max(if side == 0. { strip.slice_count } else { side.abs() as u32 });
+                    instance
+                }));
+                batches.push(SpriteDrawBatch {
+                    bind_group: Arc::clone(&strip.bind_group),
+                    slice_count: planes,
+                    instances: start..self.flat_instances.len() as u32,
+                });
             }
-            let Some(strip) = self.strips.get(key) else {
-                continue;
-            };
-            let start = self.flat_instances.len() as u32;
-            self.flat_instances.extend_from_slice(list);
-            let end = self.flat_instances.len() as u32;
-            translucent_batches.push(SpriteDrawBatch {
-                bind_group: Arc::clone(&strip.bind_group),
-                slice_count: strip.slice_count,
-                instances: start..end,
-            });
         }
 
         if self.flat_instances.is_empty() {

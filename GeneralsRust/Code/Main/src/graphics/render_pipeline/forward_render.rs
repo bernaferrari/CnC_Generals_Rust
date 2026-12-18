@@ -14,16 +14,6 @@ use std::fmt::Write;
 use ww3d_renderer_3d::rendering::mesh_system::FrozenFowVisibility;
 use ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase;
 
-// A horizontal stack has no side walls. At grazing angles even the
-// intermediate layers separate into scanlines. Test in view space so a
-// falling tree and a low cinematic camera both use the original mesh.
-fn stack_has_coverage(view: &Mat4, model: Mat4) -> bool {
-    let normal = model.z_axis.truncate().cross(model.x_axis.truncate());
-    let facing = view.transform_vector3(normal).z;
-    // Below roughly 20 degrees the gap exceeds the width of thin features.
-    view.y_axis.z.abs() > 0.35 && facing * facing > 0.12 * normal.length_squared()
-}
-
 #[inline]
 fn push_usize_ascii(dst: &mut String, mut value: usize) {
     let mut digits = [0u8; 20];
@@ -906,7 +896,7 @@ impl ForwardPass {
 
         // When sprite-stacking is enabled, run slicing & disk cache lookups OUTSIDE the
         // `renderer_handle` mutex lock so CPU/IO work never holds the 3D renderer lock.
-        // Skinned infantry, additive FX, billboards, and locked filter items fall back to 3D.
+        // Only effects and locked filter items require their native passes.
         let renderable_passes = [
             RenderPass::ForwardOpaque,
             RenderPass::ForwardTransparent,
@@ -935,19 +925,20 @@ impl ForwardPass {
                     if filter_scene::is_locked_filter_item(item, locked_binding) {
                         continue;
                     }
-                    if !stack_has_coverage(view_matrix, item.world_matrix * item.mesh_local_transform)
-                        && !(item.render_pass == RenderPass::ForwardOpaque
-                            && item.presentation_opacity >= 0.99
-                            && crate::graphics::sprite_stack::slicer::vehicle_stack(&item.model_name))
-                    {
-                        continue;
-                    }
+                    let Some(model) = graphics_system.get_model(&item.model_name) else { continue };
+                    let Some(mesh) = model.meshes.get(item.mesh_index) else { continue };
+                    let pose = if mesh.vertex_influences.is_some() {
+                        Self::sample_bone_palette_for_item_with_model_resolver(item, |name| {
+                            graphics_system.get_model(name).map(Arc::as_ref)
+                        })
+                    } else {
+                        None
+                    };
                     sprite_stack_handled[idx] = sprite_stack.queue_item(
-                        device.as_ref(),
-                        queue.as_ref(),
-                        graphics_system,
-                        item,
-                        &mut decode_tex,
+                        &device, &queue, mesh, item, &mut decode_tex, pose.as_deref(),
+                        || sample_resolved_hierarchy_bind_pose_palette(model),
+                        || self.field_models.resolve(mesh, item.house_color,
+                            model.hierarchy_for_sampled_hlod_or_legacy()),
                     );
                 }
             }
@@ -1060,10 +1051,16 @@ impl ForwardPass {
                     continue;
                 }
                 if sprite_stack_handled.get(idx).copied().unwrap_or(false) {
-                    if item.casts_volume_shadow && !is_ghost && item.presentation_opacity > 0.01
+                    if !is_ghost && item.presentation_opacity > 0.01
+                        && (item.casts_volume_shadow || occlusion.as_ref().is_some_and(|frame| frame.wants(item)))
                         && let Ok(Some(mesh)) = self.prepare_mesh_instance(graphics_system, item, lighting)
                     {
-                        renderer.queue_shadow_caster(mesh);
+                        if item.casts_volume_shadow {
+                            renderer.queue_shadow_caster(Arc::clone(&mesh));
+                        }
+                        if let Some(frame) = &mut occlusion && frame.accepts(item, &mesh) {
+                            frame.push(item.object_id, mesh);
+                        }
                     }
                     queued_count += 1;
                     continue;
@@ -2010,18 +2007,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn stack_coverage_tracks_the_camera_and_falling_mesh() {
-        let overhead = Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
-        let tactical = Mat4::from_rotation_x(0.8);
-        let low = Mat4::from_rotation_x(0.1);
-        assert!(stack_has_coverage(&tactical, Mat4::IDENTITY));
-        assert!(!stack_has_coverage(&low, Mat4::IDENTITY));
-        assert!(!stack_has_coverage(&low, overhead));
-        assert!(!stack_has_coverage(&overhead, overhead));
-        assert!(stack_has_coverage(&overhead, Mat4::from_scale(Vec3::splat(0.01))));
-        assert!(!stack_has_coverage(&overhead, Mat4::ZERO));
-    }
     use crate::assets::{W3DMaterial, W3DModel, W3dHierarchy, W3dHmodel, W3dPivot};
     use crate::game_logic::ObjectId;
     use crate::graphics::render_item::{RenderItem, RenderItemBonePaletteSource};

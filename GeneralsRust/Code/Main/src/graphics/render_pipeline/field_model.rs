@@ -209,11 +209,19 @@ pub(super) fn livery(team: [f32; 4]) -> u32 {
 /// Only authored replacements live here. Do directory IO once, outside the draw loop.
 #[derive(Default)]
 pub(super) struct Library {
+    originals_only: bool,
     skins: std::collections::HashMap<String, Vec<u8>>,
 }
 
 impl Library {
+    pub(super) fn use_replacements(&self, enhanced: bool) -> bool {
+        enhanced && !self.originals_only
+    }
+
     pub(super) fn discover() -> Self {
+        if std::env::var("GENERALS_MODEL_SOURCE").is_ok_and(|s| s.eq_ignore_ascii_case("w3d")) {
+            return Self { originals_only: true, ..Self::default() };
+        }
         let mut library = Self::default();
         if let Some(root) = std::env::var_os("GENERALS_MODEL_LIBRARY") {
             let dir = std::path::Path::new(&root).join("fork");
@@ -247,7 +255,9 @@ impl Library {
         }
         let key = format!("{}.{}", source.container_name, source.name).to_ascii_uppercase();
         if let Some(data) = self.skins.get(&key) {
-            return load(data, source, team);
+            if let Some(model) = load(data, source, team) {
+                return Some(model);
+            }
         }
         if key == "AIRNGR_SKN.AIRNGR-SKN" {
             return decode(RANGER, source, team, Binding::Ranger);
@@ -255,6 +265,16 @@ impl Library {
         let rig = Rig::fit(source, tree?)?;
         decode(RANGER, source, team, Binding::Adapted(&rig))
     }
+}
+
+#[test]
+fn source_choice_preserves_classic_and_can_disable_enhanced_models() {
+    let default = Library::default();
+    assert!(default.use_replacements(true));
+    assert!(!default.use_replacements(false));
+    let original = Library { originals_only: true, ..default };
+    assert!(!original.use_replacements(true));
+    assert!(!original.use_replacements(false));
 }
 
 #[test]

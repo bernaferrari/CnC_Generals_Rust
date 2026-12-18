@@ -186,7 +186,7 @@ pub fn compute_slice_grid(
 }
 
 #[inline]
-fn gameplay_to_render_axis() -> Mat4 {
+pub(super) fn gameplay_to_render_axis() -> Mat4 {
     Mat4::from_cols(
         Vec4::new(1.0, 0.0, 0.0, 0.0),
         Vec4::new(0.0, 0.0, 1.0, 0.0),
@@ -953,21 +953,13 @@ pub fn slice_w3d_mesh_with_textures<'a>(
 
     // A perforated sheet (wire mesh, railings, lattice) has no volume.
     // Filling between its strands turns a fence into a solid wall. Keep
-    // sparse alpha-tested surfaces on the existing cutout path instead.
+    // sparse cutouts hollow when reslicing them from the side.
     let volume = slice_w * slice_h * slice_count;
-    if alpha_cutout_enabled && tri_count <= 64
-        && rgba.chunks_exact(4).filter(|p| p[3] != 0).count() * 20 < volume as usize
-    {
-        return None;
+    let sparse = alpha_cutout_enabled && tri_count <= 64
+        && rgba.chunks_exact(4).filter(|p| p[3] != 0).count() * 20 < volume as usize;
+    if !sparse {
+        solidify_slice_interiors(&mut rgba, slice_w as usize, slice_h as usize, slice_count as usize);
     }
-
-    // Solidify enclosed building/hull interiors so vertical walls never look see-through!
-    solidify_slice_interiors(
-        &mut rgba,
-        slice_w as usize,
-        slice_h as usize,
-        slice_count as usize,
-    );
 
     let solid_voxels = rgba.chunks_exact(4).filter(|px| px[3] > 0).count() as u32;
     if solid_voxels == 0 {

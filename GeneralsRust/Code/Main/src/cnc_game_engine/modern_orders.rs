@@ -748,7 +748,7 @@ impl CnCGameEngine {
 
 #[cfg(feature = "game_client")]
 fn show_move_route(index: usize, count: usize) -> bool {
-    const LIMIT: usize = 11;
+    const LIMIT: usize = 4;
     if count <= LIMIT {
         return true;
     }
@@ -1069,8 +1069,8 @@ mod tests {
         assert_eq!(routes.len(), 2);
         assert_eq!(routes[0].goals, [end]);
         assert_eq!(routes[1].goals, [flank]);
-        for n in [1, 8, 11, 12, 31, 44, 64, 256] {
-            assert_eq!((0..n).filter(|&i| show_move_route(i, n)).count(), n.min(11));
+        for n in [1, 3, 4, 5, 31, 44, 64, 256] {
+            assert_eq!((0..n).filter(|&i| show_move_route(i, n)).count(), n.min(4));
         }
     }
 
