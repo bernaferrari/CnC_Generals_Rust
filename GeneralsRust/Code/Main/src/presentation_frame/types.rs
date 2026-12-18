@@ -288,10 +288,10 @@ pub struct RenderableObject {
     /// C++ `m_toppleDirection.y` (host Z).
     #[serde(default)]
     pub topple_dir_y: f32,
-    /// Enhanced render-only collapse tilt (ground direction times radians).
+    /// Local collapse or impact tilt in radians.
     /// Separate from the topple lean so it never selects TOPPLED art.
-    #[serde(default)]
-    pub collapse_lean: [f32; 2],
+    #[serde(default, rename = "collapse_lean")]
+    pub local_lean: [f32; 2],
     /// C++ `Drawable::setShadowsEnabled` residual.
     #[serde(default = "default_shadows_enabled")]
     pub shadows_enabled: bool,

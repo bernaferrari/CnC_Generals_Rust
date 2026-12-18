@@ -334,6 +334,7 @@ impl ForwardPass {
             texture_cache: HashMap::new(),
             shared_retail:
                 crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application(),
+            texture_dirs: Default::default(),
             pending_texture_stream: VecDeque::new(),
             queued_texture_stream: HashSet::new(),
             fallback_texture: None,
@@ -782,6 +783,7 @@ impl ForwardPass {
         #[cfg(feature = "game_client")]
         let waypoint_overlay = std::mem::take(&mut self.pending_waypoint_overlay);
 
+        self.texture_dirs.clear();
         self.begin_frame_ms = 0.;
         self.finish_frame_ms = 0.;
         let mut occlusion = self.pending_occlusion.take().filter(|_| !skip_scene);

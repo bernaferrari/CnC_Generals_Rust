@@ -3,6 +3,36 @@ use crate::fow_rendering::{ObjectShroudFrame, ProjectedShroudMetadata};
 use crate::game_logic::{Object, RiderChangeRiderMetadata, VictoryObservation};
 use generals_sim::object::ObjectShroudStatus;
 
+// A brief boot-anchored recoil in model space. Use the body's damage clock
+// so near misses and muzzle flashes never cause a second reaction.
+fn impact_lean(age: u32, damage: Option<crate::game_logic::combat::DamageType>) -> f32 {
+    use crate::game_logic::combat::DamageType;
+    let (peak, duration) = match damage {
+        Some(DamageType::Explosive) => (0.24, 11),
+        Some(DamageType::Bullet | DamageType::Laser) => (0.085, 6),
+        _ => return 0.,
+    };
+    if age >= duration {
+        return 0.;
+    }
+    // Two ticks to brace, then ease back under control.
+    let t = age.saturating_sub(1) as f32 / (duration - 1) as f32;
+    peak * if age == 0 { 0.55 } else { (1. - t).powi(2) }
+}
+
+#[test]
+fn infantry_braces_then_recovers_without_a_healing_or_stale_hit() {
+    use crate::game_logic::combat::DamageType::*;
+    assert!(impact_lean(1, Some(Explosive)) > impact_lean(1, Some(Bullet)));
+    assert!(impact_lean(0, Some(Bullet)) > 0.);
+    for age in 1..=11 {
+        assert!(impact_lean(age, Some(Explosive)) >= impact_lean(age + 1, Some(Explosive)));
+        assert_eq!(impact_lean(age, Some(Healing)), 0.);
+    }
+    assert_eq!(impact_lean(11, Some(Explosive)), 0.);
+    assert_eq!(impact_lean(u32::MAX, Some(Bullet)), 0.);
+}
+
 /// Reuse authored enter rules while building one receiving world's presentation.
 /// Scuttle state still belongs to each individual bike.
 #[derive(Default)]
@@ -779,7 +809,17 @@ impl PresentationFrame {
                 float_sink_until: obj.presentation_removal_frame(),
                 topple_lean_radians: obj.presentation_topple_lean_radians(),
                 topple_dir_x: obj.presentation_topple_dir().0,
-                collapse_lean: obj.presentation_collapse_lean(),
+                local_lean: if logic.motion_rules.enhanced()
+                    && obj.is_kind_of(KindOf::Infantry)
+                    && obj.is_alive()
+                    && obj.contained_by.is_none()
+                    && !obj.last_damage_cleared
+                    && let Some(hit) = obj.last_damage_timestamp
+                {
+                    [impact_lean(logic.frame.wrapping_sub(hit), obj.last_damage_info_type), 0.]
+                } else {
+                    obj.presentation_collapse_lean()
+                },
                 topple_dir_y: obj.presentation_topple_dir().1,
                 shadows_enabled: obj.presentation_shadows_enabled_for(shadow_type_bits),
                 shadow_type_bits,

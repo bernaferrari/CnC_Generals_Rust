@@ -246,7 +246,7 @@ fn crowd_probe(engine: &mut CnCGameEngine) -> String {
     let player = engine
         .presentation_or_boot_local_player_id()
         .unwrap_or(engine.current_player_id);
-    engine.with_native_camera_input_effects(|world, effects, _| {
+    let result = engine.with_native_camera_input_effects(|world, effects, _| {
         let Some(enemy) = world.player_ids().into_iter().find(|&id| {
             world
                 .get_player(id)
@@ -260,16 +260,44 @@ fn crowd_probe(engine: &mut CnCGameEngine) -> String {
                 return format!("crowd_missing_{name}");
             }
         }
-        let center = world.session_view.target;
+        // Validate the entire engagement corridor, including both marches.
+        // The initial camera usually points at the command center itself.
+        let grid = &world.pathfinding_system.grid;
+        let origin = world.session_view.target;
+        let mut sites = (-10i32..=10)
+            .flat_map(|x| (-10i32..=10).map(move |z| (x, z)))
+            .collect::<Vec<_>>();
+        sites.sort_by_key(|&(x, z)| x * x + z * z);
+        let Some(mut center) = sites.into_iter().find_map(|(x, z)| {
+            let site = origin + glam::Vec3::new(x as f32 * 40., 0., z as f32 * 40.);
+            let margin = glam::Vec3::new(148., 0., 130.);
+            let lo = grid.world_to_grid(site - margin);
+            let hi = grid.world_to_grid(site + margin);
+            for y in lo.y..=hi.y {
+                for x in lo.x..=hi.x {
+                    let cell = crate::game_logic::pathfinding::GridPos::new(x, y);
+                    if grid.is_blocked(cell)
+                        || grid.cell_type(cell) != generals_sim::pathfinding::PathfindCellType::Clear
+                    {
+                        return None;
+                    }
+                }
+            }
+            Some(site)
+        }) else {
+            return "crowd_no_clear_ground".into();
+        };
+        center.y = world.raw_terrain_ground_height_at(center);
+        world.session_view.target = center;
         let mut units = Vec::with_capacity(128);
         for (owner, side) in [(player, -1.), (enemy, 1.)] {
             for row in 0..16 {
                 for column in 0..4 {
                     let mut at = center
                         + glam::Vec3::new(
-                            side * (78. + column as f32 * 13.),
+                            side * (78. + column as f32 * 15. + (row % 3) as f32 * 2.),
                             0.,
-                            (row as f32 - 7.5) * 13.,
+                            (row as f32 - 7.5) * 14. + (column % 2) as f32 * 7. - 3.5,
                         );
                     at.y = world.raw_terrain_ground_height_at(at);
                     let name = if column == 3 {
@@ -284,8 +312,15 @@ fn crowd_probe(engine: &mut CnCGameEngine) -> String {
                         Ok(None) => return format!("crowd_rejected_{name}"),
                         Err(error) => return format!("crowd_error_{error}"),
                     };
+                    if let Some((unit, partition)) = world.host_object_and_partition_mut(id) {
+                        unit.set_orientation_with_partition_owner(
+                            if side < 0. { 0. } else { std::f32::consts::PI },
+                            partition,
+                        );
+                    }
+                    // Translate the formation intact, preserving rank spacing.
                     let mut goal = at;
-                    goal.x = center.x - side * 85.;
+                    goal.x -= side * 163.;
                     goal.y = world.raw_terrain_ground_height_at(goal);
                     units.push((id, goal));
                 }
@@ -300,7 +335,11 @@ fn crowd_probe(engine: &mut CnCGameEngine) -> String {
             })
             .count();
         format!("crowd_ready:{}:{ordered}", units.len())
-    })
+    });
+    if result.starts_with("crowd_ready:") && engine.set_native_camera_transform().is_err() {
+        return "crowd_camera_error".into();
+    }
+    result
 }
 
 #[cfg(debug_assertions)]

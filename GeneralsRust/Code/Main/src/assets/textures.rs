@@ -359,7 +359,7 @@ impl TextureManager {
         queue: &wgpu::Queue,
         texture_name: &str,
     ) -> Result<&GPUTexture> {
-        let texture_key = self.ensure_raw_texture_cached_sync(archive_system, texture_name)?;
+        let texture_key = self.ensure_raw_texture_cached_sync(archive_system, texture_name, None)?;
 
         if texture_key == self.default_texture_name {
             return Ok(self.get_default_texture());
@@ -436,14 +436,15 @@ impl TextureManager {
         archive_system: &mut ArchiveFileSystem,
         texture_name: &str,
     ) -> Result<()> {
-        let _ = self.ensure_raw_texture_cached_sync(archive_system, texture_name)?;
+        let _ = self.ensure_raw_texture_cached_sync(archive_system, texture_name, None)?;
         Ok(())
     }
 
-    fn ensure_raw_texture_cached_sync(
+    pub(super) fn ensure_raw_texture_cached_sync(
         &mut self,
         archive_system: &mut ArchiveFileSystem,
         texture_name: &str,
+        mut dirs: Option<&mut super::archive::TextureDirectories>,
     ) -> Result<String> {
         let requested_name = texture_name.trim();
         if requested_name.is_empty() || requested_name.eq_ignore_ascii_case("none") {
@@ -473,7 +474,11 @@ impl TextureManager {
                     return Ok(texture_key);
                 }
             }
-            let texture_data = match archive_system.open_file_sync(&candidate) {
+            let read = match dirs.as_deref_mut() {
+                Some(dirs) => archive_system.open_texture(&candidate, dirs),
+                None => archive_system.open_file_sync(&candidate),
+            };
+            let texture_data = match read {
                 Ok(data) => data,
                 Err(err) => {
                     last_error = Some((candidate, err));

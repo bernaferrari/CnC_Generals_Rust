@@ -1418,6 +1418,16 @@ impl AssetManager {
         texture_name.to_string()
     }
 
+    pub(crate) fn prime_frame_texture(
+        &mut self,
+        name: &str,
+        dirs: &mut super::archive::TextureDirectories,
+    ) {
+        let _ = self.texture_manager.ensure_raw_texture_cached_sync(
+            &mut self.archive_system, name, Some(dirs),
+        );
+    }
+
     /// Prime a batch of raw texture payloads synchronously (no GPU upload).
     pub fn prime_textures_raw_blocking<I, S>(&mut self, texture_names: I)
     where

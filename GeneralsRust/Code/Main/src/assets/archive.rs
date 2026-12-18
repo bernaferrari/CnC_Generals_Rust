@@ -77,6 +77,55 @@ pub struct ArchiveFileSystem {
     selected_mod: Option<PathBuf>,
 }
 
+/// A burst of material loads shares the same few directory prefixes. Probe
+/// each directory once per forward frame, retaining root priority. Individual
+/// files still go through the normal case-aware resolver and loose-first read.
+#[derive(Default)]
+pub(crate) struct TextureDirectories {
+    prefixes: HashMap<PathBuf, Vec<PathBuf>>,
+}
+
+impl TextureDirectories {
+    pub(crate) fn clear(&mut self) {
+        self.prefixes.clear();
+    }
+
+    fn resolve(&mut self, resolver: &LiveAssetResolver, name: &str) -> Option<PathBuf> {
+        let relative = PathBuf::from(name.replace('\\', "/"));
+        let Some((prefix, leaf)) = relative.parent().zip(relative.file_name()) else {
+            return resolve_local_file_with_resolver(resolver, name);
+        };
+        if relative.is_absolute() || relative.components().any(|c| c == std::path::Component::ParentDir) {
+            return resolve_local_file_with_resolver(resolver, name);
+        }
+        let dirs = self.prefixes.entry(prefix.to_owned()).or_insert_with(|| {
+            resolver.roots().iter().filter_map(|root| {
+                let dir = root.join(prefix);
+                let dir = if dir.as_os_str().is_empty() { PathBuf::from(".") } else { dir };
+                resolver.first_existing_candidate(&[dir]).filter(|path| path.is_dir())
+            }).collect()
+        });
+        dirs.iter().find_map(|dir| resolver.first_existing_file_candidate(&[dir.join(leaf)]))
+    }
+}
+
+#[test]
+fn texture_directories_keep_priority_and_refresh_between_frames() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("mod");
+    let second = root.path().join("base");
+    std::fs::create_dir_all(second.join("art")).unwrap();
+    std::fs::write(second.join("art/a.dds"), b"base").unwrap();
+    let resolver = LiveAssetResolver::new([first.clone(), second]);
+    let mut dirs = TextureDirectories::default();
+    assert!(dirs.resolve(&resolver, "Art/missing.dds").is_none());
+    assert_eq!(std::fs::read(dirs.resolve(&resolver, "Art/A.dds").unwrap()).unwrap(), b"base");
+    std::fs::create_dir_all(first.join("Art")).unwrap();
+    std::fs::write(first.join("Art/a.dds"), b"mod").unwrap();
+    dirs.clear();
+    assert_eq!(std::fs::read(dirs.resolve(&resolver, "Art/a.dds").unwrap()).unwrap(), b"mod");
+}
+
 fn local_file_candidates(roots: &[PathBuf], filename: &str) -> Vec<PathBuf> {
     let relative = PathBuf::from(filename.replace('\\', "/"));
     if relative.is_absolute() {
@@ -611,7 +660,16 @@ impl ArchiveFileSystem {
     /// BIG-backed file reads are synchronous; keep that fact visible to render
     /// paths which need a model during the current frame.
     pub fn open_file_sync(&mut self, filename: &str) -> Result<Vec<u8>> {
-        if let Some(path) = self.resolve_local_file(filename) {
+        self.open_with_local(filename, self.resolve_local_file(filename))
+    }
+
+    pub(super) fn open_texture(&mut self, name: &str, dirs: &mut TextureDirectories) -> Result<Vec<u8>> {
+        let local = dirs.resolve(&self.live_asset_resolver, name);
+        self.open_with_local(name, local)
+    }
+
+    fn open_with_local(&mut self, filename: &str, local: Option<PathBuf>) -> Result<Vec<u8>> {
+        if let Some(path) = local {
             if let Ok(mut file) = std::fs::File::open(&path) {
                 let mut data = Vec::new();
                 file.read_to_end(&mut data).map_err(|e| {

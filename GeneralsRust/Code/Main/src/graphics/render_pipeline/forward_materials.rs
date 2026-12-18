@@ -892,7 +892,7 @@ impl ForwardPass {
         asset_manager.is_known_missing_texture(texture_name)
     }
 
-    pub(super) fn prime_texture_raw_blocking(&self, texture_name: &str) -> Result<()> {
+    pub(super) fn prime_texture_raw_blocking(&mut self, texture_name: &str) -> Result<()> {
         let asset_manager = self
             .application_assets
             .as_ref()
@@ -900,7 +900,7 @@ impl ForwardPass {
         let mut asset_manager = asset_manager
             .lock()
             .map_err(|_| anyhow::anyhow!("Asset manager mutex poisoned"))?;
-        asset_manager.prime_texture_raw_blocking(texture_name);
+        asset_manager.prime_frame_texture(texture_name, &mut self.texture_dirs);
         Ok(())
     }
 

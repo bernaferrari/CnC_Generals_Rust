@@ -168,8 +168,8 @@ pub struct UnitRenderInput {
     pub topple_dir_x: f32,
     /// C++ `m_toppleDirection.y` (host Z).
     pub topple_dir_y: f32,
-    /// Enhanced render-only collapse tilt (direction times radians).
-    pub collapse_lean: [f32; 2],
+    /// Local collapse or impact tilt in radians.
+    pub local_lean: [f32; 2],
     /// C++ `Drawable::setShadowsEnabled` residual (false while toppling).
     pub shadows_enabled: bool,
     /// Template `Shadow` bits (C++ `ObjectShadowType`).
@@ -480,7 +480,7 @@ impl UnitRenderInput {
             topple_lean_radians: ro.topple_lean_radians,
             topple_dir_x: ro.topple_dir_x,
             topple_dir_y: ro.topple_dir_y,
-            collapse_lean: ro.collapse_lean,
+            local_lean: ro.local_lean,
             shadows_enabled: ro.shadows_enabled,
             shadow_type_bits: ro.shadow_type_bits,
             shadow_size_x: ro.shadow_size_x,
@@ -875,11 +875,11 @@ impl UnitRenderInput {
             dx = 1.0;
             dy = 0.0;
         }
-        let [cx, cz] = self.collapse_lean;
+        let [cx, cz] = self.local_lean;
         let fall = if lean.abs() > 1e-8 {
             glam::Mat4::from_rotation_x(-lean * dy) * glam::Mat4::from_rotation_z(lean * dx)
         } else if cx.is_finite() && cz.is_finite() && cx * cx + cz * cz > 1e-12 {
-            // A sinking building tilts the way it slumps; same axes as a topple.
+            // Local tilt keeps the feet or foundation anchored under the model.
             glam::Mat4::from_rotation_x(-cz) * glam::Mat4::from_rotation_z(cx)
         } else {
             glam::Mat4::IDENTITY

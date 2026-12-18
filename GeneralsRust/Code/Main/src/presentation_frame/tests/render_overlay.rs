@@ -167,7 +167,7 @@ fn unit_render_input_world_matrix_applies_mesh_scale() {
         topple_lean_radians: 0.0,
         topple_dir_x: 1.0,
         topple_dir_y: 0.0,
-        collapse_lean: [0.0, 0.0],
+        local_lean: [0.0, 0.0],
         shadows_enabled: true,
         shadow_type_bits: 0,
         shadow_size_x: 0.0,
@@ -493,11 +493,11 @@ fn collapse_lean_tilts_like_a_topple_without_toppled_art() {
     u.orientation = 0.0;
     let upright = u.world_matrix();
     let upright_bits = u.model_condition_bits_with_combat_flags();
-    u.collapse_lean = [0.15, 0.0];
+    u.local_lean = [0.15, 0.0];
     let collapsing = u.world_matrix();
     assert!((collapsing.y_axis - upright.y_axis).length() > 0.1, "the sinking hall tilts");
     assert_eq!(u.model_condition_bits_with_combat_flags(), upright_bits, "no TOPPLED art");
-    u.collapse_lean = [0.0, 0.0];
+    u.local_lean = [0.0, 0.0];
     u.topple_lean_radians = 0.15;
     u.topple_dir_x = 1.0;
     u.topple_dir_y = 0.0;
@@ -532,7 +532,7 @@ fn unit_render_input_fixture() -> UnitRenderInput {
         topple_lean_radians: 0.0,
         topple_dir_x: 1.0,
         topple_dir_y: 0.0,
-        collapse_lean: [0.0, 0.0],
+        local_lean: [0.0, 0.0],
         shadows_enabled: true,
         shadow_type_bits: 0,
         shadow_size_x: 0.0,

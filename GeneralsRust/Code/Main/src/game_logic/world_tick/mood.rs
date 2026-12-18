@@ -227,7 +227,10 @@ impl GameLogic {
             // Cheap 2D bounding distance reject BEFORE acquiring TeamFactory RwLock
             // inside object_relationship — eliminates the dominant cost in large battles.
             let dist = me.distance_to_object(obj);
-            if dist > range {
+            // Nearest-only scans keep the first tie. Once a legal target is
+            // known, farther candidates need no ownership, fog or weapon checks.
+            // Script priorities can still promote a farther target.
+            if dist > range || best_dist.is_some_and(|(_, best)| dist >= best) {
                 continue;
             }
             let is_enemy = if me.is_undetected_defector() || obj.is_undetected_defector() {

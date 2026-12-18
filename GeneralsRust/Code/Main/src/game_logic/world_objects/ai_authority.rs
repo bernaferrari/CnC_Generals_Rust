@@ -78,7 +78,15 @@ impl GameLogic {
                 .objects
                 .get(&object_id)
                 .is_some_and(|o| o.next_mood_check_time == 0);
-            if can_attack && !ai_auto_engage_paused && (should_scan(20) || force_mood) {
+            // Stagger the outer poll across the formation. The unit's own
+            // mood deadline still gates the scan. Preserve immediate first
+            // contact and the original clock for classic games.
+            let poll = if self.motion_rules.enhanced() {
+                frame % 6 == object_id.0 % 6
+            } else {
+                should_scan(20)
+            };
+            if can_attack && !ai_auto_engage_paused && (poll || force_mood) {
                 if let Some(enemy_id) = self.get_next_mood_target(object_id, true, false) {
                     // C++ AIAttackMoveToState::update: friend_endingMove +
                     // setGoalObject + AI_ATTACK_OBJECT. No Hold / FindNewTarget
