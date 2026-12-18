@@ -294,9 +294,6 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
-        if !self.partition_manager.has_receiving_dirty() {
-            return Ok(0);
-        }
         self.with_own_services_mut(|this| this.update_owned_partition_with_effects_inner(effects))
     }
 
@@ -305,9 +302,6 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
-        if !self.partition_manager.has_receiving_dirty() {
-            return Ok(0);
-        }
         self.update_owned_partition_with_effects_inner(effects)
     }
 
@@ -315,6 +309,14 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
+        let mut contacts_solver = super::world_contacts::WorldContacts::default();
+        if !self.partition_manager.has_receiving_dirty() {
+            // A turret-only change need not dirty the chassis cells. Do
+            // not advance unrelated overlap timers on this quiet path.
+            contacts_solver.resolve_attachments(self);
+            contacts_solver.commit(self, effects);
+            return Ok(0);
+        }
         let mut contacts = std::mem::take(&mut self.partition_contacts_scratch);
         contacts.clear();
         let mut seen = std::mem::take(&mut self.partition_seen_scratch);
@@ -380,7 +382,6 @@ impl GameLogic {
         contacts.reverse();
         let mut handled = 0u32;
         let mut result = Ok(());
-        let mut contacts_solver = super::world_contacts::WorldContacts::default();
         for contact in contacts.drain(..) {
             let a_id = ObjectId(contact.first.id);
             let b_id = ObjectId(contact.second.id);
@@ -495,6 +496,7 @@ impl GameLogic {
         contacts.clear();
         self.partition_contacts_scratch = contacts;
         result?;
+        contacts_solver.resolve_attachments(self);
         contacts_solver.commit(self, effects);
         // Advancing overlap only writes the receiving object's fields. A
         // non-mobile live stun recipient cannot also be a physics wreck.

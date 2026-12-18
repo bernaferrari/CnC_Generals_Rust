@@ -105,31 +105,33 @@ impl TrafficShape {
 
     pub(super) fn new(body: Hull, o: &Object) -> Self {
         let gun = Self::primary_enabled(o).then(|| Self::gun_at(
-            body, o, o.turret_runtime.gun, o.turret_ai.turret_angle_deg, o.turret_ai.turret_pitch_deg,
+            body, o.get_position(), o.turret_runtime.gun, o.turret_ai.turret_angle_deg, o.turret_ai.turret_pitch_deg,
         )).flatten();
         let alternate = Self::alternate(o).and_then(|g| {
             let ai = o.alt_turret_ai.as_ref()?;
-            Self::gun_at(body, o, Some(g), ai.turret_angle_deg, ai.turret_pitch_deg)
+            Self::gun_at(body, o.get_position(), Some(g), ai.turret_angle_deg, ai.turret_pitch_deg)
         });
         Self { body, gun, alternate }
     }
 
-    fn gun_at(body: Hull, o: &Object, measured: Option<crate::assets::models::Barrel>,
+    fn gun_at(body: Hull, position: Vec3, measured: Option<crate::assets::models::Barrel>,
               yaw: f32, pitch: f32) -> Option<Hull> {
-        // Positive host yaw turns from +X toward -Z. Pitch reduces the reach.
+        // Hull axes already include host yaw. Turret angles are authored
+        // in Z-up, so positive local yaw maps X toward host +Z, as in
+        // turret_capture_controls and the projectile launch transform.
         let art = measured.map_or((0., 0.), |g| g.art_angles);
         let (sin, cos) = (yaw.to_radians() + art.0).sin_cos();
         let [x, z] = body.axes;
-        let axis = x * cos - z * sin;
+        let axis = x * cos + z * sin;
+        let side = z * cos - x * sin;
         if let Some(g) = measured {
-            let side = x * sin + z * cos;
-            let origin = o.get_position() + x * g.pivot.x - z * g.pivot.y + Vec3::Y * g.pivot.z;
+            let origin = position + x * g.pivot.x + z * g.pivot.y + Vec3::Y * g.pivot.z;
             let (s, c) = if g.pitches { (pitch.to_radians() + art.1).sin_cos() } else { (0., 1.) };
             let d = g.center - g.hinge;
             let mid = g.hinge - g.pivot + Vec3::new(c*d.x - s*d.z, d.y, s*d.x + c*d.z);
             let h = g.half;
             let gun = Hull {
-                center: origin + axis * mid.x - side * mid.y + Vec3::Y * mid.z,
+                center: origin + axis * mid.x + side * mid.y + Vec3::Y * mid.z,
                 axes: [axis, side],
                 half: Vec3::new(
                     c.abs() * h.x + s.abs() * h.z,
@@ -146,7 +148,7 @@ impl TrafficShape {
             * pitch.to_radians().cos();
         (length > body.span(axis)).then(|| Hull {
             center: body.center + axis * (length * 0.5) + Vec3::Y * (body.half.y * 0.52),
-            axes: [axis, x * sin + z * cos],
+            axes: [axis, side],
             half: Vec3::new(length * 0.5, width.min(body.half.y * 0.4), width),
             round: false,
         })
@@ -158,6 +160,27 @@ impl TrafficShape {
         self.gun.into_iter().chain(self.alternate).fold(body, |size, g| {
             size.max((g.center - self.body.center).abs() + span(g))
         })
+    }
+
+    /// When bodies already overlap, the ordinary contact solver owns
+    /// recovery. Otherwise resolve the deepest attachment contact once,
+    /// even when several barrels intersect at the same time.
+    pub(super) fn attachment_push(self, peer: Self) -> Vec3 {
+        let mut push = Vec3::ZERO;
+        for (i, (a, b)) in self.pairs(peer).enumerate() {
+            let delta = b.center - a.center;
+            if delta.y.abs() >= a.half.y + b.half.y {
+                continue;
+            }
+            let correction = a.separation(b, delta);
+            if correction.length_squared() > push.length_squared() {
+                if i == 0 {
+                    return Vec3::ZERO;
+                }
+                push = correction;
+            }
+        }
+        push
     }
 
     pub(super) fn obstacle_hit(self, obstacle: Hull, travel: Vec3) -> Option<(f32, Vec3)> {
@@ -201,18 +224,13 @@ impl super::super::GameLogic {
         let body = Hull::of(o);
         let dy = (ai.turret_angle_deg - from.0 + 180.).rem_euclid(360.) - 180.;
         let dp = ai.turret_pitch_deg - from.1;
-        let reach =
-            o.turret_runtime
-                .gun
-                .map_or(body.half.length() + TrafficShape::EXTRA_REACH, |g| {
-                    g.pivot.length()
-                        + (g.hinge - g.pivot).length()
-                        + (g.center - g.hinge).length()
-                        + g.half.length()
-                });
+        let reach = o.turret_runtime.gun.map_or_else(
+            || body.half.length() + TrafficShape::EXTRA_REACH,
+            |gun| gun.sweep_radius(),
+        );
         let steps =
             (((dy.abs() + dp.abs()).to_radians() * reach / 0.5).ceil() as usize).clamp(1, 256);
-        let r = Vec3::splat(reach + TrafficShape::EXTRA_REACH);
+        let r = Vec3::splat(reach + self.max_gun_reach.max(TrafficShape::EXTRA_REACH));
         // A normal per-tick turn needs only a few poses. Compute them lazily
         // and share them across neighbors without allocating in a crowd.
         let mut poses = [None; 9];
@@ -239,7 +257,7 @@ impl super::super::GameLogic {
                     let mut depth = |i: usize| {
                         let pose = || {
                             let t = i as f32 / steps as f32;
-                            TrafficShape::gun_at(body, o, o.turret_runtime.gun, from.0 + t * dy, from.1 + t * dp)
+                            TrafficShape::gun_at(body, o.get_position(), o.turret_runtime.gun, from.0 + t * dy, from.1 + t * dp)
                         };
                         let gun = match poses.get_mut(i) {
                             Some(slot) => *slot.get_or_insert_with(pose),
@@ -683,6 +701,32 @@ mod tests {
             axes: [Vec3::X, Vec3::Z],
             half: Vec3::ONE,
             round,
+        }
+    }
+
+    #[test]
+    fn gun_contact_matches_z_up_launch_pose_on_a_rotated_chassis() {
+        use glam::Mat4;
+        let mut body = probe(Vec3::ZERO, false);
+        let hull = Mat4::from_rotation_y(0.65);
+        body.axes = [hull.transform_vector3(Vec3::X), hull.transform_vector3(Vec3::Z)];
+        let g = crate::assets::models::Barrel {
+            art_angles: (0.1, -0.05),
+            pitches: true,
+            pivot: Vec3::new(2., -1., 5.),
+            hinge: Vec3::new(4., 1., 6.),
+            center: Vec3::new(12., 2., 6.),
+            half: Vec3::new(8., 0.5, 0.5),
+        };
+        for yaw in [-73.0_f32, 46., 90.] {
+            let gun = TrafficShape::gun_at(body, Vec3::ZERO, Some(g), yaw, 15.).unwrap();
+            let pose = Mat4::from_translation(g.pivot)
+                * Mat4::from_rotation_z(yaw.to_radians() + g.art_angles.0)
+                * Mat4::from_translation(g.hinge - g.pivot)
+                * Mat4::from_rotation_y(-(15_f32.to_radians() + g.art_angles.1));
+            let p = pose.transform_point3(g.center - g.hinge);
+            let expected = hull.transform_point3(Vec3::new(p.x, p.z, p.y));
+            assert!(gun.center.abs_diff_eq(expected, 1e-4));
         }
     }
 

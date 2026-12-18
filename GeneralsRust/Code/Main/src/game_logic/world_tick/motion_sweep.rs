@@ -559,7 +559,7 @@ impl GameLogic {
         let mut traffic = armed.then(|| TrafficShape::new(hull, o));
         let size = if chassis {
             let own = traffic.map_or(size, |shape| shape.extent().with_y(0.).length());
-            own + TrafficShape::EXTRA_REACH
+            own + self.max_gun_reach.max(TrafficShape::EXTRA_REACH)
         } else {
             size
         };
@@ -926,9 +926,9 @@ mod tests {
             center: Vec3::new(8., 0., 7.),
             half: Vec3::new(7., 0.6, 0.6),
         });
-        let b = actor(2, KindOf::Vehicle, Vec3::new(109., 0., 91.));
+        let b = actor(2, KindOf::Vehicle, Vec3::new(109., 0., 109.));
         w.partition_manager.register_object_geometry(
-            2, 109., 91., super::super::collide_dispatch::host_object_footprint(&b),
+            2, 109., 109., super::super::collide_dispatch::host_object_footprint(&b),
         );
         let id = a.id;
         w.objects.insert(id, a);
@@ -938,6 +938,42 @@ mod tests {
         assert!(yaw > 0. && yaw < 45.);
         w.objects.get_mut(&id).unwrap().turret_ai.turret_angle_deg = 0.;
         assert!(w.admit_turret_turn(id, (yaw, 0.)));
+    }
+
+    #[test]
+    fn parked_barrels_recover_without_chassis_contact_and_stop_at_the_tip() {
+        let mut w = GameLogic::new();
+        w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        for (id, x, yaw) in [(1, 100., 0.), (2, 157.6, 180.)] {
+            let mut tank = actor(id, KindOf::Vehicle, Vec3::new(x, 0., 100.));
+            tank.loco_appearance = LocomotorAppearance::Treads;
+            tank.turret_ai.turret_enabled = true;
+            tank.turret_ai.turret_angle_deg = yaw;
+            tank.turret_runtime.gun = Some(crate::assets::models::Barrel {
+                art_angles: (0., 0.), pitches: true,
+                pivot: Vec3::Z * 7., hinge: Vec3::Z * 7.,
+                center: Vec3::new(16., 0., 7.), half: Vec3::new(13., 0.7, 0.7),
+            });
+            register_body(&mut w, tank);
+        }
+        let gap = |w: &GameLogic| w.objects[&ObjectId(2)].get_position().x
+            - w.objects[&ObjectId(1)].get_position().x;
+        let resolve = |w: &mut GameLogic| {
+            w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        };
+        w.objects.get_mut(&ObjectId(2)).unwrap().turret_ai.turret_pitch_deg = 45.;
+        resolve(&mut w);
+        assert!((gap(&w) - 57.6).abs() < 0.001);
+        w.objects.get_mut(&ObjectId(2)).unwrap().turret_ai.turret_pitch_deg = 0.;
+        resolve(&mut w);
+        assert!((gap(&w) - 58.).abs() < 0.001, "gap {}", gap(&w));
+        resolve(&mut w);
+        assert!((gap(&w) - 58.).abs() < 0.001);
+        let a = &w.objects[&ObjectId(1)];
+        let start = a.get_position();
+        assert!(w.sweep_travel(a, start + Vec3::X, Vec3::X).blocked);
+        assert!(!w.sweep_travel(a, start - Vec3::X, -Vec3::X).blocked);
     }
 
     #[test]
@@ -957,7 +993,7 @@ mod tests {
         b.set_position(Vec3::X * 8.);
         let (t, _) = shape(&a).hit(shape(&b), Vec3::X * 10.).unwrap();
         assert!((t - 0.06).abs() < 0.001);
-        a.turret_ai.turret_angle_deg = 90.;
+        a.turret_ai.turret_angle_deg = -90.;
         assert!(shape(&a).hit(peer, Vec3::X).is_none());
         let side = actor(3, KindOf::Vehicle, -Vec3::Z * 7.);
         assert!(shape(&a).hit(shape(&side), -Vec3::Z * 0.5).is_some());

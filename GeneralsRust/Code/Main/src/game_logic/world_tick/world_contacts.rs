@@ -1,7 +1,7 @@
 //! Passive responses for contacts admitted by the world partition.
 //! Accumulate before committing so crowded objects never move once per neighbor.
 use super::super::*;
-use super::contact_geometry::Hull;
+use super::contact_geometry::{Hull, TrafficShape};
 use super::contact_policy::{GroundRole, collidable, pair_allowed, separate_traffic};
 use super::movement_support::valid_movement_terrain_at;
 use generals_sim::pathfinding::PathfindLayerEnum;
@@ -233,6 +233,63 @@ impl WorldContacts {
             _ => {}
         }
         false
+    }
+
+    // Turrets can change pose or acquire their measured mesh while both
+    // chassis are parked. The ordinary partition only reports body contacts.
+    // Query from the longer shape so even two extended tips are in range.
+    pub(super) fn resolve_attachments(&mut self, world: &mut GameLogic) {
+        if !world.motion_rules.enhanced() {
+            return;
+        }
+        let surface = world.ground_surface.as_ref();
+        let movable = |o: &Object| matches!(Body::of(o, world.frame, surface), Some(Body::Chassis));
+        let mut max_reach = 0.0_f32;
+        for (_, a) in world.objects.registered() {
+            if !TrafficShape::has_gun(a) || GroundRole::of(a) != Some(GroundRole::Vehicle) {
+                continue;
+            }
+            for gun in a.turret_runtime.gun.into_iter().chain(a.alt_turret_runtime.as_ref().and_then(|rt| rt.gun)) {
+                max_reach = max_reach.max(gun.sweep_radius());
+            }
+            if !movable(a) {
+                continue;
+            }
+            let shape = TrafficShape::new(Hull::of(a), a);
+            let reach = shape.extent().with_y(0.).length();
+            let radius = Vec3::splat(2. * reach + world.partition_manager.sweep_cell_margin());
+            let pos = a.get_position();
+            world.partition_manager.visit_distinct_sweep_candidates(pos - radius, pos + radius, |id| {
+                if id == a.id.0 {
+                    return;
+                }
+                let Some(b) = world.objects.get(&ObjectId(id)) else { return };
+                if GroundRole::of(b) != Some(GroundRole::Vehicle)
+                    || !super::contact_policy::solid_pair(a, b, world.frame)
+                    || !separate_traffic(world, a, b)
+                {
+                    return;
+                }
+                let peer = TrafficShape::new(Hull::of(b), b);
+                let yields = movable(b);
+                if yields && TrafficShape::has_gun(b) {
+                    let other = peer.extent().with_y(0.).length();
+                    if other > reach || (other == reach && id < a.id.0) {
+                        return;
+                    }
+                }
+                let push = shape.attachment_push(peer);
+                if push == Vec3::ZERO {
+                    return;
+                }
+                if yields {
+                    self.split(a, b, push, 0.8);
+                } else {
+                    self.add(a, -push, 0.8);
+                }
+            });
+        }
+        world.max_gun_reach = max_reach;
     }
 
     pub(super) fn separated_last_pair(&self) -> bool {

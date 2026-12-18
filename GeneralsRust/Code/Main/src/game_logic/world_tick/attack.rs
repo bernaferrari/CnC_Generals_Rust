@@ -1981,6 +1981,9 @@ impl GameLogic {
                                     GunProbe::Pending => { pending = true; None }
                                 }
                             }));
+                            if let Some(gun) = gun {
+                                self.max_gun_reach = self.max_gun_reach.max(gun.sweep_radius());
+                            }
                             rt.gun = gun;
                             rt.gun_probe_frame = (pending && gun.is_none())
                                 .then(|| logic_frame.saturating_add(15 + id.0 % 15));

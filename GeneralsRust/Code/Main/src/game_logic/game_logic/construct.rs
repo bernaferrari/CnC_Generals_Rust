@@ -152,6 +152,7 @@ impl GameLogic {
             radar_sync_specs_scratch: Vec::new(),
             #[cfg(feature = "game_client")]
             surface_impacts: Vec::new(),
+            max_gun_reach: 0.,
             physics_ground_heights_scratch: Vec::new(),
             partition_contacts_scratch: Vec::new(),
             partition_seen_scratch: Default::default(),
@@ -974,6 +975,7 @@ impl GameLogic {
         self.radar_sync_specs_scratch.clear();
         #[cfg(feature = "game_client")]
         self.surface_impacts.clear();
+        self.max_gun_reach = 0.;
         self.physics_ground_heights_scratch.clear();
         self.partition_contacts_scratch.clear();
         self.partition_seen_scratch.clear();

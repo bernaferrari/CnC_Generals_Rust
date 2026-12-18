@@ -13,6 +13,17 @@ pub(crate) struct Barrel {
     pub half: Vec3,
 }
 
+impl Barrel {
+    /// Bound every yaw and elevation, including rotations away from the
+    /// current pose. Vertical pivot height cannot add horizontal reach.
+    pub(crate) fn sweep_radius(self) -> f32 {
+        self.pivot.with_z(0.).length()
+            + (self.hinge - self.pivot).length()
+            + (self.center - self.hinge).length()
+            + self.half.length()
+    }
+}
+
 impl W3DModel {
     pub(crate) fn barrel(
         &self,
