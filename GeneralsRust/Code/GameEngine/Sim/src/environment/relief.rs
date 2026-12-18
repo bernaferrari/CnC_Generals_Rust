@@ -321,6 +321,45 @@ impl GroundRelief {
 
 /// Finite-difference step for relief normals, world units.
 pub const RELIEF_STEP: f32 = 0.75 * RELIEF_CELL;
+/// Deepest the terrain mesh itself sinks into a bowl or rut, world units.
+/// Rims never raise it. Mirrors `RELIEF_MAX_SINK` in `ground_relief.wgsl`.
+pub const RELIEF_MAX_SINK: f32 = 2.;
+
+/// WGSL `unpack2x16snorm`.
+pub fn unpack2x16snorm(word: u32) -> (f32, f32) {
+    let s = |v: u32| (f32::from(v as u16 as i16) / 32767.).max(-1.);
+    (s(word & 0xffff), s(word >> 16))
+}
+
+impl GroundRelief {
+    /// Net height of one cell as the GPU sees it: the uploaded snorm word
+    /// decoded with the shader's ranges (`relief_cell` in the shader).
+    fn uploaded_cell_height(&self, col: i64, row: i64) -> f32 {
+        let c = col.clamp(0, self.cols as i64 - 1) as usize;
+        let r = row.clamp(0, self.rows as i64 - 1) as usize;
+        let i = r * self.cols + c;
+        let (crater, rut) = unpack2x16snorm(pack2x16snorm(self.crater[i] / CRATER_RANGE, self.rut[i] / RUT_RANGE));
+        crater * CRATER_RANGE - rut * RUT_RANGE
+    }
+
+    /// How far the terrain mesh is drawn below its logic height at `p`
+    /// (zero or negative): the CPU twin of `relief_sink` in the shader, on
+    /// the same quantized words, so whatever rests on the ground can be
+    /// drawn on the dented surface instead of above it.
+    pub fn sink_at(&self, p: Vec2) -> f32 {
+        if self.is_empty() || !p.is_finite() {
+            return 0.;
+        }
+        let g = (p - self.origin) / RELIEF_CELL - 0.5;
+        let base = g.floor();
+        let f = g - base;
+        let (c, r) = (base.x as i64, base.y as i64);
+        let mix = |a: f32, b: f32, t: f32| a * (1. - t) + b * t;
+        let near = mix(self.uploaded_cell_height(c, r), self.uploaded_cell_height(c + 1, r), f.x);
+        let far = mix(self.uploaded_cell_height(c, r + 1), self.uploaded_cell_height(c + 1, r + 1), f.x);
+        mix(near, far, f.y).clamp(-RELIEF_MAX_SINK, 0.)
+    }
+}
 
 /// WGSL `pack2x16snorm`.
 pub fn pack2x16snorm(a: f32, b: f32) -> u32 {
@@ -445,6 +484,49 @@ mod tests {
             relief.packed_rows(0, usize::MAX)
         };
         assert_eq!(build(), build());
+    }
+
+    /// `sink_at` decodes exactly what the GPU decodes: rebuild the shader's
+    /// `relief_sink` from the uploaded words and compare bit for bit.
+    #[test]
+    fn sink_matches_the_shader_on_uploaded_words() {
+        let mut relief = GroundRelief::new(Vec2::new(-12., 7.), 160., 140.);
+        assert_eq!(relief.sink_at(Vec2::splat(60.)), 0.);
+        for _ in 0..3 {
+            relief.crater(Vec2::new(60., 70.), 22., 1.3, soil);
+        }
+        relief.wear(Vec2::new(20., 30.), Vec2::new(0.6, 0.8), 14., 2., |_| (Material::Soil, 0.5));
+        let (cols, rows) = relief.dimensions();
+        let words = relief.packed_rows(0, rows - 1);
+        let shader_sink = |p: Vec2| {
+            let cell = |c: i64, r: i64| {
+                let (c, r) = (c.clamp(0, cols as i64 - 1) as usize, r.clamp(0, rows as i64 - 1) as usize);
+                let (a, b) = unpack2x16snorm(words[r * cols + c]);
+                a * CRATER_RANGE - b * RUT_RANGE
+            };
+            let g = (p - relief.origin()) / RELIEF_CELL - 0.5;
+            let base = g.floor();
+            let f = g - base;
+            let (c, r) = (base.x as i64, base.y as i64);
+            let near = cell(c, r) * (1. - f.x) + cell(c + 1, r) * f.x;
+            let far = cell(c, r + 1) * (1. - f.x) + cell(c + 1, r + 1) * f.x;
+            (near * (1. - f.y) + far * f.y).clamp(-RELIEF_MAX_SINK, 0.)
+        };
+        let mut deepest = 0f32;
+        for i in 0..400 {
+            let p = Vec2::new(-20. + (i % 20) as f32 * 9.3, (i / 20) as f32 * 7.7);
+            let sink = relief.sink_at(p);
+            assert_eq!(sink.to_bits(), shader_sink(p).to_bits(), "{p}");
+            assert!((sink - relief.height_at(p).clamp(-RELIEF_MAX_SINK, 0.)).abs() < 1.0e-3);
+            deepest = deepest.min(sink);
+        }
+        assert_eq!(relief.sink_at(Vec2::new(60., 70.)), -RELIEF_MAX_SINK);
+        assert!(deepest < -1.);
+        // Rims never lift anything.
+        assert!(relief.height_at(Vec2::new(60. + 16., 70.)) > 0.);
+        assert_eq!(relief.sink_at(Vec2::new(60. + 16., 70.)), 0.);
+        assert_eq!(unpack2x16snorm(0x8001_7fff), (1., -1.));
+        assert_eq!(unpack2x16snorm(0x8000_0000).1, -1.);
     }
 
     #[test]

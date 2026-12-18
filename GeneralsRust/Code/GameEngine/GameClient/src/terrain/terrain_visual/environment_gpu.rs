@@ -261,6 +261,7 @@ mod ground_memory_gpu_tests {
             ("RELIEF_STEP", generals_sim::environment::relief::RELIEF_STEP),
             ("CRATER_RANGE", generals_sim::environment::relief::CRATER_RANGE),
             ("RUT_RANGE", generals_sim::environment::relief::RUT_RANGE),
+            ("RELIEF_MAX_SINK", generals_sim::environment::relief::RELIEF_MAX_SINK),
         ] {
             assert!(relief.contains(&format!("const {name}: f32 = {value:?};")), "{name} = {value}");
         }
