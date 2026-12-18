@@ -1124,7 +1124,8 @@ impl RenderPipeline {
                                 }
                                 render_item.set_mesh_local_transform(local);
                                 stamp_skinned_hierarchy_bind_pose(&mut render_item, mesh);
-                                render_item.field_skin = u.enhanced_models && mesh.vertex_influences.is_some();
+                                render_item.field_skin = u.enhanced_models
+                                    && (mesh.vertex_influences.is_some() || field_model::missile::supported(mesh));
                                 render_item.distance = world_position.distance(camera_position);
                                 render_item.apply_frozen_presentation_visuals(
                                     visibility,
@@ -1462,6 +1463,12 @@ impl RenderPipeline {
                                 &material,
                                 Self::render_pass_for_material(&material),
                             );
+                            #[cfg(feature = "game_client")]
+                            {
+                                render_item.field_skin = self.presentation_frame.as_ref()
+                                    .is_some_and(|frame| frame.host_physics_visuals.enhanced)
+                                    && field_model::missile::supported(mesh);
+                            }
                             render_item.set_mesh_local_transform(mesh_local_transform);
                             stamp_skinned_hierarchy_bind_pose(&mut render_item, mesh);
                             self.render_items.push(render_item);

@@ -3,6 +3,7 @@
 //! Collapse the material primitives into one indexed draw and a colour strip.
 use crate::assets::models::{W3DMesh, W3DVertex};
 use serde_json::Value;
+pub(super) mod missile;
 mod rig;
 use rig::Rig;
 use ww3d_core::w3d_format::W3dVertInfStruct;
@@ -214,7 +215,9 @@ impl Library {
         team: [f32; 4],
         tree: Option<&crate::assets::models::W3dHierarchy>,
     ) -> Option<(W3DMesh, Vec<u8>)> {
-        source.vertex_influences.as_ref()?;
+        if source.vertex_influences.is_none() {
+            return missile::build(source);
+        }
         let key = format!("{}.{}", source.container_name, source.name).to_ascii_uppercase();
         if let Some(data) = self.skins.get(&key) {
             return load(data, source, team);
