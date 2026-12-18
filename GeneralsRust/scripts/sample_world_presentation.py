@@ -3,7 +3,9 @@
 Run from GeneralsRust after building the gpui-menu generals binary. The
 window is 1920x1080 logical pixels. Check render_size in the report for
 the actual resolution. Presentation samples come from the status file,
-so FPS uses the monotonic presented-frame counter instead of sample count.
+so FPS counts only window surface presents. The runtime counts gaps between
+successful presents even if the status poll misses a frame. Occlusion resets
+the interval and is reported separately.
 """
 import argparse
 import json
@@ -20,7 +22,9 @@ def read_status(path):
     if not path.exists():
         return {}
     fields = dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
-    required = ("logic_frame", "windowed_presented_frames", "present_ms", "render_size")
+    required = ("logic_frame", "windowed_presented_frames", "windowed_surface_presents",
+                "windowed_occlusion_frames",
+                "present_ms", "render_size")
     return fields if all(fields.get(k) for k in required) else {}
 
 
@@ -111,12 +115,14 @@ def camera_motion(positions):
     }
 
 
-def sample(process, directory, seconds, warmup, states=MENU, memory=False):
+def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60):
     deadline = time.monotonic() + 90 + warmup / 30
     first = None
     last = None
     elapsed = 0.
     timings = []
+    stages = {key: [] for key in ("host_update_ms", "present_collect_ms",
+                                  "present_terrain_ms", "present_forward_ms")}
     positions = []
     samples = []
     next_sample = 0.
@@ -130,13 +136,21 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False):
         if status.get("state") in states:
             tick = int(status["logic_frame"])
             if first is None and tick >= warmup:
+                period = float(status.get("present_period_ms", 0))
+                if not math.isclose(period, 1000 / limit, abs_tol=0.001):
+                    raise RuntimeError(f"Expected {limit} Hz cap, host reported {period} ms")
                 first = status
+                if pan:
+                    send(directory, "gpui_pointer|right_down|860|420")
                 start = now
                 deadline = start + seconds + 5
             if first and (not last or status["windowed_presented_frames"] != last["windowed_presented_frames"]):
                 if status["render_size"] != first["render_size"] or (last and tick < int(last["logic_frame"])):
                     raise RuntimeError("Resolution or simulation clock changed during sampling")
                 timings.append(float(status["present_ms"]))
+                for key, values in stages.items():
+                    if key in status:
+                        values.append(float(status[key]))
                 if camera := status.get("displayed_camera_pos"):
                     positions.append((int(status["windowed_presented_frames"]),
                                       tuple(map(float, camera.split(",")))))
@@ -151,8 +165,16 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False):
                     samples.append(point)
                     next_sample = elapsed + 5.
                 if elapsed >= seconds:
+                    if pan:
+                        send(directory, "gpui_pointer|right_up|860|420")
                     break
-        time.sleep(0.008)
+            if first and pan:
+                # Drive input independently of status publication. Sampling
+                # once per output frame can starve the next drag on a late poll.
+                phase = math.tau * (now - start) / seconds * max(1, round(seconds / 3))
+                x, y = 860 + 144 * math.sin(phase), 420 + 60 * math.sin(2 * phase)
+                send(directory, f"gpui_pointer|right_drag|{x:.3f}|{y:.3f}")
+        time.sleep(0.003 if first and (pan or limit > 60) else 0.008)
     else:
         raise RuntimeError(f"Game exited during measurement ({process.returncode})")
 
@@ -165,11 +187,23 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False):
         "render_size": first["render_size"],
         "seconds": elapsed,
         "ticks": [int(s["logic_frame"]) for s in (first, last)],
-        "fps": rate("windowed_presented_frames"),
+        "fps": rate("windowed_surface_presents"),
+        "gpu_output_fps": rate("windowed_presented_frames"),
+        "occlusion_fps": rate("windowed_occlusion_frames"),
+        "surface_gaps": {
+            key: int(last[key]) - int(first[key])
+            for key in first if key.startswith("surface_gap_over_") and key in last
+        } if rate("windowed_surface_presents") > 0 else None,
         "displayed_camera_motion": camera_motion(positions),
         "camera_targets": [s.get("camera_target") for s in (first, last)],
         "logic_hz": rate("logic_frame"),
         "status_samples": len(timings),
+        "frame_budget_ms": period,
+        "sampled_present_over_budget": sum(t > 1000 / limit for t in timings),
+        "sampled_stages_p95_ms": {
+            key: statistics.quantiles(values, n=20, method="inclusive")[-1]
+            for key, values in stages.items() if len(values) >= 2
+        },
         "samples": samples,
         "sampled_present_ms_median": statistics.median(timings),
         "sampled_present_ms_p95": statistics.quantiles(timings, n=20, method="inclusive")[-1],
@@ -185,12 +219,18 @@ def main():
     parser.add_argument("--surface", type=int, choices=[0, 1, 2], default=2)
     parser.add_argument("--particles", type=int, choices=[0, 1, 2], default=2)
     parser.add_argument("--lone-eagle", action="store_true", help="start a USA skirmish before timing")
+    parser.add_argument("--no-vsync", action="store_true",
+                        help="Request unsynchronized presentation to probe throughput above display refresh")
+    parser.add_argument("--pan", action="store_true",
+                        help="Exercise right-drag through GPUI in a debug build on Lone Eagle")
     parser.add_argument("--drive", action="store_true",
                         help="in Lone Eagle, follow the starting mobile unit toward the map center")
     parser.add_argument("--memory", action="store_true",
                         help="sample game process RSS via ps every five seconds (macOS/Linux)")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     args = parser.parse_args()
+    if args.pan and (args.drive or not args.lone_eagle):
+        parser.error("--pan requires --lone-eagle and cannot be combined with --drive")
     if args.drive and not args.lone_eagle:
         parser.error("--drive requires --lone-eagle")
     if args.capture and (args.capture.exists() or not args.capture.parent.is_dir()):
@@ -213,6 +253,8 @@ def main():
             "-gpui_capture_interval_ms=0",
             "-nologo", "-nointro",
         ]
+        if args.no_vsync:
+            command.append("-novsync")
         with subprocess.Popen(command, stdout=subprocess.DEVNULL,
                               env=dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")) as process:
             try:
@@ -221,14 +263,19 @@ def main():
                 if args.drive:
                     follow_unit(process, directory)
                 states = ("InGame",) if args.lone_eagle else MENU
-                report = sample(process, directory, args.seconds, args.warmup, states, args.memory)
+                report = sample(process, directory, args.seconds, args.warmup, states, args.memory, args.pan, args.limit)
+                if args.pan:
+                    motion = report["displayed_camera_motion"]
+                    if not motion or motion["max_step"] == 0:
+                        raise RuntimeError("No measured pan. Check debug pointer support and camera settings.")
+                    report["order"] = "gpui_pointer right drag"
                 report["scene"] = "Lone Eagle" if args.lone_eagle else "Menu"
                 if args.drive:
                     report["order"] = "move_selected|x=1000|y=0|z=1000"
                 if args.capture:
                     capture(process, directory, args.capture)
                     report["capture"] = str(args.capture)
-                print(json.dumps(dict(report, requested_limit=args.limit, surface=args.surface, particles=args.particles), indent=2))
+                print(json.dumps(dict(report, requested_limit=args.limit, vsync_requested=not args.no_vsync, surface=args.surface, particles=args.particles), indent=2))
             finally:
                 send(directory, "exit")
                 try:

@@ -235,7 +235,7 @@ fn inside_game_window(position: gpui::Point<gpui::Pixels>, size: gpui::Size<gpui
 fn probe_pointer(args: &str, size: gpui::Size<gpui::Pixels>) -> Option<(gpui::Point<gpui::Pixels>, bool)> {
     let mut fields = args.split('|');
     let click = match fields.next()? {
-        "move" | "shift_down" | "shift_drag" | "shift_up" => false,
+        "move" | "right_down" | "right_drag" | "right_up" | "shift_down" | "shift_drag" | "shift_up" => false,
         "click" | "shift_click" | "right_click" | "shift_right_click" => true,
         _ => return None,
     };
@@ -326,6 +326,7 @@ struct GeneralsGpuiHostView {
     last_frame_start: Option<Instant>,
     last_modifiers: gpui::Modifiers,
     held_buttons: Vec<winit::event::MouseButton>,
+    pending_pan: Option<gpui::Point<gpui::Pixels>>,
     radar: super::gpui_menu_host::radar::Radar,
     housing: native_side::Housing,
     dock: native_dock::DockHousing,
@@ -470,6 +471,7 @@ impl GeneralsGpuiHostView {
             last_frame_start: None,
             last_modifiers: gpui::Modifiers::default(),
             held_buttons: Vec::new(),
+            pending_pan: None,
             radar: Default::default(),
             housing: Default::default(),
             dock: Default::default(),
@@ -751,6 +753,9 @@ impl GeneralsGpuiHostView {
         }
 
         let started = Instant::now();
+        if let Some(position) = self.pending_pan.take() {
+            self.forward_motion(position);
+        }
         let mut update_ms = 0.;
         let projection = if let Some(engine) = self.engine.as_mut() {
             engine.with_build_plans(|plans, engine| plans.run_schedule(engine));
@@ -782,14 +787,14 @@ impl GeneralsGpuiHostView {
                                 shift: args.starts_with("shift_"),
                                 ..Default::default()
                             };
-                            let button = if args.starts_with("right_click|") || args.starts_with("shift_right_click|") { gpui::MouseButton::Right } else { gpui::MouseButton::Left };
-                            let down = click || args.starts_with("shift_down|");
-                            let up = click || args.starts_with("shift_up|");
-                            let drag = args.starts_with("shift_drag|") || (up && !click);
+                            let button = if args.starts_with("right_") || args.starts_with("shift_right_click|") { gpui::MouseButton::Right } else { gpui::MouseButton::Left };
+                            let down = click || args.starts_with("shift_down|") || args.starts_with("right_down|");
+                            let up = click || args.starts_with("shift_up|") || args.starts_with("right_up|");
+                            let drag = args.starts_with("shift_drag|") || args.starts_with("right_drag|") || (up && !click);
                             window.defer(cx, move |window, cx| {
-                                use gpui::{MouseButton, PlatformInput};
+                                use gpui::PlatformInput;
                                 window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent {
-                                    position, pressed_button: drag.then_some(MouseButton::Left), modifiers,
+                                    position, pressed_button: drag.then_some(button), modifiers,
                                 }), cx);
                                 if down {
                                     window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent {
@@ -1087,11 +1092,21 @@ impl GeneralsGpuiHostView {
     }
 
     fn forward_motion(&mut self, position: gpui::Point<gpui::Pixels>) {
-        self.forward_cursor(position);
+        self.pending_pan = None;
+        if self.hand.anchor.is_none() {
+            self.forward_cursor(position);
+            return;
+        }
         if let Some((x, y)) = self.hand.drag_to(position) {
             // A captured drag can cross the HUD, but a newly opened modal
             // must terminate it without moving again when the modal closes.
             if self.can_navigate(false) {
+                // The hand owns this motion. Pick once against the moved view,
+                // without sending a second gameplay move against the old view.
+                if let Some(engine) = self.engine.as_mut() {
+                    engine.mouse_position = (position.x.into(), position.y.into());
+                    engine.mouse_cursor_seen = true;
+                }
                 self.navigate(Navigation::Pan(x, y));
             } else {
                 self.hand.cancel();
@@ -1107,6 +1122,14 @@ impl GeneralsGpuiHostView {
         }
         let captured = self.hand.anchor.is_some() || !self.held_buttons.is_empty();
         match battlefield_motion(hovered, captured, event.pressed_button.is_some()) {
+            // Keep the first excursion past click tolerance synchronous, even
+            // if the pointer returns to the press pixel before the next frame.
+            BattlefieldMotion::Drag if self.hand.anchor.is_some()
+                || (self.held_buttons.as_slice() == [NativeButton::Right]
+                    && self.engine.as_ref().is_some_and(|engine| engine.can_batch_pan())) =>
+            {
+                self.pending_pan = Some(event.position);
+            }
             BattlefieldMotion::Hover | BattlefieldMotion::Drag => self.forward_motion(event.position),
             BattlefieldMotion::Recover => {
                 // A release outside the application can be missing on reentry.
@@ -1209,6 +1232,7 @@ impl GeneralsGpuiHostView {
     // an order at the last in-bounds cursor position (LookAt/SelectionXlat).
     fn cancel_mouse_capture(&mut self) {
         self.hovered_order = None;
+        self.pending_pan = None;
         self.hand = HandTool::default();
         self.radar.pan_button = None;
         // Reset the translator before draining individual latches. Otherwise
@@ -1245,6 +1269,7 @@ impl GeneralsGpuiHostView {
             }
             return;
         }
+        self.pending_pan = None; // The button carries a newer absolute position.
         let modern = self.engine.as_ref().is_some_and(|engine| engine.modern_camera_enabled());
         if pressed && modern && (button == NativeButton::Middle || self.hand.active()) {
             self.hand.used = true;
@@ -2156,6 +2181,7 @@ pub fn run_cnc_game_in_gpui(
                                     last_frame_start: None,
                                     last_modifiers: gpui::Modifiers::default(),
                                     held_buttons: Vec::new(),
+                                    pending_pan: None,
                                     radar: Default::default(),
                                     housing: Default::default(),
                                     dock: Default::default(),
@@ -2220,7 +2246,7 @@ pub fn run_cnc_game_in_gpui(
                                 };
                                 // Yield to AppKit even if GPU work ran late.
                                 Some(deadline.saturating_duration_since(Instant::now())
-                                    .max(Duration::from_millis(1)))
+                                    .max(Duration::from_micros(100)))
                             })
                         })
                         .ok()

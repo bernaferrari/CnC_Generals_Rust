@@ -147,6 +147,8 @@ pub(super) struct RuntimeHostSnapshot {
     pub(super) gadget_hits: Vec<String>,
 }
 
+const SURFACE_GAP_MS: [u64; 6] = [9, 12, 17, 25, 50, 100];
+
 #[derive(Debug)]
 pub(super) struct RuntimeHostBridge {
     control_path: PathBuf,
@@ -165,6 +167,8 @@ pub(super) struct RuntimeHostBridge {
     capture_request_started_at: Option<Instant>,
     screenshot_enqueue_failed: bool,
     has_published_live_frame: bool,
+    last_surface_present: Option<Instant>,
+    surface_gaps: [u64; SURFACE_GAP_MS.len()],
     windowed_surface_presents: u64,
     windowed_occlusion_frames: u64,
     created_at: Instant,
@@ -271,8 +275,20 @@ impl RuntimeHostBridge {
     ) {
         use ww3d_renderer_3d::rendering::wgpu_main_renderer::WindowFrameOutput;
         match output {
-            WindowFrameOutput::Surface => self.windowed_surface_presents += 1,
-            WindowFrameOutput::OcclusionFallback => self.windowed_occlusion_frames += 1,
+            WindowFrameOutput::Surface => {
+                self.windowed_surface_presents += 1;
+                let now = Instant::now();
+                if let Some(last) = self.last_surface_present.replace(now) {
+                    let gap = now.duration_since(last);
+                    for (count, ms) in self.surface_gaps.iter_mut().zip(SURFACE_GAP_MS) {
+                        *count += u64::from(gap > Duration::from_millis(ms));
+                    }
+                }
+            }
+            WindowFrameOutput::OcclusionFallback => {
+                self.last_surface_present = None;
+                self.windowed_occlusion_frames += 1;
+            }
         }
         if !self.has_published_live_frame {
             info!(
@@ -338,6 +354,8 @@ impl RuntimeHostBridge {
             capture_request_started_at: None,
             screenshot_enqueue_failed: false,
             has_published_live_frame: false,
+            last_surface_present: None,
+            surface_gaps: [0; SURFACE_GAP_MS.len()],
             windowed_surface_presents: 0,
             windowed_occlusion_frames: 0,
             created_at: Instant::now(),
@@ -539,6 +557,9 @@ impl RuntimeHostBridge {
             "windowed_surface_presents={}\nwindowed_occlusion_frames={}\n",
             self.windowed_surface_presents, self.windowed_occlusion_frames,
         ));
+        for (count, ms) in self.surface_gaps.iter().zip(SURFACE_GAP_MS) {
+            payload.push_str(&format!("surface_gap_over_{ms}ms={count}\n"));
+        }
         payload.push_str(&format!("logic_frame={}\n", snapshot.logic_frame));
         payload.push_str(&format!("logic_steps={}\n", snapshot.logic_steps));
         payload.push_str(&format!(

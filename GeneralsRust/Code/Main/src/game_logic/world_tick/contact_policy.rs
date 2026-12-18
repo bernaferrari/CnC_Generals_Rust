@@ -27,6 +27,14 @@ pub(super) fn solid_obstacle(other: &Object, frame: u32) -> bool {
         && other.is_alive()
 }
 
+impl GameLogic {
+    // Weapons may target a bridge itself. The locomotor-only bridge
+    // exception in solid_obstacle must not turn it into a projectile hole.
+    pub(in crate::game_logic) fn projectile_pair(&self, actor: &Object, other: &Object) -> bool {
+        other.is_alive() && collidable(other, self.frame) && pair_allowed(actor, other)
+    }
+}
+
 pub(super) fn solid_pair(o: &Object, other: &Object, frame: u32) -> bool {
     solid_obstacle(other, frame) && pair_allowed(o, other)
 }
@@ -57,6 +65,8 @@ pub(super) fn free_flight(o: &Object) -> bool {
         && o.chinook_ai
             .as_ref()
             .is_none_or(|ai| ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Flying)
+        && !o.jet_ai.taxi_to_takeoff
+        && o.jet_ai.rtb_landing_phase == 0
         && !o.jet_ai.takeoff_in_progress
         && !o.jet_ai.landing_in_progress
         && !o.precise_z_pos

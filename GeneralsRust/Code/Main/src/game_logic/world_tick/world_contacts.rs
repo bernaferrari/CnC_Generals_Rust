@@ -43,7 +43,7 @@ impl Body {
             return super::contact_policy::free_flight(o).then_some(Self::Flying);
         }
         if o.allow_invalid_position
-            || o.pathfind_layer != PathfindLayerEnum::Ground as u8
+            || (o.is_kind_of(KindOf::Immobile) && o.pathfind_layer != PathfindLayerEnum::Ground as u8)
             || (o.get_position().y - o.ground_height).abs() > 0.05
         {
             return None;
@@ -148,6 +148,11 @@ impl WorldContacts {
         let Some(right) = Body::of(b, world.frame, surface) else {
             return false;
         };
+        if !matches!(left, Body::Flying) && !matches!(right, Body::Flying)
+            && a.pathfind_layer != b.pathfind_layer
+        {
+            return false;
+        }
         // Orient asymmetric pairs once. Partition order must never decide
         // whether a stone moves or which actor yields.
         use Body::*;
@@ -341,8 +346,7 @@ impl GameLogic {
         let mut to = self.sweep_travel(o, p + correction, Vec3::ZERO).end;
         let ground = if matches!(body, Body::Flying) {
             if !grid.is_valid_pos(grid.world_to_grid(to))
-                || self.authored_paradrop_owns_motion(id, o)
-                || self.heli_takeoff_or_landing.motion(id).is_some()
+                || !self.can_divert(o)
             {
                 return;
             }
@@ -359,19 +363,37 @@ impl GameLogic {
             }
             floor
         } else {
-            if let Some((stop, _)) = grid.ground_contact(o, p, to, true) {
+            let on_ground = o.pathfind_layer == PathfindLayerEnum::Ground as u8;
+            if on_ground && let Some((stop, _)) = grid.ground_contact(o, p, to, true) {
                 to = stop;
             }
+            let cell = grid.world_to_grid(to);
             if (to - p).length_squared() < 0.0001
-                || !grid.is_valid_pos(grid.world_to_grid(to))
-                || grid.cell_type(grid.world_to_grid(to))
-                    == generals_sim::pathfinding::PathfindCellType::Impassable
+                || !grid.is_valid_pos(cell)
                 || (o.locomotor_surfaces != 0
                     && !valid_movement_terrain_at(grid, o.locomotor_surfaces, to, o.pathfind_layer))
             {
                 return;
             }
-            let ground = self.raw_terrain_ground_height_at(to);
+            let ground = if on_ground {
+                if grid.cell_type(cell) == generals_sim::pathfinding::PathfindCellType::Impassable {
+                    return;
+                }
+                self.raw_terrain_ground_height_at(to)
+            } else {
+                // Use the same live support as a falling body. A navigation
+                // stamp alone cannot authorize a push off a retired deck.
+                if grid.layer_cell_type(o.pathfind_layer, cell)
+                    != Some(generals_sim::pathfinding::PathfindCellType::Clear)
+                {
+                    return;
+                }
+                let (layer, height) = self.layer_below(to.with_y(p.y + 1.), 0., true);
+                if layer != o.pathfind_layer {
+                    return;
+                }
+                height
+            };
             if (ground - p.y).abs() > 1.0 {
                 return;
             }
@@ -708,6 +730,61 @@ mod tests {
         let jet = spawn("WingProbe", LocomotorAppearance::Wings, 100.);
         let heli = spawn("HoverProbe", LocomotorAppearance::Hover, 102.);
         (world, jet, heli)
+    }
+
+    #[test]
+    fn corrections_follow_only_the_live_floor_and_never_snap_to_soil() {
+        let (mut w, _, _) = pair();
+        let grid = &mut w.pathfinding_system.grid;
+        let [a, b, c, d] = [
+            Vec3::new(40., 20., 60.), Vec3::new(40., 20., 140.),
+            Vec3::new(160., 20., 60.), Vec3::new(160., 20., 140.),
+        ];
+        let ground = crate::game_logic::pathfinding::PathfindingGround::Flat(0.);
+        grid.stamp_bridge_deck(a, b, c, d, false, &ground);
+        grid.admit_flight_bridge_order(&[[a, b, d, c]]);
+        let layer = grid.first_bridge_layer_id().unwrap();
+        let mut t = ThingTemplate::new("DeckWalker");
+        t.add_kind_of(KindOf::Infantry);
+        w.templates.insert(t.name.clone(), t);
+        let at = Vec3::new(100., 20., 100.);
+        let mut walker = |offset: f32| {
+            let id = w.create_object_for_player("DeckWalker", 0, at + Vec3::X * offset).unwrap();
+            place(&mut w, id, at + Vec3::X * offset);
+            let o = w.objects.get_mut(&id).unwrap();
+            o.loco_appearance = LocomotorAppearance::LegsTwo;
+            o.pathfind_layer = layer;
+            o.ground_height = at.y;
+            id
+        };
+        let left = walker(0.);
+        let right = walker(1.);
+        let mut contacts = WorldContacts::default();
+        w.objects.get_mut(&right).unwrap().pathfind_layer = PathfindLayerEnum::Ground as u8;
+        contacts.receive(&w, &w.objects[&left], &w.objects[&right]);
+        assert!(contacts.changes.is_empty());
+        w.objects.get_mut(&right).unwrap().pathfind_layer = layer;
+        contacts.receive(&w, &w.objects[&left], &w.objects[&right]);
+        contacts.commit(&mut w, &mut Default::default());
+        let settled = w.objects[&left].get_position();
+        assert!(settled.x < at.x && settled.y == at.y, "{settled:?}");
+        let mut retry = WorldContacts::default();
+        retry.add(&w.objects[&left], -Vec3::X, 0.8);
+        w.pathfinding_system.grid.stamp_bridge_deck(a, b, c, d, true, &ground);
+        retry.commit(&mut w, &mut Default::default());
+        assert_eq!(w.objects[&left].get_position(), settled);
+    }
+
+    #[test]
+    fn controlled_flight_rejects_a_queued_diversion() {
+        let (mut world, id, _) = pair();
+        let start = world.objects[&id].get_position();
+        let mut pending = WorldContacts::default();
+        pending.add(&world.objects[&id], Vec3::X, 1.);
+        world.objects.get_mut(&id).unwrap().jet_ai.taxi_to_takeoff = true;
+        assert!(!world.can_divert(&world.objects[&id]));
+        pending.commit(&mut world, &mut Default::default());
+        assert_eq!(world.objects[&id].get_position(), start);
     }
 
     #[test]

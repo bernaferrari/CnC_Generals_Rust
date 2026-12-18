@@ -336,9 +336,10 @@ impl PathfindingSystem {
             for x in 0..self.grid.width {
                 let pos = GridPos::new(x, y);
                 let coord = GridCoord::new(x, y);
-                finder.set_cell_type(coord, self.grid.cell_type(pos));
+                let ty = self.grid.cell_type(pos);
+                finder.set_cell_type(coord, ty);
                 finder.set_pinched(coord, self.grid.is_pinched(pos));
-                if self.grid.cell_type(pos) == PathfindCellType::Obstacle {
+                if ty == PathfindCellType::Obstacle {
                     finder.set_cell_obstacle_id(
                         coord,
                         self.grid
@@ -570,7 +571,9 @@ impl PathfindingSystem {
                 )
                 .unwrap_or(start_seed)
         };
-        self.grid.query_from = Some(self.grid.grid_to_world_on_layer(start, start_layer, ground_source));
+        if start != start_seed {
+            self.grid.query_from = Some(self.grid.grid_to_world_on_layer(start, start_layer, ground_source));
+        }
         self.grid.query_orig_dest = Some(self.grid.grid_to_world_on_layer(goal_seed, dest_layer, ground_source));
         let ignore_id = self.ignore_obstacle_id.map(|id| id.0).filter(|id| *id != 0);
         let goal_is_ignored = ignore_id.is_some_and(|id| {
@@ -892,14 +895,14 @@ impl PathfindingSystem {
                 blocked |= cell.blocked_by_ally;
                 previous = Some(cell);
             }
+            if world.last().is_none_or(|first| first.x != from_pos.x || first.z != from_pos.z) {
+                world.push(from_pos);
+                layers.push(start_layer as u8);
+                flags.push(false);
+            }
             world.reverse();
             layers.reverse();
             flags.reverse();
-            if world.first().is_none_or(|first| first.x != from_pos.x || first.z != from_pos.z) {
-                world.insert(0, from_pos);
-                layers.insert(0, start_layer as u8);
-                flags.insert(0, false);
-            }
             let mut route = self.grid.optimize_path_with_flags(
                 &world,
                 &layers,

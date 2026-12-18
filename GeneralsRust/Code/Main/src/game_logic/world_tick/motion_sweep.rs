@@ -161,7 +161,7 @@ impl TravelPass {
             for (slot, entry) in entries.iter().enumerate() {
                 let key = id(entry);
                 if world.objects.get(&key).is_some_and(|actor| {
-                    actor.chinook_ai.is_some() || super::contact_policy::free_flight(actor)
+                    actor.chinook_ai.is_some() || world.can_divert(actor)
                         || super::street_traffic::steering_role(actor).is_some()
                 }) {
                     slots.push(slot);
@@ -282,6 +282,15 @@ impl GameLogic {
             })
     }
 
+    // A controlled approach still sweeps against outsiders. Only free
+    // pilots may divert or receive a second, passive course correction.
+    pub(super) fn can_divert(&self, o: &Object) -> bool {
+        super::contact_policy::free_flight(o)
+            && self.flight_owner(o).is_none()
+            && o.shock.stun_frames == 0
+            && !self.authored_paradrop_owns_motion(o.id, o)
+    }
+
     fn sweeps_actor(&self, o: &Object) -> bool {
         collidable(o, self.frame)
             && !o.is_kind_of(KindOf::Projectile)
@@ -351,10 +360,8 @@ impl GameLogic {
     // no closing velocity. On a head-on course each pilot keeps right.
     fn divert_flight(&self, o: &Object, to: Vec3, velocity: Vec3) -> Option<TravelStep> {
         if !self.motion_rules.enhanced()
-            || !super::contact_policy::free_flight(o)
+            || !self.can_divert(o)
             || !self.sweeps_actor(o)
-            || self.flight_owner(o).is_some()
-            || o.shock.stun_frames != 0
         {
             return None;
         }

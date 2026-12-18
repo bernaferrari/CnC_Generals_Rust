@@ -150,6 +150,9 @@ struct HostBridgeLayer {
 
 #[derive(Debug, Clone, Default)]
 struct OccupantSlots {
+    /// Refreshed in place on every seeker bind. Never serialize or reuse
+    /// across requests, even when two units have the same owner.
+    observed: Option<OccupantFacts>,
     positions: usize,
     goals: usize,
 }
@@ -438,7 +441,7 @@ pub struct PathfindingGrid {
     /// C++ `PathfindCellInfo::m_posUnitID` single-occupant identity. 0 = none.
     occ_pos_unit: Vec<u32>,
     /// IDs present in the current ground and layered position and goal slots.
-    occupant_slots: HashMap<u32, OccupantSlots>,
+    occupant_slots: game_engine::common::fast_hash::FxHashMap<u32, OccupantSlots>,
     /// C++ PathfindCellInfo::m_obstacleIsFence.
     fence_bits: Vec<u64>,
     /// C++ PathfindCellInfo::m_obstacleIsTransparent (KINDOF_CAN_SEE_THROUGH).
@@ -491,11 +494,7 @@ pub struct PathfindingGrid {
     query_layer: u8,
     /// Seeker ObjectID for `checkDestination` own-goal skip.
     query_seeker_id: u32,
-    /// Occupant facts as seen by `query_occupants_seeker`, resolved from the
-    /// receiving world's live objects when the query binds its seeker.
-    /// A missing occupant is also memoized for the duration of this bind.
-    query_occupants: game_engine::common::fast_hash::FxHashMap<u32, Option<OccupantFacts>>,
-    /// Seeker the `query_occupants` facts were resolved for. 0 = none.
+    /// Seeker that observed the current occupant slots. 0 = none.
     query_occupants_seeker: u32,
     /// Whether that seeker is infantry (`INFANTRY_MOVES_THROUGH_INFANTRY`).
     query_seeker_infantry: bool,

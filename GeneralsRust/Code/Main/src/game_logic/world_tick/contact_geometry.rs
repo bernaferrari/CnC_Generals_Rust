@@ -59,9 +59,6 @@ impl FrameTravel {
     pub(in crate::game_logic) fn crossing(
         &self, actor: &Object, from: Vec3, to: Vec3, other: &Object,
     ) -> Option<f32> {
-        if !super::contact_policy::pair_allowed(actor, other) {
-            return None;
-        }
         let mut a = Hull::of(actor);
         a.center += from - actor.get_position();
         let mut b = Hull::of(other);

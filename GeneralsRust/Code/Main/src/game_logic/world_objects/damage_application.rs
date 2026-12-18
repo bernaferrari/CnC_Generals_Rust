@@ -2316,6 +2316,11 @@ impl GameLogic {
         }
         let objects = self.objects.read();
         let actor = objects.lookup(&projectile).expect("validated projectile actor");
+        if self.motion_rules.enhanced()
+            && !objects.lookup(&other).is_some_and(|target| self.projectile_pair(actor, target))
+        {
+            return Ok(false);
+        }
         // Object::onCollide reaches the flight through its PhysicsBehavior.
         let has_physics = shot.missile_motion.is_some()
             || self.projectile_definitions.get(&shot.projectile_object_name)
@@ -2384,10 +2389,9 @@ impl GameLogic {
 
         let (geom_a, angle_a) = super::super::world_tick::host_object_collide_geom(actor);
         let pad = geom_a.get_bounding_circle_radius().max(1.) + 16. + travel.reach;
-        let min_x = prev.x.min(curr.x) - pad;
-        let max_x = prev.x.max(curr.x) + pad;
-        let min_z = prev.z.min(curr.z) - pad;
-        let max_z = prev.z.max(curr.z) + pad;
+        let reach = glam::Vec3::splat(pad);
+        let lo = prev.min(curr) - reach;
+        let hi = prev.max(curr) + reach;
         let objects_view = self
             .objects
             .read()
@@ -2396,7 +2400,7 @@ impl GameLogic {
         let mut best: Option<(f32, ObjectId, glam::Vec3)> = None;
 
         self.partition_manager
-            .for_each_in_xz_aabb(min_x, max_x, min_z, max_z, |raw_id| {
+            .visit_distinct_sweep_candidates(lo, hi, |raw_id| {
                 let other_id = ObjectId(raw_id);
                 if other_id == id || other_id == shot.shooter_id {
                     return;
@@ -2404,13 +2408,7 @@ impl GameLogic {
                 let Some(other) = self.objects.lookup(&other_id) else {
                     return;
                 };
-                if !other.is_alive()
-                    || other.status.no_collisions
-                    || other.is_kind_of(KindOf::NoCollide)
-                {
-                    return;
-                }
-                if other.contained_by.is_some() || self.frame < other.ignore_collisions_until_frame {
+                if !self.projectile_pair(actor, other) {
                     return;
                 }
                 let Some(t) = travel.crossing(actor, prev, curr, other) else { return };

@@ -35,7 +35,9 @@ A new vehicle should need a locomotor, a physical footprint and material data. I
 
 Start with the existing category, locomotor and oriented collision geometry. An ordinary road vehicle uses `VEHICLE` and `FOUR_WHEELS`, `MOTORCYCLE` or `TREADS`. [Object::road_chassis](../Code/Main/src/game_logic/physical_profile.rs) admits these appearances to shared steering and contact. The vehicle needs no junction callbacks. The route owner chooses the destination, [street traffic](../Code/Main/src/game_logic/world_tick/street_traffic.rs) limits speed and heading, and the swept collision pass checks the actual step.
 
-[GroundRole](../Code/Main/src/game_logic/world_tick/contact_policy.rs) distinguishes a physical footprint from an active controller. A disabled truck still blocks a walking soldier. A reversing truck still sweeps for soldiers even though it does not steer into a passing lane. Slow mixed pairs use the same contact checks on elevated routes, with traffic on separate path layers allowed to pass. Passive overlap correction for ground units still samples bare terrain, so it stays off elevated routes.
+[GroundRole](../Code/Main/src/game_logic/world_tick/contact_policy.rs) distinguishes a physical footprint from an active controller. A disabled truck still blocks a walking soldier. A reversing truck still sweeps for soldiers even though it does not steer into a passing lane. Slow mixed pairs use the same contact checks on elevated routes, with traffic on separate path layers allowed to pass. Passive overlap corrections on an elevated route require a clear navigation cell and live support from the same layer at commit. A missing or destroyed span cancels the correction. Falling bodies and correcting walkers query the same live surface geometry. Loose scenery remains terrain bound.
+
+Aircraft use `can_divert` for both predictive avoidance and queued separation. A pilot starting a controlled approach between detection and commit keeps the approach. Flight controllers still choose their destination and own their pad exemptions. Projectile impacts use `projectile_pair` for swept and endpoint contact in Enhanced. They share the moving-body index and relative sweep, while weapon masks and arming still decide detonation. A bridge can be a weapon target even when its deck supports a driver.
 
 After route refresh, Enhanced records one approach per eligible ground mover with a route. The movement pass owns this list and sorts by X and object ID. Each query searches just the strip ahead. Both sides see the same initial headings and hulls. Drivers in close quarters recheck the live pose and route before passing or joining a queue. Live checks still decide whether a pair may collide or crush, and the final sweep uses committed movement. A new accepted route cancels the old move-aside timer while preserving pending contact requests.
 
@@ -126,6 +128,13 @@ With only `generals-sim` optimized at level 2, all 400 movers advanced in each 3
 | 1 repeat | 33.38 ms | 25.72 ms | 31.14 ms | 0 | `9b275a0e7bb7d6c6` |
 
 A 1,200-tick repeat with one-unit cells covered 12 checksum cycles with zero overruns, p95 23.67 ms and a 31.21 ms peak at tick 99. Final digest was `a3cdc63bfba5d7c3`. The separate convoy probe moved 384 of 384 drivers with a 12.55 ms p95 and 16.02 ms maximum. These CPU probes exclude rendering and do not measure input latency.
+
+### Measuring window pacing
+
+Run `python3 scripts/sample_world_presentation.py --binary target/debug/generals --lone-eagle --limit 120 --pan --seconds 8` with the game window visible. This sends a continuous right drag through the debug GPUI input path. Use `--drive` instead of `--pan` to track a moving unit. Check `render_size` for native 3840×2160. Repeat with `--no-vsync` to request unsynchronized output and verify the actual swap mode in the log. The platform can decline the request.
+
+The runtime counts intervals over 9, 12, 17, 25, 50 and 100 ms between consecutive successful surface presents. Thresholds overlap. `fps` counts surface presents, `occlusion_fps` counts fallback textures and `gpu_output_fps` counts both. An occluded frame resets the interval. The over-budget sample count compares host pipeline duration with 1000 ms divided by the requested rate. Forward rendering includes waiting for a drawable. These host timings cannot measure GPU execution, monitor scanout or physical mouse latency. Initial route timing in the logic probe is separate from the tick budget.
+
 
 ### Before mixed walking-speed contacts
 

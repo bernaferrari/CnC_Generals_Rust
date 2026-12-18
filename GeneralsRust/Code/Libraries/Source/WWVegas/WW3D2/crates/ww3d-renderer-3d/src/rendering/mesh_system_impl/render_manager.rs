@@ -332,43 +332,49 @@ struct MeshFallbackTextures {
 #[derive(Default)]
 pub struct RenderPassResources {
     buffers: Vec<Arc<wgpu::Buffer>>,
-    bind_groups: Vec<Arc<wgpu::BindGroup>>,
-    pipelines: Vec<Arc<wgpu::RenderPipeline>>,
-    command_state: ConsecutiveCommandState,
-    // Keep the identity keys alive across per-mesh `clear()` calls. RenderPass
-    // state itself is pass-scoped, so releasing these Arcs could allow an
-    // address to be reused before the next adjacent draw.
-    bound_pipeline: Option<Arc<wgpu::RenderPipeline>>,
-    bound_camera_group: Option<Arc<wgpu::BindGroup>>,
+    command_state: ConsecutiveCommandState<wgpu::RenderPipeline, wgpu::BindGroup>,
     /// Single CameraUniform slice staged once per render pass and shared across
     /// every mesh draw in that pass.
     camera_slice: Option<crate::rendering::frame_uniform_arena::FrameUniformSlice>,
 }
 
-#[derive(Default)]
-struct ConsecutiveCommandState {
-    pipeline: Option<usize>,
-    camera_group: Option<(usize, Option<u32>)>,
+// Match the four mesh slots. The dynamic offsets are part of the binding:
+// two meshes can share a uniform arena page but use different slices.
+// Keeping the handles here also prevents address reuse across mesh clears.
+struct ConsecutiveCommandState<P, G> {
+    pipeline: Option<Arc<P>>,
+    groups: [Option<(Arc<G>, [Option<u32>; 2])>; 4],
 }
 
-impl ConsecutiveCommandState {
-    fn pipeline_needs_set(&mut self, pipeline: usize) -> bool {
-        if self.pipeline == Some(pipeline) {
+impl<P, G> Default for ConsecutiveCommandState<P, G> {
+    fn default() -> Self {
+        Self { pipeline: None, groups: Default::default() }
+    }
+}
+
+impl<P, G> ConsecutiveCommandState<P, G> {
+    fn pipeline_needs_set(&mut self, pipeline: &Arc<P>) -> bool {
+        if self.pipeline.as_ref().is_some_and(|old| Arc::ptr_eq(old, pipeline)) {
             return false;
         }
-        self.pipeline = Some(pipeline);
-        // A pipeline transition can invalidate group compatibility. Be
-        // conservative and require a fresh camera bind after every transition.
-        self.camera_group = None;
+        self.pipeline = Some(Arc::clone(pipeline));
+        self.groups = Default::default();
         true
     }
 
-    fn camera_group_needs_set(&mut self, group: usize, offset: Option<u32>) -> bool {
-        let key = (group, offset);
-        if self.camera_group == Some(key) {
-            return false;
+    fn group_needs_set(&mut self, slot: u32, group: &Arc<G>, offsets: &[u32]) -> bool {
+        let Some(bound) = self.groups.get_mut(slot as usize) else { return true };
+        if offsets.len() > 2 {
+            *bound = None;
+            return true;
         }
-        self.camera_group = Some(key);
+        let key = [offsets.first().copied(), offsets.get(1).copied()];
+        if let Some((old, previous)) = bound {
+            if Arc::ptr_eq(old, group) {
+                return std::mem::replace(previous, key) != key;
+            }
+        }
+        *bound = Some((Arc::clone(group), key));
         true
     }
 }
@@ -376,14 +382,10 @@ impl ConsecutiveCommandState {
 impl RenderPassResources {
     fn clear(&mut self) {
         self.buffers.clear();
-        self.bind_groups.clear();
-        self.pipelines.clear();
     }
 
     fn invalidate_command_state(&mut self) {
         self.command_state = ConsecutiveCommandState::default();
-        self.bound_pipeline = None;
-        self.bound_camera_group = None;
     }
 
     fn set_vertex_buffer(
@@ -417,27 +419,9 @@ impl RenderPassResources {
         bind_group: Arc<wgpu::BindGroup>,
         offsets: &[u32],
     ) {
-        let group_identity = Arc::as_ptr(&bind_group) as usize;
-        let single_offset = match offsets {
-            [] => Some(None),
-            [only] => Some(Some(*only)),
-            _ => None,
-        };
-        let is_redundant_camera_bind = slot == 0
-            && single_offset
-                .is_some_and(|off| !self.command_state.camera_group_needs_set(group_identity, off));
-        if !is_redundant_camera_bind {
+        if self.command_state.group_needs_set(slot, &bind_group, offsets) {
             render_pass.set_bind_group(slot, bind_group.as_ref(), offsets);
-            if slot == 0 {
-                if single_offset.is_some() {
-                    self.bound_camera_group = Some(Arc::clone(&bind_group));
-                } else {
-                    self.command_state.camera_group = None;
-                    self.bound_camera_group = None;
-                }
-            }
         }
-        self.bind_groups.push(bind_group);
     }
 
     fn set_bind_group(
@@ -446,8 +430,7 @@ impl RenderPassResources {
         slot: u32,
         bind_group: Arc<wgpu::BindGroup>,
     ) {
-        render_pass.set_bind_group(slot, bind_group.as_ref(), &[]);
-        self.bind_groups.push(bind_group);
+        self.set_bind_group_with_offsets(render_pass, slot, bind_group, &[]);
     }
 
     fn set_pipeline(
@@ -455,13 +438,9 @@ impl RenderPassResources {
         render_pass: &mut wgpu::RenderPass<'_>,
         pipeline: Arc<wgpu::RenderPipeline>,
     ) {
-        let pipeline_identity = Arc::as_ptr(&pipeline) as usize;
-        if self.command_state.pipeline_needs_set(pipeline_identity) {
+        if self.command_state.pipeline_needs_set(&pipeline) {
             render_pass.set_pipeline(pipeline.as_ref());
-            self.bound_pipeline = Some(Arc::clone(&pipeline));
-            self.bound_camera_group = None;
         }
-        self.pipelines.push(pipeline);
     }
 }
 
@@ -2260,20 +2239,26 @@ mod per_mesh_lighting_tests {
     }
 
     #[test]
-    fn consecutive_command_state_skips_only_same_pipeline_and_camera_group() {
+    fn consecutive_commands_require_matching_pipeline_slot_handle_and_offsets() {
         let mut state = ConsecutiveCommandState::default();
-        assert!(state.pipeline_needs_set(11));
-        assert!(!state.pipeline_needs_set(11));
-        assert!(state.camera_group_needs_set(21, Some(0)));
-        assert!(!state.camera_group_needs_set(21, Some(0)));
-        assert!(state.camera_group_needs_set(21, Some(256)));
-        assert!(!state.camera_group_needs_set(21, Some(256)));
-
-        // A pipeline transition forces both a pipeline write and a new
-        // camera-group write, even when the same group identity is reused.
-        assert!(state.pipeline_needs_set(12));
-        assert!(state.camera_group_needs_set(21, Some(256)));
-        assert!(!state.camera_group_needs_set(21, Some(256)));
+        let pipeline = Arc::new(11);
+        let group = Arc::new(21);
+        assert!(state.pipeline_needs_set(&pipeline));
+        assert!(!state.pipeline_needs_set(&pipeline));
+        for slot in 0..4 {
+            for offsets in [&[][..], &[0], &[256], &[256, 0], &[256, 512]] {
+                assert!(state.group_needs_set(slot, &group, offsets));
+                assert!(!state.group_needs_set(slot, &group, offsets));
+            }
+        }
+        assert!(state.group_needs_set(1, &Arc::new(21), &[256, 512]));
+        assert!(state.group_needs_set(2, &group, &[256, 512, 0]));
+        assert!(state.group_needs_set(2, &group, &[256, 512]));
+        assert!(!state.group_needs_set(0, &group, &[256, 512]));
+        assert!(state.pipeline_needs_set(&Arc::new(12)));
+        for slot in 0..4 {
+            assert!(state.group_needs_set(slot, &group, &[256, 512]));
+        }
     }
 
     #[test]

@@ -1499,7 +1499,7 @@ impl PathfindingGrid {
     #[inline]
     pub(super) fn raw_occupancy_bits(&self, pos: GridPos, layer: PathfindLayerEnum) -> OccBits {
         self.raw_occupancy_bits_with(pos, layer, |id| {
-            self.query_occupants.get(&id).copied().flatten()
+            self.occupant_slots.get(&id).and_then(|slots| slots.observed)
         })
     }
 
@@ -1546,7 +1546,7 @@ impl PathfindingGrid {
         if position == 0 || position == mover || position == self.query_ignore_unit_id {
             return None;
         }
-        self.query_occupants.get(&position).copied().flatten()
+        self.occupant_slots.get(&position).and_then(|slots| slots.observed)
     }
 
     /// Resolve one stored occupant as `mover` observes it in the receiving
@@ -1585,18 +1585,15 @@ impl PathfindingGrid {
         let mover = seeker.filter(|id| id.0 != 0).and_then(|id| objects.lookup(&id));
         self.query_occupants_seeker = mover.map_or(0, |mover| mover.id.0);
         self.query_seeker_infantry = mover.is_some_and(|mover| mover.is_kind_of(KindOf::Infantry));
-        self.query_occupants.clear();
         // Release historical peak capacity after large drops in occupancy.
         let peak_limit = self.occupant_slots.len().saturating_mul(4).max(64);
         if self.occupant_slots.capacity() > peak_limit {
             self.occupant_slots.shrink_to_fit();
         }
-        if self.query_occupants.capacity() > peak_limit {
-            self.query_occupants.shrink_to(self.occupant_slots.len().max(16));
-        }
-        let ally_masks = &self.player_ally_masks;
-        for &id in self.occupant_slots.keys() {
-            self.query_occupants.insert(id, Self::resolve_occupant(objects, mover, id, ally_masks));
+        // Ground and elevated claims already share one entry per ID.
+        // Rebinding changes only what the current seeker observes.
+        for (&id, slots) in &mut self.occupant_slots {
+            slots.observed = Self::resolve_occupant(objects, mover, id, &self.player_ally_masks);
         }
     }
 

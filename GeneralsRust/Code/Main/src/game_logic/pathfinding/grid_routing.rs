@@ -1369,7 +1369,7 @@ impl PathfindingGrid {
             &self.occ_pos_unit,
             &self.occ_goal_unit,
             &|id| {
-                self.query_occupants.get(&id).copied().flatten()
+                self.occupant_slots.get(&id).and_then(|slots| slots.observed)
                     .map(|facts| facts.crushable_level)
             },
             crusher,
@@ -2621,11 +2621,17 @@ impl PathfindingGrid {
             ground_path.then_some(self.grid_size),
             can_optimize.is_some(),
             |anchor, far, layer, layers_uniform| {
-                let a = self.world_to_grid(waypoints[anchor]);
-                let b = self.world_to_grid(waypoints[far]);
+                // A straight chain already walked by A* only needs the
+                // solid obstacle guard. Reject bent chains before scanning.
+                if layers_uniform
+                    && self.collinear_cells_force_passable(waypoints, anchor, far)
+                    && !self.span_crosses_solid_obstacle(waypoints, anchor, far)
+                {
+                    return true;
+                }
                 self.line_passable_on_layer(
-                    a,
-                    b,
+                    self.world_to_grid(waypoints[anchor]),
+                    self.world_to_grid(waypoints[far]),
                     surfaces,
                     is_crusher,
                     false,
@@ -2633,9 +2639,7 @@ impl PathfindingGrid {
                     crusher_level,
                     true,
                     layer,
-                ) || (layers_uniform
-                    && !self.span_crosses_solid_obstacle(waypoints, anchor, far)
-                    && self.collinear_cells_force_passable(waypoints, anchor, far))
+                )
             },
         )
     }

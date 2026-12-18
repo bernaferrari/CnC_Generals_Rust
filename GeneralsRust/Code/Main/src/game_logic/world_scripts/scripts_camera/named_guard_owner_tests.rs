@@ -145,7 +145,15 @@ fn guard_reentry_replaces_previous_object_area_and_route() {
 
 #[test]
 fn guard_snapshot_continues_without_a_reissued_command() {
-    let (mut source, id, _) = world();
+    use super::guard_return_rate_control_tests::authored_rates;
+    let (mut source, id, target) = world();
+    // An unconfigured guard has zero vision and zero scan modifier. Give
+    // both sessions the same AIData and save a guard that can see its enemy.
+    authored_rates(&mut source, 30, 15);
+    source.host_object_mut(id).unwrap().vision_range = 100.;
+    let distance = source.host_object(id).unwrap().get_position()
+        .distance(source.host_object(target).unwrap().get_position());
+    assert!(source.host_std_guard_ranges(id).0 > distance);
     // Different factions do not imply hostility: map admission owns diplomacy.
     source
         .players
@@ -157,6 +165,7 @@ fn guard_snapshot_continues_without_a_reissued_command() {
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
     let (mut restored, _, _) = world();
+    authored_rates(&mut restored, 30, 15);
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();

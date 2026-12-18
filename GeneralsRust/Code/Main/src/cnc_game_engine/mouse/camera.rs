@@ -192,6 +192,14 @@ impl CnCGameEngine {
         }
     }
 
+    pub(in crate::cnc_game_engine) fn can_batch_pan(&self) -> bool {
+        self.is_rmb_scrolling && self.rmb_deselect_down_screen.is_none()
+            && !self.is_mmb_rotating && !self.is_dragging
+            && self.look_at_modes.formation_drag.is_none()
+            && self.pending_structure_placement.is_none() && self.pending_map_command.is_none()
+            && self.modern_camera_enabled()
+    }
+
     fn drag_terrain_to_cursor(&mut self) {
         let Some(previous) = self.rmb_scroll_anchor else { return };
         if previous == self.mouse_position
@@ -214,22 +222,16 @@ impl CnCGameEngine {
             return;
         }
         self.rmb_scroll_anchor = Some(self.mouse_position);
+        self.pan_between(previous, self.mouse_position, self.look_at_modes.grab_plane);
+    }
+
+    fn pan_between(&mut self, from: (f32, f32), to: (f32, f32), plane: f32) {
         let camera = &self.game_logic.session_view.camera;
-        let Some(delta) = terrain_drag(
-            camera.view_matrix,
-            camera.projection_matrix,
-            self.tactical_viewport_size(),
-            self.look_at_modes.grab_plane,
-            self.tactical_pointer(previous),
-            self.tactical_pointer(self.mouse_position),
-        ) else { return };
-        if delta.length_squared() > f32::EPSILON {
-            self.cancel_scripted_camera_from_player_scroll();
-            self.render_limit.direct_camera_input();
-            self.game_logic.session_view.target += delta;
-            if let Err(err) = self.set_native_camera_transform() {
-                log::error!("terrain drag camera transform: {err}");
-            }
+        if let Some(delta) = terrain_drag(
+            camera.view_matrix, camera.projection_matrix, self.tactical_viewport_size(),
+            plane, self.tactical_pointer(from), self.tactical_pointer(to),
+        ) {
+            self.apply_pan(delta);
         }
     }
 
@@ -248,17 +250,24 @@ impl CnCGameEngine {
         {
             return;
         }
-        let (w, h) = self.tactical_viewport_size();
-        let camera = &self.game_logic.session_view.camera;
-        let movement = if let Some(height) = plane {
-            let (x, y) = self.tactical_pointer(self.mouse_position);
-            terrain_drag(camera.view_matrix, camera.projection_matrix, (w, h),
-                height, (x - dx, y - dy), (x, y))
+        let (x, y) = self.mouse_position;
+        if let Some(height) = plane {
+            self.pan_between((x - dx, y - dy), (x, y), height);
         } else {
-            scroll_pan(camera.view_matrix, camera.projection_matrix, (w, h),
-                self.game_logic.session_view.target.y, dx, dy)
-        };
-        let Some(delta) = movement else { return };
+            let camera = &self.game_logic.session_view.camera;
+            if let Some(delta) = scroll_pan(camera.view_matrix, camera.projection_matrix,
+                self.tactical_viewport_size(), self.game_logic.session_view.target.y, dx, dy)
+            {
+                self.apply_pan(delta);
+            }
+        }
+        self.refresh_modern_pointer();
+    }
+
+    fn apply_pan(&mut self, delta: Vec3) {
+        if delta.length_squared() <= f32::EPSILON {
+            return;
+        }
         self.break_camera_follow_lock();
         self.cancel_scripted_camera_from_player_scroll();
         self.render_limit.direct_camera_input();
@@ -266,7 +275,6 @@ impl CnCGameEngine {
         if let Err(error) = self.set_native_camera_transform() {
             log::error!("camera pan: {error}");
         }
-        self.refresh_modern_pointer();
     }
 
     fn refresh_modern_pointer(&mut self) {
@@ -1795,6 +1803,10 @@ mod modern_camera_tests {
             let end = (770., 460.);
             let movement = terrain_drag(view, projection, viewport, origin.y, start, end).unwrap();
             assert_eq!(movement.y, 0.);
+            let mid = (654.125, 372.875);
+            let drag = |a, b| terrain_drag(view, projection, viewport, origin.y, a, b).unwrap();
+            assert!(movement.abs_diff_eq(drag(start, mid) + drag(mid, end), 0.0001));
+            assert_eq!(movement, -drag(end, start));
             let across_edge = terrain_drag(view, projection, viewport, origin.y,
                 (-128., 360.), (2., 360.)).unwrap();
             let inside = terrain_drag(view, projection, viewport, origin.y,
