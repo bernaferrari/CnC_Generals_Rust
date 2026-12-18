@@ -108,7 +108,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         ],
         &primitive,
     );
-    let mut paint = |markers: bool, outline: bool, compact: bool| {
+    let mut paint = |markers: bool, outline: Option<Edge>, compact: bool| {
         renderer.begin_frame().unwrap();
         let handle = renderer.renderer_handle();
         {
@@ -128,6 +128,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
             OcclusionFrame {
                 roles: HashMap::new(),
                 buildings: vec![Arc::clone(&building)],
+                hover: Vec::new(),
                 selection: Vec::new(),
                 units: vec![Unit {
                     id: ObjectId(2),
@@ -164,6 +165,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                 OcclusionFrame {
                     roles: HashMap::new(),
                     buildings,
+                    hover: Vec::new(),
                     selection: Vec::new(),
                     units,
                     gpu: Arc::clone(&gpu),
@@ -172,12 +174,13 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
             }
         }
 
-        if outline {
+        if let Some(edge) = outline {
             OcclusionFrame {
                 roles: HashMap::new(),
                 buildings: Vec::new(),
                 units: Vec::new(),
-                selection: vec![Arc::clone(&selected)],
+                hover: if edge == Edge::Hover { vec![Arc::clone(&selected)] } else { vec![] },
+                selection: if edge == Edge::Selected { vec![Arc::clone(&selected)] } else { vec![] },
                 gpu: Arc::clone(&gpu),
             }
             .enqueue(&mut renderer, &mut color_bindings);
@@ -230,14 +233,14 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         readback.unmap();
         (pixels, color_bindings.creation_count())
     };
-    let (baseline, creations_after_baseline) = paint(false, false, false);
+    let (baseline, creations_after_baseline) = paint(false, None, false);
     assert_eq!(
         creations_after_baseline, 0,
         "empty marker frames allocate no color bindings"
     );
-    let (marked, creations_after_first_marked_frame) = paint(true, false, false);
+    let (marked, creations_after_first_marked_frame) = paint(true, None, false);
     assert_eq!(creations_after_first_marked_frame, 1);
-    let (marked_again, creations_after_second_marked_frame) = paint(true, false, false);
+    let (marked_again, creations_after_second_marked_frame) = paint(true, None, false);
     assert_eq!(
         creations_after_second_marked_frame, 1,
         "same typed player color reuses its cached uniform binding"
@@ -246,13 +249,14 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         marked, marked_again,
         "cached binding preserves exact pixels"
     );
-    let (outlined, _) = paint(true, true, false);
-    let (deselected, _) = paint(true, false, false);
+    let (outlined, _) = paint(true, Some(Edge::Selected), false);
+    let (hovered, _) = paint(true, Some(Edge::Hover), false);
+    let (deselected, _) = paint(true, None, false);
     assert_eq!(marked, deselected, "deselecting clears the stroke");
     // A HUD reduces the tactical viewport. At half height the top
     // rectangle occupies rows 1..4 and its left edge must follow it.
-    let (compact, _) = paint(false, false, true);
-    let (compact_edge, _) = paint(false, true, true);
+    let (compact, _) = paint(false, None, true);
+    let (compact_edge, _) = paint(false, Some(Edge::Selected), true);
     for index in 0..=MAX_CACHED_OCCLUSION_COLORS {
         color_bindings.get_or_create(
             &gpu.device,
@@ -271,6 +275,13 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
     };
     assert_ne!(at(&compact_edge, 15, 2), at(&compact, 15, 2));
     assert_eq!(at(&compact_edge, 15, 6), at(&compact, 15, 6));
+    let contrast = |pixels: &[u8]| {
+        let base = at(&marked, 15, 5);
+        let edge = at(pixels, 15, 5);
+        (0..3).map(|i| edge[i].abs_diff(base[i])).max().unwrap()
+    };
+    assert!(contrast(&hovered) > 0 && contrast(&hovered) < contrast(&outlined));
+    assert_eq!(at(&hovered, 16, 5), at(&marked, 16, 5));
     assert_ne!(at(&outlined, 15, 5), at(&marked, 15, 5), "outer edge");
     for (x, y) in [(14, 5), (16, 5), (22, 5), (48, 5), (21, 39)] {
         assert_eq!(

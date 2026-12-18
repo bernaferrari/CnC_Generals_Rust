@@ -2669,6 +2669,7 @@ impl CnCGameEngine {
                 camera_position,
                 occluded_luminance,
                 outline_units,
+                hovered_drawable,
             );
         }
         // C++ only refreshes Drawable::m_shroudClearFrame after the current

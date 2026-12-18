@@ -2,7 +2,7 @@
 //! distance intact, and let the locomotor own acceleration and turning.
 use super::super::*;
 use super::contact_geometry::Hull;
-use super::contact_policy::{GroundRole, collidable, separate_traffic, solid_pair};
+use super::contact_policy::{GroundRole, collidable, separate_traffic, solid_pair, walker_radius};
 
 pub(super) fn steering_role(o: &Object) -> Option<GroundRole> {
     if o.moving_backwards {
@@ -111,7 +111,13 @@ impl TrafficFrame {
             {
                 continue;
             }
-            let Some(axis) = course(o) else { continue };
+            // A firing rank still occupies space. An empty course reserves
+            // shoulder clearance only, never a crossing interval.
+            let axis = match course(o) {
+                Some(axis) => axis,
+                None if role == GroundRole::Walker => Vec3::ZERO,
+                None => continue,
+            };
             lanes.push(Lane {
                 approach: Approach::new(o, Hull::of(o), axis),
                 walking: role == GroundRole::Walker,
@@ -229,7 +235,9 @@ impl GameLogic {
             |lane| {
                 let incoming = lane.approach;
                 let key = incoming.id;
-                if key == o.id.0 || lane.layer != o.pathfind_layer || (walking && lane.walking) {
+                if key == o.id.0 || lane.layer != o.pathfind_layer
+                    || (lane.walking && (walking || incoming.axis == Vec3::ZERO))
+                {
                     return;
                 }
                 // Crossing intent stays stable for a tick. Close following
@@ -339,6 +347,71 @@ impl GameLogic {
         Some(plan)
     }
 
+    // Score a small fan of strides against the same snapshot for every
+    // rank. Prefer the route, then the right shoulder on symmetric passes.
+    // Steering is intent only: march still turns, accelerates and sweeps.
+    fn walking_plan(
+        &self, lanes: &TrafficFrame, o: &Object, forward: Vec3, braking: f32, limit: f32,
+    ) -> Option<TrafficPlan> {
+        let p = o.get_position();
+        let straight = || limit.is_finite().then_some(TrafficPlan { heading: forward, speed_limit: limit });
+        if (p.y - o.ground_height).abs() > 0.05 || !forward.is_normalized() {
+            return straight();
+        }
+        let speed = o.movement.max_speed.max(1.);
+        let look = (speed * 0.35).clamp(4., 14.);
+        let radius = walker_radius(o);
+        let extent = Vec3::splat(look + radius + 3.);
+        let right = forward.cross(Vec3::Y);
+        let headings = [forward, forward * 0.8 + right * 0.6, forward * 0.8 - right * 0.6, right, -right];
+        let mut room = [f32::INFINITY; 5];
+        let (center, half) = o.contact_vertical_span();
+        lanes.visit(p - extent, p + extent, |lane| {
+            if !lane.walking || lane.layer != o.pathfind_layer || lane.approach.id == o.id.0 {
+                return;
+            }
+            let peer = lane.approach;
+            let delta = (peer.hull.center - p).with_y(0.);
+            if delta.length_squared() > extent.x * extent.x
+                || (peer.hull.center.y - center.y).abs() >= half + peer.hull.half.y
+            {
+                return;
+            }
+            let Some(other) = self.objects.get(&ObjectId(peer.id)) else { return };
+            if !solid_pair(o, other, self.frame) || !separate_traffic(self, o, other)
+                || (other.get_position().y - other.ground_height).abs() > 0.05
+            {
+                return;
+            }
+            let clearance = radius + walker_radius(other);
+            // A moving file can advance together. Only credit motion along
+            // its route, never a previous tick's avoidance turn.
+            let following = forward.dot(peer.axis).max(0.) * peer.speed.min(speed) * 0.35;
+            for (space, heading) in room.iter_mut().zip(headings) {
+                let along = delta.dot(heading);
+                if along <= 0. { continue; }
+                let overlap = clearance * clearance - (delta.length_squared() - along * along);
+                if overlap > 0. {
+                    let gap = (along - overlap.sqrt()).max(0.);
+                    *space = space.min(gap + following * forward.dot(heading).max(0.));
+                }
+            }
+        });
+        if room[0] >= look { return straight(); }
+        let mut best = 0;
+        let mut score = room[0];
+        for i in 1..headings.len() {
+            let gain = room[i].min(look) * if i < 3 { 0.8 } else { 0.32 };
+            if gain <= score + 0.15 { continue; }
+            if self.pathfinding_system.grid.solid_contact(p, p + headings[i] * look, false).is_none() {
+                best = i;
+                score = gain;
+            }
+        }
+        let speed_limit = limit.min(stopping_speed(braking, room[best]));
+        Some(TrafficPlan { heading: headings[best], speed_limit })
+    }
+
     fn plan_ground_motion(
         &self,
         lanes: &TrafficFrame,
@@ -358,7 +431,7 @@ impl GameLogic {
         let (nearest, mut room) = self.traffic_clearance(lanes, o, body, forward, walking);
         let mut speed_limit = stopping_speed(braking, room);
         if walking {
-            return speed_limit.is_finite().then_some(TrafficPlan { heading: goal, speed_limit });
+            return self.walking_plan(lanes, o, goal, braking, speed_limit);
         }
         let grid = &self.pathfinding_system.grid;
         let radii = glam::Vec2::new(body.half.x, body.half.z);

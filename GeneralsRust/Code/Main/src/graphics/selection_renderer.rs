@@ -828,7 +828,8 @@ pub(crate) fn volume_shadow_caster_ids(
 ) -> std::collections::HashMap<crate::game_logic::ObjectId, f32> {
     inputs
         .iter()
-        .filter(|u| casts_volume(u) && !u.destroyed && u.shadows_enabled && blob_shadow_visible_through_shroud(u))
+        .filter(|u| casts_volume(u) && u.shadows_enabled && blob_shadow_visible_through_shroud(u)
+            && (!u.destroyed || (u.enhanced_models && u.float_sink_since.is_some())))
         .map(|u| (u.id, shadow_length_scale_for_degrees(u.shadow_size_x)))
         .collect()
 }

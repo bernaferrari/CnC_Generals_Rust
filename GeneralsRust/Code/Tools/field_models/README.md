@@ -17,3 +17,5 @@ This is a narrow glTF 2.0 profile. It targets rigidly weighted infantry. Each me
 Export indexed triangles with packed float POSITION and NORMAL attributes, unsigned 16-bit indices and flat base-color factors. A material named `band` takes the owning team's color. The loader combines the parts into one indexed mesh and one palette texture, with up to 64 colors and 65,535 vertices. Disk overrides are limited to 4 MiB each. Textured materials, multiple weights per vertex and independent glTF animation clips are outside this profile.
 
 The original assets remain in the installed game. No converted retail geometry is distributed here.
+
+In Enhanced mode the bundled kit also fits compatible military infantry by named joints. It adapts to separate forearms and calves and keeps equipment triangles on their source pivots. The Ranger uses its own rifle. Other compatible rigs omit the kit rifle and carry their original equipment. Missing joints or incompatible skin weights leave the original mesh in place. Per-mesh GLB overrides take priority and use the source joint indices directly.

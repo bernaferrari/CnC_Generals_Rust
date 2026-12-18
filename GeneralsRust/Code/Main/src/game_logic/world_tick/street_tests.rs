@@ -668,3 +668,36 @@ fn accepted_order_replaces_temporary_yield_only() {
     assert!(!y.is_moving_away() && y.move_away_destination.is_none());
     assert_eq!(y.request_other_move_away, Some(peer));
 }
+
+#[test]
+fn infantry_traffic_steers_around_a_firing_rank_without_changing_its_order() {
+    let mut world = street(Street::Open, "TREADS");
+    let p = Vec3::new(200., 0., 200.);
+    let goal = p + Vec3::X * 60.;
+    let mover = world.create_object("StreetWalker", Team::USA, p).unwrap();
+    let peer = world
+        .create_object("StreetWalker", Team::USA, p + Vec3::X * 7.)
+        .unwrap();
+    world.host_object_and_partition_mut(mover).unwrap().0.movement.target_position = Some(goal);
+    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    let plan = |world: &GameLogic| {
+        world.traffic_plan(
+            &super::street_traffic::TrafficFrame::capture(world),
+            world.host_object(mover).unwrap(),
+            Vec3::X,
+            60.,
+        )
+    };
+    let pass = plan(&world).expect("stationary infantry still occupy their lane");
+    assert!(pass.heading.x > 0. && pass.heading.z > 0., "{pass:?}");
+    assert_eq!(world.host_object(mover).unwrap().movement.target_position, Some(goal));
+    let moving = world.host_object_and_partition_mut(peer).unwrap().0;
+    moving.movement.target_position = Some(goal);
+    moving.movement.velocity = Vec3::X * 30.;
+    assert!(plan(&world).is_none(), "a moving file keeps its course");
+    let other_floor = world.host_object_and_partition_mut(peer).unwrap().0;
+    other_floor.movement.target_position = None;
+    other_floor.movement.velocity = Vec3::ZERO;
+    other_floor.pathfind_layer = generals_sim::pathfinding::PathfindLayerEnum::Top as u8;
+    assert!(plan(&world).is_none());
+}

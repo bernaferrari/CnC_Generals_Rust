@@ -1155,10 +1155,12 @@ impl GameLogic {
         let mut keep_fields = Vec::new();
         let mut keep_metas = Vec::new();
 
+        let xyz: Vec<_> = objects.iter().map(|(_, x, y, z, _)| (*x, *y, *z)).collect();
+        // The same falloff that inflicts damage defines the flash core.
+        let peak = crate::game_logic::host_neutron_missile_slow_death::retail_neutron_blasts()
+            .iter().map(|b| b.max_damage).fold(0.0_f32, f32::max);
         for (mut state, meta) in fields.into_iter().zip(metas.into_iter()) {
             let epicenter = (meta.position.x, meta.position.y, meta.position.z);
-            let xyz: Vec<(f32, f32, f32)> =
-                objects.iter().map(|(_, x, y, z, _)| (*x, *y, *z)).collect();
             let (hits, place_scorch, done) = plan_neutron_frame(&mut state, frame, epicenter, &xyz);
 
             // C++ SlowDeath MIDPOINT OCL_NukeRadiationField residual.
@@ -1202,7 +1204,9 @@ impl GameLogic {
                     continue;
                 }
                 #[cfg(feature = "game_client")]
-                let fx_operation_environment = self.observe_object_fx_environment();
+                let fx_operation_environment = (hit.topple_speed > 0.0
+                    && self.objects.get(&id).is_some_and(|o| o.topple_data.is_some()))
+                    .then(|| self.observe_object_fx_environment_for(id));
                 let Some(obj) = self.objects.get_mut(&id) else {
                     continue;
                 };
@@ -1225,7 +1229,7 @@ impl GameLogic {
                             fx_player,
                             self.world_services.shroud(),
                             effects,
-                            &fx_operation_environment,
+                            fx_operation_environment.as_ref().expect("topple owner"),
                             self.world_services.terrain(),
                             &self.pathfinding_system.grid,
                             &self.logic_random,
@@ -1261,6 +1265,14 @@ impl GameLogic {
                 }
                 if hit.damage > 0.0 && alive {
                     // C++ NeutronMissileSlowDeathUpdate.cpp:284-286 DAMAGE_EXPLOSION / DEATH_EXPLODED.
+                    let flash = self.motion_rules.enhanced()
+                        && hit.damage >= peak * 0.8
+                        && obj.is_alive()
+                        && obj.is_kind_of(KindOf::Infantry)
+                        && obj.contained_by.is_none();
+                    let at = obj.get_position();
+                    let grounded = (at.y - obj.ground_height).abs() <= 0.5
+                        && obj.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
                     let destroyed = {
                         let owned_victim_id = obj.id;
                         let owned_damage_type = crate::game_logic::combat::DamageType::Explosive;
@@ -1276,6 +1288,14 @@ impl GameLogic {
                     };
 
                     if destroyed {
+                        if flash && let Some(body) = self.objects.get_mut(&id) {
+                            // Render the thermal imprint only on the ground that
+                            // received the flash. Death and kill credit still run.
+                            body.set_drawable_hidden(true);
+                            if grounded && let Some(terrain) = effects.terrain.as_deref_mut() {
+                                terrain.add_scorch(at.to_array(), 3.5, (id.0 % 4) as i32);
+                            }
+                        }
                         destroy_ids.push((id, meta.source_team));
                     }
                 }

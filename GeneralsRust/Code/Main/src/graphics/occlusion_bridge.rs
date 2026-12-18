@@ -21,9 +21,36 @@ const OCCLUSION_MASK: u32 = OCCLUSION_BUILDING_BIT | OCCLUSION_UNIT_BIT;
 const OCCLUDED_COLOR_ALPHA: f32 = 0.5;
 const MAX_CACHED_OCCLUSION_COLORS: usize = 16;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Edge {
+    Hover,
+    Selected,
+}
+
+impl Edge {
+    fn for_unit(selected: bool, hovered: bool) -> Option<Self> {
+        if selected { Some(Self::Selected) } else { hovered.then_some(Self::Hover) }
+    }
+
+    fn color(self) -> [f32; 4] {
+        match self {
+            Self::Hover => [1.0, 0.91, 0.63, 0.46],
+            Self::Selected => [1.0, 0.80, 0.12, 0.94],
+        }
+    }
+}
+
+#[test]
+fn hover_edge_is_subtle_and_never_overrides_selection() {
+    assert_eq!(Edge::for_unit(false, false), None);
+    assert_eq!(Edge::for_unit(true, true), Some(Edge::Selected));
+    let hover = Edge::for_unit(false, true).unwrap();
+    assert!(hover.color()[3] < Edge::Selected.color()[3]);
+}
+
 enum Role {
     Building,
-    Unit { marker: Option<usize>, selected: bool },
+    Unit { marker: Option<usize>, edge: Option<Edge> },
 }
 
 struct Unit {
@@ -38,6 +65,7 @@ pub(in crate::graphics) struct OcclusionFrame {
     buildings: Vec<Arc<MeshClass>>,
     units: Vec<Unit>,
     selection: Vec<Arc<MeshClass>>,
+    hover: Vec<Arc<MeshClass>>,
     gpu: Arc<OcclusionOverlayPipeline>,
 }
 
@@ -47,6 +75,7 @@ pub(crate) fn stage_occluded_player_color_pass(
     camera: Vec3,
     luminance: Option<f32>,
     outline_units: bool,
+    hovered: Option<u32>,
 ) {
     pipeline.forward_pass.pending_occlusion = None;
     let Some(frame) = frame.filter(|_| luminance.is_some() || outline_units) else {
@@ -54,7 +83,7 @@ pub(crate) fn stage_occluded_player_color_pass(
     };
     let mut units = Vec::new();
     let mut roles = HashMap::new();
-    let mut any_selected = false;
+    let mut any_edge = false;
     for object in frame.drawable_objects() {
         if object.destroyed {
             continue;
@@ -65,14 +94,14 @@ pub(crate) fn stage_occluded_player_color_pass(
             }
             continue;
         }
-        let selected = outline_units
-            && object.selected
+        let edge = Edge::for_unit(object.selected, hovered == Some(object.id.0))
+            .filter(|_| outline_units
             && object.is_unit
             && !object.sold
             && !object.masked
             && object.contained_by.is_none()
             && !object.fow_visibility.fully_obscures_drawable()
-            && !frame.local_viewer_hides_stealthed(object);
+            && !frame.local_viewer_hides_stealthed(object));
         let marker = luminance
             .filter(|_| is_potential_occludee(object, frame.frame.0))
             .map(|luminance| {
@@ -87,12 +116,12 @@ pub(crate) fn stage_occluded_player_color_pass(
                 });
                 index
             });
-        if selected || marker.is_some() {
-            any_selected |= selected;
-            roles.insert(object.id, Role::Unit { marker, selected });
+        if edge.is_some() || marker.is_some() {
+            any_edge |= edge.is_some();
+            roles.insert(object.id, Role::Unit { marker, edge });
         }
     }
-    if !any_selected && (units.is_empty() || units.len() == roles.len()) {
+    if !any_edge && (units.is_empty() || units.len() == roles.len()) {
         return;
     }
     let (device, color, depth) = {
@@ -116,6 +145,7 @@ pub(crate) fn stage_occluded_player_color_pass(
         roles,
         buildings: Vec::new(),
         selection: Vec::new(),
+        hover: Vec::new(),
         units,
         gpu,
     });
@@ -146,9 +176,11 @@ impl OcclusionFrame {
     pub(in crate::graphics) fn push(&mut self, id: ObjectId, mesh: Arc<MeshClass>) {
         match self.roles.get(&id) {
             Some(Role::Building) => self.buildings.push(mesh),
-            Some(Role::Unit { marker, selected }) => {
-                if *selected {
-                    self.selection.push(Arc::clone(&mesh));
+            Some(Role::Unit { marker, edge }) => {
+                match edge {
+                    Some(Edge::Selected) => self.selection.push(Arc::clone(&mesh)),
+                    Some(Edge::Hover) => self.hover.push(Arc::clone(&mesh)),
+                    None => {}
                 }
                 if let Some(index) = marker {
                     self.units[*index].meshes.push(mesh);
@@ -163,28 +195,32 @@ impl OcclusionFrame {
         renderer: &mut WgpuMainRenderer,
         color_bindings: &mut OcclusionColorBindGroupCache,
     ) {
-        let selection = std::mem::take(&mut self.selection);
-        let gpu = Arc::clone(&self.gpu);
+        let groups = [
+            (Edge::Hover, std::mem::take(&mut self.hover)),
+            (Edge::Selected, std::mem::take(&mut self.selection)),
+        ];
+        let pipeline = Arc::clone(&self.gpu);
         self.enqueue_markers(renderer, color_bindings);
-        if selection.is_empty() {
-            return;
-        }
-        let gold = color_bindings.get_or_create(
-            &gpu.device, &gpu.color_layout, [1.0, 0.80, 0.12, 0.94],
-        );
-        let handle = renderer.renderer_handle();
-        renderer.enqueue_frame_work(FramePhase::OccludedStencil, move |frame| {
-            let mut renderer = handle.lock().map_err(|_| {
-                ww3d_renderer_3d::Error::InvalidOperation("mesh owner lock poisoned".into())
-            })?;
-            gpu.clear(frame.scene_pass());
-            let result = renderer.render_selection_edge(frame, &selection);
-            if result.is_ok() {
-                gpu.fill(frame.scene_pass(), &gold.bind_group);
+        for (edge, meshes) in groups {
+            if meshes.is_empty() {
+                continue;
             }
-            gpu.clear(frame.scene_pass());
-            result
-        });
+            let gpu = Arc::clone(&pipeline);
+            let tint = color_bindings.get_or_create(&gpu.device, &gpu.color_layout, edge.color());
+            let handle = renderer.renderer_handle();
+            renderer.enqueue_frame_work(FramePhase::OccludedStencil, move |frame| {
+                let mut renderer = handle.lock().map_err(|_| {
+                    ww3d_renderer_3d::Error::InvalidOperation("mesh owner lock poisoned".into())
+                })?;
+                gpu.clear(frame.scene_pass());
+                let result = renderer.render_selection_edge(frame, &meshes);
+                if result.is_ok() {
+                    gpu.fill(frame.scene_pass(), &tint.bind_group);
+                }
+                gpu.clear(frame.scene_pass());
+                result
+            });
+        }
     }
 
     fn enqueue_markers(

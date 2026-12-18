@@ -68,6 +68,8 @@ pub(super) struct RenderInterpolation {
     alpha: Option<f32>,
     /// Presentation logic frame the current roots belong to.
     curr_frame: Option<u32>,
+    world_epoch: u64,
+    span_ticks: u32,
     prev_roots: FxHashMap<InterpKey, Mat4>,
     curr_roots: FxHashMap<InterpKey, Mat4>,
     /// Keys present in both snapshots whose roots differ and pass the blend
@@ -80,10 +82,27 @@ pub(super) struct RenderInterpolation {
 }
 
 impl RenderInterpolation {
+    // If rendering missed one or two ticks, interpolate only the last
+    // tick of that interval. Replaying the entire interval would rewind
+    // the pose at the next draw. Never bridge a world change or a seek.
+    fn begin_snapshot(&mut self, id: u32, epoch: u64) {
+        let gap = self.curr_frame.and_then(|last| id.checked_sub(last));
+        if let Some(span @ 1..=3) = gap && epoch == self.world_epoch {
+            std::mem::swap(&mut self.prev_roots, &mut self.curr_roots);
+            self.span_ticks = span;
+        } else {
+            self.prev_roots.clear();
+            self.span_ticks = 1;
+        }
+        self.curr_roots.clear();
+        self.curr_frame = Some(id);
+        self.world_epoch = epoch;
+    }
+
     /// Refresh corrections for this render against the installed presentation
     /// frame. Runs once per render, before collect and overlays read the
     /// correction map. Root snapshots rotate when the presentation logic
-    /// frame advances (a consecutive frame hands curr to prev; any jump or
+    /// frame advances (short gaps retain the last pose; a long gap or
     /// decrease clears both so nothing blends across a load/reset/seek) and
     /// are captured only on that change; re-preparing the same frame reuses
     /// both snapshots.
@@ -93,14 +112,12 @@ impl RenderInterpolation {
             return;
         };
         let id = frame.frame.0;
-        if self.curr_frame != Some(id) {
-            if self.curr_frame == id.checked_sub(1) {
-                std::mem::swap(&mut self.prev_roots, &mut self.curr_roots);
-            } else {
-                self.prev_roots.clear();
-            }
-            self.curr_roots.clear();
-            self.curr_frame = Some(id);
+        #[cfg(feature = "game_client")]
+        let epoch = frame.host_physics_visuals.world_epoch;
+        #[cfg(not(feature = "game_client"))]
+        let epoch = 0;
+        if self.curr_frame != Some(id) || self.world_epoch != epoch {
+            self.begin_snapshot(id, epoch);
             // Same root sources the collector uses: the base object matrix
             // (not the per-drawable instance matrix) for units and the
             // projectile world matrix. `gameplay_to_render_transform` is the
@@ -129,6 +146,7 @@ impl RenderInterpolation {
         if !(alpha < 1.0) {
             return;
         }
+        let alpha = 1. - (1. - alpha) / self.span_ticks.max(1) as f32;
         for root in &self.moving {
             let correction = root.correction(alpha);
             if correction != Mat4::IDENTITY {
@@ -378,13 +396,7 @@ mod tests {
     /// Drive a logic-frame change in tests the way `prepare` does without a
     /// `PresentationFrame`: rotate snapshots, install new roots, rebuild.
     fn prepare_frame(interp: &mut RenderInterpolation, id: u32, roots: &[(u32, Mat4)]) {
-        if interp.curr_frame == id.checked_sub(1) {
-            std::mem::swap(&mut interp.prev_roots, &mut interp.curr_roots);
-        } else {
-            interp.prev_roots.clear();
-        }
-        interp.curr_roots.clear();
-        interp.curr_frame = Some(id);
+        interp.begin_snapshot(id, 0);
         for (object, root) in roots {
             interp
                 .curr_roots
@@ -395,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn frame_jump_or_decrease_clears_prev() {
+    fn short_gap_preserves_phase_but_seeks_clear_history() {
         let mut interp = RenderInterpolation {
             enabled: true,
             alpha: Some(0.5),
@@ -403,7 +415,7 @@ mod tests {
         };
         prepare_frame(&mut interp, 4, &[(1, Mat4::IDENTITY)]);
 
-        // Jump 4 -> 6: prev cleared, no blend.
+        // Frame 5 was missed. Halfway from 5 to 6 is 75% of the interval.
         prepare_frame(
             &mut interp,
             6,
@@ -414,7 +426,8 @@ mod tests {
             Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)),
         )];
         interp.apply_to_items(&mut items);
-        assert_eq!(items[0].world_position, Vec3::new(10.0, 0.0, 0.0));
+        assert_eq!(items[0].world_position, Vec3::new(7.5, 0.0, 0.0));
+        assert_eq!(interp.projected_shadow_world(ObjectId(1), Mat4::from_translation(Vec3::X * 10.)).w_axis.x, 7.5);
 
         // Consecutive 6 -> 7: prev = frame-6 roots, blend applies.
         prepare_frame(

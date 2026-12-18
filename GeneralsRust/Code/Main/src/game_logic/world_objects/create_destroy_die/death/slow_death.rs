@@ -111,6 +111,23 @@ impl GameLogic {
         ) {
             return Ok(false);
         }
+        // Only stretch the cosmetic tail. Leave scripted removals and deaths
+        // with delayed payloads on their authored clocks.
+        if self.motion_rules.enhanced()
+            && object.is_kind_of(KindOf::Infantry)
+            && !deletion_queued
+            && !scripted_hulk
+            && base.phases[1..].iter().all(|p| p.ocls.is_empty() && p.weapons.is_empty() && p.fx.is_empty())
+            && let Some(timer) = object.slow_death.as_mut()
+            && timer.sink_rate_per_frame > 0.0
+        {
+            // Flight already advances both deadlines until ground contact.
+            // Stagger a volley without touching the simulation RNG.
+            let rest = 150 + id.0.wrapping_mul(2654435761) % 91;
+            timer.sink_at_frame = timer.sink_at_frame.max(self.frame.saturating_add(rest));
+            timer.destroy_at_frame = timer.destroy_at_frame.max(timer.sink_at_frame.saturating_add(90));
+            timer.sink_rate_per_frame = timer.sink_rate_per_frame.min(0.045 * timer.accelerated_time_scale);
+        }
         object.native_die_runtime.slow_death = Some(NativeSlowDeath {
             source_index,
             midpoint_frame: deadlines.midpoint,

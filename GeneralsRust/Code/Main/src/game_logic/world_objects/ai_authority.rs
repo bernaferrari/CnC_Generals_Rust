@@ -810,13 +810,33 @@ impl GameLogic {
             return None;
         };
         let sleep_until = obj.attack_move_sleep_until;
+        let walker = self.motion_rules.enhanced() && obj.is_kind_of(KindOf::Infantry);
+        // An approach path may still name the last victim. Resume the
+        // commanded march, never its discarded child goal.
         let dest = obj.requested_destination;
-        let path_goal = obj.path_goal_position.or(dest);
+        let path_goal = if walker {
+            dest.or(obj.path_goal_position)
+        } else {
+            obj.path_goal_position.or(dest)
+        };
+        let arrival = if walker {
+            obj.host_close_enough_dist().max(10.)
+        } else {
+            CLOSE_ENOUGH
+        };
         let pos = obj.get_position();
         let retry = obj.attack_move_retry_count;
         let waiting = obj.waiting_for_path;
         let has_move_goal = obj.movement.target_position.is_some();
 
+        // A queued path can be delivered during the retry delay. Consume
+        // the receipt instead of freezing the body until a timer expires.
+        if walker && (waiting || has_move_goal) {
+            if sleep_until != 0 && let Some(o) = self.objects.get_mut(&object_id) {
+                o.attack_move_sleep_until = 0;
+            }
+            return None;
+        }
         if sleep_until > frame {
             if let Some(o) = self.objects.get_mut(&object_id) {
                 o.movement.velocity = Vec3::ZERO;
@@ -826,9 +846,13 @@ impl GameLogic {
         }
 
         let mut moving = waiting || has_move_goal;
-        if sleep_until == frame {
+        // Combat can span the exact deadline. Consume a due retry once.
+        if sleep_until == frame || (walker && sleep_until != 0 && sleep_until < frame) {
             if let Some(goal) = dest {
                 if let Some(o) = self.objects.get_mut(&object_id) {
+                    if walker {
+                        o.attack_move_sleep_until = 0;
+                    }
                     let landed_chinook = o.chinook_ai.as_ref().is_some_and(|ai| {
                         ai.flight_status
                             == generals_sim::chinook::ChinookFlightStatus::Landed
@@ -854,7 +878,7 @@ impl GameLogic {
         let dx = pos.x - goal.x;
         let dz = pos.z - goal.z;
         let dist_sqr = dx * dx + dz * dz;
-        if dist_sqr < CLOSE_ENOUGH * CLOSE_ENOUGH || retry < 1 {
+        if dist_sqr < arrival * arrival || retry < 1 {
             if let Some(o) = self.objects.get_mut(&object_id) {
                 o.is_attack_path = false;
             }
@@ -865,7 +889,15 @@ impl GameLogic {
         }
         if let Some(o) = self.objects.get_mut(&object_id) {
             o.attack_move_retry_count = retry - 1;
-            o.attack_move_sleep_until = frame.saturating_add(SLEEP_FRAMES);
+            // A short stagger lets a squad clear a choke point without
+            // submitting every path again together. Back off persistent misses.
+            let delay = if walker {
+                let attempt = (5 - retry).clamp(0, 4);
+                ((6 << attempt) + object_id.0 % 6).min(SLEEP_FRAMES)
+            } else {
+                SLEEP_FRAMES
+            };
+            o.attack_move_sleep_until = frame.saturating_add(delay);
             o.movement.velocity = Vec3::ZERO;
             o.movement.target_position = None;
             o.set_status_moving(false);
@@ -1688,6 +1720,7 @@ mod hq_m6gcj_tests {
     fn attack_move_blocked_path_sleeps_three_seconds() {
         let dest = Vec3::new(200.0, 0.0, 0.0);
         let mut logic = attack_move_world();
+        logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
         logic.objects.insert(ObjectId(1), attack_move_unit(1, dest));
         let command = logic.process_ai_behavior(
             ObjectId(1),
@@ -1740,10 +1773,31 @@ mod hq_m6gcj_tests {
         );
     }
 
+    #[test]
+    fn attack_move_infantry_retries_short_leg_and_accepts_early_path() {
+        let mut logic = attack_move_world();
+        logic.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        let id = ObjectId(1);
+        let goal = Vec3::X * 50.;
+        let mut unit = attack_move_unit(id.0, goal);
+        unit.path_goal_position = Some(Vec3::ZERO);
+        logic.objects.insert(id, unit);
+        assert!(logic.tick_attack_move_blocked_progress(id, 21).is_none());
+        assert_eq!(logic.objects[&id].attack_move_sleep_until, 28);
+        let unit = logic.objects.get_mut(&id).unwrap();
+        unit.movement.target_position = Some(goal);
+        unit.movement.velocity = Vec3::X * 12.;
+        assert!(logic.tick_attack_move_blocked_progress(id, 22).is_none());
+        assert_eq!(logic.objects[&id].attack_move_sleep_until, 0);
+        assert_eq!(logic.objects[&id].movement.velocity.x, 12.);
+        assert_eq!(logic.objects[&id].attack_move_retry_count, 4);
+    }
+
     /// hq-65aus: within 8 pathfind cells, accept the move result.
     #[test]
     fn attack_move_close_enough_does_not_retry() {
         let mut logic = attack_move_world();
+        logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
         logic
             .objects
             .insert(ObjectId(1), attack_move_unit(1, Vec3::new(50.0, 0.0, 0.0)));

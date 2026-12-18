@@ -536,6 +536,10 @@ impl GameLogic {
         } else {
             0.
         };
+        // A pair of tracked vehicles can reserve up to ten units each
+        // ahead of their collision boxes.
+        let chassis = ground == Some(GroundRole::Vehicle);
+        let size = if chassis { size + 20. } else { size };
         let reach = Vec3::splat(size + margin);
         let lo = from.min(to) - reach;
         let hi = from.max(to) + reach;
@@ -558,19 +562,31 @@ impl GameLogic {
             let Some(other) = self.objects.get(&id) else {
                 return;
             };
-            if !bounds.may_touch(other)
-                || !rules.candidate(other)
-                || !solid_pair(o, other, self.frame)
-            {
+            if !bounds.may_touch(other) {
                 return;
             }
-            let Some((t, n)) = hull.hit(Hull::of(other), travel) else {
+            let wreck = ground.and_then(|_| super::contact_policy::wreck_response(o, other));
+            if wreck.is_none() && (!rules.candidate(other) || !solid_pair(o, other, self.frame)) {
                 return;
+            }
+            let peer = Hull::of(other);
+            let hit = if matches!(wreck, Some(Response::Block)) {
+                hull.chassis_hit(peer, travel)
+            } else if wreck.is_some() {
+                hull.hit(peer, travel)
+            } else if chassis && GroundRole::of(other) == Some(GroundRole::Vehicle)
+                && separate_traffic(self, o, other)
+            {
+                hull.traffic_hull(o.loco_appearance == LocomotorAppearance::Treads)
+                    .chassis_hit(peer.traffic_hull(other.loco_appearance == LocomotorAppearance::Treads), travel)
+            } else {
+                hull.hit(peer, travel)
             };
+            let Some((t, n)) = hit else { return };
             if t >= event_time || t > earliest {
                 return;
             }
-            match rules.response(self, o, other) {
+            match wreck.unwrap_or_else(|| rules.response(self, o, other)) {
                 Response::Touch(phase) => {
                     if let Some(sample) = crossing_pose(o, other, travel, t, phase) {
                         event_time = event_time.min(sample);
@@ -805,6 +821,27 @@ mod tests {
     }
 
     #[test]
+    fn tread_on_wreck_requires_motion_and_grounded_contact() {
+        use super::super::contact_policy::tread_on_wreck;
+        let mut driver = actor(1, KindOf::Vehicle, Vec3::ZERO);
+        driver.loco_appearance = LocomotorAppearance::Treads;
+        let mut wreck = actor(2, KindOf::Vehicle, Vec3::X);
+        driver.movement.velocity = Vec3::X;
+        assert!(!tread_on_wreck(&driver, &wreck));
+        wreck.health.current = 0.;
+        wreck.status.destroyed = true;
+        assert!(tread_on_wreck(&driver, &wreck));
+        driver.movement.velocity = Vec3::ZERO;
+        assert!(!tread_on_wreck(&driver, &wreck));
+        driver.movement.velocity = Vec3::X;
+        wreck.set_position(Vec3::X * 30.);
+        assert!(!tread_on_wreck(&driver, &wreck));
+        wreck.set_position(Vec3::X);
+        super::super::contact_policy::flatten_wreck(&mut wreck);
+        assert!(!tread_on_wreck(&driver, &wreck));
+    }
+
+    #[test]
     fn overshoot_checks_thin_rotated_buildings_and_flight_clearance() {
         let mut world = GameLogic::new();
         world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
@@ -852,6 +889,29 @@ mod tests {
             super::super::collide_dispatch::host_object_footprint(&obj),
         );
         w.objects.insert(obj.id, obj);
+    }
+
+    #[test]
+    fn wreck_blocks_light_traffic_and_intercepts_a_fast_crusher_once() {
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let mut wreck = actor(1, KindOf::Vehicle, Vec3::new(100., 0., 100.));
+        wreck.health.current = 0.;
+        wreck.set_status_no_collisions(true);
+        register_body(&mut world, wreck);
+        let mut car = actor(2, KindOf::Vehicle, Vec3::new(40., 0., 100.));
+        car.loco_appearance = LocomotorAppearance::WheelsFour;
+        let end = Vec3::new(170., 0., 100.);
+        let step = |w: &GameLogic, o: &Object| w.sweep_travel(o, end, Vec3::X * 130.);
+        assert!(step(&world, &car).blocked);
+        car.loco_appearance = LocomotorAppearance::Treads;
+        let contact = step(&world, &car);
+        assert!(!contact.blocked && (96.0..100.).contains(&contact.end.x));
+        let shell = world.objects.get_mut(&ObjectId(1)).unwrap();
+        super::super::contact_policy::flatten_wreck(shell);
+        assert!(shell.drawable_hidden && shell.front_crushed && shell.back_crushed);
+        assert_eq!(step(&world, &car).end, end);
     }
 
     #[test]

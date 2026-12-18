@@ -64,17 +64,17 @@ def start_skirmish(process, directory):
     wait_for(process, lambda: status().get("state") == "InGame", 120, "Lone Eagle")
 
 
-def start_crowd(process, directory, warmup):
+def start_crowd(process, directory, warmup, nuclear=False):
     def status():
         return read_status(directory / "status.txt")
 
     wait_for(process, lambda: int(status().get("logic_frame", -1)) >= warmup,
              90 + warmup / 30, "crowd warmup")
-    send(directory, "probe_skirmish_crowd")
+    send(directory, "probe_nuclear_crowd" if nuclear else "probe_skirmish_crowd")
     wait_for(process, lambda: status().get("last_gameplay_cmd", "").startswith("crowd_"),
              20, "crowd admission (requires a debug build)")
     result = status().get("last_gameplay_cmd")
-    if result != "crowd_ready:128:128":
+    if result != ("crowd_ready:268:268" if nuclear else "crowd_ready:128:128"):
         raise RuntimeError(f"Incomplete crowd fixture: {result}")
     return result
 
@@ -284,6 +284,8 @@ def main():
                         help="Request unsynchronized presentation to probe throughput above display refresh")
     parser.add_argument("--crowd", action="store_true",
                         help="Order two opposing 64-unit formations after the Lone Eagle warmup")
+    parser.add_argument("--nuclear-crowd", action="store_true",
+                        help="256 infantry including 64 launchers, 12 tanks and one live neutron missile")
     parser.add_argument("--pan", action="store_true",
                         help="Exercise right-drag through GPUI in a debug build on Lone Eagle")
     parser.add_argument("--drive", action="store_true",
@@ -292,6 +294,7 @@ def main():
                         help="sample game process RSS via ps every five seconds (macOS/Linux)")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     args = parser.parse_args()
+    args.crowd |= args.nuclear_crowd
     if args.crowd and (args.drive or not args.lone_eagle):
         parser.error("--crowd requires --lone-eagle and cannot be combined with --drive")
     if args.pan and (args.drive or not args.lone_eagle):
@@ -330,11 +333,12 @@ def main():
                 if args.drive:
                     follow_unit(process, directory)
                 if args.crowd:
-                    crowd = start_crowd(process, directory, args.warmup)
+                    crowd = start_crowd(process, directory, args.warmup, args.nuclear_crowd)
                 states = ("InGame",) if args.lone_eagle else MENU
                 report = sample(process, directory, args.seconds, args.warmup, states, args.memory, args.pan, args.limit)
                 if args.crowd:
                     report["crowd"] = crowd
+                    report["nuclear_crowd"] = args.nuclear_crowd
                 if args.pan:
                     motion = report["displayed_camera_motion"]
                     if not motion or motion["max_step"] == 0:

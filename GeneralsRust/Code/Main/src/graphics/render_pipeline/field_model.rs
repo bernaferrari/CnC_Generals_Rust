@@ -3,6 +3,8 @@
 //! Collapse the material primitives into one indexed draw and a colour strip.
 use crate::assets::models::{W3DMesh, W3DVertex};
 use serde_json::Value;
+mod rig;
+use rig::Rig;
 use ww3d_core::w3d_format::W3dVertInfStruct;
 
 pub(super) const RANGER: &[u8] = include_bytes!("../../../../Tools/field_models/ranger.glb");
@@ -66,6 +68,15 @@ fn vector(b: &[u8]) -> Option<[f32; 3]> {
 }
 
 fn load(bytes: &[u8], source: &W3DMesh, team: [f32; 4]) -> Option<(W3DMesh, Vec<u8>)> {
+    decode(bytes, source, team, None)
+}
+
+fn decode(
+    bytes: &[u8],
+    source: &W3DMesh,
+    team: [f32; 4],
+    rig: Option<&Rig>,
+) -> Option<(W3DMesh, Vec<u8>)> {
     let scene = Scene::open(bytes)?;
     let joints = source.vertex_influences.as_ref()?;
     let mut mesh = W3DMesh::new(source.name.clone());
@@ -82,6 +93,10 @@ fn load(bytes: &[u8], source: &W3DMesh, team: [f32; 4]) -> Option<(W3DMesh, Vec<
             pixels.extend(livery(team).to_le_bytes());
             continue;
         }
+        if let Some(c) = rig.and_then(|r| r.tint(color["name"].as_str()?)) {
+            pixels.extend(c);
+            continue;
+        }
         let rgb = color["pbrMetallicRoughness"]["baseColorFactor"].as_array()?;
         for channel in rgb.get(..3)? {
             pixels.push((channel.as_f64()?.clamp(0., 1.).powf(1. / 2.2) * 255.).round() as u8);
@@ -90,7 +105,10 @@ fn load(bytes: &[u8], source: &W3DMesh, team: [f32; 4]) -> Option<(W3DMesh, Vec<
     }
     for node in scene.json["nodes"].as_array()? {
         let joint = u16::try_from(index(&node["extras"]["joint"])?).ok()?;
-        if !joints.iter().any(|j| j.bone_idx == joint) {
+        if rig.is_some() && joint == 14 {
+            continue;
+        }
+        if rig.is_none() && !joints.iter().any(|j| j.bone_idx == joint) {
             return None;
         }
         let part = scene.json["meshes"].get(index(&node["mesh"])?)?;
@@ -102,36 +120,54 @@ fn load(bytes: &[u8], source: &W3DMesh, team: [f32; 4]) -> Option<(W3DMesh, Vec<
             let positions = scene.data(&p["attributes"]["POSITION"], "VEC3", 5126, 12)?;
             let normals = scene.data(&p["attributes"]["NORMAL"], "VEC3", 5126, 12)?;
             let triangles = scene.data(&p["indices"], "SCALAR", 5123, 2)?;
-            let base = mesh.vertices.len();
-            let count = positions.len() / 12;
-            if normals.len() != positions.len()
-                || base + count > 65535
-                || !triangles.len().is_multiple_of(6)
-            {
-                return None;
-            }
-            for (pos, n) in positions.chunks_exact(12).zip(normals.chunks_exact(12)) {
-                mesh.vertices.push(W3DVertex {
-                    position: vector(pos)?,
-                    normal: vector(n)?,
-                    uv: [(slot as f32 + 0.5) / colors.len() as f32, 0.5],
-                    color: [1.; 4],
-                });
-                influences.push(W3dVertInfStruct {
-                    bone_idx: joint,
-                    pad: [0; 6],
-                });
-            }
-            for tri in triangles.chunks_exact(6) {
-                for i in [0, 4, 2] {
-                    let idx = u16::from_le_bytes([tri[i], tri[i + 1]]) as usize;
-                    if idx >= count {
-                        return None;
+            let material = colors[slot]["name"].as_str().unwrap_or_default();
+            let second = rig.is_some_and(|r| r.has_elbow(joint as usize)) && material == "fatigues";
+            for forearm in [false, true].into_iter().take(if second { 2 } else { 1 }) {
+                let base = mesh.vertices.len();
+                let count = positions.len() / 12;
+                if normals.len() != positions.len()
+                    || base + count > 65535
+                    || !triangles.len().is_multiple_of(6)
+                {
+                    return None;
+                }
+                for (pos, n) in positions.chunks_exact(12).zip(normals.chunks_exact(12)) {
+                    let position = vector(pos)?;
+                    let (bone_idx, position) = match rig {
+                        Some(r) => r.part(joint as usize, material, position, forearm)?,
+                        None => (joint, position),
+                    };
+                    mesh.vertices.push(W3DVertex {
+                        position,
+                        normal: vector(n)?,
+                        uv: [(slot as f32 + 0.5) / colors.len() as f32, 0.5],
+                        color: [1.; 4],
+                    });
+                    influences.push(W3dVertInfStruct {
+                        bone_idx,
+                        pad: [0; 6],
+                    });
+                }
+                for tri in triangles.chunks_exact(6) {
+                    for i in [0, 4, 2] {
+                        let idx = u16::from_le_bytes([tri[i], tri[i + 1]]) as usize;
+                        if idx >= count {
+                            return None;
+                        }
+                        mesh.indices.push((base + idx) as u32);
                     }
-                    mesh.indices.push((base + idx) as u32);
                 }
             }
         }
+    }
+    if let Some(r) = rig {
+        let steel = colors.iter().position(|m| m["name"] == "steel")?;
+        r.equipment(
+            source,
+            &mut mesh,
+            &mut influences,
+            [(steel as f32 + 0.5) / colors.len() as f32, 0.5],
+        )?;
     }
     mesh.vertex_influences = Some(influences);
     (!mesh.indices.is_empty()).then_some((mesh, pixels))
@@ -172,7 +208,12 @@ impl Library {
         }
         library
     }
-    pub(super) fn resolve(&self, source: &W3DMesh, team: [f32; 4]) -> Option<(W3DMesh, Vec<u8>)> {
+    pub(super) fn resolve(
+        &self,
+        source: &W3DMesh,
+        team: [f32; 4],
+        tree: Option<&crate::assets::models::W3dHierarchy>,
+    ) -> Option<(W3DMesh, Vec<u8>)> {
         source.vertex_influences.as_ref()?;
         let key = format!("{}.{}", source.container_name, source.name).to_ascii_uppercase();
         if let Some(data) = self.skins.get(&key) {
@@ -181,7 +222,8 @@ impl Library {
         if key == "AIRNGR_SKN.AIRNGR-SKN" {
             return load(RANGER, source, team);
         }
-        None
+        let rig = Rig::fit(source, tree?)?;
+        decode(RANGER, source, team, Some(&rig))
     }
 }
 
@@ -203,10 +245,10 @@ fn ranger_requires_compatible_palette_and_complete_binary() {
     assert!((300..=1300).contains(&(skin.indices.len() / 3)));
     assert!(colors.len() > 12);
     let mut library = Library::default();
-    assert!(library.resolve(&source, [1.; 4]).is_none());
+    assert!(library.resolve(&source, [1.; 4], None).is_none());
     source.name = "AIRNGR-SKN".into();
     source.container_name = "AIRNGR_SKN".into();
-    let (_, blue) = library.resolve(&source, [0., 0., 1., 1.]).unwrap();
+    let (_, blue) = library.resolve(&source, [0., 0., 1., 1.], None).unwrap();
     assert_eq!(
         colors
             .chunks_exact(4)
@@ -216,5 +258,5 @@ fn ranger_requires_compatible_palette_and_complete_binary() {
         1
     );
     library.skins.insert("AIRNGR_SKN.AIRNGR-SKN".into(), vec![]);
-    assert!(library.resolve(&source, [1.; 4]).is_none());
+    assert!(library.resolve(&source, [1.; 4], None).is_none());
 }

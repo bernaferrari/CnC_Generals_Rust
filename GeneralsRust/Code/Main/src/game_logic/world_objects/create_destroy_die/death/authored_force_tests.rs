@@ -1408,3 +1408,55 @@ End";
         restored.logic_random.seed_words()
     );
 }
+
+#[test]
+fn enhanced_slow_death_leaves_a_grounded_body_before_gradual_retirement() {
+    let (mut world, id) = sinking_decal_world("INFANTRY", SINKING_VISUAL_DEATH);
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    kill(&mut world, id);
+    let body = &world.objects[&id];
+    let start = body.get_position();
+    let timer = body.slow_death.as_ref().unwrap();
+    let sink = timer.sink_at_frame;
+    let end = timer.destroy_at_frame;
+    assert!((150..=240).contains(&(sink - world.frame)));
+    assert!(end >= sink + 90);
+    assert_eq!(body.sinking_body_opacity(sink), 1.0);
+    assert_eq!(body.sinking_body_opacity(end - 30), 0.5);
+    assert_eq!(body.sinking_body_opacity(end), 0.0);
+    while world.frame < sink {
+        world.update();
+    }
+    assert_eq!(world.objects[&id].get_position(), start);
+    world.update();
+    let drop = start.y - world.objects[&id].get_position().y;
+    assert!(drop > 0.0 && drop <= 0.046, "first drop {drop}");
+    while world.frame <= end + 1 {
+        world.update();
+    }
+    assert!(world.objects.get(&id).is_none());
+}
+
+#[test]
+fn neutron_flash_retires_only_fatal_core_infantry_visuals() {
+    use generals_sim::world_rules::MotionRules;
+    for rules in [MotionRules::Enhanced, MotionRules::Classic] {
+        let mut world = force_world_with_kinds("INFANTRY", 0, false, SINKING_VISUAL_DEATH);
+        world.motion_rules = rules;
+        let [core, outer] = [15., 179.].map(|x| {
+            world.create_object("AuthoredWreck", Team::GLA, Vec3::X * x).unwrap()
+        });
+        world.special_power_strikes.spawn_neutron_slow_death_field(
+            ObjectId(9001), Team::China, Vec3::ZERO, world.frame, 1,
+        );
+        for _ in 0..50 {
+            world.frame += 1;
+            world.update_neutron_slow_death_fields().unwrap();
+        }
+        for id in [core, outer] {
+            let body = &world.objects[&id];
+            assert!(!body.is_alive());
+            assert_eq!(body.drawable_hidden, rules.enhanced() && id == core);
+        }
+    }
+}

@@ -1914,7 +1914,17 @@ fn infantry_plants_feet_without_losing_attack_move_destination() {
     unit.set_attack_substate(crate::game_logic::AttackSubState::FireWeapon);
     unit.set_status_attacking(true);
     unit.set_status_moving(true);
-    unit.target = Some(ObjectId(9671));
+    world.pathfinding_system.grid = PathfindingGrid::new(300., 200., 10.);
+    let target = ObjectId(9671);
+    let mut victim = ranger_at(target.0, start + Vec3::X * 40.);
+    victim.health.current = 100.;
+    world.objects.insert(target, victim);
+    unit.weapon = Some(crate::game_logic::Weapon {
+        damage: 10.,
+        range: 80.,
+        ..Default::default()
+    });
+    unit.target = Some(target);
     unit.movement.velocity = Vec3::X * 20.;
     unit.movement.target_position = Some(goal);
     world.objects.insert(id, unit);
@@ -1924,6 +1934,21 @@ fn infantry_plants_feet_without_losing_attack_move_destination() {
     assert_eq!(unit.movement.target_position, Some(goal));
     assert_eq!(unit.movement.velocity.x, 0.);
     assert!(!unit.status.moving);
+
+    // The movement tick can precede the next target refresh.
+    world.objects.get_mut(&target).unwrap().set_position(start + Vec3::X * 180.);
+    world.update_movement_for_test(&[id], 1. / 30.);
+    assert!(world.objects[&id].status.moving);
+    {
+        let victim = world.objects.get_mut(&target).unwrap();
+        victim.set_position(start + Vec3::X * 40.);
+        victim.status.destroyed = true;
+    }
+    for _ in 0..8 {
+        world.update_movement_for_test(&[id], 1. / 30.);
+        world.tick_physics_collisions_all();
+    }
+    assert!(world.objects[&id].get_position().x > start.x);
 }
 
 #[test]

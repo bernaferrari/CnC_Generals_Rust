@@ -731,6 +731,14 @@ impl PresentationFrame {
                         obj.thing().template.shadow_type,
                     )
                 });
+            // While off the ground a contact decal cannot represent the
+            // light direction or body pose. Send the posed mesh to stencil.
+            use crate::game_logic::host_enum_table_residual::{SHADOW_DECAL, SHADOW_VOLUME};
+            let airborne_caster = logic.motion_rules.enhanced()
+                && shadow_type_bits == SHADOW_DECAL
+                && obj.is_kind_of(KindOf::Infantry)
+                && obj.get_position().y > obj.ground_height + 0.15;
+            let shadow_type_bits = if airborne_caster { SHADOW_VOLUME } else { shadow_type_bits };
             let special_power_module_states = obj
                 .thing()
                 .template
@@ -826,7 +834,7 @@ impl PresentationFrame {
                 topple_dir_y: obj.presentation_topple_dir().1,
                 shadows_enabled: obj.presentation_shadows_enabled_for(shadow_type_bits),
                 shadow_type_bits,
-                shadow_size_x: obj.thing().template.shadow_size_x,
+                shadow_size_x: if airborne_caster { 0. } else { obj.thing().template.shadow_size_x },
                 terrain_decal_type: obj.terrain_decal.decal_type,
                 terrain_decal_size: obj.terrain_decal.size,
                 terrain_decal_opacity: obj.presentation_terrain_decal_opacity(),
@@ -1334,7 +1342,14 @@ impl PresentationFrame {
                 drawable_fade_start_frame: obj.drawable_fade_start_frame,
                 drawable_fade_frames: obj.drawable_fade_frames,
                 gaining_subdual: obj.subdual_damage > 0.0,
-                drawable_explicit_opacity: obj.drawable_explicit_opacity,
+                drawable_explicit_opacity: if logic.motion_rules.enhanced()
+                    && obj.slow_death.is_some()
+                    && obj.is_kind_of(KindOf::Infantry)
+                {
+                    obj.drawable_explicit_opacity * obj.sinking_body_opacity(logic.frame)
+                } else {
+                    obj.drawable_explicit_opacity
+                },
                 camo_heat_vision_opacity: obj.pending_second_material_pass().unwrap_or(0.0),
             };
             if renderable.drawable_hidden {

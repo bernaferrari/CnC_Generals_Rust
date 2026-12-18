@@ -319,7 +319,7 @@ impl W3DModel {
     /// files without an HLOD keep the legacy convenience field. Multiple
     /// independent HLODs stay fail-closed rather than borrowing the last
     /// parsed chunk.
-    pub(super) fn hierarchy_for_sampled_hlod_or_legacy(&self) -> Option<&W3dHierarchy> {
+    pub(crate) fn hierarchy_for_sampled_hlod_or_legacy(&self) -> Option<&W3dHierarchy> {
         if self.hlod_parse_failed {
             return None;
         }

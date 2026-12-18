@@ -69,10 +69,24 @@ impl Body {
             };
         }
         Some(match GroundRole::active(o)? {
-            GroundRole::Walker => Self::Walker(o.physics_collide_circle_radius().clamp(1.5, 3.0)),
+            GroundRole::Walker => Self::Walker(super::contact_policy::walker_radius(o)),
             GroundRole::Vehicle => Self::Chassis,
         })
     }
+}
+
+// Coincident spawns have no contact normal. Always choosing X packs
+// an entire squad into a line, especially if that line runs into a wall.
+// Spread pairs across the plane without drawing from simulation RNG.
+fn coincident_axis(a: ObjectId, b: ObjectId) -> Vec3 {
+    let key = a.0.min(b.0).wrapping_mul(0x9e37_79b9) ^ a.0.max(b.0).wrapping_mul(0x85eb_ca6b);
+    let axis = match key >> 30 {
+        0 => Vec3::X,
+        1 => Vec3::Z,
+        2 => -Vec3::X,
+        _ => -Vec3::Z,
+    };
+    if a.0 < b.0 { axis } else { -axis }
 }
 
 // Canonical order settles ties between identical aligned boxes.
@@ -182,11 +196,7 @@ impl WorldContacts {
             (Walker(r), Walker(s)) => {
                 let overlap = r + s - delta.length();
                 if overlap > 0. {
-                    let axis = delta.try_normalize().unwrap_or(if a.id.0 < b.id.0 {
-                        Vec3::X
-                    } else {
-                        -Vec3::X
-                    });
+                    let axis = delta.try_normalize().unwrap_or_else(|| coincident_axis(a.id, b.id));
                     self.add(a, -axis * (0.5 * overlap), 0.8);
                     self.add(b, axis * (0.5 * overlap), 0.8);
                 }
@@ -430,6 +440,19 @@ impl GameLogic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn infantry_traffic_coincident_pairs_spread_in_two_dimensions() {
+        let a = ObjectId(1);
+        let mut spread = Vec3::ZERO;
+        for id in 2..12 {
+            let b = ObjectId(id);
+            let axis = coincident_axis(a, b);
+            assert_eq!(axis, -coincident_axis(b, a));
+            spread += axis.abs();
+        }
+        assert!(spread.x > 0. && spread.z > 0.);
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]

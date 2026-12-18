@@ -87,6 +87,11 @@ pub(super) enum GroundRole {
     Vehicle,
 }
 
+/// Shoulder clearance shared by route steering and contact recovery.
+pub(super) fn walker_radius(o: &Object) -> f32 {
+    o.physics_collide_circle_radius().clamp(1.5, 3.0)
+}
+
 impl GroundRole {
     pub(super) fn of(o: &Object) -> Option<Self> {
         if o.is_kind_of(KindOf::Immobile) || o.is_kind_of(KindOf::Aircraft) {
@@ -131,6 +136,48 @@ pub(super) enum Response {
     Pass,
     Block,
     Touch(ContactPhase),
+}
+
+/// A grounded wreck outlives its crew. Combat no longer targets it, but
+/// traffic still has to clear it. Use the same decision for sweep and contact.
+pub(super) fn wreck_response(driver: &Object, wreck: &Object) -> Option<Response> {
+    if !(wreck.is_kind_of(KindOf::Hulk)
+        || (wreck.is_kind_of(KindOf::Vehicle) && !wreck.is_alive()))
+        || wreck.is_kind_of(KindOf::Aircraft)
+        || wreck.contained_by.is_some()
+        || driver.pathfind_layer != wreck.pathfind_layer
+        || !pair_allowed(driver, wreck)
+        || GroundRole::of(driver).is_none()
+        || !driver.is_alive()
+        || (wreck.get_position().y - wreck.ground_height).abs() > 1.5
+    {
+        return None;
+    }
+    if wreck.front_crushed && wreck.back_crushed && wreck.status.no_collisions {
+        return Some(Response::Pass);
+    }
+    let heavy = driver.loco_appearance == LocomotorAppearance::Treads
+        || driver.crusher_level >= 2;
+    if heavy && !driver.is_disabled() && !driver.status.no_collisions
+        && (driver.get_position().y - driver.ground_height).abs() < 0.5
+    {
+        Some(Response::Touch(ContactPhase::Approach))
+    } else {
+        Some(Response::Block)
+    }
+}
+
+pub(super) fn flatten_wreck(wreck: &mut Object) {
+    wreck.front_crushed = true;
+    wreck.back_crushed = true;
+    wreck.set_status_no_collisions(true);
+    wreck.set_drawable_hidden(true);
+}
+
+pub(super) fn tread_on_wreck(driver: &Object, wreck: &Object) -> bool {
+    driver.movement.velocity.with_y(0.).length_squared() > 0.01
+        && matches!(wreck_response(driver, wreck), Some(Response::Touch(_)))
+        && super::collide_dispatch::host_geom_collides(driver, wreck).is_some()
 }
 
 pub(super) struct TravelRules {

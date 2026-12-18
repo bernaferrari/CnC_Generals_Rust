@@ -80,6 +80,9 @@ impl RenderPipeline {
         if use_shadow_decals && let Some(frame) = self.presentation_frame.as_ref() {
             for direct in &frame.direct_host_drawables {
                 let unit = &direct.object;
+                if unit.shadow_type_bits == crate::game_logic::host_enum_table_residual::SHADOW_VOLUME {
+                    continue;
+                }
                 // A tree Draw queues its own shared decal from the terrain
                 // roster. A missing decal asset cannot become a model disc.
                 if direct

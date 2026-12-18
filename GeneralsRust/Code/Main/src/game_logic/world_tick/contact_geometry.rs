@@ -108,6 +108,31 @@ impl Hull {
         self.half.x * self.axes[0].dot(axis).abs() + self.half.z * self.axes[1].dot(axis).abs()
     }
 
+    // Use only for chassis traffic. Reserve forward overhang without
+    // inflating damage geometry or preventing crush contacts.
+    pub(super) fn traffic_hull(mut self, tracked: bool) -> Self {
+        if tracked && !self.round {
+            let extension = (0.30 * self.half.x).min(5.);
+            self.half.x += extension;
+            self.center += self.axes[0] * extension;
+        }
+        self
+    }
+
+    pub(super) fn chassis_hit(self, other: Self, travel: Vec3) -> Option<(f32, Vec3)> {
+        if let Some(hit) = self.hit(other, travel) {
+            return Some(hit);
+        }
+        // A turn can leave the leading corner inside another hull. The
+        // entry time is negative. Reject only motion deeper into that face.
+        let delta = other.center - self.center;
+        if delta.y.abs() >= self.half.y + other.half.y {
+            return None;
+        }
+        let normal = -self.separation(other, delta).try_normalize()?;
+        (travel.dot(normal) < -1e-5).then_some((0., normal))
+    }
+
     // Intersect the time intervals on each separating axis. Contact at t=0
     // permits travel away from a face and allows units to exit their factory.
     pub(super) fn hit(self, other: Self, travel: Vec3) -> Option<(f32, Vec3)> {
@@ -470,6 +495,16 @@ mod tests {
             half: Vec3::ONE,
             round,
         }
+    }
+
+    #[test]
+    fn chassis_hit_reserves_the_nose_but_permits_reverse_and_sliding() {
+        let moving = probe(Vec3::ZERO, false).traffic_hull(true);
+        let parked = probe(Vec3::X * 2.5, false);
+        assert_eq!(moving.chassis_hit(parked, Vec3::X), Some((0., -Vec3::X)));
+        assert!(moving.chassis_hit(parked, -Vec3::X).is_none());
+        assert!(moving.chassis_hit(parked, Vec3::Z).is_none());
+        assert!(moving.chassis_hit(probe(Vec3::Y * 3., false), Vec3::X).is_none());
     }
 
     #[test]

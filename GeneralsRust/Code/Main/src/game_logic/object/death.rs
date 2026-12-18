@@ -767,6 +767,18 @@ impl Object {
         }
     }
 
+    /// Feather the final two seconds of a grounded body. Flight pushes the
+    /// sink deadline forward, so airborne casualties stay fully opaque.
+    pub(crate) fn sinking_body_opacity(&self, frame: u32) -> f32 {
+        let Some(timer) = self.slow_death.as_ref() else { return 1.0 };
+        if timer.sink_rate_per_frame <= 0.0 || frame < timer.sink_at_frame {
+            return 1.0;
+        }
+        let duration = timer.destroy_at_frame.saturating_sub(timer.sink_at_frame).clamp(1, 60);
+        let t = (timer.destroy_at_frame.saturating_sub(frame) as f32 / duration as f32).min(1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
     pub fn presentation_slow_death_sink_offset(&self) -> f32 {
         self.slow_death
             .as_ref()

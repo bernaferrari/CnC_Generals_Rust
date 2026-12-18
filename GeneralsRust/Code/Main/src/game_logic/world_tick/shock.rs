@@ -394,6 +394,30 @@ impl GameLogic {
             }
             let a = &self.objects[&a_id];
             let b = &self.objects[&b_id];
+            // Wrecks often disable collision callbacks. Use the same
+            // partition pair and exact footprint before that early exit.
+            if self.motion_rules.enhanced() {
+                use super::contact_policy::tread_on_wreck;
+                let crushed = if tread_on_wreck(a, b) {
+                    Some(b_id)
+                } else if tread_on_wreck(b, a) {
+                    Some(a_id)
+                } else {
+                    None
+                };
+                if let Some(id) = crushed {
+                    let wreck = self.objects.get_mut(&id).unwrap();
+                    // Retire the physical shell and its mesh together. The
+                    // death owner still dispatches scheduled weapons and credit.
+                    super::contact_policy::flatten_wreck(wreck);
+                    if let Some(terrain) = effects.terrain.as_deref_mut() {
+                        let p = wreck.get_position().with_y(wreck.ground_height);
+                        let radius = wreck.geometry_info().major_radius.clamp(3., 24.);
+                        terrain.add_scorch(p.to_array(), radius, (id.0 % 4) as i32);
+                    }
+                    continue;
+                }
+            }
             if a.status.no_collisions || b.status.no_collisions {
                 continue;
             }

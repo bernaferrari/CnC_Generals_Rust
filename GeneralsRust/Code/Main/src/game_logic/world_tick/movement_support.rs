@@ -121,7 +121,7 @@ impl GameLogic {
                 self.prepare_transport_return_path(id);
             }
             let mut outcome = MarchOutcome::default();
-            let (ground_y, surface_y, climber_ahead_y, cell_type, underwater, deck_drop) = {
+            let (ground_y, surface_y, climber_ahead_y, cell_type, underwater, deck_drop, planted) = {
                 let Some(obj) = self.objects.get(&id) else {
                     continue;
                 };
@@ -206,7 +206,23 @@ impl GameLogic {
                 } else {
                     0.0
                 };
-                (gy, sy, ahead_y, cell_type, underwater, deck_drop)
+                // A nested aim/fire state can outlive its victim or precede
+                // pursuit by a tick. Only suspend a real route for a viable
+                // shot. Use the attack machine's slot, leech and sight rules.
+                let planted = self.motion_rules.enhanced()
+                    && obj.is_kind_of(KindOf::Infantry)
+                    && obj.status.attacking
+                    && (obj.status.moving || obj.movement.target_position.is_some()
+                        || !obj.movement.path.is_empty())
+                    && matches!(obj.ai_state(), AIState::AttackMoving | AIState::Attacking)
+                    && matches!(obj.attack_substate(), AttackSubState::AimAtTarget | AttackSubState::FireWeapon)
+                    && !obj.has_temporary_ai_move()
+                    && !obj.is_significantly_above_terrain()
+                    && obj.target.is_some_and(|target| {
+                        self.objects.get(&target).is_some_and(|victim| victim.is_alive())
+                            && !self.out_of_weapon_range_object(id, target)
+                    });
+                (gy, sy, ahead_y, cell_type, underwater, deck_drop, planted)
             };
             let mut restamp_after_move = false;
             'unit: {
@@ -335,20 +351,10 @@ impl GameLogic {
                         }
                     }
 
-                    // An attack-move retains the march route while its nested attack
-                    // owns the feet. A stale waypoint must not pull the shooter out
-                    // of stance on every reload. Pursuit and new move orders resume it.
-                    if self.motion_rules.enhanced()
-                        && obj.is_kind_of(KindOf::Infantry)
-                        && obj.status.attacking
-                        && obj.target.is_some()
-                        && matches!(obj.ai_state(), AIState::AttackMoving | AIState::Attacking)
-                        && matches!(obj.attack_substate(), AttackSubState::AimAtTarget | AttackSubState::FireWeapon)
-                        && !obj.has_temporary_ai_move()
-                        && !obj.is_significantly_above_terrain()
-                    {
+                    if planted {
                         obj.movement.velocity.x = 0.;
                         obj.movement.velocity.z = 0.;
+                        obj.invalidate_velocity_magnitude();
                         obj.set_status_moving(false);
                         break 'unit;
                     }
@@ -365,6 +371,15 @@ impl GameLogic {
                         && obj.waiting_for_path
                         && obj.movement.path.is_empty()
                         && obj.locomotor_goal_type == LocoGoalType::PositionOnPath;
+                    // Restore the movement bit for the retained march. Both
+                    // the path follower and the animation bank consume it.
+                    if self.motion_rules.enhanced()
+                        && has_move_goal && !skip_loco_move && !obj.status.moving
+                        && obj.is_kind_of(KindOf::Infantry)
+                        && matches!(obj.ai_state(), AIState::AttackMoving | AIState::Moving)
+                    {
+                        obj.set_status_moving(true);
+                    }
                     // C++ Locomotor.cpp:1055 — treatAsAirborne skips appearance
                     // 2D motive only. handleBehaviorZ, IS_BRAKING, braking cheat,
                     // path advance, hover OVER_WATER, and arrival still run
