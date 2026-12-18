@@ -323,23 +323,7 @@ impl PresentationFrame {
                 // The receiving Drawable owns the mutable second-material
                 // residual. RenderPipeline joins its completed full-keyed value
                 // after building inputs; host stealth flags cannot recreate it.
-                let fade = crate::game_logic::drawable_explicit_fade_opacity(
-                    object.drawable_fade_mode,
-                    object.drawable_fade_start_frame,
-                    object.drawable_fade_frames,
-                    self.frame.0,
-                );
-                let explicit = if object.drawable_explicit_opacity.is_finite()
-                    && object.drawable_explicit_opacity >= 0.0
-                {
-                    object.drawable_explicit_opacity.clamp(0.0, 1.0)
-                } else {
-                    1.0
-                };
-                if fade < 0.999 || explicit < 0.999 {
-                    input.presentation_opacity =
-                        (input.presentation_opacity * fade * explicit).clamp(0.0, 1.0);
-                }
+                input.presentation_opacity *= object.drawable_opacity(self.frame.0);
                 // Compatibility fallback for a GameWorld-only record with no
                 // resident direct Drawable identity. The normal direct-host
                 // path applies `visual_template_name` below regardless of

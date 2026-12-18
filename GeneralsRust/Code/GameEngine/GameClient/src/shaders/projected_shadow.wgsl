@@ -14,14 +14,15 @@ struct ProjectedVertex {
     @location(4) @interpolate(flat) right: vec4f,
     @location(5) @interpolate(flat) hip: vec4f,
     @location(6) @interpolate(flat) head: vec4f,
+    @location(7) @interpolate(flat) opacity: f32,
 };
 
 @vertex
 fn vs_main(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>,
            @location(2) lift: f32, @location(3) left: vec4f, @location(4) right: vec4f,
-           @location(5) hip: vec4f, @location(6) head: vec4f) -> ProjectedVertex {
+           @location(5) hip: vec4f, @location(6) head: vec4f, @location(7) opacity: f32) -> ProjectedVertex {
     return ProjectedVertex(camera.view_proj * vec4<f32>(position, 1.0), uv, lift,
-                           position, left, right, hip, head);
+                           position, left, right, hip, head, opacity);
 }
 
 // Contact occlusion along a bone projected onto the receiving terrain.
@@ -115,9 +116,9 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
         if enhanced {
             let feet = max(contact(p, in.left.xyz, in.left.xyz, in.left.w),
                            contact(p, in.right.xyz, in.right.xyz, in.left.w));
-            return vec4f(vec3f(1.0 - opacity - 0.115 * feet * (1.0 - opacity)), 1.0);
+            return vec4f(vec3f(1.0 - in.opacity * (opacity + 0.115 * feet * (1.0 - opacity))), 1.0);
         }
-        return vec4f(vec3f(1. - opacity), 1.);
+        return vec4f(vec3f(1. - in.opacity * opacity), 1.);
     }
     let lift = max(in.lift - 0.12, 0.0);
     let spread = lift / (lift + 2.0);
@@ -163,5 +164,5 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
     let texels = edge * size;
     let coverage = smoothstep(0.0, 0.5 * radius, min(texels.x, texels.y))
         * (1.0 - 0.50 * spread);
-    return vec4<f32>(mix(vec3<f32>(1.0), sample_color.rgb, coverage), sample_color.a);
+    return vec4<f32>(mix(vec3<f32>(1.0), sample_color.rgb, coverage * in.opacity), sample_color.a);
 }

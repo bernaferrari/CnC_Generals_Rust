@@ -1084,6 +1084,24 @@ const fn default_one_f32_presentation() -> f32 {
 }
 
 impl RenderableObject {
+    /// Mesh and projected shadow sample the same frozen retirement clock.
+    pub(crate) fn drawable_opacity(&self, frame: u32) -> f32 {
+        let fade = crate::game_logic::drawable_explicit_fade_opacity(
+            self.drawable_fade_mode,
+            self.drawable_fade_start_frame,
+            self.drawable_fade_frames,
+            frame,
+        );
+        let explicit = if self.drawable_explicit_opacity.is_finite()
+            && self.drawable_explicit_opacity >= 0.0
+        {
+            self.drawable_explicit_opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        fade * explicit
+    }
+
     pub(crate) fn ground_stride_speed(&self) -> f32 {
         self.stride_speed.unwrap_or_else(|| glam::Vec2::new(self.velocity.x, self.velocity.z).length())
     }

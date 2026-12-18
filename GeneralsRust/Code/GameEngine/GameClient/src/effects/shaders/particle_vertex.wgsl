@@ -162,6 +162,19 @@ fn vs_field(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
     return field_sprite(vertex, particle);
 }
 
+// Bound the hot core before rasterization. Large authored optical sprites
+// would otherwise cover a whole squad, many times over during a salvo.
+@vertex
+fn vs_point(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    var sprite = particle;
+    if particle.uv_rect.x < 0.0 {
+        sprite.uv_rect.x = -1.0 - particle.uv_rect.x;
+        sprite.size *= min(1.0, 28.0 / max(0.01, particle.size.x));
+        sprite.color = vec4f(particle.color.rgb * vec3f(0.90, 0.63, 0.32), particle.color.a);
+    }
+    return field_sprite(vertex, sprite);
+}
+
 // Reserve room for ejecta outside the dense core. The extra area falls
 // away for large explosions and for flat decals. Leave simulation bounds alone.
 @vertex
@@ -169,9 +182,14 @@ fn vs_burst(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
     var sprite = particle;
     let small = smoothstep(2.0, 5.0, particle.size.y) * (1.0 - smoothstep(12.0, 46.0, particle.size.y));
     if particle.billboard > 0.5 && uniforms.source_z_up != 0u {
-        sprite.size *= 1.0 + 1.15 * small;
+        sprite.size *= 1.0 + 0.78 * small;
     }
     var output = field_sprite(vertex, sprite);
+    // Fully cooled lobes still belong to the particle simulation. Cull
+    // their quads here instead of shading invisible, ever-growing sprites.
+    if particle.uv_rect.z >= 1.0 {
+        output.position = vec4f(2.0, 2.0, 2.0, 1.0);
+    }
     // Keep the original depth extent so streaks cannot reach through walls.
     output.cap_zw *= particle.size.y / max(0.001, sprite.size.y);
     return output;

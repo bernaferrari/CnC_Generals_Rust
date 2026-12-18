@@ -22,6 +22,64 @@ fn impact_lean(age: u32, damage: Option<crate::game_logic::combat::DamageType>) 
     peak * if age == 0 { 0.55 } else { (1. - t).powi(2) }
 }
 
+// Local positive tilt displaces the head away from the corresponding axis.
+// Resolve the attacker only during the brief reaction, never for stale hits.
+fn impact_axes(toward_source: Vec3, orientation: f32, lean: f32) -> [f32; 2] {
+    let flat = Vec3::new(toward_source.x, 0., toward_source.z);
+    if let Some(direction) = flat.try_normalize() {
+        let local = glam::Quat::from_rotation_y(-orientation) * direction;
+        return [local.x * lean, local.z * lean];
+    }
+    [lean, 0.]
+}
+
+// Firing and receiving damage share one bounded pose. A hit takes
+// precedence so simultaneous impulses cannot stack or cancel each other.
+fn infantry_combat_lean(logic: &GameLogic, obj: &Object) -> [f32; 2] {
+    if !obj.last_damage_cleared
+        && let Some(hit) = obj.last_damage_timestamp
+    {
+        let lean = impact_lean(logic.frame.wrapping_sub(hit), obj.last_damage_info_type);
+        if lean > 0. {
+            let source = obj.last_damage_source.and_then(|id| logic.host_object(id));
+            return source.map_or([lean, 0.], |source| {
+                impact_axes(source.get_position() - obj.get_position(), obj.gait_facing(), lean)
+            });
+        }
+    }
+    if obj.fire_intent_count > 0 {
+        let age = logic.frame.wrapping_sub(obj.last_fire_frame);
+        return [shot_recoil(age, obj.last_fire_damage), 0.];
+    }
+    [0.; 2]
+}
+
+fn shot_recoil(age: u32, damage: f32) -> f32 {
+    if age >= 6 || !damage.is_finite() || damage <= 0. {
+        return 0.;
+    }
+    let peak = 0.025 + 0.036 * (damage / 60.).min(1.);
+    peak * (1. - age as f32 / 6.).powi(2)
+}
+
+#[test]
+fn firing_kick_is_shorter_and_smaller_than_incoming_impacts() {
+    assert!(shot_recoil(0, 60.) > shot_recoil(0, 5.));
+    assert!(shot_recoil(0, 500.) < impact_lean(1, Some(crate::game_logic::combat::DamageType::Bullet)));
+    assert!(shot_recoil(0, 5.) > shot_recoil(2, 5.));
+    assert_eq!(shot_recoil(6, 60.), 0.);
+    assert_eq!(shot_recoil(0, 0.), 0.);
+}
+
+#[test]
+fn impact_follows_the_incoming_direction_in_model_space() {
+    assert_eq!(impact_axes(Vec3::Z * 5., 0., 0.2), [0., 0.2]);
+    assert_eq!(impact_axes(-Vec3::X, 0., 0.2), [-0.2, 0.]);
+    assert_eq!(impact_axes(Vec3::Y, 0., 0.2), [0.2, 0.]);
+    let [x, z] = impact_axes(Vec3::X, std::f32::consts::FRAC_PI_2, 0.2);
+    assert!(x.abs() < 1e-5 && (z - 0.2).abs() < 1e-5);
+}
+
 #[test]
 fn infantry_braces_then_recovers_without_a_healing_or_stale_hit() {
     use crate::game_logic::combat::DamageType::*;
@@ -760,6 +818,7 @@ impl PresentationFrame {
                         })
                 })
                 .collect::<Vec<_>>();
+            let braced = obj.holds_weapon_pose(logic.frame);
             let renderable = RenderableObject {
                 receiving_draw_models: obj.get_template().receiving_draw_models(),
                 status_tint: [0.0; 3],
@@ -806,13 +865,19 @@ impl PresentationFrame {
                         p.y += dock_joint_offset(&mut dock_joints, p);
                     }
                     p.y += obj.presentation_collapse_height_offset();
-                    p.y += obj.presentation_slow_death_sink_offset();
+                    if !logic.motion_rules.enhanced() || !obj.is_kind_of(KindOf::Infantry) {
+                        p.y += obj.presentation_slow_death_sink_offset();
+                    }
                     let (sx, sz) = obj.presentation_collapse_shudder();
                     p.x += sx;
                     p.z += sz;
                     p
                 },
-                orientation: obj.get_orientation(),
+                orientation: if logic.motion_rules.enhanced() && obj.is_alive() && obj.is_kind_of(KindOf::Infantry) {
+                    obj.gait_facing()
+                } else {
+                    obj.get_orientation()
+                },
                 float_yaw: obj.float_update.as_ref().map(|f| f.yaw).unwrap_or(0.0),
                 float_pitch: obj.float_update.as_ref().map(|f| f.pitch).unwrap_or(0.0),
                 float_enabled: obj.float_update.as_ref().is_some_and(|f| f.enabled),
@@ -824,10 +889,8 @@ impl PresentationFrame {
                     && obj.is_kind_of(KindOf::Infantry)
                     && obj.is_alive()
                     && obj.contained_by.is_none()
-                    && !obj.last_damage_cleared
-                    && let Some(hit) = obj.last_damage_timestamp
                 {
-                    [impact_lean(logic.frame.wrapping_sub(hit), obj.last_damage_info_type), 0.]
+                    infantry_combat_lean(logic, obj)
                 } else {
                     obj.presentation_collapse_lean()
                 },
@@ -1051,10 +1114,10 @@ impl PresentationFrame {
                 pilot_promotion_source_owner: logic.pilot_promotion_source_owner(obj),
                 pilot_promotion_target_owner: logic.pilot_promotion_target_owner(obj, ground_height),
                 experience_points: obj.experience.current.max(0.0),
-                moving: obj.visually_moving(),
-                attacking: obj.status.attacking,
+                moving: obj.visually_moving() && !braced,
+                attacking: obj.status.attacking || braced,
                 is_firing_weapon: obj.status.is_firing_weapon,
-                is_aiming_weapon: obj.status.is_aiming_weapon,
+                is_aiming_weapon: obj.status.is_aiming_weapon || braced,
                 produced_at_helipad: obj.is_kind_of(KindOf::ProducedAtHelipad),
                 disabled_emp: obj.status.disabled_emp,
                 disabled_paralyzed: obj.status.disabled_paralyzed,

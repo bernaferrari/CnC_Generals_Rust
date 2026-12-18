@@ -628,6 +628,21 @@ impl GameLogic {
         let mut step = TravelStep::free(to, velocity);
         if earliest < 1. {
             step.stop(from, earliest, normal);
+            // A chassis is not a walkable floor. Keep the initial impact,
+            // then sweep the tangent on subsequent contact. Horizontal travel
+            // cannot enter this descending-only branch again.
+            if ground == Some(GroundRole::Walker) && travel.y < 0. && normal.y > 0.9
+                && from.y - step.end.y < 0.08
+                && let Some(roof) = self.objects.get(&ObjectId(first_id))
+                && GroundRole::of(roof) == Some(GroundRole::Vehicle)
+            {
+                let roof = Hull::of(roof);
+                let (out, _) = roof.disc_contact(hull.center - roof.center);
+                let tangent = travel.with_y(0.);
+                let slide = tangent + out * (0.55 - tangent.dot(out)).max(0.);
+                step = self.sweep_geometry(o, from + slide, slide * 30.0, owner);
+                step.blocked = true;
+            }
         }
         step
     }
@@ -889,6 +904,29 @@ mod tests {
             super::super::collide_dispatch::host_object_footprint(&obj),
         );
         w.objects.insert(obj.id, obj);
+    }
+
+    #[test]
+    fn infantry_slides_off_a_vehicle_roof_and_resumes_falling() {
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let base = Vec3::new(100., 0., 100.);
+        register_body(&mut world, actor(1, KindOf::Vehicle, base));
+        let mut walker = actor(2, KindOf::Infantry, base + Vec3::Y * 12.);
+        walker.loco_appearance = LocomotorAppearance::LegsTwo;
+        for tick in 0..20 {
+            let step = world.sweep_travel(&walker, walker.get_position() - Vec3::Y * 3., -Vec3::Y * 90.);
+            if tick == 0 {
+                assert!(step.blocked && step.end.y >= 10.);
+            }
+            if step.end.y < 10. {
+                assert!((step.end - base).with_y(0.).length() >= 4.);
+                return;
+            }
+            walker.set_position(step.end);
+        }
+        panic!("stationary roof trapped a falling walker");
     }
 
     #[test]

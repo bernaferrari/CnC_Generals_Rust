@@ -192,6 +192,22 @@ struct RibbonVertex {
 }
 
 fn append_ribbon(path: &WaypointOverlayPath, eye: Vec3, vertices: &mut Vec<RibbonVertex>) {
+    // Negative dash values encode marker age. All four arrowheads share
+    // one camera-facing quad in the existing route batch.
+    if let WaypointPathStyle::MoveMarker(age) = path.style {
+        let vertex = |uv| RibbonVertex {
+            position: path.origin.to_array(),
+            uv,
+            color: path.style.rgb(),
+            dashed: -1.0 - f32::from(age) * 0.001,
+        };
+        let a = [-1., -1.];
+        let b = [1., -1.];
+        let c = [1., 1.];
+        let d = [-1., 1.];
+        vertices.extend([a, b, c, a, c, d].map(vertex));
+        return;
+    }
     // A normal movement order has one leg. Keep that case on the stack.
     let single;
     let route;
@@ -234,7 +250,7 @@ fn append_ribbon(path: &WaypointOverlayPath, eye: Vec3, vertices: &mut Vec<Ribbo
     };
 
     // Anchor dashes at the destination so they stay put as the unit moves.
-    let modern = path.style == WaypointPathStyle::ModernRoute;
+    let modern = matches!(path.style, WaypointPathStyle::ModernRoute | WaypointPathStyle::GroupRoute);
     let dashed = if modern { 1. } else { 0. };
     let mut remaining = if modern {
         points.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>()

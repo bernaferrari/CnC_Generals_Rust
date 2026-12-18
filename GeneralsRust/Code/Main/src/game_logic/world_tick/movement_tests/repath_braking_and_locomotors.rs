@@ -1875,6 +1875,67 @@ fn ground_march_catches_thin_walls_in_both_directions() {
 }
 
 #[test]
+fn infantry_holds_aim_across_target_changes_but_releases_to_march() {
+    let mut unit = ranger_at(9639, Vec3::ZERO);
+    unit.movement.max_speed = 30.;
+    unit.status.moving = true;
+    unit.status.attacking = true;
+    unit.status.is_aiming_weapon = true;
+    unit.last_fire_frame = 15;
+    unit.fire_intent_count = 1;
+    unit.observe_gait(true);
+    assert!(!unit.visually_moving());
+    unit.status.attacking = false;
+    unit.status.is_aiming_weapon = false;
+    assert!(unit.holds_weapon_pose(16));
+    assert!(!unit.holds_weapon_pose(25));
+    unit.set_position(Vec3::X * 0.7);
+    unit.observe_gait(true);
+    assert!(!unit.holds_weapon_pose(17));
+    assert!(unit.visually_moving());
+    unit.observe_gait(false);
+    assert!(!unit.holds_weapon_pose(18));
+}
+
+#[test]
+fn infantry_facing_rejects_a_single_backstep_and_still_turns_to_aim() {
+    let mut unit = ranger_at(9639, Vec3::ZERO);
+    unit.movement.max_speed = 30.;
+    unit.set_orientation(0.);
+    unit.observe_gait(true);
+    unit.set_orientation(3.);
+    unit.set_position(-Vec3::X * 0.6);
+    unit.observe_gait(true);
+    assert!(unit.gait_facing().abs() <= 0.22);
+    unit.status.is_aiming_weapon = true;
+    for _ in 0..16 {
+        unit.observe_gait(true);
+    }
+    assert!((unit.gait_facing() - 3.).cos() > 0.999);
+    unit.set_orientation(-1.);
+    unit.observe_gait(false);
+    assert_eq!(unit.gait_facing(), unit.get_orientation());
+}
+
+#[test]
+fn infantry_gait_filters_repeated_crowd_corrections_without_losing_a_real_start() {
+    let mut unit = ranger_at(9639, Vec3::ZERO);
+    unit.movement.max_speed = 30.;
+    unit.status.moving = true;
+    for _ in 0..4 {
+        unit.observe_gait(true);
+    }
+    for i in 0..16 {
+        unit.set_position(Vec3::X * (0.35 * ((i + 1) % 2) as f32));
+        unit.observe_gait(true);
+        assert!(!unit.visually_moving());
+    }
+    unit.set_position(Vec3::X * 0.9);
+    unit.observe_gait(true);
+    assert!(unit.visually_moving());
+}
+
+#[test]
 fn infantry_gait_stops_on_block_and_resumes_on_displacement() {
     let mut unit = ranger_at(9639, Vec3::ZERO);
     unit.status.moving = true;

@@ -225,11 +225,31 @@ impl<'a> CommandExecutor<'a> {
             return Ok(result);
         }
         self.apply_group_desired_speed(units, false);
-        let goals = self.group_move_destinations(units, destination);
+        let translated = if from_player && units.len() > 1 && self.game_logic.motion_rules.enhanced() {
+            let facts = self.group_movement_facts(units);
+            let grid = &self.game_logic.pathfinding_system.grid;
+            group_movement::translated_group_goals(&facts, destination, |id, from, to| {
+                let Some(unit) = self.game_logic.host_object(id) else { return false };
+                let cell = grid.world_to_grid(to);
+                let surfaces = if unit.locomotor_surfaces == 0 {
+                    generals_sim::pathfinding::SURFACE_GROUND
+                } else {
+                    unit.locomotor_surfaces
+                };
+                unit.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+                    && grid.is_valid_pos(cell)
+                    && grid.cell_passable_for(cell, surfaces, false)
+                    && grid.solid_contact(from, to, false).is_none()
+            })
+        } else {
+            None
+        };
+        let keep_spacing = translated.is_some();
+        let goals = translated.unwrap_or_else(|| self.group_move_destinations(units, destination));
         // C++ free-move loop: setFormationID(NO_FORMATION_ID) (AIGroup.cpp:1681).
         let free_ids: Vec<ObjectId> = goals.iter().map(|(id, _)| *id).collect();
         self.dissolve_free_move_formation_stamps(&free_ids);
-        if units.len() > 1 && self.compute_ground_path_should_group(units, destination) {
+        if !keep_spacing && units.len() > 1 && self.compute_ground_path_should_group(units, destination) {
             let assigned_shared_path = if from_player {
                 self.game_logic
                     .assign_shared_group_paths(&goals, destination)

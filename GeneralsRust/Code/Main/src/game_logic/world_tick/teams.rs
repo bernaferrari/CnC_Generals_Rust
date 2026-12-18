@@ -60,6 +60,7 @@ impl GameLogic {
         object_ids: &[ObjectId],
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        let mut volley = self.motion_rules.enhanced().then(super::mood::Volley::default);
         for &id in object_ids {
             let do_check = {
                 let Some(o) = self.objects.get(&id) else {
@@ -78,7 +79,11 @@ impl GameLogic {
             };
             if do_check {
                 // C++ AutoAcquireEnemiesWhenIdle applies to player and AI units.
-                let _ = self.try_mood_auto_acquire_with_effects(id, presentation_effects)?;
+                if let Some(target) = self.acquire_for_volley(id, presentation_effects, volley.as_ref())?
+                    && let Some(volley) = volley.as_mut()
+                {
+                    volley.commit(self, id, target);
+                }
             }
         }
         Ok(())

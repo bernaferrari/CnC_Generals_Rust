@@ -8,6 +8,23 @@ use game_client::terrain::{
 use ww3d_renderer_3d::rendering::wgpu_main_renderer::{FramePhase, ScopedNativePass};
 
 #[test]
+fn move_confirmation_is_one_ground_anchor_and_expires() {
+    use std::time::Duration;
+    let anchor = Vec3::new(42., 18., 37.);
+    let marker = |ms| WaypointOverlayPath::move_marker(anchor, Duration::from_millis(ms));
+    for (ms, encoded) in [(0, -1.), (290, -1.5)] {
+        let path = marker(ms).unwrap();
+        assert!(!needs_nodes(path.style));
+        let mut vertices = Vec::new();
+        append_ribbon(&path, Vec3::Y * 60., &mut vertices);
+        assert_eq!(vertices.len(), 6);
+        assert!(vertices.iter().all(|v| v.position == anchor.to_array() && v.dashed == encoded));
+    }
+    assert!(marker(580).is_none());
+    assert!(marker(9000).is_none());
+}
+
+#[test]
 fn modern_route_dashes_stay_fixed_as_the_builder_approaches() {
     let mut path = WaypointOverlayPath {
         origin: Vec3::ZERO,

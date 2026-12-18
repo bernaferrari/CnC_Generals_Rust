@@ -8,6 +8,7 @@ const TREE_DECAL_TEXTURE: &str = "shadow.tga";
 pub struct ProjectedUnitShadow {
     /// A buried infantry model must never fall back to a floating disc.
     pub contact_only: bool,
+    pub opacity: f32,
     pub object_id: u32,
     /// Exact receiving Draw module. Earlier callers may retain object-only identity.
     pub module_index: Option<u32>,
@@ -59,6 +60,7 @@ struct ProjectedShadowVertex {
     uv: [f32; 2],
     relative_height: f32,
     contacts: [[f32; 4]; 4],
+    opacity: f32,
 }
 
 struct ProjectedDecalGrid {
@@ -342,7 +344,7 @@ impl ProjectedShadowGpu {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<ProjectedShadowVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32],
                 })],
                 compilation_options: Default::default(),
             },
@@ -733,6 +735,7 @@ impl TerrainVisualImpl {
             // Pose changes inside the same terrain cells still need fresh joints.
             for vertex in &mut gpu.vertices[start..] {
                 vertex.contacts = contacts;
+                vertex.opacity = shadow.opacity.clamp(0., 1.);
             }
             let key = (shadow.object_id, shadow.module_index);
             if trails_enabled && !shadow.contact_only && shadow.layer_height.is_none()
@@ -1082,6 +1085,7 @@ fn append_decal_grid(
                 uv: grid.uv_at(planar),
                 relative_height: grid.relative_height(y),
                 contacts: [[0.; 4]; 4],
+                opacity: 1.0,
             });
         }
     }
@@ -1236,6 +1240,7 @@ mod projected_unit_shadow_tests {
         };
         let mut decal = ProjectedUnitShadow {
             contact_only: false,
+            opacity: 1.0,
             object_id: 1,
             module_index: None,
             transform: Mat4::from_cols_array_2d(&[

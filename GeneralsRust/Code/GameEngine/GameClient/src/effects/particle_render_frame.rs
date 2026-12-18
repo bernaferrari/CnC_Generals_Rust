@@ -18,6 +18,19 @@ mod slide_spray;
 pub use slide_spray::{SlideSpray, SprayKind, slide_spray_puffs};
 use impact::Impact;
 
+// Flame cools before the smoke disperses. Use initial width, never
+// the growing billboard diameter or the number of overlapping hits.
+fn weapon_burst_duration(width: f32) -> f32 {
+    (12. + 1.6 * width).clamp(18., 90.)
+}
+
+#[test]
+fn small_shots_cool_before_heavy_shells() {
+    assert_eq!(weapon_burst_duration(10.), 28.);
+    assert!(weapon_burst_duration(30.) > weapon_burst_duration(10.));
+    assert_eq!(weapon_burst_duration(0.), 18.);
+}
+
 fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     let info = system.info();
     let template = system.template();
@@ -564,6 +577,22 @@ impl ParticleRenderFrame {
         }
 
         let field = sprite_shader(system);
+        // Weapon exhaust uses the same optical artwork as beacons and jets.
+        // Only the enhanced point pipeline interprets a negative phase as
+        // motor light. Preserve the original size and tint for texture fallbacks.
+        let motor_light = matches!(field, FieldShader::Glow { .. })
+            && info.priority == ParticlePriorityType::WeaponTrail
+            && system.template().field_shader == FieldShader::Auto
+            && !info.is_ground_aligned
+            && info.particle_type_name.get(..9).is_some_and(|s| s.eq_ignore_ascii_case("EXLnzFlar"));
+        let cooling = if matches!(field, FieldShader::Burst { .. })
+            && info.priority == ParticlePriorityType::WeaponExplosion
+            && system.template().field_shader == FieldShader::Auto
+        {
+            weapon_burst_duration(info.start_size.max)
+        } else {
+            f32::INFINITY
+        };
         let afterglow = matches!(field, FieldShader::Glow { .. })
             && system.template().field_shader == FieldShader::Auto
             && info.particle_type_name.eq_ignore_ascii_case("EXLnzFlar2.tga")
@@ -670,6 +699,15 @@ impl ParticleRenderFrame {
                             motion * age as f32 / particle.lifetime.max(1) as f32,
                             density,
                         ];
+                        if cooling.is_finite() {
+                            let hot_frames = cooling.min(particle.lifetime.max(1) as f32);
+                            vertex.uv_rect[2] = age as f32 / hot_frames;
+                            // Keep the first flash, then let the surrounding smoke show through.
+                            vertex.uv_rect[3] *= 1. - 0.54 * (vertex.uv_rect[2] * 4.).min(1.);
+                        }
+                        if motor_light {
+                            vertex.uv_rect[0] = -1. - vertex.uv_rect[0];
+                        }
                         if afterglow {
                             // Short optical afterglow independent of the long smoke lifetime.
                             vertex.uv_rect[3] *= 0.58 / (1. + (age as f32 / 17.).powi(2));
@@ -766,6 +804,39 @@ mod owned_info_tests {
     use crate::system::particle_sys::ParticleInfo;
 
     #[test]
+    fn only_weapon_optics_get_a_compact_motor_and_classic_restores_the_atlas() {
+        let render = |priority, original| {
+            let mut template = ParticleSystemTemplate::new("Optics".into());
+            template.artwork_shader = FieldShader::Glow { motion: 1., density: 1. };
+            let info = template.info_mut();
+            info.priority = priority;
+            info.particle_type_name = "EXLnzFlar2.tga".into();
+            info.particle_type = ParticleType::Particle;
+            info.shader_type = ParticleShaderType::Additive;
+            info.is_ground_aligned = false;
+            let mut system = ParticleSystem::new_with_random(
+                Arc::new(template), 1, false, &mut |lo, _| lo,
+            );
+            let mut p = Particle::new(&ParticleInfo::default(), 7, 60);
+            p.lifetime = 3;
+            p.lifetime_left = 2;
+            p.size = 80.;
+            system.push_particle(p);
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&system], &ParticleUniforms::default(), false, &mut |_, _| unreachable!(),
+            );
+            frame.apply_sprite_preferences(original, false);
+            frame.batches[0].vertices[0]
+        };
+        let motor = render(ParticlePriorityType::WeaponTrail, false);
+        assert!(motor.uv_rect[0] < 0.);
+        assert!(render(ParticlePriorityType::Critical, false).uv_rect[0] >= 0.);
+        let classic = render(ParticlePriorityType::WeaponTrail, true);
+        assert_eq!(classic.size, [80.; 2]);
+        assert_eq!(classic.uv_rect, [0., 0., 1., 1.]);
+    }
+
+    #[test]
     fn custom_mist_requires_an_additive_ground_sprite() {
         let mut template = ParticleSystemTemplate::new("MapCloud".into());
         let mist = FieldShader::Mist { motion: 0.6, density: 0.85 };
@@ -819,6 +890,8 @@ mod owned_info_tests {
         let mut template = ParticleSystemTemplate::new(name.into());
         template.artwork_shader = artwork;
         let info = template.info_mut();
+        // Generic artwork fixtures use lifetime phase. Weapon explosions have a shorter heat clock.
+        info.priority = ParticlePriorityType::Critical;
         info.particle_type_name = texture.into();
         info.particle_type = ParticleType::Particle;
         info.shader_type = blend;

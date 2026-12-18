@@ -36,7 +36,12 @@ impl GameLogic {
     }
 
     /// Live per-receiving-world copy of `TheGameLODManager->getSlowDeathScale()`.
-    fn slow_death_lod_scale(&self) -> f32 {
+    fn slow_death_lod_scale(&self, id: ObjectId) -> f32 {
+        // Scaling absolute deadlines mid-flight can move retirement into
+        // the past. Give enhanced infantry a continuous landing/fade clock.
+        if self.motion_rules.enhanced() && self.objects.get(&id).is_some_and(|o| o.is_kind_of(KindOf::Infantry)) {
+            return 1.0;
+        }
         self.world_services
             .common()
             .ini
@@ -72,7 +77,7 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let time_scale = self.slow_death_lod_scale();
+        let time_scale = self.slow_death_lod_scale(id);
         let (birth, deletion_queued, scripted_hulk) = {
             let Some(object) = self.objects.get(&id) else {
                 return Ok(false);
@@ -355,7 +360,9 @@ impl GameLogic {
         let hit_tree = collidee
             .and_then(|other| self.objects.get(&other))
             .is_some_and(|other| other.is_kind_of(KindOf::Shrubbery));
-        if !hit_tree {
+        // Enhanced casualties keep following gravity. A stale foliage contact
+        // must never freeze a body or retire it on impact.
+        if !hit_tree || (self.motion_rules.enhanced() && self.objects[&id].is_kind_of(KindOf::Infantry)) {
             return Ok(false);
         }
 
@@ -395,7 +402,7 @@ impl GameLogic {
         // C++ reads the LOD scale on every update. A death that began at
         // normal speed is accelerated at most once; deaths carrying OCL or
         // weapon effects are exempt from this update-time acceleration.
-        let time_scale = self.slow_death_lod_scale();
+        let time_scale = self.slow_death_lod_scale(id);
         let scale_state = self.objects.get(&id).and_then(|object| {
             let receipt = object.native_die_runtime.slow_death?;
             let timer = object.slow_death.as_ref()?;
@@ -511,6 +518,11 @@ impl GameLogic {
         self.set_owned_passenger_held(id, true, effects);
         if !self.spawn_identity_matches(id, birth.0, birth.1) {
             return false;
+        }
+        // The fade owns retirement. Moving the skeleton underground first
+        // clips the torso and leaves isolated boots above the terrain.
+        if self.motion_rules.enhanced() && self.objects[&id].is_kind_of(KindOf::Infantry) {
+            return true;
         }
         let position = self.objects[&id].get_position() - Vec3::Y * sink_rate;
         self.set_owned_object_position_with_effects(id, position, self.frame, effects)

@@ -1043,7 +1043,23 @@ impl Object {
             || glam::Vec2::new(velocity.x, velocity.z).length(),
             |last| feet.distance(last.feet) * LOGIC_HZ as f32,
         );
-        let stationary = if measured < (0.15 * max).max(0.03) {
+        // Separation can move a planted soldier out and back every other tick.
+        // Measure net travel for small corrections, keeping full-speed starts
+        // immediate. A reversal then cannot restart a run or turn the launcher.
+        let measured = match self.gait_sample {
+            Some(last) if enhanced && last.enhanced && measured < 0.45 * max => {
+                measured.min(feet.distance(last.previous_feet) * (LOGIC_HZ as f32 * 0.5))
+            }
+            _ => measured,
+        };
+        // Starting a stride takes more movement than continuing one.
+        // This prevents tiny separation impulses from restarting a run clip.
+        let threshold = if enhanced && self.gait_sample.is_some_and(|s| s.stationary >= 3) {
+            0.27
+        } else {
+            0.15
+        };
+        let stationary = if measured < (threshold * max).max(0.03) {
             self.gait_sample.map_or(0, |last| last.stationary.saturating_add(1))
         } else {
             0
@@ -1054,18 +1070,60 @@ impl Object {
             && measured <= 1.5 * max && !self.status.attacking
             && self.is_alive() && self.contained_by.is_none()
             && !self.is_shock_stunned() && !self.is_significantly_above_terrain();
+        // Crowd separation can reverse one step without reversing the march.
+        // Follow sustained travel, but leave the weapon in charge while aiming.
+        let yaw = self.get_orientation();
+        let facing = if enhanced && self.is_alive() && !self.is_shock_stunned()
+            && !self.is_significantly_above_terrain() && measured <= 1.5 * max
+            && let Some(last) = self.gait_sample
+        {
+            let aiming = self.status.is_aiming_weapon || self.status.attacking;
+            let desired = if stepping && !aiming && !self.moving_backwards {
+                let delta = feet - last.feet;
+                (-delta.y).atan2(delta.x)
+            } else {
+                yaw
+            };
+            let turn = crate::game_logic::weapon_bootstrap::shortest_angle_delta(last.facing, desired);
+            let limit = if aiming { 0.38 } else { 0.21 };
+            last.facing + (turn * 0.55).clamp(-limit, limit)
+        } else {
+            yaw
+        };
         self.gait_sample = Some(GaitSample {
+            enhanced,
+            facing,
+            previous_feet: self.gait_sample.map_or(feet, |last| last.feet),
             feet, stationary, walking: stepping,
             speed: if stationary == 0 { measured.min(max) } else { 0. },
         });
+    }
+
+    pub(crate) fn gait_facing(&self) -> f32 {
+        self.gait_sample.map_or_else(|| self.get_orientation(), |sample| sample.facing)
     }
 
     pub(crate) fn observed_stride_speed(&self) -> Option<f32> {
         self.gait_sample.map(|sample| sample.speed)
     }
 
+    /// Keep the firing stance through a brief change of target. This does
+    /// not extend the FIRE condition, muzzle flash or the actual shot.
+    pub(crate) fn holds_weapon_pose(&self, frame: u32) -> bool {
+        self.gait_sample.is_some_and(|s| s.enhanced && s.speed <= 0.27 * self.movement.max_speed)
+            && self.fire_intent_count > 0 && frame.wrapping_sub(self.last_fire_frame) < 10
+            && self.is_alive() && self.contained_by.is_none()
+            && !self.is_shock_stunned() && !self.is_significantly_above_terrain()
+    }
+
     pub(crate) fn visually_moving(&self) -> bool {
         self.gait_sample.map_or(self.status.moving, |sample| {
+            if sample.enhanced && (!self.is_alive() || self.is_shock_stunned()
+                || (self.status.attacking && (self.status.is_aiming_weapon || self.status.is_firing_weapon)
+                    && sample.speed <= 0.27 * self.movement.max_speed))
+            {
+                return false;
+            }
             (self.status.moving && sample.stationary < 3) || sample.walking
         })
     }

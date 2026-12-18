@@ -1291,7 +1291,7 @@ impl GameLogic {
                         if flash && let Some(body) = self.objects.get_mut(&id) {
                             // Render the thermal imprint only on the ground that
                             // received the flash. Death and kill credit still run.
-                            body.set_drawable_hidden(true);
+                            body.start_drawable_fade_out(18, self.frame);
                             if grounded && let Some(terrain) = effects.terrain.as_deref_mut() {
                                 terrain.add_scorch(at.to_array(), 3.5, (id.0 % 4) as i32);
                             }

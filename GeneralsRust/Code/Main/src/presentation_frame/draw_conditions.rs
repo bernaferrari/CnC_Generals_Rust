@@ -69,6 +69,25 @@ mod lifecycle_bits;
 mod motion_and_containment_bits;
 mod weapon_and_damage_bits;
 
+/// A fatal hit can arrive in the same tick as a discharge. Leave the simulation's
+/// shot and the authored flail, bounce and crush states intact, but never let a
+/// live weapon clip outrank the fall in either model lookup.
+pub(super) fn infantry_death_pose(bits: u128) -> u128 {
+    use crate::game_logic::host_enum_table_residual::{
+        MC_BIT_ATTACKING, MC_BIT_DYING, MC_BIT_MOVING, MC_BIT_PREATTACK_A, MC_BIT_RELOADING_C,
+        using_weapon_a_model_bit, using_weapon_b_model_bit, using_weapon_c_model_bit,
+    };
+    // The three contiguous four-phase weapon banks in ModelConditionFlags.
+    const PHASES: u128 = (1u128 << (MC_BIT_RELOADING_C + 1)) - (1u128 << MC_BIT_PREATTACK_A);
+    let live = PHASES
+        | (1u128 << MC_BIT_ATTACKING)
+        | (1u128 << MC_BIT_MOVING)
+        | (1u128 << using_weapon_a_model_bit())
+        | (1u128 << using_weapon_b_model_bit())
+        | (1u128 << using_weapon_c_model_bit());
+    (bits & !live) | (1u128 << MC_BIT_DYING)
+}
+
 impl DrawConditionFacts {
     fn fired_this_frame(&self) -> bool {
         use crate::game_logic::host_enum_table_residual::{
@@ -85,6 +104,11 @@ impl DrawConditionFacts {
     pub(super) fn bits(&self) -> u128 {
         let bits = self.motion_and_containment_bits(self.model_condition_bits);
         let bits = self.weapon_and_damage_bits(bits);
-        self.lifecycle_bits(bits)
+        let bits = self.lifecycle_bits(bits);
+        if self.destroyed && matches!(self.object_type, PresentationObjectType::Infantry) {
+            infantry_death_pose(bits)
+        } else {
+            bits
+        }
     }
 }

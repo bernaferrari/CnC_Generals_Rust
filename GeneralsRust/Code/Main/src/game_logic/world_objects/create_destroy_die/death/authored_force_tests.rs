@@ -1428,9 +1428,11 @@ fn enhanced_slow_death_leaves_a_grounded_body_before_gradual_retirement() {
         world.update();
     }
     assert_eq!(world.objects[&id].get_position(), start);
-    world.update();
-    let drop = start.y - world.objects[&id].get_position().y;
-    assert!(drop > 0.0 && drop <= 0.046, "first drop {drop}");
+    force_slow_death_lod_scale(&mut world, 0.);
+    while world.frame < end - 1 {
+        world.update();
+        assert_eq!(world.objects[&id].get_position(), start, "fade must not bury the skeleton");
+    }
     while world.frame <= end + 1 {
         world.update();
     }
@@ -1456,7 +1458,15 @@ fn neutron_flash_retires_only_fatal_core_infantry_visuals() {
         for id in [core, outer] {
             let body = &world.objects[&id];
             assert!(!body.is_alive());
-            assert_eq!(body.drawable_hidden, rules.enhanced() && id == core);
+            assert!(!body.drawable_hidden);
+            let start = body.drawable_fade_start_frame;
+            assert_eq!(body.drawable_fade_opacity(start), 1.);
+            if rules.enhanced() && id == core {
+                assert_eq!(body.drawable_fade_opacity(start + 9), 0.5);
+                assert_eq!(body.drawable_fade_opacity(start + 18), 0.);
+            } else {
+                assert_eq!(body.drawable_fade_opacity(start + 18), 1.);
+            }
         }
     }
 }

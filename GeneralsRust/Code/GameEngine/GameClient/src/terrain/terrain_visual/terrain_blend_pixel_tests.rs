@@ -1226,6 +1226,7 @@ fn render_named_road_pixel(
             .write_to(&mut encoded, image::ImageFormat::Tga)
             .unwrap();
         let caster = ProjectedUnitShadow {
+            opacity: 1.0,
             contact_only: false,
             object_id: 73,
             module_index: None,
@@ -1784,6 +1785,7 @@ fn projected_unit_shadow_uses_source_v_axis_and_offsets_in_native_pixels() {
     .write_to(&mut encoded, image::ImageFormat::Tga)
     .unwrap();
     let caster = ProjectedUnitShadow {
+        opacity: 1.0,
         contact_only: false,
         object_id: 7,
         module_index: None,
@@ -1890,6 +1892,7 @@ fn projected_shadow_conforms_to_native_diagonal_blend_receiver() {
         .write_to(&mut encoded, image::ImageFormat::Tga)
         .unwrap();
     let caster = ProjectedUnitShadow {
+        opacity: 1.0,
         contact_only: false,
         object_id: 73,
         module_index: None,
@@ -2025,6 +2028,7 @@ fn footprints_outlive_the_visible_pose_without_recording_hidden_steps() {
     let pose = |v: &mut TerrainVisualImpl, x: f32| {
         let foot = Vec3::new(x, 0., 1.5);
         let caster = ProjectedUnitShadow {
+            opacity: 1.0,
             contact_only: false, object_id: 42, module_index: None,
             transform: Mat4::from_translation(foot), size: Vec2::splat(14.),
             offset: Vec2::ZERO, layer_height: None, texture_name: "ShadowI".into(),
@@ -2113,6 +2117,7 @@ fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
         .write_to(&mut encoded, image::ImageFormat::Tga)
         .unwrap();
     let caster = ProjectedUnitShadow {
+        opacity: 1.0,
         contact_only: false,
         object_id: 42,
         module_index: None,
@@ -2227,6 +2232,21 @@ fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
         assert_eq!(posed(&mut visual, 0.5), 0);
     }
     assert_eq!(render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform), pixels);
+
+    // A stationary body fades without changing pose or loading more artwork.
+    let mut fade = |opacity| {
+        let shadow = ProjectedUnitShadow { opacity, ..caster.clone() };
+        visual.admit_projected_unit_shadows(vec![shadow], |_| unreachable!());
+        assert!(posed(&mut visual, 0.5) > 0);
+        render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform)[center_offset]
+    };
+    let partial = fade(0.5);
+    let gone = fade(0.);
+    assert!(partial > center[0] && partial < gone);
+    assert_eq!(gone, 200);
+    visual.admit_projected_unit_shadows(vec![caster.clone()], |_| unreachable!());
+    visual.retain_projected_unit_shadow_casters(|_| Some(caster.transform));
+    visual.update_projected_unit_shadow_meshes();
 
     // Only altitude changes. Sample the exact same receiver as the unit
     // rises and lands, including the stationary mesh-cache path.

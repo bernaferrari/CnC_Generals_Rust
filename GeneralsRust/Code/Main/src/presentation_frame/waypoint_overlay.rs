@@ -10,6 +10,8 @@ pub(crate) const MAX_RIBBON_GOALS: usize = 512;
 pub(crate) enum WaypointPathStyle {
     Selected,
     ModernRoute,
+    GroupRoute,
+    MoveMarker(u16),
     Rally,
     RevealedEnemy,
 }
@@ -19,6 +21,8 @@ impl WaypointPathStyle {
         match self {
             Self::Selected => 1.5,
             Self::ModernRoute => 1.1,
+            Self::GroupRoute => 0.82,
+            Self::MoveMarker(_) => 0.,
             Self::Rally => 1.0,
             Self::RevealedEnemy => 3.0,
         }
@@ -27,7 +31,9 @@ impl WaypointPathStyle {
     pub(crate) fn rgb(self) -> [f32; 3] {
         match self {
             Self::Selected => [0.25, 0.5, 1.0],
-            Self::ModernRoute => [0.39, 0.68, 0.71],
+            Self::ModernRoute => [0.15, 0.72, 0.36],
+            Self::GroupRoute => [0.045, 0.43, 0.13],
+            Self::MoveMarker(_) => [0.08, 0.9, 0.21],
             Self::Rally => [0.15, 0.85, 0.75],
             Self::RevealedEnemy => [0.95, 0.5, 0.0],
         }
@@ -42,6 +48,16 @@ pub(crate) struct WaypointOverlayPath {
 }
 
 impl WaypointOverlayPath {
+    pub(crate) fn move_marker(origin: Vec3, age: std::time::Duration) -> Option<Self> {
+        const LIFETIME_MS: u128 = 580;
+        let ms = age.as_millis();
+        (ms < LIFETIME_MS && origin.is_finite()).then(|| Self {
+            origin,
+            goals: Vec::new(),
+            style: WaypointPathStyle::MoveMarker((ms * 1000 / LIFETIME_MS) as u16),
+        })
+    }
+
     pub(crate) fn ribbon_points(&self) -> impl Iterator<Item = Vec3> + '_ {
         std::iter::once(self.origin).chain(self.goals.iter().take(MAX_RIBBON_GOALS).copied())
     }

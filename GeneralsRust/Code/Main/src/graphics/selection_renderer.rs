@@ -890,7 +890,7 @@ fn collect_remaining_blob_shadows(
                     anchor.z + oy,
                 ),
                 radius,
-                color: [0.0, 0.0, 0.0, 0.4],
+                color: [0.0, 0.0, 0.0, 0.4 * u.presentation_opacity],
             }
         })
         .collect()

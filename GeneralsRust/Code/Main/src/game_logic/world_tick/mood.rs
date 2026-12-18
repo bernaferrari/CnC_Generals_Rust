@@ -1,6 +1,11 @@
 //! Host tick `impl GameLogic` — `mood`.
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
+
+#[path = "volley.rs"]
+mod volley;
+pub(super) use volley::Volley;
+
 impl GameLogic {
     pub fn sync_attack_priority_from_script_engine(&mut self) {
         self.with_script_execution(|execution, world| {
@@ -177,6 +182,16 @@ impl GameLogic {
         range: f32,
         qualifiers: u32,
     ) -> Option<ObjectId> {
+        self.scan_enemy(unit_id, range, qualifiers, None)
+    }
+
+    fn scan_enemy(
+        &self,
+        unit_id: ObjectId,
+        range: f32,
+        qualifiers: u32,
+        volley: Option<&Volley>,
+    ) -> Option<ObjectId> {
         use find_enemy_flags::*;
         let Some(me) = self.objects.get(&unit_id) else {
             return None;
@@ -206,6 +221,8 @@ impl GameLogic {
             self.attack_priority_info_for(unit_id)
         };
 
+        // Authored priorities and forced closest-target scripts always win.
+        let volley = volley.filter(|_| !force_normal && prio.is_none());
         let mut best_dist: Option<(ObjectId, f32)> = None;
         let mut best_prio: Option<(ObjectId, i32, i32)> = None; // id, eff, actual
         // Lock the shroud manager at most ONCE per enemy scan instead of on every candidate.
@@ -329,6 +346,9 @@ impl GameLogic {
                     _ => {}
                 }
             } else {
+                // The rank can only increase, so the cheap distance rejection
+                // above remains valid and the real weapon range never changes.
+                let dist = volley.map_or(dist, |v| v.rank(me, obj, dist));
                 match best_dist {
                     Some((_, bd)) if dist < bd => best_dist = Some((oid, dist)),
                     None => best_dist = Some((oid, dist)),
@@ -716,6 +736,16 @@ impl GameLogic {
         called_by_ai: bool,
         called_during_idle: bool,
     ) -> Option<ObjectId> {
+        self.mood_target(unit_id, called_by_ai, called_during_idle, None)
+    }
+
+    fn mood_target(
+        &mut self,
+        unit_id: ObjectId,
+        called_by_ai: bool,
+        called_during_idle: bool,
+        volley: Option<&Volley>,
+    ) -> Option<ObjectId> {
         let now = self.frame;
         let controller_is_human = self
             .objects
@@ -858,7 +888,7 @@ impl GameLogic {
             flags |= IGNORE_INSIGNIFICANT_BUILDINGS;
         }
         let _ = (pos, team);
-        self.find_closest_enemy(unit_id, range, flags)
+        self.scan_enemy(unit_id, range, flags, volley)
     }
 
     /// C++ `TheAI->getAiData()->m_attackIgnoreInsignificantBuildings`.
@@ -884,6 +914,15 @@ impl GameLogic {
         &mut self,
         unit_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
+        self.acquire_for_volley(unit_id, presentation_effects, None)
+    }
+
+    pub(super) fn acquire_for_volley(
+        &mut self,
+        unit_id: ObjectId,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        volley: Option<&Volley>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         let Some(eligible) = self.objects.get(&unit_id).map(|o| {
             let idle = matches!(o.ai_state(), AIState::Idle) && !o.status.attacking;
@@ -911,7 +950,7 @@ impl GameLogic {
         if !self.mood_allows_attack(unit_id) {
             return Ok(None);
         }
-        let Some(victim) = self.get_next_mood_target(unit_id, true, true) else {
+        let Some(victim) = self.mood_target(unit_id, true, true, volley) else {
             return Ok(None);
         };
         // Host-immediate attack enter + decision log inside attack_state_enter.

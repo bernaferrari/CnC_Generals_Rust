@@ -163,6 +163,8 @@ impl Rig {
                 if let Some(calf) = self.calves[(joint - 11) / 2] {
                     bone = calf;
                     p[0] += 3.5;
+                } else {
+                    return Some(compact_shin(self.joints[joint - 1] as u16, bone as u16, p));
                 }
             }
             _ => {}

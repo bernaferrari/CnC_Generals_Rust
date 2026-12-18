@@ -69,15 +69,39 @@ fn vector(b: &[u8]) -> Option<[f32; 3]> {
 }
 
 fn load(bytes: &[u8], source: &W3DMesh, team: [f32; 4]) -> Option<(W3DMesh, Vec<u8>)> {
-    decode(bytes, source, team, None)
+    decode(bytes, source, team, Binding::Authored)
+}
+
+// Short skeletons animate the ankle directly under the thigh. Bind the
+// two upper rings of the trouser tube to the knee and the cuff to the
+// ankle, so the intervening triangles span the joints even in a fall.
+// The 6.84-unit bind length comes from the field model's hip and ankle.
+fn compact_shin(thigh: u16, foot: u16, mut p: [f32; 3]) -> (u16, [f32; 3]) {
+    if p[0] < -1.5 {
+        p[0] += 6.84;
+        (thigh, p)
+    } else {
+        (foot, p)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Binding<'a> {
+    Authored,
+    Ranger,
+    Adapted(&'a Rig),
 }
 
 fn decode(
     bytes: &[u8],
     source: &W3DMesh,
     team: [f32; 4],
-    rig: Option<&Rig>,
+    binding: Binding<'_>,
 ) -> Option<(W3DMesh, Vec<u8>)> {
+    let rig = match binding {
+        Binding::Adapted(rig) => Some(rig),
+        _ => None,
+    };
     let scene = Scene::open(bytes)?;
     let joints = source.vertex_influences.as_ref()?;
     let mut mesh = W3DMesh::new(source.name.clone());
@@ -134,9 +158,12 @@ fn decode(
                 }
                 for (pos, n) in positions.chunks_exact(12).zip(normals.chunks_exact(12)) {
                     let position = vector(pos)?;
-                    let (bone_idx, position) = match rig {
-                        Some(r) => r.part(joint as usize, material, position, forearm)?,
-                        None => (joint, position),
+                    let (bone_idx, position) = match binding {
+                        Binding::Adapted(r) => r.part(joint as usize, material, position, forearm)?,
+                        Binding::Ranger if matches!(joint, 11 | 13) && material == "fatigues" => {
+                            compact_shin(joint - 1, joint, position)
+                        }
+                        _ => (joint, position),
                     };
                     mesh.vertices.push(W3DVertex {
                         position,
@@ -223,10 +250,10 @@ impl Library {
             return load(data, source, team);
         }
         if key == "AIRNGR_SKN.AIRNGR-SKN" {
-            return load(RANGER, source, team);
+            return decode(RANGER, source, team, Binding::Ranger);
         }
         let rig = Rig::fit(source, tree?)?;
-        decode(RANGER, source, team, Some(&rig))
+        decode(RANGER, source, team, Binding::Adapted(&rig))
     }
 }
 
@@ -251,6 +278,15 @@ fn ranger_requires_compatible_palette_and_complete_binary() {
     assert!(library.resolve(&source, [1.; 4], None).is_none());
     source.name = "AIRNGR-SKN".into();
     source.container_name = "AIRNGR_SKN".into();
+    let (bound, _) = library.resolve(&source, [1.; 4], None).unwrap();
+    let weights = bound.vertex_influences.as_ref().unwrap();
+    for thigh in [10, 12] {
+        let spans_ankle = bound.indices.chunks_exact(3).any(|tri| {
+            let touches = |joint| tri.iter().any(|&i| weights[i as usize].bone_idx == joint);
+            touches(thigh) && touches(thigh + 1)
+        });
+        assert!(spans_ankle, "missing knee-to-ankle triangles");
+    }
     let (_, blue) = library.resolve(&source, [0., 0., 1., 1.], None).unwrap();
     assert_eq!(
         colors

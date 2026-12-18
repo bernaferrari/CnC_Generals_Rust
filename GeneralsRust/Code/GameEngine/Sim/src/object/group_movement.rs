@@ -227,6 +227,36 @@ pub fn compute_individual_destination(
     Vec3::new(group_dest.x + dx, group_dest.y, group_dest.z + dz)
 }
 
+/// Translate an intact nearby group across open ground. For a fixed centroid
+/// displacement, equal offsets minimize both maximum and squared travel.
+/// Decline scattered selections and long marches that need a shared spine.
+pub fn translated_group_goals(
+    members: &[GroupMovementFacts],
+    destination: Vec3,
+    mut clear: impl FnMut(ObjectId, Vec3, Vec3) -> bool,
+) -> Option<Vec<(ObjectId, Vec3)>> {
+    if members.len() < 2 || !destination.is_finite() || members.iter().any(|m| {
+        !m.receives_move() || !m.can_move || m.aircraft || m.mob_nexus
+            || !m.doing_ground_movement || !m.position.is_finite()
+    }) {
+        return None;
+    }
+    let group = evaluate_group_bounds_center(members)?;
+    let delta = (destination - group.center).with_y(0.);
+    let pitch = members.iter().map(|m| 2. * m.bounding_radius)
+        .fold(PATHFIND_CELL_SIZE_F, f32::max);
+    let extent = (group.max - group.min).max_element();
+    if extent > 3. * pitch * (members.len() as f32).sqrt()
+        || delta.length() > extent.max(12. * PATHFIND_CELL_SIZE_F) * 1.5
+    {
+        return None;
+    }
+    members.iter().map(|m| {
+        let goal = (m.position + delta).with_y(destination.y);
+        clear(m.id, m.position, goal).then_some((m.id, goal))
+    }).collect()
+}
+
 /// Free-move ordering and relative-position preservation from the
 /// `groupMoveToPosition` loop (AIGroup.cpp:1637-1694). The nearest member is
 /// the center and receives the exact click.
@@ -1122,6 +1152,21 @@ mod tests {
 
     fn lane_of(goal: Vec3, destination: Vec3) -> i32 {
         -((goal.x - destination.x) / 22.0).round() as i32
+    }
+
+    #[test]
+    fn nearby_ranks_translate_without_crossings_or_retreat() {
+        let troops: Vec<_> = (0..64).map(|i| {
+            member(i + 1, (i % 4) as f32 * 15., (i / 4) as f32 * 14.)
+        }).collect();
+        let click = Vec3::new(-100., 7., 140.);
+        let goals = translated_group_goals(&troops, click, |_, _, _| true).unwrap();
+        for (m, (id, goal)) in troops.iter().zip(goals) {
+            assert_eq!(id, m.id);
+            assert_eq!(goal - m.position, Vec3::new(-122.5, 7., 35.));
+        }
+        assert!(translated_group_goals(&troops, click, |id, _, _| id.0 != 17).is_none());
+        assert!(translated_group_goals(&troops, click * 10., |_, _, _| true).is_none());
     }
 
     #[test]

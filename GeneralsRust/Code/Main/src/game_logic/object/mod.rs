@@ -260,7 +260,10 @@ pub(crate) struct PendingWeaponFireCommit {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct GaitSample {
+    enhanced: bool,
+    facing: f32,
     feet: glam::Vec2,
+    previous_feet: glam::Vec2,
     stationary: u8,
     speed: f32,
     walking: bool,

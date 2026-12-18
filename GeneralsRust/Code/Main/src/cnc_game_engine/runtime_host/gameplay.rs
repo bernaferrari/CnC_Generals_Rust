@@ -1174,10 +1174,27 @@ impl CnCGameEngine {
             } else {
                 // Wave 221: push presentation-first selection into host before move.
                 let ids = self.ui_selected_ids(self.current_player_id);
-                if !ids.is_empty() {
+                let destination = glam::Vec3::new(x, y, z);
+                if self.modern_camera_enabled() && ids.len() > 1 {
+                    // Exercise the same formation allocation and attack cancellation
+                    // as a player click. Direct moves target one cell for every actor.
+                    self.host_set_selection(self.current_player_id, ids.clone());
+                    self.host_admit_user_command(crate::command_system::GameCommand {
+                        command_type: crate::command_system::CommandType::MoveTo {
+                            destination,
+                            waypoints: Vec::new(),
+                        },
+                        player_id: self.current_player_id,
+                        command_id: 0,
+                        timestamp: crate::platform::wall_time_now(),
+                        selected_units: ids,
+                        modifier_keys: Default::default(),
+                    });
+                } else {
                     self.host_set_selection(self.current_player_id, ids);
+                    self.host_command_move(self.current_player_id, destination);
+                    self.mark_move_destination(destination);
                 }
-                self.host_command_move(self.current_player_id, glam::Vec3::new(x, y, z));
                 self.runtime_host_last_gameplay_cmd =
                     format!("move_ok:n={selected}:x={x:.1}:y={y:.1}:z={z:.1}");
             }

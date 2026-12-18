@@ -1278,7 +1278,7 @@ impl ParticleRenderer {
         let frost_pipeline = alpha("Frost", "vs_soft", "fs_frost");
         let oil_pipeline = alpha("Oil", "vs_soft", "fs_oil");
         let fragment_pipeline = alpha("Fragment", "vs_soft", "fs_fragment");
-        let point_pipeline = additive("Point", "vs_field", "fs_point");
+        let point_pipeline = additive("Point", "vs_point", "fs_point");
         let beacon_pipeline = additive("Beacon", "vs_field", "fs_beacon");
         let puff_pipeline = alpha("Puff", "vs_soft", "fs_puff");
         let trail_additive_pipeline = additive("Emissive trail", "vs_hot_trail", "fs_trail");

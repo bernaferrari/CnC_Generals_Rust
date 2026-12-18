@@ -33,12 +33,13 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
     if obj.back_crushed {
         bits |= 1u128 << MC_BIT_BACKCRUSHED;
     }
-    if obj.visually_moving() {
+    let braced = obj.holds_weapon_pose(frame);
+    if obj.visually_moving() && !braced {
         bits |= 1u128 << MC_BIT_MOVING;
     } else {
         bits &= !(1u128 << MC_BIT_MOVING);
     }
-    if obj.status.attacking {
+    if obj.status.attacking || braced {
         bits |= 1u128 << MC_BIT_ATTACKING;
     } else {
         bits &= !(1u128 << MC_BIT_ATTACKING);
@@ -58,6 +59,9 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
     // Object.cpp:4702-4740. A committed shot overrides even an immediate
     // reload. The AI firing flag can span multiple frames, so it cannot
     // identify that single animation frame. Zero is the unfired sentinel.
+    if destroyed && obj.is_kind_of(KindOf::Infantry) {
+        return super::draw_conditions::infantry_death_pose(bits);
+    }
     if !destroyed
         && let Some(slot) = obj.weapon_slot(obj.active_weapon_slot)
     {
@@ -92,9 +96,9 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
         if frame != 0 && slot.last_fire_frame == frame {
             bits &= !((1u128 << pre) | (1u128 << between) | (1u128 << reload));
             bits |= 1u128 << fire;
-        } else if obj.status.attacking
+        } else if (obj.status.attacking || braced)
             && obj.weapon_fire_status == WeaponFireStatus::ReadyToFire
-            && (obj.status.is_aiming_weapon || obj.status.is_firing_weapon)
+            && (braced || obj.status.is_aiming_weapon || obj.status.is_firing_weapon)
         {
             // Hold the between-shots pose through a ready tick during a burst.
             bits |= 1u128 << between;
@@ -191,6 +195,7 @@ pub(super) fn object_condition_facts(
     } else {
         obj.body_damage_state
     } as u8;
+    let braced = obj.holds_weapon_pose(frame);
     let construction_percent = obj.construction_percent;
     let under_construction = obj.status.under_construction;
     super::draw_conditions::DrawConditionFacts {
@@ -206,7 +211,7 @@ pub(super) fn object_condition_facts(
         armed: obj.armed_riders_upgrade_weapon_set
             || (!obj.occupants.is_empty() && obj.passengers_allowed_to_fire),
         armor_crate_upgrade: obj.armor_crate_upgrade,
-        attacking: obj.status.attacking,
+        attacking: obj.status.attacking || braced,
         back_crushed: obj.back_crushed,
         body_damage_state: body_damage_state,
         captured: obj.has_captured_model_condition() || obj.is_private_captured(),
@@ -223,7 +228,7 @@ pub(super) fn object_condition_facts(
         front_crushed: obj.front_crushed,
         is_deployed: obj.status.deployed,
         is_firing_weapon: obj.status.is_firing_weapon,
-        is_aiming_weapon: obj.status.is_aiming_weapon,
+        is_aiming_weapon: obj.status.is_aiming_weapon || braced,
         is_panicking: obj.is_panicking,
         is_structure: obj.is_kind_of(KindOf::Structure),
         is_surrendered: obj.is_surrendered,
@@ -234,7 +239,7 @@ pub(super) fn object_condition_facts(
         jet_slow_death_active: obj.jet_slow_death.is_some(),
         logic_frame: frame,
         model_condition_bits: base_condition_bits_from_object(obj, frame),
-        moving: obj.visually_moving(),
+        moving: obj.visually_moving() && !braced,
         moving_backwards: obj.moving_backwards,
         object_type: PresentationObjectType::from_host(obj.object_type),
         object_weather: obj.object_weather,

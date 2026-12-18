@@ -16,11 +16,34 @@ fn vertex_main(
     @location(2) color: vec3<f32>,
     @location(3) dashed: f32,
 ) -> RibbonOutput {
-    return RibbonOutput(view_proj * vec4<f32>(point, 1.0), uv, color, dashed);
+    var clip = view_proj * vec4f(point, 1.0);
+    if dashed < 0.0 {
+        // Keep the target tied to the ground but legible at every zoom.
+        let rows = transpose(view_proj);
+        let inv_aspect = length(rows[0].xyz) / max(length(rows[1].xyz), 0.00001);
+        clip += vec4f(uv * vec2f(inv_aspect, 1.0) * (clip.w * 0.064), 0., 0.);
+    }
+    return RibbonOutput(clip, uv, color, dashed);
 }
 
 @fragment
 fn fragment_main(input: RibbonOutput) -> @location(0) vec4<f32> {
+    if input.dashed < 0.0 {
+        let t = -input.dashed - 1.0;
+        let travel = 1.0 - smoothstep(0.0, 0.82, t);
+        let fade = 1.0 - smoothstep(0.56, 1.0, t);
+        let q = abs(input.uv);
+        let along = q.x + q.y - (0.18 + travel * 0.88);
+        let across = abs(q.x - q.y);
+        let edge = max(across - along * 0.78, along + across * 0.28 - 0.46);
+        let aa = max(fwidth(edge) * 0.55, 0.008);
+        let arrow = 1.0 - smoothstep(-aa, aa, edge);
+        let halo = 1.0 - smoothstep(0.0, 0.12, edge);
+        let pin = 1.0 - smoothstep(0.025, 0.085, length(q));
+        let glint = vec3f(0.64, 0.47, 0.25) * (1.0 - smoothstep(0.0, 0.36, along));
+        let light = (input.color + glint) * arrow + input.color * (0.15 * halo + pin);
+        return vec4f(light * fade, fade * arrow);
+    }
     if input.dashed > 0.5 {
         // Rounded ends, one 6-unit stroke per 10 world units.
         let along = abs(fract(input.uv.y / 10.0 + 0.5) - 0.5) * 10.0;
@@ -28,7 +51,10 @@ fn fragment_main(input: RibbonOutput) -> @location(0) vec4<f32> {
         let d = length(vec2f(max(along - 2.5, 0.), across));
         let aa = clamp(fwidth(d) * 0.5, 0.05, 0.55);
         let alpha = 1.0 - smoothstep(0.55 - aa, 0.55 + aa, d);
-        return vec4f(input.color * alpha, alpha);
+        // The pale end of each stroke faces the destination.
+        let phase = fract(input.uv.y / 10.0 + 0.5);
+        let tip = 1.0 - smoothstep(0.30, 0.43, phase);
+        return vec4f((input.color + vec3f(0.38, 0.22, 0.10) * tip) * alpha, alpha);
     }
     let source = textureSample(ribbon_texture, ribbon_sampler, input.uv);
     return vec4<f32>(input.color * source.rgb, source.a);

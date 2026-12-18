@@ -121,6 +121,7 @@ impl RenderPipeline {
                 };
                 for module_index in modules {
                     shadows.push(ProjectedUnitShadow {
+                        opacity: unit.drawable_opacity(frame.frame.0),
                         contact_only: !unit.shadows_enabled,
                         object_id: unit.id.0,
                         module_index: Some(module_index),
@@ -156,6 +157,7 @@ impl RenderPipeline {
                     continue;
                 };
                 shadows.push(ProjectedUnitShadow {
+                    opacity: unit.drawable_opacity(frame.frame.0),
                     contact_only: !unit.shadows_enabled,
                     object_id: unit.id.0,
                     module_index: None,

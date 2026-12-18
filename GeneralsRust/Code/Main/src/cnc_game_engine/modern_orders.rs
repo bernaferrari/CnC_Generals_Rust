@@ -11,6 +11,7 @@ use winit::keyboard::{Key, NamedKey};
 #[derive(Default)]
 pub(super) struct PlannedOrders {
     entries: Vec<PlannedOrder>,
+    move_feedback: Option<(Vec3, crate::platform::MonotonicInstant)>,
     pub(super) editing: bool,
 }
 
@@ -412,6 +413,7 @@ impl CnCGameEngine {
         let timestamp = crate::platform::wall_time_now();
         // The recorder resolves the selected group at command execution.
         // Keep each move replayable without changing the visible selection.
+        let center = slots.iter().map(|(_, p)| *p).sum::<Vec3>() / slots.len() as f32;
         for (index, (id, destination)) in slots.into_iter().enumerate() {
             self.host_admit_selection_command(player, vec![id], false);
             let command = GameCommand {
@@ -430,6 +432,7 @@ impl CnCGameEngine {
             }
         }
         self.host_admit_selection_command(player, selected, false);
+        self.mark_move_destination(center);
         true
     }
 
@@ -443,9 +446,27 @@ impl CnCGameEngine {
             )
     }
 
+    pub(super) fn mark_move_destination(&mut self, mut point: Vec3) {
+        if self.modern_camera_enabled() && point.is_finite() {
+            point.y = point.y.max(self.game_logic.raw_terrain_ground_height_at(point));
+            self.planned_orders.move_feedback = Some((point, crate::platform::MonotonicInstant::now()));
+        }
+    }
+
     pub(super) fn plan_user_order(&mut self, command: GameCommand, append: bool) -> Option<GameCommand> {
         if !replaces_plan(&command.command_type) {
             return Some(command);
+        }
+        // Acknowledge the input once, including queued moves. Path updates and
+        // delayed execution of a Shift order must never restart the animation.
+        if command.player_id == self.local_player_id_for_ui()
+            && !command.selected_units.is_empty()
+            && let CommandType::MoveTo { destination, .. }
+                | CommandType::AttackMoveTo { destination, .. }
+                | CommandType::ForceMoveTo { destination }
+                | CommandType::AddWaypoint { destination } = command.command_type
+        {
+            self.mark_move_destination(destination);
         }
         if append
             && command.player_id == self.local_player_id_for_ui()
@@ -690,6 +711,11 @@ impl CnCGameEngine {
         let mut paths = self.planned_orders.paths(
             &self.game_logic, hovered, self.modern_route_cursor(hovered),
         );
+        if let Some((origin, start)) = self.planned_orders.move_feedback
+            && let Some(marker) = WaypointOverlayPath::move_marker(origin, start.elapsed())
+        {
+            paths.push(marker);
+        }
         if let Some(preview) = self.pending_structure_placement.as_ref()
             && let Some(exit) = self
                 .game_logic
@@ -721,6 +747,20 @@ impl CnCGameEngine {
 }
 
 #[cfg(feature = "game_client")]
+fn show_move_route(index: usize, count: usize) -> bool {
+    const LIMIT: usize = 11;
+    if count <= LIMIT {
+        return true;
+    }
+    // Pick one member per band, rotating the offset so regular formations
+    // don't always show the same column.
+    let band = index * LIMIT / count;
+    let start = (band * count).div_ceil(LIMIT);
+    let end = ((band + 1) * count).div_ceil(LIMIT);
+    index == start + band % (end - start)
+}
+
+#[cfg(feature = "game_client")]
 impl PlannedOrders {
     fn paths(
         &self,
@@ -738,7 +778,8 @@ impl PlannedOrders {
         // soldier would bury the terrain when ordering a large formation.
         let mut preview_sum = Vec3::ZERO;
         let mut preview_count = 0usize;
-        for &id in &world.selected_objects {
+        let group_size = world.selected_objects.len();
+        for (index, &id) in world.selected_objects.iter().enumerate() {
             let Some(actor) = world.host_object(id) else {
                 continue;
             };
@@ -756,9 +797,10 @@ impl PlannedOrders {
                 .to_vec();
             // Ordinary moves have no FollowPath list. Start at the live
             // optimized cursor so a turn never draws back to an old cell.
-            // Keep group selections readable by showing explicit plans only.
-            if goals.is_empty() && world.selected_objects.len() == 1
-                && matches!(actor.ai_state(), AIState::Moving)
+            // Sample a stable spread across large selections. Explicit orders
+            // stay visible and arriving units never reshuffle the other lines.
+            if goals.is_empty() && show_move_route(index, group_size)
+                && matches!(actor.ai_state(), AIState::Moving | AIState::AttackMoving)
                 && actor.movement.target_position.is_some()
                 && !actor.waiting_for_path
             {
@@ -795,7 +837,11 @@ impl PlannedOrders {
                 paths.push(WaypointOverlayPath {
                     origin: actor.get_position(),
                     goals,
-                    style: WaypointPathStyle::ModernRoute,
+                    style: if group_size > 1 {
+                        WaypointPathStyle::GroupRoute
+                    } else {
+                        WaypointPathStyle::ModernRoute
+                    },
                 });
             }
         }
@@ -978,7 +1024,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "game_client")]
-    fn modern_route_only_shows_remaining_bends_of_one_selected_mover() {
+    fn modern_routes_keep_remaining_bends_when_selection_expands() {
         let mut world = fixture();
         let id = ObjectId(7);
         let unit = world.host_object_mut(id).unwrap();
@@ -1007,7 +1053,25 @@ mod tests {
         unit.movement.path_cursor.advance(&unit.movement.path);
         assert_eq!(plan.paths(&world, None, None)[0].goals, [end]);
         world.selected_objects.push(ObjectId(8));
-        assert!(plan.paths(&world, None, None).is_empty());
+        assert_eq!(plan.paths(&world, None, None)[0].goals, [end]);
+        let other = world.host_object_mut(ObjectId(8)).unwrap();
+        other.set_ai_state(
+            AIState::AttackMoving,
+            1,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        let flank = end + Vec3::X * 8.;
+        other.movement.path.push(Vec3::ZERO);
+        other.movement.path.push(flank);
+        other.movement.path_cursor = other.movement.path.cursor_at_ordinal(1);
+        other.movement.target_position = Some(flank);
+        let routes = plan.paths(&world, None, None);
+        assert_eq!(routes.len(), 2);
+        assert_eq!(routes[0].goals, [end]);
+        assert_eq!(routes[1].goals, [flank]);
+        for n in [1, 8, 11, 12, 31, 44, 64, 256] {
+            assert_eq!((0..n).filter(|&i| show_move_route(i, n)).count(), n.min(11));
+        }
     }
 
     #[test]

@@ -397,3 +397,31 @@ fn active_slot_shot_pose_overrides_reload_then_holds_through_ready_tick() {
         );
     }
 }
+
+#[test]
+fn dying_infantry_cannot_reenter_a_weapon_clip_during_reload_coast() {
+    use crate::game_logic::host_enum_table_residual::*;
+    let mut template = ThingTemplate::new("InfantryPose");
+    template.set_health(100.);
+    template.add_kind_of(KindOf::Infantry);
+    let mut soldier = Object::new(template, ObjectId(42), Team::USA);
+    soldier.object_type = crate::game_logic::ObjectType::Infantry;
+    soldier.health.current = 0.;
+    soldier.status.attacking = true;
+    soldier.status.moving = true;
+    soldier.status.is_aiming_weapon = true;
+    soldier.weapon_fire_status = WeaponFireStatus::ReloadingClip;
+    soldier.continuous_fire_coast_until_frame = 100;
+    let stale = [MC_BIT_MOVING, MC_BIT_ATTACKING, MC_BIT_FIRING_A, MC_BIT_PREATTACK_B,
+        MC_BIT_BETWEEN_FIRING_SHOTS_C, MC_BIT_RELOADING_A, using_weapon_a_model_bit(),
+        using_weapon_b_model_bit(), using_weapon_c_model_bit()]
+        .into_iter().fold(0u128, |bits, bit| bits | (1u128 << bit));
+    soldier.model_condition_bits = stale | (1u128 << MC_BIT_SPLATTED);
+    let facts = super::live_draw_source::object_condition_facts(&soldier, 1, (false, false), false, 0);
+    for bits in [facts.model_condition_bits, facts.bits()] {
+        assert_eq!(bits & stale, 0);
+        assert_ne!(bits & (1u128 << MC_BIT_DYING), 0);
+        assert_ne!(bits & (1u128 << MC_BIT_SPLATTED), 0);
+    }
+    assert_eq!(soldier.model_condition_bits & stale, stale);
+}
