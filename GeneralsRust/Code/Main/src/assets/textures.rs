@@ -19,7 +19,7 @@ use ww3d_assets::image::tga::load_tga_from_memory;
 use ww3d_renderer_3d::rendering::texture_system::image_upload_format::image_format_to_wgpu;
 
 /// Texture formats supported by C&C Generals
-#[derive(Debug, Clone, Copy)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
 pub enum TextureFormat {
     TGA,
     DDS,
@@ -48,11 +48,12 @@ impl TextureFormat {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct RawTexture {
     pub name: String,
     pub width: u32,
     pub height: u32,
+    #[serde(with = "serde_bytes")]
     pub data: Vec<u8>,
     pub format: TextureFormat,
     pub has_alpha: bool,
@@ -167,6 +168,7 @@ pub struct GPUTexture {
 
 /// Texture manager for loading and caching textures
 pub struct TextureManager {
+    packages: super::models::packages::Packages,
     /// Cache of loaded raw textures
     raw_cache: HashMap<String, Arc<RawTexture>>,
     /// Host-shared archive textures; None when no host channel is installed.
@@ -263,6 +265,10 @@ impl Default for TextureManager {
 }
 
 impl TextureManager {
+    pub(crate) fn for_game() -> Self {
+        Self { packages: super::models::packages::Packages::discover(), ..Self::new() }
+    }
+
     fn normalize_texture_lookup_key(texture_name: &str) -> String {
         texture_name.trim().to_ascii_lowercase()
     }
@@ -274,6 +280,7 @@ impl TextureManager {
     /// Create new texture manager
     pub fn new() -> Self {
         Self {
+            packages: Default::default(),
             raw_cache: HashMap::new(),
             shared: crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application(),
             shared_keys: HashMap::new(),
@@ -460,7 +467,36 @@ impl TextureManager {
 
         debug!("Loading raw texture from archive: {}", requested_name);
         let mut last_error = None;
-        for candidate in Self::build_texture_candidates(requested_name) {
+        let candidates = Self::build_texture_candidates(requested_name);
+        let package = self.packages.entry("texture", &texture_key, || {
+            super::models::packages::origin(archive_system, &candidates)
+        });
+        if let Some(raw) = package.as_ref().and_then(|entry| entry.read::<RawTexture>()) {
+            self.raw_cache.insert(texture_key.clone(), Arc::new(raw));
+            return Ok(texture_key);
+        }
+        if self.packages.offline {
+            // Bulk conversion stores physical filenames. An effect can ask
+            // for a TGA when the shipped file is a DDS (and vice versa).
+            let mut tried = HashSet::from([texture_key.clone()]);
+            for path in &candidates {
+                let key = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+                if !tried.insert(key.clone()) {
+                    continue;
+                }
+                if let Some(mut raw) = self.packages.entry("texture", &key, || None)
+                    .and_then(|entry| entry.read::<RawTexture>())
+                {
+                    raw.name = requested_name.to_owned();
+                    self.raw_cache.insert(texture_key.clone(), Arc::new(raw));
+                    return Ok(texture_key);
+                }
+            }
+            debug!("GLB texture missing: {requested_name}");
+            self.cache_missing_fallback(&texture_key, requested_name);
+            return Ok(texture_key);
+        }
+        for candidate in candidates {
             let shared_key = self.shared.as_ref().and_then(|_| {
                 archive_system
                     .get_archive_filename_for_file(&candidate)
@@ -503,6 +539,9 @@ impl TextureManager {
 
             match parse_result {
                 Ok(raw_texture) => {
+                    if let Some(entry) = package.as_ref() {
+                        entry.store(&raw_texture);
+                    }
                     let mut raw_texture = Arc::new(raw_texture);
                     if let (Some(shared), Some(key)) = (self.shared.as_ref(), shared_key) {
                         raw_texture = shared.publish_retail_texture_raw(&key, raw_texture);
@@ -1279,6 +1318,28 @@ mod tests {
         assert_eq!(rgba_at(&decoded, 4, 0, 0), [255, 255, 255, 0]);
         assert_eq!(rgba_at(&decoded, 4, 1, 0), [255, 255, 255, 255]);
         assert_eq!(rgba_at(&decoded, 4, 2, 0), [255, 255, 255, 136]);
+    }
+
+    #[test]
+    fn geometry_glb_resolves_physical_texture_without_source_archive() {
+        use crate::assets::models::packages::Packages;
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("laser.dds");
+        std::fs::write(&source, b"source").unwrap();
+        let pixels = RawTexture::solid_color("laser.dds".into(), 2, 2, [1, 2, 3, 4]);
+        Packages::fixture(dir.path(), false)
+            .entry("texture", "laser.dds", || Some(source.clone()))
+            .unwrap()
+            .store(&pixels);
+        std::fs::remove_file(source).unwrap();
+        let mut manager = TextureManager::new();
+        manager.packages = Packages::fixture(dir.path(), true);
+        let mut archive = ArchiveFileSystem::new();
+        manager.prime_raw_texture_sync(&mut archive, "Laser.tga").unwrap();
+        let raw = manager.get_raw_texture("laser.tga").unwrap();
+        assert_eq!(raw.data, pixels.data);
+        assert_eq!(raw.name, "Laser.tga");
+        assert!(!manager.is_known_missing_texture("Laser.tga"));
     }
 
     #[test]

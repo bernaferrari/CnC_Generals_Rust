@@ -18,7 +18,7 @@ pub const ANIM_FLAVOR_ADAPTIVE_DELTA: u32 = 1;
 
 /// Node motion data structure for compressed animations
 /// Reference: hcanim.cpp:63-98
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 enum NodeCompressedMotion {
     /// Time-coded motion channels
     TimeCoded {
@@ -75,7 +75,7 @@ impl NodeCompressedMotion {
 
 /// Compressed Hierarchical Animation
 /// Reference: hcanim.h:73-135
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct HCompressedAnimClass {
     name: String,
     hierarchy_name: String,

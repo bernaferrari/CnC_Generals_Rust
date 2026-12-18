@@ -1,4 +1,4 @@
-# Infantry skins
+# Portable actor library and replacement skins
 
 Enhanced mode uses a single replacement for each matching W3D container and mesh. The actor still supplies the animation, attachment points, combat state and collision shape. Classic keeps the source model.
 
@@ -18,17 +18,32 @@ The default is Enhanced. Set these environment variables before launch. Restart 
 | --- | --- | --- |
 | unset or `enhanced` | GLB cache, populated on first use | Matching fork skins, bundled skins, procedural wheels and missiles |
 | `original` | Same GLB cache | Disabled |
+| `glb` | Read-only GLB library, no W3D or source texture fallback in the model loader | Enhanced replacements |
 | `w3d` | Decode directly from Westwood data, bypass GLB reads and writes | Disabled |
 
-Classic keeps original models. Independently set `GENERALS_SPRITE_STACK=1` for pixel stacks or leave it unset for mesh rendering. Both use the actor's bone transforms. The sprite cache stores rigid strips on disk and keeps joint strips in memory.
+Classic keeps original models. Independently set `GENERALS_SPRITE_STACK=1` for pixel stacks or leave it unset for mesh rendering. Both use the actor's bone transforms. The sprite cache stores rigid strips on disk and keeps joint strips in memory. A strip spanning two bones follows both attachment points, so bending a knee moves the same pixels used for picking.
 
-## Geometry cache
+## Conversion and playback
 
-`GENERALS_MODEL_LIBRARY` defaults to `UserData/Models` relative to the working directory. The game reads authored skins from `fork/` and only writes generated geometry under `original/v1/`. It converts each encountered mesh once, without a startup scan. The filename is the SHA-256 of the source mesh chunk. Changed content gets a new entry. Deleting the generated directory while the game is closed is safe. Old versions are not automatically pruned.
+Ordinary play populates the library on demand. To convert the mounted game before playing, run the following from GeneralsRust. Use a separate library for each mod or source installation.
 
-Each GLB contains indexed positions, normals, primary UVs and vertex colors. A trailing checksum chunk detects damaged cache files. Missing or rejected entries are rebuilt from the original data. An unwritable cache leaves the decoded geometry usable. Set `RUST_LOG=generals_main::assets::models::geometry_glb=debug` to see builds and hits.
+```sh
+export GENERALS_MODEL_LIBRARY="$HOME/GeneralsModels"
+cargo run --locked -p generals_main --bin model_library
+GENERALS_MODEL_SOURCE=glb cargo run --locked -p generals_main --features gpui-menu --bin generals -- --ui gpui
+```
 
-The cache represents local geometry. Skinned vertices are joint-local and need the actor's bone palette for assembly. Materials, additional UV layers, animation, effects and attachments still come from the original files. Keep the game archives installed. To author a replacement, use the profile below. Editing generated files will invalidate their checksum.
+The converter accepts explicit BIG files or directories containing BIG files after `--`. With no arguments it uses the default archive search. Check the conversion summary for unresolved assets. A library populated by ordinary play covers only the assets already requested. Run conversion again for changed content before using read-only mode.
+
+The root defaults to `UserData/Models` relative to the working directory. Move the complete `original/v2/` tree and any authored `fork/` files together. The old per-mesh v1 cache is no longer used. Keep the source installation until conversion has been verified. This covers model presentation. Maps, terrain data, game definitions, UI, audio and movies retain their existing loaders.
+
+## GLB format
+
+Actor GLBs have indexed mesh primitives with standard positions, normals, UVs and colors. The optional `GENERALS_actor` extension points to a Zstandard-compressed MessagePack buffer view. It carries the source-specific material passes, HTree pivots, skin links, level-of-detail and attachment records, effects and embedded clips. Joint-local vertices require the game's pose evaluation. Generic glTF viewers can inspect the meshes but cannot play these animations or reconstruct Westwood material passes.
+
+Shared textures and external clips are separate GLBs with that extension. Their keys are the normalized texture request and the exact hierarchy/animation pair. Keeping them separate avoids duplicating texture pixels and motion channels across actors. The converter stores physical texture names once. A request for a missing TGA can resolve to the matching DDS and vice versa. Compressed DDS blocks and authored mip ranges survive conversion. TGA sources become lossless RGBA pixels compressed with Zstandard on disk. Playback never needs the TGA decoder for these records. No GPU resources or W3D file payloads are serialized.
+
+Generated files are written atomically. Checksums catch corruption. Ordinary play checks the source file or archive location, size and modification time and can regenerate damaged packages. The `glb` mode never repairs or replaces files. Use `RUST_LOG=generals_main::assets::models::packages=debug` to inspect hits and writes. Use only trusted libraries. To author a skin, use the profile below.
 
 ## Authoring contract
 

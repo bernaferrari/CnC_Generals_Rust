@@ -8,7 +8,7 @@ use super::w3d_format::{
     W3D_CHUNK_EMITTER_HEADER, W3D_CHUNK_EMITTER_INFO, W3D_CHUNK_EMITTER_INFOV2,
 };
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct W3dEmitterProto {
     pub name: String,
     pub version: u32,

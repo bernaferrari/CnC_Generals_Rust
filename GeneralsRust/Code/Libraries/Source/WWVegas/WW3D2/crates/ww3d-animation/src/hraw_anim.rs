@@ -30,7 +30,7 @@ const W3D_HTREE_ROOT_VERSION: u32 = 3 << 16;
 /// XR/YR/ZR pointers, but no Generals sampling path reads them (orientation
 /// comes only from `Q` under `SPECIAL_GETVEC_AS_QUAT`), so they are dropped
 /// after their payload is validated.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq)]
 struct NodeMotion {
     translation: [Option<MotionChannelClass>; 3],
     rotation: Option<MotionChannelClass>,
@@ -50,7 +50,7 @@ pub struct RawPivotPose {
 }
 
 /// Classic hierarchical animation.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct HRawAnimClass {
     name: String,
     hierarchy_name: String,

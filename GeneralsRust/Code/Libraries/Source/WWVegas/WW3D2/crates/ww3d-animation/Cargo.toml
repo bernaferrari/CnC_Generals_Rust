@@ -8,6 +8,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+serde = { workspace = true, features = ["derive"] }
 ww3d-core = { path = "../ww3d-core" }
 glam = {workspace = true, features = ["bytemuck"]}
 configparser = {workspace = true}

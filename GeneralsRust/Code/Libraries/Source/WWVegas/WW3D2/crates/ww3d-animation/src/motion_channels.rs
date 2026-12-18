@@ -19,7 +19,7 @@ const PACKET_SIZE: usize = 9;
 /// compressed channels store them in the channel `Flags` byte. Values 7..=15
 /// (timecoded/adaptive aliases and visibility) are never installed by the
 /// source animation classes, so they have no variant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AnimChannelKind {
     X,
     Y,
@@ -68,7 +68,7 @@ impl AnimChannelKind {
 
 /// Bit channel kinds (`BIT_CHANNEL_*`, `w3d_file.h:1418-1422`). Only
 /// visibility is installed by `HRawAnimClass` and `HCompressedAnimClass`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BitChannelKind {
     Visibility,
 }
@@ -138,7 +138,7 @@ static FILTER_TABLE: LazyLock<[f32; 256]> = LazyLock::new(generate_filter_table)
 /// Frames outside `[FirstFrame, LastFrame]` produce the channel identity:
 /// zero for scalar kinds, `(0, 0, 0, 1)` for quaternions. Authored
 /// quaternions are returned exactly, never normalized.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct MotionChannelClass {
     pivot_idx: u32,
     kind: AnimChannelKind,
@@ -205,7 +205,7 @@ impl MotionChannelClass {
 }
 
 /// Classic per-frame bits (`BitChannelClass`, `motchan.h:116-167`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct BitChannelClass {
     pivot_idx: u32,
     default_val: u8,
@@ -249,7 +249,7 @@ impl BitChannelClass {
 }
 
 /// Sparse timecoded motion. Movement flags belong to the destination key.
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct TimeCodedMotionChannelClass {
     pivot_idx: u32,
     kind: AnimChannelKind,
@@ -333,7 +333,7 @@ impl TimeCodedMotionChannelClass {
 /// Nine-byte component packets, with an immutable base per 16-delta block.
 /// Checkpoints cost 4 * VectorLen * ceil(NumFrames / 16) bytes, not a dense
 /// frame expansion. Construction is linear and adds deltas in source order.
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct AdaptiveDeltaMotionChannelClass {
     pivot_idx: u32,
     kind: AnimChannelKind,
@@ -441,7 +441,7 @@ impl AdaptiveDeltaMotionChannelClass {
 /// before its time and the final key afterward. Unlike raw bits, its header
 /// default is not sampled. Only `BIT_CHANNEL_VIS` channels are constructed;
 /// loaders skip other kinds exactly as `add_bit_channel` ignores them.
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct TimeCodedBitChannelClass {
     pivot_idx: u32,
     bits: Vec<u32>,

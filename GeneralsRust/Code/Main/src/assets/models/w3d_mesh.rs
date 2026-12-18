@@ -113,7 +113,7 @@ pub(super) fn push_world_space_triangle(indices: &mut Vec<u32>, a: u32, b: u32, 
 }
 
 /// W3D material information - matches C++ VertexMaterialClass exactly
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct W3DMaterial {
     pub name: String,
     pub diffuse_color: Vec3,  // Color reflected when illuminated by lighting
@@ -144,7 +144,7 @@ pub struct W3DMaterial {
 }
 
 /// Texture stage mapping - matches C++ texture stage system
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct TextureStageMapping {
     pub texture_name: Option<String>,
     pub uv_source: UVSource, // Which UV set to use
@@ -157,7 +157,7 @@ pub struct TextureStageMapping {
 }
 
 /// UV coordinate source for multi-UV models
-#[derive(Debug, Clone, Copy)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
 pub enum UVSource {
     UV0, // Primary texture coordinates
     UV1, // Secondary texture coordinates
@@ -166,7 +166,7 @@ pub enum UVSource {
 }
 
 /// Texture blending modes - matches C++ shader blending
-#[derive(Debug, Clone, Copy)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
 pub enum TextureBlendMode {
     Replace,  // Replace previous stage
     Modulate, // Multiply with previous stage
@@ -176,7 +176,7 @@ pub enum TextureBlendMode {
 }
 
 /// Material blending modes for transparency
-#[derive(Debug, Clone, Copy)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
 pub enum BlendMode {
     Opaque,   // No blending (solid)
     Alpha,    // Standard alpha blending
@@ -185,7 +185,7 @@ pub enum BlendMode {
 }
 
 /// Texture addressing modes
-#[derive(Debug, Clone, Copy)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
 pub enum TextureAddressMode {
     Wrap,   // Repeat texture
     Clamp,  // Clamp to edge
@@ -193,7 +193,7 @@ pub enum TextureAddressMode {
 }
 
 /// Texture filtering modes
-#[derive(Debug, Clone, Copy)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
 pub enum TextureFilter {
     Point,       // Nearest neighbor
     Linear,      // Linear interpolation
@@ -249,20 +249,22 @@ impl Default for TextureStageMapping {
 }
 
 /// Exact object-space bounds authored in the full W3D mesh header.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SourceMeshBounds {
     pub(crate) min: Vec3,
     pub(crate) max: Vec3,
 }
 
 /// W3D mesh data
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct W3DMesh {
     pub name: String,
     /// Exact source `W3dMeshHeader3Struct::ContainerName`.  HLOD child binding
     /// requires this authored identity; `name` alone is not authority.
     pub container_name: String,
+    #[serde(skip)]
     pub vertices: Vec<W3DVertex>,
+    #[serde(skip)]
     pub indices: Vec<u32>,
     pub material: W3DMaterial,
     pub transform: Mat4,
@@ -382,12 +384,13 @@ impl W3DMesh {
 }
 
 /// Complete W3D model
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct W3DModel {
     pub name: String,
     pub meshes: Vec<W3DMesh>,
     pub materials: HashMap<String, W3DMaterial>,
     pub texture_names: Vec<String>,
+    #[serde(skip)]
     pub ww3d_mesh_models: HashMap<String, Arc<MeshModelClass>>,
     pub bounding_box_min: Vec3,
     pub bounding_box_max: Vec3,

@@ -10,7 +10,24 @@ use super::w3d_model::*;
 use super::*;
 
 pub struct W3DLoader {
-    pub(super) geometry: Option<super::geometry_glb::Cache>,
+    pub(crate) packages: super::packages::Packages,
+}
+
+impl W3DModel {
+    pub(super) fn has_prototypes(&self) -> bool {
+        !(self.meshes.is_empty()
+            && self.hlods.is_empty()
+            && self.hmodels.is_empty()
+            && self.emitters.is_empty()
+            && self.dazzles.is_empty()
+            && self.boxes.is_empty()
+            && self.rings.is_empty()
+            && self.spheres.is_empty()
+            && self.nulls.is_empty()
+            && self.collections.is_empty()
+            && self.aggregates.is_empty()
+            && self.dist_lods.is_empty())
+    }
 }
 
 impl Default for W3DLoader {
@@ -179,11 +196,36 @@ pub(super) fn w3d_companion_hierarchy_archive_path_variants(hierarchy_name: &str
 impl W3DLoader {
     /// Create new W3D loader
     pub fn new() -> Self {
-        Self { geometry: None }
+        Self { packages: Default::default() }
     }
 
     pub(crate) fn for_game() -> Self {
-        Self { geometry: super::geometry_glb::Cache::discover() }
+        Self { packages: super::packages::Packages::discover() }
+    }
+
+    fn portable_model(&self, name: &str) -> Result<W3DModel> {
+        // Full-library conversion stores exact prototypes once. Only whole-model
+        // requests may use the remap list. Exact prototype requests never do.
+        let lookup = |key: &str| {
+            ["model", "prototype"].into_iter().find_map(|kind| {
+                self.packages.entry(kind, key, || None)?.read()
+            })
+        };
+        if let Some(model) = lookup(name) {
+            return Ok(model);
+        }
+        // The archive probes multiple directories and spellings per alias.
+        // A portable key has no directories and is already case-insensitive.
+        let mut tried = std::collections::HashSet::from([name.to_ascii_lowercase()]);
+        for path in w3d_archive_path_variants(name) {
+            let key = w3d_model_basename(&path).to_ascii_lowercase();
+            if tried.insert(key.clone()) {
+                if let Some(model) = lookup(&key) {
+                    return Ok(model);
+                }
+            }
+        }
+        Err(anyhow!("Missing GLB model {name}"))
     }
 
     /// Async-compatible entry point for callers already in the load pipeline.
@@ -208,32 +250,40 @@ impl W3DLoader {
         // C++ parity: deterministic model lookup (requested file, remapped alias,
         // and retail Art/W3D mixed-case archive location).
         let base_name = w3d_model_basename(model_name);
+        if self.packages.offline {
+            return self.portable_model(base_name);
+        }
         let w3d_filename = format!("{base_name}.w3d");
         let path_variations = w3d_archive_path_variants(model_name);
 
-        let mut last_error = None;
-        for path_variant in path_variations {
-            debug!("Trying W3D path: {}", path_variant);
-            match archive_system.open_file_sync(&path_variant) {
-                Ok(model_data) => {
-                    debug!("Found W3D file at path: {}", path_variant);
-                    debug!("Loaded W3D file data: {} bytes", model_data.len());
-                    let mut model = self.parse_w3d_data(&model_data, base_name.to_string())?;
-                    self.attach_missing_named_hlod_hierarchies(archive_system, &mut model);
-                    return Ok(model);
-                }
-                Err(e) => {
-                    debug!("Failed to find W3D at {}: {}", path_variant, e);
-                    last_error = Some(e);
+        let entry = self.packages.entry("model", base_name, || {
+            super::packages::origin(archive_system, &path_variations)
+        });
+        self.packages.load(entry, || {
+            let mut last_error = None;
+            for path_variant in path_variations {
+                debug!("Trying W3D path: {}", path_variant);
+                match archive_system.open_file_sync(&path_variant) {
+                    Ok(model_data) => {
+                        debug!("Found W3D file at path: {}", path_variant);
+                        debug!("Loaded W3D file data: {} bytes", model_data.len());
+                        let mut model = self.parse_w3d_data(&model_data, base_name.to_string())?;
+                        self.attach_missing_named_hlod_hierarchies(archive_system, &mut model);
+                        return Ok(model);
+                    }
+                    Err(e) => {
+                        debug!("Failed to find W3D at {}: {}", path_variant, e);
+                        last_error = Some(e);
+                    }
                 }
             }
-        }
 
-        Err(anyhow!(
-            "Failed to load W3D file {}: {}",
-            w3d_filename,
-            last_error.unwrap_or_else(|| anyhow!("file not found"))
-        ))
+            Err(anyhow!(
+                "Failed to load W3D file {}: {}",
+                w3d_filename,
+                last_error.unwrap_or_else(|| anyhow!("file not found"))
+            ))
+        })
     }
 
     /// Load one exact raw-animation companion according to the C++ HAnim
@@ -257,32 +307,37 @@ impl W3DLoader {
             .ok_or_else(|| anyhow!("invalid W3D Draw animation identity '{identity}'"))?;
         let candidates = w3d_companion_animation_archive_path_variants(identity)
             .expect("validated companion identity must yield paths");
-        let mut last_error = None;
+        let entry = self.packages.entry("clip", identity, || {
+            super::packages::origin(archive_system, &candidates)
+        });
+        self.packages.load(entry, || {
+            let mut last_error = None;
 
-        for candidate in candidates {
-            match archive_system.open_file_sync(&candidate) {
-                Ok(data) => match self.load_companion_animation_from_bytes(&data, identity) {
-                    Ok(animation) => return Ok(animation),
-                    Err(error) => {
-                        last_error = Some(error);
-                        debug!(
-                            "W3D companion '{}' at '{}' did not contain its exact HAnim: {}",
-                            identity,
-                            candidate,
-                            last_error.as_ref().expect("just assigned error")
-                        );
-                    }
-                },
-                Err(error) => last_error = Some(error),
+            for candidate in candidates {
+                match archive_system.open_file_sync(&candidate) {
+                    Ok(data) => match self.load_companion_animation_from_bytes(&data, identity) {
+                        Ok(animation) => return Ok(animation),
+                        Err(error) => {
+                            last_error = Some(error);
+                            debug!(
+                                "W3D companion '{}' at '{}' did not contain its exact HAnim: {}",
+                                identity,
+                                candidate,
+                                last_error.as_ref().expect("just assigned error")
+                            );
+                        }
+                    },
+                    Err(error) => last_error = Some(error),
+                }
             }
-        }
 
-        Err(anyhow!(
-            "failed to load exact W3D companion '{}' for Draw animation '{}': {}",
-            filename,
-            identity,
-            last_error.unwrap_or_else(|| anyhow!("file not found"))
-        ))
+            Err(anyhow!(
+                "failed to load exact W3D companion '{}' for Draw animation '{}': {}",
+                filename,
+                identity,
+                last_error.unwrap_or_else(|| anyhow!("file not found"))
+            ))
+        })
     }
 
     /// Parse `{HierarchyName}.w3d` bytes and retain only that named HTree.
@@ -465,14 +520,20 @@ impl W3DLoader {
 
     /// Load a W3D model from a filesystem path when present (tests / residual resolve).
     pub fn load_model_from_path(&self, path: &std::path::Path) -> Result<W3DModel> {
-        let data = std::fs::read(path)
-            .map_err(|e| anyhow!("failed to read W3D '{}': {e}", path.display()))?;
         let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("model");
-        let mut model = self.load_model_from_bytes(&data, name)?;
-        if let Some(dir) = path.parent() {
-            self.attach_missing_named_hlod_hierarchies_from_dir(&mut model, dir);
+        if self.packages.offline {
+            return self.portable_model(name);
         }
-        Ok(model)
+        let entry = self.packages.entry("model", name, || Some(path.to_path_buf()));
+        self.packages.load(entry, || {
+            let data = std::fs::read(path)
+                .map_err(|e| anyhow!("failed to read W3D '{}': {e}", path.display()))?;
+            let mut model = self.load_model_from_bytes(&data, name)?;
+            if let Some(dir) = path.parent() {
+                self.attach_missing_named_hlod_hierarchies_from_dir(&mut model, dir);
+            }
+            Ok(model)
+        })
     }
 
     // Non-parity companion/heuristic model-family merge path removed.
@@ -819,19 +880,7 @@ impl W3DLoader {
             );
         }
 
-        if model.meshes.is_empty()
-            && model.hlods.is_empty()
-            && model.hmodels.is_empty()
-            && model.emitters.is_empty()
-            && model.dazzles.is_empty()
-            && model.boxes.is_empty()
-            && model.rings.is_empty()
-            && model.spheres.is_empty()
-            && model.nulls.is_empty()
-            && model.collections.is_empty()
-            && model.aggregates.is_empty()
-            && model.dist_lods.is_empty()
-            && !allow_animation_only
+        if !model.has_prototypes() && !allow_animation_only
         {
             return Err(anyhow!(
                 "legacy parser: no valid meshes found in '{}'",

@@ -6,7 +6,7 @@
 use super::prelude::*;
 use super::w3d_format::{W3D_CHUNK_DAZZLE_NAME, W3D_CHUNK_DAZZLE_TYPENAME};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct W3dDazzleProto {
     pub name: String,
     pub type_name: String,

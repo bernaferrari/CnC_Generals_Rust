@@ -9,7 +9,7 @@ use glam::{Mat4, Quat, Vec3};
 
 /// Animation playback modes matching C++ RenderObjClass::AnimMode
 /// Reference: rendobj.h:331-339
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AnimationMode {
     /// ANIM_MODE_MANUAL - Application controls frame manually
     Manual,
@@ -27,7 +27,7 @@ pub enum AnimationMode {
 }
 
 /// Animation event for triggering game logic at specific frames
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct AnimationEvent {
     pub frame: f32,
     pub event_type: String,

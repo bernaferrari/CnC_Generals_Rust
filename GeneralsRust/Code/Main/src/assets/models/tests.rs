@@ -48,7 +48,7 @@ fn vertex_influence_payload(records: &[(u16, [u8; 6])], trailing: &[u8]) -> Vec<
 /// Small source-shaped mesh container for the exact C++ skin-link loader.
 /// It deliberately has three vertices because the chunk reader must use
 /// `NumVertices`, not derive a record count from the payload length.
-pub(super) fn mesh_with_vertex_influence_chunks(version: u32, influence_chunks: &[Vec<u8>]) -> Vec<u8> {
+fn mesh_with_vertex_influence_chunks(version: u32, influence_chunks: &[Vec<u8>]) -> Vec<u8> {
     let mut mesh_header = vec![0; 116];
     mesh_header[0..4].copy_from_slice(&version.to_le_bytes());
     mesh_header[8..24].copy_from_slice(&fixed_name("SKIN", W3D_NAME_LEN));
@@ -3038,4 +3038,91 @@ fn constructor_projected_decal_named_obbox_uses_highest_lod_and_unscaled_extents
         model.constructor_projected_decal_size_xy("hlodroot", 2.0),
         None
     );
+}
+
+#[test]
+fn geometry_glb_actor_survives_removal_of_westwood_files() {
+    use super::packages::Packages;
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("RIG.w3d");
+    std::fs::write(&source, rigid_hlod_fixture(1, &[("GUN", 1)], &[])).unwrap();
+    let loader = W3DLoader {
+        packages: Packages::fixture(dir.path(), false),
+    };
+    let model = loader.load_model_from_path(&source).unwrap();
+    let bytes = companion_animation_fixture("RIG_HIER", "WALK", 2., 7.);
+    let clip = loader
+        .load_companion_animation_from_bytes(&bytes, "RIG_HIER.WALK")
+        .unwrap();
+    loader
+        .packages
+        .entry("clip", "RIG_HIER.WALK", || Some(source.clone()))
+        .unwrap()
+        .write(&clip)
+        .unwrap();
+    std::fs::remove_file(&source).unwrap();
+    let loader = W3DLoader {
+        packages: Packages::fixture(dir.path(), true),
+    };
+    let mut empty = crate::assets::archive::ArchiveFileSystem::new();
+    let restored = loader.load_model_sync(&mut empty, "rig").unwrap();
+    assert_eq!(restored.hlods, model.hlods);
+    assert_eq!(restored.hierarchies[0].pivots[1].name, "AUTHORED_BONE");
+    assert_eq!(restored.meshes[0].indices, model.meshes[0].indices);
+    assert_eq!(
+        bytemuck::cast_slice::<_, u8>(&restored.meshes[0].vertices),
+        bytemuck::cast_slice::<_, u8>(&model.meshes[0].vertices)
+    );
+    let restored_clip = loader
+        .load_companion_animation_sync(&mut empty, "rig_hier.walk")
+        .unwrap();
+    let W3dAnimationMotion::Raw(raw) = restored_clip.motion else {
+        panic!("expected raw clip")
+    };
+    assert_eq!(raw.get_translation(1, 1.0).x, 7.);
+    assert!(
+        loader
+            .load_companion_animation_sync(&mut empty, "other.walk")
+            .is_err()
+    );
+}
+
+#[test]
+fn geometry_glb_preserves_compressed_visibility_skin_and_materials() {
+    let mut actor = W3DLoader::new()
+        .load_model_from_bytes(
+            &mesh_with_vertex_influence_chunks(0x0002_0000, &[vec![0; 24]]),
+            "skin",
+        )
+        .unwrap();
+    actor.animations.push(
+        compressed_visibility_animation(compressed_visibility_payload(
+            3,
+            1,
+            &[2, 0x8000_0000 | 3, 5],
+        ))
+        .unwrap(),
+    );
+    actor.meshes[0].material.emissive_color = glam::Vec3::new(0.1, 0.5, 0.9);
+    actor.meshes[0].per_pass_stage_texture_names = vec![vec![vec!["paint.dds".into()]]];
+    let bytes = super::geometry_glb::encode(&actor, "test", "stamp").unwrap();
+    let result: W3DModel = super::geometry_glb::decode(&bytes, "test", None).unwrap();
+    assert_eq!(
+        result.meshes[0].vertex_influences.as_ref().unwrap()[0].bone_idx,
+        1
+    );
+    assert_eq!(
+        result.meshes[0].material.emissive_color,
+        actor.meshes[0].material.emissive_color
+    );
+    assert_eq!(
+        result.meshes[0].per_pass_stage_texture_names,
+        actor.meshes[0].per_pass_stage_texture_names
+    );
+    for frame in [0., 2.9, 3., 4.9, 5.] {
+        assert_eq!(
+            result.animations[0].visibility_for_pivot(1, frame),
+            actor.animations[0].visibility_for_pivot(1, frame)
+        );
+    }
 }

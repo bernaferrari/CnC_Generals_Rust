@@ -9,7 +9,7 @@ use super::prelude::*;
 /// C++ `W3D_BOX_ATTRIBUTE_ORIENTED`.
 pub const W3D_BOX_ATTRIBUTE_ORIENTED: u32 = 0x0000_0001;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct W3dBoxProto {
     pub name: String,
     pub attributes: u32,
@@ -23,14 +23,14 @@ impl W3dBoxProto {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct W3dSphereProto {
     pub name: String,
     pub center: [f32; 3],
     pub radius: f32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct W3dRingProto {
     pub name: String,
     pub center: [f32; 3],
@@ -38,7 +38,7 @@ pub struct W3dRingProto {
     pub outer_radius: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct W3dNullProto {
     pub name: String,
 }

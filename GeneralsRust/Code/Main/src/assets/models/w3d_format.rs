@@ -135,7 +135,7 @@ pub(super) const W3D_CURRENT_HTREE_VERSION: u32 = (4 << 16) | 1;
 pub(super) const W3D_CURRENT_HANIM_VERSION: u32 = (4 << 16) | 1;
 
 /// Bone pivot from W3D hierarchy chunk. C++ parity: W3dPivotStruct (w3d_file.h:1322)
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct W3dPivot {
     pub name: String,
     pub parent_idx: u32, // 0xFFFFFFFF = root
@@ -145,7 +145,7 @@ pub struct W3dPivot {
 }
 
 /// W3D hierarchy data. C++ parity: W3dHierarchyStruct + W3dPivotStruct array
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct W3dHierarchy {
     pub name: String,
     pub pivots: Vec<W3dPivot>,
@@ -156,7 +156,7 @@ pub struct W3dHierarchy {
 ///
 /// C++ `W3dHLodSubObjectStruct` stores the render-object identity and the HTree
 /// pivot that owns it.  The pivot is authoritative; the mesh name alone is not.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct W3dHlodSubObject {
     pub name: String,
     pub bone_index: u32,
@@ -168,7 +168,7 @@ pub struct W3dHlodSubObject {
 /// selecting the minimum allowed level at a screen area of one pixel, but it
 /// deliberately does not run C++'s normally per-view `Prepare_LOD` path: the
 /// Generals RTS scene has that dynamic optimization disabled.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct W3dHlodLod {
     pub max_screen_size: f32,
     pub subobjects: Vec<W3dHlodSubObject>,
@@ -180,7 +180,7 @@ pub struct W3dHlodLod {
 /// both aggregate render objects and non-rendering application proxies. Keep
 /// the otherwise-unused header threshold intact rather than collapsing the
 /// two array kinds into a generic boolean.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct W3dHlodAttachmentArray {
     pub max_screen_size: f32,
     pub subobjects: Vec<W3dHlodSubObject>,
@@ -225,7 +225,7 @@ pub struct W3dHlodPrototypeBindPose {
 /// array, but their semantics differ: aggregates are external render objects
 /// attached to a parent HTree bone, while proxies are non-rendering
 /// application-facing name/bone records.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct W3dHlod {
     pub version: u32,
     pub name: String,
@@ -250,7 +250,7 @@ pub struct W3dHlod {
 /// a skin node needs its own HMODEL HTree palette at draw time.  Main retains
 /// the distinction so the currently complete rigid path cannot accidentally
 /// draw skinned geometry with an unrelated whole-file palette.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum W3dHmodelNodeKind {
     /// `W3D_CHUNK_NODE`: an ordinary rigid render object connection.
     Node,
@@ -271,7 +271,7 @@ impl W3dHmodelNodeKind {
 /// `name` is already the exact `"<HModelName>.<RenderObjName>"` identity
 /// assembled by `HModelDefClass::read_connection`; it is never a whole-file
 /// fallback or a mesh-name suffix.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct W3dHmodelNode {
     pub name: String,
     pub bone_index: u32,
@@ -283,7 +283,7 @@ pub struct W3dHmodelNode {
 /// `SnapPointsClass::Load_W3D` reads `W3dVectorStruct` records directly, so
 /// this deliberately preserves the file's X/Y/Z basis. It is definition
 /// metadata, not a render-basis vertex or an HMODEL child connection.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct W3dHmodelSnapPoint {
     pub source_position: [f32; 3],
 }
@@ -293,7 +293,7 @@ pub struct W3dHmodelSnapPoint {
 /// C++ creates an `HLodClass` with one LOD from this record and attaches each
 /// node at its declared HTree pivot.  The definition is intentionally kept
 /// separate from ordinary whole-file `W3DModel` mesh transforms.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct W3dHmodel {
     pub version: u32,
     pub name: String,
@@ -481,7 +481,7 @@ pub(super) fn hmodel_cxx_header_name(bytes: &[u8]) -> String {
 ///
 /// The channels themselves are owned by `ww3d-animation`; Main keeps only
 /// the header fields its draw bindings match on.
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct W3dAnimation {
     pub name: String,
     pub hierarchy_name: String,
@@ -492,7 +492,7 @@ pub struct W3dAnimation {
 
 /// Which source animation class owns the channels; each keeps its own
 /// sampling semantics.
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub enum W3dAnimationMotion {
     /// `HRawAnimClass`, sampled by Generals' specialized integer-frame
     /// `HTreeClass::Anim_Update(HRawAnimClass*)`.

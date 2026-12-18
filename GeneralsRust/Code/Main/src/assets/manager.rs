@@ -521,38 +521,44 @@ fn load_exact_w3d_render_object_source(
     archive_system: &mut ArchiveFileSystem,
     source_stem: &str,
 ) -> Result<W3DModel> {
-    let mut last_open_error = None;
-    for archive_path in exact_w3d_render_object_archive_paths(source_stem) {
-        let mut reader = match archive_system.open_reader(&archive_path) {
-            Ok(reader) => reader,
-            Err(error) => {
-                last_open_error = Some(error.to_string());
-                continue;
-            }
-        };
+    let paths = exact_w3d_render_object_archive_paths(source_stem);
+    let entry = model_loader.packages.entry("prototype", source_stem, || {
+        super::models::packages::origin(archive_system, &paths)
+    });
+    model_loader.packages.load(entry, || {
+        let mut last_open_error = None;
+        for archive_path in paths {
+            let mut reader = match archive_system.open_reader(&archive_path) {
+                Ok(reader) => reader,
+                Err(error) => {
+                    last_open_error = Some(error.to_string());
+                    continue;
+                }
+            };
 
-        // Once C++ finds a source file it loads that file, rather than using a
-        // later alias/path as a fallback for malformed prototype contents.
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).map_err(|error| {
-            anyhow!("failed reading strict W3D source '{archive_path}': {error}")
-        })?;
-        let mut model = model_loader
-            .load_model_from_bytes(&bytes, source_stem)
-            .map_err(|error| {
-                anyhow!("failed parsing strict W3D source '{archive_path}': {error}")
+            // Once C++ finds a source file it loads that file, rather than using a
+            // later alias/path as a fallback for malformed prototype contents.
+            let mut bytes = Vec::new();
+            reader.read_to_end(&mut bytes).map_err(|error| {
+                anyhow!("failed reading strict W3D source '{archive_path}': {error}")
             })?;
-        // Exact prototypes also resolve their HLOD's named HTree on demand.
-        // A separate skeleton file does not change the prototype identity.
-        model_loader.attach_missing_named_hlod_hierarchies(archive_system, &mut model);
-        return Ok(model);
-    }
+            let mut model = model_loader
+                .load_model_from_bytes(&bytes, source_stem)
+                .map_err(|error| {
+                    anyhow!("failed parsing strict W3D source '{archive_path}': {error}")
+                })?;
+            // Exact prototypes also resolve their HLOD's named HTree on demand.
+            // A separate skeleton file does not change the prototype identity.
+            model_loader.attach_missing_named_hlod_hierarchies(archive_system, &mut model);
+            return Ok(model);
+        }
 
-    Err(anyhow!(
-        "strict W3D source '{}.w3d' was not found: {}",
-        source_stem,
-        last_open_error.unwrap_or_else(|| "no archive candidates".to_string())
-    ))
+        Err(anyhow!(
+            "strict W3D source '{}.w3d' was not found: {}",
+            source_stem,
+            last_open_error.unwrap_or_else(|| "no archive candidates".to_string())
+        ))
+    })
 }
 
 /// Resolve a full prototype identity, loading only its first-dot source stem
@@ -745,7 +751,7 @@ impl AssetManager {
             archive_system: ArchiveFileSystem::new(),
             audio_manager: AudioManager::new()?,
             model_loader: W3DLoader::for_game(),
-            texture_manager: TextureManager::new(),
+            texture_manager: TextureManager::for_game(),
             ww3d_manager: WW3DAssetManager::new(),
             weapon_definitions: Default::default(),
             upgrade_definitions: None,

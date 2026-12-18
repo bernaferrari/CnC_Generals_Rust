@@ -104,7 +104,7 @@ pub struct SpriteStackRenderer {
     cache: DiskSliceCache,
     gpu: SpriteStackGpu,
     failed_keys: HashSet<String>,
-    rigs: HashMap<String, Arc<[(usize, String)]>>,
+    rigs: HashMap<String, Arc<[(parts::Binding, String)]>>,
     /// Decoded CPU RGBA8 source textures memoized only during initial slicing.
     source_texture_memo: std::collections::HashMap<String, Option<DecodedRgbaTexture>>,
     frame_counter: u64,
@@ -271,7 +271,7 @@ impl SpriteStackRenderer {
             };
             let mut rig = Vec::new();
             for (joint, part) in parts {
-                let part_key = format!("{key}_joint{joint}");
+                let part_key = format!("{key}_joint{}_{}", joint.first, joint.last);
                 let Some(strip) = slice_w3d_mesh_with_textures(
                     &item.model_name,
                     item.mesh_index,
@@ -321,17 +321,17 @@ impl SpriteStackRenderer {
 
     fn queue_rig(
         &mut self,
-        rig: &[(usize, String)],
+        rig: &[(parts::Binding, String)],
         item: &RenderItem,
         world: Mat4,
         pose: Option<&[Mat4]>,
     ) -> bool {
         let Some(pose) = pose else { return false };
-        if rig.iter().any(|(joint, _)| *joint >= pose.len()) {
+        if rig.iter().any(|(joint, _)| joint.last >= pose.len()) {
             return false;
         }
         for (joint, key) in rig {
-            self.queue_strip(key, item, world * pose[*joint], true);
+            self.queue_strip(key, item, world * joint.transform(pose), true);
         }
         true
     }

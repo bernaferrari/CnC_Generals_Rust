@@ -122,6 +122,8 @@ image = {workspace = true}
 serde = {workspace = true, features = ["derive", "rc"]}
 crc32fast = {workspace = true}
 sha2 = { workspace = true }
+rmp-serde = { workspace = true }
+serde_bytes = "0.11.19"
 thiserror = {workspace = true}
 serde_json = { workspace = true }
 parking_lot = { workspace = true }

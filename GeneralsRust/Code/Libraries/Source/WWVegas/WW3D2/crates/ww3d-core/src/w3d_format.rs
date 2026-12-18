@@ -37,7 +37,7 @@ impl W3dChunkHeader {
 }
 
 // Vector structure
-#[derive(Debug, Clone, Copy, Default, BinRead, BinWrite)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, Default, BinRead, BinWrite)]
 #[brw(little)]
 #[repr(C)]
 pub struct W3dVectorStruct {
@@ -187,7 +187,7 @@ pub struct W3dRGBStruct {
 }
 
 // RGBA color structure
-#[derive(Debug, Clone, Copy, BinRead, BinWrite)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, BinRead, BinWrite)]
 #[brw(little)]
 #[repr(C)]
 pub struct W3dRGBAStruct {
@@ -209,7 +209,7 @@ pub struct W3dTriangleStruct {
 }
 
 // Mesh header v3
-#[derive(Debug, Clone, BinRead, BinWrite)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, BinRead, BinWrite)]
 #[brw(little)]
 #[repr(C)]
 pub struct W3dMeshHeader3Struct {
@@ -271,7 +271,7 @@ impl Default for W3dMeshHeader3Struct {
 // Vertex influence structure
 // CRITICAL: C++ uses single-bone-per-vertex skinning, NOT multi-bone!
 // C++ structure: uint16 BoneIdx + uint8 Pad[6] = 8 bytes total
-#[derive(Debug, Clone, Copy, BinRead, BinWrite)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, BinRead, BinWrite)]
 #[brw(little)]
 #[repr(C)]
 pub struct W3dVertInfStruct {
@@ -291,7 +291,7 @@ pub struct W3dMaterialInfoStruct {
 }
 
 // Shader structure
-#[derive(Debug, Clone, Copy, BinRead, BinWrite)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, BinRead, BinWrite)]
 #[brw(little)]
 #[repr(C)]
 pub struct W3dShaderStruct {
@@ -904,7 +904,7 @@ pub fn mat4_to_matrix3x4(m: Mat4) -> [[f32; 4]; 3] {
 }
 
 // Vertex material structure
-#[derive(Debug, Clone, BinRead, BinWrite)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, BinRead, BinWrite)]
 #[brw(little)]
 #[repr(C)]
 pub struct W3dVertexMaterialStruct {

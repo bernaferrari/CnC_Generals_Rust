@@ -8,6 +8,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+serde = {workspace = true, features = ["derive"]}
 ww3d-core = { path = "../ww3d-core" }
 ww3d-gpu = { path = "../ww3d-gpu" }
 glam = {workspace = true, features = ["bytemuck"]}
@@ -21,6 +22,5 @@ parking_lot = {workspace = true}
 [dev-dependencies]
 tempfile = {workspace = true}
 anyhow = {workspace = true}
-serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
 pollster = {workspace = true}

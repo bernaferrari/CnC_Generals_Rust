@@ -6,20 +6,20 @@ use super::w3d_format::{
     W3D_CHUNK_COLLECTION_OBJ_NAME, W3D_CHUNK_LOD, W3D_CHUNK_LODMODEL_HEADER,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct W3dCollectionProto {
     pub name: String,
     pub version: u32,
     pub object_names: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct W3dAggregateSubobject {
     pub subobject_name: String,
     pub bone_name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct W3dAggregateProto {
     pub name: String,
     pub version: u32,
@@ -27,14 +27,14 @@ pub struct W3dAggregateProto {
     pub subobjects: Vec<W3dAggregateSubobject>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct W3dDistLodEntry {
     pub render_obj_name: String,
     pub lod_min: f32,
     pub lod_max: f32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct W3dDistLodProto {
     pub name: String,
     pub version: u32,

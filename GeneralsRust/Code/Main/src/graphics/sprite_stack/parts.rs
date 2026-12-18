@@ -5,7 +5,38 @@ use super::*;
 use crate::assets::W3DMesh;
 use std::collections::BTreeMap;
 
-pub(super) fn split(mesh: &W3DMesh, bind: &[Mat4]) -> Option<Vec<(usize, W3DMesh)>> {
+// A band connecting two joints must stay in one piece. Keep the centers of
+// both edge loops in bone space so a bent limb needs no per-frame voxelization.
+pub(super) struct Binding {
+    pub first: usize,
+    pub last: usize,
+    start: Vec3,
+    end: Vec3,
+    rest: Vec3,
+}
+
+impl Binding {
+    pub fn transform(&self, pose: &[Mat4]) -> Mat4 {
+        let base = pose[self.first];
+        if self.first == self.last {
+            return base;
+        }
+        let origin = base.transform_point3(self.start);
+        let span = pose[self.last].transform_point3(self.end) - origin;
+        let rest = base.transform_vector3(self.rest);
+        let (Some(axis), Some(direction)) = (rest.try_normalize(), span.try_normalize()) else {
+            return base;
+        };
+        // Rotate around the first attachment and stretch only along the limb.
+        let rotation = glam::Quat::from_rotation_arc(axis, direction);
+        let stretch = span.length() / rest.length() - 1.;
+        let map = |v: Vec3| rotation * (v + axis * (stretch * axis.dot(v)));
+        let linear = glam::Mat3::from_cols(map(Vec3::X), map(Vec3::Y), map(Vec3::Z));
+        Mat4::from_mat3_translation(linear, origin - linear * origin) * base
+    }
+}
+
+pub(super) fn split(mesh: &W3DMesh, bind: &[Mat4]) -> Option<Vec<(Binding, W3DMesh)>> {
     if !mesh.has_complete_skin_influences_for_palette(bind.len()) {
         return None;
     }
@@ -15,15 +46,20 @@ pub(super) fn split(mesh: &W3DMesh, bind: &[Mat4]) -> Option<Vec<(usize, W3DMesh
     } else {
         slicer::gameplay_to_render_axis()
     };
-    let mut faces = BTreeMap::<usize, Vec<usize>>::new();
+    let mut faces = BTreeMap::<(usize, usize), Vec<usize>>::new();
     for (face, tri) in mesh.indices.chunks_exact(3).enumerate() {
         let [a, b, c] =
             [tri[0], tri[1], tri[2]].map(|i| joints.get(i as usize).map(|j| j.bone_idx as usize));
-        let owner = if b == c { b? } else { a? };
+        let (a, b, c) = (a?, b?, c?);
+        let owner = if a == b || a == c || b == c {
+            (a.min(b).min(c), a.max(b).max(c))
+        } else {
+            (a, a)
+        };
         faces.entry(owner).or_default().push(face);
     }
     let mut parts = Vec::with_capacity(faces.len());
-    for (joint, owned) in faces {
+    for ((joint, last), owned) in faces {
         let inverse = bind.get(joint)?.inverse();
         if !inverse.is_finite() {
             return None;
@@ -37,10 +73,17 @@ pub(super) fn split(mesh: &W3DMesh, bind: &[Mat4]) -> Option<Vec<(usize, W3DMesh
         for v in &mut part.vertices {
             v.position = [f32::NAN; 3];
         }
+        let mut sums = [Vec3::ZERO; 2];
+        let mut counts = [0.; 2];
         for face in owned {
             for i in 3 * face..3 * face + 3 {
                 let index = mesh.indices[i] as usize;
                 let source = mesh.vertices.get(index)?;
+                if joint != last && part.vertices[index].position[0].is_nan() {
+                    let slot = usize::from(joints[index].bone_idx as usize == last);
+                    sums[slot] += basis.transform_point3(Vec3::from_array(source.position));
+                    counts[slot] += 1.;
+                }
                 let relative =
                     basis * inverse * *bind.get(joints[index].bone_idx as usize)? * basis;
                 let v = &mut part.vertices[index];
@@ -54,7 +97,22 @@ pub(super) fn split(mesh: &W3DMesh, bind: &[Mat4]) -> Option<Vec<(usize, W3DMesh
                 part.indices[i] = index as u32;
             }
         }
-        parts.push((joint, part));
+        let [start, end] = if joint == last {
+            [Vec3::ZERO; 2]
+        } else {
+            [sums[0] / counts[0], sums[1] / counts[1]]
+        };
+        let rest = (inverse * bind[last]).transform_point3(end) - start;
+        parts.push((
+            Binding {
+                first: joint,
+                last,
+                start,
+                end,
+                rest,
+            },
+            part,
+        ));
     }
     Some(parts)
 }
@@ -89,24 +147,22 @@ mod tests {
         let bind = [Mat4::IDENTITY, Mat4::from_translation(Vec3::Y)];
         assert!(split(&mesh, &bind[..1]).is_none());
         let parts = split(&mesh, &bind).unwrap();
-        assert_eq!(parts.len(), 2);
-        for (joint, part) in parts {
+        assert_eq!(parts.len(), 1);
+        for (binding, part) in parts {
             assert!(part.vertex_influences.is_none());
-            assert_eq!(part.indices.iter().filter(|&&i| i != u32::MAX).count(), 3);
-            for i in part.indices.iter().copied().filter(|i| *i != u32::MAX) {
-                let v = Vec3::from_array(part.vertices[i as usize].position);
-                let original = Vec3::from_array(mesh.vertices[i as usize].position);
-                let rest = bind[usize::from(i >= 2)].transform_point3(original);
-                assert_eq!(bind[joint].transform_point3(v), rest);
-                let motion = if joint == 0 {
-                    Mat4::IDENTITY
-                } else {
-                    Mat4::from_rotation_z(1.)
-                };
+            assert_eq!(part.indices, mesh.indices);
+            assert!(binding.transform(&bind).abs_diff_eq(Mat4::IDENTITY, 1e-5));
+            let pose = [
+                Mat4::from_rotation_z(0.3),
+                Mat4::from_translation(Vec3::X * 2.),
+            ];
+            let motion = binding.transform(&pose);
+            for (i, anchor) in [binding.start, binding.end].into_iter().enumerate() {
+                let rest = bind[i].transform_point3(anchor);
                 assert!(
-                    (motion * bind[joint])
-                        .transform_point3(v)
-                        .abs_diff_eq(motion.transform_point3(rest), 1e-5)
+                    motion
+                        .transform_point3(rest)
+                        .abs_diff_eq(pose[i].transform_point3(anchor), 1e-5)
                 );
             }
             assert!(slicer::slice_w3d_mesh("Sleeve", 0, &part, None, None, 24, 24).is_some());

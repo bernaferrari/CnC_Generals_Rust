@@ -239,7 +239,7 @@ impl Library {
     }
 
     pub(super) fn discover() -> Self {
-        if ModelSource::configured() != ModelSource::Enhanced {
+        if matches!(ModelSource::configured(), ModelSource::Westwood | ModelSource::Original) {
             return Self { originals_only: true, ..Self::default() };
         }
         let mut library = Self::default();

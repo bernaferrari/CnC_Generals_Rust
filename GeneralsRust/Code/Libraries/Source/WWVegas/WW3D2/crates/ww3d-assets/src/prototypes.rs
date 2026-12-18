@@ -1142,7 +1142,7 @@ pub struct MeshPrototype {
 }
 
 /// Minimal pass info mirror for assembly
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct MaterialPassInfo {
     pub vm_id: u32,
     pub shader_id: u32,
@@ -1180,14 +1180,14 @@ impl MeshPrototype {
 }
 
 /// Per-vertex-material mapper configuration extracted from W3D data.
-#[derive(Debug, Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
 pub struct VertexMapperConfig {
     pub stage0: Option<MapperDefinition>,
     pub stage1: Option<MapperDefinition>,
 }
 
 /// Mapper definition (type id + packed arguments).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct MapperDefinition {
     pub mapper_type: u32,
     pub args: [i32; 4],

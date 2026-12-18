@@ -75,3 +75,6 @@ GeneralsRust/Code/GameEngine/GameClient/UserData/
 /check.log
 /crashes/
 Code/GameEngine/Common/UserData/
+
+# Generated portable model libraries (leave authored fork/ files visible).
+**/UserData/Models/original/

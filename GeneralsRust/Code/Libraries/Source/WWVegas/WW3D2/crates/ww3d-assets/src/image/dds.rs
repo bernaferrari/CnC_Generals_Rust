@@ -157,7 +157,7 @@ pub enum DdsTextureType {
 }
 
 /// DDS compression format for DXT family block-compressed textures.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DdsCompression {
     Dxt1,
     Dxt3,
