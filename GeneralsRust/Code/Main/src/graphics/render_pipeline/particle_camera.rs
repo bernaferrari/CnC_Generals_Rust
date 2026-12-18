@@ -57,7 +57,8 @@ impl NativeParticleFrame {
     }
 
     /// Enhanced only: scale impact dust by the remembered ground, let rain
-    /// settle dust and shorten smoke, and add collapse dust clouds. Original
+    /// settle dust and shorten smoke, and add collapse dust clouds and the
+    /// material sprayed by sliding wheels and tracks. Original
     /// and gentle presentation leave the authored batches as they are and
     /// grow no cloud: the batch is added after the preference pass, so
     /// without this gate Classic would still show an Enhanced dust effect.
@@ -66,6 +67,7 @@ impl NativeParticleFrame {
         sample: impl Fn(glam::Vec3) -> generals_sim::environment::EnvSample,
         rain: f32,
         collapses: &[game_client::effects::particle_renderer::CollapseDust],
+        slides: &[game_client::effects::particle_renderer::SlideSpray],
     ) {
         if !self.enhance_scene {
             return;
@@ -74,6 +76,7 @@ impl NativeParticleFrame {
             frame.apply_ground_memory(&sample, rain);
         }
         self.scene.add_collapse_dust(self.mirror.as_mut(), collapses, &sample, rain);
+        self.scene.add_slide_spray(self.mirror.as_mut(), slides, &sample, rain);
     }
 
     /// Enhanced only: sparks, flakes and clods a wreck throws as it strikes
@@ -243,6 +246,7 @@ mod tests {
                     depth: 8.,
                     opening: glam::Vec2::ZERO,
                 }],
+                &[],
             );
             // The empty downwash frame has no soft-depth particles; a grown
             // alpha-plume collapse cloud reports them for the render pass.

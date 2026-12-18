@@ -1,0 +1,112 @@
+//! Enhanced slide spray sources: wheels and tracks scrubbing loose or wet
+//! ground on the presented frame. Stateless and presentation-only: it reads
+//! the completed simulation pose and the saved ground surface, never writes
+//! them, and Classic yields nothing.
+#![cfg(feature = "game_client")]
+use crate::game_logic::GameLogic;
+use crate::presentation_frame::PresentationFrame;
+use game_client::effects::particle_renderer::SlideSpray;
+use glam::{Vec2, Vec3};
+
+/// One spray source per side of the running gear for every presented
+/// vehicle whose contacts slide past their onset or skid under hard braking.
+pub(crate) fn slide_spray_sources(frame: &PresentationFrame, world: &GameLogic) -> Vec<SlideSpray> {
+    let rules = world.motion_rules;
+    if !rules.enhanced() || world.is_paused() {
+        return Vec::new();
+    }
+    let surface = world.ground_surface.as_ref();
+    let mut sources = Vec::new();
+    for o in &frame.objects {
+        let Some(obj) = world.objects.get(&o.id) else { continue };
+        let Some((slip, load)) = obj.contact_scrub(rules, surface) else { continue };
+        sources.extend(contacts(obj, slip, load));
+    }
+    sources
+}
+
+fn contacts(obj: &crate::game_logic::Object, slip: Vec2, load: f32) -> Vec<SlideSpray> {
+    let p = obj.get_position();
+    let dir = obj.unit_direction_vector_2d();
+    let geometry = obj.geometry_info();
+    let (half_length, half_width) = if geometry.authored {
+        (geometry.major_radius, geometry.minor_radius)
+    } else {
+        (obj.selection_radius, obj.selection_radius * 0.7)
+    };
+    let side = Vec2::new(-dir.y, dir.x) * (half_width * 0.75);
+    // Material leaves the trailing half of the patch.
+    let rear = dir * (-half_length * 0.35);
+    let velocity = Vec2::new(obj.movement.velocity.x, obj.movement.velocity.z);
+    let single = obj.loco_appearance == crate::game_logic::LocomotorAppearance::Motorcycle;
+    let offsets: &[(Vec2, u32)] = if single { &[(Vec2::ZERO, 0)] } else { &[(side, 0), (-side, 1)] };
+    offsets
+        .iter()
+        .map(|&(offset, lane)| {
+            let at = Vec2::new(p.x, p.z) + rear + offset;
+            SlideSpray {
+                // Host Y-up to the particle path's Z-up.
+                contact: Vec3::new(at.x, at.y, obj.ground_height),
+                velocity,
+                slip,
+                width: (half_width * 0.35).max(1.),
+                load,
+                in_water: false,
+                seed: obj.id.0.wrapping_mul(2).wrapping_add(lane),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_logic::ground_surface::GroundSurface;
+    use crate::game_logic::{KindOf, LocomotorAppearance, Object, ObjectId, Team, ThingTemplate};
+    use generals_sim::{material::Material, world_rules::MotionRules};
+
+    fn slider(appearance: LocomotorAppearance, velocity: glam::Vec3, braking: bool) -> Object {
+        let mut template = ThingTemplate::new("Slider");
+        template.add_kind_of(KindOf::Vehicle);
+        let mut unit = Object::new(template, ObjectId(31), Team::USA);
+        unit.loco_appearance = appearance;
+        unit.ground_height = 0.;
+        unit.health.current = 100.;
+        unit.set_position(glam::Vec3::new(50., 0., 50.));
+        unit.set_orientation(0.);
+        unit.movement.velocity = velocity;
+        unit.is_braking = braking;
+        unit
+    }
+
+    fn map(material: Material) -> GroundSurface {
+        GroundSurface::new(16, 0, vec![material as u8; 256].into())
+    }
+
+    #[test]
+    fn only_enhanced_contacts_past_the_onset_scrub() {
+        use LocomotorAppearance::{Treads, WheelsFour};
+        let enhanced = MotionRules::Enhanced;
+        let sideways = glam::Vec3::Z * 8.;
+        let mud = map(Material::Mud);
+        let (slip, load) = slider(WheelsFour, sideways, false).contact_scrub(enhanced, Some(&mud)).unwrap();
+        assert!(slip.y.abs() > 0. && slip.x.abs() < 1e-4 && load > 0.);
+        // A gentle creep holds; Classic never scrubs.
+        assert!(slider(WheelsFour, glam::Vec3::Z * 1., false).contact_scrub(enhanced, Some(&mud)).is_none());
+        assert!(slider(WheelsFour, sideways, false).contact_scrub(MotionRules::Classic, Some(&mud)).is_none());
+        // Faster slides throw more.
+        let (_, fast) = slider(WheelsFour, sideways * 2., false).contact_scrub(enhanced, Some(&mud)).unwrap();
+        assert!(fast > load);
+        // Hard braking skids on loose ground, not on paving; tyres harder than tracks.
+        let ahead = glam::Vec3::X * 25.;
+        let tyre = slider(WheelsFour, ahead, true).contact_scrub(enhanced, Some(&mud)).unwrap().1;
+        let track = slider(Treads, ahead, true).contact_scrub(enhanced, Some(&mud)).unwrap().1;
+        assert!(tyre > track);
+        assert!(slider(WheelsFour, ahead, true).contact_scrub(enhanced, Some(&map(Material::Concrete))).is_none());
+        assert!(slider(WheelsFour, ahead, false).contact_scrub(enhanced, Some(&mud)).is_none());
+        // Each side of the running gear sprays; a motorcycle has one track.
+        let unit = slider(Treads, sideways, false);
+        assert_eq!(contacts(&unit, slip, load).len(), 2);
+        assert_eq!(contacts(&slider(LocomotorAppearance::Motorcycle, sideways, false), slip, load).len(), 1);
+    }
+}

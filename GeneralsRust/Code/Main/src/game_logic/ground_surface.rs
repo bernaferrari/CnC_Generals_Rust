@@ -264,6 +264,38 @@ impl super::Object {
         }
     }
 
+    /// Presentation read: how hard this Enhanced contact is scrubbing the
+    /// ground, as the slip velocity in host XZ and a 0..1 load. Sliding
+    /// counts past the same onset the lateral friction uses; a hard brake
+    /// skids on loose or wet ground. Never feeds the simulation.
+    pub(crate) fn contact_scrub(
+        &self,
+        rules: generals_sim::world_rules::MotionRules,
+        surface: Option<&GroundSurface>,
+    ) -> Option<(Vec2, f32)> {
+        let map = self.drive_contact(rules, surface, self.ground_height)?;
+        if self.health.current <= 0. || self.status.disabled_held {
+            return None;
+        }
+        let p = self.get_position();
+        let grip = map.contact_grip(p.x, p.z, self.geometry_info().bounding_circle_radius());
+        let dir = self.unit_direction_vector_2d();
+        let v = Vec2::new(self.movement.velocity.x, self.movement.velocity.z);
+        let side = Vec2::new(-dir.y, dir.x);
+        let lateral = v.dot(side);
+        let slide = (lateral.abs() - SLIP_ONSET * grip).max(0.);
+        let forward = v.dot(dir);
+        let tracked = self.loco_appearance == super::LocomotorAppearance::Treads;
+        let skid = if self.is_braking && grip < 0.95 {
+            forward.abs() * (1. - grip) * if tracked { 0.5 } else { 1. }
+        } else {
+            0.
+        };
+        let slip = side * (slide * lateral.signum()) + dir * (skid * forward.signum());
+        let load = (slip.length() / 12.).min(1.);
+        (load >= 0.02 && slip.is_finite()).then_some((slip, load))
+    }
+
     /// Sample at the supported pose for this phase. Keep authored rates
     /// on decks, in the air, and when no map materials were admitted.
     pub(super) fn ground_grip(

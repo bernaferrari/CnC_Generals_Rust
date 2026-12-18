@@ -2847,6 +2847,7 @@ impl CnCGameEngine {
                                 &sample,
                                 self.game_logic.weather_state().rain_intensity(),
                                 &self.collapse_dust.sources(scene.frame.0),
+                                &super::slide_spray::slide_spray_sources(scene, &self.game_logic),
                             );
                             let lag = interpolation_alpha.map_or(0., |a| 1. - a);
                             frame.add_crash_breakup(&self.crash_breakup.sources(scene.frame.0, lag), &sample);
