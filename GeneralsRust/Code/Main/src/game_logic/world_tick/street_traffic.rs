@@ -177,6 +177,37 @@ fn stopping_speed(braking: f32, distance: f32) -> f32 {
 }
 
 impl GameLogic {
+    /// Recover locally after a swerve instead of rotating a whole straight
+    /// around its far endpoint. The order ribbon uses this same intercept.
+    pub(crate) fn route_intercept(&self, o: &Object) -> Option<Vec3> {
+        if !self.motion_rules.enhanced() || steering_role(o)? != GroundRole::Vehicle {
+            return None;
+        }
+        let m = &o.movement;
+        let a = m.path.node(m.path_cursor.previous()?)?;
+        let b = m.path.node(m.path_cursor.current()?)?;
+        if a.layer != b.layer || a.layer != Some(generals_sim::pathfinding::PathfindLayerEnum::Ground as u8) {
+            return None;
+        }
+        let pos = o.get_position();
+        let segment = b.position - a.position;
+        let flat = segment.with_y(0.);
+        let axis = flat.try_normalize()?;
+        let along = (pos - a.position).dot(axis);
+        let offset = (pos - a.position).dot(axis.cross(Vec3::Y)).abs();
+        if offset < 0.15 || along < 0. { return None; }
+        let hull = Hull::of(o);
+        let radii = glam::Vec2::new(hull.half.x, hull.half.z);
+        let look = (3. * radii.length()).max(2. * offset).max(o.effective_max_speed() * 0.8);
+        let length = flat.length();
+        if along + look + radii.x >= length { return None; }
+        let target = a.position + segment * ((along + look) / length);
+        let axis = glam::Vec2::new(target.x - pos.x, target.z - pos.z).try_normalize()?;
+        let grid = &self.pathfinding_system.grid;
+        grid.steering_contact(pos, target, axis, radii, o.crusher_level > 0)
+            .is_none().then_some(target)
+    }
+
     /// A grid detour around a pinched start can point behind the vehicle.
     /// Only remove it if both the live occupancy and the swept chassis fit.
     pub(in crate::game_logic) fn plan_departure(
@@ -191,7 +222,7 @@ impl GameLogic {
         let hull = Hull::of(mover);
         let radii = glam::Vec2::new(hull.half.x, hull.half.z);
         let crush = mover.crusher_level > 0;
-        route.straighten_departure(grid.grid_size(), |from, to| {
+        let clear = |from: Vec3, to: Vec3| {
             let Some(forward) = glam::Vec2::new(to.x - from.x, to.z - from.z).try_normalize() else {
                 return false;
             };
@@ -200,7 +231,14 @@ impl GameLogic {
                 mover.ignored_obstacle_id.map(|i| i.0), Some(LineReceiver { mover, objects }),
                 PathfindLayerEnum::Ground,
             ) && grid.steering_contact(from, to, forward, radii, crush).is_none()
-        });
+        };
+        route.straighten_departure(grid.grid_size(), clear);
+        let rate = mover.effective_turn_rate();
+        if rate > 0. {
+            let radius = (0.72 * mover.effective_max_speed() / rate)
+                .max(mover.calc_min_turn_radius()).max(radii.length());
+            route.ease_ground_turns(radius, clear);
+        }
     }
 
     fn traffic_clearance(
@@ -466,7 +504,9 @@ impl GameLogic {
             clearance,
         }) = nearest
         else {
-            let rejoin = if offset.abs() >= body.half.z * 0.4 {
+            let rejoin = if let Some(target) = self.route_intercept(o) {
+                (target - pos).with_y(0.).try_normalize()
+            } else if offset.abs() >= body.half.z * 0.4 {
                 turn_contact(pos, forward, length * 5.).map(|stop| {
                     let run = (stop - pos).dot(forward).max(length);
                     let slope = (offset / (run * 0.6)).clamp(-0.55, 0.55);

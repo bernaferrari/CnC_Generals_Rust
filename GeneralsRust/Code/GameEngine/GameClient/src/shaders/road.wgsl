@@ -282,7 +282,16 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     var result = mix(color, exposed, excavation * bank * 0.82);
     result *= 1. - excavation * (0.32 * bowl + 0.41 * inner * max(shade, 0.));
     opacity += (1. - opacity) * excavation * (0.31 * bank + 0.22 * inner);
-    opacity += (1. - opacity) * select(0.0, 0.28 * turf_exposure, turf);
+    if turf {
+        // Broken sod occludes the bright canopy entirely where soil is
+        // exposed. Keep islands of intact grass between the torn clumps.
+        let clod = surface_noise(in.world.xz * 2.3 + 0.42 * fracture);
+        let rupture = smoothstep(0.36, 0.61, 0.47 * tear + 0.40 * packing + 0.32 * bowl
+            + 0.34 * fracture + 0.52 * clod);
+        let stripped = edge * rupture;
+        opacity += (1. - opacity) * stripped;
+        result = mix(result, turf_soil * (0.55 + 0.37 * debris), stripped * 0.75);
+    }
     opacity += (1. - opacity) * select(0.0, 0.45 * snow_exposure, snow);
     if concrete_crack > 0.001 {
         let crack_core = smoothstep(0.55, 0.95, concrete_crack);

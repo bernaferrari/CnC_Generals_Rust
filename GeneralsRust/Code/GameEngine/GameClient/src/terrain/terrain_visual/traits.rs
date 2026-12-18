@@ -371,6 +371,7 @@ impl TerrainVisualImpl {
                 coastal_rocks: self.reef_waterlines(),
                 wash: self.surface_history.samples,
                 sink_rings: self.sink_ring_uniforms(),
+                foliage_wind: motion.map_or([0.; 4], TerrainVisualMotion::foliage_wind),
                 grid_footprint: [self.build_grid[4], self.build_grid[5], self.build_grid[6], self.build_grid[7]],
             };
 
@@ -463,6 +464,7 @@ struct TerrainUniforms {
     coastal_rocks: [[f32; 4]; 8],
     wash: WashSamples,
     sink_rings: [[f32; 4]; 16],
+    foliage_wind: [f32; 4],
 }
 
 impl TerrainVisualImpl {
@@ -567,6 +569,24 @@ pub struct TerrainVisualMotion {
     pub breeze: crate::terrain::BreezeInfo,
     pub gravity: f32,
 }
+
+impl TerrainVisualMotion {
+    /// Same instantaneous breeze for airborne effects and rooted vegetation.
+    pub fn wind(self) -> glam::Vec2 {
+        let b = self.breeze;
+        let period = b.breeze_period.max(1) as u32;
+        let phase = (self.frame % period) as f32 * std::f32::consts::TAU / period as f32;
+        b.direction_vec.normalize_or_zero() * (b.lean + b.intensity * phase.cos()).sin()
+    }
+
+    fn foliage_wind(self) -> [f32; 4] {
+        // Keep the phase axis stable when the instantaneous wind reverses.
+        let axis = self.breeze.direction_vec.normalize_or_zero();
+        let amplitude = (self.breeze.lean.abs() + self.breeze.intensity.abs()).min(1.);
+        [axis.x, axis.y, self.wind().dot(axis), amplitude]
+    }
+}
+
 impl TerrainVisualImpl {
     pub fn update_native(
         &mut self,

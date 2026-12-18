@@ -61,6 +61,26 @@ impl GameLogic {
         )
     }
 
+    /// A stationary body can fit beside a wall yet have no room to
+    /// turn out of the yard. Check the swept disc against the same cells
+    /// used by steering, both before and after destination snapping.
+    fn departure_room(&self, point: Vec3, radius: f32) -> bool {
+        if !self.motion_rules.enhanced() { return true; }
+        let grid = &self.pathfinding_system.grid;
+        let reach = radius + 0.5 * grid.grid_size();
+        let lo = grid.world_to_grid(point - Vec3::splat(reach));
+        let hi = grid.world_to_grid(point + Vec3::splat(reach));
+        for y in lo.y..=hi.y {
+            for x in lo.x..=hi.x {
+                let cell = crate::game_logic::pathfinding::GridPos { x, y };
+                if !grid.is_valid_pos(cell) || grid.is_static_blocked(cell) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     /// GameLogic.cpp places each starting unit using the receiving partition,
     /// with the starting building's radius and an instance-owned random angle.
     pub(crate) fn find_owned_starting_unit_position(
@@ -79,6 +99,7 @@ impl GameLogic {
                 && template.geometry_info.authored
         });
         let start = std::f32::consts::TAU * (self.logic_random.next_u32() as f32 / u32::MAX as f32);
+        let mut fallback = None;
         find_position_around(
             center,
             building_radius * 0.7,
@@ -86,10 +107,12 @@ impl GameLogic {
             start,
             |candidate, angle| {
                 let point = self.try_owned_ground_position(candidate, center.y, angle, None, None, None)?;
-                vehicle.is_none_or(|t| self.vehicle_placement_clear(&t.geometry_info, point, None))
-                    .then_some(point)
+                let Some(t) = vehicle else { return Some(point) };
+                if !self.vehicle_placement_clear(&t.geometry_info, point, None) { return None; }
+                fallback.get_or_insert(point);
+                self.departure_room(point, t.geometry_info.bounding_circle_radius()).then_some(point)
             },
-        )
+        ).or(fallback)
     }
 
     /// Check the actual newborn again after snapping. Rounded cells near a
@@ -111,7 +134,9 @@ impl GameLogic {
             self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
             position,
             &ground,
-            |point| self.vehicle_dock_clear(id, point),
+            |point| self.vehicle_dock_clear(id, point)
+                && (!mover.is_kind_of(KindOf::Vehicle)
+                    || self.departure_room(point, mover.geometry_info().bounding_circle_radius())),
         )
     }
 

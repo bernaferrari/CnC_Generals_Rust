@@ -497,6 +497,7 @@ impl TerrainVisualImpl {
                     let batch = batch_for_vertex[vert_index];
                     let slots = &materials[batch].3;
                     if let Some(hm) = self.height_map.as_ref() {
+                        vertex.meadow_edge = meadow_corner(hm, &self.source_surfaces, &self.source_tiles, vertex.position);
                         vertex.tex_coords = cell_class_uv(
                             hm,
                             &self.source_tile_classes,
@@ -2863,6 +2864,7 @@ impl TerrainVisualImpl {
                     blend_weights: [1.0, 0.0, 0.0, 0.0],
                     blend_tex_coords: vertex.tex_coords,
                     blend_texture_slot: u32::MAX,
+                    meadow_edge: [0; 4],
                     color,
                 });
             }
@@ -3504,6 +3506,37 @@ fn authored_blend_vertex(
     let alpha = cpp_blend_corner_alpha(blend).0[cell_corner(fx, fy)];
     let uv = class_uv_for_tile(hm, bound_textures.classes, x, y, blend.blend_ndx as i16, fx, fy);
     Some((base_slot, blend_slot, alpha, uv))
+}
+
+// A duplicated vertex gets the same cover on either side of a material
+// batch or chunk seam. Calculate once at mesh upload, never per frame.
+fn meadow_corner(
+    map: &HeightMap, surfaces: &[crate::terrain::scorch_mesh::ImpactSurface],
+    tiles: &[Option<TileData>], p: [f32; 3],
+) -> [u8; 4] {
+    use crate::terrain::scorch_mesh::ImpactSurface;
+    let half = 0.5 * map.scale;
+    let mut sum = [0u16; 3];
+    let mut green_min = 255;
+    let mut green_max = -255;
+    for dx in [-half, half] {
+        for dz in [-half, half] {
+            let id = map.get_packed_terrain_tile_at_world(p[0] + dx, p[2] + dz) as usize;
+            if !matches!(surfaces.get(id), Some(ImpactSurface::Soil | ImpactSurface::Turf)) {
+                return [0; 4];
+            }
+            let Some(Some(tile)) = tiles.get(id) else { return [0; 4] };
+            // Even two quarters of one Grass class can depict bare soil
+            // and lush foliage. Use their existing 1x1 mip to tell them apart.
+            let bgra = tile.get_rgb_data_for_width(1);
+            let green = i32::from(bgra[1]) - i32::from(bgra[2].max(bgra[0]));
+            green_min = green_min.min(green);
+            green_max = green_max.max(green);
+            for k in 0..3 { sum[k] += u16::from(bgra[2 - k]); }
+        }
+    }
+    let strength = ((green_max - green_min - 2) * 14).min(green_max * 24).clamp(0, 255);
+    [(sum[0]/4) as u8, (sum[1]/4) as u8, (sum[2]/4) as u8, strength as u8]
 }
 
 fn surface_at(

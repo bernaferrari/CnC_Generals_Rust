@@ -18,6 +18,8 @@ pub struct TerrainVertex {
     /// UV and weight index for the authored second terrain layer.
     pub blend_tex_coords: [f32; 2],
     pub blend_texture_slot: u32,
+    /// Shared soil and turf tint (RGB) and blending strength (A).
+    pub meadow_edge: [u8; 4],
 }
 
 impl TerrainVertex {
@@ -39,6 +41,7 @@ impl TerrainVertex {
             color,
             blend_tex_coords: [tex_coords.0, tex_coords.1],
             blend_texture_slot: u32::MAX,
+            meadow_edge: [0; 4],
         }
     }
 
@@ -119,6 +122,11 @@ impl TerrainVertex {
                     offset: size_of::<[f32; 20]>() as wgpu::BufferAddress,
                     shader_location: 7,
                     format: wgpu::VertexFormat::Uint32,
+                },
+                wgpu::VertexAttribute {
+                    offset: std::mem::offset_of!(TerrainVertex, meadow_edge) as wgpu::BufferAddress,
+                    shader_location: 8,
+                    format: wgpu::VertexFormat::Unorm8x4,
                 },
             ],
         }

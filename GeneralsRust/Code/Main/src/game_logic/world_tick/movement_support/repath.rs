@@ -487,6 +487,14 @@ impl GameLogic {
             }
         }
         for (id, mut path, _was_stuck) in repaths {
+            if path.len() >= 3 && let Some(obj) = self.objects.get(&id) {
+                let surfaces = if obj.locomotor_surfaces == 0 {
+                    generals_sim::pathfinding::SURFACE_GROUND
+                } else {
+                    obj.locomotor_surfaces
+                };
+                self.plan_departure(id, &mut path, surfaces);
+            }
             let has_route = path.len() >= 2;
             let adjusted_layer = self.objects.get(&id).and_then(|obj| {
                 if has_route && obj.ultra_accurate {

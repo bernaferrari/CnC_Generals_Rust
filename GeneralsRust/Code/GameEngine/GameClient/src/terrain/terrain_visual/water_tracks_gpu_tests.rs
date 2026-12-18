@@ -1869,6 +1869,7 @@ fn set_water_test_eye(
     ]);
     let uniforms = TerrainUniforms {
         pulses: visual.surface_pulses(eye), wakes: visual.surface_wakes, coastal_rocks: visual.reef_waterlines(), wash: visual.surface_history.samples, sink_rings: Default::default(),
+            foliage_wind: Default::default(),
         view_proj: projection.to_cols_array_2d(),
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: projection.to_cols_array_2d(),

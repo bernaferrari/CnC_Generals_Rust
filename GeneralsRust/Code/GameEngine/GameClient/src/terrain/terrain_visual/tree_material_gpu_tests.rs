@@ -63,6 +63,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
 
     let mut uniforms = TerrainUniforms {
         pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(), sink_rings: Default::default(),
+            foliage_wind: Default::default(),
         view_proj: Mat4::IDENTITY.to_cols_array_2d(),
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(),

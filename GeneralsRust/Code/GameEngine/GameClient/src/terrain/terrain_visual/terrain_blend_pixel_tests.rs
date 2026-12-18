@@ -101,6 +101,7 @@ fn three_way_blend_setting_changes_actual_terrain_pixels() {
         ]);
         let uniforms = TerrainUniforms {
             pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(), sink_rings: Default::default(),
+            foliage_wind: Default::default(),
             view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
             projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0; 4],
             time: 0.0, grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4], fog_color: [0.0; 4], fog_range: [0.0; 4],
@@ -388,12 +389,26 @@ fn render_live_terrain_visual_with_transform_and_size(
     width: u32,
     height: u32,
 ) -> Vec<u8> {
+    render_terrain_in_wind(device, queue, visual, transform, width, height, [0.; 4])
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn render_terrain_in_wind(
+    device: &Arc<wgpu::Device>,
+    queue: &Arc<wgpu::Queue>,
+    visual: &mut TerrainVisualImpl,
+    transform: Mat4,
+    width: u32,
+    height: u32,
+    foliage_wind: [f32; 4],
+) -> Vec<u8> {
     use wgpu::util::DeviceExt;
     // Match the runtime's geometry update followed by its GPU upload.
     visual.chunk_manager.update_with_dynamic_lights(&visual.dynamic_lights).unwrap();
     visual.update_chunk_meshes().unwrap();
     let uniforms = TerrainUniforms {
         pulses: visual.surface_pulses(Vec3::ZERO), wakes: visual.surface_wakes, coastal_rocks: visual.reef_waterlines(), wash: visual.surface_history.samples, sink_rings: Default::default(),
+        foliage_wind,
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, visual.terrain_detail_mode()],
         time: visual.time,

@@ -56,9 +56,8 @@ fn vs_main(vertex: TreeVertex) -> VertexOutput {
         let crown = smoothstep(1.2, 10.0, height_above_base);
         // Follow the script breeze. A stationary tree never invents wind.
         if ((mode & 8u) != 0u) {
-            let phase = dot(vertex.position.xz, vec2f(0.062, 0.043));
-            let gust = sin(phase + camera.time * 1.75
-                + 0.84 * sin(phase * 0.37 - camera.time * 0.73) - crown * 0.42);
+            let phase = foliage_phase(vertex.position.xz);
+            let gust = foliage_gust(phase, crown);
             let flutter = sin(5.7 * camera.time + phase * 3.0 + height_above_base * 0.72);
             let limb = vec3f(-wave.z, 0.0, wave.x);
             position += crown * height_above_base * (wave * (0.19 * gust) + limb * (0.08 * flutter));

@@ -765,6 +765,7 @@ impl PlannedOrders {
                 let movement = &actor.movement;
                 // The lead moves each tick and can switch back to the bend
                 // when clearance is tight. Only the committed route is a plan.
+                goals.extend(world.route_intercept(actor));
                 goals.extend(movement.path.iter_from_raw(movement.path_cursor.current())
                     .take(waypoint_overlay::MAX_RIBBON_GOALS)
                     .map(|(_, node)| node.position));

@@ -10,6 +10,7 @@ struct TerrainVertex {
     @location(5) color: vec4<f32>,
     @location(6) blend_tex_coords: vec2<f32>,
     @location(7) blend_texture_slot: u32,
+    @location(8) meadow_edge: vec4f,
 }
 
 struct VertexOutput {
@@ -26,6 +27,7 @@ struct VertexOutput {
     @location(7) blend_tex_coords: vec2<f32>,
     @location(8) @interpolate(flat) blend_texture_slot: u32,
     @location(9) coastal_exposure: vec2f,
+    @location(10) meadow_edge: vec4f,
 }
 
 
@@ -124,6 +126,7 @@ fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
     out.blend_weights = vertex.blend_weights;
     out.blend_indices = vertex.blend_indices;
     out.blend_tex_coords = vertex.blend_tex_coords;
+    out.meadow_edge = vertex.meadow_edge;
     out.blend_texture_slot = vertex.blend_texture_slot;
     // C++ HeightMap VB `diffuse` already includes doTheDynamicLight.
     out.color = vertex.color;
@@ -149,6 +152,55 @@ fn fs_extra_blend(in: VertexOutput) -> @location(0) vec4<f32> {
     // C++ TerrainTex.cpp uploads ground RGB with opaque A1. The extra blend
     // samples that atlas and takes coverage from the authored vertex alpha.
     return vec4<f32>(shade_terrain(in).rgb, in.color.a);
+}
+
+// Two crossing, wind-bent fields of grass. The texture stays attached to
+// map pixels, but there are no rows of evenly spaced blade sprites.
+fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, standing: f32) -> vec3f {
+    let ground = world.xz;
+    let fresh = smoothstep(-0.42, 0.42, growth);
+    let tone = mix(vec3f(0.17, 0.49, 0.35), vec3f(0.70, 0.91, 0.31), fresh);
+    let turf = base * vec3f(0.54, 0.65, 0.65) + tone * (0.51 + base.g * 0.42);
+    let fade = 1.0 - smoothstep(0.23, 0.81, footprint);
+    if fade <= 0.0 { return turf; }
+    let p = (floor(ground * 6.0) + 0.5) / 6.0;
+    let bend = surface_noise(p * 0.126 + 31.5);
+    let phase = foliage_phase(ground);
+    let gust = foliage_gust(phase, 0.);
+    let flutter = sin(phase * 3.0 + camera.time * 5.7 + 4.2 * bend);
+    // Root texture is stationary. More exposed tips bow further, and
+    // passing aircraft override the breeze rather than sliding the ground.
+    let press = saturate(flow.z);
+    let wind = camera.foliage_wind;
+    let response = saturate(wind.w * 6.) * (0.83 + 0.47 * bend);
+    let sway = 0.46 * wind.z + (0.39 * gust + 0.072 * flutter) * response;
+    let breeze = select(0., sway, (u32(camera.position.w) & 8u) != 0u);
+    let drift = wind.xy * breeze * (1. - press)
+        + flow.xy * (0.92 / (1. + 0.55 * flow.z));
+    let lean = bend * 1.86;
+    // Follow the view ray through the canopy. The same clump narrows
+    // towards the tip. Pressure and trampling reduce its projected height.
+    let view = camera.position.xyz - world;
+    let height = (0.45 + 0.32 * fresh + 0.19 * bend) * standing * (1. - 0.83 * press);
+    let ray = view.xz * (height / max(abs(view.y), 0.42 * length(view) + 0.01));
+    let mid = p + ray * 0.48 - drift * 0.26;
+    let tip = p + ray - drift;
+    let grain = mat2x2f(1.43, -0.11, 0.61, 0.55);
+    let stem = surface_noise(grain * mid + lean);
+    let blade = surface_noise(grain * tip + lean);
+    let leaf = smoothstep(0.09, 0.43, blade);
+    let occlusion = smoothstep(0.02, 0.43, stem) * (1. - leaf);
+    let light = (leaf * 0.43 + stem * 0.22 + bend * 0.13 - 0.045 - occlusion * 0.09)
+        * (1. - 0.6 * press) + breeze * (0.11 + 0.13 * leaf);
+    let blooms = surface_noise((mid + tip) * 0.695 + 87.1);
+    let flower = smoothstep(0.38, 0.49, blooms) * smoothstep(0.03, 0.37, growth + bend);
+    let petal = mix(vec3f(0.59, 0.8, 1.35), vec3f(1.22, 1.18, 0.79), fresh);
+    return mix(turf + fade * light * vec3f(0.61, 0.71, 0.36), petal, flower * fade);
+}
+
+fn grass_cover(a: vec3f) -> f32 {
+    let leaf = (a.g - max(a.r, a.b)) / max(0.14, a.g);
+    return smoothstep(-0.072, 0.25, leaf) * smoothstep(0.023, 0.12, a.g - a.b);
 }
 
 fn shade_terrain(in: VertexOutput) -> vec4<f32> {
@@ -191,6 +243,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     let proj_dx = dpdx(projection);
     let proj_dy = dpdy(projection);
     var final_color = vec4<f32>(0.0);
+    var mixed_cover = -1.;
     // Each material's own sample, kept for the Enhanced height blend.
     var layers = array<vec4f, 4>(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
     if (blend.x > 0.0) {
@@ -217,7 +270,17 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         // tufts, sand crests) read as higher and break through first.
         if ((mode & 4) != 0) {
             let slope = smoothstep(0.12, 0.58, 1.0 - abs(in.normal.y));
+            // Classify before blending. Grass grows sparser across the whole
+            // authored ramp instead of switching on when blended RGB turns green.
+            let cover = vec4f(grass_cover(layers[0].rgb), grass_cover(layers[1].rgb),
+                              grass_cover(layers[2].rgb), grass_cover(layers[3].rgb));
+            mixed_cover = dot(cover, blend) / max(weight_sum, 0.0001);
+            let variance = max(0., dot(cover * cover, blend) / max(weight_sum, 0.0001)
+                                      - mixed_cover * mixed_cover);
+            let natural_edge = smoothstep(0.001, 0.055, variance) * (1.0 - slope);
+            let linear = final_color;
             final_color = height_blend(layers, blend, slope, footprint);
+            final_color = mix(final_color, linear, 0.81 * natural_edge);
         }
     }
 
@@ -229,7 +292,8 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     if ((mode & 4) != 0) {
         // Class weights follow the unlit material palette across blended tiles.
         // Modulate contrast, leaving palette, geometry and baked lighting intact.
-        let a = final_color.rgb;
+        let edge = smoothstep(0.01, 0.81, in.meadow_edge.a);
+        let a = mix(final_color.rgb, in.meadow_edge.rgb, 0.85 * edge);
         let green = smoothstep(0.01, 0.14, a.g - max(a.r, a.b));
         let sand = smoothstep(0.055, 0.23, a.r - a.b) * (1.0 - green);
         let snow = smoothstep(0.57, 0.9, min(a.r, min(a.g, a.b)));
@@ -306,9 +370,33 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let swell = surface_noise(ground * 0.0041 + 7.3) + 0.5 * surface_noise(ground * 0.0113 - 3.1);
         let warmth = surface_noise(ground * 0.0067 + vec2f(19.2, -4.4)) * (1.0 - snow);
         stone *= (1.0 + 0.085 * swell) * (vec3f(1.0) + vec3f(0.03, 0.004, -0.034) * warmth);
+        // Broaden the response into olive turf without painting dirt, snow
+        // or neutral concrete. Let low-frequency growth break up tile edges.
+        let pigment = select(grass_cover(a), mixed_cover, mixed_cover >= 0.);
+        // Anchor both sides of a hard tile transition to the same vertex field.
+        let cover = mix(pigment, grass_cover(in.meadow_edge.rgb), edge);
+        let breakup = (0.86 * pocket + 0.47 * mottle) * cover * (1.0 - cover);
+        let turf = saturate(cover + breakup) * (1.0 - slope) * (1.0 - snow);
+        let has_memory = ground_memory_params.size.x > 0.0;
+        var memory = vec4f(0.);
+        if has_memory { memory = ground_memory_at(ground); }
+        let has_relief = relief_enabled();
+        var worn = 0.;
+        if has_relief {
+            worn = smoothstep(0.1, 0.9, relief_sample(ground).y + 0.15 * mottle) * (1.0 - snow);
+        }
+        let standing = turf * (1. - saturate(max(worn, memory.b + memory.a)));
+        if standing > 0.002 {
+            var flow = vec3f(0.);
+            if ((mode & 8) != 0) { flow = surface_flow(in.world_position, in.world_position, 0.6); }
+            let growth = 0.68 * swell + 0.63 * pocket + 0.18 * mottle;
+            stone = mix(stone, meadow(stone, in.world_position, footprint, growth, flow, standing), standing);
+            if flow.z > 0.002 {
+                stone = rotor_laid_turf(stone, in.world_position, standing, footprint, flow);
+            }
+        }
         var glow = vec3f(0.);
-        if (ground_memory_params.size.x > 0.0) {
-            let memory = ground_memory_at(ground);
+        if has_memory {
             let open_ground = 1.0 - snow;
             // Churned turf shows the soil under it; loose grains break up.
             let churn = memory.b * open_ground;
@@ -334,15 +422,10 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             let embers = smoothstep(0.55, 1.0, memory.r) * smoothstep(0.1, 0.6, grain + 0.4 * mottle);
             glow = vec3f(1.0, 0.34, 0.07) * 0.3 * embers * soot;
         }
-        if (relief_enabled()) {
+        if has_relief {
             // Worn lanes rub the turf down to packed soil along the ruts.
-            let rut = relief_sample(ground).y;
-            let worn = smoothstep(0.1, 0.9, rut + 0.15 * mottle) * (1.0 - snow);
             let packed = vec3f(0.40, 0.33, 0.25) * (0.6 + dot(stone, vec3f(0.3, 0.55, 0.15)));
             stone = mix(stone, packed, worn * (0.55 * green + 0.2));
-        }
-        if ((mode & 8) != 0) {
-            stone = rotor_laid_turf(stone, in.world_position, green * (1.0 - snow), footprint);
         }
         final_color = vec4f(stone * (1.0 + relief + crystals) + glow, final_color.a);
     }
@@ -395,11 +478,10 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
 // combed outward along the flow show their pale undersides as a sheen, and
 // gust rings run out from the rotor axis across it. Bare ground, sand and
 // snow are left alone: their dust and spray belong to the particles.
-// camera.time is wall-clock seconds, so the rings keep their speed at any
+// camera.time is simulation time, so the rings keep their speed at any
 // display rate.
-fn rotor_laid_turf(stone: vec3f, p: vec3f, turf: f32, footprint: f32) -> vec3f {
+fn rotor_laid_turf(stone: vec3f, p: vec3f, turf: f32, footprint: f32, flow: vec3f) -> vec3f {
     if (turf <= 0.002) { return stone; }
-    let flow = surface_flow(p, p, 0.6);
     let press = saturate(flow.z * 1.5) * turf;
     if (press <= 0.002) { return stone; }
     // One disc reports its normalized offset from the axis as xy / (3 z).

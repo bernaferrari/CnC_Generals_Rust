@@ -19,6 +19,7 @@
 pub mod cache;
 pub mod renderer;
 pub mod slicer;
+mod surface;
 pub mod web_export;
 
 use crate::graphics::graphics_system::GraphicsSystem;
@@ -72,13 +73,13 @@ impl SpriteStackConfig {
         let max_res = std::env::var("GENERALS_SPRITE_STACK_RES")
             .ok()
             .and_then(|v| v.trim().parse::<u32>().ok())
-            .unwrap_or(64)
+            .unwrap_or(128)
             .clamp(16, 128);
 
         let max_slices = std::env::var("GENERALS_SPRITE_STACK_SLICES")
             .ok()
             .and_then(|v| v.trim().parse::<u32>().ok())
-            .unwrap_or(48)
+            .unwrap_or(64)
             .clamp(8, 64);
 
         let web_export_dir = std::env::var_os("GENERALS_SPRITE_STACK_EXPORT_WEB")
@@ -676,6 +677,41 @@ mod tests {
                 strip.meta.slice_count
             );
         }
+    }
+
+    #[test]
+    fn stack_pixels_keep_faction_and_face_information_separate() {
+        let mesh = make_unit_cube_mesh("BUILDING");
+        let mut strip = slice_w3d_mesh("ABBtCmdHQ", 0, &mesh, None, Some("HouseColor2.tga"), 128, 64)
+            .unwrap();
+        assert!(strip.meta.has_house_color);
+        assert!(strip.meta.slice_width < 64, "tiny parts should not take a full atlas");
+        // Two adjacent tiles, both two pixels wide. X must stop at the seam.
+        strip.meta.slice_width = 2;
+        strip.meta.slice_height = 1;
+        strip.meta.slice_count = 2;
+        strip.rgba = [255, 254, 255, 0].into_iter().flat_map(|a| [0, 0, 0, a]).collect();
+        let packed = surface::pack(&strip);
+        assert_eq!(packed[3], 128 | 1 | 4 | 48);
+        assert_eq!(packed[7], 128 | 64 | 2 | 4 | 8 | 48);
+        assert_eq!(packed[11], 128 | 1 | 2 | 8 | 48);
+        assert_eq!(packed[15], 0);
+        assert_eq!(strip.rgba[7], 254);
+    }
+
+    #[test]
+    fn flat_paint_clears_the_carrier_but_a_solid_panel_keeps_its_pivot() {
+        let mut mesh = make_unit_cube_mesh("HOUSECOLOR01");
+        let panel = slice_w3d_mesh("Building", 0, &mesh, None, None, 128, 64).unwrap();
+        assert_eq!(panel.meta.bounds_min[1], 0.);
+        for v in &mut mesh.vertices {
+            v.position[1] = 8.;
+        }
+        mesh.indices.truncate(6);
+        let paint = slice_w3d_mesh("Building", 0, &mesh, None, None, 128, 64).unwrap();
+        let lift = paint.meta.bounds_min[1] - 8.;
+        assert!(lift > 0. && lift <= paint.meta.voxel_world_size);
+        assert!(paint.meta.has_house_color);
     }
 
     #[test]

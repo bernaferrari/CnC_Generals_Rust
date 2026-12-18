@@ -335,6 +335,77 @@ impl PathRoute {
         })
     }
 
+    /// Commit steering samples before assigning a cursor. Both the driver and
+    /// the order ribbon then follow the same curve. Preserve the raw search
+    /// nodes (including skipped ones) for repair and save/load.
+    pub fn ease_ground_turns(&mut self, radius: f32, mut clear: impl FnMut(Vec3, Vec3) -> bool) {
+        if self.len() < 3 || self.blocked_by_ally || !radius.is_finite() || radius <= 0. {
+            return;
+        }
+        let ground = Some(PathfindLayerEnum::Ground as u8);
+        let mut arcs = Vec::new();
+        let mut prev = 0;
+        while let Some(i) = self.nodes[prev].next_optimized {
+            let a = &self.nodes[prev];
+            let b = &self.nodes[i];
+            let Some(next) = b.next_optimized else { break };
+            let c = &self.nodes[next];
+            prev = i;
+            if !b.can_optimize || a.layer != ground || b.layer != ground || c.layer != ground {
+                continue;
+            }
+            let incoming = b.position - a.position;
+            let outgoing = c.position - b.position;
+            let u = incoming.with_y(0.);
+            let v = outgoing.with_y(0.);
+            let (l, r) = (u.length(), v.length());
+            if l.min(r) < 4. { continue; }
+            let cos = u.dot(v) / (l * r);
+            if !(-0.94..0.98).contains(&cos) { continue; }
+            // Tangent distance for a fillet. Leave room on each leg for
+            // its other end, and tighten the bend near an obstruction.
+            let reach = (radius * ((1. - cos) / (1. + cos)).sqrt()).min(0.44 * l.min(r));
+            for d in [reach, reach * 0.5] {
+                if d < 2. { break; }
+                let entry = b.position - incoming * (d / l);
+                let exit = b.position + outgoing * (d / r);
+                let arc: [Vec3; 5] = std::array::from_fn(|j| {
+                    let t = j as f32 * 0.25;
+                    entry.lerp(b.position, t).lerp(b.position.lerp(exit, t), t)
+                });
+                if arc.windows(2).all(|p| clear(p[0], p[1])) {
+                    arcs.push((i, arc));
+                    break;
+                }
+            }
+        }
+        if arcs.is_empty() { return; }
+
+        // Insert before each raw bend and redirect its incoming link. The
+        // old bend remains off the optimized chain. Remap indices once.
+        let mut nodes = Vec::with_capacity(self.nodes.len() + 5 * arcs.len());
+        let mut index = Vec::with_capacity(self.nodes.len());
+        let mut turns = arcs.into_iter().peekable();
+        for (i, node) in self.nodes.drain(..).enumerate() {
+            index.push(nodes.len());
+            if let Some((_, arc)) = turns.next_if(|&(bend, _)| bend == i) {
+                for position in arc {
+                    nodes.push(PathRouteNode { position, layer: ground, can_optimize: false,
+                        next_optimized: node.next_optimized });
+                }
+                self.optimized_count += 4;
+            }
+            nodes.push(node);
+        }
+        for node in &mut nodes {
+            node.next_optimized = node.next_optimized.map(|i| index[i]);
+        }
+        for pair in index.windows(2).filter(|p| p[1] - p[0] == 6) {
+            for j in pair[0]..pair[0] + 4 { nodes[j].next_optimized = Some(j + 1); }
+        }
+        self.nodes = nodes;
+    }
+
     /// Collapse short departure doglegs once, before any cursor is issued.
     /// Keep the raw search chain for saves and repairs. Never skip an
     /// authored stop or layer transition, even inside an optimized span.
@@ -526,5 +597,48 @@ impl std::ops::Index<usize> for PathRoute {
     type Output = Vec3;
     fn index(&self, index: usize) -> &Self::Output {
         self.get(index).expect("optimized path index out of bounds")
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::*;
+
+    fn road() -> PathRoute {
+        let mut route = PathRoute::from_layered(
+            vec![Vec3::ZERO, Vec3::X * 60., Vec3::new(60., 0., 60.), Vec3::new(120., 0., 60.)],
+            vec![PathfindLayerEnum::Ground as u8; 4],
+        );
+        route.set_node_can_optimize(1, true);
+        route.set_node_can_optimize(2, true);
+        route
+    }
+
+    #[test]
+    fn linked_turns_keep_raw_anchors_and_forward_cursor() {
+        let mut path = road();
+        path.ease_ground_turns(20., |_, _| true);
+        assert_eq!(path.len(), 12);
+        assert_eq!(path[1], Vec3::X * 40.);
+        assert_eq!(path[5], Vec3::new(60., 0., 20.));
+        assert_eq!(path[6], Vec3::new(60., 0., 40.));
+        assert_eq!(path.last(), road().last());
+        let restored = PathRoute::from_nodes(path.nodes.clone(), false).unwrap();
+        assert_eq!(path.coords(), restored.coords());
+        assert_eq!(restored.len(), path.len());
+        let mut small = road();
+        small.ease_ground_turns(10., |_, _| true);
+        assert_eq!(small[1], Vec3::X * 50.);
+    }
+
+    #[test]
+    fn blocked_or_required_bends_are_never_cut() {
+        let mut path = road();
+        path.ease_ground_turns(20., |_, _| false);
+        assert_eq!(path.coords(), road().coords());
+        path.set_node_can_optimize(1, false);
+        path.set_node_layer(3, Some(2));
+        path.ease_ground_turns(20., |_, _| panic!("stop or layer transition"));
+        assert_eq!(path.coords(), road().coords());
     }
 }

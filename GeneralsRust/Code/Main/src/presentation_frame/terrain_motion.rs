@@ -242,12 +242,7 @@ mod tests {
 #[cfg(feature = "game_client")]
 impl PresentationTerrainMotion {
     pub(crate) fn wind(self) -> glam::Vec2 {
-        self.breeze.map_or(glam::Vec2::ZERO, |b| {
-            let period = b.period.max(1) as u32;
-            let phase = (self.frame % period) as f32 * std::f32::consts::TAU / period as f32;
-            glam::Vec2::from(b.direction).normalize_or_zero()
-                * (b.lean + b.intensity * phase.cos()).sin()
-        })
+        self.native().map_or(glam::Vec2::ZERO, |motion| motion.wind())
     }
 }
 

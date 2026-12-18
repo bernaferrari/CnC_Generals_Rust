@@ -133,3 +133,14 @@ fn surface_flow(point: vec3f, receiver: vec3f, persistence: f32) -> vec3f {
     }
     return flow;
 }
+
+// Foliage at the same position experiences the same passing gust. The
+// crown lags the ground. Both freeze with the shared terrain clock.
+fn foliage_phase(ground: vec2f) -> f32 {
+    return -0.075 * dot(ground, camera.foliage_wind.xy);
+}
+
+fn foliage_gust(phase: f32, crown: f32) -> f32 {
+    return sin(phase + camera.time * 1.75
+        + 0.84 * sin(phase * 0.37 - camera.time * 0.73) - crown * 0.42);
+}

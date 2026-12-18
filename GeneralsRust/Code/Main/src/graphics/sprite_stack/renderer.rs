@@ -53,6 +53,7 @@ struct VsOut {
     @location(3) fow_alpha: f32,
     @location(4) house_color: vec4<f32>,
     @location(5) tint_opacity: vec4<f32>,
+    @location(6) @interpolate(flat) local_sun: vec3f,
 };
 
 @vertex
@@ -113,6 +114,10 @@ fn vs_main(
     out.fow_alpha = inst.bounds_max_fow.w;
     out.house_color = inst.house_color;
     out.tint_opacity = inst.tint_opacity;
+    let sun = -scene.sun_dir_intensity.xyz;
+    let axes = mat3x3f(model[0].xyz, model[1].xyz, model[2].xyz);
+    let scale2 = vec3f(dot(axes[0], axes[0]), dot(axes[1], axes[1]), dot(axes[2], axes[2]));
+    out.local_sun = (sun * axes) * inverseSqrt(max(scale2, vec3f(0.000001)));
     return out;
 }
 
@@ -134,24 +139,29 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     var albedo = texel.rgb;
 
-    // Alpha == 254/255 (~0.99608) marks house-color livery pixels so one cached PNG
-    // works dynamically for every player faction color!
-    if in.house_color.a > 0.5 && texel.a > 0.990 && texel.a < 0.9985 {
-        let lum = clamp(dot(albedo, vec3<f32>(0.299, 0.587, 0.114)) * 1.15, 0.28, 1.15);
-        albedo = in.house_color.rgb * lum;
+    let surface = u32(round(texel.a * 255.0));
+    if in.house_color.a > 0.5 && (surface & 64u) != 0u {
+        let lum = clamp(dot(albedo, vec3f(0.299, 0.587, 0.114)) * 1.18, 0.36, 1.16);
+        // Let the underlying value show through the paint, especially on
+        // bright faction bands at a grazing angle.
+        albedo = mix(in.house_color.rgb, vec3f(0.44), 0.12) * min(lum, 0.98);
     }
 
-    // Single vertical AO pass + live map lighting (respects dark/night maps without 0.78 floor).
-    // A covered voxel is a side wall or recess. Use the actual column
-    // above it, never the adjacent strip at the edge of the atlas.
-    var covered = 0.;
-    if slice_idx + 1u < slice_count {
-        covered = step(0.5, textureLoad(slice_strip, vec2i(i32(tx + slice_w), i32(py)), 0).a);
-    }
-    let height_shade = (0.81 + 0.20 * in.height_frac) * (1.06 - 0.21 * covered);
-    let sun_boost = clamp(scene.sun_dir_intensity.w, 0.25, 1.5);
-    let light_rgb = scene.ambient_color.rgb + scene.sun_color.rgb * (0.72 * sun_boost);
-    let lit = albedo * clamp(light_rgb, vec3<f32>(0.18), vec3<f32>(1.40)) * height_shade;
+    // Decode the exposed faces in object space. The same cached strip
+    // responds to the map sun as a chassis, wheel or turret turns.
+    let bits = vec3u(surface) >> vec3u(0u, 2u, 4u);
+    let n = vec3f((bits >> vec3u(1u)) & vec3u(1u)) - vec3f(bits & vec3u(1u));
+    let normal = n * inverseSqrt(max(1.0, dot(n,n)));
+    let facing = dot(normal, in.local_sun);
+    let open = f32((surface >> 3u) & 1u);
+    let bevel = saturate(dot(n,n) - 1.0);
+    let sky = vec3f(0.72, 0.86, 1.0) * scene.ambient_color.rgb;
+    let diffuse = 0.43 + 0.47 * max(facing, 0.) + 0.26 * open;
+    let light = sky * (0.98 + 0.30 * open) + scene.sun_color.rgb * diffuse;
+    let ao = 0.85 + 0.15 * in.height_frac;
+    let edge = bevel * (0.017 + 0.045 * max(facing, 0.)) * scene.sun_color.rgb;
+    let bounce = sky * 0.12 * (1.0 - albedo.g);
+    let lit = albedo * clamp(light, vec3f(0.16), vec3f(1.47)) * ao + edge + bounce;
 
     // Apply status/selection tint and Fog of War visibility dimming.
     let fow = clamp(in.fow_alpha, 0.0, 1.0);
@@ -631,7 +641,7 @@ impl SpriteStackGpu {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &strip.rgba,
+            &super::surface::pack(strip),
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(width * 4),
@@ -760,7 +770,7 @@ impl SpriteStackGpu {
 
         let uniform = CameraAndLightUniform {
             view_proj: view_proj.to_cols_array_2d(),
-            sun_dir_intensity: [sun_dir.x, sun_dir.y, sun_dir.z, 1.0],
+            sun_dir_intensity: [sun_dir.x, sun_dir.z, sun_dir.y, 1.0],
             sun_color: [sun_color.x, sun_color.y, sun_color.z, 1.0],
             ambient_color: [ambient_color.x, ambient_color.y, ambient_color.z, 1.0],
         };

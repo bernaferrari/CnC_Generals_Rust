@@ -25,7 +25,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
 /// Current disk cache schema version. Increment whenever slicing layout changes.
-pub const SLICE_CACHE_SCHEMA_VERSION: u32 = 3;
+pub const SLICE_CACHE_SCHEMA_VERSION: u32 = 5;
 
 // W3D faction vehicle families, including civilian tractors and dozers.
 pub(crate) fn vehicle_stack(name: &str) -> bool {
@@ -179,7 +179,7 @@ pub fn compute_slice_grid(
     let slice_count = if extent.y < max_xz * 0.04 {
         raw_slices.clamp(2, 6)
     } else {
-        raw_slices.clamp(8, max_slices)
+        raw_slices.clamp(8.min(max_slices), max_slices)
     };
 
     (slice_w, slice_h, slice_count)
@@ -464,68 +464,37 @@ fn resolve_face_texture_name<'a>(
     fallback_name
 }
 
-/// Fill interior holes of closed 2D cross-section slices via horizontal scanline
-/// parity / inward thickening so vertical walls & buildings stay solid from ~38° RTS pitch.
+/// Fill only pixels enclosed on both axes. Find the column spans once per
+/// slice so even a broad, hollow roof costs linear time in the atlas size.
 fn solidify_slice_interiors(rgba: &mut [u8], slice_w: usize, slice_h: usize, slice_count: usize) {
-    let strip_w = slice_w * slice_count;
-    for s in 0..slice_count {
-        let x_base = s * slice_w;
-        for py in 0..slice_h {
-            // Find leftmost and rightmost solid pixel in this row of slice `s`.
-            let mut left: Option<usize> = None;
-            let mut right: Option<usize> = None;
-            for px in 0..slice_w {
-                let off = (py * strip_w + x_base + px) * 4;
-                if rgba[off + 3] > 0 {
-                    if left.is_none() {
-                        left = Some(px);
-                    }
-                    right = Some(px);
+    let stride = 4 * slice_w * slice_count;
+    let mut columns = vec![(slice_h, 0); slice_w];
+    for layer in 0..slice_count {
+        columns.fill((slice_h, 0));
+        let start = layer * slice_w * 4;
+        for (y, row) in rgba.chunks_exact(stride).enumerate() {
+            for (span, pixel) in columns.iter_mut().zip(row[start..].chunks_exact(4)) {
+                if pixel[3] != 0 {
+                    span.0 = span.0.min(y);
+                    span.1 = y;
                 }
             }
-            // Only fill short interior gaps (e.g., inside building hulls/turrets) when
-            // both walls exist on the same row and the row isn't a thin 1-pixel prong.
-            if let (Some(l), Some(r)) = (left, right) {
-                if r >= l + 2 {
-                    let loff = (py * strip_w + x_base + l) * 4;
-                    let roff = (py * strip_w + x_base + r) * 4;
-                    // Blend dark interior fill from boundary wall colors so roof openings
-                    // and shadowed undersides look solid rather than glowing bright.
-                    let fill_r = (((rgba[loff] as u16 + rgba[roff] as u16) / 2) * 3 / 4) as u8;
-                    let fill_g =
-                        (((rgba[loff + 1] as u16 + rgba[roff + 1] as u16) / 2) * 3 / 4) as u8;
-                    let fill_b =
-                        (((rgba[loff + 2] as u16 + rgba[roff + 2] as u16) / 2) * 3 / 4) as u8;
-                    for px in (l + 1)..r {
-                        let off = (py * strip_w + x_base + px) * 4;
-                        if rgba[off + 3] == 0 {
-                            // Verify vertical enclosure too (above & below have solid pixels)
-                            // so concave shapes (U-shaped hulls, arches, dozer scoops) stay open!
-                            let mut has_above = false;
-                            for ay in 0..py {
-                                if rgba[(ay * strip_w + x_base + px) * 4 + 3] > 0 {
-                                    has_above = true;
-                                    break;
-                                }
-                            }
-                            if !has_above {
-                                continue;
-                            }
-                            let mut has_below = false;
-                            for by in (py + 1)..slice_h {
-                                if rgba[(by * strip_w + x_base + px) * 4 + 3] > 0 {
-                                    has_below = true;
-                                    break;
-                                }
-                            }
-                            if has_below {
-                                rgba[off] = fill_r;
-                                rgba[off + 1] = fill_g;
-                                rgba[off + 2] = fill_b;
-                                rgba[off + 3] = 255;
-                            }
-                        }
-                    }
+        }
+        for (y, row) in rgba.chunks_exact_mut(stride).enumerate() {
+            let line = &mut row[start..start + slice_w * 4];
+            let mut pixels = line.chunks_exact(4);
+            let Some(left) = pixels.position(|p| p[3] != 0) else { continue };
+            let Some(last) = pixels.rposition(|p| p[3] != 0) else { continue };
+            let right = left + 1 + last;
+            let mut fill = [255; 4];
+            for c in 0..3 {
+                let sum = u16::from(line[4 * left + c]) + u16::from(line[4 * right + c]);
+                fill[c] = ((sum / 2) * 3 / 4) as u8;
+            }
+            for x in left + 1..right {
+                let (lo, hi) = columns[x];
+                if lo < y && y < hi && line[x * 4 + 3] == 0 {
+                    line[x * 4..x * 4 + 4].copy_from_slice(&fill);
                 }
             }
         }
@@ -670,8 +639,28 @@ pub fn slice_w3d_mesh_with_textures<'a>(
         extent.z = 0.1;
     }
 
+    // Spend the full budget on large silhouettes, not every hub, fan
+    // and antenna. Keep a detail floor for narrow moving parts.
+    let limit = horizontal_limit(model_name, max_res);
+    let span = extent.x.max(extent.z);
+    let resolution = if limit > max_res {
+        limit
+    } else {
+        ((span * 2.25).ceil() as u32).saturating_add(16).max(24).min(limit)
+    };
     let (slice_w, slice_h, slice_count) =
-        compute_slice_grid(bounds_min, bounds_max, horizontal_limit(model_name, max_res), max_slices);
+        compute_slice_grid(bounds_min, bounds_max, resolution, max_slices);
+    // A coplanar paint sheet can end up below its carrier's rounded
+    // surface. Give horizontal livery half a texel of clearance, in the
+    // same local space used by rendering and picking.
+    if is_house_mesh && extent.y <= 0.101 {
+        let clearance = (0.5 * span / slice_w.max(slice_h) as f32).min(0.45);
+        bounds_min.y += clearance;
+        bounds_max.y += clearance;
+        for vertex in &mut verts {
+            vertex.pos.y += clearance;
+        }
+    }
     let strip_w = slice_w as usize * slice_count as usize;
     let strip_h = slice_h as usize;
 
@@ -740,6 +729,11 @@ pub fn slice_w3d_mesh_with_textures<'a>(
         let face_tex_name =
             resolve_face_texture_name(mesh, face_idx, tri_count, fallback_texture_name);
         let face_tex = face_tex_name.and_then(|n| lookup_texture(n));
+        // Some composite buildings mark individual faces with HouseColor2.tga.
+        let livery = is_house_mesh || face_tex_name.is_some_and(|name| {
+            let leaf = name.rsplit(['/', '\\']).next().unwrap_or(name);
+            mesh_uses_house_color_vertex_material(leaf.split('.').next().unwrap_or(leaf))
+        });
         let face_is_zhc = face_tex_name.is_some_and(texture_uses_house_color_remap);
         if face_is_zhc {
             if let (Some(name), Some(tex)) = (face_tex_name, face_tex) {
@@ -791,7 +785,7 @@ pub fn slice_w3d_mesh_with_textures<'a>(
 
                 // Crisp directional top/side shading relief (vertical AO is applied once in WGSL).
                 let top_light = 0.86 + 0.16 * normal.y.clamp(-0.6, 1.0);
-                let house_pixel = is_house_mesh
+                let house_pixel = livery
                     || (face_is_zhc
                         && face_tex_name.is_some_and(|n| is_zhc_house_pixel(n, texel, zhc_pal)));
                 let out_alpha = if house_pixel {
@@ -801,7 +795,7 @@ pub fn slice_w3d_mesh_with_textures<'a>(
                     255u8
                 };
 
-                let (r, g, b) = if is_house_mesh {
+                let (r, g, b) = if livery {
                     // Store neutral luminance for HOUSECOLOR meshes so faction tint stays pure.
                     let lum = ((texel[0] as f32 * 0.299
                         + texel[1] as f32 * 0.587
@@ -955,6 +949,16 @@ pub fn slice_w3d_mesh_with_textures<'a>(
                 write_voxel(px, py, s_idx, a.uv, a.normal, a.color);
             }
         }
+    }
+
+    // A perforated sheet (wire mesh, railings, lattice) has no volume.
+    // Filling between its strands turns a fence into a solid wall. Keep
+    // sparse alpha-tested surfaces on the existing cutout path instead.
+    let volume = slice_w * slice_h * slice_count;
+    if alpha_cutout_enabled && tri_count <= 64
+        && rgba.chunks_exact(4).filter(|p| p[3] != 0).count() * 20 < volume as usize
+    {
+        return None;
     }
 
     // Solidify enclosed building/hull interiors so vertical walls never look see-through!

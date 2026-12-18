@@ -53,3 +53,51 @@ fn a_hovering_rotor_lays_turf_flat_in_moving_rings_and_classic_is_unchanged() {
     let dirt = [120, 100, 80];
     assert_eq!(render(dirt, true, true, 1.), render(dirt, true, false, 1.), "bare soil keeps its dust to the particles");
 }
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn meadow_follows_map_wind_and_respects_reduced_motion() {
+    let (device, queue) = terrain_pixel_device();
+    let classes = [(TerrainSourceTileClass {
+        first_tile: 0, num_tiles: 1, width: 1, name: "Grass".into(),
+    }, [70, 140, 55])];
+    let mut visual = live_terrain_visual(&device, &queue, &classes, HeightMap::new(8, 8, 0.0, 10.0), 1.0);
+    let mut render = |axis, reduced| {
+        let motion = TerrainVisualMotion {
+            frame: 0, gravity: -1., paused: false,
+            breeze: crate::terrain::BreezeInfo {
+                direction_vec: axis, intensity: 0.1, ..Default::default()
+            },
+        };
+        visual.set_surface_detail(true, reduced);
+        render_terrain_in_wind(&device, &queue, &mut visual, top_down(), 256, 256, motion.foliage_wind())
+    };
+    let east = render(glam::Vec2::X, false);
+    assert!(east != render(glam::Vec2::Y, false));
+    assert!(east == render(glam::Vec2::X, false));
+    assert!(render(glam::Vec2::X, true) == render(glam::Vec2::Y, true));
+}
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn meadow_softens_unblended_steps_between_two_grass_textures() {
+    let (device, queue) = terrain_pixel_device();
+    let classes = [("GrassDry", [104, 81, 44]), ("GrassFresh", [89, 142, 52])]
+        .map(|(name, rgb)| (TerrainSourceTileClass {
+            first_tile: i32::from(name == "GrassFresh"), num_tiles: 1, width: 1, name: name.into(),
+        }, rgb));
+    let mut map = HeightMap::new(8, 8, 0.0, 10.0);
+    for row in map.tile_ndxes.chunks_exact_mut(8) { row[4..].fill(4); }
+    let mut visual = live_terrain_visual(&device, &queue, &classes, map, 1.);
+    let mut contrast = |enhanced| {
+        visual.set_surface_detail(enhanced, false);
+        let frame = render_live_terrain_visual_with_transform_and_size(
+            &device, &queue, &mut visual, top_down(), 256, 256,
+        );
+        let green = |x: usize| (0..256).map(|y| frame[4 * (y * 256 + x) + 1] as f32).sum::<f32>() / 256.;
+        ((green(128) - green(127)).abs(), (green(224) - green(32)).abs())
+    };
+    let (step, _) = contrast(false);
+    let (seam, span) = contrast(true);
+    assert!(step > 30. && seam < step * 0.4 && span > step * 0.6, "{step} {seam} {span}");
+}
