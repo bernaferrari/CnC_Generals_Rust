@@ -154,17 +154,7 @@ fn fs_extra_blend(in: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(shade_terrain(in).rgb, in.color.a);
 }
 
-// Two crossing, wind-bent fields of grass. The texture stays attached to
-// map pixels, but there are no rows of evenly spaced blade sprites.
-fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, standing: f32) -> vec3f {
-    let ground = world.xz;
-    let fresh = smoothstep(-0.42, 0.42, growth);
-    let tone = mix(vec3f(0.17, 0.49, 0.35), vec3f(0.70, 0.91, 0.31), fresh);
-    let turf = base * vec3f(0.54, 0.65, 0.65) + tone * (0.51 + base.g * 0.42);
-    let fade = 1.0 - smoothstep(0.23, 0.81, footprint);
-    if fade <= 0.0 { return turf; }
-    let p = (floor(ground * 6.0) + 0.5) / 6.0;
-    let bend = surface_noise(p * 0.126 + 31.5);
+fn meadow_motion(ground: vec2f, bend: f32, flow: vec3f) -> vec3f {
     let phase = foliage_phase(ground);
     let gust = foliage_gust(phase, 0.);
     let flutter = sin(phase * 3.0 + camera.time * 5.7 + 4.2 * bend);
@@ -177,6 +167,24 @@ fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, s
     let breeze = select(0., sway, (u32(camera.position.w) & 8u) != 0u);
     let drift = wind.xy * breeze * (1. - press)
         + flow.xy * (0.92 / (1. + 0.55 * flow.z));
+    return vec3f(drift, breeze);
+}
+
+// Two crossing, wind-bent fields of grass. The texture stays attached to
+// map pixels, but there are no rows of evenly spaced blade sprites.
+fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, standing: f32) -> vec3f {
+    let ground = world.xz;
+    let fresh = smoothstep(-0.42, 0.42, growth);
+    let tone = mix(vec3f(0.17, 0.49, 0.35), vec3f(0.70, 0.91, 0.31), fresh);
+    let turf = base * vec3f(0.54, 0.65, 0.65) + tone * (0.51 + base.g * 0.42);
+    let fade = 1.0 - smoothstep(0.23, 0.81, footprint);
+    if fade <= 0.0 { return turf; }
+    let p = (floor(ground * 6.0) + 0.5) / 6.0;
+    let bend = surface_noise(p * 0.126 + 31.5);
+    let motion = meadow_motion(ground, bend, flow);
+    let drift = motion.xy;
+    let breeze = motion.z;
+    let press = saturate(flow.z);
     let lean = bend * 1.86;
     // Follow the view ray through the canopy. The same clump narrows
     // towards the tip. Pressure and trampling reduce its projected height.

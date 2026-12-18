@@ -212,6 +212,7 @@ pub struct TerrainVisualImpl {
     terrain_uniforms_uploaded: Option<TerrainUniforms>,
 
     /// Terrain shaders
+    meadow_pipeline: Option<wgpu::RenderPipeline>,
     terrain_pipeline: Option<wgpu::RenderPipeline>,
     terrain_depth_pipeline: Option<wgpu::RenderPipeline>,
     water_pipeline: Option<wgpu::RenderPipeline>,
@@ -480,6 +481,7 @@ struct DrawAreaMinimum {
 }
 
 struct GpuChunkMesh {
+    meadow: Option<(Buffer, u32)>,
     vertex_buffer: Buffer,
     index_buffer: Buffer,
     index_count: u32,

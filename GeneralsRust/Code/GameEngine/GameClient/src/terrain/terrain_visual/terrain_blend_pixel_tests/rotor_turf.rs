@@ -101,3 +101,33 @@ fn meadow_softens_unblended_steps_between_two_grass_textures() {
     let (seam, span) = contrast(true);
     assert!(step > 30. && seam < step * 0.4 && span > step * 0.6, "{step} {seam} {span}");
 }
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn meadow_geometry_has_depth_and_follows_wind_without_animating_reduced_motion() {
+    let (device, queue) = terrain_pixel_device();
+    let classes = [(TerrainSourceTileClass {
+        first_tile: 0, num_tiles: 1, width: 1, name: "Grass".into(),
+    }, [70, 140, 55])];
+    let mut visual = live_terrain_visual(&device, &queue, &classes, HeightMap::new(8, 8, 0.0, 10.0), 1.0);
+    let mut oblique = top_down();
+    oblique.y_axis.y = 0.045;
+    let mut blades = |transform, time, reduced| {
+        visual.set_surface_detail(true, reduced);
+        visual.time = time;
+        let render = |v: &mut TerrainVisualImpl| {
+            render_terrain_in_wind(&device, &queue, v, transform, 256, 256, [1., 0., 0.4, 0.18])
+        };
+        let canopy = render(&mut visual);
+        let pipeline = visual.meadow_pipeline.take();
+        let ground = render(&mut visual);
+        visual.meadow_pipeline = pipeline;
+        canopy.chunks_exact(4).zip(ground.chunks_exact(4))
+            .map(|(a, b)| a != b).collect::<Vec<_>>()
+    };
+    let first = blades(oblique, 0., false);
+    assert!(first.iter().filter(|&&visible| visible).count() > 500);
+    assert_ne!(first, blades(oblique, 1., false));
+    assert_eq!(blades(oblique, 0., true), blades(oblique, 1., true));
+    assert!(!blades(top_down(), 0., false).contains(&true));
+}

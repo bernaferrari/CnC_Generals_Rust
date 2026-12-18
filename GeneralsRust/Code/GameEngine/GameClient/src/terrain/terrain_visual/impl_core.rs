@@ -206,6 +206,7 @@ impl TerrainVisualImpl {
             queue: None,
             uniform_buffer: None,
             terrain_uniforms_uploaded: None,
+            meadow_pipeline: None,
             terrain_pipeline: None,
             terrain_depth_pipeline: None,
             water_pipeline: None,

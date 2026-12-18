@@ -17,6 +17,7 @@ const TERRAIN_SHADER: &str = concat!(
     include_str!("../../shaders/ground_relief.wgsl"),
     include_str!("../shaders/surface_flow.wgsl"),
     include_str!("../../shaders/terrain.wgsl"),
+    include_str!("../shaders/meadow.wgsl"),
 );
 
 // Split from `terrain/terrain_visual.rs` dump. Included by `terrain_visual/mod.rs`.
@@ -142,6 +143,46 @@ impl TerrainVisualImpl {
                 bind_group_layouts: &[Some(camera_layout.as_ref()), None, Some(ground_memory_layout.as_ref())],
                 immediate_size: 0,
             });
+
+        self.meadow_pipeline = Some(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Rooted meadow tufts"),
+            layout: Some(&depth_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_meadow"),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<[MeadowCorner; 3]>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x3, 1 => Unorm8x4, 2 => Float32x3,
+                        3 => Unorm8x4, 4 => Float32x3, 5 => Unorm8x4
+                    ],
+                })],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_meadow"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Bgra8Unorm,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: TERRAIN_PIPELINES_DEPTH_FORMAT,
+                // Keep the underlying receiver for projected shadows and decals.
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        }));
 
         self.terrain_depth_pipeline = Some(device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {

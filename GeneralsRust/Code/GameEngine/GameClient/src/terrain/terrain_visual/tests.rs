@@ -589,6 +589,7 @@ mod tests {
         visual.chunk_meshes.insert(
             42,
             GpuChunkMesh {
+                meadow: None,
                 vertex_buffer: buffer(),
                 index_buffer: buffer(),
                 index_count: 6,

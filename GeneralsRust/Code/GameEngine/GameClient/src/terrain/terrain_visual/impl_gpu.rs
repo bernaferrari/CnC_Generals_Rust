@@ -563,6 +563,7 @@ impl TerrainVisualImpl {
                 self.chunk_meshes.insert(
                     chunk_id,
                     GpuChunkMesh {
+                        meadow: meadow_buffer(&device, &gpu_vertices, &chunk_indices, &static_colors),
                         vertex_buffer,
                         index_buffer,
                         index_count: chunk_indices.len() as u32,
@@ -1233,7 +1234,7 @@ impl TerrainVisualImpl {
             }
 
             let draw_ids = self.chunk_ids_for_gpu_draw();
-            for chunk_id in draw_ids {
+            for &chunk_id in &draw_ids {
                 let Some(mesh) = self.chunk_meshes.get(&chunk_id) else {
                     continue;
                 };
@@ -1243,6 +1244,18 @@ impl TerrainVisualImpl {
                 for batch in &mesh.batches {
                     pass.set_bind_group(1, &batch.bind_group, &[]);
                     pass.draw_indexed(batch.indices.clone(), 0, 0..1);
+                }
+            }
+            if self.surface_detail_enabled() && let Some(pipeline) = &self.meadow_pipeline {
+                pass.set_pipeline(pipeline);
+                if let Some(memory) = self.ground_memory_binding() {
+                    pass.set_bind_group(2, memory, &[]);
+                }
+                for id in draw_ids {
+                    if let Some((buffer, count)) = self.chunk_meshes.get(&id).and_then(|m| m.meadow.as_ref()) {
+                        pass.set_vertex_buffer(0, buffer.slice(..));
+                        pass.draw(0..36, 0..*count);
+                    }
                 }
             }
         }
@@ -4059,3 +4072,45 @@ mod splat_texture_class_tests;
 #[cfg(test)]
 #[path = "cpp_blend_corner_alpha_tests.rs"]
 mod cpp_blend_corner_alpha_tests;
+
+// One instance per grassy terrain triangle. The same shared corner samples as
+// the ground shader keep coverage continuous across material and chunk seams.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct MeadowCorner {
+    position: [f32; 3],
+    tint: [u8; 4],
+}
+
+fn meadow_buffer(
+    device: &wgpu::Device,
+    vertices: &[TerrainVertex],
+    indices: &[u32],
+    light: &[[f32; 4]],
+) -> Option<(Buffer, u32)> {
+    use wgpu::util::DeviceExt;
+    let mut patches = Vec::new();
+    for face in indices.chunks_exact(3) {
+        let patch = [face[0], face[1], face[2]].map(|index| {
+            let i = index as usize;
+            let v = &vertices[i];
+            let [r, g, b, _] = v.meadow_edge.map(f32::from);
+            let cover = ((g - r.max(b) + 1.) / 18.).clamp(0., 1.)
+                * ((g - b - 6.) / 24.).clamp(0., 1.)
+                * ((v.normal[1].abs() - 0.72) / 0.22).clamp(0., 1.);
+            let [red, green, blue, _] = light[i];
+            let tint = [red, green, blue, cover].map(|v| (255. * v).round() as u8);
+            MeadowCorner { position: v.position, tint }
+        });
+        if patch.iter().any(|p| p.tint[3] != 0) {
+            patches.push(patch);
+        }
+    }
+    if patches.is_empty() { return None; }
+    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Meadow triangles"),
+        contents: bytemuck::cast_slice(&patches),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    Some((buffer, patches.len() as u32))
+}
