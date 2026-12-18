@@ -471,7 +471,9 @@ fn shared_crossing_replays_after_save() {
         module_path!(),
         "shared_crossing_replays_after_save",
         || {
-            for appearance in ["TREADS", "FOUR_WHEELS", "MOTORCYCLE"] {
+            for (appearance, turn_around) in ["TREADS", "FOUR_WHEELS", "MOTORCYCLE"]
+                .into_iter().flat_map(|kind| [(kind, false), (kind, true)])
+            {
                 let mut world = intersection(appearance);
                 let center = Vec3::new(200., 0., 200.);
                 let legs = [Vec3::X, Vec3::Z];
@@ -481,7 +483,10 @@ fn shared_crossing_replays_after_save() {
                         .unwrap()
                 });
                 let (driver, partition) = world.host_object_and_partition_mut(ids[1]).unwrap();
-                driver.set_orientation_with_partition_owner(std::f32::consts::FRAC_PI_2, partition);
+                // Positive yaw faces -Z. Turning around delays the second driver
+                // enough that the two arrival windows may no longer overlap.
+                let yaw = std::f32::consts::FRAC_PI_2;
+                driver.set_orientation_with_partition_owner(if turn_around { yaw } else { -yaw }, partition);
                 world
                     .update_owned_partition_with_effects(&mut Default::default())
                     .unwrap();
@@ -539,7 +544,9 @@ fn shared_crossing_replays_after_save() {
                         }
                     }
                 }
-                assert!(yielded, "{appearance} never slowed in advance");
+                if !turn_around {
+                    assert!(yielded, "{appearance} never slowed in advance");
+                }
                 for i in 0..2 {
                     let p = world.host_object(ids[i]).unwrap().get_position();
                     assert!(

@@ -227,7 +227,7 @@ impl Library {
     ) -> Option<Replacement> {
         if self.originals_only { return None; }
         if super::wheel_motion::tire(&source.name)
-            && let Some(mesh) = super::wheel_mesh::rounded(source) {
+            && let Some(mesh) = super::wheel_mesh::rounded(source, tree) {
             return Some(Replacement { mesh, palette: None });
         }
         let (mesh, pixels) = self.resolve(source, team, tree)?;

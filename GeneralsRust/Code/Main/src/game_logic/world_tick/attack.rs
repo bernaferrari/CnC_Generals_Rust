@@ -1547,7 +1547,7 @@ impl GameLogic {
                     let Some(off) = desired else {
                         return Ok(AttackAimResult::Continue);
                     };
-                    let (ang_ok, pitch_ok) = {
+                    let (ang_ok, pitch_ok, from) = {
                         let Some(u) = self.objects.get_mut(&unit_id) else {
                             return Ok(AttackAimResult::Failure);
                         };
@@ -1555,11 +1555,12 @@ impl GameLogic {
                             (u.turret_ai.turret_natural_angle_deg.to_radians() + off).to_degrees();
                         let nat_a = u.turret_ai.turret_natural_angle_deg.to_radians() + off;
                         let nat_p = u.turret_ai.turret_natural_pitch_deg.to_radians();
+                        let from = (u.turret_ai.turret_angle_deg, u.turret_ai.turret_pitch_deg);
                         let a = u.turn_turret_towards_angle_rad(nat_a, 0.5, 0.0);
                         let p = u.turn_turret_towards_pitch_rad(nat_p, 0.5);
-                        (a, p)
+                        (a, p, from)
                     };
-                    if ang_ok && pitch_ok {
+                    if self.admit_turret_turn(unit_id, from) && ang_ok && pitch_ok {
                         if let Some(u) = self.objects.get_mut(&unit_id) {
                             u.turret_ai.turret_substate = TurretSubState::Hold;
                             u.turret_ai.turret_idle_scanning = false;
@@ -1805,17 +1806,18 @@ impl GameLogic {
                     if under_construction {
                         return Ok(AttackAimResult::Continue);
                     }
-                    let (ang_ok, pitch_ok) = {
+                    let (ang_ok, pitch_ok, from) = {
                         let Some(u) = self.objects.get_mut(&unit_id) else {
                             return Ok(AttackAimResult::Failure);
                         };
                         let nat_a = u.turret_ai.turret_natural_angle_deg.to_radians();
                         let nat_p = u.turret_ai.turret_natural_pitch_deg.to_radians();
+                        let from = (u.turret_ai.turret_angle_deg, u.turret_ai.turret_pitch_deg);
                         let a = u.turn_turret_towards_angle_rad(nat_a, 0.5, 0.0);
                         let p = u.turn_turret_towards_pitch_rad(nat_p, 0.5);
-                        (a, p)
+                        (a, p, from)
                     };
-                    if ang_ok && pitch_ok {
+                    if self.admit_turret_turn(unit_id, from) && ang_ok && pitch_ok {
                         if let Some(u) = self.objects.get_mut(&unit_id) {
                             u.turret_ai.turret_substate = TurretSubState::Idle;
                             u.turret_ai.turret_idle_recentering = false;
@@ -1930,11 +1932,12 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::object::TurretSubState;
+        use super::contact_policy::GroundRole;
         for &id in object_ids {
             // AIUpdate.cpp: for each m_turretAI[i] (MAIN, then ALT) updateTurretAI.
             // Check both turret slots in a single roster lookup so non-turret
             // objects exit immediately without a second lookup.
-            let (run_main, check_alt) = match self.objects.get(&id) {
+            let (run_main, check_alt) = match self.objects.get_mut(&id) {
                 Some(o) => {
                     let main_candidate = o.turret_ai.turret_enabled
                         || o.turret_ai.turret_substate == TurretSubState::Recenter;
@@ -1952,6 +1955,19 @@ impl GameLogic {
                         || o.status.disabled_hacked;
                     if disabled {
                         continue;
+                    }
+                    if main_candidate && !o.turret_runtime.measured_gun
+                        && GroundRole::of(o) == Some(GroundRole::Vehicle)
+                        && self.motion_rules.enhanced()
+                        && let Some(assets) = presentation_effects.pristine_bones
+                    {
+                        o.turret_runtime.gun = o.get_template().receiving_draw_models_ref()
+                            .and_then(|d| d.object_draws(o.model_condition_bits).ok())
+                            .and_then(|draws| draws.iter().find_map(|draw| {
+                                draw.primary_turret.yaw_bone.as_ref()?;
+                                assets.barrel_bounds(draw, o.drawable_instance_scale)
+                            }));
+                        o.turret_runtime.measured_gun = true;
                     }
                     (main_candidate, alt_candidate)
                 }
@@ -2156,6 +2172,7 @@ impl GameLogic {
                 }
                 rate_mod *= sweep_mod.max(0.01);
             }
+            let from = (u.turret_ai.turret_angle_deg, u.turret_ai.turret_pitch_deg);
             let mut turn_aligned =
                 u.turn_turret_towards_angle_rad(aim_angle, rate_mod, TURRET_REL_THRESH_RAD);
             if sweep > 0.0 {
@@ -2216,7 +2233,7 @@ impl GameLogic {
                 )
             };
 
-            if turn_aligned && pitch_aligned && range_ok && !preventing && !target_preventing {
+            if self.admit_turret_turn(unit_id, from) && turn_aligned && pitch_aligned && range_ok && !preventing && !target_preventing {
                 AttackAimResult::Success
             } else {
                 AttackAimResult::Continue

@@ -3,7 +3,10 @@
 use crate::assets::models::W3DMesh;
 use glam::{Vec2, Vec3};
 
-pub(in crate::graphics) fn rounded(source: &W3DMesh) -> Option<W3DMesh> {
+pub(in crate::graphics) fn rounded(
+    source: &W3DMesh,
+    tree: Option<&crate::assets::models::W3dHierarchy>,
+) -> Option<W3DMesh> {
     if !super::wheel_motion::tire(&source.name) {
         return None;
     }
@@ -163,6 +166,73 @@ pub(in crate::graphics) fn rounded(source: &W3DMesh) -> Option<W3DMesh> {
             }
         }
     }
+    // Bridge the inside hub to the frame. Only add a shaft for an opposed
+    // pair with a lateral spin axis and a real gap between the two tires.
+    if let Some(tree) = tree
+        && let Some(joint) = tree
+            .pivots
+            .iter()
+            .find(|j| j.name.eq_ignore_ascii_case(&source.name))
+    {
+        let [x, y, z] = joint.translation;
+        let lateral = if source.vertices_in_render_space {
+            2
+        } else {
+            1
+        };
+        let spin = glam::Quat::from_array(joint.rotation) * Vec3::Y;
+        if axis == lateral
+            && spin.y.abs() > 0.99
+            && y.abs() > half[axis] + 0.1
+            && center.length() < radius * 0.1
+            && tree.pivots.iter().any(|p| {
+                p.parent_idx == joint.parent_idx
+                    && super::wheel_motion::tire(&p.name)
+                    && (Vec3::from_array(p.translation) - Vec3::new(x, -y, z)).length()
+                        < radius * 0.25
+            })
+        {
+            let inward = -(y * spin.y).signum();
+            let start = mesh.vertices.len() as u32;
+            let a = Vec3::AXES[axis];
+            let b = Vec3::AXES[(axis + 1) % 3];
+            for i in 0..8 {
+                let (sin, cos) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                let normal = b * cos + a.cross(b) * sin;
+                let end = y.abs() + radius * 0.1;
+                let mut bounds = [half[axis] * 0.85 * inward, end * inward];
+                if inward < 0. {
+                    bounds.swap(0, 1)
+                }
+                for offset in bounds {
+                    let mut v = source.vertices[0];
+                    v.position = (center + a * offset + normal * rolling * 0.27).to_array();
+                    v.normal = normal.to_array();
+                    for c in &mut v.color[..3] {
+                        *c *= 0.32;
+                    }
+                    for uv in &mut mesh.stage_texcoords {
+                        if !uv.is_empty() {
+                            uv.push(uv[0]);
+                        }
+                    }
+                    for colors in mesh
+                        .per_pass_dcg_colors
+                        .iter_mut()
+                        .chain(&mut mesh.per_pass_dig_colors)
+                    {
+                        if colors.len() == mesh.vertices.len() {
+                            colors.push(colors[0]);
+                        }
+                    }
+                    mesh.vertices.push(v);
+                }
+                let j = start + 2 * i;
+                let k = start + 2 * ((i + 1) % 8);
+                mesh.indices.extend([j, k, j + 1, k, k + 1, j + 1]);
+            }
+        }
+    }
     Some(mesh)
 }
 
@@ -193,7 +263,15 @@ fn dozer_keeps_four_circular_treads_and_complete_uv_channels() {
         .iter()
         .filter(|m| super::wheel_motion::tire(&m.name))
     {
-        let tire = rounded(src).unwrap();
+        let tire = rounded(src, None).unwrap();
+        let connected = rounded(src, model.hierarchy_for_sampled_hlod_or_legacy()).unwrap();
+        assert_eq!(connected.vertices.len(), tire.vertices.len() + 16);
+        assert!(
+            connected
+                .stage_texcoords
+                .iter()
+                .all(|s| s.is_empty() || s.len() == connected.vertices.len())
+        );
         count += 1;
         assert!(
             tire.stage_texcoords

@@ -10,6 +10,11 @@ pub(crate) enum HostTurretTargetKind {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct HostTurretExtra {
+    // Derived once from the selected actor. Rebuilt after restore.
+    #[serde(skip)]
+    pub(crate) gun: Option<crate::assets::models::Barrel>,
+    #[serde(skip)]
+    pub(crate) measured_gun: bool,
     pub(crate) target_pos: Option<glam::Vec3>,
     #[serde(skip)]
     pub(crate) victim_team: Option<super::super::Team>,
@@ -86,6 +91,8 @@ impl HostTurretExtra {
 impl Default for HostTurretExtra {
     fn default() -> Self {
         Self {
+            gun: None,
+            measured_gun: false,
             target_pos: None,
             victim_team: None,
             enable_sweep_until: 0,

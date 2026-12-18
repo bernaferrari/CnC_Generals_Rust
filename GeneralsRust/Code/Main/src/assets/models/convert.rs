@@ -5,7 +5,10 @@ use crate::assets::{
     textures::{TextureManager, texture_candidate_paths},
 };
 use anyhow::{Result, ensure};
-use std::{collections::BTreeSet, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+};
 
 /// Mount in caller order, using the same virtual filesystem as gameplay.
 pub fn convert_library(paths: Vec<PathBuf>) -> Result<()> {
@@ -25,7 +28,7 @@ pub fn convert_library(paths: Vec<PathBuf>) -> Result<()> {
             archive.load_big_file(path)?;
         }
     }
-    let mut textures = BTreeSet::new();
+    let mut references = BTreeMap::<String, BTreeSet<String>>::new();
     let mut physical = BTreeSet::new();
     let mut models = 0;
     let mut clips = 0;
@@ -88,14 +91,16 @@ pub fn convert_library(paths: Vec<PathBuf>) -> Result<()> {
             eprintln!("Missing skeleton {name} for {path}");
             missing_rigs += 1;
         }
-        textures.extend(model.texture_names.iter().map(|n| n.to_ascii_lowercase()));
-        for mesh in &model.meshes {
-            textures.extend(
-                mesh.texture_library
-                    .iter()
-                    .chain(mesh.material.texture_name.iter())
-                    .map(|n| n.to_ascii_lowercase()),
-            );
+        let mesh_textures = model.meshes.iter().flat_map(|mesh| {
+            mesh.texture_library
+                .iter()
+                .chain(mesh.material.texture_name.iter())
+        });
+        for texture in model.texture_names.iter().chain(mesh_textures) {
+            references
+                .entry(texture.to_ascii_lowercase())
+                .or_default()
+                .insert(name.to_owned());
         }
         loader
             .packages
@@ -112,16 +117,18 @@ pub fn convert_library(paths: Vec<PathBuf>) -> Result<()> {
     );
     // W3D often references a TGA whose only physical asset is a DDS.
     // Resolve aliases once instead of storing a second copy of each mip chain.
-    textures.retain(|name| {
+    references.retain(|name, _| {
         !texture_candidate_paths(name)
             .iter()
             .any(|candidate| physical.contains(candidate.rsplit('/').next().unwrap_or(candidate)))
     });
-    textures.append(&mut physical);
+    for name in physical {
+        references.entry(name).or_default();
+    }
     let mut manager = TextureManager::for_game();
     let mut loaded = 0;
     let mut unresolved = 0;
-    for name in textures {
+    for (name, owners) in references {
         if name.is_empty() || name == "none" {
             continue;
         }
@@ -131,8 +138,10 @@ pub fn convert_library(paths: Vec<PathBuf>) -> Result<()> {
         {
             loaded += 1;
         } else {
-            if unresolved < 8 {
-                eprintln!("No usable texture for {name}");
+            if owners.is_empty() {
+                eprintln!("Unreadable texture {name}");
+            } else {
+                eprintln!("No usable texture for {name}, referenced by {owners:?}");
             }
             unresolved += 1;
         }

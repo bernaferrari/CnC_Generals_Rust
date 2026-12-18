@@ -199,10 +199,10 @@ impl TravelPass {
         let hull = Hull::of(o);
         let traffic = (GroundRole::of(o) == Some(GroundRole::Vehicle))
             .then(|| TrafficShape::new(hull, o));
-        let mut span = Vec3::new(hull.span(Vec3::X), hull.half.y, hull.span(Vec3::Z));
-        if traffic.is_some() && o.loco_appearance == LocomotorAppearance::Treads {
-            span += Vec3::new(1., 0., 1.) * TrafficShape::EXTRA_REACH;
-        }
+        let span = traffic.map_or_else(
+            || Vec3::new(hull.span(Vec3::X), hull.half.y, hull.span(Vec3::Z)),
+            TrafficShape::extent,
+        );
         let band = |x: f32| (x / 40.).floor() as i32;
         let delta = end - start;
         let mid = hull.center + delta * 0.5;
@@ -556,8 +556,7 @@ impl GameLogic {
         // Allow both guns to reach outside their partition boxes.
         let chassis = ground == Some(GroundRole::Vehicle);
         let size = if chassis {
-            let tracked = o.loco_appearance == LocomotorAppearance::Treads;
-            size + TrafficShape::EXTRA_REACH * if tracked { 2. } else { 1. }
+            size + TrafficShape::EXTRA_REACH * if TrafficShape::has_gun(o) { 2. } else { 1. }
         } else {
             size
         };
@@ -855,6 +854,36 @@ mod tests {
         let mut o = Object::new(t, ObjectId(id), Team::USA);
         o.set_position(pos);
         o
+    }
+
+    #[test]
+    fn parked_tank_cannot_swing_through_a_neighbor_but_can_reverse() {
+        let mut w = GameLogic::new();
+        w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let mut a = actor(1, KindOf::Vehicle, Vec3::new(100., 0., 100.));
+        a.loco_appearance = LocomotorAppearance::Treads;
+        a.turret_ai.turret_enabled = true;
+        a.turret_ai.turret_angle_deg = 90.;
+        a.turret_runtime.gun = Some(crate::assets::models::Barrel {
+            art_angles: (0., 0.),
+            pivot: Vec3::Z * 7.,
+            hinge: Vec3::Z * 7.,
+            center: Vec3::new(8., 0., 7.),
+            half: Vec3::new(7., 0.6, 0.6),
+        });
+        let b = actor(2, KindOf::Vehicle, Vec3::new(109., 0., 91.));
+        w.partition_manager.register_object_geometry(
+            2, 109., 91., super::super::collide_dispatch::host_object_footprint(&b),
+        );
+        let id = a.id;
+        w.objects.insert(id, a);
+        w.objects.insert(b.id, b);
+        assert!(!w.admit_turret_turn(id, (0., 0.)));
+        let yaw = w.objects[&id].turret_ai.turret_angle_deg;
+        assert!(yaw > 0. && yaw < 45.);
+        w.objects.get_mut(&id).unwrap().turret_ai.turret_angle_deg = 0.;
+        assert!(w.admit_turret_turn(id, (yaw, 0.)));
     }
 
     #[test]

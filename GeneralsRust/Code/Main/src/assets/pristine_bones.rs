@@ -78,6 +78,7 @@ pub(crate) struct PristineBoneSource<'a> {
 /// Device-independent content capability borrowed from the driving session.
 /// Missing authored assets are errors; an empty result means a genuine bone miss.
 pub(crate) trait PristineBoneAssets {
+    fn barrel_bounds(&self, _draw: &AuthoredDrawModel, _scale: f32) -> Option<super::models::Barrel> { None }
     fn pristine_bone_transforms(
         &self,
         source: &crate::game_logic::NativeSlaveSource,
@@ -117,6 +118,23 @@ pub(crate) trait PristineBoneAssets {
     }
 }
 impl PristineBoneAssets for crate::assets::AssetManager {
+    fn barrel_bounds(&self, draw: &AuthoredDrawModel, scale: f32) -> Option<super::models::Barrel> {
+        let key = &draw.model_key;
+        let prototype = self.cached_w3d_render_object_prototype(key);
+        let model = prototype.as_ref().and_then(|p| self.cached_w3d_render_object_source_model(p))
+            .or_else(|| self.get_cached_model_ref(key))?;
+        let mut gun = model.barrel(
+            draw.primary_turret.yaw_bone.as_deref()?,
+            draw.primary_turret.pitch_bone.as_deref(),
+            draw.weapon_bone_bindings.slot(0).and_then(|s| s.recoil_bone_base.as_deref()),
+            scale,
+        )?;
+        gun.art_angles = (
+            draw.primary_turret.yaw_art_angle_radians(),
+            draw.primary_turret.pitch_art_angle_radians(),
+        );
+        Some(gun)
+    }
     fn pristine_bones_for_selected_draw(
         &self, draw: &AuthoredDrawModel, scale: f32, prefix: &str, start: i32, limit: usize,
     ) -> Result<Vec<glam::Mat4>, String> {
@@ -206,6 +224,10 @@ fn load_pristine_draw(
 /// synchronous query. Its mutex protects real asset-loader concurrency. The
 /// guard ends before returning transforms and before gameplay callbacks run.
 impl PristineBoneAssets for std::sync::Mutex<crate::assets::AssetManager> {
+    fn barrel_bounds(&self, draw: &AuthoredDrawModel, scale: f32) -> Option<super::models::Barrel> {
+        // World admission prewarms weapon models. Never block a combat tick on archive I/O.
+        self.lock().ok()?.barrel_bounds(draw, scale)
+    }
     fn pristine_bones_for_selected_draw(
         &self, draw: &AuthoredDrawModel, scale: f32, prefix: &str, start: i32, limit: usize,
     ) -> Result<Vec<glam::Mat4>, String> {

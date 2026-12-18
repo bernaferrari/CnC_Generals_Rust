@@ -21,6 +21,8 @@ mod w3d_emitter_loader;
 mod w3d_format;
 mod w3d_ghost_capture;
 mod geometry_glb;
+mod barrel;
+pub(crate) use barrel::Barrel;
 mod convert;
 pub use convert::convert_library;
 pub(crate) mod packages;

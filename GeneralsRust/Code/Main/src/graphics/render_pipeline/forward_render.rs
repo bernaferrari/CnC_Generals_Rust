@@ -914,7 +914,7 @@ impl ForwardPass {
                     crate::graphics::sprite_stack::decode_archive_texture_for_slicer(&assets, name)
                 };
                 for (idx, item) in render_items.iter().enumerate() {
-                    if item.sea_mirror_only || !renderable_passes.contains(&item.render_pass) {
+                    if item.sea_mirror_only || item.presentation_opacity <= 0.0 || !renderable_passes.contains(&item.render_pass) {
                         continue;
                     }
                     let is_ghost =
@@ -1041,7 +1041,7 @@ impl ForwardPass {
             #[cfg(not(feature = "game_client"))]
             let mirror_height = None;
             for (idx, item) in render_items.iter().enumerate() {
-                if !renderable_passes.contains(&item.render_pass) {
+                if item.presentation_opacity <= 0.0 || !renderable_passes.contains(&item.render_pass) {
                     continue;
                 }
                 let is_ghost =

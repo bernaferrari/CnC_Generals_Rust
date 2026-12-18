@@ -1468,13 +1468,16 @@ impl MeshRenderManager {
 
         // C++ Drawable::setStealthLook drives the instance opacity while
         // preserving the authored material.  Opaque W3D materials therefore
-        // need a per-instance alpha variant; the cloned ShaderClass changes
-        // only the blend bits, so the cached MaterialPass remains untouched.
+        // need a per-instance alpha variant. Keep testing opaque depth, but
+        // don't punch a solid silhouette into the soft particle depth input.
         let mut pipeline_shader = pass.shader;
-        if mesh.presentation_opacity() < 0.999
-            && matches!(pass.shader.blend_mode(), MaterialBlendMode::Opaque)
-        {
-            pipeline_shader.set_alpha_blend_enable(true);
+        if mesh.presentation_opacity() < 0.999 {
+            if matches!(pass.shader.blend_mode(), MaterialBlendMode::Opaque) {
+                pipeline_shader.set_alpha_blend_enable(true);
+            }
+            if occlusion_mask.is_none() {
+                pipeline_shader.set_depth_mask(crate::rendering::shader_system::shader::DepthMaskType::Disable);
+            }
         }
 
         let pipeline = self.pipeline_mgr.get_or_create_with_occlusion(

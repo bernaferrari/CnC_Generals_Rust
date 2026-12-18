@@ -88,24 +88,55 @@ pub(super) struct TrafficShape {
 impl TrafficShape {
     pub(super) const EXTRA_REACH: f32 = 16.;
 
+    pub(super) fn has_gun(o: &Object) -> bool {
+        o.turret_ai.turret_enabled && (o.turret_runtime.gun.is_some()
+            || o.loco_appearance == super::super::LocomotorAppearance::Treads)
+    }
+
     pub(super) fn new(body: Hull, o: &Object) -> Self {
-        use super::super::LocomotorAppearance;
-        let tracked = o.loco_appearance == LocomotorAppearance::Treads;
-        if !tracked || !o.turret_ai.turret_enabled {
-            return Self {
-                body,
-                gun: None,
-            };
+        Self::at(
+            body,
+            o,
+            o.turret_ai.turret_angle_deg,
+            o.turret_ai.turret_pitch_deg,
+        )
+    }
+
+    fn at(body: Hull, o: &Object, yaw: f32, pitch: f32) -> Self {
+        if !Self::has_gun(o) {
+            return Self { body, gun: None };
         }
-        // Use the authored chassis scale until exact barrel sockets are available.
         // Positive host yaw turns from +X toward -Z. Pitch reduces the reach.
-        let (sin, cos) = o.turret_ai.turret_angle_deg.to_radians().sin_cos();
+        let art = o.turret_runtime.gun.map_or((0., 0.), |g| g.art_angles);
+        let (sin, cos) = (yaw.to_radians() + art.0).sin_cos();
         let [x, z] = body.axes;
         let axis = x * cos - z * sin;
+        if let Some(g) = o.turret_runtime.gun {
+            let side = x * sin + z * cos;
+            let origin = o.get_position() + x * g.pivot.x - z * g.pivot.y + Vec3::Y * g.pivot.z;
+            let (s, c) = (pitch.to_radians() + art.1).sin_cos();
+            let d = g.center - g.hinge;
+            let mid = g.hinge - g.pivot + Vec3::new(c*d.x - s*d.z, d.y, s*d.x + c*d.z);
+            let h = g.half;
+            let gun = Hull {
+                center: origin + axis * mid.x - side * mid.y + Vec3::Y * mid.z,
+                axes: [axis, side],
+                half: Vec3::new(
+                    c.abs() * h.x + s.abs() * h.z,
+                    c.abs() * h.z + s.abs() * h.x,
+                    h.y,
+                ),
+                round: false,
+            };
+            return Self {
+                body,
+                gun: Some(gun),
+            };
+        }
+        // Legacy models without a separately articulated barrel.
         let width = (0.14 * body.half.z).min(1.2);
-        let length = (body.half.x * 1.85)
-            .min(body.half.z + Self::EXTRA_REACH - width)
-            * o.turret_ai.turret_pitch_deg.to_radians().cos();
+        let length = (body.half.x * 1.85).min(body.half.z + Self::EXTRA_REACH - width)
+            * pitch.to_radians().cos();
         let gun = (length > body.span(axis)).then(|| Hull {
             center: body.center + axis * (length * 0.5) + Vec3::Y * (body.half.y * 0.52),
             axes: [axis, x * sin + z * cos],
@@ -115,18 +146,115 @@ impl TrafficShape {
         Self { body, gun }
     }
 
+    pub(super) fn extent(self) -> Vec3 {
+        let span = |h: Hull| Vec3::new(h.span(Vec3::X), h.half.y, h.span(Vec3::Z));
+        let body = span(self.body);
+        self.gun.map_or(body, |g| body.max((g.center-self.body.center).abs()+span(g)))
+    }
+
     fn parts(self) -> impl Iterator<Item = Hull> + Clone {
         std::iter::once(self.body).chain(self.gun)
     }
 
     pub(super) fn pairs(self, peer: Self) -> impl Iterator<Item = (Hull, Hull)> {
-        self.parts().flat_map(move |a| peer.parts().map(move |b| (a, b)))
+        self.parts()
+            .flat_map(move |a| peer.parts().map(move |b| (a, b)))
     }
 
     pub(super) fn hit(self, peer: Self, travel: Vec3) -> Option<(f32, Vec3)> {
         self.pairs(peer)
             .filter_map(|(a, b)| a.chassis_hit(b, travel))
             .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+}
+
+impl super::super::GameLogic {
+    // Validate the arc, including idle scans and return-to-center while parked.
+    pub(super) fn admit_turret_turn(
+        &mut self,
+        id: super::super::ObjectId,
+        from: (f32, f32),
+    ) -> bool {
+        use super::contact_policy::solid_pair;
+        let o = &self.objects[&id];
+        let ai = &o.turret_ai;
+        if !self.motion_rules.enhanced()
+            || !TrafficShape::has_gun(o)
+            || from == (ai.turret_angle_deg, ai.turret_pitch_deg)
+        {
+            return true;
+        }
+        let body = Hull::of(o);
+        let dy = (ai.turret_angle_deg - from.0 + 180.).rem_euclid(360.) - 180.;
+        let dp = ai.turret_pitch_deg - from.1;
+        let reach =
+            o.turret_runtime
+                .gun
+                .map_or(body.half.length() + TrafficShape::EXTRA_REACH, |g| {
+                    g.pivot.length()
+                        + (g.hinge - g.pivot).length()
+                        + (g.center - g.hinge).length()
+                        + g.half.length()
+                });
+        let steps =
+            (((dy.abs() + dp.abs()).to_radians() * reach / 0.5).ceil() as usize).clamp(1, 256);
+        let r = Vec3::splat(reach + TrafficShape::EXTRA_REACH);
+        let mut safe = steps;
+        self.partition_manager.visit_sweep_candidates(
+            o.get_position() - r,
+            o.get_position() + r,
+            |key| {
+                let key = super::super::ObjectId(key);
+                if safe == 0 || key == id {
+                    return;
+                }
+                let Some(other) = self.objects.get(&key) else {
+                    return;
+                };
+                if !solid_pair(o, other, self.frame)
+                {
+                    return;
+                }
+                let peer = TrafficShape::new(Hull::of(other), other);
+                for part in peer.parts() {
+                    if part.center.distance_squared(o.get_position()) > (reach+part.half.length()).powi(2) {
+                        continue;
+                    }
+                    let depth = |i: usize| {
+                        let t = i as f32 / steps as f32;
+                        let Some(g) =
+                            TrafficShape::at(body, o, from.0 + t * dy, from.1 + t * dp).gun
+                        else {
+                            return 0.;
+                        };
+                        let delta = part.center - g.center;
+                        let vertical = g.half.y + part.half.y - delta.y.abs();
+                        if vertical <= 0. {
+                            return 0.;
+                        }
+                        g.separation(part, delta).length().min(vertical)
+                    };
+                    let mut last = depth(0);
+                    for i in 1..=safe {
+                        let d = depth(i);
+                        if d > last + 0.0001 {
+                            safe = i - 1;
+                            break;
+                        }
+                        last = d;
+                    }
+                }
+            },
+        );
+        if safe == steps {
+            return true;
+        }
+        let t = safe as f32 / steps as f32;
+        let ai = &mut self.objects.get_mut(&id).unwrap().turret_ai;
+        ai.turret_rotating = safe > 0 && dy != 0.;
+        ai.turret_angle_deg = from.0 + t * dy;
+        ai.turret_pitch_deg = from.1 + t * dp;
+        false
     }
 }
 
