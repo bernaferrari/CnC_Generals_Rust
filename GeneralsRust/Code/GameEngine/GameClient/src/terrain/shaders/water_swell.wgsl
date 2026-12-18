@@ -71,7 +71,11 @@ fn water_flow(p: vec3f, depth: f32, swell: vec3f) -> vec3f {
     // Lose energy in the last shallow strip. Unknown depths are open water.
     let wet = select(smoothstep(0.0, 1.8, depth), 1., depth < 0.);
     let gust = sea_facets(p.xz * 0.093 + swell.yx + camera.time * vec2f(-0.37, 0.58));
-    return vec3f(flow.xy + gust * flow.z * 0.36, flow.z)
+    // Downwash rings run outward from the rotor axis (xy / 3z is the
+    // offset from one disc's axis); the slope tilts each crest outward.
+    let out = flow.xy / max(length(flow.xy), 1e-4);
+    let ring = cos(length(flow.xy) / max(3. * flow.z, 1e-4) * 26. - camera.time * 9.5);
+    return vec3f(flow.xy + gust * flow.z * 0.36 + out * (ring * flow.z * 0.42), flow.z)
         * (wet / (1. + 0.55 * flow.z));
 }
 

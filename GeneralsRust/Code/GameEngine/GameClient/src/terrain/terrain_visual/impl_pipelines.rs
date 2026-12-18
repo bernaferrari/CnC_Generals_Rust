@@ -15,6 +15,7 @@ const TERRAIN_SHADER: &str = concat!(
     include_str!("../../shaders/ground_lighting.wgsl"),
     include_str!("../../shaders/ground_memory.wgsl"),
     include_str!("../../shaders/ground_relief.wgsl"),
+    include_str!("../shaders/surface_flow.wgsl"),
     include_str!("../../shaders/terrain.wgsl"),
 );
 

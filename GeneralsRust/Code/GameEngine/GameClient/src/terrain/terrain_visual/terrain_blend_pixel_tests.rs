@@ -393,7 +393,7 @@ fn render_live_terrain_visual_with_transform_and_size(
     visual.chunk_manager.update_with_dynamic_lights(&visual.dynamic_lights).unwrap();
     visual.update_chunk_meshes().unwrap();
     let uniforms = TerrainUniforms {
-        pulses: visual.surface_pulses(Vec3::ZERO), wakes: Default::default(), coastal_rocks: visual.reef_waterlines(), wash: Default::default(),
+        pulses: visual.surface_pulses(Vec3::ZERO), wakes: visual.surface_wakes, coastal_rocks: visual.reef_waterlines(), wash: visual.surface_history.samples,
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, visual.terrain_detail_mode()],
         time: visual.time,
@@ -1381,6 +1381,10 @@ mod snow;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "terrain_blend_pixel_tests/enhanced_relief.rs"]
 mod enhanced_relief;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "terrain_blend_pixel_tests/rotor_turf.rs"]
+mod rotor_turf;
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]

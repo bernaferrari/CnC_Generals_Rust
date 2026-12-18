@@ -341,6 +341,9 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             let packed = vec3f(0.40, 0.33, 0.25) * (0.6 + dot(stone, vec3f(0.3, 0.55, 0.15)));
             stone = mix(stone, packed, worn * (0.55 * green + 0.2));
         }
+        if ((mode & 8) != 0) {
+            stone = rotor_laid_turf(stone, in.world_position, green * (1.0 - snow), footprint);
+        }
         final_color = vec4f(stone * (1.0 + relief + crystals) + glow, final_color.a);
     }
     if ((mode & 1) != 0) {
@@ -386,6 +389,31 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         lit_color = vec4f(mix(lit_color.rgb, sky, haze), lit_color.a);
     }
     return apply_placement(lit_color, in.world_position.xz);
+}
+
+// Enhanced rotor downwash lays standing turf flat under the disc. Blades
+// combed outward along the flow show their pale undersides as a sheen, and
+// gust rings run out from the rotor axis across it. Bare ground, sand and
+// snow are left alone: their dust and spray belong to the particles.
+// camera.time is wall-clock seconds, so the rings keep their speed at any
+// display rate.
+fn rotor_laid_turf(stone: vec3f, p: vec3f, turf: f32, footprint: f32) -> vec3f {
+    if (turf <= 0.002) { return stone; }
+    let flow = surface_flow(p, p, 0.6);
+    let press = saturate(flow.z * 1.5) * turf;
+    if (press <= 0.002) { return stone; }
+    // One disc reports its normalized offset from the axis as xy / (3 z).
+    let reach = length(flow.xy) / max(3.0 * flow.z, 1e-4);
+    let out = flow.xy / max(length(flow.xy), 1e-4);
+    let along = dot(p.xz, out);
+    let across = dot(p.xz, vec2f(-out.y, out.x));
+    let comb = surface_noise(vec2f(along * 0.3, across * 2.4));
+    let ring = sin(reach * 19.0 - camera.time * 8.5 + 0.9 * comb);
+    let fine = 1.0 - smoothstep(0.3, 1.2, footprint);
+    let sheen = saturate(0.55 + 0.3 * ring + 0.25 * comb * fine);
+    let pale = stone * vec3f(1.10, 1.14, 0.93) + vec3f(0.035, 0.04, 0.012);
+    // Flattened turf reads paler overall, the trough behind each gust darker.
+    return mix(stone, pale, press * sheen) * (1.0 - 0.07 * press * (1.0 - sheen));
 }
 
 // Height-aware blend of up to four materials. Luminance stands in for
