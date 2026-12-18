@@ -1936,6 +1936,48 @@ fn infantry_gait_filters_repeated_crowd_corrections_without_losing_a_real_start(
 }
 
 #[test]
+fn infantry_crowd_pursuit_keeps_stride_after_move_flag_clears() {
+    let mut unit = ranger_at(9639, Vec3::ZERO);
+    unit.movement.max_speed = 30.;
+    unit.status.attacking = true;
+    unit.observe_gait(true);
+    unit.set_position(Vec3::X * 0.7);
+    unit.observe_gait(true);
+    assert!(unit.visually_moving());
+}
+
+#[test]
+fn infantry_crowd_blocked_order_does_not_start_a_stride() {
+    let mut unit = ranger_at(9639, Vec3::ZERO);
+    unit.movement.max_speed = 30.;
+    unit.observe_gait(true);
+    unit.status.moving = true;
+    unit.observe_gait(true);
+    assert!(!unit.visually_moving());
+}
+
+#[test]
+fn infantry_crowd_coasts_only_after_real_stride() {
+    let mut unit = ranger_at(9639, Vec3::ZERO);
+    unit.movement.max_speed = 30.;
+    unit.observe_gait(true);
+    unit.status.moving = true;
+    unit.set_position(Vec3::X * 0.7);
+    unit.observe_gait(true);
+    assert!(unit.visually_moving());
+    unit.observe_gait(true);
+    assert!(unit.visually_moving());
+    unit.observe_gait(true);
+    assert!(unit.visually_moving());
+    unit.observe_gait(true);
+    assert!(!unit.visually_moving());
+    assert!(unit.status.moving);
+    unit.set_position(Vec3::X * 100.);
+    unit.observe_gait(true);
+    assert!(!unit.visually_moving());
+}
+
+#[test]
 fn infantry_gait_stops_on_block_and_resumes_on_displacement() {
     let mut unit = ranger_at(9639, Vec3::ZERO);
     unit.status.moving = true;

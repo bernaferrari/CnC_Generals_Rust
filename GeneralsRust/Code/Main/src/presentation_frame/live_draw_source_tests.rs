@@ -399,6 +399,94 @@ fn active_slot_shot_pose_overrides_reload_then_holds_through_ready_tick() {
 }
 
 #[test]
+fn infantry_crowd_shot_interrupts_stride_for_one_frame() {
+    use crate::game_logic::host_enum_table_residual::*;
+    let mut template = ThingTemplate::new("InfantryShotInterrupt");
+    template.set_health(100.);
+    template.add_kind_of(KindOf::Infantry);
+    let mut soldier = Object::new(template, ObjectId(42), Team::USA);
+    soldier.object_type = crate::game_logic::ObjectType::Infantry;
+    soldier.status.moving = true;
+    soldier.status.attacking = true;
+    soldier.weapon = Some(crate::game_logic::Weapon {
+        last_fire_frame: 15,
+        ..Default::default()
+    });
+    soldier.active_weapon_slot = 0;
+    let stale = (1u128 << MC_BIT_RELOADING_A)
+        | (1u128 << MC_BIT_BETWEEN_FIRING_SHOTS_B)
+        | (1u128 << using_weapon_b_model_bit());
+    soldier.model_condition_bits = stale;
+    let original = soldier.model_condition_bits;
+    let moving = 1u128 << MC_BIT_MOVING;
+    let firing = 1u128 << MC_BIT_FIRING_A;
+    let using = 1u128 << using_weapon_a_model_bit();
+
+    let facts = super::live_draw_source::object_condition_facts(&soldier, 15, (false, false), false, 0);
+    for bits in [facts.model_condition_bits, facts.bits()] {
+        assert_ne!(bits & firing, 0, "frame 15 must use the one-frame firing pose");
+        assert_ne!(bits & using, 0, "frame 15 must use USING_WEAPON_A with FIRING_A");
+        assert_eq!(bits & moving, 0, "frame 15 firing must interrupt MOVING: {bits:x}");
+        assert_eq!(bits & stale, 0, "frame 15 stale weapon pose must clear: {bits:x}");
+    }
+    let facts = super::live_draw_source::object_condition_facts(&soldier, 16, (false, false), false, 0);
+    for bits in [facts.model_condition_bits, facts.bits()] {
+        assert_ne!(bits & moving, 0, "frame 16 must resume MOVING");
+        assert_eq!(bits & (stale | firing | using), 0, "frame 16 firing/stale pose must clear: {bits:x}");
+    }
+    assert_eq!(soldier.model_condition_bits, original);
+}
+
+#[test]
+fn infantry_discharge_marker_interrupts_stride_on_the_following_frame() {
+    use crate::game_logic::host_enum_table_residual::*;
+    for (discharge_frame, shot_frame, resume_frame) in [(15, 16, 17), (0, 1, 2)] {
+        let mut template = ThingTemplate::new("InfantryDischargeInterrupt");
+        template.set_health(100.);
+        template.add_kind_of(KindOf::Infantry);
+        let mut soldier = Object::new(template, ObjectId(42), Team::USA);
+        soldier.object_type = crate::game_logic::ObjectType::Infantry;
+        soldier.status.moving = true;
+        soldier.status.attacking = true;
+        soldier.weapon = Some(crate::game_logic::Weapon {
+            last_fire_frame: 15,
+            ..Default::default()
+        });
+        soldier.active_weapon_slot = 0;
+        soldier.last_weapon_discharge_sequence = 1;
+        soldier.last_weapon_discharge_slot = 0;
+        soldier.last_weapon_discharge_frame = discharge_frame;
+        let moving = 1u128 << MC_BIT_MOVING;
+        let firing = 1u128 << MC_BIT_FIRING_A;
+        let using = 1u128 << using_weapon_a_model_bit();
+
+        let facts = super::live_draw_source::object_condition_facts(
+            &soldier,
+            shot_frame,
+            (false, false),
+            false,
+            0,
+        );
+        for bits in [facts.model_condition_bits, facts.bits()] {
+            assert_ne!(bits & firing, 0, "discharge {discharge_frame} must fire at frame {shot_frame}");
+            assert_ne!(bits & using, 0, "discharge {discharge_frame} must use the weapon at frame {shot_frame}");
+            assert_eq!(bits & moving, 0, "frame {shot_frame} firing must interrupt MOVING: {bits:x}");
+        }
+        let facts = super::live_draw_source::object_condition_facts(
+            &soldier,
+            resume_frame,
+            (false, false),
+            false,
+            0,
+        );
+        for bits in [facts.model_condition_bits, facts.bits()] {
+            assert_ne!(bits & moving, 0, "frame {resume_frame} must resume MOVING");
+            assert_eq!(bits & (firing | using), 0, "frame {resume_frame} firing pose must clear: {bits:x}");
+        }
+    }
+}
+
+#[test]
 fn dying_infantry_cannot_reenter_a_weapon_clip_during_reload_coast() {
     use crate::game_logic::host_enum_table_residual::*;
     let mut template = ThingTemplate::new("InfantryPose");

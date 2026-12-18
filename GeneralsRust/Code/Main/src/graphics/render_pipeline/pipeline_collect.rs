@@ -395,6 +395,13 @@ impl RenderPipeline {
         let object_ids_elapsed = object_ids_started.elapsed();
 
         self.sinking_hulls.begin_draw();
+        let trace_id = if cfg!(debug_assertions) {
+            std::env::var("GENERALS_TRACE_INFANTRY")
+                .ok()
+                .and_then(|id| id.parse::<u32>().ok())
+        } else {
+            None
+        };
         // C++ constructor-prepended Drawable visitation; render depth sorting
         // remains a later stage and never chooses callback execution priority.
         for candidate in candidates {
@@ -740,6 +747,42 @@ impl RenderPipeline {
                                     pending_client_drawable_restore,
                                     &visual_plans,
                                 );
+                            if trace_id.is_some_and(|id| id == 0 || id == object_id.0)
+                                && matches!(
+                                    u.object_type,
+                                    crate::presentation_frame::PresentationObjectType::Infantry
+                                )
+                                && let Some(obj) = animation_roster
+                                    .as_ref()
+                                    .and_then(|objects| objects.get(&object_id).copied())
+                            {
+                                let animation_name = animation_binding.as_ref().and_then(|binding| {
+                                    match binding {
+                                        crate::assets::W3dAnimationBinding::Local { index } => {
+                                            w3d_model.animations.get(*index).map(|animation| animation.name.as_str())
+                                        }
+                                        crate::assets::W3dAnimationBinding::Companion { animation, .. } => {
+                                            Some(animation.name.as_str())
+                                        }
+                                    }
+                                });
+                                eprintln!(
+                                    "[infantry] frame={} id={} module={} pos={:?} vel={:?} yaw={} target={:?} clip={:?} sample={} flags={:032x} moving={} attacking={} anim={:?}",
+                                    u.logic_frame,
+                                    object_id.0,
+                                    draw_module_index,
+                                    u.position,
+                                    u.velocity,
+                                    u.orientation,
+                                    obj.attack_target,
+                                    animation_binding.as_ref().map(|binding| binding.state_key()),
+                                    anim_frame,
+                                    u.model_condition_bits_with_combat_flags(),
+                                    u.moving,
+                                    u.attacking,
+                                    animation_name,
+                                );
+                            }
 
                             let installed_controls = w3d_model.native_draw_capture_controls(
                                 &authored_primary_turret,

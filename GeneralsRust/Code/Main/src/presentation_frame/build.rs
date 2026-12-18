@@ -874,7 +874,11 @@ impl PresentationFrame {
                     p
                 },
                 orientation: if logic.motion_rules.enhanced() && obj.is_alive() && obj.is_kind_of(KindOf::Infantry) {
-                    obj.gait_facing()
+                    if super::live_draw_source::infantry_shot(obj, logic.frame) {
+                        obj.get_orientation()
+                    } else {
+                        obj.gait_facing()
+                    }
                 } else {
                     obj.get_orientation()
                 },
@@ -1114,7 +1118,7 @@ impl PresentationFrame {
                 pilot_promotion_source_owner: logic.pilot_promotion_source_owner(obj),
                 pilot_promotion_target_owner: logic.pilot_promotion_target_owner(obj, ground_height),
                 experience_points: obj.experience.current.max(0.0),
-                moving: obj.visually_moving() && !braced,
+                moving: super::live_draw_source::moving_for_draw(obj, logic.frame, braced),
                 attacking: obj.status.attacking || braced,
                 is_firing_weapon: obj.status.is_firing_weapon,
                 is_aiming_weapon: obj.status.is_aiming_weapon || braced,

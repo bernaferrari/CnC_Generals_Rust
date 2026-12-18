@@ -1066,10 +1066,17 @@ impl Object {
         };
         // A move order can clear before the final braking steps. Never turn
         // teleportation, blast flight or an anchored firing pose into a walk.
-        let stepping = enhanced && self.gait_sample.is_some() && stationary == 0
-            && measured <= 1.5 * max && !self.status.attacking
-            && self.is_alive() && self.contained_by.is_none()
+        let gait_eligible = self.is_alive() && self.contained_by.is_none()
             && !self.is_shock_stunned() && !self.is_significantly_above_terrain();
+        let planted = self.status.attacking
+            && (self.status.is_aiming_weapon || self.status.is_firing_weapon)
+            && measured <= 0.27 * max;
+        let stepping = enhanced && self.gait_sample.is_some() && stationary == 0
+            && measured <= 1.5 * max && !planted && gait_eligible;
+        let walking = stepping || (enhanced && stationary > 0 && stationary < 3
+            && self.status.moving && !planted
+            && self.gait_sample.is_some_and(|last| last.enhanced && last.walking)
+            && gait_eligible);
         // Crowd separation can reverse one step without reversing the march.
         // Follow sustained travel, but leave the weapon in charge while aiming.
         let yaw = self.get_orientation();
@@ -1077,7 +1084,8 @@ impl Object {
             && !self.is_significantly_above_terrain() && measured <= 1.5 * max
             && let Some(last) = self.gait_sample
         {
-            let aiming = self.status.is_aiming_weapon || self.status.attacking;
+            let aiming = self.status.is_aiming_weapon || self.status.is_firing_weapon
+                || (self.status.attacking && !stepping);
             let desired = if stepping && !aiming && !self.moving_backwards {
                 let delta = feet - last.feet;
                 (-delta.y).atan2(delta.x)
@@ -1094,7 +1102,7 @@ impl Object {
             enhanced,
             facing,
             previous_feet: self.gait_sample.map_or(feet, |last| last.feet),
-            feet, stationary, walking: stepping,
+            feet, stationary, walking,
             speed: if stationary == 0 { measured.min(max) } else { 0. },
         });
     }
@@ -1124,7 +1132,11 @@ impl Object {
             {
                 return false;
             }
-            (self.status.moving && sample.stationary < 3) || sample.walking
+            if sample.enhanced {
+                sample.walking
+            } else {
+                self.status.moving && sample.stationary < 3
+            }
         })
     }
 

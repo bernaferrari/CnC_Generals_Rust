@@ -227,20 +227,29 @@ impl<'a> CommandExecutor<'a> {
         self.apply_group_desired_speed(units, false);
         let translated = if from_player && units.len() > 1 && self.game_logic.motion_rules.enhanced() {
             let facts = self.group_movement_facts(units);
-            let grid = &self.game_logic.pathfinding_system.grid;
-            group_movement::translated_group_goals(&facts, destination, |id, from, to| {
-                let Some(unit) = self.game_logic.host_object(id) else { return false };
-                let cell = grid.world_to_grid(to);
-                let surfaces = if unit.locomotor_surfaces == 0 {
-                    generals_sim::pathfinding::SURFACE_GROUND
-                } else {
-                    unit.locomotor_surfaces
-                };
-                unit.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
-                    && grid.is_valid_pos(cell)
-                    && grid.cell_passable_for(cell, surfaces, false)
-                    && grid.solid_contact(from, to, false).is_none()
-            })
+            let ground_layer = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+            let all_on_ground_layer = facts.iter().all(|m| {
+                self.game_logic
+                    .host_object(m.id)
+                    .is_some_and(|unit| unit.pathfind_layer == ground_layer)
+            });
+            if !all_on_ground_layer {
+                None
+            } else {
+                let grid = &self.game_logic.pathfinding_system.grid;
+                group_movement::local_group_goals(&facts, destination, |id, from, to| {
+                    let Some(unit) = self.game_logic.host_object(id) else { return false };
+                    let cell = grid.world_to_grid(to);
+                    let surfaces = if unit.locomotor_surfaces == 0 {
+                        generals_sim::pathfinding::SURFACE_GROUND
+                    } else {
+                        unit.locomotor_surfaces
+                    };
+                    grid.is_valid_pos(cell)
+                        && grid.cell_passable_for(cell, surfaces, false)
+                        && grid.solid_contact(from, to, false).is_none()
+                })
+            }
         } else {
             None
         };

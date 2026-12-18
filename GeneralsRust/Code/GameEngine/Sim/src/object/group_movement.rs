@@ -227,13 +227,11 @@ pub fn compute_individual_destination(
     Vec3::new(group_dest.x + dx, group_dest.y, group_dest.z + dz)
 }
 
-/// Translate an intact nearby group across open ground. For a fixed centroid
-/// displacement, equal offsets minimize both maximum and squared travel.
-/// Decline scattered selections and long marches that need a shared spine.
-pub fn translated_group_goals(
+fn translation_plan(
     members: &[GroupMovementFacts],
     destination: Vec3,
     mut clear: impl FnMut(ObjectId, Vec3, Vec3) -> bool,
+    max_blocked: usize,
 ) -> Option<Vec<(ObjectId, Vec3)>> {
     if members.len() < 2 || !destination.is_finite() || members.iter().any(|m| {
         !m.receives_move() || !m.can_move || m.aircraft || m.mob_nexus
@@ -251,10 +249,42 @@ pub fn translated_group_goals(
     {
         return None;
     }
-    members.iter().map(|m| {
+    let mut deferred = Vec::new();
+    let mut goals = Vec::with_capacity(members.len());
+    for m in members {
         let goal = (m.position + delta).with_y(destination.y);
-        clear(m.id, m.position, goal).then_some((m.id, goal))
-    }).collect()
+        if clear(m.id, m.position, goal) {
+            goals.push((m.id, goal));
+        } else if deferred.len() >= max_blocked {
+            return None;
+        } else {
+            deferred.push((m.id, goal));
+        }
+    }
+    goals.extend(deferred);
+    Some(goals)
+}
+
+/// Translate an intact nearby group across open ground. For a fixed centroid
+/// displacement, equal offsets minimize both maximum and squared travel.
+/// Decline scattered selections and long marches that need a shared spine.
+pub fn translated_group_goals(
+    members: &[GroupMovementFacts],
+    destination: Vec3,
+    clear: impl FnMut(ObjectId, Vec3, Vec3) -> bool,
+) -> Option<Vec<(ObjectId, Vec3)>> {
+    translation_plan(members, destination, clear, 0)
+}
+
+/// Local rank-preserving translation for enhanced player movement. Up to half
+/// of the group may be momentarily obstructed; obstructed members keep their
+/// translated goals but dispatch after the clear members.
+pub fn local_group_goals(
+    members: &[GroupMovementFacts],
+    destination: Vec3,
+    clear: impl FnMut(ObjectId, Vec3, Vec3) -> bool,
+) -> Option<Vec<(ObjectId, Vec3)>> {
+    translation_plan(members, destination, clear, members.len() / 2)
 }
 
 /// Free-move ordering and relative-position preservation from the
@@ -1167,6 +1197,16 @@ mod tests {
         }
         assert!(translated_group_goals(&troops, click, |id, _, _| id.0 != 17).is_none());
         assert!(translated_group_goals(&troops, click * 10., |_, _, _| true).is_none());
+        let clear_local = local_group_goals(&troops, click, |_, _, _| true).unwrap();
+        let blocked_local = local_group_goals(&troops, click, |id, _, _| id.0 != 17).unwrap();
+        assert_eq!(blocked_local.len(), clear_local.len());
+        assert_eq!(blocked_local.last().map(|(id, _)| *id), Some(ObjectId(17)));
+        for (id, goal) in clear_local {
+            assert!(blocked_local.iter().any(|(blocked_id, blocked_goal)| {
+                *blocked_id == id && *blocked_goal == goal
+            }), "missing identical local goal for {id:?}");
+        }
+        assert!(local_group_goals(&troops, click, |_, _, _| false).is_none());
     }
 
     #[test]

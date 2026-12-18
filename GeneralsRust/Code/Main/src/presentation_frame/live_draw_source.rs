@@ -2,6 +2,24 @@
 use super::*;
 use generals_sim::weapon::WeaponSlotType;
 
+pub(super) fn infantry_shot(obj: &crate::game_logic::Object, frame: u32) -> bool {
+    if !obj.is_kind_of(KindOf::Infantry) || !obj.is_alive() {
+        return false;
+    }
+    if obj.last_weapon_discharge_sequence != 0 {
+        return obj.last_weapon_discharge_slot == obj.active_weapon_slot
+            && obj.last_weapon_discharge_frame.wrapping_add(1) == frame;
+    }
+    frame != 0
+        && obj
+            .weapon_slot(obj.active_weapon_slot)
+            .is_some_and(|weapon| weapon.last_fire_frame == frame)
+}
+
+pub(super) fn moving_for_draw(obj: &crate::game_logic::Object, frame: u32, braced: bool) -> bool {
+    !braced && obj.visually_moving() && !infantry_shot(obj, frame)
+}
+
 /// Same initial condition bank used by the frozen Drawable producer.
 pub(super) fn current_base_condition_bits(
     logic: &GameLogic,
@@ -34,7 +52,9 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
         bits |= 1u128 << MC_BIT_BACKCRUSHED;
     }
     let braced = obj.holds_weapon_pose(frame);
-    if obj.visually_moving() && !braced {
+    let shot = infantry_shot(obj, frame);
+    let moving = moving_for_draw(obj, frame, braced);
+    if moving {
         bits |= 1u128 << MC_BIT_MOVING;
     } else {
         bits &= !(1u128 << MC_BIT_MOVING);
@@ -61,6 +81,15 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
     // identify that single animation frame. Zero is the unfired sentinel.
     if destroyed && obj.is_kind_of(KindOf::Infantry) {
         return super::draw_conditions::infantry_death_pose(bits);
+    }
+    if !destroyed
+        && obj.is_kind_of(KindOf::Infantry)
+        && (shot || moving)
+    {
+        bits = super::draw_conditions::without_infantry_weapon_pose(bits);
+        if moving {
+            return bits;
+        }
     }
     if !destroyed
         && let Some(slot) = obj.weapon_slot(obj.active_weapon_slot)
@@ -93,9 +122,15 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
             ),
         };
         bits &= !(1u128 << fire);
-        if frame != 0 && slot.last_fire_frame == frame {
+        if shot || (!obj.is_kind_of(KindOf::Infantry) && frame != 0 && slot.last_fire_frame == frame) {
             bits &= !((1u128 << pre) | (1u128 << between) | (1u128 << reload));
-            bits |= 1u128 << fire;
+            if obj.is_kind_of(KindOf::Infantry) {
+                let slot = WeaponSlotType::from_u32(u32::from(obj.active_weapon_slot))
+                    .unwrap_or(WeaponSlotType::Primary);
+                bits = super::draw_conditions::infantry_firing_pose(bits, slot);
+            } else {
+                bits |= 1u128 << fire;
+            }
         } else if (obj.status.attacking || braced)
             && obj.weapon_fire_status == WeaponFireStatus::ReadyToFire
             && (braced || obj.status.is_aiming_weapon || obj.status.is_firing_weapon)
@@ -239,7 +274,7 @@ pub(super) fn object_condition_facts(
         jet_slow_death_active: obj.jet_slow_death.is_some(),
         logic_frame: frame,
         model_condition_bits: base_condition_bits_from_object(obj, frame),
-        moving: obj.visually_moving() && !braced,
+        moving: moving_for_draw(obj, frame, braced),
         moving_backwards: obj.moving_backwards,
         object_type: PresentationObjectType::from_host(obj.object_type),
         object_weather: obj.object_weather,
