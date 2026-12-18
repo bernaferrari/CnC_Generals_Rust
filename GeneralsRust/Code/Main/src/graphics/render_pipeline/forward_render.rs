@@ -937,7 +937,7 @@ impl ForwardPass {
                     sprite_stack_handled[idx] = sprite_stack.queue_item(
                         &device, &queue, mesh, item, &mut decode_tex, pose.as_deref(),
                         || sample_resolved_hierarchy_bind_pose_palette(model),
-                        || self.field_models.resolve(mesh, item.house_color,
+                        || self.field_models.replacement(mesh, item.house_color,
                             model.hierarchy_for_sampled_hlod_or_legacy()),
                     );
                 }
@@ -1823,14 +1823,14 @@ impl ForwardPass {
         };
 
         let cache_key = self.mesh_cache_key.clone();
-        if item.field_skin && wheel_motion::tire(&mesh.name)
-            && let Some(tire) = wheel_mesh::rounded(mesh)
+        if item.field_skin && let Some(Replacement { mesh: skin, palette }) =
+            self.field_models.replacement(mesh, item.house_color, w3d_model.hierarchy_for_sampled_hlod_or_legacy())
         {
-            let model = Arc::new(self.build_mesh_model(&cache_key, &tire, &item.material)?);
-            self.mesh_cache.insert(cache_key, model.clone());
-            return Ok(Some(model));
-        }
-        if item.field_skin && let Some((skin, pixels)) = self.field_models.resolve(mesh, item.house_color, w3d_model.hierarchy_for_sampled_hlod_or_legacy()) {
+            let Some(pixels) = palette else {
+                let model = Arc::new(self.build_mesh_model(&cache_key, &skin, &item.material)?);
+                self.mesh_cache.insert(cache_key, model.clone());
+                return Ok(Some(model));
+            };
             let label = format!("field-{:08x}.rgba", crc32fast::hash(&pixels));
             let mut texture = TextureClass::with_format(
                 &label, (pixels.len() / 4) as u32, 1, TextureFormat::Rgba8Unorm,

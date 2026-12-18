@@ -155,7 +155,7 @@ impl SpriteStackRenderer {
 
     /// Only the first encounter bakes strips. Animation updates the transforms
     /// of the same pieces used for rendering and picking.
-    pub(crate) fn queue_item(
+    pub(in crate::graphics) fn queue_item(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -164,7 +164,7 @@ impl SpriteStackRenderer {
         decode_texture: &mut dyn FnMut(&str) -> Option<DecodedRgbaTexture>,
         pose: Option<&[Mat4]>,
         bind: impl FnOnce() -> Option<Vec<Mat4>>,
-        replacement: impl FnOnce() -> Option<(W3DMesh, Vec<u8>)>,
+        replacement: impl FnOnce() -> Option<super::render_pipeline::Replacement>,
     ) -> bool {
         if item.presentation_opacity <= 0.01 {
             return true;
@@ -199,7 +199,17 @@ impl SpriteStackRenderer {
             self.failed_keys.insert(key);
             return false;
         }
-        if !skinned && let Some(strip) = self.cache.load(&key) {
+        // Only fingerprint a rigid mesh on a GPU miss. The same model name
+        // can be supplied by a different archive on the next launch.
+        let disk_key = if skinned {
+            String::new()
+        } else {
+            let mut hash = crc32fast::Hasher::new();
+            hash.update(bytemuck::cast_slice(&mesh.vertices));
+            hash.update(bytemuck::cast_slice(&mesh.indices));
+            format!("{key}_{:08x}", hash.finalize())
+        };
+        if !skinned && let Some(strip) = self.cache.load(&disk_key) {
             return self
                 .gpu
                 .upload_strip(device, queue, key.clone(), &strip)
@@ -207,12 +217,16 @@ impl SpriteStackRenderer {
                 && self.queue_strip(&key, item, world, false);
         }
         let replacement = item.field_skin.then(replacement).flatten();
-        let palette = replacement.as_ref().map(|(_, pixels)| DecodedRgbaTexture {
-            width: (pixels.len() / 4) as u32,
+        let (replacement_mesh, pixels) = match replacement {
+            Some(value) => (Some(value.mesh), value.palette),
+            None => (None, None),
+        };
+        let mesh = replacement_mesh.as_ref().unwrap_or(mesh);
+        let palette = pixels.map(|rgba| DecodedRgbaTexture {
+            width: (rgba.len() / 4) as u32,
             height: 1,
-            rgba: pixels.clone(),
+            rgba,
         });
-        let mesh = replacement.as_ref().map_or(mesh, |(m, _)| m);
         let item_tex_override = if palette.is_some() {
             Some("field.palette")
         } else {
@@ -286,14 +300,10 @@ impl SpriteStackRenderer {
             self.rigs.insert(key, rig.clone());
             return self.queue_rig(&rig, item, world, Some(pose));
         }
-        let rounded = item
-            .field_skin
-            .then(|| super::render_pipeline::wheel_mesh::rounded(mesh))
-            .flatten();
         let Some(strip) = slice_w3d_mesh_with_textures(
             &item.model_name,
             item.mesh_index,
-            rounded.as_ref().unwrap_or(mesh),
+            mesh,
             fallback_name.as_deref(),
             &lookup,
             self.config.max_res,
@@ -302,7 +312,7 @@ impl SpriteStackRenderer {
             self.failed_keys.insert(key);
             return false;
         };
-        self.cache.store(&key, &strip);
+        self.cache.store(&disk_key, &strip);
         self.gpu
             .upload_strip(device, queue, key.clone(), &strip)
             .is_some()

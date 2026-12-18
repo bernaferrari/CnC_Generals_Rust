@@ -9,7 +9,9 @@ use super::w3d_mesh_build::*;
 use super::w3d_model::*;
 use super::*;
 
-pub struct W3DLoader;
+pub struct W3DLoader {
+    pub(super) geometry: Option<super::geometry_glb::Cache>,
+}
 
 impl Default for W3DLoader {
     fn default() -> Self {
@@ -177,7 +179,11 @@ pub(super) fn w3d_companion_hierarchy_archive_path_variants(hierarchy_name: &str
 impl W3DLoader {
     /// Create new W3D loader
     pub fn new() -> Self {
-        Self
+        Self { geometry: None }
+    }
+
+    pub(crate) fn for_game() -> Self {
+        Self { geometry: super::geometry_glb::Cache::discover() }
     }
 
     /// Async-compatible entry point for callers already in the load pipeline.

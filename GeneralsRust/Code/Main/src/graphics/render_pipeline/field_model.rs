@@ -1,7 +1,7 @@
 //! Small GLB profile for replacement skins. Blender nodes carry rigid joint
 //! indices, and the existing actor supplies animation, shadow and fire bones.
 //! Collapse the material primitives into one indexed draw and a colour strip.
-use crate::assets::models::{W3DMesh, W3DVertex};
+use crate::assets::models::{ModelSource, W3DMesh, W3DVertex};
 use serde_json::Value;
 pub(super) mod missile;
 mod rig;
@@ -213,38 +213,56 @@ pub(super) struct Library {
     skins: std::collections::HashMap<String, Vec<u8>>,
 }
 
+/// A replacement either inherits the original material or supplies its own palette.
+/// Both render paths consume this exact choice, including procedural geometry.
+pub(in crate::graphics) struct Replacement {
+    pub mesh: W3DMesh,
+    pub palette: Option<Vec<u8>>,
+}
+
 impl Library {
+    pub(super) fn replacement(
+        &self, source: &W3DMesh, team: [f32; 4],
+        tree: Option<&crate::assets::models::W3dHierarchy>,
+    ) -> Option<Replacement> {
+        if self.originals_only { return None; }
+        if super::wheel_motion::tire(&source.name)
+            && let Some(mesh) = super::wheel_mesh::rounded(source) {
+            return Some(Replacement { mesh, palette: None });
+        }
+        let (mesh, pixels) = self.resolve(source, team, tree)?;
+        Some(Replacement { mesh, palette: Some(pixels) })
+    }
+
     pub(super) fn use_replacements(&self, enhanced: bool) -> bool {
         enhanced && !self.originals_only
     }
 
     pub(super) fn discover() -> Self {
-        if std::env::var("GENERALS_MODEL_SOURCE").is_ok_and(|s| s.eq_ignore_ascii_case("w3d")) {
+        if ModelSource::configured() != ModelSource::Enhanced {
             return Self { originals_only: true, ..Self::default() };
         }
         let mut library = Self::default();
-        if let Some(root) = std::env::var_os("GENERALS_MODEL_LIBRARY") {
-            let dir = std::path::Path::new(&root).join("fork");
-            if let Ok(entries) = dir.read_dir() {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("glb"))
-                        && let Some(key) = path.file_stem().and_then(|s| s.to_str())
-                        && entry
-                            .metadata()
-                            .is_ok_and(|m| m.is_file() && m.len() <= 4194304)
-                        && let Ok(data) = std::fs::read(&path)
-                    {
-                        library.skins.insert(key.to_ascii_uppercase(), data);
-                    }
+        let dir = ModelSource::library().join("fork");
+        if let Ok(entries) = dir.read_dir() {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("glb"))
+                    && let Some(key) = path.file_stem().and_then(|s| s.to_str())
+                    && entry
+                        .metadata()
+                        .is_ok_and(|m| m.is_file() && m.len() <= 4194304)
+                    && let Ok(data) = std::fs::read(&path)
+                {
+                    library.skins.insert(key.to_ascii_uppercase(), data);
                 }
             }
         }
         library
     }
-    pub(super) fn resolve(
+    fn resolve(
         &self,
         source: &W3DMesh,
         team: [f32; 4],

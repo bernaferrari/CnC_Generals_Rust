@@ -1217,7 +1217,7 @@ pub fn try_load_w3d_from_filesystem(
 ) -> Option<(W3DModel, PathBuf)> {
     let key = remap_model_key_alias(model_key);
     let path = find_filesystem_w3d_with_resolver(&key, resolver)?;
-    let loader = W3DLoader::new();
+    let loader = W3DLoader::for_game();
     match loader.load_model_from_path(&path) {
         Ok(model) if !model.meshes.is_empty() => Some((model, path)),
         Ok(_) => {
@@ -1309,7 +1309,7 @@ pub fn try_load_w3d_from_asset_manager(
         if let crate::assets::manager::W3dAssetSource::Extracted(path) =
             manager.w3d_asset_source(key)
         {
-            match W3DLoader::new().load_model_from_path(&path) {
+            match W3DLoader::for_game().load_model_from_path(&path) {
                 Ok(model) if !model.meshes.is_empty() => return Some(model),
                 _ => {
                     // FileSystem selected this local file; C++ does not retry

@@ -550,6 +550,8 @@ impl W3DLoader {
     /// Parse a W3D mesh chunk
     pub(super) fn parse_mesh_chunk(&self, data: &[u8]) -> Result<W3DMesh> {
         debug!("parse_mesh_chunk called, data size: {} bytes", data.len());
+        let entry = self.geometry.as_ref().map(|cache| cache.entry(data));
+        let cached = entry.as_ref().and_then(|entry| entry.read());
         let mut mesh = W3DMesh::new("unknown_mesh".to_string());
         let mut offset = 0;
         let mut has_valid_mesh_header = false;
@@ -644,6 +646,9 @@ impl W3DLoader {
                         mesh.name, header.num_vertices, header.num_triangles
                     );
                 }
+                // Keep original stage UVs, bone links and gameplay metadata on both paths.
+                W3D_CHUNK_VERTICES | W3D_CHUNK_VERTEX_NORMALS | W3D_CHUNK_VERTEX_COLORS
+                | W3D_CHUNK_TRIANGLES if cached.is_some() => {}
                 W3D_CHUNK_VERTICES => {
                     vertices = self.parse_vertices_with_count(chunk_data, expected_vertex_count)?;
                     debug!("Parsed {} vertices", vertices.len());
@@ -751,17 +756,20 @@ impl W3DLoader {
             return Err(anyhow!("mesh chunk missing required W3D mesh header"));
         }
 
-        let stage0_fallback_texcoords = texcoords.clone();
-
-        // Build final mesh (logging disabled)
-        self.build_mesh_from_data(
-            &mut mesh,
-            vertices,
-            normals,
-            texcoords,
-            vertex_colors,
-            triangles,
-        )?;
+        let stage0_fallback_texcoords = texcoords;
+        let cache_miss = cached.is_none();
+        if let Some(geometry) = cached {
+            geometry.install(&mut mesh);
+        } else {
+            self.build_mesh_from_data(
+                &mut mesh,
+                vertices,
+                normals,
+                &stage0_fallback_texcoords,
+                vertex_colors,
+                triangles,
+            )?;
+        }
 
         if let Some(mut influences) = vertex_influences {
             let expected_count = expected_vertex_count
@@ -862,6 +870,9 @@ impl W3DLoader {
             );
         }
 
+        if cache_miss && let Some(entry) = entry {
+            entry.store(&mesh);
+        }
         Ok(mesh)
     }
 
@@ -1864,7 +1875,7 @@ impl W3DLoader {
         mesh: &mut W3DMesh,
         vertices: Vec<[f32; 3]>,
         normals: Vec<[f32; 3]>,
-        texcoords: Vec<[f32; 2]>,
+        texcoords: &[[f32; 2]],
         vertex_colors: Vec<[f32; 4]>,
         triangles: Vec<[u32; 3]>,
     ) -> Result<()> {

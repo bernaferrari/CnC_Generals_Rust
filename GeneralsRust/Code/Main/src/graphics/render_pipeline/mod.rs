@@ -993,6 +993,7 @@ pub(crate) mod native_draw_world;
 pub(crate) mod native_pose_loan;
 pub(crate) use installed_draw_pose::NativeCameraPoseUnavailable;
 mod field_model;
+pub(super) use field_model::Replacement;
 mod forward_materials;
 mod forward_render;
 mod hlod_aggregate_render;

@@ -48,7 +48,7 @@ fn vertex_influence_payload(records: &[(u16, [u8; 6])], trailing: &[u8]) -> Vec<
 /// Small source-shaped mesh container for the exact C++ skin-link loader.
 /// It deliberately has three vertices because the chunk reader must use
 /// `NumVertices`, not derive a record count from the payload length.
-fn mesh_with_vertex_influence_chunks(version: u32, influence_chunks: &[Vec<u8>]) -> Vec<u8> {
+pub(super) fn mesh_with_vertex_influence_chunks(version: u32, influence_chunks: &[Vec<u8>]) -> Vec<u8> {
     let mut mesh_header = vec![0; 116];
     mesh_header[0..4].copy_from_slice(&version.to_le_bytes());
     mesh_header[8..24].copy_from_slice(&fixed_name("SKIN", W3D_NAME_LEN));

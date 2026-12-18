@@ -12,9 +12,23 @@ The game embeds the exported GLB at build time. Players do not need Blender. To 
 
 ## Choosing models and presentation
 
-Set `GENERALS_MODEL_SOURCE=w3d` before launch to keep source models, including wheels and missiles, while retaining Enhanced gameplay. Leave it unset for the usual Enhanced replacements. Classic uses source models either way.
+The default is Enhanced. Set these environment variables before launch. Restart after changing a model or option.
 
-Independently set `GENERALS_SPRITE_STACK=1` for pixel stacks or leave it unset for mesh rendering. Both paths use the same model choice and the actor's bone transforms. Rigid strips are cached on disk. Joint strips are reused in memory during play. Neither path converts the game archives to glTF on startup. GLB support covers the skin profile below and still requires the original actor.
+| `GENERALS_MODEL_SOURCE` | Original geometry | Enhanced replacements |
+| --- | --- | --- |
+| unset or `enhanced` | GLB cache, populated on first use | Matching fork skins, bundled skins, procedural wheels and missiles |
+| `original` | Same GLB cache | Disabled |
+| `w3d` | Decode directly from Westwood data, bypass GLB reads and writes | Disabled |
+
+Classic keeps original models. Independently set `GENERALS_SPRITE_STACK=1` for pixel stacks or leave it unset for mesh rendering. Both use the actor's bone transforms. The sprite cache stores rigid strips on disk and keeps joint strips in memory.
+
+## Geometry cache
+
+`GENERALS_MODEL_LIBRARY` defaults to `UserData/Models` relative to the working directory. The game reads authored skins from `fork/` and only writes generated geometry under `original/v1/`. It converts each encountered mesh once, without a startup scan. The filename is the SHA-256 of the source mesh chunk. Changed content gets a new entry. Deleting the generated directory while the game is closed is safe. Old versions are not automatically pruned.
+
+Each GLB contains indexed positions, normals, primary UVs and vertex colors. A trailing checksum chunk detects damaged cache files. Missing or rejected entries are rebuilt from the original data. An unwritable cache leaves the decoded geometry usable. Set `RUST_LOG=generals_main::assets::models::geometry_glb=debug` to see builds and hits.
+
+The cache represents local geometry. Skinned vertices are joint-local and need the actor's bone palette for assembly. Materials, additional UV layers, animation, effects and attachments still come from the original files. Keep the game archives installed. To author a replacement, use the profile below. Editing generated files will invalidate their checksum.
 
 ## Authoring contract
 

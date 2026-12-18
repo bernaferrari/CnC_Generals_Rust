@@ -744,7 +744,7 @@ impl AssetManager {
             mesh_resolve: Default::default(),
             archive_system: ArchiveFileSystem::new(),
             audio_manager: AudioManager::new()?,
-            model_loader: W3DLoader::new(),
+            model_loader: W3DLoader::for_game(),
             texture_manager: TextureManager::new(),
             ww3d_manager: WW3DAssetManager::new(),
             weapon_definitions: Default::default(),
@@ -2501,8 +2501,7 @@ impl AssetManager {
         info!("Loading W3D model: {}", resolved_name);
 
         // Use the actual W3D loader to parse the model.
-        let w3d_loader = W3DLoader::new();
-        let model = match w3d_loader
+        let model = match self.model_loader
             .load_model(&mut self.archive_system, &resolved_name)
             .await
         {
