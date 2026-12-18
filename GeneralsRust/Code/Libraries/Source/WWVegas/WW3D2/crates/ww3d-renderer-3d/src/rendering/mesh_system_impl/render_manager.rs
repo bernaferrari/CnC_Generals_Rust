@@ -959,7 +959,7 @@ impl MeshRenderManager {
     /// Multiply the soft mask into the reopened scene pass.
     pub fn composite_soft_shadow(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         if let Some(soft) = self.soft_shadows.as_ref() {
-            soft.composite(self.gpu_device.wgpu_device(), render_pass);
+            soft.composite(render_pass);
         }
     }
 

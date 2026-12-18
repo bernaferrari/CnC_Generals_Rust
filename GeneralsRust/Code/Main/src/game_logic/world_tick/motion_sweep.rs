@@ -555,12 +555,14 @@ impl GameLogic {
         };
         // Allow both guns to reach outside their partition boxes.
         let chassis = ground == Some(GroundRole::Vehicle);
+        let armed = chassis && TrafficShape::has_gun(o);
+        let mut traffic = armed.then(|| TrafficShape::new(hull, o));
         let size = if chassis {
-            size + TrafficShape::EXTRA_REACH * if TrafficShape::has_gun(o) { 2. } else { 1. }
+            let own = traffic.map_or(size, |shape| shape.extent().with_y(0.).length());
+            own + TrafficShape::EXTRA_REACH
         } else {
             size
         };
-        let mut traffic = None;
         let reach = Vec3::splat(size + margin);
         let lo = from.min(to) - reach;
         let hi = from.max(to) + reach;
@@ -595,6 +597,8 @@ impl GameLogic {
                 hull.chassis_hit(peer, travel)
             } else if wreck.is_some() {
                 hull.hit(peer, travel)
+            } else if armed && other.is_kind_of(KindOf::Structure) {
+                traffic.unwrap().obstacle_hit(peer, travel)
             } else if chassis && GroundRole::of(other) == Some(GroundRole::Vehicle)
                 && separate_traffic(self, o, other)
             {
@@ -854,6 +858,31 @@ mod tests {
         let mut o = Object::new(t, ObjectId(id), Team::USA);
         o.set_position(pos);
         o
+    }
+
+    #[test]
+    fn long_gun_stops_at_a_building_but_clears_a_low_wall() {
+        let mut w = GameLogic::new();
+        w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let mut a = actor(1, KindOf::Vehicle, Vec3::new(50., 0., 100.));
+        a.loco_appearance = LocomotorAppearance::Treads;
+        a.turret_ai.turret_enabled = true;
+        a.turret_runtime.gun = Some(crate::assets::models::Barrel {
+            art_angles: (0., 0.),
+            pivot: Vec3::Z * 7.,
+            hinge: Vec3::Z * 7.,
+            center: Vec3::new(22., 0., 7.),
+            half: Vec3::new(18., 0.6, 0.6),
+        });
+        let pos = Vec3::new(100., 0., 100.);
+        register_body(&mut w, actor(2, KindOf::Structure, pos));
+        let sweep = |w: &GameLogic| w.sweep_travel(&a, pos, Vec3::X * 50.);
+        let stop = sweep(&w);
+        assert!(stop.blocked && (57.0..=58.).contains(&stop.end.x), "{:?}", stop.end);
+        w.objects.get_mut(&ObjectId(2)).unwrap().set_position(pos - Vec3::Y * 6.);
+        let stop = sweep(&w);
+        assert!(stop.blocked && (95.0..=96.).contains(&stop.end.x), "{:?}", stop.end);
     }
 
     #[test]

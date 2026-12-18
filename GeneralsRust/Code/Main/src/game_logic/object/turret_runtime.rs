@@ -14,7 +14,7 @@ pub(crate) struct HostTurretExtra {
     #[serde(skip)]
     pub(crate) gun: Option<crate::assets::models::Barrel>,
     #[serde(skip)]
-    pub(crate) measured_gun: bool,
+    pub(crate) gun_probe_frame: Option<u32>,
     pub(crate) target_pos: Option<glam::Vec3>,
     #[serde(skip)]
     pub(crate) victim_team: Option<super::super::Team>,
@@ -92,7 +92,7 @@ impl Default for HostTurretExtra {
     fn default() -> Self {
         Self {
             gun: None,
-            measured_gun: false,
+            gun_probe_frame: Some(0),
             target_pos: None,
             victim_team: None,
             enable_sweep_until: 0,

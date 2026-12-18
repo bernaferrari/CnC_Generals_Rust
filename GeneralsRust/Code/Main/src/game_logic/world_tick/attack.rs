@@ -1956,18 +1956,23 @@ impl GameLogic {
                     if disabled {
                         continue;
                     }
-                    if main_candidate && !o.turret_runtime.measured_gun
+                    if main_candidate && o.turret_runtime.gun_probe_frame.is_some_and(|due| logic_frame >= due)
                         && GroundRole::of(o) == Some(GroundRole::Vehicle)
                         && self.motion_rules.enhanced()
                         && let Some(assets) = presentation_effects.pristine_bones
                     {
+                        use crate::assets::pristine_bones::GunProbe;
+                        let mut pending = false;
                         o.turret_runtime.gun = o.get_template().receiving_draw_models_ref()
                             .and_then(|d| d.object_draws(o.model_condition_bits).ok())
                             .and_then(|draws| draws.iter().find_map(|draw| {
-                                draw.primary_turret.yaw_bone.as_ref()?;
-                                assets.barrel_bounds(draw, o.drawable_instance_scale)
+                                match assets.barrel_bounds(draw, o.drawable_instance_scale) {
+                                    GunProbe::Ready(shape) => shape,
+                                    GunProbe::Pending => { pending = true; None }
+                                }
                             }));
-                        o.turret_runtime.measured_gun = true;
+                        o.turret_runtime.gun_probe_frame = (pending && o.turret_runtime.gun.is_none())
+                            .then(|| logic_frame.saturating_add(15 + id.0 % 15));
                     }
                     (main_candidate, alt_candidate)
                 }

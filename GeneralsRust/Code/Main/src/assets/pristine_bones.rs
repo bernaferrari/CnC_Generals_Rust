@@ -75,10 +75,63 @@ pub(crate) struct PristineBoneSource<'a> {
     pub mesh_scale: f32,
 }
 
+use super::models::Barrel;
+
+/// Absence of a resident asset is temporary. An inspected model without
+/// articulated geometry is a valid, cacheable result.
+pub(crate) enum GunProbe {
+    Pending,
+    Ready(Option<Barrel>),
+}
+
+#[derive(Eq, PartialEq, Hash)]
+pub(super) struct GunBinding {
+    model: String,
+    yaw: String,
+    pitch: Option<String>,
+    recoil: Option<String>,
+}
+
+impl GunBinding {
+    fn from_draw(draw: &AuthoredDrawModel) -> Option<Self> {
+        Some(Self {
+            yaw: draw.primary_turret.yaw_bone.clone()?,
+            model: draw.model_key.clone(),
+            pitch: draw.primary_turret.pitch_bone.clone(),
+            recoil: draw.weapon_bone_bindings.slot(0).and_then(|s| s.recoil_bone_base.clone()),
+        })
+    }
+
+    fn measure(&self, assets: &super::AssetManager) -> GunProbe {
+        let prototype = assets.cached_w3d_render_object_prototype(&self.model);
+        let Some(model) = prototype.as_ref()
+            .and_then(|p| assets.cached_w3d_render_object_source_model(p))
+            .or_else(|| assets.get_cached_model_ref(&self.model))
+        else { return GunProbe::Pending };
+        GunProbe::Ready(model.barrel(&self.yaw, self.pitch.as_deref(), self.recoil.as_deref(), 1.))
+    }
+}
+
+impl GunProbe {
+    fn instance(self, draw: &AuthoredDrawModel, scale: f32) -> Self {
+        let Self::Ready(Some(mut gun)) = self else { return self };
+        if !scale.is_finite() || scale <= 0. { return Self::Ready(None) }
+        gun.pivot *= scale;
+        gun.hinge *= scale;
+        gun.center *= scale;
+        gun.half *= scale;
+        gun.art_angles = (
+            draw.primary_turret.yaw_art_angle_radians(),
+            draw.primary_turret.pitch_art_angle_radians(),
+        );
+        Self::Ready(Some(gun))
+    }
+}
+
 /// Device-independent content capability borrowed from the driving session.
 /// Missing authored assets are errors; an empty result means a genuine bone miss.
 pub(crate) trait PristineBoneAssets {
-    fn barrel_bounds(&self, _draw: &AuthoredDrawModel, _scale: f32) -> Option<super::models::Barrel> { None }
+    fn barrel_bounds(&self, _draw: &AuthoredDrawModel, _scale: f32) -> GunProbe { GunProbe::Ready(None) }
     fn pristine_bone_transforms(
         &self,
         source: &crate::game_logic::NativeSlaveSource,
@@ -118,22 +171,9 @@ pub(crate) trait PristineBoneAssets {
     }
 }
 impl PristineBoneAssets for crate::assets::AssetManager {
-    fn barrel_bounds(&self, draw: &AuthoredDrawModel, scale: f32) -> Option<super::models::Barrel> {
-        let key = &draw.model_key;
-        let prototype = self.cached_w3d_render_object_prototype(key);
-        let model = prototype.as_ref().and_then(|p| self.cached_w3d_render_object_source_model(p))
-            .or_else(|| self.get_cached_model_ref(key))?;
-        let mut gun = model.barrel(
-            draw.primary_turret.yaw_bone.as_deref()?,
-            draw.primary_turret.pitch_bone.as_deref(),
-            draw.weapon_bone_bindings.slot(0).and_then(|s| s.recoil_bone_base.as_deref()),
-            scale,
-        )?;
-        gun.art_angles = (
-            draw.primary_turret.yaw_art_angle_radians(),
-            draw.primary_turret.pitch_art_angle_radians(),
-        );
-        Some(gun)
+    fn barrel_bounds(&self, draw: &AuthoredDrawModel, scale: f32) -> GunProbe {
+        let Some(key) = GunBinding::from_draw(draw) else { return GunProbe::Ready(None) };
+        key.measure(self).instance(draw, scale)
     }
     fn pristine_bones_for_selected_draw(
         &self, draw: &AuthoredDrawModel, scale: f32, prefix: &str, start: i32, limit: usize,
@@ -224,9 +264,19 @@ fn load_pristine_draw(
 /// synchronous query. Its mutex protects real asset-loader concurrency. The
 /// guard ends before returning transforms and before gameplay callbacks run.
 impl PristineBoneAssets for std::sync::Mutex<crate::assets::AssetManager> {
-    fn barrel_bounds(&self, draw: &AuthoredDrawModel, scale: f32) -> Option<super::models::Barrel> {
-        // World admission prewarms weapon models. Never block a combat tick on archive I/O.
-        self.lock().ok()?.barrel_bounds(draw, scale)
+    fn barrel_bounds(&self, draw: &AuthoredDrawModel, scale: f32) -> GunProbe {
+        let Some(key) = GunBinding::from_draw(draw) else { return GunProbe::Ready(None) };
+        let Ok(mut assets) = self.lock() else { return GunProbe::Pending };
+        // Never do archive I/O on the combat tick. Share one unscaled
+        // measurement across vehicles, regardless of team, size or pose.
+        let shape = if let Some(&shape) = assets.gun_shapes.get(&key) {
+            shape
+        } else {
+            let GunProbe::Ready(shape) = key.measure(&assets) else { return GunProbe::Pending };
+            assets.gun_shapes.insert(key, shape);
+            shape
+        };
+        GunProbe::Ready(shape).instance(draw, scale)
     }
     fn pristine_bones_for_selected_draw(
         &self, draw: &AuthoredDrawModel, scale: f32, prefix: &str, start: i32, limit: usize,
@@ -323,6 +373,32 @@ mod tests {
         let mut missing = draw;
         missing.model_key = "MissingMesh".into();
         assert!(assets.pristine_bones_for_selected_draw(&missing, 1.0, "muzzle", 1, 1).is_err());
+    }
+
+    #[test]
+    fn gun_probe_recovers_after_admission_and_shares_unscaled_bounds() {
+        let mut manager = crate::assets::AssetManager::new().unwrap();
+        manager.archive_file_system_mut().set_local_search_roots(Vec::new());
+        manager.archive_file_system_mut()
+            .load_big_file(crate::fixture_content::retail_base_w3d_archive()).unwrap();
+        let assets = std::sync::Mutex::new(manager);
+        let mut draw = AuthoredDrawModel { model_key: "AVLeopard".into(), ..Default::default() };
+        draw.primary_turret.yaw_bone = Some("TURRET".into());
+        draw.primary_turret.pitch_bone = Some("BARREL01".into());
+        assert!(matches!(assets.barrel_bounds(&draw, 1.), GunProbe::Pending));
+        {
+            let mut manager = assets.lock().unwrap();
+            assert!(manager.gun_shapes.is_empty());
+            manager.resolve_w3d_render_object_prototype_blocking("AVLeopard").unwrap();
+        }
+        let GunProbe::Ready(Some(first)) = assets.barrel_bounds(&draw, 1.) else { panic!() };
+        draw.primary_turret.yaw_art_angle_radians_bits = 0.25_f32.to_bits();
+        let GunProbe::Ready(Some(second)) = assets.barrel_bounds(&draw, 2.) else { panic!() };
+        assert_eq!(second.half, first.half * 2.);
+        assert_eq!(second.art_angles.0, 0.25);
+        assert_eq!(assets.lock().unwrap().gun_shapes.len(), 1);
+        assets.lock().unwrap().clear_caches();
+        assert!(matches!(assets.barrel_bounds(&draw, 1.), GunProbe::Pending));
     }
 
     #[test]

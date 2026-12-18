@@ -152,6 +152,12 @@ impl TrafficShape {
         self.gun.map_or(body, |g| body.max((g.center-self.body.center).abs()+span(g)))
     }
 
+    pub(super) fn obstacle_hit(self, obstacle: Hull, travel: Vec3) -> Option<(f32, Vec3)> {
+        self.parts()
+            .filter_map(|part| part.chassis_hit(obstacle, travel))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
     fn parts(self) -> impl Iterator<Item = Hull> + Clone {
         std::iter::once(self.body).chain(self.gun)
     }
@@ -199,6 +205,9 @@ impl super::super::GameLogic {
         let steps =
             (((dy.abs() + dp.abs()).to_radians() * reach / 0.5).ceil() as usize).clamp(1, 256);
         let r = Vec3::splat(reach + TrafficShape::EXTRA_REACH);
+        // A normal per-tick turn needs only a few poses. Compute them lazily
+        // and share them across neighbors without allocating in a crowd.
+        let mut poses = [None; 9];
         let mut safe = steps;
         self.partition_manager.visit_sweep_candidates(
             o.get_position() - r,
@@ -211,8 +220,7 @@ impl super::super::GameLogic {
                 let Some(other) = self.objects.get(&key) else {
                     return;
                 };
-                if !solid_pair(o, other, self.frame)
-                {
+                if !solid_pair(o, other, self.frame) {
                     return;
                 }
                 let peer = TrafficShape::new(Hull::of(other), other);
@@ -220,13 +228,16 @@ impl super::super::GameLogic {
                     if part.center.distance_squared(o.get_position()) > (reach+part.half.length()).powi(2) {
                         continue;
                     }
-                    let depth = |i: usize| {
-                        let t = i as f32 / steps as f32;
-                        let Some(g) =
+                    let mut depth = |i: usize| {
+                        let pose = || {
+                            let t = i as f32 / steps as f32;
                             TrafficShape::at(body, o, from.0 + t * dy, from.1 + t * dp).gun
-                        else {
-                            return 0.;
                         };
+                        let gun = match poses.get_mut(i) {
+                            Some(slot) => *slot.get_or_insert_with(pose),
+                            None => pose(),
+                        };
+                        let Some(g) = gun else { return 0. };
                         let delta = part.center - g.center;
                         let vertical = g.half.y + part.half.y - delta.y.abs();
                         if vertical <= 0. {

@@ -1121,3 +1121,44 @@ fn scene_depth_bloom_and_history_affect_only_the_requested_frames() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires a native GPU"]
+fn fading_opaque_actor_does_not_cut_a_hole_in_a_later_smoke_pass() {
+    use crate::rendering::shader_system::shader::ShaderClass;
+
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 16,
+        height: 16,
+        color_format: Some(wgpu::TextureFormat::Rgba8Unorm),
+        ..Default::default()
+    }).expect("native GPU");
+    let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
+    let mut camera = CameraClass::new();
+    camera.set_clip_planes(0.1, 100.0);
+    camera.set_view_matrix(glam::Mat4::IDENTITY);
+    camera.set_projection_matrix(glam::Mat4::perspective_rh(1.0, 1.0, 0.1, 100.0));
+    renderer.renderer.lock().unwrap().set_camera(camera);
+
+    // Force red first, then a green depth-tested layer behind it. A solid
+    // actor must occlude that layer. A fading actor must leave depth intact.
+    for opacity in [1.0, 0.5, 0.0, 1.0] {
+        let mut actor = authored_static_mesh("actor", 30, glam::Vec3::X);
+        let owned = Arc::get_mut(&mut actor).unwrap();
+        let model = Arc::get_mut(owned.model.as_mut().unwrap()).unwrap();
+        let pass = &mut model.material_passes[0];
+        pass.shader = ShaderClass::get_opaque_shader();
+        Arc::get_mut(pass.vertex_material.as_mut().unwrap()).unwrap().opacity = 1.0;
+        owned.set_presentation_opacity(opacity);
+        let mut smoke = authored_static_mesh("smoke", 10, glam::Vec3::Y);
+        Arc::get_mut(&mut smoke).unwrap().set_transform(glam::Mat4::from_translation(-glam::Vec3::Z));
+        renderer.begin_frame().unwrap();
+        renderer.renderer.lock().unwrap().queue_mesh(actor).unwrap();
+        renderer.renderer.lock().unwrap().queue_mesh(smoke).unwrap();
+        let readback = static_sort_pixel_readback(&mut renderer);
+        renderer.end_frame().unwrap();
+        let pixel = mapped_static_sort_pixel(&renderer, &readback);
+        let expected = if opacity == 1.0 { 0 } else { 128 };
+        assert!((i16::from(pixel[1]) - expected).abs() <= 3, "opacity {opacity}, pixel {pixel:?}");
+    }
+}

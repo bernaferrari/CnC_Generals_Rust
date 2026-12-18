@@ -43,6 +43,10 @@ struct Targets {
     coverage: wgpu::TextureView,
     horizontal: wgpu::TextureView,
     blurred: wgpu::TextureView,
+    depth: wgpu::Texture,
+    blur_x: wgpu::BindGroup,
+    blur_y: wgpu::BindGroup,
+    composite: wgpu::BindGroup,
 }
 
 pub(super) struct SoftShadowResolve {
@@ -54,6 +58,7 @@ pub(super) struct SoftShadowResolve {
     source_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     params: wgpu::Buffer,
+    last_params: Option<[f32; 8]>,
     targets: Option<Targets>,
 }
 
@@ -219,12 +224,55 @@ impl SoftShadowResolve {
             source_layout,
             sampler,
             params,
+            last_params: None,
             targets: None,
         }
     }
 
-    fn ensure_targets(&mut self, device: &wgpu::Device, size: (u32, u32)) {
-        if self.targets.as_ref().is_some_and(|t| t.size == size) {
+    fn depth_group(
+        &self,
+        device: &wgpu::Device,
+        texture: &wgpu::Texture,
+        coverage: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        let depth_only = texture.create_view(&wgpu::TextureViewDescriptor {
+            aspect: wgpu::TextureAspect::DepthOnly,
+            ..Default::default()
+        });
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("soft_shadow_depth_and_coverage"),
+            layout: &self.depth_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&depth_only),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(coverage),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.params.as_entire_binding(),
+                },
+            ],
+        })
+    }
+
+    fn ensure_targets(&mut self, device: &wgpu::Device, depth: &wgpu::Texture) {
+        let size = (depth.width(), depth.height());
+        if let Some(t) = self.targets.as_ref().filter(|t| t.size == size) {
+            // A same-size swapchain rebuild can replace depth independently.
+            if &t.depth != depth {
+                let group = self.depth_group(device, depth, &t.coverage);
+                let targets = self.targets.as_mut().unwrap();
+                targets.depth = depth.clone();
+                targets.blur_x = group;
+            }
             return;
         }
         let make = |label, (width, height): (u32, u32), format| {
@@ -247,11 +295,18 @@ impl SoftShadowResolve {
                 .create_view(&Default::default())
         };
         let half = (size.0.div_ceil(2), size.1.div_ceil(2));
+        let coverage = make("soft_shadow_coverage", size, COVERAGE_FORMAT);
+        let horizontal = make("soft_shadow_blur_x", half, BLUR_FORMAT);
+        let blurred = make("soft_shadow_blur_y", half, BLUR_FORMAT);
         self.targets = Some(Targets {
             size,
-            coverage: make("soft_shadow_coverage", size, COVERAGE_FORMAT),
-            horizontal: make("soft_shadow_blur_x", half, BLUR_FORMAT),
-            blurred: make("soft_shadow_blur_y", half, BLUR_FORMAT),
+            depth: depth.clone(),
+            blur_x: self.depth_group(device, depth, &coverage),
+            blur_y: self.source_group(device, &horizontal),
+            composite: self.source_group(device, &blurred),
+            coverage,
+            horizontal,
+            blurred,
         });
     }
 
@@ -289,39 +344,15 @@ impl SoftShadowResolve {
     ) {
         let texture = depth.texture();
         let size = (texture.width(), texture.height());
-        self.ensure_targets(device, size);
+        self.ensure_targets(device, texture);
         let mut data = [0f32; 8];
         data[..4].copy_from_slice(&shadow_color);
         data[4] = blur_spacing(size.1);
-        queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&data));
+        if self.last_params != Some(data) {
+            queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&data));
+            self.last_params = Some(data);
+        }
         let targets = self.targets.as_ref().expect("soft shadow targets");
-        let depth_only = texture.create_view(&wgpu::TextureViewDescriptor {
-            aspect: wgpu::TextureAspect::DepthOnly,
-            ..Default::default()
-        });
-        let x_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("soft_shadow_depth_and_coverage"),
-            layout: &self.depth_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&depth_only),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&targets.coverage),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.params.as_entire_binding(),
-                },
-            ],
-        });
-        let y_group = self.source_group(device, &targets.horizontal);
         let attach = |view| {
             Some(wgpu::RenderPassColorAttachment {
                 view,
@@ -354,13 +385,13 @@ impl SoftShadowResolve {
             (
                 "soft_shadow_blur_x",
                 &self.blur_x,
-                &x_group,
+                &targets.blur_x,
                 &targets.horizontal,
             ),
             (
                 "soft_shadow_blur_y",
                 &self.blur_y,
-                &y_group,
+                &targets.blur_y,
                 &targets.blurred,
             ),
         ] {
@@ -379,12 +410,11 @@ impl SoftShadowResolve {
     }
 
     /// Multiply the blurred mask into the reopened scene pass.
-    pub(super) fn composite(&self, device: &wgpu::Device, pass: &mut wgpu::RenderPass<'_>) {
+    pub(super) fn composite(&self, pass: &mut wgpu::RenderPass<'_>) {
         let Some(targets) = self.targets.as_ref() else {
             return;
         };
-        let group = self.source_group(device, &targets.blurred);
-        pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(0, &targets.composite, &[]);
         pass.set_pipeline(&self.composite);
         pass.draw(0..3, 0..1);
     }
@@ -661,7 +691,7 @@ fn fs() -> @location(0) vec4f { return vec4f(0.0); }
                 super::super::shadow_volume::SHADOW_COLOR,
             );
             let mut pass = scene(encoder, color_view, depth_view, false, lit_depth);
-            self.soft.composite(&self.device, &mut pass);
+            self.soft.composite(&mut pass);
         }
 
         fn middle_row(&mut self, lit_depth: f32) -> Vec<u8> {
@@ -727,6 +757,35 @@ fn fs() -> @location(0) vec4f { return vec4f(0.0); }
         );
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn soft_resolve_reuses_bindings_until_their_inputs_change() {
+        let mut gpu = Harness::new((64, 16));
+        let before = gpu.middle_row(0.5);
+        let t = gpu.soft.targets.as_ref().unwrap();
+        let groups = (t.blur_x.clone(), t.blur_y.clone(), t.composite.clone());
+        assert_eq!(gpu.middle_row(0.5), before);
+        let t = gpu.soft.targets.as_ref().unwrap();
+        assert_eq!(t.blur_x, groups.0);
+        assert_eq!(t.blur_y, groups.1);
+        assert_eq!(t.composite, groups.2);
+
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let small = texture(&gpu.device, DEPTH, usage, 1);
+        gpu.soft.ensure_targets(&gpu.device, &small);
+        let t = gpu.soft.targets.as_ref().unwrap();
+        assert_ne!(t.blur_y, groups.1);
+        assert_ne!(t.composite, groups.2);
+        let x = t.blur_x.clone();
+        let y = t.blur_y.clone();
+        let replacement = texture(&gpu.device, DEPTH, usage, 1);
+        gpu.soft.ensure_targets(&gpu.device, &replacement);
+        let t = gpu.soft.targets.as_ref().unwrap();
+        assert_ne!(t.blur_x, x);
+        assert_eq!(t.blur_y, y);
+    }
+
     const SHADOW_TINT: f32 = 160.0 / 255.0;
 
     /// Cost of the soft resolve at 1920x1080: coverage, two half-res blurs
@@ -737,8 +796,20 @@ fn fs() -> @location(0) vec4f { return vec4f(0.0); }
     #[test]
     #[ignore = "requires a native GPU adapter; prints timing"]
     fn soft_resolve_cost_at_1080p() {
-        let mut gpu = Harness::new((1920, 1080));
-        let count = 300;
+        let each = resolve_cost((1920, 1080), 300);
+        assert!(each < 2.0, "soft shadow resolve {each} ms");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    #[ignore = "requires a native GPU adapter; prints timing"]
+    fn soft_resolve_cost_at_4k() {
+        resolve_cost((3840, 2160), 75);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn resolve_cost(size: (u32, u32), count: u32) -> f64 {
+        let mut gpu = Harness::new(size);
         let run = |gpu: &mut Harness, work: bool| {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             gpu.record(&mut encoder, 0.5, true);
@@ -762,8 +833,8 @@ fn fs() -> @location(0) vec4f { return vec4f(0.0); }
         let busy = best(&mut gpu, true);
         let each = (busy - idle) / f64::from(count);
         eprintln!(
-            "soft shadow resolve at 1920x1080: {each:.3} ms per frame ({busy:.1} - {idle:.1} ms over {count})"
+            "soft shadow resolve at {size:?}: {each:.3} ms per frame ({busy:.1} - {idle:.1} ms over {count})"
         );
-        assert!(each < 2.0, "soft shadow resolve {each} ms");
+        each
     }
 }

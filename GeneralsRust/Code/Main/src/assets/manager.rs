@@ -68,6 +68,7 @@ pub struct AssetManager {
     /// [`Self::model_cache`]; combat callers must never turn a barrel lookup
     /// into archive I/O or a renderer-to-GameLogic mutation.
     weapon_barrel_count_cache: HashMap<WeaponBarrelCountCacheKey, [Option<u8>; 3]>,
+    pub(super) gun_shapes: HashMap<super::pristine_bones::GunBinding, Option<super::models::Barrel>>,
     /// Exact raw-animation companions keyed by the full frozen Draw identity
     /// and the compatible source hierarchy. `None` memoizes a failed exact
     /// prewarm so render collection neither retries archive I/O nor selects a
@@ -759,6 +760,7 @@ impl AssetManager {
             model_cache: HashMap::new(),
             w3d_render_object_prototypes: W3dRenderObjectPrototypeRegistry::default(),
             weapon_barrel_count_cache: HashMap::new(),
+            gun_shapes: HashMap::new(),
             companion_animation_cache: HashMap::new(),
             missing_model_keys: HashMap::new(),
             initialized: false,
@@ -2653,6 +2655,7 @@ impl AssetManager {
     pub fn clear_caches(&mut self) {
         info!("Clearing asset caches");
         self.model_cache.clear();
+        self.gun_shapes.clear();
         self.w3d_render_object_prototypes = W3dRenderObjectPrototypeRegistry::default();
         self.companion_animation_cache.clear();
         self.missing_model_keys.clear();
