@@ -1,4 +1,4 @@
-"""Measure the native shell or Lone Eagle skirmish with an isolated profile and no capture during timing.
+"""Measure the native shell or a skirmish with an isolated profile and no capture during timing.
 
 Run from GeneralsRust after building the gpui-menu generals binary. The
 window is 1920x1080 logical pixels. Check render_size in the report for
@@ -50,7 +50,7 @@ def wait_for(process, condition, timeout, description):
     raise RuntimeError(f"Game exited while waiting for {description} ({process.returncode})")
 
 
-def start_skirmish(process, directory):
+def start_skirmish(process, directory, scene="Lone Eagle"):
     def status():
         return read_status(directory / "status.txt")
 
@@ -60,8 +60,8 @@ def start_skirmish(process, directory):
              30, "skirmish menu admission")
     # Allow the native object catalogs to settle, as in lone_eagle_bench.
     time.sleep(3)
-    send(directory, "queue_new_game|mode=skirmish|faction=USA|map=Maps/Lone Eagle/Lone Eagle.map")
-    wait_for(process, lambda: status().get("state") == "InGame", 120, "Lone Eagle")
+    send(directory, f"queue_new_game|mode=skirmish|faction=USA|map=Maps/{scene}/{scene}.map")
+    wait_for(process, lambda: status().get("state") == "InGame", 120, scene)
 
 
 def start_crowd(process, directory, warmup, nuclear=False):
@@ -279,11 +279,15 @@ def main():
     parser.add_argument("--warmup", type=int, default=300, help="first eligible game tick")
     parser.add_argument("--surface", type=int, choices=[0, 1, 2], default=2)
     parser.add_argument("--particles", type=int, choices=[0, 1, 2], default=2)
-    parser.add_argument("--lone-eagle", action="store_true", help="start a USA skirmish before timing")
+    maps = parser.add_mutually_exclusive_group()
+    maps.add_argument("--lone-eagle", dest="scene", action="store_const", const="Lone Eagle")
+    maps.add_argument("--heartland", dest="scene", action="store_const", const="Heartland")
+    parser.add_argument("--hud-backend", choices=["gpui", "wnd"],
+                        help="Use wnd to include the control bar in GPU captures; GPUI overlays draw separately")
     parser.add_argument("--no-vsync", action="store_true",
                         help="Request unsynchronized presentation to probe throughput above display refresh")
     parser.add_argument("--crowd", action="store_true",
-                        help="Order two opposing 64-unit formations after the Lone Eagle warmup")
+                        help="Order two opposing 64-unit formations after the skirmish warmup")
     parser.add_argument("--nuclear-crowd", action="store_true",
                         help="256 infantry including 64 launchers, 12 tanks and one live neutron missile")
     parser.add_argument("--pan", action="store_true",
@@ -295,11 +299,11 @@ def main():
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     args = parser.parse_args()
     args.crowd |= args.nuclear_crowd
-    if args.crowd and (args.drive or not args.lone_eagle):
-        parser.error("--crowd requires --lone-eagle and cannot be combined with --drive")
-    if args.pan and (args.drive or not args.lone_eagle):
+    if args.crowd and (args.drive or not args.scene):
+        parser.error("--crowd requires a skirmish map and cannot be combined with --drive")
+    if args.pan and (args.drive or args.scene != "Lone Eagle"):
         parser.error("--pan requires --lone-eagle and cannot be combined with --drive")
-    if args.drive and not args.lone_eagle:
+    if args.drive and args.scene != "Lone Eagle":
         parser.error("--drive requires --lone-eagle")
     if args.capture and (args.capture.exists() or not args.capture.parent.is_dir()):
         parser.error("capture must name a new file in an existing directory")
@@ -323,18 +327,20 @@ def main():
         ]
         if args.no_vsync:
             command.append("-novsync")
+        if args.hud_backend:
+            command.append(f"-hud_backend={args.hud_backend}")
         env = dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")
         if args.crowd:
             env["GENERALS_CROWD_PROBE"] = "1"
         with subprocess.Popen(command, stdout=subprocess.DEVNULL, env=env) as process:
             try:
-                if args.lone_eagle:
-                    start_skirmish(process, directory)
+                if args.scene:
+                    start_skirmish(process, directory, args.scene)
                 if args.drive:
                     follow_unit(process, directory)
                 if args.crowd:
                     crowd = start_crowd(process, directory, args.warmup, args.nuclear_crowd)
-                states = ("InGame",) if args.lone_eagle else MENU
+                states = ("InGame",) if args.scene else MENU
                 report = sample(process, directory, args.seconds, args.warmup, states, args.memory, args.pan, args.limit)
                 if args.crowd:
                     report["crowd"] = crowd
@@ -346,7 +352,8 @@ def main():
                     if motion["longest_repeat_run"] >= 5:
                         report["pan_warning"] = "Camera stopped for five or more consecutive frames. Check drag capture."
                     report["order"] = "gpui_pointer right drag"
-                report["scene"] = "Lone Eagle" if args.lone_eagle else "Menu"
+                report["scene"] = args.scene or "Menu"
+                report["hud_backend_requested"] = args.hud_backend or "default"
                 if args.drive:
                     report["order"] = "move_selected|x=1000|y=0|z=1000"
                 if args.capture:

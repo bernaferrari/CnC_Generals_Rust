@@ -2363,7 +2363,7 @@ impl GameLogic {
                 return Ok(AttackAimResult::Continue);
             }
 
-            let (body_aimed, range_ok, turret_enabled) = {
+            let (body_aimed, turret_enabled) = {
                 let Some(u) = self.objects.get_mut(&unit_id) else {
                     return Ok(AttackAimResult::Failure);
                 };
@@ -2393,12 +2393,7 @@ impl GameLogic {
                     self.frame,
                     &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
                 );
-                let range_ok = u.is_within_attack_range_pos_for_slot_with_solo_set(
-                    slot,
-                    victim_pos,
-                    &self.solo_weapon_bonus_set,
-                );
-                (body_aimed, range_ok, u.turret_ai.turret_enabled)
+                (body_aimed, u.turret_ai.turret_enabled)
             };
 
             // C++ body-aim path: if no turret turn rate, body alignment is enough.
@@ -2429,7 +2424,20 @@ impl GameLogic {
                 }
                 return Ok(AttackAimResult::Success);
             }
-            if !range_ok && !body_aimed {
+            // AIStates.cpp:5076-5105: mobile attackers pursue; held shooters
+            // must reacquire if even the target edge is out of reach.
+            if let Some(source) = self.objects.get(&unit_id)
+                && source.status.disabled_held
+                && !source.selected_weapon_slot().is_some_and(|slot| {
+                    self.objects.get(&victim_id).is_some_and(|victim| {
+                        source.is_within_attack_range_for_slot_with_solo_set(
+                            slot,
+                            victim,
+                            &self.solo_weapon_bonus_set,
+                        )
+                    })
+                })
+            {
                 return Ok(AttackAimResult::Failure);
             }
             // Still turning body or turret.

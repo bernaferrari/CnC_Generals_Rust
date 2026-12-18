@@ -135,6 +135,24 @@ pub(super) fn authored_animation_start_frame_for_object(
     }
 }
 
+fn locomotion_start_frame(
+    draw: &crate::assets::AuthoredDrawModel,
+    frames: u32,
+    id: u32,
+    enhanced_infantry_walk: bool,
+) -> f32 {
+    if enhanced_infantry_walk
+        && matches!(draw.animation_mode, crate::assets::AuthoredDrawAnimationMode::Loop)
+        && !draw.is_transition
+        && draw.flags & 7 == 0
+        && frames > 1
+        && id != 0
+    {
+        return (id.wrapping_mul(2_654_435_761) % frames) as f32;
+    }
+    authored_animation_start_frame_for_object(draw, frames, id)
+}
+
 /// C++ `W3DModelDraw::adjustAnimSpeedToMovementSpeed` (`W3DModelDraw.cpp:1943-1968`):
 /// scale a locomotion clip's playback multiplier so stride cadence matches the
 /// unit's actual ground speed instead of foot-sliding at fixed HAnim FPS.
@@ -1022,8 +1040,6 @@ impl RenderPipeline {
             );
         };
         let animation_binding_key = animation_binding.state_key();
-        let start_frame =
-            authored_animation_start_frame_for_object(draw_model, num_frames, object_id.0);
         let reset_animation = state.animation.as_ref().is_none_or(|animation| {
             animation.animation_binding_key != Some(animation_binding_key.clone())
                 || !animation
@@ -1032,6 +1048,19 @@ impl RenderPipeline {
                 || animation.mode != draw_model.animation_mode
         });
         if reset_animation {
+            let start_frame = locomotion_start_frame(
+                draw_model,
+                num_frames,
+                object_id.0,
+                animation_object.is_some_and(|o| {
+                    o.stride_from_speed
+                        && o.moving
+                        && matches!(
+                            o.object_type,
+                            crate::presentation_frame::PresentationObjectType::Infantry
+                        )
+                }) && super::stride_fallback::is_walk_clip(&expected.hierarchy_animation),
+            );
             if let super::installed_draw_pose::InstalledDrawObject::Ready(pose) =
                 &mut state.installed_draw_pose
             {
@@ -1369,6 +1398,50 @@ End
                 20.0,
             ),
             None
+        );
+    }
+
+    #[test]
+    fn locomotion_start_frame_staggers_only_enhanced_walk_loops_without_authored_phase() {
+        use crate::assets::AuthoredDrawAnimationMode;
+
+        let mut draw = crate::assets::AuthoredDrawModel {
+            animation_mode: AuthoredDrawAnimationMode::Loop,
+            ..Default::default()
+        };
+        let first = locomotion_start_frame(&draw, 20, 51, true);
+        let second = locomotion_start_frame(&draw, 20, 52, true);
+        assert_ne!(first, second);
+        assert!((0.0..20.0).contains(&first));
+        assert!((0.0..20.0).contains(&second));
+        assert_eq!(
+            locomotion_start_frame(&draw, 20, 51, false),
+            authored_animation_start_frame_for_object(&draw, 20, 51),
+            "classic keeps the authored start",
+        );
+
+        for flag in [1 << 0, 1 << 1, 1 << 2] {
+            draw.flags = flag;
+            assert_eq!(
+                locomotion_start_frame(&draw, 20, 51, true),
+                authored_animation_start_frame_for_object(&draw, 20, 51),
+                "explicit authored start flag {flag} wins",
+            );
+        }
+
+        draw.flags = 0;
+        draw.animation_mode = AuthoredDrawAnimationMode::Once;
+        assert_eq!(
+            locomotion_start_frame(&draw, 20, 51, true),
+            authored_animation_start_frame_for_object(&draw, 20, 51),
+            "non-loop clips keep the authored start",
+        );
+        draw.animation_mode = AuthoredDrawAnimationMode::Loop;
+        draw.is_transition = true;
+        assert_eq!(
+            locomotion_start_frame(&draw, 20, 51, true),
+            authored_animation_start_frame_for_object(&draw, 20, 51),
+            "transitions keep the authored start",
         );
     }
 

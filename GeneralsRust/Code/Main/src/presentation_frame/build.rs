@@ -1119,7 +1119,7 @@ impl PresentationFrame {
                 pilot_promotion_target_owner: logic.pilot_promotion_target_owner(obj, ground_height),
                 experience_points: obj.experience.current.max(0.0),
                 moving: super::live_draw_source::moving_for_draw(obj, logic.frame, braced),
-                attacking: obj.status.attacking || braced,
+                attacking: obj.attacking_for_draw(braced),
                 is_firing_weapon: obj.status.is_firing_weapon,
                 is_aiming_weapon: obj.status.is_aiming_weapon || braced,
                 produced_at_helipad: obj.is_kind_of(KindOf::ProducedAtHelipad),

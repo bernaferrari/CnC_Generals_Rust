@@ -1140,6 +1140,25 @@ impl Object {
         })
     }
 
+    pub(crate) fn attacking_for_draw(&self, braced: bool) -> bool {
+        // Pursuit alone is not an attack pose. Enhanced stationary pursuit
+        // must not satisfy sparse aliases such as MOVING ATTACKING; keep the
+        // attack pose only while actually striding, aiming/firing, or inside
+        // a weapon cycle. Classic and unsampled objects retain the legacy flag.
+        braced
+            || (self.status.attacking
+                && (!self.gait_sample.is_some_and(|s| s.enhanced)
+                    || self.visually_moving()
+                    || self.status.is_aiming_weapon
+                    || self.status.is_firing_weapon
+                    || matches!(
+                        self.weapon_fire_status,
+                        crate::game_logic::WeaponFireStatus::PreAttack
+                            | crate::game_logic::WeaponFireStatus::BetweenFiringShots
+                            | crate::game_logic::WeaponFireStatus::ReloadingClip
+                    )))
+    }
+
     pub fn integrate_physics_accel(&mut self) {
         self.integrate_physics_velocity();
         self.physics_accel = glam::Vec3::ZERO;

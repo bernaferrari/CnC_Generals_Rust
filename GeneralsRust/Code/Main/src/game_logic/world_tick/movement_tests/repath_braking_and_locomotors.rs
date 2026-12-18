@@ -1978,6 +1978,47 @@ fn infantry_crowd_coasts_only_after_real_stride() {
 }
 
 #[test]
+fn infantry_stationary_pursuit_does_not_alias_into_run() {
+    let mut parser = crate::assets::IniParser::new();
+    parser.parse_ini_content(
+        "Object RangerAliasProbe\n Draw = W3DModelDraw ModuleTag_Draw\n  DefaultConditionState\n   Model = Standing\n  End\n  ConditionState = MOVING\n   Model = Running\n   AliasConditionState = MOVING ATTACKING\n  End\n End\nEnd\n",
+        "ranger_alias_probe.ini",
+    ).unwrap();
+    let definition = parser.get_definition("RangerAliasProbe").unwrap();
+
+    let mut unit = ranger_at(9640, Vec3::ZERO);
+    unit.status.attacking = true;
+    unit.weapon_fire_status = crate::game_logic::WeaponFireStatus::ReadyToFire;
+    unit.observe_gait(true);
+    let id = unit.id;
+    let mut world = GameLogic::new();
+    world.add_object(unit);
+    let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    let input = frame.native_resident_drawable_inputs().into_iter()
+        .find(|input| input.id == id).unwrap();
+    let bits = input.model_condition_bits_with_combat_flags();
+    assert!(world.host_object(id).unwrap().status.attacking);
+    let selected = definition.select_draw_models_for_conditions(bits).unwrap();
+    assert_eq!(selected[0].model_key, "Standing");
+
+    let mut classic = ranger_at(9641, Vec3::ZERO);
+    classic.status.attacking = true;
+    classic.weapon_fire_status = crate::game_logic::WeaponFireStatus::ReadyToFire;
+    classic.observe_gait(false);
+    let classic_id = classic.id;
+    let mut classic_world = GameLogic::new();
+    classic_world.add_object(classic);
+    let classic_frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut classic_world, 0).unwrap();
+    let classic_input = classic_frame.native_resident_drawable_inputs().into_iter()
+        .find(|input| input.id == classic_id).unwrap();
+    assert_ne!(
+        classic_input.model_condition_bits_with_combat_flags()
+            & (1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_ATTACKING),
+        0,
+    );
+}
+
+#[test]
 fn infantry_gait_stops_on_block_and_resumes_on_displacement() {
     let mut unit = ranger_at(9639, Vec3::ZERO);
     unit.status.moving = true;

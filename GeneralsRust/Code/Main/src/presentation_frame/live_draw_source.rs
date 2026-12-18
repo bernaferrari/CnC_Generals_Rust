@@ -59,7 +59,7 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
     } else {
         bits &= !(1u128 << MC_BIT_MOVING);
     }
-    if obj.status.attacking || braced {
+    if obj.attacking_for_draw(braced) {
         bits |= 1u128 << MC_BIT_ATTACKING;
     } else {
         bits &= !(1u128 << MC_BIT_ATTACKING);
@@ -246,7 +246,7 @@ pub(super) fn object_condition_facts(
         armed: obj.armed_riders_upgrade_weapon_set
             || (!obj.occupants.is_empty() && obj.passengers_allowed_to_fire),
         armor_crate_upgrade: obj.armor_crate_upgrade,
-        attacking: obj.status.attacking || braced,
+        attacking: obj.attacking_for_draw(braced),
         back_crushed: obj.back_crushed,
         body_damage_state: body_damage_state,
         captured: obj.has_captured_model_condition() || obj.is_private_captured(),

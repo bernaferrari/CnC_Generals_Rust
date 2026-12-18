@@ -11,7 +11,7 @@ use crate::presentation_frame::RenderableObject;
 
 
 /// Walk and run clip suffixes in retail infantry and vehicle models.
-fn is_walk_clip(name: &str) -> bool {
+pub(super) fn is_walk_clip(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     ["_WKA", "_WKB", "_WKC", "_WLK", "_WALK", "_RNA", "_RNB", "_RUN", "_CRWL", "_CRAWL"]
         .iter()
