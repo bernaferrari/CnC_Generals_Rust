@@ -255,9 +255,7 @@ impl Library {
         }
         let key = format!("{}.{}", source.container_name, source.name).to_ascii_uppercase();
         if let Some(data) = self.skins.get(&key) {
-            if let Some(model) = load(data, source, team) {
-                return Some(model);
-            }
+            return load(data, source, team);
         }
         if key == "AIRNGR_SKN.AIRNGR-SKN" {
             return decode(RANGER, source, team, Binding::Ranger);

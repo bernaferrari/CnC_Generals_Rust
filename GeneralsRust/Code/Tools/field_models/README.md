@@ -8,7 +8,7 @@ The bundled Ranger is an original Blender model. Regenerate it from this directo
 blender --background --factory-startup --python ranger.py
 ```
 
-The game embeds the exported GLB at build time. Players do not need Blender. To preview an alternate skin without rebuilding, set `GENERALS_MODEL_LIBRARY` to an absolute directory, place the replacement at `fork/AIRNGR_SKN.AIRNGR-SKN.glb` inside it, and restart. The directory is read once when the forward renderer starts. A matching file takes precedence over the bundled skin. Rejected geometry falls through to the bundled skin for compatible rigs, then to W3D. Remove the file to use the bundled Ranger again.
+The game embeds the exported GLB at build time. Players do not need Blender. To preview an alternate skin without rebuilding, set `GENERALS_MODEL_LIBRARY` to an absolute directory, place the replacement at `fork/AIRNGR_SKN.AIRNGR-SKN.glb` inside it, and restart. The directory is read once when the forward renderer starts. A matching file takes precedence over the bundled skin. Rejected geometry falls back to the existing W3D mesh. Remove the file to use the bundled Ranger again.
 
 ## Choosing models and presentation
 
