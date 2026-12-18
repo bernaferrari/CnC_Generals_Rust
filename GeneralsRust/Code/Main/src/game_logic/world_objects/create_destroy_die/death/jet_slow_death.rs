@@ -190,12 +190,14 @@ impl GameLogic {
                         .stopping_object_loop(),
                 );
             }
-            if !self.run_authored_death_fx_and_ocl(
+            let mut pieces = Vec::new();
+            if !self.run_authored_death_fx_and_ocl_births(
                 id,
                 fx.fx_hit_ground.as_deref(),
                 fx.ocl_hit_ground.as_deref(),
                 None,
                 effects,
+                &mut pieces,
             )? {
                 return Ok(base_done);
             }
@@ -205,6 +207,8 @@ impl GameLogic {
             state.hit_ground_frame = self.frame;
             object.shock.pitch_rate = definition.pitch_rate;
             self.begin_crash_skid(id, &[]);
+            // Enhanced: the authored wings and tail break away along the slide.
+            self.fling_crash_breakup(id, &pieces);
         }
         // C++ evaluates this even on the first ground contact frame.
         if secondary_due

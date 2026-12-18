@@ -510,6 +510,20 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
+        self.run_authored_death_fx_and_ocl_births(id, fx, ocl, interpreter, effects, &mut Vec::new())
+    }
+
+    /// As [`Self::run_authored_death_fx_and_ocl`], also collecting the
+    /// objects the OCL created (the Enhanced crash breakup flings them).
+    pub(super) fn run_authored_death_fx_and_ocl_births(
+        &mut self,
+        id: ObjectId,
+        fx: Option<&str>,
+        ocl: Option<&str>,
+        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        births: &mut Vec<ObjectId>,
+    ) -> generals_sim::GameLogicResult<bool> {
         let birth = (
             self.objects[&id].visual_object_generation,
             self.visual_world_epoch,
@@ -523,6 +537,7 @@ impl GameLogic {
         if let Some(ocl) = ocl {
             let outcome =
                 self.execute_receiving_object_ocl_with_births(ocl, id, interpreter, effects);
+            births.extend(outcome.created.iter().map(|(created, _)| *created));
             if let Some(error) = outcome.error {
                 return Err(error);
             }

@@ -293,13 +293,18 @@ impl GameLogic {
             return Ok(());
         }
         self.begin_crash_skid(id, &landed);
-        if !self.run_authored_death_fx_and_ocl(
+        let mut pieces = Vec::new();
+        let intact = self.run_authored_death_fx_and_ocl_births(
             id,
             definition.effects.fx_hit_ground.as_deref(),
             definition.effects.ocl_hit_ground.as_deref(),
             None,
             effects,
-        )? {
+            &mut pieces,
+        )?;
+        // Enhanced: the authored blades and panels break away along the slide.
+        self.fling_crash_breakup(id, &pieces);
+        if !intact {
             return Ok(());
         }
         self.set_owned_passenger_held(id, true, effects);

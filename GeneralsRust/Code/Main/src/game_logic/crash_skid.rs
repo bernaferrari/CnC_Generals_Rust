@@ -33,6 +33,12 @@ pub struct CrashSkid {
     /// Raw ids already crushed by this skid.
     #[serde(default)]
     pub struck: Vec<u32>,
+    /// Host position of ground contact (older saves: zero, unknown).
+    #[serde(default)]
+    pub impact_at: [f32; 3],
+    /// Ground direction of travel at contact, unit (x, z). Older saves: zero.
+    #[serde(default)]
+    pub impact_heading: [f32; 2],
 }
 
 impl CrashSkid {
@@ -81,7 +87,52 @@ impl GameLogic {
             impact_speed: speed,
             spin: if slip < 0. { -1. } else { 1. },
             struck: struck.iter().take(SKID_STRUCK_LIMIT).map(|o| o.0).collect(),
+            impact_at: object.get_position().into(),
+            impact_heading: (ground / speed).into(),
         });
+    }
+
+    /// Enhanced crash breakup: the pieces the authored hit-ground OCL just
+    /// threw (rotor blades, tail, wings, panels) keep the wreck's forward
+    /// momentum instead of scattering from a standstill. The authored random
+    /// fling stays as drawn; this adds a deterministic share of the skid
+    /// velocity along the slide, a fixed fan of sideways spread and a hop,
+    /// lighter pieces carrying more. No random numbers are drawn and Classic
+    /// (or a wreck that lands without sliding) is left untouched.
+    pub(crate) fn fling_crash_breakup(&mut self, id: ObjectId, pieces: &[ObjectId]) {
+        if !self.motion_rules.enhanced() || pieces.is_empty() {
+            return;
+        }
+        let Some(skid) = self.objects.get(&id).and_then(|o| o.crash_skid.as_ref()) else {
+            return;
+        };
+        if skid.impact_frame != self.frame {
+            return;
+        }
+        let velocity = Vec2::from(skid.velocity);
+        let speed = velocity.length();
+        if !(speed >= SKID_MIN_SPEED) {
+            return;
+        }
+        let along = velocity / speed;
+        let side = along.perp();
+        let mut n = 0u32;
+        for piece in pieces {
+            let Some(object) = self.objects.get_mut(piece) else { continue };
+            if *piece == id || object.template_name != "GenericDebris" {
+                continue;
+            }
+            let launch = breakup_launch(n, object.physics_get_mass(), speed);
+            n += 1;
+            // Only top up what the authored disposition has not already
+            // carried forward (INHERIT_VELOCITY pieces keep their own share).
+            let mass = object.physics_get_mass();
+            let pending = object.physics_accel;
+            let forward = (launch.x - Vec2::new(pending.x, pending.z).dot(along)).max(0.);
+            let kick = along * forward + side * launch.y;
+            let lift = (launch.z - pending.y).max(0.);
+            object.apply_physics_force(Vec3::new(kick.x, lift, kick.y) * mass, self.frame);
+        }
     }
 
     /// Enhanced: one logic frame of a skid. The wreck keeps the remaining
@@ -119,6 +170,19 @@ impl GameLogic {
         object.invalidate_velocity_magnitude();
         self.apply_crash_hits(id, hits, effects)
     }
+}
+
+/// Velocity one breakup piece leaves with, units per logic frame:
+/// `(forward, sideways, up)`. Piece `n` of a fixed golden-ratio fan, so the
+/// spread is even and repeatable; light pieces ride closer to the wreck's
+/// own speed, heavy ones lag and hop less.
+pub(crate) fn breakup_launch(n: u32, mass: f32, speed: f32) -> Vec3 {
+    let phase = (n as f32 * 0.618_034).fract();
+    let light = (1.1 - 0.05 * mass.max(0.)).clamp(0.55, 1.05);
+    let forward = speed * light * (0.8 + 0.35 * phase);
+    let sideways = speed * 0.55 * (phase * 2. - 1.);
+    let up = (0.6 + 0.25 * speed) * light * (0.7 + 0.6 * (1. - phase));
+    Vec3::new(forward, sideways, up)
 }
 
 /// Presentation furrow for a sliding wreck: the ground segment it ploughed
@@ -173,6 +237,48 @@ mod tests {
         assert_eq!(skid.struck.iter().filter(|&&s| s == soldier.0).count(), 1, "struck once");
     }
 
+    fn breakup(rules: MotionRules) -> (GameLogic, Vec<ObjectId>) {
+        let mut world = world(rules);
+        let wreck = spawn(&mut world, "Copter", Vec3::new(0., 0.5, 0.));
+        let pieces: Vec<_> = (0..4).map(|i| spawn(&mut world, "Tank", Vec3::new(0., 1., i as f32))).collect();
+        for p in &pieces {
+            let o = world.objects.get_mut(p).unwrap();
+            o.template_name = "GenericDebris".into();
+            o.physics_mass = 6.;
+        }
+        world.objects.get_mut(&wreck).unwrap().movement.velocity = Vec3::new(0., -1., 5.);
+        world.begin_crash_skid(wreck, &[]);
+        let mut thrown = pieces.clone();
+        thrown.push(wreck);
+        world.fling_crash_breakup(wreck, &thrown);
+        (world, pieces)
+    }
+
+    #[test]
+    fn enhanced_breakup_flings_authored_pieces_along_the_slide_with_a_spread() {
+        let (world, pieces) = breakup(MotionRules::Enhanced);
+        let accel: Vec<Vec3> = pieces.iter().map(|p| world.objects[p].physics_accel).collect();
+        for a in &accel {
+            assert!(a.z > 2.5 && a.y > 0., "forward along the slide and a hop: {a}");
+        }
+        let (lo, hi) = accel.iter().fold((f32::MAX, f32::MIN), |(lo, hi), a| (lo.min(a.x), hi.max(a.x)));
+        assert!(lo < -0.5 && hi > 0.5, "the pieces fan out to both sides: {lo}..{hi}");
+        // Deterministic: the same crash throws the same pieces the same way.
+        let (again, more) = breakup(MotionRules::Enhanced);
+        let repeat: Vec<Vec3> = more.iter().map(|p| again.objects[p].physics_accel).collect();
+        assert_eq!(accel, repeat);
+        // A piece the authored disposition already carried forward is only topped up.
+        assert!(breakup_launch(0, 1., 4.).x > breakup_launch(0, 12., 4.).x, "light pieces fly further");
+    }
+
+    #[test]
+    fn classic_breakup_leaves_the_authored_pieces_alone() {
+        let (world, pieces) = breakup(MotionRules::Classic);
+        for p in &pieces {
+            assert_eq!(world.objects[p].physics_accel, Vec3::ZERO);
+        }
+    }
+
     #[test]
     fn classic_wreck_never_skids() {
         let (world, wreck, soldier, _) = skid_through(MotionRules::Classic);
@@ -185,7 +291,10 @@ mod tests {
         use crate::game_logic::object::ObjectBehaviorRecords;
         let mut world = world(MotionRules::Enhanced);
         let wreck = spawn(&mut world, "Copter", Vec3::ZERO);
-        let skid = CrashSkid { velocity: [2., 1.], impact_frame: 7, impact_speed: 2.2, spin: -1., struck: vec![3] };
+        let skid = CrashSkid {
+            velocity: [2., 1.], impact_frame: 7, impact_speed: 2.2, spin: -1., struck: vec![3],
+            impact_at: [1., 2., 3.], impact_heading: [1., 0.],
+        };
         let mut object = world.objects[&wreck].clone();
         object.crash_skid = Some(skid.clone());
         let json = serde_json::to_value(ObjectBehaviorRecords::capture(&object).unwrap()).unwrap();
