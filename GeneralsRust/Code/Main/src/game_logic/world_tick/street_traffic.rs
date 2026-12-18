@@ -7,10 +7,7 @@ use super::contact_policy::{collidable, road_vehicle, separate_traffic, solid_pa
 // Every test is a pure read, so the cheap field checks go first: most
 // look-ahead candidates are infantry and fail on the locomotor alone.
 pub(super) fn driver(o: &Object) -> bool {
-    matches!(
-        o.loco_appearance,
-        LocomotorAppearance::Treads | LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
-    ) && !o.allow_invalid_position
+    o.road_chassis() && !o.allow_invalid_position
         && !o.moving_backwards
         && road_vehicle(o)
         && o.is_alive()
@@ -31,6 +28,67 @@ fn course(o: &Object) -> Option<Vec3> {
     (end - start).with_y(0.).try_normalize()
 }
 
+// Reserve only the conflict interval on this leg. Derive it from the live
+// route so cancellation, removal and save/restore need no booking lifecycle.
+#[derive(Clone, Copy)]
+struct Approach {
+    id: u32,
+    hull: Hull,
+    axis: Vec3,
+    remaining: f32,
+    speed: f32,
+}
+
+impl Approach {
+    fn new(o: &Object, hull: Hull, axis: Vec3) -> Self {
+        let m = &o.movement;
+        let remaining = m
+            .current_path_position()
+            .or(m.target_position)
+            .map_or(0., |p| (p - hull.center).dot(axis));
+        Self {
+            id: o.id.0,
+            hull,
+            axis,
+            remaining,
+            speed: m.velocity.dot(axis).max(0.),
+        }
+    }
+
+    // Signed distances until the nose enters and tail leaves the other
+    // lane. Project both oriented hulls onto its lateral axis.
+    fn interval(self, other: Self) -> (f32, f32) {
+        let normal = other.axis.cross(Vec3::Y);
+        let rate = self.axis.dot(normal);
+        let center = (other.hull.center - self.hull.center).dot(normal) / rate;
+        let extent = (self.hull.span(normal) + other.hull.span(normal)) / rate.abs();
+        (center - extent, center + extent)
+    }
+
+    fn yield_distance(self, peer: Self) -> Option<f32> {
+        if peer.speed <= 0.1 {
+            return None;
+        }
+        let (enter, exit) = self.interval(peer);
+        let (arrival, clear) = peer.interval(self);
+        if enter <= 0. || clear <= 0. || enter > self.remaining || arrival > peer.remaining {
+            return None;
+        }
+        // A driver already committed clears first. Otherwise grant the
+        // nearer nose priority, with the same ID tie break as narrow gates.
+        if (arrival, self.id) > (enter, peer.id) {
+            return None;
+        }
+        // A waiting driver must not release the reservation just because
+        // braking reduced its own speed to zero.
+        let speed = self.speed.max(peer.speed * 0.5);
+        if arrival / peer.speed > exit / speed + 0.25 || enter / speed > clear / peer.speed + 0.25 {
+            return None;
+        }
+        Some((enter - self.hull.half.z * 0.35).max(0.))
+    }
+}
+
 struct Oncoming {
     along: f32,
     key: u32,
@@ -41,6 +99,7 @@ struct Oncoming {
     clearance: f32,
 }
 
+#[derive(Debug)]
 pub(super) struct TrafficPlan {
     pub(super) heading: Vec3,
     pub(super) speed_limit: f32,
@@ -92,8 +151,12 @@ impl GameLogic {
         let length = body.span(forward);
         let reach = (o.movement.max_speed * 6.5).max(length * 9.).min(200.);
         let end = pos + forward * reach;
-        let margin =
-            Vec3::splat(length + body.span(right) + self.partition_manager.sweep_cell_margin());
+        // Include side approaches within roughly one braking distance.
+        // Keep the query local even for unusually fast scripted vehicles.
+        let lateral = (o.movement.max_speed * 0.75).min(40.);
+        let margin = Vec3::splat((length + body.span(right)).max(lateral)
+            + self.partition_manager.sweep_cell_margin());
+        let approach = Approach::new(o, body, forward);
         let mut nearest = None;
         let mut room = f32::INFINITY;
         self.partition_manager.visit_distinct_sweep_candidates(
@@ -106,25 +169,33 @@ impl GameLogic {
                 let Some(peer) = self.objects.get(&ObjectId(key)) else {
                     return;
                 };
-                if !driver(peer)
-                    || !solid_pair(o, peer, self.frame)
-                    || !separate_traffic(self, o, peer)
-                {
+                // Reject remote cell occupants before computing orientation,
+                // relationship or crush policy. The hull center only lifts Y.
+                let offset = peer.get_position() - pos;
+                let along = offset.dot(forward);
+                if along > reach || peer.pathfind_layer != o.pathfind_layer || !driver(peer) {
                     return;
                 }
                 let Some(heading) = course(peer) else { return };
                 let alignment = forward.dot(heading);
                 let other = Hull::of(peer);
-                let offset = other.center - body.center;
-                let along = offset.dot(forward);
                 let clearance = length + other.span(forward);
                 let width = body.half.z + other.half.z;
                 let side = offset.dot(right);
-                if offset.y.abs() >= body.half.y + other.half.y
-                    || along < -clearance
-                    || along > reach
-                    || side.abs() > width * 1.6
+                let crossing = alignment.abs() < 0.85;
+                if along < -clearance
+                    || (!crossing && side.abs() > width * 1.6)
+                    || (other.center.y - body.center.y).abs() >= body.half.y + other.half.y
+                    || !solid_pair(o, peer, self.frame)
+                    || !separate_traffic(self, o, peer)
                 {
+                    return;
+                }
+                if crossing {
+                    if let Some(gap) = approach.yield_distance(Approach::new(peer, other, heading)) {
+                        log::trace!(target: "world::traffic", "tick={} driver={} yields_to={} gap={}", self.frame, o.id.0, key, gap);
+                        room = room.min(gap);
+                    }
                     return;
                 }
                 if alignment > 0.85
@@ -133,7 +204,12 @@ impl GameLogic {
                 {
                     // A queue can stop while traffic is still passing. Reserve
                     // space for the leading hull and brake before contact.
-                    let gap = (along - clearance - width * 0.35).max(0.);
+                    // Credit only the short distance the leader is already
+                    // travelling, bounded by the current free space. A
+                    // stopped queue immediately returns to the static gap.
+                    let free = (along - clearance - width * 0.35).max(0.);
+                    let lead = peer.movement.velocity.dot(forward).max(0.);
+                    let gap = free + (lead * 0.15).min(free * 0.5);
                     room = room.min(gap);
                     return;
                 }
@@ -163,6 +239,17 @@ impl GameLogic {
         if !self.motion_rules.enhanced() || !driver(o) || !collidable(o, self.frame) {
             return None;
         }
+        let plan = self.plan_road_motion(o, goal, braking)?;
+        debug_assert!(plan.heading.is_normalized() && plan.speed_limit >= 0.,
+            "frame {} driver {:?} invalid steering {:?}", self.frame, o.id, plan);
+        log::trace!(target: "world::traffic",
+            "tick={} id={} layer={} pos={:?} velocity={:?} target={:?} braking={} {:?}",
+            self.frame, o.id.0, o.pathfind_layer, o.get_position(), o.movement.velocity,
+            o.movement.current_path_position().or(o.movement.target_position), braking, plan);
+        Some(plan)
+    }
+
+    fn plan_road_motion(&self, o: &Object, goal: Vec3, braking: f32) -> Option<TrafficPlan> {
         let forward = course(o)?;
         if goal.dot(forward) < 0.85 {
             return None;

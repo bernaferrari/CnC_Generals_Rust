@@ -36,6 +36,9 @@ pub struct HostPhysicsVisualFacts {
     pub script_time_frozen_script: bool,
     /// The object is `KindOf::Aircraft` (Enhanced attitude applies).
     pub aircraft: bool,
+    /// Eligibility for powered airflow is frozen with the pose. A wreck
+    /// still draws as an aircraft while tumbling, without a live wake.
+    pub aircraft_coupling: Option<generals_sim::surface_motion::Coupling>,
     /// Enhanced crash tumble `(yaw, pitch, roll)` of a skidding wreck.
     pub crash_tumble: Option<[f32; 3]>,
     /// Enhanced multi-contact support and load transfer; `None` in Classic.
@@ -542,6 +545,7 @@ fn collect_facts_cached(
         script_time_frozen_debug: false,
         script_time_frozen_script: script_time_frozen,
         aircraft: obj.is_kind_of(KindOf::Aircraft),
+        aircraft_coupling: obj.aircraft_coupling(),
         crash_tumble: obj.crash_skid.as_ref().map(|skid| {
             let (yaw, pitch, roll) = skid.tumble(frame.wrapping_sub(skid.impact_frame) as f32);
             [yaw, pitch, roll]

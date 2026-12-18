@@ -13,6 +13,32 @@ use generals_sim::material::{
 use generals_sim::pathfinding::PathfindLayerEnum;
 
 impl Object {
+    /// Air displacement belongs to an operating aircraft. A wreck can
+    /// still disturb the ground, but no longer supplies powered airflow.
+    pub(crate) fn aircraft_coupling(&self) -> Option<generals_sim::surface_motion::Coupling> {
+        use super::LocomotorAppearance;
+        use generals_sim::surface_motion::Coupling;
+        if !self.is_kind_of(KindOf::Aircraft)
+            || !self.is_alive()
+            || self.is_physics_held()
+            || self.status.disabled_held
+            || self.contained_by.is_some()
+            || self.crash_skid.is_some()
+        {
+            return None;
+        }
+        match self.loco_appearance {
+            LocomotorAppearance::Hover => Some(Coupling::Rotor),
+            LocomotorAppearance::Wings => Some(Coupling::Wing),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn road_chassis(&self) -> bool {
+        use super::LocomotorAppearance::{Motorcycle, Treads, WheelsFour};
+        matches!(self.loco_appearance, Motorcycle | Treads | WheelsFour)
+    }
+
     /// What this body is made of. Gameplay categories decide first; names
     /// only refine scenery and structures.
     pub(crate) fn body_material(&self) -> Material {

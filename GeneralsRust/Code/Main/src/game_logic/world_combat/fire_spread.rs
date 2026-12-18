@@ -13,7 +13,7 @@ impl GameLogic {
     /// Sample authoritative poses only when an ember transfer is due. Neither
     /// view visibility nor the renderer's history can select a fire recipient.
     fn fire_airflow(&self, point: glam::Vec3) -> glam::Vec2 {
-        use crate::game_logic::{KindOf, LocomotorAppearance};
+        use generals_sim::surface_motion::Coupling;
         use generals_sim::airflow::{self, WingWake};
         use glam::{Vec2, Vec3Swizzles};
 
@@ -23,16 +23,14 @@ impl GameLogic {
         let mut flow = Vec2::ZERO;
         self.partition_manager.visit_radius_coi_order(point.x, point.z, airflow::MAX_REACH, |raw| {
             let Some(o) = self.objects.lookup(&ObjectId(raw)) else { return };
-            if !o.is_kind_of(KindOf::Aircraft) || !o.is_alive() || o.is_physics_held() {
-                return;
-            }
+            let Some(coupling) = o.aircraft_coupling() else { return };
             let pos = o.get_position();
-            let delta = match o.loco_appearance {
-                LocomotorAppearance::Hover => {
+            let delta = match coupling {
+                Coupling::Rotor => {
                     let radius = airflow::rotor_radius(o.selection_radius);
                     airflow::rotor((point - pos).xz() / radius, pos.y - point.y, radius).0
                 }
-                LocomotorAppearance::Wings => WingWake::new(pos, o.movement.velocity, o.selection_radius)
+                Coupling::Wing => WingWake::new(pos, o.movement.velocity, o.selection_radius)
                     .map_or(Vec2::ZERO, |wake| wake.sample(point)),
                 _ => return,
             };

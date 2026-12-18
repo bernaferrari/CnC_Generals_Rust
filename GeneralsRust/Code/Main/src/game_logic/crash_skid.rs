@@ -153,9 +153,10 @@ impl GameLogic {
         let velocity = Vec2::from(skid.velocity);
         let speed = velocity.length();
         let at = object.get_position();
-        let struck = skid.struck.clone();
+        let struck = &skid.struck;
         let hits = self.crash_strikes(id, at, speed * 30., |other| !struck.contains(&other.0));
-        let next = if speed > SKID_FRICTION { velocity * (1. - SKID_FRICTION / speed) } else { Vec2::ZERO };
+        let drag = object.slide_drag_on(self.ground_surface.as_ref(), object.body_material());
+        let next = velocity * (1. - SKID_FRICTION * drag / speed).max(0.);
         let object = self.objects.get_mut(&id).expect("skidding wreck");
         if let Some(skid) = object.crash_skid.as_mut() {
             skid.velocity = next.into();
@@ -235,6 +236,30 @@ mod tests {
         assert!(health(&world, soldier) < 100. || !world.objects[&soldier].is_alive());
         assert_eq!(health(&world, far), 100.);
         assert_eq!(skid.struck.iter().filter(|&&s| s == soldier.0).count(), 1, "struck once");
+    }
+
+    #[test]
+    fn skid_uses_its_own_support_material() {
+        use crate::game_logic::ground_surface::GroundSurface;
+        use generals_sim::material::Material;
+        use generals_sim::pathfinding::PathfindLayerEnum::{Ground, Bridge1};
+        let remaining = |ground: Material, layer| {
+            let mut world = world(MotionRules::Enhanced);
+            world.ground_surface = Some(GroundSurface::new(
+                32,
+                0,
+                vec![ground as u8; 32 * 32].into(),
+            ));
+            let id = spawn(&mut world, "Copter", Vec3::ZERO);
+            let actor = world.objects.get_mut(&id).unwrap();
+            actor.pathfind_layer = layer as u8;
+            actor.movement.velocity = Vec3::X * 3.;
+            world.begin_crash_skid(id, &[]);
+            world.tick_crash_skid(id, &mut Default::default()).unwrap();
+            world.objects[&id].movement.velocity.x
+        };
+        assert!(remaining(Material::Snow, Ground) > remaining(Material::Sand, Ground));
+        assert_eq!(remaining(Material::Snow, Bridge1), remaining(Material::Sand, Bridge1));
     }
 
     fn breakup(rules: MotionRules) -> (GameLogic, Vec<ObjectId>) {

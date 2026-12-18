@@ -113,13 +113,20 @@ pub(crate) enum TickSource {
     Furrow { contact: SurfaceContact, from: glam::Vec2, to: glam::Vec2, radius: f32 },
 }
 
-/// Logic frames a collapsed building's wreckage stays warm (30 seconds).
+/// Maximum residual warmth of rubble in logic frames (30 seconds).
 pub(crate) const WRECK_COOLING_FRAMES: u32 = 900;
 
 /// The rubble of a building that has begun to collapse holds its heat, then
 /// cools linearly over [`WRECK_COOLING_FRAMES`].
 fn wreck_warmth(obj: &crate::game_logic::Object, now: u32) -> f32 {
     use crate::game_logic::host_structure_collapse::HostStructureCollapseState as S;
+    if let Some(skid) = &obj.crash_skid {
+        // Sliding contact leaves a shorter thermal trace than a building fire.
+        // Use the saved impact, never the time at which it came into view.
+        let elapsed = now.saturating_sub(skid.impact_frame) as f32 * LOGIC_FRAME_TIMESTEP;
+        let heat = (skid.impact_speed / 4.).clamp(0., 1.);
+        return heat * (1. - elapsed / 6.).max(0.).powi(2);
+    }
     let Some(data) = obj.structure_collapse_data.as_ref() else { return 0. };
     if !matches!(data.state, S::Collapsing | S::Done) {
         return 0.;
@@ -149,7 +156,6 @@ impl TravelHistory {
         self.sources.clear();
         self.shelters.clear();
         {
-            use crate::game_logic::LocomotorAppearance;
             use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
             let team = super::live_draw_source::receiving_local_team(world, player);
             let shroud = world.world_services.shroud().lock().ok();
@@ -175,15 +181,7 @@ impl TravelHistory {
                     continue;
                 }
                 let burning = bit(obj, aflame_model_bit());
-                let air = if obj.is_kind_of(KindOf::Aircraft) && !obj.status.disabled_held {
-                    match obj.loco_appearance {
-                        LocomotorAppearance::Hover => Some(Coupling::Rotor),
-                        LocomotorAppearance::Wings => Some(Coupling::Wing),
-                        _ => None,
-                    }
-                } else {
-                    None
-                };
+                let air = obj.aircraft_coupling();
                 let structure = obj.is_kind_of(KindOf::Structure);
                 let smoldering = burning || bit(obj, smoldering_model_bit());
                 let warmth = if smoldering { 1. } else { wreck_warmth(obj, world.get_current_frame() as u32) };

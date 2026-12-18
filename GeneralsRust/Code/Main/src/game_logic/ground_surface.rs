@@ -317,19 +317,25 @@ impl super::Object {
         rules: generals_sim::world_rules::MotionRules,
         surface: Option<&GroundSurface>,
     ) -> f32 {
-        use generals_sim::pathfinding::PathfindLayerEnum;
         if rules.enhanced()
-            && let Some(map) = surface
-            && self.pathfind_layer == PathfindLayerEnum::Ground as u8
             && let Some(chunk) = self.debris_draw.as_ref()
             && let Some(body) = Material::classify_debris(&chunk.model_name)
         {
-            let p = self.get_position();
-            if let Some((ground, wetness)) = map.ground_at(p.x, p.z) {
-                return ground.slide_drag(wetness, body);
-            }
+            return self.slide_drag_on(surface, body);
         }
         1.
+    }
+
+    /// A deck isolates the body from the ground or water below it.
+    pub(super) fn slide_drag_on(&self, surface: Option<&GroundSurface>, body: Material) -> f32 {
+        use generals_sim::pathfinding::PathfindLayerEnum;
+        if self.pathfind_layer != PathfindLayerEnum::Ground as u8 {
+            return 1.;
+        }
+        let p = self.get_position();
+        surface
+            .and_then(|s| s.ground_at(p.x, p.z))
+            .map_or(1., |(ground, wetness)| ground.slide_drag(wetness, body))
     }
 
     /// Enhanced walkers lose pace where feet sink: sand, snow, mud and

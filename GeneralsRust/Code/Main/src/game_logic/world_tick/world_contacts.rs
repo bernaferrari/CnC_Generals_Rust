@@ -75,11 +75,7 @@ impl Body {
             LocomotorAppearance::LegsTwo if o.is_kind_of(KindOf::Infantry) => Some(Self::Walker(
                 o.physics_collide_circle_radius().clamp(1.5, 3.0),
             )),
-            LocomotorAppearance::Motorcycle
-            | LocomotorAppearance::Treads
-            | LocomotorAppearance::WheelsFour => {
-                Some(Self::Chassis)
-            }
+            _ if o.road_chassis() => Some(Self::Chassis),
             _ => None,
         }
     }
@@ -116,7 +112,7 @@ impl WorldContacts {
     // Position stabilization never integrates thrust or applies a second impulse.
     fn split(&mut self, a: &Object, b: &Object, push: Vec3, limit: f32) {
         let push = push.clamp_length_max(limit);
-        let share = b.physics_get_mass() / (a.physics_get_mass() + b.physics_get_mass());
+        let share = generals_sim::material::mobile_yield_share(a.physics_get_mass(), b.physics_get_mass());
         self.add(a, -push * share, limit);
         self.add(b, push * (1. - share), limit);
     }
@@ -143,7 +139,12 @@ impl WorldContacts {
     pub(super) fn receive(&mut self, world: &GameLogic, a: &Object, b: &Object) -> bool {
         self.separated = false;
         // Classic keeps only the original PhysicsBehavior collide response.
-        if !world.motion_rules.enhanced() || !pair_allowed(a, b) {
+        // No scenery/scenery response exists here. Avoid constructing two
+        // profiles and sampling terrain for dormant pairs in dense forests.
+        if !world.motion_rules.enhanced()
+            || (a.is_kind_of(KindOf::Immobile) && b.is_kind_of(KindOf::Immobile))
+            || !pair_allowed(a, b)
+        {
             return false;
         }
         let surface = world.ground_surface.as_ref();

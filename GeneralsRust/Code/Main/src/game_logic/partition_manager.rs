@@ -593,8 +593,8 @@ impl PartitionManager {
     /// Each object registered in a cell that overlaps the box, once and in
     /// ascending ID order. Long look-ahead boxes can span thousands of fine
     /// cells, and a body covering many of them would otherwise be visited
-    /// once per cell. Scan whichever is smaller: the box's cells or the
-    /// registered objects. The candidate set is the same as
+    /// once per cell. Use cell lists for local queries and the sorted
+    /// bounds for broad or crowded ones. The candidate set is the same as
     /// `visit_sweep_candidates`, read from the live membership, so a module
     /// that moved earlier in the tick is found where it is registered now.
     pub(in crate::game_logic) fn visit_distinct_sweep_candidates(
@@ -604,7 +604,11 @@ impl PartitionManager {
         let (x1, z1) = self.receiving_cell_coords(hi.x, hi.z);
         let area = (i64::from(x1) - i64::from(x0) + 1)
             .saturating_mul(i64::from(z1) - i64::from(z0) + 1);
-        if area <= self.object_cells.len() as i64 {
+        // On a crowded map a small number of cells can contain most of
+        // the fleet. Avoid allocating and sorting a large duplicate list
+        // when the query already spans a quarter of the occupied cells.
+        let local_limit = self.object_cells.len().min(self.cells.len() / 4);
+        if area <= local_limit as i64 {
             let mut ids = Vec::new();
             self.for_each_in_xz_aabb(lo.x, hi.x, lo.z, hi.z, |id| ids.push(id));
             ids.sort_unstable();

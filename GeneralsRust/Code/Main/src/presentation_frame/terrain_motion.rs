@@ -283,22 +283,13 @@ impl PresentationFrame {
     /// Translate legacy classification once. Receivers need no unit names,
     /// locomotor rules or knowledge of visibility and containment flags.
     pub(super) fn interaction(&self, o: &RenderableObject) -> Option<Interaction> {
-        use game_client::physics_visual::PhysicsVisualAppearance as Appearance;
         use generals_sim::surface_motion::{Coupling, Motion};
         if o.destroyed || !surface_visible(o) {
             return None;
         }
         let has = |kind| o.kind_of.contains(&kind);
         let coupling = if has(KindOf::Aircraft) {
-            let facts = self.physics_visual_facts(o.id)?;
-            if facts.object_disabled_held {
-                return None;
-            }
-            match facts.appearance {
-                Appearance::Hover => Coupling::Rotor,
-                Appearance::Wings => Coupling::Wing,
-                _ => return None,
-            }
+            self.physics_visual_facts(o.id)?.aircraft_coupling?
         } else if has(KindOf::Structure) {
             Coupling::Collapsing
         } else if o.airborne_target || o.disabled_held {

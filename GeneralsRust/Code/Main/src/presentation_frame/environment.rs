@@ -157,13 +157,23 @@ impl WorldEnvironment {
                     self.field.deposit(target, at, radius * spread.min(1.2), SurfaceEffect::Char(char), reaches);
                 }
                 TickSource::Furrow { contact, from, to, radius } => {
-                    // Churned, scorched earth at half-cell pitch along the slide.
+                    // Water takes the impulse but cannot retain a burn or a rut.
+                    let wet = contact.water.is_some();
+                    let slide = to - from;
                     let target = Receiver::from_layer(contact.layer);
                     let steps = ((from.distance(to) / (generals_sim::environment::CELL * 0.5)).ceil() as u32).clamp(1, 16);
                     for i in 1..=steps {
                         let at = from.lerp(to, i as f32 / steps as f32);
-                        self.field.deposit(target, at, radius, SurfaceEffect::Disturb(0.9), |_| true);
-                        self.field.deposit(target, at, radius * 0.7, SurfaceEffect::Char(0.7), |_| true);
+                        let reaches = |p| reaches_cell(world, shelters, Some(id),
+                            glam::Vec3::new(at.x, contact.height(), at.y), target, p);
+                        self.field.deposit(target, at, radius, SurfaceEffect::Disturb(0.9), reaches);
+                        if !wet {
+                            self.field.deposit(target, at, radius * 0.7, SurfaceEffect::Char(0.7), reaches);
+                            if !contact.isolated_from_ground() {
+                                let distance = slide.length() / steps as f32;
+                                self.field.wear(at, slide, radius, (distance / radius).min(1.));
+                            }
+                        }
                     }
                 }
                 TickSource::Air { coupling, motion, contact } => {
@@ -671,6 +681,10 @@ End
             let s = env.ground().sample(Vec2::new(x, 64.));
             assert!(s.disturbance > 0.3 && s.scorch > 0.1, "furrow at {x}: {s:?}");
         }
+        assert!(env.ground().relief().revision() > 0);
+        let wreck = world.host_object(ObjectId(9)).unwrap();
+        assert!(wreck.aircraft_coupling().is_none());
+        assert!(env.ground().sample(Vec2::new(78., 64.)).heat > 0.);
         let beside = env.ground().sample(Vec2::new(50., 100.));
         assert_eq!((beside.disturbance, beside.scorch), (0., 0.));
     }

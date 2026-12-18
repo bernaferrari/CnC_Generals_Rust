@@ -429,3 +429,147 @@ fn brake_run(appearance: &str, material: generals_sim::material::Material, after
     assert!(world.host_object(id).unwrap().movement.velocity.length() < 0.01);
     braking_at.expect("drive must actually brake while moving")
 }
+
+// Run real path delivery and steering through perpendicular lanes. No
+// template-specific passenger, supply or combat AI participates.
+fn intersection(appearance: &str) -> GameLogic {
+    let mut world = street(Street::Open, appearance);
+    let grid = &mut world.pathfinding_system.grid;
+    for x in 0..40 {
+        for z in [175., 225.] {
+            let cell = grid.world_to_grid(Vec3::new(10. * x as f32 + 5., 0., z));
+            grid.set_cell_type(cell, PathfindCellType::Clear);
+        }
+    }
+    world
+}
+
+#[test]
+fn shared_crossing_replays_after_save() {
+    super::heli_motion_tests::isolated_at(
+        module_path!(),
+        "shared_crossing_replays_after_save",
+        || {
+            for appearance in ["TREADS", "FOUR_WHEELS", "MOTORCYCLE"] {
+                let mut world = intersection(appearance);
+                let center = Vec3::new(200., 0., 200.);
+                let legs = [Vec3::X, Vec3::Z];
+                let ids = legs.map(|axis| {
+                    world
+                        .create_object("StreetVehicle", Team::USA, center - axis * 80.)
+                        .unwrap()
+                });
+                let (driver, partition) = world.host_object_and_partition_mut(ids[1]).unwrap();
+                driver.set_orientation_with_partition_owner(std::f32::consts::FRAC_PI_2, partition);
+                world
+                    .update_owned_partition_with_effects(&mut Default::default())
+                    .unwrap();
+                for i in 0..2 {
+                    world.move_object_with_pathfinding_for_test(
+                        ids[i],
+                        center + legs[i] * 80.,
+                        None,
+                    );
+                }
+                let mut replay = None;
+                let mut yielded = false;
+                for tick in 0..260 {
+                    if tick == 69 {
+                        let dir = tempfile::TempDir::new().unwrap();
+                        let mut saves =
+                            crate::save_load::SaveFileManager::with_save_directory(dir.path());
+                        saves.init().unwrap();
+                        saves.quick_save(&world).unwrap();
+                        let save = saves.load_game_snapshot("quicksave").unwrap();
+                        let mut loaded = intersection(appearance);
+                        saves
+                            .restore_game_snapshot(&save.snapshot, &mut loaded)
+                            .unwrap();
+                        replay = Some(loaded);
+                    }
+                    world.update_with_dt(1. / 30.);
+                    let [a, b] = ids.map(|id| Hull::of(world.host_object(id).unwrap()));
+                    assert!(
+                        a.separation(b, b.center - a.center).length() < 0.02,
+                        "{appearance} tick {tick} overlap {:?} {:?}",
+                        a.center,
+                        b.center
+                    );
+                    for i in 0..2 {
+                        let driver = world.host_object(ids[i]).unwrap();
+                        let distance = (center - driver.get_position()).dot(legs[i]);
+                        assert!(driver.movement.velocity.is_finite() && distance.is_finite());
+                        if (13.0..32.0).contains(&distance)
+                            && driver.movement.velocity.length() < 27.
+                        {
+                            yielded = true;
+                        }
+                    }
+                    if let Some(loaded) = &mut replay {
+                        loaded.update_with_dt(1. / 30.);
+                        for id in ids {
+                            let original = world.host_object(id).unwrap();
+                            let restored = loaded.host_object(id).unwrap();
+                            assert_eq!(
+                                (original.get_position(), original.movement.velocity),
+                                (restored.get_position(), restored.movement.velocity),
+                                "{appearance} tick {tick} driver {id:?}"
+                            );
+                        }
+                    }
+                }
+                assert!(yielded, "{appearance} never slowed in advance");
+                for i in 0..2 {
+                    let p = world.host_object(ids[i]).unwrap().get_position();
+                    assert!(
+                        p.distance(center + legs[i] * 80.) < 12.,
+                        "{appearance} stuck at {p:?}"
+                    );
+                }
+            }
+        },
+    );
+}
+
+#[test]
+#[ignore = "manual simulation performance probe"]
+fn dense_traffic_tick_cost() {
+    let mut world = intersection("FOUR_WHEELS");
+    let mut fleet = Vec::new();
+    for row in 0..24 {
+        for col in 0..16 {
+            let start = Vec3::new(40. + 24. * col as f32, 0., 40. + 28. * row as f32);
+            let id = world
+                .create_object("StreetVehicle", Team::USA, start)
+                .unwrap();
+            fleet.push((id, start));
+        }
+    }
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    for &(id, start) in &fleet {
+        world.move_object_with_pathfinding_for_test(id, start + Vec3::X * 300., None);
+    }
+    let mut times = Vec::with_capacity(180);
+    for tick in 0..210 {
+        let start = std::time::Instant::now();
+        world.update_with_dt(1. / 30.);
+        if tick >= 30 {
+            times.push(start.elapsed());
+        }
+    }
+    times.sort_unstable();
+    let moved = fleet
+        .iter()
+        .filter(|(id, p)| world.host_object(*id).unwrap().get_position().x > p.x + 10.)
+        .count();
+    eprintln!(
+        "{} vehicles, {moved} moved, p50 {:?}, p95 {:?}, max {:?}",
+        fleet.len(),
+        times[90],
+        times[171],
+        times[179]
+    );
+    assert!(moved > fleet.len() / 2);
+}

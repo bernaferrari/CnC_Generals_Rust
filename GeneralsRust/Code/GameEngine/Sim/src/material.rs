@@ -366,6 +366,13 @@ pub struct ImpactOutcome {
     pub breaks: bool,
 }
 
+/// Fraction of a separation taken by the first mobile body. Bodies with
+/// no specified inertia split the correction instead of producing NaNs.
+pub fn mobile_yield_share(first: f32, second: f32) -> f32 {
+    let total = first + second;
+    if total > 0. { (second / total).clamp(0., 1.) } else { 0.5 }
+}
+
 impl PhysicalProfile {
     pub fn props(&self) -> MaterialProps {
         self.material.props()
@@ -388,7 +395,7 @@ impl PhysicalProfile {
         match (self.mobility, other.mobility) {
             (Mobility::Fixed, _) => 0.,
             (_, Mobility::Fixed) => 1.,
-            _ => other.mass / (self.mass + other.mass).max(1.0e-4),
+            _ => mobile_yield_share(self.mass, other.mass),
         }
     }
 
