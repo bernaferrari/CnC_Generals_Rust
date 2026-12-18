@@ -1034,23 +1034,40 @@ impl Object {
 
     // Sample after locomotion, once per logic tick. An order can remain live
     // while a unit waits for a path or pushes against another body.
-    pub(in crate::game_logic) fn observe_gait(&mut self) {
+    pub(in crate::game_logic) fn observe_gait(&mut self, enhanced: bool) {
         let p = self.get_position();
         let feet = glam::Vec2::new(p.x, p.z);
-        // Ignore collision jitter and tiny path corrections relative to a
-        // full stride. Slow infantry use their own authored speed.
-        let threshold = (0.15 * self.movement.max_speed / LOGIC_HZ as f32).max(0.001);
-        let stationary = match self.gait_sample {
-            Some((previous, count)) if feet.distance_squared(previous) < threshold * threshold => {
-                count.saturating_add(1)
-            }
-            _ => 0,
+        let max = self.movement.max_speed.max(0.);
+        let velocity = self.movement.velocity;
+        let measured = self.gait_sample.map_or_else(
+            || glam::Vec2::new(velocity.x, velocity.z).length(),
+            |last| feet.distance(last.feet) * LOGIC_HZ as f32,
+        );
+        let stationary = if measured < (0.15 * max).max(0.03) {
+            self.gait_sample.map_or(0, |last| last.stationary.saturating_add(1))
+        } else {
+            0
         };
-        self.gait_sample = Some((feet, stationary));
+        // A move order can clear before the final braking steps. Never turn
+        // teleportation, blast flight or an anchored firing pose into a walk.
+        let stepping = enhanced && self.gait_sample.is_some() && stationary == 0
+            && measured <= 1.5 * max && !self.status.attacking
+            && self.is_alive() && self.contained_by.is_none()
+            && !self.is_shock_stunned() && !self.is_significantly_above_terrain();
+        self.gait_sample = Some(GaitSample {
+            feet, stationary, walking: stepping,
+            speed: if stationary == 0 { measured.min(max) } else { 0. },
+        });
+    }
+
+    pub(crate) fn observed_stride_speed(&self) -> Option<f32> {
+        self.gait_sample.map(|sample| sample.speed)
     }
 
     pub(crate) fn visually_moving(&self) -> bool {
-        self.status.moving && !matches!(self.gait_sample, Some((_, 3..)))
+        self.gait_sample.map_or(self.status.moving, |sample| {
+            (self.status.moving && sample.stationary < 3) || sample.walking
+        })
     }
 
     pub fn integrate_physics_accel(&mut self) {

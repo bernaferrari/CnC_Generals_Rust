@@ -1882,13 +1882,48 @@ fn infantry_gait_stops_on_block_and_resumes_on_displacement() {
     unit.movement.max_speed = 20.;
     for tick in 0..4 {
         unit.set_position(Vec3::X * (tick as f32 * 0.08));
-        unit.observe_gait();
+        unit.observe_gait(true);
     }
     assert!(!unit.visually_moving());
+    assert_eq!(unit.observed_stride_speed(), Some(0.));
     assert!(unit.status.moving);
+    unit.set_position(Vec3::X * 0.54);
+    unit.observe_gait(true);
+    assert!((unit.observed_stride_speed().unwrap() - 9.).abs() < 0.001);
     unit.set_position(Vec3::X);
-    unit.observe_gait();
+    unit.observe_gait(true);
     assert!(unit.visually_moving());
+    unit.status.moving = false;
+    unit.set_position(Vec3::X * 1.4);
+    unit.observe_gait(true);
+    assert!(unit.visually_moving());
+    unit.set_position(Vec3::X * 100.);
+    unit.observe_gait(true);
+    assert!(!unit.visually_moving());
+}
+
+#[test]
+fn infantry_plants_feet_without_losing_attack_move_destination() {
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    let id = ObjectId(9670);
+    let start = Vec3::new(35., 0., 45.);
+    let goal = start + Vec3::X * 60.;
+    let mut unit = ranger_at(id.0, start);
+    unit.set_ai_state(AIState::AttackMoving, 0, &mut ObjectAudio::record(&mut Vec::new()));
+    unit.set_attack_substate(crate::game_logic::AttackSubState::FireWeapon);
+    unit.set_status_attacking(true);
+    unit.set_status_moving(true);
+    unit.target = Some(ObjectId(9671));
+    unit.movement.velocity = Vec3::X * 20.;
+    unit.movement.target_position = Some(goal);
+    world.objects.insert(id, unit);
+    world.update_movement_for_test(&[id], 1. / 30.);
+    let unit = world.objects.get(&id).unwrap();
+    assert_eq!(unit.get_position(), start);
+    assert_eq!(unit.movement.target_position, Some(goal));
+    assert_eq!(unit.movement.velocity.x, 0.);
+    assert!(!unit.status.moving);
 }
 
 #[test]

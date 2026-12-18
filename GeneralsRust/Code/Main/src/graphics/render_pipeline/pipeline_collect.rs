@@ -1124,6 +1124,7 @@ impl RenderPipeline {
                                 }
                                 render_item.set_mesh_local_transform(local);
                                 stamp_skinned_hierarchy_bind_pose(&mut render_item, mesh);
+                                render_item.field_skin = u.enhanced_models && mesh.vertex_influences.is_some();
                                 render_item.distance = world_position.distance(camera_position);
                                 render_item.apply_frozen_presentation_visuals(
                                     visibility,
@@ -1176,6 +1177,7 @@ impl RenderPipeline {
                                     parent_material,
                                     Self::render_pass_for_material(parent_material),
                                 );
+                                aggregate_parent_item.field_skin = u.enhanced_models;
                                 aggregate_parent_item.apply_frozen_presentation_visuals(
                                     visibility,
                                     selection_flash_intensity,

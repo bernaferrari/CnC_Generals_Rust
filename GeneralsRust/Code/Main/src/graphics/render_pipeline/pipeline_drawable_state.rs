@@ -146,7 +146,7 @@ pub(super) fn movement_synced_animation_multiplier(
     animation_object: Option<&crate::presentation_frame::RenderableObject>,
 ) -> Option<f32> {
     let obj = animation_object?;
-    let speed_per_sec = Vec2::new(obj.velocity.x, obj.velocity.z).length();
+    let speed_per_sec = obj.ground_stride_speed();
     movement_synced_animation_multiplier_for_speed(
         draw_model,
         animation_name,

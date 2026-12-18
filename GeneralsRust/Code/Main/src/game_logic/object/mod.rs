@@ -258,6 +258,14 @@ pub(crate) struct PendingWeaponFireCommit {
     pub disarm_early_return: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GaitSample {
+    feet: glam::Vec2,
+    stationary: u8,
+    speed: f32,
+    walking: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Object {
     /// Immutable classification policy; wire/clone admission is rebound explicitly.
@@ -1181,10 +1189,10 @@ pub struct Object {
     /// dropping culled-but-live objects.
     #[serde(skip)]
     pub visual_draw_identity_token: std::sync::Arc<()>,
-    /// Last fixed-step foot position and consecutive stationary samples.
+    /// Foot position, stationary ticks and measured speed after collision resolution.
     /// Animation observation only, deliberately reset on load.
     #[serde(skip)]
-    pub(crate) gait_sample: Option<(glam::Vec2, u8)>,
+    pub(crate) gait_sample: Option<GaitSample>,
     /// C++ `Object::getDrawable() != NULL`. Cleared when the receiving Drawable
     /// is retired while the Object still lives; weapon muzzle FX (Weapon.cpp:889)
     /// must not run without it. FireOCL stays independent of this flag.

@@ -636,6 +636,8 @@ pub struct RenderItem {
     /// `model_name`: an HMODEL skin mesh may be a strict child prototype from
     /// another source file while its palette still belongs to its HMODEL.
     pub bone_palette_source: RenderItemBonePaletteSource,
+    /// A matching replacement uses its own cached geometry and team palette.
+    pub(crate) field_skin: bool,
 
     /// C++ selection flash envelope residual intensity 0..1 (presentation-owned).
     pub selection_flash_intensity: f32,
@@ -718,6 +720,7 @@ impl RenderItem {
             animation_frame: 0.0,
             animation_binding: None,
             capture_bone_controls: Vec::new(),
+            field_skin: false,
             bone_palette_source: RenderItemBonePaletteSource::FrozenDrawState,
             selection_flash_intensity: 0.0,
             selection_flash_team_color: [1.0, 1.0, 1.0, 1.0],

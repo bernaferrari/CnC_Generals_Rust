@@ -335,6 +335,24 @@ impl GameLogic {
                         }
                     }
 
+                    // An attack-move retains the march route while its nested attack
+                    // owns the feet. A stale waypoint must not pull the shooter out
+                    // of stance on every reload. Pursuit and new move orders resume it.
+                    if self.motion_rules.enhanced()
+                        && obj.is_kind_of(KindOf::Infantry)
+                        && obj.status.attacking
+                        && obj.target.is_some()
+                        && matches!(obj.ai_state(), AIState::AttackMoving | AIState::Attacking)
+                        && matches!(obj.attack_substate(), AttackSubState::AimAtTarget | AttackSubState::FireWeapon)
+                        && !obj.has_temporary_ai_move()
+                        && !obj.is_significantly_above_terrain()
+                    {
+                        obj.movement.velocity.x = 0.;
+                        obj.movement.velocity.z = 0.;
+                        obj.set_status_moving(false);
+                        break 'unit;
+                    }
+
                     let has_move_goal = angle_position_goal.is_some()
                         || obj.movement.target_position.is_some()
                         || !obj.movement.path.is_empty();

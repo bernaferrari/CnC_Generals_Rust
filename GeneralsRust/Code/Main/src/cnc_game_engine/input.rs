@@ -2767,9 +2767,9 @@ impl CnCGameEngine {
                 } else {
                     terrain.clear_surface_motion();
                 }
-                self.render_pipeline.scene_projection(effects, projection_matrix)
+                self.render_pipeline.scene_projection(effects, projection_matrix, view_matrix)
             } else {
-                self.render_pipeline.scene_projection(SceneEffects::default(), projection_matrix)
+                self.render_pipeline.scene_projection(SceneEffects::default(), projection_matrix, view_matrix)
             }
         };
         #[cfg(feature = "game_client")]

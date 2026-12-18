@@ -216,7 +216,7 @@ impl GameLogic {
                 );
             }
             if object.is_kind_of(KindOf::Infantry) {
-                object.observe_gait();
+                object.observe_gait(rules.enhanced());
             }
             if let Some((_, _, ground_y)) = physics_due.next_if(|entry| entry.0 == id) {
                 if rules.enhanced() && Self::rolling_body(object, frame) {

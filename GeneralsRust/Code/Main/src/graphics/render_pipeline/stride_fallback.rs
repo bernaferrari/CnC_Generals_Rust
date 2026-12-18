@@ -8,7 +8,7 @@
 
 use super::pipeline_drawable_state::movement_synced_animation_multiplier;
 use crate::presentation_frame::RenderableObject;
-use glam::Vec2;
+
 
 /// Walk and run clip suffixes in retail infantry and vehicle models.
 fn is_walk_clip(name: &str) -> bool {
@@ -37,7 +37,7 @@ pub(super) fn walk_cadence_multiplier(
         return synced;
     }
     let obj = animation_object.filter(|obj| obj.stride_from_speed)?;
-    inferred_cadence(animation_name, obj.move_max_speed, Vec2::new(obj.velocity.x, obj.velocity.z).length())
+    inferred_cadence(animation_name, obj.move_max_speed, obj.ground_stride_speed())
 }
 
 fn inferred_cadence(animation_name: &str, max_speed: f32, speed: f32) -> Option<f32> {

@@ -921,6 +921,7 @@ pub struct ForwardPass {
     application_assets: Option<Arc<Mutex<crate::assets::AssetManager>>>,
     mesh_cache: HashMap<String, Arc<MeshModelClass>>,
     mesh_cache_key: String,
+    field_models: field_model::Library,
     begin_frame_ms: f32,
     finish_frame_ms: f32,
     rigid_bounds: HashMap<String, (Vec3, Vec3)>,
@@ -949,6 +950,8 @@ pub struct ForwardPass {
     tactical_viewport: crate::presentation_frame::camera::viewport::TacticalViewport,
     scene_effects: ww3d_renderer_3d::rendering::post_process::SceneEffects,
     temporal_sample: u32,
+    temporal_camera: Option<Mat4>,
+    temporal_phase: u32,
     /// Live SegLine vertex buffer (created on first laser upload).
     laser_vertex_buffer: Option<Arc<wgpu::Buffer>>,
     laser_vertex_capacity: usize,
@@ -989,6 +992,7 @@ pub(crate) use native_draw_source::NativeDrawSource;
 pub(crate) mod native_draw_world;
 pub(crate) mod native_pose_loan;
 pub(crate) use installed_draw_pose::NativeCameraPoseUnavailable;
+mod field_model;
 mod forward_materials;
 mod forward_render;
 mod hlod_aggregate_render;

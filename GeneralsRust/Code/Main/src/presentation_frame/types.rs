@@ -373,6 +373,8 @@ pub struct RenderableObject {
     /// DistanceCovered by ground speed; Classic keeps the fixed HAnim rate.
     #[serde(default)]
     pub stride_from_speed: bool,
+    #[serde(default)]
+    pub stride_speed: Option<f32>,
     /// Host AI state ordinal residual.
     pub ai_state_ordinal: u8,
     /// Attack target object id when set.
@@ -1082,6 +1084,10 @@ const fn default_one_f32_presentation() -> f32 {
 }
 
 impl RenderableObject {
+    pub(crate) fn ground_stride_speed(&self) -> f32 {
+        self.stride_speed.unwrap_or_else(|| glam::Vec2::new(self.velocity.x, self.velocity.z).length())
+    }
+
     /// Frozen capacity for a normal player `MSG_ENTER` order.
     ///
     /// This deliberately uses only containment state that reached the

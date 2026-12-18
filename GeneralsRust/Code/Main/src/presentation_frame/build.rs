@@ -8,8 +8,10 @@ use generals_sim::object::ObjectShroudStatus;
 fn impact_lean(age: u32, damage: Option<crate::game_logic::combat::DamageType>) -> f32 {
     use crate::game_logic::combat::DamageType;
     let (peak, duration) = match damage {
-        Some(DamageType::Explosive) => (0.24, 11),
-        Some(DamageType::Bullet | DamageType::Laser) => (0.085, 6),
+        Some(DamageType::Explosive | DamageType::InfantryMissile | DamageType::LandMine
+            | DamageType::JetMissiles | DamageType::StealthJetMissiles | DamageType::AuroraBomb) => (0.24, 11),
+        Some(DamageType::ArmorPiercing | DamageType::Sniper | DamageType::Melee) => (0.15, 8),
+        Some(DamageType::Bullet | DamageType::Laser | DamageType::Gattling) => (0.085, 6),
         _ => return 0.,
     };
     if age >= duration {
@@ -25,6 +27,7 @@ fn infantry_braces_then_recovers_without_a_healing_or_stale_hit() {
     use crate::game_logic::combat::DamageType::*;
     assert!(impact_lean(1, Some(Explosive)) > impact_lean(1, Some(Bullet)));
     assert!(impact_lean(0, Some(Bullet)) > 0.);
+    assert_eq!(impact_lean(1, Some(InfantryMissile)), impact_lean(1, Some(Explosive)));
     for age in 1..=11 {
         assert!(impact_lean(age, Some(Explosive)) >= impact_lean(age + 1, Some(Explosive)));
         assert_eq!(impact_lean(age, Some(Healing)), 0.);
@@ -861,6 +864,7 @@ impl PresentationFrame {
                 move_max_speed: obj.movement.max_speed,
                 velocity: obj.movement.velocity,
                 stride_from_speed: logic.motion_rules.enhanced(),
+                stride_speed: logic.motion_rules.enhanced().then(|| obj.observed_stride_speed()).flatten(),
                 ai_state_ordinal: obj.ai_state().to_ordinal(),
                 attack_target: auth_target,
                 path_waypoints: obj.movement.path.iter().copied().take(16).collect(),

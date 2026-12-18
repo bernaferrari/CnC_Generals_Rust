@@ -77,6 +77,10 @@ fn mesh_cache_key(key: &mut String, item: &RenderItem) {
     push_usize_ascii(key, item.mesh_index);
     key.push_str("::");
     key.push_str(&item.material_key);
+    if item.field_skin {
+        key.push_str("::field");
+        push_usize_ascii(key, field_model::livery(item.house_color) as usize);
+    }
 }
 
 impl RenderPipeline {
@@ -86,10 +90,13 @@ impl RenderPipeline {
         &mut self,
         effects: ww3d_renderer_3d::rendering::post_process::SceneEffects,
         projection: Mat4,
+        view: Mat4,
     ) -> Mat4 {
         let pass = &mut self.forward_pass;
-        if effects != pass.scene_effects {
+        let camera = projection * view;
+        if effects != pass.scene_effects || pass.temporal_camera != Some(camera) {
             pass.temporal_sample = 0;
+            pass.temporal_camera = Some(camera);
         }
         pass.scene_effects = effects;
         if effects.aa != ww3d_renderer_3d::rendering::post_process::EdgeFilter::Temporal {
@@ -97,9 +104,17 @@ impl RenderPipeline {
         }
         let size = pass.renderer.engine.lock().surface_size();
         let (_, _, w, h) = self.tactical_viewport.attachment_rect(size);
-        let sample = pass.temporal_sample;
-        pass.temporal_sample = sample.wrapping_add(1);
-        effects.jitter(sample, (w, h), projection)
+        // Reprojection rejects history around thin silhouettes. Fade out the
+        // subpixel offset on a parked camera so those edges can converge.
+        let age = pass.temporal_sample;
+        pass.temporal_sample = age.saturating_add(1);
+        let weight = (1.0 - age as f32 / 8.).max(0.);
+        if weight == 0. {
+            return projection;
+        }
+        let sample = pass.temporal_phase;
+        pass.temporal_phase = sample.wrapping_add(1);
+        effects.jitter(sample, (w / weight, h / weight), projection)
     }
 
     /// W3DView::pickDrawable casts against visible geometry. Resolve the
@@ -328,6 +343,7 @@ impl ForwardPass {
             application_assets: None,
             mesh_cache: HashMap::new(),
             mesh_cache_key: String::new(),
+            field_models: field_model::Library::discover(),
             begin_frame_ms: 0.,
             finish_frame_ms: 0.,
             rigid_bounds: HashMap::new(),
@@ -347,6 +363,8 @@ impl ForwardPass {
             tactical_viewport: Default::default(),
             scene_effects: Default::default(),
             temporal_sample: 0,
+            temporal_camera: None,
+            temporal_phase: 0,
             native_radar_frame: None,
             pending_occlusion: None,
             occlusion_color_bindings: Default::default(),
@@ -1808,6 +1826,28 @@ impl ForwardPass {
         };
 
         let cache_key = self.mesh_cache_key.clone();
+        if item.field_skin && let Some((skin, pixels)) = self.field_models.resolve(mesh, item.house_color) {
+            let label = format!("field-{:08x}.rgba", crc32fast::hash(&pixels));
+            let mut texture = TextureClass::with_format(
+                &label, (pixels.len() / 4) as u32, 1, TextureFormat::Rgba8Unorm,
+            );
+            if texture.replace_pixels(pixels).is_ok() {
+                self.texture_cache.insert(label.to_ascii_lowercase(), Arc::new(texture));
+                let mut mat = item.material.clone();
+                // Only the band is dyed. The source ZHC approximation tints every texel.
+                mat.diffuse_color = Vec3::ONE;
+                mat.specular_color = Vec3::splat(0.08);
+                mat.emissive_color = Vec3::splat(0.07);
+                mat.texture_name = Some(label.clone());
+                mat.stage0_mapping.texture_name = Some(label.into());
+                if let Ok(model) = self.build_mesh_model(&cache_key, &skin, &mat) {
+                    let model = Arc::new(model);
+                    self.mesh_cache.insert(cache_key, Arc::clone(&model));
+                    log::info!("Loaded field skin for {}", mesh.name);
+                    return Ok(Some(model));
+                }
+            }
+        }
         if let Some(mesh_model) = w3d_model.ww3d_mesh_models.get(&mesh.name) {
             let mesh_model = Arc::clone(mesh_model);
             self.mesh_cache.insert(cache_key, mesh_model.clone());

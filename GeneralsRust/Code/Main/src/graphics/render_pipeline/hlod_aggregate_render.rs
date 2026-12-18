@@ -689,6 +689,7 @@ fn aggregate_render_item_from_parent(
         // consumer owns HLOD state.
         RenderItemOwner::W3dGhost(_) => return parent_item.clone(),
     };
+    item.field_skin = parent_item.field_skin;
     item.copy_frozen_presentation_visuals_from(parent_item);
     item
 }

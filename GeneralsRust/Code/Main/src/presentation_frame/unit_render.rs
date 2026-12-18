@@ -290,6 +290,7 @@ pub struct UnitRenderInput {
     pub object_type: PresentationObjectType,
     /// Wave 505: velocity residual for jet exhaust when moving.
     pub velocity: Vec3,
+    pub(crate) enhanced_models: bool,
     /// Wave 506: presentation veterancy residual for weaponset model bits.
     pub veterancy: PresentationVeterancy,
     /// Wave 507: over-water residual for mesh model-condition.
@@ -544,6 +545,7 @@ impl UnitRenderInput {
             airborne_target: ro.airborne_target,
             object_type: ro.object_type,
             velocity: ro.velocity,
+            enhanced_models: ro.stride_from_speed,
             veterancy: ro.veterancy,
             over_water: ro.over_water,
             cell_is_cliff: ro.cell_is_cliff,
