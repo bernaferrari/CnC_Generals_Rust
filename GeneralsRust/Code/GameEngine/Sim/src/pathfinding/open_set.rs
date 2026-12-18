@@ -40,6 +40,7 @@ impl SearchVisit {
 pub(super) struct SearchVisits {
     width: usize,
     ground: Vec<u32>,
+    line_clear: Vec<Option<bool>>,
     records: Vec<SearchVisit>,
     sparse: rustc_hash::FxHashMap<SearchKey, SearchVisit>,
 }
@@ -50,6 +51,16 @@ impl SearchVisits {
         let cells = width.saturating_mul(height);
         if cells > 65536 { return Self::default(); }
         Self { width, ground: vec![0; cells], ..Self::default() }
+    }
+
+    // Only cache predicate results for this search. Scores and parents
+    // must still be reconsidered on every line crossing.
+    pub(super) fn ground_line_clear(&mut self, key: SearchKey, check: impl FnOnce() -> bool) -> bool {
+        let Some(i) = self.slot(&key) else { return check() };
+        if self.line_clear.is_empty() {
+            self.line_clear.resize(self.ground.len(), None);
+        }
+        *self.line_clear[i].get_or_insert_with(check)
     }
 
     fn slot(&self, &(coord, layer): &SearchKey) -> Option<usize> {

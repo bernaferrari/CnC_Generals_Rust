@@ -109,6 +109,7 @@ impl GameLogic {
         let mut travel_pass = super::motion_sweep::TravelPass::default();
         let pose_frame = self.frame;
         self.refresh_movement_routes(object_ids);
+        travel_pass.lanes = super::street_traffic::TrafficFrame::capture(self);
 
         let order = super::motion_sweep::TravelPass::traffic_order(self, object_ids, |id| *id);
         for &id in order {

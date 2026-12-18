@@ -443,12 +443,36 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     if std::env::var("WORLD_SCENARIO_RULES").is_ok_and(|r| r.eq_ignore_ascii_case("classic")) {
         w.motion_rules = MotionRules::Classic;
     }
+    // A bare world has no GameData and clamps zero to a one-unit
+    // visibility grid. Keep that stress case available explicitly.
+    let partition = std::env::var("WORLD_SCENARIO_CELL_SIZE")
+        .ok()
+        .and_then(|s| s.parse::<f32>().ok())
+        .unwrap_or(40.);
+    eprintln!("Partition cell size {partition}");
+    w.admit_camera_application_movement(
+        game_engine::common::ini::ini_game_data::CameraMovementRules {
+            partition_cell_size: partition,
+            ..Default::default()
+        },
+    );
     let mut map = game_engine::map_data::MapData::new();
     map.width = 64;
     map.height = 64;
     map.heightmap = vec![0; 64 * 64];
     map.boundaries = vec![glam::IVec2::new(64, 64)];
     w.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    // Loading bare geometry bypasses the map loader. Match the path grid
+    // and movement bounds to the same positive quadrant as the terrain.
+    w.world_min = Vec3::ZERO;
+    w.world_max = Vec3::new(EXTENT, 0., EXTENT);
+    w.world_width = EXTENT;
+    w.world_height = EXTENT;
+    w.pathfinding_system = crate::game_logic::pathfinding::PathfindingSystem::new_with_origin(
+        w.world_min,
+        EXTENT,
+        EXTENT,
+    );
     w.initialize_receiving_partition_grid().unwrap();
     w.set_logic_random_seed(7);
 

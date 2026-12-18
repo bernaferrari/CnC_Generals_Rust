@@ -1,18 +1,31 @@
-//! Local steering and braking for road traffic. Keep the route and its arrival
+//! Crossing reservations for ground traffic and steering for road vehicles. Keep the route and its arrival
 //! distance intact, and let the locomotor own acceleration and turning.
 use super::super::*;
 use super::contact_geometry::Hull;
 use super::contact_policy::{collidable, road_vehicle, separate_traffic, solid_pair};
 
-// Every test is a pure read, so the cheap field checks go first: most
-// look-ahead candidates are infantry and fail on the locomotor alone.
-pub(super) fn driver(o: &Object) -> bool {
-    o.road_chassis() && !o.allow_invalid_position
+fn can_steer(o: &Object) -> bool {
+    !o.allow_invalid_position
         && !o.moving_backwards
-        && road_vehicle(o)
         && o.is_alive()
         && !o.is_disabled()
         && !o.is_physics_held()
+}
+
+fn driver(o: &Object) -> bool {
+    o.road_chassis() && road_vehicle(o) && can_steer(o)
+}
+
+fn pedestrian(o: &Object) -> bool {
+    matches!(o.loco_appearance, LocomotorAppearance::LegsTwo)
+        && o.is_kind_of(KindOf::Infantry)
+        && !o.is_kind_of(KindOf::Immobile)
+        && !o.is_parachuting()
+        && can_steer(o)
+}
+
+pub(super) fn participant(o: &Object) -> bool {
+    driver(o) || pedestrian(o)
 }
 
 // Use the route tangent instead of the temporary steering angle, so drivers
@@ -89,6 +102,65 @@ impl Approach {
     }
 }
 
+// Capture route intent once after repathing. Keep the index local to
+// this march pass so it cannot survive cancellation, restore or a new tick.
+// The final contact sweep still uses the actual committed motion.
+#[derive(Default)]
+pub(super) struct TrafficFrame(Vec<Lane>);
+
+struct Lane {
+    approach: Approach,
+    walking: bool,
+    layer: u8,
+}
+
+impl TrafficFrame {
+    pub(super) fn capture(world: &GameLogic) -> Self {
+        if !world.motion_rules.enhanced() {
+            return Self::default();
+        }
+        let mut lanes = Vec::new();
+        for (_, o) in world.objects.registered() {
+            if !participant(o)
+                || !collidable(o, world.frame)
+                || !world.partition_manager.is_registered(o.id.0)
+            {
+                continue;
+            }
+            let Some(axis) = course(o) else { continue };
+            lanes.push(Lane {
+                approach: Approach::new(o, Hull::of(o), axis),
+                walking: pedestrian(o),
+                layer: o.pathfind_layer,
+            });
+        }
+        lanes.sort_unstable_by(|a, b| {
+            a.approach
+                .hull
+                .center
+                .x
+                .total_cmp(&b.approach.hull.center.x)
+                .then(a.approach.id.cmp(&b.approach.id))
+        });
+        Self(lanes)
+    }
+
+    fn visit(&self, lo: Vec3, hi: Vec3, mut visit: impl FnMut(&Lane)) {
+        let start = self
+            .0
+            .partition_point(|lane| lane.approach.hull.center.x < lo.x);
+        for lane in &self.0[start..] {
+            let p = lane.approach.hull.center;
+            if p.x > hi.x {
+                break;
+            }
+            if p.z >= lo.z && p.z <= hi.z {
+                visit(lane);
+            }
+        }
+    }
+}
+
 struct Oncoming {
     along: f32,
     key: u32,
@@ -141,44 +213,64 @@ impl GameLogic {
         });
     }
 
-    // One partition query for both following distance and opposing traffic.
-    // The minimum gap and the (distance, ID) tie-break do not depend on the
-    // order in which the spatial index was rebuilt after a save, or on how
-    // many cells a peer covers, so each peer is visited once.
-    fn road_clearance(&self, o: &Object, body: Hull, forward: Vec3) -> (Option<Oncoming>, f32) {
+    fn traffic_clearance(
+        &self,
+        lanes: &TrafficFrame,
+        o: &Object,
+        body: Hull,
+        forward: Vec3,
+        walking: bool,
+    ) -> (Option<Oncoming>, f32) {
         let right = forward.cross(Vec3::Y);
         let pos = o.get_position();
         let length = body.span(forward);
-        let reach = (o.movement.max_speed * 6.5).max(length * 9.).min(200.);
+        // Passing on a shoulder needs a long runway. A walker only
+        // brakes at crossings and needs no passing maneuver.
+        let reach = if walking {
+            (o.movement.max_speed * 1.5 + length).clamp(32., 200.)
+        } else {
+            (o.movement.max_speed * 6.5).max(length * 9.).min(200.)
+        };
         let end = pos + forward * reach;
         // Include side approaches within roughly one braking distance.
         // Keep the query local even for unusually fast scripted vehicles.
         let lateral = (o.movement.max_speed * 0.75).min(40.);
-        let margin = Vec3::splat((length + body.span(right)).max(lateral)
-            + self.partition_manager.sweep_cell_margin());
+        let margin = Vec3::splat(length + body.span(right) + lateral);
         let approach = Approach::new(o, body, forward);
         let mut nearest = None;
         let mut room = f32::INFINITY;
-        self.partition_manager.visit_distinct_sweep_candidates(
+        lanes.visit(
             pos.min(end) - margin,
             pos.max(end) + margin,
-            |key| {
-                if key == o.id.0 {
+            |lane| {
+                let incoming = lane.approach;
+                let key = incoming.id;
+                if key == o.id.0 || lane.layer != o.pathfind_layer || (walking && lane.walking) {
                     return;
                 }
-                let Some(peer) = self.objects.get(&ObjectId(key)) else {
-                    return;
+                // Crossing intent stays stable for a tick. Close following
+                // and passing need the pose the earlier driver committed,
+                // particularly when that driver just cleared a narrow gate.
+                let mixed = walking || lane.walking;
+                let incoming = if !mixed && incoming.hull.center.distance_squared(body.center)
+                    < (length + incoming.hull.half.x + 40.).powi(2)
+                {
+                    let Some(peer) = self.objects.get(&ObjectId(key)) else { return };
+                    let Some(axis) = course(peer) else { return };
+                    Approach::new(peer, Hull::of(peer), axis)
+                } else {
+                    incoming
                 };
-                // Reject remote cell occupants before computing orientation,
-                // relationship or crush policy. The hull center only lifts Y.
-                let offset = peer.get_position() - pos;
-                let along = offset.dot(forward);
-                if along > reach || peer.pathfind_layer != o.pathfind_layer || !driver(peer) {
+                let alignment = forward.dot(incoming.axis);
+                if mixed && alignment.abs() >= 0.85 {
                     return;
                 }
-                let Some(heading) = course(peer) else { return };
-                let alignment = forward.dot(heading);
-                let other = Hull::of(peer);
+                let other = incoming.hull;
+                let offset = other.center - pos;
+                let along = offset.dot(forward);
+                if along > reach {
+                    return;
+                }
                 let clearance = length + other.span(forward);
                 let width = body.half.z + other.half.z;
                 let side = offset.dot(right);
@@ -186,16 +278,23 @@ impl GameLogic {
                 if along < -clearance
                     || (!crossing && side.abs() > width * 1.6)
                     || (other.center.y - body.center.y).abs() >= body.half.y + other.half.y
-                    || !solid_pair(o, peer, self.frame)
-                    || !separate_traffic(self, o, peer)
                 {
                     return;
                 }
-                if crossing {
-                    if let Some(gap) = approach.yield_distance(Approach::new(peer, other, heading)) {
-                        log::trace!(target: "world::traffic", "tick={} driver={} yields_to={} gap={}", self.frame, o.id.0, key, gap);
-                        room = room.min(gap);
-                    }
+                let gap = if crossing {
+                    let Some(gap) = approach.yield_distance(incoming) else { return };
+                    Some(gap)
+                } else {
+                    None
+                };
+                let Some(peer) = self.objects.get(&ObjectId(key)) else { return };
+                if !solid_pair(o, peer, self.frame) || !separate_traffic(self, o, peer)
+                {
+                    return;
+                }
+                if let Some(gap) = gap {
+                    log::trace!(target: "world::traffic", "tick={} driver={} yields_to={} gap={}", self.frame, o.id.0, key, gap);
+                    room = room.min(gap);
                     return;
                 }
                 if alignment > 0.85
@@ -235,11 +334,17 @@ impl GameLogic {
         (nearest, room)
     }
 
-    pub(super) fn traffic_plan(&self, o: &Object, goal: Vec3, braking: f32) -> Option<TrafficPlan> {
-        if !self.motion_rules.enhanced() || !driver(o) || !collidable(o, self.frame) {
+    pub(super) fn traffic_plan(
+        &self,
+        lanes: &TrafficFrame,
+        o: &Object,
+        goal: Vec3,
+        braking: f32,
+    ) -> Option<TrafficPlan> {
+        if !self.motion_rules.enhanced() || !participant(o) || !collidable(o, self.frame) {
             return None;
         }
-        let plan = self.plan_road_motion(o, goal, braking)?;
+        let plan = self.plan_ground_motion(lanes, o, goal, braking)?;
         debug_assert!(plan.heading.is_normalized() && plan.speed_limit >= 0.,
             "frame {} driver {:?} invalid steering {:?}", self.frame, o.id, plan);
         log::trace!(target: "world::traffic",
@@ -249,7 +354,13 @@ impl GameLogic {
         Some(plan)
     }
 
-    fn plan_road_motion(&self, o: &Object, goal: Vec3, braking: f32) -> Option<TrafficPlan> {
+    fn plan_ground_motion(
+        &self,
+        lanes: &TrafficFrame,
+        o: &Object,
+        goal: Vec3,
+        braking: f32,
+    ) -> Option<TrafficPlan> {
         let forward = course(o)?;
         if goal.dot(forward) < 0.85 {
             return None;
@@ -258,8 +369,12 @@ impl GameLogic {
         let body = Hull::of(o);
         let pos = o.get_position();
         let length = body.span(forward);
-        let (nearest, mut room) = self.road_clearance(o, body, forward);
+        let walking = pedestrian(o);
+        let (nearest, mut room) = self.traffic_clearance(lanes, o, body, forward, walking);
         let mut speed_limit = stopping_speed(braking, room);
+        if walking {
+            return speed_limit.is_finite().then_some(TrafficPlan { heading: goal, speed_limit });
+        }
         let grid = &self.pathfinding_system.grid;
         let radii = glam::Vec2::new(body.half.x, body.half.z);
         let turn_contact = |start, heading: Vec3, distance| {

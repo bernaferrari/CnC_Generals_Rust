@@ -45,6 +45,14 @@ impl MovementYieldState {
         self.move_away_frames = frames;
     }
 
+    /// End this detour without consuming pending requests from other contacts.
+    pub fn finish_move_away(&mut self) {
+        self.move_away_from = None;
+        self.move_away_from_2 = None;
+        self.move_away_frames = 0;
+        self.move_away_destination = None;
+    }
+
     /// True while the temporary move-away state has frames remaining.
     pub fn is_moving_away(&self) -> bool {
         self.move_away_frames > 0

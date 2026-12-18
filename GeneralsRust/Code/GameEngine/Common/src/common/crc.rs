@@ -63,17 +63,17 @@ impl WordCrc {
 
     #[inline]
     pub fn write_u8(&mut self, value: u8) {
-        self.update(&[value]);
+        self.0 = self.0.rotate_left(1).wrapping_add(value as u32);
     }
 
     #[inline]
     pub fn write_i8(&mut self, value: i8) {
-        self.update(&value.to_ne_bytes());
+        self.write_u8(value as u8);
     }
 
     #[inline]
     pub fn write_bool(&mut self, value: bool) {
-        self.update(&[u8::from(value)]);
+        self.write_u8(value as u8);
     }
 
     #[inline(always)]
@@ -90,12 +90,12 @@ impl WordCrc {
 
     #[inline]
     pub fn write_u32(&mut self, value: u32) {
-        self.update(&value.to_ne_bytes());
+        self.write_ne_u32_word(value);
     }
 
     #[inline]
     pub fn write_i32(&mut self, value: i32) {
-        self.update(&value.to_ne_bytes());
+        self.write_ne_u32_word(value as u32);
     }
 
     #[inline]
@@ -110,7 +110,7 @@ impl WordCrc {
 
     #[inline]
     pub fn write_f32(&mut self, value: f32) {
-        self.update(&value.to_ne_bytes());
+        self.write_ne_u32_word(value.to_bits());
     }
 
     #[inline]
@@ -647,6 +647,27 @@ mod tests {
         crc.write_bytes(&[]);
         crc.write_bytes(&[1, 2, 3, 4, 5]);
         assert_eq!(crc.digest(), 0x0d06_0402);
+    }
+
+    #[test]
+    fn scalar_transfers_match_native_bytes() {
+        let mut direct = WordCrc::new();
+        let mut bytes = WordCrc::new();
+        for v in [0u32, 0xff, 0x8000_0000, 0x7fc0_1234, u32::MAX] {
+            direct.write_bool(v != 0);
+            direct.write_u8(v as u8);
+            direct.write_i8(v as i8);
+            direct.write_u32(v);
+            direct.write_i32(v as i32);
+            direct.write_f32(f32::from_bits(v));
+            bytes.update(&[u8::from(v != 0)]);
+            bytes.update(&[v as u8]);
+            bytes.update(&[v as u8]);
+            for _ in 0..3 {
+                bytes.update(&v.to_ne_bytes());
+            }
+            assert_eq!(direct.digest(), bytes.digest());
+        }
     }
 
     #[test]

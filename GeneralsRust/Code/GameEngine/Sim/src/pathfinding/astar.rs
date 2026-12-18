@@ -1172,14 +1172,19 @@ impl AStarPathfinder {
             };
             let from_layer = from_cell.get_layer();
             let to_layer = to_cell.get_layer();
-            if cell_allowed.is_some_and(|ok| !ok(to))
+            let clear = || !(cell_allowed.is_some_and(|ok| !ok(to))
                 || (!self.is_passable_on_layer_with_policy(to, layer, surfaces, is_crusher, ignore)
                     && !force_passable.is_some_and(|ok| ok(to)))
                 || (to_layer == PathfindLayerEnum::Ground && !self.is_zone_passable(to))
                 || to_cell.is_pinched()
                 || to_cell.get_type() == PathfindCellType::Cliff
-                || line_cell_ok.is_some_and(|ok| !ok(to, from_layer))
-            {
+                || line_cell_ok.is_some_and(|ok| !ok(to, from_layer)));
+            let pass = if from_layer == PathfindLayerEnum::Ground && to_layer == from_layer {
+                visits.ground_line_clear((to, layer), clear)
+            } else {
+                clear()
+            };
+            if !pass {
                 return false;
             }
 

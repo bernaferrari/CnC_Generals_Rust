@@ -34,6 +34,12 @@ impl AStarPathfinder {
         layer: PathfindLayerEnum,
         ignore: ObstacleIgnore<'_>,
     ) -> bool {
+        if matches!(
+            ignore,
+            ObstacleIgnore::Cells(None) | ObstacleIgnore::Owner(None | Some(INVALID_OBSTACLE_ID))
+        ) {
+            return false;
+        }
         let Some((PathfindCellType::Obstacle, owner, _)) =
             self.obstacle_observation_at(coord, layer)
         else {

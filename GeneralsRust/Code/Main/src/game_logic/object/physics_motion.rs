@@ -50,10 +50,8 @@ impl Object {
         }
         let step = PATHFIND_CELL_SIZE_F_RESIDUAL * 2.0;
         let dest = glam::Vec3::new(us.x + dx * step, us.y, us.z + dz * step);
-        self.movement_yield.move_away_from_2 = self.movement_yield.move_away_from;
-        self.movement_yield.move_away_from = Some(threat_id);
-        self.movement_yield.move_away_destination = Some(dest);
-        self.movement_yield.move_away_frames = 10 * 30;
+        self.movement_yield
+            .arm_move_away(threat_id, Some(dest), 10 * 30);
     }
 
     /// C++ privateMoveAwayFromUnit after getMoveAwayFromPath succeeds.
@@ -102,10 +100,8 @@ impl Object {
         if self.ultra_accurate {
             self.set_adjust_destinations(false);
         }
-        self.movement_yield.move_away_from_2 = self.movement_yield.move_away_from;
-        self.movement_yield.move_away_from = Some(threat_id);
-        self.movement_yield.move_away_destination = path.last().copied();
-        self.movement_yield.move_away_frames = 10 * 30;
+        self.movement_yield
+            .arm_move_away(threat_id, path.last().copied(), 10 * 30);
 
         true
     }
@@ -139,9 +135,7 @@ impl Object {
                         }
                     }
                 }
-                self.movement_yield.move_away_from = None;
-                self.movement_yield.move_away_from_2 = None;
-                self.movement_yield.move_away_destination = None;
+                self.movement_yield.finish_move_away();
                 self.can_path_through_units = false;
                 if still_on_yield {
                     self.movement.clear_path();

@@ -191,6 +191,13 @@ impl GameLogic {
         }
         let installed = state_to_apply.is_some();
         if let Some(state) = state_to_apply {
+            // A committed route supersedes a temporary sidestep. Leave
+            // pending collision requests intact for the next contact pass.
+            if self.motion_rules.enhanced() {
+                if let Some(o) = self.objects.get_mut(&object_id) {
+                    o.movement_yield.finish_move_away();
+                }
+            }
             apply_state(self, state);
             if !closest_installed {
                 self.scoot_allies_off_mover_path(object_id);

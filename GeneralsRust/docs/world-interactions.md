@@ -35,7 +35,11 @@ A new vehicle should need a locomotor, a physical footprint and material data. I
 
 Start with the existing category, locomotor and oriented collision geometry. An ordinary road vehicle uses `VEHICLE` and `FOUR_WHEELS`, `MOTORCYCLE` or `TREADS`. [Object::road_chassis](../Code/Main/src/game_logic/physical_profile.rs) admits these appearances to shared steering and contact. The vehicle needs no junction callbacks. The route owner chooses the destination, [street traffic](../Code/Main/src/game_logic/world_tick/street_traffic.rs) limits speed and heading, and the swept collision pass checks the actual step.
 
-At a crossing, each vehicle projects both hulls onto the other lane. Drivers yield for overlapping arrival windows on the current legs. A vehicle inside goes first, then the nearest approach, then the higher object ID on a tie. These reservations last one decision and need no cleanup on death or reroute. A stopped obstacle still goes through collision handling. Enable the `world::traffic` trace target for the yielding pair, room, speed cap and route target. Run `shared_crossing_replays_after_save` to check contact, arrival and exact motion after reload. The ignored `dense_traffic_tick_cost` probe measures 384 drivers in 24 parallel lanes after warmup.
+After route refresh, Enhanced records one approach per eligible ground mover with a route. The movement pass owns this list and sorts by X and object ID. Each query searches just the strip ahead. Both sides see the same initial headings and hulls. Drivers in close quarters recheck the live pose and route before passing or joining a queue. Live checks still decide whether a pair may collide or crush, and the final sweep uses committed movement. A new accepted route cancels the old move-aside timer while preserving pending contact requests.
+
+At a crossing, road vehicles and pedestrians project both hulls onto the other lane. They yield for overlapping arrival windows on the same floor. A mover inside goes first, then the nearest approach, then the higher object ID on a tie. Infantry formations still use separation with each other. Only drivers use the shoulder or follow a queue. Flight checks use three-dimensional sweeps through the proposed diversion or climb and its exit, including predicted motion of other aircraft.
+
+Enable the `world::traffic` trace target for the yielding pair, room, speed cap and route target. Run `shared_crossing_replays_after_save` to check contact, arrival and exact motion after reload. The ignored `dense_traffic_tick_cost` probe times 384 drivers in 24 parallel lanes, with starts and goals inside the centered 800-unit map. It requires each driver to advance more than ten units in 210 ticks.
 
 Aircraft use [Object::aircraft_coupling](../Code/Main/src/game_logic/physical_profile.rs). Fire transfer reads that decision from the live object. Surface memory and rendered pressure use the same decision at their respective tick boundaries. A downed aircraft retains its visual pose while losing powered airflow. A sliding wreck reads friction from its saved support and leaves a cooling trace in visible ground memory. Terrain wear is cosmetic and never feeds back into authoritative motion.
 
@@ -103,7 +107,24 @@ WORLD_SCENARIO_UNITS=400 cargo test -p generals_main --features gpui-menu,networ
   -- world_scenarios_crowded_enhanced_tick_cost --ignored --nocapture
 ```
 
-Set `WORLD_SCENARIO_RULES=classic` to run the same scene under Classic, and `WORLD_SCENARIO_TICKS` to change the length (default 300). These numbers come from an Apple M2 Max (12 cores, 32 GB) using the workspace dev profile (opt-level 2, not release or LTO) and a single test thread. Other builds ran in parallel, so treat them as relative.
+Set `WORLD_SCENARIO_RULES=classic` to run the same scene under Classic, and `WORLD_SCENARIO_TICKS` to change the length (default 300). The synthetic map now has matching terrain, navigation and simulation bounds from 0 to 640. It uses a 40-unit partition cell by default. Set `WORLD_SCENARIO_CELL_SIZE=1` for an extreme visibility grid. Each run retains the full checksum at the native cadence.
+
+The corrected fixture produced these CPU timings for 400 movers over 300 ticks. The second build used `cargo --config 'profile.test.package.generals-sim.opt-level=2' test` to isolate simulation optimization. Host code stayed unoptimized. The budget is 33.33 ms per logic tick and excludes presentation.
+
+| Test build | Cell width | Initial routes | Logic p95 | Worst tick | Over budget | Final digest |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Default | 40 | 68.26 ms | 30.48 ms | 35.57 ms | 1 | `cc4aa076e1468d10` |
+| Optimized simulation | 40 | 34.79 ms | 27.20 ms | 28.81 ms | 0 | `cc4aa076e1468d10` |
+| Default | 1 | 68.03 ms | 30.72 ms | 64.87 ms | 5 | `9ad01b1d3f954c19` |
+| Optimized simulation | 1 | 33.31 ms | 28.22 ms | 34.89 ms | 3 | `9ad01b1d3f954c19` |
+
+The one-unit stress grid still shows the cost of checksumming all sixteen player lanes every 100 ticks. The two grid sizes have different spatial membership and must be compared separately. On the old grid layout, caching ground line checks within each A* search and removing redundant obstacle probes reduced the initial batch from 7.72 s to 4.82 s with unchanged digest `e1cbc1b60369773b`. The remaining difference in planning time comes largely from putting goals inside the navigation grid.
+
+### Historical benchmark configuration
+
+The following measurements predate the corrected fixture. Its path grid ran from −256 to 256 while destinations extended to 580. Its unconfigured partition used one-unit cells. Compare digests and timings only within the same fixture and rule set.
+
+These numbers come from an Apple M2 Max (12 cores, 32 GB) using the workspace dev profile (opt-level 2, not release or LTO) and a single test thread. Other builds ran in parallel, so treat them as relative.
 
 The test also prints a `state digest`, a hash of every body's fingerprint at the end of the run. A performance change must leave it unchanged for both rule sets.
 
@@ -114,7 +135,7 @@ The test also prints a `state digest`, a hash of every body's fingerprint at the
 | 400 units, Classic | 14.4 ms (98 ms) | 0.0002 ms (inactive) | — | — |
 | 400 units, Enhanced | 21.5 ms (110 ms) | 0.44–0.47 ms | 4.6–5.0 ms | 0.09–0.10 ms |
 
-The presentation columns come from the earlier run; the look-ahead change does not touch them. Enhanced used to cost 42–45 ms at 200 units and 120 ms at 400 (Classic 8 and 15.6 ms), with the same digests. Almost all of that went to the road look-ahead in `street_traffic.rs`. Each driver checks a box up to 200 units long. This scene's partition cells are 1 unit wide, since no `PartitionCellSize` is configured. So each query scanned every occupied cell, more than 4,000 of them. It also visited each peer once for every cell that peer covered, about 1,200 visits for 225 objects. `visit_distinct_sweep_candidates` now visits each object once. It skips any partition module whose cell rectangle lies outside the box.
+The presentation columns come from the earlier run; the look-ahead change does not touch them. Enhanced used to cost 42–45 ms at 200 units and 120 ms at 400 (Classic 8 and 15.6 ms), with the same digests. Almost all of that went to the road look-ahead in `street_traffic.rs`. Each driver checks a box up to 200 units long. That scene used one-unit cells because it omitted `PartitionCellSize`. So each query scanned every occupied cell, more than 4,000 of them. It also visited each peer once for every cell that peer covered, about 1,200 visits for 225 objects. `visit_distinct_sweep_candidates` now visits each object once. It skips any partition module whose cell rectangle lies outside the box.
 
 That still left the look-ahead at about a quarter of the Enhanced tick at 400 units (12.2 and 25.3 ms before the next change). Most of it went to iterating the partition's hash map and sorting every registered ID once per driver. `PartitionManager` now keeps each module's cell rectangle in a vector sorted by ID. Every place that changes a module's cells updates it, and a restore rebuilds it. A wide query walks that vector in order, so it needs no hash iteration, sort or allocation. The vector is derived from live membership and is never saved, so a module that moved earlier in the tick is found where it is registered now, as before. `driver()` also tests the locomotor before the kind-of lookups, so infantry candidates fail cheaply. The look-ahead is now about 12% of the Enhanced tick, almost all of it the per-candidate checks. The digests did not change. Enhanced costs about 1.35 to 1.5 times Classic.
 

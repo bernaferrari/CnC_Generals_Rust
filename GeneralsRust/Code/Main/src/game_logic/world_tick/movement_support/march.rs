@@ -1089,7 +1089,7 @@ impl GameLogic {
         let footing =
             obj.ground_footing(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
         let traffic = if angle_position_goal.is_none() {
-            self.traffic_plan(obj, direction, rates.braking)
+            self.traffic_plan(&travel_pass.lanes, obj, direction, rates.braking)
         } else {
             None
         };

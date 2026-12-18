@@ -125,6 +125,7 @@ impl TravelStep {
 // the shared partition cell. No persistent state or replay ordering changes.
 #[derive(Default)]
 pub(super) struct TravelPass {
+    pub(super) lanes: super::street_traffic::TrafficFrame,
     bands: std::collections::BTreeMap<i32, Vec<Segment>>,
     widest: f32,
 }
@@ -140,7 +141,7 @@ struct Segment {
 }
 
 impl TravelPass {
-    /// Moving vehicles read earlier drivers' committed poses. Restore prepends
+    /// Moving participants read earlier drivers' committed poses. Restore prepends
     /// objects in archive order, so that list cannot decide right of way.
     /// Keep the usual newest-ID-first priority in both movement passes.
     /// Only exchange traffic slots, leaving all other callbacks in place.
@@ -160,7 +161,7 @@ impl TravelPass {
                 let key = id(entry);
                 if world.objects.get(&key).is_some_and(|actor| {
                     actor.chinook_ai.is_some() || super::contact_policy::free_flight(actor)
-                        || super::street_traffic::driver(actor)
+                        || super::street_traffic::participant(actor)
                 }) {
                     slots.push(slot);
                     traffic.push((key.0, entry));
@@ -309,11 +310,9 @@ impl GameLogic {
         motion
     }
 
-    // A free first step does not imply room to get over another body.
-    // Check the vertical column and the exit above the conflicting craft.
-    // Only a boxed-in pilot needs this scan. Fast lateral arrivals can start
-    // outside the local partition query during a slow climb.
-    fn climb_is_clear(
+    // Reserve both the maneuver and its exit against stationary hulls
+    // and predicted traffic. Only pilots with a conflict need this scan.
+    fn flight_path_clear(
         &self,
         o: &Object,
         rise: Vec3,
@@ -372,7 +371,7 @@ impl GameLogic {
         let reach = Vec3::splat(speed * horizon * 2. + (hull.half.x * hull.half.x + hull.half.z * hull.half.z).sqrt());
         let mut first = None;
         self.partition_manager
-            .visit_sweep_candidates(from - reach, from + reach, |id| {
+            .visit_distinct_sweep_candidates(from - reach, from + reach, |id| {
                 let Some(peer) = self.objects.get(&ObjectId(id)) else {
                     return;
                 };
@@ -414,7 +413,10 @@ impl GameLogic {
             let end = from + (direction * speed).with_y(delta.y);
             let v = (direction * velocity.with_y(0.).length()).with_y(velocity.y);
             let step = self.sweep_travel(o, end, v);
-            if !step.blocked {
+            let ticks = (time * horizon).max(1.);
+            if !step.blocked
+                && self.flight_path_clear(o, (end - from) * ticks, Vec3::ZERO, ticks, 0.)
+            {
                 return Some(step);
             }
         }
@@ -431,7 +433,7 @@ impl GameLogic {
                 + other.span(forward);
             if lift > 0.
                 && height > 0.
-                && self.climb_is_clear(
+                && self.flight_path_clear(
                     o,
                     Vec3::Y * height,
                     forward * distance,
@@ -900,6 +902,23 @@ mod tests {
         jet.ignored_obstacle_id = None;
         jet.set_position(p + Vec3::Y * 12.);
         assert!(w.divert_flight(&jet, jet.get_position() + v, v).is_none());
+    }
+
+    #[test]
+    fn reserve_the_whole_diversion_before_steering() {
+        let mut w = GameLogic::new();
+        w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let p = Vec3::new(100., 50., 100.);
+        let v = Vec3::X * 2.;
+        let jet = actor(2, KindOf::Aircraft, p);
+        add_air_traffic(&mut w, actor(1, KindOf::Aircraft, p + v * 8.));
+        // Right is clear for the first step, blocked before the encounter.
+        add_air_traffic(
+            &mut w,
+            actor(3, KindOf::Structure, p + Vec3::new(9., 0., 9.)),
+        );
+        let step = w.divert_flight(&jet, p + v, v).unwrap();
+        assert!(step.end.z < p.z && step.end.y == p.y);
     }
 
     #[test]

@@ -55,6 +55,14 @@ Locomotor StreetDrive
   TurnRate = 180
   Appearance = TREADS
 End
+Locomotor StreetWalk
+  Surfaces = GROUND
+  Speed = 30
+  Acceleration = 60
+  Braking = 60
+  TurnRate = 360
+  Appearance = TWO_LEGS
+End
 "#
             .replace("TREADS", appearance),
         )
@@ -64,6 +72,19 @@ End
         .admit_object_ini_sources([(
             "street.ini".into(),
             r#"
+Object StreetWalker
+  KindOf = PRELOAD SELECTABLE INFANTRY
+  Body = ActiveBody ModuleTag_Body
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Geometry = CYLINDER
+  GeometryMajorRadius = 2
+  GeometryHeight = 6
+  Behavior = AIUpdateInterface ModuleTag_AI
+  End
+  Locomotor = SET_NORMAL StreetWalk
+End
 Object StreetVehicle
   KindOf = PRELOAD SELECTABLE VEHICLE
   Body = ActiveBody ModuleTag_Body
@@ -538,7 +559,7 @@ fn dense_traffic_tick_cost() {
     let mut fleet = Vec::new();
     for row in 0..24 {
         for col in 0..16 {
-            let start = Vec3::new(40. + 24. * col as f32, 0., 40. + 28. * row as f32);
+            let start = Vec3::new(-330. + 24. * col as f32, 0., -322. + 28. * row as f32);
             let id = world
                 .create_object("StreetVehicle", Team::USA, start)
                 .unwrap();
@@ -548,9 +569,11 @@ fn dense_traffic_tick_cost() {
     world
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
+    let planning = std::time::Instant::now();
     for &(id, start) in &fleet {
         world.move_object_with_pathfinding_for_test(id, start + Vec3::X * 300., None);
     }
+    eprintln!("Initial routes {:?}", planning.elapsed());
     let mut times = Vec::with_capacity(180);
     for tick in 0..210 {
         let start = std::time::Instant::now();
@@ -571,5 +594,77 @@ fn dense_traffic_tick_cost() {
         times[171],
         times[179]
     );
-    assert!(moved > fleet.len() / 2);
+    assert_eq!(moved, fleet.len());
+}
+
+#[test]
+fn crossing_with_infantry_reserves_only_the_same_floor() {
+    for walker_first in [true, false] {
+        let mut world = intersection("FOUR_WHEELS");
+        let center = Vec3::new(200., 0., 200.);
+        let axes = [Vec3::X, Vec3::Z];
+        let ids = [0, 1].map(|i| {
+            let name = if (i == 0) == walker_first {
+                "StreetWalker"
+            } else {
+                "StreetVehicle"
+            };
+            let id = world
+                .create_object(name, Team::USA, center - axes[i] * (11. + i as f32))
+                .unwrap();
+            let (o, _) = world.host_object_and_partition_mut(id).unwrap();
+            o.movement.target_position = Some(center + axes[i] * 60.);
+            o.movement.velocity = axes[i] * 30.;
+            id
+        });
+        world
+            .update_owned_partition_with_effects(&mut Default::default())
+            .unwrap();
+        let braking = |i: usize| {
+            world
+                .traffic_plan(
+                    &super::street_traffic::TrafficFrame::capture(&world),
+                    world.host_object(ids[i]).unwrap(),
+                    axes[i],
+                    60.,
+                )
+                .is_some_and(|plan| plan.speed_limit < 30.)
+        };
+        assert_ne!(braking(0), braking(1));
+        world
+            .host_object_and_partition_mut(ids[1])
+            .unwrap()
+            .0
+            .pathfind_layer = generals_sim::pathfinding::PathfindLayerEnum::Top as u8;
+        for i in 0..2 {
+            assert!(
+                world
+                    .traffic_plan(
+                        &super::street_traffic::TrafficFrame::capture(&world),
+                        world.host_object(ids[i]).unwrap(),
+                        axes[i],
+                        60.
+                    )
+                    .is_none_or(|plan| plan.speed_limit.is_infinite())
+            );
+        }
+    }
+}
+
+#[test]
+fn accepted_order_replaces_temporary_yield_only() {
+    let mut world = intersection("FOUR_WHEELS");
+    let p = Vec3::new(100., 0., 100.);
+    let id = world.create_object("StreetVehicle", Team::USA, p).unwrap();
+    let peer = world
+        .create_object("StreetVehicle", Team::USA, p - Vec3::X * 50.)
+        .unwrap();
+    let (o, _) = world.host_object_and_partition_mut(id).unwrap();
+    o.movement_yield
+        .arm_move_away(peer, Some(p - Vec3::Z * 50.), 300);
+    o.movement_yield.request_other_move_away = Some(peer);
+    world.move_object_with_pathfinding_for_test(id, p + Vec3::X * 100., None);
+    let y = world.host_object(id).unwrap().movement_yield;
+    assert!(!y.is_moving_away() && y.move_away_destination.is_none());
+    assert_eq!(y.request_other_move_away, Some(peer));
 }
