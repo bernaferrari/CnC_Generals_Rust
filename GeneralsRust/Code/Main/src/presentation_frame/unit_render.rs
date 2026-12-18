@@ -19,6 +19,9 @@ pub(crate) mod physics_visual_host;
 #[path = "physics_visual_enhanced.rs"]
 pub(crate) mod physics_visual_enhanced;
 
+#[path = "relief_grounding.rs"]
+pub(crate) mod relief_grounding;
+
 #[cfg(feature = "game_client")]
 pub use physics_visual_host::HostPhysicsVisualFacts;
 
@@ -153,6 +156,9 @@ pub struct UnitRenderInput {
     pub float_pitch: f32,
     /// FloatUpdate is enabled: Enhanced rendering floats the hull on the swell.
     pub float_enabled: bool,
+    /// Rests on the logic ground (not a structure, aircraft, rider, bridge
+    /// deck or hover height): Enhanced draws it down into crater relief.
+    pub rests_on_ground: bool,
     /// C++ ToppleUpdate lean residual for mesh tilt.
     pub topple_lean_radians: f32,
     /// C++ `m_toppleDirection.x` (host X).
@@ -461,6 +467,11 @@ impl UnitRenderInput {
             float_yaw: ro.float_yaw,
             float_pitch: ro.float_pitch,
             float_enabled: ro.float_enabled,
+            rests_on_ground: relief_grounding::rests_on_ground(
+                ro.ground_height_from_terrain.then_some(ro.ground_height),
+                ro.position.y,
+                ro.is_structure || ro.airborne_target || ro.parachuting || ro.contained_by.is_some(),
+            ),
             topple_lean_radians: ro.topple_lean_radians,
             topple_dir_x: ro.topple_dir_x,
             topple_dir_y: ro.topple_dir_y,

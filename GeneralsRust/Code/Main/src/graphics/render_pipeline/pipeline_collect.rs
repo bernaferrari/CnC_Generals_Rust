@@ -522,6 +522,15 @@ impl RenderPipeline {
                 native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
             );
             let drawable_world_matrix = u.world_matrix_with_drawable_instance(instance);
+            // Enhanced: ground-resting bodies follow the terrain's relief sink.
+            #[cfg(feature = "game_client")]
+            let drawable_world_matrix = u.relief_grounded(
+                drawable_world_matrix,
+                crate::presentation_frame::relief_grounding::drawn_relief(
+                    self.native_terrain().is_some_and(|t| t.surface_detail_enabled()),
+                    native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
+                ),
+            );
             #[cfg(feature = "game_client")]
             let specialized_draw = u.specialized_draw.as_deref();
             // Presentation froze the exact destination model for each
