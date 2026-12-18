@@ -30,6 +30,7 @@ pub fn convert_library(paths: Vec<PathBuf>) -> Result<()> {
     let mut models = 0;
     let mut clips = 0;
     let mut skipped = 0;
+    let mut missing_rigs = 0;
     for path in archive.list_all_files() {
         let leaf = path.rsplit(['/', '\\']).next().unwrap_or_default();
         let lower = leaf.to_ascii_lowercase();
@@ -73,6 +74,20 @@ pub fn convert_library(paths: Vec<PathBuf>) -> Result<()> {
             continue;
         }
         loader.attach_missing_named_hlod_hierarchies(&mut archive, &mut model);
+        // Localized and modded actors can keep their companion skeleton
+        // beside the skin, outside the normal art/w3d search roots. Keep
+        // the retail search order and require an exact embedded HTree name.
+        for name in model.missing_named_hlod_hierarchy_names() {
+            if let Some((dir, _)) = path.rsplit_once(['/', '\\'])
+                && !name.contains(['/', '\\', ':'])
+                && let Ok(data) = archive.open_file_sync(&format!("{dir}/{name}.w3d"))
+                && loader.import_named_hlod_hierarchy_from_bytes(&mut model, &name, &data)
+            {
+                continue;
+            }
+            eprintln!("Missing skeleton {name} for {path}");
+            missing_rigs += 1;
+        }
         textures.extend(model.texture_names.iter().map(|n| n.to_ascii_lowercase()));
         for mesh in &model.meshes {
             textures.extend(
@@ -124,7 +139,7 @@ pub fn convert_library(paths: Vec<PathBuf>) -> Result<()> {
         manager.clear_cache();
     }
     println!(
-        "Converted {models} actors, {clips} animations and {loaded} textures. Skipped {skipped} invalid models and {unresolved} unresolved textures."
+        "Converted {models} actors, {clips} animations and {loaded} textures. Skipped {skipped} invalid models. Unresolved references include {missing_rigs} skeletons and {unresolved} textures."
     );
     Ok(())
 }
