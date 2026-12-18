@@ -110,11 +110,9 @@ impl HostFxRuntime<'_, '_> {
         self.world
             .receiving_module_content
             .as_ref()
-            .and_then(|content| {
-                content
-                    .compatibility_template_view()
-                    .find_effective_template(name)
-            })
+            // Use the same versioned catalog as object FX. Building a detached
+            // factory here copies the entire map's templates for every tracer.
+            .and_then(|content| content.shared_compatibility_templates().get(name).cloned())
             .ok_or_else(|| format!("receiving FX Drawable template '{name}' unavailable"))
     }
 }

@@ -1416,23 +1416,28 @@ impl PathfindingGrid {
         let d = to - from;
         let sx = (end.x - cell.x).signum();
         let sy = (end.y - cell.y).signum();
+        // Only the axis just crossed needs a new boundary. Compute from the
+        // integer cell each time to preserve exact corner ties on long rays.
+        let crossing = |index: i32, end: i32, origin: f32, start: f32, step: f32| {
+            if index == end {
+                return f32::INFINITY;
+            }
+            let low = origin + index as f32 * self.grid_size;
+            let edge = if step > 0.0 { low + self.grid_size } else { low };
+            (edge - start) / step
+        };
+        let next_x = |x| crossing(x, end.x, self.origin.x, from.x, d.x);
+        let next_y = |y| crossing(y, end.y, self.origin.z, from.z, d.z);
+        let mut tx = next_x(cell.x);
+        let mut ty = next_y(cell.y);
         while cell != end {
-            let corner = self.cell_corner_xz(cell);
-            let crossing = |remaining: bool, start: f32, step: f32, low: f32| {
-                if !remaining {
-                    f32::INFINITY
-                } else {
-                    let edge = if step > 0.0 { low + self.grid_size } else { low };
-                    (edge - start) / step
-                }
-            };
-            let tx = crossing(cell.x != end.x, from.x, d.x, corner.x);
-            let ty = crossing(cell.y != end.y, from.z, d.z, corner.y);
             // A diagonal move cannot squeeze through two touching wall corners.
             let pinched = tx == ty && solid(GridPos {x:cell.x+sx,y:cell.y})
                 && solid(GridPos {x:cell.x,y:cell.y+sy});
-            if tx <= ty { cell.x += sx; }
-            if ty <= tx { cell.y += sy; }
+            let advance_x = tx <= ty;
+            let advance_y = ty <= tx;
+            if advance_x { cell.x += sx; }
+            if advance_y { cell.y += sy; }
             if !self.is_valid_pos(cell) { return None; }
             let blocked = pinched || solid(cell);
             if blocked && !inside {
@@ -1440,6 +1445,8 @@ impl PathfindingGrid {
                 let tangent = if tx < ty { Vec3::Z } else if ty < tx { Vec3::X } else { Vec3::ZERO };
                 return Some((from + d * (tx.min(ty) - skin).clamp(0.0, 1.0), tangent));
             }
+            if advance_x { tx = next_x(cell.x); }
+            if advance_y { ty = next_y(cell.y); }
             inside = blocked;
         }
         None

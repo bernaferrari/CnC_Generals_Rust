@@ -764,6 +764,7 @@ pub(super) struct ContactBounds {
 }
 
 impl ContactBounds {
+    #[inline]
     pub(super) fn of(o: &Object) -> Self {
         let g = super::collide_dispatch::host_object_footprint(o);
         let radius = if g.is_box {
@@ -777,6 +778,7 @@ impl ContactBounds {
         }
     }
 
+    #[inline]
     pub(super) fn may_touch(&self, other: &Object) -> bool {
         let b = Self::of(other);
         let d = self.position - b.position;

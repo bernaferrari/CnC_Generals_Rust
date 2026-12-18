@@ -260,10 +260,12 @@ impl Thing {
         self.refresh_cache_given_angle(cached_angle);
     }
 
+    #[inline]
     pub fn get_position(&self) -> Vec3 {
         self.cached_position
     }
 
+    #[inline]
     pub fn get_orientation(&self) -> f32 {
         self.cached_angle
     }

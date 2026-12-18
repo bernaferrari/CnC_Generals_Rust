@@ -136,6 +136,12 @@ impl RenderPipeline {
         self.debug_last_forward_ms
     }
 
+    /// Wall times including surface backpressure. Finish includes encoding,
+    /// overlays, queue submission and presentation, not GPU timestamp queries.
+    pub fn debug_frame_phases_ms(&self) -> (f32, f32) {
+        (self.forward_pass.begin_frame_ms, self.forward_pass.finish_frame_ms)
+    }
+
     pub fn debug_last_model_missing(&self) -> usize {
         self.debug_last_model_missing
     }

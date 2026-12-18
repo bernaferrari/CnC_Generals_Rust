@@ -231,6 +231,78 @@ fn inside_game_window(position: gpui::Point<gpui::Pixels>, size: gpui::Size<gpui
         && position.x < size.width && position.y < size.height
 }
 
+// Opt-in, isolated benchmark. Use normal object creation and orders so the
+// same frame pays for AI, collision, weapons, effects and mesh submission.
+#[cfg(debug_assertions)]
+fn crowd_probe(engine: &mut CnCGameEngine) -> String {
+    use crate::game_logic::{GameMode, Team};
+    use game_engine::common::game_common::Relationship;
+    if engine.presentation_or_live_game_mode() != GameMode::Skirmish
+        || engine.live_multiplayer.is_some()
+        || engine.presentation_or_boot_in_replay_game()
+    {
+        return "crowd_requires_local_skirmish".into();
+    }
+    let player = engine
+        .presentation_or_boot_local_player_id()
+        .unwrap_or(engine.current_player_id);
+    engine.with_native_camera_input_effects(|world, effects, _| {
+        let Some(enemy) = world.player_ids().into_iter().find(|&id| {
+            world
+                .get_player(id)
+                .is_some_and(|p| p.team != Team::Neutral && !p.is_observer)
+                && world.player_relationship(player, id) == Relationship::Enemies
+        }) else {
+            return "crowd_no_opponent".into();
+        };
+        for name in ["AmericaInfantryRanger", "AmericaInfantryMissileDefender"] {
+            if !world.ensure_host_spawn_template(name) {
+                return format!("crowd_missing_{name}");
+            }
+        }
+        let center = world.session_view.target;
+        let mut units = Vec::with_capacity(128);
+        for (owner, side) in [(player, -1.), (enemy, 1.)] {
+            for row in 0..16 {
+                for column in 0..4 {
+                    let mut at = center
+                        + glam::Vec3::new(
+                            side * (78. + column as f32 * 13.),
+                            0.,
+                            (row as f32 - 7.5) * 13.,
+                        );
+                    at.y = world.raw_terrain_ground_height_at(at);
+                    let name = if column == 3 {
+                        "AmericaInfantryMissileDefender"
+                    } else {
+                        "AmericaInfantryRanger"
+                    };
+                    let id = match world.create_object_for_player_with_effects_checked(
+                        name, owner, at, None, effects,
+                    ) {
+                        Ok(Some(id)) => id,
+                        Ok(None) => return format!("crowd_rejected_{name}"),
+                        Err(error) => return format!("crowd_error_{error}"),
+                    };
+                    let mut goal = at;
+                    goal.x = center.x - side * 85.;
+                    goal.y = world.raw_terrain_ground_height_at(goal);
+                    units.push((id, goal));
+                }
+            }
+        }
+        let ordered = units
+            .iter()
+            .filter(|&&(id, goal)| {
+                world
+                    .unit_command_attack_move_to_with_effects(id, goal, effects)
+                    .unwrap_or(false)
+            })
+            .count();
+        format!("crowd_ready:{}:{ordered}", units.len())
+    })
+}
+
 #[cfg(debug_assertions)]
 fn probe_pointer(args: &str, size: gpui::Size<gpui::Pixels>) -> Option<(gpui::Point<gpui::Pixels>, bool)> {
     let mut fields = args.split('|');
@@ -765,6 +837,11 @@ impl GeneralsGpuiHostView {
                 for command in bridge.drain_commands() {
                     // Debug playtests can target this window without moving
                     // the system pointer or sending input to other apps.
+                    #[cfg(debug_assertions)]
+                    if command == "probe_skirmish_crowd" && std::env::var_os("GENERALS_CROWD_PROBE").is_some() {
+                        engine.runtime_host_last_gameplay_cmd = crowd_probe(engine);
+                        continue;
+                    }
                     #[cfg(debug_assertions)]
                     if let Some(code) = command.strip_prefix("gpui_blueprint|") {
                         let (anchor, code) = code.split_once('|').and_then(|(coords, code)| {

@@ -921,6 +921,9 @@ pub struct ForwardPass {
     application_assets: Option<Arc<Mutex<crate::assets::AssetManager>>>,
     mesh_cache: HashMap<String, Arc<MeshModelClass>>,
     mesh_cache_key: String,
+    begin_frame_ms: f32,
+    finish_frame_ms: f32,
+    rigid_bounds: HashMap<String, (Vec3, Vec3)>,
     texture_cache: HashMap<String, Arc<TextureClass>>,
     /// Host-shared retail content (texture payloads/classes across engines).
     shared_retail: Option<crate::assets::ww3d_asset_manager::SharedRetailContent>,

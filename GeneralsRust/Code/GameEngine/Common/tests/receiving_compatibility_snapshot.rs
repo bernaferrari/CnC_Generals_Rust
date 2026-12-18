@@ -24,10 +24,12 @@ fn cached_templates_follow_owner_overrides_and_keep_existing_snapshots_isolated(
         &owner.shared_compatibility_templates()
     ));
     let peer = owner.clone();
-    assert!(Arc::ptr_eq(
-        &original,
-        &peer.shared_compatibility_templates()
-    ));
+    // Cloning forks the receiving owner. Reuse belongs to that owner alone.
+    let peer_view = peer.shared_compatibility_templates();
+    assert!(!Arc::ptr_eq(&original, &peer_view));
+    assert!(Arc::ptr_eq(&peer_view, &peer.shared_compatibility_templates()));
+    assert!(original["Skin"].is_equivalent_to(&original["Parent"]));
+    assert!(!original["Skin"].is_equivalent_to(&peer_view["Parent"]));
     assert_eq!(original["Parent"].get_build_cost(), 50);
     assert!(!original.contains_key("Missing"));
 

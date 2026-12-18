@@ -1527,6 +1527,8 @@ impl CnCGameEngine {
             present_collect_ms: self.render_pipeline.debug_last_collect_ms(),
             present_terrain_ms: self.render_pipeline.debug_last_terrain_ms(),
             present_forward_ms: self.render_pipeline.debug_last_forward_ms(),
+            frame_phases_ms: self.render_pipeline.debug_frame_phases_ms(),
+            forward_draw_calls: self.render_pipeline.debug_forward_renderer_stats().0,
             render_size,
             render_frame_stats,
             displayed_camera_pos: self.render_limit.last_draw_eye(

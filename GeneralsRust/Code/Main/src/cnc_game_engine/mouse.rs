@@ -809,6 +809,20 @@ pub(super) fn unproject_mouse_ray(
     viewport_width: f32,
     viewport_height: f32,
 ) -> Option<(Vec3, Vec3)> {
+    unproject_ray_with_inverse(
+        (projection_matrix * view_matrix).inverse(),
+        mouse_position,
+        viewport_width,
+        viewport_height,
+    )
+}
+
+fn unproject_ray_with_inverse(
+    inverse: Mat4,
+    mouse_position: (f32, f32),
+    viewport_width: f32,
+    viewport_height: f32,
+) -> Option<(Vec3, Vec3)> {
     let width = viewport_width.max(1.0);
     let height = viewport_height.max(1.0);
     // C++ W3DView::getPickRay passes the raw pixel through
@@ -817,7 +831,6 @@ pub(super) fn unproject_mouse_ray(
     // tactical border rather than along the cursor's actual ray.
     let ndc_x = mouse_position.0 / width * 2.0 - 1.0;
     let ndc_y = 1.0 - mouse_position.1 / height * 2.0;
-    let inverse = (projection_matrix * view_matrix).inverse();
     if !inverse.is_finite() {
         return None;
     }

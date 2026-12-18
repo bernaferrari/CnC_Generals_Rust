@@ -96,11 +96,12 @@ fn terrain_drag(
     // Intersect both rays relative to the eye. Inverting a combined
     // projection and large world translation loses subpixel drag distances.
     let camera_to_world = view.inverse();
+    let clip_to_eye = projection.inverse();
     let plane = plane - camera_to_world.w_axis.y;
     let hit = |pixel| {
         // Trackpad motion can start outside the viewport even when the
         // pointer is stationary at an edge. Preserve the entire displacement.
-        let (near, far) = unproject_mouse_ray(Mat4::IDENTITY, projection, pixel, w, h)?;
+        let (near, far) = unproject_ray_with_inverse(clip_to_eye, pixel, w, h)?;
         let ray = camera_to_world.transform_vector3(far - near);
         let near = camera_to_world.transform_vector3(near);
         let t = (plane - near.y) / ray.y;

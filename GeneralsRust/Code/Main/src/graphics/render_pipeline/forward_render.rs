@@ -49,6 +49,27 @@ use game_client::effects::ParticleRenderer;
 #[cfg(feature = "game_client")]
 use game_client::system::smudge::get_smudge_manager;
 
+// Fog snapshots outlive their original scene object. Test the geometry
+// actually being submitted, including the frozen child pose. Never use the
+// current (possibly destroyed or moved) building to place a remembered one.
+fn local_bounds(model: &MeshModelClass) -> (Vec3, Vec3) {
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for v in &model.vertices {
+        let point = Vec3::new(v.x, v.y, v.z);
+        min = min.min(point);
+        max = max.max(point);
+    }
+    ((min + max) * 0.5, (max - min) * 0.5)
+}
+
+fn world_sphere(transform: Mat4, (center, half): (Vec3, Vec3)) -> (Vec3, f32) {
+    let extent = transform.x_axis.truncate().abs() * half.x
+        + transform.y_axis.truncate().abs() * half.y
+        + transform.z_axis.truncate().abs() * half.z;
+    (transform.transform_point3(center), extent.length())
+}
+
 fn mesh_cache_key(key: &mut String, item: &RenderItem) {
     key.clear();
     key.push_str(&item.model_name);
@@ -307,6 +328,9 @@ impl ForwardPass {
             application_assets: None,
             mesh_cache: HashMap::new(),
             mesh_cache_key: String::new(),
+            begin_frame_ms: 0.,
+            finish_frame_ms: 0.,
+            rigid_bounds: HashMap::new(),
             texture_cache: HashMap::new(),
             shared_retail:
                 crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application(),
@@ -758,6 +782,8 @@ impl ForwardPass {
         #[cfg(feature = "game_client")]
         let waypoint_overlay = std::mem::take(&mut self.pending_waypoint_overlay);
 
+        self.begin_frame_ms = 0.;
+        self.finish_frame_ms = 0.;
         let mut occlusion = self.pending_occlusion.take().filter(|_| !skip_scene);
         let native_radar_frame = self.native_radar_frame.clone();
         // Check if renderer is ready before attempting to render
@@ -816,6 +842,7 @@ impl ForwardPass {
 
         // An occluded window must not fail the frame or present into a drawable
         // the compositor will not take.
+        let begin = std::time::Instant::now();
         if let Err(err) = self.renderer.begin_frame() {
             let message = err.to_string();
             if message.contains("surface occluded") || message.contains("surface timeout") {
@@ -846,6 +873,7 @@ impl ForwardPass {
             ));
         }
 
+        self.begin_frame_ms = begin.elapsed().as_secs_f32() * 1000.;
         let mut locked_meshes = Vec::new();
         #[cfg(feature = "game_client")]
         let sea_mirror = native_terrain
@@ -996,6 +1024,11 @@ impl ForwardPass {
             let mut queued_count = 0;
             let mut error_count = 0;
             let mut hidden_count = 0usize;
+            let planes = extract_frustum_planes(&(*projection_matrix * *view_matrix));
+            #[cfg(feature = "game_client")]
+            let mirror_height = sea_mirror.as_ref().map(|(level, _, _)| *level);
+            #[cfg(not(feature = "game_client"))]
+            let mirror_height = None;
             for (idx, item) in render_items.iter().enumerate() {
                 if !renderable_passes.contains(&item.render_pass) {
                     continue;
@@ -1021,16 +1054,49 @@ impl ForwardPass {
                     continue;
                 }
 
-                // Prepare mesh instance - handles missing models gracefully
-                match self.prepare_mesh_instance(graphics_system, item, lighting) {
+                let model = match self.ensure_mesh_model(graphics_system, item) {
+                    Ok(Some(model)) => model,
+                    Ok(None) => continue,
+                    Err(e) => {
+                        error!("Failed to resolve mesh for item {}: {e}", item.object_id);
+                        error_count += 1;
+                        continue;
+                    }
+                };
+                let locked = !skip_scene && filter_scene::is_locked_filter_item(item, locked_binding);
+                let visibility = if locked || model.is_skinned() || model.vertices.is_empty() {
+                    SceneVisibility::Main
+                } else {
+                    // Cache in model space alongside the immutable asset. Test the
+                    // frozen child pose before allocating an instance or lighting it.
+                    let key = &self.mesh_cache_key;
+                    let bounds = self.rigid_bounds.get(key).copied().unwrap_or_else(|| {
+                        let bounds = local_bounds(&model);
+                        self.rigid_bounds.insert(key.clone(), bounds);
+                        bounds
+                    });
+                    let (center, radius) = world_sphere(item.world_matrix * item.mesh_local_transform, bounds);
+                    scene_visibility(&planes, center, radius, camera_position, mirror_height)
+                };
+                if visibility == SceneVisibility::Culled && (!item.casts_volume_shadow || item.sea_mirror_only) {
+                    continue;
+                }
+                match self.prepare_resolved_mesh(graphics_system, item, lighting, model) {
                     Ok(Some(mesh)) => {
                         // C++ hides the locked Drawable during the refreshed
                         // filtered scene. Prepare its meshes once, then draw
                         // them after postRender using the new camera.
-                        if !skip_scene && filter_scene::is_locked_filter_item(item, locked_binding)
-                        {
+                        if locked {
                             if !item.sea_mirror_only {
                                 locked_meshes.push(mesh);
+                            }
+                            continue;
+                        }
+                        // Keep offscreen casters in the stencil pass. Skinned
+                        // meshes and locked filter targets retain their own bounds.
+                        if visibility == SceneVisibility::Culled {
+                            if item.casts_volume_shadow && !item.sea_mirror_only {
+                                renderer.queue_shadow_caster(mesh);
                             }
                             continue;
                         }
@@ -1039,7 +1105,10 @@ impl ForwardPass {
                             && mesh.is_not_hidden_at_all()
                             && !mesh.is_disabled_by_debugger;
                         #[cfg(feature = "game_client")]
-                        if item.sea_mirror_only {
+                        if item.sea_mirror_only || visibility == SceneVisibility::MirrorOnly {
+                            if item.casts_volume_shadow && !item.sea_mirror_only {
+                                renderer.queue_shadow_caster(Arc::clone(&mesh));
+                            }
                             if reflect {
                                 reflected_meshes.push(mesh);
                             }
@@ -1199,6 +1268,7 @@ impl ForwardPass {
             Ok(())
         };
 
+        let finish = std::time::Instant::now();
         // Scene effects finish on this frame, before its UI overlay and submission.
         #[cfg(feature = "game_client")]
         {
@@ -1258,6 +1328,7 @@ impl ForwardPass {
             .end_frame_with_scene_policy(skip_scene, Some(&mut finish_scene))
             .map_err(|e| anyhow::anyhow!("WW3D renderer end_frame failed: {e:?}"))?;
 
+        self.finish_frame_ms = finish.elapsed().as_secs_f32() * 1000.;
         // The specific draw is part of this frame, after end_frame sampled
         // its ordinary scene counters. Publish its accumulated mesh statistics
         // without reviving old counts on a retained/skip-render offer.
@@ -1581,12 +1652,20 @@ impl ForwardPass {
         item: &RenderItem,
         lighting: Option<&CachedLighting>,
     ) -> Result<Option<Arc<MeshClass>>> {
-        use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
-
-        let mesh_model = match self.ensure_mesh_model(graphics_system, item)? {
-            Some(model) => model,
-            None => return Ok(None),
+        let Some(model) = self.ensure_mesh_model(graphics_system, item)? else {
+            return Ok(None);
         };
+        self.prepare_resolved_mesh(graphics_system, item, lighting, model)
+    }
+
+    fn prepare_resolved_mesh(
+        &self,
+        graphics_system: &GraphicsSystem,
+        item: &RenderItem,
+        lighting: Option<&CachedLighting>,
+        mesh_model: Arc<MeshModelClass>,
+    ) -> Result<Option<Arc<MeshClass>>> {
+        use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
 
         let requires_exact_palette = matches!(
             &item.bone_palette_source,
@@ -1862,6 +1941,25 @@ fn w3d_source_transform_to_render_basis(transform: Mat4) -> Mat4 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rigid_bounds_keep_every_transformed_corner_including_mirrored_children() {
+        let local = Vec3::new(22., 3., -5.);
+        let half = Vec3::new(3., 7., 2.);
+        let transform = Mat4::from_translation(Vec3::new(700., 30., -800.))
+            * Mat4::from_scale(Vec3::new(-1., 2., 0.5))
+            * Mat4::from_rotation_z(0.9);
+        let (center, radius) = world_sphere(transform, (local, half));
+        assert_eq!(center, transform.transform_point3(local));
+        for x in [-1., 1.] {
+            for y in [-1., 1.] {
+                for z in [-1., 1.] {
+                    let corner = local + half * Vec3::new(x, y, z);
+                    assert!(center.distance(transform.transform_point3(corner)) <= radius + 0.001);
+                }
+            }
+        }
+    }
 
     #[test]
     fn stack_coverage_tracks_the_camera_and_falling_mesh() {

@@ -5,7 +5,10 @@ window is 1920x1080 logical pixels. Check render_size in the report for
 the actual resolution. Presentation samples come from the status file,
 so FPS counts only window surface presents. The runtime counts gaps between
 successful presents even if the status poll misses a frame. Occlusion resets
-the interval and is reported separately.
+the interval and is reported separately. --crowd uses a debug-only skirmish
+fixture and includes the first frames after issuing attack orders. The record
+estimate subtracts begin_frame (including surface acquisition) from WW3D's
+pre-submit timer. It measures CPU wall time, not GPU execution.
 """
 import argparse
 import json
@@ -59,6 +62,21 @@ def start_skirmish(process, directory):
     time.sleep(3)
     send(directory, "queue_new_game|mode=skirmish|faction=USA|map=Maps/Lone Eagle/Lone Eagle.map")
     wait_for(process, lambda: status().get("state") == "InGame", 120, "Lone Eagle")
+
+
+def start_crowd(process, directory, warmup):
+    def status():
+        return read_status(directory / "status.txt")
+
+    wait_for(process, lambda: int(status().get("logic_frame", -1)) >= warmup,
+             90 + warmup / 30, "crowd warmup")
+    send(directory, "probe_skirmish_crowd")
+    wait_for(process, lambda: status().get("last_gameplay_cmd", "").startswith("crowd_"),
+             20, "crowd admission (requires a debug build)")
+    result = status().get("last_gameplay_cmd")
+    if result != "crowd_ready:128:128":
+        raise RuntimeError(f"Incomplete crowd fixture: {result}")
+    return result
 
 
 def follow_unit(process, directory):
@@ -122,7 +140,9 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     elapsed = 0.
     timings = []
     stages = {key: [] for key in ("host_update_ms", "present_collect_ms",
-                                  "present_terrain_ms", "present_forward_ms")}
+                                  "present_terrain_ms", "present_forward_ms",
+                                  "begin_frame_ms", "finish_frame_ms", "record_estimate_ms")}
+    draws = []
     positions = []
     samples = []
     next_sample = 0.
@@ -148,6 +168,14 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 if status["render_size"] != first["render_size"] or (last and tick < int(last["logic_frame"])):
                     raise RuntimeError("Resolution or simulation clock changed during sampling")
                 timings.append(float(status["present_ms"]))
+                if "forward_draw_calls" in status:
+                    draws.append(int(status["forward_draw_calls"]))
+                if "begin_frame_ms" in status:
+                    counters = dict(field.split("=", 1) for field in
+                                    status.get("render_frame_stats", "").split() if "=" in field)
+                    if "record_us" in counters:
+                        status["record_estimate_ms"] = max(
+                            0., int(counters["record_us"]) / 1000 - float(status["begin_frame_ms"]))
                 for key, values in stages.items():
                     if key in status:
                         values.append(float(status[key]))
@@ -159,7 +187,9 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 if elapsed >= next_sample or elapsed >= seconds:
                     point = {"seconds": round(elapsed, 2), "tick": tick,
                              "camera": status.get("camera_target"),
-                             "selected_count": status.get("selected_count")}
+                             "selected_count": status.get("selected_count"),
+                             "local_mobile_units": status.get("local_mobile_units"),
+                             "objects": status.get("presentation_object_count")}
                     if memory:
                         point["resident_mib"] = resident_mib(process.pid)
                     samples.append(point)
@@ -200,6 +230,9 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "status_samples": len(timings),
         "frame_budget_ms": period,
         "sampled_present_over_budget": sum(t > 1000 / limit for t in timings),
+        "forward_draw_calls": {
+            "min": min(draws), "median": statistics.median(draws), "max": max(draws)
+        } if draws else None,
         "sampled_stages_p95_ms": {
             key: statistics.quantiles(values, n=20, method="inclusive")[-1]
             for key, values in stages.items() if len(values) >= 2
@@ -221,6 +254,8 @@ def main():
     parser.add_argument("--lone-eagle", action="store_true", help="start a USA skirmish before timing")
     parser.add_argument("--no-vsync", action="store_true",
                         help="Request unsynchronized presentation to probe throughput above display refresh")
+    parser.add_argument("--crowd", action="store_true",
+                        help="Order two opposing 64-unit formations after the Lone Eagle warmup")
     parser.add_argument("--pan", action="store_true",
                         help="Exercise right-drag through GPUI in a debug build on Lone Eagle")
     parser.add_argument("--drive", action="store_true",
@@ -229,6 +264,8 @@ def main():
                         help="sample game process RSS via ps every five seconds (macOS/Linux)")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     args = parser.parse_args()
+    if args.crowd and (args.drive or not args.lone_eagle):
+        parser.error("--crowd requires --lone-eagle and cannot be combined with --drive")
     if args.pan and (args.drive or not args.lone_eagle):
         parser.error("--pan requires --lone-eagle and cannot be combined with --drive")
     if args.drive and not args.lone_eagle:
@@ -255,15 +292,21 @@ def main():
         ]
         if args.no_vsync:
             command.append("-novsync")
-        with subprocess.Popen(command, stdout=subprocess.DEVNULL,
-                              env=dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")) as process:
+        env = dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")
+        if args.crowd:
+            env["GENERALS_CROWD_PROBE"] = "1"
+        with subprocess.Popen(command, stdout=subprocess.DEVNULL, env=env) as process:
             try:
                 if args.lone_eagle:
                     start_skirmish(process, directory)
                 if args.drive:
                     follow_unit(process, directory)
+                if args.crowd:
+                    crowd = start_crowd(process, directory, args.warmup)
                 states = ("InGame",) if args.lone_eagle else MENU
                 report = sample(process, directory, args.seconds, args.warmup, states, args.memory, args.pan, args.limit)
+                if args.crowd:
+                    report["crowd"] = crowd
                 if args.pan:
                     motion = report["displayed_camera_motion"]
                     if not motion or motion["max_step"] == 0:

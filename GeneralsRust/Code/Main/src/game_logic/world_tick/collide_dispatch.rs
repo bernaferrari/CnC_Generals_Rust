@@ -50,6 +50,7 @@ pub fn host_object_collide_geom(obj: &Object) -> (generals_sim::object::collisio
     (geom, angle)
 }
 
+#[inline]
 pub fn host_object_footprint(obj: &Object) -> HostPartitionFootprint {
     use crate::game_logic::HostGeometryType;
     let authored = obj.geometry_info();

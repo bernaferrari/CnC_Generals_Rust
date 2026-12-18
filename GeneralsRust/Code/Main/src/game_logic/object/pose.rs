@@ -91,6 +91,7 @@ impl Object {
         }
     }
 
+    #[inline]
     pub fn get_position(&self) -> Vec3 {
         self.thing.get_position()
     }
@@ -362,6 +363,7 @@ impl Object {
 
     /// Live shape follows Thing lifetime; the authored template is only its
     /// construction seed. Copying geometry to a rebuild hole copies this value.
+    #[inline]
     pub(crate) fn geometry_info(&self) -> &HostGeometryInfo {
         self.thing
             .geometry
@@ -475,6 +477,7 @@ impl Object {
         }
     }
 
+    #[inline]
     pub fn get_orientation(&self) -> f32 {
         self.thing.get_orientation()
     }
