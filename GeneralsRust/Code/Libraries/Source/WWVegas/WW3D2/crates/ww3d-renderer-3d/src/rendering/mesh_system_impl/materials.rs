@@ -77,6 +77,12 @@ pub(super) fn compute_stage_masks(pass: &MaterialPassClass) -> StageMasks {
     //             prelit meshes (lighting OFF, COLOR1 on) skip the light loop
     //   bits 11-12  surface damage grade from the base texture
     //   bit 16     snow variant of the damaged base texture
+    //   bit 17     continuous source-alpha blending without alpha test
+    if pass.shader.blend_mode() == MaterialBlendMode::Alpha
+        && pass.shader.get_alpha_test() == crate::rendering::shader_system::AlphaTestType::Disable
+    {
+        cube_mask |= 1 << 17;
+    }
     const VERTEX_DIFFUSE_BIT: u32 = 1 << 8;
     const VERTEX_ILLUMINATION_BIT: u32 = 1 << 9;
     const USE_LIGHTING_BIT: u32 = 1 << 10;

@@ -244,6 +244,9 @@ pub struct TreeEntry {
     /// Enhanced render-only drop into the terrain's crater relief (<= 0).
     /// Never saved; the logic root stays at `location`.
     pub relief_sink: f32,
+    // Two nearest supporting wall planes in tree space (XY, Z up).
+    // Derived on admission and after construction, never serialized.
+    crown_limits: [Vec4; 2],
 }
 
 impl Default for TreeEntry {
@@ -277,6 +280,7 @@ impl Default for TreeEntry {
             matrix: Mat4::IDENTITY,
             sink_frames_left: 0,
             relief_sink: 0.,
+            crown_limits: [Vec4::ZERO; 2],
         }
     }
 }
@@ -656,6 +660,48 @@ impl W3DTreeBuffer {
         if moved {
             self.force_vertex_rebuild();
         }
+    }
+
+    pub(super) fn fit_crowns(&mut self, walls: &[generals_sim::airflow::AirObstacle]) {
+        use glam::Vec3Swizzles;
+        let mut changed = false;
+        for tree in &mut self.trees {
+            if tree.tree_type < 0 || tree.topple_state != W3DToppleState::Upright { continue; }
+            let mut limits = [Vec4::ZERO; 2];
+            let reach = tree.bounds.radius + 1.;
+            let root = tree.location;
+            for wall in walls {
+                let top = wall.center.y + wall.half.y - root.z;
+                let delta = wall.center.xz() - root.xy();
+                if top <= 0. || delta.abs().max_element() > reach + wall.half.x + wall.half.z
+                    || wall.center.y - wall.half.y > tree.bounds.center.z + tree.bounds.radius {
+                    continue;
+                }
+                let nearest = if wall.round {
+                    delta - delta.normalize_or_zero() * wall.half.x
+                } else {
+                    let x = wall.axis;
+                    let y = x.perp();
+                    delta - x * delta.dot(x).clamp(-wall.half.x, wall.half.x)
+                        - y * delta.dot(y).clamp(-wall.half.z, wall.half.z)
+                };
+                let distance = nearest.length();
+                if distance <= 0.01 || distance >= reach { continue; }
+                let normal = nearest / distance;
+                let plane = Vec4::new(normal.x, normal.y, distance, top);
+                if limits[0].z == 0. || distance < limits[0].z {
+                    limits[1] = limits[0];
+                    limits[0] = plane;
+                } else if limits[1].z == 0. || distance < limits[1].z {
+                    limits[1] = plane;
+                }
+            }
+            if limits != tree.crown_limits {
+                tree.crown_limits = limits;
+                changed = true;
+            }
+        }
+        if changed { self.force_vertex_rebuild(); }
     }
 
     fn queue_tree_vertex_update(&mut self, tree_index: usize) {
@@ -2518,6 +2564,15 @@ fn tree_vertex_pose(
                 * tree.push_aside
                 * tree.push_aside_sin
                 * tree_type.data.max_outward_movement;
+        }
+        if enhanced {
+            for plane in tree.crown_limits {
+                if plane.z == 0. || location.z > plane.w + 1. { continue; }
+                let normal = Vec3::new(plane.x, plane.y, 0.);
+                let margin = (plane.z * 0.25).min(1.);
+                let overlap = location.dot(normal) - (plane.z - margin);
+                location -= normal * overlap.max(0.);
+            }
         }
         location += tree.location;
     }

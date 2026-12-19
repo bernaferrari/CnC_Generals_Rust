@@ -1186,6 +1186,22 @@ mod tests {
     }
 
     #[test]
+    fn disconnected_order_and_reversed_roads_still_share_both_shoulders() {
+        let [mut a, mut b] = lone_eagle_road_curve_segments();
+        a.curve_radius = 0.;
+        b.curve_radius = 0.;
+        TerrainVisualImpl::reverse_road(&mut b);
+        let mut roads = vec![a, runtime_road_segment([0.; 3], [120., 0., 0.], 60., 0.95, 1, false), b];
+        let topology = TerrainVisualImpl::compute_runtime_road_topology(&roads);
+        let joins = TerrainVisualImpl::insert_runtime_curve_segments(&mut roads, &topology);
+        let left = joins[0][0].unwrap();
+        let right = joins[2][0].unwrap();
+        assert_eq!(left.top, right.bottom);
+        assert_eq!(left.bottom, right.top);
+        assert_eq!(joins[1], [None; 2]);
+    }
+
+    #[test]
     fn lone_eagle_road_corner_shares_cpp_miter_edges() {
         crate::test_support::ensure_ambient_host();
         let roads = lone_eagle_road_corner_segments();

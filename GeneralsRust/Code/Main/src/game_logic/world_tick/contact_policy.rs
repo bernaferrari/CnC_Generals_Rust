@@ -81,7 +81,7 @@ fn can_run_over(world: &GameLogic, a: &Object, b: &Object) -> bool {
 
 // Identify the physical body separately from its ability to steer. A
 // disabled vehicle still occupies its lane and a reversing one still collides.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum GroundRole {
     Walker,
     Vehicle,

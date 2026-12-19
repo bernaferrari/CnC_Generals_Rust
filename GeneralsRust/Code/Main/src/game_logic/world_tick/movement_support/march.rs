@@ -381,7 +381,11 @@ impl GameLogic {
         let Some(mut obj) = self.objects.get_mut(&id) else {
             return false;
         };
-        if was_braking {
+        // A released brake already has a velocity step below. Applying
+        // last tick's direct-to-target step as well produces a sideways hop.
+        let rolling = obj.rolling_chassis();
+        let rolling_drive = rolling && self.motion_rules.enhanced();
+        if was_braking && (!rolling_drive || (obj.is_braking && allow_2d_motive)) {
             // C++ :981 dx/dy/dz are not recomputed. :1096 reads
             // the post-handleBehaviorZ position and adds that
             // same entry delta (Locomotor.cpp:1102-1135).
@@ -405,7 +409,6 @@ impl GameLogic {
         }
         // Steering needs traction, inertia does not. The contact
         // pass owns Y and deliberately skips XZ for path followers.
-        let rolling = obj.rolling_chassis();
         if allow_2d_motive || rolling {
             // C++ PhysicsUpdate.cpp:649 after setStatus. One step.
             let posed = obj.get_position();
@@ -413,7 +416,7 @@ impl GameLogic {
             // vertical velocity is integrated only by the
             // actual Physics contact owner below.
             let mut stepped = posed;
-            if !obj.is_braking || !allow_2d_motive {
+            if !obj.is_braking || !allow_2d_motive || (rolling_drive && !was_braking) {
                 obj.horizontal_stepped_frame = Some(pose_frame);
                 let v = obj.movement.velocity;
                 let travel = Vec3::new(v.x * dt, 0., v.z * dt);
@@ -672,6 +675,21 @@ impl GameLogic {
             // Resolve acceleration and braking along travel, keeping
             // the hull and its turret frame facing forwards.
             let heading = if back_into_post { -heading } else { heading };
+            if wheeled && self.motion_rules.enhanced() && !sliding
+                && !obj.is_significantly_above_terrain() && new_angle != current_angle
+            {
+                // Turn the rolling component with the tyres. Leave collision
+                // impulses and gravity in world space. Loose ground permits slip.
+                let old = Vec3::new(current_angle.cos(), 0., -current_angle.sin());
+                let v = obj.movement.velocity;
+                let rolling = v.dot(old);
+                let turned = (heading - old) * (rolling * grip.clamp(0., 1.));
+                let candidate = v + turned;
+                let speed2 = v.with_y(0.).length_squared();
+                let next2 = candidate.with_y(0.).length_squared();
+                let scale = if next2 > speed2 { (speed2 / next2).sqrt() } else { 1. };
+                obj.movement.velocity = (candidate * scale).with_y(v.y);
+            }
             let force_direction = other_force_direction.unwrap_or(heading);
             let accel = obj.effective_acceleration() * grip * traction;
             // Host speed is dist/sec. C++ speedDelta is dist/frame
@@ -926,14 +944,21 @@ impl MarchAim {
             // Once IS_BRAKING latches, goalSpeed is actual-braking
             // and must not recap to turnSpeed (hq-7soel).
             let turn_speed = obj.wheeled_turn_speed_floor_for(rules);
-            speed = generals_sim::object::locomotor_motion::evaluate_wheeled_turn_speed_cap(
-                speed, turn_speed, delta,
-            );
+            speed = if rules.enhanced() {
+                // Ease out of a bend without switching between cruise and
+                // minimum speed on either side of a single angle threshold.
+                let t = (delta.abs() / std::f32::consts::FRAC_PI_4).min(1.);
+                speed - (speed - turn_speed).max(0.) * t * t * (3. - 2. * t)
+            } else {
+                generals_sim::object::locomotor_motion::evaluate_wheeled_turn_speed_cap(
+                    speed, turn_speed, delta,
+                )
+            };
             // C++ Locomotor.cpp:1340-1389 — 15° half-second
             // validMovementTerrain probe. Rotate-only + zero
             // motive when the projected arc is impassable.
             let frames = game_engine::common::game_common::LOGICFRAMES_PER_SECOND as f32;
-            let mut actual = obj.forward_speed_2d();
+            let mut actual = obj.rolling_speed(rules);
             if move_backwards {
                 actual = -actual;
             }
@@ -974,7 +999,7 @@ impl MarchAim {
         if allow_2d_motive {
             // C++ getForwardSpeed2D stays signed. Wheels and climber
             // negate it when MOVING_BACKWARDS (Locomotor.cpp:1326, :1771).
-            let mut actual_speed = obj.forward_speed_2d();
+            let mut actual_speed = if wheeled { obj.rolling_speed(rules) } else { obj.forward_speed_2d() };
             if move_backwards || back_into_post {
                 actual_speed = -actual_speed;
             }

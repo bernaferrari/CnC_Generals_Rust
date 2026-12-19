@@ -22,10 +22,10 @@ impl TerrainVisualImpl {
         (value * 100.0).round() as i32
     }
 
-    fn runtime_points_equal(a: Vec3, b: Vec3) -> bool {
-        Self::quantize_runtime_road_coord(a.x) == Self::quantize_runtime_road_coord(b.x)
-            && Self::quantize_runtime_road_coord(a.y) == Self::quantize_runtime_road_coord(b.y)
-            && Self::quantize_runtime_road_coord(a.z) == Self::quantize_runtime_road_coord(b.z)
+    fn reverse_road(segment: &mut RuntimeRoadVisualSegment) {
+        std::mem::swap(&mut segment.start, &mut segment.end);
+        std::mem::swap(&mut segment.start_is_angled, &mut segment.end_is_angled);
+        std::mem::swap(&mut segment.start_is_join, &mut segment.end_is_join);
     }
 
     fn runtime_ground_from_point(point: Vec3) -> Vec2 {
@@ -173,13 +173,10 @@ impl TerrainVisualImpl {
         let cur_sin = line1_dir.dot(line2_dir).clamp(-1.0, 1.0);
         let angle = cur_sin.acos();
         let count = angle / (PI / 6.0);
-        if count < 0.9 || segment_a.start_is_angled {
+        if count < 0.9 || segment_a.start_is_angled || segment_b.end_is_angled || radius <= 1.0e-3 {
             // W3DRoadBuffer::miter shares both offset side intersections
             // without moving either segment's centreline or UV frame.
             *miter = Self::miter_runtime_road_pair(segment_a, segment_b);
-            return Vec::new();
-        }
-        if radius <= 1.0e-3 {
             return Vec::new();
         }
 
@@ -274,57 +271,46 @@ impl TerrainVisualImpl {
             return miters;
         }
 
-        let mut segment_start_index: Option<usize> = None;
+        // Chains can be authored out of order, with either end first.
+        // Match the two incident edges by position, never by list adjacency.
+        // Only degree-two corners belong here. Junctions have their own mesh.
+        use game_engine::common::fast_hash::FxHashMap;
+        let mut pending = FxHashMap::with_capacity_and_hasher(original_segment_count, Default::default());
         for i in 0..original_segment_count {
-            let mut try_insert_pair = None::<(usize, usize)>;
-            let adjacent_match = if i + 1 < original_segment_count {
-                let current_start = Vec3::from_array(ordered_segments[i].start);
-                let next_end = Vec3::from_array(ordered_segments[i + 1].end);
-                Self::runtime_points_equal(current_start, next_end)
-            } else {
-                false
-            };
-
-            if adjacent_match {
-                if topology[i + 1].end_count == 1 && topology[i].start_count == 1 {
-                    try_insert_pair = Some((i, i + 1));
-                    if segment_start_index.is_none() {
-                        segment_start_index = Some(i);
+            for (side, count) in [topology[i].start_count, topology[i].end_count].into_iter().enumerate() {
+                if count != 1 { continue; }
+                let edge = &ordered_segments[i];
+                let point = [edge.start, edge.end][side];
+                let key = (edge.road_type_id, point.map(Self::quantize_runtime_road_coord));
+                let Some((other, end)) = pending.remove(&key) else {
+                    pending.insert(key, (i, side));
+                    continue;
+                };
+                if other == i { continue; }
+                let (a, b, a_end, b_end) = if side == 0 && end == 1 {
+                    (i, other, side, end)
+                } else {
+                    (other, i, end, side)
+                };
+                let mut outgoing = ordered_segments[a].clone();
+                let mut incoming = ordered_segments[b].clone();
+                if a_end == 1 { Self::reverse_road(&mut outgoing); }
+                if b_end == 0 { Self::reverse_road(&mut incoming); }
+                let mut miter = None;
+                let curves = Self::insert_runtime_curve_segment_at(&mut outgoing, &mut incoming, &mut miter);
+                if curves.is_empty() {
+                    if let Some(join) = miter.or_else(|| Self::miter_runtime_road_pair(&outgoing, &incoming)) {
+                        let flipped = super::w3d_overlay_mesh::RoadMiter { top: join.bottom, bottom: join.top };
+                        miters[a][a_end] = Some(if a_end == 1 { flipped } else { join });
+                        miters[b][b_end] = Some(if b_end == 0 { flipped } else { join });
                     }
+                } else {
+                    if a_end == 1 { Self::reverse_road(&mut outgoing); }
+                    if b_end == 0 { Self::reverse_road(&mut incoming); }
+                    ordered_segments[a] = outgoing;
+                    ordered_segments[b] = incoming;
+                    ordered_segments.extend(curves);
                 }
-            } else if let Some(start_index) = segment_start_index {
-                let current_start = Vec3::from_array(ordered_segments[i].start);
-                let start_end = Vec3::from_array(ordered_segments[start_index].end);
-                if Self::runtime_points_equal(current_start, start_end)
-                    && topology[start_index].end_count == 1
-                    && topology[i].start_count == 1
-                {
-                    try_insert_pair = Some((i, start_index));
-                }
-                segment_start_index = None;
-            }
-
-            let Some((a, b)) = try_insert_pair else {
-                continue;
-            };
-            if a == b {
-                continue;
-            }
-
-            let mut miter = None;
-            let curves = if a < b {
-                let (left, right) = ordered_segments.split_at_mut(b);
-                Self::insert_runtime_curve_segment_at(&mut left[a], &mut right[0], &mut miter)
-            } else {
-                let (left, right) = ordered_segments.split_at_mut(a);
-                Self::insert_runtime_curve_segment_at(&mut right[0], &mut left[b], &mut miter)
-            };
-            if let Some(miter) = miter {
-                miters[a][0] = Some(miter);
-                miters[b][1] = Some(miter);
-            }
-            if !curves.is_empty() {
-                ordered_segments.extend(curves);
             }
         }
         miters
@@ -597,9 +583,7 @@ impl TerrainVisualImpl {
             };
             let mut candidate = segment.clone();
             if flipped {
-                std::mem::swap(&mut candidate.start, &mut candidate.end);
-                std::mem::swap(&mut candidate.start_is_angled, &mut candidate.end_is_angled);
-                std::mem::swap(&mut candidate.start_is_join, &mut candidate.end_is_join);
+                Self::reverse_road(&mut candidate);
             }
             ordered.insert(position, (id, candidate));
 

@@ -590,9 +590,12 @@ fn compute_material_layers(
         vertex_illumination = input.vertex_illumination;
     }
 
+    // Fixed-function lighting precedes texture modulation. A white
+    // emissive lamp must still go dark at the black edge of its sprite.
+    // Separate emissive texture stages already supplied their own mask.
+    layers.emissive += layers.diffuse * (model.material_emissive.xyz + vertex_illumination.rgb);
     layers.diffuse = layers.diffuse * model.material_diffuse.xyz * vertex_diffuse.rgb;
     layers.alpha = clamp(layers.alpha * model.material_diffuse.w * vertex_diffuse.a, 0.0, 1.0);
-    layers.emissive = layers.emissive + model.material_emissive.xyz + vertex_illumination.rgb;
     layers.specular_weight = clamp(layers.specular_weight, 0.0, 1.0);
     return layers;
 }
@@ -632,7 +635,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let emissive_scale = overrides.z;
     let blend_mode = overrides.w;
 
-    let alpha_threshold = BASE_ALPHA_REF * alpha_override;
+    // Blended beams can peak below the cutout threshold. Only reject
+    // empty texels on these passes, keeping the authored falloff.
+    let continuous = (model.texture_stage_mask.w & (1u << 17u)) != 0u;
+    let alpha_threshold = select(BASE_ALPHA_REF * alpha_override, 0.0001, continuous);
     let alpha_scale = clamp(alpha_override * pass_alpha_override, 0.0, 1.0);
     let final_alpha = clamp(layers.alpha * alpha_scale, 0.0, 1.0);
 

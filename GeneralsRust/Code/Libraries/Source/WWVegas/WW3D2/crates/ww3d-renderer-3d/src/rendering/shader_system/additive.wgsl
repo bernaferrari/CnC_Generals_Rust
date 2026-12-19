@@ -593,9 +593,12 @@ fn compute_material_layers(
     }
 
     layers.texture_modulation = layers.diffuse;
+    // Fixed-function lighting precedes texture modulation. A white
+    // emissive lamp must still go dark at the black edge of its sprite.
+    // Separate emissive texture stages already supplied their own mask.
+    layers.emissive += layers.diffuse * (model.material_emissive.xyz + vertex_illumination.rgb);
     layers.diffuse = layers.diffuse * model.material_diffuse.xyz * vertex_diffuse.rgb;
     layers.alpha = clamp(layers.alpha * model.material_diffuse.w * vertex_diffuse.a, 0.0, 1.0);
-    layers.emissive = layers.emissive + model.material_emissive.xyz + vertex_illumination.rgb;
     layers.specular_weight = clamp(layers.specular_weight, 0.0, 1.0);
     return layers;
 }

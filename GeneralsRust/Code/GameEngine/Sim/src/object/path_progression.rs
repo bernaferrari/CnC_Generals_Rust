@@ -267,25 +267,24 @@ pub fn select_path_lead(
 /// the bend or starts following the outgoing leg. A parallel road farther
 /// along a switchback cannot steal the cursor through a wall.
 pub fn ground_progress(path: &PathRoute, mut cursor: PathCursor, pos: Vec3) -> PathCursor {
-    let Some(a) = cursor.previous().and_then(|i| path.node(i)) else {
-        return cursor;
-    };
-    let Some(b) = cursor.current().and_then(|i| path.node(i)) else {
-        return cursor;
-    };
-    let Some(c) = b.next_optimized.and_then(|i| path.node(i)) else {
-        return cursor;
-    };
-    let flat = |v: Vec3| Vec3::new(v.x, 0., v.z);
-    let incoming = flat(b.position - a.position).normalize_or_zero();
-    let outgoing = flat(c.position - b.position).normalize_or_zero();
-    let delta = flat(pos - b.position);
-    let along = delta.dot(incoming);
-    let rounded = b.can_optimize && a.layer == b.layer && b.layer == c.layer
-        && delta.length_squared() <= PATHFIND_CELL_SIZE_F.powi(2)
-        && delta.dot(outgoing) > -along;
-    if along >= 0. || rounded {
+    // A fast vehicle can cross several closely spaced samples per tick.
+    // Stay on the linked leg, never search for a nearby parallel lane.
+    while let Some(a) = cursor.previous().and_then(|i| path.node(i)) {
+        let Some(b) = cursor.current().and_then(|i| path.node(i)) else { break };
+        let Some(c) = b.next_optimized.and_then(|i| path.node(i)) else { break };
+        let incoming = (b.position - a.position).with_y(0.).normalize_or_zero();
+        let outgoing = (c.position - b.position).with_y(0.).normalize_or_zero();
+        let delta = (pos - b.position).with_y(0.);
+        let along = delta.dot(incoming);
+        let same_layer = a.layer == b.layer && b.layer == c.layer;
+        let rounded = b.can_optimize && same_layer
+            && delta.length_squared() <= PATHFIND_CELL_SIZE_F.powi(2)
+            && delta.dot(outgoing) > -along;
+        if along < 0. && !rounded { break; }
         cursor.advance(path);
+        if !same_layer || along < 0. || delta.length_squared() > PATHFIND_CELL_SIZE_F.powi(2) {
+            break;
+        }
     }
     cursor
 }
@@ -753,6 +752,13 @@ mod tests {
                 .map(|&(x, z)| Vec3::new(x, 0.0, z))
                 .collect(),
         )
+    }
+
+    #[test]
+    fn passes_dense_samples_without_steering_back_or_skipping_the_goal() {
+        let path = route(&[(0., 0.), (1., 0.), (1.5, 0.), (2., 0.), (3., 0.)]);
+        let cursor = ground_progress(&path, path.cursor_at_ordinal(1), Vec3::X * 2.5);
+        assert_eq!(cursor.current(), Some(4));
     }
 
     #[test]

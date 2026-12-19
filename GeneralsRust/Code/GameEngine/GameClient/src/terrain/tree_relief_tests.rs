@@ -51,3 +51,21 @@ fn trees_drop_by_the_relief_sink_and_return_in_classic() {
     assert!(buffer.anything_changed());
     assert_eq!(root_vertex(&buffer).to_array().map(f32::to_bits), logic.to_array().map(f32::to_bits));
 }
+
+#[test]
+fn branches_clear_walls_without_moving_the_root_or_classic_mesh() {
+    let (mut buffer, root) = planted();
+    let wall = generals_sim::airflow::AirObstacle {
+        center: Vec3::new(42., 9., 60.), half: Vec3::new(1., 3., 4.),
+        axis: Vec2::X, round: false,
+    };
+    buffer.fit_crowns(&[wall]);
+    let tip = |b: &W3DTreeBuffer, enhanced| {
+        tree_vertex_pose(&b.trees[0], &b.tree_types[0], [2., 0., 1.], enhanced).0
+    };
+    assert_eq!(root_vertex(&buffer), root);
+    assert!(tip(&buffer, true).x < 41.);
+    assert_eq!(tip(&buffer, false).x, 42.);
+    buffer.fit_crowns(&[]);
+    assert_eq!(tip(&buffer, true).x, 42.);
+}

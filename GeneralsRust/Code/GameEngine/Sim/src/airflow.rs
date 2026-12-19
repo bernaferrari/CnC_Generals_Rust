@@ -4,7 +4,7 @@ use glam::{Vec2, Vec3, Vec3Swizzles};
 
 /// World-space obstruction projected from the live collision hull.
 /// The horizontal axis is unit length. Round footprints use the X radius.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AirObstacle {
     pub center: Vec3,
     pub half: Vec3,

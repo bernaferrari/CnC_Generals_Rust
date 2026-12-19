@@ -406,36 +406,40 @@ impl PathRoute {
         self.nodes = nodes;
     }
 
-    /// Collapse short departure doglegs once, before any cursor is issued.
-    /// Keep the raw search chain for saves and repairs. Never skip an
-    /// authored stop or layer transition, even inside an optimized span.
+    /// String-pull each clear ground stretch before sampling turns. Keep raw
+    /// links for repairs. Bound failed probes on long, obstructed routes.
     pub fn straighten_departure(&mut self, cell: f32, mut clear: impl FnMut(Vec3, Vec3) -> bool) {
-        let Some(start) = self.nodes.first() else { return };
+        if self.blocked_by_ally || self.len() < 3 { return; }
         let ground = Some(PathfindLayerEnum::Ground as u8);
-        if start.layer != ground || self.blocked_by_ally { return; }
-        let from = start.position;
-        let mut best = None;
-        let mut anchor = 0;
-        for skipped in 1..=3 {
-            let Some(bend) = self.nodes[anchor].next_optimized else { break };
-            let Some(next) = self.nodes[bend].next_optimized else { break };
-            let turn = (self.nodes[bend].position - from).with_y(0.);
-            let span = self.nodes[next].position - from;
-            if turn.length_squared() > (3. * cell).powi(2)
-                || span.with_y(0.).length_squared() > (32. * cell).powi(2)
-                || self.nodes[next].layer != ground
-                || self.nodes[anchor + 1..next].iter().any(|n| n.layer != ground || !n.can_optimize)
-            {
-                break;
+        let mut start = 0;
+        while let Some(first) = self.nodes[start].next_optimized {
+            let from = self.nodes[start].position;
+            let mut bend = first;
+            let mut best = (first, 0);
+            if self.nodes[start].layer == ground && (start == 0 || self.nodes[start].can_optimize) {
+                let mut checked = start + 1;
+                for skipped in 1..=12 {
+                    let Some(next) = self.nodes[bend].next_optimized else { break };
+                    let end = &self.nodes[next];
+                    if end.layer != ground
+                        || (end.position - from).with_y(0.).length_squared() > (32. * cell).powi(2)
+                        || self.nodes[checked..next].iter().any(|n| n.layer != ground || !n.can_optimize)
+                    {
+                        break;
+                    }
+                    if clear(from, end.position) {
+                        best = (next, skipped);
+                    } else if skipped >= 3 {
+                        break;
+                    }
+                    checked = next;
+                    bend = next;
+                }
             }
-            if clear(from, self.nodes[next].position) {
-                best = Some((next, skipped));
-            }
-            anchor = bend;
-        }
-        if let Some((next, skipped)) = best {
-            self.nodes[0].next_optimized = Some(next);
+            let (best, skipped) = best;
+            self.nodes[start].next_optimized = Some(best);
             self.optimized_count -= skipped;
+            start = best;
         }
     }
 
@@ -612,6 +616,15 @@ mod turn_tests {
         route.set_node_can_optimize(1, true);
         route.set_node_can_optimize(2, true);
         route
+    }
+
+    #[test]
+    fn removes_late_doglegs_after_an_obstructed_departure() {
+        let mut path = road();
+        path.straighten_departure(10., |from, _| from.x >= 60.);
+        assert_eq!(path.coords(), vec![road()[0], road()[1], road()[3]]);
+        assert_eq!(path.len(), 3);
+        assert_eq!(path.nodes().len(), 4);
     }
 
     #[test]

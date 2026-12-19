@@ -39,6 +39,9 @@ pub(super) struct SurfaceHistory {
     deposits: [Vec<[f32; 4]>; 4],
     consecutive: bool,
     displayed_epoch: u32,
+    crown_epoch: Option<(u32, usize)>,
+    walls: Vec<airflow::AirObstacle>,
+    incoming: Vec<airflow::AirObstacle>,
     tick: Option<u32>,
 }
 
@@ -146,9 +149,31 @@ impl TerrainVisualImpl {
         wings: impl Iterator<Item = WingWake>,
         buildings: impl Iterator<Item = airflow::AirObstacle>,
     ) {
-        let samples = &mut self.surface_history.samples;
+        // Reuse the same authorized hulls for wind occlusion and crown
+        // clearance. A camera pan never triggers a tree/structure scan.
+        let history = &mut self.surface_history;
+        let epoch = history.tick.map(|t| (t / SAMPLE_TICKS, self.tree_buffer.trees().len()));
+        if epoch.is_none() {
+            let samples = &mut history.samples;
+            samples.cover = super::flow_grid::SurfaceCover::collect(
+                view, &self.surface_wakes, &samples.sources, wings, buildings,
+            );
+            return;
+        }
+        if epoch != history.crown_epoch {
+            history.incoming.clear();
+            history.incoming.extend(buildings);
+            if history.crown_epoch.map(|e| e.1) != epoch.map(|e| e.1)
+                || history.incoming != history.walls
+            {
+                std::mem::swap(&mut history.walls, &mut history.incoming);
+                self.tree_buffer.fit_crowns(&history.walls);
+            }
+            history.crown_epoch = epoch;
+        }
+        let samples = &mut history.samples;
         samples.cover = super::flow_grid::SurfaceCover::collect(
-            view, &self.surface_wakes, &samples.sources, wings, buildings,
+            view, &self.surface_wakes, &samples.sources, wings, history.walls.iter().copied(),
         );
     }
 

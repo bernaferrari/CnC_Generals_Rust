@@ -210,7 +210,11 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         FieldShader::Point { motion: 1., density: 1. }
     } else if texture("EXRedSmokePuff.tga") && matches(&["LandingZoneSmoke"]) {
         FieldShader::Puff { motion: 1., density: 1. }
-    } else if system.fragment_material().is_some() {
+    } else if system.fragment_material().is_some()
+        || (info.shader_type == ParticleShaderType::Alpha && system.uses_debris_contact())
+    {
+        // Excavated earth shares the debris contact mask. Its alpha card
+        // fades at the soil surface without the heat of an impact emitter.
         FieldShader::Grit { motion: 1., density: 1. }
     } else if info.particle_type_name.eq_ignore_ascii_case(&template.info().particle_type_name) {
         // Named presets above take precedence over the shared material. Some
@@ -907,6 +911,19 @@ mod owned_info_tests {
         particle.position = Vec3::new(3., 5., 7.);
         system.push_particle(particle);
         system
+    }
+
+    #[test]
+    fn excavation_uses_the_cold_contact_mask() {
+        let mut template = ParticleSystemTemplate::new("DozerDirtFall".into());
+        let info = template.info_mut();
+        info.particle_type_name = "EXDirtDebris.tga".into();
+        info.particle_type = ParticleType::Particle;
+        info.shader_type = ParticleShaderType::Alpha;
+        info.gravity = -0.5;
+        let soil = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+        assert!(matches!(sprite_shader(&soil), FieldShader::Grit { .. }));
+        assert!(!soil.is_impact_grit() && !soil.emits_hot_fragments());
     }
 
     #[test]

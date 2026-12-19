@@ -73,10 +73,20 @@ impl Object {
         self.wheeled_turn_factor_for(MotionRules::Classic)
     }
 
+    /// A wheel rolls along its axle's forward axis. The legacy component
+    /// magnitude undercounts diagonal travel and counts sideways slip.
+    pub(in crate::game_logic) fn rolling_speed(&self, rules: MotionRules) -> f32 {
+        if !rules.enhanced() {
+            return self.forward_speed_2d();
+        }
+        let v = self.movement.velocity;
+        glam::Vec2::new(v.x, v.z).dot(self.unit_direction_vector_2d())
+    }
+
     fn wheeled_turn_factor_for(&self, rules: MotionRules) -> f32 {
         let turn_speed = self.wheeled_turn_speed_floor_for(rules);
         if turn_speed > 0.0 {
-            (self.forward_speed_2d().abs() / turn_speed).min(1.0)
+            (self.rolling_speed(rules).abs() / turn_speed).min(1.0)
         } else {
             0.0
         }

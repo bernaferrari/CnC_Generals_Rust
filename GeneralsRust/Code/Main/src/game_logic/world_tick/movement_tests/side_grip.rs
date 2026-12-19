@@ -114,3 +114,46 @@ fn classic_ignores_split_ground() {
         );
     }
 }
+
+#[test]
+fn rolling_turns_hold_the_lane_without_stopping_or_hunting() {
+    for (speed, rate, acceleration, pivot, floor) in [
+        (60., 180_f32, 1000., -0.33, 20.),
+        (30., 90_f32, 30., -0.5, 7.5),
+    ] {
+        let mut logic = GameLogic::new();
+        logic.motion_rules = MotionRules::Enhanced;
+        logic.ground_surface = Some(even());
+        let id = ObjectId(9601);
+        let mut unit = driver(LocomotorAppearance::WheelsFour);
+        unit.movement.max_speed = speed;
+        unit.movement.turn_rate = rate.to_radians();
+        unit.movement.acceleration = acceleration;
+        unit.braking = acceleration;
+        unit.min_turn_speed = floor;
+        unit.turn_pivot_offset = pivot;
+        unit.movement.target_position = Some(START + Vec3::Z * 160.);
+        logic.objects.insert(id, unit);
+        let mut distance = 0.;
+        let mut yaw = 0_f32;
+        let mut last = START;
+        let mut previous = 0.;
+        for frame in 0..400 {
+            logic.update_movement_for_test(&[id], 1. / 30.);
+            logic.tick_physics_collisions_all();
+            let unit = &logic.objects[&id];
+            let position = unit.get_position();
+            let angle = unit.get_orientation();
+            yaw += (angle - previous).abs();
+            previous = angle;
+            distance += position.distance(last);
+            if position.distance(START + Vec3::Z * 160.) < 5. { break; }
+            if frame > 3 {
+                assert!(position.distance(last) > 0.01, "stopped at {frame} {position}");
+            }
+            last = position;
+        }
+        assert!(distance < 180. && yaw < 2.2, "trip {distance}, total yaw {yaw}");
+        assert!(last.z > START.z + 150., "failed to arrive at {last}");
+    }
+}
