@@ -1,9 +1,6 @@
 use super::draw_module::*;
 use super::w3d_truck_draw::*;
 use crate::common::*;
-use crate::drawable::Drawable as DrawableTrait;
-use crate::object::drawable::DrawableArcExt;
-use crate::object::drawable::TintStatus;
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;

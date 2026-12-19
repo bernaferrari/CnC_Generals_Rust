@@ -254,23 +254,26 @@ impl OptionsLayout {
                 .text_sm()
                 .font_weight(FontWeight::SEMIBOLD)
                 .border_l_2()
-                .border_color(if selected {
-                    rgba(0xeac37cff)
+                .border_color(rgba(if selected {
+                    super::console::GOLD_EDGE
                 } else {
-                    rgba(0x00000000)
-                })
-                .bg(if selected {
-                    rgba(0x19334dff)
+                    0x00000000
+                }))
+                .when(selected, |tab| tab.bg(super::console::glass(true)))
+                .text_color(rgba(if selected {
+                    super::console::GOLD
                 } else {
-                    rgba(0x00000000)
+                    0xb9cfdbff
+                }))
+                .hover(move |s| {
+                    if selected {
+                        s
+                    } else {
+                        s.bg(super::console::glass(false))
+                            .text_color(rgba(super::console::TEXT))
+                    }
                 })
-                .text_color(if selected {
-                    rgba(0xffdf9aff)
-                } else {
-                    rgba(0xc3d2e1ff)
-                })
-                .hover(|s| s.bg(rgba(0x203d57ff)))
-                .focus_visible(|s| s.border_color(rgba(0xffffffff)).bg(rgba(0x254867ff)))
+                .focus_visible(|s| s.border_color(rgba(super::console::CYAN_EDGE)))
                 .child(
                     gpui_kit::component::Icon::default()
                         .path(icon)
@@ -325,9 +328,9 @@ impl OptionsLayout {
                 .tab_group()
                 .tab_index(0)
                 .tab_stop(false)
-                .bg(rgba(0x091626ff))
+                .bg(rgba(0x03090dff))
                 .border_r_1()
-                .border_color(rgba(0x49658388))
+                .border_color(rgba(0x000000ff))
                 .children(tabs)
                 .into_any_element(),
         )
@@ -588,12 +591,12 @@ fn shortcut_rows(rows: Vec<(String, &'static str)>) -> impl IntoElement {
                         .justify_center()
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgba(0xe5f1ffff))
+                        .text_color(rgba(super::console::GOLD))
                         .min_h(px(23.))
-                        .rounded_sm()
+                        .rounded(px(2.))
                         .border_1()
-                        .border_color(rgba(0x507293cc))
-                        .bg(rgba(0x102338ff))
+                        .border_color(rgba(0x000000ff))
+                        .bg(super::console::glass(false))
                         .child(SharedString::from(key)),
                 )
                 .child(div().flex_1().min_w(px(0.)).child(action))
@@ -734,16 +737,17 @@ impl OptionsLayout {
                     .cursor_pointer()
                     .font_weight(FontWeight::SEMIBOLD)
                     .border_b_2()
-                    .border_color(if selected {
-                        rgba(0xffc560ff)
+                    .border_color(rgba(if selected {
+                        super::console::GOLD_EDGE
                     } else {
-                        rgba(0x344c65ff)
-                    })
+                        0x1d3440ff
+                    }))
                     .when(selected, |d| {
-                        d.bg(rgba(0x18314bff)).text_color(rgba(0xffdf9aff))
+                        d.bg(super::console::glass(true))
+                            .text_color(rgba(super::console::GOLD))
                     })
-                    .hover(|d| d.bg(rgba(0x203d57ff)))
-                    .focus_visible(|d| d.border_color(rgba(0xffffffff)).bg(rgba(0x254867ff)))
+                    .hover(|d| d.text_color(rgba(super::console::TEXT)))
+                    .focus_visible(|d| d.border_color(rgba(super::console::CYAN_EDGE)))
                     .child(label)
                     .on_click(move |_, window, cx| {
                         click.update(cx, |current, cx| {
@@ -796,8 +800,8 @@ impl OptionsLayout {
                         .px_3()
                         .py_2()
                         .border_l_2()
-                        .border_color(rgba(0xeac37ccc))
-                        .bg(rgba(0x102338c9))
+                        .border_color(rgba(super::console::GOLD_EDGE))
+                        .bg(rgba(0x0a1822ff))
                         .text_sm()
                         .child(tip),
                 )

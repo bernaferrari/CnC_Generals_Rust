@@ -11,7 +11,7 @@ fn catalog(prefix: &str) -> ModuleFactory {
         keys.name_to_key(prefix);
     }
     let mut registered = ModuleFactory::new_receiving(keys);
-    gamelogic::contain_module_overrides::register_native_module_overrides(&mut registered).unwrap();
+    gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut registered).unwrap();
     crate::drawable::register_native_client_update_modules(&mut registered).unwrap();
     registered
 }
@@ -619,7 +619,7 @@ fn authored_science_uses_received_player_and_definition_identity_with_foreign_fa
         NameKeyNamespace::new(),
         Arc::new(ScienceNameFacts::from_store(&sciences)),
     );
-    gamelogic::contain_module_overrides::register_native_module_overrides(&mut content).unwrap();
+    gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut content).unwrap();
     crate::drawable::register_native_client_update_modules(&mut content).unwrap();
     // C++ INI accepts attached and spaced '=' at this registered reader.
     let mut parsed = Vec::new();

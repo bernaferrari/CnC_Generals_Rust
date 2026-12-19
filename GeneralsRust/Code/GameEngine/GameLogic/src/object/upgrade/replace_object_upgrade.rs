@@ -6,7 +6,7 @@ use crate::object::upgrade::upgrade_module::{
     mux_can_upgrade, mux_give_self_upgrade_for_object,
 };
 use crate::{helpers::TheThingFactory, object_manager::get_object_manager};
-pub use game_engine::common::system::upgrade::ReplaceObjectUpgradeModuleData;
+use game_engine::common::system::upgrade::ReplaceObjectUpgradeModuleData;
 use game_engine::common::thing::module::{Module, NameKeyType};
 
 /// Wave 446: host-only path has no dual-world factory objects.

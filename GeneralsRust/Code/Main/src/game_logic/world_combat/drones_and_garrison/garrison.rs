@@ -715,6 +715,7 @@ impl GameLogic {
         });
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn apply_garrison_contain_on_enter(
         &mut self,
         container_id: ObjectId,
@@ -1081,6 +1082,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ OpenContain::onCollide: eject other-player riders (STEALTH_GARRISON
     /// markAsDetected + aiExit) before the arriver boards.
     pub(in crate::game_logic) fn kick_other_controller_occupants_for_enter(
@@ -1170,6 +1172,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ OpenContain::exitObjectViaDoor — ExitStart/End + follow-path.
     /// TransportContain::onRemoving then matches hull orientation, GoAggressiveOnExit,
     /// airborne setAllowToFall. KeepContainerVelocityOnExit hull motive is

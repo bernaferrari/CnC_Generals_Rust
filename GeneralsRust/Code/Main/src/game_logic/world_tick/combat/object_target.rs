@@ -2,6 +2,7 @@
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     pub(super) fn update_object_target_combat(
         &mut self,
         input: CombatAttackInput,

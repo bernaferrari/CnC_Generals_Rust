@@ -10,6 +10,7 @@ enum RetiredProjectileActor {
 }
 
 impl GameLogic {
+    #[cfg(test)]
     /// Host-only owner: CombatSystem remains installed through every callback.
     pub(in crate::game_logic) fn update_owned_projectile_impacts(
         &mut self,
@@ -18,6 +19,7 @@ impl GameLogic {
         self.update_owned_projectile_impacts_with_effects(dt, &mut Default::default())
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn update_owned_projectile_impacts_with_effects(
         &mut self,
         dt: f32,

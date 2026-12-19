@@ -1,8 +1,6 @@
-use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
+use crate::upgrade::modules::upgrade_mux::{UpgradeMux, UpgradeMuxRuntime};
 
-pub use crate::upgrade::modules::upgrade_mux::{
-    UpgradeModuleInterface, UpgradeMux, UpgradeMuxData,
-};
+pub use crate::upgrade::modules::upgrade_mux::UpgradeMuxData;
 
 use crate::common::{ObjectID, UpgradeMaskType};
 use crate::object::Object;
@@ -139,7 +137,6 @@ macro_rules! upgrade_mux_field_table {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
 
 
     #[test]

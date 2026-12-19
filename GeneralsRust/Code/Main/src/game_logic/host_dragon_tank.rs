@@ -31,6 +31,7 @@
 use super::Weapon;
 
 /// Logic frames per second residual.
+#[cfg(test)]
 pub const DRAGON_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary flame weapon.
@@ -49,10 +50,12 @@ pub const UPGRADE_CHINA_BLACK_NAPALM: &str = "Upgrade_ChinaBlackNapalm";
 /// Retail PrimaryDamage base.
 pub const DRAGON_PRIMARY_DAMAGE: f32 = 10.0;
 /// Retail PrimaryDamageRadius.
+#[cfg(test)]
 pub const DRAGON_PRIMARY_RADIUS: f32 = 5.0;
 /// Retail SecondaryDamage base.
 pub const DRAGON_SECONDARY_DAMAGE: f32 = 1.0;
 /// Retail SecondaryDamageRadius.
+#[cfg(test)]
 pub const DRAGON_SECONDARY_RADIUS: f32 = 10.0;
 /// Retail AttackRange.
 pub const DRAGON_RANGE: f32 = 75.0;
@@ -70,6 +73,7 @@ pub const DRAGON_FLAME_PROJECTILE: &str = "DragonTankFlameProjectile";
 #[cfg(test)]
 pub const DRAGON_FLAME_STREAM: &str = "DragonTankFlameStream";
 /// MissileAI InitialVelocity residual (dist/sec).
+#[cfg(test)]
 pub const DRAGON_FLAME_MISSILE_INITIAL_VELOCITY: f32 = 120.0;
 /// MissileAI FuelLifetime 350ms residual.
 #[cfg(test)]
@@ -129,6 +133,7 @@ pub const DRAGON_UPGRADED_SECONDARY_DAMAGE: f32 = 1.25;
 pub const DRAGON_UPGRADED_MIN_RANGE: f32 = 10.0;
 
 /// Retail FireWall weapon AttackRange residual.
+#[cfg(test)]
 pub const DRAGON_FIREWALL_RANGE: f32 = 25.0;
 /// Retail FireWall PrimaryDamage residual.
 #[cfg(test)]
@@ -175,6 +180,7 @@ pub fn dragon_ms_to_frames(ms: u32) -> u32 {
 
 /// Per-frame flame projectile step speed (dist/frame). Pre-turn uses InitialVelocity;
 /// post-turn cruises at WeaponSpeed residual.
+#[cfg(test)]
 pub fn dragon_flame_missile_step_speed(ignited_and_steering: bool) -> f32 {
     if ignited_and_steering {
         DRAGON_PROJECTILE_SPEED / DRAGON_LOGIC_FPS

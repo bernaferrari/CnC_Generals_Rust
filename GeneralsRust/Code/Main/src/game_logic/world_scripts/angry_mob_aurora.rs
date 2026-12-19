@@ -805,10 +805,6 @@ impl GameLogic {
         let id =
             self.inferno_fire_zones
                 .spawn_zone(source_object, source_team, impact, frame, upgraded);
-        if upgraded {
-            self.inferno_black_napalm_residual_zones =
-                self.inferno_black_napalm_residual_zones.saturating_add(1);
-        }
 
         self.queue_audio_event(
             AudioEventRequest::new(INFERNO_CANNON_FIRE_AUDIO)

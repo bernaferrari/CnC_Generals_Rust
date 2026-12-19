@@ -40,7 +40,7 @@ impl AudioLocalityResolver for Players {
 
 fn admitted() -> (ReceivingModuleContent, Arc<AdmittedReceivingTemplate>) {
     let mut factory = ModuleFactory::new_receiving(NameKeyNamespace::new());
-    gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory).unwrap();
+    gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut factory).unwrap();
     let source = "Object OwnedAmbient\nSoundAmbient = OwnedPristine\nSoundAmbientDamaged = OwnedDamaged\nDraw = W3DModelDraw AmbientTag\nDefaultConditionState\nModel = NONE\nEnd\nEnd\nEnd\nObject OwnedOneShotAmbient\nSoundAmbient = OwnedOneShot\nDraw = W3DModelDraw OneShotTag\nDefaultConditionState\nModel = NONE\nEnd\nEnd\nEnd";
     let mut content = ReceivingModuleContent::new(factory);
     content
@@ -52,7 +52,7 @@ fn admitted() -> (ReceivingModuleContent, Arc<AdmittedReceivingTemplate>) {
 
 fn admitted_silent() -> (ReceivingModuleContent, Arc<AdmittedReceivingTemplate>) {
     let mut factory = ModuleFactory::new_receiving(NameKeyNamespace::new());
-    gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory).unwrap();
+    gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut factory).unwrap();
     let mut content = ReceivingModuleContent::new(factory);
     content
         .load_ini_text(
@@ -632,7 +632,7 @@ fn authored_prop_mutation_is_emitted_once_per_receiving_client() {
     };
     fn admitted(model: &str) -> (ModuleFactory, Arc<AdmittedReceivingTemplate>) {
         let mut factory = ModuleFactory::new_receiving(NameKeyNamespace::new());
-        gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory)
+        gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut factory)
             .unwrap();
         let text = format!("Draw = W3DPropDraw PropTag\n ModelName = {model}\nEnd\nEnd");
         let lines = text.lines().collect::<Vec<_>>();
@@ -1771,7 +1771,7 @@ fn beacon_authored_admission_uses_receiving_logic_frame_and_archive_restores_it(
 
     fn beacon_content() -> (ReceivingModuleContent, Arc<AdmittedReceivingTemplate>) {
         let mut factory = ModuleFactory::new_receiving(NameKeyNamespace::new());
-        gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory)
+        gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut factory)
             .unwrap();
         game_client_rust::drawable::register_native_client_update_modules(&mut factory).unwrap();
         let mut content = ReceivingModuleContent::new(factory);

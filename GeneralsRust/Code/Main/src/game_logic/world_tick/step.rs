@@ -173,6 +173,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// Deliver each completed frame before admitting the next step.
     pub(crate) fn tick_logic_frame_with_boundary(
         &mut self,
@@ -185,6 +186,7 @@ impl GameLogic {
         self.tick_logic_frame_with_client_frame(dt, timing, budget, |_| {}, after_step)
     }
 
+    #[cfg(test)]
     pub(crate) fn tick_logic_frame_with_client_frame(
         &mut self,
         dt: f32,
@@ -229,6 +231,7 @@ impl GameLogic {
         self.sim_timing_snapshot()
     }
     // Explicit UI-only adapter for standalone callers; native roots lend both domains.
+    #[cfg(test)]
     pub(crate) fn tick_logic_frame_with_script_ui(
         &mut self,
         dt: f32,

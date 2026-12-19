@@ -19,6 +19,7 @@ pub(in crate::game_logic) struct AcceptedWeaponDischarge {
 }
 
 impl GameLogic {
+    #[cfg(test)]
     /// Normalize one already-accepted live discharge.
     ///
     /// Callers invoke this only after their concrete WeaponSet slot consumed

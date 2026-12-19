@@ -779,6 +779,7 @@ impl GameLogic {
         self.object_relationship(crusher, crushee) == Relationship::Allies
     }
 
+    #[cfg(test)]
     pub fn apply_overlap_crush_check(
         &mut self,
         crusher_id: ObjectId,
@@ -850,6 +851,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn apply_immobile_collide_bounce(
         &mut self,
         mover_id: ObjectId,
@@ -951,6 +953,7 @@ impl GameLogic {
         Ok(false)
     }
 
+    #[cfg(test)]
     pub fn apply_vehicle_crash_into_immobile(
         &mut self,
         vehicle_id: ObjectId,

@@ -3,7 +3,7 @@
 use crate::common::{KindOf, ObjectID, ObjectStatusMaskType, UpgradeMaskType};
 use crate::modules::UpgradeModuleInterface;
 use crate::object::registry::OBJECT_REGISTRY;
-pub use game_engine::common::system::upgrade::StealthUpgradeModuleData;
+use game_engine::common::system::upgrade::StealthUpgradeModuleData;
 use game_engine::common::thing::module::{Module, NameKeyType};
 use log::debug;
 
@@ -70,6 +70,7 @@ impl StealthUpgrade {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn is_applied(&self) -> bool {
         self.applied
     }

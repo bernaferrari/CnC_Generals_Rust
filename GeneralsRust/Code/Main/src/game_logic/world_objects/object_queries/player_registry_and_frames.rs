@@ -421,6 +421,7 @@ impl GameLogic {
         })
     }
 
+    #[cfg(test)]
     /// Wave 238: economy probe without exposing `&Player` to engine dual-read paths.
     #[inline]
     pub fn player_economy(&self, id: u32) -> Option<(u32, i32, i32, i32)> {
@@ -443,6 +444,7 @@ impl GameLogic {
             .unwrap_or_default()
     }
 
+    #[cfg(test)]
     /// Wave 238: science purchase points without exposing `&Player`.
     #[inline]
     pub fn player_science_purchase_points(&self, id: u32) -> i32 {

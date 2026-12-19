@@ -65,11 +65,13 @@ pub const AURORA_FUEL_AIR_SUPW_DAMAGE: f32 = 900.0;
 /// SupW_FuelBombDetonationWeapon PrimaryDamageRadius.
 pub const AURORA_FUEL_AIR_SUPW_RADIUS: f32 = 70.0;
 /// Retail AuroraBombGas / SupW_AuroraFuelAirGas DestructionDelay = 1000 ms → 30 frames.
+#[cfg(test)]
 pub const AURORA_FUEL_AIR_GAS_DELAY_FRAMES: u32 = 30;
 /// Dive-only delay before FuelAir gas SpecialObject spawn residual.
 /// Gas SlowDeath DestructionDelay then covers AURORA_FUEL_AIR_GAS_DELAY_FRAMES.
 pub const AURORA_FUEL_AIR_DIVE_IMPACT_FRAMES: u32 = AURORA_BOMB_DIVE_DELAY_FRAMES;
 /// Combined dive + gas detonation delay honesty (45 + 30).
+#[cfg(test)]
 pub const AURORA_FUEL_AIR_IMPACT_DELAY_FRAMES: u32 =
     AURORA_BOMB_DIVE_DELAY_FRAMES + AURORA_FUEL_AIR_GAS_DELAY_FRAMES;
 
@@ -80,13 +82,16 @@ pub const AURORA_FUEL_AIR_FLAME_DAMAGE: f32 = 5.0;
 pub const AURORA_FUEL_AIR_FLAME_RADIUS: f32 = 100.0;
 
 /// Retail AuroraBombWeapon AttackRange residual.
+#[cfg(test)]
 pub const AURORA_BOMB_ATTACK_RANGE: f32 = 300.0;
 
 // --- Wave 61 RETURN_TO_BASE / weapon matrix residual ---
 
 /// Retail AuroraBombWeapon ClipSize residual.
+#[cfg(test)]
 pub const AURORA_BOMB_CLIP_SIZE: u32 = 1;
 /// Retail AuroraBombWeapon ClipReloadTime residual (msec).
+#[cfg(test)]
 pub const AURORA_BOMB_CLIP_RELOAD_MS: u32 = 5000;
 /// Retail ProjectileObject residual (standard).
 pub const AURORA_BOMB_PROJECTILE: &str = "AuroraBomb";
@@ -95,8 +100,10 @@ pub const AIRF_AURORA_BOMB_PROJECTILE: &str = "AirF_AuroraBomb";
 /// Retail SupW projectile residual.
 pub const SUPW_AURORA_FUEL_AIR_BOMB_PROJECTILE: &str = "SupW_AuroraFuelAirBomb";
 /// Retail WeaponSpeed residual (instant-ish bookkeeping).
+#[cfg(test)]
 pub const AURORA_BOMB_WEAPON_SPEED: f32 = 99999.0;
 /// Retail AirF primary impact damage residual (tiny; OCL detonation is real blast).
+#[cfg(test)]
 pub const AIRF_AURORA_PRIMARY_DAMAGE: f32 = 2.0;
 /// Retail SupW detonation weapon name residual.
 pub const SUPW_FUEL_BOMB_DETONATION_WEAPON: &str = "SupW_FuelBombDetonationWeapon";
@@ -324,6 +331,7 @@ pub fn is_aurora_aircraft_template(template_name: &str) -> bool {
 /// - Superweapon General → `FuelAirSupW` (`SupW_FuelBombDetonationWeapon` 900/r70)
 /// - Airforce General / generic FuelAir test → `FuelAir` (`AirF` 1000/r100)
 /// - Standard AmericaJetAurora → `Standard` (`AuroraBombWeapon` 400/r20)
+#[cfg(test)]
 pub fn aurora_bomb_kind_for_template(template_name: &str) -> HostAuroraBombKind {
     let n = template_name.to_ascii_lowercase();
     // SupW path first so SupW FuelAir is not collapsed into AirF numbers.
@@ -414,22 +422,22 @@ impl HostAuroraBombRegistry {
         self.activated_this_frame.clear();
     }
 
+    #[cfg(test)]
     pub fn activation_count(&self) -> u32 {
         self.activation_count
     }
 
+    #[cfg(test)]
     pub fn completion_count(&self) -> u32 {
         self.completion_count
     }
 
+    #[cfg(test)]
     pub fn damage_dealt(&self) -> f32 {
         self.damage_dealt
     }
 
-    pub fn mission_count(&self) -> usize {
-        self.missions.len()
-    }
-
+    #[cfg(test)]
     pub fn pending_count(&self) -> usize {
         self.missions
             .values()
@@ -437,23 +445,12 @@ impl HostAuroraBombRegistry {
             .count()
     }
 
+    #[cfg(test)]
     pub fn get(&self, id: u32) -> Option<&HostAuroraBombMission> {
         self.missions.get(&id)
     }
 
-    pub fn missions_snapshot(&self) -> Vec<HostAuroraBombMission> {
-        let mut v: Vec<_> = self.missions.values().cloned().collect();
-        v.sort_by_key(|m| m.id);
-        v
-    }
-
-    pub fn pending_of_kind(&self, kind: HostAuroraBombKind) -> Vec<&HostAuroraBombMission> {
-        self.missions
-            .values()
-            .filter(|m| m.phase == HostAuroraBombPhase::Queued && m.kind == kind)
-            .collect()
-    }
-
+    #[cfg(test)]
     pub fn completed_of_kind(&self, kind: HostAuroraBombKind) -> Vec<&HostAuroraBombMission> {
         self.missions
             .values()
@@ -525,6 +522,7 @@ impl HostAuroraBombRegistry {
     /// Build impact plans for all missions whose dive/gas delay has arrived.
     ///
     /// `objects`: (id, position, team, is_alive)
+    #[cfg(test)]
     pub fn plan_due_impacts(
         &self,
         current_frame: u32,
@@ -607,21 +605,13 @@ impl HostAuroraBombRegistry {
             }
         }
     }
-
-    /// Cancel pending missions owned by a destroyed source (fail-closed residual).
-    pub fn cancel_for_source(&mut self, source: ObjectId) {
-        for mission in self.missions.values_mut() {
-            if mission.source_object == source && mission.phase == HostAuroraBombPhase::Queued {
-                mission.phase = HostAuroraBombPhase::Cancelled;
-            }
-        }
-    }
 }
 
 /// Residual primary weapon binding for Aurora aircraft (host combat path).
 ///
 /// ClipSize residual = 1; ClipReloadTime 5000ms honesty (full RETURN_TO_BASE airfield
 /// rearm path fail-closed — host uses long reload seconds residual).
+#[cfg(test)]
 pub fn aurora_bomb_weapon(kind: HostAuroraBombKind) -> super::Weapon {
     // Host residual: weapon.damage is residual bookkeeping only — area damage is
     // applied after dive delay, not as instant single-target take_damage.

@@ -812,6 +812,7 @@ impl GameLogic {
         (true, layer_y + roof)
     }
 
+    #[cfg(test)]
     /// C++ `AIRappelState::update`: descend at rappel rate, then kill-2 / addToContain.
     pub(crate) fn tick_rappel_into(&mut self, pid: ObjectId) -> generals_sim::GameLogicResult<()> {
         self.with_own_services_mut(|this| {
@@ -886,6 +887,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ `AIRappelState::update` arrival: kill up to 2, else addToContain / scatter.
     pub(super) fn rappel_arrive_at_building(&mut self, pid: ObjectId, bldg_id: ObjectId) -> generals_sim::GameLogicResult<()> {
         self.rappel_arrive_at_building_with_effects(
@@ -1038,6 +1040,7 @@ impl GameLogic {
         Ok(num_killed)
     }
 
+    #[cfg(test)]
     /// C++ `bldg->getContain()->addToContain(obj)` + garrison onContaining.
     pub(super) fn rappel_add_to_contain(&mut self, pid: ObjectId, bldg_id: ObjectId) -> generals_sim::GameLogicResult<()> {
         self.rappel_add_to_contain_with_effects(

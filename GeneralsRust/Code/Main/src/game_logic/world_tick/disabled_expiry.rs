@@ -21,6 +21,7 @@ impl GameLogic {
         self.clear_owned_timed_disable(id, effect, &mut Vec::new());
     }
 
+    #[cfg(test)]
     pub(in super::super) fn expire_owned_disabled_statuses(&mut self) {
         self.expire_owned_disabled_statuses_with_effects(&mut Default::default())
     }

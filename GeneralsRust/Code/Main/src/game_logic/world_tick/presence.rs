@@ -221,6 +221,7 @@ impl GameLogic {
         );
     }
 
+    #[cfg(test)]
     /// C++ `Player::killPlayer` after `VictoryConditions` marks a slot dead:
     /// evacuate containers, Neutral-transfer KINDOF_TECH_BUILDING, kill army
     /// (including beacons), then wipe money unless single-player computer.

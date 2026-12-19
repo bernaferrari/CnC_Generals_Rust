@@ -5,6 +5,7 @@ use super::*;
 use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
 impl GameLogic {
+    #[cfg(test)]
     /// C++ NeutronMissileUpdate::update residual.
     pub fn update_neutron_missile_flights(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_neutron_missile_flights_with_effects(
@@ -376,6 +377,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ ScudStormMissile MissileAIUpdate ballistic residual tick.
     pub fn update_scud_storm_missile_flights(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_scud_storm_missile_flights_with_effects(
@@ -625,6 +627,7 @@ impl GameLogic {
         self.templates.insert(payload_object.to_string(), template);
     }
 
+    #[cfg(test)]
     /// C++ SUPERWEAPON_CarpetBomb DeliverPayload residual.
     pub fn spawn_carpet_bomb_flight(
         &mut self,
@@ -753,6 +756,7 @@ impl GameLogic {
         Some(tid)
     }
 
+    #[cfg(test)]
     pub fn update_carpet_bomb_flights(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_carpet_bomb_flights_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -987,6 +991,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ SUPERWEAPON_A10ThunderboltMissileStrike DeliverPayload residual.
     /// CREATE_AT_EDGE_NEAR_SOURCE + FormationSize 1/2/3 AmericaJetA10Thunderbolt.
     pub fn spawn_a10_strike_flight(
@@ -1210,6 +1215,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn update_a10_strike_flights(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_a10_strike_flights_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),

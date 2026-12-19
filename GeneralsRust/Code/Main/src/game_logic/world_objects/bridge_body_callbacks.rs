@@ -288,6 +288,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// CPP tower onDie kills the span; span onDie kills towers in slot order.
     /// Existing onDie admission prevents recursive linked kills from repeating.
     pub(in crate::game_logic) fn apply_owned_bridge_death_links(&mut self, victim: ObjectId) {

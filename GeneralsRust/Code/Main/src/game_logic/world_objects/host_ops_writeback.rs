@@ -561,15 +561,10 @@ impl GameLogic {
             HostResidualMutationOp::SetModelConditionBits {
                 id,
                 bits,
-                count_update,
+                count_update: _,
             } => {
                 if let Some(obj) = self.host_objects_mut().get_mut(&id) {
-                    let before = obj.model_condition_bits;
                     obj.model_condition_bits = bits;
-                    if count_update && obj.model_condition_bits != before {
-                        self.actively_constructing_updates =
-                            self.actively_constructing_updates.saturating_add(1);
-                    }
                 }
             }
             HostResidualMutationOp::PowerPlantRodsComplete {
@@ -597,34 +592,12 @@ impl GameLogic {
                 id,
                 now_horde,
                 was_horde,
-                grant,
+                grant: _,
             } => {
                 let draw_icon_ui = self.get_draw_icon_ui();
                 if let Some(obj) = self.host_objects_mut().get_mut(&id) {
                     let was = obj.weapon_bonus_horde;
                     obj.apply_horde_terrain_decal(was, now_horde, draw_icon_ui);
-
-                    if now_horde && !was {
-                        match grant {
-                            HordeGrantCounter::Battlemaster => {
-                                self.battlemaster_residual_horde_grants =
-                                    self.battlemaster_residual_horde_grants.saturating_add(1);
-                            }
-                            HordeGrantCounter::RedGuard => {
-                                self.red_guard_residual_horde_grants =
-                                    self.red_guard_residual_horde_grants.saturating_add(1);
-                            }
-                            HordeGrantCounter::TankHunter => {
-                                self.tank_hunter_residual_horde_grants =
-                                    self.tank_hunter_residual_horde_grants.saturating_add(1);
-                            }
-                            HordeGrantCounter::Minigunner => {
-                                self.minigunner_residual_horde_grants =
-                                    self.minigunner_residual_horde_grants.saturating_add(1);
-                            }
-                            HordeGrantCounter::None => {}
-                        }
-                    }
                 }
 
                 let owner = self.objects.get(&id).and_then(|obj| obj.owner_player_id);

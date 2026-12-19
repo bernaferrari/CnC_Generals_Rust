@@ -35,9 +35,6 @@ impl GameLogic {
         // retain its current barrel cursor rather than treating this as a
         // WeaponSet replacement.
         obj.weapon = Some(w);
-        self.raptor_residual_laser_missiles_upgrades = self
-            .raptor_residual_laser_missiles_upgrades
-            .saturating_add(1);
         true
     }
 }

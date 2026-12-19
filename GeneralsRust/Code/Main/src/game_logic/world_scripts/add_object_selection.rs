@@ -1761,8 +1761,8 @@ impl GameLogic {
                 return false;
             }
         };
-        let (lists, path) = result
-            .map(|result| (result.script_lists, Some(result.source_path)))
+        let lists = result
+            .map(|result| result.script_lists)
             .unwrap_or_default();
         let handler = Arc::new(
             MissionScriptActionHandler::new(self.mission_scripts.clone())
@@ -1784,7 +1784,6 @@ impl GameLogic {
             return false;
         }
         self.loaded_script_lists = lists;
-        self.script_source_path = path;
         true
     }
 

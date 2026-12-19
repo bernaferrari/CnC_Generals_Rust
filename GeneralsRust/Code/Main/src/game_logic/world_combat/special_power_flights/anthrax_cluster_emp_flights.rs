@@ -4,6 +4,7 @@ use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     pub fn update_anthrax_bomb_flights(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_anthrax_bomb_flights_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -507,6 +508,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ SUPERWEAPON_EMPPulse ChinaJetCargoPlane + EMPPulseBomb residual.
     /// C++ OCL_EMPPulseEffectSpheroids CreateObject EMPPulseEffectSpheroid residual.
     pub fn spawn_emp_pulse_spheroid(
@@ -691,6 +693,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn update_emp_pulse_spheroids(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_emp_pulse_spheroids_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -746,6 +749,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn spawn_emp_pulse_flight(
         &mut self,
         source_id: ObjectId,
@@ -841,6 +845,7 @@ impl GameLogic {
         Some(tid)
     }
 
+    #[cfg(test)]
     pub fn update_emp_pulse_flights(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_emp_pulse_flights_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -994,6 +999,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ SUPERWEAPON_Frenzy OCL Frenzy_InvisibleMarker residual.
     pub fn spawn_frenzy_invisible_marker(
         &mut self,
@@ -1068,6 +1074,7 @@ impl GameLogic {
         Some(mid)
     }
 
+    #[cfg(test)]
     pub fn update_frenzy_invisible_markers(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_frenzy_invisible_markers_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),

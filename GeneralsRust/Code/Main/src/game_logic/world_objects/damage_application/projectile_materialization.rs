@@ -26,6 +26,7 @@ struct MaterializedShot {
 }
 
 impl GameLogic {
+    #[cfg(test)]
     /// Complete one selected queued batch without detaching the CombatSystem.
     /// C++ ActiveBody.cpp:640–653 requires XP/onDie before fresh-source FX.
     /// Resolve only this accepted shot; earlier queued shots keep their phase.
@@ -483,6 +484,7 @@ impl GameLogic {
         })
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn apply_owned_projectileless_delayed_damage(
         &mut self,
     ) -> generals_sim::GameLogicResult<()> {

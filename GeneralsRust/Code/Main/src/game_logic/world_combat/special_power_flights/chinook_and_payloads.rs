@@ -4,21 +4,25 @@
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     /// Residual Combat Chinook honesty: successful load count.
     pub fn combat_chinook_residual_loads(&self) -> u32 {
         self.combat_chinook.loads
     }
 
+    #[cfg(test)]
     /// Residual Combat Chinook honesty: successful unload/evacuate count.
     pub fn combat_chinook_residual_unloads(&self) -> u32 {
         self.combat_chinook.unloads
     }
 
+    #[cfg(test)]
     /// Residual Combat Chinook honesty: passenger fire-from-chinook shots.
     pub fn combat_chinook_residual_passenger_fires(&self) -> u32 {
         self.combat_chinook.passenger_fires
     }
 
+    #[cfg(test)]
     /// Residual Combat Chinook honesty: armed-riders weapon-set upgrades.
     pub fn combat_chinook_residual_weapon_set_upgrades(&self) -> u32 {
         self.combat_chinook.weapon_set_upgrades
@@ -125,21 +129,25 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// Residual Listening Outpost honesty: successful infantry load count.
     pub fn listening_outpost_residual_loads(&self) -> u32 {
         self.listening_outpost.loads
     }
 
+    #[cfg(test)]
     /// Residual Listening Outpost honesty: successful unload/evacuate count.
     pub fn listening_outpost_residual_unloads(&self) -> u32 {
         self.listening_outpost.unloads
     }
 
+    #[cfg(test)]
     /// Residual Listening Outpost honesty: armed-riders weapon-set upgrades.
     pub fn listening_outpost_residual_weapon_set_upgrades(&self) -> u32 {
         self.listening_outpost.weapon_set_upgrades
     }
 
+    #[cfg(test)]
     /// Residual Listening Outpost honesty: InitialPayload TankHunter docks.
     pub fn listening_outpost_residual_initial_payload_docks(&self) -> u32 {
         self.listening_outpost.initial_payload_docks
@@ -155,16 +163,20 @@ impl GameLogic {
         self.listening_outpost.record_unload();
     }
 
+    #[cfg(test)]
     /// Residual Troop Crawler counter accessors.
     pub fn troop_crawler_residual_loads(&self) -> u32 {
         self.troop_crawler.loads
     }
+    #[cfg(test)]
     pub fn troop_crawler_residual_unloads(&self) -> u32 {
         self.troop_crawler.unloads
     }
+    #[cfg(test)]
     pub fn troop_crawler_residual_assault_deploys(&self) -> u32 {
         self.troop_crawler.assault_deploys
     }
+    #[cfg(test)]
     pub fn troop_crawler_residual_initial_payloads(&self) -> u32 {
         self.troop_crawler.initial_payloads
     }
@@ -419,6 +431,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Residual Troop Crawler assault deploy: unload docked infantry and order attack.
     ///
     /// C++ AssaultTransportAIUpdate::beginAssault + update exit/attack residual.

@@ -5,7 +5,7 @@ use crate::object::upgrade::upgrade_module::{
     mux_can_upgrade, mux_give_self_upgrade_for_object,
 };
 use game_engine::common::rts::{SCIENCE_INVALID, ScienceType, get_science_store};
-pub use game_engine::common::system::upgrade::GrantScienceUpgradeModuleData;
+use game_engine::common::system::upgrade::GrantScienceUpgradeModuleData;
 use game_engine::common::thing::module::{Module, NameKeyType};
 
 /// Wave 448: host-only path has no dual-world factory objects.

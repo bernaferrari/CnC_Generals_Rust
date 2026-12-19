@@ -418,10 +418,6 @@ impl W3DTreeDraw {
         self.drawable_id = drawable_id;
     }
 
-    fn reset_runtime_state(&mut self) {
-        self.registration = None;
-    }
-
     fn unregister_tree(&mut self) {
         if self.registration.take() != Some(TreeRegistrationOwner::Compatibility)
             || self.drawable_id == INVALID_ID

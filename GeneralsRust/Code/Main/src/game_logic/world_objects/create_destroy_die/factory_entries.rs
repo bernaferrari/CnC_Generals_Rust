@@ -111,6 +111,7 @@ impl GameLogic {
         self.complete_birth_checked_creation(creation, birth)
     }
 
+    #[cfg(test)]
     /// C++ BuildAssistant::buildObjectNow's instant structure arm. Command
     /// admission owns capability/prerequisites; the factory preserves initial
     /// UNDER_CONSTRUCTION through onCreate without creating a dozer scaffold.
@@ -420,6 +421,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// ScriptActions952 passes the exact resident team into newObject before onCreate.
     pub(crate) fn create_object_on_exact_script_team(
         &mut self,

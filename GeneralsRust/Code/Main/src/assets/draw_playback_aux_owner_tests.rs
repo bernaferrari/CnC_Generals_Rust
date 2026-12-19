@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 fn content(model: &str) -> (ModuleFactory, Arc<AdmittedReceivingTemplate>) {
     let mut factory = ModuleFactory::new_receiving(NameKeyNamespace::new());
-    gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory).unwrap();
+    gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut factory).unwrap();
     let source =
         format!("Draw = W3DModelDraw Arrow\nDefaultConditionState\nModel = {model}\nEnd\nEnd\nEnd");
     let lines = source.lines().collect::<Vec<_>>();

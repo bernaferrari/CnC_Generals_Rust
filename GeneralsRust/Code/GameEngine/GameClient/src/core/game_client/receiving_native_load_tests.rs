@@ -15,7 +15,7 @@ fn receiving_native_failed_drawable_restore_leaves_no_live_roster_node() {
 
     crate::test_support::ensure_ambient_host();
     let mut modules = ModuleFactory::new_receiving(NameKeyNamespace::new());
-    gamelogic::contain_module_overrides::register_native_module_overrides(&mut modules).unwrap();
+    gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut modules).unwrap();
     let mut content = ReceivingModuleContent::new(modules);
     let name = "NativeRosterMalformedDecode";
     content
@@ -96,7 +96,7 @@ fn staged_drawable_allocation_skips_saved_ids_and_keeps_the_loaded_counter() {
 
     crate::test_support::ensure_ambient_host();
     let mut modules = ModuleFactory::new_receiving(NameKeyNamespace::new());
-    gamelogic::contain_module_overrides::register_native_module_overrides(&mut modules).unwrap();
+    gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut modules).unwrap();
     let mut content = ReceivingModuleContent::new(modules);
     let name = "DrawableCursorOwner";
     content

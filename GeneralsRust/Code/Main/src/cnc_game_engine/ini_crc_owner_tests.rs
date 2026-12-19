@@ -86,7 +86,7 @@ fn crc_accounting_does_not_readmit_native_object_modules_or_change_game_data() {
         thing_factory::{ThingFactory, get_thing_factory},
     };
     let mut catalog = ModuleFactory::new();
-    gamelogic::contain_module_overrides::register_native_module_overrides(&mut catalog).unwrap();
+    gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut catalog).unwrap();
     let mut factory = ThingFactory::new();
     assert_eq!(
         factory.load_ini_text_with_module_factory(object_source(), &mut catalog),

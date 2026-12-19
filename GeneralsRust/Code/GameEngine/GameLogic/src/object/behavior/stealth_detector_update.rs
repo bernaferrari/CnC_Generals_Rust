@@ -218,6 +218,7 @@ impl StealthDetectorUpdate {
     /// An actual installed, effect-free detector scan against a supplied
     /// source-only spatial index. Rich targets/presentation require the broader
     /// native detection operation; they must never be discovered ambiently here.
+    #[cfg(test)]
     pub(crate) fn update_empty_partition_with_owner(
         &mut self,
         owner: &Arc<RwLock<GameObject>>,
@@ -268,6 +269,7 @@ impl StealthDetectorUpdate {
     }
 
     /// Check if detector is enabled
+    #[cfg(test)]
     pub fn is_enabled(&self) -> Bool {
         self.enabled
     }

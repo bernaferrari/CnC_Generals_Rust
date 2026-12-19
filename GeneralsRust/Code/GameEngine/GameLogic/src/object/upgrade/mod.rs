@@ -14,7 +14,6 @@ pub mod radar_upgrade;
 pub mod replace_object_upgrade;
 pub mod status_bits_upgrade;
 pub mod stealth_upgrade;
-pub mod sub_objects_upgrade;
 pub mod subobjects_upgrade;
 pub mod unpause_special_power_upgrade;
 pub mod upgrade_module;
@@ -22,30 +21,25 @@ pub mod weapon_bonus_upgrade;
 pub mod weapon_set_upgrade;
 
 // Re-export commonly used types
-pub use active_shroud_upgrade::{ActiveShroudUpgrade, ActiveShroudUpgradeModuleData};
-pub use armor_upgrade::{ArmorUpgrade, ArmorUpgradeModuleData};
-pub use command_set_upgrade::{CommandSetUpgrade, CommandSetUpgradeModuleData};
+pub use active_shroud_upgrade::ActiveShroudUpgrade;
+pub use armor_upgrade::ArmorUpgrade;
+pub use command_set_upgrade::CommandSetUpgrade;
 pub use cost_modifier_upgrade::{CostModifierUpgrade, CostModifierUpgradeModuleData};
-pub use experience_scalar_upgrade::{ExperienceScalarUpgrade, ExperienceScalarUpgradeModuleData};
-pub use grant_science_upgrade::{GrantScienceUpgrade, GrantScienceUpgradeModuleData};
+pub use experience_scalar_upgrade::ExperienceScalarUpgrade;
+pub use grant_science_upgrade::GrantScienceUpgrade;
 pub use locomotor_set_upgrade::{LocomotorSetUpgrade, LocomotorSetUpgradeModuleData};
-pub use max_health_upgrade::{MaxHealthUpgrade, MaxHealthUpgradeModuleData};
-pub use model_condition_upgrade::{ModelConditionUpgrade, ModelConditionUpgradeModuleData};
+pub use max_health_upgrade::MaxHealthUpgrade;
+pub use model_condition_upgrade::ModelConditionUpgrade;
 pub use object_creation_upgrade::{ObjectCreationUpgrade, ObjectCreationUpgradeModuleData};
-pub use passengers_fire_upgrade::{PassengersFireUpgrade, PassengersFireUpgradeModuleData};
-pub use power_plant_upgrade::{PowerPlantUpgrade, PowerPlantUpgradeModuleData};
-pub use radar_upgrade::{RadarUpgrade, RadarUpgradeModuleData};
-pub use replace_object_upgrade::{ReplaceObjectUpgrade, ReplaceObjectUpgradeModuleData};
-pub use status_bits_upgrade::{StatusBitsUpgrade, StatusBitsUpgradeModuleData};
-pub use stealth_upgrade::{StealthUpgrade, StealthUpgradeModuleData};
-pub use sub_objects_upgrade::{
-    SubObjectsUpgrade as SubObjectsUpgradeAlias,
-    SubObjectsUpgradeModuleData as SubObjectsUpgradeModuleDataAlias,
-};
+pub use passengers_fire_upgrade::PassengersFireUpgrade;
+pub use power_plant_upgrade::PowerPlantUpgrade;
+pub use radar_upgrade::RadarUpgrade;
+pub use replace_object_upgrade::ReplaceObjectUpgrade;
+pub use status_bits_upgrade::StatusBitsUpgrade;
+pub use stealth_upgrade::StealthUpgrade;
 pub use subobjects_upgrade::{SubObjectsUpgrade, SubObjectsUpgradeModuleData};
 pub use unpause_special_power_upgrade::{
     UnpauseSpecialPowerUpgrade, UnpauseSpecialPowerUpgradeModuleData,
 };
-pub use upgrade_module::{UpgradeModuleInterface, UpgradeMux, UpgradeMuxData};
-pub use weapon_bonus_upgrade::{WeaponBonusUpgrade, WeaponBonusUpgradeModuleData};
-pub use weapon_set_upgrade::{WeaponSetUpgrade, WeaponSetUpgradeModuleData};
+pub use weapon_bonus_upgrade::WeaponBonusUpgrade;
+pub use weapon_set_upgrade::WeaponSetUpgrade;

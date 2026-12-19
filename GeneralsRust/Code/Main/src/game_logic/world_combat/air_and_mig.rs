@@ -15,9 +15,6 @@ impl GameLogic {
         }
         obj.applied_upgrades
             .insert(UPGRADE_CHINA_URANIUM_SHELLS.to_string());
-        self.overlord_gun_residual_uranium_upgrades = self
-            .overlord_gun_residual_uranium_upgrades
-            .saturating_add(1);
         true
     }
 
@@ -48,9 +45,6 @@ impl GameLogic {
         }
         obj.applied_upgrades
             .insert(UPGRADE_CHINA_URANIUM_SHELLS.to_string());
-        self.battlemaster_residual_uranium_upgrades = self
-            .battlemaster_residual_uranium_upgrades
-            .saturating_add(1);
         self.refresh_battlemaster_weapon(object_id);
         true
     }

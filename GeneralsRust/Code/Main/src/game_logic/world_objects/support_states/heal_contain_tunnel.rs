@@ -2,6 +2,7 @@
 use super::super::super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     pub(super) fn tick_heal_contain_and_tunnel(&mut self) -> generals_sim::GameLogicResult<()> {
         self.tick_heal_contain_and_tunnel_with_effects(&mut Default::default())
     }

@@ -72,13 +72,6 @@ pub fn register_terrain_track_client_in(
     *services.terrain_track_client().lock() = Some(client);
 }
 
-pub fn register_terrain_track_client(client: Arc<dyn TerrainTrackClient>) {
-    let Some(services) = crate::system::engine_stores::try_active_services() else {
-        return;
-    };
-    register_terrain_track_client_in(&services, client);
-}
-
 /// Whether the two terrain visual client adapters are already installed on
 /// this exact world. Registration checks must never probe the active world.
 pub fn terrain_visual_clients_registered_in(
@@ -99,11 +92,6 @@ pub fn register_texture_aspect_hook_in(
         .texture_aspect_hook = Some(hook);
 }
 
-pub fn register_texture_aspect_hook(hook: fn(&str) -> Option<Real>) {
-    let services = crate::system::engine_stores::active_services();
-    register_texture_aspect_hook_in(&services, hook);
-}
-
 pub fn register_preload_asset_hook_in(
     services: &crate::system::engine_stores::WorldServices,
     hook: fn(&str),
@@ -113,33 +101,6 @@ pub fn register_preload_asset_hook_in(
         .hooks
         .lock()
         .preload_asset_hook = Some(hook);
-}
-
-pub fn register_preload_asset_hook(hook: fn(&str)) {
-    let services = crate::system::engine_stores::active_services();
-    register_preload_asset_hook_in(&services, hook);
-}
-
-/// Register a legacy observer for dynamic-light writes in an explicit world.
-/// This is not the production delivery mechanism: a plain function pointer
-/// cannot capture the receiving GameClient, and module binding can precede the
-/// client-side object-to-Drawable association. The port therefore always
-/// records the persistent exact-world value; this hook remains only for
-/// ownerless harness instrumentation.
-pub fn register_receives_dynamic_lights_hook_in(
-    services: &crate::system::engine_stores::WorldServices,
-    hook: fn(ObjectID, bool),
-) {
-    services
-        .client_visuals()
-        .hooks
-        .lock()
-        .receives_dynamic_lights_hook = Some(hook);
-}
-
-pub fn register_receives_dynamic_lights_hook(hook: fn(ObjectID, bool)) {
-    let services = crate::system::engine_stores::active_services();
-    register_receives_dynamic_lights_hook_in(&services, hook);
 }
 
 /// C++ `Drawable::setReceivesDynamicLights`.

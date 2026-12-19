@@ -478,6 +478,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// Bind terrain extent into TheRadar (`Radar::newMap`) without touching
     /// sides_list / polygon. Force-reset so a reload does not keep stale blips.
     pub(in super::super) fn host_radar_on_map_loaded(&mut self) {
@@ -613,6 +614,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ `TheRadar->addObject` from Object ctor / mid-game spawn.
     pub(in super::super) fn host_radar_add_object(&mut self, id: ObjectId) {
         self.host_radar_add_object_with_effects(id, &mut Default::default())
@@ -660,6 +662,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ `RadarObject::isTemporarilyHidden` + overlay draw use live Object
     /// pose/stealth each frame. Re-stamp every host object so cloaking,
     /// detection, and movement update the blip (hq-sn4a0).

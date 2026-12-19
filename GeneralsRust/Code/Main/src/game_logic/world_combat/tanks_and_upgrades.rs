@@ -139,9 +139,6 @@ impl GameLogic {
         }
         obj.applied_upgrades
             .insert(UPGRADE_CHINA_CHAIN_GUNS.to_string());
-        self.minigunner_residual_chain_gun_upgrades = self
-            .minigunner_residual_chain_gun_upgrades
-            .saturating_add(1);
         self.refresh_minigunner_weapon(object_id);
         true
     }

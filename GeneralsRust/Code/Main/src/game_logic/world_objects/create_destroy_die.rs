@@ -520,6 +520,7 @@ impl GameLogic {
         self.complete_birth_checked_creation(creation, birth)
     }
 
+    #[cfg(test)]
     /// ProductionUpdate calls onCreate at allocation, but onBuildComplete
     /// only after exit and Player::onUnitCreated (CPP:798-825). Map/script
     /// creation retains its immediate completion behavior.
@@ -562,6 +563,7 @@ impl GameLogic {
         Some(id)
     }
 
+    #[cfg(test)]
     pub(crate) fn create_map_object_with_effects_checked(
         &mut self,
         template: &str,

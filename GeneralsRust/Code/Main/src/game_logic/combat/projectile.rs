@@ -177,6 +177,7 @@ impl ProjectileFlightWorld for ProjectileWorld<'_, '_> {
     }
 }
 
+#[cfg(test)]
 fn advance_projectile_flight(
     projectile: &mut Projectile,
     dt: f32,

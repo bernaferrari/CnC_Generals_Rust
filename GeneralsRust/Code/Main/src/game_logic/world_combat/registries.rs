@@ -195,16 +195,19 @@ impl GameLogic {
         &mut self.special_power_strikes
     }
 
+    #[cfg(test)]
     /// Host America Paradrop / Airborne mission registry (queue + drop residual).
     pub fn host_paradrops(&self) -> &crate::game_logic::host_paradrop::HostParadropRegistry {
         &self.host_paradrops
     }
 
+    #[cfg(test)]
     /// Host GLA Rebel Ambush mission registry (queue + spawn residual).
     pub fn host_ambushes(&self) -> &crate::game_logic::host_ambush::HostAmbushRegistry {
         &self.host_ambushes
     }
 
+    #[cfg(test)]
     /// Host USA Leaflet Drop mission registry (queue + delayed disable residual).
     pub fn host_leaflet_drops(
         &self,
@@ -212,6 +215,7 @@ impl GameLogic {
         &self.host_leaflet_drops
     }
 
+    #[cfg(test)]
     /// Host GLA Sneak Attack mission registry (queue + tunnel spawn residual).
     pub fn host_sneak_attacks(
         &self,
@@ -231,41 +235,49 @@ impl GameLogic {
         &mut self.host_upgrades
     }
 
+    #[cfg(test)]
     /// Total residual cash credited from Supply Lines drop-off boost (observability).
     pub fn supply_lines_bonus_cash_total(&self) -> u32 {
         self.supply_lines_bonus_cash_total
     }
 
+    #[cfg(test)]
     /// Residual Black Market deposit count (observability).
     pub fn black_market_residual_deposits(&self) -> u32 {
         self.black_markets.deposits()
     }
 
+    #[cfg(test)]
     /// Total residual cash credited via Black Market AutoDeposit (observability).
     pub fn black_market_residual_cash_total(&self) -> u32 {
         self.black_markets.cash_total()
     }
 
+    #[cfg(test)]
     /// Total residual cash from Oil Derrick periodic AutoDeposit (observability).
     pub fn oil_derrick_residual_cash_total(&self) -> u32 {
         self.oil_derricks.cash_total()
     }
 
+    #[cfg(test)]
     /// Total residual cash from Oil Derrick InitialCaptureBonus (observability).
     pub fn oil_derrick_capture_bonus_cash_total(&self) -> u32 {
         self.oil_derricks.capture_bonus_cash_total()
     }
 
+    #[cfg(test)]
     /// Total residual SupplyLines boost cash on oil derrick deposits (observability).
     pub fn oil_derrick_supply_lines_boost_cash_total(&self) -> u32 {
         self.oil_derricks.supply_lines_boost_cash_total()
     }
 
+    #[cfg(test)]
     /// Residual Hacker deposit count (observability).
     pub fn hacker_residual_deposits(&self) -> u32 {
         self.hacker_income.deposits()
     }
 
+    #[cfg(test)]
     /// Total residual cash from Hacker income (observability).
     pub fn hacker_residual_cash_total(&self) -> u32 {
         self.hacker_income.cash_total()
@@ -278,26 +290,31 @@ impl GameLogic {
         &self.host_money_crates
     }
 
+    #[cfg(test)]
     /// Residual Supply Drop Zone drop count (observability).
     pub fn supply_drop_zone_residual_drops(&self) -> u32 {
         self.supply_drop_zones.drops()
     }
 
+    #[cfg(test)]
     /// Residual Supply Drop Zone cargo flights started (observability).
     pub fn supply_drop_zone_residual_flights(&self) -> u32 {
         self.supply_drop_zones.flights_started()
     }
 
+    #[cfg(test)]
     /// Total residual cash credited via Supply Drop Zone OCL residual (observability).
     pub fn supply_drop_zone_residual_cash_total(&self) -> u32 {
         self.supply_drop_zones.cash_total()
     }
 
+    #[cfg(test)]
     /// Residual SupplyLines boost cash from Supply Drop Zone crates (observability).
     pub fn supply_drop_zone_supply_lines_boost_cash_total(&self) -> u32 {
         self.supply_drop_zones.supply_lines_boost_cash_total()
     }
 
+    #[cfg(test)]
     /// Host DeliverPayload registry (observability / tests).
     pub fn host_deliver_payloads(
         &self,
@@ -305,36 +322,43 @@ impl GameLogic {
         &self.host_deliver_payloads
     }
 
+    #[cfg(test)]
     /// Residual garrison honesty: successful structure enter count.
     pub fn garrison_residual_enters(&self) -> u32 {
         self.garrison_residual_enters
     }
 
+    #[cfg(test)]
     /// Residual garrison honesty: successful exit/evacuate count.
     pub fn garrison_residual_exits(&self) -> u32 {
         self.garrison_residual_exits
     }
 
+    #[cfg(test)]
     /// Residual garrison honesty: fire-from-garrison shots applied.
     pub fn garrison_residual_fires(&self) -> u32 {
         self.garrison_residual_fires
     }
 
+    #[cfg(test)]
     /// Residual transport honesty: successful vehicle load count.
     pub fn transport_residual_loads(&self) -> u32 {
         self.transport_residual_loads
     }
 
+    #[cfg(test)]
     /// Residual transport honesty: successful unload/evacuate count.
     pub fn transport_residual_unloads(&self) -> u32 {
         self.transport_residual_unloads
     }
 
+    #[cfg(test)]
     /// Residual Overlord BattleBunker honesty: successful infantry enter count.
     pub fn overlord_bunker_residual_enters(&self) -> u32 {
         self.overlord_bunker_residual_enters
     }
 
+    #[cfg(test)]
     /// Residual Overlord BattleBunker honesty: successful exit/evacuate count.
     pub fn overlord_bunker_residual_exits(&self) -> u32 {
         self.overlord_bunker_residual_exits
@@ -355,6 +379,7 @@ impl GameLogic {
         self.transport_residual_loads = self.transport_residual_loads.saturating_add(1);
     }
 
+    #[cfg(test)]
     /// C++ GarrisonContain::onBodyDamageStateChange → orderAllPassengersToExit.
     pub fn flush_pending_garrison_really_damaged_ejects(&mut self) -> generals_sim::GameLogicResult<()> {
         self.flush_pending_garrison_really_damaged_ejects_with_effects(
@@ -366,11 +391,13 @@ impl GameLogic {
         self.transport_residual_unloads = self.transport_residual_unloads.saturating_add(1);
     }
 
+    #[cfg(test)]
     /// Residual Battle Bus honesty: successful infantry load count.
     pub fn battle_bus_residual_loads(&self) -> u32 {
         self.battle_bus.loads
     }
 
+    #[cfg(test)]
     /// Residual Battle Bus honesty: successful unload/evacuate count.
     pub fn battle_bus_residual_unloads(&self) -> u32 {
         self.battle_bus.unloads
@@ -386,6 +413,7 @@ impl GameLogic {
         self.battle_bus.record_unload();
     }
 
+    #[cfg(test)]
     pub fn set_player_did_preorder(&mut self, team: Team, did: bool) {
         for p in self.players.values_mut() {
             if p.team == team {
@@ -397,6 +425,7 @@ impl GameLogic {
 
 #[cfg(feature = "game_client")]
 impl crate::game_logic::GameLogic {
+    #[cfg(test)]
     pub(crate) fn with_native_particle_object_lifecycle<R>(
         &mut self,
         operation: impl FnOnce(

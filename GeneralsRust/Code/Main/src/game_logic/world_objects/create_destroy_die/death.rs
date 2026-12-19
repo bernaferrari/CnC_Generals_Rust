@@ -212,6 +212,7 @@ impl GameLogic {
         self.begin_object_death_with_effects(id, killer, None, None, presentation_effects)
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn mark_object_for_destruction_with_topple(
         &mut self,
         id: ObjectId,
@@ -1035,6 +1036,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// CPP doDamageLine fires each real weapon before that point's FX. The
     /// immutable template is resolved before lending the owner to callbacks.
     pub(crate) fn apply_structure_topple_crush_samples(
@@ -1049,6 +1051,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn apply_structure_topple_crush_samples_with_effects(
         &mut self,
         building_id: ObjectId,
@@ -1467,6 +1470,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(in super::super::super) fn try_begin_structure_topple_instead_of_destroy(
         &mut self,
         id: ObjectId,
@@ -1477,6 +1481,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(in super::super::super) fn try_begin_structure_topple_instead_of_destroy_with_effects(
         &mut self,
         id: ObjectId,

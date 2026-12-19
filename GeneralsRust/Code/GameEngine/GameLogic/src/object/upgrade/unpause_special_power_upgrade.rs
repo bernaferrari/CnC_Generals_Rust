@@ -3,7 +3,6 @@ use std::sync::Arc;
 use crate::common::{AsciiString, ObjectID, UpgradeMaskType};
 use crate::modules::UpgradeModuleInterface;
 use crate::object::special_power_interface_cast::module_special_power_interface;
-use crate::object::special_power_template::find_or_create_special_power_template;
 use crate::object::upgrade::upgrade_module::{
     UpgradeMuxData, mux_can_upgrade, mux_give_self_upgrade_for_object,
 };

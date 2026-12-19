@@ -4,6 +4,7 @@
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     /// C++ `GrantUpgradeCreate::onCreate` — grant when ExemptStatus includes
     /// UNDER_CONSTRUCTION and the object is not currently constructing.
     pub(in super::super::super) fn apply_grant_upgrade_create_on_create(
@@ -49,6 +50,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// C++ GameLogic.cpp:1878-1885 / ProductionUpdate.cpp:819-825 — every
     /// CreateModule `onBuildComplete` for map-placed and production-finished
     /// objects.  Does not fire construction-complete EVA/radar.

@@ -65,11 +65,13 @@ fn receiving_shock_splash_victim_to_source_relationship(
 }
 
 impl GameLogic {
+    #[cfg(test)]
     pub(crate) fn tick_physics_collisions_all(&mut self) -> u32 {
         self.tick_physics_collisions_all_with_effects(&mut Default::default())
             .expect("receiving Physics tick failed")
     }
 
+    #[cfg(test)]
     pub(crate) fn tick_physics_collisions_all_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -78,6 +80,7 @@ impl GameLogic {
         self.update_owned_partition_with_effects(effects)
     }
 
+    #[cfg(test)]
     pub(crate) fn integrate_owned_physics_motion_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -528,6 +531,7 @@ impl GameLogic {
         Ok(handled)
     }
 
+    #[cfg(test)]
     pub(crate) fn tick_shock_stun_all(&mut self) {
         self.tick_shock_stun_all_with_effects(&mut Default::default())
             .expect("receiving stun callback failed")

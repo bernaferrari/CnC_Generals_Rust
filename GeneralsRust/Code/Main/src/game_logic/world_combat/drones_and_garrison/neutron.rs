@@ -161,14 +161,7 @@ impl GameLogic {
             candidates,
             &mut Default::default(),
         )?;
-        let (infantry_kills, vehicles_unmanned, _) = result;
         self.neutron_shell_residual_blasts = self.neutron_shell_residual_blasts.saturating_add(1);
-        self.neutron_shell_residual_infantry_kills = self
-            .neutron_shell_residual_infantry_kills
-            .saturating_add(infantry_kills);
-        self.neutron_shell_residual_vehicles_unmanned = self
-            .neutron_shell_residual_vehicles_unmanned
-            .saturating_add(vehicles_unmanned);
         self.queue_audio_event(
             AudioEventRequest::new(NEUTRON_SHELL_AUDIO)
                 .with_position(impact)

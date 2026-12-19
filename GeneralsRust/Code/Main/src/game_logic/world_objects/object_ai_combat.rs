@@ -7,6 +7,7 @@ use super::weapon_upgrades::UpgradeRecipients;
 use crate::{lock_factory, read_or_recover};
 
 impl GameLogic {
+    #[cfg(test)]
     pub(in super::super) fn update_player_upgrades(&mut self) {
         self.update_player_upgrades_with_effects(&mut Default::default())
     }
@@ -309,6 +310,7 @@ impl GameLogic {
         touched
     }
 
+    #[cfg(test)]
     pub(crate) fn apply_host_upgrade_complete(
         &mut self,
         team: Team,
@@ -559,6 +561,7 @@ impl GameLogic {
         );
     }
 
+    #[cfg(test)]
     pub(crate) fn ordered_upgrade_owner_object_ids(&self, player_id: u32) -> Vec<ObjectId> {
         let teams = lock_factory(&self.team_factory)
             .owned_team_instances_for_controller(player_id);

@@ -133,6 +133,7 @@ impl GameLogic {
         *executed = false;
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn destroy_object_if_birth_matches_with_effects(
         &mut self,
         object_id: ObjectId,
@@ -146,6 +147,7 @@ impl GameLogic {
         Ok(true)
     }
 
+    #[cfg(test)]
     /// Apply an upgrade tag to an object.
     /// Mirrors C++ behavior where upgrades are persistent object state, not display-name edits.
     pub(crate) fn apply_upgrade_to_object(&mut self, object_id: ObjectId, upgrade: &str) {

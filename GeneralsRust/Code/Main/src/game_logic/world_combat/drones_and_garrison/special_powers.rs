@@ -2,6 +2,7 @@ use super::super::super::*;
 use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
 impl GameLogic {
+    #[cfg(test)]
     pub fn baikonur_launches(
         &self,
     ) -> &crate::game_logic::host_baikonur_launch::HostBaikonurLaunchRegistry {
@@ -24,6 +25,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// C++ BaikonurLaunchPower::doSpecialPowerAtLocation residual —
     /// spawn BaikonurRocketDetonation + NeutronMissileSlowDeath multi-blast.
     pub fn activate_baikonur_detonation(
@@ -127,6 +129,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// Activate EmpPulse residual: temporarily disable vehicles/structures in radius.
     ///
     /// Matches retail SuperweaponEMPPulse → EMPPulseEffectSpheroid EMPUpdate:
@@ -169,6 +172,7 @@ impl GameLogic {
         self.apply_emp_pulse_at_with_effects(player_id, location, caster_id, presentation_effects)
     }
 
+    #[cfg(test)]
     /// Apply EMP disable field residual at location (bomb impact / fail-open path).
     ///
     /// C++ EMPUpdate ctor sets `m_tintEnvPlayFrame = now + StartFadeTime` and
@@ -427,6 +431,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// Host China Frenzy ("Rage") residual registry (activate + counters).
     pub fn frenzies(&self) -> &crate::game_logic::host_frenzy::HostFrenzyRegistry {
         &self.frenzies

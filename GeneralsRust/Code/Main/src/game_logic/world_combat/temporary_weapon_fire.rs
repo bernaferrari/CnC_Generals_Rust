@@ -14,6 +14,7 @@ use crate::game_logic::host_temporary_weapon_behavior::{
 };
 
 impl GameLogic {
+    #[cfg(test)]
     pub(in super::super) fn execute_temporary_weapon_on_damage(
         &mut self,
         source: ObjectId,
@@ -104,6 +105,7 @@ impl GameLogic {
         Ok(hits)
     }
 
+    #[cfg(test)]
     pub(in super::super) fn execute_temporary_weapon_continuous(
         &mut self,
         source: ObjectId,
@@ -141,6 +143,7 @@ impl GameLogic {
         Ok(hits)
     }
 
+    #[cfg(test)]
     pub(in super::super) fn execute_temporary_weapon_on_die(&mut self, source: ObjectId) -> generals_sim::GameLogicResult<u32> {
         self.execute_temporary_weapon_on_die_with_effects(source, &mut Default::default())
     }
@@ -197,6 +200,7 @@ impl GameLogic {
         Ok(hits)
     }
 
+    #[cfg(test)]
     pub(crate) fn fire_temporary_weapons_for_pending_deaths(&mut self) -> generals_sim::GameLogicResult<()> {
         self.fire_temporary_weapons_for_pending_deaths_with_effects(&mut Default::default())
     }
@@ -378,6 +382,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(in super::super) fn damaged_reaction_plan(
         &mut self,
         source: ObjectId,
@@ -443,6 +448,7 @@ impl GameLogic {
         chosen
     }
 
+    #[cfg(test)]
     pub(in super::super) fn damaged_continuous_plan(
         &mut self,
         source: ObjectId,

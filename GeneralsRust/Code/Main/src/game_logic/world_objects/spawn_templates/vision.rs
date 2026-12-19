@@ -868,6 +868,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     pub(in super::super::super) fn is_object_visible_for_team(
         object_id: ObjectId,
         object: &Object,
@@ -886,6 +887,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub(in super::super::super) fn is_object_visible_on_minimap_for_team(
         object_id: ObjectId,
         object: &Object,

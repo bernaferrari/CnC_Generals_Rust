@@ -263,9 +263,6 @@ impl GameLogic {
         // each live weapon's barrel cursor intact while refreshing its stats.
         obj.weapon = Some(stinger_ground_weapon(true));
         obj.secondary_weapon = Some(stinger_air_weapon(true));
-        self.stinger_site_residual_ap_rockets_upgrades = self
-            .stinger_site_residual_ap_rockets_upgrades
-            .saturating_add(1);
         true
     }
 }

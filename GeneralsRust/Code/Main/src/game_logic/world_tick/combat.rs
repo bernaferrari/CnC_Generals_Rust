@@ -38,6 +38,7 @@ enum CombatShotResult {
     Delivered,
 }
 impl GameLogic {
+    #[cfg(test)]
     pub(crate) fn update_combat(
         &mut self,
         object_ids: &[ObjectId],

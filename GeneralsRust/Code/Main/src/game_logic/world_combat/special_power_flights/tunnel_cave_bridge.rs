@@ -31,16 +31,19 @@ impl GameLogic {
         Some(span.random_surface_position(|lo, hi| self.logic_random.next_real(lo, hi), height))
     }
 
+    #[cfg(test)]
     /// Residual Tunnel Network honesty: enter count.
     pub fn tunnel_network_residual_enters(&self) -> u32 {
         self.tunnel_network.enters
     }
 
+    #[cfg(test)]
     /// Residual Tunnel Network honesty: exit count.
     pub fn tunnel_network_residual_exits(&self) -> u32 {
         self.tunnel_network.exits
     }
 
+    #[cfg(test)]
     /// Residual Tunnel Network honesty: cross-tunnel exit count (enter A, exit B).
     pub fn tunnel_network_residual_cross_exits(&self) -> u32 {
         self.tunnel_network.cross_exits
@@ -360,6 +363,7 @@ impl GameLogic {
         &self.cave_system
     }
 
+    #[cfg(test)]
     pub(crate) fn spawn_bridge_scaffolding(&mut self, span_id: ObjectId) {
         self.spawn_bridge_scaffolding_with_effects(
             span_id,
@@ -367,6 +371,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn spawn_bridge_scaffolding_with_effects(
         &mut self,
         span_id: ObjectId,
@@ -583,6 +588,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(in super::super::super) fn sync_host_bridge_rubble_and_scaffolds(
         &mut self,
     ) -> generals_sim::GameLogicResult<()> {

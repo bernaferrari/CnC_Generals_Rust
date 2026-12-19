@@ -695,11 +695,7 @@ impl GameLogic {
             }
             self.admit_local_drawable_deselected(object_id);
             for player in self.players.values_mut() {
-                let before = player.selected_objects.len();
                 player.selected_objects.retain(|&id| id != object_id);
-                if player.selected_objects.len() != before {
-                    self.capture_deselections = self.capture_deselections.saturating_add(1);
-                }
             }
         }
         Ok(())
@@ -863,9 +859,7 @@ impl GameLogic {
             .unwrap_or(false);
         if owner_changed && new_owner_is_ai && is_faction {
             // C++ TheBuildAssistant->sellObject(this)
-            if self.start_sell_object_with_effects(object_id, effects)? {
-                self.capture_ai_auto_sells = self.capture_ai_auto_sells.saturating_add(1);
-            }
+            let _ = self.start_sell_object_with_effects(object_id, effects)?;
         }
         Ok(())
     }

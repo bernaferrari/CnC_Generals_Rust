@@ -35,6 +35,7 @@ impl GameLogic {
         Some(index % cols)
     }
 
+    #[cfg(test)]
     pub(super) fn jet_holds_airfield_runway(&self, airfield_id: ObjectId, jet_id: ObjectId) -> bool {
         self.airfield_runways.slots(airfield_id)
             .iter()
@@ -86,12 +87,14 @@ impl GameLogic {
         self.airfield_runways.release_aircraft(jet_id);
     }
 
+    #[cfg(test)]
     /// Count reserved runways at airfield.
     pub(crate) fn airfield_runway_reserved_count(&self, airfield_id: ObjectId) -> usize {
         self.airfield_runways.slots(airfield_id)
             .iter().filter(|slot| slot.occupant.is_some()).count()
     }
 
+    #[cfg(test)]
     /// C++ JetAIUpdate runway takeoff residual: reserve runway, taxi to prep, then climb.
     ///
     /// Returns false when HasRunways and all runways are busy (jet stays docked).
@@ -480,6 +483,7 @@ impl GameLogic {
         took_off || released_from.is_some() || (keep_stall && af_hint.is_some())
     }
 
+    #[cfg(test)]
     /// C++ takeoff onExit (`JetTakeoffOrLandingState` 897-900): uncontain,
     /// keep stall when `keepsParkingSpaceWhenAirborne` (default true).
     pub(crate) fn release_jet_from_airfield_parking(&mut self, jet_id: ObjectId) -> bool {

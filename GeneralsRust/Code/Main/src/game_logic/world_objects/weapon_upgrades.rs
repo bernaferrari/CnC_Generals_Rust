@@ -82,6 +82,7 @@ impl GameLogic {
         n
     }
 
+    #[cfg(test)]
     /// C++ Upgrade_AmericaLaserMissiles residual — Raptor jet damage.
     pub(in super::super) fn apply_laser_missiles_to_team(
         &mut self,

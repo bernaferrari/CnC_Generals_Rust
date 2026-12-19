@@ -22,6 +22,7 @@ fn unambiguous_locomotors_for_set(
     (!row.locomotor_names.is_empty()).then(|| row.locomotor_names.clone())
 }
 
+#[cfg(test)]
 fn locomotor_member_names_from_raw(raw: &str) -> Vec<String> {
     let mut parts = raw.split_whitespace();
     let Some(first) = parts.next() else {
@@ -172,6 +173,7 @@ fn apply_production_prerequisites_from_definition(
     Ok(())
 }
 
+#[cfg(test)]
 fn apply_locomotor_set_names_from_definition(
     template: &mut crate::game_logic::ThingTemplate,
     unambiguous_normal: Option<&[String]>,

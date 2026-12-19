@@ -44,28 +44,12 @@ pub fn register_hlod_live_child_capture_hook_in(
     services.set_hlod_live_child_capture_hook(hook);
 }
 
-/// Ownerless compatibility registration. Production installers must use the
-/// explicit `_in` form so a foreign active world is never selected.
-pub fn register_hlod_live_child_capture_hook(hook: Option<HlodLiveChildCaptureHook>) {
-    let services = crate::system::engine_stores::active_services();
-    register_hlod_live_child_capture_hook_in(&services, hook);
-}
-
 pub fn try_capture_hlod_live_child_states_in(
     services: &crate::system::engine_stores::WorldServices,
     request: &HlodLiveChildCaptureRequest<'_>,
 ) -> Option<Vec<HlodLiveChildState>> {
     let hook = services.hlod_live_child_capture_hook()?;
     hook(request)
-}
-
-/// Ownerless compatibility capture. Bound production modules use the narrow
-/// owner port instead of this active-service lookup.
-pub fn try_capture_hlod_live_child_states(
-    request: &HlodLiveChildCaptureRequest<'_>,
-) -> Option<Vec<HlodLiveChildState>> {
-    let services = crate::system::engine_stores::active_services();
-    try_capture_hlod_live_child_states_in(&services, request)
 }
 
 pub fn publish_hlod_live_child_states_in(
@@ -112,13 +96,6 @@ pub fn peek_hlod_live_child_states_in(
         .lock()
         .ok()
         .and_then(|store| store.get(&object_id).cloned())
-}
-
-/// Ownerless compatibility peek for harnesses that have no bound Drawable
-/// visual owner.
-pub fn peek_hlod_live_child_states(object_id: ObjectID) -> Option<Vec<HlodLiveChildState>> {
-    let services = crate::system::engine_stores::active_services();
-    peek_hlod_live_child_states_in(&services, object_id)
 }
 
 #[cfg(test)]

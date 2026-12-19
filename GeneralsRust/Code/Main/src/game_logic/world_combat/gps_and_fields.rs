@@ -4,6 +4,7 @@
 use super::super::*;
 use game_engine::common::game_common::Relationship;
 impl GameLogic {
+    #[cfg(test)]
     /// Activate GPS Scrambler residual: GrantStealth to ally vehicles/infantry in radius.
     ///
     /// Matches retail SuperweaponGPSScrambler → GPSScrambler_InvisibleMarker:
@@ -245,6 +246,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn update_microwave_disable(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_microwave_disable_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -504,6 +506,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ MicrowaveTankEmitterWeapon: DamageType MICROWAVE (Damage.h:63),
     /// PrimaryDamage 8, radius 100. TankArmor MICROWAVE is 0%; HumanArmor 100%.
     /// Not Unresistable — Crusaders/Battlemasters in the field take 0 HP.
@@ -670,6 +673,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Host China Propaganda / Speaker Tower residual: heal + weapon buff in radius.
     ///
     /// C++ PropagandaTowerBehavior on ChinaSpeakerTower ModuleTag_06:
@@ -1042,6 +1046,7 @@ impl GameLogic {
         changed
     }
 
+    #[cfg(test)]
     /// Host USA Ambulance AutoHeal residual: heal damaged ally infantry + vehicles in radius.
     ///
     /// C++ AutoHealBehavior on AmericaVehicleMedic:
@@ -1278,6 +1283,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Host leftover DefaultAutoHealBehavior: trainable units self-heal after StartHealingDelay.
     /// HELD / garrisoned units still pulse (C++ DISABLED_HELD).
     pub fn update_default_auto_heal(&mut self) -> generals_sim::GameLogicResult<()> {

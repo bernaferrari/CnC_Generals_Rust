@@ -79,15 +79,13 @@ impl GameLogic {
             }
             // C++ SpawnBehavior::orderSlavesToAttackTarget walks m_spawnIDs
             // in admission order and calls aiForceAttackObject synchronously.
-            let ordered = self.order_spawn_children_to_attack_target(
+            let _ = self.order_spawn_children_to_attack_target(
                 id,
                 target,
                 -1,
                 HUNT_CMD_FROM_SCRIPT,
                 effects,
             )?;
-            self.stinger_slave_order_attack_count =
-                self.stinger_slave_order_attack_count.saturating_add(ordered);
             if id != target
                 && self
                     .host_object(id)

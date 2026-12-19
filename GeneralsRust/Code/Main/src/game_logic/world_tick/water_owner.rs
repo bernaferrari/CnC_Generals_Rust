@@ -4,6 +4,7 @@ use generals_sim::scripting::world::ScriptWaterRequest;
 use generals_sim::terrain::{TerrainHeightMap, TerrainRegions, WaterHeightChange};
 
 impl GameLogic {
+    #[cfg(test)]
     pub(in crate::game_logic) fn apply_owned_script_water(
         &mut self,
         request: ScriptWaterRequest<'_>,
@@ -140,6 +141,7 @@ impl GameLogic {
         ids
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn damage_owned_water_candidates(
         &mut self,
         ids: Vec<ObjectId>,

@@ -225,6 +225,7 @@ impl GameLogic {
         Some((gy, sy, ahead_y, cell_type, underwater, deck_drop, planted))
     }
 
+    #[cfg(test)]
     /// C++ doLocomotor pass for every object: repath bookkeeping, then the
     /// per-unit path follow and pose integrate. Body of `update_movement`
     /// after the GameWorld movement-authority early-return (pure code motion;
@@ -1052,6 +1053,7 @@ impl GameLogic {
         generals_sim::object::path_progression::advance_path_cursor_by_projection(path, cursor, pos)
     }
 
+    #[cfg(test)]
     /// C++ `AIUpdate.cpp:2276-2279` after movement for the frame.
     pub(in super::super) fn stamp_airborne_targets_from_locomotor(
         &mut self,
@@ -1061,6 +1063,7 @@ impl GameLogic {
             .expect("receiving airborne stamp callback failed")
     }
 
+    #[cfg(test)]
     pub(in super::super) fn stamp_airborne_targets_from_locomotor_with_effects(
         &mut self,
         object_ids: &[ObjectId],
@@ -1085,6 +1088,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ AIExitState::update polls isExitBusy / getAiFreeToExit every frame
     /// with no hull-stop requirement. move-to-and-evacuate still waits for
     /// the first unload at its destination.
@@ -1153,12 +1157,14 @@ impl GameLogic {
     /// Update AI behavior for all objects
     /// Enhanced with AI decision system for intelligent behavior
 
+    #[cfg(test)]
     /// Drain this world's accepted shots into its CombatSystem (fire-spawn authority apply).
     pub(crate) fn drain_pending_projectiles_into_combat(&mut self) {
         self.drain_pending_projectiles_into_combat_with_effects(&mut Default::default())
             .expect("receiving projectile admission failed")
     }
 
+    #[cfg(test)]
     pub(crate) fn drain_pending_projectiles_into_combat_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -1170,12 +1176,14 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Complete projectile contacts without advancing their flight positions.
     pub(crate) fn resolve_projectiles_hits_only(&mut self) -> Vec<ObjectId> {
         self.resolve_projectiles_hits_only_with_effects(&mut Default::default())
             .expect("receiving projectile impact failed")
     }
 
+    #[cfg(test)]
     pub(crate) fn resolve_projectiles_hits_only_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,

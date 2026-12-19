@@ -1486,7 +1486,7 @@ if let Ok(mut list) = __arc_bind.write() {
             object.write().unwrap().set_team(Some(team)).unwrap();
             if script_disabled {
                 object.write().unwrap().set_script_status(
-                    gamelogic::common::ObjectScriptStatusBit::ScriptDisabled,
+                    generals_game_domain::primitives::ObjectScriptStatusBit::ScriptDisabled,
                     true,
                 );
             }

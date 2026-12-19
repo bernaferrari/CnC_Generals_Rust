@@ -299,6 +299,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// C++ `continuePreparation` re-initLaser for MD / Lotus disable beams.
     pub(crate) fn reinit_special_ability_laser(
         &mut self,

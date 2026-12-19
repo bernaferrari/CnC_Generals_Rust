@@ -34,6 +34,7 @@ use generals_sim::crate_pickup::power_plant_sabotage::PowerPlantSabotagePickup;
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const SABOTEUR_LOGIC_FPS: f32 = 30.0;
 
 /// Retail SabotagePowerDuration 30000 ms → 900 frames @ 30 FPS.
@@ -45,14 +46,15 @@ pub const SABOTEUR_INTERNET_DURATION_FRAMES: u32 = 450;
 /// Retail Supply Center StealCashAmount.
 pub const SABOTEUR_STEAL_CASH_AMOUNT: u32 = 1000;
 /// BuildTime 15s → 450 frames @ 30 FPS.
+#[cfg(test)]
 pub const SABOTEUR_BUILD_TIME_FRAMES: u32 = 450;
 /// Retail TransportSlotCount residual.
+#[cfg(test)]
 pub const SABOTEUR_TRANSPORT_SLOT_COUNT: u32 = 1;
 /// Retail IsTrainable residual (Saboteur cannot gain XP).
+#[cfg(test)]
 pub const SABOTEUR_IS_TRAINABLE: bool = false;
 
-/// Residual audio when sabotage succeeds (building sabotaged cue).
-pub const SABOTEUR_SUCCESS_AUDIO: &str = "BuildingSabotaged";
 /// Residual cash-steal audio honesty.
 pub const SABOTEUR_CASH_STEAL_AUDIO: &str = "MoneyWithdrawSound";
 /// Residual superweapon timer-reset audio honesty.
@@ -102,19 +104,8 @@ pub enum SaboteurEffectKind {
 }
 
 impl SaboteurEffectKind {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::PowerPlant => "PowerPlant",
-            Self::SupplyCenter => "SupplyCenter",
-            Self::SupplyDropzone => "SupplyDropzone",
-            Self::MilitaryFactory => "MilitaryFactory",
-            Self::SuperweaponOrCommand => "SuperweaponOrCommand",
-            Self::InternetCenter => "InternetCenter",
-            Self::FakeBuilding => "FakeBuilding",
-        }
-    }
-
     /// Absolute until-frame for DISABLED_HACKED residual kinds (None otherwise).
+    #[cfg(test)]
     pub fn disabled_hacked_until(self, current_frame: u32) -> Option<u32> {
         match self {
             Self::MilitaryFactory => {
@@ -127,6 +118,7 @@ impl SaboteurEffectKind {
         }
     }
 
+    #[cfg(test)]
     pub fn power_sabotage_until(self, current_frame: u32) -> Option<u32> {
         match self {
             Self::PowerPlant => Some(current_frame.saturating_add(SABOTEUR_POWER_DURATION_FRAMES)),
@@ -152,6 +144,7 @@ impl SaboteurEffectKind {
     }
 
     /// C++ SabotageVictimType residual label for honesty/tests.
+    #[cfg(test)]
     pub fn victim_type_label(self) -> &'static str {
         match self {
             Self::PowerPlant => "SAB_VICTIM_POWER_PLANT",
@@ -164,14 +157,17 @@ impl SaboteurEffectKind {
         }
     }
 
+    #[cfg(test)]
     pub fn destroys_target(self) -> bool {
         matches!(self, Self::FakeBuilding)
     }
 
+    #[cfg(test)]
     pub fn resets_special_power(self) -> bool {
         matches!(self, Self::SuperweaponOrCommand)
     }
 
+    #[cfg(test)]
     pub fn resets_ocl_timer(self) -> bool {
         matches!(self, Self::SupplyDropzone)
     }
@@ -628,11 +624,13 @@ pub fn is_aircraft_carrier_template(template_name: &str) -> bool {
 }
 
 /// Absolute power-sabotage expiry frame residual.
+#[cfg(test)]
 pub fn power_sabotage_until_frame(current_frame: u32) -> u32 {
     current_frame.saturating_add(SABOTEUR_POWER_DURATION_FRAMES)
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn saboteur_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;

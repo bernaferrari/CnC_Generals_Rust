@@ -389,25 +389,6 @@ impl ModuleData for W3DModelDrawModuleData {
     }
 }
 
-impl W3DModelDrawModuleData {
-    /// C++ Drawable ctor: skip when Extra Animations is off and this module needs a higher LOD.
-    pub fn should_skip_for_draw_module_lod(&self) -> bool {
-        let use_lod = game_engine::common::global_data::read().use_draw_module_lod;
-        if !use_lod {
-            return false;
-        }
-        let current = match game_engine::common::game_lod::get_static_lod()
-            .to_ascii_uppercase()
-            .as_str()
-        {
-            "LOW" => 0,
-            "HIGH" => 2,
-            _ => 1,
-        };
-        self.min_lod_required > current
-    }
-}
-
 impl DrawModuleData for W3DModelDrawModuleData {
     fn as_any(&self) -> &dyn Any {
         self

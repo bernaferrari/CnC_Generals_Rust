@@ -136,6 +136,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Same phase as the C++ PartitionData status mix. The shroud query is
     /// supplied by this session; native rendered pose remains immutable.
     pub(crate) fn update_host_fog_ghosts(&mut self) -> Result<(), String> {

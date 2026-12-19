@@ -623,6 +623,7 @@ impl GameLogic {
         Some(self.player_relationship(source_owner, target_owner))
     }
 
+    #[cfg(test)]
     /// Object.cpp:806–903. Membership is observable before onCapture. The
     /// numeric no-op keeps sibling instances distinct even with one controller.
     pub(in crate::game_logic) fn set_host_object_team(

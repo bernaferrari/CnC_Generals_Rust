@@ -10,6 +10,7 @@ impl GameLogic {
         !self.objects_to_destroy.is_empty() || self.objects.failed_retirement_reason().is_some()
     }
 
+    #[cfg(test)]
     pub(in super::super) fn destroy_live_object(
         &mut self,
         id: ObjectId,
@@ -252,6 +253,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// CPP OverlordContain::onDelete uses removeAllContained, not destroy.
     /// Complete each removal while both identities remain installed. Do not
     /// issue a movement order: removeAllContained is not exitObjectViaDoor.
@@ -524,6 +526,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Physical-only queue completion: no onDie, body damage, bounty or death FX.
     pub(in super::super) fn finish_direct_object_removal(&mut self, id: ObjectId) -> bool {
         self.finish_direct_object_removal_checked(id, &mut Default::default())

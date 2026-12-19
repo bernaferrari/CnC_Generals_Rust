@@ -18,7 +18,7 @@ fn content(namespace_prefix: &str) -> ReceivingModuleContent {
             .unwrap()
             .name_to_key(namespace_prefix);
     }
-    gamelogic::contain_module_overrides::register_native_module_overrides(&mut modules).unwrap();
+    gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut modules).unwrap();
     let mut content = ReceivingModuleContent::new(modules);
     content
         .load_ini_text(

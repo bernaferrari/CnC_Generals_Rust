@@ -140,6 +140,7 @@ impl GameLogic {
             );
         }
     }
+    #[cfg(test)]
     pub(in crate::game_logic) fn update_owned_slaved_object(
         &mut self,
         id: ObjectId,

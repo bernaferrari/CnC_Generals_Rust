@@ -1415,7 +1415,7 @@ fn transport_exit_door_continues_across_bincode_and_typed_world() {
         use game_engine::common::thing::thing_factory::{ThingFactory, get_thing_factory};
 
         let mut modules = ModuleFactory::new();
-        gamelogic::contain_module_overrides::register_native_module_overrides(&mut modules)
+        gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut modules)
             .unwrap();
         let mut factory = ThingFactory::new();
         assert_eq!(

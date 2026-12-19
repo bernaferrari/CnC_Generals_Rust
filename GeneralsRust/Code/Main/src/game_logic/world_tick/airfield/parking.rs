@@ -79,6 +79,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// ParkingPlaceBehavior.cpp:575–610: preserve the caller's exact Team and
     /// detection duration for each occupied parking slot.
     pub(in crate::game_logic) fn defect_parked_units_owned(
@@ -664,6 +665,7 @@ impl GameLogic {
         released_from
     }
 
+    #[cfg(test)]
     /// Count currently parked jets from the actual ParkingPlace reservation
     /// records.  En-route reservations remain occupied but are intentionally
     /// excluded from this parked-only view.

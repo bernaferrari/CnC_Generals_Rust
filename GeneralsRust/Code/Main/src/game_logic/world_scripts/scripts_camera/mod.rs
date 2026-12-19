@@ -3,6 +3,7 @@
 //! script eval / EVA process / camera path / script camera
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
+#[cfg(test)]
 use std::collections::HashMap;
 
 /// C++ KINDOF_INERT from leftover ThingTemplate when the factory is already loaded.

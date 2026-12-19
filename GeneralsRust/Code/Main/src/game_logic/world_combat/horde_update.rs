@@ -106,7 +106,6 @@ impl GameLogic {
 
         let draw_icon = self.get_draw_icon_ui();
         let frame = self.frame;
-        let mut vehicle_grants = 0u32;
         for (member_index, member) in members.iter().enumerate() {
             let morale = self.owner_morale_upgrades(member.owner);
             let (_awake, due, was, now, true_member) = {
@@ -149,9 +148,6 @@ impl GameLogic {
             };
             if due {
                 true_states[member_index] = now && true_member;
-                if now && !was && !member.is_infantry {
-                    vehicle_grants = vehicle_grants.saturating_add(1);
-                }
                 // The C++ morale evaluation changes each condition separately.
                 // Release the object borrow between changes so each callback sees
                 // the receiving world's current bonus tables and containment.
@@ -164,9 +160,6 @@ impl GameLogic {
                 object.apply_horde_terrain_decal(was, now, draw_icon);
             }
         }
-        self.battlemaster_residual_horde_grants = self
-            .battlemaster_residual_horde_grants
-            .saturating_add(vehicle_grants);
     }
 
     pub(crate) fn apply_owned_horde_morale(
@@ -208,25 +201,13 @@ impl GameLogic {
     /// Re-derive the residual weapon stats that still bake HORDE /
     /// NATIONALISM into the bound Weapon. Each refresh is keyed on the
     /// authored weapon it owns and is a no-op for other objects.
-    pub(crate) fn refresh_horde_residual_weapon(&mut self, id: ObjectId, granted: bool) {
+    pub(crate) fn refresh_horde_residual_weapon(&mut self, id: ObjectId, _granted: bool) {
         let Some(object) = self.objects.get(&id) else {
             return;
         };
         let red_guard = object.authors_red_guard_machine_gun();
         let tank_hunter = object.authors_tank_hunter_missile();
         let minigunner = object.authors_minigunner_gun();
-        if granted {
-            if red_guard {
-                self.red_guard_residual_horde_grants =
-                    self.red_guard_residual_horde_grants.saturating_add(1);
-            } else if tank_hunter {
-                self.tank_hunter_residual_horde_grants =
-                    self.tank_hunter_residual_horde_grants.saturating_add(1);
-            } else if minigunner {
-                self.minigunner_residual_horde_grants =
-                    self.minigunner_residual_horde_grants.saturating_add(1);
-            }
-        }
         // Rebuilding an authored WeaponSet discards its live reload state.
         if (0..3).any(|slot| object.selected_native_weapon_rule(slot).is_some()) {
             return;

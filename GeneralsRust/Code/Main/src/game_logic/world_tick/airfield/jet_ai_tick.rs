@@ -3,6 +3,7 @@
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     /// Update combat for all objects.
     ///
     /// Fail-closed residual: uses secondary when present and selected by
@@ -72,6 +73,7 @@ impl GameLogic {
             && o.active_guard_target().is_none()
     }
 
+    #[cfg(test)]
     /// C++ `JetAIUpdate::update` live-host residual.
     pub(crate) fn tick_jet_ai_update_all(&mut self) -> generals_sim::GameLogicResult<()> {
         self.tick_jet_ai_update_all_with_effects(&mut Default::default())

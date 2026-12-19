@@ -225,8 +225,6 @@ impl GameLogic {
         // cursor into the residual replacement.
         let _ = obj.replace_weapon_set_slot(0, Some(ground));
         let _ = obj.replace_weapon_set_slot(1, Some(air));
-        self.quad_cannon_residual_barrel_upgrades =
-            self.quad_cannon_residual_barrel_upgrades.saturating_add(1);
         true
     }
 

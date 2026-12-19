@@ -1292,7 +1292,6 @@ impl GameLogic {
         use crate::game_logic::host_enum_table_residual::actively_constructing_model_bit;
         use generals_sim::dozer::{DozerBuildSubTask, DozerTask};
         let ac_mask = 1u128 << actively_constructing_model_bit();
-        let mut updates = 0u32;
         // Mutate qualifying workers / producers / bit-carriers in place without
         // allocating a temporary ID Vec or re-looking up each Object.
         self.objects.for_each_registered_mut(|obj| {
@@ -1310,16 +1309,8 @@ impl GameLogic {
                 && obj.dozer_tasks.build_sub_task == DozerBuildSubTask::DoBuildAtDock)
                 || obj.dozer_tasks.action_is_running(DozerTask::Repair);
             let want = is_dozer_building || is_producing;
-            let bit_before = obj.model_condition_bits;
             obj.set_actively_constructing(want);
-            if obj.model_condition_bits != bit_before {
-                updates = updates.saturating_add(1);
-            }
         });
-        if updates > 0 {
-            self.actively_constructing_updates =
-                self.actively_constructing_updates.saturating_add(updates);
-        }
     }
 
     /// C++ BuildAssistant::sellObject residual — start multi-frame sell process.
@@ -1447,9 +1438,6 @@ impl GameLogic {
             object.set_overcharge_enabled(true);
             true
         };
-        if changed {
-            self.overcharge_toggles = self.overcharge_toggles.saturating_add(1);
-        }
         changed
     }
 
@@ -1516,7 +1504,6 @@ impl GameLogic {
                             self.apply_residual_damage_owned_with_effects(owned_victim_id, damage, Some(id), owned_damage_type, crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(owned_damage_type), None, effects)
                         }?;
                     }
-                    self.overcharge_drain_ticks = self.overcharge_drain_ticks.saturating_add(1);
                     let Some(obj) = self.objects.get(&id) else {
                         continue;
                     };

@@ -166,7 +166,7 @@ mod tests {
                 selection.select_objects(
                     0,
                     vec![OBJECT_ID],
-                    gamelogic::commands::selection::SelectionType::Replace,
+                    generals_game_domain::primitives::SelectionType::Replace,
                 ),
                 Some(true),
             );

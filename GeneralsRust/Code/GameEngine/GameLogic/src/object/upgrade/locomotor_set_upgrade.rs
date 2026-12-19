@@ -6,7 +6,6 @@ use crate::object::upgrade::upgrade_module::{
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
-use crate::helpers::TheGameLogic;
 /// Module data describing the locomotor set upgrade.
 #[derive(Debug, Clone)]
 pub struct LocomotorSetUpgradeModuleData {

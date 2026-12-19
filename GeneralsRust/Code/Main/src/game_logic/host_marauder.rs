@@ -28,10 +28,13 @@
 //! - Not Min/MaxTargetPitch matrix
 //! - Not network salvage / weapon-set replication (network deferred)
 
+#[cfg(test)]
 use super::Weapon;
+#[cfg(test)]
 use glam::Vec3;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const MARAUDER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary base weapon.
@@ -44,27 +47,37 @@ pub const MARAUDER_TANK_GUN_UPGRADE_TWO: &str = "MarauderTankGunUpgradeTwo";
 /// Retail PrimaryDamage (all tiers).
 pub const MARAUDER_DAMAGE: f32 = 60.0;
 /// Retail PrimaryDamageRadius (all tiers).
+#[cfg(test)]
 pub const MARAUDER_SPLASH_RADIUS: f32 = 5.0;
 /// Retail AttackRange (all tiers).
+#[cfg(test)]
 pub const MARAUDER_RANGE: f32 = 170.0;
 /// Retail ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const MARAUDER_SCATTER_VS_INFANTRY: f32 = 10.0;
 
 /// Tier 0 DelayBetweenShots 2000ms → 60 frames @ 30 FPS.
+#[cfg(test)]
 pub const MARAUDER_DELAY_FRAMES_TIER0: u32 = 60;
 /// Tier 1 DelayBetweenShots 1500ms → 45 frames @ 30 FPS.
+#[cfg(test)]
 pub const MARAUDER_DELAY_FRAMES_TIER1: u32 = 45;
 /// Tier 2 DelayBetweenShots 750ms → 23 frames @ 30 FPS (ceil 22.5).
+#[cfg(test)]
 pub const MARAUDER_DELAY_FRAMES_TIER2: u32 = 23;
 
 /// WeaponSpeed residual (shell flight residual; host hits are still residual-instant).
+#[cfg(test)]
 pub const MARAUDER_SPEED_TIER0: f32 = 300.0;
+#[cfg(test)]
 pub const MARAUDER_SPEED_TIER1: f32 = 400.0;
+#[cfg(test)]
 pub const MARAUDER_SPEED_TIER2: f32 = 500.0;
 
 // --- Body residual (GLATankMarauder) ---
 
 /// Convert residual milliseconds to logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn marauder_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -73,30 +86,13 @@ pub fn marauder_ms_to_frames(ms: u32) -> u32 {
 }
 
 /// Multi-weapon salvage residual tier (WEAPONSET_CRATEUPGRADE).
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MarauderWeaponTier {
     #[default]
     Base = 0,
     One = 1,
     Two = 2,
-}
-
-impl MarauderWeaponTier {
-    pub fn from_u8(v: u8) -> Self {
-        match v {
-            1 => Self::One,
-            2 => Self::Two,
-            _ => Self::Base,
-        }
-    }
-
-    pub fn as_u8(self) -> u8 {
-        match self {
-            Self::Base => 0,
-            Self::One => 1,
-            Self::Two => 2,
-        }
-    }
 }
 
 pub fn is_marauder_template(template_name: &str) -> bool {
@@ -122,6 +118,7 @@ pub fn is_marauder_template(template_name: &str) -> bool {
 }
 
 /// Weapon template name for salvage tier.
+#[cfg(test)]
 pub fn marauder_weapon_name_for_tier(tier: MarauderWeaponTier) -> &'static str {
     match tier {
         MarauderWeaponTier::Base => MARAUDER_TANK_GUN,
@@ -131,6 +128,7 @@ pub fn marauder_weapon_name_for_tier(tier: MarauderWeaponTier) -> &'static str {
 }
 
 /// (damage, range, delay_frames, splash_radius, projectile_speed) for salvage tier.
+#[cfg(test)]
 pub fn marauder_weapon_stats(tier: MarauderWeaponTier) -> (f32, f32, u32, f32, f32) {
     match tier {
         MarauderWeaponTier::Base => (
@@ -158,11 +156,13 @@ pub fn marauder_weapon_stats(tier: MarauderWeaponTier) -> (f32, f32, u32, f32, f
 }
 
 /// Reload time seconds residual for delay frames @ 30 FPS.
+#[cfg(test)]
 pub fn delay_frames_to_reload_secs(delay_frames: u32) -> f32 {
     (delay_frames.max(1) as f32) / 30.0
 }
 
 /// Build residual Weapon for a salvage tier.
+#[cfg(test)]
 pub fn marauder_weapon_for_tier(tier: MarauderWeaponTier) -> Weapon {
     let (damage, range, delay, _splash, speed) = marauder_weapon_stats(tier);
     Weapon {
@@ -194,6 +194,7 @@ pub fn marauder_weapon_for_tier(tier: MarauderWeaponTier) -> Weapon {
 ///
 /// Intended target takes full PrimaryDamage; others within PrimaryDamageRadius
 /// take full PrimaryDamage residual (fail-closed vs continuous falloff).
+#[cfg(test)]
 pub fn marauder_splash_damage_at(is_intended_target: bool, distance_from_impact: f32) -> f32 {
     if is_intended_target {
         return MARAUDER_DAMAGE;
@@ -206,11 +207,13 @@ pub fn marauder_splash_damage_at(is_intended_target: bool, distance_from_impact:
 }
 
 /// Whether residual fire should apply Marauder residual path.
+#[cfg(test)]
 pub fn should_apply_marauder_residual(is_marauder: bool) -> bool {
     is_marauder
 }
 
 /// Apply MarauderTankGun ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn marauder_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -229,6 +232,7 @@ pub fn marauder_scatter_aim(
 }
 
 /// Whether MarauderTankGun residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn marauder_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,

@@ -474,9 +474,7 @@ impl GameLogic {
     }
 
     /// Record Combat Cycle rider load count.
-    pub fn record_combat_cycle_residual_load(&mut self) {
-        self.combat_cycle_residual_loads = self.combat_cycle_residual_loads.saturating_add(1);
-    }
+    pub fn record_combat_cycle_residual_load(&mut self) {}
 
     /// Apply rider weapon switch to a Combat Cycle (`RiderChangeContain`).
     ///
@@ -534,8 +532,6 @@ impl GameLogic {
         if parsed_rider_change || obj.thing().template.has_receiving_weapon_sets() {
             // Parsed RiderChange owns its selected weapon set, even when
             // there is no receiving weapon row to bind.
-            self.combat_cycle_residual_rider_switches =
-                self.combat_cycle_residual_rider_switches.saturating_add(1);
             return true;
         }
         // cnc-7nw / C++ RiderChangeContain.cpp:199,269 + WeaponSet.h:74-81:
@@ -600,8 +596,6 @@ impl GameLogic {
             let _ = obj.replace_weapon_set_slot(1, None);
         }
 
-        self.combat_cycle_residual_rider_switches =
-            self.combat_cycle_residual_rider_switches.saturating_add(1);
         true
     }
 
@@ -897,9 +891,6 @@ impl GameLogic {
         self.comanche_rocket_pod_residual_area_attacks = self
             .comanche_rocket_pod_residual_area_attacks
             .saturating_add(1);
-        self.comanche_rocket_pod_residual_units_hit = self
-            .comanche_rocket_pod_residual_units_hit
-            .saturating_add(hits);
 
         self.queue_audio_event(
             AudioEventRequest::new(ROCKET_POD_AUDIO)

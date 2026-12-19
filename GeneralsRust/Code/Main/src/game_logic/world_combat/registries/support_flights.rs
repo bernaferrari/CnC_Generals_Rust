@@ -4,6 +4,7 @@ use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     /// C++ SUPERWEAPON_LeafletDrop AmericaJetB52 + LeafletContainer residual.
     pub fn spawn_leaflet_b52_flight(
         &mut self,
@@ -605,6 +606,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ SUPERWEAPON_DaisyCutter / SUPERWEAPON_MOAB jet + bomb residual.
     /// `findOCL` UpgradeOCL SCIENCE_MOAB upgrades a Daisy call to B3 + MOAB
     /// (DeliveryDistance / PreOpenDistance 160). Explicit Moab tier is kept.
@@ -733,6 +735,7 @@ impl GameLogic {
         Some(tid)
     }
 
+    #[cfg(test)]
     pub fn update_daisy_cutter_flights(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_daisy_cutter_flights_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -937,6 +940,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ SUPERWEAPON_AnthraxBomb / AnthraxBombGamma GLAJetCargoPlane residual.
     pub fn spawn_anthrax_bomb_flight(
         &mut self,

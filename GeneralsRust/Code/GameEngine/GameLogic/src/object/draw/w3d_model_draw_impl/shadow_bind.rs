@@ -1,22 +1,4 @@
-/// C++ `enableShadowRender(!hidden)` combined with Options `m_shadowEnabled`.
-fn shadow_should_render(hidden: bool, shadow_enabled: bool) -> bool {
-    !hidden && shadow_enabled
-}
-
 impl W3DModelDraw {
-    fn sync_shadow_render_flags(&self) {
-        let Some(owner_id) = self.owner_id else {
-            return;
-        };
-        let Some(visual_hooks) = self.visual_hook_port() else {
-            return;
-        };
-        visual_hooks.set_terrain_shadow_enabled(
-            owner_id,
-            shadow_should_render(self.hidden, self.shadow_enabled),
-        );
-    }
-
     fn apply_hidden_shadow_and_decal(&mut self, hidden: bool) {
         // C++ setHidden: enableShadowRender(!hidden) on m_shadow and m_terrainDecal,
         // cap tracks, stop particles. Keep Options `shadow_enabled` independent of hide.

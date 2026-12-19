@@ -8,6 +8,7 @@
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     pub(super) fn commit_combat_shot(
         &mut self,
         input: CombatAttackInput,

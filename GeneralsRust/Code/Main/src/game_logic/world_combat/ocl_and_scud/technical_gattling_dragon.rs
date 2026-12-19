@@ -4,14 +4,10 @@ use super::*;
 
 impl GameLogic {
     /// Record Technical residual passenger load honesty (Enter residual).
-    pub fn record_technical_residual_load(&mut self) {
-        self.technical_residual_loads = self.technical_residual_loads.saturating_add(1);
-    }
+    pub fn record_technical_residual_load(&mut self) {}
 
     /// Record Technical residual passenger unload honesty.
-    pub fn record_technical_residual_unload(&mut self) {
-        self.technical_residual_unloads = self.technical_residual_unloads.saturating_add(1);
-    }
+    pub fn record_technical_residual_unload(&mut self) {}
 
     /// True when the authored primary weapon is `DragonTankFlameWeapon(/Upgraded)`.
     pub(in super::super::super) fn has_authored_dragon_flame_weapon(obj: &Object) -> bool {
@@ -87,15 +83,9 @@ impl GameLogic {
             // live weapon/barrel state rather than rebind the WeaponSet.
             obj.weapon = Some(gattling_ground_weapon(level, true));
             obj.secondary_weapon = Some(gattling_air_weapon(level, true));
-            self.gattling_tank_residual_chain_gun_upgrades = self
-                .gattling_tank_residual_chain_gun_upgrades
-                .saturating_add(1);
         } else {
             obj.weapon = Some(gattling_building_ground_weapon(level, true));
             obj.secondary_weapon = Some(gattling_building_air_weapon(level, true));
-            self.gattling_building_residual_chain_gun_upgrades = self
-                .gattling_building_residual_chain_gun_upgrades
-                .saturating_add(1);
         }
         true
     }
@@ -198,7 +188,7 @@ impl GameLogic {
         &mut self,
         attacker_id: ObjectId,
         target_id: Option<ObjectId>,
-        slot: u8,
+        _slot: u8,
     ) {
         use crate::game_logic::host_gattling_tank::{
             GATTLING_RAPID_FIRE_AUDIO, GattlingFireLevel, gattling_air_weapon,
@@ -255,22 +245,9 @@ impl GameLogic {
             w.can_target_ground = false;
         }
 
-        if slot == 1 {
-            self.gattling_tank_residual_aa_fires =
-                self.gattling_tank_residual_aa_fires.saturating_add(1);
-        } else {
-            self.gattling_tank_residual_ground_fires =
-                self.gattling_tank_residual_ground_fires.saturating_add(1);
-        }
-        if new_level == GattlingFireLevel::Mean && prev_level != GattlingFireLevel::Mean {
-            self.gattling_tank_residual_ramp_mean =
-                self.gattling_tank_residual_ramp_mean.saturating_add(1);
-        }
         let became_fast = entered_fast
             || (new_level == GattlingFireLevel::Fast && prev_level != GattlingFireLevel::Fast);
         if became_fast {
-            self.gattling_tank_residual_ramp_fast =
-                self.gattling_tank_residual_ramp_fast.saturating_add(1);
             // C++ FiringTracker::speedUp MEAN→FAST: getPerUnitSound("VoiceRapidFire") + setObjectID.
             self.queue_resolved_per_unit_sound(
                 attacker_id,

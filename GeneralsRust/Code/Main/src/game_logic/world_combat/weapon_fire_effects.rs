@@ -10,6 +10,7 @@ struct AcceptedSelfDamagePose {
 
 
 impl GameLogic {
+    #[cfg(test)]
     /// Finish one prepared shot synchronously, after releasing its Object loan.
     /// All callers share CPP FireFX -> FireOCL -> delivery -> barrel ordering.
     pub(in crate::game_logic) fn deliver_owned_weapon_shot(
@@ -26,6 +27,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn deliver_owned_weapon_shot_with_effects(
         &mut self,
         slot: u8,
@@ -273,6 +275,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::game_logic) fn begin_owned_weapon_effects(
         &mut self,
         source: ObjectId,

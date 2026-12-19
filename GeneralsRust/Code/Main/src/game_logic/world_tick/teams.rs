@@ -332,6 +332,7 @@ impl GameLogic {
     ///
     /// Returns a candidate enemy to auto-acquire, or None.
 
+    #[cfg(test)]
     /// Parse C++ AttitudeType name/ordinal residual to host i8.
     pub fn parse_attitude_token(token: &str) -> i8 {
         use crate::game_logic::host_strategy_center::HostAiAttitude;
@@ -345,6 +346,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ AIUpdateInterface::setAttitude residual (host mood matrix field).
     pub fn set_unit_attitude(&mut self, unit_id: ObjectId, attitude_i8: i8) -> bool {
         let Some(u) = self.objects.get_mut(&unit_id) else {
@@ -354,6 +356,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// Apply attack priority set name to all objects on a host team.
     pub fn apply_attack_priority_set_to_team(
         &mut self,
@@ -456,6 +459,7 @@ impl GameLogic {
             .collect()
     }
 
+    #[cfg(test)]
     /// Named team attitude token residual (TEAM_SET_ATTITUDE script action).
     /// C++ `updateTeamSetAttitude` walks the named team's live members.
     pub fn set_team_attitude_by_name(&mut self, team_name: &str, attitude_token: &str) -> usize {
@@ -486,6 +490,7 @@ impl GameLogic {
         n
     }
 
+    #[cfg(test)]
     /// Look up host ObjectId by unit name (named object tracker residual).
     pub fn find_object_id_by_name(&self, name: &str) -> Option<ObjectId> {
         // Prefer host object name residual (production path — no engine_object_id).
@@ -506,6 +511,7 @@ impl GameLogic {
         None
     }
 
+    #[cfg(test)]
     /// C++ TAiData::m_enableRepulsors residual.
     pub fn set_enable_repulsors(&mut self, enabled: bool) {
         self.enable_repulsors = enabled;
@@ -898,6 +904,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn set_unit_repulsor(&mut self, unit_id: ObjectId, repulsor: bool) -> bool {
         let Some(u) = self.objects.get_mut(&unit_id) else {
             return false;
@@ -906,6 +913,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// C++ ScriptActions::doTeamSetRepulsor residual.
     pub fn set_team_repulsor(&mut self, team: crate::game_logic::Team, repulsor: bool) -> usize {
         let ids: Vec<ObjectId> = self
@@ -923,6 +931,7 @@ impl GameLogic {
         n
     }
 
+    #[cfg(test)]
     pub fn set_team_repulsor_by_name(&mut self, team_name: &str, repulsor: bool) -> usize {
         let Some(team) = Self::resolve_host_team_name(team_name) else {
             return 0;
@@ -979,6 +988,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// C++ TEAM_PANIC / TEAM_WANDER member loop residual.
     pub fn apply_team_locomotor_set(&mut self, team_name: &str, set: &str) -> usize {
         let needle = team_name.trim();
@@ -1004,11 +1014,13 @@ impl GameLogic {
         n
     }
 
+    #[cfg(test)]
     /// C++ ScriptActions::doTeamPanic residual.
     pub fn set_team_panic_by_name(&mut self, team_name: &str) -> usize {
         self.apply_team_locomotor_set(team_name, "panic")
     }
 
+    #[cfg(test)]
     /// Named-unit panic residual (TEAM_PANIC member / UNIT_PANIC).
     pub fn set_named_unit_panic(&mut self, unit_name: &str) -> bool {
         let Some(id) = self.find_object_id_by_name(unit_name) else {
@@ -1017,6 +1029,7 @@ impl GameLogic {
         self.apply_unit_locomotor_set(id, "panic")
     }
 
+    #[cfg(test)]
     /// Apply the remaining script-side team operations.
     /// TEAM_PANIC and TEAM_WANDER execute synchronously on the borrowed driver.
     pub fn apply_host_loco_set_script_requests(&mut self) {

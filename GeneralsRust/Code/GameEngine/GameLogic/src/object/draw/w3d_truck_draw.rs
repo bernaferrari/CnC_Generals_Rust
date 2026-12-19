@@ -353,19 +353,6 @@ impl W3DTruckDraw {
         self.base.has_bound_animation()
     }
 
-    pub fn bind_per_unit_sounds(
-        &mut self,
-        landing: Option<crate::common::audio::AudioEventRts>,
-        powerslide: Option<crate::common::audio::AudioEventRts>,
-    ) {
-        if landing.is_some() {
-            self.landing_sound = landing;
-        }
-        if powerslide.is_some() {
-            self.powerslide_sound = powerslide;
-        }
-    }
-
     /// Exact receiving template observation; absent authored sounds remain absent.
     pub fn on_created_with_receiving_sounds(
         &mut self,

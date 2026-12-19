@@ -77,15 +77,9 @@ impl GameLogic {
             }
         }
 
-        if new_level == GattlingFireLevel::Mean && prev_level != GattlingFireLevel::Mean {
-            self.minigunner_residual_ramp_mean =
-                self.minigunner_residual_ramp_mean.saturating_add(1);
-        }
         let became_fast = entered_fast
             || (new_level == GattlingFireLevel::Fast && prev_level != GattlingFireLevel::Fast);
         if became_fast {
-            self.minigunner_residual_ramp_fast =
-                self.minigunner_residual_ramp_fast.saturating_add(1);
             // C++ FiringTracker::speedUp MEAN→FAST: getPerUnitSound("VoiceRapidFire") + setObjectID.
             self.queue_resolved_per_unit_sound(
                 attacker_id,
@@ -138,8 +132,6 @@ impl GameLogic {
         }
         obj.applied_upgrades
             .insert(UPGRADE_GLA_AP_ROCKETS.to_string());
-        self.rpg_trooper_residual_ap_upgrades =
-            self.rpg_trooper_residual_ap_upgrades.saturating_add(1);
         self.refresh_rpg_trooper_weapon(object_id);
         true
     }

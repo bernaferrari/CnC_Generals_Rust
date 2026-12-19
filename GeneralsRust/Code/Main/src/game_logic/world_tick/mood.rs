@@ -22,6 +22,7 @@ mod weapon_eligibility;
 mod tests;
 
 impl GameLogic {
+    #[cfg(test)]
     /// C++ `AIUpdateInterface::resetNextMoodCheckTime` (AIUpdate.cpp:4443).
     pub(crate) fn apply_pending_idle_mood_reset(&mut self, unit_id: ObjectId) {
         self.apply_pending_idle_mood_reset_with_effects(unit_id, &mut Default::default());
@@ -290,6 +291,7 @@ impl GameLogic {
             .expect("valid explicit standalone mood fixture")
     }
 
+    #[cfg(test)]
     pub fn try_mood_auto_acquire_with_effects(
         &mut self,
         unit_id: ObjectId,

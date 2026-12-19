@@ -33,6 +33,7 @@ pub const BIKER_KELL_SNIPER: &str = "GLABikerKellSniperRifle";
 pub const TERRORIST_SUICIDE_WEAPON: &str = "TerroristSuicideWeapon";
 
 /// C++ RiderChangeContain Slots = 1.
+#[cfg(test)]
 pub const COMBAT_CYCLE_TRANSPORT_SLOTS: usize = 1;
 
 /// Rebel biker MG residual.
@@ -46,6 +47,7 @@ pub const REBEL_MG_CLIP: u32 = 6;
 pub const RPG_DAMAGE: f32 = 40.0;
 pub const RPG_RANGE: f32 = 175.0;
 pub const RPG_MIN_RANGE: f32 = 5.0;
+#[cfg(test)]
 pub const RPG_SPLASH: f32 = 5.0;
 /// 1000ms → 30 frames @ 30 FPS.
 pub const RPG_DELAY_FRAMES: u32 = 30;
@@ -58,8 +60,11 @@ pub const KELL_DELAY_FRAMES: u32 = 23;
 
 /// SuicideBikeBomb residual area.
 pub const SUICIDE_PRIMARY_DAMAGE: f32 = 700.0;
+#[cfg(test)]
 pub const SUICIDE_PRIMARY_RADIUS: f32 = 20.0;
+#[cfg(test)]
 pub const SUICIDE_SECONDARY_DAMAGE: f32 = 100.0;
+#[cfg(test)]
 pub const SUICIDE_SECONDARY_RADIUS: f32 = 50.0;
 /// Terrorist residual attack range (must get close; retail AttackRange 1–5).
 pub const SUICIDE_ATTACK_RANGE: f32 = 5.0;
@@ -288,11 +293,13 @@ pub fn combat_cycle_weapon_for_rider(rider: CombatCycleRider) -> Option<Weapon> 
 }
 
 /// Whether residual fire is suicide detonation residual.
+#[cfg(test)]
 pub fn is_terrorist_suicide_rider(rider: CombatCycleRider) -> bool {
     matches!(rider, CombatCycleRider::Terrorist)
 }
 
 /// RPG splash residual damage at distance from impact.
+#[cfg(test)]
 pub fn rpg_splash_damage_at(is_intended_target: bool, distance_from_impact: f32) -> f32 {
     if is_intended_target {
         return RPG_DAMAGE;
@@ -305,6 +312,7 @@ pub fn rpg_splash_damage_at(is_intended_target: bool, distance_from_impact: f32)
 }
 
 /// SuicideBikeBomb residual damage at distance from bike.
+#[cfg(test)]
 pub fn suicide_bike_damage_at(distance_from_bike: f32) -> f32 {
     if distance_from_bike <= SUICIDE_PRIMARY_RADIUS {
         SUICIDE_PRIMARY_DAMAGE
@@ -316,9 +324,11 @@ pub fn suicide_bike_damage_at(distance_from_bike: f32) -> f32 {
 }
 
 /// Logic frames per second residual.
+#[cfg(test)]
 pub const COMBAT_CYCLE_LOGIC_FPS: f32 = 30.0;
 
 /// Convert residual msec → logic frames @ 30 FPS.
+#[cfg(test)]
 pub fn combat_cycle_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;

@@ -78,6 +78,7 @@ impl FieldLifetime {
 }
 
 impl GameLogic {
+    #[cfg(test)]
     pub fn update_inferno_fire_field_objects(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_inferno_fire_field_objects_with_effects(&mut Default::default())
     }
@@ -89,6 +90,7 @@ impl GameLogic {
         self.expire_field_lifetimes_with_effects(FieldLifetime::Fire, effects)
     }
 
+    #[cfg(test)]
     pub fn update_anthrax_toxin_field_objects(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_anthrax_toxin_field_objects_with_effects(&mut Default::default())
     }
@@ -100,6 +102,7 @@ impl GameLogic {
         self.expire_field_lifetimes_with_effects(FieldLifetime::Toxin, effects)
     }
 
+    #[cfg(test)]
     pub fn update_nuke_radiation_field_objects(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_nuke_radiation_field_objects_with_effects(&mut Default::default())
     }

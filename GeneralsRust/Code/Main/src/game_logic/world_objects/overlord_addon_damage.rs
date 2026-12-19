@@ -77,6 +77,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn mirror_overlord_addon_damage_to_occupant(&mut self, host_id: ObjectId) {
         self.mirror_overlord_addon_damage_to_occupant_with_effects(
             host_id,

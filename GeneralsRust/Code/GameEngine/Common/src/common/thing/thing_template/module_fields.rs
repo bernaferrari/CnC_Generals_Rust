@@ -145,7 +145,9 @@ fn factory_module_data(
     module_tag: &str,
     raw_body: &str,
 ) -> Option<ModuleDataHandle> {
-    if !factory.has_module_data_proc(module_name, module_type) {
+    if !factory.has_module_data_proc(module_name, module_type)
+        && !factory.has_fallible_data_constructor(module_name, module_type)
+    {
         return None;
     }
     let synthetic = if raw_body.trim().is_empty() {
@@ -193,7 +195,9 @@ impl ThingTemplate {
             let factory = module_factory
                 .as_deref()
                 .ok_or("Strict module admission requires an explicit factory")?;
-            if !factory.has_module_data_proc(module_name, module_type) {
+            if !factory.has_module_data_proc(module_name, module_type)
+                && !factory.has_fallible_data_constructor(module_name, module_type)
+            {
                 return Err(format!(
                     "Module data constructor '{module_name}' ({module_type:?}) not registered"
                 ).into());

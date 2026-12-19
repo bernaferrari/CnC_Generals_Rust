@@ -52,8 +52,6 @@ impl GameLogic {
         let frames = generals_sim::production::build_cost::build_frames_at_power(authored, power).max(1) as f32;
         let target = self.objects.get_mut(&site).expect("borrowed site");
         target.set_under_construction_model_conditions(true);
-        self.construction_model_condition_updates =
-            self.construction_model_condition_updates.saturating_add(1);
         // CPP510-536: percent, raw health, then producer and builder, one logic frame.
         target.construction_percent = (target.construction_percent + 1. / frames).min(1.);
         target.internal_change_health(target.health.maximum / frames);

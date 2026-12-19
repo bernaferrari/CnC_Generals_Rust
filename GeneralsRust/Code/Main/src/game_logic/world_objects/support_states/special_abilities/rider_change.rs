@@ -610,6 +610,7 @@ impl GameLogic {
         Ok(true)
     }
 
+    #[cfg(test)]
     /// C++ `RiderChangeContain::onRemoving` outside of rider replacement.
     /// Explicit exit and teardown of an installed rider share this callback.
     pub(in super::super::super) fn rider_change_remove_occupant(

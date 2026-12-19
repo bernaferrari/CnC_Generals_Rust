@@ -218,6 +218,7 @@ impl GameLogic {
         (goal, append_goal, if on_wall { 15 } else { 1 })
     }
 
+    #[cfg(test)]
     /// Update AIPanic before the host locomotor pass, matching C++
     /// AIUpdate::UPDATE before AIUpdate::doLocomotor. The path on Object is
     /// the single canonical path; this method only advances panic's waypoint

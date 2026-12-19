@@ -194,6 +194,7 @@ impl CombatSystem {
         );
         (impact.damage, impact.retired)
     }
+    #[cfg(test)]
     pub(in crate::game_logic) fn prepare_projectile_impact_with_runtime(
         &mut self,
         proj_id: ObjectId,

@@ -404,6 +404,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// Force-set cash bounty percent (tests / load restore).
     pub fn force_set_player_cash_bounty(&mut self, player_id: u32, percent: f32) -> bool {
         let Some(player) = self.players.get_mut(&player_id) else {
@@ -498,6 +499,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// Total residual cash credited via kill bounty (observability).
     pub fn cash_bounty_earned_total(&self) -> u32 {
         self.cash_bounty.bounty_earned_total

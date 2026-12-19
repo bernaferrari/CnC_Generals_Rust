@@ -2,7 +2,6 @@ use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
 use crate::helpers::TheGameLogic;
-use crate::object::drawable::DrawableArcExt;
 use crate::object::registry::OBJECT_REGISTRY;
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};

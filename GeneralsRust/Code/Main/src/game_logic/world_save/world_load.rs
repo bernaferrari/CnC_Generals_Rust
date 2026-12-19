@@ -424,14 +424,12 @@ impl GameLogic {
         self.scripts_loaded = false;
         self.script_event_pump_in_flight
             .store(false, Ordering::Release);
-        self.script_event_pump_busy_frames = 0;
         self.loaded_script_lists.clear();
         // The admission retains actual interpreter difficulty even across a
         // failed selected-map attempt. C++ reset/newMap do not reset it.
         // Keep the reset receiving interpreter installed through decode errors.
         // Successful script-definition admission replaces it at its existing phase.
         self.set_script_input_enabled(true);
-        self.script_source_path = None;
         self.script_broadcasts.clear();
         self.new_script_messages.clear();
         self.pending_popup_messages.clear();

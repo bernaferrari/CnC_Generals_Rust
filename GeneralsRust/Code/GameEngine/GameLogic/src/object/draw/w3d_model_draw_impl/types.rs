@@ -315,25 +315,6 @@ impl ModelConditionInfo {
             .map(|info| (bone_key, info))
     }
 
-    fn pristine_bone_index_by_name(&self, bone_name: &str) -> i32 {
-        self.pristine_bone_index_by_name_with_keys(bone_name, &mut name_key_generate)
-    }
-
-    fn pristine_bone_index_by_name_with_keys(
-        &self,
-        bone_name: &str,
-        name_to_key: &mut dyn FnMut(&str) -> NameKeyType,
-    ) -> i32 {
-        self.find_pristine_bone_by_name_with_keys(bone_name, name_to_key)
-            .map(|(_, info)| info.bone_index)
-            .unwrap_or(0)
-    }
-
-    /// C++ `ModelConditionInfo::validateCachedBones` (`W3DModelDraw.cpp:566-689`).
-    fn validate_cached_bones(&mut self, scale: Real) {
-        self.validate_cached_bones_with_lookup(scale, &mut lookup_pristine_bone);
-    }
-
     fn validate_cached_bones_with_lookup(
         &mut self,
         scale: Real,
@@ -717,11 +698,6 @@ pub fn has_model_bounds_hook_in(
     services.has_model_obj_bounds_hook()
 }
 
-pub fn register_model_bounds_hook(hook: Option<ModelBoundsHook>) {
-    let services = crate::system::engine_stores::active_services();
-    register_model_bounds_hook_in(&services, hook);
-}
-
 pub(crate) fn lookup_model_obj_bounds(model: &str) -> Option<([f32; 3], [f32; 3])> {
     let services = crate::system::engine_stores::try_active_services()?;
     let hook = services.model_obj_bounds_hook()?;
@@ -737,45 +713,6 @@ fn lookup_pristine_bone(
     let services = crate::system::engine_stores::try_active_services()?;
     let hook = services.pristine_bone_lookup_hook()?;
     hook(model, scale, frame, bone_name)
-}
-
-/// C++ `doSingleBoneName`: base name plus numbered `name01`..`name99` variants.
-fn do_single_bone_name(
-    map: &mut HashMap<NameKeyType, PristineBoneInfo>,
-    model: &str,
-    scale: Real,
-    frame: i32,
-    bone_name: &str,
-) -> bool {
-    do_single_bone_name_with(
-        map,
-        model,
-        scale,
-        frame,
-        bone_name,
-        &mut lookup_pristine_bone,
-    )
-}
-
-fn do_single_bone_name_with(
-    map: &mut HashMap<NameKeyType, PristineBoneInfo>,
-    model: &str,
-    scale: Real,
-    frame: i32,
-    bone_name: &str,
-    lookup: &mut dyn FnMut(&str, Real, i32, &str) -> Option<(i32, Matrix3D)>,
-) -> bool {
-    do_single_bone_name_with_keys(
-        map,
-        model,
-        scale,
-        frame,
-        bone_name,
-        &mut |model, scale, frame, name| {
-            let (index, transform) = lookup(model, scale, frame, name)?;
-            Some((name_key_generate(name), index, transform))
-        },
-    )
 }
 
 fn do_single_bone_name_with_keys(

@@ -3,6 +3,7 @@
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     /// C++ `JetAIUpdate::doLandingCommand` — reserve, re-home producer, RTB.
     pub(crate) fn do_jet_landing_command(
         &mut self,
@@ -199,6 +200,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ JetAIUpdate return/land/rearm residual.  Every tick revalidates
     /// the selected producer or allied airfield before it can keep a parking
     /// reservation, so capture/destruction cannot route a jet into an enemy

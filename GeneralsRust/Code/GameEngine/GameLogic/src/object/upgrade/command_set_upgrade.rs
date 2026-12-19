@@ -3,7 +3,7 @@ use crate::modules::UpgradeModuleInterface;
 use crate::object::upgrade::upgrade_module::{mux_can_upgrade, mux_give_self_upgrade_for_object};
 use game_engine::common::thing::module::{Module, NameKeyType};
 
-pub use game_engine::common::system::upgrade::CommandSetUpgradeModuleData;
+use game_engine::common::system::upgrade::CommandSetUpgradeModuleData;
 
 /// Upgrade module that changes available commands on the owning object.
 pub struct CommandSetUpgrade {

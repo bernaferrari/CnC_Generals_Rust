@@ -21,7 +21,7 @@ fn actual_source_parser_admits_typed_default_draw_before_native_client_assembly(
             assert!(error.to_string().contains("expected typed data"), "{error}");
 
             let mut catalog = ModuleFactory::new();
-            gamelogic::contain_module_overrides::register_native_module_overrides(&mut catalog)
+            gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut catalog)
                 .unwrap();
             let mut receiving = ThingFactory::new();
             assert_eq!(

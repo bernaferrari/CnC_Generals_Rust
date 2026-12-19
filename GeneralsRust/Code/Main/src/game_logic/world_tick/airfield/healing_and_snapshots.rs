@@ -130,6 +130,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ ParkingPlaceBehavior heal residual for docked aircraft at airfields.
     pub(crate) fn tick_airfield_parking_heal(&mut self) -> generals_sim::GameLogicResult<()> {
         self.tick_airfield_parking_heal_with_effects(
@@ -156,6 +157,7 @@ impl GameLogic {
         self.tick_airfield_docked_aircraft_rearm_with_effects(presentation_effects)
     }
 
+    #[cfg(test)]
     pub(crate) fn tick_airfield_parking_heal_with_effects(
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,

@@ -302,15 +302,6 @@ impl GameLogic {
                         slot,
                     );
                 }
-                if is_stinger {
-                    if slot == 1 {
-                        self.stinger_site_residual_aa_fires =
-                            self.stinger_site_residual_aa_fires.saturating_add(1);
-                    } else {
-                        self.stinger_site_residual_ground_fires =
-                            self.stinger_site_residual_ground_fires.saturating_add(1);
-                    }
-                }
                 if is_patriot {
                     if target_is_air {
                         self.patriot_residual_aa_fires =
@@ -402,19 +393,15 @@ impl GameLogic {
                     })
                     .unwrap_or(crate::game_logic::weapon_bootstrap::DEFAULT_SCATTER_HIT_RADIUS);
                 if is_patriot {
-                    self.patriot_scatter_applied = self.patriot_scatter_applied.saturating_add(1);
                     if crate::game_logic::host_base_defense::patriot_scatter_misses_infantry(
                         true, seed, hit_r,
                     ) {
-                        self.patriot_scatter_misses = self.patriot_scatter_misses.saturating_add(1);
                         skip_damage = true;
                     }
                 } else if is_stinger {
-                    self.stinger_scatter_applied = self.stinger_scatter_applied.saturating_add(1);
                     if crate::game_logic::host_base_defense::stinger_scatter_misses_infantry(
                         true, seed, hit_r,
                     ) {
-                        self.stinger_scatter_misses = self.stinger_scatter_misses.saturating_add(1);
                         skip_damage = true;
                     }
                 }
@@ -570,15 +557,6 @@ impl GameLogic {
         self.base_defense_residual_fires = self.base_defense_residual_fires.saturating_add(1);
 
         // Per-structure residual honesty counters.
-        if is_stinger {
-            if slot == 1 {
-                self.stinger_site_residual_aa_fires =
-                    self.stinger_site_residual_aa_fires.saturating_add(1);
-            } else {
-                self.stinger_site_residual_ground_fires =
-                    self.stinger_site_residual_ground_fires.saturating_add(1);
-            }
-        }
         if is_patriot {
             if slot == air_slot {
                 self.patriot_residual_aa_fires = self.patriot_residual_aa_fires.saturating_add(1);

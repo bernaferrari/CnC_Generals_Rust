@@ -636,6 +636,7 @@ impl GameLogic {
         (centers.max(1), hackers) // at least the primary center counted
     }
 
+    #[cfg(test)]
     /// AmericaParachute FreeFallDamage residual: destroy chute mid-air.
     ///
     /// C++ ParachuteContain::onDie while significantly above terrain applies
@@ -655,6 +656,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn destroy_eject_parachute_midair_with_effects(
         &mut self,
         id: ObjectId,
@@ -869,6 +871,7 @@ impl GameLogic {
         (natural, frames)
     }
 
+    #[cfg(test)]
     /// Tick BattlePlanUpdate pack/unpack door residual (AnimationTime frames).
     ///
     /// Advances OPENING → WAITING_TO_CLOSE (BecameActive → setBattlePlan) and
@@ -1413,6 +1416,7 @@ impl GameLogic {
         let _ = frame;
     }
 
+    #[cfg(test)]
     /// Activate Frenzy / Rage residual: temporary ally attack buff in radius.
     ///
     /// Matches retail SuperweaponFrenzy → Frenzy_InvisibleMarker WeaponBonusUpdate:
@@ -1795,6 +1799,7 @@ impl GameLogic {
         );
     }
 
+    #[cfg(test)]
     /// Host Emergency Repair residual registry (activate + honesty).
     pub fn emergency_repairs(
         &self,
@@ -1802,6 +1807,7 @@ impl GameLogic {
         &self.emergency_repairs
     }
 
+    #[cfg(test)]
     /// Host Cleanup Area residual registry (activate + honesty).
     pub fn cleanup_areas(&self) -> &crate::game_logic::host_cleanup_area::HostCleanupAreaRegistry {
         &self.cleanup_areas
@@ -1868,6 +1874,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// C++ CleanupHazardUpdate::update — drive first, then scan/spray until clean.
     pub fn update_cleanup_area_orders(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_cleanup_area_orders_with_effects(
@@ -2108,6 +2115,7 @@ impl GameLogic {
         Ok(true)
     }
 
+    #[cfg(test)]
     /// Spawn CleanupStreamProjectile residual (MissileAI non-seek cleanup stream).
     pub fn spawn_cleanup_stream_projectile(
         &mut self,
@@ -2210,6 +2218,7 @@ impl GameLogic {
         Some(pid)
     }
 
+    #[cfg(test)]
     pub fn update_cleanup_stream_projectiles(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_cleanup_stream_projectiles_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -2315,6 +2324,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Spawn Angry Mob rock/molotov DumbProjectile Bezier residual.
     pub fn spawn_angry_mob_projectile(
         &mut self,
@@ -2396,6 +2406,7 @@ impl GameLogic {
         Some(pid)
     }
 
+    #[cfg(test)]
     pub fn update_angry_mob_projectiles(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_angry_mob_projectiles_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -2747,6 +2758,7 @@ impl GameLogic {
         Ok(true)
     }
 
+    #[cfg(test)]
     /// Host GPS Scrambler residual registry (activate + honesty).
     pub fn gps_scramblers(
         &self,

@@ -42,9 +42,6 @@ impl GameLogic {
         let frame = self.frame;
         let mut ready_superweapons: Vec<ObjectId> = Vec::new();
         let mut ready_superweapon_modules: Vec<(ObjectId, u32)> = Vec::new();
-        let mut radar_extend_done: Vec<ObjectId> = Vec::new();
-        let mut construction_complete_clears = 0u32;
-        let mut actively_constructing_updates = 0u32;
         let events = &mut self.queued_audio_events;
         // Single direct-slab pass combining timer, radar-extend, door,
         // construction-clear, and ACTIVELY_CONSTRUCTING model-condition updates
@@ -70,13 +67,9 @@ impl GameLogic {
                     ready_superweapons.push(id);
                 }
             }
-            if obj.tick_radar_extend(frame) {
-                radar_extend_done.push(id);
-            }
+            let _ = obj.tick_radar_extend(frame);
             let _ = obj.tick_production_door(frame);
-            if obj.tick_construction_complete_clear(frame) {
-                construction_complete_clears = construction_complete_clears.saturating_add(1);
-            }
+            let _ = obj.tick_construction_complete_clear(frame);
             if obj.is_alive() {
                 let is_producing = obj
                     .building_data
@@ -88,25 +81,10 @@ impl GameLogic {
                         && obj.dozer_tasks.build_sub_task == DozerBuildSubTask::DoBuildAtDock)
                         || obj.dozer_tasks.action_is_running(DozerTask::Repair);
                     let want = is_dozer_building || is_producing;
-                    let bit_before = obj.model_condition_bits;
                     obj.set_actively_constructing(want);
-                    if obj.model_condition_bits != bit_before {
-                        actively_constructing_updates =
-                            actively_constructing_updates.saturating_add(1);
-                    }
                 }
             }
         });
-        if construction_complete_clears > 0 {
-            self.construction_complete_clears = self
-                .construction_complete_clears
-                .saturating_add(construction_complete_clears);
-        }
-        if actively_constructing_updates > 0 {
-            self.actively_constructing_updates = self
-                .actively_constructing_updates
-                .saturating_add(actively_constructing_updates);
-        }
         // C++ Player sharedNSync timers advance with the logic frame.
         self.tick_shared_special_power_timers(dt);
 
@@ -115,9 +93,6 @@ impl GameLogic {
         }
         for id in ready_superweapons {
             self.try_eva_superweapon_ready_for_source(id);
-        }
-        for _id in radar_extend_done {
-            self.radar_extend_completes = self.radar_extend_completes.saturating_add(1);
         }
 
         // Construction contributions belong to each Dozer action callback.

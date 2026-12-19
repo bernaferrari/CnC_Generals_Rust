@@ -430,6 +430,7 @@ impl GameLogic {
         Ok(inserted)
     }
 
+    #[cfg(test)]
     pub(super) fn seed_asset_definition_templates_from_snapshot_with_receiving<I>(
         &mut self,
         definitions: I,
@@ -644,6 +645,7 @@ impl GameLogic {
         );
     }
 
+    #[cfg(test)]
     pub(in super::super::super) fn apply_all_leftover_object_create_overrides(&mut self) -> usize {
         if self.receiving_module_content.is_some() {
             self.refresh_receiving_client_templates();
@@ -709,6 +711,7 @@ impl GameLogic {
         Self::apply_object_definition_create_overrides(template, &definition);
     }
 
+    #[cfg(test)]
     /// Keep immutable Object metadata on both initial admission and refresh.
     /// PartitionData excludes W3DDefaultDraw before onCreate; damage transitions
     /// likewise use the effective definition from this same template.

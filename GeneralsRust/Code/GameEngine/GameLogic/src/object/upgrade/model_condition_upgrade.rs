@@ -1,7 +1,7 @@
 use crate::common::{ObjectID, UpgradeMaskType};
 use crate::modules::UpgradeModuleInterface;
 use crate::object::upgrade::upgrade_module::{mux_can_upgrade, mux_give_self_upgrade_for_object};
-pub use game_engine::common::system::upgrade::ModelConditionUpgradeModuleData;
+use game_engine::common::system::upgrade::ModelConditionUpgradeModuleData;
 use game_engine::common::thing::module::{Module, NameKeyType};
 
 /// Wave 448: host-only path has no dual-world factory objects.

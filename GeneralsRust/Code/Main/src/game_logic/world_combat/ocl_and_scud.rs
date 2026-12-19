@@ -321,6 +321,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// ObjectCreationList::create(list, source, position, secondary_pos, INVALID_ANGLE).
     pub(in crate::game_logic) fn execute_receiving_positional_ocl_with_target_and_births(
         &mut self,
@@ -1616,6 +1617,7 @@ impl GameLogic {
         OclExecutionOutcome::success(created)
     }
 
+    #[cfg(test)]
     /// Materialize FireFX and FireOCL events stamped when pending projectiles
     /// were drained. This is kept in GameLogic so both the normal host tick
     /// and GameWorld fire-spawn apply path use the same real object lifecycle.
@@ -1680,6 +1682,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Flush real projectile impacts after either host- or GameWorld-owned
     /// flight integration.  Keeping this at the combat boundary ensures an
     /// OCL-only detonation cannot become a presentation-only no-op.

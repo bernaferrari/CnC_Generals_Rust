@@ -277,6 +277,7 @@ impl GameLogic {
         .map(|result| result.map(|result| result.destroyed()))
     }
 
+    #[cfg(test)]
     /// Complete residual Body, Player and world callbacks on this receiving
     /// session before the caller resumes its candidate loop.
     pub(in crate::game_logic) fn apply_residual_damage_owned(
@@ -326,6 +327,7 @@ impl GameLogic {
             .is_some_and(|result| result.destroyed))
     }
 
+    #[cfg(test)]
     /// CPP Object1930–1940: preserve the requested damage/death types and
     /// invalid source, with the kill bit carried by this owned impact context.
     pub(in crate::game_logic) fn apply_owned_kill(
@@ -373,6 +375,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// Admit one unapplied health operation through the receiving body's real
     /// synchronous callbacks. Completed receipts never enter this method.
     pub(crate) fn apply_owned_damage(
@@ -421,6 +424,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// CPP Object::attemptHealing calls Body::attemptHealing directly. Keep
     /// repair admission distinct from weapons carrying DAMAGE_HEALING while
     /// sharing the receiving owner's synchronous Body/callback completion.
@@ -514,6 +518,7 @@ impl GameLogic {
         Ok(result)
     }
 
+    #[cfg(test)]
     /// The observer runs at this same real synchronous DamageFX boundary;
     /// policy is then read from the driving world, never captured at ingress.
     pub(in crate::game_logic) fn apply_owned_damage_with_killer_team_and_after_fx(

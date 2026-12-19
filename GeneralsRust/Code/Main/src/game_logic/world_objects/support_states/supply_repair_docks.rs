@@ -234,6 +234,7 @@ impl GameLogic {
             .track_restored_active_docker(docker_id, epoch);
     }
 
+    #[cfg(test)]
     pub(crate) fn host_dock_approach_queue_snapshot(
         &self,
     ) -> Vec<(
@@ -925,6 +926,7 @@ impl GameLogic {
             let _ = self.try_return_to_base_rearm_with_effects(unit_id, effects);
         }
     }
+    #[cfg(test)]
     /// C++ `RepairDockUpdate::action` drone snap-to-max via `findMyDrone`.
     pub(super) fn heal_slave_drone_with_repair_dock(
         &mut self,
@@ -938,6 +940,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(super) fn heal_slave_drone_with_repair_dock_with_effects(
         &mut self,
         dock_id: ObjectId,
@@ -981,6 +984,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// RepairDockUpdate::action: cache before the exact full-health gate,
     /// receiving master then drone, and completion on the following action.
     pub(in crate::game_logic) fn repair_dock_action_owned(

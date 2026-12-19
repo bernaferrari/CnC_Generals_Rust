@@ -671,6 +671,7 @@ impl GameLogic {
         self.apply_cash_bounty_for_added_science(player_id, science_name);
     }
 
+    #[cfg(test)]
     pub fn team_has_completed_capture_upgrade(&self, team: Team) -> bool {
         let Some(player) = self.players.values().find(|player| player.team == team) else {
             return true;

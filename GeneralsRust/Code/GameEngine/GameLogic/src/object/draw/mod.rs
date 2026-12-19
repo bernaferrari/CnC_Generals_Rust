@@ -35,9 +35,9 @@ pub mod w3d_truck_draw;
 pub(crate) use client_visual::object_should_animate;
 pub use client_visual::{
     TerrainDecalClient, TerrainDecalDesc, TerrainTrackClient, preload_draw_asset,
-    register_preload_asset_hook, register_preload_asset_hook_in, register_terrain_decal_client,
-    register_terrain_decal_client_in, register_terrain_track_client, register_terrain_track_client_in,
-    register_texture_aspect_hook, register_texture_aspect_hook_in, terrain_decal_client,
+    register_preload_asset_hook_in, register_terrain_decal_client,
+    register_terrain_decal_client_in, register_terrain_track_client_in,
+    register_texture_aspect_hook_in, terrain_decal_client,
     terrain_decal_texture_name, terrain_visual_clients_registered_in,
     terrain_track_client, texture_aspect_ratio,
 };
@@ -54,7 +54,7 @@ pub use w3d_model_draw::{
     W3DModelDraw, W3DModelDrawModuleData,
     has_model_bounds_hook_in, has_sub_object_name_hook_in,
     register_pristine_bone_lookup_hook, register_pristine_bone_lookup_hook_in,
-    register_sub_object_name_hook, register_sub_object_name_hook_in, register_model_bounds_hook,
+    register_sub_object_name_hook, register_sub_object_name_hook_in,
     register_model_bounds_hook_in,
 };
 pub use w3d_overlord_aircraft_draw::{W3DOverlordAircraftDraw, W3DOverlordAircraftDrawModuleData};

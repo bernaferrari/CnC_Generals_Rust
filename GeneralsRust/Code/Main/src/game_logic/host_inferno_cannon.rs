@@ -33,6 +33,7 @@
 
 #[cfg(test)]
 use super::ObjectId;
+#[cfg(test)]
 use glam::Vec3;
 pub use generals_sim::inferno_fire::{
     INFERNO_FIRE_DAMAGE_PER_TICK, INFERNO_FIRE_DAMAGE_PER_TICK_UPGRADED,
@@ -42,8 +43,10 @@ pub use generals_sim::inferno_fire::{
 };
 
 /// Retail InfernoCannonGun ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const INFERNO_CANNON_SCATTER_VS_INFANTRY: f32 = 30.0;
 /// Retail InfernoCannonGun ProjectileObject residual.
+#[cfg(test)]
 pub const INFERNO_CANNON_GUN: &str = "InfernoCannonGun";
 /// Retail FireFieldSmall object residual.
 pub const INFERNO_FIRE_FIELD_TEMPLATE: &str = "FireFieldSmall";
@@ -51,12 +54,6 @@ pub const INFERNO_FIRE_FIELD_TEMPLATE: &str = "FireFieldSmall";
 pub const INFERNO_FIRE_FIELD_TEMPLATE_UPGRADED: &str = "FireFieldUpgradedSmall";
 /// Retail FireFieldSmall InactiveBody residual MaxHealth honesty.
 pub const INFERNO_FIRE_FIELD_MAX_HEALTH: f32 = 50.0;
-
-/// Retail Upgrade_ChinaBlackNapalm tag residual.
-pub const UPGRADE_CHINA_BLACK_NAPALM: &str = "Upgrade_ChinaBlackNapalm";
-
-/// Retail InfernoCannonGun PrimaryDamage (shell impact residual).
-pub const INFERNO_CANNON_SHELL_DAMAGE: f32 = 30.0;
 
 /// Retail primary weapon template name.
 pub const INFERNO_CANNON_PRIMARY_WEAPON: &str = "InfernoCannonGun";
@@ -89,6 +86,7 @@ pub fn is_inferno_cannon_template(template_name: &str) -> bool {
 }
 
 /// Whether BlackNapalm upgrade is active on residual Inferno (tag present).
+#[cfg(test)]
 pub fn has_black_napalm_upgrade(applied_upgrades: &std::collections::HashSet<String>) -> bool {
     applied_upgrades.iter().any(|u| {
         let n = u.to_ascii_lowercase();
@@ -99,6 +97,7 @@ pub fn has_black_napalm_upgrade(applied_upgrades: &std::collections::HashSet<Str
 // --- Wave 70 residual honesty peels ---
 
 /// Apply InfernoCannonGun ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn inferno_cannon_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(INFERNO_CANNON_GUN, target_is_infantry);
@@ -115,6 +114,7 @@ pub fn inferno_cannon_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32
 /// Whether InfernoCannonGun residual misses intended infantry via ScatterRadiusVsInfantry.
 ///
 /// Miss = aim offset exceeds hit radius **and** impact outside shell splash (**15**).
+#[cfg(test)]
 pub fn inferno_cannon_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: u32,

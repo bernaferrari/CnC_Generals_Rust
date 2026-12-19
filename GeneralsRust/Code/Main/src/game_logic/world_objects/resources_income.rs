@@ -397,6 +397,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// Tech Oil Derrick residual cash (AutoDepositUpdate residual).
     ///
     /// Retail CivilianBuilding.ini TechOilDerrick:
@@ -1346,6 +1347,7 @@ impl GameLogic {
 mod nullable_controller_owner_tests;
 
 impl GameLogic {
+    #[cfg(test)]
     pub(crate) fn update_hacker_income(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_hacker_income_with_effects(&mut Default::default())
     }

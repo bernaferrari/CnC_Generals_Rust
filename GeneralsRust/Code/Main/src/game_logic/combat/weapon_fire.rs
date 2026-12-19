@@ -291,6 +291,7 @@ pub fn apply_ready_projectileless_delayed_damage(
     });
 }
 
+#[cfg(test)]
 /// C++ WeaponStore::update delayed-damage walk: process one due entry at a time
 /// so a dealDamageInternal callback can append another due entry and have it
 /// run before this update returns.
@@ -479,6 +480,7 @@ pub fn drain_pending_projectiles(
     combat.projectiles.set_fixture_cursor(standalone_next);
 }
 
+#[cfg(test)]
 /// Actual Main admissions borrow the receiving partition for each path calculation.
 pub(in crate::game_logic) fn drain_pending_projectiles_with_partition(
     combat: &mut CombatSystem,

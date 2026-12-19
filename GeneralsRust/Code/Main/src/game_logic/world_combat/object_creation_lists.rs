@@ -111,6 +111,7 @@ impl GameLogic {
         self.object_creation_lists.apply_map_overrides(sources)
     }
 
+    #[cfg(test)]
     pub(crate) fn admit_weapon_ocl_definition(
         &mut self,
         name: &str,

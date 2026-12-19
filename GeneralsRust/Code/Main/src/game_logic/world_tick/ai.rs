@@ -77,6 +77,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn update_ai(
         &mut self,
         object_ids: &[ObjectId],

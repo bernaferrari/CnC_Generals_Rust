@@ -38,15 +38,20 @@ pub use crate::game_logic::host_neutron_shell::{
 };
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const NUKE_CANNON_LOGIC_FPS: f32 = 30.0;
 
 /// Retail NukeCannonGun PrimaryDamage.
+#[cfg(test)]
 pub const NUKE_CANNON_PRIMARY_DAMAGE: f32 = 400.0;
 /// Retail NukeCannonGun PrimaryDamageRadius.
+#[cfg(test)]
 pub const NUKE_CANNON_PRIMARY_RADIUS: f32 = 50.0;
 /// Retail NukeCannonGun SecondaryDamage.
+#[cfg(test)]
 pub const NUKE_CANNON_SECONDARY_DAMAGE: f32 = 20.0;
 /// Retail NukeCannonGun SecondaryDamageRadius.
+#[cfg(test)]
 pub const NUKE_CANNON_SECONDARY_RADIUS: f32 = 60.0;
 /// Retail AttackRange.
 #[cfg(test)]
@@ -61,6 +66,7 @@ pub const NUKE_CANNON_DELAY_MS: u32 = 10_000;
 #[cfg(test)]
 pub const NUKE_CANNON_DELAY_FRAMES: u32 = 300;
 /// Retail ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const NUKE_CANNON_SCATTER_VS_INFANTRY: f32 = 30.0;
 /// Retail DamageType residual.
 #[cfg(test)]
@@ -382,6 +388,7 @@ impl HostNukeCannonRegistry {
         plans
     }
 
+    #[cfg(test)]
     pub fn plan_due_ticks(
         &self,
         current_frame: u32,

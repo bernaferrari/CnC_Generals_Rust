@@ -72,18 +72,6 @@ impl W3DModelDraw {
         compose_hide_show_list(&with_saved, &self.muzzle_flash_hides)
     }
 
-    pub fn set_unsaved_subobject_hides(&mut self, entries: Vec<(String, bool)>) {
-        self.unsaved_subobject_hides = entries
-            .into_iter()
-            .filter(|(name, _)| !name.is_empty())
-            .map(|(name, hide)| HideShowSubObjInfo {
-                sub_obj_name: AsciiString::from(name.as_str()),
-                hide,
-            })
-            .collect();
-        self.sub_objects_dirty = true;
-    }
-
     pub fn merge_unsaved_subobject_hides(&mut self, entries: Vec<(String, bool)>) {
         for (name, hide) in entries {
             if name.is_empty() {

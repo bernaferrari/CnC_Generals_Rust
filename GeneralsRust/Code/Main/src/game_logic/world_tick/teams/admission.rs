@@ -95,6 +95,7 @@ impl GameLogic {
         self.admit_team_for_host_object_with_effects(id, None, true, effects);
     }
 
+    #[cfg(test)]
     pub(crate) fn admit_team_for_host_object(
         &mut self,
         id: ObjectId,
@@ -193,6 +194,7 @@ impl GameLogic {
         guard.get_controlling_player_id()
     }
 
+    #[cfg(test)]
     pub(crate) fn merge_owned_script_team(
         &mut self,
         source: &str,

@@ -33,6 +33,7 @@ mod supply_cycle_states;
 mod support_order_transitions;
 
 impl GameLogic {
+    #[cfg(test)]
     pub(in super::super::super) fn update_support_states(
         &mut self,
         object_ids: &[ObjectId],

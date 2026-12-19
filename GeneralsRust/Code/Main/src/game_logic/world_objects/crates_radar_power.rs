@@ -17,6 +17,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// Advance pending DeliverPayload cargo missions with DropDelay stagger.
     ///
     /// Spawns one payload item per due frame (DoorDelay before first item, then
@@ -283,6 +284,7 @@ impl GameLogic {
     ///
     /// Fail-closed: not full CollideModule partition pairs / Anim2D GPU / EVA text.
 
+    #[cfg(test)]
     pub fn update_money_crate_collides(&mut self) {
         self.update_money_crate_collides_with_effects(&mut Default::default())
     }
@@ -791,6 +793,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// AmericaCrateParachute residual: freefall → OpenDist open → sink to ground.
     ///
     /// Applied to residual money crates that spawned from DeliverPayload cargo
@@ -905,6 +908,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// CommandCenter / RadarVan radar-online residual (C++ Player::hasRadar).
     ///
     /// Retail: America CC GrantUpgradeCreate Upgrade_AmericaRadar + RadarUpgrade;
@@ -1033,6 +1037,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// C++ GarrisonContain::onBodyDamageStateChange: BODY_REALLYDAMAGED edge
     /// ejects occupants unless KINDOF_GARRISONABLE_UNTIL_DESTROYED.
     pub(in super::super) fn check_building_damage_states(&mut self, object_ids: &[ObjectId]) -> generals_sim::GameLogicResult<()> {

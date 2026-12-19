@@ -53,6 +53,7 @@ impl GameLogic {
             .is_some_and(|metadata| metadata.has_eject_pilot_die_interface())
     }
 
+    #[cfg(test)]
     /// C++ CommandButtonHuntUpdate::setCommandButton: store the selected
     /// button, then synchronously enter the installed AI provider's aiIdle.
     pub fn start_command_button_hunt(
@@ -215,6 +216,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// C++ CommandButtonHuntUpdate::update residual.
     pub fn tick_command_button_hunt_updates(&mut self) {
         self.tick_command_button_hunt_updates_with_effects(
@@ -1010,6 +1012,7 @@ impl GameLogic {
         ready
     }
 
+    #[cfg(test)]
     /// C++ AssaultTransportAIUpdate wounded-retrieve + healthy re-exit residual.
     pub fn tick_assault_transport_updates(&mut self) -> generals_sim::GameLogicResult<()> {
         self.tick_assault_transport_updates_with_effects(&mut Default::default())
@@ -1654,6 +1657,7 @@ impl GameLogic {
         height_above_terrain > -(3.0 * 3.0) * crate::game_logic::Object::SHOCK_GRAVITY
     }
 
+    #[cfg(test)]
     /// Source HijackerUpdate, driven by this exact receiving world.
     pub fn tick_hijacker_updates(&mut self) {
         self.tick_hijacker_updates_with_effects(&mut Default::default())
@@ -1852,6 +1856,7 @@ impl GameLogic {
         n
     }
 
+    #[cfg(test)]
     /// C++ UnitCrateCollide::executeCrateBehavior residual.
     ///
     /// Missing ThingTemplate → FALSE. Spawn on picker player default team

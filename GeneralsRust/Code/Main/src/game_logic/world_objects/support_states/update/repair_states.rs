@@ -181,8 +181,6 @@ impl GameLogic {
         if !healed && !target_full {
             // Another dozer owns sole-benefactor claim — cancel this dozer task.
             self.release_dozer_repair_order(object_id)?;
-            self.sole_benefactor_repair_rejects =
-                self.sole_benefactor_repair_rejects.saturating_add(1);
             return Ok(());
         }
         if healed {

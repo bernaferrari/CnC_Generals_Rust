@@ -86,6 +86,7 @@ impl CombatSystem {
         self.historic_damage_limit = historic_damage_limit;
     }
 
+    #[cfg(test)]
     /// Discard accepted shots only when this owning game resets.
     pub(crate) fn reset_pending_projectiles(&mut self) {
         self.shots.clear_accepted();
@@ -145,6 +146,7 @@ impl CombatSystem {
         std::mem::take(&mut self.fire_ocl)
     }
 
+    #[cfg(test)]
     pub fn projectile_count(&self) -> usize {
         self.projectiles.as_map().len()
     }
@@ -1190,6 +1192,7 @@ pub(in crate::game_logic) fn radius_damage_cone_allows(
     source_n.dot(damage_n) >= allowed_angle.cos()
 }
 
+#[cfg(test)]
 /// Leftover `deal_damage_internal` cone (Weapon.cpp:1393-1408).
 /// `allowed_angle < PI` gates splash to the source facing cone; missing source skips the victim.
 pub(crate) fn leftover_radius_damage_cone_allows(

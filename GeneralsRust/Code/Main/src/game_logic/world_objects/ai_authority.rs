@@ -4,6 +4,7 @@
 use super::super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     /// Process AI behavior for a single object
     /// Enhanced with proper enemy detection, attack decisions, and movement
     pub(in super::super) fn process_ai_behavior(
@@ -574,6 +575,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// Commit absolute HP on the existing owner; the health channel observes it.
     pub(crate) fn set_health_absolute_authority_aware(&mut self, object_id: ObjectId, health: f32) {
         let hp = health.max(0.0);
@@ -621,6 +623,7 @@ impl GameLogic {
         obj.status.destroyed = true;
     }
 
+    #[cfg(test)]
     /// Remaining defensive direct-hit adapter (hq-ls4mk).
     /// Strategy-center splash, Patriot assistance and deployed/slave defenses
     /// still need their own authored weapon lifecycle migration. Contained

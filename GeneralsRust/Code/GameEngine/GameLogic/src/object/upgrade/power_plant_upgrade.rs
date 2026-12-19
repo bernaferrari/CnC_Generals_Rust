@@ -6,7 +6,7 @@ use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::upgrade::upgrade_module::{
     mux_can_upgrade, mux_give_self_upgrade_for_object,
 };
-pub use game_engine::common::system::upgrade::PowerPlantUpgradeModuleData;
+use game_engine::common::system::upgrade::PowerPlantUpgradeModuleData;
 use game_engine::common::thing::module::{Module, NameKeyType};
 
 /// Wave 437: host-only path has no dual-world factory objects.

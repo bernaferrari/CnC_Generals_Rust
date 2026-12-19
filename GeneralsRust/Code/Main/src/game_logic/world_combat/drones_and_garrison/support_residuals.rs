@@ -6,16 +6,19 @@ impl GameLogic {
     // Fail-closed: not full MinefieldBehavior / DemoTrapUpdate / StickyBombUpdate.
     // -----------------------------------------------------------------------
 
+    #[cfg(test)]
     /// Residual honesty: at least one mine/trap/charge was placed.
     pub fn mine_residual_places(&self) -> u32 {
         self.mine_residual_places
     }
 
+    #[cfg(test)]
     /// Residual honesty: proximity-triggered detonations.
     pub fn mine_residual_proximity_detonations(&self) -> u32 {
         self.mine_residual_proximity_detonations
     }
 
+    #[cfg(test)]
     /// Residual honesty: timed-charge detonations.
     pub fn mine_residual_timed_detonations(&self) -> u32 {
         self.mine_residual_timed_detonations
@@ -26,21 +29,25 @@ impl GameLogic {
         self.mine_residual_manual_detonations
     }
 
+    #[cfg(test)]
     /// Residual honesty: dozer/worker safe mine clears (disarm without detonation).
     pub fn mine_residual_clears(&self) -> u32 {
         self.mine_residual_clears
     }
 
+    #[cfg(test)]
     /// Residual dozer structure-repair command accepts.
     pub fn repair_residual_structure_commands(&self) -> u32 {
         self.repair_residual_structure_commands
     }
 
+    #[cfg(test)]
     /// Residual structure HP heal ticks applied by dozer Repairing state.
     pub fn repair_residual_structure_heals(&self) -> u32 {
         self.repair_residual_structure_heals
     }
 
+    #[cfg(test)]
     /// Residual vehicle/aircraft SeekingRepair heal ticks at pad/war-factory/airfield.
     pub fn repair_residual_vehicle_heals(&self) -> u32 {
         self.repair_residual_vehicle_heals
@@ -63,11 +70,13 @@ impl GameLogic {
         self.repair_residual_vehicle_heals = self.repair_residual_vehicle_heals.saturating_add(1);
     }
 
+    #[cfg(test)]
     /// Residual ambulance AutoHeal infantry HP ticks applied.
     pub fn heal_residual_ambulance_heals(&self) -> u32 {
         self.heal_residual_ambulance_heals
     }
 
+    #[cfg(test)]
     /// Residual HealContain occupant HP ticks applied.
     pub fn heal_residual_heal_pad_heals(&self) -> u32 {
         self.heal_residual_heal_pad_heals
@@ -83,11 +92,13 @@ impl GameLogic {
         self.heal_residual_heal_pad_heals = self.heal_residual_heal_pad_heals.saturating_add(1);
     }
 
+    #[cfg(test)]
     /// Host propaganda tower residual heal honesty ticks.
     pub fn propaganda_residual_heals(&self) -> u32 {
         self.propaganda_residual_heals
     }
 
+    #[cfg(test)]
     /// Host propaganda tower residual buff honesty ticks.
     pub fn propaganda_residual_buffs(&self) -> u32 {
         self.propaganda_residual_buffs
@@ -101,11 +112,13 @@ impl GameLogic {
         self.propaganda_residual_buffs = self.propaganda_residual_buffs.saturating_add(1);
     }
 
+    #[cfg(test)]
     /// Host Microwave Tank residual registry.
     pub fn microwave_residual(&self) -> &crate::game_logic::host_microwave::HostMicrowaveRegistry {
         &self.microwaves
     }
 
+    #[cfg(test)]
     /// Host EMP Pulse residual registry (activate + honesty).
     pub fn emp_pulses(&self) -> &crate::game_logic::host_emp_pulse::HostEmpPulseRegistry {
         &self.emp_pulses

@@ -28,6 +28,7 @@ pub(crate) fn host_same_map_status_off(
     )
 }
 
+#[cfg(test)]
 /// C++ `AIGuardIdleState::update` per-axis 2-cell (`delta*delta > 4*cell^2`).
 pub(crate) fn host_guardee_moved_beyond_return_threshold(
     prev: glam::Vec3,
@@ -776,6 +777,7 @@ impl GameLogic {
         unit.unit_ai_runtime.enter_guard_idle(deadline, anchor);
     }
 
+    #[cfg(test)]
     /// C++ EnterGuard / HijackGuard: board instead of shooting.
     pub(crate) fn try_guard_enter_or_hijack(
         &mut self,

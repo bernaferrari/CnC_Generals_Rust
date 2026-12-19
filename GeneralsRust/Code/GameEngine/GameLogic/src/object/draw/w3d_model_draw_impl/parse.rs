@@ -73,14 +73,6 @@ fn parse_model_condition_info_block(
     Ok(())
 }
 
-fn parse_model_condition_info_field(
-    info: &mut ModelConditionInfo,
-    key: &str,
-    tokens: &[&str],
-) -> Result<bool, INIError> {
-    parse_model_condition_info_field_with_keys(info, key, tokens, &mut name_key_generate)
-}
-
 fn parse_model_condition_info_field_with_keys(
     info: &mut ModelConditionInfo,
     key: &str,
@@ -265,10 +257,6 @@ fn parse_static_game_lod_level(token: &str) -> Result<i32, INIError> {
     }
 }
 
-fn parse_name_key_value(token: &str) -> Result<NameKeyType, INIError> {
-    parse_name_key_value_with_keys(token, &mut name_key_generate)
-}
-
 fn parse_name_key_value_with_keys(
     token: &str,
     name_to_key: &mut dyn FnMut(&str) -> NameKeyType,
@@ -396,13 +384,6 @@ fn add_public_bone(public_bones: &mut Vec<AsciiString>, bone_name: &str) {
         return;
     }
     public_bones.push(AsciiString::from(bone_name));
-}
-
-fn parse_bone_name_key(
-    public_bones: &mut Vec<AsciiString>,
-    tokens: &[&str],
-) -> Result<NameKeyType, INIError> {
-    parse_bone_name_key_with_keys(public_bones, tokens, &mut name_key_generate)
 }
 
 fn parse_bone_name_key_with_keys(

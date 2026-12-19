@@ -191,12 +191,14 @@ impl GameLogic {
     pub fn railroad_registry_reset(&mut self) {
         self.railroad = HostRailroadRegistry::default();
     }
+    #[cfg(test)]
     pub fn with_railroad_registry_mut<R>(
         &mut self,
         f: impl FnOnce(&mut HostRailroadRegistry) -> R,
     ) -> R {
         f(&mut self.railroad)
     }
+    #[cfg(test)]
     pub fn inject_railroad_track(&mut self, id: ObjectId, track: HostTrainTrack) {
         self.railroad.inject_track(id, track);
     }
@@ -232,6 +234,7 @@ fn xz_dist(a: Vec3, b: Vec3) -> f32 {
 
 impl GameLogic {
     /// Live host railroad tick. C++ `RailroadBehavior::update` per locomotive.
+    #[cfg(test)]
     pub fn update_railroads(&mut self) {
         if let Err(error) = self.update_railroads_with_effects(&mut Default::default()) {
             log::error!("{error}");

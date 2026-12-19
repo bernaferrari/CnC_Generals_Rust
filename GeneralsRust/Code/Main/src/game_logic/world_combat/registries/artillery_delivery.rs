@@ -282,6 +282,7 @@ impl GameLogic {
         first
     }
 
+    #[cfg(test)]
     pub fn update_artillery_barrage_flights(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_artillery_barrage_flights_with_effects(&mut Default::default())
     }

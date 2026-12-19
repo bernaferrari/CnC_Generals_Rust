@@ -214,6 +214,7 @@ impl GameLogic {
         };
     }
 
+    #[cfg(test)]
     /// C++ TurretAIData TurretFireAngleSweep / TurretSweepSpeedModifier.
     pub fn set_turret_fire_angle_sweep(&mut self, unit_id: ObjectId, slot: u8, sweep_rad: f32) {
         {

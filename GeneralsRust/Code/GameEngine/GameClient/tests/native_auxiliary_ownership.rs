@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 fn content(module_tag: &str) -> (ModuleFactory, Arc<AdmittedReceivingTemplate>) {
     let mut factory = ModuleFactory::new_receiving(NameKeyNamespace::new());
-    gamelogic::contain_module_overrides::register_native_module_overrides(&mut factory).unwrap();
+    gamelogic::contain_module_overrides::register_native_module_data_catalog(&mut factory).unwrap();
     let source = format!(
         "Draw = W3DModelDraw {module_tag}\nDefaultConditionState\nModel = NONE\nEnd\nEnd\nEnd"
     );

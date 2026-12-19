@@ -128,7 +128,6 @@ impl GameLogic {
         object.radar_upgrade_contributors[index].push(owner);
         if let Some(frames) = object.thing().template.radar_extend_frames {
             object.extend_radar(self.frame.wrapping_add(frames));
-            self.radar_extend_starts = self.radar_extend_starts.saturating_add(1);
         }
 
         let providers = self.host_radar.providers.entry(id).or_default();

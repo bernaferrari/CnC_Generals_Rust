@@ -48,6 +48,7 @@ impl GameLogic {
             }
         }
     }
+    #[cfg(test)]
     pub(crate) fn update_owned_structure_topple(&mut self, id: ObjectId) -> Result<bool, String> {
         self.update_owned_structure_topple_with_effects(
             id,

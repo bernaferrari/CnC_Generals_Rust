@@ -2,6 +2,7 @@
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     /// Adapter for script/fixture callers with no builder or payment operation.
     pub fn create_object_under_construction(
         &mut self,
@@ -43,6 +44,7 @@ impl GameLogic {
         })
     }
 
+    #[cfg(test)]
     /// C++ DozerAIUpdate::construct: factory callbacks precede identities,
     /// withdrawal and placement. The caller admits the BUILD task afterwards.
     pub(crate) fn create_dozer_scaffold(

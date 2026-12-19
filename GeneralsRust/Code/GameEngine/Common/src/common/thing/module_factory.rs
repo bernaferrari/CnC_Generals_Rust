@@ -855,14 +855,24 @@ impl ModuleFactory {
             return Err("Module name cannot be empty".into());
         }
 
-        let mut module_data = if let Some(template) = self.find_module_template(name, module_type) {
-            template.create_module_data(ini)
+        let mut module_data = if let Some(proc) = self
+            .find_module_template(name, module_type)
+            .and_then(|template| template.create_data_proc)
+        {
+            proc(ini)
         } else if let Some(constructors) = self.module_overrides[module_type as usize].get(name) {
             // Authored module data is parsed before its descriptor is recorded.
             // Draw/ClientUpdate have no builtin descriptor seed. Use the actual
             // constructors already owned by this factory, without adding a
             // template/descriptor or changing their registration order.
             (constructors.create_data_proc)(ini)
+        } else if let Some(constructor) = self.fallible_data_constructors[module_type as usize]
+            .get(name)
+            .copied()
+        {
+            constructor(ini)?
+        } else if let Some(template) = self.find_module_template(name, module_type) {
+            template.create_module_data(ini)
         } else {
             return Err(format!("Module template '{}' not found", name).into());
         };
@@ -885,7 +895,12 @@ impl ModuleFactory {
             || self.module_overrides[module_type as usize].contains_key(name)
     }
 
-    /// Fail-closed module-data create: `None` when the template or data_proc is missing.
+    /// True when a fallible strict `ModuleData` constructor is registered.
+    pub fn has_fallible_data_constructor(&self, name: &str, module_type: ModuleType) -> bool {
+        self.fallible_data_constructors[module_type as usize].contains_key(name)
+    }
+
+    /// Fail-closed module-data create: `None` when no data_proc or fallible constructor exists.
     pub fn try_new_module_data_from_ini(
         &mut self,
         ini: Option<&mut INI>,
@@ -893,7 +908,9 @@ impl ModuleFactory {
         module_type: ModuleType,
         module_tag: &str,
     ) -> Option<ModuleDataHandle> {
-        if !self.has_module_data_proc(name, module_type) {
+        if !self.has_module_data_proc(name, module_type)
+            && !self.has_fallible_data_constructor(name, module_type)
+        {
             return None;
         }
         self.new_module_data_from_ini(ini, name, module_type, module_tag)

@@ -99,6 +99,7 @@ fn spy_ping_dynamic_range_at_frame(
 }
 
 impl GameLogic {
+    #[cfg(test)]
     /// C++ OCL GPSScrambler_InvisibleMarker residual.
     pub fn spawn_gps_scrambler_marker(
         &mut self,
@@ -188,6 +189,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ GrantStealthBehavior radius grow pulse residual (Start 20 → Final 100).
     pub fn update_gps_scrambler_grow(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_gps_scrambler_grow_with_effects(
@@ -346,6 +348,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ OCL RepairVehiclesInArea_InvisibleMarker residual (DeletionUpdate 0 = same-frame die).
     pub fn spawn_emergency_repair_marker(
         &mut self,
@@ -562,6 +565,7 @@ impl GameLogic {
         spawned
     }
 
+    #[cfg(test)]
     pub fn update_firewall_segment_objects(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_firewall_segment_objects_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -646,6 +650,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ OCL SUPERWEAPON_RadarVanScan CreateObject RadarVanPing residual.
     pub fn spawn_radar_van_ping(
         &mut self,
@@ -751,6 +756,7 @@ impl GameLogic {
         Some(pid)
     }
 
+    #[cfg(test)]
     pub fn update_radar_van_pings(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_radar_van_pings_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -911,6 +917,7 @@ impl GameLogic {
         Some(pid)
     }
 
+    #[cfg(test)]
     pub fn update_spy_satellite_pings(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_spy_satellite_pings_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),

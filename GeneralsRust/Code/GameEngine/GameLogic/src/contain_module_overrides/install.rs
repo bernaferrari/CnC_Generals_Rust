@@ -1321,24 +1321,13 @@ pub fn register_module_overrides(
 /// Configure pure module-data admission for an unpublished receiving owner.
 /// Allocates the original registration keys and installs all 213 strict
 /// `ModuleData` parsers without storing any runtime `*_module_factory`
-/// constructor (`ModuleTemplate::create_proc` remains `None`).
-///
-/// `module_fields.rs:196` still gates strict admission on
-/// `ModuleFactory::has_module_data_proc` (`module_factory.rs:881`), which only
-/// checks `template.create_data_proc` / `module_overrides` and not
-/// `fallible_data_constructors`. Populate `template.create_data_proc` here
-/// (discarding the runtime module constructor) so strict admission passes
-/// until strict mode checks `fallible_data_constructors` directly.
+/// constructor or legacy `create_data_proc`.
 pub fn register_native_module_data_catalog(
     factory: &mut game_engine::common::thing::module_factory::ModuleFactory,
 ) -> Result<(), String> {
     super::receiving_registration_keys::admit_original_registration_keys(factory);
     super::strict_module_data::register_native_data_parsers(factory);
-    register_module_constructors(|name, module_type, _proc, data_proc| {
-        let interfaces = factory.find_module_interface_mask(name, module_type);
-        factory.add_module_internal(None, Some(data_proc), module_type, name, interfaces);
-        Ok(())
-    })
+    Ok(())
 }
 
 /// Configure constructors for an unpublished receiving owner. Registration is

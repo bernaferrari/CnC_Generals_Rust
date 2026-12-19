@@ -251,13 +251,6 @@ impl W3DModelDraw {
         }
     }
 
-    pub fn has_any_turrets(&self) -> bool {
-        self.model_data()
-            .condition_states
-            .iter()
-            .any(|state| !state.turrets.is_empty())
-    }
-
     pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.owner_id = Some(owner_id);
         self.seed_hex_color_from_owner();
@@ -1415,28 +1408,6 @@ impl W3DModelDraw {
         let local = state.pristine_bones.get(&key)?;
         let world = source.transform * local.transform;
         Some((Self::matrix_translation(&world), world))
-    }
-
-    fn owner_weapon_fx_params(&self, weapon_slot: usize) -> (Real, Real) {
-        let Some(owner_id) = self.owner_id else {
-            return (0.0, 0.0);
-        };
-        let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-            return (0.0, 0.0);
-        };
-        let Ok(obj) = object.read() else {
-            return (0.0, 0.0);
-        };
-        let slot = match weapon_slot {
-            0 => WeaponSlotType::Primary,
-            1 => WeaponSlotType::Secondary,
-            _ => WeaponSlotType::Tertiary,
-        };
-        let Some(weapon) = obj.get_weapon_in_slot(slot.into()) else {
-            return (0.0, 0.0);
-        };
-        let template = weapon.get_template();
-        (template.weapon_speed, template.primary_damage_radius)
     }
 
     fn fire_owner_weapon_fx(

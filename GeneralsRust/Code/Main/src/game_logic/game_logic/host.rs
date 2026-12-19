@@ -599,8 +599,6 @@ pub struct GameLogic {
     /// Host Neutron Shell residual honesty (Nuke Cannon secondary blast).
     /// Fail-closed: not full DumbProjectileBehavior / NeutronBlastBehavior modules.
     pub(super) neutron_shell_residual_blasts: u32,
-    pub(super) neutron_shell_residual_infantry_kills: u32,
-    pub(super) neutron_shell_residual_vehicles_unmanned: u32,
 
     /// Host Bunker Buster residual (Stealth Fighter + Upgrade_AmericaBunkerBusters).
     /// DetonationFX on the bunker + CrashThroughBunkerFX while MISSILE_KILLING_SELF.
@@ -610,7 +608,6 @@ pub struct GameLogic {
     /// Host Comanche Rocket Pods residual honesty (area attack when secondary fires).
     /// ScatterTarget projectile residual closed; tertiary WeaponSet fail-closed.
     pub(super) comanche_rocket_pod_residual_area_attacks: u32,
-    pub(super) comanche_rocket_pod_residual_units_hit: u32,
 
     /// Host Sentry Drone residual honesty (auto-detect spawn + gun auto-fire).
     /// Fail-closed: not full DeployStyleAIUpdate pack/unpack matrix.
@@ -743,26 +740,17 @@ pub struct GameLogic {
     /// Fail-closed: not full PrerequisiteSciences rank tree / IsTrainable matrix.
     pub(super) unit_training: crate::game_logic::host_unit_training::HostUnitTrainingRegistry,
 
-    /// Host GLA Quad Cannon residual honesty (ground gun + AA secondary + multi-barrel).
-    /// Fail-closed: not full salvage W3D turret subobject matrix.
-    pub(super) quad_cannon_residual_barrel_upgrades: u32,
-
     /// Synthetic blast and poison state used by residual combat fixtures.
     #[cfg(test)]
     pub(super) scud_poison_zones: crate::game_logic::host_scud_launcher::HostScudPoisonRegistry,
     /// Host Nuke Cannon primary residual (area + medium radiation).
     pub(super) nuke_cannon_residual: crate::game_logic::host_nuke_cannon::HostNukeCannonRegistry,
-    /// Host residual: GLA Technical transport + salvage weapon honesty.
-    /// Fail-closed: not full SalvageCrate W3D gunner subobject matrix.
-    pub(super) technical_residual_loads: u32,
-    pub(super) technical_residual_unloads: u32,
     /// Host residual: GLA Toxin Tractor stream/spray/death poison fields.
     pub(super) toxin_tractor: crate::game_logic::host_toxin_tractor::HostToxinTractorRegistry,
 
     /// Host residual: USA Raptor jet missiles + Laser Missiles honesty.
     /// RETURN_TO_BASE ClipReload airfield rearm residual (dock then ClipReload frames).
     pub(super) raptor_residual_fires: u32,
-    pub(super) raptor_residual_laser_missiles_upgrades: u32,
     /// Honesty: Humvee TOW residual fires (spawn or instant fallback).
     pub(super) humvee_tow_residual_fires: u32,
     /// Honesty: CleanupStreamProjectile spawned residual.
@@ -779,10 +767,6 @@ pub struct GameLogic {
     pub(super) helix_minigun_residual_fires: u32,
     pub(super) helix_minigun_residual_units_hit: u32,
 
-    /// Host Inferno BlackNapalm FireFieldUpgraded residual honesty.
-    /// Fail-closed: not HistoricBonus Firestorm multi-shell matrix.
-    pub(super) inferno_black_napalm_residual_zones: u32,
-
     /// Host residual: USA Battle Drone attach / gun / repair honesty.
     /// ConflictsWith mux is live on queue/giveUpgrade (one drone per vehicle).
     pub(super) battle_drone_residual_attaches: u32,
@@ -793,27 +777,19 @@ pub struct GameLogic {
     /// Host residual: China Overlord / Emperor main gun dual-radius + Uranium honesty.
     /// Fail-closed: not full ClipSize=2 dual-volley / Nuclear Tanks death residual.
     pub(super) overlord_gun_residual_fires: u32,
-    pub(super) overlord_gun_residual_uranium_upgrades: u32,
 
     /// Host residual: GLA Jarmen Kell sniper + AP Bullets honesty.
     /// Fail-closed: not full secondary pilot-sniper AutoChoose matrix.
     pub(super) jarmen_kell_residual_fires: u32,
 
-    /// Host residual: China Battlemaster tank gun + Uranium / horde / nationalism honesty.
-    /// HordeUpdate RubOff + terrain-decal fade residual closed.
-    pub(super) battlemaster_residual_uranium_upgrades: u32,
-    pub(crate) battlemaster_residual_horde_grants: u32,
-
     /// Host residual: China Red Guard gun + bayonet + horde / nationalism honesty.
     /// Fail-closed: not full WeaponSet tertiary auto-choose matrix.
     pub(super) red_guard_residual_fires: u32,
-    pub(crate) red_guard_residual_horde_grants: u32,
 
     /// Host residual: China Tank Hunter RPG + TNT special + horde / nationalism honesty.
     /// Fail-closed: not full SpecialAbilityUpdate flee / MaxSpecialObjects matrix.
     pub(super) tank_hunter_residual_fires: u32,
     pub(super) tank_hunter_residual_tnt_plants: u32,
-    pub(crate) tank_hunter_residual_horde_grants: u32,
 
     /// Host residual: China Hacker DisableBuilding honesty.
     /// Fail-closed: not full unpack/prep/persistent stream matrix.
@@ -823,10 +799,6 @@ pub struct GameLogic {
     /// Fail-closed: not full FiringTracker CONTINUOUS_FIRE_* anim / bayonet tertiary matrix.
     pub(super) minigunner_residual_ground_fires: u32,
     pub(super) minigunner_residual_aa_fires: u32,
-    pub(super) minigunner_residual_ramp_mean: u32,
-    pub(super) minigunner_residual_ramp_fast: u32,
-    pub(super) minigunner_residual_chain_gun_upgrades: u32,
-    pub(crate) minigunner_residual_horde_grants: u32,
 
     /// Host residual: Colonel Burton sniper + knife melee honesty.
     /// Fail-closed: not full clip volley / pre-attack knife anim lock matrix.
@@ -836,7 +808,6 @@ pub struct GameLogic {
     /// Host residual: GLA RPG Trooper / Tunnel Defender rocket + AP Rockets honesty.
     /// Fail-closed: not full ScatterRadiusVsInfantry / projectile exhaust FX matrix.
     pub(super) rpg_trooper_residual_fires: u32,
-    pub(super) rpg_trooper_residual_ap_upgrades: u32,
 
     /// Host residual: GLA Terrorist SuicideDynamitePack detonation honesty.
     /// Fail-closed: not ConvertToCarBomb full matrix / Chem anthrax death weapons.
@@ -848,22 +819,9 @@ pub struct GameLogic {
     /// Honesty: LaserBeam SpecialObject spawned on MD laser-guided activate.
     pub(super) missile_defender_laser_beams_spawned: u32,
 
-    /// Host residual: GLA Combat Cycle rider weapon switch honesty.
-    /// Fail-closed: not full RiderChangeContain STATUS_RIDER death OCL matrix.
-    pub(super) combat_cycle_residual_rider_switches: u32,
-    pub(super) combat_cycle_residual_loads: u32,
-
     /// Host residual: China Dragon Tank primary flame honesty.
     /// Fail-closed: not full projectile stream / garrison-clear matrix.
     pub(super) dragon_tank_residual_black_napalm_upgrades: u32,
-
-    /// Host residual: China Gattling Tank continuous-fire ramp honesty.
-    /// Fail-closed: not full FiringTracker model-condition animation matrix.
-    pub(super) gattling_tank_residual_ground_fires: u32,
-    pub(super) gattling_tank_residual_aa_fires: u32,
-    pub(super) gattling_tank_residual_ramp_mean: u32,
-    pub(super) gattling_tank_residual_ramp_fast: u32,
-    pub(super) gattling_tank_residual_chain_gun_upgrades: u32,
 
     /// Host residual: China Gattling Cannon structure continuous-fire ramp honesty.
     /// Fail-closed: not full CONTINUOUS_FIRE_* model-condition animation matrix.
@@ -871,26 +829,10 @@ pub struct GameLogic {
     pub(super) gattling_building_residual_aa_fires: u32,
     pub(super) gattling_building_residual_ramp_mean: u32,
     pub(super) gattling_building_residual_ramp_fast: u32,
-    pub(super) gattling_building_residual_chain_gun_upgrades: u32,
-
-    /// Host residual: GLA Stinger Site SPAWNS_ARE_THE_WEAPONS dual ground/AA honesty.
-    pub(super) stinger_site_residual_ground_fires: u32,
-    pub(super) stinger_site_residual_aa_fires: u32,
-    pub(super) stinger_site_residual_ap_rockets_upgrades: u32,
-    /// Stinger physical soldier orderSlavesToAttackTarget residual orders.
-    pub(super) stinger_slave_order_attack_count: u32,
 
     /// Host residual: USA Patriot ground/AA dual-slot honesty.
     pub(super) patriot_residual_ground_fires: u32,
     pub(super) patriot_residual_aa_fires: u32,
-    /// Honesty: Patriot ScatterRadiusVsInfantry offsets / miss peels applied.
-    pub(super) patriot_scatter_applied: u32,
-    /// Honesty: Patriot ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) patriot_scatter_misses: u32,
-    /// Honesty: Stinger ScatterRadiusVsInfantry peels applied.
-    pub(super) stinger_scatter_applied: u32,
-    /// Honesty: Stinger ScatterRadiusVsInfantry residual misses vs infantry.
-    pub(super) stinger_scatter_misses: u32,
     /// Honesty: EMPSparks particle systems spawned on EMP victims.
     pub(super) supw_patriot_emp_sparks_spawned: u32,
     /// AssistedTargetingUpdate residual: RequestAssistRange requests issued.
@@ -1059,18 +1001,10 @@ pub struct GameLogic {
     pub(super) structure_complete_events: u32,
     /// Unit production-complete residual honesty fires.
     pub(super) unit_ready_events: u32,
-    /// RadarUpdate extendRadar residual starts.
-    pub(super) radar_extend_starts: u32,
-    /// RadarUpdate extend completion residual fires.
-    pub(super) radar_extend_completes: u32,
     /// RADAR_EVENT_CONSTRUCTION residual honesty fires.
     pub(super) radar_construction_events: u32,
     /// Production door cycle residual honesty starts.
     pub(super) production_door_cycles: u32,
-    /// Under-construction model condition residual updates.
-    pub(super) construction_model_condition_updates: u32,
-    /// ACTIVELY_CONSTRUCTING residual bit updates.
-    pub(crate) actively_constructing_updates: u32,
     /// C++ BuildAssistant m_sellList residual.
     pub(super) sell_list: generals_sim::production::StructureSales,
     /// Sell residual process starts / finishes.
@@ -1086,10 +1020,6 @@ pub struct GameLogic {
     pub(super) sell_tunnel_last_ejects: u32,
     /// C++ ContainModule::onCapture kick residual events.
     pub(super) capture_kick_outs: u32,
-    /// C++ Object::onCapture skirmish AI auto-sell residual events.
-    pub(super) capture_ai_auto_sells: u32,
-    /// C++ deselectObject on capture residual events.
-    pub(super) capture_deselections: u32,
     /// C++ TunnelContain::onCapture entrance transfer residual events.
     pub(super) capture_tunnel_transfers: u32,
     /// C++ TunnelContain last-entrance capture eject residual events.
@@ -1100,22 +1030,14 @@ pub struct GameLogic {
     pub(super) unmanned_reclaims: u32,
     /// C++ car-bomb dead-man on DISABLED_UNMANNED residual events.
     pub(super) carbomb_unmanned_detonations: u32,
-    /// C++ OverchargeBehavior toggle residual events.
-    pub(super) overcharge_toggles: u32,
-    /// C++ OverchargeBehavior drain residual ticks.
-    pub(super) overcharge_drain_ticks: u32,
     /// C++ OverchargeBehavior exhausted auto-disable residual events.
     pub(super) overcharge_exhaustions: u32,
-    /// CONSTRUCTION_COMPLETE duration clears residual.
-    pub(super) construction_complete_clears: u32,
     /// C++ DozerAIUpdate::cancelTask residual events.
     pub(super) dozer_cancel_task_events: u32,
     /// C++ MSG_RESUME_CONSTRUCTION residual assigns.
     pub(super) resume_construction_events: u32,
     /// C++ DOZER:RepairComplete residual events.
     pub(super) repair_complete_events: u32,
-    /// C++ attemptHealingFromSoleBenefactor reject residual (dozer repair).
-    pub(super) sole_benefactor_repair_rejects: u32,
     /// C++ DozerPrimaryIdleState bored auto-repair residual events.
     pub(super) dozer_bored_repair_events: u32,
     /// C++ DozerPrimaryIdleState bored mine-clear residual events.
@@ -1196,9 +1118,7 @@ pub struct GameLogic {
     pub(crate) intro_movie_playing: bool,
     pub(crate) named_script_cache: generals_sim::scripting::named_objects::NamedScriptCache,
     pub(super) script_event_pump_in_flight: Arc<AtomicBool>,
-    pub(super) script_event_pump_busy_frames: u32,
     pub(super) loaded_script_lists: Vec<ScriptList>,
-    pub(super) script_source_path: Option<PathBuf>,
     pub(super) mission_scripts: Arc<MissionScriptHooks>,
     pub(super) script_broadcasts: Vec<ScriptBroadcast>,
     pub(super) new_script_messages: Vec<String>,

@@ -16,6 +16,7 @@ mod initial_transport_payload_owner_tests;
 mod initial_transport_disabled_mask_tests;
 
 impl GameLogic {
+    #[cfg(test)]
     pub fn tensile_formation_registry(
         &self,
     ) -> &crate::game_logic::host_tensile_formation::HostTensileFormationRegistry {
