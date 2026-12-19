@@ -39,6 +39,22 @@ pub(super) struct ChunkLightBounds {
 }
 
 impl ChunkLightBounds {
+    /// Same mesh bounds used for lighting, converted from map XY + height
+    /// back to render XZ + Y. Allow room for wind-blown tips and relief.
+    pub(super) fn intersects_camera(&self, vp: &Mat4) -> bool {
+        let render = |[x, z, y]: [f32; 3]| Vec3::new(x, y, z);
+        let lo = render(self.min);
+        let hi = render(self.max);
+        let center = *vp * ((lo + hi) * 0.5).extend(1.);
+        let half = (hi - lo) * 0.5 + Vec3::splat(8.);
+        let radius = vp.x_axis.abs() * half.x
+            + vp.y_axis.abs() * half.y
+            + vp.z_axis.abs() * half.z;
+        let w = center.w + radius.w;
+        // Conservative even for boxes straddling the near plane.
+        (center.truncate().abs() - radius.truncate()).max_element() <= w
+    }
+
     pub(super) fn new(vertices: &[TerrainVertex]) -> Option<Self> {
         let mut min = [f32::INFINITY; 3];
         let mut max = [f32::NEG_INFINITY; 3];
@@ -1911,6 +1927,16 @@ impl Default for ViewFrustum {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_culling_uses_render_axes_and_keeps_overhanging_blades() {
+        let bounds = ChunkLightBounds { min: [0., 90., 0.], max: [10., 100., 3.] };
+        let view = |x, y, z| Mat4::from_translation(-Vec3::new(x, y, z));
+        assert!(bounds.intersects_camera(&view(5., 0., 95.)));
+        assert!(bounds.intersects_camera(&view(16., 7., 95.)));
+        assert!(!bounds.intersects_camera(&view(5., 95., 0.)));
+        assert!(!bounds.intersects_camera(&view(-15., 0., 95.)));
+    }
 
     #[test]
     fn bordered_heightmap_chunks_cover_authored_samples_without_edge_overhang() {

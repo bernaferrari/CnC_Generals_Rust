@@ -161,6 +161,15 @@ const _: () = {
 };
 
 /// UV Texture Transform Uniform - GPU-side representation for texture coordinate transforms
+/// Valid only for the arena allocations of one render pass. Keep the
+/// pipeline alive so a replacement cannot inherit an incompatible layout.
+pub(crate) struct PassUvBinding {
+    pipeline: wgpu::RenderPipeline,
+    slot: u32,
+    uniform: UVTransformUniform,
+    binding: DynamicUniformBind,
+}
+
 /// Maps to WGSL UVTransformUniform struct in shaders
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -223,7 +232,7 @@ impl WgpuMaterialBinds {
     }
 
     /// Persistent dynamic-offset UV transform bind group cached per `(pipeline, slot, arena_page)`.
-    pub fn uv_transform_dynamic(
+    pub(crate) fn uv_transform_dynamic(
         gpu: &GpuDevice,
         pipeline: &wgpu::RenderPipeline,
         slot: u32,
@@ -231,8 +240,18 @@ impl WgpuMaterialBinds {
         animation_time: f32,
         arena: &mut FrameUniformArena,
         group_cache: &mut SingleDynamicGroupCache,
+        previous: &mut Option<PassUvBinding>,
     ) -> Result<DynamicUniformBind> {
         let uniform = build_uv_transform_uniform(material_pass, animation_time);
+        // Identical uniforms otherwise receive different offsets and force
+        // Metal to rebind the same data on every rigid mesh.
+        if let Some(last) = previous.as_ref()
+            && last.slot == slot
+            && &last.pipeline == pipeline
+            && bytemuck::bytes_of(&last.uniform) == bytemuck::bytes_of(&uniform)
+        {
+            return Ok(last.binding.clone());
+        }
         let slice = arena.allocate(gpu, bytemuck::bytes_of(&uniform), 256)?;
         let key = (
             pipeline as *const wgpu::RenderPipeline as usize,
@@ -268,12 +287,19 @@ impl WgpuMaterialBinds {
                 (group, true)
             }
         };
-        Ok(DynamicUniformBind {
+        let binding = DynamicUniformBind {
             buffer: Arc::clone(&slice.buffer),
             bind_group,
             offset: slice.offset as u32,
-            created,
-        })
+            created: false,
+        };
+        *previous = Some(PassUvBinding {
+            pipeline: pipeline.clone(),
+            slot,
+            uniform,
+            binding: binding.clone(),
+        });
+        Ok(DynamicUniformBind { created, ..binding })
     }
 
     /// Stage `CameraUniform` once per render pass so every mesh draw shares one

@@ -93,7 +93,7 @@ fn apply_placement(lit_color: vec4f, world_xz: vec2f) -> vec4f {
 }
 
 // Four lattice corners in one vector, centered around zero.
-fn surface_noise(p: vec2f) -> f32 {
+fn surface_height_gradient(p: vec2f) -> vec3f {
     let i = floor(p);
     let f = fract(p);
     let t = f * f * (3.0 - 2.0 * f);
@@ -101,5 +101,10 @@ fn surface_noise(p: vec2f) -> f32 {
     h = h * (h + 33.33);
     h = fract(h * (2.0 * h));
     let row = mix(h.xz, h.yw, t.x);
-    return mix(row.x, row.y, t.y) - 0.5;
+    let slope = vec2f(mix(h.y - h.x, h.w - h.z, t.y), row.y - row.x);
+    return vec3f(mix(row.x, row.y, t.y) - 0.5, slope * (6. * f * (1. - f)));
+}
+
+fn surface_noise(p: vec2f) -> f32 {
+    return surface_height_gradient(p).x;
 }

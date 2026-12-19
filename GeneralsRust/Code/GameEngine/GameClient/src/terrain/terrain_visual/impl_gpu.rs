@@ -1233,16 +1233,28 @@ impl TerrainVisualImpl {
                 pass.set_bind_group(2, memory, &[]);
             }
 
-            let draw_ids = self.chunk_ids_for_gpu_draw();
-            for &chunk_id in &draw_ids {
-                let Some(mesh) = self.chunk_meshes.get(&chunk_id) else {
-                    continue;
-                };
+            // Residency includes the camera fringe for streaming. Submit only
+            // meshes that can contribute to this view, including their blades.
+            let mut draw_ids = self.chunk_ids_for_gpu_draw();
+            let camera = self.terrain_uniforms_uploaded.as_ref()
+                .map(|u| Mat4::from_cols_array_2d(&u.view_proj));
+            draw_ids.retain(|id| self.chunk_meshes.get(id).is_some_and(|mesh| {
+                match (&mesh.light_bounds, &camera) {
+                    (Some(bounds), Some(vp)) => bounds.intersects_camera(vp),
+                    _ => true,
+                }
+            }));
+            let mut bound = None;
+            for chunk_id in &draw_ids {
+                let mesh = &self.chunk_meshes[chunk_id];
 
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 for batch in &mesh.batches {
-                    pass.set_bind_group(1, &batch.bind_group, &[]);
+                    if bound != Some(&batch.bind_group) {
+                        pass.set_bind_group(1, &batch.bind_group, &[]);
+                        bound = Some(&batch.bind_group);
+                    }
                     pass.draw_indexed(batch.indices.clone(), 0, 0..1);
                 }
             }
@@ -4139,20 +4151,26 @@ fn meadow_buffer(
     light: &[[f32; 4]],
 ) -> Option<(Buffer, u32)> {
     use wgpu::util::DeviceExt;
+    // Shared corners must agree with grass_cover in terrain.wgsl. Calculate
+    // these once per mesh vertex instead of once per incident triangle.
+    let smooth = |t: f32| {
+        let t = t.clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    };
+    let corners: Vec<_> = vertices.iter().enumerate().map(|(i, v)| {
+        let [r, g, b, _] = v.meadow_edge.map(f32::from);
+        let earth = 1. - v.surface_cover.iter().map(|&w| f32::from(w)).sum::<f32>().min(255.) / 255.;
+        let leaf = (g - r.max(b)) / g.max(0.14 * 255.);
+        let cover = earth * smooth((leaf + 0.072) / 0.322)
+            * smooth(((g - b) / 255. - 0.023) / 0.097)
+            * ((v.normal[1].abs() - 0.72) / 0.22).clamp(0., 1.);
+        let [red, green, blue, _] = light[i];
+        let tint = [red, green, blue, cover].map(|v| (255. * v).round() as u8);
+        MeadowCorner { position: v.position, tint }
+    }).collect();
     let mut patches = Vec::new();
     for face in indices.chunks_exact(3) {
-        let patch = [face[0], face[1], face[2]].map(|index| {
-            let i = index as usize;
-            let v = &vertices[i];
-            let [r, g, b, _] = v.meadow_edge.map(f32::from);
-            let earth = 1. - v.surface_cover.iter().map(|&w| f32::from(w)).sum::<f32>().min(255.) / 255.;
-            let cover = earth * ((g - r.max(b) + 1.) / 18.).clamp(0., 1.)
-                * ((g - b - 6.) / 24.).clamp(0., 1.)
-                * ((v.normal[1].abs() - 0.72) / 0.22).clamp(0., 1.);
-            let [red, green, blue, _] = light[i];
-            let tint = [red, green, blue, cover].map(|v| (255. * v).round() as u8);
-            MeadowCorner { position: v.position, tint }
-        });
+        let patch = [face[0], face[1], face[2]].map(|index| corners[index as usize]);
         if patch.iter().any(|p| p.tint[3] != 0) {
             patches.push(patch);
         }

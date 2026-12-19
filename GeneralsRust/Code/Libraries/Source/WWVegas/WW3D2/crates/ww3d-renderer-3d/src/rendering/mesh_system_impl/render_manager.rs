@@ -331,6 +331,8 @@ struct MeshFallbackTextures {
 
 #[derive(Default)]
 pub struct RenderPassResources {
+    rigid_uv: Option<crate::rendering::wgpu_renderer::wgpu_material_binds::PassUvBinding>,
+    projected_uv: Option<crate::rendering::wgpu_renderer::wgpu_material_binds::PassUvBinding>,
     buffers: Vec<Arc<wgpu::Buffer>>,
     command_state: ConsecutiveCommandState<wgpu::RenderPipeline, wgpu::BindGroup>,
     // Slot zero and the index buffer are always bound as full slices.
@@ -1323,6 +1325,7 @@ impl MeshRenderManager {
                 0.0,
                 arena,
                 &mut self.dynamic_uniform_groups,
+                &mut resources.projected_uv,
             )?;
             #[cfg(test)]
             if binds.created {
@@ -1607,6 +1610,7 @@ impl MeshRenderManager {
                 render_info.time,
                 arena,
                 &mut self.dynamic_uniform_groups,
+                &mut resources.rigid_uv,
             )?;
             self.bind_cache.record_lookup(uv_transform_binds.created);
             resources.retain_buffer(uv_transform_binds.buffer);

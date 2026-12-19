@@ -33,7 +33,8 @@ fn vs_meadow(@location(0) a: vec3f, @location(1) la: vec4f,
     var root = a * weights.x + b * weights.y + c * weights.z;
     let ground = root.xz;
     let pocket = surface_noise(ground * 0.073);
-    var density = smoothstep(0.04, 0.8, tint.a + pocket * 0.32 - random.z * 0.24);
+    let growth = tint.a + pocket * 0.32 * smoothstep(0., 0.35, tint.a);
+    var density = smoothstep(0.04, 0.8, growth - random.z * 0.24);
     if density <= 0.001 { return culled; }
     density *= 1. - foundation_pressure(root);
     if density <= 0.001 { return culled; }

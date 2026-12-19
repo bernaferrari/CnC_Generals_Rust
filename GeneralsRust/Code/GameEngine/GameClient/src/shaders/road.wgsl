@@ -292,7 +292,13 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
         opacity += (1. - opacity) * stripped;
         result = mix(result, turf_soil * (0.55 + 0.37 * debris), stripped * 0.75);
     }
-    opacity += (1. - opacity) * select(0.0, 0.45 * snow_exposure, snow);
+    if snow {
+        // Only the deepest cut breaks through to soil. Keep the compacted
+        // walls and loose rim pale even on a blue, shaded snow bank.
+        let cut = excavation * (1. - smoothstep(0.062, 0.132, r));
+        result = mix(result, snow_earth * 0.66, cut);
+        opacity += (1. - opacity) * max(0.45 * snow_exposure, cut);
+    }
     if concrete_crack > 0.001 {
         let crack_core = smoothstep(0.55, 0.95, concrete_crack);
         let crack_halo = smoothstep(0.16, 0.48, concrete_crack) * (1.0 - crack_core);

@@ -607,12 +607,34 @@ impl PartitionManager {
             if !DISTINCT {
                 return self.for_each_in_xz_aabb(lo.x, hi.x, lo.z, hi.z, visit);
             }
-            let mut ids = Vec::new();
-            self.for_each_in_xz_aabb(lo.x, hi.x, lo.z, hi.z, |id| ids.push(id));
+            // Copy whole occupied cell runs. Normal sweeps stay on the stack,
+            // while packed cells spill without dropping or reordering contacts.
+            let mut local = [0u32; 64];
+            let mut used = 0;
+            let mut spill = Vec::new();
+            for z in z0..=z1 {
+                for x in x0..=x1 {
+                    let Some(cell) = self.cells.get(&(x, z)) else { continue };
+                    if spill.is_empty() && used + cell.len() <= local.len() {
+                        local[used..used + cell.len()].copy_from_slice(cell);
+                        used += cell.len();
+                    } else {
+                        if spill.is_empty() {
+                            spill.reserve(used + cell.len());
+                            spill.extend_from_slice(&local[..used]);
+                        }
+                        spill.extend_from_slice(cell);
+                    }
+                }
+            }
+            let ids = if spill.is_empty() { &mut local[..used] } else { &mut spill[..] };
             ids.sort_unstable();
-            ids.dedup();
-            for id in ids {
-                visit(id);
+            let mut previous = None;
+            for &id in ids.iter() {
+                if previous != Some(id) {
+                    visit(id);
+                    previous = Some(id);
+                }
             }
             return;
         }
@@ -858,6 +880,11 @@ mod tests {
             } else {
                 pm.register_object_footprint(id, at, at * 0.3, (id % 4) as f32 * 9.0);
             }
+        }
+        check(&pm);
+        // Force a local sweep to exceed inline capacity, including duplicates.
+        for id in (40..125).rev() {
+            pm.register_object_footprint(id, 0., 0., 8.);
         }
         check(&pm);
         for id in (2..40).step_by(3) {

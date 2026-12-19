@@ -158,15 +158,16 @@ fn fs_extra_blend(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 
 fn meadow_motion(ground: vec2f, bend: f32, flow: vec3f) -> vec3f {
-    let phase = foliage_phase(ground);
+    // Break long straight wavefronts into sheltered pockets. Both canopy
+    // and geometry use the same world-space phase and response.
+    let phase = foliage_phase(ground) + 1.25 * bend;
     let gust = foliage_gust(phase, 0.);
-    let flutter = sin(phase * 3.0 + camera.time * 5.7 + 4.2 * bend);
     // Root texture is stationary. More exposed tips bow further, and
     // passing aircraft override the breeze rather than sliding the ground.
     let press = saturate(flow.z);
     let wind = camera.foliage_wind;
     let response = saturate(wind.w * 6.) * (0.83 + 0.47 * bend);
-    let sway = 0.46 * wind.z + (0.39 * gust + 0.072 * flutter) * response;
+    let sway = 0.38 * wind.z + (0.12 + 0.16 * gust) * response;
     let breeze = select(0., sway, (u32(camera.position.w) & 8u) != 0u);
     let drift = wind.xy * breeze * (1. - press)
         + flow.xy * (0.92 / (1. + 0.55 * flow.z));
@@ -185,7 +186,7 @@ fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, s
     let fade = 1.0 - smoothstep(0.23, 0.81, footprint);
     if fade <= 0.0 { return turf; }
     let p = ground;
-    let bend = surface_noise(p * 0.126 + 31.5);
+    let bend = surface_noise(p * 0.073);
     let motion = meadow_motion(ground, bend, flow);
     let drift = motion.xy;
     let breeze = motion.z;
@@ -196,16 +197,18 @@ fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, s
     let view = camera.position.xyz - world;
     let height = (0.45 + 0.32 * fresh + 0.19 * bend) * standing * (1. - 0.83 * press);
     let ray = view.xz * (height / max(abs(view.y), 0.42 * length(view) + 0.01));
-    let mid = p + ray * 0.48 - drift * 0.26;
-    let tip = p + ray - drift;
+    let mid = p + ray * 0.48;
+    // Anchor stems and flower clusters. Let only the top of the short
+    // undergrowth bend, proportional to its height and local pressure.
+    let tip = p + ray - drift * height * (0.22 + 0.68 * press);
     let grain = mat2x2f(1.68, -0.11, 0.57, 0.46);
     let stem = surface_noise(grain * mid + lean);
     let blade = surface_noise(grain * tip + lean);
     let leaf = smoothstep(0.09, 0.43, blade);
     let occlusion = smoothstep(0.02, 0.43, stem) * (1. - leaf);
     let light = (leaf * 0.31 + stem * 0.17 + bend * 0.12 - 0.035 - occlusion * 0.08)
-        * (1. - 0.6 * press) + breeze * (0.11 + 0.13 * leaf);
-    let blooms = surface_noise((mid + tip) * 0.695 + 87.1);
+        * (1. - 0.6 * press) + breeze * (0.018 + 0.065 * leaf);
+    let blooms = surface_noise((mid + p + ray) * 0.695 + 87.1);
     let flower = smoothstep(0.33, 0.46, blooms) * smoothstep(0.10, 0.34, bend + 0.45 * growth);
     let petal = mix(vec3f(0.59, 0.8, 1.35), vec3f(1.22, 1.18, 0.79), fresh);
     return mix(turf + fade * light * vec3f(0.61, 0.71, 0.36), petal, flower * fade);
@@ -326,23 +329,29 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
                 + axes.z * surface_noise(in.world_position.xy * 1.6 - 13.2);
         }
         let mottle = surface_noise(ground * 0.33);
-        let blades = surface_noise(ground * vec2f(1.55, 0.57) + mottle);
+        var blades = 0.;
+        if green * fine > 0. { blades = surface_noise(ground * vec2f(1.55, 0.57) + mottle); }
         // Broken wind rows: correlated along the crest, with no periodic
         // phase to line up over a beach. Fade unresolved crests at distance.
         let sand_pos = ground + 0.64 * (projection.xz - ground);
         let wind = vec2f(dot(sand_pos, vec2f(0.06, -0.045)),
                          dot(sand_pos, vec2f(0.31, 0.413)) + mottle * 0.43);
-        let ripples = surface_noise(wind) * smoothstep(0.12, 0.58, variation);
+        var ripples = 0.;
+        if sand * near > 0. {
+            ripples = surface_noise(wind) * smoothstep(0.12, 0.58, variation);
+        }
         let slope = smoothstep(0.12, 0.58, 1.0 - abs(in.normal.y));
-        let strata = surface_noise(vec2f(dot(projection.xz, vec2f(0.044, 0.037)),
-            projection.y * 0.45 + mottle * 0.31));
+        var strata = 0.;
+        if slope * near > 0. {
+            strata = surface_noise(vec2f(dot(projection.xz, vec2f(0.044, 0.037)),
+                projection.y * 0.45 + mottle * 0.31));
+        }
         let rock = (1.0 - green) * (1.0 - sand) * (1.0 - snow);
         let relief = fine * (grain * (0.06 + 0.10 * rock) + 0.23 * green * blades)
             + near * (0.08 * mottle + 0.058 * sand * ripples * fine + 0.19 * slope * strata);
         // Wind combs loose snow into soft ridges. Reuse the filtered ground
         // detail so the crystals resolve into a broad drift at a distance.
-        let crystals = snow * (fine * (0.048 * smoothstep(0.31, 0.46, grain) - 0.003)
-            + near * (0.055 * ripples + 0.038 * mottle) * (1.0 - smoothstep(0.91, 1.0, min(a.r, min(a.g, a.b)))));
+        let crystals = snow * fine * (0.033 * smoothstep(0.31, 0.46, grain) - 0.002);
         // Pocketed soil in sheltered patches, with exposed sand and snow
         // retaining their highlights. Follow contours across tile boundaries.
         let pocket = surface_noise(projection.xz * vec2f(0.039, 0.052)
@@ -395,7 +404,8 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let pigment = select(grass_cover(a), mixed_cover, mixed_cover >= 0.);
         // Anchor both sides of a hard tile transition to the same vertex field.
         let roots = grass_cover(in.meadow_edge.rgb);
-        let cover = mix(pigment, roots, max(edge, 0.71 * roots));
+        let fringe = 4. * roots * (1. - roots);
+        let cover = mix(pigment, roots, max(edge, max(0.71 * roots, 0.90 * fringe)));
         let breakup = (0.86 * pocket + 0.47 * mottle) * cover * (1.0 - cover);
         let turf = saturate(cover + breakup) * (1.0 - slope) * earth;
         let has_memory = ground_memory_params.size.x > 0.0;
@@ -416,6 +426,22 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         // Only the dry, loose top layer can lift. The base texture, track
         // positions and compressed ridges remain fixed in world space.
         let compression = saturate(max(worn, memory.b));
+        // Broader banks than sand, with rounded crests and cooler lee faces.
+        // Derive both slopes from the same four corners as the height. Keep
+        // the phase independent of tile weights, camera and animation time.
+        if snow > 0. {
+            let depth = snow * (1. - face) * smoothstep(0.33, 0.76, min(a.r, min(a.g, a.b)));
+            let loose = depth * (1. - saturate(compression + memory.a + memory.r + memory.g));
+            let drift = vec2f(dot(ground, vec2f(0.017, -0.013)),
+                              dot(ground, vec2f(0.047, 0.061))) + 0.33 * swell;
+            let bank = surface_height_gradient(drift);
+            let ridge = saturate(0.53 + 0.60 * pocket + 0.54 * bank.x + 0.35 * swell);
+            let ice = mix(vec3f(0.71, 0.81, 0.93), vec3f(1.03, 1.04, 1.01), ridge);
+            stone = mix(stone, ice, 0.42 * loose);
+            let facing = dot(bank.yz, vec2f(0.021, -0.070));
+            stone *= 1. + depth * vec3f(-0.012, 0.029, 0.)
+                + loose * near * facing * vec3f(1.15, 1., 0.72);
+        }
         let powder = (sand + snow) * near * (1. - slope)
             * (1. - saturate(compression + memory.g + memory.a + memory.r));
         var flow = vec3f(0.);
