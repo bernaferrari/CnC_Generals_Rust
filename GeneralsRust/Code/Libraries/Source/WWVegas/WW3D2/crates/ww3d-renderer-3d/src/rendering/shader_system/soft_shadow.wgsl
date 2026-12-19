@@ -49,16 +49,22 @@ fn blur_x(@builtin(position) p: vec4f) -> @location(0) vec4f {
     let at = 2.0 * p.xy;
     let center_depth = inverse_depth(at - 0.5);
     let d = 2.0 * params.blur.x;
-    var sum = textureSampleLevel(source, linear_sampler, at / full, 0.0).r * CENTER;
+    // Uniform coverage stays uniform under every depth weighting. Read the
+    // cheap R8 taps first so empty tiles need just one full-resolution depth
+    // lookup. Keep the original sample coordinates and edge accumulation order.
+    let center = textureSampleLevel(source, linear_sampler, at / full, 0.0).r;
+    let x = floor(vec4f(at.x) + vec4f(-OFFSETS[0], OFFSETS[0], -OFFSETS[1], OFFSETS[1]) * d) + 0.5;
+    var taps: vec4f;
+    for (var i = 0; i < 4; i++) {
+        taps[i] = textureSampleLevel(source, linear_sampler, vec2f(x[i], at.y) / full, 0.0).r;
+    }
+    if all(taps == vec4f(center)) { return vec4f(center, center_depth, 0., 0.); }
+    var sum = center * CENTER;
     var total = CENTER;
-    for (var i = 0; i < 2; i++) {
-        for (var s = -1.0; s <= 1.0; s += 2.0) {
-            // One column, both rows of the block: coverage and depth agree.
-            let tap = vec2f(floor(at.x + s * OFFSETS[i] * d) + 0.5, at.y);
-            let w = WEIGHTS[i] * same_surface(center_depth, inverse_depth(tap - vec2f(0.0, 0.5)));
-            sum += textureSampleLevel(source, linear_sampler, tap / full, 0.0).r * w;
-            total += w;
-        }
+    for (var i = 0; i < 4; i++) {
+        let w = WEIGHTS[i / 2] * same_surface(center_depth, inverse_depth(vec2f(x[i], at.y - 0.5)));
+        sum += taps[i] * w;
+        total += w;
     }
     return vec4f(sum / total, center_depth, 0.0, 0.0);
 }

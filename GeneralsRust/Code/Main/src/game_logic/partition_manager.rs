@@ -361,13 +361,20 @@ impl PartitionManager {
         z: f32,
         fp: HostPartitionFootprint,
     ) {
-        let keys = self.footprint_cells(x, z, fp);
+        let stamp = PartitionFootprintStamp::new(x, z, fp);
+        // A collision-only refresh or vertical move may reuse exact coverage.
+        // Still rotate memberships below, as callback order is observable.
+        let keys = if self.object_cells.get(&id).is_some_and(|m| m.footprint_stamp == Some(stamp)) {
+            None
+        } else {
+            Some(self.footprint_cells(x, z, fp))
+        };
         // Re-stamping appends the actor to each cell. Preserve that order
         // without deleting and rebuilding identical coverage or its index.
         if let Some(module) = self.object_cells.get_mut(&id)
-            && module.cells == keys
+            && keys.as_ref().is_none_or(|cells| module.cells == *cells)
         {
-            for key in &keys {
+            for key in &module.cells {
                 let list = self.cells.get_mut(key).expect("registered partition cell");
                 if list.last() != Some(&id)
                     && let Some(at) = list.iter().position(|&actor| actor == id)
@@ -375,9 +382,10 @@ impl PartitionManager {
                     list[at..].rotate_left(1);
                 }
             }
-            module.footprint_stamp = Some(PartitionFootprintStamp::new(x, z, fp));
+            module.footprint_stamp = Some(stamp);
             return;
         }
+        let keys = keys.expect("changed coverage requires new cells");
         // Replace the bounds in place once the new footprint is known.
         if let Some(module) = self.object_cells.get_mut(&id) {
             let old = std::mem::take(&mut module.cells);
@@ -390,7 +398,7 @@ impl PartitionManager {
         let module = self.object_cells.entry(id).or_default();
         module.cell_bounds = bounds;
         module.cells = keys;
-        module.footprint_stamp = Some(PartitionFootprintStamp::new(x, z, fp));
+        module.footprint_stamp = Some(stamp);
         self.index_module_bounds(id, bounds);
     }
 

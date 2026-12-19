@@ -113,24 +113,10 @@ fn drag_rect_screen_vertices(rect: &DragSelectRect) -> Vec<f32> {
     let half_width = DRAG_RECT_LINE_WIDTH_PX / viewport_width;
     let half_height = DRAG_RECT_LINE_WIDTH_PX / viewport_height;
 
-    let mut vertices = Vec::with_capacity(24 * 6);
-    let mut push_vertex = |x: f32, y: f32| {
-        vertices.extend_from_slice(&[
-            x,
-            y,
-            DRAG_RECT_COLOR[0],
-            DRAG_RECT_COLOR[1],
-            DRAG_RECT_COLOR[2],
-            DRAG_RECT_COLOR[3],
-        ]);
-    };
+    let mut vertices = Vec::with_capacity(4 * 8);
     let mut push_quad = |min_x: f32, min_y: f32, max_x: f32, max_y: f32| {
-        push_vertex(min_x, min_y);
-        push_vertex(max_x, min_y);
-        push_vertex(max_x, max_y);
-        push_vertex(min_x, min_y);
-        push_vertex(max_x, max_y);
-        push_vertex(min_x, max_y);
+        vertices.extend_from_slice(&[min_x, min_y, max_x, max_y]);
+        vertices.extend_from_slice(&DRAG_RECT_COLOR);
     };
 
     push_quad(
@@ -173,15 +159,8 @@ fn append_screen_fill_rect_vertices(
     let right = ((origin.x + size.x) / viewport.x) * 2.0 - 1.0;
     let top = 1.0 - (origin.y / viewport.y) * 2.0;
     let bottom = 1.0 - ((origin.y + size.y) / viewport.y) * 2.0;
-    let mut push_vertex = |x: f32, y: f32| {
-        vertices.extend_from_slice(&[x, y, color[0], color[1], color[2], color[3]]);
-    };
-    push_vertex(left, bottom);
-    push_vertex(right, bottom);
-    push_vertex(right, top);
-    push_vertex(left, bottom);
-    push_vertex(right, top);
-    push_vertex(left, top);
+    vertices.extend_from_slice(&[left, bottom, right, top]);
+    vertices.extend_from_slice(&color);
 }
 
 /// Pack C++ `InGameUI.cpp:3786-3801` exactly: four filled rectangles in draw
@@ -194,7 +173,7 @@ fn rmb_scroll_anchor_screen_vertices(anchor: &RmbScrollAnchorOverlay) -> Vec<f32
     let ratio = RMB_SCROLL_ANCHOR_RATIO;
     let position = anchor.position;
     let viewport = anchor.window_size;
-    let mut vertices = Vec::with_capacity(4 * 6 * 6);
+    let mut vertices = Vec::with_capacity(4 * 8);
 
     append_screen_fill_rect_vertices(
         &mut vertices,
@@ -308,7 +287,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 /// has no camera uniform and no depth attachment.
 const DRAG_RECT_SHADER: &str = r"
 struct VertexInput {
-    @location(0) clip_position: vec2<f32>,
+    @location(0) bounds: vec4<f32>,
     @location(1) color: vec4<f32>,
 };
 
@@ -318,9 +297,11 @@ struct VertexOutput {
 };
 
 @vertex
-fn vs_main(input: VertexInput) -> VertexOutput {
+fn vs_main(input: VertexInput, @builtin(vertex_index) i: u32) -> VertexOutput {
     var output: VertexOutput;
-    output.clip_position = vec4<f32>(input.clip_position, 0.0, 1.0);
+    let corner = array<u32, 6>(0u, 1u, 3u, 0u, 3u, 2u)[i];
+    let xy = select(input.bounds.xy, input.bounds.zw, (vec2u(corner) & vec2u(1u, 2u)) != vec2u(0u));
+    output.clip_position = vec4f(xy, 0.0, 1.0);
     output.vertex_color = input.color;
     return output;
 }
@@ -542,9 +523,9 @@ impl SelectionRenderer {
                 module: &drag_rect_shader,
                 entry_point: Some("vs_main"),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 24,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4],
+                    array_stride: 32,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
@@ -686,7 +667,8 @@ impl SelectionRenderer {
 
         render_pass.set_pipeline(&self.drag_rect_pipeline);
         render_pass.set_vertex_buffer(0, vertex_buffer.slice(0..bytes.len() as u64));
-        render_pass.draw(0..(vertices.len() / 6) as u32, 0..1);
+        debug_assert_eq!(vertices.len() % 8, 0);
+        render_pass.draw(0..6, 0..(vertices.len() / 8) as u32);
     }
 
     fn draw_drag_rect(&self, render_pass: &mut wgpu::RenderPass<'_>, rect: &DragSelectRect) {
@@ -1429,7 +1411,7 @@ mod presentation_selection_tests {
         crate::skirmish_config::lobby_definition_tests::start_slot_skirmish(&mut logic, &cfg).expect("config");
 
         let id = logic
-            .create_object("SelUnit", Team::USA, Vec3::new(12.0, 4.0, -7.0))
+            .create_object("SelUnit", Team::USA, Vec3::new(12.0, 0.0, -7.0))
             .expect("unit");
         if let Some(o) = logic./* Wave 950 */ host_object_mut(id) {
             o.status.selected = true;
@@ -1440,6 +1422,12 @@ mod presentation_selection_tests {
         }
 
         let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        // Enhanced mode changes the caster while airborne. A later snapshot
+        // must not alter the original grounded decal.
+        logic.set_fixture_object_position(id, Vec3::new(12.0, 4.0, -7.0));
+        let airborne = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        assert!(airborne.unit_render_inputs().iter().any(|u| u.id == id && casts_volume(u)));
+        assert!(collect_blob_shadows_from_presentation(&airborne).is_empty());
         // Mutate live world after snapshot — consumer must keep snapshot identity.
         logic.set_fixture_object_position(id, Vec3::new(999.0, 0.0, 999.0));
         if let Some(o) = logic.host_object_mut(id) {
@@ -1498,7 +1486,7 @@ mod presentation_selection_tests {
         );
         crate::skirmish_config::lobby_definition_tests::start_slot_skirmish(&mut logic, &cfg).expect("config");
         let id = logic
-            .create_object("SelUnit", Team::USA, Vec3::new(12.0, 4.0, -7.0))
+            .create_object("SelUnit", Team::USA, Vec3::new(12.0, 0.0, -7.0))
             .expect("unit");
         if let Some(o) = logic.host_object_mut(id) {
             o.status.selected = true;
@@ -1506,6 +1494,7 @@ mod presentation_selection_tests {
         }
         let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         let base = collect_blob_shadows_from_presentation(&snap);
+        assert_eq!(base.len(), 1, "grounded infantry needs a contact shadow");
         let shift = Vec3::new(5.0, 0.0, 2.0);
         let blobs =
             collect_remaining_blob_shadows(&snap, &std::collections::HashSet::new(), &|_, p| {
@@ -1857,14 +1846,14 @@ mod presentation_selection_tests {
                 &|_, p| p,
             );
             assert_eq!(selected_bars, 1);
-            assert_eq!(packed.len(), 180, "one outlined health bar");
-            let fill = &packed[packed.len() - 36..];
+            assert_eq!(packed.len(), 40, "one outlined health bar");
+            let fill = &packed[packed.len() - 8..];
             for channel in 0..3 {
                 assert!(
-                    (fill[channel + 2] - expected[channel]).abs() < 0.01,
+                    (fill[channel + 4] - expected[channel]).abs() < 0.01,
                     "held={held} freefall={freefall} emp={emp} construction={construction}: \
                      fill RGB {:?}, expected {expected:?}",
-                    &fill[2..5]
+                    &fill[4..7]
                 );
             }
         }
@@ -1934,8 +1923,8 @@ mod presentation_selection_tests {
         }
         assert!(pack(&snap, None).0.is_empty());
 
-        // Gate open: outline (4 quads) + fill (1 quad) = 5 quads of 6 verts
-        // x 6 floats = 180 floats for the selected unit alone.
+        // Gate open: outline (4 quads) + fill (1 quad) = 5 instances
+        // x 8 floats = 40 floats for the selected unit alone.
         if let Some(data) = game_engine::common::ini::get_global_data() {
             data.write().show_object_health = true;
         }
@@ -1943,8 +1932,8 @@ mod presentation_selection_tests {
         assert_eq!(selected_bars, 1);
         assert_eq!(
             verts.len(),
-            180,
-            "outline 4 + fill 1 quads, 6 verts x 6 floats each"
+            40,
+            "outline 4 + fill 1 quads, 8 floats each"
         );
         // Moving the same viewport to the right of a left-hand HUD must
         // translate every vertex once, preserving bar dimensions and color.
@@ -1953,17 +1942,19 @@ mod presentation_selection_tests {
             1.0, None, &|_, p| p,
         );
         assert_eq!(shifted.len(), verts.len());
-        for (a, b) in verts.chunks_exact(6).zip(shifted.chunks_exact(6)) {
+        for (a, b) in verts.chunks_exact(8).zip(shifted.chunks_exact(8)) {
             let translated_x = (b[0] + 1.0) * 384.0 - (a[0] + 1.0) * 320.0;
             assert!((translated_x - 128.0).abs() < 0.001);
-            assert_eq!(&a[1..], &b[1..]);
+            assert_eq!(a[1], b[1]);
+            assert!(((b[2] + 1.0) * 384.0 - (a[2] + 1.0) * 320.0 - 128.0).abs() < 0.001);
+            assert_eq!(&a[3..], &b[3..]);
         }
         // C++ Object::getHealthBoxPosition uses authored height, never bar width.
         let object = snap.objects.iter().find(|object| object.id == id).unwrap();
         let anchor = object.position + Vec3::Y * object.health_box_z_offset;
         let clip = proj * view * anchor.extend(1.0);
         let expected_top = (1.0 - (clip.y / clip.w * 0.5 + 0.5)) * 384.0 - 1.5;
-        let actual_top = (1.0 - verts[13]) * 0.5 * 480.0;
+        let actual_top = (1.0 - verts[3]) * 0.5 * 480.0;
         assert!(
             (actual_top - expected_top).abs() < 0.01,
             "bar must use frozen health-box height: got {actual_top}, expected {expected_top}"
@@ -1971,10 +1962,10 @@ mod presentation_selection_tests {
         // ratio 0.75 → red = 1−((0.75−0.5)/0.5) = 0.5, green = 1; the
         // not-DAMAGED modulation (`Drawable.cpp:3908-3912`) halves red and
         // averages green → fill (0.25, 1.0, 0).
-        let fill = &verts[verts.len() - 36..];
-        assert!((fill[2] - 0.25).abs() < 0.01, "fill red {}", fill[2]);
-        assert!((fill[3] - 1.0).abs() < 0.01, "fill green {}", fill[3]);
-        assert!(fill[4].abs() < 0.01, "health bars carry no blue");
+        let fill = &verts[verts.len() - 8..];
+        assert!((fill[4] - 0.25).abs() < 0.01, "fill red {}", fill[4]);
+        assert!((fill[5] - 1.0).abs() < 0.01, "fill green {}", fill[5]);
+        assert!(fill[6].abs() < 0.01, "health bars carry no blue");
 
         // Width follows C++ 1/zoom without changing the authored height.
         for zoom in [0.5, 1.0, 1.3] {
@@ -1989,9 +1980,9 @@ mod presentation_selection_tests {
                 &|_, p| p,
             );
             assert_eq!(selected_bars, 1);
-            let width = (packed[6] - packed[0]) * 0.5 * 640.0;
+            let width = (packed[2] - packed[0]) * 0.5 * 640.0;
             assert!((width - object.health_box_width / zoom).abs() < 0.01);
-            let top = (1.0 - packed[13]) * 0.5 * 480.0;
+            let top = (1.0 - packed[3]) * 0.5 * 480.0;
             assert!((top - expected_top).abs() < 0.01);
         }
         // C++ IGNORED_IN_GUI dimensions are zero, and offscreen anchors fail
@@ -2019,7 +2010,7 @@ mod presentation_selection_tests {
         assert_eq!(selected_bars, 1);
         assert_eq!(
             verts.len(),
-            360,
+            80,
             "selected + hovered units each pack 5 quads"
         );
 
@@ -2037,7 +2028,7 @@ mod presentation_selection_tests {
         assert_eq!(selected_bars, 0);
         assert_eq!(
             hover_vertices.len(),
-            180,
+            40,
             "hover-only unit keeps its bar"
         );
 
@@ -2047,19 +2038,19 @@ mod presentation_selection_tests {
         let mut modern = snap.clone();
         modern.apply_display_preferences(3, false, false);
         assert!(pack(&modern, None).0.is_empty());
-        assert_eq!(pack(&modern, Some(hover_id.0)).0.len(), 180);
+        assert_eq!(pack(&modern, Some(hover_id.0)).0.len(), 40);
         modern.apply_display_preferences(1, true, false);
-        assert_eq!(pack(&modern, None).0.len(), 360);
+        assert_eq!(pack(&modern, None).0.len(), 80);
         let row = modern.objects.iter_mut().find(|o| o.id == hover_id).unwrap();
         row.health_current = row.health_max;
-        assert_eq!(pack(&modern, None).0.len(), 180);
+        assert_eq!(pack(&modern, None).0.len(), 40);
         modern.apply_display_preferences(2, true, false);
-        assert_eq!(pack(&modern, None).0.len(), 360);
+        assert_eq!(pack(&modern, None).0.len(), 80);
         modern.objects.iter_mut().find(|o| o.id == hover_id).unwrap().fow_visibility =
             crate::fow_rendering::ObjectVisibility::FOGGED;
-        assert_eq!(pack(&modern, None).0.len(), 180);
+        assert_eq!(pack(&modern, None).0.len(), 40);
 
-        assert_eq!(pack(&modern, Some(hover_id.0)).0.len(), 180, "stale hover cannot reveal fogged objects");
+        assert_eq!(pack(&modern, Some(hover_id.0)).0.len(), 40, "stale hover cannot reveal fogged objects");
 
         // Retail default: an install whose boot lacks the GameData block
         // falls open to the shipped `ShowObjectHealth = Yes`
@@ -2070,7 +2061,7 @@ mod presentation_selection_tests {
         super::force_retail_game_data_probe_for_tests(2);
         assert_eq!(
             pack(&snap, None).0.len(),
-            180,
+            40,
             "absent GameData block must fail open to the retail default"
         );
 
@@ -2118,17 +2109,17 @@ mod selection_shader_residual_tests {
             window_width: 400.0,
             window_height: 200.0,
         });
-        // Four border quads × six vertices × [clip_x, clip_y, rgba].
-        assert_eq!(vertices.len(), 4 * 6 * 6);
-        assert_eq!(&vertices[2..6], &DRAG_RECT_COLOR);
+        // Four border quads × [bounds, rgba].
+        assert_eq!(vertices.len(), 4 * 8);
+        assert_eq!(&vertices[4..8], &DRAG_RECT_COLOR);
         assert!(vertices.iter().all(|value| value.is_finite()));
 
         // The first quad is the bottom 2px border.  In a 400×200 viewport,
         // its half-thickness is 0.005 NDC horizontally and 0.01 vertically.
         assert!((vertices[0] - -0.505).abs() < f32::EPSILON);
         assert!((vertices[1] - -0.51).abs() < f32::EPSILON);
-        assert!((vertices[6] - 0.505).abs() < f32::EPSILON);
-        assert!((vertices[13] - -0.49).abs() < f32::EPSILON);
+        assert!((vertices[2] - 0.505).abs() < f32::EPSILON);
+        assert!((vertices[3] - -0.49).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -2140,7 +2131,7 @@ mod selection_shader_residual_tests {
             window_width: 400.0,
             window_height: 200.0,
         };
-        assert_eq!(drag_rect_screen_vertices(&tiny).len(), 4 * 6 * 6);
+        assert_eq!(drag_rect_screen_vertices(&tiny).len(), 4 * 8);
     }
 
     #[test]
@@ -2154,18 +2145,18 @@ mod selection_shader_residual_tests {
         .expect("active RMB scroll has an anchor");
         let vertices = rmb_scroll_anchor_screen_vertices(&anchor);
 
-        // Four C++ fill rectangles × six vertices × [clip_x, clip_y, rgba].
-        assert_eq!(vertices.len(), 4 * 6 * 6);
-        assert_eq!(&vertices[2..6], &RMB_SCROLL_ANCHOR_DROP_COLOR);
-        assert_eq!(&vertices[38..42], &RMB_SCROLL_ANCHOR_DROP_COLOR);
-        assert_eq!(&vertices[74..78], &RMB_SCROLL_ANCHOR_MAIN_COLOR);
-        assert_eq!(&vertices[110..114], &RMB_SCROLL_ANCHOR_MAIN_COLOR);
+        // Four C++ fill rectangles × [bounds, rgba].
+        assert_eq!(vertices.len(), 4 * 8);
+        assert_eq!(&vertices[4..8], &RMB_SCROLL_ANCHOR_DROP_COLOR);
+        assert_eq!(&vertices[12..16], &RMB_SCROLL_ANCHOR_DROP_COLOR);
+        assert_eq!(&vertices[20..24], &RMB_SCROLL_ANCHOR_MAIN_COLOR);
+        assert_eq!(&vertices[28..32], &RMB_SCROLL_ANCHOR_MAIN_COLOR);
 
         // C++ first black horizontal rect: x=91, y=122, width=19, height=7.
         assert!((vertices[0] - -0.545).abs() < f32::EPSILON);
         assert!((vertices[1] - 0.14).abs() < f32::EPSILON);
-        assert!((vertices[12] - -0.45).abs() < f32::EPSILON);
-        assert!((vertices[13] - 0.186_666_67).abs() < 0.000_001);
+        assert!((vertices[2] - -0.45).abs() < f32::EPSILON);
+        assert!((vertices[3] - 0.186_666_67).abs() < 0.000_001);
     }
 
     #[test]

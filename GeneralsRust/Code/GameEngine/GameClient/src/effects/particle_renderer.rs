@@ -1726,15 +1726,17 @@ impl ParticleRenderer {
         depth: &wgpu::TextureView, prepared: &ParticleRenderFrame,
     ) {
         let size = color.texture().size();
-        self.render_soft_particles_clipped(encoder, color, depth, prepared, [0, 0, size.width, size.height]);
+        self.render_soft_particles_clipped(encoder, color, depth, prepared, [0, 0, size.width, size.height], None);
     }
 
     pub fn render_soft_particles_clipped(
         &mut self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::TextureView,
         depth: &wgpu::TextureView, prepared: &ParticleRenderFrame, clip: [u32; 4],
+        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Soft scene particles"),
+            timestamp_writes,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: color, depth_slice: None, resolve_target: None,
                 ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },

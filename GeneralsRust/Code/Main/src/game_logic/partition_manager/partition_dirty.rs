@@ -9,6 +9,9 @@ pub(super) struct PartitionObject {
     /// registration so wide queries can skip a module without reading its
     /// cells. `None` exactly when `cells` is empty; `bounds_by_id` mirrors it.
     pub(super) cell_bounds: Option<[i32; 4]>,
+    // Hint into the LIFO work list. Removal of earlier entries can shift
+    // it. Validate on lookup, then repair lazily without reordering work.
+    pub(super) pending_index: Option<usize>,
     pub(super) footprint_stamp: Option<super::PartitionFootprintStamp>,
     pub(super) birth: Option<Weak<()>>,
     pub(super) identity: Arc<()>,
@@ -76,6 +79,7 @@ impl super::PartitionManager {
             PartitionObject {
                 cells: Vec::new(),
                 cell_bounds: None,
+                pending_index: None,
                 footprint_stamp: None,
                 birth: Some(Arc::downgrade(birth)),
                 identity: Arc::new(()),
@@ -104,18 +108,23 @@ impl super::PartitionManager {
         birth: &Arc<()>,
         cells: bool,
     ) {
-        if !self
-            .object_cells
-            .get(&id)
-            .and_then(|module| module.birth.as_ref())
-            .is_some_and(|old| Weak::ptr_eq(old, &Arc::downgrade(birth)))
-        {
+        let Some(module) = self.object_cells.get_mut(&id) else { return };
+        if !module.birth.as_ref().is_some_and(|old| old.ptr_eq(&Arc::downgrade(birth))) {
             return;
         }
-        if let Some(dirty) = self.dirty.iter_mut().find_map(|work| match work {
-            PartitionWork::Object(dirty) if dirty.object_id == id => Some(dirty),
-            _ => None,
-        }) {
+        let matches_id = |work: &PartitionWork| {
+            matches!(work, PartitionWork::Object(dirty) if dirty.object_id == id)
+        };
+        let pending = module.pending_index.and_then(|at| {
+            if self.dirty.get(at).is_some_and(matches_id) {
+                Some(at)
+            } else {
+                self.dirty.iter().position(matches_id)
+            }
+        });
+        if let Some(at) = pending {
+            module.pending_index = Some(at);
+            let PartitionWork::Object(dirty) = &mut self.dirty[at] else { unreachable!() };
             assert!(
                 dirty.matches(birth),
                 "pending partition dirty lifetime mismatch"
@@ -123,6 +132,7 @@ impl super::PartitionManager {
             dirty.update_cells |= cells;
             dirty.check_collisions = true;
         } else {
+            module.pending_index = Some(self.dirty.len());
             self.dirty.push(PartitionWork::Object(PartitionDirty {
                 object_id: id,
                 update_cells: cells,
@@ -165,7 +175,12 @@ impl super::PartitionManager {
     pub(in crate::game_logic) fn take_next_receiving_dirty(&mut self) -> Option<PartitionDirty> {
         loop {
             match self.dirty.pop()? {
-                PartitionWork::Object(dirty) => return Some(dirty),
+                PartitionWork::Object(dirty) => {
+                    if let Some(module) = self.object_cells.get_mut(&dirty.object_id) {
+                        module.pending_index = None;
+                    }
+                    return Some(dirty);
+                }
                 PartitionWork::Ghost(ghost) => self.refresh_orphan_footprint(ghost),
             }
         }
@@ -195,6 +210,20 @@ impl super::PartitionManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dirty_upgrade_survives_removal_of_an_earlier_entry() {
+        let mut owner = super::super::PartitionManager::new();
+        let birth = Arc::new(());
+        for id in 1..=3 {
+            owner.attach_receiving_identity(id, &birth);
+        }
+        owner.detach_dirty_partition(1, None);
+        owner.mark_receiving_object_dirty(2, &birth, true);
+        assert_eq!(owner.take_next_receiving_dirty().unwrap().object_id, 3);
+        assert_eq!(owner.take_next_receiving_dirty().unwrap().object_id, 2);
+        assert!(!owner.has_receiving_dirty());
+    }
+
     #[test]
     fn actual_partition_owner_preserves_first_dirty_upgrade_and_birth_identity() {
         let mut owner = super::super::PartitionManager::new();

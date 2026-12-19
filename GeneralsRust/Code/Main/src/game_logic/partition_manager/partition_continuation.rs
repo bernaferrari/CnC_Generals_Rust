@@ -223,6 +223,7 @@ impl GameLogic {
                     cell_bounds: super::cell_bounds(&cells),
                     cells,
                     // Saved COIs have their own order and can precede a dirty pose.
+                    pending_index: None,
                     footprint_stamp: None,
                     birth: Some(Arc::downgrade(&actor.visual_draw_identity_token)),
                     identity: Arc::new(()),
@@ -256,7 +257,10 @@ impl GameLogic {
                 .objects
                 .get(&ObjectId(id))
                 .expect("validated dirty Object");
-            self.partition_manager.dirty.push(PartitionWork::Object(PartitionDirty {
+            let partition = &mut self.partition_manager;
+            partition.object_cells.get_mut(&id).expect("validated dirty module")
+                .pending_index = Some(partition.dirty.len());
+            partition.dirty.push(PartitionWork::Object(PartitionDirty {
                 object_id: id,
                 update_cells,
                 check_collisions,

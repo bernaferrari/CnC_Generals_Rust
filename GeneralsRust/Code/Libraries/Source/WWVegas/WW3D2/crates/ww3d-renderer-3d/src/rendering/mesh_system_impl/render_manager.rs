@@ -943,6 +943,7 @@ impl MeshRenderManager {
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         depth: &wgpu::TextureView,
+        timing: &mut ww3d_gpu::scene_pass::ScenePass,
     ) {
         let (Some(depth_format), Some(volumes)) = (self.depth_format, self.shadow_volumes.as_ref())
         else {
@@ -955,7 +956,7 @@ impl MeshRenderManager {
             .get_or_insert_with(|| {
                 super::soft_shadow::SoftShadowResolve::new(device, color_format, depth_format)
             })
-            .record_mask(device, self.gpu_device.queue(), encoder, depth, shadow_color);
+            .record_mask(device, self.gpu_device.queue(), encoder, depth, shadow_color, timing);
     }
 
     /// Multiply the soft mask into the reopened scene pass.

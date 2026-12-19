@@ -95,7 +95,11 @@ impl DeviceAuthority {
         descriptor: &wgpu::DeviceDescriptor<'_>,
     ) -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
         self.begin_exclusive_request()?;
-        match adapter.request_device(descriptor).await {
+        let mut descriptor = descriptor.clone();
+        if std::env::var_os("GENERALS_GPU_TIMINGS").is_some() {
+            descriptor.required_features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+        }
+        match adapter.request_device(&descriptor).await {
             Ok((device, queue)) => {
                 self.complete_exclusive_request(SharedGpuDevice {
                     device: device.clone(),

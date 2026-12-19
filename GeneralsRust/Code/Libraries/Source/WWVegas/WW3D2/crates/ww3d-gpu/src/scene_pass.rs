@@ -12,6 +12,7 @@
 //! viewport and scissor, stencil reference 0, blend constant 0), so a draw sees
 //! the same state whether it shares the pass or would have opened its own.
 
+mod timing;
 use std::sync::Arc;
 
 /// Colour and depth/stencil attachments of a frame's scene pass.
@@ -37,6 +38,8 @@ pub struct SceneClear {
 pub struct ScenePass {
     open: Option<wgpu::RenderPass<'static>>,
     opened: u32,
+    timing: Option<timing::Timing>,
+    phase: Option<&'static str>,
 }
 
 impl std::fmt::Debug for ScenePass {
@@ -49,6 +52,25 @@ impl std::fmt::Debug for ScenePass {
 }
 
 impl ScenePass {
+    pub fn for_frame(device: &wgpu::Device, frame: u64) -> Self {
+        Self { timing: timing::Timing::sample(device, frame), ..Self::default() }
+    }
+
+    pub fn set_phase(&mut self, phase: &'static str) {
+        self.phase = Some(phase);
+    }
+
+    pub fn timestamps(&mut self, phase: &'static str) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        self.timing.as_mut()?.writes(phase)
+    }
+
+    pub fn finish(mut self, encoder: &mut wgpu::CommandEncoder, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.end();
+        if let Some(timing) = self.timing {
+            timing.resolve(encoder, device, queue);
+        }
+    }
+
     /// Borrow the open scene pass, opening one on `encoder` when none is open.
     ///
     /// `clear` applies only when it forces a new pass: an open pass is ended
@@ -69,7 +91,8 @@ impl ScenePass {
             Some(pass) => pass,
             None => {
                 self.opened = self.opened.saturating_add(1);
-                Self::begin(encoder, targets, clear, first)
+                let phase = self.phase.take().unwrap_or(if first { "scene" } else { "overlay" });
+                Self::begin(encoder, targets, clear, first, self.timestamps(phase))
             }
         };
         let pass = self.open.insert(pass);
@@ -101,6 +124,7 @@ impl ScenePass {
         targets: &ScenePassTargets,
         clear: Option<SceneClear>,
         first: bool,
+        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) -> wgpu::RenderPass<'static> {
         let color_load = clear.map_or(wgpu::LoadOp::Load, |clear| wgpu::LoadOp::Clear(clear.color));
         let depth_load = clear.map_or(wgpu::LoadOp::Load, |clear| wgpu::LoadOp::Clear(clear.depth));
@@ -128,7 +152,7 @@ impl ScenePass {
                     ops: stored(color_load),
                 })],
                 depth_stencil_attachment,
-                timestamp_writes: None,
+                timestamp_writes,
                 occlusion_query_set: None,
                 multiview_mask: None,
             })

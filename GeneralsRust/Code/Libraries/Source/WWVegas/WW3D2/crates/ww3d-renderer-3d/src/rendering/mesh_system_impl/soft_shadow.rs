@@ -341,6 +341,7 @@ impl SoftShadowResolve {
         encoder: &mut wgpu::CommandEncoder,
         depth: &wgpu::TextureView,
         shadow_color: [f32; 4],
+        timing: &mut ww3d_gpu::scene_pass::ScenePass,
     ) {
         let texture = depth.texture();
         let size = (texture.width(), texture.height());
@@ -373,7 +374,7 @@ impl SoftShadowResolve {
                     depth_ops: None,
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timing.timestamps("coverage"),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -399,7 +400,7 @@ impl SoftShadowResolve {
                 label: Some(label),
                 color_attachments: &[attach(target)],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: timing.timestamps(label),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -689,6 +690,7 @@ fn fs() -> @location(0) vec4f { return vec4f(0.0); }
                 encoder,
                 depth_view,
                 super::super::shadow_volume::SHADOW_COLOR,
+                &mut Default::default(),
             );
             let mut pass = scene(encoder, color_view, depth_view, false, lit_depth);
             self.soft.composite(&mut pass);

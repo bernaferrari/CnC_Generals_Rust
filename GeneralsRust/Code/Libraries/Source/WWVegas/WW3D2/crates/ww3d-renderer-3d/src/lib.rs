@@ -676,7 +676,9 @@ impl Renderer {
                 arena,
             )?;
             if drawn {
-                mesh_manager.resolve_soft_shadow_mask(frame.encoder(), &depth);
+                let (encoder, timing) = frame.encoder_with_timings();
+                mesh_manager.resolve_soft_shadow_mask(encoder, &depth, timing);
+                frame.set_scene_phase("shadow_composite_blended");
             }
             let render_pass = frame.scene_pass();
             Self::apply_camera_viewport(self.camera.as_ref(), render_pass, size);

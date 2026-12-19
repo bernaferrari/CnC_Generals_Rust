@@ -10,11 +10,19 @@ the interval and is reported separately. --crowd uses a debug-only skirmish
 fixture and includes the first frames after issuing attack orders. The record
 estimate subtracts begin_frame (including surface acquisition) from WW3D's
 pre-submit timer. It measures CPU wall time, not GPU execution.
+--gpu-timings samples native GPU timestamps every 17th frame. The same pass
+can contain terrain and opaque meshes. Intervals overlap on tile GPUs. The
+span covers the first through last measured pass, excluding presentation.
+The end advance measures how much later the pass finished than all earlier
+measured passes in the frame. It is not the saving from removing a pass.
 """
+from contextlib import nullcontext
+import sys
 import argparse
 import json
 import math
 import os
+import re
 from pathlib import Path
 import statistics
 import subprocess
@@ -292,8 +300,34 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     }
 
 
+def gpu_pass_summary(lines):
+    """Times overlap on tile GPUs. Each row is duration@start relative to the earliest query."""
+    samples = {}
+    for line in lines:
+        if not line.startswith("GPU_TIMINGS frame=") or " span_ms=" not in line:
+            continue
+        latest_end = 0.0
+        for label, duration, start in re.findall(r"(\w+)_ms=([0-9.]+)(?:@([0-9.]+))?", line):
+            elapsed, offset = float(duration), float(start or 0)
+            end = elapsed + offset
+            samples.setdefault(label, []).append((elapsed, offset, max(0, end - latest_end)))
+            latest_end = max(latest_end, end)
+    result = {}
+    for label, rows in samples.items():
+        durations, offsets, advances = zip(*rows)
+        result[label] = dict(samples=len(rows), median_ms=statistics.median(durations),
+                             median_start_ms=statistics.median(offsets))
+        if label != "span":
+            result[label]["median_end_advance_ms"] = statistics.median(advances)
+        if len(rows) > 1:
+            result[label]["p95_ms"] = statistics.quantiles(durations, n=20, method="inclusive")[-1]
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--gpu-timings", action="store_true",
+                        help="Sample overlapping GPU pass intervals. Span excludes unmeasured work. Requires timestamp queries.")
     parser.add_argument("--binary", type=Path, default=Path("target/debug/generals"))
     parser.add_argument("--limit", type=int, choices=[60, 120, 144], default=60)
     parser.add_argument("--seconds", type=int, default=60)
@@ -372,7 +406,12 @@ def main():
             env["GENERALS_CROWD_4K"] = "1"
         if args.crowd:
             env["GENERALS_CROWD_PROBE"] = "1"
-        with subprocess.Popen(command, stdout=subprocess.DEVNULL, env=env) as process:
+        timing_log = directory / "gpu.log"
+        if args.gpu_timings:
+            env["GENERALS_GPU_TIMINGS"] = "1"
+        with (timing_log.open("wb") if args.gpu_timings else nullcontext()) as log, subprocess.Popen(
+            command, stdout=subprocess.DEVNULL, stderr=log, env=env
+        ) as process:
             try:
                 if args.scene:
                     start_skirmish(process, directory, args.scene)
@@ -384,7 +423,16 @@ def main():
                     wait_for(process, lambda: read_status(directory / "status.txt").get("render_size") == "3840x2160",
                              10, "3840x2160 crowd surface")
                 states = ("InGame",) if args.scene else MENU
+                if log:
+                    # Use a separate reader so sampling never seeks the child's output descriptor.
+                    offset = timing_log.stat().st_size
                 report = sample(process, directory, args.seconds, args.warmup, states, args.memory, args.pan, args.limit)
+                if log:
+                    with timing_log.open("rb") as reader:
+                        reader.seek(offset)
+                        report["gpu_pass_intervals"] = gpu_pass_summary(reader.read().decode(errors="replace").splitlines())
+                    if not report["gpu_pass_intervals"]:
+                        report["gpu_warning"] = "No GPU timestamps received during sample"
                 if args.crowd:
                     report["crowd"] = crowd
                     report["meadow"] = args.meadow
@@ -405,6 +453,10 @@ def main():
                     capture(process, directory, args.capture)
                     report["capture"] = str(args.capture)
                 print(json.dumps(dict(report, requested_limit=args.limit, vsync_requested=not args.no_vsync, surface=args.surface, particles=args.particles), indent=2))
+            except Exception:
+                if log:
+                    print(timing_log.read_text(errors="replace")[-2500:], file=sys.stderr)
+                raise
             finally:
                 send(directory, "exit")
                 try:

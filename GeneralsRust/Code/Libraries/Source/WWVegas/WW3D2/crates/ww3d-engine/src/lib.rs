@@ -1304,7 +1304,7 @@ impl Engine {
                             stats_probe,
                             frame_index: self.frame_index,
                             color_format: self.color_format,
-                            scene_pass: Default::default(),
+                            scene_pass: ww3d_gpu::scene_pass::ScenePass::for_frame(&self.device, self.frame_index),
                             depth_has_stencil,
                             timing,
                         })
@@ -1343,7 +1343,7 @@ impl Engine {
                             stats_probe,
                             frame_index: self.frame_index,
                             color_format: self.color_format,
-                            scene_pass: Default::default(),
+                            scene_pass: ww3d_gpu::scene_pass::ScenePass::for_frame(&self.device, self.frame_index),
                             depth_has_stencil,
                             timing,
                         })
@@ -1372,7 +1372,7 @@ impl Engine {
                     stats_probe,
                     frame_index: self.frame_index,
                     color_format: self.color_format,
-                    scene_pass: Default::default(),
+                    scene_pass: ww3d_gpu::scene_pass::ScenePass::for_frame(&self.device, self.frame_index),
                     depth_has_stencil,
                     timing,
                 })
@@ -1404,7 +1404,7 @@ impl Engine {
         let RenderFrame {
             device: _,
             queue: _,
-            encoder,
+            mut encoder,
             color_view: _,
             depth_view: _,
             color_texture: _,
@@ -1421,7 +1421,7 @@ impl Engine {
 
         // The open scene pass must end before the encoder finishes.
         stats_probe.render_passes = stats_probe.render_passes.saturating_add(scene_pass.opened());
-        drop(scene_pass);
+        scene_pass.finish(&mut encoder, &self.device, &self.queue);
         let command_buffer = encoder.finish();
         self.last_frame_stats =
             stats_probe.finish(&self.device, self.frame_index, start_time.elapsed());
