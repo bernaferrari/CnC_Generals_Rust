@@ -775,7 +775,21 @@ impl PathfindingSystem {
                 })
             });
             let footprint = line_footprint.as_ref();
-            let extra = move |c: GridCoord, layer: PathfindLayerEnum| {
+            // The cost and ally flag callbacks visit the same footprint back
+            // to back. Reuse the scan only within this immutable search.
+            let last = std::cell::Cell::new(None);
+            let sample = |c: GridCoord, layer: PathfindLayerEnum| {
+                if let Some((key, value)) = last.get() {
+                    if key == (c, layer) {
+                        return value;
+                    }
+                }
+                let value = footprint
+                    .map(|fp| fp.cost_ally_block_and_invalid(grid, GridPos::new(c.x, c.y), layer));
+                last.set(Some(((c, layer), value)));
+                value
+            };
+            let extra = |c: GridCoord, layer: PathfindLayerEnum| {
                 let pos = GridPos::new(c.x, c.y);
                 // C++ validMovementPosition returns immediately when this
                 // cell contains the ignored structure (AIPathfind.cpp:4836-38),
@@ -796,8 +810,7 @@ impl PathfindingSystem {
                 // 3*COST_DIAGONAL, fixed infantry admits infantry, and crushable
                 // enemies are free. Rejections carry the already-accumulated
                 // ally cost above the sentinel so tunneling can expand them.
-                if let Some(fp) = footprint {
-                    let (cost, _, invalid) = fp.cost_ally_block_and_invalid(grid, pos, layer);
+                if let Some((cost, _, invalid)) = sample(c, layer) {
                     let cost = cost as u32;
                     return if invalid {
                         OCCUPANCY_REJECT_COST.saturating_add(cost)
@@ -813,15 +826,11 @@ impl PathfindingSystem {
             };
             let extra_ref = &extra;
             let line_ok = |c: GridCoord, from_layer: PathfindLayerEnum| {
-                line_footprint.as_ref().is_none_or(|footprint| {
-                    footprint.line_seed_clear(&self.grid, GridPos::new(c.x, c.y), from_layer)
-                })
+                sample(c, from_layer).is_none_or(|(_, ally, invalid)| !ally && !invalid)
             };
             let blocked_by_ally = |c: GridCoord, layer: PathfindLayerEnum| {
                 !self.seeker_can_path_through_units
-                    && line_footprint.as_ref().is_some_and(|footprint| {
-                        footprint.blocked_by_ally(&self.grid, GridPos::new(c.x, c.y), layer)
-                    })
+                    && sample(c, layer).is_some_and(|(_, ally, _)| ally)
             };
             let ground_h = |c: GridCoord| {
                 let w = self
@@ -835,8 +844,9 @@ impl PathfindingSystem {
             let Some(crate_pf) = self.crate_astar.as_ref() else {
                 return None;
             };
-            let run = |allow_partial: bool| {
-                crate_pf.finder.find_path_with_start_layer_and_layers(
+            match crate_pf
+                .finder
+                .find_path_with_start_layer_and_layers_counted(
                     start_c,
                     goal_c,
                     start_layer,
@@ -844,7 +854,7 @@ impl PathfindingSystem {
                     surfaces,
                     is_crusher,
                     MAX_PATH_ITERATIONS,
-                    allow_partial,
+                    false,
                     ignore_cells.as_ref(),
                     Some(extra_ref as &dyn Fn(GridCoord, PathfindLayerEnum) -> u32),
                     downhill_only,
@@ -856,13 +866,10 @@ impl PathfindingSystem {
                     Some(&cell_allowed as &dyn Fn(GridCoord) -> bool),
                     dozer_ok_ref,
                     Some(&blocked_by_ally),
-                )
-            };
-
-            let exact = run(false);
-            let examined = exact.as_ref().map(|(_, n)| *n).unwrap_or(0);
-            let exact_path = exact.map(|(path, _)| path);
-            (exact_path, examined)
+                ) {
+                Ok((path, examined)) => (Some(path), examined),
+                Err(examined) => (None, examined),
+            }
         };
         self.note_cells_allocated(examined);
         if let Some(cells) = exact_path {

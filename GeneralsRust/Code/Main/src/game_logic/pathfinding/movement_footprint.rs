@@ -292,16 +292,6 @@ impl MovementFootprint {
         (cost, check.ally_fixed, check.movement_invalid)
     }
 
-    #[inline]
-    pub(super) fn blocked_by_ally(
-        &self,
-        grid: &PathfindingGrid,
-        position: GridPos,
-        layer: PathfindLayerEnum,
-    ) -> bool {
-        self.check(grid, position, layer).ally_fixed
-    }
-
     /// The line-seed callback aborts when the movement check is invalid or any
     /// `allyFixedCount` is present (AIPathfind.cpp:6034-6050).
     #[inline]

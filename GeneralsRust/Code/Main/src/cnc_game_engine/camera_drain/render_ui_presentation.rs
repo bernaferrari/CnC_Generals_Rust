@@ -422,6 +422,14 @@ impl CnCGameEngine {
             .iter()
             .map(|direct| {
                 let o = &direct.object;
+                // A partly visible footprint or a retained building mesh
+                // does not reveal progress at a hidden construction site.
+                // Only filter the HUD facts, never the model condition bits.
+                let show_progress = o.under_construction
+                    && (pres.is_owned_by_local(o)
+                        || (!pres.box_pick_hides_non_local(o)
+                            && pres.fow_grid().state_at_world_xy(o.position.x, o.position.z)
+                                == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE));
                 let audio_player = o.owner_player_id.map(|owner| owner as i32).unwrap_or(-1);
                 let locality = *audio_locality.entry(audio_player).or_insert_with(|| {
                     self.game_logic.receiving_audio_locality_for_player(audio_player)
@@ -464,8 +472,12 @@ impl CnCGameEngine {
                         crate::presentation_frame::PresentationVeterancy::Elite => 2,
                         crate::presentation_frame::PresentationVeterancy::Heroic => 3,
                     },
-                    under_construction: o.under_construction,
-                    construction_percent: o.construction_percent.clamp(0.0, 1.0),
+                    under_construction: show_progress,
+                    construction_percent: if o.under_construction && !show_progress {
+                        0.0
+                    } else {
+                        o.construction_percent.clamp(0.0, 1.0)
+                    },
                     // Wave 1115: sold residual for construct-percent fail-closed.
                     sold: o.sold,
                     // Wave 972: icon-pip residual.

@@ -76,19 +76,7 @@ impl Renderer {
             FrameGraphPass::Custom(0),
             &info,
         ));
-        for mesh in meshes {
-            if let Some(model) = &mesh.model {
-                self.register_mesh(model.clone())?;
-            }
-            let queue = if mesh.is_decal_instance {
-                FrameGraphQueue::Decal
-            } else if mesh.is_alpha() {
-                FrameGraphQueue::Alpha
-            } else {
-                FrameGraphQueue::Opaque
-            };
-            batch.submit_mesh(mesh.clone(), Some(queue), None);
-        }
+        batch.submit_scene_batch(meshes, |model| self.register_mesh(Arc::clone(model)))?;
         let prepared = batch.prepare(info.camera.get_position());
         let mut translucent = prepared.combined_translucent();
         translucent.extend(prepared.decals.iter().cloned());

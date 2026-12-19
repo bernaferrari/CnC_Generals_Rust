@@ -620,6 +620,7 @@ impl AStarPathfinder {
             dozer_obstacle_ok,
             blocked_by_ally,
         )
+        .ok()
     }
 
     /// A* starting on `start_layer` (C++ `obj->getLayer()` / `getClippedCell(layer, from)`).
@@ -724,6 +725,54 @@ impl AStarPathfinder {
         dozer_obstacle_ok: Option<&dyn Fn(GridCoord) -> bool>,
         blocked_by_ally: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
     ) -> Option<(Vec<SearchPathNode>, usize)> {
+        self.find_path_with_start_layer_and_layers_counted(
+            start,
+            goal,
+            start_layer,
+            dest_layer,
+            surfaces,
+            is_crusher,
+            max_iterations,
+            allow_partial,
+            ignore_cells,
+            extra_cost,
+            downhill_only,
+            ground_height,
+            force_passable,
+            line_cell_ok,
+            seed_line_to_goal,
+            starts_tunneling,
+            cell_allowed,
+            dozer_obstacle_ok,
+            blocked_by_ally,
+        )
+        .ok()
+    }
+
+    /// Failed exact searches still consume the path queue's cell budget.
+    /// Err carries the number of expansions before exhaustion.
+    pub fn find_path_with_start_layer_and_layers_counted(
+        &self,
+        start: GridCoord,
+        goal: GridCoord,
+        start_layer: PathfindLayerEnum,
+        dest_layer: PathfindLayerEnum,
+        surfaces: u32,
+        is_crusher: bool,
+        max_iterations: usize,
+        allow_partial: bool,
+        ignore_cells: Option<&HashSet<GridCoord>>,
+        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
+        downhill_only: bool,
+        ground_height: Option<&dyn Fn(GridCoord) -> f32>,
+        force_passable: Option<&dyn Fn(GridCoord) -> bool>,
+        line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
+        seed_line_to_goal: bool,
+        starts_tunneling: bool,
+        cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
+        dozer_obstacle_ok: Option<&dyn Fn(GridCoord) -> bool>,
+        blocked_by_ally: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
+    ) -> Result<(Vec<SearchPathNode>, usize), usize> {
         self.find_path_with_start_layer_and_layers_policy(
             start,
             goal,
@@ -770,12 +819,7 @@ impl AStarPathfinder {
         cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
         dozer_obstacle_ok: Option<&dyn Fn(GridCoord) -> bool>,
         blocked_by_ally: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
-    ) -> Option<(Vec<SearchPathNode>, usize)> {
-        // The heap alone orders work (C++ putOnSortedOpenList). Membership,
-        // costs, ancestry and ally flags share one record per search cell.
-        let mut open_set = OpenSet::new();
-        let mut visits = SearchVisits::for_grid(self.width, self.height);
-
+    ) -> Result<(Vec<SearchPathNode>, usize), usize> {
         let start_layer = match start_layer {
             PathfindLayerEnum::Invalid => PathfindLayerEnum::Ground,
             layer => layer,
@@ -810,16 +854,70 @@ impl AStarPathfinder {
         // existing tunneling expansion leave it. Requiring ordinary start
         // passability here would reject that route before its first neighbor.
         if !starts_tunneling && !pass_on(start, start_layer) {
-            return None;
+            return Err(0);
         }
         if !pass_on(goal, dest_layer) {
             if force_passable.is_none() {
-                return None;
+                return Err(0);
             }
             if !force_passable.map(|f| f(goal)).unwrap_or(false) {
-                return None;
+                return Err(0);
             }
         }
+
+        let ordinary_ground = start != goal
+            && !starts_tunneling
+            && start_layer == PathfindLayerEnum::Ground
+            && dest_layer == start_layer;
+        // A clear line seed costs half an orthogonal step per visited cell.
+        // Even two such steps cost less than the diagonal heuristic. The goal
+        // therefore wins the next pop. Keep the same cells and queue charge
+        // without building the heap and grid-sized visit tables for each mover.
+        if ordinary_ground && seed_line_to_goal && !downhill_only
+            && self.get_cell_on_layer(start, start_layer).is_some_and(|c|
+                c.get_connect_layer() == PathfindLayerEnum::Invalid
+                    && c.get_type() != PathfindCellType::Cliff)
+        {
+            let node = |coord| SearchPathNode {
+                coord, layer: start_layer, blocked_by_ally: false, is_cliff: false,
+            };
+            let mut path = vec![node(start)];
+            super::visit_cell_line((start.x, start.y), (goal.x, goal.y), |_, xy| {
+                let c = GridCoord::new(xy.0, xy.1);
+                if cell_allowed.is_some_and(|ok| !ok(c))
+                    || !pass_on(c, start_layer)
+                    || !self.is_zone_passable(c)
+                    || !self.get_cell_on_layer(c, start_layer).is_some_and(|cell|
+                        !cell.is_pinched() && cell.get_type() != PathfindCellType::Cliff)
+                    || line_cell_ok.is_some_and(|ok| !ok(c, start_layer))
+                {
+                    return false;
+                }
+                path.push(node(c));
+                c != goal
+            });
+            if path.last().is_some_and(|n| n.coord == goal) {
+                return Ok((path, 2));
+            }
+        }
+
+        // On an unlayered map both normal entry and line seeding must
+        // reject the endpoint before we can skip an exhaustive search.
+        let goal_cost = if ordinary_ground && !allow_partial && self.ground_connections.is_empty() {
+            extra_cost.map(|cost| cost(goal, dest_layer))
+        } else {
+            None
+        };
+        if goal_cost.is_some_and(|cost| cost >= OCCUPANCY_REJECT_COST)
+            && (!seed_line_to_goal || downhill_only || line_cell_ok.is_some_and(|ok| !ok(goal, dest_layer)))
+        {
+            return Err(0);
+        }
+
+        // The heap alone orders work (C++ putOnSortedOpenList). Membership,
+        // costs, ancestry and ally flags share one record per search cell.
+        let mut open_set = OpenSet::new();
+        let mut visits = SearchVisits::for_grid(self.width, self.height);
 
         // Initialize start node
         // Matches C++ PathfindCell::startPathfind() at AIPathfind.cpp:1216-1219
@@ -855,7 +953,7 @@ impl AStarPathfinder {
             // Goal reached!
             // C++ compares PathfindCell pointers: dest XY on destinationLayer.
             if current.coord == goal && current.layer == dest_layer {
-                return Some((
+                return Ok((
                     self.reconstruct_path_with_layers(&visits, current_key),
                     iterations,
                 ));
@@ -869,7 +967,7 @@ impl AStarPathfinder {
 
             // Move current to closed set
             // Matches C++ at AIPathfind.cpp:6626
-            visits.get_mut(&current_key)?.closed = true;
+            visits.get_mut(&current_key).ok_or(iterations)?.closed = true;
 
             // Layer context for neighbor lookups — C++ examineNeighboringCells
             // probes getCell(parentCell->getLayer(), x, y) (AIPathfind.cpp:6148-6150).
@@ -1065,7 +1163,10 @@ impl AStarPathfinder {
                 // ally surcharge is encoded above the sentinel and still paid.
                 let mut occupancy_invalid = false;
                 if let Some(extra) = extra_cost {
-                    let e = extra(neighbor_coord, expansion_layer);
+                    let e = match goal_cost {
+                        Some(cost) if neighbor_coord == goal => cost,
+                        _ => extra(neighbor_coord, expansion_layer),
+                    };
                     if e >= OCCUPANCY_REJECT_COST {
                         if !is_tunneling {
                             continue;
@@ -1133,12 +1234,12 @@ impl AStarPathfinder {
         // No path found
         // Matches C++ at AIPathfind.cpp:6635-6693
         if allow_partial {
-            Some((
+            Ok((
                 self.reconstruct_path_with_layers(&visits, best_key),
                 iterations,
             ))
         } else {
-            None
+            Err(iterations)
         }
     }
 

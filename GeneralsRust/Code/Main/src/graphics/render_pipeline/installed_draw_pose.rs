@@ -68,8 +68,62 @@ pub(super) struct InstalledDrawPose {
     pub(super) supported_controls: bool,
     pub(super) hierarchy_valid: bool,
     pub(super) sampled_frame: f32,
-    hierarchy_transforms: Vec<[f32; 16]>,
+    hierarchy_transforms: Arc<[[f32; 16]]>,
     contact_indices: Option<Option<[usize; 4]>>,
+}
+
+/// One collection only. Keep the source assets alive while using their
+/// addresses as identities. Never quantize the animation clock or share
+/// transforms that incorporate per-unit bone controls.
+#[derive(Default)]
+pub(super) struct FramePoses {
+    samples: std::collections::HashMap<(usize, Clip, u32, u32), SharedSample>,
+}
+
+#[derive(Hash, PartialEq, Eq)]
+enum Clip {
+    Bind,
+    Local(usize),
+    Companion(usize),
+}
+
+struct SharedSample {
+    _model: Arc<crate::assets::W3DModel>,
+    _motion: Option<crate::assets::W3dAnimationBinding>,
+    transforms: Arc<[[f32; 16]]>,
+}
+
+impl FramePoses {
+    fn sample(&mut self, pose: &mut InstalledDrawPose) -> Result<(), crate::assets::models::BonePoseUnavailable> {
+        use crate::assets::W3dAnimationBinding;
+        if !pose.controls.is_empty() {
+            return pose.resample_hierarchy();
+        }
+        let clip = match &pose.animation_binding {
+            None => Clip::Bind,
+            Some(W3dAnimationBinding::Local { index }) => Clip::Local(*index),
+            Some(W3dAnimationBinding::Companion { animation, .. }) => {
+                Clip::Companion(Arc::as_ptr(animation) as usize)
+            }
+        };
+        let key = (
+            Arc::as_ptr(&pose.model) as usize, clip,
+            pose.sampled_frame.to_bits(), pose.asset_scale.to_bits(),
+        );
+        use std::collections::hash_map::Entry;
+        match self.samples.entry(key) {
+            Entry::Occupied(hit) => pose.hierarchy_transforms = Arc::clone(&hit.get().transforms),
+            Entry::Vacant(slot) => {
+                pose.resample_hierarchy()?;
+                slot.insert(SharedSample {
+                    _model: Arc::clone(&pose.model),
+                    _motion: pose.animation_binding.clone(),
+                    transforms: Arc::clone(&pose.hierarchy_transforms),
+                });
+            }
+        }
+        Ok(())
+    }
 }
 
 /// C++ `ModelConditionInfo::m_turrets[0]` and `[1]` yaw/pitch bone names.
@@ -153,7 +207,7 @@ impl InstalledDrawPose {
             supported_controls: draw_model.primary_turret.turret_fields_valid(),
             hierarchy_valid: false,
             sampled_frame: 0.,
-            hierarchy_transforms: Vec::new(),
+            hierarchy_transforms: Arc::default(),
             contact_indices: None,
         }
     }
@@ -224,7 +278,7 @@ impl InstalledDrawPose {
             self.sampled_frame,
             self.asset_scale,
             &self.controls,
-        )?;
+        )?.into();
         Ok(())
     }
     /// Sample the displayed skeleton at the already admitted animation frame.
@@ -438,6 +492,14 @@ impl ObjectVisualState {
         &mut self,
         sync_ms: u32,
     ) -> Result<f32, crate::assets::models::BonePoseUnavailable> {
+        self.admit_parent_with_samples(sync_ms, None)
+    }
+
+    pub(super) fn admit_parent_with_samples(
+        &mut self,
+        sync_ms: u32,
+        samples: Option<&mut FramePoses>,
+    ) -> Result<f32, crate::assets::models::BonePoseUnavailable> {
         use crate::assets::models::BonePoseUnavailable;
         let InstalledDrawObject::Ready(pose) = &mut self.installed_draw_pose else {
             return Err(BonePoseUnavailable::UnsupportedRenderObject);
@@ -471,7 +533,10 @@ impl ObjectVisualState {
             } else {
                 pose.sampled_frame = 0.;
             }
-            pose.resample_hierarchy()?;
+            match samples {
+                Some(cache) => cache.sample(pose)?,
+                None => pose.resample_hierarchy()?,
+            }
             pose.hierarchy_valid = true;
         }
         Ok(pose.sampled_frame)

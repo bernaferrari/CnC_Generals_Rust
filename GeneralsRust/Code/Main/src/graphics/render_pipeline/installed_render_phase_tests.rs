@@ -113,3 +113,23 @@ fn camera_before_draw_and_render_are_distinct_owner_observation_phases() {
         "new Sync alone does not dirty installed HTree"
     );
 }
+
+#[test]
+fn identical_pose_samples_share_bones_but_never_world_transforms_or_clocks() {
+    let mut first = animated_owner(Mode::Manual, 1., 0, 5, 30., 1.);
+    let mut second = first.clone();
+    let mut samples = FramePoses::default();
+    let InstalledDrawObject::Ready(pose) = &mut second.installed_draw_pose else { panic!() };
+    pose.install_transform(Mat4::from_translation(Vec3::X));
+    first.admit_parent_with_samples(10, Some(&mut samples)).unwrap();
+    second.admit_parent_with_samples(10, Some(&mut samples)).unwrap();
+    let InstalledDrawObject::Ready(a) = &first.installed_draw_pose else { panic!() };
+    let InstalledDrawObject::Ready(b) = &mut second.installed_draw_pose else { panic!() };
+    assert_ne!(a.world, b.world);
+    assert!(Arc::ptr_eq(&a.hierarchy_transforms, &b.hierarchy_transforms));
+    b.hierarchy_valid = false;
+    second.animation.as_mut().unwrap().current_frame = 2.;
+    second.admit_parent_with_samples(20, Some(&mut samples)).unwrap();
+    assert_eq!(samples.samples.len(), 2);
+    assert_eq!(a.sampled_frame, 1.);
+}

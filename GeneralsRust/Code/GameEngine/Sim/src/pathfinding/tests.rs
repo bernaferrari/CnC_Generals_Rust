@@ -1938,3 +1938,50 @@ fn layer_transition_does_not_inherit_ally_blocker() {
         ]
     );
 }
+
+#[test]
+fn exact_search_charges_exhaustion_but_skips_provably_blocked_destinations() {
+    let finder = AStarPathfinder::new(5, 1);
+    let goal = GridCoord::new(4, 0);
+    let search = |blocked, partial, seed| {
+        let cost = |pos, _| if pos == blocked { OCCUPANCY_REJECT_COST } else { 0 };
+        finder.find_path_with_start_layer_and_layers_counted(
+            GridCoord::new(0, 0), goal, PathfindLayerEnum::Ground, PathfindLayerEnum::Ground,
+            SURFACE_GROUND, false, 100, partial, None, Some(&cost), false, None, None,
+            None, seed, false, None, None, None,
+        )
+    };
+    assert_eq!(search(goal, false, false).unwrap_err(), 0);
+    assert_eq!(search(GridCoord::new(2, 0), false, false).unwrap_err(), 2);
+    let (partial, _) = search(goal, true, false).unwrap();
+    assert_eq!(partial.last().unwrap().coord, GridCoord::new(3, 0));
+    // A line seed can admit a cell independently of ordinary neighbor costs.
+    let (seeded, _) = search(goal, false, true).unwrap();
+    assert_eq!(seeded.last().unwrap().coord, goal);
+}
+
+#[test]
+fn translated_crowd_lanes_do_not_expand_neighbors_on_open_ground() {
+    let finder = AStarPathfinder::new(64, 64);
+    let ground = PathfindLayerEnum::Ground;
+    let expanded = std::cell::Cell::new(0);
+    let cost = |_, _| {
+        expanded.set(expanded.get() + 1);
+        0
+    };
+    for x in 0..32 {
+        for y in 0..32 {
+            let start = GridCoord::new(x, y);
+            let goal = GridCoord::new(x + 17, y + 3);
+            let (path, charge) = finder.find_path_with_start_layer_and_layers_counted(
+                start, goal, ground, ground, SURFACE_GROUND, false, 100, false, None,
+                Some(&cost), false, None, None, None, true, false, None, None, None,
+            ).unwrap();
+            assert_eq!(charge, 2);
+            assert_eq!(path.first().unwrap().coord, start);
+            assert_eq!(path.last().unwrap().coord, goal);
+            assert_eq!(path.len(), 21);
+        }
+    }
+    assert_eq!(expanded.get(), 0);
+}

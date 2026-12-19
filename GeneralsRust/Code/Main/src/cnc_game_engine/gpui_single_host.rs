@@ -234,7 +234,9 @@ fn inside_game_window(position: gpui::Point<gpui::Pixels>, size: gpui::Size<gpui
 // Opt-in, isolated benchmark. Use normal object creation and orders so the
 // same frame pays for AI, collision, weapons, effects and mesh submission.
 #[cfg(debug_assertions)]
-fn crowd_probe(engine: &mut CnCGameEngine, nuclear: bool) -> String {
+fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
+    let extreme = command == "probe_extreme_crowd";
+    let nuclear = extreme || command == "probe_nuclear_crowd";
     use crate::game_logic::{GameMode, Team};
     use game_engine::common::game_common::Relationship;
     if engine.presentation_or_live_game_mode() != GameMode::Skirmish
@@ -267,13 +269,16 @@ fn crowd_probe(engine: &mut CnCGameEngine, nuclear: bool) -> String {
         // The initial camera usually points at the command center itself.
         let grid = &world.pathfinding_system.grid;
         let origin = world.session_view.target;
-        let mut sites = (-10i32..=10)
-            .flat_map(|x| (-10i32..=10).map(move |z| (x, z)))
+        let reach: i32 = if extreme { 40 } else { 10 };
+        let mut sites = (-reach..=reach)
+            .flat_map(|x| (-reach..=reach).map(move |z| (x, z)))
             .collect::<Vec<_>>();
         sites.sort_by_key(|&(x, z)| x * x + z * z);
         let Some(mut center) = sites.into_iter().find_map(|(x, z)| {
             let site = origin + glam::Vec3::new(x as f32 * 40., 0., z as f32 * 40.);
-            let margin = if nuclear {
+            let margin = if extreme {
+                glam::Vec3::new(213., 0., 165.)
+            } else if nuclear {
                 glam::Vec3::new(169., 0., 151.)
             } else {
                 glam::Vec3::new(148., 0., 130.)
@@ -297,7 +302,7 @@ fn crowd_probe(engine: &mut CnCGameEngine, nuclear: bool) -> String {
         center.y = world.raw_terrain_ground_height_at(center);
         world.session_view.target = center;
         // Isolate track contact and moving foliage from weapon effects.
-        if nuclear && std::env::var_os("GENERALS_MEADOW_PROBE").is_some() {
+        if !extreme && nuclear && std::env::var_os("GENERALS_MEADOW_PROBE").is_some() {
             let mut start = center - glam::Vec3::X * 142.;
             let mut goal = center + glam::Vec3::X * 142.;
             start.y = world.raw_terrain_ground_height_at(start);
@@ -308,16 +313,26 @@ fn crowd_probe(engine: &mut CnCGameEngine, nuclear: bool) -> String {
             let moved = world.unit_command_attack_move_to_with_effects(id, goal, effects).unwrap_or(false);
             return format!("crowd_ready:1:{}", u8::from(moved));
         }
-        let mut units = Vec::with_capacity(if nuclear { 268 } else { 128 });
-        let columns = if nuclear { 8 } else { 4 };
+        // Per army, 28 × 18 infantry and two four-tank flanks. Keep the
+        // original fixtures' spacing, order and RNG consumption unchanged.
+        let (rows, columns, ranks, front, dx, dz, lane) = if extreme {
+            (28, 18, 4, 54., 8., 9., 146.)
+        } else if nuclear {
+            (16, 8, 3, 66., 12., 14., 133.)
+        } else {
+            (16, 4, 0, 78., 15., 14., 0.)
+        };
+        let mut units = Vec::with_capacity(2 * (rows * columns + 2 * ranks));
+        let mut launches = 0;
         for (owner, side) in [(player, -1.), (enemy, 1.)] {
-            for row in 0..16 {
+            for row in 0..rows {
                 for column in 0..columns {
                     let mut at = center
                         + glam::Vec3::new(
-                            side * (if nuclear { 66. + column as f32 * 12. } else { 78. + column as f32 * 15. } + (row % 3) as f32 * 2.),
+                            side * (front + column as f32 * dx + (row % 3) as f32 * 2.),
                             0.,
-                            (row as f32 - 7.5) * 14. + (column % 2) as f32 * 7. - 3.5,
+                            (row as f32 - (rows - 1) as f32 * 0.5) * dz
+                                + (column % 2) as f32 * (dz * 0.5) - dz * 0.25,
                         );
                     at.y = world.raw_terrain_ground_height_at(at);
                     let name = if column >= columns * 3 / 4 {
@@ -349,9 +364,9 @@ fn crowd_probe(engine: &mut CnCGameEngine, nuclear: bool) -> String {
                 // Leave separate lanes for armor along both flanks. Launch
                 // through the live OCL path so detonation exercises the real field.
                 for flank in [-1., 1.] {
-                    for rank in 0..3 {
+                    for rank in 0..ranks {
                         let mut at = center + glam::Vec3::new(
-                            side * (74. + rank as f32 * 35.), 0., flank * 133.,
+                            side * (74. + rank as f32 * 35.), 0., flank * lane,
                         );
                         at.y = world.raw_terrain_ground_height_at(at);
                         let Ok(Some(id)) = world.create_object_for_player_with_effects_checked(
@@ -360,13 +375,20 @@ fn crowd_probe(engine: &mut CnCGameEngine, nuclear: bool) -> String {
                         let mut goal = at - glam::Vec3::X * side * 156.;
                         goal.y = world.raw_terrain_ground_height_at(goal);
                         units.push((id, goal));
-                        if owner == player && rank == 2 && flank < 0. {
+                        let fire = if extreme { rank < 3 } else { rank == 2 };
+                        if owner == player && fire && flank < 0. {
+                            let mut target = center;
+                            if extreme {
+                                target.z += (rank as f32 - 1.) * 94.;
+                                target.x += [42., 0., -42.][rank];
+                                target.y = world.raw_terrain_ground_height_at(target);
+                            }
                             // Start at the normal dive waypoint. A ground tank has no silo
                             // launch bone and otherwise detonates the round at its feet.
                             use generals_sim::combat::neutron_missile::NEUTRON_TARGET_FROM_ABOVE;
-                            let drop_at = glam::Vec3::new(center.x, center.y.max(0.) + NEUTRON_TARGET_FROM_ABOVE, center.z);
+                            let drop_at = glam::Vec3::new(target.x, target.y.max(0.) + NEUTRON_TARGET_FROM_ABOVE, target.z);
                             let Some(missile) = world.execute_ocl_fire_weapon_with_effects(
-                                "SUPERWEAPON_NeutronMissile", id, drop_at, center, effects,
+                                "SUPERWEAPON_NeutronMissile", id, drop_at, target, effects,
                             ) else { return "crowd_rejected_nuke".into() };
                             let Some((_, flight)) = world.objects.object_and_neutron_missile_flight_mut(missile)
                             else { return "crowd_missing_flight".into() };
@@ -379,11 +401,13 @@ fn crowd_probe(engine: &mut CnCGameEngine, nuclear: bool) -> String {
                             flight.is_armed = true;
                             flight.launch_fx_played = true;
                             flight.ignition_fx_played = true;
+                            launches += 1;
                         }
                     }
                 }
             }
         }
+        if extreme && launches != 3 { return format!("crowd_incomplete_strikes:{launches}"); }
         let ordered = units
             .iter()
             .filter(|&&(id, goal)| {
@@ -947,8 +971,8 @@ impl GeneralsGpuiHostView {
                     // Debug playtests can target this window without moving
                     // the system pointer or sending input to other apps.
                     #[cfg(debug_assertions)]
-                    if matches!(command.as_str(), "probe_skirmish_crowd" | "probe_nuclear_crowd") && std::env::var_os("GENERALS_CROWD_PROBE").is_some() {
-                        engine.runtime_host_last_gameplay_cmd = crowd_probe(engine, command == "probe_nuclear_crowd");
+                    if matches!(command.as_str(), "probe_skirmish_crowd" | "probe_nuclear_crowd" | "probe_extreme_crowd") && std::env::var_os("GENERALS_CROWD_PROBE").is_some() {
+                        engine.runtime_host_last_gameplay_cmd = crowd_probe(engine, &command);
                         self.crowd_probe_4k = engine.runtime_host_last_gameplay_cmd.starts_with("crowd_ready")
                             && std::env::var_os("GENERALS_CROWD_4K").is_some();
                         continue;
@@ -1073,6 +1097,22 @@ impl GeneralsGpuiHostView {
             match projection {
                 MenuProjection::Active(screen) => {
                     if screen.layout == "mainmenu.wnd" {
+                        // Test hosts can admit a map as soon as startup catalogs
+                        // exist, before creating or painting the first menu.
+                        #[cfg(debug_assertions)]
+                        if self.awaiting_main_menu && self.runtime_bridge.is_some()
+                            && let Ok(map) = std::env::var("GENERALS_PROBE_DIRECT_MAP")
+                            && let Some(engine) = self.engine.as_mut()
+                        {
+                            self.awaiting_main_menu = false;
+                            let command = format!("queue_new_game|mode=skirmish|faction=USA|map={map}");
+                            if let Err(error) = engine.apply_runtime_host_command(&command) {
+                                self.init_error = Some(format!("Direct skirmish failed {error}"));
+                                return false;
+                            }
+                            cx.notify();
+                            return true;
+                        }
                         self.awaiting_main_menu = false;
                         if let Some(art) = self.startup_art.take() {
                             let _ = window.drop_image(art);

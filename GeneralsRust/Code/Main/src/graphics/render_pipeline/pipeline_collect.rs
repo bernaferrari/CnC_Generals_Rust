@@ -185,6 +185,7 @@ impl RenderPipeline {
         self.committed_host_ghost_draws.clear();
         let collect_started = Instant::now();
         self.wheels.begin_draw();
+        let mut frame_poses = super::installed_draw_pose::FramePoses::default();
         let object_ids_started = Instant::now();
         // Snapshot ownership: when presentation is present, drive the main unit
         // mesh pass from unit_render_inputs (no live object identity / FOW re-read).
@@ -911,7 +912,7 @@ impl RenderPipeline {
                                     draw_module_index,
                                 ))
                                 .expect("Draw installed its exact owner")
-                                .admit_parent_render_hierarchy(self.animation_sync_ms)
+                                .admit_parent_with_samples(self.animation_sync_ms, Some(&mut frame_poses))
                             {
                                 Ok(frame) => frame,
                                 Err(error) => {

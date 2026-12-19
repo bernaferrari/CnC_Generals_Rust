@@ -73,13 +73,20 @@ def start_skirmish(process, directory, scene="Lone Eagle"):
     wait_for(process, lambda: status().get("state") == "InGame", 120, scene)
 
 
-def start_crowd(process, directory, warmup, nuclear=False, meadow=False):
+def start_crowd(process, directory, warmup, nuclear=False, meadow=False, extreme=False):
     def status():
         return read_status(directory / "status.txt")
 
     wait_for(process, lambda: int(status().get("logic_frame", -1)) >= warmup,
              90 + warmup / 30, "crowd warmup")
-    send(directory, "probe_nuclear_crowd" if nuclear or meadow else "probe_skirmish_crowd")
+    if extreme:
+        command, count = "probe_extreme_crowd", 1024
+    elif nuclear or meadow:
+        command, count = "probe_nuclear_crowd", 1 if meadow else 268
+    else:
+        command, count = "probe_skirmish_crowd", 128
+    issued = time.monotonic()
+    send(directory, command)
     # Validate the same snapshot that satisfied the wait. The next poll
     # can catch a partially published status file.
     def admission():
@@ -87,10 +94,9 @@ def start_crowd(process, directory, warmup, nuclear=False, meadow=False):
         return command if command.startswith("crowd_") else None
 
     result = wait_for(process, admission, 20, "crowd admission (requires a debug build)")
-    count = 1 if meadow else (268 if nuclear else 128)
     if result != f"crowd_ready:{count}:{count}":
         raise RuntimeError(f"Incomplete crowd fixture: {result}")
-    return result
+    return result, (time.monotonic() - issued) * 1000
 
 
 def follow_unit(process, directory):
@@ -167,6 +173,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     # Match the same phase of a battle even if two runs advance at different
     # rates. Each row contains only simultaneous samples from a single frame.
     windows = {}
+    window_bounds = {}
     draws = []
     positions = []
     samples = []
@@ -206,6 +213,8 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                     if key in status:
                         values.append(float(status[key]))
                 window = (tick - int(first["logic_frame"])) // 30
+                point = (now, int(status["windowed_surface_presents"]))
+                window_bounds.setdefault(window, [point, point])[1] = point
                 windows.setdefault(window, []).append({
                     key: float(status[key]) for key in (*stages, "present_ms", "forward_draw_calls")
                     if key in status
@@ -257,6 +266,10 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
 
     if len(timings) < 2 or rate("logic_frame") <= 0:
         raise RuntimeError("Insufficient samples or stalled simulation")
+    def window_fps(window):
+        (start, before), (end, after) = window_bounds[window]
+        return round((after - before) / (end - start), 2) if end > start else None
+
     return {
         "render_size": first["render_size"],
         "seconds": elapsed,
@@ -280,6 +293,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "slowest_stage_samples": worst,
         "median_by_logic_second": [
             {"start_tick": int(first["logic_frame"]) + 30 * window, "samples": len(rows),
+             "surface_fps": window_fps(window),
              **{key: round(statistics.median(row[key] for row in rows if key in row), 3)
                 for key in sorted(set().union(*rows))}}
             for window, rows in windows.items()
@@ -329,9 +343,9 @@ def main():
     parser.add_argument("--gpu-timings", action="store_true",
                         help="Sample overlapping GPU pass intervals. Span excludes unmeasured work. Requires timestamp queries.")
     parser.add_argument("--binary", type=Path, default=Path("target/debug/generals"))
-    parser.add_argument("--limit", type=int, choices=[60, 120, 144], default=60)
+    parser.add_argument("--limit", type=int, choices=[60, 120, 144], help="default 120 for extreme, 60 otherwise")
     parser.add_argument("--seconds", type=int, default=60)
-    parser.add_argument("--warmup", type=int, default=300, help="first eligible game tick")
+    parser.add_argument("--warmup", type=int, help="first eligible game tick (24 for extreme, 300 otherwise)")
     parser.add_argument("--surface", type=int, choices=[0, 1, 2], default=2)
     parser.add_argument("--particles", type=int, choices=[0, 1, 2], default=2)
     maps = parser.add_mutually_exclusive_group()
@@ -350,6 +364,9 @@ def main():
                         help="Require a fixed 3840x2160 render target with --meadow, --crowd or --nuclear-crowd")
     parser.add_argument("--crowd", action="store_true",
                         help="Order two opposing 64-unit formations after the skirmish warmup")
+    parser.add_argument("--direct", action="store_true", help="Queue the skirmish at startup and skip the animated shell and lobby")
+    parser.add_argument("--extreme-crowd", action="store_true",
+                        help="1,008 infantry, 16 tanks and three simultaneous neutron missiles. Defaults to direct Heartland Shield at 4K.")
     parser.add_argument("--nuclear-crowd", action="store_true",
                         help="256 infantry including 64 launchers, 12 tanks and one live neutron missile")
     parser.add_argument("--pan", action="store_true",
@@ -360,6 +377,17 @@ def main():
                         help="sample game process RSS via ps every five seconds (macOS/Linux)")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     args = parser.parse_args()
+    if args.limit is None:
+        args.limit = 120 if args.extreme_crowd else 60
+    if args.warmup is None:
+        args.warmup = 24 if args.extreme_crowd else 300
+    if args.extreme_crowd:
+        if args.meadow or args.crowd or args.nuclear_crowd:
+            parser.error("choose one crowd fixture")
+        args.scene = args.scene or "Heartland Shield"
+        args.direct = args.crowd = args.crowd_4k = True
+    if args.direct and not args.scene:
+        parser.error("--direct needs a skirmish map")
     if args.meadow and (args.crowd or args.nuclear_crowd):
         parser.error("--meadow requires an isolated tank")
     args.crowd |= args.nuclear_crowd or args.meadow
@@ -391,6 +419,9 @@ def main():
             "-gpui_capture_interval_ms=0",
             "-nologo", "-nointro",
         ]
+        if args.direct:
+            command.extend(["-noshellmap", "-noshellanim"])
+
         if args.no_vsync:
             command.append("-novsync")
         if args.hud_backend:
@@ -401,6 +432,9 @@ def main():
             env.pop(key, None)
             if enabled:
                 env[key] = "1"
+        env.pop("GENERALS_PROBE_DIRECT_MAP", None)
+        if args.direct:
+            env["GENERALS_PROBE_DIRECT_MAP"] = f"Maps/{args.scene}/{args.scene}.map"
         env.pop("GENERALS_CROWD_4K", None)
         if args.crowd_4k:
             env["GENERALS_CROWD_4K"] = "1"
@@ -413,12 +447,15 @@ def main():
             command, stdout=subprocess.DEVNULL, stderr=log, env=env
         ) as process:
             try:
-                if args.scene:
+                if args.direct:
+                    wait_for(process, lambda: read_status(directory / "status.txt").get("state") == "InGame",
+                             90, args.scene)
+                elif args.scene:
                     start_skirmish(process, directory, args.scene)
                 if args.drive:
                     follow_unit(process, directory)
                 if args.crowd:
-                    crowd = start_crowd(process, directory, args.warmup, args.nuclear_crowd, args.meadow)
+                    crowd, admission_ms = start_crowd(process, directory, args.warmup, args.nuclear_crowd, args.meadow, args.extreme_crowd)
                 if args.crowd_4k:
                     wait_for(process, lambda: read_status(directory / "status.txt").get("render_size") == "3840x2160",
                              10, "3840x2160 crowd surface")
@@ -435,8 +472,11 @@ def main():
                         report["gpu_warning"] = "No GPU timestamps received during sample"
                 if args.crowd:
                     report["crowd"] = crowd
+                    report["crowd_admission_ms"] = round(admission_ms, 2)
+                    if args.extreme_crowd:
+                        report["extreme_crowd"] = dict(infantry=1008, tanks=16, armed_missiles=3)
                     report["meadow"] = args.meadow
-                    report["nuclear_crowd"] = args.nuclear_crowd
+                    report["nuclear_crowd"] = args.nuclear_crowd or args.extreme_crowd
                 report["blades_disabled_requested"] = args.no_blades
                 if args.pan:
                     motion = report["displayed_camera_motion"]
@@ -445,6 +485,7 @@ def main():
                     if motion["longest_repeat_run"] >= 5:
                         report["pan_warning"] = "Camera stopped for five or more consecutive frames. Check drag capture."
                     report["order"] = "gpui_pointer right drag"
+                report["direct"] = args.direct
                 report["scene"] = args.scene or "Menu"
                 report["hud_backend_requested"] = args.hud_backend or "default"
                 if args.drive:

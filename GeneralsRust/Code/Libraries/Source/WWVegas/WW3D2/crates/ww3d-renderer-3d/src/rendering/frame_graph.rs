@@ -356,6 +356,41 @@ impl FrameGraphNode {
         self.context.as_ref()
     }
 
+    /// The input slice keeps model identities alive for the entire batch.
+    /// Only immutable material properties are shared. Preserve instance order,
+    /// alpha overrides, decal classification, transforms and animation.
+    pub(crate) fn submit_scene_batch<E>(
+        &mut self,
+        meshes: &[Arc<MeshClass>],
+        mut register: impl FnMut(&Arc<crate::rendering::mesh_system::MeshModelClass>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        use std::collections::hash_map::Entry;
+
+        self.submissions.reserve(meshes.len());
+        let mut materials: HashMap<_, SubmissionMaterialTraits> = HashMap::new();
+        for mesh in meshes {
+            let traits = match &mesh.model {
+                Some(model) => match materials.entry(Arc::as_ptr(model)) {
+                    Entry::Occupied(entry) => entry.get().clone(),
+                    Entry::Vacant(entry) => {
+                        register(model)?;
+                        entry.insert(SubmissionMaterialTraits::analyse(mesh)).clone()
+                    }
+                },
+                None => SubmissionMaterialTraits::analyse(mesh),
+            };
+            let queue = if mesh.is_decal_instance {
+                FrameGraphQueue::Decal
+            } else if mesh.is_alpha() {
+                FrameGraphQueue::Alpha
+            } else {
+                FrameGraphQueue::Opaque
+            };
+            self.submit_mesh_with_traits(Arc::clone(mesh), traits, Some(queue), None, false);
+        }
+        Ok(())
+    }
+
     pub fn submit_mesh(
         &mut self,
         mesh: Arc<MeshClass>,
@@ -577,6 +612,29 @@ mod static_order_tests {
     use super::*;
     use crate::material_system::MaterialPassClass;
     use crate::rendering::mesh_system::MeshModelClass;
+
+    #[test]
+    fn shared_models_register_once_without_merging_distinct_instances() {
+        let models = [Arc::new(MeshModelClass::new("same")), Arc::new(MeshModelClass::new("same"))];
+        let meshes: Vec<_> = (0..1024).map(|i| {
+            let mut mesh = MeshClass::new();
+            mesh.model = Some(Arc::clone(&models[i % 2]));
+            mesh.transform = Mat4::from_translation(Vec3::X * i as f32);
+            mesh.is_decal_instance = i == 7;
+            Arc::new(mesh)
+        }).collect();
+        let mut node = FrameGraphNode::new(FrameGraphPass::Main);
+        let mut registrations = 0;
+        node.submit_scene_batch(&meshes, |_| {
+            registrations += 1;
+            Ok::<_, ()>(())
+        }).unwrap();
+        assert_eq!(registrations, 2);
+        let queues = node.prepare(Vec3::ZERO);
+        assert_eq!(queues.opaque.len(), 1023);
+        assert_eq!(queues.decals.len(), 1);
+        assert!(Arc::ptr_eq(&queues.decals[0], &meshes[7]));
+    }
 
     #[test]
     fn authored_bins_override_blend_depth_distance_and_keep_fifo() {

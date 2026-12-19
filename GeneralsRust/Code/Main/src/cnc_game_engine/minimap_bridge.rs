@@ -151,6 +151,12 @@ impl CnCGameEngine {
         } else {
             MinimapActionKind::RightClick
         };
+        // Invert the native chart's horizontal reflection before the shared
+        // letterbox and radar-cell conversion. Pixel bounds are half-open.
+        let mut interaction = interaction;
+        let left = interaction.screen_top_left[0];
+        let local = interaction.screen_position[0] - left;
+        interaction.screen_position[0] = left + interaction.screen_size[0] - 1 - local;
         self.deliver_minimap_interaction(interaction, kind);
         if !dragging && let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
             ui.clear_attack_move_to_mode();

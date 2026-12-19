@@ -34,12 +34,16 @@ impl Rect {
 /// and consumes BGRA. Do both conversions only when a texture changes.
 #[cfg(test)]
 fn texture(bytes: &[u8]) -> Option<Image> {
-    texture_owned(bytes.to_vec())
+    texture_owned(bytes.to_vec(), false)
 }
 
-fn texture_owned(bytes: Vec<u8>) -> Option<Image> {
+fn texture_owned(bytes: Vec<u8>, mirror_x: bool) -> Option<Image> {
     let mut pixels = image::RgbaImage::from_raw(RADAR_CELL_WIDTH, RADAR_CELL_HEIGHT, bytes)?;
-    image::imageops::flip_vertical_in_place(&mut pixels);
+    if mirror_x {
+        image::imageops::rotate180_in_place(&mut pixels);
+    } else {
+        image::imageops::flip_vertical_in_place(&mut pixels);
+    }
     for pixel in pixels.pixels_mut() {
         pixel.0.swap(0, 2);
     }
@@ -80,6 +84,9 @@ pub(crate) struct Radar {
     extent: Region3D,
     bounds: Rect,
     map: Rect,
+    // Native camera looks toward +Z with +Y up, so screen right is -X.
+    // Keep the legacy window-backed radar in its original coordinates.
+    mirror_x: bool,
     layers: [Option<Image>; 3],
     terrain_generation: u64,
     shroud_revision: u64,
@@ -146,7 +153,7 @@ impl Radar {
     }
 
     fn replace_owned(&mut self, index: usize, data: Vec<u8>) -> Option<()> {
-        let next = texture_owned(data)?;
+        let next = texture_owned(data, self.mirror_x)?;
         if let Some(previous) = self.layers[index].replace(next) {
             self.retired.push(previous);
         }
@@ -256,7 +263,7 @@ impl Radar {
 
         // W3DRadar::drawIcons is optional. A missing or still-decoding icon
         // must not discard terrain, blips, shroud or event animations.
-        let reticles = if let Some(icon) = self
+        let mut reticles = if let Some(icon) = self
             .hero_reticle
             .as_ref()
             .filter(|_| !self.heroes.is_empty())
@@ -274,6 +281,11 @@ impl Radar {
         } else {
             Vec::new()
         };
+        if self.mirror_x {
+            for rect in &mut reticles {
+                (rect.x1, rect.x2) = (ul.x + lr.x - rect.x2, ul.x + lr.x - rect.x1);
+            }
+        }
         self.dirty |= self.reticles != reticles;
         self.reticles = reticles;
 
@@ -311,6 +323,12 @@ impl Radar {
                 h,
             ));
         }
+        if self.mirror_x {
+            for line in &mut lines {
+                line.start.x = ul.x + lr.x - line.start.x;
+                line.end.x = ul.x + lr.x - line.end.x;
+            }
+        }
         lines.retain(|line| line.start != line.end);
         self.dirty |= self.lines != lines;
         self.lines = lines;
@@ -324,6 +342,7 @@ impl Radar {
         window: &mut Window,
     ) -> bool {
         use crate::graphics::radar_view::RadarCamera;
+        self.mirror_x = true;
         if visible && engine.native_bar_visible() {
             let camera = RadarCamera::capture(
                 &engine.game_logic.session_view,
@@ -370,8 +389,9 @@ impl Radar {
             return None;
         }
         let scale = w / (dx.max(dz) * 0.26).clamp(180., 800.);
+        let x = if self.mirror_x { hi.x - position.x } else { position.x - lo.x };
         Some(Rect(
-            (w * 0.5 - (position.x - lo.x) * scale).round() as i32,
+            (w * 0.5 - x * scale).round() as i32,
             (h * 0.5 - (hi.y - position.z) * scale).round() as i32,
             (dx * scale).round() as i32,
             (dz * scale).round() as i32,
@@ -511,11 +531,12 @@ mod tests {
         let camera = RadarCamera::capture(&crate::presentation_frame::SessionView::default(), 0.);
         let frame = NativeRadarFrame::capture(camera, &owner, Some(&ui));
         let mut radar = Radar::default();
+        radar.mirror_x = true;
         radar.capture_rect(&frame, Rect(0, 0, 130, 130), true).unwrap();
         // North is up. Ground coordinates use X/Z, altitude has no influence.
         let pos = glam::Vec3::new(64., 91., 96.);
         let Rect(x, y, w, h) = radar.detail_rect(pos, 180., 80.).unwrap();
-        assert_eq!((x + w / 4, y + h / 4), (90, 40));
+        assert_eq!((x + 3 * w / 4, y + h / 4), (90, 40));
         assert!(Radar::default().detail_rect(pos, 180., 80.).is_none());
         assert!(radar.native_hit(65, 65));
         assert!(!radar.native_hit(65, 8));
@@ -540,6 +561,9 @@ mod tests {
             &[16, 192, 255, 123]
         );
         assert_eq!(&image.as_bytes(0).unwrap()[..4], &[0; 4]);
+        let native = texture_owned(rgba, true).unwrap();
+        let bytes = native.as_bytes(0).unwrap();
+        assert_eq!(&bytes[bytes.len() - 4..], &[16, 192, 255, 123]);
         assert!(texture(&[]).is_none());
     }
 
