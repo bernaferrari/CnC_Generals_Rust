@@ -55,9 +55,8 @@ fn relief_sink(ground: vec2<f32>) -> f32 {
 // Relight the baked vertex lighting with the dent's normal: the sun-facing
 // flank brightens, the far flank and the deepest bowl darken. Returns 1 on
 // flat or unmarked ground, so undisturbed terrain is unchanged.
-fn relief_shade(ground: vec2<f32>, normal: vec3<f32>, footprint: f32) -> f32 {
-    // Unmarked ground (all four surrounding cells zero) pays four loads.
-    let here = relief_sample(ground);
+fn relief_shade(ground: vec2<f32>, normal: vec3<f32>, footprint: f32, here: vec2f) -> f32 {
+    // Use the same four cells that supplied the surface compression.
     if (all(here == vec2<f32>(0.0))) {
         return 1.0;
     }

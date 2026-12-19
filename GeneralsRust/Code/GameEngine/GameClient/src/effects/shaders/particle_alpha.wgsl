@@ -85,6 +85,9 @@ fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
         * max(0., 0.91 + 0.66 * curl.y + 0.82 * fold + 0.36 * fine);
     let thickness = density * input.color.a * input.alpha * contact(input, input.position.z);
     let blocker = wisp_noise(flow * 2.21 - 0.53 * age + input.sky_dir * 0.64);
+    // All implicit derivatives are complete. Transparent fragments need
+    // neither the local light list nor a colour attachment blend.
+    if thickness <= 0. { discard; }
     let transmission = exp2(-1.68 * density);
     let skylight = 0.54 + 0.49 * transmission + 0.27 * (fold - blocker) + 0.12 * fine;
     let ash = vec3f(0.115, 0.105, 0.096);
@@ -116,6 +119,7 @@ fn fs_grit(input: VertexOutput) -> @location(0) vec4<f32> {
     let alpha = dirt.a * (1.0 + 0.66 * grains) * input.color.a * input.alpha * falloff * contact(input, input.position.z);
     // Dense dust casts into the lower folds while the leading edge catches light.
     let roll = wisp_noise(uv * 9.0 + phase.xy - p * phase.z * 3.0);
+    if alpha <= 0. { discard; }
     let ridge = smoothstep(0.04, 0.16, contour);
     let scattering = 0.89 + ridge * 0.20 + roll * 0.38 - 0.12 * p.y;
     let shade = input.color.rgb * dirt.rgb * scattering;
@@ -250,6 +254,8 @@ fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
     let roll = sin(12.0 * r - age * 6.8 + curl.x * 2.4);
     let uv = input.tex_coord + edge * (curl * 0.13 + axis * (0.047 * roll));
     let mask = textureSample(particle_texture, particle_sampler, clamp(uv, vec2f(0.01), vec2f(0.99)));
+    let clear = contact(input, input.position.z);
+    if edge * clear * mask.a == 0. { discard; }
     let rim = smoothstep(0.09, 0.39, r);
     let relief = 0.86 + 0.48 * curl.y + 0.32 * fold + 0.14 * fine;
     let bounce = (1.0 - age) * (1.0 - age) * select(0.32, 0.64, crown);
@@ -268,7 +274,6 @@ fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
     // The expanding front is thin airborne dust. Soften individual puffs
     // before their edges separate and the underlying ring becomes visible.
     let skirt = select(1.0, (0.37 + 0.14 * roll) * (1.0 - smoothstep(0.42, 0.94, age)), front);
-    let clear = contact(input, input.position.z);
     let dust = mix(light, vec3f(0.49, 0.42, 0.34), 0.26);
     return vec4f(select(light, dust, front), saturate(input.alpha * input.color.a * density * skirt * edge * clear));
 }

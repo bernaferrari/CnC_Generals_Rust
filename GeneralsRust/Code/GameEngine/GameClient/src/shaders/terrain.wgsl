@@ -260,6 +260,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     let proj_dy = dpdy(projection);
     var final_color = vec4<f32>(0.0);
     var mixed_cover = -1.;
+    var dent = vec2f(0.);
     // Each material's own sample, kept for the Enhanced height blend.
     var layers = array<vec4f, 4>(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
     if (blend.x > 0.0) {
@@ -414,7 +415,8 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let has_relief = relief_enabled();
         var worn = 0.;
         if has_relief {
-            worn = smoothstep(0.1, 0.9, relief_sample(ground).y + 0.15 * mottle);
+            dent = relief_sample(ground);
+            worn = smoothstep(0.1, 0.9, dent.y + 0.15 * mottle);
         }
         var contact = 0.;
         if turf > 0.002 {
@@ -459,7 +461,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             }
         }
         var glow = vec3f(0.);
-        if has_memory {
+        if any(memory != vec4f(0.)) {
             let open_ground = 1.0 - snow;
             // Churned turf shows the soil under it; loose grains break up.
             let churn = memory.b * open_ground * (1. - hard);
@@ -519,7 +521,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         lit_color = vec4f(ground_light(in.world_position, in.normal, final_color.rgb, lit_color.rgb), lit_color.a);
     }
     if ((mode & 4) != 0 && relief_enabled()) {
-        lit_color = vec4f(lit_color.rgb * relief_shade(in.world_position.xz, in.normal, footprint), lit_color.a);
+        lit_color = vec4f(lit_color.rgb * relief_shade(in.world_position.xz, in.normal, footprint, dent), lit_color.a);
     }
     if ((mode & 16) != 0) {
         // Cool the dim slopes without shifting warm pools of local light.

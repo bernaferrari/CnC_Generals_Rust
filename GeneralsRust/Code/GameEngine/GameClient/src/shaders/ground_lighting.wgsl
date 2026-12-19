@@ -4,6 +4,7 @@
 fn ground_light(point: vec3f, normal: vec3f, albedo: vec3f, lit: vec3f) -> vec3f {
     var bounce = vec3f(0.);
     var mask = surface_mask(point);
+    if mask == 0u { return lit; }
     while (mask != 0u) {
         let i = countTrailingZeros(mask);
         mask &= mask - 1u;

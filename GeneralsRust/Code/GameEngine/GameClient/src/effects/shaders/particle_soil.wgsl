@@ -18,6 +18,8 @@ fn fs_soil(input: VertexOutput) -> @location(0) vec4f {
     let edge = 1.0 - smoothstep(0.32, 0.495, length(p));
     let density = edge * thickness * thickness * max(0., 0.86 + 1.36 * fold + 0.81 * grit);
     let shadow = wisp_noise(flow * 2.18 + 0.57 * input.sky_dir - rise * 0.37);
+    let opacity = smoke_coverage(input.alpha * density * contact(input, input.position.z));
+    if opacity == 0. { discard; }
     let daylight = 0.98 - 0.39 * thickness + 0.62 * (fold - shadow) + 0.26 * grit;
     // The same cloud that occludes the ground scatters its flash. Keep
     // dense folds luminous near a source without bleaching unlit sediment.
@@ -32,7 +34,6 @@ fn fs_soil(input: VertexOutput) -> @location(0) vec4f {
     let cavity = saturate(0.46 + 1.35 * (shadow - fold) + 0.54 * grit);
     let core = heat * thickness * (0.19 + 1.68 * cavity * cavity);
     let fire = mix(vec3f(1.7, 0.47, 0.08), vec3f(2.7, 2.25, 1.44), smoothstep(0.15, 0.82, core));
-    let opacity = smoke_coverage(input.alpha * density * contact(input, input.position.z));
     return vec4f(mix(soil, fire, smoothstep(0., 0.34, core)), opacity);
 }
 

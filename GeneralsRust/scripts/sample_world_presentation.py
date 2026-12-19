@@ -43,8 +43,8 @@ def send(directory, command):
 def wait_for(process, condition, timeout, description):
     deadline = time.monotonic() + timeout
     while process.poll() is None:
-        if condition():
-            return
+        if result := condition():
+            return result
         if time.monotonic() >= deadline:
             raise TimeoutError(f"Timed out waiting for {description}")
         time.sleep(0.05)
@@ -72,9 +72,13 @@ def start_crowd(process, directory, warmup, nuclear=False, meadow=False):
     wait_for(process, lambda: int(status().get("logic_frame", -1)) >= warmup,
              90 + warmup / 30, "crowd warmup")
     send(directory, "probe_nuclear_crowd" if nuclear or meadow else "probe_skirmish_crowd")
-    wait_for(process, lambda: status().get("last_gameplay_cmd", "").startswith("crowd_"),
-             20, "crowd admission (requires a debug build)")
-    result = status().get("last_gameplay_cmd")
+    # Validate the same snapshot that satisfied the wait. The next poll
+    # can catch a partially published status file.
+    def admission():
+        command = status().get("last_gameplay_cmd", "")
+        return command if command.startswith("crowd_") else None
+
+    result = wait_for(process, admission, 20, "crowd admission (requires a debug build)")
     count = 1 if meadow else (268 if nuclear else 128)
     if result != f"crowd_ready:{count}:{count}":
         raise RuntimeError(f"Incomplete crowd fixture: {result}")
@@ -152,6 +156,9 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     stages = {key: [] for key in ("host_update_ms", "present_collect_ms",
                                   "present_terrain_ms", "present_forward_ms",
                                   "begin_frame_ms", "finish_frame_ms", "record_estimate_ms")}
+    # Match the same phase of a battle even if two runs advance at different
+    # rates. Each row contains only simultaneous samples from a single frame.
+    windows = {}
     draws = []
     positions = []
     samples = []
@@ -190,6 +197,11 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 for key, values in stages.items():
                     if key in status:
                         values.append(float(status[key]))
+                window = (tick - int(first["logic_frame"])) // 30
+                windows.setdefault(window, []).append({
+                    key: float(status[key]) for key in (*stages, "present_ms", "forward_draw_calls")
+                    if key in status
+                })
                 # A missed status poll can hide the actual simulation step.
                 if (last and "host_update_ms" in status and
                         int(status["windowed_presented_frames"]) == int(last["windowed_presented_frames"]) + 1):
@@ -258,6 +270,12 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
             "min": min(draws), "median": statistics.median(draws), "max": max(draws)
         } if draws else None,
         "slowest_stage_samples": worst,
+        "median_by_logic_second": [
+            {"start_tick": int(first["logic_frame"]) + 30 * window, "samples": len(rows),
+             **{key: round(statistics.median(row[key] for row in rows if key in row), 3)
+                for key in sorted(set().union(*rows))}}
+            for window, rows in windows.items()
+        ],
         "host_update_by_logic_tick": {
             key: {"count": len(values), "median_ms": statistics.median(values),
                   "p95_ms": statistics.quantiles(values, n=20, method="inclusive")[-1]}

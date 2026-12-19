@@ -1829,17 +1829,26 @@ impl ParticleRenderer {
                     &wgpu::BindGroup,
                     std::ops::Range<u64>,
                 )> = None;
+                // Every sprite pipeline shares the layout and the packed stream.
+                // Advance first_instance without rebinding a different slice.
+                render_pass.set_vertex_buffer(1, instance_buffer.slice(..));
+                let mut last_pipeline = None;
+                let mut last_texture = None;
                 let mut draw = |
                     pipeline: &wgpu::RenderPipeline,
                     texture: &wgpu::BindGroup,
                     range: std::ops::Range<u64>,
                 | {
-                    let count = (range.end - range.start)
-                        / std::mem::size_of::<ParticleVertex>() as u64;
-                    render_pass.set_pipeline(pipeline);
-                    render_pass.set_bind_group(1, texture, &[]);
-                    render_pass.set_vertex_buffer(1, instance_buffer.slice(range));
-                    render_pass.draw(0..4, 0..count as u32);
+                    if last_pipeline != Some(std::ptr::from_ref(pipeline)) {
+                        render_pass.set_pipeline(pipeline);
+                        last_pipeline = Some(std::ptr::from_ref(pipeline));
+                    }
+                    if last_texture != Some(std::ptr::from_ref(texture)) {
+                        render_pass.set_bind_group(1, texture, &[]);
+                        last_texture = Some(std::ptr::from_ref(texture));
+                    }
+                    let stride = std::mem::size_of::<ParticleVertex>() as u64;
+                    render_pass.draw(0..4, (range.start / stride) as u32..(range.end / stride) as u32);
                     draw_calls += 1;
                 };
 
