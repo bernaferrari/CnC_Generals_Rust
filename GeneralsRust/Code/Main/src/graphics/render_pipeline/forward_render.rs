@@ -628,8 +628,14 @@ impl ForwardPass {
                 && depth.texture().usage().contains(wgpu::TextureUsages::TEXTURE_BINDING)
             {
                 let color = frame.color_view_arc();
-                let (encoder, timestamps) = frame.timed_encoder("particles");
-                renderer.render_soft_particles_clipped(encoder, &color, &depth, prepared, clip, timestamps);
+                let (encoder, timing) = frame.encoder_with_timings();
+                struct SceneTimings<'a>(&'a mut ww3d_gpu::scene_pass::ScenePass);
+                impl game_client::effects::particle_renderer::ParticlePhaseTimings for SceneTimings<'_> {
+                    fn timestamps(&mut self, label: &'static str) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+                        self.0.timestamps(label)
+                    }
+                }
+                renderer.render_soft_particles_timed(encoder, &color, &depth, prepared, clip, SceneTimings(timing));
             } else {
                 let pass = frame.scene_pass();
                 pass.set_scissor_rect(x, y, clip[2], clip[3]);

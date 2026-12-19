@@ -436,6 +436,7 @@ impl ParticleBatch {
 
 mod particle_quad;
 pub use particle_quad::{expand_particle_world_corners, particle_ground_quad_axes};
+mod volumetric;
 
 /// C++ billboard instance vertex used by the wgpu particle pass.
 #[must_use]
@@ -789,6 +790,23 @@ impl ParticleViewBuffers {
     }
 }
 
+/// Per-phase GPU timestamp source for the timed particle passes. Each call
+/// borrows the source only for the lifetime of the returned writes, so a
+/// scene recorder can hand out `vol_depth` / `vol_smoke` / `particles`
+/// regions one pass at a time.
+pub trait ParticlePhaseTimings {
+    fn timestamps(&mut self, label: &'static str) -> Option<wgpu::RenderPassTimestampWrites<'_>>;
+}
+
+/// Which pipeline family a pass draws with. `Volumetric` selects the
+/// half-resolution premultiplied pipelines and skips sharp batches;
+/// `Sharp` selects the full-resolution pipelines.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BatchDrawMode {
+    Sharp,
+    Volumetric,
+}
+
 pub struct ParticleRenderer {
     /// Per-frame geometry for weather/tracers/heat haze/decals (R6).
     geometry_ring: FrameGeometryRing,
@@ -840,6 +858,7 @@ pub struct ParticleRenderer {
     decal_additive_pipeline: wgpu::RenderPipeline,
     heat_haze_pipeline: wgpu::RenderPipeline,
     heat_detail_pipeline: wgpu::RenderPipeline,
+    volumetric: volumetric::VolumetricPass,
 
     // Both passes are encoded before queue submission. Queue writes to a
     // shared buffer would make the mirror draw read the main camera's data.
@@ -1587,6 +1606,15 @@ impl ParticleRenderer {
             ..Default::default()
         });
 
+        let volumetric = volumetric::VolumetricPass::new(
+            &device,
+            surface_format,
+            depth_format,
+            &pipeline_layout,
+            &billboard_layout,
+            &vertex_buffer_layout,
+        );
+
         Ok(Self {
             geometry_ring: FrameGeometryRing::default(),
             device,
@@ -1634,6 +1662,7 @@ impl ParticleRenderer {
             decal_additive_pipeline,
             heat_haze_pipeline,
             heat_detail_pipeline,
+            volumetric,
 
             scene_view,
             sea_view: None,
@@ -1731,20 +1760,447 @@ impl ParticleRenderer {
         depth: &wgpu::TextureView, prepared: &ParticleRenderFrame, clip: [u32; 4],
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Soft scene particles"),
-            timestamp_writes,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: color, depth_slice: None, resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: depth, depth_ops: None, stencil_ops: None,
-            }),
-            ..Default::default()
-        });
-        pass.set_scissor_rect(clip[0], clip[1], clip[2], clip[3]);
-        self.render_particle_view(&mut pass, prepared, false, Some(depth.texture()));
+        struct OnceTimings<'a> {
+            writes: Option<wgpu::RenderPassTimestampWrites<'a>>,
+        }
+        impl ParticlePhaseTimings for OnceTimings<'_> {
+            fn timestamps(&mut self, label: &'static str) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+                if label == "particles" { self.writes.take() } else { None }
+            }
+        }
+        self.render_soft_particles_timed(encoder, color, depth, prepared, clip, OnceTimings { writes: timestamp_writes });
+    }
+
+    /// Soft scene particles with per-phase GPU timestamps. Giant volumetrics
+    /// (plumes, columns, fireballs, glows) render at half resolution into a
+    /// premultiplied target and composite back inside the single full-res
+    /// pass; everything crisp stays at native resolution.
+    pub fn render_soft_particles_timed(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+        prepared: &ParticleRenderFrame,
+        clip: [u32; 4],
+        mut timings: impl ParticlePhaseTimings,
+    ) {
+        let start_time = crate::ClientInstant::now();
+        self.stats.reset_frame_counters();
+        self.stats.particles_rendered = prepared.particles_rendered;
+        self.stats.source_particle_count = prepared.source_particle_count;
+        // Preserve creation order and reuse the frozen vertices directly.
+        for batch in &prepared.batches {
+            if !batch.vertices.is_empty() {
+                self.ensure_authored_texture_loaded(&batch.texture_name);
+            }
+        }
+        // Mutating preparation on the shared scene view: uniforms, packed
+        // instances, and the full-res depth binding. Both the half-res
+        // volumetric pass and the full-res sharp pass share this upload.
+        {
+            let view = &mut self.scene_view;
+            self.queue.write_buffer(
+                &view.uniform_buffer,
+                0,
+                bytemuck::bytes_of(&ParticleViewUpload {
+                    camera: prepared.uniforms,
+                    lights: prepared.scatter,
+                }),
+            );
+            view.upload_batch_instances(
+                &self.device, &self.queue, &prepared.batches, &self.retail_field_textures,
+                &self.unavailable_textures,
+            );
+            let full_texture = depth.texture();
+            if view.depth_binding.as_ref().is_none_or(|(old, _)| old != full_texture) {
+                let group = ParticleViewBuffers::bind_view(
+                    &self.device, &self.alpha_pipeline.get_bind_group_layout(0),
+                    &view.uniform_buffer, &full_texture,
+                );
+                view.depth_binding = Some((full_texture.clone(), group));
+            }
+        }
+
+        let full_size = color.texture().size();
+        let (full_w, full_h) = (full_size.width, full_size.height);
+        let batch_count = prepared.batches.len();
+        let vol_flags: Vec<bool> = prepared
+            .batches
+            .iter()
+            .zip(&self.scene_view.instance_ranges)
+            .map(|(batch, instances)| {
+                instances.as_ref().is_some_and(|(_, field)| {
+                    self.volumetric
+                        .volumetric_pipeline(batch.shader_type, field, batch)
+                        .is_some()
+                })
+            })
+            .collect();
+        let has_volumetric =
+            full_w >= 4 && full_h >= 4 && vol_flags.iter().any(|&flag| flag);
+
+        if !has_volumetric {
+            // Exactly the historical single full-res pass.
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Soft scene particles"),
+                timestamp_writes: timings.timestamps("particles"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: color, depth_slice: None, resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth, depth_ops: None, stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_scissor_rect(clip[0], clip[1], clip[2], clip[3]);
+            pass.set_bind_group(0, &self.scene_view.depth_binding.as_ref().expect("depth binding").1, &[]);
+            pass.set_vertex_buffer(0, self.billboard_buffer.slice(..));
+            let mut rendered_batches = 0usize;
+            let mut draw_calls = 0usize;
+            if let Some(instance_buffer) = self.scene_view.instance_buffer.as_ref() {
+                let ranges: Vec<_> = self.scene_view.instance_ranges.clone();
+                let (rb, dc) = self.draw_particle_batches(
+                    &mut pass, prepared, &ranges, instance_buffer, true,
+                    BatchDrawMode::Sharp, false, 0..batch_count,
+                );
+                rendered_batches += rb;
+                draw_calls += dc;
+            }
+            self.stats.draw_calls += draw_calls;
+            self.stats.batches_rendered += rendered_batches;
+            drop(pass);
+            self.stats.render_time_ms =
+                (prepared.preparation_time + start_time.elapsed()).as_secs_f64() * 1000.0;
+            return;
+        }
+
+        // Half-resolution volumetric path.
+        self.volumetric.ensure_targets(&self.device, full_w, full_h);
+        let full_texture = depth.texture();
+        let (downsample_bg, composite_bg) = {
+            let (d, c) = self.volumetric.depth_bind_groups(&self.device, &full_texture);
+            (d.clone(), c.clone())
+        };
+        let vol_view_bg = {
+            let layout = self.alpha_pipeline.get_bind_group_layout(0);
+            self.volumetric
+                .vol_view_bind_group(&self.device, &layout, &self.scene_view.uniform_buffer)
+                .clone()
+        };
+        let (half_color_view, half_depth_view) = {
+            let targets = self.volumetric.targets.as_ref().expect("volumetric targets");
+            (targets.half_color_view.clone(), targets.half_depth_view.clone())
+        };
+        let hx = clip[0] / 2;
+        let hy = clip[1] / 2;
+        let hr = (clip[0] + clip[2]).div_ceil(2);
+        let hb = (clip[1] + clip[3]).div_ceil(2);
+        let half_clip = [hx, hy, hr - hx, hb - hy];
+        let ranges: Vec<_> = self.scene_view.instance_ranges.clone();
+        let mut rendered_batches = 0usize;
+        let mut draw_calls = 0usize;
+
+        // Pass 1: checkerboard min/max depth downsample into half depth.
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Volumetric depth downsample"),
+                timestamp_writes: timings.timestamps("vol_depth"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &half_depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_scissor_rect(half_clip[0], half_clip[1], half_clip[2], half_clip[3]);
+            pass.set_pipeline(&self.volumetric.downsample_pipeline);
+            pass.set_bind_group(0, &downsample_bg, &[]);
+            pass.draw(0..3, 0..1);
+        }
+
+        // Pass 2: half-res volumetric smoke into premultiplied color +
+        // transmittance, depth-tested against the downsampled half depth.
+        if let Some(instance_buffer) = self.scene_view.instance_buffer.as_ref() {
+            let instance_buffer = instance_buffer.clone();
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Volumetric smoke"),
+                timestamp_writes: timings.timestamps("vol_smoke"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &half_color_view, depth_slice: None, resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &half_depth_view, depth_ops: None, stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_scissor_rect(half_clip[0], half_clip[1], half_clip[2], half_clip[3]);
+            pass.set_bind_group(0, &vol_view_bg, &[]);
+            pass.set_vertex_buffer(0, self.billboard_buffer.slice(..));
+            let (rb, dc) = self.draw_particle_batches(
+                &mut pass, prepared, &ranges, &instance_buffer, true,
+                BatchDrawMode::Volumetric, true, 0..batch_count,
+            );
+            rendered_batches += rb;
+            draw_calls += dc;
+        }
+
+        // Pass 3: the single full-res particles pass. Sharp batches before
+        // the first volumetric, one bilateral composite triangle, then the
+        // remaining sharp batches in their exact relative order.
+        {
+            let first_vol = vol_flags.iter().position(|&flag| flag).unwrap_or(batch_count);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Soft scene particles"),
+                timestamp_writes: timings.timestamps("particles"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: color, depth_slice: None, resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth, depth_ops: None, stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_scissor_rect(clip[0], clip[1], clip[2], clip[3]);
+            pass.set_bind_group(0, &self.scene_view.depth_binding.as_ref().expect("depth binding").1, &[]);
+            pass.set_vertex_buffer(0, self.billboard_buffer.slice(..));
+            if let Some(instance_buffer) = self.scene_view.instance_buffer.as_ref() {
+                let instance_buffer = instance_buffer.clone();
+                let (rb, dc) = self.draw_particle_batches(
+                    &mut pass, prepared, &ranges, &instance_buffer, true,
+                    BatchDrawMode::Sharp, true, 0..first_vol,
+                );
+                rendered_batches += rb;
+                draw_calls += dc;
+
+                pass.set_pipeline(&self.volumetric.composite_pipeline);
+                pass.set_bind_group(0, &composite_bg, &[]);
+                pass.draw(0..3, 0..1);
+                draw_calls += 1;
+                pass.set_bind_group(0, &self.scene_view.depth_binding.as_ref().expect("depth binding").1, &[]);
+
+                let (rb, dc) = self.draw_particle_batches(
+                    &mut pass, prepared, &ranges, &instance_buffer, true,
+                    BatchDrawMode::Sharp, true, first_vol..batch_count,
+                );
+                rendered_batches += rb;
+                draw_calls += dc;
+            }
+        }
+
+        self.stats.draw_calls += draw_calls;
+        self.stats.batches_rendered += rendered_batches;
+        self.stats.render_time_ms =
+            (prepared.preparation_time + start_time.elapsed()).as_secs_f64() * 1000.0;
+    }
+
+    /// Pipeline for a full-resolution sharp batch. `None` for invalid
+    /// shader types (the batch is skipped).
+    fn sharp_pipeline(
+        &self,
+        shader_type: ParticleShaderType,
+        field: &FieldShader,
+        batch: &prepared_frame::PreparedParticleBatch,
+        depth_read_only: bool,
+    ) -> Option<&wgpu::RenderPipeline> {
+        let pipeline = match shader_type {
+            ParticleShaderType::Invalid => return None,
+            ParticleShaderType::Additive => {
+                match field {
+                    FieldShader::Point { .. } => &self.point_pipeline,
+                    FieldShader::Beacon { .. } => &self.beacon_pipeline,
+                    FieldShader::Trail => &self.trail_additive_pipeline,
+                    FieldShader::VolumeGlow => &self.volume_glow_pipeline,
+                    // Only after the artwork check. Stock optical sprites
+                    // have baked rays which rotate with the billboard.
+                    FieldShader::Glow { .. } if batch.texture_name.eq_ignore_ascii_case("EXStarburst.tga")
+                        || batch.texture_name.get(..9).is_some_and(|s| s.eq_ignore_ascii_case("EXLnzFlar"))
+                        => &self.point_pipeline,
+                    FieldShader::Glow { .. } => &self.glow_pipeline,
+                    FieldShader::Spark { .. } => &self.spark_pipeline,
+                    FieldShader::Wave { .. } => &self.wave_pipeline,
+                    FieldShader::Combustion { .. } => &self.combustion_pipeline,
+                    FieldShader::Signal { .. } => &self.signal_pipeline,
+                    FieldShader::Fireball => &self.fireball_pipeline,
+                    FieldShader::Burst { .. } => &self.burst_pipeline,
+                    FieldShader::Flame { .. } => &self.flame_pipeline,
+                    FieldShader::Ripple { .. } => &self.ripple_pipeline,
+                    FieldShader::Mist { .. } => &self.field_pipeline,
+                    FieldShader::Radiance { .. } => &self.radiance_pipeline,
+                    _ => &self.additive_pipeline,
+                }
+            }
+            ParticleShaderType::Alpha => {
+                match field {
+                    FieldShader::Trail => &self.trail_alpha_pipeline,
+                    FieldShader::Column => &self.column_pipeline,
+                    FieldShader::Crown => &self.crown_pipeline,
+                    FieldShader::DustFront => &self.dust_front_pipeline,
+                    FieldShader::Plume { .. } if batch.soil_cloud() => &self.soil_pipeline,
+                    FieldShader::Plume { .. } => &self.plume_pipeline,
+                    FieldShader::Grit { .. } if batch.solid_grains() => &self.grain_pipeline,
+                    FieldShader::Grit { .. } => &self.grit_pipeline,
+                    FieldShader::Puff { .. } => &self.puff_pipeline,
+                    FieldShader::Spray { .. } => &self.spray_pipeline,
+                    FieldShader::Frost { .. } => &self.frost_pipeline,
+                    FieldShader::Oil { .. } => &self.oil_pipeline,
+                    FieldShader::Fragment { .. } => &self.fragment_pipeline,
+                    FieldShader::Foam { .. } => &self.foam_pipeline,
+                    _ => &self.alpha_pipeline,
+                }
+            }
+            ParticleShaderType::AlphaTest => {
+                match (depth_read_only, field) {
+                    (_, FieldShader::Grit { .. }) if batch.solid_grains() => &self.grain_pipeline,
+                    (true, FieldShader::Cutout { .. }) => &self.read_only_cutout_pipeline,
+                    (true, _) => &self.read_only_alpha_test_pipeline,
+                    (false, FieldShader::Cutout { .. }) => &self.cutout_pipeline,
+                    (false, _) => &self.alpha_test_pipeline,
+                }
+            }
+            ParticleShaderType::Multiply => {
+                match field {
+                    FieldShader::Soot { .. } => &self.soot_pipeline,
+                    _ => &self.multiply_pipeline,
+                }
+            }
+        };
+        Some(pipeline)
+    }
+
+    /// Sprite vertex subrange for a pipeline. Plumes and fireballs vanish at
+    /// r >= 0.5; cloud lobes extend to 0.49 + (0.09 + 0.06)/2 = 0.565.
+    fn sprite_vertex_range(&self, pipeline: &wgpu::RenderPipeline, mode: BatchDrawMode) -> std::ops::Range<u32> {
+        let (plume, fireball, column, crown, dust_front) = match mode {
+            BatchDrawMode::Sharp => (
+                &self.plume_pipeline, &self.fireball_pipeline, &self.column_pipeline,
+                &self.crown_pipeline, &self.dust_front_pipeline,
+            ),
+            BatchDrawMode::Volumetric => (
+                &self.volumetric.plume_pipeline, &self.volumetric.fireball_pipeline,
+                &self.volumetric.column_pipeline, &self.volumetric.crown_pipeline,
+                &self.volumetric.dust_front_pipeline,
+            ),
+        };
+        if std::ptr::eq(pipeline, plume) || std::ptr::eq(pipeline, fireball) {
+            4..12
+        } else if std::ptr::eq(pipeline, column)
+            || std::ptr::eq(pipeline, crown)
+            || std::ptr::eq(pipeline, dust_front)
+        {
+            12..20
+        } else {
+            0..4
+        }
+    }
+
+    /// Draw a contiguous batch-index span into an open pass, coalescing
+    /// consecutive batches that share pipeline and texture into one draw.
+    /// `Volumetric` mode draws only volumetric batches with the half-res
+    /// pipelines; `Sharp` mode with `vol_active` skips volumetric batches.
+    /// Returns `(batches_rendered, draw_calls)`.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_particle_batches(
+        &self,
+        render_pass: &mut wgpu::RenderPass<'_>,
+        prepared: &ParticleRenderFrame,
+        ranges: &[Option<(std::ops::Range<u64>, FieldShader)>],
+        instance_buffer: &wgpu::Buffer,
+        depth_read_only: bool,
+        mode: BatchDrawMode,
+        vol_active: bool,
+        indices: std::ops::Range<usize>,
+    ) -> (usize, usize) {
+        let mut rendered_batches = 0usize;
+        let mut draw_calls = 0usize;
+        let mut pending: Option<(
+            &wgpu::RenderPipeline,
+            &wgpu::BindGroup,
+            std::ops::Range<u64>,
+        )> = None;
+        // Every sprite pipeline shares the layout and the packed stream.
+        // Advance first_instance without rebinding a different slice.
+        render_pass.set_vertex_buffer(1, instance_buffer.slice(..));
+        let mut last_pipeline = None;
+        let mut last_texture = None;
+        let mut draw = |
+            pipeline: &wgpu::RenderPipeline,
+            texture: &wgpu::BindGroup,
+            range: std::ops::Range<u64>,
+        | {
+            if last_pipeline != Some(std::ptr::from_ref(pipeline)) {
+                render_pass.set_pipeline(pipeline);
+                last_pipeline = Some(std::ptr::from_ref(pipeline));
+            }
+            if last_texture != Some(std::ptr::from_ref(texture)) {
+                render_pass.set_bind_group(1, texture, &[]);
+                last_texture = Some(std::ptr::from_ref(texture));
+            }
+            let stride = std::mem::size_of::<ParticleVertex>() as u64;
+            let vertices = self.sprite_vertex_range(pipeline, mode);
+            render_pass.draw(vertices, (range.start / stride) as u32..(range.end / stride) as u32);
+            draw_calls += 1;
+        };
+
+        for idx in indices {
+            let batch = &prepared.batches[idx];
+            let Some((instances, field)) = ranges[idx].as_ref() else {
+                continue;
+            };
+
+            let pipeline = match mode {
+                BatchDrawMode::Volumetric => {
+                    let Some(pipeline) = self.volumetric.volumetric_pipeline(batch.shader_type, field, batch) else {
+                        continue;
+                    };
+                    pipeline
+                }
+                BatchDrawMode::Sharp => {
+                    if vol_active
+                        && self.volumetric.volumetric_pipeline(batch.shader_type, field, batch).is_some()
+                    {
+                        continue;
+                    }
+                    let Some(pipeline) = self.sharp_pipeline(batch.shader_type, field, batch, depth_read_only) else {
+                        continue;
+                    };
+                    pipeline
+                }
+            };
+
+            // Set texture bind group
+            let texture_bind_group = self
+                .texture_bind_groups
+                .get(&batch.texture_name)
+                .unwrap_or(&self.default_bind_group);
+            rendered_batches += 1;
+
+            if let Some((old_pipeline, old_texture, range)) = &mut pending
+                && std::ptr::eq(*old_pipeline, pipeline)
+                && std::ptr::eq(*old_texture, texture_bind_group)
+                && range.end == instances.start
+            {
+                range.end = instances.end;
+            } else {
+                if let Some((pipeline, texture, range)) = pending.take() {
+                    draw(pipeline, texture, range);
+                }
+                pending = Some((pipeline, texture_bind_group, instances.clone()));
+            }
+        }
+        if let Some((pipeline, texture, range)) = pending.take() {
+            draw(pipeline, texture, range);
+        }
+        (rendered_batches, draw_calls)
     }
 
     /// Composite particles over the reflected meshes before water samples them.
@@ -1780,38 +2236,45 @@ impl ParticleRenderer {
                 self.ensure_authored_texture_loaded(&batch.texture_name);
             }
         }
-        let view = if mirror {
-            self.sea_view.get_or_insert_with(|| {
-                ParticleViewBuffers::new(&self.device, &self.alpha_pipeline.get_bind_group_layout(0))
-            })
-        } else {
-            &mut self.scene_view
-        };
-        self.queue.write_buffer(
-            &view.uniform_buffer,
-            0,
-            bytemuck::bytes_of(&ParticleViewUpload {
-                camera: prepared.uniforms,
-                lights: prepared.scatter,
-            }),
-        );
-        view.upload_batch_instances(
-            &self.device, &self.queue, &prepared.batches, &self.retail_field_textures,
-            &self.unavailable_textures,
-        );
+        // Mutating view preparation: uniform upload, instance packing, and
+        // the depth binding. Scoped so the draw below borrows immutably.
+        {
+            let view = if mirror {
+                self.sea_view.get_or_insert_with(|| {
+                    ParticleViewBuffers::new(&self.device, &self.alpha_pipeline.get_bind_group_layout(0))
+                })
+            } else {
+                &mut self.scene_view
+            };
+            self.queue.write_buffer(
+                &view.uniform_buffer,
+                0,
+                bytemuck::bytes_of(&ParticleViewUpload {
+                    camera: prepared.uniforms,
+                    lights: prepared.scatter,
+                }),
+            );
+            view.upload_batch_instances(
+                &self.device, &self.queue, &prepared.batches, &self.retail_field_textures,
+                &self.unavailable_textures,
+            );
+            if let Some(texture) = depth
+                && view.depth_binding.as_ref().is_none_or(|(old, _)| old != texture)
+            {
+                let group = ParticleViewBuffers::bind_view(
+                    &self.device, &self.alpha_pipeline.get_bind_group_layout(0),
+                    &view.uniform_buffer, texture,
+                );
+                view.depth_binding = Some((texture.clone(), group));
+            }
+        }
 
         // Render batches
         {
+            let view = if mirror { self.sea_view.as_ref().expect("sea view") } else { &self.scene_view };
             // Set uniform bind group
-            let binding = if let Some(texture) = depth {
-                if view.depth_binding.as_ref().is_none_or(|(old, _)| old != texture) {
-                    let group = ParticleViewBuffers::bind_view(
-                        &self.device, &self.alpha_pipeline.get_bind_group_layout(0),
-                        &view.uniform_buffer, texture,
-                    );
-                    view.depth_binding = Some((texture.clone(), group));
-                }
-                &view.depth_binding.as_ref().unwrap().1
+            let binding = if depth.is_some() {
+                &view.depth_binding.as_ref().expect("depth binding").1
             } else {
                 &view.uniform_bind_group
             };
@@ -1823,141 +2286,14 @@ impl ParticleRenderer {
             let mut rendered_batches = 0usize;
             let mut draw_calls = 0usize;
             if let Some(instance_buffer) = view.instance_buffer.as_ref() {
-                let mut pending: Option<(
-                    &wgpu::RenderPipeline,
-                    &wgpu::BindGroup,
-                    std::ops::Range<u64>,
-                )> = None;
-                // Every sprite pipeline shares the layout and the packed stream.
-                // Advance first_instance without rebinding a different slice.
-                render_pass.set_vertex_buffer(1, instance_buffer.slice(..));
-                let mut last_pipeline = None;
-                let mut last_texture = None;
-                let mut draw = |
-                    pipeline: &wgpu::RenderPipeline,
-                    texture: &wgpu::BindGroup,
-                    range: std::ops::Range<u64>,
-                | {
-                    if last_pipeline != Some(std::ptr::from_ref(pipeline)) {
-                        render_pass.set_pipeline(pipeline);
-                        last_pipeline = Some(std::ptr::from_ref(pipeline));
-                    }
-                    if last_texture != Some(std::ptr::from_ref(texture)) {
-                        render_pass.set_bind_group(1, texture, &[]);
-                        last_texture = Some(std::ptr::from_ref(texture));
-                    }
-                    let stride = std::mem::size_of::<ParticleVertex>() as u64;
-                    // Plumes and fireballs vanish at r >= 0.5.
-                    // Cloud lobes extend to 0.49 + (0.09 + 0.06)/2 = 0.565.
-                    let vertices = if std::ptr::eq(pipeline, &self.plume_pipeline)
-                        || std::ptr::eq(pipeline, &self.fireball_pipeline)
-                    {
-                        4..12
-                    } else if std::ptr::eq(pipeline, &self.column_pipeline)
-                        || std::ptr::eq(pipeline, &self.crown_pipeline)
-                        || std::ptr::eq(pipeline, &self.dust_front_pipeline)
-                    {
-                        12..20
-                    } else {
-                        0..4
-                    };
-                    render_pass.draw(vertices, (range.start / stride) as u32..(range.end / stride) as u32);
-                    draw_calls += 1;
-                };
-
-                // Render each batch
-                for (batch, instances) in prepared.batches.iter().zip(&view.instance_ranges) {
-                    let Some((instances, field)) = instances.as_ref() else {
-                        continue;
-                    };
-
-                    // Select pipeline based on shader type
-                    let pipeline = match batch.shader_type {
-                        ParticleShaderType::Invalid => continue,
-                        ParticleShaderType::Additive => {
-                            match field {
-                                FieldShader::Point { .. } => &self.point_pipeline,
-                                FieldShader::Beacon { .. } => &self.beacon_pipeline,
-                                FieldShader::Trail => &self.trail_additive_pipeline,
-                                FieldShader::VolumeGlow => &self.volume_glow_pipeline,
-                                // Only after the artwork check. Stock optical sprites
-                                // have baked rays which rotate with the billboard.
-                                FieldShader::Glow { .. } if batch.texture_name.eq_ignore_ascii_case("EXStarburst.tga")
-                                    || batch.texture_name.get(..9).is_some_and(|s| s.eq_ignore_ascii_case("EXLnzFlar"))
-                                    => &self.point_pipeline,
-                                FieldShader::Glow { .. } => &self.glow_pipeline,
-                                FieldShader::Spark { .. } => &self.spark_pipeline,
-                                FieldShader::Wave { .. } => &self.wave_pipeline,
-                                FieldShader::Combustion { .. } => &self.combustion_pipeline,
-                                FieldShader::Signal { .. } => &self.signal_pipeline,
-                                FieldShader::Fireball => &self.fireball_pipeline,
-                                FieldShader::Burst { .. } => &self.burst_pipeline,
-                                FieldShader::Flame { .. } => &self.flame_pipeline,
-                                FieldShader::Ripple { .. } => &self.ripple_pipeline,
-                                FieldShader::Mist { .. } => &self.field_pipeline,
-                                FieldShader::Radiance { .. } => &self.radiance_pipeline,
-                                _ => &self.additive_pipeline,
-                            }
-                        }
-                        ParticleShaderType::Alpha => {
-                            match field {
-                                FieldShader::Trail => &self.trail_alpha_pipeline,
-                                FieldShader::Column => &self.column_pipeline,
-                                FieldShader::Crown => &self.crown_pipeline,
-                                FieldShader::DustFront => &self.dust_front_pipeline,
-                                FieldShader::Plume { .. } if batch.soil_cloud() => &self.soil_pipeline,
-                                FieldShader::Plume { .. } => &self.plume_pipeline,
-                                FieldShader::Grit { .. } if batch.solid_grains() => &self.grain_pipeline,
-                                FieldShader::Grit { .. } => &self.grit_pipeline,
-                                FieldShader::Puff { .. } => &self.puff_pipeline,
-                                FieldShader::Spray { .. } => &self.spray_pipeline,
-                                FieldShader::Frost { .. } => &self.frost_pipeline,
-                                FieldShader::Oil { .. } => &self.oil_pipeline,
-                                FieldShader::Fragment { .. } => &self.fragment_pipeline,
-                                FieldShader::Foam { .. } => &self.foam_pipeline,
-                                _ => &self.alpha_pipeline,
-                            }
-                        }
-                        ParticleShaderType::AlphaTest => {
-                            match (depth.is_some(), field) {
-                                (_, FieldShader::Grit { .. }) if batch.solid_grains() => &self.grain_pipeline,
-                                (true, FieldShader::Cutout { .. }) => &self.read_only_cutout_pipeline,
-                                (true, _) => &self.read_only_alpha_test_pipeline,
-                                (false, FieldShader::Cutout { .. }) => &self.cutout_pipeline,
-                                (false, _) => &self.alpha_test_pipeline,
-                            }
-                        }
-                        ParticleShaderType::Multiply => {
-                            match field {
-                                FieldShader::Soot { .. } => &self.soot_pipeline,
-                                _ => &self.multiply_pipeline,
-                            }
-                        }
-                    };
-
-                    // Set texture bind group
-                    let texture_bind_group = self
-                        .texture_bind_groups
-                        .get(&batch.texture_name)
-                        .unwrap_or(&self.default_bind_group);
-                    rendered_batches += 1;
-
-                    if let Some((old_pipeline, old_texture, range)) = &mut pending
-                        && std::ptr::eq(*old_pipeline, pipeline)
-                        && std::ptr::eq(*old_texture, texture_bind_group)
-                        && range.end == instances.start
-                    {
-                        range.end = instances.end;
-                    } else {
-                        if let Some((pipeline, texture, range)) = pending.take() {
-                            draw(pipeline, texture, range);
-                        }
-                        pending = Some((pipeline, texture_bind_group, instances.clone()));
-                    }
-                }
-                if let Some((pipeline, texture, range)) = pending.take() {
-                    draw(pipeline, texture, range);
-                }
+                let ranges: Vec<_> = view.instance_ranges.clone();
+                let instance_buffer = instance_buffer.clone();
+                let (rb, dc) = self.draw_particle_batches(
+                    render_pass, prepared, &ranges, &instance_buffer,
+                    depth.is_some(), BatchDrawMode::Sharp, false, 0..prepared.batches.len(),
+                );
+                rendered_batches += rb;
+                draw_calls += dc;
             }
 
             self.stats.draw_calls += draw_calls;
@@ -3304,5 +3640,225 @@ impl FrameGeometryRing {
             buffer,
             range: start..start + len.max(1),
         }
+    }
+}
+
+#[cfg(test)]
+mod volumetric_gpu_tests {
+    use super::super::particle_system::ParticleInfo;
+    use super::*;
+    use std::sync::Arc;
+
+    /// Renders a bright smoke plume behind a hard foreground depth occluder
+    /// through the half-resolution volumetric path. Background pixels pick
+    /// up smoke; foreground pixels right up to the silhouette edge must
+    /// stay clean because the bilateral composite rejects depth-distant
+    /// half-res neighbors.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn half_res_volumetric_smoke_protects_foreground_depth_edge() {
+        use wgpu::*;
+        crate::test_support::ensure_ambient_host();
+        let Some(base) = std::env::var_os("GENERALS_BASE_DIR") else {
+            eprintln!("volumetric edge test skips without GENERALS_BASE_DIR");
+            return;
+        };
+        {
+            use game_engine::common::system::big_file_system::BigArchiveBackend;
+            use game_engine::common::system::file_system::{FileSystemBackend, get_file_system};
+            let fs = get_file_system();
+            let mut files = fs.lock().unwrap();
+            let big = files.ensure_backend(BigArchiveBackend::new);
+            if let Some(zh) = std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT") {
+                big.add_search_path(zh);
+            }
+            big.add_search_path(base);
+            big.init();
+        }
+        let instance = Instance::default();
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let (device, queue) = (Arc::new(device), Arc::new(queue));
+        let format = TextureFormat::Rgba8Unorm;
+        let mut renderer = ParticleRenderer::new(device.clone(), queue.clone(), format).unwrap();
+        renderer.ensure_authored_texture_loaded("EXexplo03.tga");
+        assert!(
+            renderer.retail_field_textures.contains("EXexplo03.tga"),
+            "retail EXexplo03 missing"
+        );
+
+        const W: u32 = 128;
+        const H: u32 = 128;
+        let size = Extent3d { width: W, height: H, depth_or_array_layers: 1 };
+        let color = device.create_texture(&TextureDescriptor {
+            label: None, size, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
+            format, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[],
+        });
+        let depth = device.create_texture(&TextureDescriptor {
+            label: None, size, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
+            format: ww3d_gpu::SCENE_DEPTH_FORMAT,
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+
+        // Minimal occluder pipeline: solid left-half quad writing depth 0.2.
+        let occluder_shader = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("occluder"),
+            source: ShaderSource::Wgsl(
+                r#"
+@vertex
+fn vs_occ(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4f {
+    // Left half of the screen in NDC: x in [-1, 0], y in [-1, 1].
+    var pos = array<vec2f, 4>(
+        vec2f(-1.0, -1.0), vec2f(0.0, -1.0), vec2f(-1.0, 1.0), vec2f(0.0, 1.0)
+    );
+    return vec4f(pos[idx], 0.0, 1.0);
+}
+struct OccOut {
+    @location(0) color: vec4f,
+    @builtin(frag_depth) depth: f32,
+}
+@fragment
+fn fs_occ() -> OccOut {
+    var out: OccOut;
+    out.color = vec4f(0.0, 0.0, 0.0, 1.0);
+    out.depth = 0.2;
+    return out;
+}
+"#
+                .into(),
+            ),
+        });
+        let occluder_pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("occluder"),
+            layout: None,
+            vertex: VertexState {
+                module: &occluder_shader,
+                entry_point: Some("vs_occ"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(FragmentState {
+                module: &occluder_shader,
+                entry_point: Some("fs_occ"),
+                targets: &[Some(ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: PrimitiveState { topology: PrimitiveTopology::TriangleStrip, ..Default::default() },
+            depth_stencil: Some(DepthStencilState {
+                format: ww3d_gpu::SCENE_DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        // A wide bank of bright mid-life plume lobes at z = 0, which the
+        // symmetric orthographic projection maps to depth 0.5: behind the
+        // 0.2 foreground occluder, in front of the 0.9 background.
+        let mut template = ParticleSystemTemplate::new("EdgeSmoke".into());
+        template.field_shader = FieldShader::Plume { motion: 1.0, density: 1.0 };
+        let info = template.info_mut();
+        info.particle_type = ParticleType::Particle;
+        info.shader_type = ParticleShaderType::Alpha;
+        info.particle_type_name = "EXexplo03.tga".into();
+        info.is_ground_aligned = false;
+        let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+        for x in [-24.0_f32, -8.0, 8.0, 24.0] {
+            let mut particle = Particle::new(&ParticleInfo::default(), 3, 60);
+            particle.lifetime = 100;
+            particle.lifetime_left = 60;
+            particle.position = Vec3::new(x, 0.0, 0.0);
+            particle.size = 30.0;
+            particle.color = [0.6, 0.58, 0.55];
+            particle.alpha = 0.85;
+            system.push_particle(particle);
+        }
+        let projection = Mat4::orthographic_rh(-30., 30., -30., 30., -30., 30.).to_cols_array_2d();
+        let uniforms = ParticleUniforms { source_z_up: 1, projection_matrix: projection, ..Default::default() };
+        let mut frame = ParticleRenderFrame::prepare_owned(&[&system], &uniforms, false, &mut |lo, _| lo);
+        frame.scatter.index();
+
+        let color_view = color.create_view(&Default::default());
+        let depth_view = depth.create_view(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        // Scene: clear color to black and depth to the 0.9 background, then
+        // write the 0.2 foreground occluder over the left half.
+        {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("occluder setup"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &color_view, depth_slice: None, resolve_target: None,
+                    ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &depth_view,
+                    depth_ops: Some(Operations { load: LoadOp::Clear(0.9), store: StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&occluder_pipeline);
+            pass.draw(0..4, 0..1);
+        }
+        renderer.render_soft_particles(&mut encoder, &color_view, &depth_view, &frame);
+
+        let buffer = device.create_buffer(&BufferDescriptor {
+            label: None,
+            size: (W * H * 4) as u64,
+            usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(color.as_image_copy(), TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * 4), rows_per_image: None },
+        }, size);
+        queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer.slice(..).map_async(MapMode::Read, move |result| tx.send(result).unwrap());
+        device.poll(PollType::wait_indefinitely()).unwrap();
+        rx.recv().unwrap();
+        let pixels: Vec<u8> = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+
+        let lum = |x: u32, y: u32| -> u32 {
+            let i = ((y * W + x) * 4) as usize;
+            pixels[i] as u32 + pixels[i + 1] as u32 + pixels[i + 2] as u32
+        };
+        let avg_region = |x0: u32, x1: u32| -> f64 {
+            let mut total = 0u64;
+            let mut count = 0u64;
+            for y in (H / 4)..(H * 3 / 4) {
+                for x in x0..x1 {
+                    total += lum(x, y) as u64;
+                    count += 1;
+                }
+            }
+            total as f64 / count.max(1) as f64
+        };
+
+        let background = avg_region(80, 120);
+        let foreground_interior = avg_region(6, 20);
+        let foreground_edge = avg_region(56, 63);
+        assert!(
+            background > 30.0,
+            "smoke visibly shades the background behind the plume: {background}"
+        );
+        assert!(
+            foreground_interior < background * 0.25 + 6.0,
+            "foreground interior stays clean: interior {foreground_interior} vs background {background}"
+        );
+        assert!(
+            foreground_edge < foreground_interior + 24.0,
+            "no significant smoke bleed onto the occluder at the silhouette: edge {foreground_edge} vs interior {foreground_interior}"
+        );
     }
 }

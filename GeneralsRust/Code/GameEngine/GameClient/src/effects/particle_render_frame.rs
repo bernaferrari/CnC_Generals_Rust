@@ -262,6 +262,124 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     if compatible { style } else { FieldShader::Classic }
 }
 
+/// Maximum distinct lobes kept inside one voxel cell; further overlapping
+/// lobes fold their density into the cell's second lobe.
+const MAX_VOLUMETRIC_LOBES_PER_CELL: usize = 2;
+
+/// Merge heavily overlapping giant volumetric explosion lobes that share
+/// the same world voxel. Simultaneous blasts otherwise stack dozens of
+/// interior lobes that all shade the same air; folding them into one
+/// interacting atmosphere preserves the combined optical density while
+/// cutting the instance count the half-res pass shades.
+///
+/// Only giant billboarded lobes (`size >= 20`) inside batches larger than
+/// 24 instances are eligible, so small or sparse puffs pass through
+/// untouched. Surviving vertices keep their exact relative order.
+pub(super) fn coalesce_overlapping_volumetric_lobes(batches: &mut [PreparedParticleBatch]) {
+    use std::collections::HashMap;
+    for batch in batches.iter_mut() {
+        if batch.vertices.len() <= 24 {
+            continue;
+        }
+        if !matches!(
+            batch.field,
+            FieldShader::Plume { .. }
+                | FieldShader::Column
+                | FieldShader::Crown
+                | FieldShader::DustFront
+                | FieldShader::Fireball
+        ) {
+            continue;
+        }
+        let max_size = batch
+            .vertices
+            .iter()
+            .map(|v| v.size[0].max(v.size[1]))
+            .fold(0.0_f32, f32::max);
+        if max_size < 20.0 {
+            continue;
+        }
+        let cell = (max_size * 0.45).max(12.0);
+
+        // First pass: assign every giant lobe to its voxel cell and age
+        // bucket, remembering the scan position of each kept lobe.
+        let mut cell_members: HashMap<(i32, i32, i32, u32), Vec<usize>> = HashMap::new();
+        for (index, v) in batch.vertices.iter().enumerate() {
+            if v.billboard <= 0.5 || v.size[0].max(v.size[1]) < 20.0 {
+                continue;
+            }
+            let key = (
+                (v.position[0] / cell).floor() as i32,
+                (v.position[1] / cell).floor() as i32,
+                (v.position[2] / cell).floor() as i32,
+                (v.uv_rect[2].clamp(0.0, 1.0) * 4.0) as u32,
+            );
+            cell_members.entry(key).or_default().push(index);
+        }
+
+        // Decide which vertices fold away. The first MAX lobes survive;
+        // every further lobe in the same cell merges into the second one.
+        let mut fold_into: HashMap<usize, usize> = HashMap::new();
+        for members in cell_members.values() {
+            if members.len() <= MAX_VOLUMETRIC_LOBES_PER_CELL {
+                continue;
+            }
+            let target = members[1];
+            for &index in &members[MAX_VOLUMETRIC_LOBES_PER_CELL..] {
+                fold_into.insert(index, target);
+            }
+        }
+        if fold_into.is_empty() {
+            continue;
+        }
+
+        // Apply folds in scan order so repeated merges accumulate onto the
+        // same survivor deterministically, capping growth against each
+        // survivor's initial size rather than compounding per fold.
+        let initial_sizes: HashMap<usize, [f32; 2]> = fold_into
+            .values()
+            .copied()
+            .map(|t| (t, batch.vertices[t].size))
+            .collect();
+        let mut order: Vec<(usize, usize)> = fold_into.iter().map(|(&a, &t)| (a, t)).collect();
+        order.sort_unstable();
+        for (index, target) in order {
+            let add = batch.vertices[index];
+            let survivor = &mut batch.vertices[target];
+            let a_old = survivor.alpha.clamp(0.0, 1.0);
+            let a_add = add.alpha.clamp(0.0, 1.0);
+            let a_out = (1.0 - (1.0 - a_old) * (1.0 - a_add * 0.55)).min(1.0);
+            // Energy-weighted color: the denser lobe dominates the mixture.
+            let e_old = a_old.max(1e-4);
+            let e_add = (a_add * 0.55).max(1e-4);
+            for channel in 0..3 {
+                survivor.color[channel] = ((survivor.color[channel] * e_old
+                    + add.color[channel] * e_add)
+                    / (e_old + e_add))
+                    .min(1.0);
+            }
+            let original_size = initial_sizes[&target];
+            survivor.size[0] = survivor.size[0].max(add.size[0]).min(original_size[0] * 1.15);
+            survivor.size[1] = survivor.size[1].max(add.size[1]).min(original_size[1] * 1.15);
+            survivor.alpha = a_out;
+        }
+
+        // Remove folded vertices, preserving the exact relative order of
+        // the survivors.
+        let mut write = 0usize;
+        for read in 0..batch.vertices.len() {
+            if fold_into.contains_key(&read) {
+                continue;
+            }
+            if write != read {
+                batch.vertices[write] = batch.vertices[read];
+            }
+            write += 1;
+        }
+        batch.vertices.truncate(write);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct PreparedParticleBatch {
     heat: Option<HeatSource>,
@@ -485,6 +603,7 @@ impl ParticleRenderFrame {
                 frame.collect_system_particles(system, uniforms.camera_position);
             }
         }
+        coalesce_overlapping_volumetric_lobes(&mut frame.batches);
         frame.preparation_time = started.elapsed();
         frame
     }
@@ -526,6 +645,7 @@ impl ParticleRenderFrame {
                 )
             })
             .unwrap_or_default();
+        coalesce_overlapping_volumetric_lobes(&mut frame.batches);
         frame.preparation_time = preparation_started.elapsed();
         frame
     }
@@ -3977,4 +4097,108 @@ fn smoke_personalities_differ_across_most_of_their_visible_content() {
         young_diversity > 0.35,
         "young puffs are just as diverse as mid-life ones: {young_diversity:.2}"
     );
+}
+
+#[cfg(test)]
+mod volumetric_coalesce_tests {
+    use super::*;
+
+    fn lobe(x: f32, y: f32, z: f32, size: f32, alpha: f32, age: f32) -> super::super::ParticleVertex {
+        super::super::ParticleVertex {
+            position: [x, y, z],
+            size: [size, size],
+            color: [0.4, 0.38, 0.36, 1.0],
+            uv_rect: [0.0, 0.0, age, 1.0],
+            rotation: 0.0,
+            alpha,
+            billboard: 1.0,
+            contact_plane: [0.0, 0.0, 0.0, 1.0],
+            ceiling_plane: [0.0, 0.0, 0.0, 1.0],
+        }
+    }
+
+    fn batch(field: FieldShader, vertices: Vec<super::super::ParticleVertex>) -> PreparedParticleBatch {
+        PreparedParticleBatch {
+            heat: None,
+            plume_base: None,
+            emits_heat: false,
+            impact: None,
+            shader_type: ParticleShaderType::Alpha,
+            field,
+            verify_artwork: false,
+            texture_name: "EXSmoke.tga".into(),
+            vertices,
+        }
+    }
+
+    #[test]
+    fn overlapping_volumetric_lobes_coalesce_density_and_cut_instances() {
+        // Three simultaneous nuclear blasts: dozens of giant interior lobes
+        // stacked into the same world voxel at the same age.
+        let mut vertices: Vec<_> = (0..30)
+            .map(|i| {
+                let wobble = (i % 3) as f32 * 0.5;
+                lobe(100.0 + wobble, 200.0 + wobble, 10.0 + wobble, 40.0, 0.5, 0.5)
+            })
+            .collect();
+        // Small sparse puffs interleaved in the same batch must survive
+        // untouched even though the batch is large.
+        vertices.push(lobe(100.0, 200.0, 10.0, 4.0, 0.3, 0.5));
+        vertices.push(lobe(100.0, 200.0, 10.0, 4.0, 0.3, 0.5));
+        let small_before = vertices[30];
+        // A giant lobe in a different voxel stays independent.
+        vertices.push(lobe(500.0, 500.0, 10.0, 40.0, 0.5, 0.5));
+        // A giant lobe in the same voxel but a different age bucket stays.
+        vertices.push(lobe(100.0, 200.0, 10.0, 40.0, 0.5, 0.05));
+
+        let mut batches = vec![batch(FieldShader::Plume { motion: 1.0, density: 1.0 }, vertices)];
+        coalesce_overlapping_volumetric_lobes(&mut batches);
+        let out = &batches[0].vertices;
+        // 2 survivors in the hot voxel, plus the 2 small puffs, the distant
+        // lobe, and the differently-aged lobe.
+        assert_eq!(out.len(), 6, "stacked interior lobes fold away: {}", out.len());
+        let hot: Vec<_> = out.iter().filter(|v| v.size[0] >= 20.0 && v.position[0] < 200.0 && v.uv_rect[2] > 0.2).collect();
+        assert_eq!(hot.len(), 2, "at most MAX_PER_CELL lobes survive per voxel");
+        // The second surviving lobe carries the combined optical density of
+        // every folded lobe, so the merged atmosphere is denser than any
+        // single original lobe.
+        assert!(
+            hot[1].alpha > 0.5,
+            "folded lobes increase combined optical opacity: {}",
+            hot[1].alpha
+        );
+        assert!(hot[1].alpha <= 1.0, "opacity stays saturated: {}", hot[1].alpha);
+        assert!(
+            hot[1].size[0] <= 40.0 * 1.15 + 1e-3,
+            "merged clouds do not bloat: {}",
+            hot[1].size[0]
+        );
+        // The small sparse puffs are bit-exact survivors.
+        assert!(
+            out.iter().any(|v| *v == small_before),
+            "small sparse puffs pass through untouched"
+        );
+        // Relative order of survivors is scan order.
+        assert!(out[0].size[0] >= 20.0, "the first lobe keeps the lead position");
+
+        // Fireball batches coalesce too.
+        let fire: Vec<_> = (0..30).map(|_| lobe(0.0, 0.0, 0.0, 30.0, 0.6, 0.5)).collect();
+        let mut batches = vec![batch(FieldShader::Fireball, fire)];
+        coalesce_overlapping_volumetric_lobes(&mut batches);
+        assert_eq!(batches[0].vertices.len(), 2, "fireball interiors merge");
+
+        // Small batches below the 24-instance floor pass through untouched.
+        let sparse: Vec<_> = (0..10).map(|_| lobe(0.0, 0.0, 0.0, 40.0, 0.5, 0.5)).collect();
+        let before = sparse.clone();
+        let mut batches = vec![batch(FieldShader::Plume { motion: 1.0, density: 1.0 }, sparse)];
+        coalesce_overlapping_volumetric_lobes(&mut batches);
+        assert_eq!(batches[0].vertices, before, "small batches stay exact");
+
+        // Non-volumetric fields never coalesce, however large the batch.
+        let many: Vec<_> = (0..40).map(|_| lobe(0.0, 0.0, 0.0, 40.0, 0.5, 0.5)).collect();
+        let before = many.clone();
+        let mut batches = vec![batch(FieldShader::Grit { motion: 1.0, density: 1.0 }, many)];
+        coalesce_overlapping_volumetric_lobes(&mut batches);
+        assert_eq!(batches[0].vertices, before, "grit is not volumetric");
+    }
 }
