@@ -677,6 +677,90 @@ fn accepted_order_replaces_temporary_yield_only() {
 }
 
 #[test]
+fn infantry_traffic_passes_parked_chassis() {
+    let mut world = street(Street::Open, "TREADS");
+    let start = Vec3::new(135., 0., 195.);
+    let goal = start + Vec3::X * 120.;
+    let id = world.create_object("StreetWalker", Team::USA, start).unwrap();
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    world.move_object_with_pathfinding_for_test(id, goal, None);
+    let parked = start + Vec3::X * 60.;
+    let tank = world
+        .create_object("StreetVehicle", Team::USA, parked)
+        .unwrap();
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    for _ in 0..3 {
+        world.update_with_dt(1. / 30.);
+    }
+    assert!(world.host_object(id).unwrap().get_position().distance(parked) > 45.);
+    world.set_fixture_object_position(tank, parked);
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    let tank_home = world.host_object(tank).unwrap().get_position();
+    for _ in 0..270 {
+        world.update_with_dt(1. / 30.);
+        let p = world.host_object(id).unwrap().get_position();
+        let tank_obj = world.host_object(tank).unwrap();
+        let tank_pos = tank_obj.get_position();
+        let yaw = tank_obj.get_orientation();
+        assert!(
+            tank_pos.distance(tank_home) < 0.1,
+            "parked chassis moved from {tank_home:?} to {tank_pos:?} yaw={yaw}"
+        );
+        let x_axis = Vec3::new(yaw.cos(), 0., -yaw.sin());
+        let z_axis = Vec3::new(yaw.sin(), 0., yaw.cos());
+        let d = p - tank_pos;
+        let clearance = (d.dot(x_axis).abs() - 8.)
+            .max(0.)
+            .hypot((d.dot(z_axis).abs() - 5.).max(0.));
+        assert!(
+            clearance >= 1.95,
+            "entered chassis {p:?} tank_pos={tank_pos:?} yaw={yaw} clearance={clearance}"
+        );
+    }
+    let end = world.host_object(id).unwrap().get_position();
+    assert!(end.distance(goal) < 6., "stalled at {end:?}");
+}
+
+#[test]
+fn infantry_traffic_stops_short_of_parked_chassis_without_detouring() {
+    let mut world = street(Street::Open, "TREADS");
+    let start = Vec3::new(135., 0., 195.);
+    let goal = start + Vec3::X * 50.;
+    let id = world.create_object("StreetWalker", Team::USA, start).unwrap();
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    world.move_object_with_pathfinding_for_test(id, goal, None);
+    let parked = start + Vec3::X * 70.;
+    let tank = world
+        .create_object("StreetVehicle", Team::USA, parked)
+        .unwrap();
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    for _ in 0..3 {
+        world.update_with_dt(1. / 30.);
+    }
+    world.set_fixture_object_position(tank, parked);
+    world
+        .update_owned_partition_with_effects(&mut Default::default())
+        .unwrap();
+    for _ in 0..180 {
+        world.update_with_dt(1. / 30.);
+        let p = world.host_object(id).unwrap().get_position();
+        assert!((p.z - 195.).abs() < 1., "detoured to {p:?}");
+    }
+    let end = world.host_object(id).unwrap().get_position();
+    assert!(end.distance(goal) < 6., "stalled at {end:?}");
+}
+
+#[test]
 fn infantry_traffic_steers_around_a_firing_rank_without_changing_its_order() {
     let mut world = street(Street::Open, "TREADS");
     let p = Vec3::new(200., 0., 200.);

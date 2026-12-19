@@ -90,7 +90,10 @@ impl Approach {
 // this march pass so it cannot survive cancellation, restore or a new tick.
 // The final contact sweep still uses the actual committed motion.
 #[derive(Default)]
-pub(super) struct TrafficFrame(Vec<Lane>);
+pub(super) struct TrafficFrame {
+    lanes: Vec<Lane>,
+    parked_reach: f32,
+}
 
 struct Lane {
     approach: Approach,
@@ -104,6 +107,7 @@ impl TrafficFrame {
             return Self::default();
         }
         let mut lanes = Vec::new();
+        let mut parked_reach = 0f32;
         for (_, o) in world.objects.registered() {
             let Some(role) = steering_role(o) else { continue };
             if !collidable(o, world.frame)
@@ -111,15 +115,15 @@ impl TrafficFrame {
             {
                 continue;
             }
-            // A firing rank still occupies space. An empty course reserves
-            // shoulder clearance only, never a crossing interval.
-            let axis = match course(o) {
-                Some(axis) => axis,
-                None if role == GroundRole::Walker => Vec3::ZERO,
-                None => continue,
-            };
+            // A firing rank or parked vehicle still occupies space. An empty
+            // course reserves shoulder clearance only, never a crossing interval.
+            let axis = course(o).unwrap_or(Vec3::ZERO);
+            let hull = Hull::of(o);
+            if role == GroundRole::Vehicle && axis == Vec3::ZERO {
+                parked_reach = parked_reach.max(hull.half.x.hypot(hull.half.z));
+            }
             lanes.push(Lane {
-                approach: Approach::new(o, Hull::of(o), axis),
+                approach: Approach::new(o, hull, axis),
                 walking: role == GroundRole::Walker,
                 layer: o.pathfind_layer,
             });
@@ -132,14 +136,14 @@ impl TrafficFrame {
                 .total_cmp(&b.approach.hull.center.x)
                 .then(a.approach.id.cmp(&b.approach.id))
         });
-        Self(lanes)
+        Self { lanes, parked_reach }
     }
 
     fn visit(&self, lo: Vec3, hi: Vec3, mut visit: impl FnMut(&Lane)) {
         let start = self
-            .0
+            .lanes
             .partition_point(|lane| lane.approach.hull.center.x < lo.x);
-        for lane in &self.0[start..] {
+        for lane in &self.lanes[start..] {
             let p = lane.approach.hull.center;
             if p.x > hi.x {
                 break;
@@ -274,7 +278,8 @@ impl GameLogic {
                 let incoming = lane.approach;
                 let key = incoming.id;
                 if key == o.id.0 || lane.layer != o.pathfind_layer
-                    || (lane.walking && (walking || incoming.axis == Vec3::ZERO))
+                    || incoming.axis == Vec3::ZERO
+                    || (lane.walking && walking)
                 {
                     return;
                 }
@@ -389,7 +394,13 @@ impl GameLogic {
     // rank. Prefer the route, then the right shoulder on symmetric passes.
     // Steering is intent only: march still turns, accelerates and sweeps.
     fn walking_plan(
-        &self, lanes: &TrafficFrame, o: &Object, forward: Vec3, braking: f32, limit: f32,
+        &self,
+        lanes: &TrafficFrame,
+        o: &Object,
+        forward: Vec3,
+        axis: Vec3,
+        braking: f32,
+        limit: f32,
     ) -> Option<TrafficPlan> {
         let p = o.get_position();
         let straight = || limit.is_finite().then_some(TrafficPlan { heading: forward, speed_limit: limit });
@@ -399,18 +410,35 @@ impl GameLogic {
         let speed = o.movement.max_speed.max(1.);
         let look = (speed * 0.35).clamp(4., 14.);
         let radius = walker_radius(o);
-        let extent = Vec3::splat(look + radius + 3.);
+        let body = Hull::of(o);
+        let walker_extent = look + radius + 3.;
+        // Static chassis need a second lookahead of reaction room: locomotor
+        // momentum keeps drifting forward while the walker first turns aside.
+        let parked_anticipation = if lanes.parked_reach > 0. { look } else { 0. };
+        let extent = Vec3::splat(
+            walker_extent + lanes.parked_reach + parked_anticipation,
+        );
         let right = forward.cross(Vec3::Y);
         let headings = [forward, forward * 0.8 + right * 0.6, forward * 0.8 - right * 0.6, right, -right];
         let mut room = [f32::INFINITY; 5];
+        let lateral = axis.cross(Vec3::Y);
+        let mut detour: Option<(f32, Vec3)> = None;
+        let remaining = o
+            .movement
+            .current_path_position()
+            .or(o.movement.target_position)
+            .map_or(0., |goal| (goal - p).dot(axis));
         let (center, half) = o.contact_vertical_span();
         lanes.visit(p - extent, p + extent, |lane| {
-            if !lane.walking || lane.layer != o.pathfind_layer || lane.approach.id == o.id.0 {
+            if (!lane.walking && lane.approach.axis != Vec3::ZERO)
+                || lane.layer != o.pathfind_layer || lane.approach.id == o.id.0
+            {
                 return;
             }
             let peer = lane.approach;
             let delta = (peer.hull.center - p).with_y(0.);
-            if delta.length_squared() > extent.x * extent.x
+            let horizontal_reach = if lane.walking { walker_extent } else { extent.x };
+            if delta.length_squared() > horizontal_reach * horizontal_reach
                 || (peer.hull.center.y - center.y).abs() >= half + peer.hull.half.y
             {
                 return;
@@ -419,6 +447,43 @@ impl GameLogic {
             if !solid_pair(o, other, self.frame) || !separate_traffic(self, o, other)
                 || (other.get_position().y - other.ground_height).abs() > 0.05
             {
+                return;
+            }
+            if !lane.walking {
+                let along = delta.dot(axis);
+                let nose = peer.hull.span(axis) + radius;
+                if along - nose >= remaining || along < -nose {
+                    return;
+                }
+                for (space, heading) in room.iter_mut().zip(headings) {
+                    if let Some((t, _)) = body.chassis_hit(peer.hull, heading * look) {
+                        *space = space.min(t * look);
+                    }
+                }
+                let width = peer.hull.span(lateral) + radius;
+                let side = delta.dot(lateral);
+                let margin = radius;
+                if along <= nose + look * 2.
+                    && side.abs() <= width + margin + 0.5
+                    && detour.is_none_or(|(d, _)| along < d)
+                {
+                    let sign = if side > 0.01 { -1. } else { 1. };
+                    for s in [sign, -sign] {
+                        let raw_shift = side + s * (width + margin);
+                        let shift = if raw_shift.signum() == s { raw_shift } else { 0. };
+                        let heading = (axis * (along - nose).clamp(1., look)
+                            + lateral * shift)
+                            .normalize();
+                        if self.pathfinding_system.grid
+                            .solid_contact(p, p + heading * look, false)
+                            .is_none()
+                            && body.chassis_hit(peer.hull, heading * look).is_none()
+                        {
+                            detour = Some((along, heading));
+                            break;
+                        }
+                    }
+                }
                 return;
             }
             let clearance = radius + walker_radius(other);
@@ -435,6 +500,14 @@ impl GameLogic {
                 }
             }
         });
+        if let Some((_, heading)) = detour {
+            let i = (0..5)
+                .max_by(|&a, &b| headings[a].dot(heading).total_cmp(&headings[b].dot(heading)))
+                .unwrap();
+            if room[i] >= look {
+                return Some(TrafficPlan { heading, speed_limit: limit });
+            }
+        }
         if room[0] >= look { return straight(); }
         let mut best = 0;
         let mut score = room[0];
@@ -469,7 +542,7 @@ impl GameLogic {
         let (nearest, mut room) = self.traffic_clearance(lanes, o, body, forward, walking);
         let mut speed_limit = stopping_speed(braking, room);
         if walking {
-            return self.walking_plan(lanes, o, goal, braking, speed_limit);
+            return self.walking_plan(lanes, o, goal, forward, braking, speed_limit);
         }
         let grid = &self.pathfinding_system.grid;
         let radii = glam::Vec2::new(body.half.x, body.half.z);
