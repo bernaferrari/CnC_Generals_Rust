@@ -211,7 +211,11 @@ impl Player {
 
     /// Set custom handicap multiplier
     pub fn set_handicap(&mut self, handicap: f32) {
-        self.handicap = handicap.max(0.1).min(10.0); // Clamp to reasonable range
+        self.handicap = if handicap.is_nan() {
+            0.1
+        } else {
+            handicap.clamp(0.1, 10.0)
+        }; // Clamp to reasonable range
     }
 
     /// Get effective resource income multiplier
@@ -341,10 +345,10 @@ impl PlayerList {
 
                 // Observers should not be forced into enemy relationships.
                 let either_observer = self.players[i].is_observer || self.players[j].is_observer;
-                if either_observer {
-                    if let Some(player) = self.get_player_mut(i) {
-                        player.set_relationship(j, PlayerRelationship::Neutral);
-                    }
+                if either_observer
+                    && let Some(player) = self.get_player_mut(i)
+                {
+                    player.set_relationship(j, PlayerRelationship::Neutral);
                 }
             }
         }
@@ -362,20 +366,20 @@ impl PlayerList {
 
             if !allies.is_empty() {
                 for token in allies.split_whitespace() {
-                    if let Some(index) = self.find_player_index_by_name(token) {
-                        if let Some(player) = self.get_player_mut(i) {
-                            player.set_relationship(index, PlayerRelationship::Ally);
-                        }
+                    if let Some(index) = self.find_player_index_by_name(token)
+                        && let Some(player) = self.get_player_mut(i)
+                    {
+                        player.set_relationship(index, PlayerRelationship::Ally);
                     }
                 }
             }
 
             if !enemies.is_empty() {
                 for token in enemies.split_whitespace() {
-                    if let Some(index) = self.find_player_index_by_name(token) {
-                        if let Some(player) = self.get_player_mut(i) {
-                            player.set_relationship(index, PlayerRelationship::Enemy);
-                        }
+                    if let Some(index) = self.find_player_index_by_name(token)
+                        && let Some(player) = self.get_player_mut(i)
+                    {
+                        player.set_relationship(index, PlayerRelationship::Enemy);
                     }
                 }
             }
@@ -383,10 +387,10 @@ impl PlayerList {
             let neutral_index = self.get_neutral_player_index();
             if let Some(player) = self.get_player_mut(i) {
                 player.set_relationship(i, PlayerRelationship::Ally);
-                if let Some(neutral_index) = neutral_index {
-                    if neutral_index != i {
-                        player.set_relationship(neutral_index, PlayerRelationship::Neutral);
-                    }
+                if let Some(neutral_index) = neutral_index
+                    && neutral_index != i
+                {
+                    player.set_relationship(neutral_index, PlayerRelationship::Neutral);
                 }
             }
         }
@@ -521,10 +525,7 @@ impl PlayerInitializer {
 
         // Group players by team
         for &(player_index, team_id) in team_assignments {
-            teams
-                .entry(team_id)
-                .or_insert_with(Vec::new)
-                .push(player_index);
+            teams.entry(team_id).or_default().push(player_index);
         }
 
         // Set up relationships

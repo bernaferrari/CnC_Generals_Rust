@@ -160,13 +160,12 @@ impl ShroudManager {
             if expected_cells > MAX_SHROUD_GRID_CELLS {
                 return Err("shroud snapshot exceeds supported cell allocation".into());
             }
-            if let Some(receiving) = self.shroud_grid.as_ref() {
-                if width != receiving.width
+            if let Some(receiving) = self.shroud_grid.as_ref()
+                && (width != receiving.width
                     || height != receiving.height
-                    || grid.cell_size != receiving.cell_size
-                {
-                    return Err("shroud snapshot geometry differs from receiving map grid".into());
-                }
+                    || grid.cell_size != receiving.cell_size)
+            {
+                return Err("shroud snapshot geometry differs from receiving map grid".into());
             }
             if grid.cells.len() != expected_cells {
                 return Err(format!(
@@ -212,7 +211,7 @@ impl ShroudManager {
             Some(ShroudGrid {
                 // C++ xfers into a grid initialized from the staged map. The
                 // original wire format carries counters, not another extent.
-                world_origin_xy: self.grid_world_origin().unwrap_or([0.0, 0.0]),
+                world_origin_xy: self.grid_world_origin().unwrap_or_default(),
                 width,
                 height,
                 cell_size: grid.cell_size,

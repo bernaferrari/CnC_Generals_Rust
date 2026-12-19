@@ -152,195 +152,147 @@ pub fn apply_weapon_ini_fields(
     ordered: &[(String, String)],
 ) -> WeaponEffectOverrides {
     let name = &template.name;
-    let properties = ordered.iter().cloned().collect::<HashMap<_, _>>();
-    if let Some(val) = properties.get("DamageType") {
+    let properties: HashMap<&str, &str> = ordered
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let parse_f32 = |key: &str| {
+        properties
+            .get(key)
+            .copied()
+            .and_then(|val| val.parse::<f32>().ok())
+    };
+    let parse_i32 = |key: &str| {
+        properties
+            .get(key)
+            .copied()
+            .and_then(|val| val.parse::<i32>().ok())
+    };
+    let parse_bool = |key: &str| properties.get(key).copied().and_then(parse_ini_bool);
+    let parse_angle = |key: &str| properties.get(key).copied().and_then(parse_angle_real);
+    let parse_duration_frames = |key: &str| {
+        properties
+            .get(key)
+            .copied()
+            .and_then(|val| val.split_whitespace().next())
+            .and_then(|first| first.parse::<i32>().ok())
+            .map(msec_to_logic_frames)
+    };
+    let parse_frames_u32 = |key: &str| parse_i32(key).map(|msec| msec_to_logic_frames(msec) as u32);
+
+    if let Some(&val) = properties.get("DamageType") {
         template.damage_type = parse_damage_type(val);
     }
     // C++ ObjectStatusMaskType::parseSingleBitFromINI → m_damageStatusType.
     // Default remains OBJECT_STATUS_NONE (Weapon.cpp:303).
-    if let Some(val) = properties.get("DamageStatusType") {
+    if let Some(&val) = properties.get("DamageStatusType") {
         template.damage_status_type = parse_damage_status_type(val);
     }
 
-    if let Some(val) = properties.get("WeaponSpeed") {
-        if let Ok(speed) = val.parse::<f32>() {
-            template.weapon_speed = secs_to_frames_velocity(speed);
-        }
+    if let Some(speed) = parse_f32("WeaponSpeed") {
+        template.weapon_speed = secs_to_frames_velocity(speed);
     }
-
-    if let Some(val) = properties.get("MinWeaponSpeed") {
-        if let Ok(speed) = val.parse::<f32>() {
-            template.min_weapon_speed = secs_to_frames_velocity(speed);
-        }
+    if let Some(speed) = parse_f32("MinWeaponSpeed") {
+        template.min_weapon_speed = secs_to_frames_velocity(speed);
     }
-
-    if let Some(val) = properties.get("AttackRange") {
-        if let Ok(range) = val.parse::<f32>() {
-            template.attack_range = range;
-        }
+    if let Some(range) = parse_f32("AttackRange") {
+        template.attack_range = range;
     }
-
-    if let Some(val) = properties.get("MinimumAttackRange") {
-        if let Ok(range) = val.parse::<f32>() {
-            template.minimum_attack_range = range;
-        }
+    if let Some(range) = parse_f32("MinimumAttackRange") {
+        template.minimum_attack_range = range;
     }
-    if let Some(val) = properties.get("MinRange") {
-        if let Ok(range) = val.parse::<f32>() {
-            template.minimum_attack_range = range;
-        }
+    if let Some(range) = parse_f32("MinRange") {
+        template.minimum_attack_range = range;
     }
-
-    if let Some(val) = properties.get("PrimaryDamage") {
-        if let Ok(damage) = val.parse::<f32>() {
-            template.primary_damage = damage;
-        }
+    if let Some(damage) = parse_f32("PrimaryDamage") {
+        template.primary_damage = damage;
     }
-
-    if let Some(val) = properties.get("SecondaryDamage") {
-        if let Ok(damage) = val.parse::<f32>() {
-            template.secondary_damage = damage;
-        }
+    if let Some(damage) = parse_f32("SecondaryDamage") {
+        template.secondary_damage = damage;
     }
-
-    if let Some(val) = properties.get("PrimaryDamageRadius") {
-        if let Ok(radius) = val.parse::<f32>() {
-            template.primary_damage_radius = radius;
-        }
+    if let Some(radius) = parse_f32("PrimaryDamageRadius") {
+        template.primary_damage_radius = radius;
     }
-
-    if let Some(val) = properties.get("SecondaryDamageRadius") {
-        if let Ok(radius) = val.parse::<f32>() {
-            template.secondary_damage_radius = radius;
-        }
+    if let Some(radius) = parse_f32("SecondaryDamageRadius") {
+        template.secondary_damage_radius = radius;
     }
-
-    if let Some(val) = properties.get("ShockWaveAmount") {
-        if let Ok(amount) = val.parse::<f32>() {
-            template.shock_wave_amount = amount;
-        }
+    if let Some(amount) = parse_f32("ShockWaveAmount") {
+        template.shock_wave_amount = amount;
     }
-
-    if let Some(val) = properties.get("ShockWaveRadius") {
-        if let Ok(radius) = val.parse::<f32>() {
-            template.shock_wave_radius = radius;
-        }
+    if let Some(radius) = parse_f32("ShockWaveRadius") {
+        template.shock_wave_radius = radius;
     }
-
-    if let Some(val) = properties.get("ShockWaveTaperOff") {
-        if let Ok(val) = val.parse::<f32>() {
-            template.shock_wave_taper_off = val;
-        }
+    if let Some(taper) = parse_f32("ShockWaveTaperOff") {
+        template.shock_wave_taper_off = taper;
     }
 
     // C++ only authors DelayBetweenShots (parseShotDelay). Always overwrite
     // both min/max, including the labeled `Min:N Max:M` retail form.
-    if let Some(val) = properties.get("DelayBetweenShots") {
-        if let Some((min_msec, max_msec)) = parse_shot_delay_msec(val) {
-            template.min_delay_between_shots = msec_to_logic_frames(min_msec);
-            template.max_delay_between_shots = msec_to_logic_frames(max_msec);
-        }
+    if let Some(&val) = properties.get("DelayBetweenShots")
+        && let Some((min_msec, max_msec)) = parse_shot_delay_msec(val)
+    {
+        template.min_delay_between_shots = msec_to_logic_frames(min_msec);
+        template.max_delay_between_shots = msec_to_logic_frames(max_msec);
     }
 
-    if let Some(val) = properties.get("ClipSize") {
-        if let Ok(size) = val.parse::<i32>() {
-            template.clip_size = size;
-        }
+    if let Some(size) = parse_i32("ClipSize") {
+        template.clip_size = size;
     }
-
     // C++ WeaponTemplateFieldParseTable owns this independently of clip
     // cadence.  It drives the per-Weapon barrel cursor, so do not silently
     // collapse a multi-shot barrel into one shot while importing Weapon.ini.
-    if let Some(val) = properties.get("ShotsPerBarrel") {
-        if let Ok(shots) = val.parse::<i32>() {
-            template.shots_per_barrel = shots;
-        }
+    if let Some(shots) = parse_i32("ShotsPerBarrel") {
+        template.shots_per_barrel = shots;
     }
 
     // C++: INI::parseDurationUnsignedInt — msec → logic frames (30 FPS).
-    if let Some(val) = properties.get("ClipReloadTime") {
-        let tokens: Vec<&str> = val.split_whitespace().collect();
-        if let Some(first) = tokens.first() {
-            if let Ok(msec) = first.parse::<i32>() {
-                template.clip_reload_time = msec_to_logic_frames(msec);
-            }
-        }
+    if let Some(frames) = parse_duration_frames("ClipReloadTime") {
+        template.clip_reload_time = frames;
     }
-
     // C++: INI::parseDurationUnsignedInt — msec → logic frames (30 FPS).
-    if let Some(val) = properties.get("PreAttackDelay") {
-        let tokens: Vec<&str> = val.split_whitespace().collect();
-        if let Some(first) = tokens.first() {
-            if let Ok(msec) = first.parse::<i32>() {
-                template.pre_attack_delay = msec_to_logic_frames(msec);
-            }
-        }
+    if let Some(frames) = parse_duration_frames("PreAttackDelay") {
+        template.pre_attack_delay = frames;
     }
 
-    if let Some(val) = properties.get("ProjectileTemplate") {
-        template.projectile_name = val.clone();
+    if let Some(&val) = properties.get("ProjectileTemplate") {
+        template.projectile_name = val.to_owned();
     }
-    if let Some(val) = properties.get("ProjectileObject") {
-        template.projectile_name = val.clone();
+    if let Some(&val) = properties.get("ProjectileObject") {
+        template.projectile_name = val.to_owned();
     }
-
-    if let Some(val) = properties.get("ProjectileStreamName") {
-        template.projectile_stream_name = val.clone();
+    if let Some(&val) = properties.get("ProjectileStreamName") {
+        template.projectile_stream_name = val.to_owned();
     }
-
-    if let Some(val) = properties.get("FireSound") {
-        template.fire_sound = WeaponSound::new(val.clone());
+    if let Some(&val) = properties.get("FireSound") {
+        template.fire_sound = WeaponSound::new(val.to_owned());
     }
 
-    if let Some(val) = properties.get("ScatterRadius") {
-        if let Ok(radius) = val.parse::<f32>() {
-            template.scatter_radius = radius;
-        }
+    if let Some(radius) = parse_f32("ScatterRadius") {
+        template.scatter_radius = radius;
     }
-
-    if let Some(val) = properties.get("AcceptableAimDelta") {
-        if let Some(delta) = parse_angle_real(val) {
-            template.aim_delta = delta;
-        }
+    if let Some(delta) = parse_angle("AcceptableAimDelta") {
+        template.aim_delta = delta;
     }
-
-    if let Some(val) = properties.get("RequestAssistRange") {
-        if let Ok(range) = val.parse::<f32>() {
-            template.request_assist_range = range;
-        }
+    if let Some(range) = parse_f32("RequestAssistRange") {
+        template.request_assist_range = range;
     }
-
-    if let Some(val) = properties.get("WeaponRecoil") {
-        if let Some(recoil) = parse_angle_real(val) {
-            template.weapon_recoil = recoil;
-        }
+    if let Some(recoil) = parse_angle("WeaponRecoil") {
+        template.weapon_recoil = recoil;
     }
-
-    if let Some(val) = properties.get("MinTargetPitch") {
-        if let Some(pitch) = parse_angle_real(val) {
-            template.min_target_pitch = pitch;
-        }
+    if let Some(pitch) = parse_angle("MinTargetPitch") {
+        template.min_target_pitch = pitch;
     }
-    if let Some(val) = properties.get("MaxTargetPitch") {
-        if let Some(pitch) = parse_angle_real(val) {
-            template.max_target_pitch = pitch;
-        }
+    if let Some(pitch) = parse_angle("MaxTargetPitch") {
+        template.max_target_pitch = pitch;
     }
-    if let Some(val) = properties.get("RadiusDamageAngle") {
-        if let Some(angle) = parse_angle_real(val) {
-            template.radius_damage_angle = angle;
-        }
+    if let Some(angle) = parse_angle("RadiusDamageAngle") {
+        template.radius_damage_angle = angle;
     }
-
-    if let Some(val) = properties.get("ScatterTargetScalar") {
-        if let Ok(scalar) = val.parse::<f32>() {
-            template.scatter_target_scalar = scalar;
-        }
+    if let Some(scalar) = parse_f32("ScatterTargetScalar") {
+        template.scatter_target_scalar = scalar;
     }
-    if let Some(val) = properties.get("ScatterRadiusVsInfantry") {
-        if let Ok(dist) = val.parse::<f32>() {
-            template.infantry_inaccuracy_dist = dist;
-        }
+    if let Some(dist) = parse_f32("ScatterRadiusVsInfantry") {
+        template.infantry_inaccuracy_dist = dist;
     }
 
     // C++ `INI::parseBitInInt32` obeys both Yes and No.  In particular,
@@ -349,7 +301,7 @@ pub fn apply_weapon_ini_fields(
     // Keep the exact per-bit result rather than inferring broad air/ground
     // capability from a weapon name or projectile type.
     let mut parse_anti_mask = |field: &str, bit: u32| {
-        let Some(value) = properties.get(field) else {
+        let Some(&value) = properties.get(field) else {
             return;
         };
         match parse_ini_bool(value) {
@@ -379,173 +331,111 @@ pub fn apply_weapon_ini_fields(
     // remainder of the Weapon.ini fields.
     drop(parse_anti_mask);
 
-    if let Some(val) = properties.get("ScaleWeaponSpeed") {
-        if let Some(b) = parse_ini_bool(val) {
-            template.is_scale_weapon_speed = b;
-        }
+    if let Some(b) = parse_bool("ScaleWeaponSpeed") {
+        template.is_scale_weapon_speed = b;
     }
-
     // C++ WeaponTemplateFieldParseTable: FireFX from an undetected stealth
     // source is suppressed unless this exact authored flag is true. Keep it
     // in the parsed template rather than reconstructing it from a weapon name.
-    if let Some(val) = properties.get("PlayFXWhenStealthed") {
-        if let Some(b) = parse_ini_bool(val) {
-            template.play_fx_when_stealthed = b;
-        }
+    if let Some(b) = parse_bool("PlayFXWhenStealthed") {
+        template.play_fx_when_stealthed = b;
     }
 
-    if let Some(val) = properties.get("DeathType") {
+    if let Some(&val) = properties.get("DeathType") {
         template.death_type = parse_death_type(val);
     }
 
     // C++: INI::parseDurationUnsignedInt — msec → logic frames.
-    if let Some(val) = properties.get("AutoReloadWhenIdle") {
-        if let Ok(msec) = val.parse::<i32>() {
-            template.auto_reload_when_idle_frames = msec_to_logic_frames(msec) as u32;
-        }
+    if let Some(frames) = parse_frames_u32("AutoReloadWhenIdle") {
+        template.auto_reload_when_idle_frames = frames;
     }
-
     // C++: INI::parseDurationUnsignedInt — msec → logic frames.
-    if let Some(val) = properties.get("SuspendFXDelay") {
-        if let Ok(msec) = val.parse::<i32>() {
-            template.suspend_fx_delay = msec_to_logic_frames(msec) as u32;
-        }
+    if let Some(frames) = parse_frames_u32("SuspendFXDelay") {
+        template.suspend_fx_delay = frames;
     }
-
-    if let Some(val) = properties.get("ContinueAttackRange") {
-        if let Ok(range) = val.parse::<f32>() {
-            template.continue_attack_range = range;
-        }
+    if let Some(range) = parse_f32("ContinueAttackRange") {
+        template.continue_attack_range = range;
     }
-
     // C++: INI::parseDurationUnsignedInt — msec → logic frames.
-    if let Some(val) = properties.get("HistoricBonusTime") {
-        if let Ok(msec) = val.parse::<i32>() {
-            template.historic_bonus_time = msec_to_logic_frames(msec) as u32;
-        }
+    if let Some(frames) = parse_frames_u32("HistoricBonusTime") {
+        template.historic_bonus_time = frames;
+    }
+    if let Some(radius) = parse_f32("HistoricBonusRadius") {
+        template.historic_bonus_radius = radius;
+    }
+    if let Some(count) = parse_i32("HistoricBonusCount") {
+        template.historic_bonus_count = count;
     }
 
-    if let Some(val) = properties.get("HistoricBonusRadius") {
-        if let Ok(radius) = val.parse::<f32>() {
-            template.historic_bonus_radius = radius;
-        }
-    }
+    let clears_historic_bonus_weapon =
+        properties
+            .get("HistoricBonusWeapon")
+            .copied()
+            .is_some_and(|val| {
+                template.historic_bonus_weapon_name =
+                    parse_weapon_reference_name(val).unwrap_or_default();
+                template.historic_bonus_weapon_name.is_empty()
+            });
 
-    if let Some(val) = properties.get("HistoricBonusCount") {
-        if let Ok(count) = val.parse::<i32>() {
-            template.historic_bonus_count = count;
-        }
-    }
-
-    let clears_historic_bonus_weapon = properties.get("HistoricBonusWeapon").is_some_and(|val| {
-        template.historic_bonus_weapon_name = parse_weapon_reference_name(val).unwrap_or_default();
-        template.historic_bonus_weapon_name.is_empty()
-    });
-
-    if let Some(val) = properties.get("LaserName") {
+    if let Some(&val) = properties.get("LaserName") {
         template.laser_name = val.trim().to_string();
     }
-    if let Some(val) = properties.get("LaserBoneName") {
+    if let Some(&val) = properties.get("LaserBoneName") {
         template.laser_bone_name = val.trim().to_string();
     }
 
-    if let Some(val) = properties.get("ContinuousFireOne") {
-        if let Ok(shots) = val.parse::<i32>() {
-            template.continuous_fire_one_shots_needed = shots;
-        }
+    if let Some(shots) = parse_i32("ContinuousFireOne") {
+        template.continuous_fire_one_shots_needed = shots;
     }
-    if let Some(val) = properties.get("ContinuousFireTwo") {
-        if let Ok(shots) = val.parse::<i32>() {
-            template.continuous_fire_two_shots_needed = shots;
-        }
+    if let Some(shots) = parse_i32("ContinuousFireTwo") {
+        template.continuous_fire_two_shots_needed = shots;
     }
-    if let Some(val) = properties.get("ContinuousFireCoast") {
-        if let Ok(msec) = val.parse::<i32>() {
-            template.continuous_fire_coast_frames = msec_to_logic_frames(msec) as u32;
-        }
+    if let Some(frames) = parse_frames_u32("ContinuousFireCoast") {
+        template.continuous_fire_coast_frames = frames;
+    }
+    if let Some(frames) = parse_frames_u32("FireSoundLoopTime") {
+        template.fire_sound_loop_time = frames;
     }
 
-    if let Some(val) = properties.get("FireSoundLoopTime") {
-        if let Ok(msec) = val.parse::<i32>() {
-            template.fire_sound_loop_time = msec_to_logic_frames(msec) as u32;
-        }
+    if let Some(&val) = properties.get("AutoReloadsClip")
+        && let Some(reload) = WeaponReloadType::from_ini(val.trim())
+    {
+        template.reload_type = reload;
+    }
+    if let Some(&val) = properties.get("PreAttackType")
+        && let Some(prefire) = WeaponPrefireType::from_ini(val.trim())
+    {
+        template.prefire_type = prefire;
     }
 
-    if let Some(val) = properties.get("AutoReloadsClip") {
-        if let Some(reload) = WeaponReloadType::from_ini(val.trim()) {
-            template.reload_type = reload;
-        }
+    if let Some(&val) = properties.get("RadiusDamageAffects")
+        && let Some(bits) = parse_bit_string_32(val, &super::WEAPON_AFFECTS_MASK_NAMES)
+    {
+        template.affects_mask = WeaponAffectsMask::new(bits);
     }
-    if let Some(val) = properties.get("PreAttackType") {
-        if let Some(prefire) = WeaponPrefireType::from_ini(val.trim()) {
-            template.prefire_type = prefire;
-        }
-    }
-
-    if let Some(val) = properties.get("RadiusDamageAffects") {
-        if let Some(bits) = parse_bit_string_32(
-            val,
-            &[
-                "SELF",
-                "ALLIES",
-                "ENEMIES",
-                "NEUTRALS",
-                "SUICIDE",
-                "NOT_SIMILAR",
-                "NOT_AIRBORNE",
-            ],
-        ) {
-            template.affects_mask = WeaponAffectsMask::new(bits);
-        }
-    }
-    if let Some(val) = properties.get("ProjectileCollidesWith") {
-        if let Some(bits) = parse_bit_string_32(
-            val,
-            &[
-                "ALLIES",
-                "ENEMIES",
-                "STRUCTURES",
-                "SHRUBBERY",
-                "PROJECTILES",
-                "WALLS",
-                "SMALL_MISSILES",
-                "BALLISTIC_MISSILES",
-                "CONTROLLED_STRUCTURES",
-            ],
-        ) {
-            template.collide_mask = WeaponCollideMask::new(bits);
-        }
+    if let Some(&val) = properties.get("ProjectileCollidesWith")
+        && let Some(bits) = parse_bit_string_32(val, &super::WEAPON_COLLIDE_MASK_NAMES)
+    {
+        template.collide_mask = WeaponCollideMask::new(bits);
     }
 
-    if let Some(val) = properties.get("DamageDealtAtSelfPosition") {
-        if let Some(b) = parse_ini_bool(val) {
-            template.damage_dealt_at_self_position = b;
-        }
+    if let Some(b) = parse_bool("DamageDealtAtSelfPosition") {
+        template.damage_dealt_at_self_position = b;
     }
-    if let Some(val) = properties.get("LeechRangeWeapon") {
-        if let Some(b) = parse_ini_bool(val) {
-            template.leech_range_weapon = b;
-        }
+    if let Some(b) = parse_bool("LeechRangeWeapon") {
+        template.leech_range_weapon = b;
     }
-    if let Some(val) = properties.get("CapableOfFollowingWaypoints") {
-        if let Some(b) = parse_ini_bool(val) {
-            template.capable_of_following_waypoint = b;
-        }
+    if let Some(b) = parse_bool("CapableOfFollowingWaypoints") {
+        template.capable_of_following_waypoint = b;
     }
-    if let Some(val) = properties.get("ShowsAmmoPips") {
-        if let Some(b) = parse_ini_bool(val) {
-            template.is_shows_ammo_pips = b;
-        }
+    if let Some(b) = parse_bool("ShowsAmmoPips") {
+        template.is_shows_ammo_pips = b;
     }
-    if let Some(val) = properties.get("AllowAttackGarrisonedBldgs") {
-        if let Some(b) = parse_ini_bool(val) {
-            template.allow_attack_garrisoned_bldgs = b;
-        }
+    if let Some(b) = parse_bool("AllowAttackGarrisonedBldgs") {
+        template.allow_attack_garrisoned_bldgs = b;
     }
-    if let Some(val) = properties.get("MissileCallsOnDie") {
-        if let Some(b) = parse_ini_bool(val) {
-            template.die_on_detonate = b;
-        }
+    if let Some(b) = parse_bool("MissileCallsOnDie") {
+        template.die_on_detonate = b;
     }
 
     // `Weapon.cpp` applies these fields in file order. Keep this separate from
@@ -1047,7 +937,9 @@ mod tests {
             secs_to_frames_velocity(600.0),
             600.0_f32 * (1.0_f32 / 30.0_f32)
         );
-        let delta = parse_angle_real("30").unwrap();
-        assert!((delta - std::f32::consts::PI / 6.0).abs() < 1e-5);
+        assert!(
+            parse_angle_real("30")
+                .is_some_and(|delta| (delta - std::f32::consts::PI / 6.0).abs() < 1e-5)
+        );
     }
 }

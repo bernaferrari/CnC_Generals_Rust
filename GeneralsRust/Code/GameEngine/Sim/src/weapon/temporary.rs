@@ -278,8 +278,9 @@ pub struct TemporaryWeaponRuntimeKey {
 /// `Weapon::xfer` uses `xferUser(sizeof(WeaponSlotType))`; the original
 /// unscoped C++ enum is a 32-bit signed value, not a compact byte.
 #[repr(i32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TemporaryWeaponSlot {
+    #[default]
     Primary = 0,
     Secondary = 1,
     Tertiary = 2,
@@ -288,33 +289,22 @@ pub enum TemporaryWeaponSlot {
     Count = 3,
 }
 
-impl Default for TemporaryWeaponSlot {
-    fn default() -> Self {
-        Self::Primary
-    }
-}
-
 /// C++ `WeaponStatus` wire ordinals (`WeaponStatus.h`). `Weapon::xfer` writes
 /// `sizeof(WeaponStatus)`, so retain the original 32-bit enum width even
 /// though this source foundation only uses the five named values.
 #[repr(i32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TemporaryWeaponStatus {
     ReadyToFire = 0,
+    // `Weapon::Weapon` starts empty; `FireWeaponWhenDamagedBehavior`
+    // subsequently calls `reloadAmmo`, not `loadAmmoNow`.
+    #[default]
     OutOfAmmo = 1,
     BetweenFiringShots = 2,
     ReloadingClip = 3,
     PreAttack = 4,
     /// C++ `WEAPON_STATUS_COUNT`; a sentinel rather than a fireable state.
     Count = 5,
-}
-
-impl Default for TemporaryWeaponStatus {
-    fn default() -> Self {
-        // `Weapon::Weapon` starts empty; `FireWeaponWhenDamagedBehavior`
-        // subsequently calls `reloadAmmo`, not `loadAmmoNow`.
-        Self::OutOfAmmo
-    }
 }
 
 /// One persistent C++ damaged-behavior `Weapon` allocation before its mutable
@@ -538,7 +528,7 @@ impl TemporaryWeaponRuntimeState {
 
 /// Object-owned continuation of C++ `FireWeaponWhenDamagedBehavior`.
 /// The typed object snapshot keeps each retained weapon with its source role.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FireWeaponWhenDamagedRuntimeState {
     pub module_source_index: u32,
     /// C++ `UpdateModule::m_nextCallFrameAndPhase`, written by the base
@@ -551,17 +541,6 @@ pub struct FireWeaponWhenDamagedRuntimeState {
     pub upgrade_executed: bool,
     /// Positional C++ Xfer slots in `FireWeaponWhenDamagedWeaponRole::XFER_ORDER`.
     pub weapons: [Option<TemporaryWeaponRuntimeState>; 8],
-}
-
-impl Default for FireWeaponWhenDamagedRuntimeState {
-    fn default() -> Self {
-        Self {
-            module_source_index: 0,
-            next_call_frame_and_phase: 0,
-            upgrade_executed: false,
-            weapons: std::array::from_fn(|_| None),
-        }
-    }
 }
 
 impl FireWeaponWhenDamagedRuntimeState {

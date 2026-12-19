@@ -482,10 +482,9 @@ impl PathRoute {
         }
         // C++ Path::optimize ALLOWED_STEPS = 3 past a layer change.
         const ALLOWED_STEPS: usize = 3;
-        let layer_of = |node: &PathRouteNode| {
-            PathfindLayerEnum::from_u32(u32::from(
-                node.layer.expect("grid routes assign every node a layer"),
-            ))
+        let layer_of = |node: &PathRouteNode| match node.layer {
+            Some(layer) => PathfindLayerEnum::from_u32(u32::from(layer)),
+            None => panic!("grid routes assign every node a layer"),
         };
         let mut optimized_count = 1;
         let mut anchor = 0usize;
@@ -600,7 +599,10 @@ impl PathRoute {
 impl std::ops::Index<usize> for PathRoute {
     type Output = Vec3;
     fn index(&self, index: usize) -> &Self::Output {
-        self.get(index).expect("optimized path index out of bounds")
+        match self.get(index) {
+            Some(pos) => pos,
+            None => panic!("optimized path index out of bounds"),
+        }
     }
 }
 

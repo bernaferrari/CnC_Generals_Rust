@@ -81,6 +81,7 @@ mod model;
 mod model_collision;
 mod render_manager;
 mod render_obj;
+mod shadow_cache;
 mod shadow_volume;
 mod soft_shadow;
 mod skin_deform;

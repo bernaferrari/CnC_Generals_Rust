@@ -423,23 +423,17 @@ impl GameClient {
         if self.input_authority == ClientInputAuthority::StandaloneCore {
             // C++ Eva belongs to this client; it reads its own world's logic
             // EVA queue and roster (Eva.cpp:265-300).
-            let world = self
-                .visual_world
-                .as_ref()
-                .map(|handle| std::sync::Arc::clone(handle.world_services()));
             if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
                 // Eva.cpp:265-275 gates on this client's own logic frame.
                 if let Some(frame) = eva_logic_frame {
                     ui.eva.set_host_frame(frame);
                 }
-                match world.as_deref() {
-                    Some(world) => crate::eva::update_eva_system_for_world(
+                if let Some(world) = self.visual_world.as_ref() {
+                    crate::eva::update_eva_system_for_world(
                         &mut ui.eva,
-                        world,
+                        world.world_services(),
                         &mut self.client_random,
-                    ),
-                    // No bound world: no logic EVA queue or roster to read.
-                    None => {}
+                    );
                 }
             }
         }

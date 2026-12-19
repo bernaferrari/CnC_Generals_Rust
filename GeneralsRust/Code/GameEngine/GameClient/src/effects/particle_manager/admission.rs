@@ -18,7 +18,13 @@ impl ParticleSystemManager {
             .get_mut(&system_id)
             .ok_or(ParticleSystemError::InvalidSystemId(system_id))?;
         let ordinal = self.next_particle_ordinal;
+        let bucket = (system.particle_count() == 0)
+            .then(|| evictable_priority_bucket(system.priority()))
+            .flatten();
         system.push_admitted_particle(particle, ordinal);
+        if let Some(bucket) = bucket {
+            self.priority_heads[bucket].insert((ordinal, system_id));
+        }
         self.next_particle_ordinal = next;
         self.particle_count += 1;
         Ok(ordinal)
@@ -29,15 +35,6 @@ impl ParticleSystemManager {
             child.clear_control_particle_position();
         }
         self.destroy_particle_system(controlled);
-    }
-
-    pub(super) fn remove_admitted_particle(&mut self, id: ParticleSystemId, index: usize) {
-        let removed = self
-            .active_systems
-            .get_mut(&id)
-            .expect("eviction system exists")
-            .remove_admitted_particle(index);
-        self.finish_removed_particle(removed);
     }
 
     pub(super) fn finish_removed_particle(&mut self, removed: Particle) {

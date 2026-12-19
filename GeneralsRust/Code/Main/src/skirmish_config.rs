@@ -1448,14 +1448,26 @@ pub fn config_from_skirmish_launch_in(
     let starting_cash = info.starting_cash as i32;
     let limit_sw = info.superweapon_restriction != 0;
     let fog = descriptor.fog_of_war;
-    let source_game_info = Some((info.clone(), descriptor.local_slot));
+    let mut info = info.clone();
+    // Honor GENERALS_CROWD_SEED for local skirmish launches so the lobby's
+    // wall-clock seed does not overwrite start_game.rs during admission.
+    // Keep source_game_info.seed in lockstep for SavedSkirmishAdmission.
+    if descriptor.game_mode_code == 2
+        && let Some(seed) = std::env::var("GENERALS_CROWD_SEED")
+            .ok()
+            .and_then(|value| value.parse::<u32>().ok())
+    {
+        info.seed = seed as i32;
+    }
+    let random_seed = info.seed as u32;
+    let source_game_info = Some((info, descriptor.local_slot));
     Some(SkirmishMatchConfig {
         source_game_info,
         recorded_palette: None,
         map,
         // Preserve C++ `Int`'s two's-complement bit pattern as the unsigned
         // ADC seed consumed by `InitGameLogicRandom`.
-        random_seed: info.seed as u32,
+        random_seed,
         old_factions_only: descriptor.old_factions_only,
         rules: GameRulesSnapshot {
             starting_cash,

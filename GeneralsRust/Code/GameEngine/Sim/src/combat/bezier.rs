@@ -511,6 +511,7 @@ mod tests {
 
 /// C++ `DumbProjectileBehavior::calcFlightPath` Bezier + segment count.
 /// `segments == 0` recalculates `ceil(arcLength / speed)`.
+#[allow(clippy::too_many_arguments)]
 pub fn calc_dumb_projectile_bezier_points(
     start: Coord3D,
     end: Coord3D,

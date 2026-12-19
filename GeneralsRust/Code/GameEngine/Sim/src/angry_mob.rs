@@ -124,11 +124,6 @@ fn alnum_lower(s: &str) -> String {
         .collect()
 }
 
-/// Whether template is a residual Angry Mob nexus (the playable mob unit).
-///
-/// Fail-closed: name residual (not full KindOf MOB_NEXUS / SpawnBehavior matrix).
-/// Excludes individual mob members, projectiles, weapons, and command tokens.
-
 /// Kind of residual Angry Mob thrown projectile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AngryMobProjectileKind {
@@ -250,6 +245,10 @@ fn alnum_lower_contains_angrymob(s: &str) -> bool {
     false
 }
 
+/// Whether template is a residual Angry Mob nexus (the playable mob unit).
+///
+/// Fail-closed: name residual (not full KindOf MOB_NEXUS / SpawnBehavior matrix).
+/// Excludes individual mob members, projectiles, weapons, and command tokens.
 pub fn is_angry_mob_nexus_template(template_name: &str) -> bool {
     // Every accepting branch below needs "angrymob" in the folded name; this
     // runs per object per frame, so reject the rest without allocating.
@@ -486,7 +485,6 @@ pub fn remap_angry_mob_selection_id(
 }
 
 /// Per-nexus residual state (SpawnBehavior slaves + fire cadence).
-
 #[derive(Debug, Clone)]
 pub struct HostAngryMobState {
     pub object_id: ObjectId,

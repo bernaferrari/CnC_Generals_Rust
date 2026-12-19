@@ -533,6 +533,8 @@ pub struct PathfindingGrid {
 mod ground;
 pub use ground::PathfindingGround;
 mod closest_cost;
+mod crowd_flow;
+pub use crowd_flow::{CrowdFlowCacheStats, CrowdUnitRequest, FormationAssignment};
 mod grid_bridge_owner;
 mod grid_core;
 mod grid_flight;
@@ -863,6 +865,8 @@ pub struct PathfindingSystem {
     pub(crate) map_ready: bool,
     /// Live crate A* (AIPathfind.cpp internalFindPath).
     crate_astar: Option<HostCrateAStar>,
+    /// Lazy, per-world crowd flow-field cache and narrow-passage reservations.
+    crowd_flow: crowd_flow::HostCrowdFlow,
     closest_path_scratch: system_routes::ClosestPathScratch,
     /// Self-validating cache of `hierarchical_bridge_jumps` keyed by a fast
     /// O(bridge_layers.len()) structural fingerprint so `find_closest_path` never

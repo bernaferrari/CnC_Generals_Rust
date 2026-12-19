@@ -77,8 +77,6 @@ def start_crowd(process, directory, warmup, nuclear=False, meadow=False, extreme
     def status():
         return read_status(directory / "status.txt")
 
-    wait_for(process, lambda: int(status().get("logic_frame", -1)) >= warmup,
-             90 + warmup / 30, "crowd warmup")
     if extreme:
         command, count = "probe_extreme_crowd", 1024
     elif nuclear or meadow:
@@ -86,17 +84,32 @@ def start_crowd(process, directory, warmup, nuclear=False, meadow=False, extreme
     else:
         command, count = "probe_skirmish_crowd", 128
     issued = time.monotonic()
-    send(directory, command)
-    # Validate the same snapshot that satisfied the wait. The next poll
-    # can catch a partially published status file.
+    # The host auto-triggers on the exact warmup logic frame via
+    # GENERALS_CROWD_AUTO_TRIGGER so repeated runs stay tick-aligned.
     def admission():
-        command = status().get("last_gameplay_cmd", "")
-        return command if command.startswith("crowd_") else None
+        cmd = status().get("last_gameplay_cmd", "")
+        return cmd if cmd.startswith("crowd_") else None
 
-    result = wait_for(process, admission, 20, "crowd admission (requires a debug build)")
+    result = wait_for(process, admission, 90 + warmup / 30, "crowd admission (requires GENERALS_CROWD_PROBE)")
     if result != f"crowd_ready:{count}:{count}":
         raise RuntimeError(f"Incomplete crowd fixture: {result}")
     return result, (time.monotonic() - issued) * 1000
+
+
+def request_crowd_digest(process, directory):
+    send(directory, "probe_crowd_digest")
+
+    def response():
+        cmd = read_status(directory / "status.txt").get("last_gameplay_cmd", "")
+        if cmd.startswith("crowd_digest:") or cmd == "crowd_requires_local_skirmish":
+            return cmd
+        return None
+
+    result = wait_for(process, response, 5, "crowd_digest response")
+    if not result.startswith("crowd_digest:"):
+        raise RuntimeError(f"Failed to query crowd digest: {result}")
+    _, frame, _units, digest = result.split(":", 3)
+    return int(frame), digest
 
 
 def follow_unit(process, directory):
@@ -177,6 +190,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     draws = []
     positions = []
     samples = []
+    crowd_digests = {}
     next_sample = 0.
     while process.poll() is None:
         status = read_status(directory / "status.txt")
@@ -235,6 +249,14 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 if camera := status.get("displayed_camera_pos"):
                     positions.append((int(status["windowed_presented_frames"]),
                                       tuple(map(float, camera.split(",")))))
+                if (digest := status.get("crowd_digest")) and (digest_frame := status.get("crowd_digest_frame")):
+                    tick_key = int(digest_frame)
+                    previous = crowd_digests.get(tick_key)
+                    if previous is not None and previous != digest:
+                        raise RuntimeError(
+                            f"Intra-run crowd_digest mismatch at tick {tick_key}: {previous} vs {digest}"
+                        )
+                    crowd_digests[tick_key] = digest
                 last = status
                 elapsed = now - start
                 if elapsed >= next_sample or elapsed >= seconds:
@@ -270,7 +292,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         (start, before), (end, after) = window_bounds[window]
         return round((after - before) / (end - start), 2) if end > start else None
 
-    return {
+    result = {
         "render_size": first["render_size"],
         "seconds": elapsed,
         "ticks": [int(s["logic_frame"]) for s in (first, last)],
@@ -312,6 +334,15 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "sampled_present_ms_p99": statistics.quantiles(timings, n=100, method="inclusive")[-1],
         "sampled_present_ms_p95": statistics.quantiles(timings, n=20, method="inclusive")[-1],
     }
+    host_updates = stages["host_update_ms"]
+    if host_updates:
+        result["sampled_host_update_ms_median"] = statistics.median(host_updates)
+        if len(host_updates) >= 2:
+            result["sampled_host_update_ms_p95"] = statistics.quantiles(host_updates, n=20, method="inclusive")[-1]
+            result["sampled_host_update_ms_p99"] = statistics.quantiles(host_updates, n=100, method="inclusive")[-1]
+    if crowd_digests:
+        result["crowd_digests"] = {str(k): v for k, v in sorted(crowd_digests.items())}
+    return result
 
 
 def gpu_pass_summary(lines):
@@ -335,7 +366,322 @@ def gpu_pass_summary(lines):
             result[label]["median_end_advance_ms"] = statistics.median(advances)
         if len(rows) > 1:
             result[label]["p95_ms"] = statistics.quantiles(durations, n=20, method="inclusive")[-1]
+            result[label]["p99_ms"] = statistics.quantiles(durations, n=100, method="inclusive")[-1]
     return result
+
+
+BUDGET_120FPS_MS = 1000.0 / 120.0
+
+
+def metric_stats(values):
+    if not values:
+        return None
+    if len(values) == 1:
+        v = round(float(values[0]), 3)
+        return {"count": 1, "min": v, "median": v, "p95": v, "p99": v, "max": v}
+    return {
+        "count": len(values),
+        "min": round(float(min(values)), 3),
+        "median": round(float(statistics.median(values)), 3),
+        "p95": round(float(statistics.quantiles(values, n=20, method="inclusive")[-1]), 3),
+        "p99": round(float(statistics.quantiles(values, n=100, method="inclusive")[-1]), 3),
+        "max": round(float(max(values)), 3),
+    }
+
+
+def verify_digests(runs, require_match=False):
+    per_run = [
+        {int(tick): digest for tick, digest in run.get("crowd_digests", {}).items()}
+        for run in runs
+    ]
+    if not any(per_run):
+        if require_match:
+            raise RuntimeError("Digest verification failed: no crowd_digest entries recorded")
+        return {"checked": False, "ok": True, "matched_ticks": [], "mismatches": []}
+    common_ticks = sorted(set.intersection(*(set(d) for d in per_run))) if all(per_run) else []
+    mismatches = []
+    for tick in common_ticks:
+        observed = [d[tick] for d in per_run]
+        if len(set(observed)) > 1:
+            mismatches.append({"tick": tick, "digests": observed})
+    result = {
+        "checked": require_match or len(runs) > 1,
+        "ok": not mismatches and (bool(common_ticks) if require_match else True),
+        "matched_ticks": common_ticks,
+        "mismatches": mismatches,
+    }
+    if require_match:
+        if not common_ticks:
+            raise RuntimeError(
+                "Digest verification failed: no matched logic ticks across runs "
+                f"(saw ticks {[sorted(d) for d in per_run]})"
+            )
+        if mismatches:
+            raise RuntimeError(
+                f"Digest verification failed: crowd_digest diverged at ticks {mismatches}"
+            )
+    return result
+
+
+def summarize_runs(runs):
+    def collect(key):
+        return [float(run[key]) for run in runs if key in run and run[key] is not None]
+
+    summary = {
+        "present_ms": {
+            stat: metric_stats(collect(f"sampled_present_ms_{stat}"))
+            for stat in ("median", "p95", "p99")
+        },
+        "fps": metric_stats(collect("fps")),
+    }
+    host_update = {
+        stat: metric_stats(collect(f"sampled_host_update_ms_{stat}"))
+        for stat in ("median", "p95", "p99")
+    }
+    if any(host_update.values()):
+        summary["host_update_ms"] = host_update
+
+    labels = sorted(
+        {label for run in runs for label in (run.get("gpu_pass_intervals") or {})},
+        key=lambda name: (0 if name == "span" else 1, name),
+    )
+    if labels:
+        gpu_summary = {}
+        for label in labels:
+            entry = {}
+            for src, dst in (("median_ms", "median"), ("p95_ms", "p95"), ("p99_ms", "p99")):
+                values = [
+                    float(run["gpu_pass_intervals"][label][src])
+                    for run in runs
+                    if label in (run.get("gpu_pass_intervals") or {})
+                    and src in run["gpu_pass_intervals"][label]
+                ]
+                if values:
+                    entry[dst] = metric_stats(values)
+            if entry:
+                gpu_summary[label] = entry
+        if gpu_summary:
+            summary["gpu_pass_intervals"] = gpu_summary
+    return summary
+
+
+def build_budget_table(summary):
+    budget = round(BUDGET_120FPS_MS, 3)
+    rows = []
+
+    def add_ms_row(metric, value):
+        if value is None:
+            return
+        rows.append({
+            "metric": metric,
+            "value": round(float(value), 3),
+            "unit": "ms",
+            "budget": budget,
+            "delta": round(float(value) - BUDGET_120FPS_MS, 3),
+            "status": "PASS" if float(value) <= BUDGET_120FPS_MS else "OVER",
+        })
+
+    for stat in ("median", "p95", "p99"):
+        stats = summary.get("present_ms", {}).get(stat)
+        if stats:
+            add_ms_row(f"present_ms ({stat})", stats["median"])
+    if summary.get("fps"):
+        fps_val = float(summary["fps"]["median"])
+        rows.append({
+            "metric": "fps (median)",
+            "value": round(fps_val, 3),
+            "unit": "fps",
+            "budget": 120.0,
+            "delta": round(fps_val - 120.0, 3),
+            "status": "PASS" if fps_val >= 120.0 else "OVER",
+        })
+    for stat in ("median", "p95", "p99"):
+        stats = (summary.get("host_update_ms") or {}).get(stat)
+        if stats:
+            add_ms_row(f"host_update_ms ({stat})", stats["median"])
+    for label, entry in (summary.get("gpu_pass_intervals") or {}).items():
+        for stat in ("median", "p95", "p99"):
+            stats = entry.get(stat)
+            if stats:
+                add_ms_row(f"gpu.{label} ({stat})", stats["median"])
+    return rows
+
+
+def format_summary(repeats, summary, budget_table, digest_verification):
+    lines = [
+        f"=== Repeat Summary (n={repeats}, 120 FPS budget = {BUDGET_120FPS_MS:.2f} ms) ===",
+    ]
+    if digest_verification.get("checked"):
+        status = "PASS" if digest_verification.get("ok") else "FAIL"
+        lines.append(
+            f"Digest verification: {status} "
+            f"(matched_ticks={digest_verification['matched_ticks']}, "
+            f"mismatches={len(digest_verification['mismatches'])})"
+        )
+    lines.append(f"{'Metric':<28} {'Median':>9} {'P95':>9} {'P99':>9} {'Budget':>9} {'Delta':>9} {'Status':>7}")
+    lines.append("-" * 86)
+
+    def fmt_group(name, group):
+        if not group:
+            return
+        med = group.get("median")
+        p95 = group.get("p95")
+        p99 = group.get("p99")
+        if not med:
+            return
+        val = med["median"]
+        p95_txt = f"{p95['median']:.3f}" if p95 else "-"
+        p99_txt = f"{p99['median']:.3f}" if p99 else "-"
+        delta = val - BUDGET_120FPS_MS
+        status = "PASS" if val <= BUDGET_120FPS_MS else "OVER"
+        lines.append(
+            f"{name:<28} {val:>9.3f} {p95_txt:>9} {p99_txt:>9} "
+            f"{BUDGET_120FPS_MS:>9.3f} {delta:>+9.3f} {status:>7}"
+        )
+
+    fmt_group("present_ms", summary.get("present_ms"))
+    if summary.get("fps"):
+        fps_stats = summary["fps"]
+        delta = fps_stats["median"] - 120.0
+        status = "PASS" if fps_stats["median"] >= 120.0 else "OVER"
+        lines.append(
+            f"{'fps':<28} {fps_stats['median']:>9.3f} {fps_stats['p95']:>9.3f} "
+            f"{fps_stats['p99']:>9.3f} {120.0:>9.3f} {delta:>+9.3f} {status:>7}"
+        )
+    fmt_group("host_update_ms", summary.get("host_update_ms"))
+    for label, entry in (summary.get("gpu_pass_intervals") or {}).items():
+        fmt_group(f"gpu.{label}_ms", entry)
+
+    if budget_table:
+        lines.append("")
+        lines.append("8.33 ms (120 FPS) Budget Table:")
+        for row in budget_table:
+            lines.append(
+                f"  {row['metric']:<26} {row['value']:>8.3f} {row['unit']:<3} "
+                f"(budget {row['budget']:.3f}, {row['delta']:+.3f}) -> {row['status']}"
+            )
+    return "\n".join(lines)
+
+
+def run_once(args):
+    with tempfile.TemporaryDirectory(prefix="world-sample-") as temp:
+        directory = Path(temp)
+        user = directory / "user"
+        user.mkdir()
+        (user / "Options.ini").write_text(f"SurfaceDetail = {args.surface}\nParticleEffects = {args.particles}\n")
+        (user / "RenderLimit.txt").write_text(str(args.limit))
+        control = directory / "control.txt"
+        control.touch()
+        command = [
+            str(args.binary.resolve()), "--ui", "gpui", "-runtime_host=windowed",
+            "-runtime_host_private_profile=1", f"-userdata={user}", "-windowed",
+            "-width=1920", "-height=1080", f"-gpui_control={control}",
+            f"-gpui_status={directory / 'status.txt'}", f"-gpui_frame={directory / 'frame.png'}",
+            "-gpui_capture_interval_ms=0",
+            "-nologo", "-nointro",
+        ]
+        if args.direct:
+            command.extend(["-noshellmap", "-noshellanim"])
+
+        if args.no_vsync:
+            command.append("-novsync")
+        if args.hud_backend:
+            command.append(f"-hud_backend={args.hud_backend}")
+        env = dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")
+        for key, enabled in [("GENERALS_MEADOW_PROBE", args.meadow),
+                             ("GENERALS_DISABLE_MEADOW_BLADES", args.no_blades)]:
+            env.pop(key, None)
+            if enabled:
+                env[key] = "1"
+        env.pop("GENERALS_PROBE_DIRECT_MAP", None)
+        if args.direct:
+            env["GENERALS_PROBE_DIRECT_MAP"] = f"Maps/{args.scene}/{args.scene}.map"
+        env.pop("GENERALS_CROWD_4K", None)
+        if args.crowd_4k:
+            env["GENERALS_CROWD_4K"] = "1"
+        if args.crowd:
+            env["GENERALS_CROWD_PROBE"] = "1"
+            env["GENERALS_CROWD_SEED"] = "1234"
+            crowd_cmd = (
+                "probe_extreme_crowd"
+                if args.extreme_crowd
+                else "probe_nuclear_crowd"
+                if (args.nuclear_crowd or args.meadow)
+                else "probe_skirmish_crowd"
+            )
+            env["GENERALS_CROWD_AUTO_TRIGGER"] = f"{crowd_cmd}@{args.warmup}"
+        timing_log = directory / "gpu.log"
+        if args.gpu_timings:
+            env["GENERALS_GPU_TIMINGS"] = "1"
+        with (timing_log.open("wb") if args.gpu_timings else nullcontext()) as log, subprocess.Popen(
+            command, stdout=subprocess.DEVNULL, stderr=log, env=env
+        ) as process:
+            try:
+                if args.direct:
+                    wait_for(process, lambda: read_status(directory / "status.txt").get("state") == "InGame",
+                             90, args.scene)
+                elif args.scene:
+                    start_skirmish(process, directory, args.scene)
+                if args.drive:
+                    follow_unit(process, directory)
+                if args.crowd:
+                    crowd, admission_ms = start_crowd(process, directory, args.warmup, args.nuclear_crowd, args.meadow, args.extreme_crowd)
+                if args.crowd_4k:
+                    wait_for(process, lambda: read_status(directory / "status.txt").get("render_size") == "3840x2160",
+                             10, "3840x2160 crowd surface")
+                states = ("InGame",) if args.scene else MENU
+                if log:
+                    # Use a separate reader so sampling never seeks the child's output descriptor.
+                    offset = timing_log.stat().st_size
+                report = sample(process, directory, args.seconds, args.warmup, states, args.memory, args.pan, args.limit)
+                if args.crowd and not report.get("crowd_digests"):
+                    tick, digest = request_crowd_digest(process, directory)
+                    report["crowd_digests"] = {str(tick): digest}
+                if log:
+                    with timing_log.open("rb") as reader:
+                        reader.seek(offset)
+                        report["gpu_pass_intervals"] = gpu_pass_summary(reader.read().decode(errors="replace").splitlines())
+                    if not report["gpu_pass_intervals"]:
+                        report["gpu_warning"] = "No GPU timestamps received during sample"
+                if args.crowd:
+                    report["crowd"] = crowd
+                    report["crowd_admission_ms"] = round(admission_ms, 2)
+                    if args.extreme_crowd:
+                        report["extreme_crowd"] = dict(infantry=1008, tanks=16, armed_missiles=3)
+                    report["meadow"] = args.meadow
+                    report["nuclear_crowd"] = args.nuclear_crowd or args.extreme_crowd
+                report["blades_disabled_requested"] = args.no_blades
+                if args.pan:
+                    motion = report["displayed_camera_motion"]
+                    if not motion or motion["max_step"] == 0:
+                        raise RuntimeError("No measured pan. Check debug pointer support and camera settings.")
+                    if motion["longest_repeat_run"] >= 5:
+                        report["pan_warning"] = "Camera stopped for five or more consecutive frames. Check drag capture."
+                    report["order"] = "gpui_pointer right drag"
+                report["direct"] = args.direct
+                report["scene"] = args.scene or "Menu"
+                report["hud_backend_requested"] = args.hud_backend or "default"
+                if args.drive:
+                    report["order"] = "move_selected|x=1000|y=0|z=1000"
+                if args.capture:
+                    capture(process, directory, args.capture)
+                    report["capture"] = str(args.capture)
+                return dict(report, requested_limit=args.limit, vsync_requested=not args.no_vsync,
+                            surface=args.surface, particles=args.particles)
+            except Exception:
+                if log:
+                    print(timing_log.read_text(errors="replace")[-2500:], file=sys.stderr)
+                raise
+            finally:
+                send(directory, "exit")
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
 
 
 def main():
@@ -376,6 +722,10 @@ def main():
     parser.add_argument("--memory", action="store_true",
                         help="sample game process RSS via ps every five seconds (macOS/Linux)")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
+    parser.add_argument("--repeats", type=int, default=1,
+                        help="number of isolated benchmark runs to execute (default 1)")
+    parser.add_argument("--verify-digest", action="store_true",
+                        help="fail loudly if repeated runs diverge in crowd_digest at any matched logic tick")
     args = parser.parse_args()
     if args.limit is None:
         args.limit = 120 if args.extreme_crowd else 60
@@ -399,115 +749,35 @@ def main():
         parser.error("--pan requires --lone-eagle and cannot be combined with --drive")
     if args.drive and args.scene != "Lone Eagle":
         parser.error("--drive requires --lone-eagle")
+    if args.repeats < 1:
+        parser.error("--repeats must be at least 1")
+    if args.verify_digest and not args.crowd:
+        parser.error("--verify-digest requires a crowd fixture")
+    if args.capture and args.repeats > 1:
+        parser.error("--capture cannot be combined with --repeats > 1")
     if args.capture and (args.capture.exists() or not args.capture.parent.is_dir()):
         parser.error("capture must name a new file in an existing directory")
     if args.seconds < 1 or args.warmup < 0:
         parser.error("duration must be positive and warmup nonnegative")
-    with tempfile.TemporaryDirectory(prefix="world-sample-") as temp:
-        directory = Path(temp)
-        user = directory / "user"
-        user.mkdir()
-        (user / "Options.ini").write_text(f"SurfaceDetail = {args.surface}\nParticleEffects = {args.particles}\n")
-        (user / "RenderLimit.txt").write_text(str(args.limit))
-        control = directory / "control.txt"
-        control.touch()
-        command = [
-            str(args.binary.resolve()), "--ui", "gpui", "-runtime_host=windowed",
-            "-runtime_host_private_profile=1", f"-userdata={user}", "-windowed",
-            "-width=1920", "-height=1080", f"-gpui_control={control}",
-            f"-gpui_status={directory / 'status.txt'}", f"-gpui_frame={directory / 'frame.png'}",
-            "-gpui_capture_interval_ms=0",
-            "-nologo", "-nointro",
-        ]
-        if args.direct:
-            command.extend(["-noshellmap", "-noshellanim"])
-
-        if args.no_vsync:
-            command.append("-novsync")
-        if args.hud_backend:
-            command.append(f"-hud_backend={args.hud_backend}")
-        env = dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")
-        for key, enabled in [("GENERALS_MEADOW_PROBE", args.meadow),
-                             ("GENERALS_DISABLE_MEADOW_BLADES", args.no_blades)]:
-            env.pop(key, None)
-            if enabled:
-                env[key] = "1"
-        env.pop("GENERALS_PROBE_DIRECT_MAP", None)
-        if args.direct:
-            env["GENERALS_PROBE_DIRECT_MAP"] = f"Maps/{args.scene}/{args.scene}.map"
-        env.pop("GENERALS_CROWD_4K", None)
-        if args.crowd_4k:
-            env["GENERALS_CROWD_4K"] = "1"
-        if args.crowd:
-            env["GENERALS_CROWD_PROBE"] = "1"
-        timing_log = directory / "gpu.log"
-        if args.gpu_timings:
-            env["GENERALS_GPU_TIMINGS"] = "1"
-        with (timing_log.open("wb") if args.gpu_timings else nullcontext()) as log, subprocess.Popen(
-            command, stdout=subprocess.DEVNULL, stderr=log, env=env
-        ) as process:
-            try:
-                if args.direct:
-                    wait_for(process, lambda: read_status(directory / "status.txt").get("state") == "InGame",
-                             90, args.scene)
-                elif args.scene:
-                    start_skirmish(process, directory, args.scene)
-                if args.drive:
-                    follow_unit(process, directory)
-                if args.crowd:
-                    crowd, admission_ms = start_crowd(process, directory, args.warmup, args.nuclear_crowd, args.meadow, args.extreme_crowd)
-                if args.crowd_4k:
-                    wait_for(process, lambda: read_status(directory / "status.txt").get("render_size") == "3840x2160",
-                             10, "3840x2160 crowd surface")
-                states = ("InGame",) if args.scene else MENU
-                if log:
-                    # Use a separate reader so sampling never seeks the child's output descriptor.
-                    offset = timing_log.stat().st_size
-                report = sample(process, directory, args.seconds, args.warmup, states, args.memory, args.pan, args.limit)
-                if log:
-                    with timing_log.open("rb") as reader:
-                        reader.seek(offset)
-                        report["gpu_pass_intervals"] = gpu_pass_summary(reader.read().decode(errors="replace").splitlines())
-                    if not report["gpu_pass_intervals"]:
-                        report["gpu_warning"] = "No GPU timestamps received during sample"
-                if args.crowd:
-                    report["crowd"] = crowd
-                    report["crowd_admission_ms"] = round(admission_ms, 2)
-                    if args.extreme_crowd:
-                        report["extreme_crowd"] = dict(infantry=1008, tanks=16, armed_missiles=3)
-                    report["meadow"] = args.meadow
-                    report["nuclear_crowd"] = args.nuclear_crowd or args.extreme_crowd
-                report["blades_disabled_requested"] = args.no_blades
-                if args.pan:
-                    motion = report["displayed_camera_motion"]
-                    if not motion or motion["max_step"] == 0:
-                        raise RuntimeError("No measured pan. Check debug pointer support and camera settings.")
-                    if motion["longest_repeat_run"] >= 5:
-                        report["pan_warning"] = "Camera stopped for five or more consecutive frames. Check drag capture."
-                    report["order"] = "gpui_pointer right drag"
-                report["direct"] = args.direct
-                report["scene"] = args.scene or "Menu"
-                report["hud_backend_requested"] = args.hud_backend or "default"
-                if args.drive:
-                    report["order"] = "move_selected|x=1000|y=0|z=1000"
-                if args.capture:
-                    capture(process, directory, args.capture)
-                    report["capture"] = str(args.capture)
-                print(json.dumps(dict(report, requested_limit=args.limit, vsync_requested=not args.no_vsync, surface=args.surface, particles=args.particles), indent=2))
-            except Exception:
-                if log:
-                    print(timing_log.read_text(errors="replace")[-2500:], file=sys.stderr)
-                raise
-            finally:
-                send(directory, "exit")
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
+    if args.repeats == 1:
+        report = run_once(args)
+        if args.verify_digest:
+            verify_digests([report], require_match=True)
+        print(json.dumps(report, indent=2))
+        return
+    runs = [run_once(args) for _ in range(args.repeats)]
+    digest_verification = verify_digests(runs, require_match=args.verify_digest)
+    summary = summarize_runs(runs)
+    budget_table = build_budget_table(summary)
+    print(format_summary(args.repeats, summary, budget_table, digest_verification), file=sys.stderr)
+    print(json.dumps({
+        "repeats": args.repeats,
+        "budget_120fps_ms": round(BUDGET_120FPS_MS, 3),
+        "digest_verification": digest_verification,
+        "summary": summary,
+        "budget_table": budget_table,
+        "runs": runs,
+    }, indent=2))
 
 
 if __name__ == "__main__":

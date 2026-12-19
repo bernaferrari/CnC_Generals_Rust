@@ -7,15 +7,9 @@ use glam::Vec3;
 /// Matches C++ FireWeaponNugget (ObjectCreationList.cpp:105-148)
 ///
 /// Used for effects that need to fire weapons without permanent objects
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct FireWeaponNugget {
     pub weapon: Option<String>, // Weapon template name
-}
-
-impl Default for FireWeaponNugget {
-    fn default() -> Self {
-        Self { weapon: None }
-    }
 }
 
 /// AttackNugget - makes object attack a position
@@ -45,25 +39,13 @@ impl Default for AttackNugget {
 /// Matches C++ ApplyRandomForceNugget (ObjectCreationList.cpp:595-670)
 ///
 /// Used for creating visual variety in explosions and impacts
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ApplyRandomForceNugget {
     pub spin_rate: f32,
     pub min_mag: f32,
     pub max_mag: f32,
     pub min_pitch: f32,
     pub max_pitch: f32,
-}
-
-impl Default for ApplyRandomForceNugget {
-    fn default() -> Self {
-        Self {
-            spin_rate: 0.0,
-            min_mag: 0.0,
-            max_mag: 0.0,
-            min_pitch: 0.0,
-            max_pitch: 0.0,
-        }
-    }
 }
 
 impl ApplyRandomForceNugget {

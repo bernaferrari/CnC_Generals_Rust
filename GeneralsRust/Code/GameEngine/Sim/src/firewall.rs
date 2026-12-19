@@ -175,8 +175,7 @@ impl HostFireWallRegistry {
         };
 
         let wall_len = dist
-            .max(FIREWALL_MIN_LENGTH)
-            .min(FIREWALL_MAX_LENGTH)
+            .clamp(FIREWALL_MIN_LENGTH, FIREWALL_MAX_LENGTH)
             .max(FIREWALL_START_OFFSET + FIREWALL_SEGMENT_SPACING);
 
         let mut segments = Vec::new();

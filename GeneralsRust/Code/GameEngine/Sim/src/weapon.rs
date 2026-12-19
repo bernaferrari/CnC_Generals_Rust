@@ -4,7 +4,6 @@ use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 
 mod approach;
 mod assist;
-mod instance;
 mod bonus;
 mod catalog;
 mod definition;
@@ -12,6 +11,7 @@ mod eligibility;
 mod estimate;
 mod firing;
 mod ini;
+mod instance;
 mod pitch;
 mod range;
 mod scatter_targets;
@@ -30,7 +30,6 @@ pub use approach::{
     boundary_vector_2d, evaluate_weapon_approach, minimum_range_backup_direction,
     minimum_range_backup_position, minimum_range_backup_required,
 };
-pub use instance::WeaponInstanceState;
 pub use assist::{
     AssistedTargeting, AssistedTargetingUpdateModuleData, requests_assistance,
     within_request_assist_range,
@@ -45,8 +44,8 @@ pub use eligibility::{
     WeaponEligibilityHost, WeaponEligibilityPosition, WeaponEligibilityQuery,
     WeaponSetEligibilityFacts, WeaponSlotEligibilityFacts, WeaponSourceEligibilityFacts,
     WeaponVictimEligibilityFacts, aggregate_spawn_weapon_results, evaluate_weapon_eligibility,
-    goal_position_within_attack_range, position_within_attack_range, transport_rider_arms_weapon_set,
-    victim_within_attack_range,
+    goal_position_within_attack_range, position_within_attack_range,
+    transport_rider_arms_weapon_set, victim_within_attack_range,
 };
 pub use estimate::{DamageEstimateTarget, WeaponDamageEstimate, estimate_weapon_template_damage};
 pub use firing::{
@@ -58,11 +57,14 @@ pub use firing::{
     evaluate_weapon_delivery, evaluate_weapon_post_fire, evaluate_weapon_pre_fire,
     validate_fire_barrel, weapon_fire_special_branch,
 };
-pub use generals_game_domain::weapon::{TurretType, WeaponFireStatus, WeaponLockType, WeaponSlotType};
+pub use generals_game_domain::weapon::{
+    TurretType, WeaponFireStatus, WeaponLockType, WeaponSlotType,
+};
 pub use ini::{
     WeaponDefinitionLoadType, WeaponEffectOverrides, apply_weapon_ini, apply_weapon_ini_fields,
     apply_weapon_ini_with_masters, parse_weapon_definitions_ini_into,
 };
+pub use instance::WeaponInstanceState;
 pub use pitch::{
     TARGET_PITCH_ACCEPTABLE_DZ, WeaponPitchPoint, WeaponTargetPitchFacts, calc_target_pitches,
     target_pitch_is_limited, target_pitch_ranges_intersect, within_target_pitch,
@@ -89,7 +91,8 @@ pub use slot::{Weapon, WeaponTrackerBind};
 pub use speed::{WeaponSpeedScalingFacts, center_distance_2d, scaled_weapon_speed};
 pub use targeting::{
     AttackTargetAdmissionFacts, AttackTargetAdmissionHost, CanAttackResult, VictimAntiMaskFacts,
-    admit_attack_target, apparent_controller_blocks_player, victim_anti_mask, weapon_allows_target_mask,
+    admit_attack_target, apparent_controller_blocks_player, victim_anti_mask,
+    weapon_allows_target_mask,
 };
 
 /// Sentinel for an attack order without a maximum shot count.
@@ -562,16 +565,14 @@ impl Default for WeaponBonus {
 }
 
 /// Weapon bonus set for different conditions
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct WeaponBonusSet {
     bonuses: [Option<WeaponBonus>; WEAPON_BONUS_CONDITION_COUNT],
 }
 
 impl WeaponBonusSet {
     pub fn new() -> Self {
-        Self {
-            bonuses: std::array::from_fn(|_| None),
-        }
+        Self::default()
     }
 
     /// Admit ordered GameData rows. Later entries replace the same condition
@@ -603,17 +604,11 @@ impl WeaponBonusSet {
 
     pub fn append_bonuses(&self, flags: WeaponBonusConditionFlags, bonus: &mut WeaponBonus) {
         for (index, weapon_bonus) in self.bonuses.iter().enumerate() {
-            if flags.0 & (1 << index) != 0 {
-                if let Some(weapon_bonus) = weapon_bonus {
-                    bonus.append_bonuses(weapon_bonus);
-                }
+            if flags.0 & (1 << index) != 0
+                && let Some(weapon_bonus) = weapon_bonus
+            {
+                bonus.append_bonuses(weapon_bonus);
             }
         }
-    }
-}
-
-impl Default for WeaponBonusSet {
-    fn default() -> Self {
-        Self::new()
     }
 }

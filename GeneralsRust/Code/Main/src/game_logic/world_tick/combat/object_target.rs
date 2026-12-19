@@ -66,7 +66,13 @@ impl GameLogic {
 
         // Choose a legal explicit/automatic combat slot, then fire.
         // Stealthed + undetected: drop the engagement (C++ AIStates residual).
-        let (selected_slot, enemy_or_forced, target_stealthed_hidden) = {
+        let (
+            selected_slot,
+            enemy_or_forced,
+            target_stealthed_hidden,
+            active_weapon_slot,
+            precomputed_ready_in_range,
+        ) = {
             if let (Some(attacker), Some(target)) =
                 (self.objects.get(&attacker_id), self.objects.get(&target_id))
             {
@@ -80,14 +86,38 @@ impl GameLogic {
                 // InvulnerableTime residual: enemies treat as ALLIES (skip auto fire).
                 let invuln_hidden = target.is_eject_invulnerable() && is_enemy;
                 let enemy_or_forced = attacker.force_attack || is_enemy;
+                let active_slot = attacker.active_weapon_slot;
                 let slot = if enemy_or_forced && !stealthed_hidden && !invuln_hidden {
                     self.select_receiving_combat_weapon_slot(attacker, target, current_time)
                 } else {
                     None
                 };
-                (slot, enemy_or_forced, stealthed_hidden || invuln_hidden)
+                let ready_in_range = slot
+                    .filter(|&slot| slot == active_slot)
+                    .map(|slot| {
+                        let rof = self.receiving_weapon_bonus_fields_for_slot(attacker, slot).2;
+                        let ready = attacker.weapon_ready_vs_target_with_owned_rof(
+                            slot, self.frame, rof,
+                        );
+                        let in_range = attacker.weapon_slot(slot).is_some_and(|w| {
+                            attacker.can_target_with_slot_and_solo_set(
+                                target,
+                                w,
+                                Some(slot),
+                                Some(&self.solo_weapon_bonus_set),
+                            )
+                        });
+                        (ready, in_range)
+                    });
+                (
+                    slot,
+                    enemy_or_forced,
+                    stealthed_hidden || invuln_hidden,
+                    active_slot,
+                    ready_in_range,
+                )
             } else {
-                (None, false, false)
+                (None, false, false, 0, None)
             }
         };
 
@@ -100,34 +130,37 @@ impl GameLogic {
         // the attack state asks current-weapon range or line of sight.
         // Keep the same owned slot for all remaining checks, including
         // an unready backup weapon chosen for approaching the victim.
-        if let Some(slot) = selected_slot {
-            if let Some(attacker) = self.objects.get_mut(&attacker_id) {
-                attacker.set_active_weapon_slot(slot);
-            }
-        }
-
-        // C++ WeaponSet.cpp:782-783 chooseBest lock returns TRUE;
-        // FireCurrentWeapon then waits if that slot is not READY or
-        // not in range. Do not PreferMostDamage-fall-through to PRIMARY.
         let selected_slot = if let Some(slot) = selected_slot {
-            let (ready, in_range) = if let (Some(attacker), Some(target)) =
-                (self.objects.get(&attacker_id), self.objects.get(&target_id))
-            {
-                let rof = self.receiving_weapon_bonus_fields_for_slot(attacker, slot).2;
-                let ready = attacker.weapon_ready_vs_target_with_owned_rof(
-                    slot, self.frame, rof,
-                );
-                let in_range = attacker.weapon_slot(slot).is_some_and(|w| {
-                    attacker.can_target_with_slot_and_solo_set(
-                        target,
-                        w,
-                        Some(slot),
-                        Some(&self.solo_weapon_bonus_set),
-                    )
-                });
-                (ready, in_range)
+            let (ready, in_range) = if let Some(pair) = precomputed_ready_in_range {
+                pair
             } else {
-                (false, false)
+                if slot != active_weapon_slot {
+                    if let Some(attacker) = self.objects.get_mut(&attacker_id) {
+                        attacker.set_active_weapon_slot(slot);
+                    }
+                }
+                // C++ WeaponSet.cpp:782-783 chooseBest lock returns TRUE;
+                // FireCurrentWeapon then waits if that slot is not READY or
+                // not in range. Do not PreferMostDamage-fall-through to PRIMARY.
+                if let (Some(attacker), Some(target)) =
+                    (self.objects.get(&attacker_id), self.objects.get(&target_id))
+                {
+                    let rof = self.receiving_weapon_bonus_fields_for_slot(attacker, slot).2;
+                    let ready = attacker.weapon_ready_vs_target_with_owned_rof(
+                        slot, self.frame, rof,
+                    );
+                    let in_range = attacker.weapon_slot(slot).is_some_and(|w| {
+                        attacker.can_target_with_slot_and_solo_set(
+                            target,
+                            w,
+                            Some(slot),
+                            Some(&self.solo_weapon_bonus_set),
+                        )
+                    });
+                    (ready, in_range)
+                } else {
+                    (false, false)
+                }
             };
             if !ready {
                 return CombatShotResult::NoShot;
@@ -542,70 +575,64 @@ impl GameLogic {
             // Ready weapons but out of range / cannot hit.
             // MinimumAttackRange residual: if too close, back away instead
             // of chasing into the dead zone (artillery / rocket safety).
-            let (min_r, max_r, can_chase) = self
-                .objects
-                .get(&attacker_id)
-                .map(|attacker| {
-                    let slot = attacker.selected_weapon_slot();
-                    let (min_r, max_r) = slot
-                        .and_then(|s| {
-                            attacker.weapon_slot(s).map(|w| {
-                                (
-                                    generals_sim::weapon::minimum_attack_range(w.min_range),
-                                    attacker.attack_range_for_slot_with_solo_set(s, w.range, &self.solo_weapon_bonus_set),
-                                )
-                            })
-                        })
-                        .unwrap_or((0.0, 0.0));
-                    let can = attacker.can_move()
-                        && !(attacker.is_above_terrain()
-                            && (attacker.locomotor_surfaces
-                                & crate::game_logic::object::LOCO_SURFACE_AIR)
-                                != 0)
-                        && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(
-                            attacker,
-                        )
-                        && matches!(
-                            attacker.ai_state(),
-                            AIState::Idle
-                                | AIState::Moving
-                                | AIState::Attacking
-                                | AIState::AttackMoving
-                                | AIState::Patrolling
-                                | AIState::AttackingGround
-                        );
-                    (min_r, max_r, can)
-                })
-                .unwrap_or((0.0, 0.0, false));
-            let too_close = {
-                let (src, src_r) = self
-                    .objects
-                    .get(&attacker_id)
-                    .map(|a| {
-                        (
-                            a.get_position(),
-                            (*a.geometry_info()).bounding_circle_radius(),
-                        )
-                    })
-                    .unwrap_or((target_position, 0.0));
+            let (min_r, max_r, can_chase, air, boundary_dist, has_active_path, ground_move) = {
                 let tgt_r = self
                     .objects
                     .get(&target_id)
                     .map(|o| (*o.geometry_info()).bounding_circle_radius())
                     .unwrap_or(0.0);
-                let dist = generals_sim::weapon::boundary_distance_2d(
-                    (src.x, src.z),
-                    src_r,
-                    (target_position.x, target_position.z),
-                    tgt_r,
-                );
-                generals_sim::weapon::minimum_range_backup_required(dist, min_r)
+                self.objects
+                    .get(&attacker_id)
+                    .map(|attacker| {
+                        let slot = attacker.selected_weapon_slot();
+                        let (min_r, max_r) = slot
+                            .and_then(|s| {
+                                attacker.weapon_slot(s).map(|w| {
+                                    (
+                                        generals_sim::weapon::minimum_attack_range(w.min_range),
+                                        attacker.attack_range_for_slot_with_solo_set(
+                                            s,
+                                            w.range,
+                                            &self.solo_weapon_bonus_set,
+                                        ),
+                                    )
+                                })
+                            })
+                            .unwrap_or((0.0, 0.0));
+                        let air = attacker.is_above_terrain()
+                            && (attacker.locomotor_surfaces
+                                & crate::game_logic::object::LOCO_SURFACE_AIR)
+                                != 0;
+                        let ground_move = !air
+                            && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(
+                                attacker,
+                            );
+                        let can = attacker.can_move()
+                            && ground_move
+                            && matches!(
+                                attacker.ai_state(),
+                                AIState::Idle
+                                    | AIState::Moving
+                                    | AIState::Attacking
+                                    | AIState::AttackMoving
+                                    | AIState::Patrolling
+                                    | AIState::AttackingGround
+                            );
+                        let src = attacker.get_position();
+                        let src_r = (*attacker.geometry_info()).bounding_circle_radius();
+                        let dist = generals_sim::weapon::boundary_distance_2d(
+                            (src.x, src.z),
+                            src_r,
+                            (target_position.x, target_position.z),
+                            tgt_r,
+                        );
+                        let has_active_path = attacker.movement.path_cursor.current().is_some()
+                            || attacker.movement.target_position.is_some();
+                        (min_r, max_r, can, air, dist, has_active_path, ground_move)
+                    })
+                    .unwrap_or((0.0, 0.0, false, false, 0.0, false, false))
             };
-            let air = self.objects.get(&attacker_id).is_some_and(|attacker| {
-                attacker.is_above_terrain()
-                    && (attacker.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR)
-                        != 0
-            });
+            let too_close = generals_sim::weapon::minimum_range_backup_required(boundary_dist, min_r);
             if air {
                 if too_close {
                     let _ = self.try_min_range_backup_between(
@@ -665,30 +692,7 @@ impl GameLogic {
             // Pathfind toward target (not straight-line through buildings).
             // Do not clobber interaction orders that also set `target`
             // (CaptureBuilding, SpecialAbility, Repair, Enter, etc.).
-            let chase_dist = {
-                let (src, src_r) = self
-                    .objects
-                    .get(&attacker_id)
-                    .map(|a| {
-                        (
-                            a.get_position(),
-                            (*a.geometry_info()).bounding_circle_radius(),
-                        )
-                    })
-                    .unwrap_or((target_position, 0.0));
-                let tgt_r = self
-                    .objects
-                    .get(&target_id)
-                    .map(|o| (*o.geometry_info()).bounding_circle_radius())
-                    .unwrap_or(0.0);
-                generals_sim::weapon::boundary_distance_2d(
-                    (src.x, src.z),
-                    src_r,
-                    (target_position.x, target_position.z),
-                    tgt_r,
-                )
-            };
-            let combat_chase_ok = can_chase && chase_dist > max_r;
+            let combat_chase_ok = can_chase && boundary_dist > max_r;
             if combat_chase_ok {
                 // findAttackPath residual: path to in-range LOS cell, not target cell.
                 // Contact weapons path to the target; others stand off at range*0.9.
@@ -696,27 +700,9 @@ impl GameLogic {
                 // Repath throttle: A* every OOR frame thrash-hangs Lone Eagle
                 // (hundreds of attackers × large static grid). Keep following an
                 // existing path; repath periodically or when path is exhausted.
-                let has_active_path = self
-                    .objects
-                    .get(&attacker_id)
-                    .map(|a| {
-                        a.movement.path_cursor.current().is_some()
-                            || a.movement.target_position.is_some()
-                    })
-                    .unwrap_or(false);
                 // ~0.5s at 30 Hz when already marching; always plan when idle/stuck.
                 let repath_due = !has_active_path || (self.frame % 15 == 0);
-                if repath_due
-                    && self.objects.get(&attacker_id).is_some_and(|attacker| {
-                        !(attacker.is_above_terrain()
-                            && (attacker.locomotor_surfaces
-                                & crate::game_logic::object::LOCO_SURFACE_AIR)
-                                != 0)
-                            && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(
-                                attacker,
-                            )
-                    })
-                {
+                if repath_due && ground_move {
                     let (wrange, wname) = self
                         .objects
                         .get(&attacker_id)

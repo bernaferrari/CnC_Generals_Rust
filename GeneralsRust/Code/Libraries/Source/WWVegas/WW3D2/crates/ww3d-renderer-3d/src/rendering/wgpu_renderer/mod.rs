@@ -29,6 +29,8 @@ pub mod wgpu_render_state;
 
 // Bind helpers and pipeline manager for WGPU
 pub mod bone_palette;
+pub mod gpu_anim_library;
+pub mod indirect_draw;
 pub mod wgpu_material_binds;
 pub mod wgpu_pipeline_manager;
 

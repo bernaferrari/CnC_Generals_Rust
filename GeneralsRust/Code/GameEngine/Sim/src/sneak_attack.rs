@@ -409,6 +409,7 @@ impl HostSneakAttackRegistry {
     /// Pure mission insert (Xfer-faithful: no derived side state).  The
     /// GameLogic special-power wrapper schedules the multi-pulse shockwave
     /// residual so save/load round trips persist exactly the pending list.
+    #[allow(clippy::too_many_arguments)]
     pub fn queue_for_owner(
         &mut self,
         kind: HostSneakAttackKind,
@@ -532,18 +533,18 @@ impl HostSneakAttackRegistry {
         shockwave_hits: u32,
         shockwave_damage_total: f32,
     ) {
-        if let Some(mission) = self.missions.get_mut(&mission_id) {
-            if mission.phase == HostSneakAttackPhase::Queued {
-                mission.phase = HostSneakAttackPhase::Completed;
-                mission.spawned_tunnel_id = spawned_tunnel_id;
-                mission.shockwave_hits = shockwave_hits;
-                mission.shockwave_damage_total = shockwave_damage_total;
-                if spawned_tunnel_id.is_some() {
-                    self.tunnel_spawn_count = self.tunnel_spawn_count.saturating_add(1);
-                }
-                self.shockwave_hit_count = self.shockwave_hit_count.saturating_add(shockwave_hits);
-                self.completed_this_frame.push(mission_id);
+        if let Some(mission) = self.missions.get_mut(&mission_id)
+            && mission.phase == HostSneakAttackPhase::Queued
+        {
+            mission.phase = HostSneakAttackPhase::Completed;
+            mission.spawned_tunnel_id = spawned_tunnel_id;
+            mission.shockwave_hits = shockwave_hits;
+            mission.shockwave_damage_total = shockwave_damage_total;
+            if spawned_tunnel_id.is_some() {
+                self.tunnel_spawn_count = self.tunnel_spawn_count.saturating_add(1);
             }
+            self.shockwave_hit_count = self.shockwave_hit_count.saturating_add(shockwave_hits);
+            self.completed_this_frame.push(mission_id);
         }
     }
 

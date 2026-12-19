@@ -10,7 +10,7 @@ use crate::kind_of::{KindOf, KindOfSet};
 use bitflags::bitflags;
 use generals_game_domain::Team;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 bitflags! {
     /// Multiplayer victory condition bitflags (see C++ VictoryType enum).
@@ -327,10 +327,10 @@ pub struct AllianceNotification {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VictoryConditions {
     config: VictoryType,
-    defeated_players: HashSet<u32>,
+    defeated_players: BTreeSet<u32>,
     end_frame: Option<u32>,
     defeat_events: Vec<u32>,
-    alliance_states: HashMap<u32, AllianceState>,
+    alliance_states: BTreeMap<u32, AllianceState>,
     alliance_events: Vec<AllianceNotification>,
     /// C++ `m_singleAllianceRemaining`: once zero or one living alliances are
     /// observed, the match-end latch is never recomputed or cleared until reset.
@@ -353,10 +353,10 @@ impl VictoryConditions {
     pub fn new() -> Self {
         Self {
             config: VictoryType::default(),
-            defeated_players: HashSet::new(),
+            defeated_players: BTreeSet::new(),
             end_frame: None,
             defeat_events: Vec::new(),
-            alliance_states: HashMap::new(),
+            alliance_states: BTreeMap::new(),
             alliance_events: Vec::new(),
             single_alliance_remaining: false,
             latched_outcome: None,
@@ -1084,5 +1084,25 @@ mod tests {
             assert_eq!(conditions.evaluate(&projection, 3, mode), None);
         }
         assert!(conditions.peek_defeat_events().is_empty());
+    }
+
+    #[test]
+    fn serialization_orders_defeated_players_and_alliance_states() {
+        let players = vec![
+            player(5, Team::USA),
+            player(1, Team::China),
+            player(3, Team::GLA),
+        ];
+        let projection = projection(players, &[], &[]);
+        let mut conditions = VictoryConditions::new();
+        assert_eq!(
+            evaluate_skirmish(&mut conditions, &projection, 5),
+            Some(VictoryCondition::Draw)
+        );
+        let json = serde_json::to_string(&conditions).expect("serialize victory conditions");
+        assert!(json.contains("\"defeated_players\":[1,3,5]"));
+        assert!(json.contains(
+            "\"alliance_states\":{\"1\":\"AlliedDefeat\",\"3\":\"AlliedDefeat\",\"5\":\"AlliedDefeat\"}"
+        ));
     }
 }

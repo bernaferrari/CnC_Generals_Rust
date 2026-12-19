@@ -4,7 +4,7 @@
 //! matching the C++ implementation exactly for visual effects compatibility.
 
 use glam::Vec3;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 use crate::ClientInstant as Instant;
 use thiserror::Error;
@@ -108,6 +108,25 @@ fn particle_priority_to_u8(priority: ParticlePriorityType) -> u8 {
 
 fn particle_priority_from_u8(value: u8) -> ParticlePriorityType {
     ParticlePriorityType::from_index(value as usize).unwrap_or(ParticlePriorityType::Critical)
+}
+
+/// Evictable priorities are `WeaponExplosion` (1) through `Critical` (12).
+/// `None` (0) is skipped and `AlwaysRender` (13) can never satisfy `< priority_cap`.
+const EVICTABLE_PRIORITY_COUNT: usize = ParticlePriorityType::AlwaysRender as usize - 1;
+
+type PriorityHeadQueues = [BTreeSet<(u64, ParticleSystemId)>; EVICTABLE_PRIORITY_COUNT];
+
+fn empty_priority_heads() -> PriorityHeadQueues {
+    [const { BTreeSet::new() }; EVICTABLE_PRIORITY_COUNT]
+}
+
+fn evictable_priority_bucket(priority: ParticlePriorityType) -> Option<usize> {
+    let value = priority as usize;
+    if (1..ParticlePriorityType::AlwaysRender as usize).contains(&value) {
+        Some(value - 1)
+    } else {
+        None
+    }
 }
 
 /// Rust-only presentation option. Kept on the template, outside the
@@ -396,6 +415,10 @@ pub struct ParticleSystemManager {
     /// blend, LOD-eviction, and save order. Keep the observable list
     /// explicitly and use the map only for ID lookup.
     active_system_order: Vec<ParticleSystemId>,
+    /// Per-priority ordered fronts `(front_admission_ordinal, system_id)` for
+    /// non-empty evictable systems (`WeaponExplosion..Critical`). Mirrors C++
+    /// `m_allParticlesHead[priority]` without tombstones or full-system scans.
+    priority_heads: PriorityHeadQueues,
     next_system_id: ParticleSystemId,
     next_particle_ordinal: u64,
 
@@ -423,6 +446,9 @@ impl ParticleSystemManager {
         self.renew_system_namespace();
         self.active_systems.clear();
         self.active_system_order.clear();
+        for heads in &mut self.priority_heads {
+            heads.clear();
+        }
         self.next_system_id = 1;
         self.next_particle_ordinal = 1;
         self.particle_count = 0;
@@ -499,6 +525,7 @@ impl ParticleSystemManager {
             templates: HashMap::new(),
             active_systems: HashMap::new(),
             active_system_order: Vec::new(),
+            priority_heads: empty_priority_heads(),
             next_system_id: 1,
             next_particle_ordinal: 1,
 
@@ -1297,6 +1324,22 @@ impl ParticleSystemManager {
                 .map(|system| system.particle_count())
                 .sum::<usize>()
         );
+        #[cfg(debug_assertions)]
+        {
+            let mut expected_heads = empty_priority_heads();
+            for (&id, system) in &self.active_systems {
+                if let (Some(bucket), Some(front)) = (
+                    evictable_priority_bucket(system.priority()),
+                    system.particles().front(),
+                ) {
+                    let ordinal = front
+                        .admission_ordinal
+                        .expect("receiver particle has admission identity");
+                    expected_heads[bucket].insert((ordinal, id));
+                }
+            }
+            debug_assert_eq!(self.priority_heads, expected_heads);
+        }
     }
 
     /// Check if a particle with given priority should be skipped based on LOD (C++ GameLODManager::isParticleSkipped)
@@ -1337,23 +1380,72 @@ impl ParticleSystemManager {
         count: usize,
         priority_cap: ParticlePriorityType,
     ) -> usize {
+        let cap_end = (priority_cap as usize)
+            .saturating_sub(1)
+            .min(EVICTABLE_PRIORITY_COUNT);
+        if count == 0 || self.particle_count == 0 || cap_end == 0 {
+            return 0;
+        }
         let mut removed = 0;
-        while removed < count {
+        let mut bucket = 0;
+        while removed < count && bucket < cap_end {
             // Admission appends monotonically, restore numbers particles in
-            // stream order, and integration removes without swapping. Only
-            // each system's front can win the global priority/FIFO comparison.
-            let candidate = self.active_systems.iter().filter_map(|(&id, system)| {
-                let priority = system.priority();
-                if (priority as usize) < 1 || priority >= priority_cap {
-                    return None;
+            // stream order, and integration removes without swapping. Each
+            // non-empty system's front ordinal is therefore exact in
+            // `priority_heads[bucket]`.
+            let Some((ordinal, id)) = self.priority_heads[bucket].pop_first() else {
+                bucket += 1;
+                continue;
+            };
+            // While this system's next front ordinal still precedes every peer
+            // in the same bucket, evict consecutively without re-querying the
+            // HashMap or BTreeSet. Stop before releasing the borrow if a
+            // removed particle owns a controlled child system so destruction
+            // still runs in exact eviction order.
+            let next_peer_ordinal = self.priority_heads[bucket].first().map(|&(ord, _)| ord);
+            let mut controlled_to_destroy = None;
+            let next_front = {
+                let system = self
+                    .active_systems
+                    .get_mut(&id)
+                    .expect("eviction system exists");
+                let mut expected_ordinal = Some(ordinal);
+                loop {
+                    let front_ordinal = system
+                        .particles()
+                        .front()
+                        .and_then(|particle| particle.admission_ordinal);
+                    if let Some(expected) = expected_ordinal.take() {
+                        debug_assert_eq!(front_ordinal, Some(expected));
+                    }
+                    let particle = system.remove_admitted_particle(0);
+                    self.particle_count -= 1;
+                    removed += 1;
+                    let next = system.particles().front().map(|front| {
+                        front
+                            .admission_ordinal
+                            .expect("receiver particle has admission identity")
+                    });
+                    if let Some(controlled) = particle.controlled_system {
+                        controlled_to_destroy = Some(controlled);
+                        break next;
+                    }
+                    if removed >= count {
+                        break next;
+                    }
+                    match (next, next_peer_ordinal) {
+                        (Some(next_ord), Some(peer_ord)) if next_ord < peer_ord => {}
+                        (Some(_), None) => {}
+                        _ => break next,
+                    }
                 }
-                let ordinal = system.particles().front()?.admission_ordinal
-                    .expect("receiver particle has admission identity");
-                Some(((priority as usize, ordinal), id))
-            }).min_by_key(|(key, _)| *key);
-            let Some((_, id)) = candidate else { break };
-            self.remove_admitted_particle(id, 0);
-            removed += 1;
+            };
+            if let Some(next_ordinal) = next_front {
+                self.priority_heads[bucket].insert((next_ordinal, id));
+            }
+            if let Some(controlled) = controlled_to_destroy {
+                self.detach_and_destroy_controlled_system(controlled);
+            }
         }
         removed
     }
@@ -1506,6 +1598,9 @@ impl SubsystemInterface for ParticleSystemManager {
         self.renew_system_namespace();
         self.active_systems.clear();
         self.active_system_order.clear();
+        for heads in &mut self.priority_heads {
+            heads.clear();
+        }
         self.next_system_id = 1;
         self.next_particle_ordinal = 1;
 

@@ -385,22 +385,18 @@ impl GameLogic {
         for contact in contacts.drain(..) {
             let a_id = ObjectId(contact.first.id);
             let b_id = ObjectId(contact.second.id);
-            let current = |owner: &Self| {
-                owner.objects.get(&a_id).is_some_and(|object| {
-                    owner
-                        .partition_manager
-                        .contact_object_is_current(&contact.first, object)
-                }) && owner.objects.get(&b_id).is_some_and(|object| {
-                    owner
-                        .partition_manager
-                        .contact_object_is_current(&contact.second, object)
-                })
+            let (Some(a), Some(b)) = (self.objects.get(&a_id), self.objects.get(&b_id)) else {
+                continue;
             };
-            if !current(self) {
+            if !self
+                .partition_manager
+                .contact_object_is_current(&contact.first, a)
+                || !self
+                    .partition_manager
+                    .contact_object_is_current(&contact.second, b)
+            {
                 continue;
             }
-            let a = &self.objects[&a_id];
-            let b = &self.objects[&b_id];
             // Wrecks often disable collision callbacks. Use the same
             // partition pair and exact footprint before that early exit.
             if self.motion_rules.enhanced() {

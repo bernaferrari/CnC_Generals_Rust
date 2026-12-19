@@ -160,7 +160,7 @@ where
         let distance_squared = offset_x * offset_x + offset_y * offset_y;
         if distance_squared < closest_distance_squared {
             closest_distance_squared = distance_squared;
-            closest = Some(previous_key);
+            closest = Some((previous_key, next_key));
             out.pos_on_path = point;
             length_to_position = total_length + along;
         }
@@ -168,12 +168,9 @@ where
         previous_key = next_key;
     }
 
-    if let Some(close_key) = closest {
+    if let Some((close_key, next_key)) = closest {
         let close_pos = path.node_position(close_key);
         let close_layer = path.node_layer(close_key);
-        let next_key = path
-            .node_next_optimized(close_key)
-            .expect("closest segment has a successor");
         let next_pos = path.node_position(next_key);
         let next_layer = path.node_layer(next_key);
         let direction = path.node_next_direction_2d(close_key);
@@ -218,17 +215,17 @@ where
             if very_close {
                 try_ahead = true;
             }
-            if try_ahead {
-                if let Some(ahead_key) = path.node_next_optimized(next_key) {
-                    let ahead_pos = path.node_position(ahead_key);
-                    let candidate = Vec3::new(
-                        (next_pos.x + ahead_pos.x) * 0.5,
-                        (next_pos.y + ahead_pos.y) * 0.5,
-                        next_pos.z,
-                    );
-                    if very_close || context.is_line_passable(next_layer, pos, candidate) {
-                        out.pos_on_path = candidate;
-                    }
+            if try_ahead
+                && let Some(ahead_key) = path.node_next_optimized(next_key)
+            {
+                let ahead_pos = path.node_position(ahead_key);
+                let candidate = Vec3::new(
+                    (next_pos.x + ahead_pos.x) * 0.5,
+                    (next_pos.y + ahead_pos.y) * 0.5,
+                    next_pos.z,
+                );
+                if very_close || context.is_line_passable(next_layer, pos, candidate) {
+                    out.pos_on_path = candidate;
                 }
             }
         } else if k > 0.5 {
@@ -255,10 +252,9 @@ where
                 );
                 if (pos.x - out.pos_on_path.x).abs() < 1.0
                     && (pos.y - out.pos_on_path.y).abs() < 1.0
+                    && let Some(ahead_key) = path.node_next_optimized(next_key)
                 {
-                    if let Some(ahead_key) = path.node_next_optimized(next_key) {
-                        out.pos_on_path = path.node_position(ahead_key);
-                    }
+                    out.pos_on_path = path.node_position(ahead_key);
                 }
             }
         }

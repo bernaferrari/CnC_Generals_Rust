@@ -247,11 +247,11 @@ impl ScriptDecoder<'_> {
         }
         // C++ Scripts.cpp:1721-1726: malformed conditions whose parameter count
         // disagrees with their template are rewritten to CONDITION_FALSE (0 params).
-        if let Some(expected) = self.templates.expected_condition_params(kind) {
-            if expected != num_parms {
-                kind = ConditionType::ConditionFalse;
-                num_parms = 0;
-            }
+        if let Some(expected) = self.templates.expected_condition_params(kind)
+            && expected != num_parms
+        {
+            kind = ConditionType::ConditionFalse;
+            num_parms = 0;
         }
         let parameters = if num_parms == 0 {
             Vec::new()
@@ -348,13 +348,11 @@ fn upgrade_action_parameters(action: &mut ScriptAction) {
         action.action_type,
         ScriptActionType::NamedSetAttitude | ScriptActionType::TeamSetAttitude
     ) && action.num_parms >= 2
+        && let Some(param) = action.parameters[1].clone()
+        && param.param_type == ParameterType::Int
     {
-        if let Some(param) = action.parameters[1].clone() {
-            if param.param_type == ParameterType::Int {
-                action.parameters[1] =
-                    Some(Parameter::with_int(ParameterType::AiMood, param.int_value));
-            }
-        }
+        action.parameters[1] =
+            Some(Parameter::with_int(ParameterType::AiMood, param.int_value));
     }
 
     if matches!(
@@ -579,18 +577,18 @@ fn read_parameter(reader: &mut BinaryReader<'_>) -> DecodeResult<Parameter> {
         param.string_value = "Upgrade_InfantryCaptureBuilding".to_string();
     }
 
-    if param_type == ParameterType::ObjectStatus {
-        if let Some(mask) = ObjectStatusMaskType::from_case_insensitive_name(&param.string_value) {
-            param.object_status = mask;
-        }
+    if param_type == ParameterType::ObjectStatus
+        && let Some(mask) = ObjectStatusMaskType::from_case_insensitive_name(&param.string_value)
+    {
+        param.object_status = mask;
     }
 
     if param_type == ParameterType::KindOfParam {
         if !param.string_value.is_empty() {
-            if let Some(kind) = parse_kind_of(&param.string_value) {
-                if let Some(index) = ALL_KIND_OF.iter().position(|k| *k == kind) {
-                    param.int_value = index as i32;
-                }
+            if let Some(kind) = parse_kind_of(&param.string_value)
+                && let Some(index) = ALL_KIND_OF.iter().position(|k| *k == kind)
+            {
+                param.int_value = index as i32;
             }
         } else {
             param.string_value = kind_of_index_to_name(param.int_value).to_string();

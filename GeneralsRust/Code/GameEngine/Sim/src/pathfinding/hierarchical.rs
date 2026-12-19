@@ -592,7 +592,10 @@ impl AStarPathfinder {
         let height_i32 = self.height as i32;
         let block_extent = (self.zone_blocks_wide as i32, self.zone_blocks_high as i32);
         let grid = &self.grid;
-        let zones: &ZoneData = &self.hier_zone_cache.as_ref().unwrap().1;
+        let Some((_, ref zones)) = self.hier_zone_cache else {
+            return None;
+        };
+        let zones: &ZoneData = zones;
         // C++ zone1/zone2 gate uses crusher=false unconditionally, including
         // when closestOK is true (AIPathfind.cpp:7489-7496). Returning None
         // lets findClosestPath fall back to setAllPassable() without flooding
@@ -819,10 +822,10 @@ impl AStarPathfinder {
                     }
                     // C++ AIPathfind.cpp:7753-7851: human units skip edge scan cells
                     // outside m_logicalExtent.
-                    if let Some((lo, hi)) = human_extent {
-                        if scan_x < lo.x || scan_y < lo.y || scan_x > hi.x || scan_y > hi.y {
-                            continue;
-                        }
+                    if let Some((lo, hi)) = human_extent
+                        && (scan_x < lo.x || scan_y < lo.y || scan_x > hi.x || scan_y > hi.y)
+                    {
+                        continue;
                     }
                     let scan_idx = (scan_y * width_i32 + scan_x) as usize;
                     // C++ break-out: a scan cell already examined within the
@@ -900,17 +903,17 @@ impl AStarPathfinder {
         }
         // C++ AIPathfind.cpp:7863-7873: when closestOK and the exact goal block was
         // unreachable, still prune to the corridor leading to the closest reachable cell.
-        if closest_ok {
-            if let Some(best_id) = closest_node {
-                let mut chain = Vec::new();
-                let mut cur = Some(best_id);
-                while let Some(id) = cur {
-                    let node = &scratch.nodes[id as usize];
-                    chain.push(GridCoord::new(node.x, node.y));
-                    cur = node.parent;
-                }
-                return Some(chain);
+        if closest_ok
+            && let Some(best_id) = closest_node
+        {
+            let mut chain = Vec::new();
+            let mut cur = Some(best_id);
+            while let Some(id) = cur {
+                let node = &scratch.nodes[id as usize];
+                chain.push(GridCoord::new(node.x, node.y));
+                cur = node.parent;
             }
+            return Some(chain);
         }
         None
     }

@@ -131,7 +131,7 @@ impl<Name> Waypoint<Name> {
     }
 
     pub fn has_link(&self, waypoint: WaypointID) -> bool {
-        self.links.iter().any(|id| *id == waypoint)
+        self.links.contains(&waypoint)
     }
 
     /// Set location Z coordinate
@@ -287,12 +287,11 @@ impl<Name: AsRef<str>> WaypointGraph<Name> {
             way1.get_bi_directional()
         };
 
-        if should_link_back {
-            if let Some(way2) = self.by_id_mut(id2) {
-                if !way2.has_link(id1) {
-                    way2.add_link(id1);
-                }
-            }
+        if should_link_back
+            && let Some(way2) = self.by_id_mut(id2)
+            && !way2.has_link(id1)
+        {
+            way2.add_link(id1);
         }
     }
 

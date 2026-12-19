@@ -458,7 +458,7 @@ pub fn spectre_howitzer_offset(tick_index: u32) -> Vec3 {
     if SPECTRE_HOWITZER_RANDOM_OFFSET <= 0.0 {
         return Vec3::ZERO;
     }
-    let phase = (tick_index as f32 + 1.0) * 0.618_033_988_7;
+    let phase = (tick_index as f32 + 1.0) * 0.618_034;
     let ox = (phase.fract() * 2.0 - 1.0) * SPECTRE_HOWITZER_RANDOM_OFFSET;
     let oz = ((phase + 0.37).fract() * 2.0 - 1.0) * SPECTRE_HOWITZER_RANDOM_OFFSET;
     Vec3::new(ox, 0.0, oz)

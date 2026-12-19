@@ -51,6 +51,116 @@ fn trace_drift(
     )
 }
 
+/// Lateral clearance result for a finite-width puff drifting past obstacles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PuffClearance {
+    position: glam::Vec2,
+    alpha_scale: f32,
+    width_scale: f32,
+}
+
+/// Probe lateral extents (`±0.5 r`, `±r`) perpendicular to `direction` around
+/// `end` so wide smoke puffs wrap cleanly around building corners instead of
+/// intersecting walls once only their center clears.
+///
+/// Every probe starts at `origin.extend(height)` to preserve the caller's ray
+/// origin invariant. Returns `end` untouched when `radius <= 0` or unobstructed.
+fn resolve_puff_clearance(
+    origin: glam::Vec2,
+    end: glam::Vec2,
+    direction: glam::Vec2,
+    height: f32,
+    radius: f32,
+    clear: &impl Fn(Vec3, Vec3) -> bool,
+) -> PuffClearance {
+    let unchanged = PuffClearance {
+        position: end,
+        alpha_scale: 1.,
+        width_scale: 1.,
+    };
+    if !radius.is_finite()
+        || radius <= 0.
+        || !end.is_finite()
+        || !origin.is_finite()
+        || !height.is_finite()
+    {
+        return unchanged;
+    }
+    let dir_len = direction.length();
+    if !dir_len.is_finite() || dir_len <= f32::EPSILON {
+        return unchanged;
+    }
+    let perp = (direction / dir_len).perp();
+    let start = origin.extend(height);
+    let side_clear = |base: glam::Vec2, sign: f32, span: f32| {
+        if span <= f32::EPSILON {
+            return true;
+        }
+        clear(start, (base + perp * (sign * 0.5 * span)).extend(height))
+            && clear(start, (base + perp * (sign * span)).extend(height))
+    };
+
+    let pos_clear = side_clear(end, 1., radius);
+    let neg_clear = side_clear(end, -1., radius);
+    if pos_clear && neg_clear {
+        return unchanged;
+    }
+
+    // One lateral edge clips a corner/wall while the opposite side is open:
+    // find the minimal outward wrap offset along the clear side and verify the
+    // shifted center and far edge still stay unobstructed.
+    if pos_clear != neg_clear {
+        let blocked_sign = if pos_clear { -1. } else { 1. };
+        let clear_sign = -blocked_sign;
+        let near_clear = |shift: f32| {
+            let shifted = end + perp * (clear_sign * shift);
+            side_clear(shifted, blocked_sign, radius)
+        };
+        if near_clear(radius) {
+            let mut lo = 0.;
+            let mut hi = radius;
+            for _ in 0..5 {
+                let mid = (lo + hi) * 0.5;
+                if near_clear(mid) {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            let shifted = end + perp * (clear_sign * hi);
+            let shifted_ok = clear(start, shifted.extend(height))
+                && side_clear(shifted, clear_sign, radius);
+            if shifted_ok {
+                return PuffClearance {
+                    position: shifted,
+                    alpha_scale: 1.,
+                    width_scale: 1.,
+                };
+            }
+        }
+    }
+
+    // Narrow corridor (both sides clipped) or deflecting would hit the far wall:
+    // keep the centerline and shrink/soften to the clear symmetric half-width.
+    let both_clear = |span: f32| side_clear(end, 1., span) && side_clear(end, -1., span);
+    let mut lo = 0.;
+    let mut hi = radius;
+    for _ in 0..5 {
+        let mid = (lo + hi) * 0.5;
+        if both_clear(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let ratio = (lo / radius).clamp(0., 1.);
+    PuffClearance {
+        position: end,
+        alpha_scale: ratio,
+        width_scale: ratio.max(0.15),
+    }
+}
+
 impl ParticleRenderFrame {
     /// Test the vertical column at the puff's current footprint. A puff
     /// drifting out from under a finite deck can rise again at the edge.
@@ -140,8 +250,22 @@ impl ParticleRenderFrame {
                     let (end, _, _) = trace_drift(origin, height, drift, |p, z, _| {
                         clear(origin.extend(z), p.extend(z)).then_some(z)
                     });
-                    v.position = [end.x, end.y, height];
-                    (end, flow.downwash)
+                    let radius = if v.size[0].is_finite() {
+                        (v.size[0] * 0.5).max(0.)
+                    } else {
+                        0.
+                    };
+                    let clearance =
+                        resolve_puff_clearance(origin, end, drift, height, radius, &clear);
+                    v.position = [clearance.position.x, clearance.position.y, height];
+                    if clearance.width_scale < 1. {
+                        v.size[0] *= clearance.width_scale;
+                        v.size[1] *= clearance.width_scale;
+                    }
+                    if clearance.alpha_scale < 1. {
+                        v.alpha *= clearance.alpha_scale;
+                    }
+                    (clearance.position, flow.downwash)
                 } else {
                     (origin, 0.)
                 };
@@ -302,5 +426,107 @@ impl ParticleRenderFrame {
         }
         self.particles_rendered += dust.vertices.len();
         self.batches.push(dust);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn smoke_frame(pos: [f32; 3], size: [f32; 2], age: f32) -> ParticleRenderFrame {
+        let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &[&smoke],
+            &ParticleUniforms {
+                source_z_up: 1,
+                ..Default::default()
+            },
+            false,
+            &mut |_, _| panic!("unexpected RNG"),
+        );
+        let v = &mut frame.batches[0].vertices[0];
+        v.position = pos;
+        v.size = size;
+        v.uv_rect[2] = age;
+        v.alpha = 0.8;
+        frame
+    }
+
+    #[test]
+    fn wide_puff_deflects_around_building_corner_without_wall_overlap() {
+        let mut air = SurfaceAirflow::default();
+        air.wind = glam::Vec2::X;
+        // Building occupies x in [12, 40], y in [10, 40].
+        let wall = |p: Vec3| (12.0..=40.0).contains(&p.x) && (10.0..=40.0).contains(&p.y);
+        let mut frame = smoke_frame([0., 5., 7.], [24., 24.], 0.9);
+        frame.apply_airflow(&air, |_from, to| !wall(to));
+        let v = frame.batches[0].vertices[0];
+        let half_w = v.size[0] * 0.5;
+        assert!(v.position[0] > 12., "puff still advances past corner: {v:?}");
+        assert!(
+            v.position[1] + half_w < 10.,
+            "wide puff near edge must clear building wall y=10: center_y={} half_w={half_w}",
+            v.position[1]
+        );
+        assert_eq!(v.alpha, 0.8, "unconstrained wrap keeps full opacity");
+        assert_eq!(v.size, [24., 24.], "unconstrained wrap keeps puff width");
+    }
+
+    #[test]
+    fn open_space_puffs_drift_identically_and_zero_radius_skips_probes() {
+        let mut air = SurfaceAirflow::default();
+        air.wind = glam::Vec2::X;
+
+        let mut open = smoke_frame([0., 5., 7.], [24., 24.], 0.9);
+        open.apply_airflow(&air, |_, _| true);
+        let v = open.batches[0].vertices[0];
+        let expected_dx = 0.85 * 0.9 * 24.;
+        assert!((v.position[0] - expected_dx).abs() < 1.0e-5);
+        assert_eq!(v.position[1], 5.);
+        assert_eq!(v.position[2], 7.);
+        assert_eq!(v.size, [24., 24.]);
+        assert_eq!(v.alpha, 0.8);
+
+        let probes = std::cell::Cell::new(0usize);
+        let res = resolve_puff_clearance(
+            glam::Vec2::ZERO,
+            glam::Vec2::new(10., 0.),
+            glam::Vec2::X,
+            7.,
+            0.,
+            &|_, _| {
+                probes.set(probes.get() + 1);
+                false
+            },
+        );
+        assert_eq!(probes.get(), 0, "zero radius skips lateral clear probes");
+        assert_eq!(res.position, glam::Vec2::new(10., 0.));
+        assert_eq!(res.alpha_scale, 1.);
+        assert_eq!(res.width_scale, 1.);
+    }
+
+    #[test]
+    fn puff_inside_wide_wall_or_narrow_corridor_stays_finite_and_bounded() {
+        let mut air = SurfaceAirflow::default();
+        air.wind = glam::Vec2::X;
+
+        // Center already buried inside a wide solid wall: never NaNs, clamps safely.
+        let mut buried = smoke_frame([20., 20., 7.], [24., 24.], 0.9);
+        buried.apply_airflow(&air, |_, _| false);
+        let bv = buried.batches[0].vertices[0];
+        assert!(bv.position.iter().all(|c| c.is_finite()));
+        assert!(bv.size.iter().all(|c| c.is_finite() && *c > 0.));
+        assert!(bv.alpha.is_finite() && bv.alpha == 0.);
+        assert_eq!(bv.position, [20., 20., 7.]);
+
+        // Narrow corridor between y=0 and y=10 (width 10 < puff width 24).
+        let mut corridor = smoke_frame([0., 5., 7.], [24., 24.], 0.9);
+        corridor.apply_airflow(&air, |_, to| to.y > 0. && to.y < 10.);
+        let cv = corridor.batches[0].vertices[0];
+        assert!(cv.position.iter().all(|c| c.is_finite()));
+        assert_eq!(cv.position[1], 5., "stays centered in symmetric corridor");
+        let half_w = cv.size[0] * 0.5;
+        assert!(cv.position[1] + half_w < 10. && cv.position[1] - half_w > 0.);
+        assert!(cv.alpha > 0. && cv.alpha < 0.8);
     }
 }

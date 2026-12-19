@@ -400,11 +400,11 @@ impl SidesList {
             if faction == "FactionCivilian" {
                 continue;
             }
-            if let Some(scripts) = side.get_script_list() {
-                if scripts.get_script().is_some() || scripts.get_script_group().is_some() {
-                    got_scripts = true;
-                    break;
-                }
+            if let Some(scripts) = side.get_script_list()
+                && (scripts.get_script().is_some() || scripts.get_script_group().is_some())
+            {
+                got_scripts = true;
+                break;
             }
         }
 
@@ -415,12 +415,11 @@ impl SidesList {
             };
 
             for (index, scripts) in context.script_lists.lists.into_iter().enumerate() {
-                if let Some(name) = context.player_names.get(index) {
-                    if let Some(side_index) =
+                if let Some(name) = context.player_names.get(index)
+                    && let Some(side_index) =
                         self.find_skirmish_side_info(name, || key("playerName"))
-                    {
-                        self.skirmish_sides[side_index].set_script_list(Some(scripts));
-                    }
+                {
+                    self.skirmish_sides[side_index].set_script_list(Some(scripts));
                 }
             }
 
@@ -575,7 +574,7 @@ impl SidesList {
             let team_name = self.teamrec.teams[index]
                 .get_dict()
                 .get_ascii_string(key("teamName"));
-            if side_names.iter().any(|name| name == &team_name) {
+            if side_names.contains(&team_name) {
                 self.remove_team(index);
                 modified = true;
                 continue;
@@ -586,7 +585,7 @@ impl SidesList {
         for team in &mut self.teamrec.teams {
             let team_name = team.get_dict().get_ascii_string(key("teamName"));
             let owner = team.get_dict().get_ascii_string(key("teamOwner"));
-            if !side_names.iter().any(|name| name == &owner) || owner == team_name {
+            if !side_names.contains(&owner) || owner == team_name {
                 team.get_dict_mut()
                     .set_ascii_string(key("teamOwner"), String::new());
                 modified = true;

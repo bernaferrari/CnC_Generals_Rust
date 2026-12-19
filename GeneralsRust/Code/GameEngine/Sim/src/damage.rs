@@ -58,9 +58,11 @@ pub const DAMAGE_TYPE_FLAG_NAMES: [&str; DAMAGE_TYPE_COUNT] = [
 
 /// Damage type enumeration (`DamageType` in C++).
 #[allow(missing_docs)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(u32)]
 pub enum DamageType {
+    // C++ zero-initialized DamageType is DAMAGE_EXPLOSION (0), not UNRESISTABLE.
+    #[default]
     Explosion = 0,
     Crush = 1,
     ArmorPiercing = 2,
@@ -100,13 +102,6 @@ pub enum DamageType {
     KillGarrisoned = 36,
     Status = 37,
     DamageNumTypes = 38,
-}
-
-impl Default for DamageType {
-    fn default() -> Self {
-        // C++ zero-initialized DamageType is DAMAGE_EXPLOSION (0), not UNRESISTABLE.
-        DamageType::Explosion
-    }
 }
 
 impl DamageType {

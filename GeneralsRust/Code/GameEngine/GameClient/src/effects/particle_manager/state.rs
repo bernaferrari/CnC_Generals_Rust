@@ -27,6 +27,7 @@ struct LoadedSystems {
     next_id: ParticleSystemId,
     systems: HashMap<ParticleSystemId, Box<ParticleSystem>>,
     order: Vec<ParticleSystemId>,
+    priority_heads: PriorityHeadQueues,
     next_particle_ordinal: u64,
 }
 
@@ -60,6 +61,7 @@ impl ParticleSystemManager {
             next_id: archive.next_system_id,
             systems: HashMap::new(),
             order: Vec::new(),
+            priority_heads: empty_priority_heads(),
             next_particle_ordinal: 1,
         };
         for system_archive in &archive.systems {
@@ -81,12 +83,21 @@ impl ParticleSystemManager {
                 return Err("invalid restored particle system id".into());
             }
             loaded.next_id = loaded.next_id.max(id.saturating_add(1));
+            let mut first_ordinal = None;
             for particle in system.particles_mut() {
                 let ordinal = loaded.next_particle_ordinal;
                 loaded.next_particle_ordinal = ordinal
                     .checked_add(1)
                     .ok_or("particle admission ordinal exhausted")?;
                 particle.admission_ordinal = Some(ordinal);
+                if first_ordinal.is_none() {
+                    first_ordinal = Some(ordinal);
+                }
+            }
+            if let (Some(bucket), Some(ordinal)) =
+                (evictable_priority_bucket(system.priority()), first_ordinal)
+            {
+                loaded.priority_heads[bucket].insert((ordinal, id));
             }
             loaded.systems.insert(id, system);
             loaded.order.push(id);
@@ -100,6 +111,7 @@ impl ParticleSystemManager {
         self.next_particle_ordinal = loaded.next_particle_ordinal;
         self.active_systems = loaded.systems;
         self.active_system_order = loaded.order;
+        self.priority_heads = loaded.priority_heads;
         self.system_count = self.active_systems.len();
         self.particle_count = particle_count;
         Ok(ParticleSystemRestoreReceipt {

@@ -197,7 +197,7 @@ const FLAMMABLE_UPDATE_FIELDS: &[FieldParse<FlammableUpdateModuleData>] = &[
 
 /// Module data for FireSpreadUpdate
 /// Matches C++ FireSpreadUpdate.cpp
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct FireSpreadUpdateModuleData {
     pub module_tag_name_key: NameKeyType,
     /// Object creation list for ember effects, kept as the authored name —
@@ -210,18 +210,6 @@ pub struct FireSpreadUpdateModuleData {
     pub max_spread_try_delay: u32,
     /// Range within which fire can spread
     pub spread_try_range: f32,
-}
-
-impl Default for FireSpreadUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            ocl_embers: None,
-            min_spread_try_delay: 0,
-            max_spread_try_delay: 0,
-            spread_try_range: 0.0,
-        }
-    }
 }
 
 impl ModuleData for FireSpreadUpdateModuleData {
@@ -315,17 +303,12 @@ const FIRE_SPREAD_UPDATE_FIELDS: &[FieldParse<FireSpreadUpdateModuleData>] = &[
     },
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum HostFlammableState {
+    #[default]
     Normal,
     Aflame,
     Burned,
-}
-
-impl Default for HostFlammableState {
-    fn default() -> Self {
-        Self::Normal
-    }
 }
 
 /// Combined FlammableUpdate + FireSpreadUpdate residual state.

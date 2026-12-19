@@ -62,18 +62,11 @@ pub struct PhysicsMotionState {
 }
 
 impl PhysicsMotionState {
-    /// C++ `PhysicsBehavior::getAerodynamicFriction`. The original uses two
-    /// ordinary floating-point comparisons; preserving that order (rather than
-    /// a clamp helper) also preserves its NaN pass-through behavior.
+    /// C++ `PhysicsBehavior::getAerodynamicFriction`. `f32::clamp` performs
+    /// the original two ordinary floating-point comparisons, preserving NaN
+    /// pass-through behavior.
     pub fn effective_aerodynamic_friction(&self, module_friction: f32) -> f32 {
-        let mut friction = module_friction + self.extra_friction;
-        if friction < MIN_AERO_FRICTION {
-            friction = MIN_AERO_FRICTION;
-        }
-        if friction > MAX_FRICTION {
-            friction = MAX_FRICTION;
-        }
-        friction
+        (module_friction + self.extra_friction).clamp(MIN_AERO_FRICTION, MAX_FRICTION)
     }
 
     /// C++ `PhysicsBehavior::getForwardFriction`.
@@ -92,14 +85,7 @@ impl PhysicsMotionState {
     }
 
     fn effective_non_aero_friction(&self, module_friction: f32) -> f32 {
-        let mut friction = module_friction + self.extra_friction;
-        if friction < MIN_NON_AERO_FRICTION {
-            friction = MIN_NON_AERO_FRICTION;
-        }
-        if friction > MAX_FRICTION {
-            friction = MAX_FRICTION;
-        }
-        friction
+        (module_friction + self.extra_friction).clamp(MIN_NON_AERO_FRICTION, MAX_FRICTION)
     }
 
     /// C++ `Locomotor::setPhysicsOptions`: the locomotor's authored extra 2D

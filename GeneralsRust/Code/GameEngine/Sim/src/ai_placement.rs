@@ -150,7 +150,7 @@ pub fn find_supply_center(
                     continue;
                 }
             }
-            if best.as_ref().map_or(true, |(bd, _)| dist_sqr < *bd) {
+            if best.is_none_or(|(bd, _)| dist_sqr < bd) {
                 best = Some((dist_sqr, c.id));
             }
         }

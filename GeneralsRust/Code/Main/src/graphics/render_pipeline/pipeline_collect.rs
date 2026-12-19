@@ -14,26 +14,34 @@ use super::*;
 /// Successful model-cache lookups still precede this retry policy.
 #[derive(Default)]
 pub(super) struct FailedModelResolutions {
-    keys: HashSet<String>,
+    keys: game_engine::common::fast_hash::FxHashSet<String>,
 }
 
 impl FailedModelResolutions {
-    fn canonical_key(model_name: &str) -> String {
-        crate::assets::mesh_asset_resolve::canonical_model_key(model_name).to_ascii_lowercase()
-    }
-
     fn contains(&self, model_name: &str) -> bool {
         if self.keys.is_empty() {
             return false;
         }
-        let canonical = Self::canonical_key(model_name);
-        !canonical.is_empty() && self.keys.contains(&canonical)
+        let canonical = crate::assets::mesh_asset_resolve::canonical_model_key_str(model_name);
+        if canonical.is_empty() {
+            return false;
+        }
+        let mut folded = [0u8; 64];
+        if let Some(buf) = folded.get_mut(..canonical.len()) {
+            buf.copy_from_slice(canonical.as_bytes());
+            buf.make_ascii_lowercase();
+            if let Ok(lower) = std::str::from_utf8(buf) {
+                return self.keys.contains(lower);
+            }
+        }
+        let lower = canonical.to_ascii_lowercase();
+        self.keys.contains(&lower)
     }
 
     fn record(&mut self, model_name: &str) {
-        let canonical = Self::canonical_key(model_name);
+        let canonical = crate::assets::mesh_asset_resolve::canonical_model_key_str(model_name);
         if !canonical.is_empty() {
-            self.keys.insert(canonical);
+            self.keys.insert(canonical.to_ascii_lowercase());
         }
     }
 
@@ -278,24 +286,34 @@ impl RenderPipeline {
         // Native draws visit the receiving Drawable list in construction
         // order. Only a frozen preview needs to sort its inputs by proximity.
         let ordered_input_indices = || {
-            let mut indices: Vec<_> = unit_inputs
-                .iter()
-                .enumerate()
-                .map(|(index, input)| {
-                    let distance = if allow_sync_model_loads {
-                        0.0
-                    } else {
-                        input.position.distance_squared(camera_position)
-                    };
-                    (index, distance)
-                })
-                .collect();
-            indices.sort_by(|&(a, da), &(b, db)| {
-                da.partial_cmp(&db)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| unit_inputs[a].id.cmp(&unit_inputs[b].id))
-            });
-            indices.into_iter().map(|(index, _)| index)
+            let mut indices: Vec<(f32, ObjectID, usize)> = Vec::with_capacity(unit_inputs.len());
+            let mut is_sorted = true;
+            for (index, input) in unit_inputs.iter().enumerate() {
+                let distance = if allow_sync_model_loads {
+                    0.0
+                } else {
+                    input.position.distance_squared(camera_position)
+                };
+                if let Some(&(prev_d, prev_id, _)) = indices.last() {
+                    if prev_d
+                        .partial_cmp(&distance)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| prev_id.cmp(&input.id))
+                        == std::cmp::Ordering::Greater
+                    {
+                        is_sorted = false;
+                    }
+                }
+                indices.push((distance, input.id, index));
+            }
+            if !is_sorted {
+                indices.sort_by(|&(da, ida, _), &(db, idb, _)| {
+                    da.partial_cmp(&db)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| ida.cmp(&idb))
+                });
+            }
+            indices.into_iter().map(|(_, _, index)| index)
         };
 
         let mut alive_objects = 0usize;
@@ -322,7 +340,11 @@ impl RenderPipeline {
         // module can produce many meshes. `renderOneObject` refreshes its
         // clear timestamp once for the accepted Drawable, so retain one full
         // binding key per collection rather than one record per mesh.
-        let mut direct_scene_candidate_bindings = HashSet::new();
+        let mut direct_scene_candidate_bindings =
+            game_engine::common::fast_hash::FxHashSet::with_capacity_and_hasher(
+                unit_inputs.len(),
+                Default::default(),
+            );
 
         enum Candidate {
             Mesh(usize),
@@ -560,7 +582,8 @@ impl RenderPipeline {
             // Wave 511: BURNED / AFLAME / SPECIAL_CHEERING / CARRYING bits included in stamp helper.
             // Wave 513: JAMMED / DYING / RELOADING / PACKING / UNPACKING bits included in stamp helper.
             // Wave 515: RAISING_FLAG (surrendered) bit included in stamp helper.
-            let template_name_owned = u.template_name.clone();
+            let u = &*u;
+            let template_name = u.template_name.as_str();
             let selection_radius = u.selection_radius;
             let snapshot_fow = Some(u.fow_visibility);
             let selection_flash_intensity = u.selection_flash_intensity();
@@ -643,9 +666,9 @@ impl RenderPipeline {
                     .native_draw_world
                     .pending_client_drawable_imports
                     .remove(&(object_id.0, draw_module_index));
-                let authored_primary_turret = draw_model.primary_turret.clone();
-                let model_name_owned = draw_model.model_key.clone();
-                if model_name_owned.trim().is_empty() {
+                let authored_primary_turret = &draw_model.primary_turret;
+                let model_name = draw_model.model_key.as_str();
+                if model_name.trim().is_empty() {
                     // An empty key cannot be an exact Draw submission.
                     model_missing += 1;
                     continue;
@@ -666,13 +689,10 @@ impl RenderPipeline {
                 );
                 let world_matrix = gameplay_to_render_transform(draw_world_matrix);
                 let world_position = world_matrix.w_axis.truncate();
-                let model_name = model_name_owned.as_str();
-                let template_name_for_cull = template_name_owned.as_str();
-                let model_hint_owned = Some(model_name_owned.clone());
                 let (cull_center, cull_radius) = self.resolve_object_world_cull_sphere(
                     graphics_system,
                     model_name,
-                    template_name_for_cull,
+                    template_name,
                     selection_radius,
                     world_matrix,
                 );
@@ -713,14 +733,12 @@ impl RenderPipeline {
                     continue;
                 }
 
-                let model_hint = model_hint_owned.as_deref().or(Some(model_name));
-
                 let model_load_started = Instant::now();
                 let render_model_load_result = Self::ensure_render_model_loaded(
                     self.forward_pass.application_assets.as_deref(),
                     &mut self.failed_model_resolutions,
                     graphics_system,
-                    template_name_for_cull,
+                    template_name,
                     model_name,
                     allow_sync_model_loads,
                     deferred_model_load_budget,
@@ -731,6 +749,7 @@ impl RenderPipeline {
                 match render_model_load_result {
                     RenderModelLoadResult::Ready(w3d_model) => {
                         let render_item_count_before_model = self.render_items.len();
+                        let distance_to_camera = world_position.distance(camera_position);
                         {
                             let visibility = fow_visibility;
 
@@ -742,7 +761,7 @@ impl RenderPipeline {
                                         .and_then(|objects| objects.get(&object_id).copied()),
                                     draw_module_index,
                                     &w3d_model,
-                                    template_name_owned.as_str(),
+                                    template_name,
                                     draw_model,
                                     u.draw_animation_completion_target(draw_module_index),
                                     pending_client_drawable_restore,
@@ -786,7 +805,7 @@ impl RenderPipeline {
                             }
 
                             let installed_controls = w3d_model.native_draw_capture_controls(
-                                &authored_primary_turret,
+                                authored_primary_turret,
                                 u.turret_angle_deg,
                                 u.turret_pitch_deg,
                                 (u.alt_turret_angle_deg, u.alt_turret_pitch_deg),
@@ -854,7 +873,7 @@ impl RenderPipeline {
                                 w3d_model.draw_mesh_pose(
                                     animation_binding.as_ref(),
                                     frame,
-                                    &authored_primary_turret,
+                                    authored_primary_turret,
                                     (u.turret_angle_deg, u.turret_pitch_deg),
                                     (u.alt_turret_angle_deg, u.alt_turret_pitch_deg),
                                     &weapon_controls,
@@ -904,14 +923,16 @@ impl RenderPipeline {
                             // mesh visibility/rigid transforms/aggregate palettes.
                             // ForwardPass consumes those immutable results; it must
                             // not advance a second clock or write another owner.
-                            let anim_frame = match self
+                            let visual_state_key = (
+                                NativeDrawOwnerId::Actor(object_id.0),
+                                draw_module_index,
+                            );
+                            let visual_state = self
                                 .native_draw_world
                                 .drawable_visual_states
-                                .get_mut(&(
-                                    NativeDrawOwnerId::Actor(object_id.0),
-                                    draw_module_index,
-                                ))
-                                .expect("Draw installed its exact owner")
+                                .get_mut(&visual_state_key)
+                                .expect("Draw installed its exact owner");
+                            let anim_frame = match visual_state
                                 .admit_parent_with_samples(self.animation_sync_ms, Some(&mut frame_poses))
                             {
                                 Ok(frame) => frame,
@@ -931,21 +952,13 @@ impl RenderPipeline {
                                 && let Some(receiver) = native_receiver.as_deref_mut()
                             {
                                 use generals_presentation::draw::InstalledStateParticleRow;
-                                let state = self
-                                    .native_draw_world
-                                    .drawable_visual_states
-                                    .get_mut(&(
-                                        NativeDrawOwnerId::Actor(object_id.0),
-                                        draw_module_index,
-                                    ))
-                                    .expect("the accepted Draw owns its installed particle pose");
                                 let instance_scale = Mat4::from_scale(Vec3::splat(u.mesh_scale));
                                 let axis = super::gameplay_to_render_axis_matrix();
                                 let cpp_world = axis * world_matrix * axis;
                                 let prepared: Result<Vec<_>, _> = rows
                                     .iter()
                                     .map(|(bone_name, template)| {
-                                        let bone = state.installed_client_bone(
+                                        let bone = visual_state.installed_client_bone(
                                             self.animation_sync_ms,
                                             bone_name,
                                         )?;
@@ -989,15 +1002,12 @@ impl RenderPipeline {
                                 .aggregate_attachment_poses_for_primary_turret_and_weapon_controls(
                                     animation_binding.as_ref(),
                                     anim_frame,
-                                    &authored_primary_turret,
+                                    authored_primary_turret,
                                     u.turret_angle_deg,
                                     u.turret_pitch_deg,
                                     (u.alt_turret_angle_deg, u.alt_turret_pitch_deg),
                                     &weapon_controls,
                                 );
-                            let has_source_aggregate_attachments = aggregate_poses
-                                .as_ref()
-                                .is_some_and(|poses| !poses.is_empty());
 
                             // A newly admitted hierarchy can return a different
                             // HAnim frame. Reuse the fog pose only for the exact
@@ -1008,6 +1018,10 @@ impl RenderPipeline {
                             let mesh_pose =
                                 admitted_mesh_pose.as_ref().unwrap_or(&pre_cull_mesh_pose);
 
+                            let use_field_replacements = self
+                                .forward_pass
+                                .field_models
+                                .use_replacements(u.enhanced_models);
                             let first_part = self.render_items.len();
                             let mut chassis = None;
                             for (mesh_idx, mesh) in w3d_model.meshes.iter().enumerate() {
@@ -1021,36 +1035,42 @@ impl RenderPipeline {
                                 if !animation_visible {
                                     continue;
                                 }
-                                let authored_visible = w3d_model
-                                    .mesh_visible_for_authored_subobject_directives(
-                                        mesh_idx,
-                                        &authored_subobject_visibility,
-                                    );
-                                let default_muzzle_hidden = {
-                                    let upper = mesh.name.to_ascii_uppercase();
-                                    upper.starts_with("MUZZLEFX") || upper.starts_with("BARRELFX")
-                                };
+                                if !u.world_is_night && mesh.name.contains("HEADLIGHT") {
+                                    continue;
+                                }
                                 if !w3d_model
                                     .muzzle_flash_visibility_override_for_mesh(
                                         mesh_idx,
                                         &weapon_controls,
                                     )
-                                    .unwrap_or(authored_visible && !default_muzzle_hidden)
+                                    .unwrap_or_else(|| {
+                                        let default_muzzle_hidden = mesh
+                                            .name
+                                            .as_bytes()
+                                            .get(..8)
+                                            .is_some_and(|prefix| {
+                                                prefix.eq_ignore_ascii_case(b"MUZZLEFX")
+                                                    || prefix.eq_ignore_ascii_case(b"BARRELFX")
+                                            });
+                                        !default_muzzle_hidden
+                                            && w3d_model
+                                                .mesh_visible_for_authored_subobject_directives(
+                                                    mesh_idx,
+                                                    &authored_subobject_visibility,
+                                                )
+                                    })
                                 {
-                                    continue;
-                                }
-                                if !u.world_is_night && mesh.name.contains("HEADLIGHT") {
                                     continue;
                                 }
                                 if !transform_is_reasonable_for_mesh(mesh_local_transform) {
                                     let key = format!(
                                         "{}::{}::{}",
-                                        template_name_owned, model_name, mesh.name
+                                        template_name, model_name, mesh.name
                                     );
                                     if self.debug_warned_bad_mesh_transforms.insert(key.clone()) {
                                         warn!(
                                             "Invalid mesh local transform for '{}': template='{}' model='{}' mesh='{}'; skipping (C++ does not identity-draw failed HLOD binds)",
-                                            key, template_name_owned, model_name, mesh.name
+                                            key, template_name, model_name, mesh.name
                                         );
                                     }
                                     continue;
@@ -1063,7 +1083,7 @@ impl RenderPipeline {
                                 } else {
                                     let resolved_fallback = if let Some(cached) = self
                                         .template_fallback_texture_cache
-                                        .get(&template_name_owned)
+                                        .get(template_name)
                                     {
                                         cached.as_deref()
                                     } else {
@@ -1075,7 +1095,7 @@ impl RenderPipeline {
                                                 let asset_manager = asset_manager_arc.lock().ok()?;
                                                 if let Some(obj_def) = asset_manager
                                                     .resolve_object_definition(
-                                                        &template_name_owned,
+                                                        template_name,
                                                         None,
                                                     )
                                                 {
@@ -1085,18 +1105,18 @@ impl RenderPipeline {
                                                         trace!(
                                                             "WW3D material fallback: object {} ('{}') -> texture {}",
                                                             object_id,
-                                                            template_name_owned,
+                                                            template_name,
                                                             texture_from_ini
                                                         );
                                                         Some(texture_from_ini.to_string())
                                                     } else {
                                                         if self.missing_ini_objects.insert(format!(
                                                             "{}::texture",
-                                                            template_name_owned
+                                                            template_name
                                                         )) {
                                                             debug!(
                                                                 "WW3D assets: INI definition for '{}' defines no textures",
-                                                                template_name_owned
+                                                                template_name
                                                             );
                                                         }
                                                         None
@@ -1104,20 +1124,21 @@ impl RenderPipeline {
                                                 } else {
                                                     if self
                                                         .missing_ini_objects
-                                                        .insert(template_name_owned.clone())
+                                                        .insert(template_name.to_string())
                                                     {
                                                         debug!(
                                                             "WW3D assets: no INI definition for '{}' (model hint: {:?})",
-                                                            template_name_owned, model_hint
+                                                            template_name,
+                                                            Some(model_name)
                                                         );
                                                     }
                                                     None
                                                 }
                                             });
                                         self.template_fallback_texture_cache
-                                            .insert(template_name_owned.clone(), looked_up);
+                                            .insert(template_name.to_string(), looked_up);
                                         self.template_fallback_texture_cache
-                                            .get(&template_name_owned)
+                                            .get(template_name)
                                             .and_then(|v| v.as_deref())
                                     };
                                     if let Some(tex) = resolved_fallback {
@@ -1139,8 +1160,9 @@ impl RenderPipeline {
                                     material,
                                     Self::render_pass_for_material(material),
                                 );
+                                let is_tire = wheel_motion::tire(&mesh.name);
                                 let mut local = mesh_local_transform;
-                                if wheel_motion::tire(&mesh.name)
+                                if is_tire
                                     && !crate::assets::W3DModel::mesh_declares_skin(mesh)
                                     && let Some(bounds) = &mesh.source_object_bounds
                                     && let Some((fitted, radius, half_width)) = wheel_motion::fit(local, bounds.min, bounds.max)
@@ -1181,9 +1203,11 @@ impl RenderPipeline {
                                 }
                                 render_item.set_mesh_local_transform(local);
                                 stamp_skinned_hierarchy_bind_pose(&mut render_item, mesh);
-                                render_item.field_skin = self.forward_pass.field_models.use_replacements(u.enhanced_models)
-                                    && (mesh.vertex_influences.is_some() || wheel_motion::tire(&mesh.name) || field_model::missile::supported(mesh));
-                                render_item.distance = world_position.distance(camera_position);
+                                render_item.field_skin = use_field_replacements
+                                    && (mesh.vertex_influences.is_some()
+                                        || is_tire
+                                        || field_model::missile::supported(mesh));
+                                render_item.distance = distance_to_camera;
                                 render_item.apply_frozen_presentation_visuals(
                                     visibility,
                                     selection_flash_intensity,
@@ -1239,7 +1263,7 @@ impl RenderPipeline {
                                     parent_material,
                                     Self::render_pass_for_material(parent_material),
                                 );
-                                aggregate_parent_item.field_skin = self.forward_pass.field_models.use_replacements(u.enhanced_models);
+                                aggregate_parent_item.field_skin = use_field_replacements;
                                 aggregate_parent_item.apply_frozen_presentation_visuals(
                                     visibility,
                                     selection_flash_intensity,
@@ -1327,7 +1351,7 @@ impl RenderPipeline {
                             if self.debug_last_missing_model_samples.len() < 16 {
                                 self.debug_last_missing_model_samples.push(format!(
                                     "{}:{} [zero-mesh Ready]",
-                                    template_name_owned, model_name
+                                    template_name, model_name
                                 ));
                             }
                         }
@@ -1353,7 +1377,7 @@ impl RenderPipeline {
                                         &fallback_mesh.material,
                                         RenderPass::ForwardOpaque,
                                     );
-                                    render_item.distance = world_position.distance(camera_position);
+                                    render_item.distance = distance_to_camera;
                                     render_item.apply_frozen_presentation_visuals(
                                         fow_visibility,
                                         selection_flash_intensity,
@@ -1379,7 +1403,7 @@ impl RenderPipeline {
                         self.debug_last_model_budget_skips += 1;
                         if self.debug_last_missing_model_samples.len() < 16 {
                             self.debug_last_missing_model_samples
-                                .push(format!("{}:{} [budget]", template_name_owned, model_name));
+                                .push(format!("{}:{} [budget]", template_name, model_name));
                         }
                         model_missing += 1;
                     }
@@ -1391,15 +1415,14 @@ impl RenderPipeline {
                     RenderModelLoadResult::Failed => {
                         if self.debug_last_missing_model_samples.len() < 16 {
                             // Prefer presentation/live-resolved model hint (no re-read of Object).
-                            let explicit = model_hint_owned.as_deref().unwrap_or("");
                             self.debug_last_missing_model_samples.push(format!(
                                 "{}:{} explicit_model={}",
-                                template_name_owned,
+                                template_name,
                                 model_name,
-                                if explicit.is_empty() {
+                                if model_name.is_empty() {
                                     "<none>"
                                 } else {
-                                    explicit
+                                    model_name
                                 }
                             ));
                         }
@@ -1480,6 +1503,12 @@ impl RenderPipeline {
                 .as_ref()
                 .map(|p| p.standalone_projectile_render_inputs())
                 .unwrap_or_default();
+            #[cfg(feature = "game_client")]
+            let enhanced_projectile_models = self.forward_pass.field_models.use_replacements(
+                self.presentation_frame
+                    .as_ref()
+                    .is_some_and(|frame| frame.host_physics_visuals.enhanced),
+            );
             for p in proj_inputs {
                 let model_name = p.model_key.as_str();
                 if model_name.is_empty() {
@@ -1508,7 +1537,6 @@ impl RenderPipeline {
                             continue;
                         }
                         for (mesh_idx, mesh) in w3d_model.meshes.iter().enumerate() {
-                            let material = mesh.material.clone();
                             let Some(mesh_local_transform) = w3d_model
                                 .mesh_local_transform_for_animation(mesh_idx, 0, 0.0)
                                 .filter(|transform| transform_is_reasonable_for_mesh(*transform))
@@ -1521,14 +1549,12 @@ impl RenderPipeline {
                                 mesh_idx,
                                 world_position,
                                 world_matrix,
-                                &material,
-                                Self::render_pass_for_material(&material),
+                                &mesh.material,
+                                Self::render_pass_for_material(&mesh.material),
                             );
                             #[cfg(feature = "game_client")]
                             {
-                                render_item.field_skin = self.forward_pass.field_models.use_replacements(
-                                    self.presentation_frame.as_ref().is_some_and(|frame| frame.host_physics_visuals.enhanced)
-                                )
+                                render_item.field_skin = enhanced_projectile_models
                                     && field_model::missile::supported(mesh);
                             }
                             render_item.set_mesh_local_transform(mesh_local_transform);
@@ -1615,10 +1641,16 @@ impl RenderPipeline {
             Some((local_center, local_radius)) => {
                 // Prefer the W3D AABB. selection_radius 0→10 is only a lower
                 // bound once real mesh extents exist — never the sole sphere.
-                let fallback_radius = selection_radius.max(Self::structure_cull_fallback_radius(
-                    template_name,
-                    model_name,
-                ));
+                // `structure_cull_fallback_radius` only returns 10.0 or 64.0, so
+                // skip scanning names when the AABB or selection radius already dominates.
+                let fallback_radius = if local_radius >= 64.0 || selection_radius >= 64.0 {
+                    selection_radius
+                } else {
+                    selection_radius.max(Self::structure_cull_fallback_radius(
+                        template_name,
+                        model_name,
+                    ))
+                };
                 let world_center = world_matrix.transform_point3(local_center);
                 let world_radius = Self::scaled_world_cull_radius(
                     Some(local_radius),
@@ -1675,31 +1707,8 @@ impl RenderPipeline {
     /// Infantry/vehicles stay at 10; faction structures need a much larger pad
     /// so first-frame frustum tests do not drop CCs before W3D load.
     pub(super) fn structure_cull_fallback_radius(template_name: &str, model_name: &str) -> f32 {
-        let blob = format!(
-            "{}|{}",
-            template_name.to_ascii_lowercase(),
-            model_name.to_ascii_lowercase()
-        );
-        if blob.contains("commandcenter")
-            || blob.contains("command_center")
-            || blob.contains("cmdhq")
-            || blob.contains("conyard")
-            || blob.contains("warfactory")
-            || blob.contains("war_factory")
-            || blob.contains("warfact")
-            || blob.contains("barracks")
-            || blob.contains("powerplant")
-            || blob.contains("power_plant")
-            || blob.contains("pwrplant")
-            || blob.contains("supplycenter")
-            || blob.contains("supply_center")
-            || blob.contains("supplyct")
-            || blob.contains("supplystash")
-            || blob.contains("supcent")
-            || blob.contains("armsdealer")
-            || blob.contains("tunnel")
-            || blob.contains("stinger")
-            || blob.contains("patriot")
+        if bytes_contain_structure_cull_token(template_name.as_bytes())
+            || bytes_contain_structure_cull_token(model_name.as_bytes())
         {
             64.0
         } else {
@@ -1783,28 +1792,30 @@ impl RenderPipeline {
         deferred_model_load_budget: &mut usize,
     ) -> RenderModelLoadResult {
         use crate::assets::mesh_asset_resolve::{
-            MeshResolveResult, PLACEHOLDER_MODEL_KEY, canonical_model_key,
+            MeshResolveResult, PLACEHOLDER_MODEL_KEY, canonical_model_key_str,
             resolve_mesh_for_model_key,
         };
 
-        let startup_model_trace_count =
-            &crate::main_services::main_services().startup_model_trace_count;
-        let trace_this_attempt = !allow_sync_model_loads
-            && startup_model_trace_count
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
-                    (count < 64).then_some(count + 1)
-                })
-                .is_ok();
+        let trace_this_attempt = !allow_sync_model_loads && {
+            let startup_model_trace_count =
+                &crate::main_services::main_services().startup_model_trace_count;
+            startup_model_trace_count.load(Ordering::Relaxed) < 64
+                && startup_model_trace_count
+                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                        (count < 64).then_some(count + 1)
+                    })
+                    .is_ok()
+        };
 
         // `model_name` is an opaque, already-selected presentation key.  Only
         // normalize its filename spelling; never remap it through a template
         // alias or condition suffix table at render time.
-        let resolved_key = canonical_model_key(model_name);
+        let resolved_key = canonical_model_key_str(model_name);
         if resolved_key.is_empty() {
             return RenderModelLoadResult::Failed;
         }
 
-        if let Some(model) = graphics_system.get_model(&resolved_key).cloned() {
+        if let Some(model) = graphics_system.get_model(resolved_key).cloned() {
             if trace_this_attempt {
                 info!(
                     "Startup model load: cache hit template='{}' model='{}'",
@@ -1815,7 +1826,7 @@ impl RenderPipeline {
         }
         if resolved_key != model_name {
             if let Some(model) = graphics_system.get_model(model_name).cloned() {
-                graphics_system.cache_model(resolved_key.clone(), model.as_ref().clone());
+                graphics_system.cache_model(resolved_key.to_string(), model.as_ref().clone());
                 return RenderModelLoadResult::Ready(model);
             }
         }
@@ -1873,7 +1884,7 @@ impl RenderPipeline {
             *deferred_model_load_budget -= 1;
         }
 
-        let requested_model_name = resolved_key.clone();
+        let requested_model_name = resolved_key.to_string();
         if trace_this_attempt {
             info!(
                 "Startup model load: template='{}' exact_model='{}' requested='{}'",
@@ -1893,7 +1904,7 @@ impl RenderPipeline {
                 drop(asset_manager);
                 graphics_system.cache_model(requested_model_name.clone(), model.clone());
                 if requested_model_name != resolved_key {
-                    graphics_system.cache_model(resolved_key.clone(), model.clone());
+                    graphics_system.cache_model(resolved_key.to_string(), model.clone());
                 }
                 if requested_model_name != model_name {
                     graphics_system.cache_model(model_name.to_string(), model.clone());
@@ -1905,7 +1916,7 @@ impl RenderPipeline {
                     );
                 }
                 let ready_model = graphics_system
-                    .get_model(&resolved_key)
+                    .get_model(resolved_key)
                     .cloned()
                     .unwrap_or_else(|| std::sync::Arc::new(model));
                 return RenderModelLoadResult::Ready(ready_model);
@@ -1920,16 +1931,16 @@ impl RenderPipeline {
             }
         }
 
-        let resolved = if let Some(model) = graphics_system.get_model(&resolved_key).cloned() {
+        let resolved = if let Some(model) = graphics_system.get_model(resolved_key).cloned() {
             Some(model)
         } else if let Some(model) = graphics_system.get_model(model_name).cloned() {
             if model_name != resolved_key {
-                graphics_system.cache_model(resolved_key.clone(), model.as_ref().clone());
+                graphics_system.cache_model(resolved_key.to_string(), model.as_ref().clone());
             }
             Some(model)
         } else if let Some(model) = graphics_system.get_model(&requested_model_name).cloned() {
             if requested_model_name != resolved_key {
-                graphics_system.cache_model(resolved_key.clone(), model.as_ref().clone());
+                graphics_system.cache_model(resolved_key.to_string(), model.as_ref().clone());
             }
             Some(model)
         } else {
@@ -1938,7 +1949,7 @@ impl RenderPipeline {
             // for missing retail meshes unless opt-in).
             let use_placeholder = Self::missing_model_debug_cubes_enabled();
             let mesh_resolution =
-                resolve_mesh_for_model_key(&mut asset_manager, &resolved_key, use_placeholder);
+                resolve_mesh_for_model_key(&mut asset_manager, resolved_key, use_placeholder);
             drop(asset_manager);
             match mesh_resolution {
                 MeshResolveResult::Loaded {
@@ -1957,7 +1968,7 @@ impl RenderPipeline {
                         graphics_system.cache_model(model_name.to_string(), model.clone());
                     }
                     if model_key != resolved_key {
-                        graphics_system.cache_model(resolved_key.clone(), model.clone());
+                        graphics_system.cache_model(resolved_key.to_string(), model.clone());
                     }
                     Some(std::sync::Arc::new(model))
                 }
@@ -1966,7 +1977,7 @@ impl RenderPipeline {
                     graphics_system.cache_model(PLACEHOLDER_MODEL_KEY.to_string(), model.clone());
                     if use_placeholder {
                         // Return Ready so the unit pass can draw the honest placeholder mesh.
-                        graphics_system.cache_model(resolved_key.clone(), model.clone());
+                        graphics_system.cache_model(resolved_key.to_string(), model.clone());
                         Some(std::sync::Arc::new(model))
                     } else {
                         None
@@ -2005,7 +2016,7 @@ impl RenderPipeline {
         allow_sync_model_loads: bool,
         deferred_model_load_budget: &mut usize,
     ) {
-        let Some(frame) = self.frozen_ghost_scene.clone() else {
+        let Some(frame) = self.frozen_ghost_scene.as_ref() else {
             return;
         };
         if frame.snapshots.is_empty() {
@@ -2025,11 +2036,11 @@ impl RenderPipeline {
                         | generals_sim::w3d_ghost::RenderObjectClass::HLod
                 )
             })
-            .map(|snapshot| snapshot.render_object.render_object.name.clone())
+            .map(|snapshot| snapshot.render_object.render_object.name.as_str())
             .collect::<Vec<_>>();
         model_names.sort_unstable();
         model_names.dedup();
-        for model_name in &model_names {
+        for &model_name in &model_names {
             if graphics_system.get_model(model_name).is_some() {
                 continue;
             }
@@ -2045,7 +2056,7 @@ impl RenderPipeline {
         }
 
         let Some(scene) = crate::graphics::render_item::materialize_frozen_w3d_ghost_scene(
-            &frame,
+            frame,
             |model_name| graphics_system.get_model(model_name).cloned(),
         ) else {
             return;
@@ -2078,10 +2089,11 @@ impl RenderPipeline {
                     state.sub_objects.iter().find(|child| {
                         child.name.eq_ignore_ascii_case(&mesh.name)
                             || (!mesh.container_name.is_empty()
-                                && child.name.eq_ignore_ascii_case(&format!(
-                                    "{}.{}",
-                                    mesh.container_name, mesh.name
-                                )))
+                                && eq_ignore_ascii_case_dotted(
+                                    &child.name,
+                                    &mesh.container_name,
+                                    &mesh.name,
+                                ))
                     }) {
                     if !child.visible {
                         continue;
@@ -2590,27 +2602,137 @@ impl RenderPipeline {
         &mut self,
         volume_shadow_casters: &std::collections::HashMap<ObjectID, f32>,
     ) {
-        // Sort 8-byte indices and apply an O(N) in-place cycle permutation so
-        // quicksort/driftsort never memmoves large RenderItem structs O(N log N) times.
+        // Sort compact 24-byte numeric keys (with dense lexicographic material
+        // ranks) and apply an O(N) in-place cycle permutation so sorting avoids
+        // dereferencing large RenderItem structs and comparing material Strings
+        // on every comparison.
         let len = self.render_items.len();
         if len > 1 {
-            let mut order: Vec<usize> = (0..len).collect();
-            order.sort_by(|&a, &b| {
-                Self::compare_render_items(&self.render_items[a], &self.render_items[b])
-            });
-            for i in 0..len {
-                if order[i] == i {
-                    continue;
-                }
-                let mut current = i;
-                loop {
-                    let target = order[current];
-                    order[current] = current;
-                    if target == i {
+            let mut compact_order: Option<Vec<RenderSortKey>> = None;
+            let mut fallback_order: Option<Vec<usize>> = None;
+            {
+                let items = &self.render_items;
+                let mut unique_materials: Vec<&str> = Vec::new();
+                let mut material_ids: game_engine::common::fast_hash::FxHashMap<&str, u32> =
+                    game_engine::common::fast_hash::FxHashMap::with_capacity_and_hasher(
+                        len.min(256),
+                        Default::default(),
+                    );
+                let mut any_nan = false;
+                let mut max_mesh_index = 0usize;
+                for item in items {
+                    if item.distance.is_nan() {
+                        any_nan = true;
                         break;
                     }
-                    self.render_items.swap(current, target);
-                    current = target;
+                    max_mesh_index = max_mesh_index.max(item.mesh_index);
+                    let key = item.material_key.as_str();
+                    material_ids.entry(key).or_insert_with(|| {
+                        unique_materials.push(key);
+                        0
+                    });
+                }
+                if !any_nan && len <= u32::MAX as usize && max_mesh_index <= u32::MAX as usize {
+                    let single_material = unique_materials.len() <= 1;
+                    if !single_material {
+                        unique_materials.sort_unstable();
+                        for (rank, &key) in unique_materials.iter().enumerate() {
+                            if let Some(slot) = material_ids.get_mut(key) {
+                                *slot = rank as u32;
+                            }
+                        }
+                    }
+                    let mut built = Vec::with_capacity(len);
+                    for (index, item) in items.iter().enumerate() {
+                        let material_rank = if single_material {
+                            0
+                        } else {
+                            material_ids[item.material_key.as_str()]
+                        };
+                        let dist_key = distance_sort_key(item.distance);
+                        let pass = u64::from(item.render_pass as u32) << 32;
+                        let (pass_and_primary, secondary) =
+                            if item.render_pass == RenderPass::ForwardTransparent {
+                                (pass | u64::from(!dist_key), material_rank)
+                            } else {
+                                (pass | u64::from(material_rank), dist_key)
+                            };
+                        built.push(RenderSortKey {
+                            pass_and_primary,
+                            secondary,
+                            object_id: item.object_id.0,
+                            mesh_index: item.mesh_index as u32,
+                            index: index as u32,
+                        });
+                    }
+                    drop(material_ids);
+                    drop(unique_materials);
+                    let cmp_key = |a: &RenderSortKey, b: &RenderSortKey| {
+                        a.pass_and_primary
+                            .cmp(&b.pass_and_primary)
+                            .then_with(|| a.secondary.cmp(&b.secondary))
+                            .then_with(|| a.object_id.cmp(&b.object_id))
+                            .then_with(|| {
+                                items[a.index as usize]
+                                    .model_name
+                                    .cmp(&items[b.index as usize].model_name)
+                            })
+                            .then_with(|| a.mesh_index.cmp(&b.mesh_index))
+                    };
+                    let mut is_sorted = true;
+                    for i in 1..built.len() {
+                        if cmp_key(&built[i - 1], &built[i]) == std::cmp::Ordering::Greater {
+                            is_sorted = false;
+                            break;
+                        }
+                    }
+                    if !is_sorted {
+                        built.sort_by(cmp_key);
+                        compact_order = Some(built);
+                    }
+                } else {
+                    let is_sorted = (1..len).all(|i| {
+                        Self::compare_render_items(&items[i - 1], &items[i])
+                            != std::cmp::Ordering::Greater
+                    });
+                    if !is_sorted {
+                        let mut order: Vec<usize> = (0..len).collect();
+                        order.sort_by(|&a, &b| Self::compare_render_items(&items[a], &items[b]));
+                        fallback_order = Some(order);
+                    }
+                }
+            }
+            if let Some(mut order) = compact_order {
+                for i in 0..len {
+                    if order[i].index as usize == i {
+                        continue;
+                    }
+                    let mut current = i;
+                    loop {
+                        let target = order[current].index as usize;
+                        order[current].index = current as u32;
+                        if target == i {
+                            break;
+                        }
+                        self.render_items.swap(current, target);
+                        current = target;
+                    }
+                }
+            } else if let Some(mut order) = fallback_order {
+                for i in 0..len {
+                    if order[i] == i {
+                        continue;
+                    }
+                    let mut current = i;
+                    loop {
+                        let target = order[current];
+                        order[current] = current;
+                        if target == i {
+                            break;
+                        }
+                        self.render_items.swap(current, target);
+                        current = target;
+                    }
                 }
             }
         }
@@ -2619,6 +2741,7 @@ impl RenderPipeline {
         // ForwardTransparent; `queue_mesh_with_shadow` filters pure-alpha sub-meshes
         // via `MeshClass::has_opaque_shadow_geometry`.
         let use_shadow_volumes = game_engine::common::game_lod::use_shadow_volumes();
+        let has_volume_casters = !volume_shadow_casters.is_empty();
         #[cfg(feature = "game_client")]
         let remembered = self.native_terrain().is_some_and(|terrain| terrain.surface_detail_enabled());
         #[cfg(not(feature = "game_client"))]
@@ -2628,8 +2751,11 @@ impl RenderPipeline {
                 None
             } else {
                 match (item.owner, item.render_pass) {
-                    (RenderItemOwner::Object(id), RenderPass::ForwardOpaque | RenderPass::ForwardTransparent) =>
-                        volume_shadow_casters.get(&id).copied(),
+                    (RenderItemOwner::Object(id), RenderPass::ForwardOpaque | RenderPass::ForwardTransparent)
+                        if has_volume_casters =>
+                    {
+                        volume_shadow_casters.get(&id).copied()
+                    }
                     (RenderItemOwner::W3dGhost(_), RenderPass::Ghost) if remembered =>
                         item.ghost_render_state.as_ref()
                             .filter(|state| state.frozen_structure_shadow)
@@ -2703,6 +2829,85 @@ impl RenderPipeline {
     pub fn get_current_player(&self) -> u32 {
         self.current_player_id
     }
+}
+
+#[derive(Clone, Copy)]
+struct RenderSortKey {
+    pass_and_primary: u64,
+    secondary: u32,
+    object_id: u32,
+    mesh_index: u32,
+    index: u32,
+}
+
+#[inline]
+fn distance_sort_key(distance: f32) -> u32 {
+    let normalized = if distance == 0.0 { 0.0 } else { distance };
+    let bits = normalized.to_bits();
+    if bits & 0x8000_0000 != 0 {
+        !bits
+    } else {
+        bits ^ 0x8000_0000
+    }
+}
+
+#[inline]
+fn eq_ignore_ascii_case_dotted(candidate: &str, left: &str, right: &str) -> bool {
+    let bytes = candidate.as_bytes();
+    let left_bytes = left.as_bytes();
+    let right_bytes = right.as_bytes();
+    bytes.len() == left_bytes.len() + 1 + right_bytes.len()
+        && bytes[left_bytes.len()] == b'.'
+        && bytes[..left_bytes.len()].eq_ignore_ascii_case(left_bytes)
+        && bytes[left_bytes.len() + 1..].eq_ignore_ascii_case(right_bytes)
+}
+
+#[inline]
+fn starts_with_ignore_ascii_case(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .get(..needle.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(needle))
+}
+
+fn bytes_contain_structure_cull_token(bytes: &[u8]) -> bool {
+    for i in 0..bytes.len() {
+        let rest = &bytes[i..];
+        let matched = match bytes[i].to_ascii_lowercase() {
+            b'a' => starts_with_ignore_ascii_case(rest, b"armsdealer"),
+            b'b' => starts_with_ignore_ascii_case(rest, b"barracks"),
+            b'c' => {
+                starts_with_ignore_ascii_case(rest, b"commandcenter")
+                    || starts_with_ignore_ascii_case(rest, b"command_center")
+                    || starts_with_ignore_ascii_case(rest, b"cmdhq")
+                    || starts_with_ignore_ascii_case(rest, b"conyard")
+            }
+            b'p' => {
+                starts_with_ignore_ascii_case(rest, b"powerplant")
+                    || starts_with_ignore_ascii_case(rest, b"power_plant")
+                    || starts_with_ignore_ascii_case(rest, b"pwrplant")
+                    || starts_with_ignore_ascii_case(rest, b"patriot")
+            }
+            b's' => {
+                starts_with_ignore_ascii_case(rest, b"supplycenter")
+                    || starts_with_ignore_ascii_case(rest, b"supply_center")
+                    || starts_with_ignore_ascii_case(rest, b"supplyct")
+                    || starts_with_ignore_ascii_case(rest, b"supplystash")
+                    || starts_with_ignore_ascii_case(rest, b"supcent")
+                    || starts_with_ignore_ascii_case(rest, b"stinger")
+            }
+            b't' => starts_with_ignore_ascii_case(rest, b"tunnel"),
+            b'w' => {
+                starts_with_ignore_ascii_case(rest, b"warfactory")
+                    || starts_with_ignore_ascii_case(rest, b"war_factory")
+                    || starts_with_ignore_ascii_case(rest, b"warfact")
+            }
+            _ => false,
+        };
+        if matched {
+            return true;
+        }
+    }
+    false
 }
 
 /// True when the authored Object INI definition carries no drawable/model but

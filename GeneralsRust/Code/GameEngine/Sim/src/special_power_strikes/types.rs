@@ -61,7 +61,7 @@ pub fn duration_ms_to_logic_frames(msec: u32) -> u32 {
     if msec == 0 {
         return 0;
     }
-    ((msec as u64 * 30 + 999) / 1000) as u32
+    (msec as u64 * 30).div_ceil(1000) as u32
 }
 
 /// Fixed LifetimeUpdate residual frames when MinLifetime == MaxLifetime (msec).
@@ -71,9 +71,8 @@ pub fn duration_ms_to_logic_frames(msec: u32) -> u32 {
 #[inline]
 pub fn lifetime_update_fixed_frames(min_ms: u32, max_ms: u32) -> u32 {
     let lo = min_ms.min(max_ms);
-    let hi = min_ms.max(max_ms);
     // Equal min/max → fixed lifetime frames (PointDefense 95/95 → 3).
-    let frames = duration_ms_to_logic_frames(if lo == hi { lo } else { lo });
+    let frames = duration_ms_to_logic_frames(lo);
     frames.max(1)
 }
 

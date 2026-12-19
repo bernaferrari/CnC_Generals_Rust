@@ -531,7 +531,6 @@ impl HostBridgeBehaviorRegistry {
     }
 
     /// Bind live object ids to tiled rise/build-across anims.
-
     pub fn bind_scaffold_anims(&mut self, bridge: ObjectId, anims: Vec<HostScaffoldAnim>) {
         if let Some(span) = self.spans.get_mut(&bridge.0) {
             span.scaffold_anims = anims;
@@ -766,10 +765,10 @@ pub fn is_bridge_span_template(name: &str) -> bool {
 fn point_in_quad(x: f32, z: f32, corners: &[Vec3; 4]) -> bool {
     let mut inside = false;
     let mut j = 3;
-    for i in 0..4 {
-        let yi = corners[i].z;
+    for (i, corner) in corners.iter().enumerate() {
+        let yi = corner.z;
         let yj = corners[j].z;
-        let xi = corners[i].x;
+        let xi = corner.x;
         let xj = corners[j].x;
         if ((yi > z) != (yj > z)) && (x < (xj - xi) * (z - yi) / (yj - yi + f32::EPSILON) + xi) {
             inside = !inside;

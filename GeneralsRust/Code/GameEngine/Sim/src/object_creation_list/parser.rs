@@ -445,15 +445,15 @@ fn parse_color_rgba(value: &str) -> Option<u32> {
     let mut b = 255u32;
     let mut a = 255u32;
     for token in value.split_whitespace() {
-        if let Some((k, v)) = token.split_once(':') {
-            if let Ok(parsed) = v.parse::<u32>() {
-                match k.to_ascii_uppercase().as_str() {
-                    "R" => r = parsed.min(255),
-                    "G" => g = parsed.min(255),
-                    "B" => b = parsed.min(255),
-                    "A" => a = parsed.min(255),
-                    _ => {}
-                }
+        if let Some((k, v)) = token.split_once(':')
+            && let Ok(parsed) = v.parse::<u32>()
+        {
+            match k.to_ascii_uppercase().as_str() {
+                "R" => r = parsed.min(255),
+                "G" => g = parsed.min(255),
+                "B" => b = parsed.min(255),
+                "A" => a = parsed.min(255),
+                _ => {}
             }
         }
     }
@@ -838,25 +838,25 @@ pub fn parse_object_creation_lists_from_str(
         }
 
         let mut words = line.split_whitespace();
-        if let Some(keyword) = words.next() {
-            if keyword.eq_ignore_ascii_case("ObjectCreationList") {
-                if current_name.is_some() || current_nugget.is_some() || in_delivery_decal {
-                    return Err(format!(
-                        "Nested ObjectCreationList block at line {}",
-                        line_no
-                    ));
-                }
-                let name = words.collect::<Vec<_>>().join(" ");
-                if name.trim().is_empty() {
-                    return Err(format!(
-                        "ObjectCreationList missing name at line {}",
-                        line_no
-                    ));
-                }
-                current_name = Some(name.trim().to_string());
-                current_ocl = Some(Vec::new());
-                continue;
+        if let Some(keyword) = words.next()
+            && keyword.eq_ignore_ascii_case("ObjectCreationList")
+        {
+            if current_name.is_some() || current_nugget.is_some() || in_delivery_decal {
+                return Err(format!(
+                    "Nested ObjectCreationList block at line {}",
+                    line_no
+                ));
             }
+            let name = words.collect::<Vec<_>>().join(" ");
+            if name.trim().is_empty() {
+                return Err(format!(
+                    "ObjectCreationList missing name at line {}",
+                    line_no
+                ));
+            }
+            current_name = Some(name.trim().to_string());
+            current_ocl = Some(Vec::new());
+            continue;
         }
 
         if line.eq_ignore_ascii_case("End") {
@@ -888,14 +888,18 @@ pub fn parse_object_creation_lists_from_str(
 
         if current_nugget.is_none() {
             if line.eq_ignore_ascii_case("CreateObject") {
-                let mut nugget = GenericObjectCreationNugget::default();
-                nugget.name_are_objects = true;
+                let nugget = GenericObjectCreationNugget {
+                    name_are_objects: true,
+                    ..GenericObjectCreationNugget::default()
+                };
                 current_nugget = Some(ObjectCreationNugget::Generic(nugget));
                 continue;
             }
             if line.eq_ignore_ascii_case("CreateDebris") {
-                let mut nugget = GenericObjectCreationNugget::default();
-                nugget.name_are_objects = false;
+                let nugget = GenericObjectCreationNugget {
+                    name_are_objects: false,
+                    ..GenericObjectCreationNugget::default()
+                };
                 current_nugget = Some(ObjectCreationNugget::Generic(nugget));
                 continue;
             }

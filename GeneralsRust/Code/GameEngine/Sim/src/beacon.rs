@@ -69,11 +69,10 @@ impl BeaconManager {
 
         self.pending_updates
             .push(BeaconUpdate::Placed(entry.clone()));
+        let index = self.beacons.len();
         self.beacons.push(entry);
 
-        self.beacons
-            .last()
-            .expect("beacon list is never empty after push")
+        &self.beacons[index]
     }
 
     /// Remove a beacon near the supplied position. Returns true when a beacon

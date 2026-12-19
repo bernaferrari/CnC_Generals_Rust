@@ -20,7 +20,7 @@ where
 {
     use serde::ser::SerializeMap;
     let mut entries: Vec<_> = map.iter().collect();
-    entries.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+    entries.sort_unstable_by_key(|&(left, _)| left);
     let mut output = serializer.serialize_map(Some(entries.len()))?;
     for (key, value) in entries {
         output.serialize_entry(key, value)?;
@@ -241,9 +241,8 @@ impl CaveSystem {
         unit_id: ObjectId,
         exit_cave: ObjectId,
     ) -> (Option<ObjectId>, CaveCaptureEvent) {
-        let net = match self.networks.get_mut(&index) {
-            Some(n) => n,
-            None => return (None, CaveCaptureEvent::None),
+        let Some(net) = self.networks.get_mut(&index) else {
+            return (None, CaveCaptureEvent::None);
         };
         let Some(pos) = net.contained.iter().position(|&id| id == unit_id) else {
             return (None, CaveCaptureEvent::None);
@@ -251,10 +250,10 @@ impl CaveSystem {
         net.contained.remove(pos);
         let entry = net.entry_cave.remove(&unit_id.0);
         self.exits = self.exits.saturating_add(1);
-        if let Some(entry_id) = entry {
-            if entry_id != exit_cave {
-                self.cross_exits = self.cross_exits.saturating_add(1);
-            }
+        if let Some(entry_id) = entry
+            && entry_id != exit_cave
+        {
+            self.cross_exits = self.cross_exits.saturating_add(1);
         }
         let event = if net.contained.is_empty() {
             net.controlling_team = None;
@@ -279,29 +278,27 @@ impl CaveSystem {
             .get(&index)
             .and_then(|net| net.cave_ids.first())
             .copied();
-        if remaining.is_none() {
+        let Some(remapped_to) = remaining else {
             let units = self.contained_for_index(index);
             self.cave_ins = self.cave_ins.saturating_add(1);
             self.cave_in_kills = self.cave_in_kills.saturating_add(units.len() as u32);
-            CaveDestroyedOutcome {
+            return CaveDestroyedOutcome {
                 cave_in: true,
                 cave_in_units: units,
                 remapped_to: None,
-            }
-        } else {
-            let remapped_to = remaining.expect("remaining cave checked above");
-            if let Some(net) = self.networks.get_mut(&index) {
-                for entry in net.entry_cave.values_mut() {
-                    if *entry == dead_cave {
-                        *entry = remapped_to;
-                    }
+            };
+        };
+        if let Some(net) = self.networks.get_mut(&index) {
+            for entry in net.entry_cave.values_mut() {
+                if *entry == dead_cave {
+                    *entry = remapped_to;
                 }
             }
-            CaveDestroyedOutcome {
-                cave_in: false,
-                cave_in_units: Vec::new(),
-                remapped_to: Some(remapped_to),
-            }
+        }
+        CaveDestroyedOutcome {
+            cave_in: false,
+            cave_in_units: Vec::new(),
+            remapped_to: Some(remapped_to),
         }
     }
 

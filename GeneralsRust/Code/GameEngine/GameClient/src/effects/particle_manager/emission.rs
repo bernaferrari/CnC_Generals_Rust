@@ -20,12 +20,23 @@ impl ParticleSystemManager {
         ground: Option<ParticleTerrain<'_>>,
     ) -> Result<(), ParticleSystemError> {
         use crate::effects::particle_system::ParticleIntegrationStep;
-        let system = self
-            .active_systems
-            .get(&id)
-            .ok_or(ParticleSystemError::InvalidSystemId(id))?;
-        let ground = ground.filter(|_| system.uses_debris_contact());
-        let mut cursor = system.begin_particle_integration(frame, ground.is_some());
+        let (bucket, old_front, ground, mut cursor) = {
+            let system = self
+                .active_systems
+                .get(&id)
+                .ok_or(ParticleSystemError::InvalidSystemId(id))?;
+            let bucket = evictable_priority_bucket(system.priority());
+            let old_front = bucket.and_then(|_| {
+                system.particles().front().map(|particle| {
+                    particle
+                        .admission_ordinal
+                        .expect("receiver particle has admission identity")
+                })
+            });
+            let ground = ground.filter(|_| system.uses_debris_contact());
+            let cursor = system.begin_particle_integration(frame, ground.is_some());
+            (bucket, old_front, ground, cursor)
+        };
         loop {
             let step = self
                 .active_systems
@@ -40,10 +51,31 @@ impl ParticleSystemManager {
                 ParticleIntegrationStep::Complete => break,
             }
         }
-        self.active_systems
-            .get_mut(&id)
-            .expect("integrated system remains admitted")
-            .finish_system_lifetime();
+        let new_front = {
+            let system = self
+                .active_systems
+                .get_mut(&id)
+                .expect("integrated system remains admitted");
+            system.finish_system_lifetime();
+            bucket.and_then(|_| {
+                system.particles().front().map(|particle| {
+                    particle
+                        .admission_ordinal
+                        .expect("receiver particle has admission identity")
+                })
+            })
+        };
+        if let Some(bucket) = bucket {
+            if new_front != old_front {
+                if let Some(old_ordinal) = old_front {
+                    let removed = self.priority_heads[bucket].remove(&(old_ordinal, id));
+                    debug_assert!(removed);
+                }
+                if let Some(new_ordinal) = new_front {
+                    self.priority_heads[bucket].insert((new_ordinal, id));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -52,6 +84,7 @@ impl ParticleSystemManager {
         let retired = self
             .remove_active_system(id)
             .expect("retiring particle system is registered");
+        debug_assert!(retired.particles().is_empty());
         if let Some(slave_id) = retired.slave_system_id() {
             if let Some(slave) = self.active_systems.get_mut(&slave_id) {
                 debug_assert_eq!(slave.master_system_id(), Some(id));

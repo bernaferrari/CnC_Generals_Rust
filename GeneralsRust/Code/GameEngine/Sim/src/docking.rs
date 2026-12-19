@@ -173,10 +173,10 @@ impl DockApproachQueues {
             .into_iter()
             .flat_map(|queue| queue.owned_dockers().collect::<Vec<_>>())
             .collect();
-        if let Some(active) = removed_active_docker {
-            if !owners.contains(&active) {
-                owners.push(active);
-            }
+        if let Some(active) = removed_active_docker
+            && !owners.contains(&active)
+        {
+            owners.push(active);
         }
         for owner in owners {
             self.forget_if_unowned(owner, active_elsewhere.contains(&owner));
@@ -237,16 +237,18 @@ impl DockApproachQueues {
             .into_iter()
             .flat_map(DockApproachQueue::owned_dockers)
             .collect();
-        if let Some(active) = active_docker {
-            if !ids.contains(&active) {
-                ids.push(active);
-            }
+        if let Some(active) = active_docker
+            && !ids.contains(&active)
+        {
+            ids.push(active);
         }
         ids
     }
 
     pub fn tracked_docker_ids(&self) -> Vec<ObjectId> {
-        self.observed_cancel_epochs.keys().copied().collect()
+        let mut ids: Vec<_> = self.observed_cancel_epochs.keys().copied().collect();
+        ids.sort_unstable();
+        ids
     }
 
     /// Zero-allocation fast check: true iff any tracked docker is missing or
@@ -418,17 +420,17 @@ fn tick_dock_approach(
         DockApproachTick::ClearToAct
     } else if let Some(index) = queue.index_of(docker_id) {
         // C++ AIDockAdvancePositionState: scoot into a freed closer slot.
-        if queue.is_clear_to_advance(docker_id, index) {
-            if let Some(new_index) = queue.advance_approach_position(docker_id, index) {
-                queue.clear_wait_started(docker_id);
-                let goal = queue.approach_world_position(
-                    new_index as usize,
-                    docker_pos,
-                    dock_pos,
-                    dock_major_radius,
-                );
-                return DockApproachTick::PathTo(goal);
-            }
+        if queue.is_clear_to_advance(docker_id, index)
+            && let Some(new_index) = queue.advance_approach_position(docker_id, index)
+        {
+            queue.clear_wait_started(docker_id);
+            let goal = queue.approach_world_position(
+                new_index as usize,
+                docker_pos,
+                dock_pos,
+                dock_major_radius,
+            );
+            return DockApproachTick::PathTo(goal);
         }
         if queue.wait_for_clearance_timed_out(docker_id, current_frame) {
             queue.cancel_docker(docker_id);
@@ -583,10 +585,10 @@ impl DockApproachQueue {
 
     /// C++ `DockUpdate::onApproachReached`.
     pub fn on_approach_reached(&mut self, docker: ObjectId) {
-        if let Some(index) = self.index_of(docker) {
-            if let Some(reached) = self.reached.get_mut(index as usize) {
-                *reached = true;
-            }
+        if let Some(index) = self.index_of(docker)
+            && let Some(reached) = self.reached.get_mut(index as usize)
+        {
+            *reached = true;
         }
     }
 
@@ -1016,5 +1018,28 @@ mod tests {
         );
         queues.cancel_docker(a);
         assert!(queues.is_clear_to_approach(dock, ObjectId(9)));
+    }
+
+    #[test]
+    fn tracked_docker_ids_returns_sorted_ids_regardless_of_insert_order() {
+        let mut forward = DockApproachQueues::default();
+        let mut reverse = DockApproachQueues::default();
+        let ids = [42, 7, 19, 3, 100, 12];
+        for id in ids {
+            forward.track_restored_active_docker(ObjectId(id), 1);
+        }
+        for id in ids.into_iter().rev() {
+            reverse.track_restored_active_docker(ObjectId(id), 1);
+        }
+        let expected = vec![
+            ObjectId(3),
+            ObjectId(7),
+            ObjectId(12),
+            ObjectId(19),
+            ObjectId(42),
+            ObjectId(100),
+        ];
+        assert_eq!(forward.tracked_docker_ids(), expected);
+        assert_eq!(reverse.tracked_docker_ids(), expected);
     }
 }

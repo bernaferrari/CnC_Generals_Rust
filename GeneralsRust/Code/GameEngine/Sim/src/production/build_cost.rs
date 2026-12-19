@@ -223,10 +223,11 @@ impl BuildCostCalculator {
         build_time = self.apply_energy_penalty(build_time, player_modifiers.energy_supply_ratio);
 
         // Apply multiple factory bonus if applicable
-        if let Some(context) = facility_context {
-            if context.appears_at_rally_point && context.facility_count > 1 {
-                build_time = self.apply_factory_bonus(build_time, context.facility_count);
-            }
+        if let Some(context) = facility_context
+            && context.appears_at_rally_point
+            && context.facility_count > 1
+        {
+            build_time = self.apply_factory_bonus(build_time, context.facility_count);
         }
 
         build_time.max(0) as u32

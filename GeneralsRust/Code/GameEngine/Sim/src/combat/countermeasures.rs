@@ -27,7 +27,7 @@ pub const FLARE_TEMPLATE_NAME: &str = "CountermeasureFlare";
 pub const FLARE_BONE_BASE_NAME: &str = "Flare";
 /// Retail CountermeasureFlare LifetimeUpdate Min/MaxLifetime = 3000 ms → 90f @ 30 FPS.
 pub const FLARE_LIFETIME_MS: u32 = 3_000;
-pub const FLARE_LIFETIME_FRAMES: u32 = (FLARE_LIFETIME_MS * 30 + 999) / 1000;
+pub const FLARE_LIFETIME_FRAMES: u32 = (FLARE_LIFETIME_MS * 30).div_ceil(1000);
 /// Retail CountermeasureFlare body residual.
 pub const FLARE_MAX_HEALTH: f32 = 1.0;
 

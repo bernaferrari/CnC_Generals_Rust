@@ -31,7 +31,6 @@ impl<R, D> DozerTaskOwner<R, D> {
     }
     /// CPP PickActionPos leaves Pick installed until synchronous aiMoveToPosition
     /// returns. A reentrant command may reset the primary while it executes.
-
     pub fn finish_action_move(&mut self, task: DozerTask, target: u32, position: Vec3) {
         if self.current != task {
             return;

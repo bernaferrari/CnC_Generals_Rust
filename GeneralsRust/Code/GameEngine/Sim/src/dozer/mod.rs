@@ -49,7 +49,7 @@ pub enum DozerBuildSubTask {
     DoBuildAtDock = 2,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DozerDockPointInfo {
     pub valid: bool,
     pub location: Vec3,
@@ -69,15 +69,6 @@ impl DozerDockPointInfo {
     /// coordinates. Both fields remain in the original Xfer payload.
     pub fn invalidate(&mut self) {
         self.valid = false;
-    }
-}
-
-impl Default for DozerDockPointInfo {
-    fn default() -> Self {
-        Self {
-            valid: false,
-            location: Vec3::ZERO,
-        }
     }
 }
 
@@ -257,11 +248,11 @@ impl<R, D> DozerTaskOwner<R, D> {
             .into_iter()
             .zip(&self.requests)
         {
-            if let Some(next) = pending_frame(request) {
-                if next > frame {
-                    frame = next;
-                    selected = task;
-                }
+            if let Some(next) = pending_frame(request)
+                && next > frame
+            {
+                frame = next;
+                selected = task;
             }
         }
         selected

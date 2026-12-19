@@ -114,10 +114,10 @@ impl ShroudManager {
         if player_id >= MAX_PLAYER_COUNT {
             return None;
         }
-        if let Some((viewer, cells)) = &grid.presentation_cells {
-            if *viewer == player_id {
-                return Some(cells.clone());
-            }
+        if let Some((viewer, cells)) = &grid.presentation_cells
+            && *viewer == player_id
+        {
+            return Some(cells.clone());
         }
         let cells: Arc<[_]> = grid.cells.iter()
             .map(|cell| cell.get_shroud_status(player_id) as u8)
@@ -291,10 +291,10 @@ impl ShroudManager {
                 // C++ Object::look() (Object.cpp:4909-5005) reveals a pure
                 // radius circle with no line-of-sight gate; object status
                 // derives only from cell shroud (PartitionManager.cpp:1604-1614).
-                if distance <= viewer_shroud_range {
-                    if !self.dense_visibility.mark_visible(player_idx, *target_id) {
-                        self.player_visible_objects[player_idx].insert(*target_id);
-                    }
+                if distance <= viewer_shroud_range
+                    && !self.dense_visibility.mark_visible(player_idx, *target_id)
+                {
+                    self.player_visible_objects[player_idx].insert(*target_id);
                 }
             }
         }
@@ -496,10 +496,10 @@ impl ShroudManager {
             return ShroudState::Hidden;
         }
 
-        if let Some(ref grid) = self.shroud_grid {
-            if let Some((x, y)) = grid.world_to_grid(position) {
-                return grid.get_cell_state(player_id as usize, x, y);
-            }
+        if let Some(ref grid) = self.shroud_grid
+            && let Some((x, y)) = grid.world_to_grid(position)
+        {
+            return grid.get_cell_state(player_id as usize, x, y);
         }
 
         ShroudState::Hidden

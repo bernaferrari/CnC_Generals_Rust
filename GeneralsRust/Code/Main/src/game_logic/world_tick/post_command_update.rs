@@ -1299,7 +1299,7 @@ impl GameLogic {
                 crate::game_logic::ObjectId,
                 u8,
                 crate::game_logic::ObjectId,
-                String,
+                &str,
                 glam::Vec3,
                 Option<crate::game_logic::ObjectId>,
                 glam::Vec3,
@@ -1328,7 +1328,7 @@ impl GameLogic {
                             p.shooter_id,
                             binding.slot,
                             p.id,
-                            binding.name.clone(),
+                            binding.name.as_str(),
                             position,
                             p.target_id,
                             p.target_position,
@@ -1348,12 +1348,12 @@ impl GameLogic {
                     .unwrap_or(stream_feeds.len());
                 let newest_target = stream_feeds[end - 1].5;
                 let newest_pos = stream_feeds[end - 1].6;
-                let sname = stream_feeds[idx].3.clone();
+                let sname = stream_feeds[idx].3;
                 for feed in &stream_feeds[idx..end] {
                     self.projectile_streams.add_projectile(
                         shooter_id,
                         slot,
-                        &sname,
+                        sname,
                         feed.4,
                         newest_target,
                         Some(newest_pos),

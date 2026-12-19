@@ -405,6 +405,7 @@ impl HostSpecialPowerStrikeRegistry {
     }
 
     /// Replace registry including residual radiation fields (save/load).
+    #[allow(clippy::too_many_arguments)]
     pub fn restore_from_snapshot_with_radiation(
         &mut self,
         next_id: u32,
@@ -827,6 +828,7 @@ impl HostSpecialPowerStrikeRegistry {
     }
 
     /// Queue a superweapon strike with Artillery FormationSize + Spectre OrbitTime tiers.
+    #[allow(clippy::too_many_arguments)]
     pub fn queue_with_tiers(
         &mut self,
         kind: HostSuperweaponKind,
@@ -855,6 +857,7 @@ impl HostSpecialPowerStrikeRegistry {
     /// Queue with Artillery + Spectre + ScudStorm anthrax residual tiers.
     /// `Queued` schedules a registry-owned impact plan; `Completed` records
     /// the dispatch only (activation receipt, no registry-owned impact).
+    #[allow(clippy::too_many_arguments)]
     pub fn queue_with_all_tiers(
         &mut self,
         kind: HostSuperweaponKind,
@@ -1058,10 +1061,10 @@ impl HostSpecialPowerStrikeRegistry {
             strike.ocl_once_at_queue_armed = 1;
         }
         // Seed ParticleCannon pre-fire intensity residual at activate frame.
-        if kind == HostSuperweaponKind::ParticleCannon {
-            if let Some(cue) = apply_particle_charge_status(&mut strike, activate_frame) {
-                self.note_puc_loop_audio(strike.source_object, strike.target_position, cue);
-            }
+        if kind == HostSuperweaponKind::ParticleCannon
+            && let Some(cue) = apply_particle_charge_status(&mut strike, activate_frame)
+        {
+            self.note_puc_loop_audio(strike.source_object, strike.target_position, cue);
         }
         // Seed ScudStorm PreAttack + Chem FX residual at activate.
         if phase == HostStrikePhase::Queued && kind == HostSuperweaponKind::ScudStorm {

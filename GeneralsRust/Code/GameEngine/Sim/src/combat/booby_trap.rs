@@ -149,11 +149,12 @@ impl BoobyTrapRegistry {
 
     /// Remember bomber plant XY the first time we see the charge.
     pub fn capture_plant_xy_if_unset(&mut self, structure_id: ObjectId, x: f32, z: f32) {
-        if let Some(p) = self.plants.get_mut(&structure_id.0) {
-            if p.plant_x == 0.0 && p.plant_z == 0.0 {
-                p.plant_x = x;
-                p.plant_z = z;
-            }
+        if let Some(p) = self.plants.get_mut(&structure_id.0)
+            && p.plant_x == 0.0
+            && p.plant_z == 0.0
+        {
+            p.plant_x = x;
+            p.plant_z = z;
         }
     }
 

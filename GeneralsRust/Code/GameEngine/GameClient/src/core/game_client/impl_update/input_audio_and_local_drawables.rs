@@ -48,14 +48,11 @@ impl GameClient {
     /// `TheLookAtTranslator->hasMouseMovedRecently`) evaluate here, exactly
     /// where C++ reads them inside the handler.
     fn apply_pending_replay_camera(&mut self, view: &mut crate::display::view::View) {
-        let world = self
+        let Some(pose) = self
             .visual_world
             .as_ref()
-            .map(|handle| std::sync::Arc::clone(handle.world_services()));
-        let Some(world) = world else {
-            return;
-        };
-        let Some(pose) = world.take_pending_replay_camera() else {
+            .and_then(|handle| handle.world_services().take_pending_replay_camera())
+        else {
             return;
         };
         // C++ drops the message entirely while a camera movement is active.

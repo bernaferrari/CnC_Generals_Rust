@@ -68,6 +68,7 @@ impl Material {
     ];
 
     pub const fn props(self) -> MaterialProps {
+        #[allow(clippy::too_many_arguments)]
         const fn p(
             density: f32,
             friction: f32,

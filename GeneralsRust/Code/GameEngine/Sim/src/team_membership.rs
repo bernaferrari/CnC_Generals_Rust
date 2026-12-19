@@ -161,10 +161,10 @@ where
         host.becoming_team_member(object_id, true);
     }
 
-    if object.has_ai_update_interface {
-        if let Some(profile) = destination.ai_profile.as_ref() {
-            host.apply_team_ai_profile(object_id, profile);
-        }
+    if object.has_ai_update_interface
+        && let Some(profile) = destination.ai_profile.as_ref()
+    {
+        host.apply_team_ai_profile(object_id, profile);
     }
     host.drawable_changed_team(object_id);
 

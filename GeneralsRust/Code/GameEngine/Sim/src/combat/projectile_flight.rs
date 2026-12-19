@@ -692,18 +692,18 @@ pub fn build_transform_matrix(pos: Vec3, dir: Vec3) -> Mat4 {
     row[1][3] = pos.y;
     row[2][3] = pos.z;
     let (s, c) = (siny, cosy);
-    for r in 0..3 {
-        let tmp1 = row[r][0];
-        let tmp2 = row[r][1];
-        row[r][0] = c * tmp1 + s * tmp2;
-        row[r][1] = -s * tmp1 + c * tmp2;
+    for r in &mut row {
+        let tmp1 = r[0];
+        let tmp2 = r[1];
+        r[0] = c * tmp1 + s * tmp2;
+        r[1] = -s * tmp1 + c * tmp2;
     }
     let (s, c) = (-sinp, cosp);
-    for r in 0..3 {
-        let tmp1 = row[r][0];
-        let tmp2 = row[r][2];
-        row[r][0] = c * tmp1 - s * tmp2;
-        row[r][2] = s * tmp1 + c * tmp2;
+    for r in &mut row {
+        let tmp1 = r[0];
+        let tmp2 = r[2];
+        r[0] = c * tmp1 - s * tmp2;
+        r[2] = s * tmp1 + c * tmp2;
     }
     Mat4::from_cols(
         Vec4::new(row[0][0], row[1][0], row[2][0], 0.0),

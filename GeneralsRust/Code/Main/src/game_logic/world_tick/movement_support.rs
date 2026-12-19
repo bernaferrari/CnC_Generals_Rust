@@ -87,7 +87,144 @@ struct AnglePositionGoal {
     position: Vec3,
     speed: f32,
 }
+/// Skip `Object::set_locomotor_physics_options` when none of the three fields
+/// it can write would change (bitwise for floats, avoiding `-0.0`/`NaN` drift).
+#[inline]
+fn sync_locomotor_physics_options(obj: &mut Object) {
+    let (extra_2d_friction, apply_airborne_friction) = match obj.locomotor_definition() {
+        Some(definition) => (
+            definition.extra_2d_friction,
+            definition.apply_2d_friction_when_airborne,
+        ),
+        None => (0.0, false),
+    };
+    let expected_extra =
+        generals_sim::physics_motion::PhysicsMotionState::locomotor_extra_friction(
+            extra_2d_friction,
+            obj.ultra_accurate,
+        );
+    if !matches!(obj.loco_appearance, LocomotorAppearance::Other)
+        && obj.physics_motion.apply_friction_2d_when_airborne == apply_airborne_friction
+        && obj.physics_motion.extra_friction.to_bits() == expected_extra.to_bits()
+    {
+        return;
+    }
+    obj.set_locomotor_physics_options();
+}
+
 impl GameLogic {
+    fn sample_locomotor_march_inputs(
+        &self,
+        id: ObjectId,
+        obj: &Object,
+        enhanced: bool,
+    ) -> Option<(f32, f32, f32, generals_sim::pathfinding::PathfindCellType, bool, f32, bool)> {
+        if obj.is_kind_of(KindOf::Immobile)
+            || obj
+                .artillery_barrage_transport
+                .as_ref()
+                .is_some_and(HostArtilleryBarrageFlightData::uses_wing_physics)
+            || self.authored_paradrop_owns_motion(id, obj)
+        {
+            return None;
+        }
+        let pos = obj.get_position();
+        let smooth = matches!(
+            obj.loco_behavior_z,
+            LocomotorBehaviorZ::SmoothRelativeToHighestLayer
+        );
+        let (gy, sy, underwater) = if smooth {
+            let ground = movement_terrain(
+                &self.world_services,
+                &self.pathfinding_system.grid,
+                self.terrain.as_ref(),
+            )
+            .raw_ground(pos, obj.ground_height);
+            (ground, ground, self.is_underwater_at(pos))
+        } else {
+            let (land, surface, underwater) = self.terrain_surface_and_underwater_at(pos);
+            let ground = land.unwrap_or(obj.ground_height);
+            (ground, surface.unwrap_or(ground), underwater)
+        };
+        let sy = if matches!(
+            obj.loco_behavior_z,
+            LocomotorBehaviorZ::RelativeToGroundAndBuildings
+        ) {
+            self.ground_or_structure_height_at(pos, gy)
+        } else if smooth {
+            movement_terrain(
+                &self.world_services,
+                &self.pathfinding_system.grid,
+                self.terrain.as_ref(),
+            )
+            .highest_surface(obj)
+        } else {
+            sy
+        };
+        let ahead_y = if matches!(obj.loco_appearance, LocomotorAppearance::Climber) {
+            if let Some(tgt) = obj.movement.target_position {
+                let dx = tgt.x - pos.x;
+                let dz = tgt.z - pos.z;
+                let dlen = (dx * dx + dz * dz).sqrt();
+                let ahead = if dlen > 0.001 {
+                    Vec3::new(pos.x + dx / dlen, pos.y, pos.z + dz / dlen)
+                } else {
+                    pos
+                };
+                self.terrain_height_at(ahead).unwrap_or(pos.y)
+            } else {
+                pos.y
+            }
+        } else {
+            pos.y
+        };
+        let layer = obj.pathfind_layer;
+        let cell_type = self.pathfinding_system.grid.locomotor_cell_type(pos, layer);
+        // C++ Locomotor.cpp:1000-1003. DECK_HEIGHT_OFFSET lowers the
+        // airborne sample by the producer's landing deck before both tests.
+        let deck_drop = if obj.core.object_status_bits != 0
+            && obj.producer_id.is_some()
+            && obj.has_object_status_bit("DECK_HEIGHT_OFFSET")
+        {
+            obj.producer_id
+                .and_then(|pid| self.objects.get(&pid))
+                .and_then(|producer| {
+                    producer
+                        .thing()
+                        .template
+                        .parking_place
+                        .as_ref()
+                        .map(|pp| pp.landing_deck_height_offset)
+                })
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        // A nested aim/fire state can outlive its victim or precede
+        // pursuit by a tick. Only suspend a real route for a viable
+        // shot. Use the attack machine's slot, leech and sight rules.
+        let planted = enhanced
+            && obj.is_kind_of(KindOf::Infantry)
+            && obj.status.attacking
+            && (obj.status.moving
+                || obj.movement.target_position.is_some()
+                || !obj.movement.path.is_empty())
+            && matches!(obj.ai_state(), AIState::AttackMoving | AIState::Attacking)
+            && matches!(
+                obj.attack_substate(),
+                AttackSubState::AimAtTarget | AttackSubState::FireWeapon
+            )
+            && !obj.has_temporary_ai_move()
+            && !obj.is_significantly_above_terrain()
+            && obj.target.is_some_and(|target| {
+                self.objects
+                    .get(&target)
+                    .is_some_and(|victim| victim.is_alive())
+                    && !self.out_of_weapon_range_object(id, target)
+            });
+        Some((gy, sy, ahead_y, cell_type, underwater, deck_drop, planted))
+    }
+
     /// C++ doLocomotor pass for every object: repath bookkeeping, then the
     /// per-unit path follow and pose integrate. Body of `update_movement`
     /// after the GameWorld movement-authority early-return (pure code motion;
@@ -108,121 +245,29 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let mut travel_pass = super::motion_sweep::TravelPass::default();
         let pose_frame = self.frame;
+        let enhanced = self.motion_rules.enhanced();
         self.refresh_movement_routes(object_ids);
         travel_pass.lanes = super::street_traffic::TrafficFrame::capture(self);
 
         let order = super::motion_sweep::TravelPass::traffic_order(self, object_ids, |id| *id);
         for &id in order {
-            let needs_transport_return = self
-                .objects
-                .get(&id)
-                .is_some_and(|object| object.transport_movement().state.is_some());
-            if needs_transport_return {
-                self.prepare_transport_return_path(id);
-            }
             let mut outcome = MarchOutcome::default();
-            let (ground_y, surface_y, climber_ahead_y, cell_type, underwater, deck_drop, planted) = {
-                let Some(obj) = self.objects.get(&id) else {
-                    continue;
-                };
-                if obj.is_kind_of(KindOf::Immobile)
-                    || obj
-                        .artillery_barrage_transport
-                        .as_ref()
-                        .is_some_and(HostArtilleryBarrageFlightData::uses_wing_physics)
-                    || self.authored_paradrop_owns_motion(id, obj)
-                {
-                    continue;
-                }
-                let pos = obj.get_position();
-                let smooth = matches!(
-                    obj.loco_behavior_z,
-                    LocomotorBehaviorZ::SmoothRelativeToHighestLayer
-                );
-                let (gy, sy, underwater) = if smooth {
-                    let ground = movement_terrain(
-                        &self.world_services,
-                        &self.pathfinding_system.grid,
-                        self.terrain.as_ref(),
-                    )
-                    .raw_ground(pos, obj.ground_height);
-                    (ground, ground, self.is_underwater_at(pos))
-                } else {
-                    let (land, surface, underwater) = self.terrain_surface_and_underwater_at(pos);
-                    let ground = land.unwrap_or(obj.ground_height);
-                    (ground, surface.unwrap_or(ground), underwater)
-                };
-                let sy = if matches!(
-                    obj.loco_behavior_z,
-                    LocomotorBehaviorZ::RelativeToGroundAndBuildings
-                ) {
-                    self.ground_or_structure_height_at(pos, gy)
-                } else if smooth {
-                    movement_terrain(
-                        &self.world_services,
-                        &self.pathfinding_system.grid,
-                        self.terrain.as_ref(),
-                    )
-                    .highest_surface(obj)
-                } else {
-                    sy
-                };
-                let ahead_y = if matches!(obj.loco_appearance, LocomotorAppearance::Climber) {
-                    if let Some(tgt) = obj.movement.target_position {
-                        let dx = tgt.x - pos.x;
-                        let dz = tgt.z - pos.z;
-                        let dlen = (dx * dx + dz * dz).sqrt();
-                        let ahead = if dlen > 0.001 {
-                            Vec3::new(pos.x + dx / dlen, pos.y, pos.z + dz / dlen)
-                        } else {
-                            pos
+            let Some((ground_y, surface_y, climber_ahead_y, cell_type, underwater, deck_drop, planted)) =
+                (if let Some(obj) = self.objects.get(&id) {
+                    if obj.transport_movement().state.is_some() {
+                        self.prepare_transport_return_path(id);
+                        let Some(obj) = self.objects.get(&id) else {
+                            continue;
                         };
-                        self.terrain_height_at(ahead).unwrap_or(pos.y)
+                        self.sample_locomotor_march_inputs(id, obj, enhanced)
                     } else {
-                        pos.y
+                        self.sample_locomotor_march_inputs(id, obj, enhanced)
                     }
                 } else {
-                    pos.y
-                };
-                let layer = obj.pathfind_layer;
-                let cell_type = self.pathfinding_system.grid.locomotor_cell_type(pos, layer);
-                // C++ Locomotor.cpp:1000-1003. DECK_HEIGHT_OFFSET lowers the
-                // airborne sample by the producer's landing deck before both tests.
-                let deck_drop = if obj.core.object_status_bits != 0
-                    && obj.producer_id.is_some()
-                    && obj.has_object_status_bit("DECK_HEIGHT_OFFSET")
-                {
-                    obj.producer_id
-                        .and_then(|pid| self.objects.get(&pid))
-                        .and_then(|producer| {
-                            producer
-                                .thing()
-                                .template
-                                .parking_place
-                                .as_ref()
-                                .map(|pp| pp.landing_deck_height_offset)
-                        })
-                        .unwrap_or(0.0)
-                } else {
-                    0.0
-                };
-                // A nested aim/fire state can outlive its victim or precede
-                // pursuit by a tick. Only suspend a real route for a viable
-                // shot. Use the attack machine's slot, leech and sight rules.
-                let planted = self.motion_rules.enhanced()
-                    && obj.is_kind_of(KindOf::Infantry)
-                    && obj.status.attacking
-                    && (obj.status.moving || obj.movement.target_position.is_some()
-                        || !obj.movement.path.is_empty())
-                    && matches!(obj.ai_state(), AIState::AttackMoving | AIState::Attacking)
-                    && matches!(obj.attack_substate(), AttackSubState::AimAtTarget | AttackSubState::FireWeapon)
-                    && !obj.has_temporary_ai_move()
-                    && !obj.is_significantly_above_terrain()
-                    && obj.target.is_some_and(|target| {
-                        self.objects.get(&target).is_some_and(|victim| victim.is_alive())
-                            && !self.out_of_weapon_range_object(id, target)
-                    });
-                (gy, sy, ahead_y, cell_type, underwater, deck_drop, planted)
+                    continue;
+                })
+            else {
+                continue;
             };
             let mut restamp_after_move = false;
             'unit: {
@@ -238,9 +283,6 @@ impl GameLogic {
                                 Object::step_stamp_contact_with_effects,
                                 effects,
                             )?;
-                            let Some(mut obj) = self.objects.get_mut(&id) else {
-                                break 'unit;
-                            };
                         } else {
                             obj.movement.velocity = Vec3::ZERO;
                         }
@@ -257,9 +299,6 @@ impl GameLogic {
                             Object::step_stamp_contact_with_effects,
                             effects,
                         )?;
-                        let Some(mut obj) = self.objects.get_mut(&id) else {
-                            break 'unit;
-                        };
                         break 'unit;
                     }
                     // C++ locoUpdate_moveTowardsPosition always applyMotiveForce(0)
@@ -278,7 +317,7 @@ impl GameLogic {
                         if obj.selected_locomotor_definition.is_none() {
                             break 'unit;
                         }
-                        obj.set_locomotor_physics_options();
+                        sync_locomotor_physics_options(obj);
                         obj.final_position.cancel();
                         obj.maintain_pos_valid = false;
                         if obj.min_speed > 0.0 {
@@ -373,7 +412,7 @@ impl GameLogic {
                         && obj.locomotor_goal_type == LocoGoalType::PositionOnPath;
                     // Restore the movement bit for the retained march. Both
                     // the path follower and the animation bank consume it.
-                    if self.motion_rules.enhanced()
+                    if enhanced
                         && has_move_goal && !skip_loco_move && !obj.status.moving
                         && obj.is_kind_of(KindOf::Infantry)
                         && matches!(obj.ai_state(), AIState::AttackMoving | AIState::Moving)
@@ -397,9 +436,6 @@ impl GameLogic {
                             Object::step_stamp_contact_with_effects,
                             effects,
                         )?;
-                        let Some(mut obj) = self.objects.get_mut(&id) else {
-                            break 'unit;
-                        };
                         break 'unit;
                     }
 
@@ -416,7 +452,7 @@ impl GameLogic {
                         if obj.selected_locomotor_definition.is_none() {
                             break 'unit;
                         }
-                        obj.set_locomotor_physics_options();
+                        sync_locomotor_physics_options(obj);
                     }
                     obj.is_blocked = false;
                     if obj.waiting_for_path
@@ -618,9 +654,6 @@ impl GameLogic {
                             Object::step_stamp_contact_with_effects,
                             effects,
                         )?;
-                        let Some(mut obj) = self.objects.get_mut(&id) else {
-                            break 'unit;
-                        };
                         break 'unit;
                     }
 
@@ -799,9 +832,6 @@ impl GameLogic {
                                     Object::step_stamp_contact_with_effects,
                                     effects,
                                 )?;
-                                let Some(mut obj) = self.objects.get_mut(&id) else {
-                                    break 'unit;
-                                };
                                 break 'unit;
                             }
                         }
@@ -980,11 +1010,12 @@ impl GameLogic {
                 }
             }
             self.finish_transport_return_phase_with_effects(id, effects)?;
-            if outcome.enter_idle && self.objects.contains_key(&id) {
-                let nested = self
+            if outcome.enter_idle
+                && let Some(nested) = self
                     .objects
                     .get(&id)
-                    .is_some_and(|object| object.unit_ai_runtime.parent_state().is_some());
+                    .map(|object| object.unit_ai_runtime.parent_state().is_some())
+            {
                 if nested {
                     self.enter_ai_idle_child_owned(id);
                 } else {

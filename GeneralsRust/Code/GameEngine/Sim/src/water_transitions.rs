@@ -125,7 +125,7 @@ impl<Name: AsRef<str> + Clone> WaterTransitions<Name> {
             next <= entry.target_height
         };
         let height = if terminal { entry.target_height } else { next };
-        let damage = if terminal || frame % LOGIC_HZ == 0 {
+        let damage = if terminal || frame.is_multiple_of(LOGIC_HZ) {
             entry.damage_amount
         } else {
             0.0

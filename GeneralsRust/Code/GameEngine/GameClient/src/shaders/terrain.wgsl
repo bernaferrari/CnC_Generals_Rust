@@ -208,10 +208,17 @@ fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, s
     let occlusion = smoothstep(0.02, 0.43, stem) * (1. - leaf);
     let light = (leaf * 0.31 + stem * 0.17 + bend * 0.12 - 0.035 - occlusion * 0.08)
         * (1. - 0.6 * press) + breeze * (0.018 + 0.065 * leaf);
-    let blooms = surface_noise((mid + p + ray) * 0.695 + 87.1);
-    let flower = smoothstep(0.33, 0.46, blooms) * smoothstep(0.10, 0.34, bend + 0.45 * growth);
-    let petal = mix(vec3f(0.59, 0.8, 1.35), vec3f(1.22, 1.18, 0.79), fresh);
-    return mix(turf + fade * light * vec3f(0.61, 0.71, 0.36), petal, flower * fade);
+    let blooms_mask = smoothstep(0.10, 0.34, bend + 0.45 * growth);
+    var color = turf + fade * light * vec3f(0.61, 0.71, 0.36);
+    if blooms_mask > 0.0 {
+        let blooms = surface_noise((mid + p + ray) * 0.695 + 87.1);
+        let flower = smoothstep(0.33, 0.46, blooms) * blooms_mask;
+        if flower > 0.0 {
+            let petal = mix(vec3f(0.59, 0.8, 1.35), vec3f(1.22, 1.18, 0.79), fresh);
+            color = mix(color, petal, flower * fade);
+        }
+    }
+    return color;
 }
 
 fn grass_cover(a: vec3f) -> f32 {
@@ -231,12 +238,18 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     // Single-material tiles normally use the first weight. Keep that
     // sample out of the loop while retaining the blend's summation order.
     let mode = i32(camera.position.w + 0.5);
-    let footprint = max(length(dpdx(in.world_position)), length(dpdy(in.world_position)));
     // World anchors and explicit derivatives keep adjacent chunks in phase.
+    var footprint = 0.0;
     var variation = 0.0;
     var projection = in.world_position;
+    var proj_dx = vec3f(0.0);
+    var proj_dy = vec3f(0.0);
     var axes = vec3f(0., 1., 0.);
+    var slope = 0.0;
     if ((mode & 4) != 0) {
+        let wp_dx = dpdx(in.world_position);
+        let wp_dy = dpdy(in.world_position);
+        footprint = sqrt(max(dot(wp_dx, wp_dx), dot(wp_dy, wp_dy)));
         let ground = in.world_position.xz;
         // Drift the secondary projection continuously across map tiles.
         // The original UVs still own the class mask, borders and alpha.
@@ -244,20 +257,23 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let drift = vec2f(surface_noise(plane * 0.0107),
                           surface_noise(plane.yx * 0.0131 + 41.7));
         projection += vec3f(drift.x, drift.x - drift.y, drift.y) * vec3f(24., 9., 24.);
-        variation = 0.16 + 0.59 * smoothstep(-0.34, 0.35,
-            surface_noise(plane * 0.021 + drift));
         // The mix exists to break tiling where texture features still
         // resolve. Past that regime the base sample mips flat on its own and
         // any residual structure the second sample carries only reads as
         // muddy patches, so the mix dissolves with the footprint instead.
-        variation *= 1.0 - smoothstep(0.30, 0.85, footprint);
+        if footprint < 0.85 {
+            variation = (0.16 + 0.59 * smoothstep(-0.34, 0.35,
+                surface_noise(plane * 0.021 + drift)))
+                * (1.0 - smoothstep(0.30, 0.85, footprint));
+        }
         let n = max(abs(in.normal) - 0.19, vec3f(0.0));
         let w = n*n*n;
         axes = w / max(0.0001, dot(w, vec3f(1.)));
+        slope = smoothstep(0.12, 0.58, 1.0 - abs(in.normal.y));
+        // Differentiate before diverging on material or cliff orientation.
+        proj_dx = dpdx(projection);
+        proj_dy = dpdy(projection);
     }
-    // Differentiate before diverging on material or cliff orientation.
-    let proj_dx = dpdx(projection);
-    let proj_dy = dpdy(projection);
     var final_color = vec4<f32>(0.0);
     var mixed_cover = -1.;
     var dent = vec2f(0.);
@@ -286,18 +302,23 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         // Enhanced transitions follow the art: brighter grains (stones,
         // tufts, sand crests) read as higher and break through first.
         if ((mode & 4) != 0) {
-            let slope = smoothstep(0.12, 0.58, 1.0 - abs(in.normal.y));
             // Classify before blending. Grass grows sparser across the whole
             // authored ramp instead of switching on when blended RGB turns green.
-            let cover = vec4f(grass_cover(layers[0].rgb), grass_cover(layers[1].rgb),
-                              grass_cover(layers[2].rgb), grass_cover(layers[3].rgb));
-            mixed_cover = dot(cover, blend) / max(weight_sum, 0.0001);
-            let variance = max(0., dot(cover * cover, blend) / max(weight_sum, 0.0001)
-                                      - mixed_cover * mixed_cover);
-            let natural_edge = smoothstep(0.001, 0.055, variance) * (1.0 - slope);
-            let linear = final_color;
-            final_color = height_blend(layers, blend, slope, footprint);
-            final_color = mix(final_color, linear, 0.81 * natural_edge);
+            var cover = vec4f(0.0);
+            if blend.x > 0.0 { cover.x = grass_cover(layers[0].rgb); }
+            if blend.y > 0.0 { cover.y = grass_cover(layers[1].rgb); }
+            if blend.z > 0.0 { cover.z = grass_cover(layers[2].rgb); }
+            if blend.w > 0.0 { cover.w = grass_cover(layers[3].rgb); }
+            let inv_weight_sum = 1.0 / max(weight_sum, 0.0001);
+            mixed_cover = dot(cover, blend) * inv_weight_sum;
+            if footprint < 2.4 {
+                let variance = max(0., dot(cover * cover, blend) * inv_weight_sum
+                                          - mixed_cover * mixed_cover);
+                let natural_edge = smoothstep(0.001, 0.055, variance) * (1.0 - slope);
+                let linear = final_color;
+                final_color = height_blend(layers, blend, slope, footprint);
+                final_color = mix(final_color, linear, 0.81 * natural_edge);
+            }
         }
     }
 
@@ -321,38 +342,24 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let ground = in.world_position.xz;
         let fine = 1.0 - smoothstep(0.18, 0.68, footprint);
         let near = 1.0 - smoothstep(0.55, 2.2, footprint);
-        // Carry fine detail onto vertical faces without stretching the
-        // ground plane or introducing a seam where the dominant axis changes.
-        var grain = surface_noise(ground * 1.6);
-        if axes.y < 0.999 {
-            grain = grain * axes.y
-                + axes.x * surface_noise(in.world_position.zy * 1.6 + 29.4)
-                + axes.z * surface_noise(in.world_position.xy * 1.6 - 13.2);
-        }
         let mottle = surface_noise(ground * 0.33);
         var blades = 0.;
         if green * fine > 0. { blades = surface_noise(ground * vec2f(1.55, 0.57) + mottle); }
         // Broken wind rows: correlated along the crest, with no periodic
         // phase to line up over a beach. Fade unresolved crests at distance.
-        let sand_pos = ground + 0.64 * (projection.xz - ground);
-        let wind = vec2f(dot(sand_pos, vec2f(0.06, -0.045)),
-                         dot(sand_pos, vec2f(0.31, 0.413)) + mottle * 0.43);
         var ripples = 0.;
-        if sand * near > 0. {
+        if sand * near * fine > 0. && variation > 0.12 {
+            let sand_pos = ground + 0.64 * (projection.xz - ground);
+            let wind = vec2f(dot(sand_pos, vec2f(0.06, -0.045)),
+                             dot(sand_pos, vec2f(0.31, 0.413)) + mottle * 0.43);
             ripples = surface_noise(wind) * smoothstep(0.12, 0.58, variation);
         }
-        let slope = smoothstep(0.12, 0.58, 1.0 - abs(in.normal.y));
         var strata = 0.;
         if slope * near > 0. {
             strata = surface_noise(vec2f(dot(projection.xz, vec2f(0.044, 0.037)),
                 projection.y * 0.45 + mottle * 0.31));
         }
         let rock = (1.0 - green) * (1.0 - sand) * (1.0 - snow);
-        let relief = fine * (grain * (0.06 + 0.10 * rock) + 0.23 * green * blades)
-            + near * (0.08 * mottle + 0.058 * sand * ripples * fine + 0.19 * slope * strata);
-        // Wind combs loose snow into soft ridges. Reuse the filtered ground
-        // detail so the crystals resolve into a broad drift at a distance.
-        let crystals = snow * fine * (0.033 * smoothstep(0.31, 0.46, grain) - 0.002);
         // Pocketed soil in sheltered patches, with exposed sand and snow
         // retaining their highlights. Follow contours across tile boundaries.
         let pocket = surface_noise(projection.xz * vec2f(0.039, 0.052)
@@ -395,14 +402,20 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         // Broad, slow swells of tone and warmth break the tile repetition
         // the RTS camera sees, without touching the authored texels.
         let swell = surface_noise(ground * 0.0041 + 7.3) + 0.5 * surface_noise(ground * 0.0113 - 3.1);
-        let warmth = surface_noise(ground * 0.0067 + vec2f(19.2, -4.4)) * (1.0 - snow);
+        var warmth = 0.0;
+        if snow < 1.0 {
+            warmth = surface_noise(ground * 0.0067 + vec2f(19.2, -4.4)) * (1.0 - snow);
+        }
         // Bare dunes need fine contrast, but broad tonal patches look like
         // stains once the camera can no longer resolve individual crests.
         let macro_strength = mix(0.085, 0.024 + 0.018 * fine, sand);
         stone *= (1.0 + macro_strength * swell) * (vec3f(1.0) + vec3f(0.03, 0.004, -0.034) * warmth);
         // Broaden the response into olive turf without painting dirt, snow
         // or neutral concrete. Let low-frequency growth break up tile edges.
-        let pigment = select(grass_cover(a), mixed_cover, mixed_cover >= 0.);
+        var pigment = mixed_cover;
+        if mixed_cover < 0. {
+            pigment = grass_cover(a);
+        }
         // Anchor both sides of a hard tile transition to the same vertex field.
         let roots = grass_cover(in.meadow_edge.rgb);
         let fringe = 4. * roots * (1. - roots);
@@ -433,16 +446,18 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         // the phase independent of tile weights, camera and animation time.
         if snow > 0. {
             let depth = snow * (1. - face) * smoothstep(0.33, 0.76, min(a.r, min(a.g, a.b)));
-            let loose = depth * (1. - saturate(compression + memory.a + memory.r + memory.g));
-            let drift = vec2f(dot(ground, vec2f(0.017, -0.013)),
-                              dot(ground, vec2f(0.047, 0.061))) + 0.33 * swell;
-            let bank = surface_height_gradient(drift);
-            let ridge = saturate(0.53 + 0.60 * pocket + 0.54 * bank.x + 0.35 * swell);
-            let ice = mix(vec3f(0.71, 0.81, 0.93), vec3f(1.03, 1.04, 1.01), ridge);
-            stone = mix(stone, ice, 0.42 * loose);
-            let facing = dot(bank.yz, vec2f(0.021, -0.070));
-            stone *= 1. + depth * vec3f(-0.012, 0.029, 0.)
-                + loose * near * facing * vec3f(1.15, 1., 0.72);
+            if depth > 0.0 {
+                let loose = depth * (1. - saturate(compression + memory.a + memory.r + memory.g));
+                let drift = vec2f(dot(ground, vec2f(0.017, -0.013)),
+                                  dot(ground, vec2f(0.047, 0.061))) + 0.33 * swell;
+                let bank = surface_height_gradient(drift);
+                let ridge = saturate(0.53 + 0.60 * pocket + 0.54 * bank.x + 0.35 * swell);
+                let ice = mix(vec3f(0.71, 0.81, 0.93), vec3f(1.03, 1.04, 1.01), ridge);
+                stone = mix(stone, ice, 0.42 * loose);
+                let facing = dot(bank.yz, vec2f(0.021, -0.070));
+                stone *= 1. + depth * vec3f(-0.012, 0.029, 0.)
+                    + loose * near * facing * vec3f(1.15, 1., 0.72);
+            }
         }
         let powder = (sand + snow) * near * (1. - slope)
             * (1. - saturate(compression + memory.g + memory.a + memory.r));
@@ -460,8 +475,29 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
                 stone = rotor_laid_turf(stone, in.world_position, standing, footprint, flow);
             }
         }
+        let has_memory_val = any(memory != vec4f(0.));
+        // Carry fine detail onto vertical faces without stretching the
+        // ground plane or introducing a seam where the dominant axis changes.
+        var grain = 0.0;
+        if fine > 0.0 || has_memory_val || (hard * compression > 0.0) {
+            if axes.y < 0.999 {
+                if axes.y > 0.0 { grain = surface_noise(ground * 1.6) * axes.y; }
+                if axes.x > 0.0 { grain += axes.x * surface_noise(in.world_position.zy * 1.6 + 29.4); }
+                if axes.z > 0.0 { grain += axes.z * surface_noise(in.world_position.xy * 1.6 - 13.2); }
+            } else {
+                grain = surface_noise(ground * 1.6);
+            }
+        }
+        let relief = fine * (grain * (0.06 + 0.10 * rock) + 0.23 * green * blades)
+            + near * (0.08 * mottle + 0.058 * sand * ripples * fine + 0.19 * slope * strata);
+        // Wind combs loose snow into soft ridges. Reuse the filtered ground
+        // detail so the crystals resolve into a broad drift at a distance.
+        var crystals = 0.0;
+        if snow * fine > 0.0 {
+            crystals = snow * fine * (0.033 * smoothstep(0.31, 0.46, grain) - 0.002);
+        }
         var glow = vec3f(0.);
-        if any(memory != vec4f(0.)) {
+        if has_memory_val {
             let open_ground = 1.0 - snow;
             // Churned turf shows the soil under it; loose grains break up.
             let churn = memory.b * open_ground * (1. - hard);
@@ -473,21 +509,27 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             stone *= mix(vec3f(1.), vec3f(0.6, 0.62, 0.66), wet);
             // Snow retains meltwater after heat subsides. Disturbance alone
             // packs it down, while sustained thaw exposes the soil in patches.
-            let thaw = saturate(memory.g + 0.42 * memory.r);
-            let packed = snow * saturate(0.55 * memory.b + thaw);
-            let crust = 0.22 * pocket + 0.13 * mottle + 0.09 * grain * fine;
-            let bare = snow * smoothstep(0.43, 0.93, thaw * (1.0 + crust))
-                * saturate(memory.b + memory.a + memory.r);
-            stone *= mix(vec3f(1.), vec3f(0.64, 0.73, 0.82), packed);
-            stone = mix(stone, soil * 0.76, bare);
+            if snow > 0.0 {
+                let thaw = saturate(memory.g + 0.42 * memory.r);
+                let packed = snow * saturate(0.55 * memory.b + thaw);
+                let crust = 0.22 * pocket + 0.13 * mottle + 0.09 * grain * fine;
+                let bare = snow * smoothstep(0.43, 0.93, thaw * (1.0 + crust))
+                    * saturate(memory.b + memory.a + memory.r);
+                stone *= mix(vec3f(1.), vec3f(0.64, 0.73, 0.82), packed);
+                stone = mix(stone, soil * 0.76, bare);
+            }
             // Char follows the blast but breaks up at its rim.
-            let soot = smoothstep(0.08, 0.55, memory.a + 0.3 * mottle + 0.12 * grain) * memory.a;
-            stone = mix(stone, stone * vec3f(0.2, 0.19, 0.18), 0.85 * soot);
-            // Fresh heat smoulders in the cracks of charred ground.
-            let embers = smoothstep(0.55, 1.0, memory.r) * smoothstep(0.1, 0.6, grain + 0.4 * mottle);
-            glow = vec3f(1.0, 0.34, 0.07) * 0.3 * embers * soot;
+            if memory.a > 0.0 {
+                let soot = smoothstep(0.08, 0.55, memory.a + 0.3 * mottle + 0.12 * grain) * memory.a;
+                stone = mix(stone, stone * vec3f(0.2, 0.19, 0.18), 0.85 * soot);
+                // Fresh heat smoulders in the cracks of charred ground.
+                if memory.r > 0.55 {
+                    let embers = smoothstep(0.55, 1.0, memory.r) * smoothstep(0.1, 0.6, grain + 0.4 * mottle);
+                    glow = vec3f(1.0, 0.34, 0.07) * 0.3 * embers * soot;
+                }
+            }
         }
-        if has_relief {
+        if worn > 0. {
             // Worn lanes rub the turf down to packed soil along the ruts.
             let packed = vec3f(0.40, 0.33, 0.25) * (0.6 + dot(stone, vec3f(0.3, 0.55, 0.15)));
             stone = mix(stone, packed, worn * (0.55 * green + 0.2 * earth));
@@ -539,10 +581,14 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         lit_color = vec4<f32>(mix(lit_color.rgb, camera.fog_color.rgb, fog_factor), lit_color.a);
     }
     if ((mode & 4) != 0 && fog_span <= 0.0) {
-        let haze = 0.125 * smoothstep(360.0, 940.0, distance(camera.position.xyz, in.world_position));
-        let daylight = in.color.rgb * vec3f(0.38, 0.46, 0.57);
-        let sky = select(daylight, mix(daylight, vec3f(0.11, 0.16, 0.24), 0.56), (mode & 16) != 0);
-        lit_color = vec4f(mix(lit_color.rgb, sky, haze), lit_color.a);
+        let haze_delta = camera.position.xyz - in.world_position;
+        let haze_dist_sq = dot(haze_delta, haze_delta);
+        if haze_dist_sq > 129600.0 {
+            let haze = 0.125 * smoothstep(360.0, 940.0, sqrt(haze_dist_sq));
+            let daylight = in.color.rgb * vec3f(0.38, 0.46, 0.57);
+            let sky = select(daylight, mix(daylight, vec3f(0.11, 0.16, 0.24), 0.56), (mode & 16) != 0);
+            lit_color = vec4f(mix(lit_color.rgb, sky, haze), lit_color.a);
+        }
     }
     return apply_placement(lit_color, in.world_position.xz);
 }
@@ -655,8 +701,9 @@ fn sample_slot(slot: u32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4
 fn ground_sample(slot: u32, uv: vec2f, dx: vec2f, dy: vec2f, p: vec3f,
                  wx: vec3f, wy: vec3f, axes: vec3f, variation: f32) -> vec4f {
     let base = sample_slot(slot, uv, dx, dy);
+    let do_sides = axes.x + axes.z > 0.001;
     var top = base.rgb;
-    if (variation > 0.001) {
+    if (variation > 0.001 && (!do_sides || axes.y > 0.0)) {
         let rot = mat2x2f(vec2f(0.009, 0.014), vec2f(-0.014, 0.009));
         // The compressed projection resolves roughly six times as many texels
         // per pixel as the authored tiling. Left unscaled, the second sample
@@ -669,10 +716,16 @@ fn ground_sample(slot: u32, uv: vec2f, dx: vec2f, dy: vec2f, p: vec3f,
         top = mix(top, second.rgb, variation);
     }
     var rgb = top;
-    if (axes.x + axes.z > 0.001) {
-        let side = sample_slot(slot, p.zy * 0.019, wx.zy * 0.019, wy.zy * 0.019);
-        let front = sample_slot(slot, p.xy * 0.019, wx.xy * 0.019, wy.xy * 0.019);
-        rgb = top*axes.y + side.rgb*axes.x + front.rgb*axes.z;
+    if (do_sides) {
+        rgb = top * axes.y;
+        if (axes.x > 0.0) {
+            let side = sample_slot(slot, p.zy * 0.019, wx.zy * 0.019, wy.zy * 0.019);
+            rgb += side.rgb * axes.x;
+        }
+        if (axes.z > 0.0) {
+            let front = sample_slot(slot, p.xy * 0.019, wx.xy * 0.019, wy.xy * 0.019);
+            rgb += front.rgb * axes.z;
+        }
     }
     return vec4f(rgb, base.a);
 }

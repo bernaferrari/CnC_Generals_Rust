@@ -25,7 +25,7 @@ impl Default for ShroudCellSnapshot {
 }
 
 /// Persistent `PartitionManager::SightingInfo` queue record.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(from = "WireReveal", into = "WireReveal")]
 pub struct ShroudPendingUndoRevealSnapshot {
     pub where_pos: [f32; 3],
@@ -69,18 +69,6 @@ impl From<ShroudPendingUndoRevealSnapshot> for WireReveal {
     }
 }
 
-impl Default for ShroudPendingUndoRevealSnapshot {
-    fn default() -> Self {
-        Self {
-            where_pos: [0.0; 3],
-            how_far: 0.0,
-            for_whom: 0,
-            object_look: false,
-            expiration_frame: 0,
-        }
-    }
-}
-
 /// Exact persistent shroud/FOW state transferred by a world save.
 ///
 /// `grid` is `None` when the map has not initialized a partition grid yet.
@@ -88,7 +76,7 @@ impl Default for ShroudPendingUndoRevealSnapshot {
 /// retains reveal expiry frames.  Object visibility sets and update caches
 /// are intentionally omitted: they are derived runtime state and are rebuilt
 /// after installation, matching C++ `PartitionManager::loadPostProcess`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ShroudSnapshot {
     pub grid: Option<ShroudGridSnapshot>,
     pub pending_undo_shroud_reveals: Vec<ShroudPendingUndoRevealSnapshot>,
@@ -100,18 +88,6 @@ pub struct ShroudSnapshot {
     pub partition_grid_pending_undo_reveals: Vec<ShroudPendingUndoRevealSnapshot>,
     pub pending_full_reveal_players: Vec<u32>,
     pub pending_permanent_reveal_players: Vec<u32>,
-}
-
-impl Default for ShroudSnapshot {
-    fn default() -> Self {
-        Self {
-            grid: None,
-            pending_undo_shroud_reveals: Vec::new(),
-            partition_grid_pending_undo_reveals: Vec::new(),
-            pending_full_reveal_players: Vec::new(),
-            pending_permanent_reveal_players: Vec::new(),
-        }
-    }
 }
 
 /// Exact persistent grid dimensions/cell payload.

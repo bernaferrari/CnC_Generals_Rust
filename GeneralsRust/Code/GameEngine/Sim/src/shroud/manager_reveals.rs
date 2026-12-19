@@ -197,28 +197,27 @@ impl ShroudManager {
         local_index: PlayerIndex,
         radar: Option<&mut RadarSystem>,
     ) {
-        if local_index != PLAYER_INDEX_INVALID {
+        if local_index != PLAYER_INDEX_INVALID
+            && let Some(grid) = self.shroud_grid.as_ref()
+            && let Some(radar) = radar
+        {
             let player_id = local_index as u32;
-            if let Some(grid) = self.shroud_grid.as_ref() {
-                if let Some(radar) = radar {
-                    radar.clear_shroud();
-                    for y in 0..grid.height {
-                        for x in 0..grid.width {
-                            let status = match grid.get_cell_state(player_id as usize, x, y) {
-                                ShroudState::Visible => CellShroudStatus::Clear,
-                                ShroudState::Explored => CellShroudStatus::Fogged,
-                                ShroudState::Hidden => CellShroudStatus::Shrouded,
-                            };
-                            radar.set_shroud_level_from_partition_cell(
-                                x as i32,
-                                y as i32,
-                                status,
-                                grid.cell_size,
-                                grid.cell_size,
-                                grid.world_origin_xy,
-                            );
-                        }
-                    }
+            radar.clear_shroud();
+            for y in 0..grid.height {
+                for x in 0..grid.width {
+                    let status = match grid.get_cell_state(player_id as usize, x, y) {
+                        ShroudState::Visible => CellShroudStatus::Clear,
+                        ShroudState::Explored => CellShroudStatus::Fogged,
+                        ShroudState::Hidden => CellShroudStatus::Shrouded,
+                    };
+                    radar.set_shroud_level_from_partition_cell(
+                        x as i32,
+                        y as i32,
+                        status,
+                        grid.cell_size,
+                        grid.cell_size,
+                        grid.world_origin_xy,
+                    );
                 }
             }
         }
@@ -483,18 +482,21 @@ impl ShroudManager {
         };
 
         while let Some(front) = self.pending_undo_shroud_reveals.front() {
-            if front.expiration_frame < compare_time {
-                let sighting = self
-                    .pending_undo_shroud_reveals
-                    .pop_front()
-                    .expect("front checked");
-                if sighting.object_look {
-                    self.stamp_object_sight(&sighting.where_pos, sighting.how_far, sighting.for_whom, false);
-                } else {
-                    self.undo_shroud_reveal(&sighting.where_pos, sighting.how_far, sighting.for_whom);
-                }
-            } else {
+            if front.expiration_frame >= compare_time {
                 break;
+            }
+            let Some(sighting) = self.pending_undo_shroud_reveals.pop_front() else {
+                break;
+            };
+            if sighting.object_look {
+                self.stamp_object_sight(
+                    &sighting.where_pos,
+                    sighting.how_far,
+                    sighting.for_whom,
+                    false,
+                );
+            } else {
+                self.undo_shroud_reveal(&sighting.where_pos, sighting.how_far, sighting.for_whom);
             }
         }
     }

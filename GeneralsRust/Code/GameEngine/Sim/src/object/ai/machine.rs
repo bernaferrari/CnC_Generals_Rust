@@ -252,8 +252,10 @@ impl UnitAiState {
     pub fn start_follow_path(&mut self, goals: Vec<Vec3>) -> FollowPathLeg {
         self.machine.goals.path = goals;
         self.follow_path_index = Some(0);
-        self.current_follow_path_leg()
-            .expect("admitted nonempty FollowPath")
+        let Some(leg) = self.current_follow_path_leg() else {
+            panic!("admitted nonempty FollowPath");
+        };
+        leg
     }
 
     pub fn append_follow_path_goal(&mut self, point: Vec3) -> bool {
@@ -534,10 +536,10 @@ impl UnitAiState {
         }
     }
     pub fn leave_hunt(&mut self) {
-        if self.machine.root_state() == AIState::Hunting {
-            if let Some(parent) = self.machine.parent.take() {
-                self.machine.goals = parent.goals;
-            }
+        if self.machine.root_state() == AIState::Hunting
+            && let Some(parent) = self.machine.parent.take()
+        {
+            self.machine.goals = parent.goals;
         }
         self.machine.hunt_scan = None;
     }
@@ -669,10 +671,10 @@ impl UnitAiState {
         if self.machine.parent.is_none() {
             return self.enter_child(state);
         }
-        if state == AIState::Idle {
-            if let Some(parent) = self.machine.parent.as_ref() {
-                self.machine.goals = parent.goals.clone();
-            }
+        if state == AIState::Idle
+            && let Some(parent) = self.machine.parent.as_ref()
+        {
+            self.machine.goals = parent.goals.clone();
         }
         self.machine.ai_state = state;
         true

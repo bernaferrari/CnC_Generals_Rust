@@ -395,6 +395,7 @@ impl Projectile {
     }
 
     /// Initialize the trajectory and damage of a newly fired shot.
+    #[allow(clippy::too_many_arguments)]
     pub fn fired(
         projectile_id: ObjectId,
         shooter_pos: Vec3,
@@ -463,17 +464,18 @@ impl Projectile {
             speed_per_second,
             terrain_height,
         );
-        if bound && let Some(ProjectileFlight::Missile(missile)) = &self.flight {
+        if bound
+            && let Some(ProjectileFlight::Missile(missile)) = &self.flight
+            && !self.uses_missile_object_goal()
+        {
             // MissileAIUpdate.cpp:263-269 enters a coordinate shot at the
             // approach-lifted machine goal, while m_originalTargetPos remains
             // the raw victim position. `path_end` is already the persisted
             // end-goal slot in this continuation; for Missile flight it carries
             // that machine goal so AIStates.cpp:2101-2110 can re-read it each
             // frame without compounding the adjusted MoveTo goal.
-            if !self.uses_missile_object_goal() {
-                self.flight_runtime.path_end =
-                    missile_initial_coordinate_machine_goal(end, missile.lock_distance);
-            }
+            self.flight_runtime.path_end =
+                missile_initial_coordinate_machine_goal(end, missile.lock_distance);
         }
         bound
     }
@@ -512,10 +514,11 @@ impl Projectile {
         if !ignition_fx.is_empty() {
             world.ignition_fx(ignition_fx, self);
         }
-        if !self.exhaust_name.is_empty() && self.leftover_exhaust_id == 0 {
-            if let Some(id) = world.attach_exhaust(self) {
-                self.leftover_exhaust_id = id;
-            }
+        if !self.exhaust_name.is_empty()
+            && self.leftover_exhaust_id == 0
+            && let Some(id) = world.attach_exhaust(self)
+        {
+            self.leftover_exhaust_id = id;
         }
     }
 
@@ -728,9 +731,10 @@ impl Projectile {
                     MissileSteering::NoTurn,
                     physics_frame,
                 );
-                (self.position, self.velocity) = world
-                    .missile_kinematics()
-                    .expect("missile motion requires its world Object");
+                let Some((position, velocity)) = world.missile_kinematics() else {
+                    panic!("missile motion requires its world Object");
+                };
+                (self.position, self.velocity) = (position, velocity);
             }
             // MissileAIUpdate.cpp:669-711 extends every live missile update
             // with AIUpdateInterface::update, so the MoveToObject state
@@ -799,9 +803,10 @@ impl Projectile {
                         motion.set_machine_goal(self.flight_runtime.path_end);
                         let contact =
                             world.advance_held_missile(motion, self.target_position, physics_frame);
-                        (self.position, self.velocity) = world
-                            .missile_kinematics()
-                            .expect("missile motion requires its world Object");
+                        let Some((position, velocity)) = world.missile_kinematics() else {
+                            panic!("missile motion requires its world Object");
+                        };
+                        (self.position, self.velocity) = (position, velocity);
                         if contact && !self.missile_drawable_hidden() {
                             // MissileAIUpdate.cpp:288-299 ignores a ground
                             // contact only above/far from the persistent
@@ -885,9 +890,9 @@ impl Projectile {
                 }
             }
             if impact.is_none() && !restarted_for_target {
-                let (position, _) = world
-                    .missile_kinematics()
-                    .expect("missile motion requires its world Object");
+                let Some((position, _)) = world.missile_kinematics() else {
+                    panic!("missile motion requires its world Object");
+                };
                 motion.update_move(position, goal, world.missile_close_enough_distance());
             }
             let steering = if was_kill {
@@ -900,9 +905,9 @@ impl Projectile {
                 MissileSteering::NoTurn
             };
             let impact_pose = impact.map(|position| {
-                let mut pose = world
-                    .missile_transform()
-                    .expect("missile motion requires its world Object");
+                let Some(mut pose) = world.missile_transform() else {
+                    panic!("missile motion requires its world Object");
+                };
                 pose.w_axis = position.extend(1.0);
                 pose
             });
@@ -918,9 +923,10 @@ impl Projectile {
                 steering,
                 physics_frame,
             );
-            (self.position, self.velocity) = world
-                .missile_kinematics()
-                .expect("missile motion requires its world Object");
+            let Some((position, velocity)) = world.missile_kinematics() else {
+                panic!("missile motion requires its world Object");
+            };
+            (self.position, self.velocity) = (position, velocity);
             if let Some(pose) = impact_pose {
                 return self.detonation_step(Some(pose));
             }

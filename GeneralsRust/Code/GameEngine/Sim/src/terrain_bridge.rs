@@ -29,19 +29,10 @@ impl BridgeTowerType {
 pub const BRIDGE_MAX_TOWERS: usize = 4;
 
 /// 2D region (matching C++ Region2D)
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Region2D {
     pub lo: Vec2,
     pub hi: Vec2,
-}
-
-impl Default for Region2D {
-    fn default() -> Self {
-        Self {
-            lo: Vec2::ZERO,
-            hi: Vec2::ZERO,
-        }
-    }
 }
 
 impl Region2D {
@@ -84,6 +75,12 @@ pub struct BridgeInfo {
     pub tower_object_id: [u32; BRIDGE_MAX_TOWERS],
     /// Whether damage state changed
     pub damage_state_changed: bool,
+}
+
+impl Default for BridgeInfo {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl BridgeInfo {
@@ -238,6 +235,12 @@ pub struct BridgeAttackInfo {
     pub attack_point2: Vec3,
 }
 
+impl Default for BridgeAttackInfo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl BridgeAttackInfo {
     pub fn new() -> Self {
         Self {
@@ -268,7 +271,7 @@ impl<Name: Clone, Layer: Copy> Clone for Bridge<Name, Layer> {
             next: None,
             template_name: self.template_name.clone(),
             bridge_info: self.bridge_info.clone(),
-            bounds: self.bounds.clone(),
+            bounds: self.bounds,
             layer: self.layer,
         }
     }
@@ -320,7 +323,7 @@ impl<Name, Layer: Copy> Bridge<Name, Layer> {
 
     /// Get next bridge in list
     pub fn get_next(&self) -> Option<&Self> {
-        self.next.as_ref().map(|b| b.as_ref())
+        self.next.as_deref()
     }
 
     /// Get height for an object on bridge
@@ -746,10 +749,16 @@ impl<Name, Layer: Copy> BridgeList<Name, Layer> {
         let mut link = &mut self.head;
         while let Some(bridge) = link.as_ref() {
             if has_object(bridge.get_bridge_info().bridge_object_id) {
-                link = &mut link.as_mut().expect("bridge present").next;
+                let Some(current) = link.as_mut() else {
+                    break;
+                };
+                link = &mut current.next;
             } else {
                 layers.push(bridge.get_layer());
-                *link = link.take().expect("bridge present").next.take();
+                let Some(mut removed) = link.take() else {
+                    break;
+                };
+                *link = removed.next.take();
             }
         }
         self.damage_states_changed |= !layers.is_empty();

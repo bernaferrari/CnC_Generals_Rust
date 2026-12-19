@@ -14,8 +14,7 @@ impl ParticleRenderer {
         heat: bool,
     ) -> Vec<crate::fx_list::DisplayDynamicLight> {
         let lights = frame.scene_accents(authored, tick, heat, |name| {
-            self.ensure_authored_texture_loaded(name);
-            self.retail_field_textures.contains(name)
+            self.is_retail_field_texture_loaded(name)
         });
         // A reflected particle receives the same world light. Do not emit
         // another flash, reselect sources or duplicate heat distortion.

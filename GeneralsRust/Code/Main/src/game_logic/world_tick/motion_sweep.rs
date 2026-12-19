@@ -749,7 +749,9 @@ impl GameLogic {
             }
         }
         let bias = rebound - 1.;
-        if let Some(o) = self.objects.get_mut(&id) {
+        if o.ground_rebound_bias.to_bits() != bias.to_bits()
+            && let Some(o) = self.objects.get_mut(&id)
+        {
             o.ground_rebound_bias = bias;
         }
     }
@@ -757,7 +759,9 @@ impl GameLogic {
     /// Every other landing path (scripts, payload drops) keeps the authored
     /// stiffness, and a restored world never inherits a stamped value.
     pub(super) fn clear_ground_rebound(&mut self, id: ObjectId) {
-        if let Some(o) = self.objects.get_mut(&id) {
+        if let Some(o) = self.objects.get_mut(&id)
+            && o.ground_rebound_bias.to_bits() != 0
+        {
             o.ground_rebound_bias = 0.;
         }
     }

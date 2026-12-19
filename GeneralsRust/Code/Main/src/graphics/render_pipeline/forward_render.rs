@@ -60,6 +60,172 @@ fn world_sphere(transform: Mat4, (center, half): (Vec3, Vec3)) -> (Vec3, f32) {
     (transform.transform_point3(center), extent.length())
 }
 
+struct FrameMeshEntry {
+    model: Arc<MeshModelClass>,
+    is_skinned: bool,
+    is_empty: bool,
+    has_skin_flag: bool,
+    bounds: Option<(Vec3, Vec3)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum FramePaletteKind {
+    FrozenDraw,
+    HierarchyBind,
+    HmodelBind(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum FramePaletteClip<'a> {
+    None,
+    Local(usize),
+    Companion(usize, &'a str),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct FramePaletteKey<'a> {
+    model: &'a str,
+    kind: FramePaletteKind,
+    clip: FramePaletteClip<'a>,
+    frame_bits: u32,
+}
+
+struct ControlledPaletteEntry<'a> {
+    key: FramePaletteKey<'a>,
+    controls: Vec<(i32, [u32; 16])>,
+    palette: Option<Vec<Mat4>>,
+}
+
+#[derive(Default)]
+struct FramePaletteCache<'a> {
+    plain: game_engine::common::fast_hash::FxHashMap<FramePaletteKey<'a>, Option<Vec<Mat4>>>,
+    controlled: game_engine::common::fast_hash::FxHashMap<u64, Vec<ControlledPaletteEntry<'a>>>,
+}
+
+fn frame_palette_clip(
+    binding: Option<&crate::assets::W3dAnimationBinding>,
+) -> FramePaletteClip<'_> {
+    use crate::assets::W3dAnimationBinding;
+    match binding {
+        None => FramePaletteClip::None,
+        Some(W3dAnimationBinding::Local { index }) => FramePaletteClip::Local(*index),
+        Some(W3dAnimationBinding::Companion {
+            identity,
+            animation,
+        }) => FramePaletteClip::Companion(Arc::as_ptr(animation) as usize, identity.as_str()),
+    }
+}
+
+fn controls_match_bits(raw: &[(i32, Mat4)], bits: &[(i32, [u32; 16])]) -> bool {
+    raw.len() == bits.len()
+        && raw
+            .iter()
+            .zip(bits.iter())
+            .all(|((ri, rm), (bi, bm))| ri == bi && rm.to_cols_array().map(f32::to_bits) == *bm)
+}
+
+impl<'a> FramePaletteCache<'a> {
+    fn resolve<'model, F>(&mut self, item: &'a RenderItem, resolve_model: F) -> Option<Vec<Mat4>>
+    where
+        F: FnMut(&str) -> Option<&'model crate::assets::W3DModel>,
+    {
+        let (key, use_controls) = match &item.bone_palette_source {
+            RenderItemBonePaletteSource::HmodelBindPose {
+                source_model_cache_key,
+                hmodel_index,
+            } => (
+                FramePaletteKey {
+                    model: source_model_cache_key.as_str(),
+                    kind: FramePaletteKind::HmodelBind(*hmodel_index),
+                    clip: FramePaletteClip::None,
+                    frame_bits: 0,
+                },
+                false,
+            ),
+            RenderItemBonePaletteSource::FrozenDrawState => {
+                if item.animation_binding.is_none() && item.capture_bone_controls.is_empty() {
+                    return None;
+                }
+                (
+                    FramePaletteKey {
+                        model: item.model_name.as_str(),
+                        kind: FramePaletteKind::FrozenDraw,
+                        clip: frame_palette_clip(item.animation_binding.as_ref()),
+                        frame_bits: item.animation_frame.to_bits(),
+                    },
+                    !item.capture_bone_controls.is_empty(),
+                )
+            }
+            RenderItemBonePaletteSource::HierarchyBindPose => (
+                FramePaletteKey {
+                    model: item.model_name.as_str(),
+                    kind: FramePaletteKind::HierarchyBind,
+                    clip: frame_palette_clip(item.animation_binding.as_ref()),
+                    frame_bits: item.animation_frame.to_bits(),
+                },
+                !item.capture_bone_controls.is_empty(),
+            ),
+        };
+        if !use_controls {
+            return match self.plain.entry(key) {
+                std::collections::hash_map::Entry::Occupied(hit) => hit.get().clone(),
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    let computed = ForwardPass::sample_bone_palette_for_item_with_model_resolver(
+                        item,
+                        resolve_model,
+                    );
+                    let out = computed.clone();
+                    slot.insert(computed);
+                    out
+                }
+            };
+        }
+        use std::hash::{BuildHasher, Hash, Hasher};
+        let mut hasher = game_engine::common::fast_hash::FxBuildHasher::default().build_hasher();
+        key.hash(&mut hasher);
+        item.capture_bone_controls.len().hash(&mut hasher);
+        for (idx, mat) in &item.capture_bone_controls {
+            idx.hash(&mut hasher);
+            for value in mat.to_cols_array() {
+                value.to_bits().hash(&mut hasher);
+            }
+        }
+        let bucket = hasher.finish();
+        let entries = self.controlled.entry(bucket).or_default();
+        if let Some(hit) = entries.iter().find(|entry| {
+            entry.key == key && controls_match_bits(&item.capture_bone_controls, &entry.controls)
+        }) {
+            return hit.palette.clone();
+        }
+        let computed =
+            ForwardPass::sample_bone_palette_for_item_with_model_resolver(item, resolve_model);
+        let controls = item
+            .capture_bone_controls
+            .iter()
+            .map(|(idx, mat)| (*idx, mat.to_cols_array().map(f32::to_bits)))
+            .collect();
+        entries.push(ControlledPaletteEntry {
+            key,
+            controls,
+            palette: computed.clone(),
+        });
+        computed
+    }
+}
+
+fn force_two_sided() -> bool {
+    static FORCE_TWO_SIDED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FORCE_TWO_SIDED.get_or_init(|| {
+        let enabled = std::env::var_os("GENERALS_FORCE_TWO_SIDED").is_some();
+        if enabled {
+            warn!(
+                "GENERALS_FORCE_TWO_SIDED enabled: forcing two-sided pipelines for mesh diagnostics"
+            );
+        }
+        enabled
+    })
+}
+
 fn mesh_cache_key(key: &mut String, item: &RenderItem) {
     key.clear();
     key.push_str(&item.model_name);
@@ -836,20 +1002,22 @@ impl ForwardPass {
         // Frozen buildings bypass the projected material pass. Give their
         // ambient and directional light the same midtone lift as the ground.
         #[cfg(feature = "game_client")]
-        let softened = native_terrain.filter(|terrain| terrain.uses_explored_relief())
-            .and(lighting).map(|source| {
-                let mut adjusted = source.clone();
+        let ghost_fraction_override = native_terrain
+            .filter(|terrain| terrain.uses_explored_relief())
+            .and(lighting)
+            .map(|source| {
                 let level = source.fogged_light_fraction.unwrap_or(0.5).clamp(0., 1.);
-                adjusted.fogged_light_fraction = Some(level + 0.84 * level * (1. - level));
-                adjusted
+                level + 0.84 * level * (1. - level)
             });
-        #[cfg(feature = "game_client")]
-        let ghost_light = softened.as_ref().or(lighting);
         #[cfg(not(feature = "game_client"))]
-        let ghost_light = lighting;
+        let ghost_fraction_override = None;
         self.ghost_lighting_environment =
-            Self::build_always_fogged_light_environment(ghost_light, &self.renderer.renderer_3d)
-                .map(Arc::new);
+            Self::build_always_fogged_light_environment_with_fraction(
+                lighting,
+                &self.renderer.renderer_3d,
+                ghost_fraction_override,
+            )
+            .map(Arc::new);
 
         // An occluded window must not fail the frame or present into a drawable
         // the compositor will not take.
@@ -886,10 +1054,11 @@ impl ForwardPass {
 
         self.begin_frame_ms = begin.elapsed().as_secs_f32() * 1000.;
         let mut locked_meshes = Vec::new();
+        let view_proj = *projection_matrix * *view_matrix;
         #[cfg(feature = "game_client")]
         let sea_mirror = native_terrain
             .filter(|_| !skip_scene)
-            .and_then(|terrain| terrain.sea_mirror_targets(*projection_matrix * *view_matrix));
+            .and_then(|terrain| terrain.sea_mirror_targets(view_proj));
         #[cfg(feature = "game_client")]
         let mut reflected_meshes = Vec::new();
         let mut queued_count_total = 0usize;
@@ -898,11 +1067,6 @@ impl ForwardPass {
         // When sprite-stacking is enabled, run slicing & disk cache lookups OUTSIDE the
         // `renderer_handle` mutex lock so CPU/IO work never holds the 3D renderer lock.
         // Only effects and locked filter items require their native passes.
-        let renderable_passes = [
-            RenderPass::ForwardOpaque,
-            RenderPass::ForwardTransparent,
-            RenderPass::Ghost,
-        ];
         let mut sprite_stack_handled: Vec<bool> = Vec::new();
         if !skip_scene {
             if let Some(sprite_stack) = self.sprite_stack.as_mut() {
@@ -915,7 +1079,15 @@ impl ForwardPass {
                     crate::graphics::sprite_stack::decode_archive_texture_for_slicer(&assets, name)
                 };
                 for (idx, item) in render_items.iter().enumerate() {
-                    if item.sea_mirror_only || item.presentation_opacity <= 0.0 || !renderable_passes.contains(&item.render_pass) {
+                    if item.sea_mirror_only
+                        || item.presentation_opacity <= 0.0
+                        || !matches!(
+                            item.render_pass,
+                            RenderPass::ForwardOpaque
+                                | RenderPass::ForwardTransparent
+                                | RenderPass::Ghost
+                        )
+                    {
                         continue;
                     }
                     let is_ghost =
@@ -1033,16 +1205,41 @@ impl ForwardPass {
             }
 
             // Queue opaque + transparent geometry for rendering (skipping items handled by sprite_stack)
+            use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
             let mut queued_count = 0;
             let mut error_count = 0;
             let mut hidden_count = 0usize;
-            let planes = extract_frustum_planes(&(*projection_matrix * *view_matrix));
+            let planes = extract_frustum_planes(&view_proj);
+            let force_two_sided = force_two_sided();
+            let has_object_scene_lights = self.object_scene_lights[0].is_some();
+            #[cfg(feature = "game_client")]
+            let has_dynamic_lights =
+                lighting.is_some_and(|l| l.dynamic_lights.iter().any(|pulse| pulse.enabled));
+            #[cfg(not(feature = "game_client"))]
+            let has_dynamic_lights = false;
+            let mut frame_meshes: game_engine::common::fast_hash::FxHashMap<
+                (&str, usize, &str, Option<u32>),
+                FrameMeshEntry,
+            > = game_engine::common::fast_hash::FxHashMap::default();
+            let mut frame_palettes = FramePaletteCache::default();
+            let mut frame_drawable_lights: game_engine::common::fast_hash::FxHashMap<
+                ([u32; 3], Option<[u32; 3]>),
+                Arc<LightEnvironmentClass>,
+            > = game_engine::common::fast_hash::FxHashMap::default();
+            let has_sprite_stack_handled = !sprite_stack_handled.is_empty();
             #[cfg(feature = "game_client")]
             let mirror_height = sea_mirror.as_ref().map(|(level, _, _)| *level);
             #[cfg(not(feature = "game_client"))]
             let mirror_height = None;
             for (idx, item) in render_items.iter().enumerate() {
-                if item.presentation_opacity <= 0.0 || !renderable_passes.contains(&item.render_pass) {
+                if item.presentation_opacity <= 0.0
+                    || !matches!(
+                        item.render_pass,
+                        RenderPass::ForwardOpaque
+                            | RenderPass::ForwardTransparent
+                            | RenderPass::Ghost
+                    )
+                {
                     continue;
                 }
                 let is_ghost =
@@ -1051,15 +1248,20 @@ impl ForwardPass {
                     hidden_count += 1;
                     continue;
                 }
-                if sprite_stack_handled.get(idx).copied().unwrap_or(false) {
-                    if !is_ghost && item.presentation_opacity > 0.01
-                        && (item.casts_volume_shadow || occlusion.as_ref().is_some_and(|frame| frame.wants(item)))
-                        && let Ok(Some(mesh)) = self.prepare_mesh_instance(graphics_system, item, lighting)
+                if has_sprite_stack_handled && sprite_stack_handled[idx] {
+                    if !is_ghost
+                        && item.presentation_opacity > 0.01
+                        && (item.casts_volume_shadow
+                            || occlusion.as_ref().is_some_and(|frame| frame.wants(item)))
+                        && let Ok(Some(mesh)) =
+                            self.prepare_mesh_instance(graphics_system, item, lighting)
                     {
                         if item.casts_volume_shadow {
                             renderer.queue_shadow_caster(Arc::clone(&mesh));
                         }
-                        if let Some(frame) = &mut occlusion && frame.accepts(item, &mesh) {
+                        if let Some(frame) = &mut occlusion
+                            && frame.accepts(item, &mesh)
+                        {
                             frame.push(item.object_id, mesh);
                         }
                     }
@@ -1072,34 +1274,91 @@ impl ForwardPass {
                     continue;
                 }
 
-                let model = match self.ensure_mesh_model(graphics_system, item) {
-                    Ok(Some(model)) => model,
-                    Ok(None) => continue,
-                    Err(e) => {
-                        error!("Failed to resolve mesh for item {}: {e}", item.object_id);
-                        error_count += 1;
-                        continue;
+                let field_livery = item
+                    .field_skin
+                    .then(|| field_model::livery(item.house_color));
+                let mesh_key = (
+                    item.model_name.as_str(),
+                    item.mesh_index,
+                    item.material_key.as_str(),
+                    field_livery,
+                );
+                let entry = match frame_meshes.entry(mesh_key) {
+                    std::collections::hash_map::Entry::Occupied(hit) => hit.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(slot) => {
+                        let model = match self.ensure_mesh_model(graphics_system, item) {
+                            Ok(Some(model)) => model,
+                            Ok(None) => continue,
+                            Err(e) => {
+                                error!("Failed to resolve mesh for item {}: {e}", item.object_id);
+                                error_count += 1;
+                                continue;
+                            }
+                        };
+                        let is_skinned = model.is_skinned();
+                        let is_empty = model.vertices.is_empty();
+                        let has_skin_flag = model.get_flag(MeshGeometryClass::SKIN);
+                        slot.insert(FrameMeshEntry {
+                            model,
+                            is_skinned,
+                            is_empty,
+                            has_skin_flag,
+                            bounds: None,
+                        })
                     }
                 };
-                let locked = !skip_scene && filter_scene::is_locked_filter_item(item, locked_binding);
-                let visibility = if locked || model.is_skinned() || model.vertices.is_empty() {
-                    SceneVisibility::Main
+                let locked =
+                    !skip_scene && filter_scene::is_locked_filter_item(item, locked_binding);
+                let (visibility, precomputed_world) = if locked
+                    || entry.is_skinned
+                    || entry.is_empty
+                {
+                    (SceneVisibility::Main, None)
                 } else {
                     // Cache in model space alongside the immutable asset. Test the
                     // frozen child pose before allocating an instance or lighting it.
-                    let key = &self.mesh_cache_key;
-                    let bounds = self.rigid_bounds.get(key).copied().unwrap_or_else(|| {
-                        let bounds = local_bounds(&model);
-                        self.rigid_bounds.insert(key.clone(), bounds);
+                    let bounds = if let Some(bounds) = entry.bounds {
                         bounds
-                    });
-                    let (center, radius) = world_sphere(item.world_matrix * item.mesh_local_transform, bounds);
-                    scene_visibility(&planes, center, radius, camera_position, mirror_height)
+                    } else {
+                        mesh_cache_key(&mut self.mesh_cache_key, item);
+                        let bounds = match self.rigid_bounds.get(self.mesh_cache_key.as_str()) {
+                            Some(&bounds) => bounds,
+                            None => {
+                                let bounds = local_bounds(&entry.model);
+                                self.rigid_bounds
+                                    .insert(self.mesh_cache_key.clone(), bounds);
+                                bounds
+                            }
+                        };
+                        entry.bounds = Some(bounds);
+                        bounds
+                    };
+                    let world_transform = item.world_matrix * item.mesh_local_transform;
+                    let (center, radius) = world_sphere(world_transform, bounds);
+                    (
+                        scene_visibility(&planes, center, radius, camera_position, mirror_height),
+                        Some(world_transform),
+                    )
                 };
-                if visibility == SceneVisibility::Culled && (!item.casts_volume_shadow || item.sea_mirror_only) {
+                if visibility == SceneVisibility::Culled
+                    && (!item.casts_volume_shadow || item.sea_mirror_only)
+                {
                     continue;
                 }
-                match self.prepare_resolved_mesh(graphics_system, item, lighting, model) {
+                let model = Arc::clone(&entry.model);
+                let has_skin_flag = entry.has_skin_flag;
+                match self.prepare_resolved_mesh_inner(
+                    graphics_system,
+                    item,
+                    lighting,
+                    model,
+                    has_skin_flag,
+                    precomputed_world,
+                    Some(&mut frame_palettes),
+                    has_object_scene_lights
+                        .then_some((&mut frame_drawable_lights, has_dynamic_lights)),
+                    force_two_sided,
+                ) {
                     Ok(Some(mesh)) => {
                         // C++ hides the locked Drawable during the refreshed
                         // filtered scene. Prepare its meshes once, then draw
@@ -1183,7 +1442,6 @@ impl ForwardPass {
 
         if !skip_scene {
             if let Some(sprite_stack) = self.sprite_stack.as_mut() {
-                let view_proj = *projection_matrix * *view_matrix;
                 let sun_dir = lighting
                     .and_then(|l| l.sun_direction)
                     .map(Vec3::from_array)
@@ -1235,7 +1493,7 @@ impl ForwardPass {
                 graphics_system,
                 waypoint_overlay,
                 camera_position,
-                *projection_matrix * *view_matrix,
+                view_proj,
             )
         } else {
             None
@@ -1492,9 +1750,17 @@ impl ForwardPass {
         lighting: Option<&CachedLighting>,
         r3d: &ww3d_renderer_3d::Renderer3dState,
     ) -> Option<LightEnvironmentClass> {
+        Self::build_always_fogged_light_environment_with_fraction(lighting, r3d, None)
+    }
+
+    fn build_always_fogged_light_environment_with_fraction(
+        lighting: Option<&CachedLighting>,
+        r3d: &ww3d_renderer_3d::Renderer3dState,
+        fraction_override: Option<f32>,
+    ) -> Option<LightEnvironmentClass> {
         let mut env = Self::build_light_environment(lighting, r3d)?;
-        let fraction = lighting
-            .and_then(|value| value.fogged_light_fraction)
+        let fraction = fraction_override
+            .or_else(|| lighting.and_then(|value| value.fogged_light_fraction))
             .unwrap_or(0.5)
             .clamp(0.0, 1.0);
         env.ambient *= fraction;
@@ -1684,7 +1950,39 @@ impl ForwardPass {
         mesh_model: Arc<MeshModelClass>,
     ) -> Result<Option<Arc<MeshClass>>> {
         use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
+        let has_skin_flag = mesh_model.get_flag(MeshGeometryClass::SKIN);
+        self.prepare_resolved_mesh_inner(
+            graphics_system,
+            item,
+            lighting,
+            mesh_model,
+            has_skin_flag,
+            None,
+            None,
+            None,
+            force_two_sided(),
+        )
+    }
 
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_resolved_mesh_inner<'a>(
+        &self,
+        graphics_system: &GraphicsSystem,
+        item: &'a RenderItem,
+        lighting: Option<&CachedLighting>,
+        mesh_model: Arc<MeshModelClass>,
+        has_skin_flag: bool,
+        precomputed_world: Option<Mat4>,
+        palette_cache: Option<&mut FramePaletteCache<'a>>,
+        drawable_light_cache: Option<(
+            &mut game_engine::common::fast_hash::FxHashMap<
+                ([u32; 3], Option<[u32; 3]>),
+                Arc<LightEnvironmentClass>,
+            >,
+            bool,
+        )>,
+        force_two_sided: bool,
+    ) -> Result<Option<Arc<MeshClass>>> {
         let requires_exact_palette = matches!(
             &item.bone_palette_source,
             RenderItemBonePaletteSource::HmodelBindPose { .. }
@@ -1692,12 +1990,19 @@ impl ForwardPass {
         );
         // MeshClass::Render processes skin geometry only for SKIN meshes.
         // A rigid HLOD child already carries its animated pivot in mesh_local_transform.
-        let palette = if requires_exact_palette || mesh_model.get_flag(MeshGeometryClass::SKIN) {
-            Self::sample_bone_palette_for_item_with_model_resolver(item, |model_key| {
-                graphics_system
-                    .get_model(model_key)
-                    .map(|model| model.as_ref())
-            })
+        let palette = if requires_exact_palette || has_skin_flag {
+            match palette_cache {
+                Some(cache) => cache.resolve(item, |model_key| {
+                    graphics_system
+                        .get_model(model_key)
+                        .map(|model| model.as_ref())
+                }),
+                None => Self::sample_bone_palette_for_item_with_model_resolver(item, |model_key| {
+                    graphics_system
+                        .get_model(model_key)
+                        .map(|model| model.as_ref())
+                }),
+            }
         } else {
             None
         };
@@ -1718,7 +2023,9 @@ impl ForwardPass {
         }
 
         let mut mesh = MeshClass::new();
-        mesh.set_transform(item.world_matrix * item.mesh_local_transform);
+        mesh.set_transform(
+            precomputed_world.unwrap_or_else(|| item.world_matrix * item.mesh_local_transform),
+        );
         mesh.shadow_length_scale = item.shadow_length_scale;
         mesh.model = Some(mesh_model);
         // FOW was captured on the RenderItem during collection. The draw path
@@ -1742,11 +2049,30 @@ impl ForwardPass {
             mesh.alpha_override = item.fow_visibility.visibility_alpha;
             mesh.is_hidden = item.fow_visibility.visibility_alpha <= 0.01;
             if let Some(tint) = item.scene_light_tint {
-                mesh.set_lighting_environment(self.build_drawable_light_environment(
-                    tint,
-                    mesh.transform.w_axis.truncate(),
-                    lighting,
-                ));
+                let center = mesh.transform.w_axis.truncate();
+                let env = match drawable_light_cache {
+                    Some((cache, has_dynamic_lights)) => {
+                        let key = (
+                            tint.0.map(f32::to_bits),
+                            has_dynamic_lights.then(|| center.to_array().map(f32::to_bits)),
+                        );
+                        match cache.entry(key) {
+                            std::collections::hash_map::Entry::Occupied(hit) => {
+                                Some(Arc::clone(hit.get()))
+                            }
+                            std::collections::hash_map::Entry::Vacant(slot) => {
+                                let built =
+                                    self.build_drawable_light_environment(tint, center, lighting);
+                                if let Some(env) = &built {
+                                    slot.insert(Arc::clone(env));
+                                }
+                                built
+                            }
+                        }
+                    }
+                    None => self.build_drawable_light_environment(tint, center, lighting),
+                };
+                mesh.set_lighting_environment(env);
             }
         }
         mesh.construction_front = if is_ghost { None } else { item.construction_front };
@@ -1765,16 +2091,7 @@ impl ForwardPass {
             item.uv_offset_override.map(|offset| [offset.x, offset.y])
         };
         mesh.set_uv_offset_override(uv_override);
-        static FORCE_TWO_SIDED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if *FORCE_TWO_SIDED.get_or_init(|| {
-            let enabled = std::env::var_os("GENERALS_FORCE_TWO_SIDED").is_some();
-            if enabled {
-                warn!(
-                    "GENERALS_FORCE_TWO_SIDED enabled: forcing two-sided pipelines for mesh diagnostics"
-                );
-            }
-            enabled
-        }) {
+        if force_two_sided {
             mesh.is_decal_instance = true;
         }
 
@@ -1927,21 +2244,20 @@ fn sample_resolved_hierarchy_bind_pose_palette(
         return None;
     }
 
-    let locals: Vec<Mat4> = hierarchy.pivots.iter().map(pivot_local_transform).collect();
-    let mut globals = vec![Mat4::IDENTITY; hierarchy.pivots.len()];
+    let mut globals = Vec::with_capacity(hierarchy.pivots.len());
+    globals.push(Mat4::IDENTITY);
     for (pivot_index, pivot) in hierarchy.pivots.iter().enumerate().skip(1) {
         let parent_index = usize::try_from(pivot.parent_idx).ok()?;
         if parent_index >= pivot_index {
             return None;
         }
-        globals[pivot_index] = globals[parent_index] * locals[pivot_index];
+        let global = globals[parent_index] * pivot_local_transform(pivot);
+        globals.push(global);
     }
-    Some(
-        globals
-            .into_iter()
-            .map(w3d_source_transform_to_render_basis)
-            .collect(),
-    )
+    for global in &mut globals {
+        *global = w3d_source_transform_to_render_basis(*global);
+    }
+    Some(globals)
 }
 
 fn pivot_local_transform(pivot: &crate::assets::W3dPivot) -> Mat4 {
@@ -1979,15 +2295,162 @@ fn pivot_local_transform(pivot: &crate::assets::W3dPivot) -> Mat4 {
 }
 
 fn w3d_source_transform_to_render_basis(transform: Mat4) -> Mat4 {
-    let axis = Mat4::from_cols_array(&[
-        1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-    ]);
-    axis * transform * axis
+    // Conjugating by the Y/Z swap permutation matrix swaps rows 1/2 and cols 1/2.
+    let c = transform.to_cols_array();
+    Mat4::from_cols_array(&[
+        c[0], c[2], c[1], c[3], c[8], c[10], c[9], c[11], c[4], c[6], c[5], c[7], c[12], c[14],
+        c[13], c[15],
+    ])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn w3d_source_transform_to_render_basis_matches_axis_conjugation() {
+        let axis = Mat4::from_cols_array(&[
+            1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ]);
+        let transform = Mat4::from_cols_array(&[
+            1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0,
+        ]);
+        assert_eq!(
+            w3d_source_transform_to_render_basis(transform),
+            axis * transform * axis
+        );
+    }
+
+    #[test]
+    fn sample_resolved_hierarchy_bind_pose_palette_matches_nested_pivots() {
+        let mut model = W3DModel::new("Nested".to_string());
+        let mut root = pivot("ROOT", u32::MAX, 0.0);
+        root.translation = [99.0, 0.0, 0.0];
+        let mut parent = pivot("PARENT", 0, 2.0);
+        parent.rotation = [
+            0.0,
+            0.0,
+            std::f32::consts::FRAC_1_SQRT_2,
+            std::f32::consts::FRAC_1_SQRT_2,
+        ];
+        let child = pivot("CHILD", 1, 3.0);
+        model.hierarchy = Some(W3dHierarchy {
+            name: "NESTED".to_string(),
+            pivots: vec![root, parent, child],
+            pivot_fixups: Vec::new(),
+        });
+
+        let palette = sample_resolved_hierarchy_bind_pose_palette(&model)
+            .expect("valid hierarchy produces bind-pose palette");
+        assert_eq!(palette.len(), 3);
+        assert_eq!(palette[0], Mat4::IDENTITY);
+        assert!((palette[1].w_axis.x - 2.0).abs() < 1e-5);
+        assert!((palette[2].w_axis.x - 2.0).abs() < 1e-5);
+        assert!((palette[2].w_axis.z - 3.0).abs() < 1e-5);
+        assert!(palette[2].w_axis.y.abs() < 1e-5);
+    }
+
+    #[test]
+    fn frame_palette_cache_distinguishes_companion_identity_and_controls() {
+        let anim = Arc::new(crate::assets::models::test_animation::raw_animation(
+            "IDLE",
+            "TREE",
+            2,
+            30,
+            Vec::new(),
+            Vec::new(),
+        ));
+        let mut model = W3DModel::new("CACHE_MODEL".to_string());
+        let hierarchy = W3dHierarchy {
+            name: "TREE".to_string(),
+            pivots: vec![pivot("ROOT", u32::MAX, 0.0), pivot("TURRET", 0, 4.0)],
+            pivot_fixups: Vec::new(),
+        };
+        model.hierarchies.push(hierarchy.clone());
+        model.hierarchy = Some(hierarchy.clone());
+        model.hlods.push(crate::assets::W3dHlod {
+            version: 0x0001_0000,
+            name: "CACHE_MODEL".to_string(),
+            hierarchy_name: hierarchy.name,
+            lods: vec![crate::assets::W3dHlodLod {
+                max_screen_size: f32::MAX,
+                subobjects: Vec::new(),
+            }],
+            aggregates: None,
+            proxies: None,
+            has_unrendered_aggregates: false,
+            has_invalid_trailing_records: false,
+        });
+
+        let models = HashMap::from([("CACHE_MODEL".to_string(), model)]);
+        let lookups = std::cell::Cell::new(0usize);
+        let mut resolve = |key: &str| {
+            lookups.set(lookups.get() + 1);
+            models.get(key)
+        };
+        let material = W3DMaterial::default();
+        let make_item = |binding, controls| {
+            let mut item = RenderItem::new(
+                ObjectId(1),
+                "CACHE_MODEL".to_string(),
+                0,
+                Vec3::ZERO,
+                Mat4::IDENTITY,
+                &material,
+                RenderPass::ForwardOpaque,
+            );
+            item.animation_binding = binding;
+            item.capture_bone_controls = controls;
+            item
+        };
+
+        let matching = make_item(
+            Some(crate::assets::W3dAnimationBinding::companion(
+                "TREE.IDLE",
+                Arc::clone(&anim),
+            )),
+            Vec::new(),
+        );
+        let wrong_identity = make_item(
+            Some(crate::assets::W3dAnimationBinding::companion(
+                "TREE.OTHER",
+                Arc::clone(&anim),
+            )),
+            Vec::new(),
+        );
+        let controlled_a = make_item(None, vec![(1, Mat4::from_translation(Vec3::X))]);
+        let controlled_b = make_item(None, vec![(1, Mat4::from_translation(Vec3::Y))]);
+        let empty = make_item(None, Vec::new());
+
+        let mut cache = FramePaletteCache::default();
+        assert!(cache.resolve(&empty, &mut resolve).is_none());
+        assert_eq!(lookups.get(), 0);
+        let first = cache
+            .resolve(&matching, &mut resolve)
+            .expect("matching companion");
+        let after_first = lookups.get();
+        let second = cache
+            .resolve(&matching, &mut resolve)
+            .expect("cached companion");
+        assert_eq!(lookups.get(), after_first);
+        assert_eq!(first, second);
+        assert!(cache.resolve(&wrong_identity, &mut resolve).is_none());
+        let ctrl_a = cache
+            .resolve(&controlled_a, &mut resolve)
+            .expect("controlled A");
+        let ctrl_b = cache
+            .resolve(&controlled_b, &mut resolve)
+            .expect("controlled B");
+        let after_ctrl = lookups.get();
+        assert_ne!(ctrl_a[1], ctrl_b[1]);
+        assert_eq!(
+            ctrl_a,
+            cache
+                .resolve(&controlled_a, &mut resolve)
+                .expect("cached controlled A")
+        );
+        assert_eq!(lookups.get(), after_ctrl);
+    }
 
     #[test]
     fn rigid_bounds_keep_every_transformed_corner_including_mirrored_children() {

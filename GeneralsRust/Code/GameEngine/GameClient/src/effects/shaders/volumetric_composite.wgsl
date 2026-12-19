@@ -1,0 +1,180 @@
+// Half-resolution volumetric depth downsample and depth-aware bilateral
+// upsample + Beer-Lambert optical thickness composite.
+//
+// Entry points share non-overlapping bindings so a single shader module backs
+// both passes (each pipeline layout exposes only the bindings its entry reads):
+//   @binding(0) half_color   (fs_composite)
+//   @binding(1) half_depth   (fs_composite)
+//   @binding(2) opaque_depth (fs_downsample_depth, fs_composite)
+//   @binding(3) params       (fs_downsample_depth, fs_composite)
+
+struct VolumetricParams {
+    // xy = full-res dimensions, zw = half-res dimensions (ceil(full / 2)).
+    sizes: vec4u,
+    // x = Beer-Lambert density scale (1.0 = exact combined optical depth)
+    // y = exponential highlight rolloff knee
+    // z = subtle dense-smoke self-shadowing strength
+    // w = reserved
+    curve: vec4f,
+    // rgb = representative active flash tint, w = scatter gain (0 when unlit)
+    fire_glow: vec4f,
+    // x = relative inverse-depth smoothstep min, y = max
+    depth_edge: vec4f,
+};
+
+@group(0) @binding(0) var half_color: texture_2d<f32>;
+@group(0) @binding(1) var half_depth: texture_depth_2d;
+@group(0) @binding(2) var opaque_depth: texture_depth_2d;
+@group(0) @binding(3) var<uniform> params: VolumetricParams;
+
+@vertex
+fn vs_fullscreen(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+    let corners = array<vec2f, 3>(
+        vec2f(-1.0, -1.0),
+        vec2f(3.0, -1.0),
+        vec2f(-1.0, 3.0),
+    );
+    return vec4f(corners[index], 0.0, 1.0);
+}
+
+// Downsample the 2x2 full-res depth footprint to its closest depth (standard Z:
+// near = 0, far = 1). Using min depth lets the half-res volumetric pass reject
+// smoke occluded by foreground geometry and guarantees no mixed edge texel ever
+// stores background smoke behind a foreground silhouette.
+@fragment
+fn fs_downsample_depth(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f32 {
+    let max_coord = vec2i(params.sizes.xy) - vec2i(1);
+    let base = vec2i(pos.xy) * 2;
+    let d00 = textureLoad(opaque_depth, clamp(base, vec2i(0), max_coord), 0);
+    let d10 = textureLoad(opaque_depth, clamp(base + vec2i(1, 0), vec2i(0), max_coord), 0);
+    let d01 = textureLoad(opaque_depth, clamp(base + vec2i(0, 1), vec2i(0), max_coord), 0);
+    let d11 = textureLoad(opaque_depth, clamp(base + vec2i(1, 1), vec2i(0), max_coord), 0);
+    return min(min(d00, d10), min(d01, d11));
+}
+
+// Relative inverse-depth difference mirrors view-depth ratio across perspective
+// zooms and handles orthographic/identity test projections uniformly.
+fn same_surface(full_depth: f32, sample_depth: f32, edge_min: f32, edge_max: f32) -> f32 {
+    let inv_full = 1.0 - full_depth;
+    let inv_sample = 1.0 - sample_depth;
+    let rel = abs(inv_full - inv_sample) / max(max(inv_full, inv_sample), 1e-6);
+    return 1.0 - smoothstep(edge_min, edge_max, rel);
+}
+
+fn bilateral_sample(pos: vec2f) -> vec4f {
+    let full_size = vec2f(params.sizes.xy);
+    let half_size = vec2f(params.sizes.zw);
+    let full_max = vec2i(params.sizes.xy) - vec2i(1);
+    let half_max = vec2i(params.sizes.zw) - vec2i(1);
+
+    let half_coord = (pos / full_size) * half_size - vec2f(0.5);
+    let base = vec2i(floor(half_coord));
+    let uv_frac = half_coord - vec2f(base);
+    let wx = vec2f(1.0 - uv_frac.x, uv_frac.x);
+    let wy = vec2f(1.0 - uv_frac.y, uv_frac.y);
+
+    let p00 = clamp(base, vec2i(0), half_max);
+    let p10 = clamp(base + vec2i(1, 0), vec2i(0), half_max);
+    let p01 = clamp(base + vec2i(0, 1), vec2i(0), half_max);
+    let p11 = clamp(base + vec2i(1, 1), vec2i(0), half_max);
+
+    let c00 = textureLoad(half_color, p00, 0);
+    let c10 = textureLoad(half_color, p10, 0);
+    let c01 = textureLoad(half_color, p01, 0);
+    let c11 = textureLoad(half_color, p11, 0);
+
+    // Fast exit for clear sky/terrain pixels with zero volumetric contribution.
+    let peak_rgb = max(
+        max(max(c00.r, max(c00.g, c00.b)), max(c10.r, max(c10.g, c10.b))),
+        max(max(c01.r, max(c01.g, c01.b)), max(c11.r, max(c11.g, c11.b))),
+    );
+    let peak_a = max(max(c00.a, c10.a), max(c01.a, c11.a));
+    if peak_a <= 1e-4 && peak_rgb <= 1e-4 {
+        return vec4f(0.0);
+    }
+
+    let full_depth = textureLoad(opaque_depth, clamp(vec2i(pos), vec2i(0), full_max), 0);
+    let d00 = textureLoad(half_depth, p00, 0);
+    let d10 = textureLoad(half_depth, p10, 0);
+    let d01 = textureLoad(half_depth, p01, 0);
+    let d11 = textureLoad(half_depth, p11, 0);
+
+    let edge_min = params.depth_edge.x;
+    let edge_max = params.depth_edge.y;
+    let w00 = (wx.x * wy.x) * same_surface(full_depth, d00, edge_min, edge_max);
+    let w10 = (wx.y * wy.x) * same_surface(full_depth, d10, edge_min, edge_max);
+    let w01 = (wx.x * wy.y) * same_surface(full_depth, d01, edge_min, edge_max);
+    let w11 = (wx.y * wy.y) * same_surface(full_depth, d11, edge_min, edge_max);
+    let w_sum = w00 + w10 + w01 + w11;
+
+    if w_sum > 1e-4 {
+        return (c00 * w00 + c10 * w10 + c01 * w01 + c11 * w11) / w_sum;
+    }
+
+    // All four neighbors crossed a depth edge: pick the closest depth match,
+    // refusing any background tap strictly farther than a foreground pixel so
+    // background smoke never bleeds across foreground unit/building silhouettes.
+    var tap_colors = array<vec4f, 4>(c00, c10, c01, c11);
+    var tap_depths = array<f32, 4>(d00, d10, d01, d11);
+    var best_idx = 0;
+    var best_diff = 1e9;
+    let inv_full = 1.0 - full_depth;
+    for (var i = 0; i < 4; i++) {
+        let diff = abs((1.0 - tap_depths[i]) - inv_full);
+        if diff < best_diff {
+            best_diff = diff;
+            best_idx = i;
+        }
+    }
+    if tap_depths[best_idx] > full_depth + 1e-4 && best_diff > edge_max {
+        return vec4f(0.0);
+    }
+    return tap_colors[best_idx];
+}
+
+// Composite premultiplied half-res volumetric accumulation into the full-res
+// scene using blend (One, OneMinusSrcAlpha). Overlapping plumes combine via
+// Beer-Lambert optical thickness, subtle dense-core self-shadowing, shared
+// flash rim-scattering, and a hue-preserving highlight rolloff.
+@fragment
+fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let raw = bilateral_sample(pos.xy);
+    let raw_rgb = max(raw.rgb, vec3f(0.0));
+    let a_safe = clamp(raw.a, 0.0, 0.9999);
+    if a_safe <= 1e-4 && max(raw_rgb.r, max(raw_rgb.g, raw_rgb.b)) <= 1e-4 {
+        discard;
+    }
+
+    // Recover combined optical depth from premultiplied transmittance:
+    //   1 - A = prod(1 - a_i) = exp(-sum(tau_i))
+    let optical_depth = -log(max(1.0 - a_safe, 1e-4));
+    let coverage = 1.0 - exp(-optical_depth * max(params.curve.x, 0.01));
+
+    // Scale premultiplied scattering by the adjusted Beer-Lambert curve while
+    // leaving pure additive glows (alpha ~ 0) untouched.
+    let cov_scale = mix(1.0, coverage / max(a_safe, 1e-4), smoothstep(0.0, 0.02, a_safe));
+    var rgb = raw_rgb * cov_scale;
+
+    // Dense, cooler overlapping smoke interiors gain subtle optical-depth
+    // cohesion while thin wisps and incandescent fire cores stay unattenuated.
+    let mean_luma = dot(rgb / max(coverage, 1e-4), vec3f(0.299, 0.587, 0.114));
+    let smoke_mask = smoothstep(0.02, 0.15, coverage) * (1.0 - smoothstep(0.65, 1.15, mean_luma));
+    let core_depth = smoothstep(0.8, 3.0, optical_depth);
+    rgb *= 1.0 - params.curve.z * smoke_mask * core_depth;
+
+    // Shared flash rim-scattering peaks along translucent overlapping edges.
+    let rim_scatter = coverage * (1.0 - 0.65 * coverage) * smoke_mask;
+    rgb += params.fire_glow.rgb * (params.fire_glow.w * rim_scatter);
+
+    // Hue-preserving exponential shoulder (mirrors light_rolloff.wgsl) so
+    // overlapping HDR fire/soil/glow layers never clip harshly to white.
+    let knee = clamp(params.curve.y, 0.5, 0.99);
+    let peak = max(rgb.r, max(rgb.g, rgb.b));
+    if peak > knee {
+        let span = max(1.0 - knee, 1e-4);
+        let rolled = knee + span * (1.0 - exp(-(peak - knee) / span));
+        rgb *= rolled / peak;
+    }
+
+    return vec4f(rgb, coverage);
+}

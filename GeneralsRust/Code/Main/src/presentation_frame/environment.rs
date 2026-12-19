@@ -12,6 +12,7 @@ use super::{PresentationFrame, RenderableObject};
 #[cfg(feature = "game_client")]
 use crate::game_logic::KindOf;
 use generals_sim::environment::EnvironmentField;
+use generals_sim::environment::unified_field::{FieldSample, UnifiedWorldField, WorldImpulse};
 #[cfg(feature = "game_client")]
 use generals_sim::environment::{Receiver, SurfaceEffect, blast};
 
@@ -31,6 +32,8 @@ const BREEZE_SPEED: f32 = 12.;
 #[derive(Default)]
 pub(crate) struct WorldEnvironment {
     field: EnvironmentField,
+    /// Enhanced presentation-only unified field; `None` until initialized in Enhanced mode.
+    unified: Option<UnifiedWorldField>,
     /// Resolve the floor once per new impact. Reuse the allocation across batches.
     #[cfg(feature = "game_client")]
     impacts: Vec<(Receiver, blast::Pulse)>,
@@ -105,6 +108,92 @@ impl WorldEnvironment {
         &self.field
     }
 
+    pub(crate) fn unified_field(&self) -> Option<&UnifiedWorldField> {
+        self.unified.as_ref()
+    }
+
+    pub(crate) fn unified_sample(&self, pos: Vec2) -> FieldSample {
+        self.unified
+            .as_ref()
+            .map_or_else(FieldSample::default, |field| field.sample(pos))
+    }
+
+    pub(crate) fn publish_unified_impulse(&mut self, impulse: WorldImpulse) {
+        if let Some(unified) = &mut self.unified {
+            unified.publish(impulse);
+        }
+    }
+
+    #[cfg(feature = "game_client")]
+    fn publish_unified_interaction(
+        &mut self,
+        interaction: generals_sim::surface_motion::Interaction,
+        clearance: f32,
+        dt: f32,
+    ) {
+        publish_interaction_to(&mut self.unified, interaction, clearance, dt);
+    }
+}
+
+#[cfg(feature = "game_client")]
+fn publish_interaction_to(
+    unified: &mut Option<UnifiedWorldField>,
+    interaction: generals_sim::surface_motion::Interaction,
+    clearance: f32,
+    dt: f32,
+) {
+    use generals_sim::surface_motion::Interaction;
+    let Some(unified) = unified.as_mut() else {
+        return;
+    };
+    if !dt.is_finite() || dt <= 0. {
+        return;
+    }
+    match interaction {
+        Interaction::Wash(patch, strength) if strength > 0. => {
+            unified.publish(WorldImpulse::RotorDownwash {
+                pos: glam::Vec3::new(patch.center.x, clearance.max(0.), patch.center.z),
+                radius: patch.radius,
+                thrust: strength * dt,
+                yaw_swirl: 0.,
+            });
+        }
+        Interaction::Wake(wake) => {
+            let (direction, _length, width, lift) = wake.profile();
+            let swirl = if direction.length_squared() > 0. {
+                lift
+            } else {
+                0.
+            };
+            unified.publish(WorldImpulse::RotorDownwash {
+                pos: glam::Vec3::new(wake.origin.x, clearance.max(0.), wake.origin.z),
+                radius: width,
+                thrust: lift * dt,
+                yaw_swirl: swirl,
+            });
+        }
+        Interaction::Travel {
+            patch,
+            pace,
+            direction,
+            wet,
+            displacement,
+        } => {
+            let weight = if displacement.is_some() { 1. } else { 0.35 };
+            unified.publish(WorldImpulse::VehicleTrack {
+                pos: patch.center,
+                forward: direction,
+                width: patch.radius * 2.,
+                weight: weight * (0.5 + pace) * dt * 4.,
+                slip: if wet { 0.2 } else { pace * 0.5 },
+            });
+        }
+        _ => {}
+    }
+}
+
+impl WorldEnvironment {
+
     /// No terrain lock or geometry traversal on maps with only outdoor memory.
     #[cfg(feature = "game_client")]
     fn reconcile_floors(&mut self, world: &crate::game_logic::GameLogic) {
@@ -127,6 +216,13 @@ impl WorldEnvironment {
         self.reconcile_floors(world);
         let rain = world.ground_surface.as_ref().map(|s| s.moisture).unwrap_or_default();
         self.travel.advance(world, player, &mut self.field, &rain);
+        let rain_intensity = world.weather_state().rain_intensity();
+        self.publish_unified_impulse(WorldImpulse::Rainfall {
+            intensity: rain_intensity,
+        });
+        if let Some(unified) = &mut self.unified {
+            unified.step(FRAME_SECONDS);
+        }
         self.feed_tick_sources(world);
         self.apply_hits(&world.surface_impacts, |p| fx_receiver(world, p), Some(world));
         // Bind newly occupied floors before a skipped draw can hide replacement.
@@ -155,6 +251,14 @@ impl WorldEnvironment {
                     };
                     self.field.deposit(target, at, radius * spread, SurfaceEffect::Heat(heat * dt), reaches);
                     self.field.deposit(target, at, radius * spread.min(1.2), SurfaceEffect::Char(char), reaches);
+                    if let Some(unified) = &mut self.unified {
+                        unified.publish(WorldImpulse::FirePlume {
+                            pos: glam::Vec3::new(at.x, 0., at.y),
+                            radius: radius * spread,
+                            heat: heat * dt,
+                            soot: char * dt,
+                        });
+                    }
                 }
                 TickSource::Furrow { contact, from, to, radius } => {
                     // Water takes the impulse but cannot retain a burn or a rut.
@@ -174,10 +278,21 @@ impl WorldEnvironment {
                                 self.field.wear(at, slide, radius, (distance / radius).min(1.));
                             }
                         }
+                        if let Some(unified) = &mut self.unified {
+                            unified.publish(WorldImpulse::VehicleTrack {
+                                pos: glam::Vec3::new(at.x, contact.height(), at.y),
+                                forward: slide,
+                                width: radius * 2.,
+                                weight: (slide.length() / steps as f32 / radius).clamp(0., 1.),
+                                slip: 1.,
+                            });
+                        }
                     }
                 }
                 TickSource::Air { coupling, motion, contact } => {
-                    if let Some(interaction) = contact.apply(motion, coupling).and_then(|m| m.resolve(coupling)) {
+                    if let Some(motion) = contact.apply(motion, coupling)
+                        && let Some(interaction) = motion.resolve(coupling)
+                    {
                         let wet = contact.water.is_some();
                         let target = Receiver::from_layer(contact.layer);
                         interaction.deposit_on(&mut self.field, target, dt, |_| wet, |from, p| {
@@ -187,6 +302,7 @@ impl WorldEnvironment {
                                 exposed(from, p)
                             }
                         });
+                        publish_interaction_to(&mut self.unified, interaction, motion.clearance, dt);
                     }
                 }
             }
@@ -218,6 +334,11 @@ impl WorldEnvironment {
             self.field = EnvironmentField::new(origin, size.x, size.y);
             self.field.set_materials(&mut material_at);
         }
+        if world.motion_rules.enhanced() && self.unified.is_none() {
+            let mut unified = UnifiedWorldField::new(origin, size.x, size.y);
+            unified.set_materials(|p| self.field.sample(p).material);
+            self.unified = Some(unified);
+        }
         let frames = match self.last_frame {
             // A paused or repeated frame changes nothing.
             Some(last) if now == last => return,
@@ -226,8 +347,11 @@ impl WorldEnvironment {
         };
         self.last_frame = Some(now);
         let dt = frames as f32 * FRAME_SECONDS;
-        self.field
-            .set_weather(env.terrain_motion.wind() * BREEZE_SPEED * self.field.climate().breeze(), 0.);
+        let wind = env.terrain_motion.wind() * BREEZE_SPEED * self.field.climate().breeze();
+        self.field.set_weather(wind, 0.);
+        if let Some(unified) = &mut self.unified {
+            unified.set_ambient_wind(wind);
+        }
         // Rain has already advanced on the world clock, including unseen ticks.
         let moisture = world.ground_surface.as_ref()
             .filter(|_| world.motion_rules.enhanced())
@@ -240,6 +364,13 @@ impl WorldEnvironment {
         }
         self.reconcile_floors(world);
         self.field.advance_on_ground(dt, &moisture);
+        let rain_intensity = world.weather_state().rain_intensity();
+        self.publish_unified_impulse(WorldImpulse::Rainfall {
+            intensity: rain_intensity,
+        });
+        if let Some(unified) = &mut self.unified {
+            unified.step(dt);
+        }
         let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
         let exposed = |from, p| exposed_ground(world, from, p, |id| {
             shelters.get_or_init(|| frame.visible_shelters().collect()).contains(&id)
@@ -261,8 +392,20 @@ impl WorldEnvironment {
             let intensity = light.color.iter().copied().fold(0., f32::max).min(2.);
             let radius = (light.far_atten_end * 0.35).clamp(8., 80.);
             if intensity > 0.05 {
+                let target = fx_receiver(world, light.pos);
+                let y_height = if target == Receiver::Terrain {
+                    0.
+                } else {
+                    light.pos[2].max(0.)
+                };
                 self.field
-                    .heat_on(fx_receiver(world, light.pos), Vec2::new(x, y), radius, 0.8 * intensity * dt);
+                    .heat_on(target, Vec2::new(x, y), radius, 0.8 * intensity * dt);
+                self.publish_unified_impulse(WorldImpulse::FirePlume {
+                    pos: glam::Vec3::new(x, y_height, y),
+                    radius,
+                    heat: 0.8 * intensity * dt,
+                    soot: 0.,
+                });
             }
         }
         self.reconcile_floors(world);
@@ -297,10 +440,22 @@ impl WorldEnvironment {
             for mark in marks.iter().filter(|m| valid_mark(m)) {
                 let [x, y, _] = mark.location;
                 let target = receiver(mark.location);
-                self.field.scar_on(target, Vec2::new(x, y), mark.radius, blast_energy(mark.radius));
+                let energy = blast_energy(mark.radius);
+                self.field.scar_on(target, Vec2::new(x, y), mark.radius, energy);
+                let height = if target == Receiver::Terrain {
+                    0.
+                } else {
+                    mark.location[2].max(0.)
+                };
+                self.publish_unified_impulse(WorldImpulse::FirePlume {
+                    pos: glam::Vec3::new(x, height, y),
+                    radius: mark.radius,
+                    heat: 0.,
+                    soot: energy,
+                });
                 // The bowl outlives the char: an adopted crater keeps its shape.
                 if target == Receiver::Terrain {
-                    self.field.crater(Vec2::new(x, y), mark.radius, blast_energy(mark.radius));
+                    self.field.crater(Vec2::new(x, y), mark.radius, energy);
                 }
             }
             return;
@@ -340,6 +495,20 @@ impl WorldEnvironment {
             let shelters = &self.travel.shelters;
             let reaches = |p| world.is_none_or(|w| reaches_cell(w, shelters, None, from, target, p));
             self.field.deposit(target, at, mark.radius * 1.25, SurfaceEffect::Blast(energy), reaches);
+            let height = if target == Receiver::Terrain {
+                0.
+            } else {
+                mark.location[2].max(0.)
+            };
+            if let Some(unified) = &mut self.unified {
+                unified.publish(WorldImpulse::BlastWave {
+                    pos: glam::Vec3::new(x, height, y),
+                    radius: mark.radius * 1.25,
+                    peak_pressure: energy,
+                    heat: energy,
+                    ejecta: energy,
+                });
+            }
             let ground = (target == Receiver::Terrain).then(|| self.field.sample(at).material);
             if target == Receiver::Terrain {
                 self.field.crater(at, mark.radius, energy);
@@ -373,9 +542,21 @@ impl WorldEnvironment {
             // Whatever burns chars the ground beneath it; the char holds
             // after the fire is out and fades on the scorch clock.
             self.field.scar_on(target, ground, radius * 1.2, 0.9);
+            self.publish_unified_impulse(WorldImpulse::FirePlume {
+                pos: glam::Vec3::new(ground.x, 0., ground.y),
+                radius: radius * 1.5,
+                heat: 1.2 * dt,
+                soot: 0.9 * dt,
+            });
         } else if bit(smoldering_model_bit()) {
             self.field.heat_on(target, ground, radius, 0.35 * dt);
             self.field.scar_on(target, ground, radius, 0.5);
+            self.publish_unified_impulse(WorldImpulse::FirePlume {
+                pos: glam::Vec3::new(ground.x, 0., ground.y),
+                radius,
+                heat: 0.35 * dt,
+                soot: 0.5 * dt,
+            });
         }
         if let Some(interaction) = frame.interaction(o) {
             // Classic and initial frames already carry the contact. Only air
@@ -385,6 +566,10 @@ impl WorldEnvironment {
             interaction.deposit_on(&mut self.field, target, dt, over_water, |from, p| {
                 direct || exposed(from, p)
             });
+            let clearance = o
+                .surface_contact
+                .map_or(o.position.y - o.ground_height, |c| o.position.y - c.height());
+            self.publish_unified_interaction(interaction, clearance, dt);
         }
     }
 
@@ -889,5 +1074,282 @@ End
         dry.record_marks(&[], |_| Receiver::Terrain);
         dry.record_marks(&[mark(120.)], |_| Receiver::Terrain);
         assert_eq!(dry.field.sample(bank).wetness, 0., "a dry-land blast never wets");
+    }
+
+    #[test]
+    fn unified_field_initializes_and_resets_with_map_bounds() {
+        use super::super::*;
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+        frame.world_env.world_min = [0.; 3];
+        frame.world_env.world_max = [128.; 3];
+        frame.frame.0 = 1;
+        let mut env = WorldEnvironment::default();
+        assert!(env.unified_field().is_none());
+        env.observe(&frame, &world, |_| Material::Sand);
+        let unified = env
+            .unified_field()
+            .expect("enhanced observe allocates unified field");
+        assert_eq!(unified.dimensions(), (8, 8));
+        assert_eq!(unified.material_at(Vec2::splat(32.)), Some(Material::Sand));
+        env.publish_unified_impulse(WorldImpulse::BlastWave {
+            pos: glam::Vec3::new(32., 0., 32.),
+            radius: 24.,
+            peak_pressure: 1.2,
+            heat: 0.8,
+            ejecta: 0.5,
+        });
+        assert!(env.unified_sample(Vec2::splat(32.)).pressure > 0.);
+        // Map dimension change clears state and reallocates for the new extent.
+        frame.world_env.world_max = [256., 128., 128.];
+        frame.frame.0 = 2;
+        env.observe(&frame, &world, |_| Material::Snow);
+        let resized = env
+            .unified_field()
+            .expect("unified field reinitializes after resize");
+        assert_eq!(resized.dimensions(), (16, 8));
+        assert_eq!(resized.material_at(Vec2::splat(32.)), Some(Material::Snow));
+        assert_eq!(env.unified_sample(Vec2::splat(32.)).pressure, 0.);
+        // Frame rewind resets state cleanly.
+        env.publish_unified_impulse(WorldImpulse::BlastWave {
+            pos: glam::Vec3::new(32., 0., 32.),
+            radius: 24.,
+            peak_pressure: 1.0,
+            heat: 0.5,
+            ejecta: 0.4,
+        });
+        assert!(env.unified_sample(Vec2::splat(32.)).pressure > 0.);
+        frame.frame.0 = 0;
+        env.observe(&frame, &world, |_| Material::Turf);
+        assert_eq!(
+            env.unified_field().unwrap().material_at(Vec2::splat(32.)),
+            Some(Material::Turf)
+        );
+        assert_eq!(env.unified_sample(Vec2::splat(32.)).pressure, 0.);
+    }
+
+    #[test]
+    fn overlapping_blasts_fire_rotor_and_rain_superpose_smoothly_and_order_independently() {
+        use super::super::*;
+        use crate::game_logic::host_enum_table_residual::aflame_model_bit;
+        use crate::game_logic::{LocomotorAppearance, Object, ThingTemplate};
+        use game_client::terrain::ScorchMark;
+
+        let marks = [
+            ScorchMark {
+                location: [120., 124., 0.],
+                radius: 24.,
+                scorch_type: 0,
+            },
+            ScorchMark {
+                location: [134., 126., 0.],
+                radius: 28.,
+                scorch_type: 0,
+            },
+            ScorchMark {
+                location: [126., 136., 0.],
+                radius: 22.,
+                scorch_type: 0,
+            },
+        ];
+        let probe = Vec2::new(126., 128.);
+        let wind_probe = Vec2::new(140., 128.);
+
+        let run = |selected: &[ScorchMark]| {
+            let mut world = GameLogic::new();
+            world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+            world.set_weather_state("rain", 0.8, 10., 10.);
+            let mut map = game_engine::map_data::MapData::new();
+            map.width = 32;
+            map.height = 32;
+            map.heightmap = vec![0; 1024];
+            map.boundaries = vec![glam::IVec2::new(32, 32)];
+            world
+                .world_services
+                .terrain()
+                .write()
+                .unwrap()
+                .try_load_map_geometry(map)
+                .unwrap();
+            world.initialize_receiving_partition_grid().unwrap();
+
+            let mut fire_template = ThingTemplate::new("BurningHull");
+            fire_template.add_kind_of(KindOf::Vehicle).set_health(100.);
+            let mut hull = Object::new(fire_template, ObjectId(1), Team::USA);
+            hull.set_position(glam::Vec3::new(128., 0., 128.));
+            hull.model_condition_bits |= 1u128 << aflame_model_bit();
+            world.add_object(hull);
+
+            let mut rotor_template = ThingTemplate::new("HoverRotor");
+            rotor_template
+                .add_kind_of(KindOf::Aircraft)
+                .set_health(100.);
+            let mut copter = Object::new(rotor_template, ObjectId(2), Team::USA);
+            copter.set_position(glam::Vec3::new(128., 8., 128.));
+            copter.loco_appearance = LocomotorAppearance::Hover;
+            world.add_object(copter);
+
+            let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+            frame.world_env.world_min = [0.; 3];
+            frame.world_env.world_max = [256.; 3];
+            frame.frame.0 = 1;
+            for o in &mut frame.objects {
+                o.selection_radius = 10.;
+                o.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
+                o.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
+            }
+            let mut env = WorldEnvironment::default();
+            env.observe(&frame, &world, |_| Material::Sand);
+            let pre_blast = env.unified_sample(probe);
+            assert!(
+                pre_blast.heat > 0.,
+                "fire heated unified field: {pre_blast:?}"
+            );
+            assert!(
+                pre_blast.moisture > 0.,
+                "rain wetted unified field: {pre_blast:?}"
+            );
+            assert!(
+                env.unified_sample(wind_probe).wind.length() > 0.,
+                "rotor pushed air in unified field"
+            );
+
+            env.observe_scorches(&[], &world);
+            env.observe_scorches(selected, &world);
+            env.unified_sample(probe)
+        };
+
+        let single = run(&[marks[0]]);
+        let baseline = run(&marks);
+        assert!(baseline.pressure > single.pressure && baseline.pressure < 4.);
+        assert!(baseline.pressure < 3. * single.pressure);
+        assert!(baseline.heat > single.heat && baseline.heat < 2.);
+        assert!(baseline.disturbance > single.disturbance && baseline.disturbance < 1.);
+        assert!(baseline.scorch > single.scorch && baseline.scorch < 1.);
+        assert!(baseline.moisture > 0.);
+        assert!(baseline.foliage_bend.is_finite());
+
+        for perm in [[0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+            let ordered = perm.map(|i| marks[i]);
+            let sample = run(&ordered);
+            assert!(
+                sample.wind.abs_diff_eq(baseline.wind, 1.0e-5),
+                "perm {perm:?}"
+            );
+            assert!(
+                (sample.heat - baseline.heat).abs() < 1.0e-5,
+                "perm {perm:?}"
+            );
+            assert!(
+                (sample.moisture - baseline.moisture).abs() < 1.0e-5,
+                "perm {perm:?}"
+            );
+            assert!(
+                (sample.pressure - baseline.pressure).abs() < 1.0e-5,
+                "perm {perm:?}"
+            );
+            assert!(
+                (sample.disturbance - baseline.disturbance).abs() < 1.0e-5,
+                "perm {perm:?}"
+            );
+            assert!(
+                (sample.scorch - baseline.scorch).abs() < 1.0e-5,
+                "perm {perm:?}"
+            );
+            assert!(
+                (sample.snow_compression - baseline.snow_compression).abs() < 1.0e-5,
+                "perm {perm:?}"
+            );
+            assert!(
+                sample
+                    .foliage_bend
+                    .abs_diff_eq(baseline.foliage_bend, 1.0e-5),
+                "perm {perm:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn repeated_draws_on_same_logic_frame_do_not_double_step_unified() {
+        use super::super::*;
+        let mut world = GameLogic::new();
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        world.set_weather_state("rain", 1., 10., 10.);
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+        frame.world_env.world_min = [0.; 3];
+        frame.world_env.world_max = [128.; 3];
+        frame.frame.0 = 1;
+        let probe = Vec2::splat(64.);
+        let mut env = WorldEnvironment::default();
+        env.observe(&frame, &world, |_| Material::Sand);
+        assert!(env.unified_sample(probe).moisture > 0.);
+        env.publish_unified_impulse(WorldImpulse::BlastWave {
+            pos: glam::Vec3::new(probe.x, 0., probe.y),
+            radius: 32.,
+            peak_pressure: 1.5,
+            heat: 1.0,
+            ejecta: 0.6,
+        });
+        let blasted = env.unified_sample(probe);
+        assert!(blasted.pressure > 0.);
+        env.observe(&frame, &world, |_| unreachable!());
+        env.observe(&frame, &world, |_| unreachable!());
+        assert_eq!(env.unified_sample(probe), blasted);
+
+        // One native logic tick steps once; repeating the tick or presenting it never double-steps.
+        world.frame = 2;
+        env.observe_travel_tick(&world, 0);
+        let after_tick = env.unified_sample(probe);
+        assert!(after_tick.moisture > blasted.moisture);
+        assert!(after_tick.pressure < blasted.pressure);
+        env.observe_travel_tick(&world, 0);
+        assert_eq!(env.unified_sample(probe), after_tick);
+        frame.frame.0 = 2;
+        env.observe(&frame, &world, |_| unreachable!());
+        env.observe(&frame, &world, |_| unreachable!());
+        assert_eq!(env.unified_sample(probe), after_tick);
+    }
+
+    #[test]
+    fn classic_and_unobserved_world_leave_unified_inactive() {
+        use super::super::*;
+        use game_client::terrain::ScorchMark;
+        let probe = Vec2::splat(64.);
+        let mut unobserved = WorldEnvironment::default();
+        assert!(unobserved.unified_field().is_none());
+        assert_eq!(unobserved.unified_sample(probe), FieldSample::default());
+        unobserved.publish_unified_impulse(WorldImpulse::BlastWave {
+            pos: glam::Vec3::new(probe.x, 0., probe.y),
+            radius: 24.,
+            peak_pressure: 1.5,
+            heat: 1.0,
+            ejecta: 0.5,
+        });
+        assert_eq!(unobserved.unified_sample(probe), FieldSample::default());
+
+        let mut classic = GameLogic::new();
+        classic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+        classic.set_weather_state("rain", 1., 10., 10.);
+        let mut frame = PresentationFrame::try_build_from_logic(&mut classic, 1).unwrap();
+        frame.world_env.world_min = [0.; 3];
+        frame.world_env.world_max = [128.; 3];
+        frame.frame.0 = 1;
+        let mut env = WorldEnvironment::default();
+        env.observe(&frame, &classic, |_| Material::Sand);
+        env.observe_travel_tick(&classic, 0);
+        env.observe_scorches(&[], &classic);
+        env.observe_scorches(
+            &[ScorchMark {
+                location: [probe.x, probe.y, 0.],
+                radius: 20.,
+                scorch_type: 0,
+            }],
+            &classic,
+        );
+        assert!(env.unified_field().is_none());
+        assert_eq!(env.unified_sample(probe), FieldSample::default());
+        assert!(env.ground().sample(probe).heat > 0.);
+        assert!(env.ground().sample(probe).disturbance > 0.);
     }
 }

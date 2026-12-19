@@ -19,6 +19,7 @@
 use crate::material::Material;
 pub mod blast;
 pub mod relief;
+pub mod unified_field;
 
 use glam::{Vec2, Vec3};
 
@@ -417,7 +418,7 @@ impl EnvironmentField {
 
     /// A fresh view immediately inherits rain history. Local splashes may be wetter.
     pub fn advance_on_ground(&mut self, dt: f32, background: &SurfaceMoisture) {
-        if !(dt > 0.) || self.cells.is_empty() {
+        if dt <= 0. || dt.is_nan() || self.cells.is_empty() {
             return;
         }
         self.relief.advance(dt);

@@ -337,45 +337,60 @@ fn compute_material_layers(
         0u,
     );
     var has_diffuse = false;
-    let reflection_dir = reflect(-view_dir, normal);
 
-    for (var stage: u32 = 0u; stage < 8u; stage = stage + 1u) {
-        if (mask & (1u << stage)) == 0u {
-            continue;
+    if mask == 1u && decode_hint(hints, 0u) == 0u && (cube_mask & 1u) == 0u {
+        let coords = tex_coords_for_stage(input, 0u);
+        var texel = textureSample(t_stage0_2d, s_stage0, coords);
+        if stage_alpha_binary(alpha_bits, 0u) {
+            if texel.a > 0.5 {
+                texel.a = 1.0;
+            } else {
+                texel.a = 0.0;
+            }
         }
+        layers.diffuse = texel.rgb;
+        layers.alpha = texel.a;
+        has_diffuse = true;
+    } else if mask != 0u {
+        for (var stage: u32 = 0u; stage < 8u; stage = stage + 1u) {
+            if (mask & (1u << stage)) == 0u {
+                continue;
+            }
 
-        let hint = decode_hint(hints, stage);
+            let hint = decode_hint(hints, stage);
 
-        if hint == 2u {
-            let texel = sample_environment_stage(stage, cube_mask, reflection_dir, alpha_bits);
-            layers.environment = layers.environment + texel.rgb;
-            layers.env_stage_mask = layers.env_stage_mask | (1u << stage);
-            layers.specular_weight = max(layers.specular_weight, luminance(texel.rgb));
-            continue;
-        }
+            if hint == 2u {
+                let reflection_dir = reflect(-view_dir, normal);
+                let texel = sample_environment_stage(stage, cube_mask, reflection_dir, alpha_bits);
+                layers.environment = layers.environment + texel.rgb;
+                layers.env_stage_mask = layers.env_stage_mask | (1u << stage);
+                layers.specular_weight = max(layers.specular_weight, luminance(texel.rgb));
+                continue;
+            }
 
-        var texel = sample_stage_with_alpha(mask, alpha_bits, cube_mask, stage, input, normal, view_dir);
+            var texel = sample_stage_with_alpha(mask, alpha_bits, cube_mask, stage, input, normal, view_dir);
 
-        if hint == 1u {
-            layers.emissive = layers.emissive + texel.rgb * texel.a;
-            continue;
-        }
-        if hint == 3u {
-            let mask_strength = max(max(texel.r, texel.g), texel.b) * texel.a;
-            layers.specular_weight = clamp(layers.specular_weight + mask_strength, 0.0, 1.0);
-            // Reuse the sample taken before fragment-dependent branches.
-            layers.specular_texture_sum += texel.r;
-            layers.specular_texture_count += 1u;
-            continue;
-        }
+            if hint == 1u {
+                layers.emissive = layers.emissive + texel.rgb * texel.a;
+                continue;
+            }
+            if hint == 3u {
+                let mask_strength = max(max(texel.r, texel.g), texel.b) * texel.a;
+                layers.specular_weight = clamp(layers.specular_weight + mask_strength, 0.0, 1.0);
+                // Reuse the sample taken before fragment-dependent branches.
+                layers.specular_texture_sum += texel.r;
+                layers.specular_texture_count += 1u;
+                continue;
+            }
 
-        if has_diffuse {
-            layers.diffuse = layers.diffuse * texel.rgb;
-            layers.alpha = layers.alpha * texel.a;
-        } else {
-            layers.diffuse = texel.rgb;
-            layers.alpha = texel.a;
-            has_diffuse = true;
+            if has_diffuse {
+                layers.diffuse = layers.diffuse * texel.rgb;
+                layers.alpha = layers.alpha * texel.a;
+            } else {
+                layers.diffuse = texel.rgb;
+                layers.alpha = texel.a;
+                has_diffuse = true;
+            }
         }
     }
 
@@ -570,13 +585,14 @@ fn vs_main(
     // Zero stride keeps ordinary single-mesh draws on their uniform path.
     output.opacity = 1.0;
     let stride = uv_transform.mapper_meta.w;
-    if stride > 2u {
-        let record = bone_base + instance * 2u;
+    if stride > 2u && storage_len >= 2u {
+        let record = min(bone_base + instance * 2u, storage_len - 2u);
         world = bones[record];
         normal_transform = bones[record + 1u];
-        bone_base += u32(normal_transform[3].w);
+        let rel_offset = u32(max(normal_transform[3].w, 0.0));
+        bone_base = min(bone_base + rel_offset, storage_len - 1u);
         output.opacity = normal_transform[0].w;
-        palette_len = stride - 2u;
+        palette_len = max(stride - 2u, 1u);
     }
     // Most authored infantry and weapons are bound to one rigid bone.
     if all(input.bone_weights == vec4f(1., 0., 0., 0.)) {
@@ -599,10 +615,42 @@ fn vs_main(
     // Apply model transformation
     let world_pos = world * skinned_position;
     output.clip_position = camera.view_proj * world_pos;
-    output.tex_coords0 = apply_uv_mapper(input.tex_coords0, 0u);
-    output.tex_coords1 = apply_uv_mapper(input.tex_coords1, 1u);
-    output.tex_coords2 = apply_uv_mapper(input.tex_coords2, 2u);
-    output.tex_coords3 = apply_uv_mapper(input.tex_coords3, 3u);
+    let mapper_type = uv_transform.mapper_meta.x;
+    if mapper_type == 0u {
+        output.tex_coords0 = input.tex_coords0;
+        output.tex_coords1 = input.tex_coords1;
+        output.tex_coords2 = input.tex_coords2;
+        output.tex_coords3 = input.tex_coords3;
+    } else {
+        let uv_map = model.texture_stage_uv_map.x;
+        var stage_bits = model.texture_stage_mask.x & 0xFFu;
+        var used_uv = 0u;
+        while stage_bits != 0u {
+            let stage = countTrailingZeros(stage_bits);
+            stage_bits &= stage_bits - 1u;
+            used_uv |= 1u << ((uv_map >> (stage * 2u)) & 0x3u);
+        }
+        if (used_uv & 1u) != 0u {
+            output.tex_coords0 = apply_uv_mapper(input.tex_coords0, 0u);
+        } else {
+            output.tex_coords0 = input.tex_coords0;
+        }
+        if (used_uv & 2u) != 0u {
+            output.tex_coords1 = apply_uv_mapper(input.tex_coords1, 1u);
+        } else {
+            output.tex_coords1 = input.tex_coords1;
+        }
+        if (used_uv & 4u) != 0u {
+            output.tex_coords2 = apply_uv_mapper(input.tex_coords2, 2u);
+        } else {
+            output.tex_coords2 = input.tex_coords2;
+        }
+        if (used_uv & 8u) != 0u {
+            output.tex_coords3 = apply_uv_mapper(input.tex_coords3, 3u);
+        } else {
+            output.tex_coords3 = input.tex_coords3;
+        }
+    }
     output.world_normal = normalize((normal_transform * skinned_normal).xyz);
     output.world_position = world_pos.xyz;
 
@@ -616,10 +664,17 @@ fn vs_main(
         output.fog_factor = 1.0;
     }
 
-    let diffuse_color = read_diffuse_color(vertex_index);
-    let illum_color = read_illumination_color(vertex_index);
-    output.vertex_diffuse = diffuse_color;
-    output.vertex_illumination = illum_color;
+    let cube_mask = model.texture_stage_mask.w;
+    if (cube_mask & (1u << 8u)) != 0u {
+        output.vertex_diffuse = read_diffuse_color(vertex_index);
+    } else {
+        output.vertex_diffuse = vec4<f32>(1.0, 1.0, 1.0, 1.0);
+    }
+    if (cube_mask & (1u << 9u)) != 0u {
+        output.vertex_illumination = read_illumination_color(vertex_index);
+    } else {
+        output.vertex_illumination = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    }
 
     return output;
 }

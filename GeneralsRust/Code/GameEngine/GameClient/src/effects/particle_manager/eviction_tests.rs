@@ -306,3 +306,200 @@ fn particle_eviction_missing_integration_id_leaves_receiver_unchanged() {
     assert_eq!(manager.particle_count(), count);
     assert_eq!(manager.next_particle_ordinal, ordinal);
 }
+
+fn naive_evict_reference(
+    manager: &ParticleSystemManager,
+    count: usize,
+    priority_cap: ParticlePriorityType,
+) -> Vec<(ParticleSystemId, u64)> {
+    let mut snapshot: Vec<(ParticleSystemId, usize, Vec<u64>)> = manager
+        .active_systems
+        .iter()
+        .map(|(&id, system)| {
+            let ordinals = system
+                .particles()
+                .iter()
+                .map(|p| p.admission_ordinal.expect("admission ordinal"))
+                .collect();
+            (id, system.priority() as usize, ordinals)
+        })
+        .collect();
+    let mut expected = Vec::new();
+    while expected.len() < count {
+        let best = snapshot
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, &(id, priority, ref ordinals))| {
+                if priority < 1 || priority >= priority_cap as usize {
+                    return None;
+                }
+                let ordinal = *ordinals.first()?;
+                Some(((priority, ordinal), idx, id))
+            })
+            .min_by_key(|(key, _, _)| *key);
+        let Some(((_, ordinal), idx, id)) = best else {
+            break;
+        };
+        snapshot[idx].2.remove(0);
+        expected.push((id, ordinal));
+    }
+    expected
+}
+
+fn remaining_particles(manager: &ParticleSystemManager) -> Vec<(ParticleSystemId, Vec<u64>)> {
+    let mut rows: Vec<_> = manager
+        .active_systems
+        .iter()
+        .map(|(&id, system)| {
+            let ordinals = system
+                .particles()
+                .iter()
+                .map(|p| p.admission_ordinal.expect("admission ordinal"))
+                .collect();
+            (id, ordinals)
+        })
+        .collect();
+    rows.sort_by_key(|(id, _)| *id);
+    rows
+}
+
+#[test]
+fn particle_eviction_matches_reference_order_across_priorities_deaths_and_batches() {
+    crate::test_support::ensure_ambient_host();
+    let mut manager = ParticleSystemManager::new();
+    let defs = [
+        (1, "None", ParticlePriorityType::None),
+        (2, "ExpA", ParticlePriorityType::WeaponExplosion),
+        (3, "ExpB", ParticlePriorityType::WeaponExplosion),
+        (4, "Dust", ParticlePriorityType::DustTrail),
+        (5, "Crit", ParticlePriorityType::Critical),
+        (6, "Always", ParticlePriorityType::AlwaysRender),
+    ];
+    for (id, name, priority) in defs {
+        let tmpl = template(name, priority);
+        manager.register_template(tmpl.clone());
+        manager
+            .create_particle_system_with_id_and_random(&tmpl, id, false, &mut |lo, _| lo)
+            .unwrap();
+        manager.find_particle_system_mut(id).unwrap().stop();
+    }
+
+    // Interleave admissions so system 2 gets a consecutive run (forcing the
+    // intra-bucket batch loop) before interleaving with system 3, plus None
+    // and AlwaysRender entries that must never be evicted.
+    let admissions = [
+        (1, 10),
+        (6, 10),
+        (2, 10),
+        (2, 10),
+        (2, 1), // middle dies on frame 1 (head unchanged)
+        (3, 10),
+        (2, 10),
+        (4, 1), // front dies on frame 1 so priority_heads must advance to the second particle
+        (4, 10),
+        (5, 10),
+        (3, 10),
+        (3, 10),
+        (2, 10),
+    ];
+    for (id, lifetime) in admissions {
+        let mut info = ParticleInfo::default();
+        info.lifetime = lifetime;
+        info.alpha_keys[0].value = 1.0;
+        manager
+            .admit_particle(id, Particle::new(&info, id, 0))
+            .unwrap();
+    }
+
+    // Advance one frame so lifetime=1 particles die during integration:
+    // system 2 loses a middle particle (head unchanged), system 4 loses its front.
+    manager.update(0, 1);
+
+    assert_eq!(manager.remove_oldest_particles(0, ParticlePriorityType::AlwaysRender), 0);
+    assert_eq!(manager.remove_oldest_particles(5, ParticlePriorityType::None), 0);
+    assert_eq!(
+        manager.remove_oldest_particles(5, ParticlePriorityType::WeaponExplosion),
+        0
+    );
+
+    // Batch-evict across consecutive runs in WeaponExplosion, spillover into
+    // DustTrail, stopping strictly before Critical and ignoring None/AlwaysRender.
+    let expected_evicted = naive_evict_reference(&manager, 6, ParticlePriorityType::Critical);
+    assert_eq!(expected_evicted.len(), 6);
+    let mut expected_remaining = remaining_particles(&manager);
+    for (evict_id, evict_ord) in &expected_evicted {
+        let row = expected_remaining
+            .iter_mut()
+            .find(|(id, _)| id == evict_id)
+            .unwrap();
+        assert_eq!(row.1.remove(0), *evict_ord);
+    }
+    let removed = manager.remove_oldest_particles(6, ParticlePriorityType::Critical);
+    assert_eq!(removed, expected_evicted.len());
+    assert_eq!(remaining_particles(&manager), expected_remaining);
+
+    // Drain all remaining evictable particles (requesting more than exist).
+    let expected_rest = naive_evict_reference(&manager, 100, ParticlePriorityType::AlwaysRender);
+    assert_eq!(
+        manager.remove_oldest_particles(100, ParticlePriorityType::AlwaysRender),
+        expected_rest.len()
+    );
+    assert_eq!(manager.find_particle_system(1).unwrap().particle_count(), 1);
+    assert_eq!(manager.find_particle_system(6).unwrap().particle_count(), 1);
+    assert_eq!(manager.particle_count(), 2);
+    assert!(manager.priority_heads.iter().all(BTreeSet::is_empty));
+
+    // Reset clears any leftover state cleanly.
+    manager.reset_runtime();
+    assert_eq!(manager.particle_count(), 0);
+    assert!(manager.priority_heads.iter().all(BTreeSet::is_empty));
+}
+
+#[test]
+fn particle_eviction_batch_with_controlled_child_preserves_exact_order() {
+    crate::test_support::ensure_ambient_host();
+    let mut manager = ParticleSystemManager::new();
+    let child_tmpl = template("BatchChild", ParticlePriorityType::Critical);
+    let peer_tmpl = template("BatchPeer", ParticlePriorityType::DustTrail);
+    manager.register_template(child_tmpl.clone());
+    manager.register_template(peer_tmpl.clone());
+
+    let child_id = manager
+        .create_particle_system_with_id_and_random(&child_tmpl, 90, false, &mut |lo, _| lo)
+        .unwrap();
+    manager.find_particle_system_mut(child_id).unwrap().stop();
+    let a = manager
+        .create_particle_system_with_id_and_random(&peer_tmpl, 10, false, &mut |lo, _| lo)
+        .unwrap();
+    let b = manager
+        .create_particle_system_with_id_and_random(&peer_tmpl, 20, false, &mut |lo, _| lo)
+        .unwrap();
+    for id in [a, b] {
+        manager.find_particle_system_mut(id).unwrap().stop();
+    }
+
+    // System `a` owns ordinals [1, 2, 4]; `b` owns [3]. Particle 1 controls child_id.
+    for (seq, id) in [(1, a), (2, a), (3, b), (4, a)] {
+        let mut particle = Particle::new(&ParticleInfo::default(), seq, 0);
+        if seq == 1 {
+            particle.controlled_system = Some(child_id);
+        }
+        manager.admit_particle(id, particle).unwrap();
+    }
+
+    let expected = naive_evict_reference(&manager, 3, ParticlePriorityType::Critical);
+    assert_eq!(expected, vec![(a, 1), (a, 2), (b, 3)]);
+    let mut expected_remaining = remaining_particles(&manager);
+    for (evict_id, evict_ord) in &expected {
+        let row = expected_remaining
+            .iter_mut()
+            .find(|(id, _)| id == evict_id)
+            .unwrap();
+        assert_eq!(row.1.remove(0), *evict_ord);
+    }
+
+    assert_eq!(manager.remove_oldest_particles(3, ParticlePriorityType::Critical), 3);
+    assert!(manager.find_particle_system(child_id).unwrap().is_destroyed());
+    assert_eq!(remaining_particles(&manager), expected_remaining);
+    assert_eq!(manager.particle_count(), 1);
+}

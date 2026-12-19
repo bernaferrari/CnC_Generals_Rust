@@ -268,10 +268,10 @@ impl NeutronMissileFlight {
         if !self.is_armed || matches!(self.phase, NeutronMissileFlightPhase::Dead) {
             return true;
         }
-        if let Some(other_id) = other {
-            if self.launcher_id == Some(other_id) {
-                return true;
-            }
+        if let Some(other_id) = other
+            && self.launcher_id == Some(other_id)
+        {
+            return true;
         }
         self.phase = NeutronMissileFlightPhase::Dead;
         true

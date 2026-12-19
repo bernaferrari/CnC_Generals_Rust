@@ -6,19 +6,10 @@ use generals_game_domain::primitives::UnsignedInt;
 use serde::{Deserialize, Serialize};
 
 /// Module data for AnimationSteeringUpdate.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct AnimationSteeringUpdateModuleData {
     pub module_tag_name_key: NameKeyType,
     pub transition_frames: UnsignedInt,
-}
-
-impl Default for AnimationSteeringUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            transition_frames: 0,
-        }
-    }
 }
 
 impl ModuleData for AnimationSteeringUpdateModuleData {

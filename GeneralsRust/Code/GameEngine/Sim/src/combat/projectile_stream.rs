@@ -87,12 +87,16 @@ impl ProjectileStreamState {
         if self.point_projectile_ids.len() < self.points.len() {
             self.point_projectile_ids.resize(self.points.len(), None);
         }
-        for i in 0..self.points.len() {
-            if let Some(pid) = self.point_projectile_ids[i] {
-                if !is_alive(pid) {
-                    self.points[i] = STREAM_HOLE;
-                    self.point_projectile_ids[i] = None;
-                }
+        for (point, projectile_id) in self
+            .points
+            .iter_mut()
+            .zip(self.point_projectile_ids.iter_mut())
+        {
+            if let Some(pid) = *projectile_id
+                && !is_alive(pid)
+            {
+                *point = STREAM_HOLE;
+                *projectile_id = None;
             }
         }
         // Cull leading holes once the front projectile has died.
@@ -196,6 +200,7 @@ impl ProjectileStreamRegistry {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn add_projectile(
         &mut self,
         shooter: ObjectId,

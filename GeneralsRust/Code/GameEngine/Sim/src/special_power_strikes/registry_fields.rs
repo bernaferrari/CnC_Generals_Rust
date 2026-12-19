@@ -144,12 +144,12 @@ impl HostSpecialPowerStrikeRegistry {
         self.radiation_spawned_this_frame.push(id);
         self.radiation_fields_spawned_total = self.radiation_fields_spawned_total.saturating_add(1);
         // Wave 56: arm parent strike radiation residual pack honesty.
-        if parent_strike_id != 0 {
-            if let Some(s) = self.strikes.get_mut(&parent_strike_id) {
-                s.nuke_radiation_residual_pack_applications = s
-                    .nuke_radiation_residual_pack_applications
-                    .saturating_add(1);
-            }
+        if parent_strike_id != 0
+            && let Some(s) = self.strikes.get_mut(&parent_strike_id)
+        {
+            s.nuke_radiation_residual_pack_applications = s
+                .nuke_radiation_residual_pack_applications
+                .saturating_add(1);
         }
         id
     }
@@ -357,6 +357,7 @@ impl HostSpecialPowerStrikeRegistry {
     }
 
     /// Spawn a residual toxin field with explicit weapon residual params.
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn_toxin_field_with_params(
         &mut self,
         source_object: ObjectId,
@@ -398,13 +399,12 @@ impl HostSpecialPowerStrikeRegistry {
         self.toxin_spawned_this_frame.push(id);
         self.toxin_fields_spawned_total = self.toxin_fields_spawned_total.saturating_add(1);
         // Wave 56: arm parent AnthraxBomb residual pack honesty (Scud also uses toxin fields).
-        if parent_strike_id != 0 {
-            if let Some(s) = self.strikes.get_mut(&parent_strike_id) {
-                if s.kind == HostSuperweaponKind::AnthraxBomb {
-                    s.anthrax_toxin_residual_pack_applications =
-                        s.anthrax_toxin_residual_pack_applications.saturating_add(1);
-                }
-            }
+        if parent_strike_id != 0
+            && let Some(s) = self.strikes.get_mut(&parent_strike_id)
+            && s.kind == HostSuperweaponKind::AnthraxBomb
+        {
+            s.anthrax_toxin_residual_pack_applications =
+                s.anthrax_toxin_residual_pack_applications.saturating_add(1);
         }
         id
     }
@@ -1119,6 +1119,7 @@ impl HostSpecialPowerStrikeRegistry {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn_beam_field_with_settings(
         &mut self,
         source_object: ObjectId,
@@ -1437,10 +1438,10 @@ impl HostSpecialPowerStrikeRegistry {
             })
             .map(|field| field.id)
             .max();
-        if let Some(field_id) = orbit_id {
-            if self.set_orbit_override_destination(field_id, destination, current_frame) {
-                applied = true;
-            }
+        if let Some(field_id) = orbit_id
+            && self.set_orbit_override_destination(field_id, destination, current_frame)
+        {
+            applied = true;
         }
         applied
     }
@@ -1752,7 +1753,7 @@ impl HostSpecialPowerStrikeRegistry {
         let before = self.radiation_fields.len();
         self.radiation_fields
             .retain(|f| horizontal_distance(f.position, center) > radius);
-        (before.saturating_sub(self.radiation_fields.len())) as u32
+        before.saturating_sub(self.radiation_fields.len()) as u32
     }
 
     /// CleanupArea residual: remove toxin fields whose epicenter is within
@@ -1761,7 +1762,7 @@ impl HostSpecialPowerStrikeRegistry {
         let before = self.toxin_fields.len();
         self.toxin_fields
             .retain(|f| horizontal_distance(f.position, center) > radius);
-        (before.saturating_sub(self.toxin_fields.len())) as u32
+        before.saturating_sub(self.toxin_fields.len()) as u32
     }
 
     /// Cancel pending strikes owned by a destroyed source object.

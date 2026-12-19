@@ -360,6 +360,7 @@ impl HostHelixNapalmRegistry {
         self.projectile_spawns = self.projectile_spawns.saturating_add(1);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn record_drop_and_spawn_firestorm(
         &mut self,
         source_object: ObjectId,

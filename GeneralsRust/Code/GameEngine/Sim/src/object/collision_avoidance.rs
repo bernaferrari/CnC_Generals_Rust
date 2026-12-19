@@ -192,13 +192,14 @@ pub fn evaluate_blocked_by(
     obstacle: &CollisionUnitFacts,
     host: &mut impl BlockedByHost,
 ) -> bool {
-    if actor.pathfind_goal_cell.0 > 0 && actor.pathfind_goal_cell.1 > 0 {
-        if let Some(goal) = blocked_by_goal(actor) {
-            let dx = (goal.x - actor.position.x).abs();
-            let dz = (goal.z - actor.position.z).abs();
-            if dx < PATHFIND_CELL_SIZE_F && dz < PATHFIND_CELL_SIZE_F {
-                return false;
-            }
+    if actor.pathfind_goal_cell.0 > 0
+        && actor.pathfind_goal_cell.1 > 0
+        && let Some(goal) = blocked_by_goal(actor)
+    {
+        let dx = (goal.x - actor.position.x).abs();
+        let dz = (goal.z - actor.position.z).abs();
+        if dx < PATHFIND_CELL_SIZE_F && dz < PATHFIND_CELL_SIZE_F {
+            return false;
         }
     }
 

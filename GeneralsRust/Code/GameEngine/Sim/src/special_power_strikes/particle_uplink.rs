@@ -162,19 +162,10 @@ impl Default for ParticleManualDriveSettings {
 
 /// Authored SwathOfDeathDistance/Amplitude captured from the source
 /// ParticleUplinkCannonUpdate module when the beam is queued (hq-za4t6.1).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 pub struct ParticleSwathSettings {
     pub swath_of_death_distance: f32,
     pub swath_of_death_amplitude: f32,
-}
-
-impl Default for ParticleSwathSettings {
-    fn default() -> Self {
-        Self {
-            swath_of_death_distance: 0.0,
-            swath_of_death_amplitude: 0.0,
-        }
-    }
 }
 
 /// Authored settings captured when the cannon fires.
@@ -354,7 +345,7 @@ pub const POINT_DEFENSE_LASER_MAX_LIFETIME_MS: u32 = 95;
 /// C++ `ConvertDurationFromMsecsToFrames` = ceil(msec * 30 / 1000):
 /// ceil(95*30/1000) = ceil(2.85) = 3. Fail-closed: not full LifetimeUpdate
 /// destroyObject on dieFrame / ThingFactory laser drawable.
-pub const POINT_DEFENSE_LASER_LIFETIME_FRAMES: u32 = (95 * 30 + 999) / 1000;
+pub const POINT_DEFENSE_LASER_LIFETIME_FRAMES: u32 = (95_u32 * 30).div_ceil(1000);
 
 // --- AmericaParticleUplinkCannon FlammableUpdate residual ---
 // Retail FactionBuilding.ini ModuleTag_14 on Particle Uplink building.

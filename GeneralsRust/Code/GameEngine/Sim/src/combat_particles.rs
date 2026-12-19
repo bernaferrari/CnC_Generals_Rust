@@ -10,7 +10,7 @@ use game_engine::common::fast_hash::FxHashMap;
 use generals_game_domain::{CombatParticleKind, ObjectId, Team};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Host-supplied receipt operations for particles mirrored into a client
 /// namespace. Implementations do not own registry state; they only perform
@@ -130,7 +130,7 @@ impl CombatParticleRegistrySnapshot {
 #[derive(Debug)]
 pub struct CombatParticleRegistry {
     next_id: u32,
-    active_systems: HashMap<u32, CombatParticleSystemEntry>,
+    active_systems: BTreeMap<u32, CombatParticleSystemEntry>,
     /// Historical observations remain addressable and serializable.
     retired_systems: HashMap<u32, CombatParticleSystemEntry>,
     /// Destruction notifications for PresentationFrame events this frame.
@@ -174,7 +174,7 @@ impl CombatParticleRegistry {
     pub fn new() -> Self {
         Self {
             next_id: 1,
-            active_systems: HashMap::new(),
+            active_systems: BTreeMap::new(),
             retired_systems: HashMap::new(),
             destroyed_this_frame: Vec::new(),
             spawned_this_frame: Vec::new(),
@@ -421,11 +421,10 @@ impl CombatParticleRegistry {
         let Some(entry) = self.active_systems.get(&id) else {
             return;
         };
-        if let Some(id_on_client) = receipts.stamp_receipt(entry) {
-            self.active_systems
-                .get_mut(&id)
-                .expect("source entry")
-                .client_system_id = Some(id_on_client);
+        if let Some(id_on_client) = receipts.stamp_receipt(entry)
+            && let Some(entry) = self.active_systems.get_mut(&id)
+        {
+            entry.client_system_id = Some(id_on_client);
         }
     }
 
@@ -461,6 +460,7 @@ impl CombatParticleRegistry {
     }
 
     /// Spawn a named particle-system template (DisableFX BinaryShower, etc.).
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn_named_core(
         &mut self,
         kind: CombatParticleKind,
@@ -652,6 +652,7 @@ impl CombatParticleRegistry {
     }
 
     /// Weapon-fire bookkeeping core with the C++ FX dispatch injected by the host.
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn_weapon_fire_fx_named_ocl_oriented_with_dispatch(
         &mut self,
         muzzle_pos: Vec3,
@@ -682,10 +683,10 @@ impl CombatParticleRegistry {
                 Some(shooter),
                 target,
             );
-            if !fire_ocl_name.is_empty() {
-                if let Some(e) = self.active_systems.get_mut(&muzzle_id) {
-                    e.ocl_list_name = fire_ocl_name.to_string();
-                }
+            if !fire_ocl_name.is_empty()
+                && let Some(e) = self.active_systems.get_mut(&muzzle_id)
+            {
+                e.ocl_list_name = fire_ocl_name.to_string();
             }
             ids.push(muzzle_id);
             let _ = dispatch_fx(
@@ -704,38 +705,38 @@ impl CombatParticleRegistry {
                 Some(shooter),
                 target,
             );
-            if !fire_ocl_name.is_empty() {
-                if let Some(e) = self.active_systems.get_mut(&muzzle_id) {
-                    e.ocl_list_name = fire_ocl_name.to_string();
-                }
+            if !fire_ocl_name.is_empty()
+                && let Some(e) = self.active_systems.get_mut(&muzzle_id)
+            {
+                e.ocl_list_name = fire_ocl_name.to_string();
             }
             ids.push(muzzle_id);
         }
-        if let Some(impact) = impact_pos {
-            if let Some(fx) = usable_particle_template_name(detonation_fx_name) {
-                let impact_id = self.spawn_fx_list_marker(
-                    CombatParticleKind::WeaponImpact,
-                    fx,
-                    impact,
-                    frame,
-                    Some(shooter),
-                    target,
-                );
-                if let Some(e) = self.active_systems.get_mut(&impact_id) {
-                    if !detonation_ocl_name.is_empty() {
-                        e.ocl_list_name = detonation_ocl_name.to_string();
-                    }
-                }
-                let _ = dispatch_fx(
-                    fx,
-                    impact,
-                    Some(impact),
-                    0.0,
-                    override_radius,
-                    drawable_matrix,
-                );
-                ids.push(impact_id);
+        if let Some(impact) = impact_pos
+            && let Some(fx) = usable_particle_template_name(detonation_fx_name)
+        {
+            let impact_id = self.spawn_fx_list_marker(
+                CombatParticleKind::WeaponImpact,
+                fx,
+                impact,
+                frame,
+                Some(shooter),
+                target,
+            );
+            if let Some(e) = self.active_systems.get_mut(&impact_id)
+                && !detonation_ocl_name.is_empty()
+            {
+                e.ocl_list_name = detonation_ocl_name.to_string();
             }
+            let _ = dispatch_fx(
+                fx,
+                impact,
+                Some(impact),
+                0.0,
+                override_radius,
+                drawable_matrix,
+            );
+            ids.push(impact_id);
         }
         ids
     }
@@ -1024,6 +1025,7 @@ impl CombatParticleRegistry {
     }
 
     /// C++ create + `setPosition` (local) + `attachToObject` [+ `setSystemLifetime`].
+    #[allow(clippy::too_many_arguments)]
     pub fn attach_named_to_object_local_core(
         &mut self,
         owner: ObjectId,
@@ -1050,6 +1052,7 @@ impl CombatParticleRegistry {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn attach_named_to_object_local_with_visibility_core(
         &mut self,
         owner: ObjectId,
@@ -1098,10 +1101,10 @@ impl CombatParticleRegistry {
             return;
         }
         for entry in self.active_systems.values() {
-            if entry.kind == CombatParticleKind::ParticleSysBone {
-                if let Some(owner) = entry.source_object {
-                    out.entry(owner).or_default().push(entry.id);
-                }
+            if entry.kind == CombatParticleKind::ParticleSysBone
+                && let Some(owner) = entry.source_object
+            {
+                out.entry(owner).or_default().push(entry.id);
             }
         }
         out.retain(|_, ids| {
@@ -1130,6 +1133,7 @@ impl CombatParticleRegistry {
             .count()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn replace_body_auto_particles_with_bones_core(
         &mut self,
         owner: ObjectId,
@@ -1156,6 +1160,7 @@ impl CombatParticleRegistry {
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn replace_body_auto_particles_resolved_core<P: CombatParticleReceiptSink + ?Sized>(
         &mut self,
         owner: ObjectId,
@@ -1427,6 +1432,7 @@ pub fn rotate_yaw_host(origin: Vec3, yaw: f32, local: Vec3) -> Vec3 {
 }
 
 /// C++ create + local `setPosition` + attach. Never an unattached xyz preset.
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_attached_system<P: CombatParticleReceiptSink + ?Sized>(
     registry: &mut CombatParticleRegistry,
     kind: CombatParticleKind,
@@ -1473,6 +1479,7 @@ pub fn spawn_attached_system<P: CombatParticleReceiptSink + ?Sized>(
 }
 
 /// C++ `ActiveBody::createParticleSystems` random unused-bone pick.
+#[allow(clippy::too_many_arguments)]
 fn spawn_body_systems_on_bones<P: CombatParticleReceiptSink + ?Sized>(
     registry: &mut CombatParticleRegistry,
     kind: CombatParticleKind,
@@ -2285,5 +2292,80 @@ mod tests {
         let retired = registry.snapshot_for_save();
         retired.validate().unwrap();
         assert!(retired.systems[0].attachment.is_none());
+    }
+
+    #[test]
+    fn active_system_iteration_and_expiry_sweep_follow_id_order() {
+        struct RecordingSink(Vec<u32>);
+
+        impl CombatParticleReceiptSink for RecordingSink {
+            fn has_receipt(&mut self, id: u32) -> bool {
+                self.0.push(id);
+                false
+            }
+
+            fn stamp_receipt(&mut self, _entry: &CombatParticleSystemEntry) -> Option<u32> {
+                None
+            }
+
+            fn retire_receipt(&mut self, _id: u32) -> bool {
+                true
+            }
+
+            fn remove_receipt(&mut self, _id: u32) {}
+
+            fn update_receipt_position(&mut self, _id: u32, _position: Vec3) {}
+        }
+
+        let mut source = CombatParticleRegistry::new();
+        let ids: Vec<u32> = (0..5)
+            .map(|_| {
+                source.spawn(
+                    CombatParticleKind::DeathExplosion,
+                    Vec3::ZERO,
+                    0,
+                    None,
+                    None,
+                )
+            })
+            .collect();
+        let snap = source.systems_snapshot();
+        let scrambled = [
+            snap[4].clone(),
+            snap[1].clone(),
+            snap[3].clone(),
+            snap[0].clone(),
+            snap[2].clone(),
+        ];
+
+        let mut reg = CombatParticleRegistry::new();
+        reg.restore_core(source.next_id(), scrambled).unwrap();
+        assert_eq!(
+            reg.active_systems()
+                .map(|entry| entry.id)
+                .collect::<Vec<_>>(),
+            ids
+        );
+        assert_eq!(
+            reg.systems_of_kind(CombatParticleKind::DeathExplosion)
+                .into_iter()
+                .map(|entry| entry.id)
+                .collect::<Vec<_>>(),
+            ids
+        );
+        assert_eq!(
+            reg.active_system_entries_mut()
+                .map(|entry| entry.id)
+                .collect::<Vec<_>>(),
+            ids
+        );
+
+        let mut sink = RecordingSink(Vec::new());
+        reg.sweep_expired_systems_core(100, &mut sink);
+        // `has_receipt` runs in ascending ID order during both expiry scan (line 403)
+        // and retire confirmation (line 1311).
+        let expected_calls = [ids.as_slice(), ids.as_slice()].concat();
+        assert_eq!(sink.0, expected_calls);
+        assert_eq!(reg.active_count(), 0);
     }
 }

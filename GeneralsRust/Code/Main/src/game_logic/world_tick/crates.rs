@@ -233,8 +233,6 @@ impl GameLogic {
 
         let frame = self.frame;
 
-        let busy: std::collections::HashSet<ObjectId> =
-            self.pending_special_abilities.keys().copied().collect();
         let hunters: Vec<(
             ObjectId,
             HostCommandButtonHuntData,
@@ -258,6 +256,10 @@ impl GameLogic {
                 ))
             })
             .collect();
+        if hunters.is_empty() {
+            return;
+        }
+        let mut busy: Option<std::collections::HashSet<ObjectId>> = None;
 
         for (hunter_id, hunt, hunter_team, hunter_pos, ai_state) in hunters {
             // C++ update(): last command != CMD_FROM_AI permanently ends hunt.
@@ -300,7 +302,13 @@ impl GameLogic {
                     continue;
                 }
                 HostCommandButtonHuntMode::SpecialPower => {
-                    if !matches!(ai_state, AIState::Idle) || busy.contains(&hunter_id) {
+                    if !matches!(ai_state, AIState::Idle)
+                        || busy
+                            .get_or_insert_with(|| {
+                                self.pending_special_abilities.keys().copied().collect()
+                            })
+                            .contains(&hunter_id)
+                    {
                         continue;
                     }
                     let Some(target_id) = self.scan_command_button_hunt_special_target(
@@ -329,7 +337,13 @@ impl GameLogic {
                 | HostCommandButtonHuntMode::SabotageBuilding => {}
             }
 
-            if !matches!(ai_state, AIState::Idle) || busy.contains(&hunter_id) {
+            if !matches!(ai_state, AIState::Idle)
+                || busy
+                    .get_or_insert_with(|| {
+                        self.pending_special_abilities.keys().copied().collect()
+                    })
+                    .contains(&hunter_id)
+            {
                 continue;
             }
 

@@ -115,7 +115,7 @@ impl PathfindLayerEnum {
 
     pub fn is_elevated(self) -> bool {
         let v = self as u8;
-        v >= 2 && v <= 15
+        (2..=15).contains(&v)
     }
 }
 
@@ -158,8 +158,8 @@ impl GridCoord {
     /// Diagonal distance heuristic (more accurate than Manhattan)
     /// Matches C++ PathfindCell::costToGoal() at AIPathfind.cpp:1654
     pub fn diagonal_distance(&self, other: &GridCoord) -> u32 {
-        let dx = (self.x - other.x).abs() as u32;
-        let dy = (self.y - other.y).abs() as u32;
+        let dx = (self.x - other.x).unsigned_abs();
+        let dy = (self.y - other.y).unsigned_abs();
 
         if dx > dy {
             COST_ORTHOGONAL * dx + (COST_ORTHOGONAL * dy) / 2
@@ -200,6 +200,12 @@ pub struct PathfindCell {
     /// C++ PathfindCell::m_connectLayer (bridge/wall entry link).
     connect_layer: PathfindLayerEnum,
     pinched: bool,
+}
+
+impl Default for PathfindCell {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PathfindCell {

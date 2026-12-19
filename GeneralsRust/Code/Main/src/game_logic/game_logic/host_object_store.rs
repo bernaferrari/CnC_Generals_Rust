@@ -64,6 +64,22 @@ impl HostObjectStore {
         self.0.pilot_find_vehicle_mut(id)
     }
 
+    /// Borrows the contiguous SoA hot component table owned by the roster.
+    #[inline]
+    pub fn hot(&self) -> &generals_sim::object::soa::ObjectHotTable {
+        self.0.hot()
+    }
+
+    /// Synchronizes one live object's hot snapshot into the contiguous SoA table.
+    #[inline]
+    pub fn sync_hot_state(
+        &mut self,
+        id: ObjectId,
+        snap: generals_sim::object::soa::ObjectHotSnapshot,
+    ) -> bool {
+        self.0.sync_hot_state(id, snap)
+    }
+
     pub(crate) fn angry_mob_flight(&self, id: ObjectId) -> Option<generals_sim::angry_mob::AngryMobProjectileFlight> {
         self.0.angry_mob_flight(id)
     }

@@ -573,42 +573,69 @@ impl PresentationFrame {
         if !high_contrast && !reduce_motion {
             return;
         }
-        let color = |frame: &Self, object: &RenderableObject| {
-            if !high_contrast
-                || object.owner_player_id.is_none()
-                || object.team == crate::game_logic::Team::Neutral
-                || object.disguised
-                || object.stealth_garrison_occupant_count != 0
+        let local_player_id = self.local_player_id;
+        let players = self.players.as_slice();
+        let local_active_alliance = high_contrast
+            .then(|| {
+                players
+                    .iter()
+                    .find(|player| player.id == local_player_id)
+                    .filter(|player| player.is_alive)
+                    .map(|player| player.alliance_team)
+            })
+            .flatten();
+        let mut last_owner: Option<(u32, Option<[f32; 4]>)> = None;
+        let mut apply_to = |object: &mut RenderableObject| {
+            if high_contrast
+                && object.team != crate::game_logic::Team::Neutral
+                && !object.disguised
+                && object.stealth_garrison_occupant_count == 0
+                && let Some(owner_player_id) = object.owner_player_id
             {
-                None
-            } else if frame.is_owned_by_local(object) {
-                Some([0.10, 0.56, 1.0, 1.])
-            } else if frame.is_allied_with_local(object) {
-                Some([0.20, 0.90, 0.92, 1.])
-            } else if frame.is_enemy_of_local(object) {
-                Some([1., 0.48, 0.05, 1.])
-            } else {
-                None
-            }
-        };
-        let apply = |object: &mut RenderableObject, color: Option<[f32; 4]>| {
-            if let Some(color) = color {
-                object.team_color = color;
+                let tint = if owner_player_id == local_player_id {
+                    Some([0.10, 0.56, 1.0, 1.])
+                } else if let Some(local_alliance) = local_active_alliance {
+                    match last_owner {
+                        Some((cached_id, cached_tint)) if cached_id == owner_player_id => {
+                            cached_tint
+                        }
+                        _ => {
+                            let resolved = players
+                                .iter()
+                                .find(|player| player.id == owner_player_id)
+                                .filter(|player| player.is_alive)
+                                .map(|owner| {
+                                    if local_alliance >= 0
+                                        && local_alliance == owner.alliance_team
+                                    {
+                                        [0.20, 0.90, 0.92, 1.]
+                                    } else {
+                                        [1., 0.48, 0.05, 1.]
+                                    }
+                                });
+                            last_owner = Some((owner_player_id, resolved));
+                            resolved
+                        }
+                    }
+                } else {
+                    None
+                };
+                if let Some(color) = tint {
+                    object.team_color = color;
+                }
             }
             if reduce_motion {
                 object.selection_flash_remaining = 0;
                 object.selection_flash_color = None;
             }
         };
-        for index in 0..self.objects.len() {
-            let tint = color(self, &self.objects[index]);
-            apply(&mut self.objects[index], tint);
+        for object in &mut self.objects {
+            apply_to(object);
         }
         // A retained Drawable may outlive its gameplay row. Its own disguise
         // state must govern its tint even when an ordinary row still exists.
-        for index in 0..self.direct_host_drawables.len() {
-            let tint = color(self, &self.direct_host_drawables[index].object);
-            apply(&mut self.direct_host_drawables[index].object, tint);
+        for drawable in &mut self.direct_host_drawables {
+            apply_to(&mut drawable.object);
         }
     }
 }

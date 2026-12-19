@@ -97,14 +97,13 @@ impl GameLogic {
                         && obj.movement.path.len() >= 2))
             {
                 let from = obj.get_position();
-                let original = obj.movement.path.clone();
                 let ignore = obj.ignored_obstacle_id;
                 let stuck = obj.is_blocked_and_stuck;
                 let aircraft = obj.is_kind_of(KindOf::Aircraft)
                     || obj.object_type == crate::game_logic::ObjectType::Aircraft;
                 let goal = obj
                     .requested_destination
-                    .unwrap_or_else(|| *original.last().unwrap());
+                    .unwrap_or_else(|| *obj.movement.path.last().unwrap());
                 self.pathfinding_system.set_ignore_obstacle(ignore);
                 if (surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) != 0
                     && !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(obj)
@@ -225,7 +224,7 @@ impl GameLogic {
                         ignore.map(|oid| oid.0).unwrap_or(0),
                     )
                 {
-                    if original.is_empty() {
+                    if obj.movement.path.is_empty() {
                         let is_human = obj
                             .owner_player_id
                             .and_then(|pid| self.get_player(pid))
@@ -265,6 +264,7 @@ impl GameLogic {
                         concessions.push((id, true, surfaces, is_crusher, obj.selection_radius));
                     }
                 } else if stuck {
+                    let original = obj.movement.path.clone();
                     match ({
                         let ground_owner = self.world_services.terrain();
                         let ground_loan = read_or_recover(ground_owner);

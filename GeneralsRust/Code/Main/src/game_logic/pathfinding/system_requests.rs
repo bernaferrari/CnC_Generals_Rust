@@ -1,6 +1,81 @@
 use super::movement_footprint::MovementFootprint;
 use super::*;
 
+/// Direct-mapped per-search cache for `MovementFootprint::cost_ally_block_and_invalid`.
+/// Packs `(x: i16, y: i16, layer: u8, cost_step: u8, ally: bool, invalid: bool)` into
+/// one `u64` (bit 63 = occupied sentinel; 0 = empty), fitting 256 slots in 2 KiB
+/// (down from 3 KiB for 128 unpacked `Option` tuples) with zero heap allocation.
+struct FootprintSampleCache {
+    slots: [std::cell::Cell<u64>; 256],
+}
+
+impl FootprintSampleCache {
+    const SENTINEL: u64 = 1u64 << 63;
+    const KEY_MASK: u64 = Self::SENTINEL | ((1u64 << 36) - 1);
+
+    #[inline]
+    fn new() -> Self {
+        Self {
+            slots: [const { std::cell::Cell::new(0) }; 256],
+        }
+    }
+
+    #[inline]
+    fn sample(
+        &self,
+        footprint: Option<&MovementFootprint>,
+        grid: &PathfindingGrid,
+        c: GridCoord,
+        layer: PathfindLayerEnum,
+    ) -> Option<(i32, bool, bool)> {
+        let fp = footprint?;
+        let layer_bits = layer as u8;
+        if (c.x as i16 as i32) != c.x || (c.y as i16 as i32) != c.y || layer_bits >= 16 {
+            return Some(fp.cost_ally_block_and_invalid(grid, GridPos::new(c.x, c.y), layer));
+        }
+        let key = Self::SENTINEL
+            | u64::from(c.x as u16)
+            | (u64::from(c.y as u16) << 16)
+            | (u64::from(layer_bits) << 32);
+        let slot_idx = ((c.x as usize).wrapping_mul(73_856_093)
+            ^ (c.y as usize).wrapping_mul(19_349_663)
+            ^ (layer_bits as usize).wrapping_mul(83_492_791))
+            & 255;
+        let slot = &self.slots[slot_idx];
+        let packed = slot.get();
+        if (packed & Self::KEY_MASK) == key {
+            let cost_step = ((packed >> 36) & 0b11) as i32;
+            let ally = (packed & (1u64 << 38)) != 0;
+            let invalid = (packed & (1u64 << 39)) != 0;
+            return Some((cost_step * (3 * COST_DIAGONAL as i32), ally, invalid));
+        }
+        let value = fp.cost_ally_block_and_invalid(grid, GridPos::new(c.x, c.y), layer);
+        let cost_step = match value.0 {
+            0 => 0u64,
+            c if c == 3 * COST_DIAGONAL as i32 => 1,
+            c if c == 6 * COST_DIAGONAL as i32 => 2,
+            _ => return Some(value),
+        };
+        let encoded =
+            key | (cost_step << 36) | (u64::from(value.1) << 38) | (u64::from(value.2) << 39);
+        slot.set(encoded);
+        Some(value)
+    }
+}
+
+#[inline]
+fn decode_cell_type(byte: u8) -> PathfindCellType {
+    match byte {
+        0x01 => PathfindCellType::Water,
+        0x02 => PathfindCellType::Cliff,
+        0x03 => PathfindCellType::Rubble,
+        0x04 => PathfindCellType::Obstacle,
+        0x05 => PathfindCellType::BridgeImpassable,
+        0x06 => PathfindCellType::Impassable,
+        _ => PathfindCellType::Clear,
+    }
+}
+
 impl PathfindingSystem {
     pub fn new(world_width: f32, world_height: f32) -> Self {
         Self::new_with_origin(Vec3::ZERO, world_width, world_height)
@@ -17,6 +92,7 @@ impl PathfindingSystem {
             closest_path_scratch: Default::default(),
             bridge_jumps_cache: std::cell::RefCell::new(None),
             path_schedule: Default::default(),
+            crowd_flow: Default::default(),
             seeker_player: None,
             seeker_is_infantry: false,
             seeker_wings: false,
@@ -239,6 +315,7 @@ impl PathfindingSystem {
     pub fn clear_static_blocks(&mut self) {
         self.grid.clear_static_blocks();
         self.crate_astar = None;
+        self.reset_crowd_flow();
     }
 
     /// Mark the active host logic frame for scheduled zone recalculations.
@@ -324,33 +401,134 @@ impl PathfindingSystem {
             return;
         }
         let stamp = self.grid.terrain_gen;
-        let needs_rebuild = match &self.crate_astar {
-            Some(c) => c.stamp != stamp || c.finder.width() != w || c.finder.height() != h,
-            None => true,
-        };
-        if !needs_rebuild {
+        let dims_match = self
+            .crate_astar
+            .as_ref()
+            .is_some_and(|c| c.finder.width() == w && c.finder.height() == h);
+        if dims_match && self.crate_astar.as_ref().is_some_and(|c| c.stamp == stamp) {
+            return;
+        }
+        if dims_match {
+            let ground_only =
+                self.grid.bridge_layers.is_empty() && self.grid.wall_cells.bounds().is_none();
+            let mut crate_pf = self.crate_astar.take().expect("dims_match implies Some");
+            let synced_in_place =
+                ground_only && self.sync_ground_crate_astar_in_place(&mut crate_pf.finder, w, h);
+            if !synced_in_place {
+                crate_pf.finder.reset();
+                self.stamp_fresh_crate_astar(&mut crate_pf.finder, w, h);
+            }
+            crate_pf.stamp = stamp;
+            self.crate_astar = Some(crate_pf);
             return;
         }
         let mut finder = AStarPathfinder::new(w, h);
-        for y in 0..self.grid.height {
-            for x in 0..self.grid.width {
-                let pos = GridPos::new(x, y);
-                let coord = GridCoord::new(x, y);
-                let ty = self.grid.cell_type(pos);
-                finder.set_cell_type(coord, ty);
-                finder.set_pinched(coord, self.grid.is_pinched(pos));
+        self.stamp_fresh_crate_astar(&mut finder, w, h);
+        self.crate_astar = Some(HostCrateAStar { finder, stamp });
+    }
+
+    fn sync_ground_crate_astar_in_place(
+        &self,
+        finder: &mut AStarPathfinder,
+        w: usize,
+        h: usize,
+    ) -> bool {
+        let cell_types = &self.grid.cell_types;
+        let ground_connect = &self.grid.ground_connect;
+        let occ_obstacle_id = &self.grid.occ_obstacle_id;
+        let fence_bits = &self.grid.fence_bits;
+        let transparent_bits = &self.grid.transparent_bits;
+        let pinched_bits = &self.grid.pinched_bits;
+        for y in 0..h {
+            let row = y * w;
+            let yi = y as i32;
+            for x in 0..w {
+                let idx = row + x;
+                let coord = GridCoord::new(x as i32, yi);
+                let connect = ground_connect[idx];
+                let old_connect = finder.get_cell_connect_layer(coord);
+                if connect == 0 && old_connect.is_some_and(PathfindLayerEnum::is_elevated) {
+                    // Elevated cells were cleared directly on `self.grid`; reset cleanly.
+                    return false;
+                }
+                let ty = decode_cell_type(cell_types[idx]);
+                let old_ty = finder.get_cell_type(coord);
                 if ty == PathfindCellType::Obstacle {
+                    let raw_owner = occ_obstacle_id[idx];
+                    let owner = if raw_owner == 0 { 1 } else { raw_owner };
+                    let is_fence = PathfindingGrid::bit_test(fence_bits, idx);
+                    let is_transparent = PathfindingGrid::bit_test(transparent_bits, idx);
+                    if old_ty != Some(PathfindCellType::Obstacle)
+                        || finder.get_cell_obstacle_id(coord) != Some(owner)
+                        || finder.is_obstacle_fence(coord) != is_fence
+                        || finder.is_obstacle_transparent(coord) != is_transparent
+                    {
+                        finder.set_cell_obstacle_id(coord, owner, is_fence, is_transparent);
+                    }
+                } else if old_ty == Some(PathfindCellType::Obstacle) {
+                    if let Some(old_owner) = finder.get_cell_obstacle_id(coord) {
+                        finder.clear_cell_obstacle_id(coord, old_owner);
+                        if ty != PathfindCellType::Clear {
+                            finder.set_cell_type(coord, ty);
+                        }
+                    } else {
+                        finder.set_cell_type(coord, ty);
+                    }
+                } else if old_ty != Some(ty) {
+                    finder.set_cell_type(coord, ty);
+                }
+                let pinched = PathfindingGrid::bit_test(pinched_bits, idx);
+                if finder.is_pinched(coord) != Some(pinched) {
+                    finder.set_pinched(coord, pinched);
+                }
+                if connect != 0 {
+                    let desired = PathfindLayerEnum::from_u32(connect as u32);
+                    if old_connect != Some(desired) {
+                        finder.set_cell_connect_layer(coord, desired);
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    fn stamp_fresh_crate_astar(&self, finder: &mut AStarPathfinder, w: usize, h: usize) {
+        let cell_types = &self.grid.cell_types;
+        let ground_connect = &self.grid.ground_connect;
+        let occ_obstacle_id = &self.grid.occ_obstacle_id;
+        let fence_bits = &self.grid.fence_bits;
+        let transparent_bits = &self.grid.transparent_bits;
+        let pinched_bits = &self.grid.pinched_bits;
+        for y in 0..h {
+            let row = y * w;
+            let yi = y as i32;
+            for x in 0..w {
+                let idx = row + x;
+                let ty_byte = cell_types[idx];
+                let pinched = PathfindingGrid::bit_test(pinched_bits, idx);
+                let connect = ground_connect[idx];
+                if ty_byte == 0 && !pinched && connect == 0 {
+                    continue;
+                }
+                let coord = GridCoord::new(x as i32, yi);
+                if ty_byte == PathfindCellType::Obstacle as u8 {
+                    let raw_owner = occ_obstacle_id[idx];
+                    let owner = if raw_owner == 0 { 1 } else { raw_owner };
                     finder.set_cell_obstacle_id(
                         coord,
-                        self.grid
-                            .obstacle_owner(pos)
-                            .map(|(id, _, _)| id)
-                            .unwrap_or(1),
-                        self.grid.is_obstacle_fence(pos),
-                        self.grid.is_obstacle_transparent(pos),
+                        owner,
+                        PathfindingGrid::bit_test(fence_bits, idx),
+                        PathfindingGrid::bit_test(transparent_bits, idx),
                     );
+                } else if ty_byte != 0 {
+                    let ty = decode_cell_type(ty_byte);
+                    if ty != PathfindCellType::Clear {
+                        finder.set_cell_type(coord, ty);
+                    }
                 }
-                let connect = self.grid.ground_connect_layer(pos);
+                if pinched {
+                    finder.set_pinched(coord, true);
+                }
                 if connect != 0 {
                     finder
                         .set_cell_connect_layer(coord, PathfindLayerEnum::from_u32(connect as u32));
@@ -358,7 +536,10 @@ impl PathfindingSystem {
             }
         }
         for layer in &self.grid.bridge_layers {
-            if layer.id == LAYER_WALL_ID && self.grid.wall_cells.bounds().is_some() && !self.grid.wall_classified_as_bridge {
+            if layer.id == LAYER_WALL_ID
+                && self.grid.wall_cells.bounds().is_some()
+                && !self.grid.wall_classified_as_bridge
+            {
                 continue;
             }
             let pf_layer = PathfindLayerEnum::from_u32(layer.id as u32);
@@ -376,10 +557,13 @@ impl PathfindingSystem {
         }
         if !self.grid.wall_classified_as_bridge {
             for (pos, ty) in self.grid.wall_cells.iter() {
-                finder.set_cell_type_on_layer(GridCoord::new(pos.x, pos.y), PathfindLayerEnum::Wall, ty);
+                finder.set_cell_type_on_layer(
+                    GridCoord::new(pos.x, pos.y),
+                    PathfindLayerEnum::Wall,
+                    ty,
+                );
             }
         }
-        self.crate_astar = Some(HostCrateAStar { finder, stamp });
     }
 
     pub(super) fn host_to_crate_coord(&self, pos: GridPos) -> GridCoord {
@@ -420,10 +604,11 @@ impl PathfindingSystem {
     }
 
 
-    /// C++ hierarchical bridge start/end cells (AIPathfind.cpp:7595-7623).
-    pub(super) fn hierarchical_bridge_jumps(&self) -> Vec<(GridCoord, GridCoord)> {
+    /// Ensure `self.bridge_jumps_cache` matches the current bridge layout.
+    /// Returns `false` when there are no bridge layers (skipping `RefCell` access).
+    fn refresh_bridge_jumps_cache(&self) -> bool {
         if self.grid.bridge_layers.is_empty() {
-            return Vec::new();
+            return false;
         }
         let mut fp = 0xcbf2_9ce4_8422_2325u64 ^ (self.grid.bridge_layers.len() as u64);
         for layer in &self.grid.bridge_layers {
@@ -432,10 +617,13 @@ impl PathfindingSystem {
             fp = fp.wrapping_mul(0x0000_0100_0000_01b3) ^ u64::from(layer.from_left.x.to_bits());
             fp = fp.wrapping_mul(0x0000_0100_0000_01b3) ^ u64::from(layer.to_right.z.to_bits());
         }
-        if let Some((cached_fp, cached)) = self.bridge_jumps_cache.borrow().as_ref() {
-            if *cached_fp == fp {
-                return cached.clone();
-            }
+        if self
+            .bridge_jumps_cache
+            .borrow()
+            .as_ref()
+            .is_some_and(|(cached_fp, _)| *cached_fp == fp)
+        {
+            return true;
         }
         let mut out = Vec::with_capacity(self.grid.bridge_layers.len() * 2);
         for layer in &self.grid.bridge_layers {
@@ -478,8 +666,20 @@ impl PathfindingSystem {
                 }
             }
         }
-        *self.bridge_jumps_cache.borrow_mut() = Some((fp, out.clone()));
-        out
+        *self.bridge_jumps_cache.borrow_mut() = Some((fp, out));
+        true
+    }
+
+    /// C++ hierarchical bridge start/end cells (AIPathfind.cpp:7595-7623).
+    pub(super) fn hierarchical_bridge_jumps(&self) -> Vec<(GridCoord, GridCoord)> {
+        if !self.refresh_bridge_jumps_cache() {
+            return Vec::new();
+        }
+        self.bridge_jumps_cache
+            .borrow()
+            .as_ref()
+            .map(|(_, cached)| cached.clone())
+            .unwrap_or_default()
     }
 
     /// Resolve both sides from the receiving world; stale obstacle metadata
@@ -515,6 +715,135 @@ impl PathfindingSystem {
             Some(Team::Neutral) => true,
             _ => obstacle.team == Team::Neutral,
         }
+    }
+
+    /// Direct clear-line bypass matching `AStarPathfinder`'s clear-line seed
+    /// (`astar.rs:990-1036`), avoiding `apply_hierarchical_zone_prune_ex`,
+    /// `hier_zone_cache` rebuilds, `ignored_obstacle_cells()` allocation,
+    /// `ScratchGuard` locking, and intermediate `Vec<SearchPathNode>` construction.
+    ///
+    /// On a blocked line, stops at the first obstacle/occupant and leaves all
+    /// sampled footprint entries warm in `samples` for the subsequent A* search.
+    #[allow(clippy::too_many_arguments)]
+    fn try_clear_ground_line_route(
+        &self,
+        start: GridPos,
+        goal: GridPos,
+        from_pos: Vec3,
+        surfaces: u32,
+        is_crusher: bool,
+        crusher_level: u8,
+        ignore_id: Option<u32>,
+        ground_source: &PathfindingGround<'_>,
+        footprint: Option<&MovementFootprint>,
+        samples: &FootprintSampleCache,
+    ) -> Option<PathRoute> {
+        let width = self.grid.width;
+        let height = self.grid.height;
+        if start.x < 0 || start.y < 0 || start.x >= width || start.y >= height {
+            return None;
+        }
+        let start_idx = start.y as usize * width as usize + start.x as usize;
+        if self.grid.ground_connect[start_idx] != 0
+            || self.grid.cell_type_at_index(start_idx) == PathfindCellType::Cliff
+        {
+            return None;
+        }
+        let is_human = self.seeker_is_human;
+        let cell_types = &self.grid.cell_types;
+        let fence_bits = &self.grid.fence_bits;
+        let pinched_bits = &self.grid.pinched_bits;
+        let occ_obstacle_id = &self.grid.occ_obstacle_id;
+        let mut reached_goal = false;
+        let mut steps = 0usize;
+        generals_sim::pathfinding::visit_cell_line(
+            (start.x, start.y),
+            (goal.x, goal.y),
+            |_, xy| {
+                let pos = GridPos::new(xy.0, xy.1);
+                if is_human && !self.grid.in_logical_extent(pos) {
+                    return false;
+                }
+                if xy.0 < 0 || xy.1 < 0 || xy.0 >= width || xy.1 >= height {
+                    return false;
+                }
+                let idx = xy.1 as usize * width as usize + xy.0 as usize;
+                let ty = decode_cell_type(cell_types[idx]);
+                let is_ignored = ty == PathfindCellType::Obstacle
+                    && ignore_id.is_some_and(|id| occ_obstacle_id[idx] == id);
+                let crusher_fence = is_crusher
+                    && ty == PathfindCellType::Obstacle
+                    && !is_ignored
+                    && PathfindingGrid::bit_test(fence_bits, idx);
+                if !(is_ignored
+                    || crusher_fence
+                    || PathfindingGrid::type_passable_for(ty, surfaces))
+                {
+                    return false;
+                }
+                if PathfindingGrid::bit_test(pinched_bits, idx) || ty == PathfindCellType::Cliff {
+                    return false;
+                }
+                let coord = GridCoord::new(xy.0, xy.1);
+                if samples
+                    .sample(footprint, &self.grid, coord, PathfindLayerEnum::Ground)
+                    .is_some_and(|(_, ally, invalid)| ally || invalid)
+                {
+                    return false;
+                }
+                steps += 1;
+                if pos == goal {
+                    reached_goal = true;
+                    return false;
+                }
+                true
+            },
+        );
+        if !reached_goal {
+            return None;
+        }
+        let mut world = Vec::with_capacity(steps + 1);
+        let mut layers = Vec::with_capacity(steps + 1);
+        let mut flags = Vec::with_capacity(steps + 1);
+        let center = self.seeker_center_in_cell;
+        let ground_lid = PathfindLayerEnum::Ground as u8;
+        let mut first = true;
+        generals_sim::pathfinding::visit_cell_line(
+            (start.x, start.y),
+            (goal.x, goal.y),
+            |_, xy| {
+                let wp = self.grid.adjust_coord_to_cell_on_layer(
+                    GridPos::new(xy.0, xy.1),
+                    center,
+                    PathfindLayerEnum::Ground,
+                    ground_source,
+                );
+                if first {
+                    first = false;
+                    if wp.x != from_pos.x || wp.z != from_pos.z {
+                        world.push(from_pos);
+                        layers.push(ground_lid);
+                        flags.push(false);
+                    }
+                }
+                world.push(wp);
+                layers.push(ground_lid);
+                flags.push(true);
+                !(xy.0 == goal.x && xy.1 == goal.y)
+            },
+        );
+        let mut route = self.grid.optimize_path_with_flags(
+            &world,
+            &layers,
+            &flags,
+            surfaces,
+            is_crusher,
+            self.seeker_player,
+            crusher_level,
+            ground_source,
+        );
+        route.blocked_by_ally = false;
+        Some(route)
     }
 
     /// C++ `Pathfinder::findPath` via crate A* after hierarchical zone-block prune.
@@ -576,13 +905,15 @@ impl PathfindingSystem {
         }
         self.grid.query_orig_dest = Some(self.grid.grid_to_world_on_layer(goal_seed, dest_layer, ground_source));
         let ignore_id = self.ignore_obstacle_id.map(|id| id.0).filter(|id| *id != 0);
-        let goal_is_ignored = ignore_id.is_some_and(|id| {
-            self.grid.cell_type(goal_seed) == PathfindCellType::Obstacle
-                && self
-                    .grid
-                    .obstacle_owner(goal_seed)
-                    .is_some_and(|(owner, _, _)| owner == id)
-        });
+        let ignore_covers = |grid: &PathfindingGrid, pos: GridPos| {
+            ignore_id.is_some_and(|id| {
+                grid.bit_index(pos).is_some_and(|idx| {
+                    grid.cell_type_at_index(idx) == PathfindCellType::Obstacle
+                        && grid.occ_obstacle_id[idx] == id
+                })
+            })
+        };
+        let goal_is_ignored = ignore_covers(&self.grid, goal_seed);
         let mut goal = if !self.adjust_goal
             || goal_is_ignored
             || (outside_human_start && goal_seed == start_seed)
@@ -612,17 +943,12 @@ impl PathfindingSystem {
         };
         self.grid.query_from = None;
         self.grid.query_orig_dest = None;
-        let ignore_cells = self.ignored_obstacle_cells();
-        let ignore_covers = |pos: GridPos| {
-            ignore_cells
-                .as_ref()
-                .is_some_and(|s| s.contains(&GridCoord::new(pos.x, pos.y)))
-        };
-        let start_obstacle = self.grid.resolved_cell_type(start_layer, start) == PathfindCellType::Obstacle;
+        let start_obstacle =
+            self.grid.resolved_cell_type(start_layer, start) == PathfindCellType::Obstacle;
         // C++ internalFindPath bails before seeding when the goal fails
         // validMovementPosition (AIPathfind.cpp:6561-6568) — a wall click
         // must fail closed, never fall back to closest on the far side.
-        if !ignore_covers(goal)
+        if !ignore_covers(&self.grid, goal)
             && matches!(
                 self.grid.resolved_cell_type(dest_layer, goal),
                 PathfindCellType::Impassable
@@ -635,11 +961,18 @@ impl PathfindingSystem {
         }
         // C++ ignoreObstacle / tunneling uses terrain zones (AIPathfind.cpp:6544-6550).
         if (surfaces & SURFACE_AIR) == 0 {
-            let ignore_or_tunnel = start_obstacle || ignore_covers(start) || ignore_covers(goal);
-            let quick = self.grid.quick_path_exists_on_layers(
-                start, start_layer, goal, dest_layer, surfaces, is_crusher,
-            );
-            if !ignore_or_tunnel && !quick {
+            let ignore_or_tunnel =
+                start_obstacle || ignore_covers(&self.grid, start) || ignore_covers(&self.grid, goal);
+            if !ignore_or_tunnel
+                && !self.grid.quick_path_exists_on_layers(
+                    start,
+                    start_layer,
+                    goal,
+                    dest_layer,
+                    surfaces,
+                    is_crusher,
+                )
+            {
                 return None;
             }
         }
@@ -665,19 +998,19 @@ impl PathfindingSystem {
                 }
             }
         }
-        if !self
+        let start_passable =
+            self.grid
+                .cell_passable_for_layer(start, start_layer, surfaces, is_crusher);
+        let goal_passable = self
             .grid
-            .cell_passable_for_layer(start, start_layer, surfaces, is_crusher)
-            || !self
-                .grid
-                .cell_passable_for_layer(goal, dest_layer, surfaces, is_crusher)
-        {
+            .cell_passable_for_layer(goal, dest_layer, surfaces, is_crusher);
+        if !start_passable || !goal_passable {
             // Still try — crusher fences / air / tunneling / ignoreObstacle may pass.
             if start_layer == PathfindLayerEnum::Ground
                 && self.grid.is_static_blocked(start)
                 && !self.grid.is_obstacle_fence(start)
                 && !start_obstacle
-                && !ignore_covers(start)
+                && !ignore_covers(&self.grid, start)
             {
                 return None;
             }
@@ -697,14 +1030,88 @@ impl PathfindingSystem {
                 vec![start_layer as u8, start_layer as u8],
             ));
         }
+        // Mirror `AStarPathfinder`'s entry passability rejection before building
+        // `ignored_obstacle_cells()`, running hierarchical pruning, or zeroing
+        // footprint cache state. Elevated ignored obstacles still defer to A*.
+        let start_resolved_layer = self.grid.path_cell_on_layer(start, start_layer).0;
+        let goal_resolved_layer = self.grid.path_cell_on_layer(goal, dest_layer).0;
+        if !goal_passable
+            && !ignore_covers(&self.grid, goal)
+            && !(ignore_id.is_some() && goal_resolved_layer != PathfindLayerEnum::Ground)
+        {
+            return None;
+        }
+        if !start_obstacle
+            && !start_passable
+            && !ignore_covers(&self.grid, start)
+            && !(ignore_id.is_some() && start_resolved_layer != PathfindLayerEnum::Ground)
+        {
+            return None;
+        }
         let start_c = self.host_to_crate_coord(start);
         let goal_c = self.host_to_crate_coord(goal);
+        // Seeker policy inputs to the crate A* call (leftover downhill-only etc).
+        let downhill_only = self.seeker_downhill_only;
+        let seeker_id = self.seeker_id;
+        let line_footprint = seeker_id.and_then(|id| {
+            let mover = objects.lookup(&id)?;
+            let (radius, center_in_cell) = PathfindingGrid::radius_and_center(
+                mover.geometry_info().bounding_circle_radius(),
+                self.grid.grid_size(),
+            );
+            Some(MovementFootprint {
+                mover: id,
+                start,
+                radius,
+                center_in_cell,
+                is_infantry: self.seeker_is_infantry,
+            })
+        });
+        let footprint = line_footprint.as_ref();
+        // Line seeds, neighbor costs and ally flags revisit the same cells.
+        // Bound the cache to this immutable search. A hash collision only
+        // causes a rescan, never a different mover or layer's answer.
+        let samples = FootprintSampleCache::new();
+        let unlayered_ground = start_resolved_layer == PathfindLayerEnum::Ground
+            && goal_resolved_layer == PathfindLayerEnum::Ground
+            && self.grid.bridge_layers.is_empty()
+            && self.grid.wall_cells.bounds().is_none();
+        // Mirror `AStarPathfinder`'s unlayered occupied-goal rejection before
+        // running hierarchical zone pruning or allocating `ignore_cells`.
+        if unlayered_ground
+            && !start_obstacle
+            && !ignore_covers(&self.grid, goal)
+            && samples
+                .sample(footprint, &self.grid, goal_c, PathfindLayerEnum::Ground)
+                .is_some_and(|(_, _, invalid)| invalid)
+        {
+            return None;
+        }
+        let seed_line = !start_obstacle && !downhill_only;
+        if seed_line
+            && self.crate_astar.is_some()
+            && start_resolved_layer == PathfindLayerEnum::Ground
+            && goal_resolved_layer == PathfindLayerEnum::Ground
+            && let Some(route) = self.try_clear_ground_line_route(
+                start,
+                goal,
+                from_pos,
+                surfaces,
+                is_crusher,
+                crusher_level,
+                ignore_id,
+                ground_source,
+                footprint,
+                &samples,
+            )
+        {
+            self.note_cells_allocated(2);
+            return Some(route);
+        }
         let start_is_obstacle = self.crate_astar.as_ref().is_some_and(|crate_pf| {
             crate_pf.finder.get_cell_type_on_layer(start_c, start_layer)
                 == Some(PathfindCellType::Obstacle)
         });
-        // Seeker policy inputs to the crate A* call (leftover downhill-only etc).
-        let downhill_only = self.seeker_downhill_only;
         let is_human = self.seeker_is_human;
         let cell_allowed = |c: GridCoord| {
             if is_human {
@@ -716,7 +1123,6 @@ impl PathfindingSystem {
         let is_dozer = self.seeker_is_dozer;
         let seeker_player = self.seeker_player;
         let seeker_team = self.seeker_team;
-        let seeker_id = self.seeker_id;
         let dozer_ok = |c: GridCoord| {
             is_dozer
                 && Self::dozer_obstacle_is_non_enemy(
@@ -734,9 +1140,10 @@ impl PathfindingSystem {
             None
         };
         let seed_line = !start_is_obstacle && !downhill_only;
+        let ignore_cells = self.ignored_obstacle_cells();
         // C++ findPath: clearPassableFlags + findHierarchicalPath corridor
         // (AIPathfind.cpp:6375-6381). Fine A* then consults isPassable.
-        let jumps = self.hierarchical_bridge_jumps();
+        let has_jumps = self.refresh_bridge_jumps_cache();
         let human_extent = self.seeker_is_human.then(|| {
             (
                 self.host_to_crate_coord(self.grid.logical_extent_lo),
@@ -744,54 +1151,42 @@ impl PathfindingSystem {
             )
         });
         if let Some(crate_pf) = self.crate_astar.as_mut() {
-            crate_pf.finder.apply_hierarchical_zone_prune_ex(
-                start_c,
-                goal_c,
-                surfaces,
-                is_crusher,
-                &jumps,
-                false,
-                true,
-                human_extent,
-            );
+            if has_jumps {
+                let jumps_ref = self.bridge_jumps_cache.borrow();
+                let jumps = jumps_ref
+                    .as_ref()
+                    .map(|(_, cached)| cached.as_slice())
+                    .unwrap_or(&[]);
+                crate_pf.finder.apply_hierarchical_zone_prune_ex(
+                    start_c,
+                    goal_c,
+                    surfaces,
+                    is_crusher,
+                    jumps,
+                    false,
+                    true,
+                    human_extent,
+                );
+            } else {
+                crate_pf.finder.apply_hierarchical_zone_prune_ex(
+                    start_c,
+                    goal_c,
+                    surfaces,
+                    is_crusher,
+                    &[],
+                    false,
+                    true,
+                    human_extent,
+                );
+            }
         }
 
         let (exact_path, examined) = {
             let grid = &self.grid;
             let seeker_inf = self.seeker_is_infantry;
             let ignore_cells_for_extra = ignore_cells.as_ref();
-            let line_footprint = seeker_id.and_then(|id| {
-                let mover = objects.lookup(&id)?;
-                let (radius, center_in_cell) = PathfindingGrid::radius_and_center(
-                    mover.geometry_info().bounding_circle_radius(),
-                    self.grid.grid_size(),
-                );
-                Some(MovementFootprint {
-                    mover: id,
-                    start,
-                    radius,
-                    center_in_cell,
-                    is_infantry: seeker_inf,
-                })
-            });
-            let footprint = line_footprint.as_ref();
-            // Line seeds, neighbor costs and ally flags revisit the same cells.
-            // Bound the cache to this immutable search. A hash collision only
-            // causes a rescan, never a different mover or layer's answer.
-            let samples = [const { std::cell::Cell::new(None) }; 128];
-            let sample = |c: GridCoord, layer: PathfindLayerEnum| {
-                let slot = (c.x as usize).wrapping_add((c.y as usize).wrapping_mul(37)) & 127;
-                let last = &samples[slot];
-                if let Some((key, value)) = last.get() {
-                    if key == (c, layer) {
-                        return value;
-                    }
-                }
-                let value = footprint
-                    .map(|fp| fp.cost_ally_block_and_invalid(grid, GridPos::new(c.x, c.y), layer));
-                last.set(Some(((c, layer), value)));
-                value
-            };
+            let sample =
+                |c: GridCoord, layer: PathfindLayerEnum| samples.sample(footprint, grid, c, layer);
             let extra = |c: GridCoord, layer: PathfindLayerEnum| {
                 let pos = GridPos::new(c.x, c.y);
                 // C++ validMovementPosition returns immediately when this
@@ -836,10 +1231,9 @@ impl PathfindingSystem {
                     && sample(c, layer).is_some_and(|(_, ally, _)| ally)
             };
             let ground_h = |c: GridCoord| {
-                let w = self
-                    .grid
-                    .grid_to_world(GridPos::new(c.x, c.y), ground_source);
-                self.sample_terrain_height(w.x, w.z, ground_source)
+                let x = self.grid.origin.x + c.x as f32 * self.grid.grid_size;
+                let z = self.grid.origin.z + c.y as f32 * self.grid.grid_size;
+                self.sample_terrain_height(x, z, ground_source)
             };
             // C++ internalFindPath always runs on the live pathfind map; no
             // secondary solver exists. Without A* there is no path — returning
@@ -959,6 +1353,7 @@ impl PathfindingSystem {
         self.path_schedule.clear_requests();
         self.ignore_obstacle_id = None;
         self.grid.clear_dynamic_blocks();
+        self.reset_crowd_flow();
     }
 
     pub fn pending_path_count(&self) -> usize {
@@ -1535,6 +1930,9 @@ impl PathfindingSystem {
 
     /// Rebuild wall pieces from live `WALK_ON_TOP_OF_WALL` objects.
     pub fn sync_wall_pieces_from_objects(&mut self, objects: HostObjectRead<'_>, wall_height: f32) {
+        if self.grid.wall_cells.bounds().is_some() {
+            self.crate_astar = None;
+        }
         self.grid.wall_pieces.clear();
         self.grid.wall_cells.clear();
         for obj in objects.registered_values() {
@@ -1551,5 +1949,269 @@ impl PathfindingSystem {
         if self.grid.wall_pieces.is_empty() {
             self.grid.terrain_gen = self.grid.terrain_gen.wrapping_add(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod system_requests_opt_tests {
+    use super::*;
+
+    #[test]
+    fn sync_crate_astar_updates_ground_in_place_and_resets_after_direct_bridge_clear() {
+        let mut sys = PathfindingSystem::new(160.0, 160.0);
+        let obs = GridPos::new(5, 5);
+        sys.grid
+            .set_cell_obstacle_owned(obs, true, true, 42, None, None);
+        sys.sync_crate_astar();
+
+        let coord = GridCoord::new(obs.x, obs.y);
+        let probe_zone = GridCoord::new(0, 0);
+        {
+            let finder = &mut sys.crate_astar.as_mut().expect("synced").finder;
+            assert_eq!(
+                finder.get_cell_type(coord),
+                Some(PathfindCellType::Obstacle)
+            );
+            assert_eq!(finder.get_cell_obstacle_id(coord), Some(42));
+            assert!(finder.is_obstacle_fence(coord));
+            assert!(finder.is_obstacle_transparent(coord));
+            finder.set_zone_passable(probe_zone, false);
+            assert!(!finder.is_zone_passable(probe_zone));
+        }
+
+        // Spurious terrain_gen bump with no cell changes syncs in place (no reset).
+        sys.grid.terrain_gen = sys.grid.terrain_gen.wrapping_add(1);
+        sys.sync_crate_astar();
+        assert!(
+            !sys.crate_astar
+                .as_ref()
+                .expect("synced")
+                .finder
+                .is_zone_passable(probe_zone)
+        );
+
+        // Transition Obstacle -> Water clears stale obstacle metadata in place.
+        sys.grid.set_cell_type(obs, PathfindCellType::Water);
+        sys.sync_crate_astar();
+        let finder = &sys.crate_astar.as_ref().expect("synced").finder;
+        assert_eq!(finder.get_cell_type(coord), Some(PathfindCellType::Water));
+        assert_eq!(finder.get_cell_obstacle_id(coord), None);
+        assert!(!finder.is_obstacle_fence(coord));
+        assert!(!finder.is_obstacle_transparent(coord));
+        assert!(!finder.is_zone_passable(probe_zone));
+
+        // Transition Water -> Clear stays in place.
+        sys.grid.set_cell_type(obs, PathfindCellType::Clear);
+        sys.sync_crate_astar();
+        let finder = &sys.crate_astar.as_ref().expect("synced").finder;
+        assert_eq!(finder.get_cell_type(coord), Some(PathfindCellType::Clear));
+        assert!(!finder.is_zone_passable(probe_zone));
+
+        // Direct bridge clear on `grid` must trigger a clean reset without stale connect layers.
+        let mut deck = HostBridgeLayer {
+            id: 2,
+            from_left: Vec3::new(30.0, 20.0, 30.0),
+            from_right: Vec3::new(50.0, 20.0, 30.0),
+            to_left: Vec3::new(30.0, 20.0, 70.0),
+            to_right: Vec3::new(50.0, 20.0, 70.0),
+            cells: HashMap::new(),
+            destroyed: false,
+            object_id: 0,
+            ground_connect_cells: vec![(3, 3)],
+        };
+        deck.cells.insert(
+            (3, 3),
+            (PathfindCellType::Clear, PathfindLayerEnum::Ground as u8),
+        );
+        sys.grid.bridge_layers.push(deck);
+        let connect_idx = sys.grid.bit_index(GridPos::new(3, 3)).expect("valid");
+        sys.grid.ground_connect[connect_idx] = 2;
+        sys.grid.terrain_gen = sys.grid.terrain_gen.wrapping_add(1);
+        sys.sync_crate_astar();
+        assert_eq!(
+            sys.crate_astar
+                .as_ref()
+                .expect("synced")
+                .finder
+                .get_cell_connect_layer(GridCoord::new(3, 3)),
+            Some(PathfindLayerEnum::Top)
+        );
+
+        sys.grid.bridge_layers.clear();
+        sys.grid.ground_connect[connect_idx] = 0;
+        sys.grid.terrain_gen = sys.grid.terrain_gen.wrapping_add(1);
+        sys.sync_crate_astar();
+        let finder = &sys.crate_astar.as_ref().expect("synced").finder;
+        assert_eq!(
+            finder.get_cell_connect_layer(GridCoord::new(3, 3)),
+            Some(PathfindLayerEnum::Invalid)
+        );
+        assert!(finder.is_zone_passable(probe_zone));
+    }
+
+    #[test]
+    fn clear_ground_line_bypass_returns_route_and_charges_two_cells() {
+        let mut sys = PathfindingSystem::new(200.0, 200.0);
+        let objects = HostObjectStore::new();
+        sys.set_pathfind_cells_per_frame(1000);
+        let route = sys
+            .find_path_ex_surfaces(
+                Vec3::new(15.0, 0.0, 15.0),
+                Vec3::new(125.0, 0.0, 65.0),
+                objects.read(),
+                false,
+                SURFACE_GROUND,
+                false,
+                None,
+                &PathfindingGround::Flat(0.0),
+            )
+            .expect("open ground route");
+        assert!(route.len() >= 2);
+        assert!(!route.blocked_by_ally);
+        assert_eq!(sys.cumulative_cells_allocated(), 2);
+    }
+
+    #[test]
+    fn unlayered_occupied_goal_rejects_early_without_charging_astar() {
+        let mut sys = PathfindingSystem::new(200.0, 200.0);
+        let mut mover_t = ThingTemplate::new("FastMover");
+        mover_t.add_kind_of(KindOf::Vehicle);
+        let mut mover = Object::new(mover_t, ObjectId(1), Team::USA);
+        mover.set_position(Vec3::new(15.0, 0.0, 15.0));
+        mover.owner_player_id = Some(0);
+        mover.locomotor_surfaces = SURFACE_GROUND;
+
+        let mut enemy_t = ThingTemplate::new("BlockingEnemy");
+        enemy_t.add_kind_of(KindOf::Vehicle);
+        let mut enemy = Object::new(enemy_t, ObjectId(2), Team::GLA);
+        let goal_pos = Vec3::new(85.0, 0.0, 15.0);
+        enemy.set_position(goal_pos);
+        enemy.owner_player_id = Some(1);
+        enemy.locomotor_surfaces = SURFACE_GROUND;
+
+        let mut objects = HostObjectStore::new();
+        objects.admit(mover.id, mover);
+        objects.admit(enemy.id, enemy);
+
+        let enemy_fp = sys
+            .grid
+            .path_position_footprint(objects.read().lookup(&ObjectId(2)).unwrap());
+        sys.grid
+            .update_path_position_cell(&enemy_fp, (-1, -1), goal_pos);
+        sys.grid.update_path_goal_cell(PathGoalUpdate {
+            unit_id: 2,
+            radius: 0.0,
+            old_cell: (-1, -1),
+            old_layer: PathfindLayerEnum::Ground as u8,
+            new_layer: PathfindLayerEnum::Ground as u8,
+            new_on_ground: true,
+            goal: goal_pos,
+        });
+
+        sys.set_adjust_goal(false);
+        let route = sys.find_path_ex_surfaces(
+            Vec3::new(15.0, 0.0, 15.0),
+            goal_pos,
+            objects.read(),
+            false,
+            SURFACE_GROUND,
+            false,
+            Some(ObjectId(1)),
+            &PathfindingGround::Flat(0.0),
+        );
+        assert!(route.is_none());
+        assert_eq!(sys.cumulative_cells_allocated(), 0);
+    }
+
+    #[test]
+    fn footprint_sample_cache_roundtrips_encoded_costs_and_flags() {
+        let mut sys = PathfindingSystem::new(160.0, 160.0);
+        let mut mover_t = ThingTemplate::new("CacheMover");
+        mover_t.add_kind_of(KindOf::Vehicle);
+        let mover = Object::new(mover_t, ObjectId(1), Team::USA);
+        let mut ally_t = ThingTemplate::new("CacheAlly");
+        ally_t.add_kind_of(KindOf::Vehicle);
+        let ally = Object::new(ally_t, ObjectId(2), Team::USA);
+        let mut enemy_t = ThingTemplate::new("CacheEnemy");
+        enemy_t.add_kind_of(KindOf::Vehicle);
+        let enemy = Object::new(enemy_t, ObjectId(3), Team::GLA);
+        let mut objects = HostObjectStore::new();
+        objects.admit(mover.id, mover);
+        objects.admit(ally.id, ally);
+        objects.admit(enemy.id, enemy);
+
+        let ally_pos = Vec3::new(45.0, 0.0, 45.0);
+        let ally_fp = sys
+            .grid
+            .path_position_footprint(objects.read().lookup(&ObjectId(2)).unwrap());
+        sys.grid
+            .update_path_position_cell(&ally_fp, (-1, -1), ally_pos);
+        sys.grid.update_path_goal_cell(PathGoalUpdate {
+            unit_id: 2,
+            radius: 0.0,
+            old_cell: (-1, -1),
+            old_layer: PathfindLayerEnum::Ground as u8,
+            new_layer: PathfindLayerEnum::Ground as u8,
+            new_on_ground: true,
+            goal: ally_pos,
+        });
+        let enemy_pos = Vec3::new(65.0, 0.0, 45.0);
+        let enemy_fp = sys
+            .grid
+            .path_position_footprint(objects.read().lookup(&ObjectId(3)).unwrap());
+        sys.grid
+            .update_path_position_cell(&enemy_fp, (-1, -1), enemy_pos);
+        sys.grid.update_path_goal_cell(PathGoalUpdate {
+            unit_id: 3,
+            radius: 0.0,
+            old_cell: (-1, -1),
+            old_layer: PathfindLayerEnum::Ground as u8,
+            new_layer: PathfindLayerEnum::Ground as u8,
+            new_on_ground: true,
+            goal: enemy_pos,
+        });
+        sys.grid
+            .bind_query_occupants(objects.read(), Some(ObjectId(1)));
+
+        let fp = MovementFootprint {
+            mover: ObjectId(1),
+            start: GridPos::new(1, 1),
+            radius: 0,
+            center_in_cell: true,
+            is_infantry: false,
+        };
+        let cache = FootprintSampleCache::new();
+        let ally_c = GridCoord::new(4, 4);
+        assert_eq!(
+            cache.sample(Some(&fp), &sys.grid, ally_c, PathfindLayerEnum::Ground),
+            Some((3 * COST_DIAGONAL as i32, true, false))
+        );
+        assert_eq!(
+            cache.sample(Some(&fp), &sys.grid, ally_c, PathfindLayerEnum::Ground),
+            Some((3 * COST_DIAGONAL as i32, true, false))
+        );
+        let enemy_c = GridCoord::new(6, 4);
+        assert_eq!(
+            cache.sample(Some(&fp), &sys.grid, enemy_c, PathfindLayerEnum::Ground),
+            Some((0, false, true))
+        );
+        assert_eq!(
+            cache.sample(Some(&fp), &sys.grid, enemy_c, PathfindLayerEnum::Ground),
+            Some((0, false, true))
+        );
+        let clear_c = GridCoord::new(2, 2);
+        assert_eq!(
+            cache.sample(Some(&fp), &sys.grid, clear_c, PathfindLayerEnum::Ground),
+            Some((0, false, false))
+        );
+        assert_eq!(
+            cache.sample(
+                Some(&fp),
+                &sys.grid,
+                GridCoord::new(40_000, 0),
+                PathfindLayerEnum::Ground
+            ),
+            Some((0, false, true))
+        );
     }
 }

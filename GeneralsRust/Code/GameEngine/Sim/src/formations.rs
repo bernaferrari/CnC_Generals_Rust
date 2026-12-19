@@ -128,7 +128,7 @@ fn calculate_wedge_offset(
     let row = (unit_index - 1) / 2;
 
     // Alternate left (-1) and right (+1)
-    let side = if (unit_index - 1) % 2 == 0 { -1.0 } else { 1.0 };
+    let side = if (unit_index - 1).is_multiple_of(2) { -1.0 } else { 1.0 };
 
     // Followers form a V *behind* the leader (opposite of the leader's facing).
     // For leader_facing == 0, followers should be at negative X (behind), with

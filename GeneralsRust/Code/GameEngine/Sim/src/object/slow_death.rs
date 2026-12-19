@@ -465,8 +465,10 @@ impl HostSlowDeathData {
     }
 
     pub fn vehicle_residual(current_frame: u32) -> Self {
-        let mut ini = HostSlowDeathIni::default();
-        ini.destruction_delay_ms = VEHICLE_DESTRUCTION_DELAY_MS;
+        let ini = HostSlowDeathIni {
+            destruction_delay_ms: VEHICLE_DESTRUCTION_DELAY_MS,
+            ..HostSlowDeathIni::default()
+        };
         Self::from_ini(current_frame, &ini)
     }
 

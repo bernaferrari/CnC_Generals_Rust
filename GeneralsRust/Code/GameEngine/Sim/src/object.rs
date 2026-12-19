@@ -35,6 +35,8 @@ pub mod radar_extension;
 pub mod proximity_updates;
 mod roster;
 pub mod slow_death;
+pub mod soa;
+pub use soa::{ObjectHotFlags, ObjectHotSnapshot, ObjectHotTable};
 pub mod spawn_behavior;
 pub mod spawn_point_production_exit;
 pub mod stealth_update;

@@ -21,6 +21,9 @@ use super::input::MouseInputOrigin;
 use super::{CnCGameEngine, StartupLoadState};
 use crate::command_line::CommandLineArgs;
 use crate::gpui_menu::{MenuAction, MenuEvent, MenuEventDispatcher, MenuView};
+use crate::presentation_frame::interpolation::{
+    BudgetReport, FrameBudgetMonitor, FramePassTimings, PresentationInterpolator, TickScheduler,
+};
 use gpui_kit::base::actions::Cancel;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -233,16 +236,253 @@ fn inside_game_window(position: gpui::Point<gpui::Pixels>, size: gpui::Size<gpui
 
 // Opt-in, isolated benchmark. Use normal object creation and orders so the
 // same frame pays for AI, collision, weapons, effects and mesh submission.
-#[cfg(debug_assertions)]
+// Available in both debug and release builds, strictly gated by
+// GENERALS_CROWD_PROBE and the local-skirmish / non-multiplayer / non-replay guard.
+const CROWD_DIGEST_CHECKPOINT_INTERVAL: u32 = 30;
+const CROWD_DIGEST_POS_SCALE: f64 = 16.0;
+const CROWD_DIGEST_ANGLE_SCALE: f64 = 1024.0;
+const CROWD_DIGEST_HP_SCALE: f64 = 1024.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CrowdDigestUnit {
+    id: u32,
+    pos_q: [i64; 3],
+    orientation_q: i64,
+    hp_q: i64,
+    alive: bool,
+}
+
+impl CrowdDigestUnit {
+    fn quantize(value: f32, scale: f64) -> i64 {
+        if value.is_finite() {
+            (f64::from(value) * scale).round() as i64
+        } else {
+            i64::MIN
+        }
+    }
+
+    fn from_raw(
+        id: u32,
+        position: glam::Vec3,
+        orientation: f32,
+        hp: f32,
+        alive: bool,
+    ) -> Self {
+        Self {
+            id,
+            pos_q: [
+                Self::quantize(position.x, CROWD_DIGEST_POS_SCALE),
+                Self::quantize(position.y, CROWD_DIGEST_POS_SCALE),
+                Self::quantize(position.z, CROWD_DIGEST_POS_SCALE),
+            ],
+            orientation_q: Self::quantize(orientation, CROWD_DIGEST_ANGLE_SCALE),
+            hp_q: Self::quantize(hp, CROWD_DIGEST_HP_SCALE),
+            alive,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CrowdDigest {
+    logic_frame: u32,
+    unit_count: usize,
+    rng_words: [u32; 6],
+    hash: u64,
+}
+
+fn compute_crowd_digest(
+    logic_frame: u32,
+    rng_words: [u32; 6],
+    units: &mut [CrowdDigestUnit],
+) -> CrowdDigest {
+    fn mix(hash: &mut u64, bytes: &[u8]) {
+        for &byte in bytes {
+            *hash ^= u64::from(byte);
+            *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    units.sort_unstable_by_key(|unit| unit.id);
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    mix(&mut hash, &logic_frame.to_le_bytes());
+    mix(&mut hash, &(units.len() as u64).to_le_bytes());
+    for word in rng_words {
+        mix(&mut hash, &word.to_le_bytes());
+    }
+    for unit in units.iter() {
+        mix(&mut hash, &unit.id.to_le_bytes());
+        for coord in unit.pos_q {
+            mix(&mut hash, &coord.to_le_bytes());
+        }
+        mix(&mut hash, &unit.orientation_q.to_le_bytes());
+        mix(&mut hash, &unit.hp_q.to_le_bytes());
+        mix(&mut hash, &[u8::from(unit.alive)]);
+    }
+    CrowdDigest {
+        logic_frame,
+        unit_count: units.len(),
+        rng_words,
+        hash,
+    }
+}
+
+fn crowd_battle_digest_from_engine(engine: &CnCGameEngine) -> CrowdDigest {
+    let logic = engine.host_game_logic();
+    let logic_frame = logic.get_frame();
+    let rng_words = logic.logic_random.seed_words();
+    let objects = logic.host_objects();
+    let mut units = Vec::with_capacity(objects.registered_len());
+    for object in objects.registered_values() {
+        units.push(CrowdDigestUnit::from_raw(
+            object.id.0,
+            object.get_position(),
+            object.get_orientation(),
+            object.health.current,
+            object.is_alive(),
+        ));
+    }
+    compute_crowd_digest(logic_frame, rng_words, &mut units)
+}
+
+fn crowd_probe_next_checkpoint(frame: u32) -> u32 {
+    (frame / CROWD_DIGEST_CHECKPOINT_INTERVAL)
+        .saturating_add(1)
+        .saturating_mul(CROWD_DIGEST_CHECKPOINT_INTERVAL)
+}
+
+struct CrowdProbeState {
+    status_path: std::path::PathBuf,
+    active: bool,
+    auto_trigger: Option<(u32, String)>,
+    next_checkpoint_frame: u32,
+    last_status_suffix: String,
+}
+
+/// Maps an unsplit measured `present_ms` wall duration from `RenderPipeline::execute`
+/// into [`FramePassTimings`] without fabricating per-pass GPU timestamps.
+///
+/// [`FramePassTimings::total_ms`] sums all seven pass fields; placing `present_ms`
+/// in `units_buildings_ms` and leaving the six unmeasured sub-fields
+/// (`terrain_vegetation_ms`, `shadows_ms`, `explosions_atmosphere_ms`,
+/// `lighting_post_ms`, `water_ms`, `ui_composite_ms`) at `0.0` keeps `total_ms()`
+/// exact for percentile and over-120 Hz reporting until per-pass GPU timestamps
+/// are available.
+fn frame_timings_from_present_ms(present_ms: f32) -> FramePassTimings {
+    let total_ms = if present_ms.is_finite() && present_ms > 0.0 {
+        present_ms
+    } else {
+        0.0
+    };
+    FramePassTimings {
+        units_buildings_ms: total_ms,
+        ..FramePassTimings::ZERO
+    }
+}
+
+fn format_budget_status_suffix(report: &BudgetReport) -> String {
+    if report.sample_count == 0 {
+        return String::new();
+    }
+    format!(
+        "budget_p50_ms={:.3}\nbudget_p95_ms={:.3}\nbudget_p99_ms={:.3}\nbudget_over_120hz={}\n",
+        report.p50_ms, report.p95_ms, report.p99_ms, report.over_budget_frames,
+    )
+}
+
+impl CrowdProbeState {
+    fn new(status_path: std::path::PathBuf) -> Self {
+        let auto_trigger = std::env::var("GENERALS_CROWD_AUTO_TRIGGER")
+            .ok()
+            .and_then(|raw| parse_crowd_auto_trigger(&raw));
+        Self {
+            status_path,
+            active: false,
+            auto_trigger,
+            next_checkpoint_frame: 0,
+            last_status_suffix: String::new(),
+        }
+    }
+
+    fn activate(&mut self, digest: CrowdDigest) {
+        self.active = true;
+        self.record_digest(digest, true);
+    }
+
+    fn record_digest(&mut self, digest: CrowdDigest, advance_checkpoint: bool) {
+        if advance_checkpoint {
+            self.next_checkpoint_frame = crowd_probe_next_checkpoint(digest.logic_frame);
+        }
+        self.last_status_suffix = format!(
+            "crowd_digest={:016x}\ncrowd_digest_frame={}\ncrowd_digest_units={}\ncrowd_digest_rng={:08x},{:08x},{:08x},{:08x},{:08x},{:08x}\n",
+            digest.hash,
+            digest.logic_frame,
+            digest.unit_count,
+            digest.rng_words[0],
+            digest.rng_words[1],
+            digest.rng_words[2],
+            digest.rng_words[3],
+            digest.rng_words[4],
+            digest.rng_words[5],
+        );
+    }
+
+    fn format_status_suffix(&self, budget: Option<&BudgetReport>) -> String {
+        if self.last_status_suffix.is_empty() {
+            return String::new();
+        }
+        if !self.active {
+            return self.last_status_suffix.clone();
+        }
+        let Some(report) = budget.filter(|report| report.sample_count > 0) else {
+            return self.last_status_suffix.clone();
+        };
+        let mut out = self.last_status_suffix.clone();
+        out.push_str(&format_budget_status_suffix(report));
+        out
+    }
+
+    fn append_status(&self, budget: Option<&BudgetReport>) {
+        let suffix = self.format_status_suffix(budget);
+        if suffix.is_empty() {
+            return;
+        }
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&self.status_path)
+        {
+            let _ = file.write_all(suffix.as_bytes());
+        }
+    }
+}
+
+fn parse_crowd_auto_trigger(raw: &str) -> Option<(u32, String)> {
+    let (command, frame_str) = raw.trim().split_once('@')?;
+    if !matches!(
+        command,
+        "probe_skirmish_crowd" | "probe_nuclear_crowd" | "probe_extreme_crowd"
+    ) {
+        return None;
+    }
+    let frame = frame_str.parse::<u32>().ok()?;
+    Some((frame, command.to_owned()))
+}
+
+fn crowd_probe_allowed(engine: &CnCGameEngine) -> bool {
+    use crate::game_logic::GameMode;
+    engine.presentation_or_live_game_mode() == GameMode::Skirmish
+        && engine.live_multiplayer.is_none()
+        && !engine.presentation_or_boot_in_replay_game()
+}
+
 fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
+    if std::env::var_os("GENERALS_CROWD_PROBE").is_none() {
+        return "crowd_probe_disabled".into();
+    }
     let extreme = command == "probe_extreme_crowd";
     let nuclear = extreme || command == "probe_nuclear_crowd";
-    use crate::game_logic::{GameMode, Team};
+    use crate::game_logic::Team;
     use game_engine::common::game_common::Relationship;
-    if engine.presentation_or_live_game_mode() != GameMode::Skirmish
-        || engine.live_multiplayer.is_some()
-        || engine.presentation_or_boot_in_replay_game()
-    {
+    if !crowd_probe_allowed(engine) {
         return "crowd_requires_local_skirmish".into();
     }
     let player = engine
@@ -514,8 +754,11 @@ struct GeneralsGpuiHostView {
     deployment_paint: Option<Instant>,
     menu_events: Receiver<MenuEvent>,
     game_focus: FocusHandle,
-    #[cfg(debug_assertions)]
     crowd_probe_4k: bool,
+    crowd_probe: Option<CrowdProbeState>,
+    budget_monitor: FrameBudgetMonitor,
+    tick_scheduler: TickScheduler,
+    pose_interpolator: Option<PresentationInterpolator>,
     last_physical_size: (u32, u32),
     runtime_bridge: Option<super::RuntimeHostBridge>,
     last_frame_start: Option<Instant>,
@@ -661,8 +904,17 @@ impl GeneralsGpuiHostView {
             #[cfg(target_os = "macos")]
             icon_dark: None,
             layout_scale: WindowLayoutScale::default(),
-            #[cfg(debug_assertions)]
             crowd_probe_4k: false,
+            crowd_probe: cmd_args
+                .get_option_value("gpui_status")
+                .filter(|_| {
+                    super::RuntimeHostBridge::is_runtime_host_requested(&cmd_args)
+                        && std::env::var_os("GENERALS_CROWD_PROBE").is_some()
+                })
+                .map(|status_path| CrowdProbeState::new(std::path::PathBuf::from(status_path))),
+            budget_monitor: FrameBudgetMonitor::new(),
+            tick_scheduler: TickScheduler::default(),
+            pose_interpolator: None,
             last_physical_size: (phys_w, phys_h),
             runtime_bridge: super::RuntimeHostBridge::from_command_line(&cmd_args),
             last_frame_start: None,
@@ -772,8 +1024,7 @@ impl GeneralsGpuiHostView {
             .round()
             .max(1.0) as u32;
         // Benchmark a fixed backing surface independently of the display's
-        // available desktop area. Only the opt-in debug crowd command sets it.
-        #[cfg(debug_assertions)]
+        // available desktop area. Only the opt-in crowd probe command sets it.
         let (phys_w, phys_h) = if self.crowd_probe_4k {
             (3840, 2160)
         } else {
@@ -899,6 +1150,11 @@ impl GeneralsGpuiHostView {
                 let result = engine.load_game_from_ui(&slot);
                 // Time spent decoding a save is not elapsed simulation time.
                 self.last_frame_start = None;
+                self.tick_scheduler.reset();
+                self.budget_monitor.reset();
+                if let Some(interpolator) = self.pose_interpolator.as_mut() {
+                    interpolator.clear();
+                }
                 if let Some(eligible) = popup {
                     engine.finish_popup_restore(&slot, eligible, result.clone());
                 }
@@ -941,6 +1197,11 @@ impl GeneralsGpuiHostView {
                 return false;
             }
             self.last_frame_start = None;
+            self.tick_scheduler.reset();
+            self.budget_monitor.reset();
+            if let Some(interpolator) = self.pose_interpolator.as_mut() {
+                interpolator.clear();
+            }
         } else if !restoring && let Err(err) = self.drain_and_apply_menu_events(cx) {
             error!("GPUI menu action failed: {err}");
             // A failed retirement can invalidate the old world. Never keep
@@ -968,14 +1229,44 @@ impl GeneralsGpuiHostView {
             // A normal GPUI session neither polls files nor builds snapshots.
             if let Some(bridge) = self.runtime_bridge.as_mut() {
                 for command in bridge.drain_commands() {
-                    // Debug playtests can target this window without moving
-                    // the system pointer or sending input to other apps.
-                    #[cfg(debug_assertions)]
-                    if matches!(command.as_str(), "probe_skirmish_crowd" | "probe_nuclear_crowd" | "probe_extreme_crowd") && std::env::var_os("GENERALS_CROWD_PROBE").is_some() {
-                        engine.runtime_host_last_gameplay_cmd = crowd_probe(engine, &command);
-                        self.crowd_probe_4k = engine.runtime_host_last_gameplay_cmd.starts_with("crowd_ready")
-                            && std::env::var_os("GENERALS_CROWD_4K").is_some();
-                        continue;
+                    // Opt-in crowd benchmarks and deterministic state digests
+                    // are active in both debug and release builds only when
+                    // GENERALS_CROWD_PROBE is set for a local skirmish.
+                    if let Some(probe) = self.crowd_probe.as_mut() {
+                        if matches!(
+                            command.as_str(),
+                            "probe_skirmish_crowd" | "probe_nuclear_crowd" | "probe_extreme_crowd"
+                        ) {
+                            engine.runtime_host_last_gameplay_cmd = crowd_probe(engine, &command);
+                            if engine.runtime_host_last_gameplay_cmd.starts_with("crowd_ready:") {
+                                let digest = crowd_battle_digest_from_engine(engine);
+                                probe.activate(digest);
+                                self.budget_monitor.reset();
+                                self.pose_interpolator
+                                    .get_or_insert_with(PresentationInterpolator::default);
+                                self.crowd_probe_4k = std::env::var_os("GENERALS_CROWD_4K").is_some();
+                            } else {
+                                self.crowd_probe_4k = false;
+                            }
+                            continue;
+                        }
+                        if command == "probe_crowd_digest" {
+                            if crowd_probe_allowed(engine) {
+                                let digest = crowd_battle_digest_from_engine(engine);
+                                probe.record_digest(digest, false);
+                                engine.runtime_host_last_gameplay_cmd = format!(
+                                    "crowd_digest:{}:{}:{:016x}",
+                                    digest.logic_frame, digest.unit_count, digest.hash
+                                );
+                            } else {
+                                engine.runtime_host_last_gameplay_cmd =
+                                    "crowd_requires_local_skirmish".into();
+                            }
+                            bridge.publish_status(&engine.runtime_host_status_snapshot());
+                            let report = probe.active.then(|| self.budget_monitor.report());
+                            probe.append_status(report.as_ref());
+                            continue;
+                        }
                     }
                     #[cfg(debug_assertions)]
                     if let Some(code) = command.strip_prefix("gpui_blueprint|") {
@@ -1028,6 +1319,10 @@ impl GeneralsGpuiHostView {
                         warn!("GPUI runtime command failed: {error}");
                     }
                     bridge.publish_status(&engine.runtime_host_status_snapshot());
+                    if let Some(probe) = self.crowd_probe.as_ref() {
+                        let report = probe.active.then(|| self.budget_monitor.report());
+                        probe.append_status(report.as_ref());
+                    }
                 }
                 if engine.take_runtime_host_pending_capture() {
                     bridge.force_capture_request(&engine.ww3d);
@@ -1050,6 +1345,7 @@ impl GeneralsGpuiHostView {
             }
             let mut before_logic =
                 |_: &mut CnCGameEngine, _: &super::FrameTiming| -> Result<(), String> { Ok(()) };
+            let prev_frame_start = self.last_frame_start;
             if engine.begin_window_frame(started, true)
                 && let Err(err) = engine.drive_frame_update(&mut self.last_frame_start, &mut before_logic)
             {
@@ -1057,6 +1353,13 @@ impl GeneralsGpuiHostView {
                 self.init_error = Some(err);
                 cx.notify();
                 return false;
+            }
+            if let (Some(prev), Some(curr)) = (prev_frame_start, self.last_frame_start)
+                && curr > prev
+            {
+                let _ = self
+                    .tick_scheduler
+                    .advance(curr.duration_since(prev).as_secs_f64());
             }
             if engine.gpui_menu.as_ref().and_then(|host| host.restore.as_ref())
                 .is_some_and(|r| r.waiting())
@@ -1099,8 +1402,8 @@ impl GeneralsGpuiHostView {
                     if screen.layout == "mainmenu.wnd" {
                         // Test hosts can admit a map as soon as startup catalogs
                         // exist, before creating or painting the first menu.
-                        #[cfg(debug_assertions)]
-                        if self.awaiting_main_menu && self.runtime_bridge.is_some()
+                        if self.awaiting_main_menu
+                            && self.runtime_bridge.is_some()
                             && let Ok(map) = std::env::var("GENERALS_PROBE_DIRECT_MAP")
                             && let Some(engine) = self.engine.as_mut()
                         {
@@ -1190,6 +1493,11 @@ impl GeneralsGpuiHostView {
                     }
                 } else {
                     presented = true;
+                    let present_ms = engine.render_pipeline.debug_last_present_ms();
+                    if present_ms.is_finite() && present_ms > 0.0 {
+                        self.budget_monitor
+                            .record(frame_timings_from_present_ms(present_ms));
+                    }
                     if self.radar.update_native(engine, !self.menu_visible, window) {
                         cx.notify();
                     }
@@ -1206,7 +1514,36 @@ impl GeneralsGpuiHostView {
                 snapshot.host_update_ms = update_ms;
                 snapshot.host_render_ms = render_ms;
                 snapshot.present_period_ms = engine.render_limit.period().map(|p| p.as_secs_f32() * 1000.);
+                if let Some(probe) = self.crowd_probe.as_mut() {
+                    if !probe.active
+                        && let Some((trigger_frame, _)) = probe.auto_trigger.as_ref()
+                        && crowd_probe_allowed(engine)
+                        && engine.host_game_logic().get_frame() >= *trigger_frame
+                        && let Some((_, command)) = probe.auto_trigger.take()
+                    {
+                        engine.runtime_host_last_gameplay_cmd = crowd_probe(engine, &command);
+                        if engine.runtime_host_last_gameplay_cmd.starts_with("crowd_ready:") {
+                            let digest = crowd_battle_digest_from_engine(engine);
+                            probe.activate(digest);
+                            self.budget_monitor.reset();
+                            self.pose_interpolator
+                                .get_or_insert_with(PresentationInterpolator::default);
+                            self.crowd_probe_4k = std::env::var_os("GENERALS_CROWD_4K").is_some();
+                        }
+                    }
+                    if probe.active {
+                        let frame = engine.host_game_logic().get_frame();
+                        if frame >= probe.next_checkpoint_frame {
+                            let digest = crowd_battle_digest_from_engine(engine);
+                            probe.record_digest(digest, true);
+                        }
+                    }
+                }
                 bridge.publish_runtime(&engine.ww3d, &snapshot);
+                if let Some(probe) = self.crowd_probe.as_ref() {
+                    let report = probe.active.then(|| self.budget_monitor.report());
+                    probe.append_status(report.as_ref());
+                }
             }
             if let Some(frames) = self.portable.as_mut() {
                 match frames.update(window, engine.host_direct_visual_world_epoch, &engine.ww3d, presented) {
@@ -2404,8 +2741,11 @@ pub fn run_cnc_game_in_gpui(
                                     #[cfg(target_os = "macos")]
                                     icon_dark: None,
                                     layout_scale: WindowLayoutScale::default(),
-                                    #[cfg(debug_assertions)]
                                     crowd_probe_4k: false,
+                                    crowd_probe: None,
+                                    budget_monitor: FrameBudgetMonitor::new(),
+                                    tick_scheduler: TickScheduler::default(),
+                                    pose_interpolator: None,
                                     last_physical_size: (width, height),
                                     runtime_bridge: None,
                                     last_frame_start: None,
@@ -2499,6 +2839,135 @@ pub fn run_cnc_game_in_gpui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crowd_digest_is_deterministic_and_independent_of_object_order() {
+        let a = CrowdDigestUnit::from_raw(10, glam::Vec3::new(1.0, 2.0, 3.0), 0.5, 100.0, true);
+        let b = CrowdDigestUnit::from_raw(2, glam::Vec3::new(-4.25, 0.0, 7.5), 1.25, 75.5, true);
+        let c = CrowdDigestUnit::from_raw(30, glam::Vec3::new(9.0, 0.5, -1.0), 3.0, 0.0, false);
+        let rng = [1, 2, 3, 4, 5, 6];
+        let d1 = compute_crowd_digest(120, rng, &mut [a, b, c]);
+        let d2 = compute_crowd_digest(120, rng, &mut [c, a, b]);
+        let d3 = compute_crowd_digest(120, rng, &mut [b, c, a]);
+        assert_eq!(d1, d2);
+        assert_eq!(d2, d3);
+        assert_eq!(d1.logic_frame, 120);
+        assert_eq!(d1.unit_count, 3);
+        assert_eq!(d1.rng_words, rng);
+    }
+
+    #[test]
+    fn crowd_digest_is_sensitive_to_state_changes_and_normalizes_sub_quantization() {
+        let base_unit =
+            CrowdDigestUnit::from_raw(7, glam::Vec3::new(10.0, 0.0, 20.0), 0.25, 100.0, true);
+        let rng = [11, 22, 33, 44, 55, 66];
+        let baseline = compute_crowd_digest(60, rng, &mut [base_unit]);
+
+        // Sub-quantization noise (< 1/32 unit) and -0.0 match identically.
+        let noise_unit = CrowdDigestUnit::from_raw(
+            7,
+            glam::Vec3::new(10.001, -0.0, 19.999),
+            0.25,
+            100.0,
+            true,
+        );
+        assert_eq!(compute_crowd_digest(60, rng, &mut [noise_unit]), baseline);
+
+        let moved =
+            CrowdDigestUnit::from_raw(7, glam::Vec3::new(10.125, 0.0, 20.0), 0.25, 100.0, true);
+        assert_ne!(compute_crowd_digest(60, rng, &mut [moved]).hash, baseline.hash);
+
+        let turned =
+            CrowdDigestUnit::from_raw(7, glam::Vec3::new(10.0, 0.0, 20.0), 0.30, 100.0, true);
+        assert_ne!(compute_crowd_digest(60, rng, &mut [turned]).hash, baseline.hash);
+
+        let damaged =
+            CrowdDigestUnit::from_raw(7, glam::Vec3::new(10.0, 0.0, 20.0), 0.25, 99.5, true);
+        assert_ne!(compute_crowd_digest(60, rng, &mut [damaged]).hash, baseline.hash);
+
+        let dead =
+            CrowdDigestUnit::from_raw(7, glam::Vec3::new(10.0, 0.0, 20.0), 0.25, 100.0, false);
+        assert_ne!(compute_crowd_digest(60, rng, &mut [dead]).hash, baseline.hash);
+
+        assert_ne!(compute_crowd_digest(61, rng, &mut [base_unit]).hash, baseline.hash);
+        assert_ne!(
+            compute_crowd_digest(60, [11, 22, 33, 44, 55, 67], &mut [base_unit]).hash,
+            baseline.hash
+        );
+        assert_eq!(crowd_probe_next_checkpoint(0), 30);
+        assert_eq!(crowd_probe_next_checkpoint(24), 30);
+        assert_eq!(crowd_probe_next_checkpoint(30), 60);
+        assert_eq!(crowd_probe_next_checkpoint(59), 60);
+    }
+
+    #[test]
+    fn frame_timings_from_present_ms_preserves_unsplit_total_without_fabricating_passes() {
+        let timings = frame_timings_from_present_ms(6.25);
+        assert_eq!(timings.units_buildings_ms, 6.25);
+        assert_eq!(timings.terrain_vegetation_ms, 0.0);
+        assert_eq!(timings.shadows_ms, 0.0);
+        assert_eq!(timings.explosions_atmosphere_ms, 0.0);
+        assert_eq!(timings.lighting_post_ms, 0.0);
+        assert_eq!(timings.water_ms, 0.0);
+        assert_eq!(timings.ui_composite_ms, 0.0);
+        assert_eq!(timings.total_ms(), 6.25);
+
+        for invalid in [0.0, -2.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(
+                frame_timings_from_present_ms(invalid),
+                FramePassTimings::ZERO
+            );
+        }
+    }
+
+    #[test]
+    fn crowd_probe_status_suffix_formats_budget_metrics_and_omits_empty_reports() {
+        let unit = CrowdDigestUnit::from_raw(1, glam::Vec3::new(2.0, 0.0, 3.0), 0.0, 100.0, true);
+        let digest = compute_crowd_digest(30, [1, 2, 3, 4, 5, 6], &mut [unit]);
+
+        let empty_monitor = FrameBudgetMonitor::new();
+        let empty_report = empty_monitor.report();
+        assert_eq!(empty_report.sample_count, 0);
+        assert!(format_budget_status_suffix(&empty_report).is_empty());
+
+        let mut monitor = FrameBudgetMonitor::new();
+        for ms in [4.0, 6.0, 8.0, 10.0] {
+            monitor.record(frame_timings_from_present_ms(ms));
+        }
+        let report = monitor.report();
+        assert_eq!(report.sample_count, 4);
+        assert_eq!(
+            format_budget_status_suffix(&report),
+            "budget_p50_ms=6.000\nbudget_p95_ms=10.000\nbudget_p99_ms=10.000\nbudget_over_120hz=1\n"
+        );
+
+        let mut probe = CrowdProbeState::new(std::path::PathBuf::from("unused-status.txt"));
+        assert!(probe.format_status_suffix(Some(&report)).is_empty());
+
+        probe.record_digest(digest, false);
+        assert!(!probe.active);
+        assert!(
+            !probe
+                .format_status_suffix(Some(&report))
+                .contains("budget_")
+        );
+
+        probe.activate(digest);
+        assert!(probe.active);
+        assert!(!probe.format_status_suffix(None).contains("budget_"));
+        assert!(
+            !probe
+                .format_status_suffix(Some(&empty_report))
+                .contains("budget_")
+        );
+
+        let expected = format!(
+            "{}budget_p50_ms=6.000\nbudget_p95_ms=10.000\nbudget_p99_ms=10.000\nbudget_over_120hz=1\n",
+            probe.last_status_suffix
+        );
+        assert_eq!(probe.format_status_suffix(Some(&report)), expected);
+        assert_eq!(probe.format_status_suffix(Some(&report)), expected);
+    }
 
     #[cfg(debug_assertions)]
     #[test]

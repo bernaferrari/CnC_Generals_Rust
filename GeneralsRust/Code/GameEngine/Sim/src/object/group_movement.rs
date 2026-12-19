@@ -336,7 +336,7 @@ fn column_priorities(kind: &[GroupMovementFacts]) -> HashMap<ObjectId, i32> {
         let index = index as i32;
         let priority = if n < 3 {
             1
-        } else if index < (n + 2) / 3 {
+        } else if index < speeds.len().div_ceil(3) as i32 {
             2
         } else if index >= 2 * n / 3 {
             0
@@ -496,9 +496,7 @@ pub fn plan_column_kind(
                 wide_counts[best] += 1;
                 assigned[ui].1 = best as i32 - if infantry { 2 } else { 1 };
             }
-            if infantry && units_to_path < 16 {
-                assigned[ui].1 = assigned[ui].0;
-            } else if !infantry && units_to_path < 5 {
+            if (infantry && units_to_path < 16) || (!infantry && units_to_path < 5) {
                 assigned[ui].1 = assigned[ui].0;
             }
         }

@@ -96,9 +96,7 @@ pub fn select_newest_volley_countermeasure(
 ) -> Option<ObjectId> {
     const CPP_CLOSEST_DIST_SEED_SQUARED: f32 = 1e15;
     let max_check = volley_size.max(1) as usize;
-    let Some(mut index) = recorded_flare_ids.len().checked_sub(1) else {
-        return None;
-    };
+    let mut index = recorded_flare_ids.len().checked_sub(1)?;
     for _ in 0..max_check {
         let recorded_id = recorded_flare_ids[index];
         if let Some(&(flare_id, flare_x, flare_z)) = candidates

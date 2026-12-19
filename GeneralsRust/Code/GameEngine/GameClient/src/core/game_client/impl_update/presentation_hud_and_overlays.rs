@@ -149,7 +149,16 @@ impl GameClient {
         let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
             return;
         };
-        let ui = ui;
+        let existing = ui.presentation_superweapon_timers();
+        if timers.len() == existing.len()
+            && timers.iter().zip(existing).all(|((name, countdown, ready), current)| {
+                current.name == *name
+                    && current.countdown_text == *countdown
+                    && current.ready == *ready
+            })
+        {
+            return;
+        }
         let packed: Vec<crate::core::subsystems::PresentationSuperweaponTimerResidual> = timers
             .iter()
             .map(|(name, countdown_text, ready)| {
@@ -388,7 +397,9 @@ impl GameClient {
             if incoming_ms > self.last_applied_cinematic_remaining_ms.unwrap_or(-1) {
                 self.arm_cinematic_overlay(remaining_ms, font);
             } else if let Some(font) = font.filter(|f| !f.is_empty()) {
-                self.cinematic_overlay_font = Some(font.to_string());
+                if self.cinematic_overlay_font.as_deref() != Some(font) {
+                    self.cinematic_overlay_font = Some(font.to_string());
+                }
             }
             self.last_applied_cinematic_remaining_ms = remaining_ms;
             return;
@@ -500,65 +511,69 @@ impl GameClient {
         &mut self,
         units: Vec<crate::gui::ingame_ui::PresentationUnitCatalogEntry>,
     ) {
-        // Wave 974: catalog position for context pick.
-        // Wave 973: stamp translator residual before moving into InGameUI store.
-        let translator_catalog: Vec<
-            crate::presentation_translator_residual::TranslatorCatalogEntry,
-        > = units
-            .iter()
-            .map(
-                |u| crate::presentation_translator_residual::TranslatorCatalogEntry {
-                    object_id: u.object_id,
-                    template_name: u.template_name.clone(),
-                    team_name: u.team_name.clone(),
-                    selectable: u.selectable,
-                    kind_names: u.kind_names.clone(),
-                    special_power_ready: u.special_power_ready,
-                    special_power_module_states: u.special_power_module_states.clone(),
-                    position: u.position,
-                    orientation: u.orientation,
-                    disabled: u.disabled,
-                    under_construction: u.under_construction,
-                    construction_percent: u.construction_percent,
-                    max_garrison: u.max_garrison,
-                    occupant_count: u.occupant_count,
-                    rappeller_count: u.rappeller_count,
-                    ocl_timer_seconds: u.ocl_timer_seconds,
-                    sold: u.sold,
-                    script_unsellable: u.script_unsellable,
-                    unselectable: u.unselectable,
-                    destroyed: u.destroyed,
-                    masked: u.masked,
-                    effectively_stealthed: u.effectively_stealthed,
-                    // Wave 1041: disguise residual.
-                    disguised: u.disguised,
-                    disguise_as_template: u.disguise_as_template.clone(),
-                    disguise_as_team: u.disguise_as_team.clone(),
-                    airborne_target: u.airborne_target,
-                    shroud_status: u.shroud_status as u8,
-                    slaver_object_id: u.slaver_object_id,
-                    health_current: u.health_current,
-                    health_maximum: u.health_maximum,
-                    veterancy_overlay: u.veterancy_overlay.clone(),
-                    production_progress: u.production_progress,
-                    production_template: u.production_template.clone(),
-                    production_paused: u.production_paused,
-                    command_set_name: u.command_set_name.clone(),
-                    // Wave 1055: hotkey group residual.
-                    hotkey_group: u.hotkey_group,
-                    caption: u.caption.clone(),
-                },
-            )
-            .collect();
-        let local_team = if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            ui.presentation_local_team_name().to_string()
-        } else {
-            String::new()
-        };
-        crate::presentation_translator_residual::set_translator_presentation_residual(
-            local_team,
-            translator_catalog,
-        );
+        // Wave 973: `presentation_translator_residual::set_translator_presentation_residual`
+        // only retains state in `#[cfg(test)]`; under `#[cfg(not(test))]` it allocates and
+        // immediately drops a temporary `Arc<RwLock<_>>`.
+        #[cfg(test)]
+        {
+            let translator_catalog: Vec<
+                crate::presentation_translator_residual::TranslatorCatalogEntry,
+            > = units
+                .iter()
+                .map(
+                    |u| crate::presentation_translator_residual::TranslatorCatalogEntry {
+                        object_id: u.object_id,
+                        template_name: u.template_name.clone(),
+                        team_name: u.team_name.clone(),
+                        selectable: u.selectable,
+                        kind_names: u.kind_names.clone(),
+                        special_power_ready: u.special_power_ready,
+                        special_power_module_states: u.special_power_module_states.clone(),
+                        position: u.position,
+                        orientation: u.orientation,
+                        disabled: u.disabled,
+                        under_construction: u.under_construction,
+                        construction_percent: u.construction_percent,
+                        max_garrison: u.max_garrison,
+                        occupant_count: u.occupant_count,
+                        rappeller_count: u.rappeller_count,
+                        ocl_timer_seconds: u.ocl_timer_seconds,
+                        sold: u.sold,
+                        script_unsellable: u.script_unsellable,
+                        unselectable: u.unselectable,
+                        destroyed: u.destroyed,
+                        masked: u.masked,
+                        effectively_stealthed: u.effectively_stealthed,
+                        // Wave 1041: disguise residual.
+                        disguised: u.disguised,
+                        disguise_as_template: u.disguise_as_template.clone(),
+                        disguise_as_team: u.disguise_as_team.clone(),
+                        airborne_target: u.airborne_target,
+                        shroud_status: u.shroud_status as u8,
+                        slaver_object_id: u.slaver_object_id,
+                        health_current: u.health_current,
+                        health_maximum: u.health_maximum,
+                        veterancy_overlay: u.veterancy_overlay.clone(),
+                        production_progress: u.production_progress,
+                        production_template: u.production_template.clone(),
+                        production_paused: u.production_paused,
+                        command_set_name: u.command_set_name.clone(),
+                        // Wave 1055: hotkey group residual.
+                        hotkey_group: u.hotkey_group,
+                        caption: u.caption.clone(),
+                    },
+                )
+                .collect();
+            let local_team = if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
+                ui.presentation_local_team_name().to_string()
+            } else {
+                String::new()
+            };
+            crate::presentation_translator_residual::set_translator_presentation_residual(
+                local_team,
+                translator_catalog,
+            );
+        }
 
         // Wave 1055: stamp control-group residual onto drawable presentation shell.
         for u in &units {
@@ -592,6 +607,7 @@ impl GameClient {
     pub fn apply_presentation_local_team_name(&mut self, team_name: impl Into<String>) {
         let team_name = team_name.into();
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
+            #[cfg(test)]
             {
                 let guard = ui;
                 guard.set_presentation_local_team_name(team_name.clone());
@@ -647,11 +663,18 @@ impl GameClient {
                     team_name, catalog,
                 );
             }
+            #[cfg(not(test))]
+            {
+                ui.set_presentation_local_team_name(team_name);
+            }
         } else {
+            #[cfg(test)]
             crate::presentation_translator_residual::set_translator_presentation_residual(
                 team_name,
                 Vec::new(),
             );
+            #[cfg(not(test))]
+            let _ = team_name;
         }
     }
 

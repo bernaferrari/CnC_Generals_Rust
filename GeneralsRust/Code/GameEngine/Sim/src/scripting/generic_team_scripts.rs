@@ -74,14 +74,13 @@ impl ScriptInterpreter {
                     prototype,
                     program,
                 )?;
-                if factory.admission_epoch() != Some(epoch) {
-                    if let Some((next_epoch, tail)) =
+                if factory.admission_epoch() != Some(epoch)
+                    && let Some((next_epoch, tail)) =
                         factory.live_prototypes_after(controller, Some(ordinal))
-                    {
-                        epoch = next_epoch;
-                        live = tail;
-                        idx = 0;
-                    }
+                {
+                    epoch = next_epoch;
+                    live = tail;
+                    idx = 0;
                 }
             }
             return Ok(());

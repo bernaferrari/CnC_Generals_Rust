@@ -77,52 +77,99 @@ pub(super) struct InstalledDrawPose {
 /// transforms that incorporate per-unit bone controls.
 #[derive(Default)]
 pub(super) struct FramePoses {
-    samples: std::collections::HashMap<(usize, Clip, u32, u32), SharedSample>,
+    samples: game_engine::common::fast_hash::FxHashMap<PoseSampleKey, SharedSample>,
 }
 
-#[derive(Hash, PartialEq, Eq)]
-enum Clip {
-    Bind,
-    Local(usize),
-    Companion(usize),
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+struct PoseSampleKey {
+    model: usize,
+    clip: usize,
+    clip_kind: u8,
+    frame_bits: u32,
+    scale_bits: u32,
 }
 
 struct SharedSample {
     _model: Arc<crate::assets::W3DModel>,
-    _motion: Option<crate::assets::W3dAnimationBinding>,
+    _motion: Option<Arc<crate::assets::W3dAnimation>>,
     transforms: Arc<[[f32; 16]]>,
 }
 
 impl FramePoses {
-    fn sample(&mut self, pose: &mut InstalledDrawPose) -> Result<(), crate::assets::models::BonePoseUnavailable> {
+    fn sample(
+        &mut self,
+        pose: &mut InstalledDrawPose,
+    ) -> Result<(), crate::assets::models::BonePoseUnavailable> {
         use crate::assets::W3dAnimationBinding;
         if !pose.controls.is_empty() {
             return pose.resample_hierarchy();
         }
-        let clip = match &pose.animation_binding {
-            None => Clip::Bind,
-            Some(W3dAnimationBinding::Local { index }) => Clip::Local(*index),
+        let (clip_kind, clip) = match &pose.animation_binding {
+            None => (0u8, 0usize),
+            Some(W3dAnimationBinding::Local { index }) => (1u8, *index),
             Some(W3dAnimationBinding::Companion { animation, .. }) => {
-                Clip::Companion(Arc::as_ptr(animation) as usize)
+                (2u8, Arc::as_ptr(animation) as usize)
             }
         };
-        let key = (
-            Arc::as_ptr(&pose.model) as usize, clip,
-            pose.sampled_frame.to_bits(), pose.asset_scale.to_bits(),
-        );
+        let key = PoseSampleKey {
+            model: Arc::as_ptr(&pose.model) as usize,
+            clip,
+            clip_kind,
+            frame_bits: pose.sampled_frame.to_bits(),
+            scale_bits: pose.asset_scale.to_bits(),
+        };
         use std::collections::hash_map::Entry;
         match self.samples.entry(key) {
             Entry::Occupied(hit) => pose.hierarchy_transforms = Arc::clone(&hit.get().transforms),
             Entry::Vacant(slot) => {
                 pose.resample_hierarchy()?;
+                let _motion = match &pose.animation_binding {
+                    Some(W3dAnimationBinding::Companion { animation, .. }) => {
+                        Some(Arc::clone(animation))
+                    }
+                    _ => None,
+                };
                 slot.insert(SharedSample {
                     _model: Arc::clone(&pose.model),
-                    _motion: pose.animation_binding.clone(),
+                    _motion,
                     transforms: Arc::clone(&pose.hierarchy_transforms),
                 });
             }
         }
         Ok(())
+    }
+}
+
+fn animation_bindings_match(
+    a: Option<&crate::assets::W3dAnimationBinding>,
+    b: Option<&crate::assets::W3dAnimationBinding>,
+) -> bool {
+    use crate::assets::W3dAnimationBinding;
+    match (a, b) {
+        (None, None) => true,
+        (
+            Some(W3dAnimationBinding::Local { index: a }),
+            Some(W3dAnimationBinding::Local { index: b }),
+        ) => a == b,
+        (
+            Some(W3dAnimationBinding::Companion { identity: a, .. }),
+            Some(W3dAnimationBinding::Companion { identity: b, .. }),
+        ) => a.eq_ignore_ascii_case(b),
+        _ => false,
+    }
+}
+
+fn animation_binding_matches_key(
+    binding: &crate::assets::W3dAnimationBinding,
+    key: &crate::assets::W3dAnimationBindingKey,
+) -> bool {
+    use crate::assets::{W3dAnimationBinding, W3dAnimationBindingKey};
+    match (binding, key) {
+        (W3dAnimationBinding::Local { index }, W3dAnimationBindingKey::Local(k)) => index == k,
+        (W3dAnimationBinding::Companion { identity, .. }, W3dAnimationBindingKey::Companion(k)) => {
+            identity.eq_ignore_ascii_case(k)
+        }
+        _ => false,
     }
 }
 
@@ -173,8 +220,10 @@ impl PartialEq for InstalledDrawPose {
             && self.supported_controls == other.supported_controls
             && self.hierarchy_valid == other.hierarchy_valid
             && self.sampled_frame == other.sampled_frame
-            && self.animation_binding.as_ref().map(|b| b.state_key())
-                == other.animation_binding.as_ref().map(|b| b.state_key())
+            && animation_bindings_match(
+                self.animation_binding.as_ref(),
+                other.animation_binding.as_ref(),
+            )
     }
 }
 
@@ -221,7 +270,14 @@ impl InstalledDrawPose {
         };
         let writes = &mut self.supply_child_visibility;
         if let Some(old) = writes.iter().position(|write| write.name == name) {
-            writes.remove(old);
+            if old + 1 == writes.len() {
+                writes[old].hidden = hidden;
+            } else {
+                let mut entry = writes.remove(old);
+                entry.hidden = hidden;
+                writes.push(entry);
+            }
+            return;
         }
         writes.push(crate::assets::AuthoredDrawSubobjectVisibility {
             name: name.to_owned(),
@@ -399,18 +455,20 @@ impl RenderPipeline {
         };
         if needs_recreation {
             state.installed_draw_pose = InstalledDrawObject::Ready(
-                state.create_installed_draw_pose(model, world, draw_model, binding.clone()),
+                state.create_installed_draw_pose(model, world, draw_model, binding),
             );
+        } else {
+            let InstalledDrawObject::Ready(pose) = &mut state.installed_draw_pose else {
+                unreachable!()
+            };
+            if !animation_bindings_match(pose.animation_binding.as_ref(), binding.as_ref()) {
+                pose.hierarchy_valid = false;
+            }
+            pose.animation_binding = binding;
         }
         let InstalledDrawObject::Ready(pose) = &mut state.installed_draw_pose else {
             unreachable!()
         };
-        if pose.animation_binding.as_ref().map(|b| b.state_key())
-            != binding.as_ref().map(|b| b.state_key())
-        {
-            pose.hierarchy_valid = false;
-        }
-        pose.animation_binding = binding;
         pose.install_transform(world);
         // No HTree/non-controlled plain mesh is valid. A malformed/unsupported
         // turret input remains explicitly unavailable for camera acceptance.
@@ -469,7 +527,10 @@ impl ObjectVisualState {
         };
         let binding = pose.animation_binding.as_ref()?;
         let animation = self.animation.as_ref()?;
-        (animation.animation_binding_key.as_ref() == Some(&binding.state_key())
+        (animation
+            .animation_binding_key
+            .as_ref()
+            .is_some_and(|key| animation_binding_matches_key(binding, key))
             && pose.model.animation_binding_is_compatible(binding))
         .then(|| binding.clone())
     }

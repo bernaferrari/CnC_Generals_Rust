@@ -100,7 +100,7 @@ impl<F: TeamFactoryCallbacks> TeamFactoryMutex<F> {
             .unwrap_or_else(PoisonError::into_inner)
             .staged
             .take()
-            .expect("team callback stage is active while its token exists")
+            .unwrap_or_default()
     }
 }
 
@@ -157,10 +157,10 @@ pub struct TeamCallbackStage<F: TeamFactoryCallbacks> {
 
 impl<F: TeamFactoryCallbacks> TeamCallbackStage<F> {
     pub fn finish(mut self) -> Vec<F::Batch> {
-        self.factory
-            .take()
-            .expect("live team callback stage")
-            .finish_stage()
+        let Some(factory) = self.factory.take() else {
+            return Vec::new();
+        };
+        factory.finish_stage()
     }
 }
 

@@ -457,18 +457,24 @@ impl Team {
 
     /// Snapshot `m_teamRelations` for Team::xfer / CHUNK_TeamFactory.
     pub fn team_relation_override_pairs(&self) -> Vec<(TeamID, Relationship)> {
-        self.team_relations
+        let mut pairs: Vec<(TeamID, Relationship)> = self
+            .team_relations
             .as_ref()
             .map(|relations| relations.map.iter().map(|(&id, &rel)| (id, rel)).collect())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        pairs.sort_unstable_by_key(|&(id, _)| id);
+        pairs
     }
 
     /// Snapshot `m_playerRelations` for Team::xfer / CHUNK_TeamFactory.
     pub fn player_relation_override_pairs(&self) -> Vec<(Int, Relationship)> {
-        self.player_relations
+        let mut pairs: Vec<(Int, Relationship)> = self
+            .player_relations
             .as_ref()
             .map(|relations| relations.iter().map(|(&idx, &rel)| (idx, rel)).collect())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        pairs.sort_unstable_by_key(|&(idx, _)| idx);
+        pairs
     }
 }
 
@@ -499,5 +505,32 @@ mod host_query_team_tests {
                 0
             );
         });
+    }
+
+    #[test]
+    fn relation_override_pairs_are_sorted_deterministically() {
+        let mut team = Team::new(AsciiString::from("test"), 1);
+        team.set_override_team_relationship(42, Relationship::Enemies);
+        team.set_override_team_relationship(7, Relationship::Allies);
+        team.set_override_team_relationship(19, Relationship::Neutral);
+        team.set_override_player_relationship(9, Relationship::Enemies);
+        team.set_override_player_relationship(2, Relationship::Allies);
+        team.set_override_player_relationship(5, Relationship::Neutral);
+        assert_eq!(
+            team.team_relation_override_pairs(),
+            vec![
+                (7, Relationship::Allies),
+                (19, Relationship::Neutral),
+                (42, Relationship::Enemies),
+            ]
+        );
+        assert_eq!(
+            team.player_relation_override_pairs(),
+            vec![
+                (2, Relationship::Allies),
+                (5, Relationship::Neutral),
+                (9, Relationship::Enemies),
+            ]
+        );
     }
 }

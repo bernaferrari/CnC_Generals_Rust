@@ -307,6 +307,7 @@ impl HostSpecialPowerStrikeRegistry {
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn record_impact_wave_with_dispatch(
         &mut self,
         strike_id: u32,
@@ -342,9 +343,10 @@ impl HostSpecialPowerStrikeRegistry {
             bool,
             ParticleUplinkSettings,
         )> = None;
-        if let Some(strike) = self.strikes.get_mut(&strike_id) {
-            if strike.phase == HostStrikePhase::Queued {
-                strike.total_damage_applied = strike.total_damage_applied + total_damage;
+        if let Some(strike) = self.strikes.get_mut(&strike_id)
+            && strike.phase == HostStrikePhase::Queued
+        {
+                strike.total_damage_applied += total_damage;
                 strike.objects_hit = strike.objects_hit.saturating_add(objects_hit);
                 strike.objects_destroyed =
                     strike.objects_destroyed.saturating_add(objects_destroyed);
@@ -621,7 +623,6 @@ impl HostSpecialPowerStrikeRegistry {
                         ));
                     }
                 }
-            }
         }
         if let Some((source, team, pos, impact_frame)) = spawn_radiation {
             self.spawn_radiation_field(source, team, pos, impact_frame, strike_id);
@@ -676,15 +677,14 @@ impl HostSpecialPowerStrikeRegistry {
                 manual_hold,
                 uplink_settings,
             );
-            if let Some(strike) = self.strikes.get(&strike_id) {
-                if strike.scripted_waypoint_mode {
-                    if let Some(field) = self.beam_fields.iter_mut().find(|f| f.id == beam_id) {
-                        field.scripted_waypoint_mode = true;
-                        field.next_dest_waypoint_id = strike.next_dest_waypoint_id;
-                        field.override_destination = strike.waypoint_override;
-                        field.current_target_position = pos;
-                    }
-                }
+            if let Some(strike) = self.strikes.get(&strike_id)
+                && strike.scripted_waypoint_mode
+                && let Some(field) = self.beam_fields.iter_mut().find(|f| f.id == beam_id)
+            {
+                field.scripted_waypoint_mode = true;
+                field.next_dest_waypoint_id = strike.next_dest_waypoint_id;
+                field.override_destination = strike.waypoint_override;
+                field.current_target_position = pos;
             }
         }
     }
@@ -692,6 +692,7 @@ impl HostSpecialPowerStrikeRegistry {
     /// Live non-A10 DeliverPayload flight credit. A10 uses the exact delivery
     /// ID path below because simultaneous A10 OCL launches must not alias.
     /// Returns the strike id credited, if any.
+    #[allow(clippy::too_many_arguments)]
     pub fn credit_live_flight_impact_with_dispatch(
         &mut self,
         kind: HostSuperweaponKind,
@@ -759,6 +760,7 @@ impl HostSpecialPowerStrikeRegistry {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn credit_live_a10_delivery_impact_with_dispatch(
         &mut self,
         strike_id: u32,

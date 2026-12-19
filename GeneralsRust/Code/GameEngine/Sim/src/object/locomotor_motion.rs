@@ -220,6 +220,7 @@ pub fn evaluate_wheeled_turn_speed_cap(speed: f32, turn_speed: f32, angle_delta:
 /// coordinate system is the caller's C++-shaped fact space; hosts adapt their
 /// world axes at the boundary. `is_valid` is invoked only for the projected
 /// half and full points, matching the original probe order.
+#[allow(clippy::too_many_arguments)]
 pub fn wheels_look_ahead_blocked(
     current_pos: Vec3,
     orientation: f32,

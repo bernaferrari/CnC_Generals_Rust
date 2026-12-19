@@ -8,6 +8,7 @@ use crate::combat::laser_beam::LaserBeamLifetime;
 use crate::combat::point_defense::PointDefenseState;
 use crate::production::PendingSpecialPowerConstructionButton;
 use super::PowerPlantRods;
+use super::soa::{ObjectHotSnapshot, ObjectHotTable};
 use generals_game_domain::ObjectId;
 use rustc_hash::FxHashMap;
 use std::collections::HashSet;
@@ -81,6 +82,7 @@ pub struct ObjectRoster<T> {
     // index directly into `slots` with zero hash lookups while keeping stable Box<T>
     // addresses and O(1) ID lookup via `dense_id_to_slot` / `id_to_slot`.
     slots: Vec<Option<(ObjectId, Box<T>)>>,
+    hot: ObjectHotTable,
     free_slots: Vec<usize>,
     /// `slot + 1` indexed by `id.0 as usize` for `id.0 < DENSE_ID_LIMIT`; `0` = absent.
     dense_id_to_slot: Vec<u32>,
@@ -133,6 +135,7 @@ impl<T> Default for ObjectRoster<T> {
     fn default() -> Self {
         Self {
             slots: Vec::new(),
+            hot: ObjectHotTable::default(),
             free_slots: Vec::new(),
             dense_id_to_slot: Vec::new(),
             id_to_slot: FxHashMap::default(),
@@ -230,14 +233,40 @@ impl<T: RosterEntry> ObjectRoster<T> {
     }
 
     fn alloc_slot(&mut self, id: ObjectId, object: Box<T>) -> usize {
-        if let Some(slot) = self.free_slots.pop() {
+        let slot = if let Some(slot) = self.free_slots.pop() {
             self.slots[slot] = Some((id, object));
             slot
         } else {
             let slot = self.slots.len();
             self.slots.push(Some((id, object)));
             slot
-        }
+        };
+        self.hot.sync_slot(slot, id, ObjectHotSnapshot::default());
+        slot
+    }
+
+    /// Read-only access to the contiguous SoA hot component table indexed by roster slot.
+    #[inline]
+    pub fn hot(&self) -> &ObjectHotTable {
+        &self.hot
+    }
+
+    /// Mutable access to the contiguous SoA hot component table indexed by roster slot.
+    #[inline]
+    pub fn hot_mut(&mut self) -> &mut ObjectHotTable {
+        &mut self.hot
+    }
+
+    /// Publish a hot component snapshot for a live object ID.
+    ///
+    /// Returns `false` if `id` is not currently present in the roster.
+    #[inline]
+    pub fn sync_hot_state(&mut self, id: ObjectId, snap: ObjectHotSnapshot) -> bool {
+        let Some(slot) = self.slot_for_id(&id) else {
+            return false;
+        };
+        self.hot.sync_slot(slot, id, snap);
+        true
     }
 
     /// Stable owner storage access. Unlike `lookup`, this intentionally
@@ -261,10 +290,10 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     #[inline]
     pub fn lookup(&self, id: &ObjectId) -> Option<&T> {
-        if let Some(hidden) = self.ordinary_lookup_hidden_ids.as_ref() {
-            if hidden.contains(id) {
-                return None;
-            }
+        if let Some(hidden) = self.ordinary_lookup_hidden_ids.as_ref()
+            && hidden.contains(id)
+        {
+            return None;
         }
         self.get(id)
     }
@@ -284,9 +313,9 @@ impl<T: RosterEntry> ObjectRoster<T> {
         &self,
     ) -> impl DoubleEndedIterator<Item = (&ObjectId, &T)> + ExactSizeIterator {
         self.registration_slots.iter().map(|&slot| {
-            let (id, object) = self.slots[slot]
-                .as_ref()
-                .expect("registered Object missing from lookup");
+            let Some((id, object)) = self.slots[slot].as_ref() else {
+                panic!("registered Object missing from lookup");
+            };
             (id, object.as_ref())
         })
     }
@@ -322,11 +351,10 @@ impl<T: RosterEntry> ObjectRoster<T> {
     #[inline]
     pub fn for_each_registered_entry_mut(&mut self, mut visit: impl FnMut(ObjectId, &mut T)) {
         self.mark_objects_mutably_accessed();
-        for i in 0..self.registration_slots.len() {
-            let slot = self.registration_slots[i];
-            let (id, object) = self.slots[slot]
-                .as_mut()
-                .expect("registered Object exists");
+        for &slot in &self.registration_slots {
+            let Some((id, object)) = self.slots[slot].as_mut() else {
+                panic!("registered Object exists");
+            };
             visit(*id, object.as_mut());
         }
     }
@@ -370,6 +398,8 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.laser_beams.remove(&id);
         if let Some(slot) = self.slot_for_id(&id) {
             let previous = self.slots[slot].replace((id, Box::new(object)));
+            self.hot.remove_slot(slot);
+            self.hot.sync_slot(slot, id, ObjectHotSnapshot::default());
             previous.map(|(_, obj)| *obj)
         } else {
             let slot = self.alloc_slot(id, Box::new(object));
@@ -394,6 +424,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         let slot = self.clear_id_slot(id)?;
         let (_, object) = self.slots[slot].take()?;
         self.free_slots.push(slot);
+        self.hot.remove_slot(slot);
         self.pilot_find_vehicle.remove(id);
         self.angry_mob_flights.remove(id);
         self.cleanup_stream_flights.remove(id);
@@ -418,6 +449,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn clear(&mut self) {
         self.mark_objects_mutably_accessed();
         self.slots.clear();
+        self.hot.clear();
         self.free_slots.clear();
         self.dense_id_to_slot.clear();
         self.id_to_slot.clear();
@@ -795,10 +827,10 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     #[inline]
     pub fn lookup_mut(&mut self, id: &ObjectId) -> Option<&mut T> {
-        if let Some(hidden) = self.ordinary_lookup_hidden_ids.as_ref() {
-            if hidden.contains(id) {
-                return None;
-            }
+        if let Some(hidden) = self.ordinary_lookup_hidden_ids.as_ref()
+            && hidden.contains(id)
+        {
+            return None;
         }
         self.get_mut(id)
     }
@@ -831,7 +863,9 @@ impl<T: RosterEntry> ObjectRoster<T> {
         for &(slot, out_idx) in &present[..len] {
             let rel = slot - base;
             let (_, rest) = slice.split_at_mut(rel);
-            let (head, tail) = rest.split_first_mut().expect("valid slot index");
+            let Some((head, tail)) = rest.split_first_mut() else {
+                panic!("valid slot index");
+            };
             out[out_idx] = head.as_mut().map(|(_, obj)| obj.as_mut());
             slice = tail;
             base = slot + 1;
@@ -998,13 +1032,19 @@ impl<T: RosterEntry> ObjectRoster<T> {
 impl<T: RosterEntry> std::ops::Index<&ObjectId> for ObjectRoster<T> {
     type Output = T;
     fn index(&self, id: &ObjectId) -> &Self::Output {
-        self.get(id).expect("Object ID is not registered")
+        match self.get(id) {
+            Some(object) => object,
+            None => panic!("Object ID is not registered"),
+        }
     }
 }
 
 impl<T: RosterEntry> std::ops::IndexMut<&ObjectId> for ObjectRoster<T> {
     fn index_mut(&mut self, id: &ObjectId) -> &mut T {
-        self.get_mut(id).expect("Object ID is not registered")
+        match self.get_mut(id) {
+            Some(object) => object,
+            None => panic!("Object ID is not registered"),
+        }
     }
 }
 

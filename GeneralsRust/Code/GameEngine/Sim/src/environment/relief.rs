@@ -113,9 +113,7 @@ impl GroundRelief {
 
     fn stamp(&mut self, r0: usize, r1: usize) {
         self.revision += 1;
-        for r in r0..=r1 {
-            self.row_revision[r] = self.revision;
-        }
+        self.row_revision[r0..=r1].fill(self.revision);
     }
 
     fn cell_center(&self, col: usize, row: usize) -> Vec2 {
@@ -124,7 +122,7 @@ impl GroundRelief {
 
     /// Inclusive cell rectangle whose centres may lie within `reach`.
     fn window(&self, center: Vec2, reach: f32) -> Option<[usize; 4]> {
-        if !center.is_finite() || !(reach > 0.) || !reach.is_finite() {
+        if !center.is_finite() || !reach.is_finite() || reach <= 0. {
             return None;
         }
         let lo = ((center - reach - self.origin) / RELIEF_CELL).floor();
@@ -145,7 +143,7 @@ impl GroundRelief {
     pub fn crater(&mut self, center: Vec2, radius: f32, energy: f32, mut ground: impl FnMut(Vec2) -> Material) {
         let depth = bowl_depth(radius, energy);
         let radius = 0.8 * radius;
-        if !(depth > 0.) || !(radius > 1.) {
+        if depth <= 0. || depth.is_nan() || radius <= 1. || radius.is_nan() {
             return;
         }
         let Some([c0, r0, c1, r1]) = self.window(center, 1.6 * radius) else { return };
@@ -185,7 +183,12 @@ impl GroundRelief {
         mut ground: impl FnMut(Vec2) -> (Material, f32),
     ) {
         let along = direction.normalize_or_zero();
-        if along == Vec2::ZERO || !(amount > 0.) || !(radius > 0.) {
+        if along == Vec2::ZERO
+            || amount <= 0.
+            || amount.is_nan()
+            || radius <= 0.
+            || radius.is_nan()
+        {
             return;
         }
         let across = along.perp();
@@ -234,7 +237,7 @@ impl GroundRelief {
     /// Ruts relax slowly once traffic stops; craters keep their shape.
     pub fn advance(&mut self, dt: f32) {
         let Some((r0, r1)) = self.rut_rows else { return };
-        if !(dt > 0.) {
+        if dt <= 0. || dt.is_nan() {
             return;
         }
         self.relax_clock += dt;

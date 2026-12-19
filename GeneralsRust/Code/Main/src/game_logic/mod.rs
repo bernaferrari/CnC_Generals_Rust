@@ -244,6 +244,7 @@ pub(crate) mod containment_audio_test_support;
 pub(crate) use game_logic::containment_audio_owner_tests;
 
 pub(crate) mod player_controllers;
+pub(crate) mod world_hot_sync;
 
 mod host_reexports;
 pub use host_reexports::*;

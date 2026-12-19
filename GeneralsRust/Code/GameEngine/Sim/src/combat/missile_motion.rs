@@ -299,9 +299,9 @@ impl MissileMotion {
         goal: Vec3,
         frame: u32,
     ) -> bool {
-        let (ignited, powered, turn, braking) = self
-            .last_controls
-            .expect("KILL_SELF requires the preceding missile locomotor state");
+        let Some((ignited, powered, turn, braking)) = self.last_controls else {
+            panic!("KILL_SELF requires the preceding missile locomotor state");
+        };
         let saved_turn = self.attack_turn_enabled;
         self.attack_turn_enabled = turn;
         let steering = if braking {

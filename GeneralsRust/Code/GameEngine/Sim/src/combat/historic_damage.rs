@@ -151,6 +151,7 @@ impl HistoricDamageHistory {
     /// C++ Weapon.cpp:1169-1251: trim chronological history, count previous
     /// same-template impacts, then dispatch/clear or append the current hit.
     /// Frame and immutable retention rules come from the driving operation.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_impact(
         &mut self,
         frame: u32,

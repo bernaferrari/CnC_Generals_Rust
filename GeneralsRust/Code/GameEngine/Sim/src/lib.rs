@@ -78,6 +78,7 @@ pub mod helipad_motion;
 pub mod helix_napalm;
 pub mod hijacker;
 pub mod money_crate;
+pub mod spatial_index;
 pub mod stealth_detector;
 pub mod resource_gathering;
 pub mod supply_drop_zone;

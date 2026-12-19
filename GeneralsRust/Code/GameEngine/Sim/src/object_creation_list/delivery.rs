@@ -252,6 +252,7 @@ impl<Data> DeliveryNugget<Data> {
 
     /// Full C++ formation flight matrix for one transport:
     /// offset → start/moveTo/target, optional error radius, distToTarget slop.
+    #[allow(clippy::too_many_arguments)]
     pub fn formation_flight_pose(
         primary: &Vec3,
         secondary: &Vec3,
@@ -290,11 +291,11 @@ impl<Data> DeliveryNugget<Data> {
         target_pos.y += offset.y * (1.0 - convergence_factor);
 
         // First guy is always spot-on; later members may scatter by error radius.
-        if formation_index > 0 {
-            if let Some((random_radius, random_angle)) = error_sample {
-                target_pos.x += random_radius * random_angle.cos();
-                target_pos.y += random_radius * random_angle.sin();
-            }
+        if formation_index > 0
+            && let Some((random_radius, random_angle)) = error_sample
+        {
+            target_pos.x += random_radius * random_angle.cos();
+            target_pos.y += random_radius * random_angle.sin();
         }
 
         let orient = (move_to_pos.y - start_pos.y).atan2(move_to_pos.x - start_pos.x);

@@ -288,7 +288,8 @@ fn locomotors_follow_the_receiving_world_through_map_reset_and_restore() {
     let foreign_engine = std::sync::Arc::new(CommonServices::new());
     let _ = install_common_services(std::sync::Arc::clone(&foreign_engine));
     {
-        let mut foreign = foreign_engine.ini.locomotor_handle().write();
+        let foreign_loco = foreign_engine.ini.locomotor_handle();
+        let mut foreign = foreign_loco.write();
         foreign.apply_source("Locomotor SharedOwnerLoco\n Surfaces = GROUND\n Speed = 999\n PitchStiffness = 99\n AirborneTargetingHeight = 0\nEnd\n\
             Locomotor CliffOwnerLoco\n Surfaces = GROUND\n Speed = 999\nEnd\n\
             Locomotor GroundOwnerLoco\n Surfaces = GROUND\n Speed = 999\nEnd\n\

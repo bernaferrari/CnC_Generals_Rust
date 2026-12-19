@@ -14,8 +14,9 @@ pub const GRID_FX_DECAL_COUNT: usize = 30;
 pub const GRID_FX_DECAL_SPACING: i32 = 23;
 
 /// C++ `DSCRU_STATE` ordinal order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum DynamicShroudState {
+    #[default]
     NotStartedYet,
     Growing,
     Sustaining,
@@ -35,12 +36,6 @@ pub struct DynamicShroudConfig {
     pub final_vision: f32,
     pub change_interval: u32,
     pub grow_interval: u32,
-}
-
-impl Default for DynamicShroudState {
-    fn default() -> Self {
-        Self::NotStartedYet
-    }
 }
 
 impl DynamicShroudConfig {

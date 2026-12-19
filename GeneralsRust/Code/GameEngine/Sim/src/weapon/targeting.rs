@@ -96,7 +96,7 @@ pub fn weapon_allows_target_mask(
 /// Scalar object/status facts for `getAbleToAttackSpecificObject` target
 /// admission. Cross-object and containment facts stay behind the host trait so
 /// they remain lazy and instance-bound.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AttackTargetAdmissionFacts {
     pub source_effectively_dead: bool,
     pub victim_effectively_dead: bool,
@@ -116,29 +116,6 @@ pub struct AttackTargetAdmissionFacts {
     pub victim_detected: bool,
     pub victim_mine: bool,
     pub victim_script_targetable: bool,
-}
-
-impl Default for AttackTargetAdmissionFacts {
-    fn default() -> Self {
-        Self {
-            source_effectively_dead: false,
-            victim_effectively_dead: false,
-            source_destroyed: false,
-            victim_destroyed: false,
-            same_object: false,
-            same_controlling_player: false,
-            victim_masked: false,
-            victim_unattackable: false,
-            victim_no_attack_from_ai: false,
-            source_ignoring_stealth: false,
-            victim_disguiser_kind: false,
-            victim_disguised: false,
-            victim_stealthed: false,
-            victim_detected: false,
-            victim_mine: false,
-            victim_script_targetable: false,
-        }
-    }
 }
 
 /// Lazy host facts needed by the portable target-admission chain.
@@ -333,10 +310,7 @@ mod tests {
         }
     }
 
-    fn admit(
-        facts: AttackTargetAdmissionFacts,
-        host: &mut Host,
-    ) -> CanAttackResult {
+    fn admit(facts: AttackTargetAdmissionFacts, host: &mut Host) -> CanAttackResult {
         admit_attack_target(
             facts,
             AbleToAttackType::NewTarget,
@@ -379,7 +353,10 @@ mod tests {
             }),
             WeaponAntiMask::AIRBORNE_VEHICLE
         );
-        assert_eq!(victim_anti_mask(VictimAntiMaskFacts::default()), WeaponAntiMask::GROUND);
+        assert_eq!(
+            victim_anti_mask(VictimAntiMaskFacts::default()),
+            WeaponAntiMask::GROUND
+        );
     }
 
     #[test]
@@ -436,10 +413,7 @@ mod tests {
         assert!(host.events.is_empty());
 
         let mut host = Host::new();
-        assert_eq!(
-            admit(facts, &mut host),
-            CanAttackResult::Possible
-        );
+        assert_eq!(admit(facts, &mut host), CanAttackResult::Possible);
         assert_eq!(
             host.events,
             [Event::Relationship, Event::Enclosure, Event::Apparent]

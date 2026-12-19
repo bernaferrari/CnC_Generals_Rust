@@ -1,5 +1,325 @@
 // Included by `terrain_visual/impl_gpu.rs`: GPU init, chunk/road/scorch mesh updates, and draw recording.
 
+const CHUNK_COPY_ALIGNMENT: usize = wgpu::COPY_BUFFER_ALIGNMENT as usize;
+
+/// Byte range `[start, end)` within a persistent GPU buffer pending upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DirtyByteSpan {
+    start: usize,
+    end: usize,
+}
+
+#[inline]
+const fn align_down_usize(value: usize, align: usize) -> usize {
+    value & !(align - 1)
+}
+
+#[inline]
+const fn align_up_usize(value: usize, align: usize) -> usize {
+    value.saturating_add(align - 1) & !(align - 1)
+}
+
+#[inline]
+const fn align_down_u64(value: u64, align: u64) -> u64 {
+    value & !(align - 1)
+}
+
+#[inline]
+const fn align_up_u64(value: u64, align: u64) -> u64 {
+    value.saturating_add(align - 1) & !(align - 1)
+}
+
+/// Align `span` to `wgpu::COPY_BUFFER_ALIGNMENT` (4 bytes) and clamp to `buffer_len`.
+fn align_dirty_span(span: DirtyByteSpan, buffer_len: usize) -> Option<DirtyByteSpan> {
+    if span.start >= span.end || span.start >= buffer_len {
+        return None;
+    }
+    let start = align_down_usize(span.start, CHUNK_COPY_ALIGNMENT);
+    let end = align_up_usize(span.end.min(buffer_len), CHUNK_COPY_ALIGNMENT).min(buffer_len);
+    (start < end).then_some(DirtyByteSpan { start, end })
+}
+
+/// Deterministically align, sort, and coalesce overlapping or adjacent byte spans.
+fn coalesce_dirty_spans(spans: &mut Vec<DirtyByteSpan>, buffer_len: usize) {
+    let mut aligned: Vec<DirtyByteSpan> = spans
+        .drain(..)
+        .filter_map(|span| align_dirty_span(span, buffer_len))
+        .collect();
+    if aligned.is_empty() {
+        return;
+    }
+    aligned.sort_unstable_by_key(|span| (span.start, span.end));
+    let mut current = aligned[0];
+    for next in aligned.into_iter().skip(1) {
+        if next.start <= current.end {
+            current.end = current.end.max(next.end);
+        } else {
+            spans.push(current);
+            current = next;
+        }
+    }
+    spans.push(current);
+}
+
+/// Compute the byte span for columns `[start_col, end_col)` within one row.
+fn partial_row_byte_span(
+    row: usize,
+    row_stride_bytes: usize,
+    start_col: usize,
+    end_col: usize,
+    element_bytes: usize,
+) -> Option<DirtyByteSpan> {
+    if start_col >= end_col || row_stride_bytes == 0 || element_bytes == 0 {
+        return None;
+    }
+    let row_base = row.checked_mul(row_stride_bytes)?;
+    let start_off = start_col.checked_mul(element_bytes)?;
+    let end_off = end_col.checked_mul(element_bytes)?;
+    if end_off > row_stride_bytes {
+        return None;
+    }
+    Some(DirtyByteSpan {
+        start: row_base.checked_add(start_off)?,
+        end: row_base.checked_add(end_off)?,
+    })
+}
+
+/// Compute coalesced, 4-byte-aligned changed byte spans between two vertex snapshots.
+fn diff_vertex_dirty_spans(previous: &[TerrainVertex], next: &[TerrainVertex]) -> Vec<DirtyByteSpan> {
+    let stride = std::mem::size_of::<TerrainVertex>();
+    let total_bytes = next.len() * stride;
+    let common = previous.len().min(next.len());
+    let mut spans = Vec::new();
+    let mut run_start: Option<usize> = None;
+
+    for i in 0..common {
+        let changed = bytemuck::bytes_of(&previous[i]) != bytemuck::bytes_of(&next[i]);
+        match (run_start, changed) {
+            (None, true) => run_start = Some(i),
+            (Some(start), false) => {
+                spans.push(DirtyByteSpan {
+                    start: start * stride,
+                    end: i * stride,
+                });
+                run_start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(start) = run_start {
+        spans.push(DirtyByteSpan {
+            start: start * stride,
+            end: common * stride,
+        });
+    }
+    if next.len() > previous.len() {
+        spans.push(DirtyByteSpan {
+            start: previous.len() * stride,
+            end: total_bytes,
+        });
+    }
+    coalesce_dirty_spans(&mut spans, total_bytes);
+    spans
+}
+
+#[inline]
+const fn needs_buffer_resize(current_capacity: u64, needed_bytes: u64) -> bool {
+    current_capacity < needed_bytes
+}
+
+/// Compute a 4-byte-aligned persistent buffer capacity with power-of-two growth headroom.
+fn chunk_buffer_capacity(needed_bytes: u64, max_buffer_size: u64) -> u64 {
+    let aligned = align_up_u64(
+        needed_bytes.max(wgpu::COPY_BUFFER_ALIGNMENT),
+        wgpu::COPY_BUFFER_ALIGNMENT,
+    );
+    let grown = aligned.checked_next_power_of_two().unwrap_or(aligned);
+    if aligned <= max_buffer_size {
+        let limit = align_down_u64(max_buffer_size, wgpu::COPY_BUFFER_ALIGNMENT).max(aligned);
+        grown.min(limit)
+    } else {
+        aligned
+    }
+}
+
+fn flush_dirty_byte_spans(
+    queue: &wgpu::Queue,
+    buffer: &wgpu::Buffer,
+    data: &[u8],
+    spans: &[DirtyByteSpan],
+) -> usize {
+    let mut bytes_written = 0usize;
+    for span in spans {
+        if span.start < span.end && span.end <= data.len() {
+            queue.write_buffer(buffer, span.start as u64, &data[span.start..span.end]);
+            bytes_written += span.end - span.start;
+        }
+    }
+    bytes_written
+}
+
+/// Run the exact same per-run dynamic lighting logic as `LightRun::update`,
+/// returning coalesced dirty byte spans instead of one chunk-wide range.
+fn update_light_runs_dirty_spans(
+    runs: &mut [LightRun],
+    vertices: &mut [TerrainVertex],
+    bases: &[[f32; 4]],
+    lights: &[DisplayDynamicLight],
+) -> Vec<DirtyByteSpan> {
+    let stride = std::mem::size_of::<TerrainVertex>();
+    let total_bytes = vertices.len() * stride;
+    let mut spans = Vec::new();
+    let mut local = Vec::new();
+    let mut run_start: Option<usize> = None;
+
+    for (index, (run, block)) in runs
+        .iter_mut()
+        .zip(vertices.chunks_mut(LightRun::LEN))
+        .enumerate()
+    {
+        let mode = ChunkLightMode::for_scene(run.bounds.as_ref(), lights);
+        if mode == run.mode && mode != ChunkLightMode::PossiblyLit {
+            if let Some(start) = run_start.take() {
+                spans.push(DirtyByteSpan {
+                    start: start * stride,
+                    end: (index * LightRun::LEN) * stride,
+                });
+            }
+            continue;
+        }
+        run.mode = mode;
+        let relevant = if mode == ChunkLightMode::PossiblyLit
+            && lights.len() > 1
+            && let Some(bounds) = &run.bounds
+        {
+            local.clear();
+            local.extend(lights.iter().filter(|l| bounds.can_be_lit_by(l)).cloned());
+            &local[..]
+        } else {
+            lights
+        };
+        for (offset, vertex) in block.iter_mut().enumerate() {
+            let i = index * LightRun::LEN + offset;
+            let color = mode.bake(vertex, bases[i], relevant);
+            let changed = vertex.color.map(f32::to_bits) != color.map(f32::to_bits);
+            if changed {
+                vertex.color = color;
+            }
+            match (run_start, changed) {
+                (None, true) => run_start = Some(i),
+                (Some(start), false) => {
+                    spans.push(DirtyByteSpan {
+                        start: start * stride,
+                        end: i * stride,
+                    });
+                    run_start = None;
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(start) = run_start {
+        spans.push(DirtyByteSpan {
+            start: start * stride,
+            end: total_bytes,
+        });
+    }
+    coalesce_dirty_spans(&mut spans, total_bytes);
+    spans
+}
+
+fn rebake_chunk_lights_localized(
+    mesh: &mut GpuChunkMesh,
+    queue: &wgpu::Queue,
+    lights: &[DisplayDynamicLight],
+    lights_active: bool,
+    dynamic_light_revision: u64,
+) -> usize {
+    let mode = ChunkLightMode::for_scene(mesh.light_bounds.as_ref(), lights);
+    let mut bytes_written = 0usize;
+    if mode != mesh.light_mode || mode == ChunkLightMode::PossiblyLit {
+        let spans = update_light_runs_dirty_spans(
+            &mut mesh.light_runs,
+            &mut mesh.vertices,
+            &mesh.static_colors,
+            lights,
+        );
+        if !spans.is_empty() && mesh.vertex_buffer.usage().contains(wgpu::BufferUsages::COPY_DST) {
+            bytes_written = flush_dirty_byte_spans(
+                queue,
+                &mesh.vertex_buffer,
+                cast_slice(&mesh.vertices),
+                &spans,
+            );
+        }
+    }
+    mesh.light_mode = mode;
+    mesh.uploaded_with_dynamic_lights = lights_active;
+    mesh.dynamic_light_revision = dynamic_light_revision;
+    bytes_written
+}
+
+fn upload_chunk_vertex_buffer_localized(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    existing: Option<(Buffer, &[TerrainVertex])>,
+    label: &str,
+    next_vertices: &[TerrainVertex],
+) -> (Buffer, usize) {
+    let next_bytes = cast_slice(next_vertices);
+    let needed_bytes = next_bytes.len() as u64;
+    if let Some((buffer, previous)) = existing
+        && !needs_buffer_resize(buffer.size(), needed_bytes)
+        && buffer.usage().contains(wgpu::BufferUsages::COPY_DST)
+    {
+        let spans = diff_vertex_dirty_spans(previous, next_vertices);
+        let written = flush_dirty_byte_spans(queue, &buffer, next_bytes, &spans);
+        return (buffer, written);
+    }
+    let capacity = chunk_buffer_capacity(needed_bytes, device.limits().max_buffer_size);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: capacity,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    if !next_bytes.is_empty() {
+        queue.write_buffer(&buffer, 0, next_bytes);
+    }
+    (buffer, next_bytes.len())
+}
+
+fn upload_chunk_index_buffer_localized(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    existing: Option<Buffer>,
+    label: &str,
+    next_indices: &[u32],
+) -> (Buffer, usize) {
+    let next_bytes = cast_slice(next_indices);
+    let needed_bytes = next_bytes.len() as u64;
+    if let Some(buffer) = existing
+        && !needs_buffer_resize(buffer.size(), needed_bytes)
+        && buffer.usage().contains(wgpu::BufferUsages::COPY_DST)
+    {
+        if !next_bytes.is_empty() {
+            queue.write_buffer(&buffer, 0, next_bytes);
+        }
+        return (buffer, next_bytes.len());
+    }
+    let capacity = chunk_buffer_capacity(needed_bytes, device.limits().max_buffer_size);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: capacity,
+        usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    if !next_bytes.is_empty() {
+        queue.write_buffer(&buffer, 0, next_bytes);
+    }
+    (buffer, next_bytes.len())
+}
+
 impl TerrainVisualImpl {
     pub fn impact_surface_at(&self, x: f32, y: f32) -> crate::terrain::scorch_mesh::ImpactSurface {
         if let Some(surface) = self.road_impact_surfaces.at(x, y) {
@@ -241,7 +561,8 @@ impl TerrainVisualImpl {
                         && (needs_light_rebake
                             || (mesh.uploaded_with_dynamic_lights && !lights_active))
                     {
-                        mesh.rebake_lights(
+                        rebake_chunk_lights_localized(
+                            mesh,
                             queue.as_ref(),
                             &scene_lights,
                             lights_active,
@@ -531,18 +852,6 @@ impl TerrainVisualImpl {
                 let mut light_runs = LightRun::build(&gpu_vertices);
                 LightRun::update(&mut light_runs, &mut gpu_vertices, &static_colors, &scene_lights);
 
-                vertices_uploaded += gpu_vertices.len();
-                let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some(&format!("Terrain Chunk {} Vertex Buffer", chunk_id)),
-                    contents: cast_slice(&gpu_vertices),
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                });
-
-                let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some(&format!("Terrain Chunk {} Index Buffer", chunk_id)),
-                    contents: cast_slice(&chunk_indices),
-                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                });
                 let mut batches = Vec::with_capacity(materials.len());
                 for (start, end, ids, slots) in &materials {
                     let binding = self.prepare_chunk_texture_binding(
@@ -555,6 +864,32 @@ impl TerrainVisualImpl {
                     };
                     batches.push(GpuTerrainBatch { indices, bind_group: binding.bind_group });
                 }
+
+                // Reuse persistent COPY_DST chunk buffers in place when capacity
+                // still fits; only changed vertex spans are written via queue.write_buffer.
+                let (prev_vb, prev_ib, prev_vertices) = match self.chunk_meshes.remove(&chunk_id) {
+                    Some(existing) => (
+                        Some(existing.vertex_buffer),
+                        Some(existing.index_buffer),
+                        existing.vertices,
+                    ),
+                    None => (None, None, Vec::new()),
+                };
+                let (vertex_buffer, vertex_bytes_written) = upload_chunk_vertex_buffer_localized(
+                    device.as_ref(),
+                    queue.as_ref(),
+                    prev_vb.map(|vb| (vb, prev_vertices.as_slice())),
+                    &format!("Terrain Chunk {} Vertex Buffer", chunk_id),
+                    &gpu_vertices,
+                );
+                let (index_buffer, index_bytes_written) = upload_chunk_index_buffer_localized(
+                    device.as_ref(),
+                    queue.as_ref(),
+                    prev_ib,
+                    &format!("Terrain Chunk {} Index Buffer", chunk_id),
+                    &chunk_indices,
+                );
+                vertices_uploaded += vertex_bytes_written / std::mem::size_of::<TerrainVertex>();
 
                 self.chunk_meshes.insert(
                     chunk_id,
@@ -576,7 +911,7 @@ impl TerrainVisualImpl {
                 );
                 mesh_upload_elapsed += upload_started.elapsed();
                 mesh_uploads += 1;
-                indices_uploaded += chunk_indices.len();
+                indices_uploaded += index_bytes_written / std::mem::size_of::<u32>();
             }
         }
 
@@ -1504,5 +1839,220 @@ impl TerrainVisualImpl {
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod chunk_buffer_update_tests {
+    use super::*;
+
+    fn sample_vertex(x: f32, z: f32, y: f32) -> TerrainVertex {
+        TerrainVertex::from_components(
+            Vec3::new(x, y, z),
+            Vec3::Y,
+            (x * 0.1, z * 0.1),
+            [0, 0, 0, 0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.5, 0.5, 0.5, 1.0],
+        )
+    }
+
+    fn point_light(x: f32, y: f32, z: f32, color: [f32; 3], end: f32) -> DisplayDynamicLight {
+        DisplayDynamicLight {
+            pos: [x, y, z],
+            color,
+            far_atten_start: 1.0,
+            far_atten_end: end,
+            increase_frames: 0,
+            decay_frames: 0,
+            cur_increase_frames: 0,
+            cur_decay_frames: 0,
+            target_color: color,
+            target_far_atten_end: end,
+            decay_range: false,
+            decay_color: false,
+            far_attenuation: true,
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn align_dirty_span_rounds_to_copy_buffer_alignment_and_clamps() {
+        assert_eq!(wgpu::COPY_BUFFER_ALIGNMENT, 4);
+        assert_eq!(
+            align_dirty_span(DirtyByteSpan { start: 5, end: 11 }, 64),
+            Some(DirtyByteSpan { start: 4, end: 12 })
+        );
+        assert_eq!(
+            align_dirty_span(DirtyByteSpan { start: 8, end: 16 }, 64),
+            Some(DirtyByteSpan { start: 8, end: 16 })
+        );
+        assert_eq!(
+            align_dirty_span(DirtyByteSpan { start: 61, end: 100 }, 64),
+            Some(DirtyByteSpan { start: 60, end: 64 })
+        );
+        assert_eq!(
+            align_dirty_span(DirtyByteSpan { start: 12, end: 12 }, 64),
+            None
+        );
+        assert_eq!(
+            align_dirty_span(DirtyByteSpan { start: 64, end: 80 }, 64),
+            None
+        );
+    }
+
+    #[test]
+    fn coalesce_dirty_spans_sorts_aligns_and_merges_deterministically() {
+        let mut a = vec![
+            DirtyByteSpan { start: 40, end: 46 },
+            DirtyByteSpan { start: 5, end: 9 },
+            DirtyByteSpan { start: 12, end: 18 },
+            DirtyByteSpan { start: 17, end: 24 },
+            DirtyByteSpan { start: 200, end: 204 },
+            DirtyByteSpan { start: 10, end: 10 },
+        ];
+        let mut b = a.clone();
+        b.reverse();
+        coalesce_dirty_spans(&mut a, 128);
+        coalesce_dirty_spans(&mut b, 128);
+        let expected = vec![
+            DirtyByteSpan { start: 4, end: 24 },
+            DirtyByteSpan { start: 40, end: 48 },
+        ];
+        assert_eq!(a, expected);
+        assert_eq!(b, expected);
+        for span in &a {
+            assert_eq!(span.start % CHUNK_COPY_ALIGNMENT, 0);
+            assert_eq!(span.end % CHUNK_COPY_ALIGNMENT, 0);
+        }
+    }
+
+    #[test]
+    fn partial_row_byte_span_computes_exact_offsets_and_rejects_invalid_bounds() {
+        assert_eq!(
+            partial_row_byte_span(3, 64, 2, 7, 4),
+            Some(DirtyByteSpan {
+                start: 3 * 64 + 8,
+                end: 3 * 64 + 28,
+            })
+        );
+        assert_eq!(partial_row_byte_span(0, 64, 5, 5, 4), None);
+        assert_eq!(partial_row_byte_span(0, 64, 6, 4, 4), None);
+        assert_eq!(partial_row_byte_span(1, 16, 2, 5, 4), None);
+        assert_eq!(partial_row_byte_span(usize::MAX, 16, 0, 1, 4), None);
+    }
+
+    #[test]
+    fn buffer_capacity_reuses_until_needed_bytes_exceed_capacity() {
+        let initial = chunk_buffer_capacity(1000, 1 << 20);
+        assert_eq!(initial, 1024);
+        assert_eq!(initial % wgpu::COPY_BUFFER_ALIGNMENT, 0);
+        assert!(!needs_buffer_resize(initial, 1000));
+        assert!(!needs_buffer_resize(initial, 1024));
+        assert!(needs_buffer_resize(initial, 1025));
+
+        assert_eq!(chunk_buffer_capacity(1025, 1 << 20), 2048);
+        assert_eq!(
+            chunk_buffer_capacity(0, 1 << 20),
+            wgpu::COPY_BUFFER_ALIGNMENT
+        );
+        assert_eq!(chunk_buffer_capacity(900, 1000), 1000);
+        assert_eq!(chunk_buffer_capacity(900, 999), 996);
+    }
+
+    #[test]
+    fn diff_vertex_dirty_spans_isolates_localized_edits_and_tail_growth() {
+        let stride = std::mem::size_of::<TerrainVertex>();
+        let prev: Vec<TerrainVertex> = (0..16)
+            .map(|i| sample_vertex(i as f32, 0.0, 0.0))
+            .collect();
+        assert!(diff_vertex_dirty_spans(&prev, &prev).is_empty());
+
+        let mut next = prev.clone();
+        next[2].position[1] = -3.0;
+        next[13].color = [1.0, 0.2, 0.1, 1.0];
+        let spans = diff_vertex_dirty_spans(&prev, &next);
+        assert_eq!(
+            spans,
+            vec![
+                DirtyByteSpan {
+                    start: 2 * stride,
+                    end: 3 * stride,
+                },
+                DirtyByteSpan {
+                    start: 13 * stride,
+                    end: 14 * stride,
+                },
+            ]
+        );
+
+        let mut grown = prev.clone();
+        grown[1].position[1] = 2.0;
+        grown.push(sample_vertex(16.0, 0.0, 0.0));
+        grown.push(sample_vertex(17.0, 0.0, 0.0));
+        assert_eq!(
+            diff_vertex_dirty_spans(&prev, &grown),
+            vec![
+                DirtyByteSpan {
+                    start: stride,
+                    end: 2 * stride,
+                },
+                DirtyByteSpan {
+                    start: 16 * stride,
+                    end: 18 * stride,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn localized_light_runs_match_full_update_and_skip_unchanged_interior() {
+        let stride = std::mem::size_of::<TerrainVertex>();
+        let base_color = bgra_u32_to_rgba_f32(rgba_f32_to_bgra_u32([0.5, 0.5, 0.5, 1.0]));
+        let make_vertices = || -> Vec<TerrainVertex> {
+            (0..(LightRun::LEN * 3))
+                .map(|i| {
+                    let x = if i < LightRun::LEN {
+                        0.0
+                    } else if i < LightRun::LEN * 2 {
+                        500.0
+                    } else {
+                        1000.0
+                    };
+                    let mut v = sample_vertex(x, 0.0, 0.0);
+                    v.color = base_color;
+                    v
+                })
+                .collect()
+        };
+        let bases = vec![base_color; LightRun::LEN * 3];
+        let lights = vec![
+            point_light(0.0, 0.0, 5.0, [1.0, 0.6, 0.2], 40.0),
+            point_light(1000.0, 0.0, 5.0, [0.2, 0.6, 1.0], 40.0),
+        ];
+
+        let mut ref_verts = make_vertices();
+        let mut ref_runs = LightRun::build(&ref_verts);
+        let full_range = LightRun::update(&mut ref_runs, &mut ref_verts, &bases, &lights);
+        assert_eq!(full_range, 0..(LightRun::LEN * 3));
+
+        let mut loc_verts = make_vertices();
+        let mut loc_runs = LightRun::build(&loc_verts);
+        let spans = update_light_runs_dirty_spans(&mut loc_runs, &mut loc_verts, &bases, &lights);
+
+        assert_eq!(loc_verts, ref_verts);
+        assert_eq!(
+            spans,
+            vec![
+                DirtyByteSpan {
+                    start: 0,
+                    end: LightRun::LEN * stride,
+                },
+                DirtyByteSpan {
+                    start: (LightRun::LEN * 2) * stride,
+                    end: (LightRun::LEN * 3) * stride,
+                },
+            ]
+        );
     }
 }

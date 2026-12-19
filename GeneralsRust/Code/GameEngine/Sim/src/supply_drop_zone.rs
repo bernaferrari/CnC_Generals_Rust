@@ -313,7 +313,7 @@ impl HostSupplyDropZoneRegistry {
         if rem_frames == 0 {
             return 0;
         }
-        (rem_frames + (SUPPLY_DROP_ZONE_LOGIC_FPS as u32) - 1) / (SUPPLY_DROP_ZONE_LOGIC_FPS as u32)
+        rem_frames.div_ceil(SUPPLY_DROP_ZONE_LOGIC_FPS as u32)
     }
 }
 

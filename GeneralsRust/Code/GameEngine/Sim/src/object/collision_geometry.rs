@@ -467,11 +467,11 @@ pub fn xy_collide_test_circle_rect(
     mut cinfo: Option<&mut CollideLocAndNormal>,
 ) -> bool {
     // Reborrow cinfo to allow usage after the call
-    let result = xy_collide_test_rect_circle(rect, circle, cinfo.as_mut().map(|r| &mut **r));
-    if result {
-        if let Some(info) = cinfo {
-            flip_coord_3d(&mut info.normal);
-        }
+    let result = xy_collide_test_rect_circle(rect, circle, cinfo.as_deref_mut());
+    if result
+        && let Some(info) = cinfo
+    {
+        flip_coord_3d(&mut info.normal);
     }
     result
 }
@@ -792,10 +792,10 @@ pub fn collide_test3d_cylinder_sphere(
         a,
         cinfo.as_deref_mut(),
     );
-    if result {
-        if let Some(info) = cinfo {
-            flip_coord_3d(&mut info.normal);
-        }
+    if result
+        && let Some(info) = cinfo
+    {
+        flip_coord_3d(&mut info.normal);
     }
     result
 }
@@ -826,10 +826,10 @@ pub fn collide_test3d_box_sphere(
 ) -> bool {
     let result =
         z_collide_test_sphere_nonsphere(xy_collide_test_circle_rect, b, a, cinfo.as_deref_mut());
-    if result {
-        if let Some(info) = cinfo {
-            flip_coord_3d(&mut info.normal);
-        }
+    if result
+        && let Some(info) = cinfo
+    {
+        flip_coord_3d(&mut info.normal);
     }
     result
 }

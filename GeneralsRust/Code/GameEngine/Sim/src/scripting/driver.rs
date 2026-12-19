@@ -1151,6 +1151,7 @@ pub trait ScriptExecutionDriver {
     ) -> Option<GameLogicResult<()>> {
         None
     }
+    #[allow(clippy::too_many_arguments)]
     fn skirmish_approach_path(
         &mut self,
         _team: &str,
@@ -1541,6 +1542,7 @@ pub trait ScriptExecutionDriver {
 
     /// C++ Team::didAllEnter/didPartialEnter/didAllExit/didPartialExit. The
     /// receiving world owns team membership and trigger edge slots.
+    #[allow(clippy::too_many_arguments)]
     fn team_area_transition(
         &mut self,
         _transition: ScriptTeamAreaTransition,

@@ -1514,57 +1514,54 @@ impl GameLogic {
             self.resolve_tree_falls(falls, presentation_effects)?;
         }
 
-        // Second pass: Handle production buildings
-        for &object_id in object_ids {
-            let (team, is_production_building) = match self.objects.get(&object_id) {
-                Some(obj)
-                    if obj.is_kind_of(KindOf::Structure)
-                        && obj.is_constructed()
-                        && obj.is_alive() =>
-                {
-                    // C++ production factories are KINDOF_FS_FACTORY kinds /
-                    // WarFactory/Barracks FS flags — not name peels.
-                    let is_production_building = obj.is_kind_of(KindOf::FSBarracks)
-                        || obj.is_kind_of(KindOf::FSWarFactory)
-                        || obj.is_kind_of(KindOf::FSAirfield);
-                    (obj.team, is_production_building)
+        // Second pass: Handle production buildings (checked every 10 seconds).
+        if self.frame.is_multiple_of(600) {
+            for &object_id in object_ids {
+                let (team, is_production_building) = match self.objects.get(&object_id) {
+                    Some(obj)
+                        if obj.is_kind_of(KindOf::Structure)
+                            && obj.is_constructed()
+                            && obj.is_alive() =>
+                    {
+                        // C++ production factories are KINDOF_FS_FACTORY kinds /
+                        // WarFactory/Barracks FS flags — not name peels.
+                        let is_production_building = obj.is_kind_of(KindOf::FSBarracks)
+                            || obj.is_kind_of(KindOf::FSWarFactory)
+                            || obj.is_kind_of(KindOf::FSAirfield);
+                        (obj.team, is_production_building)
+                    }
+                    _ => continue,
+                };
+
+                if !is_production_building {
+                    continue;
                 }
-                _ => continue,
-            };
 
-            if !is_production_building {
-                continue;
-            }
+                // Find which player owns this building.
+                let player_id = self
+                    .players
+                    .iter()
+                    .find_map(|(pid, player)| (player.team == team).then_some(*pid));
 
-            // Find which player owns this building.
-            let player_id = self
-                .players
-                .iter()
-                .find_map(|(pid, player)| (player.team == team).then_some(*pid));
+                let Some(pid) = player_id else {
+                    continue;
+                };
+                if self.is_local_player(pid) {
+                    continue;
+                }
 
-            let Some(pid) = player_id else {
-                continue;
-            };
-            if self.is_local_player(pid) {
-                continue;
-            }
+                if let Some(unit_to_produce) =
+                    AIDecisionSystem::select_production_unit(self, team, game_phase, pid)
+                {
+                    // Queue unit production (in a full implementation)
+                    log::trace!(
+                        "AI Building {} queuing production of {}",
+                        object_id,
+                        unit_to_produce
+                    );
 
-            // Check if should produce units (every 10 seconds).
-            if !self.frame.is_multiple_of(600) {
-                continue;
-            }
-
-            if let Some(unit_to_produce) =
-                AIDecisionSystem::select_production_unit(self, team, game_phase, pid)
-            {
-                // Queue unit production (in a full implementation)
-                log::trace!(
-                    "AI Building {} queuing production of {}",
-                    object_id,
-                    unit_to_produce
-                );
-
-                self.enqueue_production(object_id, unit_to_produce);
+                    self.enqueue_production(object_id, unit_to_produce);
+                }
             }
         }
 

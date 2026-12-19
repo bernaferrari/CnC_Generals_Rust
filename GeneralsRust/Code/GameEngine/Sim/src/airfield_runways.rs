@@ -106,10 +106,10 @@ impl AirfieldRunways {
 
     pub fn transfer_to_next(&mut self, holder: ObjectId) {
         for slots in self.0.values_mut() {
-            if let Some(slot) = slots.iter_mut().find(|slot| slot.occupant == Some(holder)) {
-                if slot.next_takeoff.is_some() {
-                    slot.complete_reservation(true);
-                }
+            if let Some(slot) = slots.iter_mut().find(|slot| slot.occupant == Some(holder))
+                && slot.next_takeoff.is_some()
+            {
+                slot.complete_reservation(true);
             }
         }
     }

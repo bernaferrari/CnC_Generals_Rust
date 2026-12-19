@@ -7,13 +7,85 @@
 // path reconstruction and checkChangeLayers.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Mutex;
 
 use super::cell::{
-    COST_DIAGONAL, COST_ORTHOGONAL, GridCoord, PATHFIND_CELL_SIZE_F, PathfindCell,
+    COST_DIAGONAL, COST_ORTHOGONAL, GridCoord, LAYER_LAST, PATHFIND_CELL_SIZE_F, PathfindCell,
     PathfindCellType, PathfindLayerEnum, SURFACE_AIR, ZONE_IMPASSABLE_COST,
 };
 use super::open_set::{AStarNode, OpenSet, SearchKey, SearchVisit, SearchVisits};
 use super::passability::ObstacleIgnore;
+
+const LAYER_GRID_SLOTS: usize = LAYER_LAST as usize + 1;
+
+/// Neighbor offsets matching `GridCoord::neighbors()` and C++
+/// `examineNeighboringCells()` (AIPathfind.cpp:6125-6128).
+const NEIGHBOR_DX: [i32; 8] = [1, 0, -1, 0, 1, -1, -1, 1];
+const NEIGHBOR_DY: [i32; 8] = [0, 1, 0, -1, 1, 1, -1, -1];
+/// Adjacent orthogonal bitmasks for diagonals 4..8:
+/// (0|1), (1|2), (2|3), (3|0) — mirrors `ADJACENT = [0, 1, 2, 3, 0]`.
+const DIAG_ADJ_MASK: [u8; 4] = [0b0011, 0b0110, 0b1100, 0b1001];
+
+/// Reusable instance-owned scratch buffers for `find_path_*`.
+struct SearchScratch {
+    open_set: OpenSet,
+    visits: SearchVisits,
+}
+
+impl SearchScratch {
+    fn new() -> Self {
+        Self {
+            open_set: OpenSet::new(),
+            visits: SearchVisits::default(),
+        }
+    }
+
+    #[inline]
+    fn begin(&mut self, width: usize, height: usize) {
+        self.open_set.clear();
+        self.visits.begin(width, height);
+    }
+}
+
+/// Returns the borrowed scratch buffers to the owning `AStarPathfinder` on drop
+/// without holding the mutex across user callbacks.
+struct ScratchGuard<'a> {
+    slot: &'a Mutex<Option<SearchScratch>>,
+    scratch: Option<SearchScratch>,
+    return_to_slot: bool,
+}
+
+impl<'a> ScratchGuard<'a> {
+    #[inline]
+    fn acquire(slot: &'a Mutex<Option<SearchScratch>>) -> Self {
+        let (scratch, return_to_slot) = match slot.try_lock() {
+            Ok(mut guard) => (guard.take().unwrap_or_else(SearchScratch::new), true),
+            Err(_) => (SearchScratch::new(), false),
+        };
+        Self {
+            slot,
+            scratch: Some(scratch),
+            return_to_slot,
+        }
+    }
+
+    #[inline]
+    fn get_mut(&mut self) -> Option<&mut SearchScratch> {
+        self.scratch.as_mut()
+    }
+}
+
+impl Drop for ScratchGuard<'_> {
+    fn drop(&mut self) {
+        if self.return_to_slot {
+            if let Some(scratch) = self.scratch.take() {
+                if let Ok(mut guard) = self.slot.lock() {
+                    *guard = Some(scratch);
+                }
+            }
+        }
+    }
+}
 /// Callback value marking a footprint rejection (enemy-fixed or otherwise not
 /// movable). Hosts may add the small ally surcharge to this base value; the
 /// search subtracts the sentinel when tunneling admits the cell.
@@ -36,10 +108,11 @@ pub struct SearchPathNode {
 pub struct AStarPathfinder {
     /// C++ `Pathfinder::m_map` — LAYER_GROUND cells.
     pub(crate) grid: Vec<Vec<PathfindCell>>,
-    /// C++ `Pathfinder::m_layers[layer]` — elevated layer cells, lazy-allocated.
+    /// C++ `Pathfinder::m_layers[layer]` — elevated layer cells, lazy-allocated
+    /// and indexed directly by `PathfindLayerEnum as usize` (0..=15).
     /// Missing slot / CELL_IMPASSABLE → C++ `PathfindLayer::getCell` returns NULL
     /// and `Pathfinder::getCell` falls back to `m_map` (ground).
-    layer_grids: HashMap<PathfindLayerEnum, Vec<Vec<Option<PathfindCell>>>>,
+    layer_grids: [Option<Vec<Vec<Option<PathfindCell>>>>; LAYER_GRID_SLOTS],
     pub(crate) width: usize,
     pub(crate) height: usize,
     /// Cell -> owning obstacle object id (C++ PathfindCellInfo::obstacleID).
@@ -63,6 +136,9 @@ pub struct AStarPathfinder {
     /// (generation-stamped flat visited grid, node arena, open heap — zero per-query
     /// hashing or heap allocations).
     pub(super) hier_scratch: super::hierarchical::HierSearchScratch,
+    /// Reusable instance-owned scratch buffers for `find_path_*` (generation-stamped
+    /// ground visit table, line-seed predicate cache, and open heap).
+    search_scratch: Mutex<Option<SearchScratch>>,
     /// C++ PathfindZoneManager block passability, indexed by block coordinate.
     pub(super) zone_blocks_wide: usize,
     pub(super) zone_blocks_high: usize,
@@ -77,7 +153,7 @@ impl AStarPathfinder {
         let zone_blocks_high = height.div_ceil(Self::ZONE_BLOCK_SIZE as usize);
         Self {
             grid,
-            layer_grids: HashMap::new(),
+            layer_grids: std::array::from_fn(|_| None),
             width,
             height,
             obstacle_owners: HashMap::new(),
@@ -87,6 +163,7 @@ impl AStarPathfinder {
             zone_generation: 0,
             hier_zone_cache: None,
             hier_scratch: super::hierarchical::HierSearchScratch::new(),
+            search_scratch: Mutex::new(None),
             zone_blocks_wide,
             zone_blocks_high,
             zone_blocks_passable: vec![true; zone_blocks_wide * zone_blocks_high],
@@ -100,7 +177,9 @@ impl AStarPathfinder {
                 *cell = PathfindCell::new();
             }
         }
-        self.layer_grids.clear();
+        for slot in &mut self.layer_grids {
+            *slot = None;
+        }
         self.obstacle_owners.clear();
         self.obstacle_fence.clear();
         self.obstacle_transparent.clear();
@@ -118,7 +197,7 @@ impl AStarPathfinder {
 
     #[inline]
     pub(crate) fn in_bounds(&self, coord: GridCoord) -> bool {
-        coord.x >= 0 && coord.x < self.width as i32 && coord.y >= 0 && coord.y < self.height as i32
+        (coord.x as usize) < self.width && (coord.y as usize) < self.height
     }
 
     #[inline]
@@ -131,7 +210,50 @@ impl AStarPathfinder {
         (coord.x, coord.y, layer as u8)
     }
 
+    #[inline]
+    fn layer_grid_slice(&self, layer: PathfindLayerEnum) -> Option<&[Vec<Option<PathfindCell>>]> {
+        if !Self::is_elevated_layer(layer) {
+            return None;
+        }
+        self.layer_grids[layer as usize].as_deref()
+    }
+
+    #[inline]
+    fn get_cell_with_layer_grid<'a>(
+        &'a self,
+        coord: GridCoord,
+        layer_grid: Option<&'a [Vec<Option<PathfindCell>>]>,
+    ) -> Option<&'a PathfindCell> {
+        let x = coord.x as usize;
+        let y = coord.y as usize;
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        if let Some(lg) = layer_grid {
+            if let Some(cell) = lg
+                .get(x)
+                .and_then(|col| col.get(y))
+                .and_then(Option::as_ref)
+            {
+                if cell.get_type() != PathfindCellType::Impassable {
+                    return Some(cell);
+                }
+            }
+        }
+        self.grid.get(x).and_then(|col| col.get(y))
+    }
+
+    #[inline]
+    fn zone_passable_in_bounds(&self, x: usize, y: usize) -> bool {
+        let z = Self::ZONE_BLOCK_SIZE as usize;
+        let bx = x / z;
+        let by = y / z;
+        let slot = by * self.zone_blocks_wide + bx;
+        self.zone_blocks_passable.get(slot).copied().unwrap_or(true)
+    }
+
     /// C++ `Pathfinder::m_map[x][y]` — ground only, no layer fallback.
+    #[inline]
     fn get_ground_cell(&self, coord: GridCoord) -> Option<&PathfindCell> {
         if self.in_bounds(coord) {
             Some(&self.grid[coord.x as usize][coord.y as usize])
@@ -157,17 +279,14 @@ impl AStarPathfinder {
         self.get_ground_cell_mut(coord)
     }
 
+    #[inline]
     pub(crate) fn layer_cell(
         &self,
         coord: GridCoord,
         layer: PathfindLayerEnum,
     ) -> Option<&PathfindCell> {
-        if !self.in_bounds(coord) || !Self::is_elevated_layer(layer) {
-            return None;
-        }
-        self.layer_grids
-            .get(&layer)?
-            .get(coord.x as usize)?
+        let grid = self.layer_grid_slice(layer)?;
+        grid.get(coord.x as usize)?
             .get(coord.y as usize)?
             .as_ref()
     }
@@ -176,11 +295,10 @@ impl AStarPathfinder {
         if !Self::is_elevated_layer(layer) {
             return;
         }
-        let w = self.width;
-        let h = self.height;
-        self.layer_grids
-            .entry(layer)
-            .or_insert_with(|| vec![vec![None; h]; w]);
+        let idx = layer as usize;
+        if self.layer_grids[idx].is_none() {
+            self.layer_grids[idx] = Some(vec![vec![None; self.height]; self.width]);
+        }
     }
 
     /// Allocate / write a cell on `layer` (no C++ getCell fallback).
@@ -196,9 +314,8 @@ impl AStarPathfinder {
             return self.get_ground_cell_mut(coord);
         }
         self.ensure_layer_grid(layer);
-        let slot = self
-            .layer_grids
-            .get_mut(&layer)?
+        let slot = self.layer_grids[layer as usize]
+            .as_mut()?
             .get_mut(coord.x as usize)?
             .get_mut(coord.y as usize)?;
         if slot.is_none() {
@@ -215,23 +332,13 @@ impl AStarPathfinder {
     /// unused, the (x,y) slot was never written, **or** the layer cell is
     /// `CELL_IMPASSABLE` (AIPathfind.cpp:3636-3638). NULL falls back to
     /// `m_map[x][y]` (ground). Off-map → None.
+    #[inline]
     pub(crate) fn get_cell_on_layer(
         &self,
         coord: GridCoord,
         layer: PathfindLayerEnum,
     ) -> Option<&PathfindCell> {
-        if !self.in_bounds(coord) {
-            return None;
-        }
-        if Self::is_elevated_layer(layer) {
-            if let Some(cell) = self.layer_cell(coord, layer) {
-                if cell.get_type() != PathfindCellType::Impassable {
-                    return Some(cell);
-                }
-                // C++ PathfindLayer::getCell: Impassable cells are ignored.
-            }
-        }
-        Some(&self.grid[coord.x as usize][coord.y as usize])
+        self.get_cell_with_layer_grid(coord, self.layer_grid_slice(layer))
     }
 
     pub fn width(&self) -> usize {
@@ -833,36 +940,43 @@ impl AStarPathfinder {
         // returns the ground cell (AIPathfind.h:899-917), so start/dest
         // nodes key on the resolved layer — never a phantom elevated node
         // over a ground cell.
-        let start_layer = self
-            .resolved_layer_at(start, start_layer)
-            .unwrap_or(start_layer);
-        let dest_layer = self
-            .resolved_layer_at(goal, dest_layer)
-            .unwrap_or(dest_layer);
+        let start_cell = self.get_cell_on_layer(start, start_layer);
+        let start_layer = start_cell.map_or(start_layer, PathfindCell::get_layer);
+        let goal_cell = self.get_cell_on_layer(goal, dest_layer);
+        let dest_layer = goal_cell.map_or(dest_layer, PathfindCell::get_layer);
         let start_key: SearchKey = (start, start_layer);
         let mut best_key = start_key;
         let mut best_dist = start.diagonal_distance(&goal);
 
+        let has_ignore = self.ignore_is_active(ignore);
+        let can_crush_fence = self.has_crusher_fence(is_crusher);
+
         // C++ getClippedCell(obj->getLayer(), from) / getCell(destinationLayer, to).
-        let pass_on = |c: GridCoord, layer: PathfindLayerEnum| -> bool {
-            if self.is_passable_on_layer_with_policy(c, layer, surfaces, is_crusher, ignore) {
-                return true;
+        let pass_resolved = |c: GridCoord, cell: Option<&PathfindCell>| -> bool {
+            if let Some(cell) = cell {
+                if self.is_passable_resolved(
+                    c,
+                    cell.get_type(),
+                    cell.get_layer(),
+                    surfaces,
+                    is_crusher,
+                    ignore,
+                    has_ignore,
+                    can_crush_fence,
+                ) {
+                    return true;
+                }
             }
-            force_passable.map(|f| f(c)).unwrap_or(false)
+            force_passable.is_some_and(|f| f(c))
         };
         // CPP internalFindPath initializes an obstacle start and lets the
         // existing tunneling expansion leave it. Requiring ordinary start
         // passability here would reject that route before its first neighbor.
-        if !starts_tunneling && !pass_on(start, start_layer) {
+        if !starts_tunneling && !pass_resolved(start, start_cell) {
             return Err(0);
         }
-        if !pass_on(goal, dest_layer) {
-            if force_passable.is_none() {
-                return Err(0);
-            }
-            if !force_passable.map(|f| f(goal)).unwrap_or(false) {
-                return Err(0);
-            }
+        if !pass_resolved(goal, goal_cell) {
+            return Err(0);
         }
 
         let ordinary_ground = start != goal
@@ -873,22 +987,44 @@ impl AStarPathfinder {
         // Even two such steps cost less than the diagonal heuristic. The goal
         // therefore wins the next pop. Keep the same cells and queue charge
         // without building the heap and grid-sized visit tables for each mover.
-        if ordinary_ground && seed_line_to_goal && !downhill_only
-            && self.get_cell_on_layer(start, start_layer).is_some_and(|c|
+        if ordinary_ground
+            && seed_line_to_goal
+            && !downhill_only
+            && start_cell.is_some_and(|c| {
                 c.get_connect_layer() == PathfindLayerEnum::Invalid
-                    && c.get_type() != PathfindCellType::Cliff)
+                    && c.get_type() != PathfindCellType::Cliff
+            })
         {
             let node = |coord| SearchPathNode {
-                coord, layer: start_layer, blocked_by_ally: false, is_cliff: false,
+                coord,
+                layer: start_layer,
+                blocked_by_ally: false,
+                is_cliff: false,
             };
             let mut path = vec![node(start)];
             super::visit_cell_line((start.x, start.y), (goal.x, goal.y), |_, xy| {
                 let c = GridCoord::new(xy.0, xy.1);
-                if cell_allowed.is_some_and(|ok| !ok(c))
-                    || !pass_on(c, start_layer)
-                    || !self.is_zone_passable(c)
-                    || !self.get_cell_on_layer(c, start_layer).is_some_and(|cell|
-                        !cell.is_pinched() && cell.get_type() != PathfindCellType::Cliff)
+                if cell_allowed.is_some_and(|ok| !ok(c)) {
+                    return false;
+                }
+                let Some(cell) = self.get_ground_cell(c) else {
+                    // Preserve force_passable call ordering if an OOB goal was admitted.
+                    let _ = force_passable.is_some_and(|f| f(c));
+                    return false;
+                };
+                if (!self.is_passable_resolved(
+                    c,
+                    cell.get_type(),
+                    cell.get_layer(),
+                    surfaces,
+                    is_crusher,
+                    ignore,
+                    has_ignore,
+                    can_crush_fence,
+                ) && !force_passable.is_some_and(|f| f(c)))
+                    || !self.zone_passable_in_bounds(xy.0 as usize, xy.1 as usize)
+                    || cell.is_pinched()
+                    || cell.get_type() == PathfindCellType::Cliff
                     || line_cell_ok.is_some_and(|ok| !ok(c, start_layer))
                 {
                     return false;
@@ -909,15 +1045,29 @@ impl AStarPathfinder {
             None
         };
         if goal_cost.is_some_and(|cost| cost >= OCCUPANCY_REJECT_COST)
-            && (!seed_line_to_goal || downhill_only || line_cell_ok.is_some_and(|ok| !ok(goal, dest_layer)))
+            && (!seed_line_to_goal
+                || downhill_only
+                || line_cell_ok.is_some_and(|ok| !ok(goal, dest_layer)))
         {
             return Err(0);
         }
 
         // The heap alone orders work (C++ putOnSortedOpenList). Membership,
         // costs, ancestry and ally flags share one record per search cell.
-        let mut open_set = OpenSet::new();
-        let mut visits = SearchVisits::for_grid(self.width, self.height);
+        // Scratch buffers live on the owning AStarPathfinder and are reused
+        // with O(1) generation stamping across searches.
+        let width = self.width;
+        let height = self.height;
+        let width_i32 = width as i32;
+        let height_i32 = height as i32;
+        let mut scratch_guard = ScratchGuard::acquire(&self.search_scratch);
+        let Some(scratch) = scratch_guard.get_mut() else {
+            return Err(0);
+        };
+        scratch.begin(width, height);
+        let open_set = &mut scratch.open_set;
+        let visits = &mut scratch.visits;
+        let dense_visits = visits.dense_enabled();
 
         // Initialize start node
         // Matches C++ PathfindCell::startPathfind() at AIPathfind.cpp:1216-1219
@@ -935,14 +1085,22 @@ impl AStarPathfinder {
 
         // C++ m_isTunneling — clear once we expand into valid non-pinched cell.
         let mut is_tunneling = starts_tunneling;
+        let mut cached_layer = PathfindLayerEnum::Ground;
+        let mut cached_layer_grid: Option<&[Vec<Option<PathfindCell>>]> = None;
 
+        let z_size = Self::ZONE_BLOCK_SIZE as usize;
         let mut iterations = 0;
 
         // Main A* loop
         // Matches C++ while loop at AIPathfind.cpp:6589-6633
+        let mut parent_coord: Option<GridCoord> = None;
         while let Some(current) = open_set.pop_live(|node| {
-            let key = (node.coord, node.layer);
-            visits.get(&key).is_some_and(|visit| visit.accepts(node))
+            if let Some(parent) = visits.accept_and_close(node) {
+                parent_coord = parent;
+                true
+            } else {
+                false
+            }
         }) {
             let current_key: SearchKey = (current.coord, current.layer);
             iterations += 1;
@@ -954,7 +1112,7 @@ impl AStarPathfinder {
             // C++ compares PathfindCell pointers: dest XY on destinationLayer.
             if current.coord == goal && current.layer == dest_layer {
                 return Ok((
-                    self.reconstruct_path_with_layers(&visits, current_key),
+                    self.reconstruct_path_with_layers(visits, current_key),
                     iterations,
                 ));
             }
@@ -965,10 +1123,6 @@ impl AStarPathfinder {
                 best_key = current_key;
             }
 
-            // Move current to closed set
-            // Matches C++ at AIPathfind.cpp:6626
-            visits.get_mut(&current_key).ok_or(iterations)?.closed = true;
-
             // Layer context for neighbor lookups — C++ examineNeighboringCells
             // probes getCell(parentCell->getLayer(), x, y) (AIPathfind.cpp:6148-6150).
             // Because the node key is the resolved cell identity, a fallback node is
@@ -977,62 +1131,161 @@ impl AStarPathfinder {
             // through checkChangeLayers), never merely because the search originally
             // requested that layer.
             let expansion_layer = current.layer;
+            if expansion_layer != cached_layer {
+                cached_layer = expansion_layer;
+                cached_layer_grid = self.layer_grid_slice(expansion_layer);
+            }
+
+            let cx = current.coord.x;
+            let cy = current.coord.y;
+            let in_grid = cx >= 0 && cy >= 0 && cx < width_i32 && cy < height_i32;
+
+            // Fetch the 3 ground columns (and elevated layer columns, if any)
+            // touched by `current` and its 8 neighbors once per expansion.
+            let (g_left, g_mid, g_right, l_left, l_mid, l_right) = if in_grid {
+                let cx_u = cx as usize;
+                let g_mid = self.grid.get(cx_u).map(Vec::as_slice);
+                let g_left = (cx > 0).then(|| self.grid.get(cx_u - 1).map(Vec::as_slice)).flatten();
+                let g_right = (cx_u + 1 < width)
+                    .then(|| self.grid.get(cx_u + 1).map(Vec::as_slice))
+                    .flatten();
+                let (l_left, l_mid, l_right) = if let Some(lg) = cached_layer_grid {
+                    let lm = lg.get(cx_u).map(Vec::as_slice);
+                    let ll = (cx > 0).then(|| lg.get(cx_u - 1).map(Vec::as_slice)).flatten();
+                    let lr = (cx_u + 1 < width)
+                        .then(|| lg.get(cx_u + 1).map(Vec::as_slice))
+                        .flatten();
+                    (ll, lm, lr)
+                } else {
+                    (None, None, None)
+                };
+                (g_left, g_mid, g_right, l_left, l_mid, l_right)
+            } else {
+                (None, None, None, None, None, None)
+            };
+
+            let current_cell = if in_grid {
+                let cy_u = cy as usize;
+                l_mid
+                    .and_then(|col| col.get(cy_u))
+                    .and_then(Option::as_ref)
+                    .filter(|cell| cell.get_type() != PathfindCellType::Impassable)
+                    .or_else(|| g_mid.and_then(|col| col.get(cy_u)))
+            } else {
+                None
+            };
 
             // C++ checkChangeLayers(parent) before examineNeighboringCells.
-            self.check_change_layers(
-                current.coord,
-                current.layer,
-                current.g_score,
-                current.f_score,
-                &mut open_set,
-                &mut visits,
-            );
+            if let Some(cell) = current_cell {
+                let connect = cell.get_connect_layer();
+                if connect != PathfindLayerEnum::Invalid && connect != current.layer {
+                    self.check_change_layers_with_connect(
+                        current.coord,
+                        current.layer,
+                        connect,
+                        current.g_score,
+                        current.f_score,
+                        open_set,
+                        visits,
+                    );
+                }
+            }
 
             // C++ examineNeighboringCells: examineCellsCallback along parent→goal
             // when NO_ATTACK && !tunneling && !downhillOnly && goalCell.
             // Prefer explicit seed flag; skip when downhill-only / tunneling (C++ guard).
             if seed_line_to_goal && !downhill_only && !is_tunneling {
-                self.examine_cells_toward_goal_with_policy(
+                self.examine_cells_toward_goal_cached(
                     current.coord,
-                    expansion_layer,
+                    cached_layer_grid,
+                    current_cell.map(PathfindCell::get_layer),
                     current.g_score,
                     goal,
                     surfaces,
                     is_crusher,
                     ignore,
+                    has_ignore,
+                    can_crush_fence,
                     force_passable,
                     line_cell_ok,
                     cell_allowed,
-                    &mut open_set,
-                    &mut visits,
+                    open_set,
+                    visits,
                 );
+            }
+
+            if !in_grid {
+                continue;
             }
 
             // Examine all neighbors
             // Matches C++ examineNeighboringCells() at AIPathfind.cpp:6125-6226
             // Neighbors stay on the CURRENT node's layer (C++ getCell(parent->getLayer())).
-            let parent_coord = visits[&current_key].parent.map(|parent| parent.0);
-            let neighbors = current.coord.neighbors();
-            // C++: firstDiagonal=4, adjacent={0,1,2,3,0}, neighborFlags[8]={false...}
-            let mut neighbor_flags = [false; 8];
-            const FIRST_DIAGONAL: usize = 4;
-            const ADJACENT: [usize; 5] = [0, 1, 2, 3, 0];
-            for (i, neighbor_coord) in neighbors.iter().copied().enumerate() {
+            let prev_dir = parent_coord.map(|p| (cx - p.x, cy - p.y));
+            let cx_u = cx as usize;
+            let cy_u = cy as usize;
+            let cur_row_base = cy_u * width;
+            let cur_bx = cx_u / z_size;
+            let cur_by = cy_u / z_size;
+            let interior_zone = (cx_u - cur_bx * z_size).wrapping_sub(1) < (z_size - 2)
+                && (cy_u - cur_by * z_size).wrapping_sub(1) < (z_size - 2);
+            let cur_zone_passable = self.zone_blocks_passable
+                .get(cur_by * self.zone_blocks_wide + cur_bx)
+                .copied()
+                .unwrap_or(true);
+            let mut current_height: Option<f32> = None;
+            // Bit i set when orthogonal neighbor i (0..4) opened without dozerHack.
+            let mut ortho_open: u8 = 0;
+            for i in 0..8 {
+                let dx = NEIGHBOR_DX[i];
+                let dy = NEIGHBOR_DY[i];
+                let ny = cy + dy;
+                if ny < 0 || ny >= height_i32 {
+                    continue;
+                }
+                let (g_col, l_col) = match dx {
+                    -1 => (g_left, l_left),
+                    0 => (g_mid, l_mid),
+                    _ => (g_right, l_right),
+                };
+                let Some(g_col) = g_col else {
+                    continue;
+                };
+                let ny_u = ny as usize;
+                let Some(ground_cell) = g_col.get(ny_u) else {
+                    continue;
+                };
                 // C++ getCell(expansionLayer, x, y) returns the ground
                 // cell when the elevated slot is absent/Impassable, and the
                 // cell pointer IS the node identity. Key on the RESOLVED layer
                 // so fallback neighbors are the single ground node — not a
                 // phantom elevated duplicate — while existing elevated cells
                 // key on their own layer (AIPathfind.cpp:6148-6156).
-                // None means off-map: C++ `if (newCell == NULL) continue`.
-                let Some(cell) = self.get_cell_on_layer(neighbor_coord, expansion_layer) else {
-                    continue;
+                let cell = if let Some(lc) = l_col {
+                    lc.get(ny_u)
+                        .and_then(Option::as_ref)
+                        .filter(|c| c.get_type() != PathfindCellType::Impassable)
+                        .unwrap_or(ground_cell)
+                } else {
+                    ground_cell
                 };
+                let nx = cx + dx;
+                let neighbor_coord = GridCoord::new(nx, ny);
                 let neighbor_layer = cell.get_layer();
-                let neighbor_key: SearchKey = (neighbor_coord, neighbor_layer);
+                let is_ground_neighbor = neighbor_layer == PathfindLayerEnum::Ground;
+                let row_base = match dy {
+                    -1 => cur_row_base - width,
+                    0 => cur_row_base,
+                    _ => cur_row_base + width,
+                };
+                let n_idx = row_base + nx as usize;
                 // C++ AIPathfind.cpp:6167-6180: onList = getOpen() || getClosed(); skip.
                 // Never update g / never reopen from examineNeighboringCells.
-                if visits.contains_key(&neighbor_key) {
+                if is_ground_neighbor && dense_visits {
+                    if visits.contains_ground_idx(n_idx) {
+                        continue;
+                    }
+                } else if visits.contains_key(&(neighbor_coord, neighbor_layer)) {
                     continue;
                 }
 
@@ -1046,26 +1299,35 @@ impl AStarPathfinder {
                 // C++ examineNeighboringCells ~6181-6185:
                 // if (i>=firstDiagonal) skip when BOTH adjacent orthogonal
                 // neighborFlags are false. One open orthogonal is enough.
-                if i >= FIRST_DIAGONAL
-                    && !neighbor_flags[ADJACENT[i - 4]]
-                    && !neighbor_flags[ADJACENT[i - 3]]
-                {
+                if i >= 4 && (ortho_open & DIAG_ADJ_MASK[i - 4]) == 0 {
                     continue;
                 }
 
-                let naturally_passable = self.is_passable_on_layer_with_policy(
-                    neighbor_coord,
-                    expansion_layer,
+                let cell_type = cell.get_type();
+                let neighbor_pinched = cell.is_pinched();
+                let is_ignored = has_ignore
+                    && cell_type == PathfindCellType::Obstacle
+                    && self.is_ignored_obstacle_resolved(
+                        neighbor_coord,
+                        neighbor_layer,
+                        cell_type,
+                        ignore,
+                    );
+                let crusher_fence = can_crush_fence
+                    && cell_type == PathfindCellType::Obstacle
+                    && !is_ignored
+                    && self.crusher_may_cross_obstacle(neighbor_coord, neighbor_layer, is_crusher);
+                let naturally_passable = Self::is_cell_passable_resolved(
+                    cell_type,
                     surfaces,
-                    is_crusher,
-                    ignore,
+                    is_ignored,
+                    crusher_fence,
                 );
-                let force_ok = force_passable.map(|f| f(neighbor_coord)).unwrap_or(false);
+                let force_ok = force_passable.is_some_and(|f| f(neighbor_coord));
                 // C++ dozerHack: KINDOF_DOZER + CELL_OBSTACLE + non-enemy obstacle.
                 let dozer_hack = if !naturally_passable && !force_ok {
-                    cell.get_type() == PathfindCellType::Obstacle && dozer_obstacle_ok
-                        .map(|f| f(neighbor_coord))
-                        .unwrap_or(false)
+                    cell_type == PathfindCellType::Obstacle
+                        && dozer_obstacle_ok.is_some_and(|f| f(neighbor_coord))
                 } else {
                     false
                 };
@@ -1075,10 +1337,12 @@ impl AStarPathfinder {
                 }
 
                 // C++ locomotorSet.isDownhillOnly(): reject if from.z < to.z
+                let mut neighbor_height: Option<f32> = None;
                 if downhill_only {
                     if let Some(h) = ground_height {
-                        let fz = h(current.coord);
+                        let fz = *current_height.get_or_insert_with(|| h(current.coord));
                         let tz = h(neighbor_coord);
+                        neighbor_height = Some(tz);
                         if fz < tz {
                             continue;
                         }
@@ -1086,25 +1350,27 @@ impl AStarPathfinder {
                 }
 
                 // C++: if (!dozerHack) neighborFlags[i] = true;
-                if !dozer_hack {
-                    neighbor_flags[i] = true;
+                if i < 4 && !dozer_hack {
+                    ortho_open |= 1 << i;
                 }
 
                 // Calculate tentative g_score
                 // Matches C++ at AIPathfind.cpp:6259 + 6277-6333
-                let mut movement_cost = self.movement_cost_with_policy(
-                    current.coord,
-                    neighbor_coord,
-                    expansion_layer,
+                let is_diagonal = i >= 4;
+                let mut movement_cost = Self::resolved_step_cost(
+                    cell_type,
+                    neighbor_pinched,
+                    is_diagonal,
                     surfaces,
-                    is_crusher,
-                    ignore,
-                    parent_coord,
+                    is_ignored,
+                    crusher_fence,
+                    prev_dir,
+                    (dx, dy),
                 );
                 if movement_cost == u32::MAX {
                     // Tunneling / force / dozerHack: still expand with base ortho/diag step.
                     if is_tunneling || force_ok || dozer_hack {
-                        movement_cost = if current.coord.is_diagonal(&neighbor_coord) {
+                        movement_cost = if is_diagonal {
                             COST_DIAGONAL
                         } else {
                             COST_ORTHOGONAL
@@ -1119,15 +1385,13 @@ impl AStarPathfinder {
                 }
                 // C++ examineNeighboringCells: pinched gets EXTRA COST_ORTHOGONAL
                 // on top of costSoFar's COST_DIAGONAL pinched surcharge.
-                if cell.is_pinched() {
+                if neighbor_pinched {
                     movement_cost = movement_cost.saturating_add(COST_ORTHOGONAL);
                 }
                 // C++ AIPathfind.cpp:6316-6318: CELL_OBSTACLE adds +100*COST_ORTHOGONAL
                 // unconditionally (even when validMovementPosition admits an ignored obstacle).
-                // Crusher fences and AIR already paid 100*ORTHO in movement_cost_with_ignore.
-                if cell.get_type() == PathfindCellType::Obstacle {
-                    let is_ignored =
-                        self.is_ignored_obstacle(neighbor_coord, expansion_layer, ignore);
+                // Crusher fences and AIR already paid 100*ORTHO in resolved_step_cost.
+                if cell_type == PathfindCellType::Obstacle {
                     let paid_in_cost = (naturally_passable && is_crusher)
                         || (naturally_passable && (surfaces & SURFACE_AIR) != 0);
                     if !paid_in_cost
@@ -1143,10 +1407,15 @@ impl AStarPathfinder {
                 // C++ notZonePassable: ground hierarchical block not yet expanded →
                 // heavy cost (100 * COST_ORTHOGONAL), not hard reject in this path.
                 // Only applies when the resolved cell is LAYER_GROUND (AIPathfind.cpp:6156).
-                if neighbor_layer == PathfindLayerEnum::Ground
-                    && !self.is_zone_passable(neighbor_coord)
-                {
-                    movement_cost = movement_cost.saturating_add(ZONE_IMPASSABLE_COST);
+                if is_ground_neighbor {
+                    let zone_ok = if interior_zone {
+                        cur_zone_passable
+                    } else {
+                        self.zone_passable_in_bounds(nx as usize, ny_u)
+                    };
+                    if !zone_ok {
+                        movement_cost = movement_cost.saturating_add(ZONE_IMPASSABLE_COST);
+                    }
                 }
                 // C++ allyFixedCount > 0 → +3*COST_DIAGONAL (and setBlockedByAlly).
                 // A reject sentinel means checkForMovement failed or enemyFixed.
@@ -1172,8 +1441,10 @@ impl AStarPathfinder {
                 // base cliff cost in movement_cost; when |dz| >= cell size, remove the
                 // flat-cliff surcharge (movement_cost always adds 7*DIAG for cliffs).
                 if let Some(h) = ground_height {
-                    if cell.get_type() == PathfindCellType::Cliff && !cell.is_pinched() {
-                        let dz = (h(current.coord) - h(neighbor_coord)).abs();
+                    if cell_type == PathfindCellType::Cliff && !neighbor_pinched {
+                        let fz = *current_height.get_or_insert_with(|| h(current.coord));
+                        let tz = neighbor_height.unwrap_or_else(|| h(neighbor_coord));
+                        let dz = (fz - tz).abs();
                         if dz >= PATHFIND_CELL_SIZE_F {
                             // Steep cliff step: undo flat surcharge (keep base ortho/diag).
                             movement_cost = movement_cost.saturating_sub(7 * COST_DIAGONAL);
@@ -1184,7 +1455,6 @@ impl AStarPathfinder {
                 // C++: if (movementValid && !pinched) m_isTunneling = false.
                 // An invalid occupancy footprint is part of movementValid even
                 // though tunneling may expand through it.
-                let neighbor_pinched = cell.is_pinched();
                 if (naturally_passable || dozer_hack) && !occupancy_invalid && !neighbor_pinched {
                     is_tunneling = false;
                 }
@@ -1195,7 +1465,12 @@ impl AStarPathfinder {
                 // after the 6177-6180 continue.
                 let ally_blocked =
                     blocked_by_ally.is_some_and(|observe| observe(neighbor_coord, expansion_layer));
-                visits.insert(neighbor_key, SearchVisit::open(tentative_g, Some(current_key), ally_blocked));
+                let visit = SearchVisit::open(tentative_g, Some(current_key), ally_blocked);
+                if is_ground_neighbor && dense_visits {
+                    visits.insert_ground_idx(n_idx, visit);
+                } else {
+                    visits.insert((neighbor_coord, neighbor_layer), visit);
+                }
 
                 // Calculate h_score and f_score
                 // C++: if m_isTunneling, costRemaining = 0 (closest valid cell).
@@ -1224,7 +1499,7 @@ impl AStarPathfinder {
         // Matches C++ at AIPathfind.cpp:6635-6693
         if allow_partial {
             Ok((
-                self.reconstruct_path_with_layers(&visits, best_key),
+                self.reconstruct_path_with_layers(visits, best_key),
                 iterations,
             ))
         } else {
@@ -1235,6 +1510,8 @@ impl AStarPathfinder {
     /// C++ Pathfinder::examineCellsCallback line seed (AIPathfind.cpp:5996-6093).
     /// Walks Bresenham from parent toward goal; inserts clear cells at half ortho cost.
     /// Unlike examineNeighboringCells, this CAN reopen if the new g is better (C++ 6063-6088).
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn examine_cells_toward_goal_with_policy(
         &self,
         parent: GridCoord,
@@ -1250,27 +1527,109 @@ impl AStarPathfinder {
         open_set: &mut OpenSet,
         visits: &mut SearchVisits,
     ) {
+        let layer_grid = self.layer_grid_slice(layer);
+        let parent_layer = self
+            .get_cell_with_layer_grid(parent, layer_grid)
+            .map(PathfindCell::get_layer);
+        let has_ignore = self.ignore_is_active(ignore);
+        let can_crush_fence = self.has_crusher_fence(is_crusher);
+        self.examine_cells_toward_goal_cached(
+            parent,
+            layer_grid,
+            parent_layer,
+            parent_g,
+            goal,
+            surfaces,
+            is_crusher,
+            ignore,
+            has_ignore,
+            can_crush_fence,
+            force_passable,
+            line_cell_ok,
+            cell_allowed,
+            open_set,
+            visits,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn examine_cells_toward_goal_cached(
+        &self,
+        parent: GridCoord,
+        layer_grid: Option<&[Vec<Option<PathfindCell>>]>,
+        parent_layer: Option<PathfindLayerEnum>,
+        parent_g: u32,
+        goal: GridCoord,
+        surfaces: u32,
+        is_crusher: bool,
+        ignore: ObstacleIgnore<'_>,
+        has_ignore: bool,
+        can_crush_fence: bool,
+        force_passable: Option<&dyn Fn(GridCoord) -> bool>,
+        line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
+        cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
+        open_set: &mut OpenSet,
+        visits: &mut SearchVisits,
+    ) {
+        let width = self.width;
+        let dense_visits = visits.dense_enabled();
         let mut from_g = parent_g;
-        super::visit_cell_line((parent.x, parent.y), (goal.x, goal.y), |from, to| {
-            let from = GridCoord::new(from.0, from.1);
-            let to = GridCoord::new(to.0, to.1);
-            let Some(from_cell) = self.get_cell_on_layer(from, layer) else {
+        let mut prev_xy = Some((parent.x, parent.y));
+        let mut prev_layer = parent_layer;
+        super::visit_cell_line((parent.x, parent.y), (goal.x, goal.y), |from_xy, to_xy| {
+            let from = GridCoord::new(from_xy.0, from_xy.1);
+            let to = GridCoord::new(to_xy.0, to_xy.1);
+            let from_layer = if prev_xy == Some(from_xy) {
+                let Some(l) = prev_layer else {
+                    return false;
+                };
+                l
+            } else {
+                let Some(from_cell) = self.get_cell_with_layer_grid(from, layer_grid) else {
+                    return false;
+                };
+                from_cell.get_layer()
+            };
+            let Some(to_cell) = self.get_cell_with_layer_grid(to, layer_grid) else {
                 return false;
             };
-            let Some(to_cell) = self.get_cell_on_layer(to, layer) else {
-                return false;
-            };
-            let from_layer = from_cell.get_layer();
             let to_layer = to_cell.get_layer();
-            let clear = || !(cell_allowed.is_some_and(|ok| !ok(to))
-                || (!self.is_passable_on_layer_with_policy(to, layer, surfaces, is_crusher, ignore)
-                    && !force_passable.is_some_and(|ok| ok(to)))
-                || (to_layer == PathfindLayerEnum::Ground && !self.is_zone_passable(to))
-                || to_cell.is_pinched()
-                || to_cell.get_type() == PathfindCellType::Cliff
-                || line_cell_ok.is_some_and(|ok| !ok(to, from_layer)));
-            let pass = if from_layer == PathfindLayerEnum::Ground && to_layer == from_layer {
-                visits.ground_line_clear((to, layer), clear)
+            let to_type = to_cell.get_type();
+            let to_pinched = to_cell.is_pinched();
+            prev_xy = Some(to_xy);
+            prev_layer = Some(to_layer);
+
+            let is_ground_pair = from_layer == PathfindLayerEnum::Ground && to_layer == from_layer;
+            let to_idx = to_xy.1 as usize * width + to_xy.0 as usize;
+            let clear = || {
+                if cell_allowed.is_some_and(|ok| !ok(to)) {
+                    return false;
+                }
+                if !self.is_passable_resolved(
+                    to,
+                    to_type,
+                    to_layer,
+                    surfaces,
+                    is_crusher,
+                    ignore,
+                    has_ignore,
+                    can_crush_fence,
+                ) && !force_passable.is_some_and(|ok| ok(to))
+                {
+                    return false;
+                }
+                if to_layer == PathfindLayerEnum::Ground
+                    && !self.zone_passable_in_bounds(to_xy.0 as usize, to_xy.1 as usize)
+                {
+                    return false;
+                }
+                if to_pinched || to_type == PathfindCellType::Cliff {
+                    return false;
+                }
+                !line_cell_ok.is_some_and(|ok| !ok(to, from_layer))
+            };
+            let pass = if is_ground_pair && dense_visits {
+                visits.ground_line_clear_idx(to_idx, clear)
             } else {
                 clear()
             };
@@ -1280,18 +1639,33 @@ impl AStarPathfinder {
 
             // The original callback may improve an open or closed cell.
             let new_g = from_g.saturating_add(COST_ORTHOGONAL / 2);
-            let to_key: SearchKey = (to, to_layer);
             let parent = Some((from, from_layer));
-            if let Some(visit) = visits.get_mut(&to_key) {
-                if new_g >= visit.g_score {
-                    // C++ clears ally blockage even when keeping the parent.
-                    visit.blocked_by_ally = false;
-                    from_g = visit.g_score;
-                    return true;
+            let is_ground_to = to_layer == PathfindLayerEnum::Ground;
+            if is_ground_to && dense_visits {
+                if let Some(visit) = visits.get_ground_mut_idx(to_idx) {
+                    if new_g >= visit.g_score {
+                        // C++ clears ally blockage even when keeping the parent.
+                        visit.blocked_by_ally = false;
+                        from_g = visit.g_score;
+                        return true;
+                    }
+                    *visit = SearchVisit::open(new_g, parent, false);
+                } else {
+                    visits.insert_ground_idx(to_idx, SearchVisit::open(new_g, parent, false));
                 }
-                *visit = SearchVisit::open(new_g, parent, false);
             } else {
-                visits.insert(to_key, SearchVisit::open(new_g, parent, false));
+                let to_key: SearchKey = (to, to_layer);
+                if let Some(visit) = visits.get_mut(&to_key) {
+                    if new_g >= visit.g_score {
+                        // C++ clears ally blockage even when keeping the parent.
+                        visit.blocked_by_ally = false;
+                        from_g = visit.g_score;
+                        return true;
+                    }
+                    *visit = SearchVisit::open(new_g, parent, false);
+                } else {
+                    visits.insert(to_key, SearchVisit::open(new_g, parent, false));
+                }
             }
             let h_score = to.diagonal_distance(&goal);
             open_set.push(AStarNode {
@@ -1318,10 +1692,13 @@ impl AStarPathfinder {
                 coord: current.0,
                 layer: current.1,
                 blocked_by_ally: visit.is_some_and(|visit| visit.blocked_by_ally),
-                is_cliff: self.get_cell_on_layer(current.0, current.1)
+                is_cliff: self
+                    .get_cell_on_layer(current.0, current.1)
                     .is_some_and(|cell| cell.get_type() == PathfindCellType::Cliff),
             });
-            let Some(parent) = visit.and_then(|visit| visit.parent) else { break };
+            let Some(parent) = visit.and_then(|visit| visit.parent) else {
+                break;
+            };
             current = parent;
         }
         path.reverse();
@@ -1333,6 +1710,7 @@ impl AStarPathfinder {
     /// If `connectLayer != LAYER_INVALID`, enqueue the same (x,y) on that layer
     /// with the parent's costSoFar and totalCost (0 extra), unless already on open/closed.
     /// Returns true when a new same-xy layered node was inserted.
+    #[cfg(test)]
     pub(super) fn check_change_layers(
         &self,
         coord: GridCoord,
@@ -1349,6 +1727,28 @@ impl AStarPathfinder {
         if connect == PathfindLayerEnum::Invalid || connect == current_layer {
             return false;
         }
+        self.check_change_layers_with_connect(
+            coord,
+            current_layer,
+            connect,
+            parent_g,
+            parent_f,
+            open_set,
+            visits,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn check_change_layers_with_connect(
+        &self,
+        coord: GridCoord,
+        current_layer: PathfindLayerEnum,
+        connect: PathfindLayerEnum,
+        parent_g: u32,
+        parent_f: u32,
+        open_set: &mut OpenSet,
+        visits: &mut SearchVisits,
+    ) -> bool {
         // C++ getCell(connect, x, y) falls back to m_map when an elevated
         // layer has no cell (or its cell is Impassable). Preserve that cell
         // identity here: an absent Top slot resolves to the Ground parent,

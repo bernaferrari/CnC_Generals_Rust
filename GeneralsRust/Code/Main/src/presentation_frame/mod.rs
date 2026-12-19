@@ -30,6 +30,7 @@ mod follow_facts;
 mod frame;
 #[cfg(feature = "game_client")]
 mod ghosts;
+pub mod interpolation;
 mod kind_facts;
 mod lasers;
 #[cfg(feature = "game_client")]
@@ -77,6 +78,12 @@ mod tests;
 pub use events::*;
 pub use floating_text::*;
 pub use frame::*;
+pub use interpolation::{
+    BudgetReport, DEFAULT_BUDGET_HISTORY, DEFAULT_FIXED_DT, DEFAULT_MAX_STEPS_PER_FRAME,
+    DEFAULT_SIM_HZ, DEFAULT_TELEPORT_THRESHOLD_SQ, FrameBudgetMonitor, FramePassBudget,
+    FramePassDeltas, FramePassTimings, PoseSample, PresentationInterpolator,
+    TARGET_FRAME_BUDGET_MS, TickScheduler, clamp_alpha, lerp_angle_shortest, wrap_angle_pi,
+};
 pub use generals_presentation::{
     LogicFrame, PresentationHudFrame, PresentationPlayerInfo, PresentationPopupMessage,
     PresentationSuperweaponTimer,

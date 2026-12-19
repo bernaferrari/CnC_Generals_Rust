@@ -509,23 +509,15 @@ impl TerrainHeightMap {
                 let test_pt_x = i as f32 * MAP_XY_FACTOR;
                 let test_pt_y = j as f32 * MAP_XY_FACTOR;
                 let match_tri = Self::point_in_triangle_2d(
-                    top_left_x,
-                    top_left_y,
-                    top_right_x,
-                    top_right_y,
-                    bottom_left_x,
-                    bottom_left_y,
-                    test_pt_x,
-                    test_pt_y,
+                    (top_left_x, top_left_y),
+                    (top_right_x, top_right_y),
+                    (bottom_left_x, bottom_left_y),
+                    (test_pt_x, test_pt_y),
                 ) || Self::point_in_triangle_2d(
-                    top_right_x,
-                    top_right_y,
-                    bottom_right_x,
-                    bottom_right_y,
-                    bottom_left_x,
-                    bottom_left_y,
-                    test_pt_x,
-                    test_pt_y,
+                    (top_right_x, top_right_y),
+                    (bottom_right_x, bottom_right_y),
+                    (bottom_left_x, bottom_left_y),
+                    (test_pt_x, test_pt_y),
                 );
                 if match_tri {
                     total_height += self.get_ground_height(test_pt_x, test_pt_y, None);
@@ -550,23 +542,15 @@ impl TerrainHeightMap {
                 let test_pt_x = i as f32 * MAP_XY_FACTOR;
                 let test_pt_y = j as f32 * MAP_XY_FACTOR;
                 let match_tri = Self::point_in_triangle_2d(
-                    top_left_x,
-                    top_left_y,
-                    top_right_x,
-                    top_right_y,
-                    bottom_left_x,
-                    bottom_left_y,
-                    test_pt_x,
-                    test_pt_y,
+                    (top_left_x, top_left_y),
+                    (top_right_x, top_right_y),
+                    (bottom_left_x, bottom_left_y),
+                    (test_pt_x, test_pt_y),
                 ) || Self::point_in_triangle_2d(
-                    top_right_x,
-                    top_right_y,
-                    bottom_right_x,
-                    bottom_right_y,
-                    bottom_left_x,
-                    bottom_left_y,
-                    test_pt_x,
-                    test_pt_y,
+                    (top_right_x, top_right_y),
+                    (bottom_right_x, bottom_right_y),
+                    (bottom_left_x, bottom_left_y),
+                    (test_pt_x, test_pt_y),
                 );
                 if match_tri {
                     self.lower_footprint_cell_with_effects(i, j, raw_data_height, effect);
@@ -749,18 +733,14 @@ impl TerrainHeightMap {
     }
 
     fn point_in_triangle_2d(
-        v0x: f32,
-        v0y: f32,
-        v1x: f32,
-        v1y: f32,
-        v2x: f32,
-        v2y: f32,
-        px: f32,
-        py: f32,
+        v0: (f32, f32),
+        v1: (f32, f32),
+        v2: (f32, f32),
+        p: (f32, f32),
     ) -> bool {
-        let d1 = (px - v1x) * (v0y - v1y) - (v0x - v1x) * (py - v1y);
-        let d2 = (px - v2x) * (v1y - v2y) - (v1x - v2x) * (py - v2y);
-        let d3 = (px - v0x) * (v2y - v0y) - (v2x - v0x) * (py - v0y);
+        let d1 = (p.0 - v1.0) * (v0.1 - v1.1) - (v0.0 - v1.0) * (p.1 - v1.1);
+        let d2 = (p.0 - v2.0) * (v1.1 - v2.1) - (v1.0 - v2.0) * (p.1 - v2.1);
+        let d3 = (p.0 - v0.0) * (v2.1 - v0.1) - (v2.0 - v0.0) * (p.1 - v0.1);
 
         let has_neg = (d1 < 0.0) || (d2 < 0.0) || (d3 < 0.0);
         let has_pos = (d1 > 0.0) || (d2 > 0.0) || (d3 > 0.0);

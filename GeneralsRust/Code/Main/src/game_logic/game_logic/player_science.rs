@@ -11,7 +11,8 @@ impl GameLogic {
         read: impl FnOnce(FallbackScienceCatalog<'_>) -> R,
     ) -> R {
         let common = self.world_services.common();
-        let ini = common.ini.science_handle().read();
+        let science_handle = common.ini.science_handle();
+        let ini = science_handle.read();
         let gameplay = common.ini.gameplay_defs.read();
         let rts = &gameplay.rts_science;
         let names = crate::lock_or_recover(&common.name_key_namespace);

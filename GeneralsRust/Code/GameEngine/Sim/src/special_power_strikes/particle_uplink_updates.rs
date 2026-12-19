@@ -35,15 +35,15 @@ impl HostSpecialPowerStrikeRegistry {
                 let distance = ((dx * dx + dz * dz) + dy * dy).sqrt();
                 if distance < step {
                     step = distance;
-                    if field.scripted_waypoint_mode {
-                        if let Some((next_id, next_pos)) = particle_waypoint_next(
+                    if field.scripted_waypoint_mode
+                        && let Some((next_id, next_pos)) = particle_waypoint_next(
                             &terrain.waypoints,
                             random,
                             field.next_dest_waypoint_id,
-                        ) {
-                            field.next_dest_waypoint_id = next_id;
-                            field.override_destination = next_pos;
-                        }
+                        )
+                    {
+                        field.next_dest_waypoint_id = next_id;
+                        field.override_destination = next_pos;
                     }
                 }
                 // Keep the old vector for this step after admitting the next link.
@@ -106,10 +106,10 @@ impl HostSpecialPowerStrikeRegistry {
             .collect();
         let mut pending_puc_audio: Vec<(ObjectId, Vec3, &'static str)> = Vec::new();
         for id in particle_ids {
-            if let Some(strike) = self.strikes.get_mut(&id) {
-                if let Some(cue) = apply_particle_charge_status(strike, current_frame) {
-                    pending_puc_audio.push((strike.source_object, strike.target_position, cue));
-                }
+            if let Some(strike) = self.strikes.get_mut(&id)
+                && let Some(cue) = apply_particle_charge_status(strike, current_frame)
+            {
+                pending_puc_audio.push((strike.source_object, strike.target_position, cue));
             }
         }
         for (src, pos, cue) in pending_puc_audio {
@@ -132,9 +132,7 @@ impl HostSpecialPowerStrikeRegistry {
         for field in &mut self.beam_fields {
             if field.is_expired(current_frame) && field.status != ParticleUplinkStatus::Packing {
                 // Past orbital death: PACKING residual (effects cleared).
-                if field.status != ParticleUplinkStatus::Packing {
-                    field.intensity_transitions = field.intensity_transitions.saturating_add(1);
-                }
+                field.intensity_transitions = field.intensity_transitions.saturating_add(1);
                 field.status = ParticleUplinkStatus::Packing;
                 field.packing_applications = field.packing_applications.saturating_add(1);
                 field.outer_intensity = ParticleIntensity::None;

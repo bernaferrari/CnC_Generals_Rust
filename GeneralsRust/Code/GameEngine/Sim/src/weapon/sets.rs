@@ -300,10 +300,10 @@ impl BoundWeaponSets {
         if let Some((index, row)) = self.conditional_row(flags) {
             return (WeaponRowIdentity::Conditional(index), row);
         }
-        if flags & (1 << WeaponSetType::MineClearingDetail as u8) != 0 {
-            if let Some(row) = self.mine() {
-                return (WeaponRowIdentity::Mine, row);
-            }
+        if flags & (1 << WeaponSetType::MineClearingDetail as u8) != 0
+            && let Some(row) = self.mine()
+        {
+            return (WeaponRowIdentity::Mine, row);
         }
         (WeaponRowIdentity::Base, &self.base)
     }
@@ -357,7 +357,7 @@ fn select_conditional_weapon_row(rows: &[WeaponRow], flags: u32) -> Option<(usiz
         for &condition in row.condition_alternatives.iter().rev() {
             let yes = (condition & flags).count_ones();
             let extraneous = (condition & !flags).count_ones();
-            if yes > best_yes || (yes >= best_yes && extraneous < best_extra) {
+            if yes > best_yes || (yes == best_yes && extraneous < best_extra) {
                 best = Some((index, row));
                 best_yes = yes;
                 best_extra = extraneous;

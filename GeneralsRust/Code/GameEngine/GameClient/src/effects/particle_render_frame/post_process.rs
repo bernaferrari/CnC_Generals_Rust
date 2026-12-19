@@ -6,31 +6,38 @@ impl ParticleRenderFrame {
     /// Apply accessibility and display preferences to this view only. The
     /// simulation, replay state and the mod's authored template are unchanged.
     pub fn apply_sprite_preferences(&mut self, original: bool, gentle: bool) {
-        if !original {
+        let is_contrail = |batch: &PreparedParticleBatch| {
+            batch.field == FieldShader::Trail
+                && batch.shader_type == ParticleShaderType::Additive
+                && !batch.vertices.is_empty()
+                && batch.texture_name.eq_ignore_ascii_case("EXContrail.tga")
+        };
+        if !original && !gentle {
             // Hot additive trails carry the previous endpoint RGB in
             // contact_plane.xyz; reserve w for their shared exposure. Classic
             // restoration below returns the whole lane to its neutral plane.
-            let is_contrail = |batch: &PreparedParticleBatch| {
-                batch.field == FieldShader::Trail
-                    && batch.shader_type == ParticleShaderType::Additive
-                    && batch.texture_name.eq_ignore_ascii_case("EXContrail.tga")
-                    && !batch.vertices.is_empty()
-            };
-            let count = self.batches.iter().filter(|batch| is_contrail(batch)).count();
+            let mut count = 0usize;
+            let mut first = 0usize;
+            let mut last = 0usize;
+            for (idx, batch) in self.batches.iter().enumerate() {
+                if is_contrail(batch) {
+                    if count == 0 {
+                        first = idx;
+                    }
+                    last = idx;
+                    count += 1;
+                }
+            }
             if count > 0 {
-                let exposure = if gentle {
-                    0.52
-                } else {
-                    1.0 - 0.42 * ((count.saturating_sub(4) as f32) / 16.).min(1.)
-                };
-                for batch in self.batches.iter_mut().filter(|batch| is_contrail(batch)) {
-                    for vertex in &mut batch.vertices {
-                        vertex.contact_plane[3] = exposure;
+                let exposure = 1.0 - 0.42 * ((count.saturating_sub(4) as f32) / 16.).min(1.);
+                for batch in &mut self.batches[first..=last] {
+                    if is_contrail(batch) {
+                        for vertex in &mut batch.vertices {
+                            vertex.contact_plane[3] = exposure;
+                        }
                     }
                 }
             }
-        }
-        if !original && !gentle {
             return;
         }
         for batch in &mut self.batches {
@@ -38,32 +45,56 @@ impl ParticleRenderFrame {
                 continue;
             }
             if original {
-                let ribbon = batch.shader_type == ParticleShaderType::Additive && batch.field == FieldShader::Trail;
+                let ribbon = batch.shader_type == ParticleShaderType::Additive
+                    && batch.field == FieldShader::Trail;
                 batch.field = FieldShader::Classic;
                 batch.verify_artwork = false;
-                let impact = batch.impact.take();
-                for vertex in &mut batch.vertices {
-                    vertex.uv_rect = [0., 0., 1., 1.];
-                    if ribbon { vertex.contact_plane = [0., 0., 0., 1.]; }
-                    if impact.is_some() {
+                let had_impact = batch.impact.take().is_some();
+                if had_impact {
+                    for vertex in &mut batch.vertices {
+                        vertex.uv_rect = [0., 0., 1., 1.];
                         vertex.color[3] = 1.;
                         vertex.contact_plane = [0., 0., 0., 1.];
                     }
+                } else if ribbon {
+                    for vertex in &mut batch.vertices {
+                        vertex.uv_rect = [0., 0., 1., 1.];
+                        vertex.contact_plane = [0., 0., 0., 1.];
+                    }
+                } else {
+                    for vertex in &mut batch.vertices {
+                        vertex.uv_rect = [0., 0., 1., 1.];
+                    }
+                }
+            } else if is_contrail(batch) {
+                for vertex in &mut batch.vertices {
+                    vertex.contact_plane[3] = 0.52;
                 }
             } else if !matches!(batch.field, FieldShader::Trail | FieldShader::VolumeGlow) {
                 if let Some(Impact::Dust(dust)) = &mut batch.impact {
                     dust.explosive = false;
                 }
-                if let Some(Impact::Grains { burst_age, .. } | Impact::Fragment { burst_age, .. }) = &mut batch.impact {
+                let is_grains_or_fragment = matches!(
+                    batch.impact,
+                    Some(Impact::Grains { .. }) | Some(Impact::Fragment { .. })
+                );
+                if let Some(
+                    Impact::Grains { burst_age, .. } | Impact::Fragment { burst_age, .. },
+                ) = &mut batch.impact
+                {
                     *burst_age = None;
                 }
-                for vertex in &mut batch.vertices {
-                    if matches!(batch.impact, Some(Impact::Grains { .. }) | Some(Impact::Fragment { .. })) {
+                if is_grains_or_fragment {
+                    for vertex in &mut batch.vertices {
                         vertex.color[3] = 1.;
-                    } else if matches!(batch.field, FieldShader::Burst { .. } | FieldShader::Fireball) {
-                        // Gentle effects attenuate the flash without prolonging it.
+                    }
+                } else if matches!(batch.field, FieldShader::Burst { .. } | FieldShader::Fireball) {
+                    // Gentle effects attenuate the flash without prolonging it.
+                    for vertex in &mut batch.vertices {
                         vertex.uv_rect[3] *= 0.65;
-                    } else {
+                    }
+                } else {
+                    for vertex in &mut batch.vertices {
                         vertex.uv_rect[2] *= 0.25;
                     }
                 }
@@ -122,56 +153,64 @@ impl ParticleRenderFrame {
                 continue;
             }
             let solid = batch.solid_grains();
-            for vertex in &mut batch.vertices {
-                if vertex.billboard < 0.5 {
-                    continue;
-                }
-                if batch.impact.is_some() && vertex.contact_plane[2] > 0.
-                    && matches!(batch.field, FieldShader::Grit { .. })
-                {
-                    vertex.billboard = 0.;
-                    vertex.position[2] += 0.06;
-                    if !solid {
-                        let patch = 2.2 + 2.6 * vertex.uv_rect[1];
-                        let width = vertex.size[0].clamp(patch, 2. * patch);
-                        vertex.size = [width, width * 0.78];
-                        vertex.uv_rect[2] = 0.;
-                        vertex.uv_rect[3] *= 0.82;
+            let is_impact_grit = batch.impact.is_some() && matches!(batch.field, FieldShader::Grit { .. });
+            // A collapse can expand past 120 units. A seven-unit
+            // fade leaves a stack of visible cut lines across it.
+            let band = if matches!(batch.field, FieldShader::Grit { .. }
+                | FieldShader::Plume { .. } | FieldShader::DustFront
+                | FieldShader::Column | FieldShader::Crown)
+            {
+                36.
+            } else {
+                7.
+            };
+            if solid {
+                for vertex in &mut batch.vertices {
+                    if vertex.billboard < 0.5 {
+                        continue;
                     }
-                    continue;
-                }
-                let z = vertex.position[2];
-                let surface = sample(Vec3::from(vertex.position));
-                let (height, normal) = if solid {
-                    (surface.height, surface.normal)
-                } else {
-                    surface.air_boundary()
-                };
-                let [nx, ny, nz] = normal.to_array();
-                if nz > 0.1 && height.is_finite() && nx.is_finite() && ny.is_finite() {
-                    if solid {
+                    if is_impact_grit && vertex.contact_plane[2] > 0. {
+                        vertex.billboard = 0.;
+                        vertex.position[2] += 0.06;
+                        continue;
+                    }
+                    let z = vertex.position[2];
+                    let surface = sample(Vec3::from(vertex.position));
+                    let [nx, ny, nz] = surface.normal.to_array();
+                    if nz > 0.1 && surface.height.is_finite() && nx.is_finite() && ny.is_finite() {
                         // Keep the solid center above the surface during a bounce.
                         let radius = vertex.size[1] * 0.11;
                         vertex.position[2] += radius;
                         let inv = (0.45 * radius).recip();
                         vertex.contact_plane = [nx * inv, ny * inv, nz * inv,
-                            (z + radius - height) * nz * inv];
+                            (z + radius - surface.height) * nz * inv];
+                    }
+                }
+            } else {
+                for vertex in &mut batch.vertices {
+                    if vertex.billboard < 0.5 {
                         continue;
                     }
-                    // Local plane with upward normal. Interpolate distance,
-                    // then evaluate smoothstep per pixel, even on rotated puffs.
-                    // A collapse can expand past 120 units. A seven-unit
-                    // fade leaves a stack of visible cut lines across it.
-                    let band = if matches!(batch.field, FieldShader::Grit { .. }
-                        | FieldShader::Plume { .. } | FieldShader::DustFront
-                        | FieldShader::Column | FieldShader::Crown)
-                    {
-                        36.
-                    } else {
-                        7.
-                    };
-                    let inv = (vertex.size[1] * 0.24).clamp(0.4, band).recip();
-                    vertex.contact_plane = [nx * inv, ny * inv, nz * inv, (z - height) * nz * inv];
+                    if is_impact_grit && vertex.contact_plane[2] > 0. {
+                        vertex.billboard = 0.;
+                        vertex.position[2] += 0.06;
+                        let patch = 2.2 + 2.6 * vertex.uv_rect[1];
+                        let width = vertex.size[0].clamp(patch, 2. * patch);
+                        vertex.size = [width, width * 0.78];
+                        vertex.uv_rect[2] = 0.;
+                        vertex.uv_rect[3] *= 0.82;
+                        continue;
+                    }
+                    let z = vertex.position[2];
+                    let surface = sample(Vec3::from(vertex.position));
+                    let (height, normal) = surface.air_boundary();
+                    let [nx, ny, nz] = normal.to_array();
+                    if nz > 0.1 && height.is_finite() && nx.is_finite() && ny.is_finite() {
+                        // Local plane with upward normal. Interpolate distance,
+                        // then evaluate smoothstep per pixel, even on rotated puffs.
+                        let inv = (vertex.size[1] * 0.24).clamp(0.4, band).recip();
+                        vertex.contact_plane = [nx * inv, ny * inv, nz * inv, (z - height) * nz * inv];
+                    }
                 }
             }
         }

@@ -51,7 +51,9 @@ impl ShroudManager {
                     queue.push_back(next);
                 }
             }
-            let current = queue.pop_front().expect("nonempty original cell queue");
+            let Some(current) = queue.pop_front() else {
+                break;
+            };
             previous = current;
             let cell = grid.get_cell(current.0, current.1)?;
             let mut value = 0u32;
@@ -174,10 +176,9 @@ impl ShroudManager {
             .map(|grid| [grid.width as u32, grid.height as u32]);
         snapshot.validate_dimensions(dimensions)?;
         self.clear_host_scalar_grid();
-        let grid = self
-            .shroud_grid
-            .as_mut()
-            .expect("validated receiving scalar grid");
+        let Some(grid) = self.shroud_grid.as_mut() else {
+            return Err("native scalar grid does not match the receiving visibility grid".into());
+        };
         for (index, cash, threat) in &snapshot.cells {
             grid.cells.restore_scalars(*index as usize, *cash, *threat);
         }

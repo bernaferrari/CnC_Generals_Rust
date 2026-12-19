@@ -528,12 +528,35 @@ impl W3dAnimation {
     /// motions: `<HierarchyName>.<AnimationName>`.  A Draw state carries this
     /// qualified identity, so accepting either half independently would turn a
     /// missing motion into an unrelated animation.
+    #[inline]
     pub fn matches_draw_identity(&self, identity: &str) -> bool {
+        let expected_hierarchy = self.hierarchy_name.as_bytes();
+        let expected_animation = self.name.as_bytes();
+        let candidate = identity.as_bytes();
+        let h_len = expected_hierarchy.len();
+        let a_len = expected_animation.len();
+        if h_len > 0
+            && a_len > 0
+            && !candidate.is_empty()
+            && h_len
+                .checked_add(a_len)
+                .is_some_and(|sum| sum == candidate.len() - 1)
+            && candidate[h_len] == b'.'
+            && is_definitely_non_whitespace(candidate[0])
+            && is_definitely_non_whitespace(candidate[h_len - 1])
+            && is_definitely_non_whitespace(candidate[h_len + 1])
+            && is_definitely_non_whitespace(candidate[candidate.len() - 1])
+        {
+            return match_w3d_identity_part(expected_hierarchy, &candidate[..h_len], true)
+                && match_w3d_identity_part(expected_animation, &candidate[h_len + 1..], false);
+        }
         let Some((hierarchy, animation)) = split_w3d_draw_animation_identity(identity) else {
             return false;
         };
-        self.hierarchy_name.eq_ignore_ascii_case(hierarchy)
-            && self.name.eq_ignore_ascii_case(animation)
+        expected_hierarchy.len() == hierarchy.len()
+            && expected_animation.len() == animation.len()
+            && expected_hierarchy.eq_ignore_ascii_case(hierarchy.as_bytes())
+            && expected_animation.eq_ignore_ascii_case(animation.as_bytes())
     }
 
     /// Return the source HTree visibility for one pivot, or `None` when the
@@ -576,18 +599,51 @@ pub(super) fn raw_frame_index(raw: &ww3d_animation::HRawAnimClass, frame: f32) -
 /// `.w3d`; the portion before that dot remains the exact hierarchy identity.
 /// Do not accept a path here: Draw `Animation` is an HAnim identity, not an
 /// archive filename escape hatch.
+#[inline]
+fn is_definitely_non_whitespace(byte: u8) -> bool {
+    // 0x21..=0x7F excludes all ASCII whitespace (0x09..=0x0D, 0x20) and non-ASCII bytes.
+    byte.wrapping_sub(0x21) < 0x5F
+}
+
+#[inline]
+fn trim_w3d_identity(value: &str) -> &str {
+    let bytes = value.as_bytes();
+    if let (Some(&first), Some(&last)) = (bytes.first(), bytes.last()) {
+        if is_definitely_non_whitespace(first) && is_definitely_non_whitespace(last) {
+            return value;
+        }
+    } else {
+        return value;
+    }
+    value.trim()
+}
+
+#[inline]
+fn is_invalid_w3d_identity_part(part: &str) -> bool {
+    part.is_empty()
+        || (part.len() == 4 && part.eq_ignore_ascii_case("none"))
+        || part.as_bytes().iter().any(|&b| b == b'/' || b == b'\\')
+}
+
+#[inline]
+fn match_w3d_identity_part(expected: &[u8], candidate: &[u8], reject_dot: bool) -> bool {
+    if expected.is_empty() || expected.len() != candidate.len() {
+        return false;
+    }
+    if expected.len() == 4 && candidate.eq_ignore_ascii_case(b"none") {
+        return false;
+    }
+    expected.iter().zip(candidate.iter()).all(|(&e, &c)| {
+        c != b'/' && c != b'\\' && (!reject_dot || c != b'.') && e.eq_ignore_ascii_case(&c)
+    })
+}
+
 pub(crate) fn split_w3d_draw_animation_identity(identity: &str) -> Option<(&str, &str)> {
-    let identity = identity.trim();
+    let identity = trim_w3d_identity(identity);
     let (hierarchy, animation) = identity.split_once('.')?;
-    let hierarchy = hierarchy.trim();
-    let animation = animation.trim();
-    if hierarchy.is_empty()
-        || animation.is_empty()
-        || hierarchy.eq_ignore_ascii_case("none")
-        || animation.eq_ignore_ascii_case("none")
-        || hierarchy.contains(['/', '\\'])
-        || animation.contains(['/', '\\'])
-    {
+    let hierarchy = trim_w3d_identity(hierarchy);
+    let animation = trim_w3d_identity(animation);
+    if is_invalid_w3d_identity_part(hierarchy) || is_invalid_w3d_identity_part(animation) {
         return None;
     }
     Some((hierarchy, animation))
@@ -697,5 +753,58 @@ pub(crate) mod test_animation {
         motions.into_iter().for_each(|channel| raw.add_channel(channel));
         bits.into_iter().for_each(|channel| raw.add_bit_channel(channel));
         W3dAnimation::raw(raw)
+    }
+}
+
+#[cfg(test)]
+mod draw_identity_tests {
+    use super::test_animation::raw_animation;
+    use super::split_w3d_draw_animation_identity;
+
+    #[test]
+    fn matches_draw_identity_handles_case_dots_whitespace_and_invalid_tokens() {
+        let anim = raw_animation("AIRngr_ATB", "AIRngr_SKL", 1, 30, Vec::new(), Vec::new());
+        assert!(anim.matches_draw_identity("AIRngr_SKL.AIRngr_ATB"));
+        assert!(anim.matches_draw_identity("airngr_skl.airngr_atb"));
+        assert!(anim.matches_draw_identity("  AIRNGR_SKL . airngr_atb \t"));
+        assert!(anim.matches_draw_identity("\u{00A0}AIRngr_SKL.\x0BAIRngr_ATB\u{00A0}"));
+        assert!(!anim.matches_draw_identity("AIRngr_SKL.AIRngr_ATD"));
+        assert!(!anim.matches_draw_identity("AIRngr_SKL"));
+        assert!(!anim.matches_draw_identity(""));
+        assert!(!anim.matches_draw_identity("."));
+        assert!(!anim.matches_draw_identity("AIRngr_SKL."));
+        assert!(!anim.matches_draw_identity(".AIRngr_ATB"));
+
+        let dotted_anim = raw_animation("EXT.PART2", "VIS_HIER", 1, 30, Vec::new(), Vec::new());
+        assert!(dotted_anim.matches_draw_identity("vis_hier.ext.part2"));
+        assert_eq!(
+            split_w3d_draw_animation_identity("vis_hier.ext.part2"),
+            Some(("vis_hier", "ext.part2"))
+        );
+
+        let dotted_hier = raw_animation("EXT", "VIS.HIER", 1, 30, Vec::new(), Vec::new());
+        assert!(!dotted_hier.matches_draw_identity("VIS.HIER.EXT"));
+        assert!(!dotted_hier.matches_draw_identity("vis.hier.ext"));
+
+        let padded_hier = raw_animation("EXT", "VIS ", 1, 30, Vec::new(), Vec::new());
+        assert!(!padded_hier.matches_draw_identity("VIS .EXT"));
+        let padded_lead = raw_animation("EXT", " VIS", 1, 30, Vec::new(), Vec::new());
+        assert!(!padded_lead.matches_draw_identity(" VIS.EXT"));
+
+        let none_hier = raw_animation("EXT", "none", 1, 30, Vec::new(), Vec::new());
+        assert!(!none_hier.matches_draw_identity("NONE.EXT"));
+        let none_anim = raw_animation("None", "HIER", 1, 30, Vec::new(), Vec::new());
+        assert!(!none_anim.matches_draw_identity("HIER.none"));
+
+        let slash_hier = raw_animation("EXT", "A/B", 1, 30, Vec::new(), Vec::new());
+        assert!(!slash_hier.matches_draw_identity("A/B.EXT"));
+        let slash_anim = raw_animation("A\\B", "HIER", 1, 30, Vec::new(), Vec::new());
+        assert!(!slash_anim.matches_draw_identity("HIER.a\\b"));
+
+        let empty_hier = raw_animation("EXT", "", 1, 30, Vec::new(), Vec::new());
+        assert!(!empty_hier.matches_draw_identity(".EXT"));
+        let unicode_anim = raw_animation("café", "Hİ", 1, 30, Vec::new(), Vec::new());
+        assert!(unicode_anim.matches_draw_identity("Hİ.CAFé"));
+        assert!(!unicode_anim.matches_draw_identity("Hİ.CAFE"));
     }
 }

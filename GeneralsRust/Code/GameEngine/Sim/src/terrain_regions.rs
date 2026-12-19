@@ -363,12 +363,11 @@ impl TerrainRegions {
             if let Some(handle) = self.water_handles_by_trigger_id.get(&trigger_id) {
                 return Some(handle.get_current_height());
             }
-            if let Some(trigger) = self.trigger_areas.get_by_id(trigger_id) {
-                if trigger.is_water_area() {
-                    if let Some(point) = trigger.get_point(0) {
-                        return Some(point.z as f32);
-                    }
-                }
+            if let Some(trigger) = self.trigger_areas.get_by_id(trigger_id)
+                && trigger.is_water_area()
+                && let Some(point) = trigger.get_point(0)
+            {
+                return Some(point.z as f32);
             }
         }
 

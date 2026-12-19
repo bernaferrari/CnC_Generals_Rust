@@ -551,9 +551,12 @@ pub fn initialize_ini_systems() {
     ini_campaign::init_campaign_store();
     ini_challenge_generals::init_challenge_generals();
     ini_game_lod::init_game_lod_manager();
-    let _science_guard = ini_science::get_science_store();
-    let _road_guard = ini_road::get_terrain_roads();
-    let _fx_list_guard = ini_fx_list::get_fx_list_store();
+    // Drop each read guard immediately so later initialization (e.g.
+    // `register_online_chat_colors_parser` taking `world_defs.write()`)
+    // cannot self-deadlock on grouped `IniStores` locks.
+    drop(ini_science::get_science_store());
+    drop(ini_road::get_terrain_roads());
+    drop(ini_fx_list::get_fx_list_store());
 
     // Batch 4 initialization (UI/Shell parsers)
     ini_mouse::init_global_mouse_settings();

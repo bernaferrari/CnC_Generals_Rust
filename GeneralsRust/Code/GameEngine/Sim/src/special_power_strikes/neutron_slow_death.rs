@@ -241,11 +241,12 @@ impl Default for HostNeutronMissileSlowDeathData {
 
 impl HostNeutronMissileSlowDeathData {
     pub fn begin(activation_frame: u32) -> Self {
-        let mut s = Self::default();
-        s.activation_frame = activation_frame;
-        s.activated = true;
-        s.fx_played = true; // FX_Nuke at ground residual — caller emits presentation
-        s
+        Self {
+            activation_frame,
+            activated: true,
+            fx_played: true, // FX_Nuke at ground residual — caller emits presentation
+            ..Self::default()
+        }
     }
 
     pub fn is_active(&self) -> bool {

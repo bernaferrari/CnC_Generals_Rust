@@ -33,6 +33,33 @@ impl GameClient {
     ///
     /// Returns the number of current drawable associations whose direct shroud
     /// state accepted the update.
+    fn presentation_direct_drawable_mut(
+        &mut self,
+        binding_key: PresentationDirectDrawableBindingKey,
+    ) -> Option<&mut Box<dyn Drawable>> {
+        if binding_key.host_epoch == 0 {
+            return None;
+        }
+        let drawable_id = *self
+            .drawables
+            .drawable_object_map
+            .get(&binding_key.object_id)?;
+        let binding = self
+            .drawables
+            .presentation_direct_drawable_bindings
+            .get(&drawable_id)?;
+        if binding.binding_key != binding_key || binding_key.drawable_id != drawable_id {
+            return None;
+        }
+        let drawable = self.drawables.drawable_map.get_mut(&drawable_id)?;
+        if drawable.get_object_id() != Some(binding_key.object_id) {
+            return None;
+        }
+        let _ = drawable.scene_effectively_hidden()?;
+        let _ = drawable.fully_obscured_by_shroud()?;
+        Some(drawable)
+    }
+
     pub fn apply_frozen_direct_shroud_statuses<I>(&mut self, logic_frame: u32, entries: I) -> usize
     where
         I: IntoIterator<Item = FrozenDirectShroudStatus>,
@@ -40,22 +67,9 @@ impl GameClient {
         let mut applied = 0;
 
         for entry in entries {
-            let Some(state) = self.presentation_direct_drawable_state(
-                entry.binding_key.host_epoch,
-                entry.binding_key.object_id,
-            ) else {
+            let Some(drawable) = self.presentation_direct_drawable_mut(entry.binding_key) else {
                 continue;
             };
-            if state.binding_key != entry.binding_key {
-                continue;
-            }
-            let drawable_id = state.binding_key.drawable_id;
-            let Some(drawable) = self.drawables.drawable_map.get_mut(&drawable_id) else {
-                continue;
-            };
-            if drawable.get_object_id() != Some(entry.binding_key.object_id) {
-                continue;
-            }
             if drawable
                 .apply_frozen_direct_shroud_status(
                     logic_frame,
@@ -78,20 +92,11 @@ impl GameClient {
         health_box_position: [f32; 3],
         center_height: f32,
     ) {
-        let Some(state) = self
-            .presentation_direct_drawable_state(binding_key.host_epoch, binding_key.object_id)
-        else {
-            return;
-        };
-        if state.binding_key == binding_key {
-            if let Some(drawable) = self
-                .drawables
-                .drawable_map
-                .get_mut(&binding_key.drawable_id)
-                .and_then(|drawable| drawable.downcast_mut::<BasicDrawable>())
-            {
-                drawable.set_presentation_icon_geometry(health_box_position, center_height);
-            }
+        if let Some(drawable) = self
+            .presentation_direct_drawable_mut(binding_key)
+            .and_then(|drawable| drawable.downcast_mut::<BasicDrawable>())
+        {
+            drawable.set_presentation_icon_geometry(health_box_position, center_height);
         }
     }
 
@@ -174,25 +179,9 @@ impl GameClient {
     {
         let mut updated = 0usize;
         for entry in entries {
-            let Some(state) = self.presentation_direct_drawable_state(
-                entry.binding_key.host_epoch,
-                entry.binding_key.object_id,
-            ) else {
+            let Some(drawable) = self.presentation_direct_drawable_mut(entry.binding_key) else {
                 continue;
             };
-            if state.binding_key != entry.binding_key {
-                continue;
-            }
-            let Some(drawable) = self
-                .drawables
-                .drawable_map
-                .get_mut(&state.binding_key.drawable_id)
-            else {
-                continue;
-            };
-            if drawable.get_object_id() != Some(entry.binding_key.object_id) {
-                continue;
-            }
             let position = Vector3::new(entry.position[0], entry.position[1], entry.position[2]);
             drawable.set_position(position);
             let transform = Matrix4::rotation_y(entry.orientation);
@@ -351,10 +340,11 @@ impl GameClient {
         )
     }
 
-    fn owned_terrain_draw_mutations<'a>(
+    fn for_each_owned_terrain_draw_mutation<'a>(
         drawable: &mut BasicDrawable,
         source: &'a PresentationDrawableSync,
-    ) -> Vec<PresentationDrawableMutation<'a>> {
+        observe: &mut impl FnMut(PresentationDrawableMutation<'a>),
+    ) {
         use gamelogic::object::draw::{w3d_prop_draw::W3DPropDraw, w3d_tree_draw::W3DTreeDraw};
 
         let drawable_id = drawable.get_id().0;
@@ -363,22 +353,36 @@ impl GameClient {
         // ground plane and Z height.
         let position =
             glam::Vec3::new(source.position[0], source.position[2], source.position[1]);
-        drawable
-            .get_draw_modules_mut()
-            .iter_mut()
-            .filter_map(|slot| {
-                let module = slot.logic_module_mut()?.as_any_mut();
-                if let Some(prop) = module.downcast_mut::<W3DPropDraw>() {
-                    let request =
-                        prop.react_to_owned_transform(drawable_id, position, source.orientation, scale)?;
-                    return Some(PresentationDrawableMutation::TerrainPropAdded { source, request });
+        for slot in drawable.get_draw_modules_mut().iter_mut() {
+            let Some(module) = slot.logic_module_mut() else {
+                continue;
+            };
+            let module = module.as_any_mut();
+            if let Some(prop) = module.downcast_mut::<W3DPropDraw>() {
+                if let Some(request) =
+                    prop.react_to_owned_transform(drawable_id, position, source.orientation, scale)
+                {
+                    observe(PresentationDrawableMutation::TerrainPropAdded { source, request });
                 }
-                let tree = module.downcast_mut::<W3DTreeDraw>()?;
-                let request =
-                    tree.react_to_owned_transform(drawable_id, position, source.orientation, scale)?;
-                Some(PresentationDrawableMutation::TerrainTreeAdded { source, request })
-            })
-            .collect()
+            } else if let Some(tree) = module.downcast_mut::<W3DTreeDraw>() {
+                if let Some(request) =
+                    tree.react_to_owned_transform(drawable_id, position, source.orientation, scale)
+                {
+                    observe(PresentationDrawableMutation::TerrainTreeAdded { source, request });
+                }
+            }
+        }
+    }
+
+    fn owned_terrain_draw_mutations<'a>(
+        drawable: &mut BasicDrawable,
+        source: &'a PresentationDrawableSync,
+    ) -> Vec<PresentationDrawableMutation<'a>> {
+        let mut mutations = Vec::new();
+        Self::for_each_owned_terrain_draw_mutation(drawable, source, &mut |mutation| {
+            mutations.push(mutation);
+        });
+        mutations
     }
 
     fn sync_presentation_drawables_with_content_inner<I>(
@@ -396,204 +400,208 @@ impl GameClient {
 
         let mut created = 0usize;
         let mut updated = 0usize;
-        let mut live_bindings = std::collections::HashSet::new();
+        let entries = entries.into_iter();
+        let mut live_bindings =
+            game_engine::common::fast_hash::FxHashSet::with_capacity_and_hasher(
+                entries.size_hint().0,
+                Default::default(),
+            );
+        let policy_tod = policy.and_then(|policy| policy.time_of_day);
 
         for e in entries {
             let receiving_tod = if e.module_admission.authored_template().is_some() {
-                Some(
-                    policy
-                        .and_then(|policy| policy.time_of_day)
-                        .ok_or_else(|| {
-                            GameClientError::InvalidOperation(
-                                "authored Drawable requires receiving time of day".into(),
-                            )
-                        })?,
-                )
+                Some(policy_tod.ok_or_else(|| {
+                    GameClientError::InvalidOperation(
+                        "authored Drawable requires receiving time of day".into(),
+                    )
+                })?)
             } else {
                 None
             };
 
-            let semantic_lifetime = self
-                .drawables
-                .drawable_object_map
-                .get(&e.object_id)
-                .and_then(|id| self.drawables.presentation_direct_drawable_bindings.get(id))
-                .is_some_and(|binding| {
-                    binding.semantic_lifetime && binding.binding_key.host_epoch == e.host_epoch
-                });
-            if !e.resident && !semantic_lifetime {
-                continue;
-            }
             let visual_template_name = Self::presentation_visual_template_name(&e);
             let existing_drawable_id = self
                 .drawables
                 .drawable_object_map
                 .get(&e.object_id)
                 .copied();
-            let retains_binding = existing_drawable_id.is_some_and(|drawable_id| {
-                self
-                    .drawables
-                    .presentation_direct_drawable_bindings
-                    .get(&drawable_id)
-                    .map(|binding| {
-                        // hq-0f6bh: host_epoch 0 = Xfer-restored pending adopt.
-                        let epoch_ok = binding.binding_key.host_epoch == e.host_epoch
-                            || binding.binding_key.host_epoch == 0;
-                        epoch_ok
-                            && binding.binding_key.object_id == e.object_id
-                            && binding.binding_key.drawable_id == drawable_id
-                            && binding.visual_template_name == visual_template_name
-                            && self.drawables.drawable_map.get(&drawable_id).is_some_and(
-                                |drawable| drawable.get_object_id() == Some(e.object_id)
-                                    && drawable.as_any().downcast_ref::<BasicDrawable>().is_some_and(|basic| {
-                                        basic.receiving_template_matches(match &e.module_admission {
-                                            PresentationModuleAdmission::Authored(plan) => Some(plan),
-                                            PresentationModuleAdmission::Compatibility => None,
-                                        })
-                                    }),
-                            )
-                    })
-                    .unwrap_or(false)
-            });
-            if e.module_admission.authored_template().is_some()
-                && e.receiving_science_player.is_none()
-            {
-                let requires_player = if retains_binding {
-                    // LOD is a constructor choice. A retained High-LOD module
-                    // still needs facts after the receiving policy becomes Low.
-                    self.drawables
-                        .drawable_map
-                        .get_mut(&existing_drawable_id.expect("retained binding has an id"))
-                        .and_then(|drawable| drawable.as_any_mut().downcast_mut::<BasicDrawable>())
-                        .is_some_and(|drawable| {
-                            drawable.get_draw_modules_mut().iter_mut().any(|slot| {
-                                slot.logic_module_mut().is_some_and(|module| {
-                                    module
-                                        .get_module_data()
-                                        .as_any()
-                                        .downcast_ref::<W3DScienceModelDrawModuleData>()
-                                        .is_some_and(|data| {
-                                            data.required_science
-                                                != game_engine::common::rts::SCIENCE_INVALID
-                                        })
-                                })
+            let (semantic_lifetime, same_owner, binding_needs_adopt, binding_header_matches) =
+                existing_drawable_id
+                    .and_then(|drawable_id| {
+                        self.drawables
+                            .presentation_direct_drawable_bindings
+                            .get(&drawable_id)
+                            .map(|binding| {
+                                let id_match = binding.binding_key.object_id == e.object_id
+                                    && binding.binding_key.drawable_id == drawable_id;
+                                let epoch_eq = binding.binding_key.host_epoch == e.host_epoch;
+                                let epoch_zero = binding.binding_key.host_epoch == 0;
+                                (
+                                    binding.semantic_lifetime && epoch_eq,
+                                    epoch_eq && id_match,
+                                    epoch_zero,
+                                    (epoch_eq || epoch_zero)
+                                        && id_match
+                                        && binding.visual_template_name == visual_template_name,
+                                )
                             })
-                        })
-                } else {
-                    Self::fresh_drawable_requires_science(&e, policy)
-                };
-                if requires_player {
-                    return Err(GameClientError::InvalidOperation(
-                        "authored science Drawable requires its receiving local-player observation"
-                            .into(),
-                    ));
+                    })
+                    .unwrap_or((false, false, false, false));
+            if !e.resident && !semantic_lifetime {
+                continue;
+            }
+            let needs_science_check = e.module_admission.authored_template().is_some()
+                && e.receiving_science_player.is_none();
+
+            if let Some(drawable_id) = existing_drawable_id {
+                if binding_header_matches {
+                    let drawable_state = &mut self.drawables.state;
+                    if let Some(drawable) = drawable_state.drawable_map.get_mut(&drawable_id) {
+                        let admitted_plan = match &e.module_admission {
+                            PresentationModuleAdmission::Authored(plan) => Some(plan),
+                            PresentationModuleAdmission::Compatibility => None,
+                        };
+                        let retains_binding = drawable.get_object_id() == Some(e.object_id)
+                            && drawable
+                                .as_any()
+                                .downcast_ref::<BasicDrawable>()
+                                .is_some_and(|basic| basic.receiving_template_matches(admitted_plan));
+                        if retains_binding {
+                            if needs_science_check {
+                                // LOD is a constructor choice. A retained High-LOD module
+                                // still needs facts after the receiving policy becomes Low.
+                                let requires_player = drawable
+                                    .as_any_mut()
+                                    .downcast_mut::<BasicDrawable>()
+                                    .is_some_and(|drawable| {
+                                        drawable.get_draw_modules_mut().iter_mut().any(|slot| {
+                                            slot.logic_module_mut().is_some_and(|module| {
+                                                module
+                                                    .get_module_data()
+                                                    .as_any()
+                                                    .downcast_ref::<W3DScienceModelDrawModuleData>()
+                                                    .is_some_and(|data| {
+                                                        data.required_science
+                                                            != game_engine::common::rts::SCIENCE_INVALID
+                                                    })
+                                            })
+                                        })
+                                    });
+                                if requires_player {
+                                    return Err(GameClientError::InvalidOperation(
+                                        "authored science Drawable requires its receiving local-player observation"
+                                            .into(),
+                                    ));
+                                }
+                            }
+                            live_bindings.insert((e.host_epoch, e.object_id));
+
+                            // An epoch-0 binding was seeded by Client Xfer for a
+                            // Drawable this host has never observed (Xfer replaced the
+                            // object's Drawable). Its key is new to every renderer, so
+                            // announce the replacement before ordinary updates: the
+                            // renderer retires the predecessor's constructor receipt
+                            // and binds this lifetime instead of rejecting a changed
+                            // key. Reused Drawables keep their key and are not adopted.
+                            let mut adopted = false;
+                            if binding_needs_adopt {
+                                if let Some(binding) = drawable_state
+                                    .presentation_direct_drawable_bindings
+                                    .get_mut(&drawable_id)
+                                {
+                                    if binding.binding_key.host_epoch == 0 {
+                                        binding.binding_key.host_epoch = e.host_epoch;
+                                        adopted = true;
+                                    }
+                                }
+                            }
+                            if adopted {
+                                observe(PresentationDrawableMutation::Destroyed {
+                                    host_epoch: e.host_epoch,
+                                    object_id: e.object_id,
+                                    terrain_tracks: &[],
+                                });
+                                if let Some(basic) = drawable.downcast_ref::<BasicDrawable>() {
+                                    observe(PresentationDrawableMutation::Creating {
+                                        source: &e,
+                                        initial_transform: basic.native_base_transform(),
+                                        sync_ms,
+                                    });
+                                }
+                            }
+                            let position =
+                                Vector3::new(e.position[0], e.position[1], e.position[2]);
+                            drawable.set_position(position);
+                            if let Some(basic) = drawable.downcast_ref::<BasicDrawable>() {
+                                observe(PresentationDrawableMutation::TransformInstalled {
+                                    source: &e,
+                                    transform: basic.native_base_transform(),
+                                });
+                            }
+                            let transform = Matrix4::rotation_y(e.orientation);
+                            drawable.set_base_transform(transform);
+                            if let Some(basic) = drawable.downcast_ref::<BasicDrawable>() {
+                                observe(PresentationDrawableMutation::TransformInstalled {
+                                    source: &e,
+                                    transform: basic.native_base_transform(),
+                                });
+                            }
+                            if let Some(basic) = drawable.downcast_mut::<BasicDrawable>() {
+                                Self::for_each_owned_terrain_draw_mutation(
+                                    basic,
+                                    &e,
+                                    &mut observe,
+                                );
+                                basic.admit_receiving_time_of_day(receiving_tod);
+                                // retains_binding already verified the exact admitted definition.
+                                if !visual_template_name.is_empty()
+                                    && basic.get_template_name() != Some(visual_template_name)
+                                {
+                                    basic.set_template_name_with_receiving(
+                                        Some(visual_template_name.to_owned()),
+                                        match &e.module_admission {
+                                            PresentationModuleAdmission::Authored(template) => {
+                                                Some(template.clone())
+                                            }
+                                            PresentationModuleAdmission::Compatibility => None,
+                                        },
+                                    );
+                                }
+                                if e.selected && !basic.is_selected() {
+                                    basic.flash_as_selected(None);
+                                    for &id in &e.garrisoned_ids {
+                                        if id != 0 && !self.host_contained_flash_queue.contains(&id)
+                                        {
+                                            self.host_contained_flash_queue.push(id);
+                                        }
+                                    }
+                                }
+                                Self::stamp_presentation_object_residual(basic, &e, true);
+                                observe(PresentationDrawableMutation::ConditionsMarked {
+                                    source: &e,
+                                    bits: basic.get_model_condition_flags().low_bits(),
+                                });
+                            }
+                            updated = updated.saturating_add(1);
+                            continue;
+                        }
+                    }
                 }
+            }
+
+            if needs_science_check && Self::fresh_drawable_requires_science(&e, policy) {
+                return Err(GameClientError::InvalidOperation(
+                    "authored science Drawable requires its receiving local-player observation"
+                        .into(),
+                ));
             }
             live_bindings.insert((e.host_epoch, e.object_id));
 
             let mut inherited_material_opacity = None;
             if let Some(drawable_id) = existing_drawable_id {
-                if retains_binding {
-                    // An epoch-0 binding was seeded by Client Xfer for a
-                    // Drawable this host has never observed (Xfer replaced the
-                    // object's Drawable). Its key is new to every renderer, so
-                    // announce the replacement before ordinary updates: the
-                    // renderer retires the predecessor's constructor receipt
-                    // and binds this lifetime instead of rejecting a changed
-                    // key. Reused Drawables keep their key and are not adopted.
-                    let mut adopted = false;
-                    if let Some(binding) = self
-                        .drawables
-                        .presentation_direct_drawable_bindings
-                        .get_mut(&drawable_id)
-                    {
-                        if binding.binding_key.host_epoch == 0 {
-                            binding.binding_key.host_epoch = e.host_epoch;
-                            adopted = true;
-                        }
-                    }
-                    let Some(drawable) = self.drawables.drawable_map.get_mut(&drawable_id) else {
-                        continue;
-                    };
-                    if adopted {
-                        observe(PresentationDrawableMutation::Destroyed {
-                            host_epoch: e.host_epoch,
-                            object_id: e.object_id,
-                            terrain_tracks: &[],
-                        });
-                        if let Some(basic) = drawable.downcast_ref::<BasicDrawable>() {
-                            observe(PresentationDrawableMutation::Creating {
-                                source: &e,
-                                initial_transform: basic.native_base_transform(),
-                                sync_ms,
-                            });
-                        }
-                    }
-                    let position = Vector3::new(e.position[0], e.position[1], e.position[2]);
-                    drawable.set_position(position);
-                    if let Some(basic) = drawable.downcast_ref::<BasicDrawable>() {
-                        observe(PresentationDrawableMutation::TransformInstalled {
-                            source: &e,
-                            transform: basic.native_base_transform(),
-                        });
-                    }
-                    let transform = Matrix4::rotation_y(e.orientation);
-                    drawable.set_base_transform(transform);
-                    if let Some(basic) = drawable.downcast_ref::<BasicDrawable>() {
-                        observe(PresentationDrawableMutation::TransformInstalled {
-                            source: &e,
-                            transform: basic.native_base_transform(),
-                        });
-                    }
-                    if let Some(basic) = drawable.downcast_mut::<BasicDrawable>() {
-                        for mutation in Self::owned_terrain_draw_mutations(basic, &e) {
-                            observe(mutation);
-                        }
-                        basic.admit_receiving_time_of_day(receiving_tod);
-                        // retains_binding already verified the exact admitted definition.
-                        if !visual_template_name.is_empty()
-                            && basic.get_template_name() != Some(visual_template_name)
-                        {
-                            basic.set_template_name_with_receiving(
-                                Some(visual_template_name.to_owned()),
-                                match &e.module_admission {
-                                    PresentationModuleAdmission::Authored(template) => {
-                                        Some(template.clone())
-                                    }
-                                    PresentationModuleAdmission::Compatibility => None,
-                                },
-                            );
-                        }
-                        if e.selected && !basic.is_selected() {
-                            basic.flash_as_selected(None);
-                            for &id in &e.garrisoned_ids {
-                                if id != 0 && !self.host_contained_flash_queue.contains(&id) {
-                                    self.host_contained_flash_queue.push(id);
-                                }
-                            }
-                        }
-                        Self::stamp_presentation_object_residual(basic, &e, true);
-                        observe(PresentationDrawableMutation::ConditionsMarked {
-                            source: &e,
-                            bits: basic.get_model_condition_flags().low_bits(),
-                        });
-                    }
-                    updated = updated.saturating_add(1);
-                    continue;
-                }
-
                 // C++ Drawable::imitateStealthLook copies the second pass
                 // across an ordinary visual replacement of the same Object.
                 // A different host epoch is a new world and inherits nothing.
-                let same_owner = self
-                    .drawables
-                    .presentation_direct_drawable_bindings
-                    .get(&drawable_id)
-                    .is_some_and(|binding| {
-                        binding.binding_key.host_epoch == e.host_epoch
-                            && binding.binding_key.object_id == e.object_id
-                            && binding.binding_key.drawable_id == drawable_id
-                    });
                 if same_owner {
                     inherited_material_opacity = self
                         .drawables

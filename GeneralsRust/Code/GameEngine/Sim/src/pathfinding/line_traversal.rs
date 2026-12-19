@@ -26,10 +26,10 @@ pub fn visit_cell_line(
     let mut from = None;
     for _ in 0..=numpixels {
         let mut to = (x, y);
-        if let Some(from) = from {
-            if !callback(from, to) {
-                return;
-            }
+        if let Some(from) = from
+            && !callback(from, to)
+        {
+            return;
         }
         num += numadd;
         if num >= den {

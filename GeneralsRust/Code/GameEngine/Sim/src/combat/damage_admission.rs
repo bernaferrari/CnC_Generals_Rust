@@ -75,6 +75,7 @@ pub enum HistoricDamageDecision {
     RecordSample,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn evaluate_historic_bonus(
     active: bool,
     required_count: i32,
@@ -117,6 +118,7 @@ pub enum RadiusVictimAdmission {
     Skip,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn evaluate_radius_victim_admission<
     Id,
     TemplateEquivalent,

@@ -34,92 +34,82 @@ impl GameLogic {
         Ok({
             use crate::game_logic::object::TurretSubState;
 
-            let (enabled, alive, sub, tid, under_construction, tmpl, turn_rate) = {
-                let Some(u) = self.objects.get(&unit_id) else {
+            let (
+                enabled,
+                sub,
+                tid,
+                under_construction,
+                pos_kind,
+                prev_angle,
+                has_target_pos,
+                victim_team0,
+                is_mood_target,
+                force_attacking,
+                strategy_center,
+                idle_scan_authored,
+            ) = {
+                let Some(owner) = self.objects.get_mut(&unit_id) else {
                     return Ok(AttackAimResult::Failure);
                 };
-                if !u.is_alive() {
+                if !owner.is_alive() {
                     return Ok(AttackAimResult::Failure);
                 }
+                let enabled = owner.turret_ai.turret_enabled;
+                let sub = owner.turret_ai.turret_substate;
+                let tid = owner.turret_ai.turret_target_id;
+                let under_construction = owner.status.under_construction;
+                let turn_rate = owner.turret_ai.turret_turn_rate_rad;
+                seed_host_turret_extra(&mut owner.turret_runtime, turn_rate);
+                // C++ updateTurretAI: run when enabled OR current state is RECENTER.
+                if !enabled && sub != TurretSubState::Recenter {
+                    return Ok(AttackAimResult::Failure);
+                }
+                owner.turret_runtime.did_fire = false;
+                if owner.turret_runtime.enable_sweep_until != 0
+                    && logic_frame >= owner.turret_runtime.enable_sweep_until
+                {
+                    // window expired; keep stored until next notifyFired
+                }
+                let strategy_center = sub == TurretSubState::Idle
+                    && crate::game_logic::host_strategy_center::is_strategy_center_template(
+                        &owner.template_name,
+                    );
+                let idle_scan_authored = sub == TurretSubState::Idle
+                    && !strategy_center
+                    && (owner.turret_runtime.min_idle_scan_angle != 0.0
+                        || owner.turret_runtime.max_idle_scan_angle != 0.0);
+                if idle_scan_authored && owner.turret_ai.turret_idle_scan_next_frame == 0 {
+                    // Leftover TurretAIIdleState::reset_idle_scan:
+                    // GameLogicRandomValue(min, max), not index mix.
+                    let min_iv = owner.turret_runtime.min_idle_scan_interval;
+                    let max_iv = owner.turret_runtime.max_idle_scan_interval.max(min_iv);
+                    let interval =
+                        self.logic_random.next_int(min_iv as i32, max_iv as i32) as u32;
+                    owner.turret_ai.turret_idle_scan_next_frame =
+                        logic_frame.saturating_add(interval);
+                }
                 (
-                    u.turret_ai.turret_enabled,
-                    true,
-                    u.turret_ai.turret_substate,
-                    u.turret_ai.turret_target_id,
-                    u.status.under_construction,
-                    u.template_name.clone(),
-                    u.turret_ai.turret_turn_rate_rad,
+                    enabled,
+                    sub,
+                    tid,
+                    under_construction,
+                    owner.turret_target_kind(),
+                    owner.turret_ai.turret_angle_deg,
+                    owner.turret_runtime.target_pos.is_some(),
+                    owner.turret_runtime.victim_team,
+                    owner.turret_ai.turret_mood_target,
+                    owner.turret_ai.turret_force_attacking,
+                    strategy_center,
+                    idle_scan_authored,
                 )
             };
-            let _ = alive;
-            if let Some(owner) = self.objects.get_mut(&unit_id) {
-                seed_host_turret_extra(&mut owner.turret_runtime, turn_rate);
-            }
-            // C++ updateTurretAI: run when enabled OR current state is RECENTER.
-            if !enabled && sub != TurretSubState::Recenter {
-                return Ok(AttackAimResult::Failure);
-            }
-            {
-                let Some(owner) = self.objects.get_mut(&unit_id) else {
-                    return Ok(AttackAimResult::Failure);
-                };
-                (|e: &mut HostTurretExtra| {
-                    e.did_fire = false;
-                    if e.enable_sweep_until != 0 && logic_frame >= e.enable_sweep_until {
-                        // window expired; keep stored until next notifyFired
-                    }
-                })(&mut owner.turret_runtime)
-            };
-            let pos_kind = {
-                let Some(owner) = self.objects.get_mut(&unit_id) else {
-                    return Ok(AttackAimResult::Failure);
-                };
-                owner.turret_target_kind()
-            };
-            let prev_angle = self
-                .objects
-                .get(&unit_id)
-                .map(|u| u.turret_ai.turret_angle_deg)
-                .unwrap_or(0.0);
+            let _ = (enabled, idle_scan_authored);
 
             let result = match sub {
                 TurretSubState::Idle => {
-                    let strategy_center =
-                        crate::game_logic::host_strategy_center::is_strategy_center_template(&tmpl);
                     // Strategy Center idle-scan is owned by
                     // `tick_strategy_center_turret_idle_scan` (Bombardment ACTIVE).
                     // Do not double-step the generic SM.
-                    if !strategy_center {
-                        let (min_iv, max_iv, scan_authored) = {
-                            let Some(owner) = self.objects.get_mut(&unit_id) else {
-                                return Ok(AttackAimResult::Failure);
-                            };
-                            (|e: &mut HostTurretExtra| {
-                                (
-                                    e.min_idle_scan_interval,
-                                    e.max_idle_scan_interval,
-                                    e.min_idle_scan_angle != 0.0 || e.max_idle_scan_angle != 0.0,
-                                )
-                            })(&mut owner.turret_runtime)
-                        };
-                        if scan_authored {
-                            {
-                                let Some(u) = self.objects.get_mut(&unit_id) else {
-                                    return Ok(AttackAimResult::Failure);
-                                };
-                                if u.turret_ai.turret_idle_scan_next_frame == 0 {
-                                    // Leftover TurretAIIdleState::reset_idle_scan:
-                                    // GameLogicRandomValue(min, max), not index mix.
-                                    let max_iv = if max_iv < min_iv { min_iv } else { max_iv };
-                                    let interval =
-                                        self.logic_random.next_int(min_iv as i32, max_iv as i32)
-                                            as u32;
-                                    u.turret_ai.turret_idle_scan_next_frame =
-                                        logic_frame.saturating_add(interval);
-                                }
-                            }
-                        }
-                    }
                     self.turret_check_for_idle_mood_target(unit_id, current_time);
                     if self
                         .objects
@@ -227,14 +217,7 @@ impl GameLogic {
                     AttackAimResult::Continue
                 }
                 TurretSubState::Aim => {
-                    let has_pos = pos_kind == HostTurretTargetKind::Position && {
-                        let Some(owner) = self.objects.get_mut(&unit_id) else {
-                            return Ok(AttackAimResult::Failure);
-                        };
-                        (|e: &mut HostTurretExtra| e.target_pos.is_some())(
-                            &mut owner.turret_runtime,
-                        )
-                    };
+                    let has_pos = pos_kind == HostTurretTargetKind::Position && has_target_pos;
                     if tid.is_none() && !has_pos {
                         if let Some(u) = self.objects.get_mut(&unit_id) {
                             u.turret_ai.turret_substate = TurretSubState::Hold;
@@ -245,29 +228,20 @@ impl GameLogic {
                         return Ok(AttackAimResult::Continue);
                     }
                     if let Some(vid) = tid {
-                        let alive = self
+                        let Some((alive, team_now)) = self
                             .objects
                             .get(&vid)
-                            .map(|v| v.is_alive() && !v.status.destroyed)
-                            .unwrap_or(false);
+                            .map(|v| (v.is_alive() && !v.status.destroyed, v.team))
+                        else {
+                            self.set_turret_target_object(unit_id, None, false);
+                            return Ok(AttackAimResult::Continue);
+                        };
                         if !alive {
                             self.set_turret_target_object(unit_id, None, false);
                             return Ok(AttackAimResult::Continue);
                         }
-                        let team_now = self.objects.get(&vid).map(|v| v.team);
-                        let team0 = {
-                            let Some(owner) = self.objects.get_mut(&unit_id) else {
-                                return Ok(AttackAimResult::Failure);
-                            };
-                            (|e: &mut HostTurretExtra| e.victim_team)(&mut owner.turret_runtime)
-                        };
-                        if team0.is_some() && team_now != team0 {
-                            if self
-                                .objects
-                                .get(&unit_id)
-                                .map(|u| u.turret_ai.turret_mood_target)
-                                .unwrap_or(false)
-                            {
+                        if victim_team0.is_some() && Some(team_now) != victim_team0 {
+                            if is_mood_target {
                                 self.set_turret_target_object(unit_id, None, false);
                             }
                             if let Some(u) = self.objects.get_mut(&unit_id) {
@@ -278,20 +252,8 @@ impl GameLogic {
                             }
                             return Ok(AttackAimResult::Continue);
                         }
-                        if self.cannot_possibly_attack_object(
-                            unit_id,
-                            vid,
-                            self.objects
-                                .get(&unit_id)
-                                .map(|u| u.turret_ai.turret_force_attacking)
-                                .unwrap_or(false),
-                        ) {
-                            if self
-                                .objects
-                                .get(&unit_id)
-                                .map(|u| u.turret_ai.turret_mood_target)
-                                .unwrap_or(false)
-                            {
+                        if self.cannot_possibly_attack_object(unit_id, vid, force_attacking) {
+                            if is_mood_target {
                                 self.set_turret_target_object(unit_id, None, false);
                             }
                             if let Some(u) = self.objects.get_mut(&unit_id) {
@@ -323,14 +285,7 @@ impl GameLogic {
                     }
                 }
                 TurretSubState::Fire => {
-                    let has_pos = pos_kind == HostTurretTargetKind::Position && {
-                        let Some(owner) = self.objects.get_mut(&unit_id) else {
-                            return Ok(AttackAimResult::Failure);
-                        };
-                        (|e: &mut HostTurretExtra| e.target_pos.is_some())(
-                            &mut owner.turret_runtime,
-                        )
-                    };
+                    let has_pos = pos_kind == HostTurretTargetKind::Position && has_target_pos;
                     if tid.is_none() && !has_pos {
                         if let Some(u) = self.objects.get_mut(&unit_id) {
                             u.turret_ai.turret_substate = TurretSubState::Aim;
@@ -703,31 +658,22 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<AttackAimResult> {
         Ok({
-            let Some(owner) = self.objects.get_mut(&unit_id) else {
-                return Ok(AttackAimResult::Failure);
-            };
-            seed_host_turret_extra(&mut owner.turret_runtime, owner.turret_ai.turret_turn_rate_rad);
-            let (
-                victim_pos,
-                has_object,
-                victim_immobile,
-                victim_ground,
-                under_construction,
-                tmpl,
-                turn_rate,
-                geom_h,
-                unit_pos,
-            ) = {
-                let Some(u) = self.objects.get(&unit_id) else {
+            let (victim_pos, has_object, victim_immobile, victim_ground, geom_h, unit_pos, target_id) = {
+                let Some(u) = self.objects.get_mut(&unit_id) else {
                     return Ok(AttackAimResult::Failure);
                 };
+                seed_host_turret_extra(&mut u.turret_runtime, u.turret_ai.turret_turn_rate_rad);
                 if !u.turret_ai.turret_enabled {
                     return Ok(AttackAimResult::Failure);
                 }
                 let kind = u.turret_target_kind();
                 let pos_tgt = u.turret_runtime.target_pos;
-                match (u.turret_ai.turret_target_id, kind, pos_tgt) {
+                let target_id = u.turret_ai.turret_target_id;
+                match (target_id, kind, pos_tgt) {
                     (Some(tid), _, _) => {
+                        let unit_pos = u.get_position();
+                        let geom_h = u.selection_radius.max(10.0);
+                        let _ = u;
                         let Some(v) = self.objects.get(&tid) else {
                             return Ok(AttackAimResult::Failure);
                         };
@@ -737,11 +683,7 @@ impl GameLogic {
                         let raw = if host_template_is_bridge(&v.template_name)
                             || v.template_name.eq_ignore_ascii_case("Bridge")
                         {
-                            nearer_bridge_attack_point(
-                                u.get_position(),
-                                v.get_position(),
-                                v.selection_radius,
-                            )
+                            nearer_bridge_attack_point(unit_pos, v.get_position(), v.selection_radius)
                         } else {
                             v.get_position()
                         };
@@ -752,11 +694,9 @@ impl GameLogic {
                             true,
                             v.is_kind_of(KindOf::Immobile) || v.is_kind_of(KindOf::Structure),
                             !v.is_kind_of(KindOf::Aircraft),
-                            u.status.under_construction,
-                            u.template_name.clone(),
-                            u.turret_ai.turret_turn_rate_rad,
-                            u.selection_radius.max(10.0),
-                            u.get_position(),
+                            geom_h,
+                            unit_pos,
+                            target_id,
                         )
                     }
                     (None, HostTurretTargetKind::Position, Some(p)) => (
@@ -764,18 +704,15 @@ impl GameLogic {
                         false,
                         true,
                         true,
-                        u.status.under_construction,
-                        u.template_name.clone(),
-                        u.turret_ai.turret_turn_rate_rad,
                         u.selection_radius.max(10.0),
                         u.get_position(),
+                        None,
                     ),
                     _ => return Ok(AttackAimResult::Failure),
                 }
             };
             // TurretAI.cpp1028: targeter registration precedes prevention, with
             // canonical receiver loans released across authored Drawable construction.
-            let target_id = self.objects.get(&unit_id).and_then(|u| u.turret_ai.turret_target_id);
             let target_preventing = if let Some(target_id) = target_id {
                 if !self.admit_current_jet_targeter_with_effects(
                     target_id,
@@ -790,8 +727,10 @@ impl GameLogic {
             } else {
                 false
             };
-            let _ = (under_construction, tmpl, turn_rate);
             let now = self.frame;
+            let Some(u) = self.objects.get_mut(&unit_id) else {
+                return Ok(AttackAimResult::Failure);
+            };
             let (
                 sweep,
                 sweep_mod,
@@ -803,32 +742,23 @@ impl GameLogic {
                 pitch_rate,
                 preventing,
             ) = {
-                let Some(owner) = self.objects.get_mut(&unit_id) else {
-                    return Ok(AttackAimResult::Failure);
-                };
-                let selected_slot = owner.selected_weapon_slot().unwrap_or(0) as usize;
-                (|e: &mut HostTurretExtra| {
-                    let slot = selected_slot;
-                    let i = slot.min(2);
-                    let sweep = e.fire_angle_sweep[i];
-                    let sweep_on =
-                        sweep > 0.0 && e.enable_sweep_until != 0 && now < e.enable_sweep_until;
-                    (
-                        sweep,
-                        e.sweep_speed_mod[i],
-                        sweep_on,
-                        e.allows_pitch,
-                        e.fire_pitch,
-                        e.min_pitch,
-                        e.ground_unit_pitch,
-                        e.pitch_rate,
-                        e.preventing_aim,
-                    )
-                })(&mut owner.turret_runtime)
-            };
-
-            let Some(u) = self.objects.get_mut(&unit_id) else {
-                return Ok(AttackAimResult::Failure);
+                let selected_slot = u.selected_weapon_slot().unwrap_or(0) as usize;
+                let e = &u.turret_runtime;
+                let i = selected_slot.min(2);
+                let sweep = e.fire_angle_sweep[i];
+                let sweep_on =
+                    sweep > 0.0 && e.enable_sweep_until != 0 && now < e.enable_sweep_until;
+                (
+                    sweep,
+                    e.sweep_speed_mod[i],
+                    sweep_on,
+                    e.allows_pitch,
+                    e.fire_pitch,
+                    e.min_pitch,
+                    e.ground_unit_pitch,
+                    e.pitch_rate,
+                    e.preventing_aim,
+                )
             };
             u.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Aim;
             // PartitionManager.cpp:3516-3555 uses the signed XY cross product.

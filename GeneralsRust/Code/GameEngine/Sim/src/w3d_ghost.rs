@@ -126,16 +126,14 @@ impl W3DRenderObjectSnapshot {
         if self.render_object.class_id == RenderObjectClass::HLod {
             self.uv_animations_disabled = true;
         }
-        self.muzzle_fx_hidden = self
-            .render_object
-            .sub_objects
-            .iter_mut()
-            .filter(|sub| sub.name.contains("MUZZLEFX"))
-            .map(|sub| {
+        let mut muzzle_fx_hidden = false;
+        for sub in &mut self.render_object.sub_objects {
+            if sub.name.contains("MUZZLEFX") {
                 sub.visible = false;
-            })
-            .count()
-            > 0;
+                muzzle_fx_hidden = true;
+            }
+        }
+        self.muzzle_fx_hidden = muzzle_fx_hidden;
     }
 }
 

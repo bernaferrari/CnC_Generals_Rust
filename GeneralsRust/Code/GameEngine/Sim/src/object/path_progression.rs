@@ -319,6 +319,7 @@ pub struct RouteLead {
 /// This is the route-owned form of `Path::computePointOnPath`
 /// (AIPathfind.cpp:732-1014). `line_passable(target, layer)` is host-lazy and
 /// executes grid/occupancy reads; all progression ordering stays here.
+#[allow(clippy::too_many_arguments)]
 pub fn select_route_lead(
     pos: Vec3,
     route: &PathRoute,
