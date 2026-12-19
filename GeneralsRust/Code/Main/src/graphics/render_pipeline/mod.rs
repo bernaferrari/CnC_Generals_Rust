@@ -971,6 +971,9 @@ pub struct ForwardPass {
     /// Experimental toggleable 2D sprite-stacking renderer (`GENERALS_SPRITE_STACK=1`).
     /// `None` when disabled (zero overhead on the standard 3D renderer).
     sprite_stack: Option<crate::graphics::sprite_stack::SpriteStackRenderer>,
+    /// Baked GPU animation clips keyed by (model, binding). `None` entries
+    /// pin incompatible clips so they never retry the bake every frame.
+    gpu_anim_clips: HashMap<forward_render::AnimClipKey, forward_render::CachedGpuAnimClip>,
 }
 
 pub(super) enum RenderModelLoadResult {

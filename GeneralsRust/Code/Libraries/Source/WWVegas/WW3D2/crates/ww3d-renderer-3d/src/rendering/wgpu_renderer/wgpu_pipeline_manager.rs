@@ -391,6 +391,16 @@ impl WgpuPipelineManager {
                             },
                             count: None,
                         },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::VERTEX,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
                     ],
                 }),
             ),
@@ -1078,6 +1088,11 @@ mod tests {
             contents: bytemuck::cast_slice(&model[..16]),
             usage: wgpu::BufferUsages::STORAGE,
         });
+        let anim_library = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("projected-shroud-anim-library"),
+            contents: bytemuck::cast_slice(&model[..16]),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
         let uv_only = [wgpu::BindGroupEntry {
             binding: 0,
             resource: uv_buffer.as_entire_binding(),
@@ -1090,6 +1105,10 @@ mod tests {
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: uv_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: anim_library.as_entire_binding(),
             },
         ];
         let uv_group = device.create_bind_group(&wgpu::BindGroupDescriptor {

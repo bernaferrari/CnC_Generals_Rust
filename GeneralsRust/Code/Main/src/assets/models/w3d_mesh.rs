@@ -433,4 +433,13 @@ pub struct W3DModel {
     /// that would falsely claim a usable hierarchy/binding relationship.
     pub hlod_parse_failed: bool,
     pub animations: Vec<W3dAnimation>,
+    /// Instance-scoped cache of baked source-space pose frames for raw
+    /// animation clips. Soldiers sharing one model file and clip hit the same
+    /// baked frame instead of re-evaluating the HTree every frame.
+    #[serde(skip)]
+    pub clip_pose_cache: std::sync::Arc<
+        std::sync::RwLock<
+            HashMap<super::w3d_format::W3dAnimationBindingKey, Arc<super::w3d_model::BakedSourcePoseClip>>,
+        >,
+    >,
 }

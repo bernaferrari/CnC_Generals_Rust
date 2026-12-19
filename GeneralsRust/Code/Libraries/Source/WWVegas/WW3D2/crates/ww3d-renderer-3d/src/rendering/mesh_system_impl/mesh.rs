@@ -52,6 +52,7 @@ impl MeshClass {
             deformed_world_vertices: None,
             bone_palette: Vec::new(),
             bone_palette_version: 0,
+            gpu_anim_pose: None,
             uv_offset_override: None,
             is_decal_instance: false,
             shadow_length_scale: 0.0,
@@ -173,6 +174,17 @@ impl MeshClass {
     }
 
     /// Replace the pose. CPU queries materialize deformed vertices on demand.
+    /// Install a compact GPU-library pose reference. The reference is
+    /// ignored while `bone_palette` is non-empty (dynamic bone overrides
+    /// like `capture_bone_controls` always win).
+    pub fn set_gpu_anim_pose(&mut self, pose: super::GpuAnimPoseRef) {
+        self.gpu_anim_pose = Some(pose);
+    }
+
+    pub fn gpu_anim_pose(&self) -> Option<super::GpuAnimPoseRef> {
+        self.gpu_anim_pose
+    }
+
     pub fn set_bone_palette_slice(&mut self, matrices: &[Mat4]) {
         self.bone_palette.clear();
         self.bone_palette.extend_from_slice(matrices);

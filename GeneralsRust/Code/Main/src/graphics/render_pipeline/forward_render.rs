@@ -172,6 +172,53 @@ pub(super) fn rigid_building_pick(
     if tested { nearest } else { Some(fallback) }
 }
 
+/// Hash identity of one baked GPU animation clip: the immutable model asset
+/// plus the exact animation binding. Soldiers sharing both reuse one library
+/// registration instead of re-sampling the HTree per frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct AnimClipKey(u64);
+
+fn anim_clip_key(model_name: &str, binding: &crate::assets::W3dAnimationBindingKey) -> AnimClipKey {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    "gpu-anim-clip".hash(&mut hasher);
+    model_name.hash(&mut hasher);
+    binding.hash(&mut hasher);
+    AnimClipKey(hasher.finish())
+}
+
+/// Bake the shared clip for one item's exact (model, binding) pair. `None`
+/// pins an incompatible clip so the hot path never retries the bake.
+fn bake_gpu_anim_clip_entry(
+    graphics_system: &GraphicsSystem,
+    item: &RenderItem,
+) -> Option<GpuAnimClipEntry> {
+    let binding = item.animation_binding.as_ref()?;
+    let model = graphics_system.get_model(&item.model_name)?;
+    let (bone_count, num_frames, frames) = model.bake_all_frame_palettes_render_basis(binding)?;
+    Some(GpuAnimClipEntry {
+        bone_count,
+        num_frames,
+        frames: frames.into(),
+        base_matrix: None,
+    })
+}
+
+/// One baked clip: `None` pins an incompatible clip so the hot path never
+/// retries the bake. The render-basis frames double as the sprite-stack pose
+/// source, and `base_matrix` is filled on first GPU library registration.
+pub(crate) struct CachedGpuAnimClip {
+    pub entry: Option<GpuAnimClipEntry>,
+}
+
+pub(crate) struct GpuAnimClipEntry {
+    pub bone_count: u16,
+    pub num_frames: u32,
+    /// Frame-major render-basis matrices (`frames[frame * bone_count + pivot]`).
+    pub frames: Arc<[Mat4]>,
+    pub base_matrix: Option<u32>,
+}
+
 impl ForwardPass {
     /// Retire work belonging to an attempt that never acquired its own frame.
     pub(super) fn discard_unsubmitted_frame_work(&mut self) {
@@ -371,6 +418,7 @@ impl ForwardPass {
             #[cfg(feature = "game_client")]
             pending_client_effects: Default::default(),
             sprite_stack,
+            gpu_anim_clips: HashMap::new(),
         })
     }
 
@@ -934,13 +982,38 @@ impl ForwardPass {
                     }
                     let Some(model) = graphics_system.get_model(&item.model_name) else { continue };
                     let Some(mesh) = model.meshes.get(item.mesh_index) else { continue };
-                    let pose = if mesh.vertex_influences.is_some() {
+                    let mut pose = if mesh.vertex_influences.is_some() {
                         Self::sample_bone_palette_for_item_with_model_resolver(item, |name| {
                             graphics_system.get_model(name).map(Arc::as_ref)
                         })
                     } else {
                         None
                     };
+                    // Soldiers playing raw clips reuse the baked shared frame
+                    // instead of re-sampling the HTree per item. Compressed
+                    // blending stays on the exact CPU path above.
+                    if item.capture_bone_controls.is_empty()
+                        && let Some(binding) = item.animation_binding.as_ref()
+                        && let Some(model_asset) = graphics_system.get_model(&item.model_name)
+                        && let Some(anim) = binding.animation(model_asset.as_ref())
+                        && matches!(anim.motion, crate::assets::W3dAnimationMotion::Raw(_))
+                        && let Some((frame_a, _, _)) = anim.library_frame_sample(item.animation_frame)
+                    {
+                        let key = anim_clip_key(&item.model_name, &binding.state_key());
+                        if !self.gpu_anim_clips.contains_key(&key) {
+                            let entry = bake_gpu_anim_clip_entry(graphics_system, item);
+                            self.gpu_anim_clips.insert(key, CachedGpuAnimClip { entry });
+                        }
+                        if let Some(entry) = self.gpu_anim_clips.get(&key).and_then(|c| c.entry.as_ref())
+                            && frame_a < entry.num_frames
+                        {
+                            let bc = usize::from(entry.bone_count);
+                            let start = frame_a as usize * bc;
+                            if entry.frames.len() >= start + bc {
+                                pose = Some(entry.frames[start..start + bc].to_vec());
+                            }
+                        }
+                    }
                     sprite_stack_handled[idx] = sprite_stack.queue_item(
                         &device, &queue, mesh, item, &mut decode_tex, pose.as_deref(),
                         || sample_resolved_hierarchy_bind_pose_palette(model),
@@ -1105,7 +1178,7 @@ impl ForwardPass {
                 if visibility == SceneVisibility::Culled && (!item.casts_volume_shadow || item.sea_mirror_only) {
                     continue;
                 }
-                match self.prepare_resolved_mesh(graphics_system, item, lighting, model) {
+                match self.prepare_resolved_mesh_with_gpu_anim(graphics_system, item, lighting, model, &mut renderer) {
                     Ok(Some(mesh)) => {
                         // C++ hides the locked Drawable during the refreshed
                         // filtered scene. Prepare its meshes once, then draw
@@ -1682,47 +1755,16 @@ impl ForwardPass {
         self.prepare_resolved_mesh(graphics_system, item, lighting, model)
     }
 
-    fn prepare_resolved_mesh(
+    /// Shared mesh construction tail of [`Self::prepare_resolved_mesh`]:
+    /// transform, FOW snapshot, lighting, ghost routing, opacity, UV and
+    /// decal overrides. Palette or GPU-pose installation stays with the
+    /// caller because they are mutually exclusive pose paths.
+    fn build_mesh_instance(
         &self,
-        graphics_system: &GraphicsSystem,
         item: &RenderItem,
         lighting: Option<&CachedLighting>,
         mesh_model: Arc<MeshModelClass>,
-    ) -> Result<Option<Arc<MeshClass>>> {
-        use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
-
-        let requires_exact_palette = matches!(
-            &item.bone_palette_source,
-            RenderItemBonePaletteSource::HmodelBindPose { .. }
-                | RenderItemBonePaletteSource::HierarchyBindPose
-        );
-        // MeshClass::Render processes skin geometry only for SKIN meshes.
-        // A rigid HLOD child already carries its animated pivot in mesh_local_transform.
-        let palette = if requires_exact_palette || mesh_model.get_flag(MeshGeometryClass::SKIN) {
-            Self::sample_bone_palette_for_item_with_model_resolver(item, |model_key| {
-                graphics_system
-                    .get_model(model_key)
-                    .map(|model| model.as_ref())
-            })
-        } else {
-            None
-        };
-        if requires_exact_palette {
-            let Some(palette) = palette.as_deref() else {
-                // An explicit skin owner is not optional. Rendering it
-                // without the exact source HTree would silently substitute a
-                // parent, whole-file, or renderer identity-pad palette.
-                return Ok(None);
-            };
-            if matches!(
-                &item.bone_palette_source,
-                RenderItemBonePaletteSource::HmodelBindPose { .. }
-            ) && !Self::hmodel_skin_mesh_matches_palette(mesh_model.as_ref(), palette)
-            {
-                return Ok(None);
-            }
-        }
-
+    ) -> Result<MeshClass> {
         let mut mesh = MeshClass::new();
         mesh.set_transform(item.world_matrix * item.mesh_local_transform);
         mesh.shadow_length_scale = item.shadow_length_scale;
@@ -1784,10 +1826,156 @@ impl ForwardPass {
             mesh.is_decal_instance = true;
         }
 
+        Ok(mesh)
+    }
+
+    fn prepare_resolved_mesh(
+        &self,
+        graphics_system: &GraphicsSystem,
+        item: &RenderItem,
+        lighting: Option<&CachedLighting>,
+        mesh_model: Arc<MeshModelClass>,
+    ) -> Result<Option<Arc<MeshClass>>> {
+        use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
+
+        let requires_exact_palette = matches!(
+            &item.bone_palette_source,
+            RenderItemBonePaletteSource::HmodelBindPose { .. }
+                | RenderItemBonePaletteSource::HierarchyBindPose
+        );
+        // MeshClass::Render processes skin geometry only for SKIN meshes.
+        // A rigid HLOD child already carries its animated pivot in mesh_local_transform.
+        let palette = if requires_exact_palette || mesh_model.get_flag(MeshGeometryClass::SKIN) {
+            Self::sample_bone_palette_for_item_with_model_resolver(item, |model_key| {
+                graphics_system
+                    .get_model(model_key)
+                    .map(|model| model.as_ref())
+            })
+        } else {
+            None
+        };
+        if requires_exact_palette {
+            let Some(palette) = palette.as_deref() else {
+                // An explicit skin owner is not optional. Rendering it
+                // without the exact source HTree would silently substitute a
+                // parent, whole-file, or renderer identity-pad palette.
+                return Ok(None);
+            };
+            if matches!(
+                &item.bone_palette_source,
+                RenderItemBonePaletteSource::HmodelBindPose { .. }
+            ) && !Self::hmodel_skin_mesh_matches_palette(mesh_model.as_ref(), palette)
+            {
+                return Ok(None);
+            }
+        }
+
+        let mut mesh = self.build_mesh_instance(item, lighting, mesh_model)?;
         if let Some(matrices) = palette {
             mesh.set_bone_palette(matrices);
         }
 
+        Ok(Some(Arc::new(mesh)))
+    }
+
+    /// Bake-or-fetch the shared GPU animation clip for this item's exact
+    /// (model, binding) pair. `None` entries pin incompatible clips so the
+    /// hot path never retries a failing bake.
+    fn ensure_gpu_anim_clip_baked(
+        &mut self,
+        graphics_system: &GraphicsSystem,
+        item: &RenderItem,
+        key: AnimClipKey,
+    ) {
+        if self.gpu_anim_clips.contains_key(&key) {
+            return;
+        }
+        let entry = bake_gpu_anim_clip_entry(graphics_system, item);
+        self.gpu_anim_clips.insert(key, CachedGpuAnimClip { entry });
+    }
+
+    /// GPU-library variant of [`Self::prepare_resolved_mesh`]: ordinary
+    /// animated skinned meshes carry only a compact pose reference into the
+    /// persistent animation library instead of a freshly sampled CPU palette.
+    /// Anything outside that fast path — capture controls, exact HMODEL /
+    /// hierarchy bind-pose sources, incompatible clips — falls back to the
+    /// exact CPU implementation unchanged.
+    fn prepare_resolved_mesh_with_gpu_anim(
+        &mut self,
+        graphics_system: &GraphicsSystem,
+        item: &RenderItem,
+        lighting: Option<&CachedLighting>,
+        mesh_model: Arc<MeshModelClass>,
+        renderer: &mut ww3d_renderer_3d::Renderer,
+    ) -> Result<Option<Arc<MeshClass>>> {
+        use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
+
+        // FrozenDrawState and HierarchyBindPose both sample the frozen
+        // animation palette when one exists; HierarchyBindPose only changes
+        // the no-animation fallback, which the GPU path never reaches because
+        // any chain failure falls back to the exact CPU implementation.
+        let gpu_candidate = item.capture_bone_controls.is_empty()
+            && matches!(
+                item.bone_palette_source,
+                RenderItemBonePaletteSource::FrozenDrawState
+                    | RenderItemBonePaletteSource::HierarchyBindPose
+            )
+            && mesh_model.get_flag(MeshGeometryClass::SKIN)
+            && item.animation_binding.is_some();
+        if !gpu_candidate {
+            return self.prepare_resolved_mesh(graphics_system, item, lighting, mesh_model);
+        }
+
+        let pose = (|| {
+            let binding = item.animation_binding.as_ref()?;
+            let key = anim_clip_key(&item.model_name, &binding.state_key());
+            self.ensure_gpu_anim_clip_baked(graphics_system, item, key);
+            let w3d_model = graphics_system.get_model(&item.model_name)?;
+            let anim = binding.animation(w3d_model.as_ref())?;
+            let (frame_a, frame_b, blend_t) = anim.library_frame_sample(item.animation_frame)?;
+            let entry = self.gpu_anim_clips.get_mut(&key)?.entry.as_mut()?;
+            let bone_count = u32::from(entry.bone_count);
+            // Same validation shape as hmodel_skin_mesh_matches_palette: the
+            // skin influences must address bones inside the clip palette.
+            let influences_valid = mesh_model.vertex_influences().is_some_and(|influences| {
+                !influences.is_empty()
+                    && influences
+                        .iter()
+                        .all(|influence| u32::from(influence.bone_idx) < bone_count)
+            });
+            if !influences_valid {
+                return None;
+            }
+            let base_matrix = match entry.base_matrix {
+                Some(base) => base,
+                None => {
+                    let handle = renderer.register_gpu_anim_clip(
+                        key.0,
+                        entry.bone_count,
+                        entry.num_frames,
+                        &entry.frames,
+                    );
+                    entry.base_matrix = Some(handle.base_matrix);
+                    handle.base_matrix
+                }
+            };
+            if frame_a >= entry.num_frames || frame_b >= entry.num_frames {
+                return None;
+            }
+            Some(ww3d_renderer_3d::rendering::mesh_system::GpuAnimPoseRef {
+                pose_a_base: base_matrix + frame_a * bone_count,
+                pose_b_base: base_matrix + frame_b * bone_count,
+                bone_count: entry.bone_count,
+                blend_t,
+            })
+        })();
+
+        let Some(pose) = pose else {
+            return self.prepare_resolved_mesh(graphics_system, item, lighting, mesh_model);
+        };
+
+        let mut mesh = self.build_mesh_instance(item, lighting, mesh_model)?;
+        mesh.set_gpu_anim_pose(pose);
         Ok(Some(Arc::new(mesh)))
     }
 

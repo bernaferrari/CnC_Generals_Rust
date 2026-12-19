@@ -374,6 +374,7 @@ pub struct RenderPassResources {
     skin_records: Vec<Mat4>,
     skin_stride: u32,
     skin_count: u32,
+    skin_palette_len: u32,
     rigid_uv: Option<crate::rendering::wgpu_renderer::wgpu_material_binds::PassUvBinding>,
     projected_uv: Option<crate::rendering::wgpu_renderer::wgpu_material_binds::PassUvBinding>,
     buffers: Vec<Arc<wgpu::Buffer>>,
@@ -541,6 +542,8 @@ pub struct MeshRenderManager {
     model_groups: crate::rendering::wgpu_renderer::wgpu_material_binds::ModelGroupCache,
     /// Shared skinned group-2 (whole-page bones storage + dynamic UV uniform) bind groups (R5).
     skinned_groups: crate::rendering::wgpu_renderer::wgpu_material_binds::ModelGroupCache,
+    /// Persistent GPU animation library shared by every skinned instance.
+    pub(crate) animation_library: super::GpuAnimationLibrary,
     /// Shared dynamic-offset Camera / rigid UV bind groups keyed by pipeline + slot + page (R5).
     dynamic_uniform_groups:
         crate::rendering::wgpu_renderer::wgpu_material_binds::SingleDynamicGroupCache,
@@ -634,6 +637,7 @@ impl MeshRenderManager {
             empty_illumination_buffer,
             decal_queue: Vec::new(),
             fvf_containers: Vec::new(),
+            animation_library: super::GpuAnimationLibrary::new(),
             live_csm,
             model_groups: Default::default(),
             skinned_groups: Default::default(),
@@ -846,6 +850,26 @@ impl MeshRenderManager {
         self.bind_cache.begin_frame();
         self.bind_cache.begin_pass();
         self.sorting.begin_frame();
+        let gpu = Arc::clone(&self.gpu_device);
+        let _ = self.animation_library.ensure_gpu_buffer(&gpu);
+    }
+
+    pub fn lookup_gpu_anim_clip(&self, key: u64) -> Option<super::GpuAnimClipHandle> {
+        self.animation_library.lookup(key)
+    }
+
+    pub fn register_gpu_anim_clip(
+        &mut self,
+        key: u64,
+        bone_count: u16,
+        num_frames: u32,
+        matrices: &[Mat4],
+    ) -> super::GpuAnimClipHandle {
+        self.animation_library.register(key, bone_count, num_frames, matrices)
+    }
+
+    pub fn gpu_anim_clip_count(&self) -> usize {
+        self.animation_library.clip_count()
     }
 
     /// Bind-group cache hits/misses since the last [`Self::begin_frame_caches`].
@@ -1123,9 +1147,48 @@ impl MeshRenderManager {
                 && meshes[1].model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
                 && !self.renderer_3d.as_ref().is_some_and(|r|
                     DX8FVFCategoryContainer::sorting_for_mesh(r, model.flags, first.get_sort_level()))
-                && (1..=256).contains(&first.bone_palette.len())
             {
                 let stride = first.bone_palette.len() + 2;
+                // GPU animation library runs: instances share the mesh and
+                // skeleton but may play different clips and frames. They only
+                // carry 2 header matrices each, so the batch cap is 1024.
+                if first.bone_palette.is_empty()
+                    && let Some(first_pose) = first.gpu_anim_pose()
+                {
+                    let lib_compatible = |mesh: &MeshClass| {
+                        !mesh.is_decal_instance && (mesh.presentation_opacity() < 0.999) == fading
+                            && mesh.construction_front.is_none() && mesh.uv_offset_override().is_none()
+                            && !(mesh.projected_shroud_eligible() && self.projected_shroud.is_some())
+                            && mesh.model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
+                            && mesh.get_sort_level() == first.get_sort_level()
+                            && mesh.frozen_fow_visibility().model_uniform_values()
+                                == first.frozen_fow_visibility().model_uniform_values()
+                            && mesh.bone_palette.is_empty()
+                            && mesh.gpu_anim_pose().is_some_and(|pose| pose.bone_count == first_pose.bone_count)
+                            && match (first.get_lighting_environment(), mesh.get_lighting_environment()) {
+                                (None, None) => true,
+                                (Some(a), Some(b)) => Arc::ptr_eq(a, b)
+                                    || crate::rendering::wgpu_renderer::wgpu_material_binds::same_draw_lighting(a, b),
+                                _ => false,
+                            }
+                    };
+                    let run = meshes.iter().take(1024)
+                        .take_while(|mesh| lib_compatible(mesh)).count();
+                    if run > 1 {
+                        let prepared = self.preparemodel(model)?;
+                        if let [material] = prepared.material_passes.as_slice()
+                            && material.shader.blend_mode() == MaterialBlendMode::Opaque
+                            && prepared.is_skinned
+                        {
+                            count = run;
+                            resources.skin_stride = 2;
+                            resources.skin_count = count as u32;
+                            resources.skin_palette_len = u32::from(first_pose.bone_count);
+                            super::pack_gpu_lib_skin_instances(&meshes[..count], &mut resources.skin_records);
+                            self.stats.meshes_rendered += (count - 1) as u32;
+                        }
+                    }
+                } else if (1..=256).contains(&first.bone_palette.len()) {
                 let compatible = |mesh: &MeshClass| {
                     !mesh.is_decal_instance && (mesh.presentation_opacity() < 0.999) == fading
                         && mesh.construction_front.is_none() && mesh.uv_offset_override().is_none()
@@ -1158,11 +1221,13 @@ impl MeshRenderManager {
                         self.stats.meshes_rendered += (count - 1) as u32;
                     }
                 }
+                }
             }
             self.render_mesh(first, info, pass, arena, resources)?;
             resources.skin_records.clear();
             resources.skin_stride = 0;
             resources.skin_count = 0;
+            resources.skin_palette_len = 0;
             meshes = &meshes[count..];
         }
         Ok(())
@@ -1387,12 +1452,35 @@ impl MeshRenderManager {
                 .map(|view| view.matrices)
                 .filter(|matrices| !matrices.is_empty())
                 .unwrap_or(&identity_palette);
+            let mut shroud_lib_records = [Mat4::IDENTITY; 2];
+            let shroud_pose = if mesh.bone_palette.is_empty() {
+                mesh.gpu_anim_pose()
+            } else {
+                None
+            };
+            if let Some(pose) = shroud_pose {
+                let mut normal = mesh.transform.inverse().transpose();
+                normal.x_axis.w = mesh.presentation_opacity();
+                normal.y_axis.w = f32::from_bits(pose.pose_a_base);
+                normal.z_axis.w = f32::from_bits(pose.pose_b_base);
+                normal.w_axis.w = pose.blend_t;
+                shroud_lib_records[0] = mesh.transform;
+                shroud_lib_records[1] = normal;
+            }
+            let (bones, instance_stride, palette_len_override) = match shroud_pose {
+                Some(pose) => (&shroud_lib_records[..], 2u32, Some(u32::from(pose.bone_count))),
+                None => (palette, 0u32, None),
+            };
+            let gpu = Arc::clone(&self.gpu_device);
+            let anim_library = self.animation_library.ensure_gpu_buffer(&gpu);
             let binds = WgpuMaterialBinds::skinned_group2(
                 self.gpu_device.as_ref(),
                 pipeline.as_ref(),
                 2,
-                palette,
-                0,
+                bones,
+                instance_stride,
+                &anim_library,
+                palette_len_override,
                 None,
                 render_info.time,
                 arena,
@@ -1680,12 +1768,45 @@ impl MeshRenderManager {
                 .filter(|matrices| !matrices.is_empty())
                 .unwrap_or(&identity_palette);
 
+            // Single (unbatched) skinned meshes still render straight from
+            // the GPU animation library: pack the two header matrices on the
+            // stack and reference the shared persistent pose data.
+            let mut single_lib_records = [Mat4::IDENTITY; 2];
+            let single_pose = if resources.skin_stride == 0
+                && mesh.bone_palette.is_empty()
+            {
+                mesh.gpu_anim_pose()
+            } else {
+                None
+            };
+            if let Some(pose) = single_pose {
+                let mut normal = mesh.transform.inverse().transpose();
+                normal.x_axis.w = mesh.presentation_opacity();
+                normal.y_axis.w = f32::from_bits(pose.pose_a_base);
+                normal.z_axis.w = f32::from_bits(pose.pose_b_base);
+                normal.w_axis.w = pose.blend_t;
+                single_lib_records[0] = mesh.transform;
+                single_lib_records[1] = normal;
+            }
+            let (bones, instance_stride, palette_len_override) = if resources.skin_stride != 0 {
+                let len = (resources.skin_stride == 2).then_some(resources.skin_palette_len);
+                (&resources.skin_records[..], resources.skin_stride, len)
+            } else if let Some(pose) = single_pose {
+                (&single_lib_records[..], 2u32, Some(u32::from(pose.bone_count)))
+            } else {
+                (palette, 0u32, None)
+            };
+            let gpu = Arc::clone(&self.gpu_device);
+            let anim_library = self.animation_library.ensure_gpu_buffer(&gpu);
+
             let binds = WgpuMaterialBinds::skinned_group2(
                 self.gpu_device.as_ref(),
                 pipeline.as_ref(),
                 MESH_UV_GROUP,
-                if resources.skin_stride == 0 { palette } else { &resources.skin_records },
-                resources.skin_stride,
+                bones,
+                instance_stride,
+                &anim_library,
+                palette_len_override,
                 Some(pass),
                 render_info.time,
                 arena,
@@ -1751,10 +1872,20 @@ impl MeshRenderManager {
             ];
             let posed_positions = if prepared.is_skinned {
                 let identity_palette = [Mat4::IDENTITY];
-                let palette = mesh.bone_palette_view()
+                let cpu_palette = mesh.bone_palette_view()
                     .map(|view| view.matrices)
-                    .filter(|matrices| !matrices.is_empty())
-                    .unwrap_or(&identity_palette);
+                    .filter(|matrices| !matrices.is_empty());
+                let lib_palette;
+                let palette = match cpu_palette {
+                    Some(p) => p,
+                    None => match mesh.gpu_anim_pose() {
+                        Some(pose) => {
+                            lib_palette = self.animation_library.pose_a_slice(pose);
+                            lib_palette
+                        }
+                        None => &identity_palette,
+                    },
+                };
                 Some(Arc::clone(sorted_skin_positions.get_or_insert_with(|| {
                     ww3d_gpu::skin_sorting_positions(&prepared.positions, &prepared.influences, palette)
                 })))

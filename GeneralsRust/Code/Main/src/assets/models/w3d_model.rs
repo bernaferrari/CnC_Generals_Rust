@@ -9,6 +9,25 @@ use super::w3d_mesh::*;
 use super::w3d_mesh_build::*;
 use super::*;
 
+/// Baked source-space HTree global transforms for every integer frame of one
+/// raw animation clip. Shared across every soldier playing the same clip on
+/// the same model so per-frame draws do an O(1) slice instead of re-sampling
+/// animation channels and re-composing the hierarchy.
+#[derive(Debug)]
+pub struct BakedSourcePoseClip {
+    pub bone_count: usize,
+    pub num_frames: u32,
+    /// Frame-major source-space globals: `frames[frame * bone_count + pivot]`.
+    pub frames: Vec<[f32; 16]>,
+}
+
+impl BakedSourcePoseClip {
+    pub fn frame_globals(&self, frame: u32) -> Option<&[[f32; 16]]> {
+        let start = frame as usize * self.bone_count;
+        self.frames.get(start..start + self.bone_count)
+    }
+}
+
 impl W3DModel {
     /// Constructor HTree pose for the exact HLOD, in source coordinates.
     pub(crate) fn tree_hlod_source_bind_pose(&self, hlod_index: usize) -> Option<Vec<[f32; 16]>> {
@@ -46,6 +65,7 @@ impl W3DModel {
             dist_lods: Vec::new(),
             hlod_parse_failed: false,
             animations: Vec::new(),
+            clip_pose_cache: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
         }
     }
 
@@ -991,52 +1011,73 @@ impl W3DModel {
                     let animation = animation_binding
                         .filter(|binding| self.animation_binding_is_compatible(binding))
                         .and_then(|binding| binding.animation(self));
-                    let locals = match animation {
-                        Some(animation) => {
-                            sample_animation_local_transforms(hierarchy, animation, animation_frame)?
-                        }
-                        None => hierarchy.pivots.iter().map(mat4_from_pivot).collect(),
-                    };
-
-                    // The authored controls support one LOD. When a selected
-                    // binding is incompatible, the old path displays bare bind
-                    // pose. Malformed recoil retains valid turret positioning.
-                    let mut controls = Vec::new();
-                    if hlod.lods.len() == 1
-                        && (animation.is_some() || animation_binding.is_none())
-                        && (primary_turret.has_any_turret_bone() || !weapon_controls.is_empty())
+                    // Soldiers without turret or weapon capture controls share
+                    // one baked pose per (clip, integer frame): raw sampling snaps
+                    // to integer frames, so the baked frame is bit-identical.
+                    let cached_transforms = if !primary_turret.has_any_turret_bone()
+                        && weapon_controls.is_empty()
                     {
-                        let capture = self
-                            .native_draw_capture_controls(
-                                primary_turret,
-                                main_turret_degrees.0,
-                                main_turret_degrees.1,
-                                alt_turret_degrees,
-                                weapon_controls,
-                            )
-                            .unwrap_or_else(|| {
-                                Self::turret_capture_controls(
-                                    hierarchy,
-                                    primary_turret,
-                                    main_turret_degrees,
-                                    alt_turret_degrees,
-                                )
-                                .into_iter()
-                                .filter_map(|(index, transform)| {
-                                    Some((i32::try_from(index).ok()?, transform))
-                                })
-                                .collect()
-                            });
-                        if !capture.is_empty() {
-                            controls.resize(hierarchy.pivots.len(), None);
-                            for (index, transform) in capture {
-                                controls[index as usize] = Some(transform.to_cols_array());
+                        animation
+                            .filter(|anim| matches!(anim.motion, W3dAnimationMotion::Raw(_)))
+                            .and_then(|anim| anim.library_frame_sample(animation_frame))
+                            .and_then(|(frame_a, _, _)| {
+                                let clip = self.baked_source_pose_clip(animation_binding?, hierarchy)?;
+                                clip.frame_globals(frame_a).map(<[_]>::to_vec)
+                            })
+                    } else {
+                        None
+                    };
+                    let transforms = match cached_transforms {
+                        Some(transforms) => transforms,
+                        None => {
+                            let locals = match animation {
+                                Some(animation) => {
+                                    sample_animation_local_transforms(hierarchy, animation, animation_frame)?
+                                }
+                                None => hierarchy.pivots.iter().map(mat4_from_pivot).collect(),
+                            };
+
+                            // The authored controls support one LOD. When a selected
+                            // binding is incompatible, the old path displays bare bind
+                            // pose. Malformed recoil retains valid turret positioning.
+                            let mut controls = Vec::new();
+                            if hlod.lods.len() == 1
+                                && (animation.is_some() || animation_binding.is_none())
+                                && (primary_turret.has_any_turret_bone() || !weapon_controls.is_empty())
+                            {
+                                let capture = self
+                                    .native_draw_capture_controls(
+                                        primary_turret,
+                                        main_turret_degrees.0,
+                                        main_turret_degrees.1,
+                                        alt_turret_degrees,
+                                        weapon_controls,
+                                    )
+                                    .unwrap_or_else(|| {
+                                        Self::turret_capture_controls(
+                                            hierarchy,
+                                            primary_turret,
+                                            main_turret_degrees,
+                                            alt_turret_degrees,
+                                        )
+                                        .into_iter()
+                                        .filter_map(|(index, transform)| {
+                                            Some((i32::try_from(index).ok()?, transform))
+                                        })
+                                        .collect()
+                                    });
+                                if !capture.is_empty() {
+                                    controls.resize(hierarchy.pivots.len(), None);
+                                    for (index, transform) in capture {
+                                        controls[index as usize] = Some(transform.to_cols_array());
+                                    }
+                                }
                             }
+                            compute_htree_global_transforms_from_locals_with_capture_controls(
+                                hierarchy, &locals, &controls,
+                            )?
                         }
-                    }
-                    let transforms = compute_htree_global_transforms_from_locals_with_capture_controls(
-                        hierarchy, &locals, &controls,
-                    )?;
+                    };
                     Some((hlod, lod, transforms, animation))
                 })
                 .as_ref()?;
@@ -1859,6 +1900,77 @@ impl W3DModel {
     /// Sample a selected local or exact companion HAnim. This performs the
     /// hierarchy validation at the final palette boundary too, so an invalid
     /// companion cannot turn into a local animation-zero pose downstream.
+    /// Bake every integer frame of a compatible binding into render-basis
+    /// `Mat4` palettes flattened frame-major (`frames[frame * bone_count +
+    /// pivot]`), exactly matching per-frame `sample_animation_data` +
+    /// `w3d_transform_to_render_basis` evaluation. Returns `(bone_count,
+    /// num_frames, matrices)`; rejects empty or oversized hierarchies.
+    pub fn bake_all_frame_palettes_render_basis(
+        &self,
+        binding: &W3dAnimationBinding,
+    ) -> Option<(u16, u32, Vec<Mat4>)> {
+        if !self.animation_binding_is_compatible(binding) {
+            return None;
+        }
+        let anim = binding.animation(self)?;
+        let num_frames = anim.num_frames;
+        if num_frames == 0 {
+            return None;
+        }
+        let mut bone_count = 0usize;
+        let mut frames = Vec::new();
+        for frame in 0..num_frames {
+            let transforms = self.sample_animation_data(anim, frame as f32)?;
+            if bone_count == 0 {
+                bone_count = transforms.len();
+            } else if transforms.len() != bone_count {
+                return None;
+            }
+            frames.extend(transforms.iter().map(|transform| {
+                Self::w3d_transform_to_render_basis(Mat4::from_cols_array(transform))
+            }));
+        }
+        if bone_count == 0 || bone_count > 256 {
+            return None;
+        }
+        Some((bone_count as u16, num_frames, frames))
+    }
+
+    /// Get-or-bake the source-space global transforms of every frame of one
+    /// raw clip against the exact hierarchy the rigid HLOD draw path uses.
+    /// Compressed clips keep their continuous CPU evaluation.
+    pub(crate) fn baked_source_pose_clip(
+        &self,
+        binding: &W3dAnimationBinding,
+        hierarchy: &W3dHierarchy,
+    ) -> Option<Arc<BakedSourcePoseClip>> {
+        let key = binding.state_key();
+        if let Some(hit) = self.clip_pose_cache.read().ok()?.get(&key) {
+            return Some(Arc::clone(hit));
+        }
+        let anim = binding.animation(self)?;
+        if !matches!(anim.motion, W3dAnimationMotion::Raw(_)) {
+            return None;
+        }
+        let bone_count = hierarchy.pivots.len();
+        let num_frames = anim.num_frames;
+        if bone_count == 0 || num_frames == 0 {
+            return None;
+        }
+        let mut frames = Vec::with_capacity(num_frames as usize * bone_count);
+        for frame in 0..num_frames {
+            let locals = sample_animation_local_transforms(hierarchy, anim, frame as f32)?;
+            let globals = compute_htree_global_transforms_from_locals(hierarchy, &locals)?;
+            if globals.len() != bone_count {
+                return None;
+            }
+            frames.extend_from_slice(&globals);
+        }
+        let clip = Arc::new(BakedSourcePoseClip { bone_count, num_frames, frames });
+        self.clip_pose_cache.write().ok()?.insert(key, Arc::clone(&clip));
+        Some(clip)
+    }
+
     pub fn sample_animation_binding(
         &self,
         binding: &W3dAnimationBinding,

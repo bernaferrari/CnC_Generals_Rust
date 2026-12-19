@@ -29,7 +29,7 @@ pub struct ModelBinds {
 /// Model bind groups shared across draws (renderer plan R5): one per
 /// (pipeline, model arena page, lighting arena page); each draw only
 /// changes the dynamic offsets.
-pub type ModelGroupCache = std::collections::HashMap<(usize, usize, usize), CachedModelGroup>;
+pub type ModelGroupCache = std::collections::HashMap<(usize, usize, usize, usize), CachedModelGroup>;
 
 /// Weak page owners prevent their allocation addresses being reused while a
 /// cached bind group still names them, without extending arena lifetimes.
@@ -503,6 +503,7 @@ impl WgpuMaterialBinds {
             pipeline as *const wgpu::RenderPipeline as usize,
             Arc::as_ptr(&model_slice.buffer) as usize,
             Arc::as_ptr(&lighting_slice.buffer) as usize,
+            0,
         );
         let model_size = std::num::NonZeroU64::new(std::mem::size_of::<ModelUniform>() as u64);
         let lighting_size =
@@ -602,6 +603,8 @@ impl WgpuMaterialBinds {
         slot: u32,
         bones: &[Mat4],
         instance_stride: u32,
+        anim_library: &Arc<wgpu::Buffer>,
+        palette_len_override: Option<u32>,
         material_pass: Option<&MaterialPassClass>,
         animation_time: f32,
         arena: &mut FrameUniformArena,
@@ -613,7 +616,8 @@ impl WgpuMaterialBinds {
         // Align to sizeof(mat4x4<f32>) = 64 bytes so `bone_base = offset / 64`
         // addresses the exact palette start inside the whole-page storage view.
         let bones_slice = arena.allocate(gpu, packed, 64)?;
-        let bone_count = (packed.len() / std::mem::size_of::<Mat4>()).max(1) as u32;
+        let bone_count = palette_len_override
+            .unwrap_or((packed.len() / std::mem::size_of::<Mat4>()).max(1) as u32);
         let bone_base = (bones_slice.offset / std::mem::size_of::<Mat4>() as u64) as u32;
         let mut uv_uniform = build_uv_transform_uniform(material_pass, animation_time);
         uv_uniform.mapper_meta[1] = bone_count;
@@ -625,6 +629,7 @@ impl WgpuMaterialBinds {
             pipeline as *const wgpu::RenderPipeline as usize,
             Arc::as_ptr(&bones_slice.buffer) as usize,
             Arc::as_ptr(&uv_slice.buffer) as usize,
+            Arc::as_ptr(anim_library) as usize,
         );
         let uv_size = std::num::NonZeroU64::new(std::mem::size_of::<UVTransformUniform>() as u64);
         let (bind_group, created) = match group_cache.get(&key) {
@@ -646,6 +651,10 @@ impl WgpuMaterialBinds {
                                     offset: 0,
                                     size: uv_size,
                                 }),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: anim_library.as_entire_binding(),
                             },
                         ],
                     },

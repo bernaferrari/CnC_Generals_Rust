@@ -256,6 +256,28 @@ impl Renderer {
         self.ww3d = Some(ww3d);
     }
 
+    pub fn lookup_gpu_anim_clip(
+        &self,
+        key: u64,
+    ) -> Option<rendering::mesh_system::GpuAnimClipHandle> {
+        self.mesh_render_manager.lookup_gpu_anim_clip(key)
+    }
+
+    pub fn register_gpu_anim_clip(
+        &mut self,
+        key: u64,
+        bone_count: u16,
+        num_frames: u32,
+        matrices: &[glam::Mat4],
+    ) -> rendering::mesh_system::GpuAnimClipHandle {
+        self.mesh_render_manager
+            .register_gpu_anim_clip(key, bone_count, num_frames, matrices)
+    }
+
+    pub fn gpu_anim_clip_count(&self) -> usize {
+        self.mesh_render_manager.gpu_anim_clip_count()
+    }
+
     pub fn set_renderer_3d(
         &mut self,
         r3d: std::sync::Arc<crate::process_state::Renderer3dRuntime>,

@@ -93,6 +93,38 @@ fn sample_raw_local_transforms(
     Some(locals)
 }
 
+impl W3dAnimation {
+    /// Resolve continuous playback time to the integer frame pair and blend
+    /// weight used by the GPU animation library. Raw clips snap to exact
+    /// integer frames (`blend_t` always 0) so their GPU pose stays bit-identical
+    /// to the CPU `HTreeClass::Anim_Update(HRawAnimClass*)` path; compressed
+    /// clips blend the two neighboring baked frames.
+    pub fn library_frame_sample(&self, frame: f32) -> Option<(u32, u32, f32)> {
+        match &self.motion {
+            W3dAnimationMotion::Raw(raw) => {
+                if !frame.is_finite() || raw.get_num_frames() == 0 {
+                    return None;
+                }
+                let idx = raw.raw_frame_index(frame);
+                if idx >= 0 && (idx as u32) < raw.get_num_frames() {
+                    Some((idx as u32, idx as u32, 0.0))
+                } else {
+                    None
+                }
+            }
+            W3dAnimationMotion::Compressed(_) => {
+                if !frame.is_finite() || frame < 0.0 || self.num_frames == 0 {
+                    return None;
+                }
+                let frame = frame.min((self.num_frames - 1) as f32);
+                let f0 = frame.floor() as u32;
+                let f1 = (f0 + 1).min(self.num_frames - 1);
+                Some((f0, f1, frame - f0 as f32))
+            }
+        }
+    }
+}
+
 pub(super) fn mat4_from_translation(translation: [f32; 3]) -> [f32; 16] {
     [
         1.0,

@@ -1207,6 +1207,7 @@ pub fn create_placeholder_mesh_model() -> W3DModel {
         dist_lods: Vec::new(),
         hlod_parse_failed: false,
         animations: Vec::new(),
+        clip_pose_cache: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
     }
 }
 

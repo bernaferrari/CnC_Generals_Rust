@@ -68,6 +68,7 @@ use ww3d_core::w3d_string_from_bytes;
 use ww3d_core::*;
 use ww3d_gpu::device::GpuDevice;
 
+mod animation_library;
 mod bind_cache;
 mod cast_ray_aligned;
 mod collect_billboard_xform;
@@ -98,6 +99,9 @@ pub use dx8::{
 };
 pub use render_manager::{
     MeshPassTextureProvider, MeshRenderManager, PreparedMeshModel, RenderPassResources,
+};
+pub use animation_library::{
+    GpuAnimClipHandle, GpuAnimPoseRef, GpuAnimationLibrary, pack_gpu_lib_skin_instances,
 };
 pub use static_sort::{StaticSortEntry, StaticSortFlushGuard, StaticSortManager};
 
@@ -395,6 +399,10 @@ pub struct MeshClass {
     deformed_world_vertices: Option<Vec<Vec3>>,
     bone_palette: Vec<Mat4>,
     bone_palette_version: u64,
+    /// Compact GPU-library pose reference. When set (and `bone_palette` is
+    /// empty) the vertex shader samples bone matrices straight from the
+    /// persistent animation library instead of a per-frame CPU palette.
+    gpu_anim_pose: Option<GpuAnimPoseRef>,
     uv_offset_override: Option<[f32; 2]>,
 }
 

@@ -103,6 +103,7 @@ struct VertexOutput {
 @group(1) @binding(1) var<uniform> lighting: LightingUniform;
 @group(2) @binding(0) var<storage, read> bones: array<mat4x4<f32>>;
 @group(2) @binding(1) var<uniform> uv_transform: UVTransformUniform;
+@group(2) @binding(2) var<storage, read> anim_library: array<mat4x4<f32>>;
 @group(3) @binding(0) var t_stage0_2d: texture_2d<f32>;
 @group(3) @binding(1) var t_stage0_cube: texture_cube<f32>;
 @group(3) @binding(2) var s_stage0: sampler;
@@ -544,6 +545,15 @@ fn apply_uv_mapper(uv: vec2<f32>, channel: u32) -> vec2<f32> {
     return uv;
 }
 
+fn sample_library_bone(pose_a: u32, pose_b: u32, blend_t: f32, local_idx: u32, lib_len: u32) -> mat4x4<f32> {
+    let ma = anim_library[min(pose_a + local_idx, lib_len - 1u)];
+    if blend_t <= 0.0001 || pose_a == pose_b {
+        return ma;
+    }
+    let mb = anim_library[min(pose_b + local_idx, lib_len - 1u)];
+    return ma * (1.0 - blend_t) + mb * blend_t;
+}
+
 @vertex
 fn vs_main(
     input: VertexInput,
@@ -570,7 +580,24 @@ fn vs_main(
     // Zero stride keeps ordinary single-mesh draws on their uniform path.
     output.opacity = 1.0;
     let stride = uv_transform.mapper_meta.w;
-    if stride > 2u {
+    var use_library = false;
+    var pose_a = 0u;
+    var pose_b = 0u;
+    var pose_blend = 0.0;
+    if stride == 2u {
+        // GPU animation library mode: two header matrices per instance carry
+        // the transform plus the pose reference; bones come from the shared
+        // persistent library instead of per-frame CPU palettes.
+        let record = bone_base + instance * 2u;
+        world = bones[record];
+        normal_transform = bones[record + 1u];
+        output.opacity = normal_transform[0].w;
+        pose_a = bitcast<u32>(normal_transform[1].w);
+        pose_b = bitcast<u32>(normal_transform[2].w);
+        pose_blend = clamp(normal_transform[3].w, 0.0, 1.0);
+        palette_len = max(uv_transform.mapper_meta.y, 1u);
+        use_library = true;
+    } else if stride > 2u {
         let record = bone_base + instance * 2u;
         world = bones[record];
         normal_transform = bones[record + 1u];
@@ -581,15 +608,25 @@ fn vs_main(
     // Most authored infantry and weapons are bound to one rigid bone.
     if all(input.bone_weights == vec4f(1., 0., 0., 0.)) {
         let index = min(input.bone_indices.x, palette_len - 1u);
-        let bone = bones[min(bone_base + index, storage_len - 1u)];
+        var bone: mat4x4<f32>;
+        if use_library {
+            bone = sample_library_bone(pose_a, pose_b, pose_blend, index, arrayLength(&anim_library));
+        } else {
+            bone = bones[min(bone_base + index, storage_len - 1u)];
+        }
         skinned_position = bone * vec4f(input.position, 1.);
         skinned_normal = bone * vec4f(input.normal, 0.);
     } else {
         for (var i = 0u; i < 4u; i = i + 1u) {
             if input.bone_weights[i] > 0.0 {
                 let local_index = min(input.bone_indices[i], palette_len - 1u);
-                let bone_index = min(bone_base + local_index, storage_len - 1u);
-                let bone_matrix = bones[bone_index];
+                var bone_matrix: mat4x4<f32>;
+                if use_library {
+                    bone_matrix = sample_library_bone(pose_a, pose_b, pose_blend, local_index, arrayLength(&anim_library));
+                } else {
+                    let bone_index = min(bone_base + local_index, storage_len - 1u);
+                    bone_matrix = bones[bone_index];
+                }
                 skinned_position += bone_matrix * vec4<f32>(input.position, 1.0) * input.bone_weights[i];
                 skinned_normal += bone_matrix * vec4<f32>(input.normal, 0.0) * input.bone_weights[i];
             }

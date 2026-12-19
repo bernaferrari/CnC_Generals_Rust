@@ -615,7 +615,7 @@ pub enum W3dAnimationBinding {
 
 /// Stable state key for one selected W3D motion.  Animation playback state
 /// needs identity equality without comparing raw floating-point channel data.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum W3dAnimationBindingKey {
     Local(usize),
     Companion(String),
@@ -642,7 +642,7 @@ impl W3dAnimationBinding {
         }
     }
 
-    pub(super) fn animation<'a>(&'a self, model: &'a W3DModel) -> Option<&'a W3dAnimation> {
+    pub(crate) fn animation<'a>(&'a self, model: &'a W3DModel) -> Option<&'a W3dAnimation> {
         match self {
             Self::Local { index } => model.animations.get(*index),
             Self::Companion { animation, .. } => Some(animation.as_ref()),
