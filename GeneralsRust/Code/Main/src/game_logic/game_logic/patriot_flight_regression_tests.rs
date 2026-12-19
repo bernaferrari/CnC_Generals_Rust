@@ -310,6 +310,101 @@ fn retail_tomahawk_accepted_shot_uses_authored_missile_flight() {
     assert!(world.objects[&target].health.current < 1000.0,
         "target {:?}, last flight: {last_flight:?}", world.objects[&target].get_position());
 }
+fn check_missile_defender_muzzle(firing: bool) {
+    use crate::assets::pristine_bones::PristineBoneAssets;
+
+    let (mut world, source, target) = world_for_with(
+        "MissileDefenderMissileWeapon",
+        "MissileDefenderMissile",
+        "MissileDefenderMissileLocomotor",
+        |_, _, objects| {
+            let retail = single_block(
+                &retail_ini("Object/AmericaInfantry.ini"),
+                "Object AmericaInfantryMissileDefender",
+            );
+            let lines = retail.lines().collect::<Vec<_>>();
+            let start = lines
+                .iter()
+                .position(|line| line.trim_start().starts_with("Draw = W3DModelDraw"))
+                .expect("retail Missile Defender W3DModelDraw");
+            let mut draw_lines = Vec::new();
+            for line in &lines[start..] {
+                draw_lines.push(*line);
+                if line.starts_with("  End") {
+                    break;
+                }
+            }
+            assert!(draw_lines.last().is_some_and(|line| line.starts_with("  End")));
+            let draw = draw_lines.join("\n");
+            let replacement = format!("KindOf = INFANTRY SELECTABLE CAN_ATTACK\n{draw}");
+            *objects = objects.replacen(
+                "KindOf = VEHICLE SELECTABLE CAN_ATTACK",
+                &replacement,
+                1,
+            );
+        },
+    );
+    let mut manager = crate::assets::AssetManager::new().unwrap();
+    manager.archive_file_system_mut().set_local_search_roots(Vec::new());
+    manager
+        .archive_file_system_mut()
+        .load_big_file(crate::fixture_content::retail_base_w3d_archive())
+        .unwrap();
+    let assets = std::sync::Mutex::new(manager);
+    let draw = crate::assets::AuthoredDrawModel {
+        model_key: "NITHNT_SKN".into(),
+        animations: vec![crate::assets::AuthoredDrawAnimation {
+            name: "NITHNT_SKL.NITHNT_ATA".into(),
+            is_idle: false,
+            distance_covered_token: None,
+        }],
+        ..Default::default()
+    };
+    let target_pos = Vec3::new(100., 30., 220.);
+    world.set_fixture_object_position(target, target_pos);
+    world.set_fixture_object_orientation(source, -std::f32::consts::FRAC_PI_2);
+    let launcher = world.objects.get_mut(&source).unwrap();
+    launcher.set_prev_victim_pos(Some(target_pos));
+    launcher.set_max_shots_to_fire(1);
+    if firing {
+        launcher.model_condition_bits =
+            1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_FIRING_A;
+    }
+    let bone = assets
+        .pristine_bones_for_selected_draw(&draw, launcher.drawable_instance_scale, "Muzzle", 1, 1)
+        .unwrap()[0];
+    let muzzle = bone.w_axis.truncate();
+    let expected = launcher
+        .get_transform_matrix()
+        .transform_point3(Vec3::new(muzzle.x, muzzle.z, muzzle.y));
+    assert!(expected.distance(launcher.get_position()) > 1.);
+
+    let mut effects = crate::game_logic::ScriptPresentationEffects {
+        pristine_bones: Some(&assets),
+        ..Default::default()
+    };
+    assert_eq!(
+        world.attack_fire_weapon_update_with_effects(source, target, 10., &mut effects),
+        AttackFireResult::Success
+    );
+    world.drain_pending_projectiles_into_combat();
+    let missiles = world.combat_system.projectiles_snapshot();
+    assert_eq!(missiles.len(), 1);
+    let actual = missiles[0].position;
+    assert!(
+        expected.abs_diff_eq(actual, 1e-3),
+        "firing={firing} expected={expected:?} actual={actual:?} muzzle={muzzle:?}"
+    );
+    assert_eq!(world.objects[&missiles[0].id].get_position(), actual);
+}
+
+#[test]
+fn retail_missile_defender_launches_at_the_firing_muzzle() {
+    for firing in [true, false] {
+        check_missile_defender_muzzle(firing);
+    }
+}
+
 #[test]
 fn accepted_missile_uses_launcher_pose_and_velocity_at_delivery() {
     let (mut world, source, target) = world();
