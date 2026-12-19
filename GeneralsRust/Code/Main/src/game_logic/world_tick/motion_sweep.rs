@@ -940,12 +940,11 @@ mod tests {
         assert!(w.admit_turret_turn(id, (yaw, 0.)));
     }
 
-    #[test]
-    fn parked_barrels_recover_without_chassis_contact_and_stop_at_the_tip() {
+    fn parked_tanks(positions: &[(u32, f32, f32)]) -> GameLogic {
         let mut w = GameLogic::new();
         w.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
         w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
-        for (id, x, yaw) in [(1, 100., 0.), (2, 157.6, 180.)] {
+        for &(id, x, yaw) in positions {
             let mut tank = actor(id, KindOf::Vehicle, Vec3::new(x, 0., 100.));
             tank.loco_appearance = LocomotorAppearance::Treads;
             tank.turret_ai.turret_enabled = true;
@@ -957,6 +956,35 @@ mod tests {
             });
             register_body(&mut w, tank);
         }
+        w
+    }
+
+    #[test]
+    fn wall_pinned_tank_yields_no_distance_and_free_peer_takes_the_remainder() {
+        for (left, right) in [(1, 2), (2, 1)] {
+            let mut w = parked_tanks(&[(left, 100., 0.), (right, 157.6, 180.)]);
+            register_body(&mut w, actor(3, KindOf::Structure, Vec3::new(96., 0., 100.)));
+            w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+            assert_eq!(w.objects[&ObjectId(left)].get_position().x, 100.);
+            let x = w.objects[&ObjectId(right)].get_position().x;
+            assert!((x - 158.).abs() < 0.001, "free peer stopped at {x}");
+        }
+    }
+
+    #[test]
+    fn parked_barrel_clears_structure_without_moving_the_building() {
+        let mut w = parked_tanks(&[(1, 100., 0.)]);
+        let wall = Vec3::new(130.6, 0., 100.);
+        register_body(&mut w, actor(2, KindOf::Structure, wall));
+        w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        assert_eq!(w.objects[&ObjectId(2)].get_position(), wall);
+        let x = w.objects[&ObjectId(1)].get_position().x;
+        assert!((x - 99.6).abs() < 0.001, "tank stopped at {x}");
+    }
+
+    #[test]
+    fn parked_barrels_recover_without_chassis_contact_and_stop_at_the_tip() {
+        let mut w = parked_tanks(&[(1, 100., 0.), (2, 157.6, 180.)]);
         let gap = |w: &GameLogic| w.objects[&ObjectId(2)].get_position().x
             - w.objects[&ObjectId(1)].get_position().x;
         let resolve = |w: &mut GameLogic| {

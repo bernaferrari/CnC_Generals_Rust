@@ -237,7 +237,7 @@ impl WorldContacts {
 
     // Turrets can change pose or acquire their measured mesh while both
     // chassis are parked. The ordinary partition only reports body contacts.
-    // Query from the longer shape so even two extended tips are in range.
+    // Include fixed guns in the search radius even when they cannot yield.
     pub(super) fn resolve_attachments(&mut self, world: &mut GameLogic) {
         if !world.motion_rules.enhanced() {
             return;
@@ -245,6 +245,7 @@ impl WorldContacts {
         let surface = world.ground_surface.as_ref();
         let movable = |o: &Object| matches!(Body::of(o, world.frame, surface), Some(Body::Chassis));
         let mut max_reach = 0.0_f32;
+        let mut active = Vec::new();
         for (_, a) in world.objects.registered() {
             if !TrafficShape::has_gun(a) || GroundRole::of(a) != Some(GroundRole::Vehicle) {
                 continue;
@@ -252,44 +253,70 @@ impl WorldContacts {
             for gun in a.turret_runtime.gun.into_iter().chain(a.alt_turret_runtime.as_ref().and_then(|rt| rt.gun)) {
                 max_reach = max_reach.max(gun.sweep_radius());
             }
-            if !movable(a) {
-                continue;
+            if movable(a) {
+                active.push(a);
             }
+        }
+        world.max_gun_reach = max_reach;
+        let margin = world.partition_manager.sweep_cell_margin()
+            + max_reach.max(TrafficShape::EXTRA_REACH);
+        for a in active {
             let shape = TrafficShape::new(Hull::of(a), a);
-            let reach = shape.extent().with_y(0.).length();
-            let radius = Vec3::splat(2. * reach + world.partition_manager.sweep_cell_margin());
+            let extent = shape.extent();
+            let radius = extent + Vec3::splat(margin);
             let pos = a.get_position();
             world.partition_manager.visit_distinct_sweep_candidates(pos - radius, pos + radius, |id| {
                 if id == a.id.0 {
                     return;
                 }
                 let Some(b) = world.objects.get(&ObjectId(id)) else { return };
-                if GroundRole::of(b) != Some(GroundRole::Vehicle)
-                    || !super::contact_policy::solid_pair(a, b, world.frame)
-                    || !separate_traffic(world, a, b)
+                let fixed = b.is_kind_of(KindOf::Structure);
+                if !fixed && GroundRole::of(b) != Some(GroundRole::Vehicle) {
+                    return;
+                }
+                if !super::contact_policy::solid_pair(a, b, world.frame)
+                    || (!fixed && !separate_traffic(world, a, b))
                 {
                     return;
                 }
-                let peer = TrafficShape::new(Hull::of(b), b);
-                let yields = movable(b);
-                if yields && TrafficShape::has_gun(b) {
-                    let other = peer.extent().with_y(0.).length();
-                    if other > reach || (other == reach && id < a.id.0) {
-                        return;
-                    }
+                let yields = !fixed && movable(b);
+                if yields && id < a.id.0 && TrafficShape::has_gun(b) {
+                    return;
                 }
+                let peer = if fixed {
+                    TrafficShape::obstacle(Hull::of(b))
+                } else {
+                    TrafficShape::new(Hull::of(b), b)
+                };
                 let push = shape.attachment_push(peer);
                 if push == Vec3::ZERO {
                     return;
                 }
                 if yields {
-                    self.split(a, b, push, 0.8);
+                    self.split_attachment(world, a, b, push);
                 } else {
                     self.add(a, -push, 0.8);
                 }
             });
         }
-        world.max_gun_reach = max_reach;
+    }
+
+    // Keep the mass split whenever possible. Only probe the escape routes
+    // after a real penetration, and transfer blocked travel to the free side.
+    fn split_attachment(&mut self, world: &GameLogic, a: &Object, b: &Object, push: Vec3) {
+        const LIMIT: f32 = 0.8;
+        let distance = push.length().min(LIMIT);
+        let axis = push.normalize();
+        let available = |o: &Object, direction: Vec3| {
+            let end = world.correction_endpoint(o, direction * distance, false);
+            (end - o.get_position()).dot(direction).clamp(0., distance)
+        };
+        let share = generals_sim::material::mobile_yield_share(a.physics_get_mass(), b.physics_get_mass());
+        let left = available(a, -axis);
+        let right = available(b, axis);
+        let travel = (distance * share).max(distance - right).min(left);
+        self.add(a, -axis * travel, LIMIT);
+        self.add(b, axis * (distance - travel).min(right), LIMIT);
     }
 
     pub(super) fn separated_last_pair(&self) -> bool {
@@ -377,6 +404,21 @@ impl GameLogic {
 
     // Use the same wall sweep and receiving terrain for all passive corrections.
     // Publish the real pose so the partition, model, and shadow move together.
+    fn correction_endpoint(&self, o: &Object, correction: Vec3, flying: bool) -> Vec3 {
+        let p = o.get_position();
+        let end = self.sweep_travel(o, p + correction, Vec3::ZERO).end;
+        if !flying && o.pathfind_layer == PathfindLayerEnum::Ground as u8 {
+            let grid = &self.pathfinding_system.grid;
+            if let Some((stop, _)) = grid.ground_contact(o, p, end, true) {
+                return stop;
+            }
+            if !grid.is_valid_pos(grid.world_to_grid(end)) {
+                return p;
+            }
+        }
+        end
+    }
+
     fn apply_contact_correction(
         &mut self,
         id: ObjectId,
@@ -410,7 +452,7 @@ impl GameLogic {
             }
         }
         let grid = &self.pathfinding_system.grid;
-        let mut to = self.sweep_travel(o, p + correction, Vec3::ZERO).end;
+        let mut to = self.correction_endpoint(o, correction, matches!(body, Body::Flying));
         let ground = if matches!(body, Body::Flying) {
             if !grid.is_valid_pos(grid.world_to_grid(to))
                 || !self.can_divert(o)
@@ -431,9 +473,6 @@ impl GameLogic {
             floor
         } else {
             let on_ground = o.pathfind_layer == PathfindLayerEnum::Ground as u8;
-            if on_ground && let Some((stop, _)) = grid.ground_contact(o, p, to, true) {
-                to = stop;
-            }
             let cell = grid.world_to_grid(to);
             if (to - p).length_squared() < 0.0001
                 || !grid.is_valid_pos(cell)

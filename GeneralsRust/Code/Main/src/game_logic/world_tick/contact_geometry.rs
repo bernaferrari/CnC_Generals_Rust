@@ -103,6 +103,10 @@ impl TrafficShape {
         Self::primary_enabled(o) || Self::alternate(o).is_some()
     }
 
+    pub(super) fn obstacle(body: Hull) -> Self {
+        Self { body, gun: None, alternate: None }
+    }
+
     pub(super) fn new(body: Hull, o: &Object) -> Self {
         let gun = Self::primary_enabled(o).then(|| Self::gun_at(
             body, o.get_position(), o.turret_runtime.gun, o.turret_ai.turret_angle_deg, o.turret_ai.turret_pitch_deg,
@@ -166,6 +170,9 @@ impl TrafficShape {
     /// recovery. Otherwise resolve the deepest attachment contact once,
     /// even when several barrels intersect at the same time.
     pub(super) fn attachment_push(self, peer: Self) -> Vec3 {
+        if (self.body.center - peer.body.center).abs().cmpge(self.extent() + peer.extent()).any() {
+            return Vec3::ZERO;
+        }
         let mut push = Vec3::ZERO;
         for (i, (a, b)) in self.pairs(peer).enumerate() {
             let delta = b.center - a.center;
