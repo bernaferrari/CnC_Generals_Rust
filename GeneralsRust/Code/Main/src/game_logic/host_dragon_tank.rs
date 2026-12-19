@@ -281,14 +281,6 @@ pub fn dragon_firewall_range_ok(distance: f32) -> bool {
     distance <= DRAGON_FIREWALL_RANGE
 }
 
-/// Test/fixture helper: admitted Dragon tank templates (exact retail/test names).
-pub fn is_dragon_tank_template(template_name: &str) -> bool {
-    matches!(
-        template_name,
-        "ChinaTankDragon" | "China_Dragon" | "TestDragonTank"
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

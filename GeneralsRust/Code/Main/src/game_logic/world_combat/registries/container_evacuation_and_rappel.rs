@@ -79,18 +79,6 @@ impl GameLogic {
         )
     }
 
-    /// Apply the owned Chinook evacuation state's immediate contain effect.
-    /// Flight transitions may succeed only after the actual contain list is empty.
-    pub(in super::super::super) fn evacuate_chinook_flight(
-        &mut self,
-        container_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.evacuate_chinook_flight_with_effects(
-            container_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(in super::super::super) fn evacuate_chinook_flight_with_effects(
         &mut self,
         container_id: ObjectId,
@@ -141,20 +129,6 @@ impl GameLogic {
             );
         }
         Ok(empty)
-    }
-
-    pub(super) fn evacuate_transport(
-        &mut self,
-        container_id: ObjectId,
-        and_exit: bool,
-        mode: TransportEvacuationMode,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.evacuate_transport_with_effects(
-            container_id,
-            and_exit,
-            mode,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     pub(super) fn evacuate_transport_with_effects(

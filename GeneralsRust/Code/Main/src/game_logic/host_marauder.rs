@@ -274,47 +274,7 @@ pub fn marauder_splash_damage_at(is_intended_target: bool, distance_from_impact:
     }
 }
 
-/// Legal residual splash target.
-pub fn is_legal_marauder_splash_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
 /// Whether residual fire should apply Marauder residual path.
-
-/// Cubic Bezier residual sample for MarauderTankShell DumbProjectileBehavior.
-pub fn marauder_shell_bezier_point(from: Vec3, to: Vec3, t: f32) -> Vec3 {
-    let t = t.clamp(0.0, 1.0);
-    let delta = to - from;
-    let p0 = from;
-    let p3 = to;
-    let p1 =
-        from + delta * MARAUDER_SHELL_FIRST_PERCENT_INDENT + Vec3::Y * MARAUDER_SHELL_FIRST_HEIGHT;
-    let p2 = from
-        + delta * MARAUDER_SHELL_SECOND_PERCENT_INDENT
-        + Vec3::Y * MARAUDER_SHELL_SECOND_HEIGHT;
-    let u = 1.0 - t;
-    let tt = t * t;
-    let uu = u * u;
-    let uuu = uu * u;
-    let ttt = tt * t;
-    p0 * uuu + p1 * (3.0 * uu * t) + p2 * (3.0 * u * tt) + p3 * ttt
-}
-
-/// Flight frame residual from ground distance @ tier weapon speed.
-pub fn marauder_shell_flight_frames(from: Vec3, to: Vec3, weapon_speed: f32) -> u32 {
-    let dx = to.x - from.x;
-    let dz = to.z - from.z;
-    let dist = (dx * dx + dz * dz).sqrt().max(1.0);
-    let speed = weapon_speed.max(1.0);
-    let frames = (dist / (speed / MARAUDER_LOGIC_FPS)).ceil() as u32;
-    frames.clamp(4, 180)
-}
-
 pub fn should_apply_marauder_residual(is_marauder: bool) -> bool {
     is_marauder
 }

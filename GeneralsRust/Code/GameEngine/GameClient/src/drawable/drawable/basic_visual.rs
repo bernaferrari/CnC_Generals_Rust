@@ -20,8 +20,6 @@ use generals_sim::weapon::WeaponSlotType;
 use generals_presentation::draw::BoneOverrideState;
 use gamelogic::helpers::TheGameClient;
 use generals_presentation::draw::ModelDrawState;
-use gamelogic::object::registry::OBJECT_REGISTRY;
-use gamelogic::player::{NO_HOTKEY_SQUAD, NUM_HOTKEY_SQUADS, Player};
 use parking_lot::Mutex;
 use std::error::Error;
 use std::sync::Arc;

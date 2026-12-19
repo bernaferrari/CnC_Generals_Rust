@@ -405,35 +405,6 @@ pub fn overlord_gattling_air_weapon(level: u8, chain_guns: bool) -> Weapon {
     }
 }
 
-/// Build residual GattlingBuildingGun ground stats for passenger residual fire.
-pub fn overlord_gattling_ground_damage(chain_guns: bool) -> f32 {
-    if chain_guns {
-        OVERLORD_GATTLING_GROUND_DAMAGE * 1.25
-    } else {
-        OVERLORD_GATTLING_GROUND_DAMAGE
-    }
-}
-
-/// Whether residual fire should apply portable gattling residual.
-pub fn should_apply_overlord_gattling_residual(has_addon: bool) -> bool {
-    has_addon
-}
-
-/// Slot residual: 1 = AA secondary, 0 = primary tank/minigun + passenger ground gattling.
-pub fn overlord_gattling_slot_for_air(target_is_air: bool) -> u8 {
-    if target_is_air { 1 } else { 0 }
-}
-
-/// Legal residual gattling hit target.
-pub fn is_legal_overlord_gattling_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
 /// Residual propaganda heal amount for Overlord/Helix/Emperor rates (1%/2%).
 pub fn overlord_propaganda_heal_amount(max_health: f32, upgraded: bool, dt: f32) -> f32 {
     if max_health <= 0.0 || dt <= 0.0 {
@@ -445,19 +416,6 @@ pub fn overlord_propaganda_heal_amount(max_health: f32, upgraded: bool, dt: f32)
         OVERLORD_PROPAGANDA_HEAL_PERCENT_PER_SEC
     };
     percent * max_health * dt
-}
-
-/// Whether object residual should pulse as propaganda source.
-///
-/// Emperor innate + Overlord/Helix propaganda addon flag.
-pub fn is_overlord_propaganda_source(has_propaganda_addon: bool, template_name: &str) -> bool {
-    has_propaganda_addon
-        || is_emperor_template(template_name)
-        // Portable tower object names also pulse (existing host_propaganda path).
-        || {
-            let n = template_name.to_ascii_lowercase();
-            n.contains("overlordpropaganda") || n.contains("helixpropaganda")
-        }
 }
 
 #[cfg(test)]

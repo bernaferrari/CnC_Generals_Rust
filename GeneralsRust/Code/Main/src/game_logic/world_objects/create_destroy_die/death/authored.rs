@@ -183,22 +183,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub(super) fn run_authored_die_modules(
-        &mut self,
-        id: ObjectId,
-        killer: Option<Team>,
-        input: OnDieInput,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.run_authored_die_modules_with_effects(
-            id,
-            killer,
-            input,
-            interpreter,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(super) fn run_authored_die_modules_with_effects(
         &mut self,
         id: ObjectId,
@@ -578,20 +562,6 @@ impl GameLogic {
         true
     }
 
-    fn run_authored_fx_die(
-        &mut self,
-        id: ObjectId,
-        source: Option<ObjectId>,
-        config: &mut crate::game_logic::host_fx_list_die::HostFxListDieData,
-    ) {
-        self.run_authored_fx_die_with_effects(
-            id,
-            source,
-            config,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     fn run_authored_fx_die_with_effects(
         &mut self,
         id: ObjectId,
@@ -691,22 +661,6 @@ impl GameLogic {
                 });
             }
         }
-    }
-
-    fn run_authored_named_die_fx(
-        &mut self,
-        id: ObjectId,
-        source: Option<ObjectId>,
-        name: &str,
-        at_object: bool,
-    ) {
-        self.run_authored_named_die_fx_with_effects(
-            id,
-            source,
-            name,
-            at_object,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     fn run_authored_named_die_fx_with_effects(

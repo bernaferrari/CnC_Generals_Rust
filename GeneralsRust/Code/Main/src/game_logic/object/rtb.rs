@@ -124,10 +124,6 @@ impl Object {
             || weapon.ammo != Some(0)
     }
 
-    pub fn weapon_has_ammo_for_shot(weapon: &Weapon, weapon_name: Option<&str>) -> bool {
-        Self::weapon_has_ammo_selected(weapon, weapon_name, None)
-    }
-
     /// C++ clip residual: consume one round.
     pub fn consume_ammo_on_fire(weapon: &mut Weapon, current_time: f32) {
         Self::consume_ammo_on_fire_named(weapon, current_time, None);
@@ -592,21 +588,6 @@ impl Object {
         )
     }
 
-    pub(crate) fn is_within_attack_range_for_slot_from_goal_with_solo_set(
-        &self,
-        slot: u8,
-        goal: glam::Vec3,
-        other: &Object,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) -> bool {
-        self.is_within_attack_range_for_slot_from_goal_with_optional_solo_set(
-            slot,
-            goal,
-            other,
-            Some(solo_set),
-        )
-    }
-
     fn is_within_attack_range_for_slot_from_goal_with_optional_solo_set(
         &self,
         slot: u8,
@@ -626,61 +607,12 @@ impl Object {
         self.is_within_attack_range_at_distance_with_optional_solo_set(slot, dist, solo_set)
     }
 
-    /// Goal-pose range to a world position (no victim radius).
-    pub fn is_within_attack_range_pos_for_slot_from_goal(
-        &self,
-        slot: u8,
-        goal: glam::Vec3,
-        pos: glam::Vec3,
-    ) -> bool {
-        self.is_within_attack_range_pos_for_slot_from_goal_with_optional_solo_set(
-            slot, goal, pos, None,
-        )
-    }
-
-    pub(crate) fn is_within_attack_range_pos_for_slot_from_goal_with_solo_set(
-        &self,
-        slot: u8,
-        goal: glam::Vec3,
-        pos: glam::Vec3,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) -> bool {
-        self.is_within_attack_range_pos_for_slot_from_goal_with_optional_solo_set(
-            slot,
-            goal,
-            pos,
-            Some(solo_set),
-        )
-    }
-
-    fn is_within_attack_range_pos_for_slot_from_goal_with_optional_solo_set(
-        &self,
-        slot: u8,
-        goal: glam::Vec3,
-        pos: glam::Vec3,
-        solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
-    ) -> bool {
-        let ra = (*self.geometry_info()).bounding_circle_radius();
-        let dist = generals_sim::weapon::boundary_distance_2d(
-            (goal.x, goal.z),
-            ra,
-            (pos.x, pos.z),
-            0.0,
-        );
-        self.is_within_attack_range_at_distance_with_optional_solo_set(slot, dist, solo_set)
-    }
-
     fn slot_is_contact_weapon(&self, slot: u8) -> bool {
         let Some(weapon) = self.weapon_slot(slot) else {
             return false;
         };
         // C++ Weapon.cpp:531 isContactWeapon: authored range only.
         generals_sim::weapon::is_contact_weapon(weapon.range)
-    }
-
-    /// C++ Weapon.cpp:2161-2171 — try abutment 1, then 2 if out of max range.
-    fn is_within_attack_range_for_slot_bridge(&self, slot: u8, other: &Object) -> bool {
-        self.is_within_attack_range_for_slot_bridge_with_optional_solo_set(slot, other, None)
     }
 
     fn is_within_attack_range_for_slot_bridge_with_optional_solo_set(
@@ -816,13 +748,6 @@ impl Object {
         [0u8, 1u8, 2u8]
             .into_iter()
             .any(|slot| self.is_within_attack_range_for_slot_with_solo_set(slot, other, solo_set))
-    }
-
-    /// C++ Weapon::isWithinAttackRange for a position.
-    pub fn is_within_attack_range_pos(&self, pos: glam::Vec3) -> bool {
-        [0u8, 1u8, 2u8]
-            .into_iter()
-            .any(|slot| self.is_within_attack_range_pos_for_slot(slot, pos))
     }
 
     /// C++ Weapon::hasLeechRange residual for one concrete slot.

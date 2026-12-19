@@ -200,14 +200,6 @@ impl crate::game_logic::GameLogic {
 }
 
 impl crate::game_logic::GameLogic {
-    /// Complete the actual object's authored modules at this onDie point.
-    pub(crate) fn fire_owned_fx_list_die(&mut self, id: crate::game_logic::ObjectId) {
-        self.fire_owned_fx_list_die_with_effects(
-            id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn fire_owned_fx_list_die_with_effects(
         &mut self,
         id: crate::game_logic::ObjectId,
@@ -218,20 +210,6 @@ impl crate::game_logic::GameLogic {
             .get(&id)
             .and_then(|object| object.last_damage_source);
         self.fire_owned_fx_list_die_from_source_with_effects(id, source, presentation_effects);
-    }
-
-    /// Actual DamageInfo source, including explicit NULL, is distinct from
-    /// prior Body history used by the standalone/direct-admission adapter.
-    pub(in crate::game_logic) fn fire_owned_fx_list_die_from_source(
-        &mut self,
-        id: crate::game_logic::ObjectId,
-        source: Option<crate::game_logic::ObjectId>,
-    ) {
-        self.fire_owned_fx_list_die_from_source_with_effects(
-            id,
-            source,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     pub(in crate::game_logic) fn fire_owned_fx_list_die_from_source_with_effects(

@@ -3,11 +3,11 @@
 //! Central manager for all formation operations. Coordinates formation
 //! creation, updates, movement, combat, and lifecycle management.
 
-use super::combat_integration::{CombatBehavior, CombatState, FormationCombat, FormationTactics};
+use super::combat_integration::{CombatBehavior, FormationCombat, FormationTactics};
 use super::formation_calculator::{FormationCalculator, FormationLayout};
 use super::formation_types::*;
 use super::leader_follower::{FollowerRole, LeaderFollowerSystem, LeaderSelection};
-use super::movement_coordinator::{MovementCoordinator, MovementOrder};
+use super::movement_coordinator::MovementCoordinator;
 use super::{FormationError, FormationResult, MAX_FORMATION_SIZE, MIN_FORMATION_SIZE};
 use crate::common::{Coord3D, ObjectID, Real};
 use crate::helpers::TheGameLogic;
@@ -220,119 +220,6 @@ impl FormationGroup {
         Ok(false)
     }
 
-    /// Update formation (called every frame)
-    pub fn update(&mut self, frame: u32) -> FormationResult<Vec<MovementOrder>> {
-        self.last_update_frame = frame;
-
-        // Update subsystems
-        self.leader_follower.update(frame);
-        self.combat.update(frame)?;
-
-        // Update formation center
-        self.update_center();
-
-        // Handle state transitions
-        self.update_state()?;
-
-        // Update movement if formation is moving
-        let mut orders = Vec::new();
-        if self.state == FormationState::Moving {
-            let current_positions = self.get_unit_positions();
-            orders = self.movement.update(&self.center, &current_positions);
-        }
-
-        // Check if leadership needs reconsidering
-        if self.leader_follower.should_reconsider_leadership() {
-            self.select_new_leader()?;
-        }
-
-        Ok(orders)
-    }
-
-    /// Update formation state based on conditions
-    fn update_state(&mut self) -> FormationResult<()> {
-        let combat_state = self.combat.get_combat_state();
-
-        let new_state = match self.state {
-            FormationState::Forming => {
-                // Check if formation is established
-                if self.is_formation_established() {
-                    FormationState::Formed
-                } else {
-                    FormationState::Forming
-                }
-            }
-            FormationState::Formed => {
-                // Check for movement or combat
-                if self.movement.is_moving() {
-                    FormationState::Moving
-                } else if combat_state != CombatState::Idle {
-                    self.combat.save_pre_combat_state(FormationState::Formed);
-                    FormationState::InCombat
-                } else {
-                    FormationState::Formed
-                }
-            }
-            FormationState::Moving => {
-                // Check for combat or completion
-                if combat_state != CombatState::Idle {
-                    self.combat.save_pre_combat_state(FormationState::Moving);
-                    FormationState::InCombat
-                } else if !self.movement.is_moving() {
-                    FormationState::Formed
-                } else {
-                    FormationState::Moving
-                }
-            }
-            FormationState::InCombat => {
-                if self.combat.should_break_formation() {
-                    FormationState::Breaking
-                } else if combat_state == CombatState::Idle {
-                    if self.combat.should_reform_formation() {
-                        FormationState::Reforming
-                    } else {
-                        FormationState::Formed
-                    }
-                } else {
-                    FormationState::InCombat
-                }
-            }
-            FormationState::Breaking => {
-                if combat_state == CombatState::Idle {
-                    FormationState::Reforming
-                } else {
-                    FormationState::Breaking
-                }
-            }
-            FormationState::Reforming => {
-                if self.is_formation_established() {
-                    FormationState::Formed
-                } else {
-                    FormationState::Reforming
-                }
-            }
-            FormationState::Disbanded => FormationState::Disbanded,
-        };
-
-        self.state = new_state;
-        Ok(())
-    }
-
-    /// Check if formation is established (units in position)
-    fn is_formation_established(&self) -> bool {
-        if let Some(ref layout) = self.layout {
-            let current_positions = self.get_unit_positions();
-            let coherence = FormationCalculator::check_formation_coherence(
-                layout,
-                &current_positions,
-                self.settings.max_deviation,
-            );
-            coherence > 0.8 // 80% of units in position
-        } else {
-            false
-        }
-    }
-
     /// Execute formation command
     pub fn execute_command(&mut self, command: FormationCommand) -> FormationResult<()> {
         match command {
@@ -486,67 +373,12 @@ impl FormationGroup {
         Ok(())
     }
 
-    /// Update formation center
-    fn update_center(&mut self) {
-        if self.members.is_empty() {
-            return;
-        }
-
-        let mut sum_x = 0.0;
-        let mut sum_y = 0.0;
-        let mut sum_z = 0.0;
-        let count = self.members.len() as Real;
-
-        for member in self.members.values() {
-            sum_x += member.position.x;
-            sum_y += member.position.y;
-            sum_z += member.position.z;
-        }
-
-        self.center = Coord3D::new(sum_x / count, sum_y / count, sum_z / count);
-    }
-
     /// Get unit positions map
     fn get_unit_positions(&self) -> HashMap<ObjectID, Coord3D> {
         self.members
             .iter()
             .map(|(&id, member)| (id, member.position))
             .collect()
-    }
-
-    /// Get formation ID
-    pub fn get_id(&self) -> u32 {
-        self.id
-    }
-
-    /// Get formation state
-    pub fn get_state(&self) -> FormationState {
-        self.state
-    }
-
-    /// Get formation type
-    pub fn get_formation_type(&self) -> FormationType {
-        self.formation_type
-    }
-
-    /// Get member count
-    pub fn get_member_count(&self) -> usize {
-        self.members.len()
-    }
-
-    /// Get formation center
-    pub fn get_center(&self) -> Coord3D {
-        self.center
-    }
-
-    /// Get formation heading
-    pub fn get_heading(&self) -> Real {
-        self.heading
-    }
-
-    /// Is formation viable
-    pub fn is_viable(&self) -> bool {
-        self.members.len() >= MIN_FORMATION_SIZE && self.state != FormationState::Disbanded
     }
 
     /// Update unit status
@@ -621,130 +453,14 @@ impl FormationManager {
         id
     }
 
-    /// Get formation
-    pub fn get_formation(&self, formation_id: u32) -> Option<&FormationGroup> {
-        self.formations.get(&formation_id)
-    }
-
     /// Get formation (mutable)
     pub fn get_formation_mut(&mut self, formation_id: u32) -> Option<&mut FormationGroup> {
         self.formations.get_mut(&formation_id)
-    }
-
-    /// Delete formation
-    pub fn delete_formation(&mut self, formation_id: u32) -> bool {
-        if let Some(formation) = self.formations.remove(&formation_id) {
-            // Clear unit mappings
-            for unit_id in formation.members.keys() {
-                self.unit_to_formation.remove(unit_id);
-            }
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Find formation containing unit
-    pub fn find_formation_for_unit(&self, unit_id: ObjectID) -> Option<u32> {
-        self.unit_to_formation.get(&unit_id).copied()
-    }
-
-    /// Update all formations
-    pub fn update(&mut self, frame: u32) -> HashMap<u32, Vec<MovementOrder>> {
-        self.current_frame = frame;
-
-        let mut all_orders = HashMap::new();
-        let mut formations_to_remove = Vec::new();
-
-        for (&formation_id, formation) in &mut self.formations {
-            match formation.update(frame) {
-                Ok(orders) => {
-                    if !orders.is_empty() {
-                        all_orders.insert(formation_id, orders);
-                    }
-
-                    // Mark for removal if disbanded
-                    if !formation.is_viable() {
-                        formations_to_remove.push(formation_id);
-                    }
-                }
-                Err(_) => {
-                    formations_to_remove.push(formation_id);
-                }
-            }
-        }
-
-        // Remove disbanded formations
-        for formation_id in formations_to_remove {
-            self.delete_formation(formation_id);
-        }
-
-        all_orders
-    }
-
-    /// Get active formation count
-    pub fn get_formation_count(&self) -> usize {
-        self.formations.len()
-    }
-
-    /// Clear all formations
-    pub fn clear(&mut self) {
-        self.formations.clear();
-        self.unit_to_formation.clear();
     }
 }
 
 impl Default for FormationManager {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_formation_manager() {
-        let mut manager = FormationManager::new();
-        let settings = FormationSettings::default();
-
-        let formation_id = manager.create_formation(FormationType::Line, settings, 1);
-        assert!(manager.get_formation(formation_id).is_some());
-    }
-
-    #[test]
-    fn test_formation_group() {
-        let settings = FormationSettings::default();
-        let mut formation = FormationGroup::new(1, FormationType::Line, settings, 1, 0);
-
-        formation
-            .add_unit(100, Coord3D::new(0.0, 0.0, 0.0), 100.0, 1.0, 0)
-            .unwrap();
-        formation
-            .add_unit(101, Coord3D::new(10.0, 0.0, 0.0), 100.0, 1.0, 0)
-            .unwrap();
-
-        assert_eq!(formation.get_member_count(), 2);
-        assert!(formation.is_viable());
-    }
-
-    #[test]
-    fn test_formation_movement() {
-        let settings = FormationSettings::default();
-        let mut formation = FormationGroup::new(1, FormationType::Line, settings, 1, 0);
-
-        formation
-            .add_unit(100, Coord3D::new(0.0, 0.0, 0.0), 100.0, 1.0, 0)
-            .unwrap();
-        formation
-            .add_unit(101, Coord3D::new(10.0, 0.0, 0.0), 100.0, 1.0, 0)
-            .unwrap();
-
-        formation
-            .execute_command(FormationCommand::MoveTo(Coord3D::new(100.0, 100.0, 0.0)))
-            .unwrap();
-
-        assert_eq!(formation.get_state(), FormationState::Moving);
     }
 }

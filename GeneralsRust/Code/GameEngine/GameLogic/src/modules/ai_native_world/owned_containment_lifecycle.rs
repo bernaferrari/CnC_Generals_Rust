@@ -78,31 +78,6 @@ impl BorrowedAiWorld<'_> {
         Ok(members.get(index + 1).copied())
     }
 
-    pub(crate) fn order_contained_exit_owned(
-        &mut self,
-        owner: &Arc<RwLock<Object>>,
-        source: crate::ai::CommandSourceType,
-        instantly: bool,
-    ) -> Result<(), String> {
-        let mut current = self
-            .physical_containment_members_owned(owner)?
-            .first()
-            .copied();
-        while let Some(id) = current {
-            current = self.physical_containment_successor_owned(owner, id)?;
-            let rider = self.object(id).ok_or("ordered exit rider absent")?;
-            let has_ai = rider
-                .read()
-                .map_err(|_| "ordered exit rider poisoned")?
-                .get_ai_update_interface()
-                .is_some();
-            if has_ai {
-                self.execute_exit_command(id, instantly, source)?;
-            }
-        }
-        Ok(())
-    }
-
     fn containment_death_policy_owned(
         &self,
         owner: &Arc<RwLock<Object>>,

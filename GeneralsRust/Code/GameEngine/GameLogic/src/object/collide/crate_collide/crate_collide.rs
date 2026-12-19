@@ -331,21 +331,6 @@ impl CrateCollide {
         Ok(())
     }
 
-    /// Execute the standard crate collection sequence
-    pub fn execute_standard_collection<T: CrateCollideBehavior>(
-        &mut self,
-        behavior: &mut T,
-        other: &dyn GameObject,
-    ) -> Result<bool, CollisionError> {
-        if !self.is_valid_to_execute(other) {
-            return Ok(false);
-        }
-
-        let succeeded = behavior.execute_crate_behavior(other)?;
-        self.finish_execution_attempt(other, succeeded)?;
-        Ok(succeeded)
-    }
-
     /// Runs the common C++ post-attempt sequence after a valid crate collide.
     ///
     /// C++ plays configured execution animation for every valid execution attempt,

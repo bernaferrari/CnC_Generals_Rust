@@ -279,16 +279,6 @@ pub fn jarmen_pilot_snipe_weapon() -> Weapon {
     }
 }
 
-/// Legal residual fire target (intended-only sniper residual).
-pub fn is_legal_jarmen_kell_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
 /// Legal residual pilot-snipe target (enemy manned ground vehicle).
 pub fn is_legal_pilot_snipe_target(
     is_alive: bool,

@@ -514,7 +514,6 @@ impl ScriptActionDispatcher<'_> {
                 ScriptError::ExecutionFailed(format!("{action_type:?} requires player dispatch")),
             ),
 
-
             ScriptActionType::SetFlag
             | ScriptActionType::SetCounter
             | ScriptActionType::IncrementCounter
@@ -1442,21 +1441,6 @@ impl ScriptActionDispatcher<'_> {
         }
 
         Ok(())
-    }
-
-    /// Get object by ID from ObjectManager
-    #[allow(dead_code)] // C++ parity: script engine helper, will be wired to script actions
-    pub(crate) fn get_object_by_id(
-        &self,
-        object_id: u32,
-    ) -> Result<Arc<RwLock<crate::object::Object>>, ScriptError> {
-        let obj_mgr = get_object_manager();
-        let obj_mgr_guard = obj_mgr.read().map_err(|_| {
-            ScriptError::ExecutionFailed("Failed to lock object manager".to_string())
-        })?;
-        obj_mgr_guard
-            .with_object(object_id, |instance| instance.base())
-            .ok_or_else(|| ScriptError::ObjectNotFound(format!("Object {} not found", object_id)))
     }
 
     /// Get waypoint position from terrain logic

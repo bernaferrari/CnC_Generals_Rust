@@ -26,7 +26,7 @@
 //! - Not full capture / sabotage / shared-allied radar edge cases
 //! - Fake / GLA command centers residual-skip (no RadarUpgrade on GLACommandCenter)
 
-use game_engine::common::system::radar::{Coord3D, RadarEventType, RadarSystem};
+use game_engine::common::system::radar::{Coord3D, RadarEventType};
 use serde::{Deserialize, Serialize};
 
 /// Leftover `Object::on_disabled_edge` radar add/remove pending apply.
@@ -138,14 +138,6 @@ pub const RADAR_VAN_SCAN_RELOAD_FRAMES: u32 = 900;
 pub const RADAR_VAN_SCAN_RADIUS_CURSOR: f32 = 150.0;
 /// Retail InitiateAtLocationSound residual.
 pub const RADAR_VAN_SCAN_AUDIO: &str = "RadarVanScan";
-
-/// Convert msec residual → logic frames @ 30 FPS (round half-up).
-pub fn radar_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * RADAR_LOGIC_FPS / 1000.0).round() as u32
-}
 
 /// C++ `Radar::createEvent` default live time (Radar.cpp color table / 4s).
 pub const RADAR_EVENT_SECONDS_TO_LIVE: f32 = 4.0;

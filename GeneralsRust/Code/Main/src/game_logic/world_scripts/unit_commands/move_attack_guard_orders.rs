@@ -640,14 +640,6 @@ impl GameLogic {
         )
     }
 
-    pub(crate) fn unit_command_stop_with_source(
-        &mut self,
-        id: ObjectId,
-        source: u32,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.unit_command_stop_with_source_with_effects(id, source, &mut Default::default())
-    }
-
     pub(crate) fn unit_command_stop_with_source_with_effects(
         &mut self,
         id: ObjectId,
@@ -1158,19 +1150,6 @@ impl GameLogic {
         self.unit_command_attack_move_owned_with_effects(id, destination, max_shots, effects)
     }
 
-    /// Same movement algorithm for SCRIPT, without converting it to PLAYER.
-    pub(crate) fn unit_command_script_attack_move_to(
-        &mut self,
-        id: ObjectId,
-        destination: glam::Vec3,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.unit_command_script_attack_move_to_with_effects(
-            id,
-            destination,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn unit_command_script_attack_move_to_with_effects(
         &mut self,
         id: ObjectId,
@@ -1186,20 +1165,6 @@ impl GameLogic {
             unit.set_movement_goal_object(None);
         }
         self.unit_command_attack_move_owned_with_effects(id, destination, -1, effects)
-    }
-
-    pub(super) fn unit_command_attack_move_owned(
-        &mut self,
-        id: ObjectId,
-        destination: glam::Vec3,
-        max_shots: i32,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.unit_command_attack_move_owned_with_effects(
-            id,
-            destination,
-            max_shots,
-            &mut Default::default(),
-        )
     }
 
     pub(super) fn unit_command_attack_move_owned_with_effects(

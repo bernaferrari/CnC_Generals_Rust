@@ -186,61 +186,6 @@ impl Pathfinder {
         }
     }
 
-    pub fn find_path_for_locomotor(
-        &mut self,
-        obj: ObjectID,
-        locomotor_set: &LocomotorSet,
-        from: &Coord3D,
-        to: &Coord3D,
-    ) -> Option<Vec<Coord3D>> {
-        // Wave 263: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        locomotor_set.get_default_locomotor()?;
-        let surfaces = locomotor_set.get_valid_surfaces();
-        let mut is_crusher = false;
-        let mut unit_radius = 0.0;
-        let mut move_allies = false;
-        let mut ignore_obstacle_id = None;
-
-        let _ = OBJECT_REGISTRY.with_object(obj, |obj_guard| {
-            if obj_guard.get_crusher_level() > 0 {
-                is_crusher = true;
-            }
-            unit_radius = obj_guard.get_geometry_info().get_major_radius();
-            if let Some(ai) = obj_guard.get_ai_update_interface()
-                && let Ok(ai_guard) = ai.lock()
-            {
-                move_allies = ai_guard.get_can_path_through_units();
-                let ignored = ai_guard.get_ignored_obstacle_id();
-                if ignored != INVALID_ID {
-                    ignore_obstacle_id = Some(ignored);
-                }
-            }
-        });
-
-        let request = ClassicPathRequest {
-            object_id: obj,
-            from: *from,
-            to: *to,
-            surfaces,
-            is_crusher,
-            unit_radius,
-            allow_partial: false,
-            move_allies,
-            ignore_obstacle_id,
-            is_human: false,
-        };
-        let result = self.inner.find_path(request);
-        if result.success {
-            Some(result.waypoints)
-        } else {
-            None
-        }
-    }
-
     pub fn find_path_result(&mut self, request: ClassicPathRequest) -> ClassicPathResult {
         self.inner.find_path(request)
     }

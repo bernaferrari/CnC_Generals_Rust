@@ -770,130 +770,6 @@ impl GameLogic {
 
 
 
-    /// Apply InfernoTankShell primary splash residual at impact.
-    pub fn apply_inferno_shell_residual_at(
-        &mut self,
-        impact: Vec3,
-        source: Option<ObjectId>,
-        intended_target: Option<ObjectId>,
-    ) -> generals_sim::GameLogicResult<(u32, bool)> {
-        self.apply_inferno_shell_residual_at_with_effects(
-            impact,
-            source,
-            intended_target,
-            &mut Default::default(),
-        )
-    }
-
-    pub(crate) fn apply_inferno_shell_residual_at_with_effects(
-        &mut self,
-        impact: Vec3,
-        source: Option<ObjectId>,
-        intended_target: Option<ObjectId>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<(u32, bool)> {
-        use crate::game_logic::host_inferno_cannon::{
-            INFERNO_CANNON_DAMAGE_TYPE, INFERNO_CANNON_DEATH_TYPE, INFERNO_CANNON_SHELL_DAMAGE,
-            INFERNO_CANNON_SHELL_RADIUS, inferno_shell_damage_at, is_inferno_cannon_template,
-        };
-
-        let (source_team, shell_dmg) = {
-            let Some(sid) = source else {
-                return Ok((0, false));
-            };
-            let Some(obj) = self.objects.lookup(&sid) else {
-                return Ok((0, false));
-            };
-            if !is_inferno_cannon_template(&obj.template_name) {
-                return Ok((0, false));
-            }
-            let dmg = obj
-                .weapon
-                .as_ref()
-                .map(|w| w.damage)
-                .unwrap_or(INFERNO_CANNON_SHELL_DAMAGE);
-            (obj.team, dmg)
-        };
-
-        let impact_xz = (impact.x, impact.z);
-        let mut hits = 0u32;
-        let mut any_destroyed = false;
-        let mut destroy_ids: Vec<(ObjectId, Option<Team>)> = Vec::new();
-
-        let candidates: Vec<(ObjectId, f32)> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if source == Some(*id) {
-                    return None;
-                }
-                if !obj.is_alive() {
-                    return None;
-                }
-                let combat_kind = obj.is_kind_of(KindOf::Attackable)
-                    || obj.is_kind_of(KindOf::Vehicle)
-                    || obj.is_kind_of(KindOf::Infantry)
-                    || obj.is_kind_of(KindOf::Structure);
-                if !combat_kind || obj.is_kind_of(KindOf::Projectile) {
-                    return None;
-                }
-                let p = obj.get_position();
-                let dx = p.x - impact_xz.0;
-                let dz = p.z - impact_xz.1;
-                let dist = (dx * dx + dz * dz).sqrt();
-                if dist > INFERNO_CANNON_SHELL_RADIUS && Some(*id) != intended_target {
-                    return None;
-                }
-                Some((*id, dist))
-            })
-            .collect();
-
-        for (id, dist) in candidates {
-            let dmg = if Some(id) == intended_target {
-                shell_dmg
-            } else {
-                let base = inferno_shell_damage_at(dist);
-                if base <= 0.0 {
-                    0.0
-                } else {
-                    shell_dmg * (base / INFERNO_CANNON_SHELL_DAMAGE.max(0.001))
-                }
-            };
-            if dmg <= 0.0 {
-                continue;
-            }
-            if let Some(obj) = self.objects.get_mut(&id) {
-                let destroyed = {
-                    let owned_victim_id = obj.id;
-                    let owned_damage_type =
-                        crate::game_logic::armor::damage_type_from_legacy_name(
-                            INFERNO_CANNON_DAMAGE_TYPE,
-                        );
-                    self.apply_residual_damage_owned_with_effects(
-                        owned_victim_id,
-                        dmg,
-                        source,
-                        owned_damage_type,
-                        crate::game_logic::armor::death_type_from_legacy_name(
-                            INFERNO_CANNON_DEATH_TYPE,
-                        ),
-                        None,
-                        effects,
-                    )
-                }?;
-                hits = hits.saturating_add(1);
-                if destroyed {
-                    any_destroyed = true;
-                    destroy_ids.push((id, Some(source_team)));
-                }
-            }
-        }
-        for (id, killer) in destroy_ids {
-            let _ = self.mark_object_for_destruction_with_effects(id, killer, effects);
-        }
-        Ok((hits, any_destroyed))
-    }
-
     pub fn spawn_inferno_fire_zone(
         &mut self,
         source_object: ObjectId,
@@ -1612,32 +1488,6 @@ impl GameLogic {
         &self.aurora_bombs
     }
 
-    /// Queue a residual Aurora dive bomb at target. Returns mission id.
-    ///
-    /// Retail path: AuroraBombWeapon → AuroraBomb projectile dive, or
-    /// AirF/SupW FuelAir bomb → gas → detonation weapon.
-    /// Host residual collapses projectile/gas into delayed area damage.
-    /// C++ AuroraBomb SpecialObject residual (AuroraBombLocomotor guided drop).
-    pub fn spawn_aurora_bomb_projectile(
-        &mut self,
-        mission_id: u32,
-        source_id: ObjectId,
-        source_owner_player_id: Option<u32>,
-        from: glam::Vec3,
-        aim: glam::Vec3,
-        projectile_name: &str,
-    ) -> Option<ObjectId> {
-        self.spawn_aurora_bomb_projectile_with_effects(
-            mission_id,
-            source_id,
-            source_owner_player_id,
-            from,
-            aim,
-            projectile_name,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn spawn_aurora_bomb_projectile_with_effects(
         &mut self,
         mission_id: u32,
@@ -1916,26 +1766,6 @@ impl GameLogic {
         let _ = frame;
         let _ = AURORA_BOMB_LAUNCH_AUDIO; // name residual documented via activate_audio
         id
-    }
-
-    /// Advance pending Aurora dive bombs to impact and apply area damage.
-    /// C++ CreateObjectDie OCL_AuroraBombExplode / SupW FuelAir gas SpecialObject residual.
-    pub fn spawn_aurora_fuel_air_gas_object(
-        &mut self,
-        kind: crate::game_logic::host_aurora_bomb::HostAuroraBombKind,
-        source_object: ObjectId,
-        source_team: Team,
-        source_owner_player_id: Option<u32>,
-        position: Vec3,
-    ) -> Option<ObjectId> {
-        self.spawn_aurora_fuel_air_gas_object_with_effects(
-            kind,
-            source_object,
-            source_team,
-            source_owner_player_id,
-            position,
-            &mut Default::default(),
-        )
     }
 
     pub(crate) fn spawn_aurora_fuel_air_gas_object_with_effects(

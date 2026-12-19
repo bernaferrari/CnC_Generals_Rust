@@ -551,30 +551,6 @@ impl ParkingPlaceBehavior {
             .unwrap_or(-1)
     }
 
-    /// Find parking place info for object
-    /// Matches C++ ParkingPlaceBehavior::findPPI (line 234)
-    #[allow(dead_code)]
-    fn find_ppi(&mut self, id: ObjectID) -> Option<&mut ParkingPlaceInfo> {
-        if !self.got_info || id == OBJECT_INVALID_ID {
-            return None;
-        }
-
-        self.spaces.iter_mut().find(|s| s.reservation.object_id.unwrap_or(OBJECT_INVALID_ID) == id)
-    }
-
-    /// Find empty parking place
-    /// Matches C++ ParkingPlaceBehavior::findEmptyPPI (line 251)
-    #[allow(dead_code)]
-    fn find_empty_ppi(&mut self) -> Option<&mut ParkingPlaceInfo> {
-        if !self.got_info {
-            return None;
-        }
-
-        self.spaces
-            .iter_mut()
-            .find(|s| s.reservation.is_available())
-    }
-
     /// Check if has available space for thing template
     /// Matches C++ ParkingPlaceBehavior::hasAvailableSpaceFor (line 277)
     pub fn has_available_space_for(&self, thing_template: &ObjectTemplate) -> Bool {
@@ -1302,24 +1278,6 @@ impl ParkingPlaceBehavior {
     fn object_template_is_produced_at_helipad(obj: &crate::object::Object) -> bool {
         obj.is_kind_of(KindOf::ProducedAtHelipad)
             || obj.get_template().is_kind_of(KindOf::ProducedAtHelipad)
-    }
-
-    /// Helipad-only pads are identified on the parking-place object's template
-    /// (HeliPark / ProducedAtHelipad), even when no spawn object exists yet.
-    fn parking_place_template_is_produced_at_helipad(&self) -> bool {
-        if self.object_id == crate::common::INVALID_ID {
-            return false;
-        }
-        let Some(owner) = TheGameLogic::find_object_by_id(self.object_id)
-            .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id))
-        else {
-            return false;
-        };
-        owner
-            .read()
-            .ok()
-            .map(|guard| Self::object_template_is_produced_at_helipad(&guard))
-            .unwrap_or(false)
     }
 }
 

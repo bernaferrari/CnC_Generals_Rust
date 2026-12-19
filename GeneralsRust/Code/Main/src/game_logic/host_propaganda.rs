@@ -363,10 +363,6 @@ impl HostPropagandaHealExclusivity {
         self.beneficiaries.clear();
     }
 
-    pub fn reset_honesty(&mut self) {
-        *self = Self::default();
-    }
-
     /// First-tower-wins claim. Returns true if `tower` may heal `target`.
     pub fn try_claim(&mut self, target: ObjectId, tower: ObjectId) -> bool {
         match self.beneficiaries.get(&target) {
@@ -434,10 +430,6 @@ impl HostPropagandaScanState {
     pub fn take_tower(&mut self, tower: ObjectId) -> Vec<ObjectId> {
         self.last_scan_frame.remove(&tower);
         self.inside.remove(&tower).unwrap_or_default()
-    }
-
-    pub fn covered_targets(&self) -> impl Iterator<Item = ObjectId> + '_ {
-        self.inside.values().flatten().copied()
     }
 }
 

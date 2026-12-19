@@ -10,7 +10,7 @@ use std::any::Any;
 use std::array;
 use std::f32::consts::TAU;
 use std::fmt;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 use crate::ai::the_ai;
 use crate::common::{AsciiString, AudioEventRTS, BehaviorModuleData, Bool, Bridge, Coord3D, FXList, Int, KindOf, ObjectCreationList, ObjectID, PathfindLayerEnum, Real, Team, TerrainRoadType, UnsignedInt};
@@ -674,14 +674,6 @@ impl BridgeBehavior {
         {
             pathfinder.change_terrain_bridge_state(bridge, &terrain, passable);
         }
-    }
-
-    /// Get bridge behavior interface from object
-    pub fn get_bridge_behavior_interface_from_object(
-        obj: Arc<RwLock<GameObject>>,
-    ) -> Option<Arc<Mutex<dyn BridgeBehaviorInterface>>> {
-        let _ = obj;
-        None
     }
 
     /// Handle deletion cleanup

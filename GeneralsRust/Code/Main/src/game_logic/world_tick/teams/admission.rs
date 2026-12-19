@@ -125,14 +125,6 @@ impl GameLogic {
         }
     }
 
-    pub(crate) fn run_team_creation_effects(
-        &mut self,
-        effects: Vec<String>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.run_team_creation_effects_with_effects(effects, interpreter, &mut Default::default())
-    }
-
     pub(crate) fn run_team_creation_effects_with_effects(
         &mut self,
         effects: Vec<String>,

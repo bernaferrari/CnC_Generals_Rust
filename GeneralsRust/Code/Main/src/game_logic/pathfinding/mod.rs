@@ -43,10 +43,6 @@ impl GridPos {
         Self { x, y }
     }
 
-    pub fn to_world_pos(&self, grid_size: f32) -> Vec3 {
-        Vec3::new(self.x as f32 * grid_size, 0.0, self.y as f32 * grid_size)
-    }
-
     pub fn from_world_pos(world_pos: Vec3, grid_size: f32) -> Self {
         // C++ Pathfinder::worldToGrid: REAL_TO_INT(pos/PATHFIND_CELL_SIZE)
         // (AIPathfind.h:856-858). REAL_TO_INT truncates toward zero

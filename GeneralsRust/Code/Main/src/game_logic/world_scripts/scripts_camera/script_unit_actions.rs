@@ -391,22 +391,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub(crate) fn host_script_damage_with_interpreter(
-        &mut self,
-        id: ObjectId,
-        amount: f32,
-        kill: bool,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.host_script_damage_with_interpreter_with_effects(
-            id,
-            amount,
-            kill,
-            interpreter,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn host_script_damage_with_interpreter_with_effects(
         &mut self,
         id: ObjectId,

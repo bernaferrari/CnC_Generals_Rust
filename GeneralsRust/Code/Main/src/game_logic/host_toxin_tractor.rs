@@ -291,16 +291,6 @@ pub fn is_anthrax_gamma_upgrade_name(name: &str) -> bool {
     n.contains("anthraxgamma")
 }
 
-/// True when upgrade name is Anthrax Beta residual research.
-pub fn is_anthrax_beta_upgrade_name(name: &str) -> bool {
-    let n: String = name
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
-        .collect();
-    n.contains("anthraxbeta") && !n.contains("anthraxgamma")
-}
-
 /// Resolve anthrax residual tier from upgrade tags + Chem template baseline.
 ///
 /// Fail-closed: not full WeaponSet PLAYER_UPGRADE module matrix / science prereqs.
@@ -354,13 +344,6 @@ pub fn toxin_stream_damage(tier: ToxinTractorSalvageTier, anthrax: AnthraxResidu
     }
 }
 
-/// Contaminate spray secondary damage residual (base salvage / no crate).
-///
-/// Compatibility wrapper — host combat path currently uses anthrax tier only.
-pub fn toxin_spray_damage(anthrax: AnthraxResidualTier) -> f32 {
-    toxin_spray_damage_with_salvage(ToxinTractorSalvageTier::Base, anthrax)
-}
-
 /// Contaminate spray SecondaryDamage residual (salvage + anthrax tier).
 ///
 /// Retail Weapon.ini matrix:
@@ -398,37 +381,11 @@ pub fn toxin_med_field_damage(anthrax: AnthraxResidualTier) -> f32 {
     }
 }
 
-/// SmallPoisonField (death) damage-per-tick residual.
-pub fn toxin_small_field_damage(anthrax: AnthraxResidualTier) -> f32 {
-    match anthrax {
-        AnthraxResidualTier::None => TOXIN_SMALL_FIELD_DAMAGE,
-        AnthraxResidualTier::Beta | AnthraxResidualTier::Gamma => TOXIN_SMALL_FIELD_DAMAGE_UPGRADED,
-    }
-}
-
 /// SmallPoisonField PrimaryDamageRadius residual (base 12 / upgraded+gamma 7.5).
 pub fn toxin_small_field_radius(anthrax: AnthraxResidualTier) -> f32 {
     match anthrax {
         AnthraxResidualTier::None => TOXIN_SMALL_FIELD_RADIUS,
         AnthraxResidualTier::Beta | AnthraxResidualTier::Gamma => TOXIN_SMALL_FIELD_RADIUS_UPGRADED,
-    }
-}
-
-/// Medium field MaxHealth residual.
-pub fn toxin_med_field_max_health(anthrax: AnthraxResidualTier) -> f32 {
-    if anthrax.is_upgraded() {
-        TOXIN_MED_FIELD_MAX_HEALTH_UPGRADED
-    } else {
-        TOXIN_MED_FIELD_MAX_HEALTH
-    }
-}
-
-/// Small field MaxHealth residual.
-pub fn toxin_small_field_max_health(anthrax: AnthraxResidualTier) -> f32 {
-    if anthrax.is_upgraded() {
-        TOXIN_SMALL_FIELD_MAX_HEALTH_UPGRADED
-    } else {
-        TOXIN_SMALL_FIELD_MAX_HEALTH
     }
 }
 
@@ -503,61 +460,6 @@ pub fn is_toxin_cleanup_hazard_name(template_name: &str) -> bool {
         || n.contains("cleanuphazard")
         || n.contains("toxicpool")
         || n.contains("anthraxpool")
-}
-
-/// Whether residual primary stream should apply small splash radius residual.
-
-/// Per-frame toxin stream projectile step speed (dist/frame).
-pub fn toxin_stream_missile_step_speed(ignited_and_steering: bool) -> f32 {
-    if ignited_and_steering {
-        TOXIN_STREAM_WEAPON_SPEED / TOXIN_LOGIC_FPS
-    } else {
-        TOXIN_STREAM_MISSILE_INITIAL_VELOCITY / TOXIN_LOGIC_FPS
-    }
-}
-
-/// Estimated straight-line flight frames at cruise speed.
-pub fn toxin_stream_flight_frames(distance: f32) -> u32 {
-    let step = toxin_stream_missile_step_speed(true).max(0.001);
-    (distance / step).ceil() as u32
-}
-
-/// Projectile template name for residual anthrax tier.
-pub fn toxin_stream_projectile_name(anthrax: AnthraxResidualTier) -> &'static str {
-    match anthrax {
-        AnthraxResidualTier::None => TOXIN_STREAM_PROJECTILE,
-        AnthraxResidualTier::Beta => TOXIN_STREAM_PROJECTILE_UPGRADED,
-        AnthraxResidualTier::Gamma => TOXIN_STREAM_PROJECTILE_GAMMA,
-    }
-}
-
-/// Stream residual damage at distance (primary radius ring).
-pub fn toxin_stream_damage_at(distance: f32, base_damage: f32) -> f32 {
-    if distance <= TOXIN_STREAM_RADIUS {
-        base_damage
-    } else {
-        0.0
-    }
-}
-
-/// Spray residual damage at distance from tractor (SecondaryDamageRadius).
-pub fn toxin_spray_damage_at(distance: f32, spray_damage: f32) -> f32 {
-    if distance <= TOXIN_SPRAY_RADIUS {
-        spray_damage
-    } else {
-        0.0
-    }
-}
-
-/// Legal residual toxin splash / field target (not airborne residual).
-pub fn is_legal_toxin_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-    is_airborne: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind && !is_airborne
 }
 
 /// One active residual poison field (medium spray or small death).
@@ -675,10 +577,6 @@ impl HostToxinTractorRegistry {
         self.spray_units_hit = self.spray_units_hit.saturating_add(units_hit);
     }
 
-    pub fn record_salvage_upgrade(&mut self) {
-        self.salvage_upgrades = self.salvage_upgrades.saturating_add(1);
-    }
-
     /// Spawn residual MediumPoisonField at contaminate spray location.
     pub fn spawn_medium_field(
         &mut self,
@@ -732,10 +630,6 @@ impl HostToxinTractorRegistry {
             self.gamma_fields_spawned = self.gamma_fields_spawned.saturating_add(1);
         }
         id
-    }
-
-    pub fn record_gamma_stream_fire(&mut self) {
-        self.gamma_stream_fires = self.gamma_stream_fires.saturating_add(1);
     }
 
     pub fn bind_toxin_object(&mut self, zone_id: u32, object_id: ObjectId) -> bool {

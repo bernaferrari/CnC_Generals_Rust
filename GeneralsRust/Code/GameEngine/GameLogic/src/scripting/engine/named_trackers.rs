@@ -316,11 +316,6 @@ impl ScriptEngine {
         self.runtime.frame().breeze_info.clone()
     }
 
-    /// Turn off breeze
-    pub fn turn_breeze_off(&mut self) {
-        self.runtime.frame_mut().breeze_info.intensity = 0.0;
-    }
-
     /// Mirrors C++ ScriptEngine::setSway.
     pub fn set_breeze_info(
         &self,
@@ -353,12 +348,6 @@ impl ScriptEngine {
     /// Get fade type
     pub fn get_fade(&self) -> TFade {
         self.runtime.frame().fade.mode
-    }
-
-    /// Completed fade observation; reading never advances the script clock.
-    pub fn fade_observation(&self) -> (TFade, f32) {
-        let frame = self.runtime.frame();
-        (frame.fade.mode, frame.fade.value)
     }
 
     /// Get fade value
@@ -427,10 +416,6 @@ impl ScriptEngine {
         self.runtime.sequential().append(script);
     }
 
-    pub fn remove_all_sequential_scripts_for_object(&self, object_id: ObjectID) {
-        self.runtime.sequential().remove_object(object_id);
-    }
-
     pub fn has_active_sequential_script_for_object(&self, object_id: ObjectID) -> bool {
         self.runtime.sequential().has_object(object_id)
     }
@@ -441,10 +426,6 @@ impl ScriptEngine {
 
     pub fn remove_all_sequential_scripts_for_team(&self, team_id: TeamID) {
         self.runtime.remove_team_sequences(team_id);
-    }
-
-    pub fn set_sequential_timer_for_object(&mut self, object_id: ObjectID, frames: i32) {
-        self.runtime.sequential().wait_for_object(object_id, frames);
     }
 
     pub fn set_sequential_timer_for_team(&mut self, team_id: TeamID, frames: i32) {
@@ -471,12 +452,6 @@ impl ScriptEngine {
         player_name: &str,
     ) {
         self.runtime.register_named_reveal(reveal_name, waypoint_name, radius, player_name);
-    }
-
-    pub fn do_named_map_reveal(&self, reveal_name: &str) {
-        if let Some(reveal) = self.runtime.named_reveal(reveal_name) {
-            self.apply_named_reveal_in_core(NamedRevealOperation::Reveal, &reveal);
-        }
     }
 
     pub fn undo_named_map_reveal(&self, reveal_name: &str) {
@@ -678,11 +653,6 @@ impl ScriptEngine {
     }
 
     // PARITY_NOTE: C++ ScriptEngine::forceUnfreezeTime
-    pub fn force_unfreeze_time(&self) {
-        // Original calls the debug control's ForceAppContinue. Script and
-        // tactical-camera freeze are separate owners and remain unchanged.
-        self.runtime.frame_mut().freeze_by_debug = false;
-    }
 
     // PARITY_NOTE: C++ ScriptEngine::clearFlag
     pub fn clear_flag(&self, name: &str) {
@@ -778,7 +748,6 @@ impl ScriptEngine {
     }
 
     // PARITY_NOTE: C++ ScriptEngine::removeSequentialScript (empty body in C++)
-    pub fn remove_sequential_script(&mut self, _script: &SequentialScript) {}
 
     // PARITY_NOTE: C++ ScriptEngine::adjustTimer
     pub fn adjust_timer(
@@ -793,23 +762,6 @@ impl ScriptEngine {
     }
 
     // PARITY_NOTE: C++ ScriptEngine::getStats
-    pub fn get_stats_detailed(&self) -> (String, f32, f32, f32) {
-        #[cfg(feature = "script_profiling")]
-        {
-            let stats = self.get_stats();
-            let cur = self.runtime.stats().cur_update_time as f32;
-            (stats, cur, 0.0, 0.0)
-        }
-        #[cfg(not(feature = "script_profiling"))]
-        {
-            (
-                "Script Engine Profiling disabled.".to_string(),
-                0.0,
-                0.0,
-                0.0,
-            )
-        }
-    }
 
     // PARITY_NOTE: C++ ScriptEngine::addObjectToCache
     pub fn add_object_to_cache(&mut self, object_id: ObjectID) {
@@ -836,48 +788,12 @@ impl ScriptEngine {
     }
 
     // PARITY_NOTE: C++ ScriptEngine::removeObjectFromCache
-    pub fn remove_object_from_cache(&mut self, object_id: ObjectID) {
-        let tracker = get_named_object_tracker();
-        let _ = tracker.unregister_object(object_id);
-    }
 
     // PARITY_NOTE: C++ ScriptEngine::restartTimer (only restarts if value > 0)
-    pub fn restart_timer_if_positive(&mut self, name: &str) -> GameLogicResult<()> {
-        self.restart_timer(name)
-    }
 
     // PARITY_NOTE: C++ always returns FALSE (no case in switch)
-    pub fn has_unit_completed_sequential_script(
-        &self,
-        _object: ObjectID,
-        _script_name: &str,
-    ) -> bool {
-        false
-    }
 
     // PARITY_NOTE: C++ always returns FALSE (no case in switch)
-    pub fn has_team_completed_sequential_script(
-        &self,
-        _team_name: &str,
-        _script_name: &str,
-    ) -> bool {
-        false
-    }
-
-    /// Compatibility spelling for callers retained during the port.
-    pub fn start_end_game_timer_cxx(&self) {
-        self.start_end_game_timer();
-    }
-
-    /// Compatibility spelling for callers retained during the port.
-    pub fn start_close_window_timer_cxx(&self) {
-        self.start_close_window_timer();
-    }
-
-    /// Compatibility spelling for callers retained during the port.
-    pub fn start_quick_end_game_timer_cxx(&self) {
-        self.start_quick_end_game_timer();
-    }
 
     /// C++ `ScriptEngine::xfer` tail after sequential/counters/flags.
     pub fn snapshot_xfer_tail(&self) -> ScriptEngineXferTail {

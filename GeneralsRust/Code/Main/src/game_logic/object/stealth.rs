@@ -19,17 +19,6 @@ impl Object {
         self.status.disguised
     }
 
-    /// C++ `StealthUpdate::isDisguised` (`m_disguiseAsTemplate != NULL`).
-    pub fn has_disguise_template(&self) -> bool {
-        self.disguise_as_template
-            .as_deref()
-            .is_some_and(|name| !name.is_empty())
-            || self
-                .disguise_pending_template
-                .as_deref()
-                .is_some_and(|name| !name.is_empty())
-    }
-
     /// C++ `StealthUpdate::loadPostProcess` + `changeVisualDisguise` restore.
     /// Persist writes identity/transition; this rebuilds the apparent look
     /// after load without replaying halfpoint FX.
@@ -236,16 +225,6 @@ impl Object {
         }
     }
 
-    /// Apparent team residual for a viewer (see host_bomb_truck_disguise).
-    pub fn apparent_team_to(&self, viewer_team: Team) -> Team {
-        crate::game_logic::host_bomb_truck_disguise::apparent_team_for_viewer(
-            self.team,
-            self.disguise_as_team,
-            self.status.disguised,
-            viewer_team,
-        )
-    }
-
     /// Effective detection radius for this unit when `is_detector`.
     /// C++: DetectionRange if > 0 else vision range.
     pub fn effective_detection_range(&self) -> f32 {
@@ -279,12 +258,6 @@ impl Object {
         if !self.has_object_status_bit("NO_ATTACK_FROM_AI") {
             let _ = self.apply_status_bits_upgrade_masks(&["NO_ATTACK_FROM_AI"], &[]);
         }
-    }
-
-    /// Clear DETECTED status (stealth may remain active).
-    pub fn clear_detected(&mut self) {
-        self.set_status_detected(false);
-        self.stealth_update.detection_expires_frame = 0;
     }
 
     /// Break stealth entirely (script / disguise reveal path).
@@ -467,11 +440,6 @@ impl Object {
         !self.is_effectively_stealthed()
     }
 
-    /// Whether `weapon` can legally hit `target` (air/ground + range + stealth).
-    pub fn can_target_with(&self, target: &Object, weapon: &Weapon) -> bool {
-        self.can_target_with_slot(target, weapon, None)
-    }
-
     /// Slot-aware can_target (LeechRange uses per-slot active residual).
     pub fn can_target_with_slot(&self, target: &Object, weapon: &Weapon, slot: Option<u8>) -> bool {
         self.can_target_with_slot_and_solo_set(target, weapon, slot, None)
@@ -640,16 +608,6 @@ impl Object {
                 template.authored_kind_of_bits() & KindOfMask::NO_HEAL_ICON.bits() != 0
             })
     }
-
-    /// C++ `Drawable::xfer` overlay keepTillFrame still active at `now`.
-    pub fn overlay_icon_active(&self, names: &[&str], now: u32) -> bool {
-        self.drawable_overlay_icons.iter().any(|icon| {
-            icon.keep_till_frame > now
-                && names
-                    .iter()
-                    .any(|name| icon.name.eq_ignore_ascii_case(name))
-        })
-    }
 }
 
 /// C++ `ThingTemplate::getSoundStealthOn` residual default.
@@ -691,15 +649,6 @@ pub fn stealth_update_pulse_opacity(phase: f32, floor: f32) -> (f32, f32) {
     let floor = floor.clamp(0.0, 1.0);
     let opacity = (floor + (1.0 - floor) * pulse).clamp(0.0, 1.0);
     (opacity, phase + STEALTH_UPDATE_PULSE_PHASE_RATE)
-}
-
-/// Presentation-owned pulse when the host has not yet written `camo_friendly_opacity`.
-///
-/// Prefer [`stealth_update_pulse_opacity`] / host `camo_friendly_opacity` for leftover
-/// StealthUpdate parity (`m_pulsePhase` stored on the object).
-pub fn friendly_stealth_pulse_opacity(min: f32, object_id: u32, logic_frame: u32) -> f32 {
-    let phase = (object_id as f32) * 0.37 + (logic_frame as f32) * 0.2;
-    stealth_update_pulse_opacity(phase, min).0
 }
 
 /// C++ `VERY_TRANSPARENT_MATERIAL_PASS_OPACITY` (`Drawable.cpp:67`).

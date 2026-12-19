@@ -349,11 +349,6 @@ impl ScriptEngine {
             .notify_script_activation(script_name, active);
     }
 
-    /// Find a subroutine script by name and return a clone for immediate execution.
-    pub fn get_subroutine_clone_by_name(&self, name: &str) -> Option<Script> {
-        self.runtime.sides().find_script(name, true, Script::clone)
-    }
-
     /// Execute a subroutine script or subroutine group by name.
     ///
     /// Matches C++ `ScriptEngine::callSubroutine`: group lookup by name takes precedence over
@@ -410,17 +405,6 @@ impl ScriptEngine {
     /// Register or replace a named ObjectTypes list.
     pub fn set_object_types(&self, name: String, types: ObjectTypes) {
         self.runtime.frame_mut().object_types.insert(name, types);
-    }
-
-    /// Mutate one live row without retaining the engine borrow across dispatch.
-    fn with_attack_info_mut<R>(
-        &self,
-        name: &str,
-        add_if_missing: bool,
-        f: impl FnOnce(&mut AttackPriorityInfo) -> R,
-    ) -> Option<R> {
-        self.runtime.attack_priorities_mut()
-            .with_mut(name, add_if_missing, f)
     }
 
     pub fn get_attack_info(&self, name: &str) -> Option<AttackPriorityInfo> {

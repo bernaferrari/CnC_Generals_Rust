@@ -150,34 +150,6 @@ impl ScorpionSalvageTier {
     }
 }
 
-/// Cubic Bezier residual sample for ScorpionTankShell DumbProjectileBehavior.
-pub fn scorpion_shell_bezier_point(from: Vec3, to: Vec3, t: f32) -> Vec3 {
-    let t = t.clamp(0.0, 1.0);
-    let delta = to - from;
-    let p0 = from;
-    let p3 = to;
-    let p1 =
-        from + delta * SCORPION_SHELL_FIRST_PERCENT_INDENT + Vec3::Y * SCORPION_SHELL_FIRST_HEIGHT;
-    let p2 = from
-        + delta * SCORPION_SHELL_SECOND_PERCENT_INDENT
-        + Vec3::Y * SCORPION_SHELL_SECOND_HEIGHT;
-    let u = 1.0 - t;
-    let tt = t * t;
-    let uu = u * u;
-    let uuu = uu * u;
-    let ttt = tt * t;
-    p0 * uuu + p1 * (3.0 * uu * t) + p2 * (3.0 * u * tt) + p3 * ttt
-}
-
-/// Flight frame residual from ground distance @ WeaponSpeed 400.
-pub fn scorpion_shell_flight_frames(from: Vec3, to: Vec3) -> u32 {
-    let dx = to.x - from.x;
-    let dz = to.z - from.z;
-    let dist = (dx * dx + dz * dz).sqrt().max(1.0);
-    let frames = (dist / (SCORPION_GUN_PROJECTILE_SPEED / 30.0)).ceil() as u32;
-    frames.clamp(4, 180)
-}
-
 /// Whether Scorpion Rocket PLAYER_UPGRADE tag is present.
 pub fn has_scorpion_rocket_upgrade(applied_upgrades: &HashSet<String>) -> bool {
     applied_upgrades.iter().any(|u| {
@@ -204,14 +176,6 @@ pub fn salvage_tier_from_weapon_crate(level: u8) -> ScorpionSalvageTier {
         0 => ScorpionSalvageTier::Base,
         1 => ScorpionSalvageTier::One,
         _ => ScorpionSalvageTier::Two,
-    }
-}
-
-/// Primary gun weapon name for salvage tier.
-pub fn scorpion_gun_name_for_tier(tier: ScorpionSalvageTier) -> &'static str {
-    match tier {
-        ScorpionSalvageTier::Base => SCORPION_TANK_GUN,
-        ScorpionSalvageTier::One | ScorpionSalvageTier::Two => SCORPION_TANK_GUN_PLUS_ONE,
     }
 }
 
@@ -299,25 +263,6 @@ pub fn scorpion_missile_weapon(has_ap: bool, dual_clip: bool) -> Weapon {
     }
 }
 
-/// Primary gun splash residual damage at distance from impact.
-///
-/// Intended target takes full PrimaryDamage; others within PrimaryDamageRadius
-/// take full PrimaryDamage residual (fail-closed vs continuous falloff).
-pub fn scorpion_gun_splash_damage_at(
-    is_intended_target: bool,
-    distance_from_impact: f32,
-    gun_damage: f32,
-) -> f32 {
-    if is_intended_target {
-        return gun_damage;
-    }
-    if distance_from_impact <= SCORPION_GUN_SPLASH_RADIUS {
-        gun_damage
-    } else {
-        0.0
-    }
-}
-
 /// Missile dual-radius residual damage at distance (max of rings).
 pub fn scorpion_missile_damage_at(distance_from_impact: f32, has_ap: bool) -> f32 {
     let (primary, secondary) = scorpion_missile_ring_damage(has_ap);
@@ -328,28 +273,6 @@ pub fn scorpion_missile_damage_at(distance_from_impact: f32, has_ap: bool) -> f3
     } else {
         0.0
     }
-}
-
-/// Legal residual splash target.
-pub fn is_legal_scorpion_splash_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
-// --- Wave 62 thin residual honesty pack (optional peel) ---
-
-/// Scorpion gun + salvage residual honesty.
-
-/// Test/fixture helper: admitted Scorpion tank templates (exact retail/test names).
-pub fn is_scorpion_template(template_name: &str) -> bool {
-    matches!(
-        template_name,
-        "GLATankScorpion" | "GLA_Scorpion" | "GLA_ScorpionTank" | "TestScorpion"
-    )
 }
 
 /// Apply ScorpionTankGun ScatterRadiusVsInfantry residual to aim.

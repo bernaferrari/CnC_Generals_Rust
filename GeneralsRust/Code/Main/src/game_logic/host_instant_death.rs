@@ -335,16 +335,6 @@ pub fn instant_death_modules_for_template(name: &str) -> Vec<HostInstantDeathIni
     peels
 }
 
-pub fn first_applicable_instant_death(
-    name: &str,
-    under_construction: bool,
-    death_type: HostDeathType,
-) -> Option<HostInstantDeathIni> {
-    instant_death_modules_for_template(name)
-        .into_iter()
-        .find(|ini| ini.is_applicable(under_construction, death_type))
-}
-
 pub fn first_applicable_instant_death_with_mux(
     name: &str,
     under_construction: bool,

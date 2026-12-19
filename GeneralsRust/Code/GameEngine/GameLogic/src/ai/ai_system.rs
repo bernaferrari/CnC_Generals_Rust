@@ -126,17 +126,6 @@ impl AI {
         self.find_group(group_id)
     }
 
-    pub fn destroy_group(&mut self, group_id: u32) -> Result<(), AiError> {
-        self.group_list.retain(|g| {
-            if let Ok(group) = g.read() {
-                group.get_id() != group_id
-            } else {
-                true // Keep groups we can't read
-            }
-        });
-        Ok(())
-    }
-
     pub fn groups(&self) -> &[Arc<RwLock<AiGroup>>] {
         &self.group_list
     }

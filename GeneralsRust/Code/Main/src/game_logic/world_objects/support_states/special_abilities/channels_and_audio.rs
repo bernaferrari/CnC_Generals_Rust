@@ -1,17 +1,4 @@
 impl GameLogic {
-    /// Cancel active ability channels when the current order replaces their AI state.
-    pub(super) fn cancel_replaced_ability_channels(
-        &mut self,
-        object_id: ObjectId,
-        ai_state: &AIState,
-    ) {
-        self.cancel_replaced_ability_channels_with_effects(
-            object_id,
-            ai_state,
-            &mut Default::default(),
-        )
-    }
-
     pub(super) fn cancel_replaced_ability_channels_with_effects(
         &mut self,
         object_id: ObjectId,
@@ -656,15 +643,6 @@ impl GameLogic {
         self.consume_special_power_charge_for(object_id, &power)
     }
 
-    /// C++ `SpecialAbilityUpdate::startPreparation` → `markSpecialPowerTriggered(NULL)`
-    /// → `aboutToDoSpecialPower` ScriptEngine TRIGGERED (not COMPLETED).
-    pub(crate) fn leftover_sa_notify_start_preparation(
-        &self,
-        object_id: ObjectId,
-        kind: crate::game_logic::host_hero_abilities::LeftoverSaKind,
-    ) {
-        self.leftover_sa_notify_start_preparation_with_recipient(object_id, kind, None)
-    }
     pub(crate) fn leftover_sa_notify_start_preparation_with_recipient(
         &self,
         object_id: ObjectId,
@@ -748,10 +726,6 @@ impl GameLogic {
         if let Some(object) = self.objects.get_mut(&object_id) {
             let _ = object.set_weapon_lock(0, crate::game_logic::WeaponLockType::LockedTemporarily);
         }
-    }
-
-    pub(crate) fn abort_leftover_sa_channel_on_new_order(&mut self, object_id: ObjectId) {
-        self.abort_leftover_sa_channel_on_new_order_with_effects(object_id, &mut Default::default())
     }
 
     pub(crate) fn abort_leftover_sa_channel_on_new_order_with_effects(

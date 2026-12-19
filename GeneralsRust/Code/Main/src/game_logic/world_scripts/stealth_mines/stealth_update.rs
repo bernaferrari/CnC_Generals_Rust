@@ -95,17 +95,6 @@ impl GameLogic {
         self.order_idle_enemies_to_attack_on_reveal(id);
     }
 
-    /// Run every StealthUpdate module once (C++ per-object update).
-    pub(super) fn update_stealth_update_modules(&mut self, now: u32) -> generals_sim::GameLogicResult<()> {
-        let ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, obj)| obj.is_alive() && obj.stealth_update_data().is_some())
-            .map(|(id, _)| *id)
-            .collect();
-        self.update_stealth_update_modules_for_ids(&ids, now)
-    }
-
     pub(super) fn update_stealth_update_modules_for_ids(
         &mut self,
         ids: &[ObjectId],

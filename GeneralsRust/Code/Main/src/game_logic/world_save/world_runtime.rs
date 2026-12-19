@@ -248,39 +248,6 @@ impl GameLogic {
             .map(|o| o.get_position())
     }
 
-    /// Resolve a base from the controlling player first. A faction fallback is
-    /// valid only if the faction has a single active player; otherwise USA-vs-
-    /// USA would incorrectly share whichever base happens to be visited first.
-    pub fn player_base_position(&self, player_id: u32) -> Option<Vec3> {
-        let player = self.players.get(&player_id)?;
-        for obj in self.objects.registered_values() {
-            if obj.owner_player_id != Some(player_id) {
-                continue;
-            }
-            if obj.is_kind_of(KindOf::Structure)
-                && obj.name.to_ascii_lowercase().contains("commandcenter")
-            {
-                return Some(obj.get_position());
-            }
-        }
-        for obj in self.objects.registered_values() {
-            if obj.owner_player_id == Some(player_id) && obj.is_kind_of(KindOf::Structure) {
-                return Some(obj.get_position());
-            }
-        }
-        if let Some(position) = self
-            .objects
-            .registered_values()
-            .find(|obj| obj.owner_player_id == Some(player_id))
-            .map(|obj| obj.get_position())
-        {
-            return Some(position);
-        }
-        (self.unique_player_id_for_team(player.team) == Some(player_id))
-            .then(|| self.team_base_position(player.team))
-            .flatten()
-    }
-
     /// Initialize a GameLogic world for engine use.
     pub fn initialize() -> GameLogic {
         // A candidate must not select or mutate any other session's services.
@@ -557,74 +524,6 @@ impl GameLogic {
             }
             _ => None,
         }
-    }
-
-    /// Wave 830: faction from ThingTemplate name when map team_name is empty.
-    pub(in super::super) fn team_from_template_name(template: &str) -> Option<Team> {
-        let n = template.trim().to_ascii_lowercase();
-        if n.is_empty() {
-            return None;
-        }
-        // Civilian / tech / natural props stay Neutral.
-        if n.contains("civilian")
-            || n.contains("tree")
-            || n.contains("shrub")
-            || n.contains("rock")
-            || n.contains("bush")
-            || n.contains("fence")
-            || n.contains("street")
-            || n.contains("sign")
-            || n.starts_with("p_")
-            || n.contains("prop")
-        {
-            return Some(Team::Neutral);
-        }
-        if n.contains("america") || n.starts_with("usa") || n.contains("usa_") {
-            return Some(Team::USA);
-        }
-        if n.contains("gla") || n.starts_with("gl") && n.contains("worker") {
-            return Some(Team::GLA);
-        }
-        // GLA unit names without prefix
-        if n.contains("rebel")
-            || n.contains("terrorist")
-            || n.contains("hijacker")
-            || n.contains("rpg")
-            || n.contains("scud")
-            || n.contains("quadcannon")
-            || n.contains("technical")
-            || n.contains("marauder")
-            || n.contains("scorpion")
-            || n.contains("tunnel")
-            || n.contains("armsdealer")
-            || n.contains("blackmarket")
-            || n.contains("palace")
-            || n.contains("stinger")
-            || n.contains("demotrap")
-            || n.contains("angrymob")
-            || n.contains("jarmen")
-            || n.contains("worker")
-        {
-            return Some(Team::GLA);
-        }
-        if n.contains("china") || n.starts_with("ch_") {
-            return Some(Team::China);
-        }
-        if n.contains("redguard")
-            || n.contains("battlemaster")
-            || n.contains("gatling")
-            || n.contains("inferno")
-            || n.contains("nuke")
-            || n.contains("nuclear")
-            || n.contains("mig")
-            || n.contains("dragon")
-            || n.contains("troopcrawler")
-            || n.contains("hacker")
-            || n.contains("tankhunter")
-        {
-            return Some(Team::China);
-        }
-        None
     }
 }
 

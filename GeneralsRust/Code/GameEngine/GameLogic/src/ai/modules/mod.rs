@@ -16,40 +16,20 @@
 //!
 //! Author: Converted from C++ original
 
-pub mod ai_update_base;
-pub mod chinook_ai;
-pub mod deploy_style_ai;
-pub mod dozer_ai;
-pub mod jet_ai;
 pub mod supply_truck_ai;
-pub mod transport_ai;
-pub mod turret_ai;
-pub mod wander_ai;
 pub mod worker_ai;
 
 // Strategic AI modules
-pub mod build_order;
 pub mod strategic_decision;
-pub mod threat_assessment;
 
 // Re-export commonly used types
-pub use ai_update_base::{AIUpdateModule, AIUpdateModuleTrait, AIUpdateResult};
-pub use chinook_ai::ChinookAIUpdate;
-pub use deploy_style_ai::DeployStyleAIUpdate;
-pub use dozer_ai::DozerAIUpdate;
-pub use jet_ai::JetAIUpdate;
 pub use supply_truck_ai::{SupplyTruckAIUpdate, SupplyTruckAIUpdateData};
-pub use transport_ai::TransportAIUpdate;
-pub use turret_ai::TurretAIUpdate;
-pub use wander_ai::WanderAIUpdate;
 pub use worker_ai::WorkerAIUpdate;
 
-pub use build_order::BuildOrderOptimizer;
 pub use strategic_decision::{
     AttackTiming, ExpansionStrategy, GamePhase, ResourceManagementStrategy, StrategicDecision,
     StrategicDecisionMaker, StrategicStance,
 };
-pub use threat_assessment::ThreatAssessmentSystem;
 
 use crate::ai::AiError;
 use crate::common::{Coord3D, ObjectID, Real, SECONDS_PER_LOGICFRAME_REAL};
@@ -142,9 +122,3 @@ mod tests {
         assert_eq!(context.health_percentage, 1.0);
     }
 }
-
-// Comprehensive test module
-#[cfg(test)]
-mod tests_comprehensive;
-#[cfg(test)]
-pub use tests_comprehensive::*;

@@ -646,24 +646,6 @@ impl CountermeasuresBehavior {
         get_game_logic_random_value_real(0.0, 1.0)
     }
 
-    fn calculate_distance_squared(&self, obj1_id: ObjectId, obj2_id: ObjectId) -> f32 {
-        // Wave 328: empty dual-world → far distance.
-        if dual_world_registry_unavailable() {
-            return 100.0;
-        }
-
-        let Some(pos1) = OBJECT_REGISTRY.with_object(obj1_id, |g| *g.get_position()) else {
-            return 100.0;
-        };
-        let Some(pos2) = OBJECT_REGISTRY.with_object(obj2_id, |g| *g.get_position()) else {
-            return 100.0;
-        };
-        // Prefer ID/pos path: squared planar distance between centers.
-        let dx = pos1.x - pos2.x;
-        let dy = pos1.y - pos2.y;
-        dx * dx + dy * dy
-    }
-
     #[allow(dead_code)]
     fn get_statistics(&self) -> CountermeasuresStatistics {
         CountermeasuresStatistics {

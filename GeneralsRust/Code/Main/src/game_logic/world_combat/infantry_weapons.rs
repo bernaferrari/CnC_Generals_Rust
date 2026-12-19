@@ -678,13 +678,6 @@ impl GameLogic {
         Some(gunship_id)
     }
 
-    /// C++ SpectreGunshipUpdate::update insertion / orbit / departure residual.
-    pub(in super::super) fn update_spectre_gunship_flights(&mut self) {
-        self.update_spectre_gunship_flights_with_effects(
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(in super::super) fn update_spectre_gunship_flights_with_effects(
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -1175,12 +1168,6 @@ impl GameLogic {
         }
     }
 
-    pub(in super::super) fn spawn_due_scud_storm_missiles(&mut self) {
-        self.spawn_due_scud_storm_missiles_with_effects(
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(in super::super) fn spawn_due_scud_storm_missiles_with_effects(
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -1452,44 +1439,6 @@ impl GameLogic {
             }
         }
         Some(transport_id)
-    }
-
-    /// C++ `OCLSpecialPower::doSpecialPower` — no-target fire at owner pos
-    /// with `createOwner=false` so DeliverPayload reuses the firing object.
-    pub fn execute_ocl_special_power_no_target(
-        &mut self,
-        power_template: &str,
-        caster_id: ObjectId,
-    ) -> Option<ObjectId> {
-        self.execute_ocl_special_power_no_target_with_effects(
-            power_template,
-            caster_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
-    pub(crate) fn execute_ocl_special_power_no_target_with_effects(
-        &mut self,
-        power_template: &str,
-        caster_id: ObjectId,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Option<ObjectId> {
-        let pos = self.objects.get(&caster_id)?.get_position();
-        let mut plan = self.plan_ocl_special_power(power_template, caster_id, pos)?;
-        plan.create_owner =
-            crate::game_logic::host_ocl_special_power::ocl_create_owner_for_no_target();
-        plan.creation_coord = pos;
-        plan.target_coord = pos;
-        if !plan.create_owner {
-            self.ocl_special_power_reg.record_transport_spawn();
-            return Some(caster_id);
-        }
-        self.execute_ocl_special_power_with_effects(
-            power_template,
-            caster_id,
-            pos,
-            presentation_effects,
-        )
     }
 
     /// C++ `TheTerrainLogic->getExtent()` for OCL CreateAtEdge.
@@ -2502,7 +2451,6 @@ impl GameLogic {
         self.nuke_cannon_residual.prune_expired(frame);
         Ok(())
     }
-
 }
 
 #[cfg(test)]

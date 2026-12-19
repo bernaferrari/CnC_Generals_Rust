@@ -81,26 +81,6 @@ impl CollisionResponseConfig {
             ..Default::default()
         }
     }
-
-    /// Create config for projectile hit
-    pub fn projectile_hit(damage: f32) -> Self {
-        Self {
-            response_type: CollisionResponseType::ProjectileHit,
-            apply_damage: true,
-            damage_amount: damage,
-            damage_type: DamageType::Explosion,
-            ..Default::default()
-        }
-    }
-
-    /// Create config for terrain boundary
-    pub fn terrain_boundary() -> Self {
-        Self {
-            response_type: CollisionResponseType::Block,
-            slide_friction: 1.0,
-            ..Default::default()
-        }
-    }
 }
 
 /// Collision response handler
@@ -298,53 +278,6 @@ impl CollisionResponseHandler {
             velocity.z - 2.0 * dot * normal.z,
         )
     }
-
-    /// Check if unit can be pushed by another unit
-    pub fn can_push(&self, pusher: &dyn GameObject, target: &dyn GameObject) -> bool {
-        // Cannot push if:
-        // - Target is dead
-        // - Target is significantly above terrain (flying)
-        // - Target is a structure (has zero crush level)
-        // - Pusher has lower or equal crush level
-
-        if target.is_effectively_dead() {
-            return false;
-        }
-
-        if target.is_significantly_above_terrain() || target.is_using_airborne_locomotor() {
-            return false;
-        }
-
-        if target.get_crusher_level() == 0 && pusher.get_crusher_level() == 0 {
-            return false; // Both are structures
-        }
-
-        true
-    }
-
-    /// Calculate push force based on object properties
-    pub fn calculate_push_force(&self, pusher: &dyn GameObject, target: &dyn GameObject) -> f32 {
-        // Base force
-        let mut force = 1.0;
-
-        // Increase force based on crusher level difference
-        let crusher_diff = pusher.get_crusher_level() as i32 - target.get_crusher_level() as i32;
-        if crusher_diff > 0 {
-            force *= 1.0 + (crusher_diff as f32 * 0.5);
-        }
-
-        // Veterancy bonus
-        let pusher_vet = pusher.get_veterancy_level();
-        let vet_scalar = match pusher_vet {
-            crate::common::types::VeterancyLevel::Regular => 0.0,
-            crate::common::types::VeterancyLevel::Veteran => 1.0,
-            crate::common::types::VeterancyLevel::Elite => 2.0,
-            crate::common::types::VeterancyLevel::Heroic => 3.0,
-        };
-        force *= 1.0 + vet_scalar * 0.1;
-
-        force
-    }
 }
 
 impl Default for CollisionResponseHandler {
@@ -376,63 +309,6 @@ impl TerrainCollisionHandler {
         } else {
             true // No bounds set, always valid
         }
-    }
-
-    /// Clamp position to world bounds
-    pub fn clamp_to_bounds(&self, position: &Coord3D) -> Coord3D {
-        if let Some((min, max)) = &self.world_bounds {
-            Coord3D::new(
-                position.x.max(min.x).min(max.x),
-                position.y.max(min.y).min(max.y),
-                position.z.max(min.z).min(max.z),
-            )
-        } else {
-            *position
-        }
-    }
-
-    /// Check collision with cliff edges
-    pub fn check_cliff_collision(
-        &self,
-        current_pos: &Coord3D,
-        next_pos: &Coord3D,
-        height_threshold: f32,
-    ) -> Option<Coord3D> {
-        let terrain = crate::terrain::get_terrain_logic();
-        let Ok(guard) = terrain.read() else {
-            return None;
-        };
-        let h_current = guard.get_ground_height(current_pos.x, current_pos.y, None);
-        let h_next = guard.get_ground_height(next_pos.x, next_pos.y, None);
-        if (h_next - h_current).abs() >= height_threshold {
-            let dx = next_pos.x - current_pos.x;
-            let dy = next_pos.y - current_pos.y;
-            let len = (dx * dx + dy * dy).sqrt();
-            if len > 0.001 {
-                return Some(Coord3D::new(-dx / len, -dy / len, 0.0));
-            }
-            return Some(Coord3D::new(0.0, 0.0, 1.0));
-        }
-        None
-    }
-
-    /// Check collision with water boundaries
-    pub fn check_water_collision(
-        &self,
-        position: &Coord3D,
-        can_enter_water: bool,
-    ) -> Option<Coord3D> {
-        if can_enter_water {
-            return None;
-        }
-        let terrain = crate::terrain::get_terrain_logic();
-        let Ok(guard) = terrain.read() else {
-            return None;
-        };
-        if guard.is_underwater(position.x, position.y, None, None) {
-            return Some(Coord3D::new(0.0, 0.0, 1.0));
-        }
-        None
     }
 }
 

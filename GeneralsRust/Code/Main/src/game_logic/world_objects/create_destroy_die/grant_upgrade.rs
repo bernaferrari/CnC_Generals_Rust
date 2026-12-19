@@ -35,28 +35,6 @@ pub(super) fn host_grant_upgrade_kind(
 use super::{GameLogic, ObjectId};
 
 impl GameLogic {
-    /// C++ GrantUpgradeCreate.cpp:108-117 — PLAYER vs OBJECT, never both.
-    /// Missing upgrade template: C++ DEBUG_ASSERTCRASH + return (skip).
-    pub(in super::super::super) fn apply_grant_upgrade_creates(
-        &mut self,
-        object_id: ObjectId,
-        grants: &[crate::game_logic::GrantUpgradeCreateMetadata],
-    ) {
-        self.apply_grant_upgrade_creates_with_effects(object_id, grants, &mut Default::default())
-    }
-
-    pub(in super::super::super) fn apply_grant_upgrade_creates_with_effects(
-        &mut self,
-        object_id: ObjectId,
-        grants: &[crate::game_logic::GrantUpgradeCreateMetadata],
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        if let Err(error) = self.apply_grant_upgrade_creates_with_interpreter_and_effects(
-            object_id, grants, None, effects,
-        ) {
-            log::error!("GrantUpgradeCreate failed: {error}");
-        }
-    }
     pub(in super::super::super) fn apply_grant_upgrade_creates_with_interpreter_and_effects(
         &mut self,
         object_id: ObjectId,

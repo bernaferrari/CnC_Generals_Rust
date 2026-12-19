@@ -408,19 +408,6 @@ impl AIPlayer {
         Ok(())
     }
 
-    /// Remove all queued teams from both the build and ready queues.
-    pub fn clear_teams_in_queue(&mut self) {
-        self.team_build_queue.clear();
-        self.team_ready_queue.clear();
-    }
-
-    pub fn set_base_center_set(&mut self, set: bool) {
-        self.base_center_set = set;
-        if !set {
-            self.base_radius = 0.0;
-        }
-    }
-
     /// Public wrapper for skirmish newMap initiallyBuilt inst-build.
     pub fn build_structure_now_at_public(
         &mut self,
@@ -459,34 +446,6 @@ impl AIPlayer {
         };
         self.team_build_queue.retain(keep);
         self.team_ready_queue.retain(keep);
-    }
-
-    /// Name-based wrapper for call sites that only have a team name.
-    pub fn ai_pre_team_destroy_by_name(&mut self, team_name: &str) {
-        self.team_build_queue.retain(|team| {
-            team.team_name
-                .as_deref()
-                .map(|name| name != team_name)
-                .unwrap_or(true)
-                && team
-                    .team
-                    .as_ref()
-                    .and_then(|a| a.read().ok())
-                    .map(|g| g.get_name().as_str() != team_name)
-                    .unwrap_or(true)
-        });
-        self.team_ready_queue.retain(|team| {
-            team.team_name
-                .as_deref()
-                .map(|name| name != team_name)
-                .unwrap_or(true)
-                && team
-                    .team
-                    .as_ref()
-                    .and_then(|a| a.read().ok())
-                    .map(|g| g.get_name().as_str() != team_name)
-                    .unwrap_or(true)
-        });
     }
 
     /// C++ `AIPlayer::guardSupplyCenter` (AIPlayer.cpp).

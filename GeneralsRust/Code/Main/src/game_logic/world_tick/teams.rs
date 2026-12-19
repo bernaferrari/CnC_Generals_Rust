@@ -354,15 +354,6 @@ impl GameLogic {
         true
     }
 
-    /// C++ ScriptActions::updateNamedSetAttitude residual.
-    pub fn set_named_unit_attitude(&mut self, unit_name: &str, attitude_token: &str) -> bool {
-        let id = self.find_object_id_by_name(unit_name);
-        let Some(id) = id else {
-            return false;
-        };
-        self.set_unit_attitude(id, Self::parse_attitude_token(attitude_token))
-    }
-
     /// Apply attack priority set name to all objects on a host team.
     pub fn apply_attack_priority_set_to_team(
         &mut self,
@@ -465,25 +456,6 @@ impl GameLogic {
             .collect()
     }
 
-    /// C++ ScriptActions::updateTeamSetAttitude / AIGroup::setAttitude residual.
-    /// Applies attitude to every living member of the host team.
-    pub fn set_team_attitude(&mut self, team: crate::game_logic::Team, attitude_i8: i8) -> usize {
-        let att = attitude_i8.clamp(-2, 2);
-        let ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.team == team && o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
-        let mut n = 0usize;
-        for id in ids {
-            if self.set_unit_attitude(id, att) {
-                n += 1;
-            }
-        }
-        n
-    }
-
     /// Named team attitude token residual (TEAM_SET_ATTITUDE script action).
     /// C++ `updateTeamSetAttitude` walks the named team's live members.
     pub fn set_team_attitude_by_name(&mut self, team_name: &str, attitude_token: &str) -> usize {
@@ -551,15 +523,6 @@ impl GameLogic {
     pub fn set_logical_retaliation_mode(&mut self, player_id: u32, enabled: bool) {
         if let Some(p) = self.players.get_mut(&player_id) {
             p.logical_retaliation_mode_enabled = enabled;
-        }
-    }
-
-    /// Enable logical retaliation for all local (human) players.
-    pub fn set_all_local_logical_retaliation(&mut self, enabled: bool) {
-        if let Some(local_id) = self.local_player_id() {
-            if let Some(player) = self.players.get_mut(&local_id) {
-                player.logical_retaliation_mode_enabled = enabled;
-            }
         }
     }
 
@@ -941,14 +904,6 @@ impl GameLogic {
         };
         u.status.repulsor = repulsor;
         true
-    }
-
-    /// C++ ScriptActions::doNamedSetRepulsor residual.
-    pub fn set_named_unit_repulsor(&mut self, unit_name: &str, repulsor: bool) -> bool {
-        let Some(id) = self.find_object_id_by_name(unit_name) else {
-            return false;
-        };
-        self.set_unit_repulsor(id, repulsor)
     }
 
     /// C++ ScriptActions::doTeamSetRepulsor residual.

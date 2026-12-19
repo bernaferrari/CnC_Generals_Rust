@@ -401,17 +401,8 @@ impl HostAmbulanceHealExclusivity {
         Self::default()
     }
 
-    pub fn clear(&mut self) {
-        self.beneficiaries.clear();
-        // Keep historical honesty counters (do not zero).
-    }
-
     pub fn clear_pulse(&mut self) {
         self.beneficiaries.clear();
-    }
-
-    pub fn reset_honesty(&mut self) {
-        *self = Self::default();
     }
 
     /// First-healer-wins claim. Returns true if `healer` may heal `target`.

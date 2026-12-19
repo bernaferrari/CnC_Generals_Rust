@@ -116,9 +116,6 @@ impl GameLogic {
         for id in ready_superweapons {
             self.try_eva_superweapon_ready_for_source(id);
         }
-        // Wave 618: under sole-tick, GameWorld writeback records SP ready flips;
-        // Wave 717: host EVA drain runs after writeback same frame (not mid-update).
-
         for _id in radar_extend_done {
             self.radar_extend_completes = self.radar_extend_completes.saturating_add(1);
         }
@@ -126,29 +123,6 @@ impl GameLogic {
         // Construction contributions belong to each Dozer action callback.
         // This independent tick owns only timers, doors, SP and radar.
         Ok(())
-    }
-    // Explicit UI-only adapter for standalone callers; native roots lend both domains.
-    pub(crate) fn update_construction_with_ui(
-        &mut self,
-        object_ids: &[ObjectId],
-        dt: f32,
-        ui: &mut Option<&mut dyn crate::game_logic::ScriptUiEffects>,
-    ) -> generals_sim::GameLogicResult<()> {
-        let mut effects = crate::game_logic::ScriptPresentationEffects {
-            pristine_bones: None,
-            script_events: None,
-            partition: None,
-            pose_triggers: None,
-            audio: None,
-            terrain: None,
-            ui: ui
-                .as_mut()
-                .map(|ui| &mut **ui as &mut dyn crate::game_logic::ScriptUiEffects),
-            #[cfg(feature = "game_client")]
-            headless_particles: None,
-            view: None,
-        };
-        Ok(self.update_construction_with_effects(object_ids, dt, &mut effects)?)
     }
 
     /// C++ DozerAIUpdate.cpp:318-348 — PICK_ACTION_POS re-issues the approach
@@ -273,24 +247,12 @@ impl GameLogic {
         dt: f32,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        // Wave 613: production complete collect + apply via host helpers.
-        // Under PRODUCTION_AUTHORITY sole-tick, GameWorld advances queue progress
-        // and writeback finishes heads; host try_complete + spawn runs after
-        // shadow writeback same frame (Wave 714) so ready-log is not a frame late.
-        // Wave 875: sole-tick early-return honesty — no host dual-advance.
-        {}
-
         let unit_completions = self.host_collect_production_completions(dt, ui)?;
-        // Wave 595/608: host production complete/spawn apply residual via host helpers.
-        self.apply_unit_production_completions_with_effects(unit_completions, ui)?;
+        self.host_apply_unit_production_completions_with_effects(unit_completions, ui)?;
         Ok(())
     }
 
-    /// Wave 613: host production completion collection residual.
-    ///
-    /// Sole-tick path: GameWorld sole-ticks progress/exit delay; host
-    /// `try_complete_production` only when writeback finished the head.
-    /// Non-sole path: host still advances production via building.update_production.
+    /// Collect and apply production completions for the frame.
     pub(crate) fn host_collect_production_completions(
         &mut self,
         dt: f32,
@@ -466,8 +428,6 @@ impl GameLogic {
                     parking_free
                 };
 
-                // Under PRODUCTION_AUTHORITY, GameWorld ticks queue progress;
-                // host only exits delay + completes when writeback already finished the head.
                 let completed_prod = {
                     // `ProductionUpdate::update` increments the integer frame
                     // counter before it handles the completed unit's exit
@@ -593,7 +553,7 @@ impl GameLogic {
             }
             // End the producer loan before any player/module/native callback.
             if !unit_completions.is_empty() {
-                self.apply_unit_production_completions_with_effects(
+                self.host_apply_unit_production_completions_with_effects(
                     std::mem::take(&mut unit_completions),
                     effects,
                 )?;
@@ -613,30 +573,6 @@ impl GameLogic {
         Ok(unit_completions)
     }
 
-    /// Wave 595: host upgrade production completion residual (still host-side under
-    /// PRODUCTION_AUTHORITY; GameWorld sole-ticks queue progress only).
-    /// Wave 608: via `host_apply_upgrade_production_completions`.
-    pub(in super::super) fn apply_upgrade_production_completions(
-        &mut self,
-        upgrade_completions: Vec<(Team, String, ObjectId)>,
-    ) {
-        self.apply_upgrade_production_completions_with_effects(
-            upgrade_completions,
-            &mut Default::default(),
-        )
-    }
-
-    pub(in super::super) fn apply_upgrade_production_completions_with_effects(
-        &mut self,
-        upgrade_completions: Vec<(Team, String, ObjectId)>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        // Wave 608: thin wrapper — production complete apply via host helper.
-        self.host_apply_upgrade_production_completions_with_effects(upgrade_completions, effects)
-    }
-
-    /// Wave 595: host upgrade production completion residual (still host-side under
-    /// PRODUCTION_AUTHORITY; GameWorld sole-ticks queue progress only).
     pub(in super::super) fn host_apply_upgrade_production_completions(
         &mut self,
         upgrade_completions: Vec<(Team, String, ObjectId)>,
@@ -681,18 +617,6 @@ impl GameLogic {
             upgrade_completions,
             effects,
         );
-    }
-
-    fn apply_upgrade_completions_on_owner(
-        &mut self,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        upgrade_completions: Vec<(Team, String, ObjectId)>,
-    ) {
-        self.apply_upgrade_completions_on_owner_with_effects(
-            interpreter,
-            upgrade_completions,
-            &mut Default::default(),
-        )
     }
 
     fn apply_upgrade_completions_on_owner_with_effects(
@@ -761,8 +685,6 @@ impl GameLogic {
         // unlike a unit it does not reserve an exit, open a factory door,
         // or set MODELCONDITION_CONSTRUCTION_COMPLETE.  Keep the producer
         // ID below solely for the authoritative research completion event.
-        // Wave 483: refresh GW producer queue after host pop (sole-tick skips
-        // per-frame progress log; Complete path snapshots host queue).
 
         // Unlock via player queue drain + host apply path.
         if let Some(pid) = producer_owner_player_id {
@@ -862,58 +784,6 @@ impl GameLogic {
             .record_complete(producer_id, upgrade_name, ObjectId(0));
     }
 
-    /// Wave 595: host unit production completion residual — spawn, door, exit delay,
-    /// rally path. GameWorld sole-ticks progress; host still completes/spawns.
-    /// Wave 608: via `host_apply_unit_production_completions`.
-    pub(in super::super) fn apply_unit_production_completions(
-        &mut self,
-        unit_completions: Vec<(Team, String, Vec3, Option<Vec3>, ObjectId)>,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.apply_unit_production_completions_with_effects(
-            unit_completions,
-            &mut Default::default(),
-        )
-    }
-
-    pub(in super::super) fn apply_unit_production_completions_with_effects(
-        &mut self,
-        unit_completions: Vec<(Team, String, Vec3, Option<Vec3>, ObjectId)>,
-        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.host_apply_unit_production_completions_with_effects(unit_completions, ui)
-    }
-
-    /// Wave 615: host production unit spawn residual.
-    ///
-    /// Still host ObjectId authority (`create_object` + spawn log). GameWorld
-    /// observes the created unit through the receiving host and production Complete channel after
-    /// sole-tick readiness (Waves 614/608). Wave 679: successful IDs enter
-    /// `host_production_spawn_ready_log` before door/notify/exit residual.
-    /// Not full GW spawn-ID authority.
-
-    /// Wave 740: rebuild-hole worker/structure spawn with optional GW entity bind.
-    /// Under construction sole-tick, prefers free GW entity raw as ObjectId and
-    /// binds without a second Spawn.
-    /// Wave 741: missing GW entity raw under construction sole-tick is fail-closed
-    /// (default). Incomplete harnesses may set
-    /// GENERALS_RUNTIME_HOST_REBUILD_SPAWN_WITHOUT_GW_BIND=1.
-    /// playable_claim stays false.
-    pub(in super::super) fn host_spawn_rebuild_object(
-        &mut self,
-        template: &str,
-        team: Team,
-        owner_player_id: Option<u32>,
-        spawn_pos: Vec3,
-    ) -> Option<ObjectId> {
-        self.host_spawn_rebuild_object_with_effects(
-            template,
-            team,
-            owner_player_id,
-            spawn_pos,
-            &mut Default::default(),
-        )
-    }
-
     pub(in super::super) fn host_spawn_rebuild_object_with_effects(
         &mut self,
         template: &str,
@@ -932,45 +802,6 @@ impl GameLogic {
         )
     }
 
-    pub(in super::super) fn host_spawn_production_unit(
-        &mut self,
-        template: &str,
-        team: Team,
-        spawn_pos: Vec3,
-    ) -> Option<ObjectId> {
-        self.host_spawn_production_unit_with_owner(template, team, None, spawn_pos)
-    }
-
-    /// Complete a production queue for the exact player that owns its
-    /// producer.  `team` remains in the lower-level spawning path for
-    /// template/faction behavior, but must not choose between same-faction
-    /// skirmish slots.
-    pub(in super::super) fn host_spawn_production_unit_for_player(
-        &mut self,
-        template: &str,
-        owner_player_id: u32,
-        spawn_pos: Vec3,
-    ) -> Option<ObjectId> {
-        let team = self.players.get(&owner_player_id)?.team;
-        self.host_spawn_production_unit_with_owner(template, team, Some(owner_player_id), spawn_pos)
-    }
-
-    fn host_spawn_production_unit_with_owner(
-        &mut self,
-        template: &str,
-        team: Team,
-        owner_player_id: Option<u32>,
-        spawn_pos: Vec3,
-    ) -> Option<ObjectId> {
-        self.host_spawn_production_unit_with_effects(
-            template,
-            team,
-            owner_player_id,
-            spawn_pos,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn host_spawn_production_unit_with_effects(
         &mut self,
         template: &str,
@@ -983,37 +814,12 @@ impl GameLogic {
         // BuildVariations chassis before create.
         let template_owned = resolve_production_build_variation(self, template);
         let template = template_owned.as_str();
-        // Wave 615: host production spawn residual.
-        // Wave 736: under sole-tick, bind host ObjectId to GW pre-spawned entity
-        // (entity-first).
-        // Wave 737: when the GW entity raw id is free on the host, prefer it as the
-        // production ObjectId so host ID space tracks GW entity-first spawns.
-        // Wave 738: under sole-tick, spawn without a GW entity bind is fail-closed
-        // (default). Incomplete harnesses may set
-        // GENERALS_RUNTIME_HOST_PRODUCTION_SPAWN_WITHOUT_GW_BIND=1.
-        // Collision on preferred id still falls back to allocate_object_id *with* bind.
-        // playable_claim stays false.
-        // Wave 761: entity-first ObjectId bind under production sole-tick OR
-        // coupled shadow (dual path still prefers GW pre-spawned entity raw id).
-        {}
         self.create_production_object_for_owner_or_team_with_effects(
             template,
             team,
             owner_player_id,
             spawn_pos,
             ui,
-        )
-    }
-
-    /// Wave 595: host unit production completion residual — spawn, door, exit delay,
-    /// rally path. GameWorld sole-ticks progress; host still completes/spawns.
-    pub(in super::super) fn host_apply_unit_production_completions(
-        &mut self,
-        unit_completions: Vec<(Team, String, Vec3, Option<Vec3>, ObjectId)>,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.host_apply_unit_production_completions_with_effects(
-            unit_completions,
-            &mut Default::default(),
         )
     }
 
@@ -1392,7 +1198,6 @@ impl GameLogic {
                 .map(|node| node.position)
             {
                 unit.movement.target_position = Some(node);
-                {}
             }
             if !ground_exit {
                 unit.set_can_path_through_units(true);
@@ -1498,12 +1303,6 @@ impl GameLogic {
                 .and_then(|producer| producer.thing().template.production_exit_metadata);
             let mut spawn_pos = Vec3::new(ev.spawn_pos[0], ev.spawn_pos[1], ev.spawn_pos[2]);
             let rally = ev.rally.map(|r| Vec3::new(r[0], r[1], r[2]));
-            // Wave 739: under production sole-tick, GameWorld ready-log pose is
-            // authoritative — do not reposition the unit here (host
-            // create_object already placed at GW exit pose). Non-sole path
-            // places at the exact transformed UnitCreatePoint (C++ Queue/Default
-            // exitObjectViaDoor). Anti-stack is the doubled natural-rally
-            // waypoint, not a spawn offset.
 
             // C++ ProductionUpdate door + CONSTRUCTION_COMPLETE residual on producer.
             // Completing a unit opens only the reserved ExitDoorType (DOOR_1..4).
@@ -1554,8 +1353,6 @@ impl GameLogic {
                 .is_some_and(|unit| unit.is_parked_at_airfield())
                 || self.aircraft_parking_stall(new_id).is_some();
 
-            // Wave 739: sole-tick keeps create_object/GW exit pose; non-sole
-            // applies factory exit pose residual at UnitCreatePoint (no spawn jitter).
             if !parked_jet {
                 // C++ Default/SupplyCenter snap spawn Z to terrain. Queue keeps
                 // transformed Z only when AllowAirborneCreation is set.

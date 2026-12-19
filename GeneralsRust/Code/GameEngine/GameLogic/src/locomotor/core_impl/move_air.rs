@@ -1,4 +1,17 @@
 impl Locomotor {
+    /// Calculate minimum turn radius for this locomotor
+    /// Matches C++ calcMinTurnRadius() lines 1567-1590
+    pub fn calc_min_turn_radius(&self, condition: BodyDamageType) -> Real {
+        let min_speed = self.template.min_speed;
+        let max_turn_rate = self.get_max_turn_rate(condition);
+
+        if max_turn_rate > 0.0 {
+            min_speed / max_turn_rate
+        } else {
+            f32::INFINITY
+        }
+    }
+
     /// Move towards position - Wings (fixed-wing aircraft) locomotor.
     /// Matches C++ Locomotor.cpp:1821-1860 moveTowardsPositionWings
     ///

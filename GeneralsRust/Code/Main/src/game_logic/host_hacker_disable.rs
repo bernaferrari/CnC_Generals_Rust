@@ -124,11 +124,6 @@ pub fn hacker_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) / (1000.0 / HACKER_DISABLE_LOGIC_FPS)).round() as u32
 }
 
-/// Whether residual unit can issue DisableBuilding special.
-pub fn can_activate_hacker_disable_building(is_hacker: bool, is_alive: bool) -> bool {
-    is_hacker && is_alive
-}
-
 /// Whether target is within StartAbilityRange residual.
 pub fn hacker_disable_in_start_range(distance: f32) -> bool {
     distance <= HACKER_DISABLE_START_ABILITY_RANGE

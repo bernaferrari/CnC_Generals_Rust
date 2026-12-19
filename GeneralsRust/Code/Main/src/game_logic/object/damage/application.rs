@@ -224,27 +224,6 @@ impl DamageApplication {
         );
     }
 
-    /// Receiving GameLogic continuation: keep the fear chance draw on the
-    /// same session stream as the damage operation.
-    pub(in crate::game_logic) fn complete_body_state_callbacks_with_body_fx_and_random(
-        &mut self,
-        victim: &mut Object,
-        source: Option<&HostDamageFxVictim>,
-        random: &game_engine::common::random_value::SessionRandom,
-        body_fx: &mut BodyStateFxReceiver<'_>,
-    ) {
-        self.complete_body_state_callbacks_with_voice_roll(
-            victim,
-            source,
-            || {
-                crate::game_logic::host_transition_damage_fx::take_voice_fear_roll_from_session(
-                    random,
-                )
-            },
-            body_fx,
-        );
-    }
-
     /// Receiving owner variant: yield the authored transition at its original
     /// Body callback point so GameLogic can run synchronous OCL while the
     /// victim remains installed and unborrowed from the object store.
@@ -347,14 +326,6 @@ impl DamageApplication {
                 body_fx(victim, BodyStateFx::VoiceFear(request), source);
             }
         }
-    }
-
-    pub(in crate::game_logic) fn dispatch_damage_fx(
-        self,
-        victim: &mut Object,
-        source: Option<&HostDamageFxVictim>,
-    ) -> DamageAfterFx {
-        self.dispatch_damage_fx_with_body_fx(victim, source, &mut Object::standalone_body_fx)
     }
 
     pub(in crate::game_logic) fn dispatch_damage_fx_with_body_fx(

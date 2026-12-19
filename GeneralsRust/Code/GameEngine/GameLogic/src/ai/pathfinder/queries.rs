@@ -199,19 +199,6 @@ impl Pathfinder {
             .unwrap_or(INVALID_ID)
     }
 
-    /// C++ `Pathfinder::isViewBlockedByObstacle`.
-    pub fn is_view_blocked_by_obstacle(&self, obj: &Object, obj_other: &Object) -> bool {
-        if obj_other.is_significantly_above_terrain() {
-            return false; // no LOS check to flying objects
-        }
-        self.is_attack_view_blocked_by_obstacle(
-            obj,
-            obj.get_position(),
-            Some(obj_other),
-            obj_other.get_position(),
-        )
-    }
-
     /// C++ `Pathfinder::isAttackViewBlockedByObstacle` (AIPathfind.cpp:9360-9430).
     pub fn is_attack_view_blocked_by_obstacle(
         &self,
@@ -401,14 +388,6 @@ impl Pathfinder {
     /// C++ `AIStates.cpp:1810-1814`: `getCell(layer, cellX, cellY)->getType() == CELL_CLIFF && !getPinched()`.
     pub fn is_unpinched_cliff_at_layer(&self, pos: &Coord3D, layer: PathfindLayerEnum) -> bool {
         self.inner.is_unpinched_cliff_at_layer(pos, layer)
-    }
-
-    /// `getCell(layer, REAL_TO_INT(x/SIZE), REAL_TO_INT(y/SIZE))->getType() == CELL_CLEAR`
-    /// (the check used by FPF_CLEAR_CELLS_ONLY and BuildAssistant clear-path).
-    pub fn is_cell_clear_at(&self, pos: &Coord3D, layer: crate::common::PathfindLayerEnum) -> bool {
-        self.inner
-            .get_cell_type_at_layer(pos, PathfindLayerEnum::from_u32(layer as u32))
-            == Some(PathfindCellType::Clear)
     }
 
     /// C++ `Pathfinder::getCell(layer, cellX, cellY)->getType()`.

@@ -3,7 +3,7 @@
 //! Ported from GameLogic/Module/JetAIUpdate.h and
 //! GameLogic/Object/Update/AIUpdate/JetAIUpdate.cpp.
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 use crate::ai::states::AICommandParmsStorage;
 use crate::ai::states::AIStateMachineDriver;
@@ -1926,10 +1926,6 @@ impl JetAIUpdate {
         self.afterburners_on = enable;
     }
 
-    pub fn add_waypoint_to_goal_path(&self, ai: &mut UnitAiStateLoan<'_, '_>, pos: &Coord3D) {
-        let _ = ai.append_goal_position_to_path(pos);
-    }
-
     fn get_producer_location(&mut self, ai: Option<&mut UnitAiStateLoan<'_, '_>>) {
         if self.producer_location.position().is_some() {
             return;
@@ -2056,13 +2052,6 @@ impl JetAIUpdate {
                 | Some(JetAIStateType::TaxiToTakeoff)
                 | Some(JetAIStateType::PauseBeforeTakeoff)
                 | Some(JetAIStateType::TakingOff)
-        )
-    }
-
-    pub fn is_taxiing_to_takeoff(&self) -> bool {
-        matches!(
-            self.state_machine.state,
-            Some(JetAIStateType::TaxiToTakeoff)
         )
     }
 
@@ -2506,20 +2495,6 @@ impl JetAIUpdate {
             return Some(self.data().returning_loco);
         }
         None
-    }
-
-    pub fn is_reloading_for_command(
-        &self,
-        current_command: Option<AiCommandType>,
-        is_out_of_ammo: bool,
-    ) -> bool {
-        if !is_out_of_ammo {
-            return false;
-        }
-        matches!(
-            current_command,
-            Some(AiCommandType::Enter) | Some(AiCommandType::Dock)
-        )
     }
 
     pub fn is_reloading(&self) -> bool {

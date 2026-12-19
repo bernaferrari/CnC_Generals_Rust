@@ -59,20 +59,6 @@ impl ThingTemplate {
             .filter(|entry| entry.name.as_str().eq_ignore_ascii_case(class))
             .find_map(|entry| entry.data.read().into_downcast::<T>())
     }
-
-    /// Every authored behavior module of `class` whose typed data is `T`,
-    /// in declaration order.
-    pub(crate) fn authored_modules_data<T: 'static>(&self, class: &str) -> Vec<impl std::ops::Deref<Target = T> + '_> {
-        let Some(template) = self.receiving_client_template.as_ref() else {
-            return Vec::new();
-        };
-        template
-            .behavior_modules()
-            .iter()
-            .filter(|entry| entry.name.as_str().eq_ignore_ascii_case(class))
-            .filter_map(|entry| entry.data.read().into_downcast::<T>())
-            .collect()
-    }
 }
 
 #[cfg(test)]

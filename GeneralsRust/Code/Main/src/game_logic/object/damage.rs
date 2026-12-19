@@ -136,28 +136,6 @@ impl Object {
         )
     }
 
-    /// Residual unit splash: leftover Weapon.ini DamageType/DeathType through Armor.ini.
-    /// C++ ActiveBody::attemptDamage — not DAMAGE_UNRESISTABLE.
-    pub fn take_damage_from_immediate_residual(
-        &mut self,
-        damage: f32,
-        source: Option<ObjectId>,
-        damage_type_name: &str,
-        death_type_name: &str,
-        frame: u32,
-        health_events: &mut crate::game_logic::HostHealthEvents,
-    ) -> bool {
-        self.take_damage_from_immediate_residual_with_repulsor_policy(
-            damage,
-            source,
-            damage_type_name,
-            death_type_name,
-            frame,
-            health_events,
-            &false,
-        )
-    }
-
     /// Apply damage with host combat DamageType for Armor.ini residual coefficients.
     pub fn take_damage_from_typed(
         &mut self,
@@ -237,28 +215,6 @@ impl Object {
             source,
             damage_type,
             death_type,
-            frame,
-            health_events,
-            &false,
-        )
-    }
-
-    pub(in crate::game_logic) fn take_damage_from_typed_death_fx_at_frame(
-        &mut self,
-        damage: f32,
-        source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        fx_override: Option<crate::game_logic::combat::DamageType>,
-        frame: u32,
-        health_events: &mut crate::game_logic::HostHealthEvents,
-    ) -> bool {
-        self.take_damage_from_typed_death_fx_at_frame_with_repulsor_policy(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            fx_override,
             frame,
             health_events,
             &false,

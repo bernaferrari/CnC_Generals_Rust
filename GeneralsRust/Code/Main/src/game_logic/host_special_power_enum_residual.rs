@@ -186,72 +186,10 @@ pub fn special_power_required_science(
     }
 }
 
-/// True when player science residual allows firing this power.
-///
-/// C++ `SpecialPowerStore::canUseSpecialPower` science branch residual.
-pub fn player_meets_special_power_science(
-    unlocked_sciences: &std::collections::HashSet<String>,
-    power: &crate::command_system::SpecialPowerType,
-) -> bool {
-    let Some(required) = special_power_required_science(power) else {
-        return true;
-    };
-    // Normalize like Player::has_unlocked_upgrade residual (case/underscore).
-    let req = required.to_ascii_lowercase().replace('-', "_");
-    unlocked_sciences.iter().any(|s| {
-        let u = s.to_ascii_lowercase().replace('-', "_");
-        u == req || u.ends_with(&req) || req.ends_with(&u)
-    })
-}
-
 /// C++ SpecialPowerTemplate::hasPublicTimer residual (SpecialPower.ini PublicTimer=Yes).
 ///
 /// These powers show on the InGameUI superweapon countdown list for the local player.
 /// Fail-closed: not full InGameUI font flash / multi-object SW map / script hide.
-
-/// Host structure template residual that provides a PublicTimer superweapon.
-///
-/// Used by presentation/InGameUI to unlock countdown rows when the local player
-/// owns a living constructed superweapon building (C++ addSuperweapon path).
-/// Fail-closed: not full multi-general template aliases / capture transfer matrix.
-pub fn special_power_public_timer_structure_templates(
-    power: &crate::command_system::SpecialPowerType,
-) -> &'static [&'static str] {
-    use crate::command_system::SpecialPowerType as P;
-    use crate::game_logic::host_superweapon_kindof::{
-        AMERICA_PARTICLE_CANNON_UPLINK, CHINA_NUCLEAR_MISSILE_LAUNCHER, GLA_SCUD_STORM,
-    };
-    match power {
-        P::ParticleCannon | P::SuperweaponParticleCannon | P::LaserCannon => &[
-            AMERICA_PARTICLE_CANNON_UPLINK,
-            "AmericaParticleUplinkCannon",
-            "SupW_AmericaParticleCannonUplink",
-            "Lazr_AmericaParticleCannonUplink",
-        ],
-        P::NuclearMissile
-        | P::NukeNeutronMissile
-        | P::SuperweaponNeutronMissile
-        | P::BaikonurRocket => &[
-            CHINA_NUCLEAR_MISSILE_LAUNCHER,
-            "ChinaNuclearMissileLauncher",
-            "Nuke_ChinaNuclearMissileLauncher",
-        ],
-        P::ScudStorm => &[GLA_SCUD_STORM, "Chem_GLAScudStorm"],
-        // Science-gated PublicTimer powers: no structure template residual.
-        _ => &[],
-    }
-}
-
-/// True when `template_name` matches a structure residual for this public timer power.
-pub fn template_provides_public_timer_power(
-    power: &crate::command_system::SpecialPowerType,
-    template_name: &str,
-) -> bool {
-    let t = template_name.to_ascii_lowercase();
-    special_power_public_timer_structure_templates(power)
-        .iter()
-        .any(|s| t == s.to_ascii_lowercase() || t.contains(&s.to_ascii_lowercase()))
-}
 
 pub fn special_power_has_public_timer(power: &crate::command_system::SpecialPowerType) -> bool {
     use crate::command_system::SpecialPowerType as P;
@@ -272,52 +210,6 @@ pub fn special_power_has_public_timer(power: &crate::command_system::SpecialPowe
             | P::LaserCannon
             | P::CruiseMissile
     )
-}
-
-/// Display name residual for public-timer HUD rows.
-pub fn special_power_public_timer_display_name(
-    power: &crate::command_system::SpecialPowerType,
-) -> &'static str {
-    use crate::command_system::SpecialPowerType as P;
-    match power {
-        P::CarpetBomb => "Carpet Bomb",
-        P::CrateDrop => "Crate Drop",
-        P::NapalmStrike => "Napalm Strike",
-        P::NuclearMissile
-        | P::NukeNeutronMissile
-        | P::SuperweaponNeutronMissile
-        | P::BaikonurRocket => "Nuclear Missile",
-        P::Defector => "Defector",
-        P::ScudStorm => "Scud Storm",
-        P::TerrorCell => "Terror Cell",
-        P::BlackMarketNuke => "Black Market Nuke",
-        P::ParticleCannon | P::SuperweaponParticleCannon | P::LaserCannon => "Particle Cannon",
-        P::CruiseMissile => "Cruise Missile",
-        _ => "Superweapon",
-    }
-}
-
-/// Icon residual key for public-timer HUD (command-button style).
-pub fn special_power_public_timer_icon(
-    power: &crate::command_system::SpecialPowerType,
-) -> &'static str {
-    use crate::command_system::SpecialPowerType as P;
-    match power {
-        P::CarpetBomb => "SSCarpetBomb",
-        P::CrateDrop => "SSCrateDrop",
-        P::NapalmStrike => "SSNapalmStrike",
-        P::NuclearMissile
-        | P::NukeNeutronMissile
-        | P::SuperweaponNeutronMissile
-        | P::BaikonurRocket => "SSNuclearMissile",
-        P::Defector => "SSDefector",
-        P::ScudStorm => "SSScudStorm",
-        P::TerrorCell => "SSTerrorCell",
-        P::BlackMarketNuke => "SSBlackMarketNuke",
-        P::ParticleCannon | P::SuperweaponParticleCannon | P::LaserCannon => "SSParticleCannon",
-        P::CruiseMissile => "SSCruiseMissile",
-        _ => "SSSuperweapon",
-    }
 }
 
 /// True for structure-bound PublicTimer superweapons that are **not** SharedNSync.

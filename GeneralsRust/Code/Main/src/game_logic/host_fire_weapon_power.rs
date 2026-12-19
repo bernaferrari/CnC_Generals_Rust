@@ -73,17 +73,6 @@ pub fn max_shots_for_template(template_name: &str) -> u32 {
     FIRE_WEAPON_POWER_DEFAULT_SHOTS
 }
 
-pub fn wants_fire_weapon_power(template_name: &str) -> bool {
-    let n = template_name.to_ascii_lowercase();
-    n.contains("spectre")
-        || n.contains("howitzer")
-        || n.contains("fireweaponpower")
-        || n.contains("battleship")
-        || n.contains("leaflet")
-        || n.contains("emp_pulse")
-        || n.contains("emppulse")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -239,31 +239,6 @@ impl PathfindingSystem {
         false
     }
 
-    /// Full adjustment pipeline combining adjustDestination and zone check.
-    /// Matches C++ Pathfinder::checkForAdjust() at AIPathfind.cpp ~5300.
-    /// C++ `Pathfinder::checkForAdjust` (AIPathfind.cpp:5175-5226).
-    ///
-    /// Thin wrapper used by older callers — assumes human player and no group dest.
-    pub fn check_for_adjust(
-        &self,
-        dest: &mut Coord3D,
-        surfaces: LocomotorSurfaceTypeMask,
-        is_crusher: bool,
-        unit_radius: f32,
-        ignore_obstacle_id: Option<ObjectID>,
-    ) -> bool {
-        self.check_for_adjust_ex(
-            dest,
-            surfaces,
-            is_crusher,
-            unit_radius,
-            ignore_obstacle_id,
-            true, // is_human default (safe for player units)
-            None, // from
-            None, // group_dest
-        )
-    }
-
     /// Full C++ `checkForAdjust` with human logical-extent clamp, optional
     /// path-existence gate from unit position, and groupDest tighten/cost.
     pub fn check_for_adjust_ex(
@@ -356,28 +331,6 @@ impl PathfindingSystem {
 
         *dest = adjust_dest;
         true
-    }
-
-    /// Validate a destination cell is passable for the given parameters.
-    /// Matches C++ Pathfinder::checkDestination() at AIPathfind.cpp ~5200.
-    pub fn validate_destination(
-        &self,
-        dest: &Coord3D,
-        surfaces: LocomotorSurfaceTypeMask,
-        is_crusher: bool,
-        unit_radius: f32,
-    ) -> bool {
-        let (radius, center_in_cell) = Self::compute_radius_and_center(unit_radius);
-        let cell = GridCoord::from_world(dest);
-        self.is_destination_valid(
-            cell,
-            PathfindLayerEnum::Ground,
-            surfaces,
-            is_crusher,
-            radius,
-            center_in_cell,
-            None,
-        )
     }
 
     // ========================================================================
@@ -855,41 +808,6 @@ impl PathfindingSystem {
     // GROUP D – Path utilities and dynamic map updates
     // ========================================================================
 
-    /// Quick path existence check (for UI feedback).
-    /// Matches C++ Pathfinder::quickDoesPathExist() concept.
-    ///
-    /// Uses zone connectivity as a fast heuristic. Does not run full A*.
-    pub fn quick_does_path_exist(
-        &self,
-        start: &Coord3D,
-        end: &Coord3D,
-        surfaces: LocomotorSurfaceTypeMask,
-        is_crusher: bool,
-    ) -> bool {
-        let start_cell = GridCoord::from_world(start);
-        let end_cell = GridCoord::from_world(end);
-
-        // Bounds check
-        if !self.is_valid_coord(start_cell) || !self.is_valid_coord(end_cell) {
-            return false;
-        }
-
-        // Quick passability check on start/end
-        let pathfinder = &self.pathfinder;
-        if !pathfinder.is_passable(start_cell, surfaces, is_crusher) {
-            return false;
-        }
-        if !pathfinder.is_passable(end_cell, surfaces, is_crusher) {
-            return false;
-        }
-
-        // Zone connectivity check
-        {
-            let zones = &self.zones;
-            zones.are_connected(start_cell, end_cell, surfaces, is_crusher)
-        }
-    }
-
     /// Full path existence check (runs actual A*).
     /// C++ `Pathfinder::slowDoesPathExist(obj, from, to, ignoreObject)`.
     pub fn slow_does_path_exist(
@@ -926,18 +844,6 @@ impl PathfindingSystem {
             is_human: false,
         };
         self.find_path(request).success
-    }
-
-    /// Check if a ground path is passable between two points.
-    /// Matches C++ Pathfinder::isGroundPathPassable().
-    pub fn is_ground_path_passable(
-        &self,
-        start: &Coord3D,
-        end: &Coord3D,
-        is_crusher: bool,
-        diameter: i32,
-    ) -> bool {
-        self.is_ground_line_passable(start, end, is_crusher, diameter, None)
     }
 
     /// C++ `Pathfinder::clip` (AIPathfind.cpp) — clip from/to cells to map extent.

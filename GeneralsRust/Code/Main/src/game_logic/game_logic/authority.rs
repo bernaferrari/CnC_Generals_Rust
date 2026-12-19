@@ -170,29 +170,6 @@ impl GameLogic {
         false
     }
 
-    pub fn set_objective_status(&mut self, objective_id: &str, status: ObjectiveStatus) -> bool {
-        self.with_objective_mut(objective_id, |objective| objective.status = status)
-    }
-
-    pub fn set_objective_progress(
-        &mut self,
-        objective_id: &str,
-        current: u32,
-        total: Option<u32>,
-    ) -> bool {
-        self.with_objective_mut(objective_id, |objective| {
-            objective.progress = total.map(|goal| (current.min(goal), goal));
-        })
-    }
-
-    pub fn mark_objective_completed(&mut self, objective_id: &str) -> bool {
-        self.set_objective_status(objective_id, ObjectiveStatus::Completed)
-    }
-
-    pub fn mark_objective_failed(&mut self, objective_id: &str) -> bool {
-        self.set_objective_status(objective_id, ObjectiveStatus::Failed)
-    }
-
     pub(in crate::game_logic) fn apply_script_objective_update(
         &mut self,
         update: crate::game_logic::mission_scripts::ObjectiveUpdate,

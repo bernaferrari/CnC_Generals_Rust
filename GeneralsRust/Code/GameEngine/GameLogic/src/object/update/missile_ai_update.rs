@@ -513,22 +513,6 @@ impl MissileAIUpdate {
         }
     }
 
-    fn exhaust_template_name(&self) -> String {
-        self.exhaust_sys_tmpl
-            .as_ref()
-            .map(|template| template.name.as_str().to_string())
-            .unwrap_or_default()
-    }
-
-    fn restore_exhaust_template_by_name(&mut self, name: String) {
-        if name.is_empty() || self.exhaust_sys_tmpl.is_some() {
-            return;
-        }
-        self.exhaust_sys_tmpl = Some(Arc::new(ParticleSystemTemplate::new(AsciiString::from(
-            name.as_str(),
-        ))));
-    }
-
     fn create_exhaust(&mut self) {
         if self.exhaust_id != INVALID_PARTICLE_SYSTEM_ID {
             return;

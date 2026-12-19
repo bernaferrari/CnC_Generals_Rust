@@ -299,10 +299,6 @@ impl WorkerAIUpdate {
         self.owner = Some(Arc::downgrade(owner));
     }
 
-    fn owner_id(&self) -> ObjectID {
-        self.object_id
-    }
-
     fn update_drawable_supply_status(&self) {
         // C++ WorkerAIUpdate.cpp 1005-1015: getObject()->getDrawable().
         if let Some(owner) = &self.owner {
@@ -374,18 +370,6 @@ impl WorkerAIUpdate {
         }
     }
 
-    /// Update the worker: dozer machine or supply-truck harvest machine.
-    /// Matches C++ WorkerAIUpdate::update.
-    pub fn update(&mut self) -> StateReturnType {
-        let Some(ai) = supply_owner_ai(self.object_id) else {
-            return StateReturnType::Failure;
-        };
-        let Ok(mut ai) = ai.lock() else {
-            return StateReturnType::Failure;
-        };
-        self.update_with_ai(&mut *ai)
-    }
-
     /// Execute against UnitAI's existing mutable borrow, never its cached mutex.
     pub fn update_with_ai(&mut self, ai: &mut dyn AIUpdateInterface) -> StateReturnType {
         if self.object_id == INVALID_ID {
@@ -427,10 +411,6 @@ impl WorkerAIUpdate {
         }
     }
 
-    fn is_task_pending(&self, task: WorkerDozerTaskSlot) -> bool {
-        self.dozer_tasks[task.as_index()].target_id != INVALID_ID
-    }
-
     fn get_task_target(&self, task: WorkerDozerTaskSlot) -> Option<ObjectID> {
         let entry = &self.dozer_tasks[task.as_index()];
         if entry.target_id == INVALID_ID {
@@ -442,25 +422,6 @@ impl WorkerAIUpdate {
 
     fn set_current_task(&mut self, task: Option<WorkerDozerTaskSlot>) {
         self.current_task = task;
-    }
-
-    fn get_most_recent_task(&self) -> Option<WorkerDozerTaskSlot> {
-        let mut most_recent: Option<WorkerDozerTaskSlot> = None;
-        let mut most_recent_frame: u32 = 0;
-        for slot in [
-            WorkerDozerTaskSlot::Build,
-            WorkerDozerTaskSlot::Repair,
-            WorkerDozerTaskSlot::Fortify,
-        ] {
-            if self.is_task_pending(slot) {
-                let entry = &self.dozer_tasks[slot.as_index()];
-                if most_recent.is_none() || entry.order_frame > most_recent_frame {
-                    most_recent = Some(slot);
-                    most_recent_frame = entry.order_frame;
-                }
-            }
-        }
-        most_recent
     }
 
     fn clear_task(&mut self, task: WorkerDozerTaskSlot, owner: Option<&Arc<RwLock<Object>>>) {
@@ -651,56 +612,6 @@ impl WorkerAIUpdate {
         };
         self.set_current_task(Some(task));
         Some(target_id)
-    }
-
-    fn spawn_dozer_task_from_current(&mut self) {
-        let Some(current) = self.current_task else {
-            return;
-        };
-        let Some(target_id) = self.get_task_target(current) else {
-            return;
-        };
-        match current {
-            WorkerDozerTaskSlot::Build => {
-                self.dozer_task = Some(WorkerDozerTask {
-                    task_type: WorkerDozerTaskType::Build,
-                    target_id,
-                    dock_point: None,
-                    failed_attempts: 0,
-                    build_total_frames: 0,
-                    build_max_health: 0.0,
-                    is_rebuild: false,
-                    started_construction: false,
-                    build_sub_task: DozerBuildSubTask::SelectBuildDockLocation,
-                });
-            }
-            WorkerDozerTaskSlot::Repair => {
-                self.dozer_task = Some(WorkerDozerTask {
-                    task_type: WorkerDozerTaskType::Repair,
-                    target_id,
-                    dock_point: None,
-                    failed_attempts: 0,
-                    build_total_frames: 0,
-                    build_max_health: 0.0,
-                    is_rebuild: false,
-                    started_construction: false,
-                    build_sub_task: DozerBuildSubTask::SelectBuildDockLocation,
-                });
-            }
-            WorkerDozerTaskSlot::Fortify => {
-                self.dozer_task = Some(WorkerDozerTask {
-                    task_type: WorkerDozerTaskType::Fortify,
-                    target_id,
-                    dock_point: None,
-                    failed_attempts: 0,
-                    build_total_frames: 0,
-                    build_max_health: 0.0,
-                    is_rebuild: false,
-                    started_construction: false,
-                    build_sub_task: DozerBuildSubTask::SelectBuildDockLocation,
-                });
-            }
-        }
     }
 
     /// Issue a repair task to this worker (matches C++ WorkerAIUpdate::privateRepair).
@@ -1328,22 +1239,8 @@ impl WorkerAIUpdate {
         self.with_data(|data| data.repair_health_percent_per_second)
     }
 
-    /// Worker bored time (matches C++ WorkerAIUpdate::getBoredTime).
-    pub fn get_bored_time(&self) -> Real {
-        self.with_data(|data| data.bored_time)
-    }
-
-    /// Worker bored range (matches C++ WorkerAIUpdate::getBoredRange).
-    pub fn get_bored_range(&self) -> Real {
-        self.with_data(|data| data.bored_range)
-    }
-
     pub fn get_number_boxes(&self) -> i32 {
         self.number_boxes
-    }
-
-    pub fn set_preferred_dock(&mut self, dock_id: ObjectID) {
-        self.preferred_dock = Some(dock_id);
     }
 
     pub fn get_preferred_dock(&self) -> Option<ObjectID> {
@@ -1403,10 +1300,6 @@ impl WorkerAIUpdate {
         })
     }
 
-    pub fn get_action_delay_for_dock(&self, is_warehouse: bool) -> u32 {
-        self.get_action_delay_for_dock_modules(is_warehouse, !is_warehouse)
-    }
-
     /// Get warehouse scan distance (AI players get 2x distance).
     pub fn get_warehouse_scan_distance(&self, is_ai_player: bool) -> Real {
         self.with_data(|data| {
@@ -1416,14 +1309,6 @@ impl WorkerAIUpdate {
                 data.warehouse_scan_distance
             }
         })
-    }
-
-    pub fn get_state(&self) -> SupplyTruckState {
-        self.state
-    }
-
-    pub fn set_state(&mut self, state: SupplyTruckState) {
-        self.state = state;
     }
 }
 

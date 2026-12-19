@@ -20,14 +20,6 @@ impl GameLogic {
         self.weapon_definitions.as_ref()?.get_shared_by_name(name).cloned()
     }
 
-    pub(super) fn force_fire_temporary_runtime(
-        &mut self,
-        source: ObjectId,
-        key: TemporaryWeaponRuntimeKey,
-    ) -> generals_sim::GameLogicResult<u32> {
-        self.force_fire_temporary_runtime_with_effects(source, key, &mut Default::default())
-    }
-
     pub(super) fn force_fire_temporary_runtime_with_effects(
         &mut self,
         source: ObjectId,

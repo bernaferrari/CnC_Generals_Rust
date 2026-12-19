@@ -47,9 +47,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Logic frames per second (host fixed step).
-pub const AURORA_LOGIC_FPS: f32 = 30.0;
-
 // --- Standard AuroraBombWeapon residual (Weapon.ini) ---
 /// Retail AuroraBombWeapon PrimaryDamage.
 pub const AURORA_BOMB_DAMAGE: f32 = 400.0;
@@ -194,14 +191,6 @@ pub const AURORA_BOMB_LAUNCH_AUDIO: &str = "AuroraBombLaunch";
 pub const AURORA_BOMB_DETONATE_AUDIO: &str = "AuroraBombDetonate";
 /// Fuel-Air detonation audio residual (DaisyCutter-family final explosion cue).
 pub const AURORA_FUEL_AIR_DETONATE_AUDIO: &str = "DaisyCutterExplosion";
-
-/// Convert msec residual → logic frames @ 30 FPS.
-pub fn aurora_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * AURORA_LOGIC_FPS / 1000.0).round() as u32
-}
 
 /// Host residual Aurora bomb kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

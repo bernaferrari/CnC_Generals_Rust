@@ -306,10 +306,6 @@ impl GameLogic {
         self.pending_special_abilities.insert(object_id, ability);
     }
 
-    pub fn clear_pending_special_ability(&mut self, object_id: ObjectId) {
-        self.pending_special_abilities.remove(&object_id);
-    }
-
     /// Live pending special-ability command (C++ SpecialAbilityUpdate target).
     pub fn pending_special_ability(&self, object_id: ObjectId) -> Option<PendingSpecialAbility> {
         self.pending_special_abilities.get(&object_id).copied()
@@ -648,19 +644,6 @@ if let Ok(mut list) = __arc_bind.write() {
         names
     }
 
-    pub fn has_loaded_multiplayer_script(&self, name: &str) -> bool {
-        self.loaded_script_lists.iter().any(|list| {
-            let mut cur = list.get_script();
-            while let Some(script) = cur {
-                if script.get_name() == name {
-                    return true;
-                }
-                cur = script.get_next();
-            }
-            false
-        })
-    }
-
     pub fn terrain_height_at(&self, world_pos: Vec3) -> Option<f32> {
         let owner = self.world_services.terrain();
         let terrain = read_or_recover(owner);
@@ -784,15 +767,6 @@ if let Ok(mut list) = __arc_bind.write() {
         let terrain = read_or_recover(owner);
         self.underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions())
             .or_else(|| self.terrain_height_with_geometry(world_pos, terrain.geometry()))
-    }
-
-    /// Movement needs both heights from the same receiving terrain loan.
-    pub(in crate::game_logic) fn terrain_and_surface_height_at(
-        &self,
-        world_pos: Vec3,
-    ) -> (Option<f32>, Option<f32>) {
-        let (land, surface, _) = self.terrain_surface_and_underwater_at(world_pos);
-        (land, surface)
     }
 
     /// Combined single-lock terrain land, water surface, and underwater query
@@ -1291,9 +1265,6 @@ if let Ok(mut list) = __arc_bind.write() {
         let id = self.pathfinding_system.grid.ground_position_unit(cell);
         (id != 0).then_some(ObjectId(id))
     }
-    pub(in super::super) fn seed_pathfinding_from_terrain(&mut self) {
-        self.seed_pathfinding_from_terrain_with_effects(&mut Default::default())
-    }
 
     pub(in super::super) fn seed_pathfinding_from_terrain_with_effects(
         &mut self,
@@ -1498,38 +1469,6 @@ if let Ok(mut list) = __arc_bind.write() {
         Ok(())
     }
 
-    /// C++ GameLogic.cpp:1640-1688 post-map-load landmark-bridge pass.
-    /// `thingTemplate->isBridge()` / `KINDOF_LANDMARK_BRIDGE` map objects
-    /// become leftover TerrainLogic spans via `addLandmarkBridgeToLogic`.
-    pub(crate) fn register_spawned_landmark_bridges(
-        &mut self,
-        objects: &[super::script_loader::PlacedObject],
-        spawned_object_ids: &[(ObjectId, usize)],
-    ) {
-        self.register_spawned_landmark_bridges_with_effects(
-            objects,
-            spawned_object_ids,
-            &mut Default::default(),
-        )
-    }
-
-    pub(crate) fn register_spawned_landmark_bridges_with_effects(
-        &mut self,
-        objects: &[super::script_loader::PlacedObject],
-        spawned_object_ids: &[(ObjectId, usize)],
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        // Independent callers retain the existing nonfallible surface until their
-        // operation boundary is migrated; the selected factory never uses this adapter.
-        if let Err(error) = self.register_spawned_landmark_bridges_with_effects_checked(
-            objects,
-            spawned_object_ids,
-            effects,
-        ) {
-            log::error!("{error}");
-        }
-    }
-
     pub(crate) fn register_spawned_landmark_bridges_with_effects_checked(
         &mut self,
         objects: &[super::script_loader::PlacedObject],
@@ -1572,37 +1511,6 @@ if let Ok(mut list) = __arc_bind.write() {
             return tmpl.is_kind_of(KindOf::LandmarkBridge) || tmpl.is_kind_of(KindOf::Bridge);
         }
         false
-    }
-
-    pub(in super::super) fn register_landmark_bridge_object(
-        &mut self,
-        id: ObjectId,
-        template_name: &str,
-    ) {
-        self.register_landmark_bridge_object_with_effects(
-            id,
-            template_name,
-            &mut Default::default(),
-        )
-    }
-
-    pub(in super::super) fn register_landmark_bridge_object_with_effects(
-        &mut self,
-        id: ObjectId,
-        template_name: &str,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        // Independent callers retain the existing nonfallible surface until their
-        // operation boundary is migrated; the selected factory never uses this adapter.
-        let source_index = self
-            .spawned_map_object_ids
-            .iter()
-            .find_map(|(object, index)| (*object == id).then_some(*index));
-        if let Err(error) = self.register_landmark_bridge_object_with_effects_checked(
-            id, template_name, source_index, effects,
-        ) {
-            log::error!("{error}");
-        }
     }
 
     pub(in super::super) fn register_landmark_bridge_object_with_effects_checked(
@@ -1655,44 +1563,6 @@ if let Ok(mut list) = __arc_bind.write() {
         self.create_landmark_bridge_towers_with_effects_checked(id, team, angle, &info, effects)?;
 
         Ok(())
-    }
-
-    /// C++ `Bridge::Bridge(Object*)` creates four targetable tower objects.
-    pub(in super::super) fn create_landmark_bridge_towers(
-        &mut self,
-        bridge_id: ObjectId,
-        team: Team,
-        bridge_angle: f32,
-        info: &generals_sim::terrain::BridgeInfo,
-    ) {
-        self.create_landmark_bridge_towers_with_effects(
-            bridge_id,
-            team,
-            bridge_angle,
-            info,
-            &mut Default::default(),
-        )
-    }
-
-    pub(in super::super) fn create_landmark_bridge_towers_with_effects(
-        &mut self,
-        bridge_id: ObjectId,
-        team: Team,
-        bridge_angle: f32,
-        info: &generals_sim::terrain::BridgeInfo,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        // Independent callers retain the existing nonfallible surface until their
-        // operation boundary is migrated; the selected factory never uses this adapter.
-        if let Err(error) = self.create_landmark_bridge_towers_with_effects_checked(
-            bridge_id,
-            team,
-            bridge_angle,
-            info,
-            effects,
-        ) {
-            log::error!("{error}");
-        }
     }
 
     pub(in super::super) fn create_landmark_bridge_towers_with_effects_checked(

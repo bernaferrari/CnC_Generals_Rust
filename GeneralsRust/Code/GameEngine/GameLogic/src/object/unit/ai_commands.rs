@@ -462,11 +462,6 @@ impl UnitAIUpdate {
         self.validate_owned_enter_completion_with_world(world)
     }
 
-    pub(super) fn validate_owned_enter_components(
-        &self,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.validate_owned_components(false, false)
-    }
     pub(super) fn validate_owned_components_with_world(
         &self,
         world: &dyn crate::modules::ai_world::AiWorld,

@@ -182,14 +182,6 @@ impl UnitAIUpdate {
             .init_default_state_with_ai_and_owner(&mut runtime, &mut ());
     }
 
-    /// Enter a state through the owned machine and a disjoint runtime loan.
-    pub(super) fn enter_ai_state(&mut self, state_id: u32) {
-        let Some(machine) = self.ai_state_machine.as_mut() else {
-            return;
-        };
-        let mut runtime = super::UnitAiStateLoan::new(&mut self.runtime, true);
-        let _ = machine.driver().set_state_with_ai(state_id, &mut runtime);
-    }
     pub(super) fn push_guard_target_type(&mut self, target_type: GuardTargetType) {
         self.runtime.data.push_guard_target_type(target_type)
     }

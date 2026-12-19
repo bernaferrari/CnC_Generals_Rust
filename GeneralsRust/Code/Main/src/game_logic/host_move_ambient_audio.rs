@@ -5,8 +5,7 @@
 //! live-host `GameLogic` (`world_scripts/move_ambient_audio.rs`).
 
 use generals_sim::object::BodyDamageType;
-use crate::game_logic::{ObjectId, ThingTemplate};
-use glam::Vec3;
+use crate::game_logic::ThingTemplate;
 
 /// INI / leftover `ThingTemplateAudioType` keys for move and ambient events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -102,15 +101,6 @@ fn asset_definition_move_ambient(
             .then(|| value.as_str())
     })?;
     nonempty_audio_event_name(raw)
-}
-
-/// Resolve authored move/ambient INI event. Never invents `{template}MoveStart`.
-pub fn resolve_template_move_ambient(
-    template_name: &str,
-    slot: TemplateMoveAmbientSlot,
-) -> Option<String> {
-    leftover_factory_move_ambient(template_name, slot)
-        .or_else(|| asset_definition_move_ambient(template_name, slot))
 }
 
 pub fn resolve_for_object(

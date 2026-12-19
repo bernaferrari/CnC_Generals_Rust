@@ -200,22 +200,6 @@ impl HostMissileLauncherBuildingUpdateData {
     }
 }
 
-/// Template names that author `MissileLauncherBuildingUpdate` without leftover factory.
-pub fn is_missile_launcher_building_template(template_name: &str) -> bool {
-    leftover_missile_launcher_module_data(template_name).is_some()
-        || fallback_missile_launcher_ini(template_name).is_some()
-}
-
-/// Map leftover SpecialPowerTemplate / host template name to the door power.
-pub fn missile_launcher_special_power(template_name: &str) -> Option<SpecialPowerType> {
-    if let Some(ini) = leftover_missile_launcher_module_data(template_name) {
-        if let Some(p) = special_power_from_template_name(&ini.special_power_template_name) {
-            return Some(p);
-        }
-    }
-    special_power_from_object_template(template_name)
-}
-
 fn special_power_from_template_name(name: &str) -> Option<SpecialPowerType> {
     let n = name.to_ascii_lowercase();
     if n.contains("scud") {
@@ -334,11 +318,6 @@ fn fallback_ini_for_power(power: SpecialPowerType) -> Option<HostMissileLauncher
         _ => return None,
     }
     Some(ini)
-}
-
-pub fn missile_launcher_ini_for_template(template_name: &str) -> Option<HostMissileLauncherIni> {
-    leftover_missile_launcher_module_data(template_name)
-        .or_else(|| fallback_missile_launcher_ini(template_name))
 }
 
 impl crate::game_logic::Object {

@@ -311,10 +311,6 @@ impl AITNGuardMachine {
         self.owner.upgrade()
     }
 
-    fn friend_position_to_guard(&self) -> Coord3D {
-        self.position_to_guard
-    }
-
     fn friend_nemesis_to_attack(&self) -> ObjectID {
         self.nemesis_to_attack
     }
@@ -405,18 +401,6 @@ impl AITNGuardMachine {
         result
     }
 
-    /// Look for inner target within tunnel network
-    pub fn look_for_inner_target(&mut self) -> bool {
-        let Some(owner) = self.owner.upgrade() else {
-            return false;
-        };
-        let Some(target_id) = find_tunnel_network_inner_target(&owner) else {
-            return false;
-        };
-        self.set_nemesis_id(target_id);
-        true
-    }
-
     /// Get standard guard range
     pub fn get_std_guard_range(obj_id: ObjectID) -> f32 {
         let ai_store = the_ai();
@@ -430,7 +414,6 @@ impl AITNGuardMachine {
         })
         .unwrap_or(100.0)
     }
-
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         if self.state_machine.is_empty() {
@@ -505,7 +488,6 @@ impl AITNGuardInnerState {
     pub fn is_attack(&self) -> bool {
         self.is_attacking
     }
-
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         Ok(())
@@ -809,7 +791,6 @@ impl AITNGuardIdleState {
         true
     }
 
-
     pub fn load_post_process(&mut self) -> Result<(), String> {
         Ok(())
     }
@@ -1002,7 +983,6 @@ impl AITNGuardOuterState {
     pub fn is_attack(&self) -> bool {
         self.is_attacking
     }
-
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         Ok(())
@@ -1208,7 +1188,6 @@ impl AITNGuardReturnState {
             next_return_scan_time: 0,
         }
     }
-
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         Ok(())
@@ -1508,7 +1487,6 @@ impl AITNGuardAttackAggressorState {
     pub fn is_attack(&self) -> bool {
         self.is_attacking
     }
-
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         Ok(())
@@ -1891,18 +1869,6 @@ pub fn find_best_tunnel(owner_player: &Player, pos: &Coord3D) -> Option<ObjectID
     }
 
     best.map(|(id, _)| id)
-}
-
-/// Helper function to check if an object has attacked and can be retaliated against
-/// through the tunnel network
-pub fn has_attacked_me_and_i_can_return_fire_tn(machine: &StateMachine) -> bool {
-    if dual_world_registry_unavailable() {
-        return false;
-    }
-    let Some(owner) = machine.get_owner() else {
-        return false;
-    };
-    has_attacked_tn_owner(&owner)
 }
 
 fn has_attacked_tn_owner(owner: &Arc<RwLock<Object>>) -> bool {

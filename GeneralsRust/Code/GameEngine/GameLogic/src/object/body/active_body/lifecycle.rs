@@ -160,15 +160,6 @@ impl ActiveBody {
         self.bind_object_template(template)
     }
 
-    /// Clear the cached engine template handle (used during deletion).
-    pub fn clear_engine_template(&mut self) {
-        self.engine_template = None;
-        {
-            let state = &mut self.state;
-            state.armor_flags_dirty = true;
-        }
-    }
-
     pub(super) fn is_structure_for_damage_state(&self) -> bool {
         if self.treat_as_structure {
             return true;

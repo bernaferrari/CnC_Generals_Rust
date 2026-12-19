@@ -30,10 +30,6 @@ pub const BASE_REGEN_DELAY_FRAMES: u32 = 90;
 /// C++ HEAL_RATE residual.
 pub const BASE_REGEN_HEAL_RATE_FRAMES: u32 = 3;
 
-pub fn base_regen_ms_to_frames(ms: u32) -> u32 {
-    ((ms as f32) * BASE_REGEN_LOGIC_FPS / 1000.0).round() as u32
-}
-
 /// Heal amount applied every HEAL_RATE frames.
 pub fn base_regen_heal_amount(max_health: f32) -> f32 {
     BASE_REGEN_HEAL_RATE_FRAMES as f32 * (max_health * BASE_REGEN_HEALTH_PERCENT_PER_SECOND)

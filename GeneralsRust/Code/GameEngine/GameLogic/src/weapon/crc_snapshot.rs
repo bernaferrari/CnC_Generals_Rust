@@ -1,36 +1,11 @@
 //! C++ Weapon::crc / xfer snapshot leftover extracted from weapon/mod.rs.
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, RwLock, Weak};
-
-use crate::common::Coord3D;
-use crate::common::LOGICFRAMES_PER_SECOND;
-use crate::common::Relationship;
-use crate::common::{INVALID_ID, ObjectID, Real, UnsignedInt};
-use crate::common::{KindOf, PathfindLayerEnum};
-use crate::common::{Matrix3D, TurretType};
-use crate::damage::{DamageType, DeathType};
-use crate::effects::{FXList, ObjectCreationList};
-use crate::helpers::{
-    TheGameLogic, TheTerrainLogic, TheThingFactory, get_game_logic_random_value,
-    get_game_logic_random_value_real,
-};
+use crate::effects::FXList;
 use crate::modules::CountermeasuresBehaviorInterface;
 use crate::object::collide::GameObject;
 use crate::object::drawable::DrawableArcExt;
-use crate::object::update::MissileAIUpdateModuleData;
-use crate::system::game_logic::TheObjectFactory;
-use crate::weapon::projectile_launch_cast::{
-    ProjectileLaunchKindMut, module_projectile_launch_kind,
-};
-use crate::{GameLogicError, GameLogicResult};
-use game_engine::common::ini::ini_particle_sys::ParticleSystemTemplate;
 
-use super::helpers::{
-    INVALID_OBJECT_ID, ObjectId, dual_world_registry_unavailable, weapon_slot_from_u32,
-    weapon_slot_to_u32, weapon_status_from_u32, weapon_status_to_u32,
-};
-use super::store::with_weapon_store;
+use super::helpers::ObjectId;
 use super::weapon_instance::Weapon;
 
 /// C++ `Weapon::crc` payload (Weapon.cpp). Status is commented out in C++.
@@ -71,15 +46,4 @@ impl Weapon {
             leech_weapon_range_active: self.leech_weapon_range_active,
         }
     }
-}
-
-
-impl Weapon {
-    /// Resolve the saved stream reference in the driving object store, after admission.
-    pub fn load_post_process_with_objects(&mut self, exists: &mut dyn FnMut(ObjectID) -> bool) {
-        if self.projectile_stream_id != INVALID_OBJECT_ID && !exists(self.projectile_stream_id) {
-            self.projectile_stream_id = INVALID_OBJECT_ID;
-        }
-    }
-
 }

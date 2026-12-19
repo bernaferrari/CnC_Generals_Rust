@@ -391,68 +391,6 @@ impl PathfindingGrid {
         self.build_surface_combiners();
     }
 
-    /// True when `goal` is sealed off from `start` and every blocking cell on
-    /// the separating boundary is a CELL_OBSTACLE structure (no terrain
-    /// Impassable / BridgeImpassable). C++ `AIUpdateInterface::computePath`
-    /// (AIUpdate.cpp:1713-1717) walks a unit to the closest reachable cell
-    /// when `Pathfinder::findPath` fails — the classic click-on-a-building
-    /// case `Pathfinder::findClosestPath` exists for. A boundary that mixes
-    /// terrain walls with a doze-able obstacle gap is terrain-sealed: the
-    /// pathfinder fails closed like `Pathfinder::findPath` itself
-    /// (AIPathfind.cpp:6364-6436) so non-dozers cannot dozerHack the gap.
-    pub(super) fn structure_sealed_goal(&self, start: GridPos, goal: GridPos) -> bool {
-        if !self.is_valid_pos(start) || !self.is_valid_pos(goal) {
-            return false;
-        }
-        let blocking = |p: GridPos| {
-            matches!(
-                self.cell_type(p),
-                PathfindCellType::Obstacle
-                    | PathfindCellType::Impassable
-                    | PathfindCellType::BridgeImpassable
-            )
-        };
-        let mut visited = vec![false; (self.width * self.height) as usize];
-        let mut stack = vec![start];
-        if let Some(idx) = self.bit_index(start) {
-            visited[idx] = true;
-        }
-        let mut boundary: Vec<GridPos> = Vec::new();
-        while let Some(cur) = stack.pop() {
-            if cur == goal {
-                return false;
-            }
-            for n in [
-                GridPos::new(cur.x + 1, cur.y),
-                GridPos::new(cur.x - 1, cur.y),
-                GridPos::new(cur.x, cur.y + 1),
-                GridPos::new(cur.x, cur.y - 1),
-            ] {
-                if !self.is_valid_pos(n) {
-                    continue;
-                }
-                let Some(idx) = self.bit_index(n) else {
-                    continue;
-                };
-                if visited[idx] {
-                    continue;
-                }
-                if blocking(n) {
-                    if !boundary.contains(&n) {
-                        boundary.push(n);
-                    }
-                    continue;
-                }
-                visited[idx] = true;
-                stack.push(n);
-            }
-        }
-        !boundary.is_empty()
-            && boundary
-                .iter()
-                .all(|c| self.cell_type(*c) == PathfindCellType::Obstacle)
-    }
-
     /// Leftover `ZoneManager::build_surface_combiners` (GROUND+WATER / GROUND+CLIFF).
     pub(super) fn build_surface_combiners(&mut self) {
         let mut max_z = 0u16;
@@ -1739,34 +1677,6 @@ impl PathfindingGrid {
                     None
                 }
             })
-    }
-
-    /// C++ `Pathfinder::checkChangeLayers` (AIPathfind.cpp:5942-5981).
-    /// Enqueue the same-XY connect-layer cell at parent cost if not closed.
-    pub(super) fn enqueue_connect_layer(
-        &self,
-        cell: GridPos,
-        layer: PathfindLayerEnum,
-        g: i32,
-        f: i32,
-        closed: &HashSet<(i32, i32, u8)>,
-        g_score: &mut HashMap<(i32, i32, u8), i32>,
-        enqueue: &mut impl FnMut(i32, i32, i32, i32, u8),
-    ) -> bool {
-        let Some(cl) = self.connect_layer_of(cell, layer) else {
-            return false;
-        };
-        let lid = cl as u8;
-        let key = (cell.x, cell.y, lid);
-        if closed.contains(&key) {
-            return false;
-        }
-        if g_score.get(&key).is_some_and(|&og| g >= og) {
-            return false;
-        }
-        g_score.insert(key, g);
-        enqueue(f, g, cell.x, cell.y, lid);
-        true
     }
 
     /// C++ `examineNeighboringCells` attackDistance occupancy (AIPathfind.cpp:6228-6310).

@@ -150,15 +150,6 @@ impl AIStateMachineDriver<'_> {
         self.base
             .set_goal_polygon(polygon.map(|value| Arc::downgrade(&value)));
     }
-    pub(crate) fn set_goal_ai_group(&mut self, group: &AIGroup) {
-        let squad = self
-            .data
-            .goal_squad
-            .get_or_insert_with(|| Arc::new(Squad::new()));
-        Arc::make_mut(squad).squad_from_ai_group(group, true);
-        self.base
-            .set_goal_squad(self.data.goal_squad.as_ref().map(Arc::downgrade));
-    }
     pub(crate) fn set_temporary_state(
         &mut self,
         new_state_id: u32,

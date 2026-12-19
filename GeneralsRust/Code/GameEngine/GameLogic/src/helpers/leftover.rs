@@ -684,7 +684,7 @@ pub(crate) fn radar_notify_audio_event_for_world(
         "RadarInfiltrationSound" => configured(&misc.radar_infiltration_sound, ""),
         other => other.to_owned(),
     };
-    drop(misc);
+    let _ = misc;
     if resolved.is_empty() || resolved.eq_ignore_ascii_case("NoSound") {
         return None;
     }

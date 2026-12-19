@@ -114,16 +114,6 @@ impl Object {
         self.weapon_bonus_frenzy_level = 0;
     }
 
-    /// Expire Frenzy residual when the host frame passes the residual timer.
-    pub fn tick_weapon_bonus_frenzy(&mut self, current_frame: u32) {
-        if self.weapon_bonus_frenzy
-            && self.weapon_bonus_frenzy_until_frame > 0
-            && current_frame >= self.weapon_bonus_frenzy_until_frame
-        {
-            self.clear_weapon_bonus_frenzy();
-        }
-    }
-
     /// Retail DAMAGE multiplier while Frenzy residual is active (1.0 when clear).
     pub fn frenzy_damage_multiplier(&self) -> f32 {
         if !self.weapon_bonus_frenzy {
@@ -156,11 +146,6 @@ impl Object {
         self.body_damage_scalar
     }
 
-    /// Retail BATTLEPLAN_SEARCHANDDESTROY RANGE multiplier (1.0 when clear).
-    pub fn battle_plan_range_multiplier(&self) -> f32 {
-        self.weapon_bonus_fields().1
-    }
-
     /// C++ OpenContain::isWeaponBonusPassedToPassengers.
     pub fn passes_weapon_bonus_to_passengers(&self) -> bool {
         self.thing
@@ -186,28 +171,6 @@ impl Object {
             .weapon_name_for_slot(self.active_weapon_slot)
             .or_else(|| self.primary_weapon_name());
         self.weapon_bonus_fields_for_slot_named(container, self.active_weapon_slot, name, None)
-    }
-
-    /// Compute template extras for this concrete firing slot without changing selection.
-    pub(crate) fn weapon_bonus_fields_for_slot(&self, slot: u8) -> (f32, f32, f32, f32, f32) {
-        self.weapon_bonus_fields_for_slot_named(
-            None,
-            slot,
-            self.authored_weapon_name_for_slot(slot),
-            None,
-        )
-    }
-
-    /// Active-slot Object bonuses using the receiving session's admitted SOLO set.
-    pub(crate) fn weapon_bonus_fields_with_optional_solo_set(
-        &self,
-        solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
-    ) -> (f32, f32, f32, f32, f32) {
-        if let Some(set) = solo_set {
-            self.weapon_bonus_fields_with_solo_set(set)
-        } else {
-            self.weapon_bonus_fields()
-        }
     }
 
     pub(crate) fn weapon_bonus_fields_with_solo_set(
@@ -346,15 +309,6 @@ impl Object {
         base_range * self.weapon_bonus_fields().1
     }
 
-    /// C++ `WeaponTemplate::getAttackRange`: RANGE multiplication followed by
-    /// the sim-owned quarter-cell rationalization.
-    pub fn attack_range_with_bonus(&self, base_range: f32) -> f32 {
-        generals_sim::weapon::attack_range_with_multiplier(
-            base_range,
-            self.weapon_bonus_fields().1,
-        )
-    }
-
     /// Active-slot rationalized attack range using the receiving session's SOLO set.
     pub(crate) fn attack_range_with_solo_set(
         &self,
@@ -380,48 +334,9 @@ impl Object {
         )
     }
 
-    /// Active-slot range using the receiving session's SOLO bonus set.
-    pub(crate) fn effective_weapon_range_with_solo_set(
-        &self,
-        base_range: f32,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) -> f32 {
-        base_range * self.weapon_bonus_fields_with_solo_set(solo_set).1
-    }
-
-    /// RANGE multiplier for the concrete firing slot, before the caller's quarter-cell deduction.
-    pub(crate) fn effective_weapon_range_for_slot(&self, slot: u8, base_range: f32) -> f32 {
-        base_range * self.weapon_bonus_fields_for_slot(slot).1
-    }
-
-    /// Concrete-slot effective range using the receiving session's SOLO set.
-    pub(crate) fn effective_weapon_range_for_slot_with_solo_set(
-        &self,
-        slot: u8,
-        base_range: f32,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) -> f32 {
-        base_range
-            * self
-                .weapon_bonus_fields_for_slot_with_solo_set(slot, solo_set)
-                .1
-    }
-
     /// Effective weapon damage with WeaponBonus DAMAGE field.
     pub fn effective_weapon_damage(&self, base_damage: f32) -> f32 {
         base_damage * self.weapon_bonus_fields().0
-    }
-
-    pub(crate) fn effective_weapon_damage_for_slot_with_solo_set(
-        &self,
-        slot: u8,
-        base_damage: f32,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) -> f32 {
-        base_damage
-            * self
-                .weapon_bonus_fields_for_slot_with_solo_set(slot, solo_set)
-                .0
     }
 
     pub(crate) fn effective_weapon_damage_with_solo_set(
@@ -430,16 +345,6 @@ impl Object {
         solo_set: &generals_sim::weapon::WeaponBonusSet,
     ) -> f32 {
         base_damage * self.weapon_bonus_fields_with_solo_set(solo_set).0
-    }
-
-    /// C++ WeaponBonus::RADIUS (Weapon.cpp:515-527).
-    pub fn weapon_bonus_radius(&self) -> f32 {
-        self.weapon_bonus_fields().4
-    }
-
-    /// Effective splash radius with WeaponBonus RADIUS field.
-    pub fn effective_weapon_radius(&self, base_radius: f32) -> f32 {
-        base_radius * self.weapon_bonus_radius()
     }
 
     /// Effective reload interval (seconds) with RATE_OF_FIRE bonus.
@@ -618,16 +523,6 @@ impl Object {
         }
     }
 
-    /// Time-based readiness probe. RATE_OF_FIRE bonuses — including the
-    /// attacker's TARGET_FAERIE_FIRE condition — enter through the reload
-    /// interval inputs, never through victim status (FiringTracker.cpp:66-81).
-    pub fn weapon_ready_vs_target(
-        weapon: &Weapon,
-        current_time: f32,
-    ) -> bool {
-        current_time - weapon.last_fire_time >= weapon.reload_time
-    }
-
     /// Read this slot's admitted template with the receiving session's rate.
     pub(crate) fn weapon_ready_vs_target_with_owned_rof(
         &self,
@@ -699,23 +594,6 @@ impl Object {
     /// C++ Object::isCaptured residual.
     pub fn is_private_captured(&self) -> bool {
         self.status.private_captured
-    }
-
-    /// Apply ConvertToCarBomb residual onto this vehicle (caller sets team).
-    ///
-    /// C++ ConvertToCarBombCrateCollide residual:
-    /// - WEAPONSET_CARBOMB / SuicideCarBomb weapon
-    /// - OBJECT_STATUS_IS_CARBOMB
-    /// - endow vision + shroudClearing from converter
-    /// - copy converter veterancy level
-    /// Binds SuicideCarBomb residual weapon and marks IS_CARBOMB.
-    pub fn apply_convert_to_car_bomb(
-        &mut self,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        feedback: &mut crate::game_logic::VeterancyFeedback<'_>,
-        frame: u32,
-    ) {
-        self.apply_convert_to_car_bomb_from(None, audio, feedback, frame);
     }
 
     /// Convert with optional donor (terrorist) residual endowments.
@@ -1063,20 +941,6 @@ impl Object {
         (self.is_kind_of(KindOf::Aircraft) || self.object_type == ObjectType::Aircraft)
             && self.ai_state() == AIState::Docked
             && self.contained_by.is_some()
-    }
-
-    /// C++ JetAIUpdate takeoff residual from ParkingPlace.
-    ///
-    /// Clears hangar bookkeeping and marks airborne. Runway jets lift to
-    /// ApproachHeight here; helipad aircraft keep pad Y so
-    /// `HeliTakeoffOrLandingState` can climb the two-point path.
-    /// Returns the airfield id that was left (if any).
-    pub fn takeoff_from_airfield_parking(
-        &mut self,
-        frame: u32,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> Option<ObjectId> {
-        self.takeoff_from_airfield_parking_with_operation(audio, frame, &mut Default::default())
     }
 
     pub fn takeoff_from_airfield_parking_with_operation(

@@ -1,39 +1,28 @@
 //! Canonical leftover WeaponTemplate extracted from weapon/mod.rs.
 
-use std::collections::HashMap;
 use std::sync::{Arc, RwLock, Weak};
 
 use crate::common::Coord3D;
-use crate::common::LOGICFRAMES_PER_SECOND;
 use crate::common::Relationship;
-use crate::common::{INVALID_ID, ObjectID, Real, UnsignedInt};
-use crate::common::{KindOf, PathfindLayerEnum};
+use crate::common::{INVALID_ID, ObjectID, Real};
+use crate::common::KindOf;
 use crate::common::{Matrix3D, TurretType};
 use crate::damage::{DamageType, DeathType};
 use crate::effects::{FXList, ObjectCreationList};
-use crate::helpers::{
-    TheGameLogic, TheObjectCreationListStore, TheTerrainLogic, TheThingFactory,
-    get_game_logic_random_value, get_game_logic_random_value_real,
-};
+use crate::helpers::{TheGameLogic, TheObjectCreationListStore, TheThingFactory, get_game_logic_random_value};
 use crate::modules::CountermeasuresBehaviorInterface;
 use crate::object::collide::GameObject;
 use crate::object::drawable::DrawableArcExt;
-use crate::object::update::MissileAIUpdateModuleData;
 use crate::system::game_logic::TheObjectFactory;
-use crate::weapon::projectile_launch_cast::{
-    ProjectileLaunchKindMut, module_projectile_launch_kind,
-};
+use crate::weapon::projectile_launch_cast::{ProjectileLaunchKindMut, module_projectile_launch_kind};
 use crate::{GameLogicError, GameLogicResult};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::ini_particle_sys::{IniParticleSys, ParticleSystemTemplate};
 
 use generals_sim::weapon::WeaponDefinition;
-use super::helpers::{
-    INVALID_OBJECT_ID, ObjectId, dual_world_registry_unavailable, map_weapon_slot_to_common,
-};
+use super::helpers::{INVALID_OBJECT_ID, ObjectId, map_weapon_slot_to_common};
 use super::masks_enums::*;
 use super::store::with_weapon_store;
-use super::weapon_instance::Weapon;
 
 /// Legacy runtime handles and identity attached to authored weapon data.
 #[derive(Debug, Clone)]
@@ -177,97 +166,6 @@ impl WeaponTemplate {
         TheThingFactory::find_template(name)
     }
 
-    #[allow(dead_code)]
-    fn projectile_special_power_template(&self) -> Option<String> {
-        let template = self.projectile_template()?;
-        for info in template.get_behavior_module_info() {
-            if info.name.as_str() != "SpecialPowerCompletionDie" {
-                continue;
-            }
-            if let Some(template_name) = info.data.read().get_special_power_completion_template() {
-                return Some(template_name.to_string());
-            }
-        }
-        None
-    }
-
-    fn projectile_has_behavior(&self, behavior_name: &str) -> bool {
-        let Some(template) = self.projectile_template() else {
-            return false;
-        };
-        template
-            .get_behavior_module_info()
-            .iter()
-            .any(|info| info.name.as_str() == behavior_name)
-    }
-
-    fn with_projectile_missile_ai_data<R>(
-        &self,
-        f: impl FnOnce(&MissileAIUpdateModuleData) -> R,
-    ) -> Option<R> {
-        let template = self.projectile_template()?;
-        for info in template.get_behavior_module_info() {
-            if info.name.as_str() != "MissileAIUpdate" {
-                continue;
-            }
-            if let Some(data) = info
-                .data
-                .read()
-                .as_any()
-                .downcast_ref::<MissileAIUpdateModuleData>()
-            {
-                return Some(f(data));
-            }
-        }
-        None
-    }
-
-    fn projectile_missile_fuel_lifetime_seconds(&self) -> Option<crate::common::Real> {
-        self.with_projectile_missile_ai_data(|data| {
-            if data.fuel_lifetime == 0 {
-                None
-            } else {
-                Some(
-                    data.fuel_lifetime as crate::common::Real
-                        / LOGICFRAMES_PER_SECOND as crate::common::Real,
-                )
-            }
-        })
-        .flatten()
-    }
-
-    fn projectile_missile_initial_velocity(&self) -> Option<crate::common::Real> {
-        self.with_projectile_missile_ai_data(|data| {
-            if data.use_weapon_speed {
-                self.weapon_speed
-            } else if data.initial_velocity > 0.0 {
-                data.initial_velocity
-            } else {
-                self.weapon_speed
-            }
-        })
-    }
-
-    fn projectile_missile_homing_delay(&self) -> Option<crate::common::Real> {
-        self.with_projectile_missile_ai_data(|data| {
-            if data.initial_distance <= 0.0 {
-                return 0.0;
-            }
-            let speed = if data.use_weapon_speed {
-                self.weapon_speed
-            } else if data.initial_velocity > 0.0 {
-                data.initial_velocity
-            } else {
-                self.weapon_speed
-            };
-            if speed <= 0.0 {
-                0.0
-            } else {
-                data.initial_distance / speed
-            }
-        })
-    }
-
     pub fn new(name: String) -> Self {
         Self::from_definition(Arc::new(WeaponDefinition::new(name)))
     }
@@ -296,21 +194,6 @@ impl WeaponTemplate {
         self.get_delay_between_shots_using(bonus, get_game_logic_random_value)
     }
 
-    /// Draw the delay from the session that owns the firing weapon.
-    pub fn get_delay_between_shots_with_random(
-        &self,
-        bonus: &WeaponBonus,
-        random: &game_engine::common::random_value::SessionRandom,
-    ) -> i32 {
-        self.get_delay_between_shots_using(bonus, |min, max| {
-            if max < min {
-                max
-            } else {
-                random.next_int(min, max)
-            }
-        })
-    }
-
     fn get_delay_between_shots_using(
         &self,
         bonus: &WeaponBonus,
@@ -329,186 +212,6 @@ impl WeaponTemplate {
         self.next_template.is_some()
     }
 
-    /// Fire the weapon template with full ballistics calculation
-    pub fn fire_weapon_template(
-        &self,
-        source_obj: ObjectId,
-        weapon_slot: WeaponSlotType,
-        specific_barrel_to_use: i32,
-        victim_obj: Option<ObjectId>,
-        victim_pos: Option<&Coord3D>,
-        bonus: &WeaponBonus,
-        is_projectile_detonation: bool,
-        ignore_ranges: bool,
-        firing_weapon: Option<&mut Weapon>,
-        inflict_damage: bool,
-    ) -> GameLogicResult<u32> {
-        let source_pos = self.get_object_position(source_obj)?;
-        let target_pos = match (victim_obj, victim_pos) {
-            (Some(obj_id), _) => self.get_object_position(obj_id)?,
-            (None, Some(pos)) => *pos,
-            _ => {
-                return Err(GameLogicError::Configuration(
-                    "No valid target specified".to_string(),
-                ));
-            }
-        };
-
-        if !ignore_ranges {
-            let source_radius = TheGameLogic::find_object_by_id(source_obj)
-                .and_then(|arc| {
-                    arc.read()
-                        .ok()
-                        .map(|guard| guard.get_geometry_info().get_bounding_circle_radius())
-                })
-                .unwrap_or(0.0);
-            let target_radius = victim_obj
-                .and_then(TheGameLogic::find_object_by_id)
-                .and_then(|arc| {
-                    arc.read()
-                        .ok()
-                        .map(|guard| guard.get_geometry_info().get_bounding_circle_radius())
-                })
-                .unwrap_or(0.0);
-            let dx = source_pos.x - target_pos.x;
-            let dy = source_pos.y - target_pos.y;
-            let center = (dx * dx + dy * dy).sqrt();
-            let distance = (center - source_radius - target_radius).max(0.0);
-            let attack_range = self.get_attack_range(bonus);
-            let min_range = self.get_minimum_attack_range();
-            if !self.leech_range_weapon && distance > attack_range {
-                return Ok(0);
-            }
-            if !is_projectile_detonation && distance < min_range {
-                return Ok(0);
-            }
-        }
-
-        // 2. Apply scatter (C++ Weapon.cpp lines ~953-1008)
-        let mut projectile_destination = target_pos;
-        let mut launch_victim_obj = victim_obj;
-        let mut scatter_radius = self.scatter_radius;
-        let mut target_layer = PathfindLayerEnum::Ground;
-        let mut victim_is_infantry = false;
-
-        if let Some(victim_id) = victim_obj {
-            if let Some(victim_arc) = TheGameLogic::find_object_by_id(victim_id) {
-                if let Ok(victim_guard) = victim_arc.read() {
-                    target_layer = victim_guard.get_layer();
-                    if victim_guard.is_structure() {
-                        projectile_destination = victim_guard
-                            .get_geometry_info()
-                            .get_center_position(victim_guard.get_position());
-                    }
-                    if self.infantry_inaccuracy_dist > 0.0
-                        && victim_guard.is_kind_of(KindOf::Infantry)
-                    {
-                        victim_is_infantry = true;
-                    }
-                }
-            }
-        }
-
-        if self.infantry_inaccuracy_dist > 0.0 && victim_is_infantry {
-            scatter_radius += self.infantry_inaccuracy_dist;
-        }
-
-        if scatter_radius > 0.0 {
-            let scatter_amount = get_game_logic_random_value_real(0.0, scatter_radius);
-            let scatter_angle = get_game_logic_random_value_real(0.0, 2.0 * std::f32::consts::PI);
-            projectile_destination.x += scatter_amount * scatter_angle.cos();
-            projectile_destination.y += scatter_amount * scatter_angle.sin();
-            if let Some(terrain) = TheTerrainLogic::get() {
-                projectile_destination.z = terrain.get_layer_height(
-                    projectile_destination.x,
-                    projectile_destination.y,
-                    target_layer,
-                );
-            }
-            launch_victim_obj = None;
-        }
-
-        // 3. Calculate ballistics trajectory if this is a projectile weapon
-        let damage_frame = if self.is_contact_weapon() {
-            // Contact weapon - immediate damage
-            self.calculate_contact_damage(
-                source_obj,
-                victim_obj,
-                &target_pos,
-                bonus,
-                inflict_damage,
-            )?
-        } else {
-            // Projectile weapon - calculate flight time (C++ uses simple distance/speed)
-            let distance = source_pos.distance(projectile_destination);
-            let effective_speed = self.weapon_speed * bonus.get_field(WeaponBonusField::Range);
-            let flight_time = if effective_speed > 0.0 {
-                distance / effective_speed
-            } else {
-                0.0
-            };
-
-            let flight_time_frames = (flight_time * LOGICFRAMES_PER_SECOND as f32) as u32;
-            let current_frame = self.get_current_frame();
-
-            // Create projectile if needed
-            if !self.projectile_name.is_empty() {
-                let projectile_id = self.create_projectile(
-                    source_obj,
-                    &source_pos,
-                    &projectile_destination,
-                    bonus,
-                    launch_victim_obj,
-                    weapon_slot,
-                    specific_barrel_to_use,
-                )?;
-                if let Some(firing_weapon) = firing_weapon {
-                    firing_weapon.new_projectile_fired(
-                        source_obj,
-                        projectile_id,
-                        victim_obj,
-                        Some(&target_pos),
-                    );
-                }
-
-                let is_missile = self.projectile_has_behavior("MissileAIUpdate")
-                    || self.projectile_has_behavior("SmartBombTargetHomingUpdate");
-                if is_missile {
-                    if let Some(victim_id) = victim_obj {
-                        if let Some(victim_arc) = TheGameLogic::find_object_by_id(victim_id) {
-                            if let Ok(mut victim_guard) = victim_arc.write() {
-                                for mut behavior in victim_guard.get_behavior_modules() {
-                                    let Ok(mut behavior) = behavior.access() else {
-                                        continue;
-                                    };
-                                    if let Some(countermeasures) =
-                                        behavior.get_countermeasures_behavior_interface()
-                                    {
-                                        let _ = countermeasures
-                                            .report_missile_for_countermeasures(projectile_id);
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            current_frame + flight_time_frames
-        };
-
-        // 3. Apply immediate effects (muzzle flash, sound, etc.)
-        self.apply_firing_effects(source_obj, &source_pos, weapon_slot)?;
-
-        // 4. Handle scatter targets if configured
-        if !self.scatter_targets.is_empty() {
-            self.handle_scatter_targets(source_obj, &target_pos, bonus, inflict_damage)?;
-        }
-
-        Ok(damage_frame)
-    }
-
     /// Get object position helper method
     fn get_object_position(&self, obj_id: ObjectId) -> GameLogicResult<Coord3D> {
         let Some(obj_arc) = TheGameLogic::find_object_by_id(obj_id) else {
@@ -518,48 +221,6 @@ impl WeaponTemplate {
             .read()
             .map_err(|_| GameLogicError::Threading("Failed to lock object position".to_string()))?;
         Ok(*obj_guard.get_position())
-    }
-
-    /// Check if target is in range
-    fn is_target_in_range(
-        &self,
-        source_pos: &Coord3D,
-        target_pos: &Coord3D,
-        bonus: &WeaponBonus,
-    ) -> bool {
-        let distance = source_pos.distance(*target_pos);
-        let attack_range = self.get_attack_range(bonus);
-        let min_range = self.get_minimum_attack_range();
-
-        distance <= attack_range && distance >= min_range
-    }
-
-    /// Calculate contact weapon damage (immediate)
-    fn calculate_contact_damage(
-        &self,
-        source_obj: ObjectId,
-        victim_obj: Option<ObjectId>,
-        target_pos: &Coord3D,
-        bonus: &WeaponBonus,
-        inflict_damage: bool,
-    ) -> GameLogicResult<u32> {
-        if inflict_damage {
-            // Apply damage immediately
-            let primary_damage = self.get_primary_damage(bonus);
-            let primary_radius = self.get_primary_damage_radius(bonus);
-
-            // Damage calculation would happen here
-            log::debug!(
-                "Contact weapon damage: {} at radius {} from {:?}",
-                primary_damage,
-                primary_radius,
-                target_pos
-            );
-
-            self.apply_historic_bonus(source_obj, target_pos);
-        }
-
-        Ok(self.get_current_frame()) // Return current frame for immediate damage
     }
 
     /// Create projectile
@@ -894,44 +555,6 @@ impl WeaponTemplate {
         Ok(())
     }
 
-    /// Apply immediate firing effects
-    fn apply_firing_effects(
-        &self,
-        source_obj: ObjectId,
-        source_pos: &Coord3D,
-        weapon_slot: WeaponSlotType,
-    ) -> GameLogicResult<()> {
-        // Apply muzzle flash, sound effects, etc.
-        if !self.fire_sound.is_empty() {
-            log::debug!("Playing fire sound for weapon '{}'", self.name);
-        }
-
-        // Visual effects would be triggered here
-        Ok(())
-    }
-
-    /// Handle scatter targets
-    fn handle_scatter_targets(
-        &self,
-        source_obj: ObjectId,
-        primary_target_pos: &Coord3D,
-        bonus: &WeaponBonus,
-        inflict_damage: bool,
-    ) -> GameLogicResult<()> {
-        for scatter_target in &self.scatter_targets {
-            let scatter_pos = Coord3D::new(
-                primary_target_pos.x + scatter_target.x,
-                primary_target_pos.y + scatter_target.y,
-                primary_target_pos.z,
-            );
-
-            // Fire at scatter position
-            self.calculate_contact_damage(source_obj, None, &scatter_pos, bonus, inflict_damage)?;
-        }
-
-        Ok(())
-    }
-
     /// Get current game frame
     fn get_current_frame(&self) -> u32 {
         TheGameLogic::get_frame()
@@ -945,14 +568,6 @@ impl WeaponTemplate {
         self.history_identity = Arc::new(());
     }
 
-    /// Ambient compatibility adapter. Match-owned fire supplies its own store.
-    pub fn trim_old_historic_damage(&self) {
-        let frame = TheGameLogic::get_frame();
-        let limit = game_engine::common::global_data::read().historic_damage_limit;
-        let _ = super::store::with_weapon_store_mut(|store| {
-            store.trim_historic_damage_at(self, frame, limit)
-        });
-    }
     pub fn historic_damage_len(&self) -> usize {
         super::store::with_weapon_store(|store| store.historic_damage_len(self)).unwrap_or(0)
     }
@@ -993,45 +608,6 @@ impl WeaponTemplate {
             }
         }
         common_historic_bonus_weapon_name(&self.name)
-    }
-
-    /// Resolve HistoricBonusWeapon: live Weak, stored name, store lookup, Common INI.
-    pub fn resolve_historic_bonus_weapon(&self) -> Option<Arc<WeaponTemplate>> {
-        if let Some(arc) = self
-            .historic_bonus_weapon
-            .as_ref()
-            .and_then(|weak| weak.upgrade())
-        {
-            if !Arc::ptr_eq(arc.history_identity(), self.history_identity()) {
-                return Some(arc);
-            }
-            return None;
-        }
-        let name = self.historic_bonus_weapon_name_resolved()?;
-        if name.eq_ignore_ascii_case("None") {
-            return None;
-        }
-        with_weapon_store(|store| store.find_weapon_template_ci(&name).cloned())
-            .ok()
-            .flatten()
-            .filter(|bonus| !Arc::ptr_eq(bonus.history_identity(), self.history_identity()))
-    }
-
-    pub(crate) fn historic_bonus_weapon_in_store(
-        &self,
-        store: &super::WeaponStore,
-    ) -> Option<Arc<WeaponTemplate>> {
-        self.historic_bonus_weapon
-            .as_ref()
-            .and_then(|weak| weak.upgrade())
-            .or_else(|| {
-                let name = self.historic_bonus_weapon_name.trim();
-                if name.is_empty() || name.eq_ignore_ascii_case("None") {
-                    None
-                } else {
-                    store.find_weapon_template_ci(name).cloned()
-                }
-            })
     }
 
     /// C++ Weapon.cpp:1214-1251 — fire historic bonus then clear, else record this hit.
@@ -1155,22 +731,6 @@ impl WeaponTemplate {
         self.weapon_speed
     }
 
-    pub fn get_projectile_lifetime(&self) -> crate::common::Real {
-        if let Some(lifetime) = self.projectile_missile_fuel_lifetime_seconds() {
-            return lifetime;
-        }
-        if self.continuous_fire_coast_frames > 0 {
-            return self.continuous_fire_coast_frames as crate::common::Real
-                / LOGICFRAMES_PER_SECOND as crate::common::Real;
-        }
-        crate::common::Real::INFINITY
-    }
-
-    pub fn get_initial_velocity(&self) -> crate::common::Real {
-        self.projectile_missile_initial_velocity()
-            .unwrap_or(self.weapon_speed)
-    }
-
     /// Resolve the C++ `FireOCL` reference for this veterancy level.
     ///
     /// Weapon.ini is loaded before or independently from ObjectCreationList.ini
@@ -1230,25 +790,6 @@ impl WeaponTemplate {
                     })
                     .map(Arc::new)
             })
-    }
-
-    pub fn get_homing_delay(&self) -> crate::common::Real {
-        if self.is_guided() {
-            return self.projectile_missile_homing_delay().unwrap_or(0.0);
-        }
-        0.0
-    }
-
-    pub fn get_homing_force(&self) -> crate::common::Real {
-        if self.is_guided() { 1.0 } else { 0.0 }
-    }
-
-    pub fn is_guided(&self) -> bool {
-        self.projectile_has_behavior("MissileAIUpdate")
-            || self.projectile_has_behavior("SmartBombTargetHomingUpdate")
-    }
-    pub fn has_arc_trajectory(&self) -> bool {
-        self.projectile_has_behavior("DumbProjectileBehavior")
     }
 }
 

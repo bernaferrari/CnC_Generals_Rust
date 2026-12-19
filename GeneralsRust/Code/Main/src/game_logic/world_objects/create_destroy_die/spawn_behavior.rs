@@ -525,18 +525,6 @@ impl GameLogic {
         exit.first_free().is_some()
     }
 
-    /// C++ `SpawnBehavior::onDie` / `onDelete` SpawnedRequireSpawner kill.
-    pub(crate) fn apply_spawned_require_spawner_on_die(
-        &mut self,
-        parent_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.apply_spawned_require_spawner_on_die_with_effects(
-            parent_id,
-            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn apply_spawned_require_spawner_on_die_with_effects(
         &mut self,
         parent_id: ObjectId,

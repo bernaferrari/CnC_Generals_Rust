@@ -222,32 +222,6 @@ impl GameEvent {
     pub fn get_parameter(&self, key: &str) -> Option<&ScriptValue> {
         self.parameters.get(key)
     }
-
-    /// Get parameter as integer
-    pub fn get_int_parameter(&self, key: &str) -> Option<i64> {
-        match self.parameters.get(key) {
-            Some(ScriptValue::Int(i)) => Some(*i),
-            Some(ScriptValue::Float(f)) => Some(*f as i64),
-            _ => None,
-        }
-    }
-
-    /// Get parameter as float
-    pub fn get_float_parameter(&self, key: &str) -> Option<f64> {
-        match self.parameters.get(key) {
-            Some(ScriptValue::Float(f)) => Some(*f),
-            Some(ScriptValue::Int(i)) => Some(*i as f64),
-            _ => None,
-        }
-    }
-
-    /// Get parameter as string
-    pub fn get_string_parameter(&self, key: &str) -> Option<&String> {
-        match self.parameters.get(key) {
-            Some(ScriptValue::String(s)) => Some(s),
-            _ => None,
-        }
-    }
 }
 
 impl EventFilter {
@@ -268,12 +242,6 @@ impl EventFilter {
         self
     }
 
-    /// Filter by event types
-    pub fn with_event_types(mut self, event_types: Vec<GameEventType>) -> Self {
-        self.event_types.extend(event_types);
-        self
-    }
-
     /// Filter by player
     pub fn with_player(mut self, player_id: u32) -> Self {
         self.player_id = Some(player_id);
@@ -283,18 +251,6 @@ impl EventFilter {
     /// Filter by object
     pub fn with_object(mut self, object_id: u32) -> Self {
         self.object_id = Some(object_id);
-        self
-    }
-
-    /// Filter by parameter
-    pub fn with_parameter_filter(mut self, key: String, value: ScriptValue) -> Self {
-        self.parameter_filters.insert(key, value);
-        self
-    }
-
-    /// Filter by minimum priority
-    pub fn with_min_priority(mut self, priority: ScriptPriority) -> Self {
-        self.min_priority = priority;
         self
     }
 
@@ -483,27 +439,6 @@ impl EventManager {
         Ok(())
     }
 
-    /// Remove all subscribers matching a filter
-    pub fn unsubscribe_by_name(&self, name: &str) -> GameLogicResult<usize> {
-        let mut state = self.state.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to write event state: {}", e))
-        })?;
-
-        let original_len = state.subscribers.len();
-        state
-            .subscribers
-            .retain(|subscriber| subscriber.get_name() != name);
-        let removed_count = original_len - state.subscribers.len();
-
-        if removed_count > 0 {
-            log::info!("Removed {} subscribers with name '{}'", removed_count, name);
-
-            state.statistics.active_subscribers = state.subscribers.len() as u32;
-        }
-
-        Ok(removed_count)
-    }
-
     /// Get events from history matching criteria
     pub fn query_history(
         &self,
@@ -525,28 +460,6 @@ impl EventManager {
             .collect();
 
         Ok(matching_events)
-    }
-
-    /// Check if event occurred recently
-    pub fn has_recent_event(
-        &self,
-        filter: &EventFilter,
-        within_seconds: f64,
-    ) -> GameLogicResult<bool> {
-        let state = self
-            .state
-            .read()
-            .map_err(|e| GameLogicError::Threading(format!("Failed to read event state: {}", e)))?;
-
-        let cutoff_time = Instant::now() - std::time::Duration::from_secs_f64(within_seconds);
-
-        let found = state
-            .event_history
-            .iter()
-            .rev() // Most recent first
-            .any(|entry| entry.event.timestamp >= cutoff_time && filter.matches(&entry.event));
-
-        Ok(found)
     }
 
     /// Get current statistics
@@ -637,76 +550,6 @@ impl EventManager {
         .with_player(player_id)
         .with_parameter("unit_type".to_string(), ScriptValue::String(unit_type))
         .with_parameter("position".to_string(), ScriptValue::Coord3D(position));
-
-        self.fire_event(event)
-    }
-
-    /// Fire unit destroyed event
-    pub fn fire_unit_destroyed(
-        &self,
-        unit_id: u32,
-        unit_type: String,
-        player_id: u32,
-        killer_id: Option<u32>,
-    ) -> GameLogicResult<()> {
-        let mut event = GameEvent::new(
-            GameEventType::UnitDestroyed,
-            format!("Unit {} ({}) destroyed", unit_id, unit_type),
-        )
-        .with_source_object(unit_id)
-        .with_player(player_id)
-        .with_parameter("unit_type".to_string(), ScriptValue::String(unit_type));
-
-        if let Some(killer) = killer_id {
-            event = event
-                .with_target_object(killer)
-                .with_parameter("killer_id".to_string(), ScriptValue::ObjectId(killer));
-        }
-
-        self.fire_event(event)
-    }
-
-    /// Fire player defeated event
-    pub fn fire_player_defeated(
-        &self,
-        player_id: u32,
-        reason: String,
-    ) -> GameLogicResult<()> {
-        let event = GameEvent::new(
-            GameEventType::PlayerDefeated,
-            format!("Player {} defeated: {}", player_id, reason),
-        )
-        .with_player(player_id)
-        .with_parameter("reason".to_string(), ScriptValue::String(reason))
-        .with_priority(ScriptPriority::High);
-
-        self.fire_event(event)
-    }
-
-    /// Fire objective completed event
-    pub fn fire_objective_completed(
-        &self,
-        player_id: u32,
-        objective_id: String,
-        objective_name: String,
-    ) -> GameLogicResult<()> {
-        let event = GameEvent::new(
-            GameEventType::ObjectiveCompleted,
-            format!(
-                "Objective '{}' completed by player {}",
-                objective_name, player_id
-            ),
-        )
-        .with_player(player_id)
-        .with_parameter(
-            "objective_id".to_string(),
-            ScriptValue::String(objective_id),
-        )
-        .with_parameter(
-            "objective_name".to_string(),
-            ScriptValue::String(objective_name),
-        )
-        .with_priority(ScriptPriority::High);
 
         self.fire_event(event)
     }
@@ -1243,22 +1086,6 @@ impl AreaTracker {
         Ok(())
     }
 
-    pub fn get_last_enter_frame(&self, area_name: &str, object_id: u32) -> Option<u32> {
-        let state = self.state.read().ok()?;
-        state
-            .last_enter_frame
-            .get(&(area_name.to_string(), object_id))
-            .copied()
-    }
-
-    pub fn get_last_exit_frame(&self, area_name: &str, object_id: u32) -> Option<u32> {
-        let state = self.state.read().ok()?;
-        state
-            .last_exit_frame
-            .get(&(area_name.to_string(), object_id))
-            .copied()
-    }
-
     /// Get all objects in an area
     pub fn get_objects_in_area(&self, area_name: &str) -> GameLogicResult<Vec<u32>> {
         let state = self.state.read().map_err(|e| {
@@ -1291,14 +1118,6 @@ impl AreaTracker {
             .iter()
             .filter_map(|(name, area)| trigger_area_aabb(area).map(|aabb| (name.clone(), aabb)))
             .collect()
-    }
-
-    /// Check if a trigger area is registered.
-    pub fn has_area(&self, area_name: &str) -> GameLogicResult<bool> {
-        let state = self.state.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire area tracker lock: {}", e))
-        })?;
-        Ok(state.areas.contains_key(area_name))
     }
 
     /// Check if object is in area

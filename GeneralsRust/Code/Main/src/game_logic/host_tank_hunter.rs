@@ -287,24 +287,9 @@ pub fn tank_hunter_splash_damage_at(
     }
 }
 
-/// Legal residual splash target.
-pub fn is_legal_tank_hunter_splash_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
 /// Authored WeaponTemplate identity for the Tank Hunter missile residual.
 pub fn is_tank_hunter_weapon_name(weapon_name: &str) -> bool {
     weapon_name.eq_ignore_ascii_case(TANK_HUNTER_MISSILE_WEAPON)
-}
-
-/// Whether unit can issue TNT special residual (Tank Hunter only).
-pub fn can_plant_tank_hunter_tnt(is_tank_hunter: bool, is_alive: bool, can_move: bool) -> bool {
-    is_tank_hunter && is_alive && can_move
 }
 
 /// Whether planter is within StartAbilityRange residual for TNT plant.

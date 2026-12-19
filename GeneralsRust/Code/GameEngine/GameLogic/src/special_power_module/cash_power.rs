@@ -15,19 +15,6 @@ pub struct CashBountyPowerData {
     pub bounty_percent: Real,
 }
 
-impl CashBountyPowerData {
-    pub fn new(name: AsciiString, bounty_percent: Real) -> Self {
-        let mut base = SpecialPowerModuleData::new(name, SpecialPowerKind::CashBounty);
-        base.flags = SpecialPowerFlags::INSTANT | SpecialPowerFlags::PLAYER_SPECIFIC;
-        base.recharge_time = 0.0;
-
-        Self {
-            base,
-            bounty_percent,
-        }
-    }
-}
-
 pub struct CashBountyPower {
     data: CashBountyPowerData,
     cooldown: CooldownState,
@@ -35,15 +22,6 @@ pub struct CashBountyPower {
 }
 
 impl CashBountyPower {
-    pub fn new(data: CashBountyPowerData) -> Self {
-        let cooldown = CooldownState::new(data.base.recharge_time, data.base.init_charge_time);
-        Self {
-            data,
-            cooldown,
-            stats: SpecialPowerStats::new(),
-        }
-    }
-
     fn can_afford(&self, player_id: ObjectID) -> Bool {
         if self.data.base.cost <= 0 {
             return true;

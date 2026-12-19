@@ -107,16 +107,6 @@ impl FollowWaypointPathCore {
         }
     }
 
-    fn waypoint_ids(&self) -> (WaypointId, WaypointId) {
-        let (current, prior) = self.pending_waypoints.unwrap_or_else(|| {
-            (
-                self.current_waypoint.as_ref().map(|waypoint| waypoint.id),
-                self.prior_waypoint.as_ref().map(|waypoint| waypoint.id),
-            )
-        });
-        (current.unwrap_or(INVALID_ID), prior.unwrap_or(INVALID_ID))
-    }
-
     pub(crate) fn resolve_loaded_waypoints(
         &mut self,
         runtime: Option<&dyn crate::modules::ai_state_runtime::AiStateRuntime>,
@@ -362,6 +352,5 @@ impl FollowWaypointPathCore {
         ai.friend_starting_move();
         Ok(())
     }
-
 
 }

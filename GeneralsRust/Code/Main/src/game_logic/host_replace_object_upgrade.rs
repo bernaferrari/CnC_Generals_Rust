@@ -51,59 +51,11 @@ pub fn replacement_template_for_fake(template_name: &str) -> Option<String> {
     None
 }
 
-/// Whether template is a GLA Fake building residual host.
-pub fn is_fake_gla_building(template_name: &str) -> bool {
-    let n = template_name.to_ascii_lowercase();
-    n.contains("fake") && n.contains("gla")
-}
-
 /// GrantScienceUpgrade peels: upgrade → science name.
 pub fn grant_science_for_upgrade(upgrade: &str) -> Option<&'static str> {
     let n = upgrade.to_ascii_lowercase();
     if n.contains("moab") || n == "upgrade_americamoab" {
         return Some("SCIENCE_MOAB");
-    }
-    None
-}
-
-/// C++ CommandSetUpgrade CommandSet string for China structures after mines.
-fn china_structure_command_set_upgrade(template_lower: &str) -> Option<&'static str> {
-    let t = template_lower;
-    if t.contains("commandcenter") {
-        return Some("ChinaCommandCenterCommandSetUpgrade");
-    }
-    if t.contains("airfield") {
-        return Some("ChinaAirfieldCommandSetUpgrade");
-    }
-    if t.contains("nuclearmissile") || (t.contains("nuke") && t.contains("launcher")) {
-        return Some("ChinaNuclearMissileCommandSetUpgrade");
-    }
-    if t.contains("speakertower") || t.contains("propagandatower") {
-        return Some("ChinaSpeakerTowerCommandSetUpgrade");
-    }
-    if t.contains("powerplant") {
-        return Some("ChinaPowerPlantCommandSetUpgrade");
-    }
-    if t.contains("supplycenter") {
-        return Some("ChinaSupplyCenterCommandSetUpgrade");
-    }
-    if t.contains("barracks") {
-        return Some("ChinaBarracksCommandSetUpgrade");
-    }
-    if t.contains("warfactory") {
-        return Some("ChinaWarFactoryCommandSetUpgrade");
-    }
-    if t.contains("bunker") && !t.contains("overlord") && !t.contains("helix") {
-        return Some("ChinaBunkerCommandSetUpgrade");
-    }
-    if t.contains("propagandacenter") {
-        return Some("ChinaPropagandaCenterCommandSetUpgrade");
-    }
-    if t.contains("gattlingcannon") || t.contains("gatlingcannon") {
-        return Some("ChinaGattlingCannonCommandSetUpgrade");
-    }
-    if t.contains("internet") {
-        return Some("ChinaInternetCenterCommandSetOne");
     }
     None
 }

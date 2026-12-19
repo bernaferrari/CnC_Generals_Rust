@@ -812,36 +812,4 @@ impl AIPlayer {
             .unwrap_or(TEAM_WEALTH_RATES)
     }
 
-    /// Analyze current building needs
-    pub(super) fn analyze_building_needs(&mut self) -> Result<(), AiError> {
-        // Check if we need power
-        if self.economic_state.power_shortage {
-            let priority = ConstructionPriority {
-                building_type: "PowerPlant".to_string(),
-                priority: 1,
-                prerequisites_met: true,
-                max_count: None,
-                current_count: 0,
-                desired_location: None,
-                desired_angle: None,
-            };
-            self.construction_priorities.push(priority);
-        }
-
-        // Check if we need supply centers
-        if self.economic_state.supply_shortage {
-            let priority = ConstructionPriority {
-                building_type: "SupplyCenter".to_string(),
-                priority: 2,
-                prerequisites_met: true,
-                max_count: None,
-                current_count: 0,
-                desired_location: None,
-                desired_angle: None,
-            };
-            self.construction_priorities.push(priority);
-        }
-
-        Ok(())
-    }
 }

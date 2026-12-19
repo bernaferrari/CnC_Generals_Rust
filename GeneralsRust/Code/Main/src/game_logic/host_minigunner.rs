@@ -173,16 +173,6 @@ pub fn is_minigunner_template(template_name: &str) -> bool {
     false
 }
 
-/// Whether residual target is airborne (AA secondary path).
-pub fn target_is_airborne_for_minigunner(is_aircraft: bool, airborne_target: bool) -> bool {
-    is_aircraft || airborne_target
-}
-
-/// Slot residual: 1 = AA secondary, 0 = ground primary.
-pub fn preferred_minigunner_slot(target_is_air: bool) -> u8 {
-    if target_is_air { 1 } else { 0 }
-}
-
 /// Continuous-fire ROF multiplier residual (1 / 2 / 3).
 pub fn continuous_rof_multiplier(level: GattlingFireLevel) -> f32 {
     match level {

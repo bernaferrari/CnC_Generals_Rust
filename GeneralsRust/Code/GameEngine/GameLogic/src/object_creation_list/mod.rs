@@ -26,7 +26,7 @@ pub use store::{
     init_object_creation_list_store,
 };
 
-pub use crate::common::PathfindLayerEnum;
+use crate::common::PathfindLayerEnum;
 use crate::common::*;
 use crate::object::Object;
 use std::sync::{Arc, RwLock};

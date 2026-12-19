@@ -163,21 +163,9 @@ impl MoneyCrateCollide {
         }
     }
 
-    /// Get the last collection statistics
-    pub fn get_last_collection_stats(
-        &self,
-    ) -> Result<Option<MoneyCollectionStats>, CollisionError> {
-        Ok(self.state.last_collection_stats.clone())
-    }
-
     /// Check if currently collecting money
     pub fn is_collecting(&self) -> Result<bool, CollisionError> {
         Ok(self.state.is_collecting)
-    }
-
-    /// Get the player currently collecting (if any)
-    pub fn get_collecting_player(&self) -> Result<Option<PlayerId>, CollisionError> {
-        Ok(self.state.collecting_player_id)
     }
 
     /// Calculate the total money this crate would provide to a specific player
@@ -352,26 +340,6 @@ impl MoneyCrateCollideFactory {
             .with_money_amount(base_amount)
             .with_upgrade_boosts(upgrades);
         MoneyCrateCollide::new(object_id, ModuleDataHandle::new(CrateCollideDataAdapter::new(data)))
-    }
-
-    pub fn create_small_money_crate(object_id: ObjectId) -> MoneyCrateCollide {
-        Self::create(object_id, 100)
-    }
-
-    pub fn create_medium_money_crate(object_id: ObjectId) -> MoneyCrateCollide {
-        Self::create(object_id, 500)
-    }
-
-    pub fn create_large_money_crate(object_id: ObjectId) -> MoneyCrateCollide {
-        Self::create(object_id, 1000)
-    }
-
-    pub fn create_salvage_money_crate(object_id: ObjectId) -> MoneyCrateCollide {
-        let upgrades = vec![
-            UpgradePair::new("Salvage".to_string(), 25),
-            UpgradePair::new("CashBounty".to_string(), 50),
-        ];
-        Self::create_with_upgrades(object_id, 200, upgrades)
     }
 }
 

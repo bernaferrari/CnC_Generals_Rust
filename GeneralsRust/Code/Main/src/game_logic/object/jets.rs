@@ -212,45 +212,6 @@ impl Object {
         let _ = ev.stop_loop;
     }
 
-    /// Tick jet crash. `terrain_height` world Y of ground.
-    pub fn tick_jet_slow_death(&mut self, current_frame: u32, terrain_height: f32) -> bool {
-        self.tick_jet_slow_death_with_effects(
-            current_frame,
-            terrain_height,
-            &mut Default::default(),
-        )
-    }
-
-    pub(crate) fn tick_jet_slow_death_with_effects(
-        &mut self,
-        current_frame: u32,
-        terrain_height: f32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> bool {
-        let pos = self.get_position();
-        let hat = (pos.y - terrain_height).max(0.0);
-        let ori = self.get_orientation();
-        let Some(j) = self.jet_slow_death.as_mut() else {
-            return false;
-        };
-        if !j.is_active() && !j.started_on_ground {
-            return false;
-        }
-        let (dy, d_roll, done) = j.tick(current_frame, hat);
-        let ev = j.take_pending_effects();
-        let mut np = pos;
-        np.y = (np.y + dy).max(terrain_height);
-        self.set_position_with_effects(np, current_frame, effects);
-        self.set_orientation_with_effects(ori + d_roll, effects);
-        self.apply_jet_death_phase(ev);
-        if done {
-            // Final phase reports completion; destroyObject owns admission.
-            // Preserve the body state established before this timer tick.
-            return true;
-        }
-        false
-    }
-
     /// C++ HelicopterSlowDeathBehavior residual begin.
     pub fn begin_helicopter_slow_death(
         &mut self,
@@ -347,48 +308,6 @@ impl Object {
             let bit = crate::game_logic::host_enum_table_residual::special_damaged_model_bit();
             self.model_condition_bits |= 1u128 << bit;
         }
-    }
-
-    /// Returns true when heli crash finished and should destroy.
-    pub fn tick_helicopter_slow_death(&mut self, current_frame: u32, terrain_height: f32) -> bool {
-        self.tick_helicopter_slow_death_with_effects(
-            current_frame,
-            terrain_height,
-            &mut Default::default(),
-        )
-    }
-
-    pub(crate) fn tick_helicopter_slow_death_with_effects(
-        &mut self,
-        current_frame: u32,
-        terrain_height: f32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> bool {
-        let pos = self.get_position();
-        let hat = (pos.y - terrain_height).max(0.0);
-        let ori = self.get_orientation();
-        let Some(h) = self.helicopter_slow_death.as_mut() else {
-            return false;
-        };
-        if !h.is_active() {
-            return false;
-        }
-        let (dx, dy, dz, dori, done, _blade) = h.tick(current_frame, hat);
-        let ev = h.take_pending_effects();
-        let mut np = pos;
-        np.x += dx;
-        np.y = (np.y + dy).max(terrain_height);
-        np.z += dz;
-        self.set_position_with_effects(np, current_frame, effects);
-        self.set_orientation_with_effects(ori + dori, effects);
-        if done {
-            // Final phase reports completion; destroyObject owns admission.
-            // Preserve the body state established before this timer tick.
-            self.apply_heli_death_phase(ev);
-            return true;
-        }
-        self.apply_heli_death_phase(ev);
-        false
     }
 
     /// C++ `JetAIUpdate::getProducerLocation` — capture once.
@@ -703,17 +622,6 @@ impl Object {
         } else {
             1
         }
-    }
-
-    pub fn is_jet_guard_or_hunt(&self) -> bool {
-        self.is_hunting()
-            || matches!(
-                self.ai_state(),
-                AIState::GuardingArea
-                    | AIState::GuardingObject
-                    | AIState::GuardRetaliating
-                    | AIState::Patrolling
-            )
     }
 
     pub fn mark_jet_command_for_reload_interrupt(&mut self, allow: bool) {

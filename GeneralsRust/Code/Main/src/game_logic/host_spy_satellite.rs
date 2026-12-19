@@ -61,15 +61,6 @@ pub const SPY_SATELLITE_SHRINK_TIME_MS: u32 = 5000;
 /// ChangeInterval residual msec (non-grow shroud set cadence).
 pub const SPY_SATELLITE_CHANGE_INTERVAL_MS: u32 = 80;
 
-/// C++ `ConvertDurationFromMsecsToFrames` residual: ceil(msec * 30 / 1000).
-#[inline]
-pub fn spy_satellite_duration_ms_to_frames(msec: u32) -> u32 {
-    if msec == 0 {
-        return 0;
-    }
-    ((msec as u64 * 30 + 999) / 1000) as u32
-}
-
 /// GrowTime frames residual (1000 ms → 30).
 pub const SPY_SATELLITE_GROW_TIME_FRAMES: u32 = 30;
 /// GrowDelay frames residual (0).

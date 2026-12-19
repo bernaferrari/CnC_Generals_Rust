@@ -200,29 +200,6 @@ pub(crate) fn authored_modules(object: &crate::game_logic::Object) -> Vec<PointD
         }).collect()
 }
 
-/// Whether the object authors a `PointDefenseLaserUpdate` behavior module in its
-/// parsed INI definition (hq-2qedt.285). Combat Chinook PDL keys on this, not
-/// the `AirF_AmericaVehicleChinook` name.
-pub fn authors_point_defense_laser_update(object: &crate::game_logic::Object) -> bool {
-    object
-        .thing()
-        .template
-        .receiving_object_definition
-        .as_ref()
-        .is_some_and(|definition| {
-            definition.behavior_modules.iter().any(|module| {
-                module
-                    .class_name
-                    .eq_ignore_ascii_case("PointDefenseLaserUpdate")
-            })
-        })
-}
-
-/// A live carrier must actually author the behavior.
-pub fn is_live_point_defense_carrier(object: &crate::game_logic::Object) -> bool {
-    authors_point_defense_laser_update(object)
-}
-
 /// Whether template is a residual PointDefenseLaser carrier
 /// (Paladin / Avenger / King Raptor / Combat Chinook).
 ///
@@ -356,17 +333,6 @@ pub fn pdl_delay_frames(template_name: &str) -> u32 {
         AVENGER_PDL_DELAY_FRAMES
     } else {
         PALADIN_PDL_DELAY_FRAMES
-    }
-}
-
-/// Retail Weapon.ini LaserName residual for PDL carrier template.
-pub fn pdl_laser_beam_name(template_name: &str) -> &'static str {
-    if is_avenger_carrier(template_name) {
-        PDL_LASER_BEAM_AVENGER
-    } else if is_king_raptor_carrier(template_name) {
-        PDL_LASER_BEAM_AIRF
-    } else {
-        PDL_LASER_BEAM_DEFAULT
     }
 }
 

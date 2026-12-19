@@ -278,29 +278,6 @@ pub fn neutron_shell_flight_frames(from: Vec3, to: Vec3) -> u32 {
     frames.clamp(8, 180)
 }
 
-/// Whether weapon identity residual is the neutron shell secondary.
-///
-/// Fail-closed: name / damage+range residual when weapon name not stored on host Weapon.
-pub fn is_neutron_secondary_weapon(
-    has_neutron_upgrade: bool,
-    active_weapon_slot: u8,
-    secondary_range: Option<f32>,
-) -> bool {
-    if !has_neutron_upgrade || active_weapon_slot != 1 {
-        // Also true when select_combat_weapon_slot chose secondary (caller passes slot).
-    }
-    if !has_neutron_upgrade {
-        return false;
-    }
-    // Range residual: NukeCannonNeutronWeapon AttackRange 350.
-    if let Some(r) = secondary_range {
-        if (r - NEUTRON_WEAPON_ATTACK_RANGE).abs() < 1.0 || r >= 300.0 {
-            return true;
-        }
-    }
-    has_neutron_upgrade
-}
-
 /// Slot-aware: true when combat should apply neutron blast instead of HP damage.
 pub fn should_apply_neutron_blast(
     has_neutron_upgrade: bool,
@@ -334,24 +311,6 @@ impl HostNeutronShellRegistry {
 
     pub fn clear(&mut self) {
         *self = Self::default();
-    }
-
-    pub fn record_blast(
-        &mut self,
-        infantry_kills: u32,
-        vehicles_unmanned: u32,
-        vehicles_killed: u32,
-        passengers_killed: u32,
-    ) {
-        self.blasts = self.blasts.saturating_add(1);
-        self.infantry_kills = self.infantry_kills.saturating_add(infantry_kills);
-        self.vehicles_unmanned = self.vehicles_unmanned.saturating_add(vehicles_unmanned);
-        self.vehicles_killed = self.vehicles_killed.saturating_add(vehicles_killed);
-        self.passengers_killed = self.passengers_killed.saturating_add(passengers_killed);
-    }
-
-    pub fn record_ally_skip(&mut self) {
-        self.ally_skips = self.ally_skips.saturating_add(1);
     }
 }
 

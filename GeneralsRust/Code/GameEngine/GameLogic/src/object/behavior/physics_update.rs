@@ -856,17 +856,6 @@ impl PhysicsBehaviorUpdate {
         )
     }
 
-    #[allow(dead_code)]
-    fn get_z_friction(
-        module_data: &PhysicsBehaviorModuleData,
-        state: &PhysicsBehaviorState,
-    ) -> Real {
-        Self::clamp_friction(
-            module_data.definition.z_friction + state.extra_friction,
-            MIN_NON_AERO_FRICTION,
-        )
-    }
-
     fn apply_frictional_forces(
         module_data: &PhysicsBehaviorModuleData,
         obj: &GameObject,

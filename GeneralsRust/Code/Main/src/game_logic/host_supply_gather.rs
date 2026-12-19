@@ -230,30 +230,6 @@ where
     })
 }
 
-/// C++ KindOf mask test: every set bit in `mask` must be present on the killer.
-pub fn killer_matches_kindof_mask(killer_kindof_names: &[&str], mask: u64) -> bool {
-    if mask == 0 {
-        return true;
-    }
-    let names = game_engine::common::system::kind_of::KIND_OF_BIT_NAMES;
-    for (index, name) in names.iter().enumerate() {
-        if index >= 64 {
-            break;
-        }
-        if (mask & (1u64 << index)) == 0 {
-            continue;
-        }
-        let want = name.to_ascii_uppercase();
-        if !killer_kindof_names
-            .iter()
-            .any(|have| have.eq_ignore_ascii_case(&want))
-        {
-            return false;
-        }
-    }
-    true
-}
-
 /// C++ `W3DModelDraw::updateDrawModuleSupplyStatus` (`W3DModelDraw.cpp:3907-3917`):
 /// CARRYING when `currentSupply > 0`. Presentation stamps the mesh bit.
 pub fn collector_carrying_from_boxes(current_boxes: i32) -> bool {
@@ -505,10 +481,6 @@ impl crate::game_logic::GameLogic {
             }
         }
         Ok(())
-    }
-
-    pub fn drain_warehouse_script_set_values(&mut self) {
-        self.drain_warehouse_script_set_values_with_effects(&mut Default::default());
     }
 
     pub(crate) fn drain_warehouse_script_set_values_with_effects(

@@ -500,66 +500,6 @@ impl Object {
         )
     }
 
-    pub(crate) fn prepare_autonomous_weapon_shot(
-        &mut self,
-        target: ObjectId,
-        time: f32,
-        infantry: bool,
-        frame: u32,
-        sound: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
-        attacks: &mut crate::game_logic::host_attack_log::AttackEvents,
-        content: Option<&crate::game_logic::projectile_definitions::ProjectileDefinitions>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> Option<(u8, super::combat::PendingProjectile)> {
-        self.prepare_autonomous_weapon_shot_with_operation(
-            target,
-            time,
-            infantry,
-            frame,
-            sound,
-            attacks,
-            content,
-            audio,
-            0,
-            &mut Default::default(),
-        )
-    }
-
-    pub(crate) fn prepare_autonomous_weapon_shot_with_operation(
-        &mut self,
-        target: ObjectId,
-        time: f32,
-        infantry: bool,
-        frame: u32,
-        sound: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
-        attacks: &mut crate::game_logic::host_attack_log::AttackEvents,
-        content: Option<&crate::game_logic::projectile_definitions::ProjectileDefinitions>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Option<(u8, super::combat::PendingProjectile)> {
-        self.prepare_weapon_shot_with_operation(
-            WeaponShotRoute::Autonomous {
-                owned_rof: None,
-                owned_bonuses: None,
-            },
-            ShotVictim::Object(target),
-            time,
-            infantry,
-            frame,
-            sound,
-            attacks,
-            content,
-            audio,
-            operation_frame,
-            operation_effects,
-            None,
-            None,
-            None,
-            false, // defer_post_fire_commit
-        )
-    }
-
     /// Autonomous AttackStateMachine shot using its receiving GameLogic owner's
     /// immutable SOLO WeaponBonusSet. The borrow is observed at every existing
     /// bonus read point in the unchanged shot operation order.
@@ -1673,12 +1613,6 @@ impl Object {
         self.clear_attack_scalar_state();
     }
 
-    pub fn clear_all_occupants(&mut self) {
-        if let Some(building) = self.building_data.as_mut() {
-            building.garrisoned_units.clear();
-        }
-        self.occupants.clear();
-    }
     /// DelayBetweenShots or ClipReloadTime, both scaled by RATE_OF_FIRE.
     ///
     /// Template delay is preferred so baked PRIMARY reload scalars are not

@@ -6,12 +6,6 @@ pub(in crate::game_logic) use overlap_crush::{
 };
 
 impl Object {
-    /// C++ applyGravitationalForces residual (host world Y up).
-    pub fn apply_gravitational_forces(&mut self) {
-        // C++ TheGlobalData->m_gravity (parseAccelerationReal, retail -0.0711).
-        self.physics_accel.y += self.physics_gravity();
-    }
-
     /// C++ AIUpdateInterface::privateMoveAwayFromUnit residual.
     ///
     /// Yield callers install a getMoveAwayFromPath result via
@@ -516,10 +510,6 @@ impl Object {
             .sync_up_z_from_host_up(self.physics_transform_up_y());
     }
 
-    /// Keep translation; preserve accumulated pitch/roll (C++ setPosition).
-    pub(super) fn set_position_keep_rotation(&mut self, pos: glam::Vec3) {
-        self.set_position_keep_rotation_with_effects(pos, 0, &mut Default::default());
-    }
     pub(super) fn set_position_keep_rotation_with_effects(
         &mut self,
         pos: glam::Vec3,
@@ -578,12 +568,6 @@ impl Object {
         mtx *= glam::Mat4::from_rotation_y(yaw_rate);
         self.set_transform_matrix_with_effects(mtx, frame, effects);
         self.sync_shock_up_from_transform();
-    }
-
-    /// Leftover handle_bounce first-righting (PhysicsUpdate.cpp:505-512):
-    /// pitch = 0, roll = 0 or PI from current up so stun-kill still sees a flip.
-    pub(super) fn right_physics_pitch_keep_flip(&mut self) {
-        self.right_physics_pitch_keep_flip_with_operation(0, &mut Default::default())
     }
 
     pub(super) fn right_physics_pitch_keep_flip_with_operation(

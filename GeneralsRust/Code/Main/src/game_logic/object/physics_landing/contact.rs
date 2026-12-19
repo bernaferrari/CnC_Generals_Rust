@@ -257,14 +257,6 @@ impl Object {
         self.model_condition_bits &=
             !(1u128 << crate::game_logic::host_enum_table_residual::MC_BIT_FREEFALL);
     }
-    pub(in crate::game_logic) fn step_stamp_contact(
-        &mut self,
-        state: StampContact,
-        killed: bool,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> ContactStep<StampContact, ()> {
-        self.step_stamp_contact_with_effects(state, killed, 0, None, None, &mut Default::default(), audio)
-    }
     pub(in crate::game_logic) fn step_stamp_contact_with_effects(
         &mut self,
         state: StampContact,

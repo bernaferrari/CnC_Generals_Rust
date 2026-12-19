@@ -84,25 +84,6 @@ impl GameLogic {
         }
     }
 
-    pub(in super::super) fn sync_legacy_runtime_from_chunky(
-        &mut self,
-        map_path: &Path,
-        map_bytes: &[u8],
-    ) {
-        match super::script_loader::ChunkyMap::decode(map_path.to_path_buf(), map_bytes.to_vec()) {
-            Ok(chunky) => {
-                self.sync_legacy_runtime_from_fast_chunky(map_path, &chunky);
-            }
-            Err(error) => {
-                log::error!(
-                    "Map foundation decode failed for '{}': {}",
-                    map_path.display(),
-                    error
-                );
-            }
-        }
-    }
-
     pub(crate) fn sync_legacy_runtime_from_fast_chunky(
         &mut self,
         map_path: &Path,

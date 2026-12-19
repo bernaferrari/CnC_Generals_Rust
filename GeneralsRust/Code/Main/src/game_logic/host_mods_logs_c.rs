@@ -1,18 +1,10 @@
 //! Host log modules (C).
 //!
-//! `#[path]` keeps the `.rs` files in this directory. Parent types and a
-//! few sibling modules are imported so existing `use super::ObjectId`
-//! (and similar) paths in those files keep resolving.
-
-#![allow(unused_imports)]
+//! `#[path]` keeps the `.rs` files in this directory. Parent types are
+//! imported so existing `use super::ObjectId` paths in those files keep
+//! resolving.
 
 use super::ObjectId;
-use super::Team;
-use super::VeterancyLevel;
-use super::Weapon;
-use super::combat;
-
-use super::host_structure_topple;
 
 #[path = "host_production_log.rs"]
 pub mod host_production_log;

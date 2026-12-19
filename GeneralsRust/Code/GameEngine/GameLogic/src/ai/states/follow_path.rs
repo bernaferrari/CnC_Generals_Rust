@@ -371,7 +371,6 @@ impl CppState for AIFollowPathState {
         &mut self.base.base
     }
 
-
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         if self.path.is_empty() {
             return Ok(StateReturnType::Failure);
@@ -700,7 +699,6 @@ impl CppState for AIFollowExitProductionPathState {
         self.base.base_state_mut()
     }
 
-
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.base.cpp_on_enter()
     }
@@ -775,9 +773,6 @@ impl AIFollowState {
         }
     }
 
-    pub fn set_follow_distance(&mut self, distance: Real) {
-        self.follow_distance = distance;
-    }
 }
 
 impl StateImplementation for AIFollowState {
@@ -918,7 +913,6 @@ impl CppState for AIFollowState {
         Ok(())
     }
 }
-
 
 #[cfg(test)]
 mod owned_follow_policy_tests {

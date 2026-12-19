@@ -228,10 +228,6 @@ impl Locomotor {
         lift.min(self.max_lift)
     }
 
-    pub fn is_over_water(&self) -> bool {
-        self.get_flag(FLAG_OVER_WATER)
-    }
-
     /// Get braking
     /// Matches C++ Locomotor::getBraking (Locomotor.cpp:820-828)
     pub fn get_braking(&self) -> Real {

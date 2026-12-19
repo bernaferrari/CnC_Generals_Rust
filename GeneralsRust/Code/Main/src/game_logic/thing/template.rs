@@ -2360,13 +2360,6 @@ impl ThingTemplate {
         self
     }
 
-    /// Attach exact host stats for a supported mine-clearing conditional
-    /// primary. This has no relation to a generic `Worker`/`Dozer` identity.
-    pub fn set_mine_clearing_primary_weapon(&mut self, weapon: Weapon) -> &mut Self {
-        self.mine_clearing_primary_weapon = Some(weapon);
-        self
-    }
-
     /// Record the exact Weapon.ini name used by `MINE_CLEARING_DETAIL`.
     /// Empty/`None` rows remain absent and therefore fail closed at arm time.
     pub fn set_mine_clearing_primary_weapon_name(&mut self, name: &str) -> &mut Self {
@@ -2390,12 +2383,6 @@ impl ThingTemplate {
         if !n.is_empty() && !n.eq_ignore_ascii_case("none") {
             self.secondary_weapon_name = Some(n.to_string());
         }
-        self
-    }
-
-    /// Attach host tertiary weapon stats (damage/range/reload) to this template.
-    pub fn set_tertiary_weapon(&mut self, weapon: Weapon) -> &mut Self {
-        self.tertiary_weapon = Some(weapon);
         self
     }
 

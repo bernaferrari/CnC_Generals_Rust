@@ -453,42 +453,6 @@ pub fn battle_drone_auto_fire_eligible(
     is_battle && has_weapon && is_alive && can_attack && idle_or_attacking
 }
 
-/// Legal residual target for Hellfire / Battle Drone auto-fire.
-pub fn is_legal_hellfire_auto_fire_target(
-    is_alive: bool,
-    same_team: bool,
-    is_neutral: bool,
-    under_construction: bool,
-    is_attackable_or_combat_kind: bool,
-    effectively_stealthed_hidden: bool,
-) -> bool {
-    is_alive
-        && !same_team
-        && !is_neutral
-        && !under_construction
-        && is_attackable_or_combat_kind
-        && !effectively_stealthed_hidden
-}
-
-/// Alias: Battle Drone auto-fire uses the same legal-target residual as Hellfire.
-pub fn is_legal_battle_drone_auto_fire_target(
-    is_alive: bool,
-    same_team: bool,
-    is_neutral: bool,
-    under_construction: bool,
-    is_attackable_or_combat_kind: bool,
-    effectively_stealthed_hidden: bool,
-) -> bool {
-    is_legal_hellfire_auto_fire_target(
-        is_alive,
-        same_team,
-        is_neutral,
-        under_construction,
-        is_attackable_or_combat_kind,
-        effectively_stealthed_hidden,
-    )
-}
-
 /// Whether Battle Drone should prioritize master repair residual this tick.
 ///
 /// C++ `SlavedUpdate.cpp:188-193` 1ST PRIORITY: health % only — no range pad.
@@ -505,7 +469,7 @@ pub fn battle_drone_should_repair_master(
 /// C++ SlavedUpdate.cpp:229-236 idle repair: master health `< 100` after attack/scout.
 ///
 /// The 60% `RepairWhenBelowHealth%` gate is first-priority interrupt only.
-/// Range is the weld close-enough band (`battle_drone_weld_close_enough`), not a heal gate.
+/// Range is the weld close-enough band, not a heal gate.
 pub fn battle_drone_should_idle_repair_master(
     master_alive: bool,
     master_health_pct: f32,
@@ -513,20 +477,6 @@ pub fn battle_drone_should_idle_repair_master(
     _distance_to_master: f32,
 ) -> bool {
     master_alive && drone_alive && master_health_pct < 100.0
-}
-
-/// C++ `doRepairLogic` closeEnough: `distSqr < 12.0f * 12.0f`.
-pub fn battle_drone_weld_close_enough(distance_to_master: f32) -> bool {
-    distance_to_master >= 0.0 && distance_to_master < BATTLE_DRONE_WELD_CLOSE_ENOUGH
-}
-
-/// C++ weld audio pose: pristine bone local + object position, else object position.
-/// `bone_host_local` is host Y-up (leftover/C++ Z-up converted at the lookup site).
-pub fn battle_drone_weld_pose(drone_pos: Vec3, bone_host_local: Option<Vec3>) -> Vec3 {
-    match bone_host_local {
-        Some(local) => drone_pos + local,
-        None => drone_pos,
-    }
 }
 
 /// C++ `RepairStates` (`SlavedUpdate.h:102-111`).

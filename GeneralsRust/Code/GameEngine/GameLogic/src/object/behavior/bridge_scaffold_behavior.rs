@@ -6,8 +6,7 @@
 //! Author: Colin Day, September 2002 (C++ version)
 //! Rust conversion: 2025
 
-use std::any::Any;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 use crate::common::{AsciiString, BehaviorModuleData, Coord3D, ObjectID, Real, UnsignedInt};
 use crate::helpers::TheGameLogic;
@@ -160,14 +159,6 @@ impl BridgeScaffoldBehavior {
         })?;
 
         Ok(Self::new_from_object_handle(object, module_data))
-    }
-
-    /// Get bridge scaffold behavior interface from object
-    pub fn get_bridge_scaffold_behavior_interface_from_object(
-        obj: Arc<RwLock<GameObject>>,
-    ) -> Option<Arc<Mutex<dyn BridgeScaffoldBehaviorInterface>>> {
-        let _ = obj;
-        None
     }
 
     /// Update target position based on current motion state

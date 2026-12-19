@@ -492,30 +492,6 @@ impl GameLogic {
         result
     }
 
-    /// TurretAI aim tick for one turret index (0=TURRET_MAIN, 1=TURRET_ALT).
-    pub(crate) fn tick_turret_aim_for_index_with_effects(
-        &mut self,
-        unit_id: ObjectId,
-        turret_index: usize,
-        max_rate_modifier: f32,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<AttackAimResult> {
-        if turret_index == 0 {
-            return self.tick_turret_aim_with_effects(
-                unit_id,
-                max_rate_modifier,
-                presentation_effects,
-            );
-        }
-        if turret_index != 1 || !self.swap_alt_turret_slot(unit_id) {
-            return Ok(AttackAimResult::Failure);
-        }
-        let result =
-            self.tick_turret_aim_with_effects(unit_id, max_rate_modifier, presentation_effects);
-        self.swap_alt_turret_slot(unit_id);
-        result
-    }
-
     /// Drive TurretAI SM for all turret-enabled objects (and disabled Recenter).
     #[cfg(test)]
     pub(crate) fn tick_all_turret_state_machines(

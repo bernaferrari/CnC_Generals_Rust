@@ -7,7 +7,7 @@ use super::cooldown::CooldownManager;
 use super::types::*;
 use crate::common::*;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex};
 
 /// Special power registry - manages all active special powers
 pub struct SpecialPowerRegistry {
@@ -103,101 +103,11 @@ impl SpecialPowerRegistry {
             .unwrap_or_default()
     }
 
-    /// Get all powers of a specific kind
-    pub fn get_powers_by_kind(&self, kind: SpecialPowerKind) -> Vec<SharedSpecialPowerModule> {
-        self.powers_by_kind
-            .get(&kind)
-            .map(|ids| {
-                ids.iter()
-                    .filter_map(|id| self.powers.get(id).cloned())
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// Unregister a power
-    pub fn unregister_power(&mut self, power_id: SpecialPowerID) -> bool {
-        if let Some(_power) = self.powers.remove(&power_id) {
-            // Remove from player powers
-            for powers in self.player_powers.values_mut() {
-                powers.retain(|&id| id != power_id);
-            }
-
-            // Remove from kind powers
-            for powers in self.powers_by_kind.values_mut() {
-                powers.retain(|&id| id != power_id);
-            }
-
-            log::info!("Unregistered special power ID {}", power_id);
-            true
-        } else {
-            false
-        }
-    }
-
     /// Update cooldowns and snapshot registered powers so callers can release
     /// the grouped `SpecialPowerStores` lock before invoking `p.update(...)`.
     pub(crate) fn update_cooldowns_and_collect_powers(&mut self) -> Vec<SharedSpecialPowerModule> {
         let delta_time = SECONDS_PER_LOGICFRAME_REAL;
         self.cooldown_manager.update(delta_time);
-        self.powers.values().cloned().collect()
-    }
-
-    /// Update all powers
-    pub fn update(&mut self) {
-        let delta_time = SECONDS_PER_LOGICFRAME_REAL;
-
-        // Update cooldowns
-        self.cooldown_manager.update(delta_time);
-
-        // Update each power
-        for power in self.powers.values() {
-            if let Ok(mut p) = power.lock() {
-                p.update(delta_time);
-            }
-        }
-    }
-
-    /// Reset all powers
-    pub fn reset_all(&mut self) {
-        self.cooldown_manager.reset_all();
-
-        for power in self.powers.values() {
-            if let Ok(mut p) = power.lock() {
-                p.reset();
-            }
-        }
-    }
-
-    /// Clear all powers (for cleanup)
-    pub fn clear(&mut self) {
-        self.powers.clear();
-        self.player_powers.clear();
-        self.powers_by_kind.clear();
-        self.cooldown_manager = CooldownManager::new();
-        self.next_power_id = 1;
-    }
-
-    /// Get total number of registered powers
-    pub fn power_count(&self) -> usize {
-        self.powers.len()
-    }
-
-    /// Get statistics for all powers
-    pub fn get_all_stats(&self) -> HashMap<SpecialPowerID, SpecialPowerStats> {
-        let mut stats = HashMap::new();
-
-        for (&id, power) in &self.powers {
-            if let Ok(p) = power.lock() {
-                stats.insert(id, p.get_stats().clone());
-            }
-        }
-
-        stats
-    }
-
-    /// Get all registered powers.
-    pub fn get_all_powers(&self) -> Vec<SharedSpecialPowerModule> {
         self.powers.values().cloned().collect()
     }
 }
@@ -260,12 +170,6 @@ mod tests {
     use crate::special_power_module::base_power::{SpecialPowerModule, SpecialPowerModuleData};
 
     #[test]
-    fn test_registry_creation() {
-        let registry = SpecialPowerRegistry::new();
-        assert_eq!(registry.power_count(), 0);
-    }
-
-    #[test]
     fn test_power_registration() {
         let mut registry = SpecialPowerRegistry::new();
 
@@ -274,7 +178,6 @@ mod tests {
 
         let power_id = registry.register_power(power, Some(1));
         assert_eq!(power_id, 1);
-        assert_eq!(registry.power_count(), 1);
 
         // Verify we can retrieve it
         let retrieved = registry.get_power(power_id);
@@ -295,41 +198,5 @@ mod tests {
 
         let player_powers = registry.get_player_powers(1);
         assert_eq!(player_powers.len(), 3);
-    }
-
-    #[test]
-    fn test_powers_by_kind() {
-        let mut registry = SpecialPowerRegistry::new();
-
-        // Register powers of different kinds
-        let data1 = SpecialPowerModuleData::new("Power1".into(), SpecialPowerKind::OCL);
-        registry.register_power(Box::new(SpecialPowerModule::new(data1)), None);
-
-        let data2 = SpecialPowerModuleData::new("Power2".into(), SpecialPowerKind::OCL);
-        registry.register_power(Box::new(SpecialPowerModule::new(data2)), None);
-
-        let data3 = SpecialPowerModuleData::new("Power3".into(), SpecialPowerKind::FireWeapon);
-        registry.register_power(Box::new(SpecialPowerModule::new(data3)), None);
-
-        let ocl_powers = registry.get_powers_by_kind(SpecialPowerKind::OCL);
-        assert_eq!(ocl_powers.len(), 2);
-
-        let fire_powers = registry.get_powers_by_kind(SpecialPowerKind::FireWeapon);
-        assert_eq!(fire_powers.len(), 1);
-    }
-
-    #[test]
-    fn test_power_unregistration() {
-        let mut registry = SpecialPowerRegistry::new();
-
-        let data = SpecialPowerModuleData::new("TestPower".into(), SpecialPowerKind::OCL);
-        let power = Box::new(SpecialPowerModule::new(data));
-        let power_id = registry.register_power(power, None);
-
-        assert_eq!(registry.power_count(), 1);
-
-        let result = registry.unregister_power(power_id);
-        assert!(result);
-        assert_eq!(registry.power_count(), 0);
     }
 }

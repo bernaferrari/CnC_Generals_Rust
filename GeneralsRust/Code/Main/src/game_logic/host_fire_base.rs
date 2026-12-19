@@ -26,9 +26,6 @@
 use super::Weapon;
 use glam::Vec3;
 
-/// Logic frames per second (host fixed step).
-pub const FIRE_BASE_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary weapon.
 pub const FIRE_BASE_HOWITZER_WEAPON: &str = "FireBaseHowitzerGun";
 
@@ -85,14 +82,6 @@ pub const FIRE_BASE_BUILD_TIME_SEC: f32 = 25.0;
 pub const FIRE_BASE_BUILD_TIME_FRAMES: u32 = 750;
 /// Retail EnergyProduction residual.
 pub const FIRE_BASE_ENERGY_PRODUCTION: i32 = 0;
-
-/// Convert msec residual → logic frames @ 30 FPS (round half-up).
-pub fn fire_base_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * FIRE_BASE_LOGIC_FPS / 1000.0).round() as u32
-}
 
 fn alnum_lower(s: &str) -> String {
     s.chars()
@@ -177,16 +166,6 @@ pub fn fire_base_damage_at(distance_from_impact: f32) -> f32 {
     } else {
         0.0
     }
-}
-
-/// Legal residual splash / fire target.
-pub fn is_legal_fire_base_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
 }
 
 /// Apply FireBaseHowitzerGun ScatterRadiusVsInfantry residual to aim point.

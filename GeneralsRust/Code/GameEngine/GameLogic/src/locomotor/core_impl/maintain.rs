@@ -43,15 +43,6 @@ impl Locomotor {
     // MISSING METHODS — Ported from C++ Locomotor.cpp
     // ========================================================================
 
-    /// Set physics options on leftover PhysicsState (signature kept for callers).
-    /// Live path uses [`Self::apply_physics_options`].
-    pub fn set_physics_options(&self, physics: &mut PhysicsState) {
-        let extra = self.ultra_accurate_extra_friction();
-        physics.friction = extra;
-        physics.allow_motive_force_while_airborne = self.template.allow_motive_force_while_airborne;
-        let _ = physics;
-    }
-
     /// Matches C++ Locomotor::setPhysicsOptions (Locomotor.cpp:911-926).
     pub fn apply_physics_options(&self, physics: &mut dyn crate::modules::PhysicsBehavior) {
         physics.set_extra_friction(self.ultra_accurate_extra_friction());
@@ -66,32 +57,6 @@ impl Locomotor {
         } else {
             self.template.extra_2d_friction
         }
-    }
-
-    /// Rotate unit towards a desired angle without translating.
-    /// Matches C++ Locomotor::locoUpdate_moveTowardsAngle (Locomotor.cpp:847-898)
-    ///
-    /// Returns `(desired_angle, accel_z)` where `desired_angle` is the new heading
-    /// and `accel_z` is the Z-axis force to apply (for handleBehaviorZ parity).
-    pub fn loco_update_move_towards_angle(
-        &mut self,
-        current_pos: Coord3D,
-        current_angle: Real,
-        goal_angle: Real,
-        current_speed: Real,
-        condition: BodyDamageType,
-        delta_time: Real,
-    ) -> (Coord3D, Real, Real) {
-        let (pos, angle, speed, _z_accel) = self.loco_update_move_towards_angle_with_pivot(
-            current_pos,
-            current_angle,
-            goal_angle,
-            current_speed,
-            condition,
-            delta_time,
-            0.0,
-        );
-        (pos, angle, speed)
     }
 
     /// C++ `Locomotor::locoUpdate_moveTowardsAngle` (`Locomotor.cpp:866-896`):
@@ -159,52 +124,6 @@ impl Locomotor {
         };
         let z_accel = self.compute_z_force(new_pos, new_pos, condition);
         (new_pos, new_angle, current_speed, z_accel)
-    }
-
-    /// Infantry wander variant of moveTowardsPosition.
-    /// Matches C++ Locomotor::moveTowardsPositionLegsWander (Locomotor.cpp lines ~1594-1687
-    /// with wander logic inlined).
-    ///
-    /// This is the same as `move_towards_position_legs_physics` but with explicit
-    /// position/speed parameters for the wander use case.
-    pub fn move_towards_position_legs_wander(
-        &mut self,
-        current_pos: Coord3D,
-        current_angle: Real,
-        goal_pos: Coord3D,
-        on_path_dist_to_goal: Real,
-        desired_speed: Real,
-        current_speed: Real,
-        condition: BodyDamageType,
-    ) -> (Coord3D, Real, Real) {
-        // Same as regular legs physics — wander is already integrated into
-        // move_towards_position_legs_physics via the wander_width_factor check.
-        self.move_towards_position_legs_physics(
-            current_pos,
-            current_angle,
-            goal_pos,
-            on_path_dist_to_goal,
-            desired_speed,
-            current_speed,
-            condition,
-            0.0,
-        )
-    }
-
-    /// Fix units stuck in invalid terrain by applying a correction force.
-    /// Returns the motive correction (and optional extra push) if applied.
-    /// Matches C++ Locomotor::fixInvalidPosition (Locomotor.cpp:1500-1564).
-    pub fn fix_invalid_position(
-        &self,
-        current_pos: Coord3D,
-        velocity: Coord3D,
-        mass: Real,
-        is_dozer: bool,
-        layer: crate::common::PathfindLayerEnum,
-    ) -> Option<InvalidPositionFix> {
-        self.fix_invalid_position_with(is_dozer, current_pos, velocity, mass, |pos| {
-            self.valid_movement_terrain_at(layer, pos)
-        })
     }
 
     /// C++ `fixInvalidPosition` core (Locomotor.cpp:1502-1562) with injected cell validity.
@@ -385,38 +304,6 @@ impl Locomotor {
         }
 
         lift_to_use
-    }
-
-    /// Calculate minimum turn radius at a given speed.
-    /// Matches C++ Locomotor::calcMinTurnRadius (Locomotor.cpp:1567-1590)
-    /// C++ version: minTurnRadius = minSpeed / maxTurnRate
-    pub fn calc_min_turn_radius_at_speed(&self, speed: Real, condition: BodyDamageType) -> Real {
-        let max_turn_rate = self.get_max_turn_rate(condition);
-        if max_turn_rate > 0.0 {
-            speed / max_turn_rate
-        } else {
-            f32::INFINITY
-        }
-    }
-
-    /// Rotate to face a target position — returns the relative angle turned.
-    /// Matches C++ Locomotor::rotateTowardsPosition (Locomotor.cpp:901-908)
-    pub fn rotate_towards_position(
-        &mut self,
-        current_pos: Coord3D,
-        current_angle: Real,
-        goal_pos: Coord3D,
-        condition: BodyDamageType,
-        bounding_circle_radius: Real,
-    ) -> Real {
-        let turn_rate = self.get_max_turn_rate(condition);
-        self.rotate_obj_around_loco_pivot(
-            current_pos,
-            current_angle,
-            goal_pos,
-            turn_rate,
-            bounding_circle_radius,
-        )
     }
 
     /// Rotate object around its locomotor pivot point.

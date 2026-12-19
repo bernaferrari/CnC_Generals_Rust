@@ -111,10 +111,6 @@ impl GameLogic {
         self.expire_field_lifetimes_with_effects(FieldLifetime::Radiation, effects)
     }
 
-    fn expire_field_lifetimes(&mut self, kind: FieldLifetime) -> generals_sim::GameLogicResult<()> {
-        self.expire_field_lifetimes_with_effects(kind, &mut Default::default())
-    }
-
     fn expire_field_lifetimes_with_effects(
         &mut self,
         kind: FieldLifetime,

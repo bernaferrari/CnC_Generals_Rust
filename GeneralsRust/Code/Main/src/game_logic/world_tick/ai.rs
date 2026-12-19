@@ -1604,17 +1604,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ SlavedUpdate::update — drones follow/guard/recall their producer master.
-    pub(in super::super) fn update_slaved_drone_follow(
-        &mut self,
-        object_ids: &[ObjectId],
-    ) -> generals_sim::GameLogicResult<()> {
-        self.update_slaved_drone_follow_with_effects(
-            object_ids,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(in super::super) fn update_slaved_drone_follow_with_effects(
         &mut self,
         object_ids: &[ObjectId],
@@ -1624,13 +1613,6 @@ impl GameLogic {
             self.update_owned_slaved_object_with_effects(object, presentation_effects)?;
         }
         Ok(())
-    }
-
-    /// C++ DemoTrapUpdate.cpp:124-130 isEffectivelyDead + DetonateWhenKilled.
-    pub(in super::super) fn update_demo_trap_detonate_when_killed(&mut self) -> generals_sim::GameLogicResult<()> {
-        self.update_demo_trap_detonate_when_killed_with_effects(
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     pub(in super::super) fn update_demo_trap_detonate_when_killed_with_effects(

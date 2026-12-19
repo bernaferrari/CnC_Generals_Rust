@@ -993,12 +993,6 @@ impl GameLogic {
         self.pending_camera_focus
     }
 
-    pub fn peek_pending_view_guardband(
-        &self,
-    ) -> Option<&crate::game_logic::mission_scripts::ViewGuardbandRequest> {
-        self.pending_view_guardband.as_ref()
-    }
-
     pub fn peek_pending_script_fps_limit(&self) -> Option<i32> {
         self.pending_script_fps_limit
     }
@@ -1097,14 +1091,6 @@ impl GameLogic {
         self.pending_camera_zoom_reset_ease_in = 0.0;
         self.pending_camera_zoom_reset_ease_out = 0.0;
         std::mem::take(&mut self.pending_camera_zoom_reset)
-    }
-
-    pub fn take_camera_zoom_request(&mut self) -> Option<CameraZoomRequest> {
-        self.pending_camera_zoom.take()
-    }
-
-    pub fn take_camera_pitch_request(&mut self) -> Option<CameraPitchRequest> {
-        self.pending_camera_pitch.take()
     }
 
     pub fn take_camera_rotate_request(&mut self) -> Option<CameraRotateRequest> {
@@ -1244,19 +1230,6 @@ impl GameLogic {
 
     pub fn camera_follow_object_id(&self) -> Option<ObjectId> {
         self.session_view.scripted.camera_follow_target
-    }
-
-    pub fn camera_follow_target_position(&mut self) -> Option<Vec3> {
-        let target = self.session_view.scripted.camera_follow_target?;
-        let Some(obj) = self.objects.get(&target) else {
-            self.session_view.scripted.camera_follow_target = None;
-            return None;
-        };
-        if !obj.is_alive() {
-            self.session_view.scripted.camera_follow_target = None;
-            return None;
-        }
-        Some(obj.get_position())
     }
 
     /// Peek camera-follow world position without clearing the follow target.

@@ -63,8 +63,6 @@ pub fn residual_name_index(table: &[&str], name: &str) -> Option<usize> {
 
 /// C++ `DEFAULT_APPROACH_VECTOR_SIZE` residual (DockUpdate.h).
 pub const DEFAULT_APPROACH_VECTOR_SIZE_RESIDUAL: i32 = 10;
-/// C++ `DYNAMIC_APPROACH_VECTOR_FLAG` residual (DockUpdate.h) — infinite boneless approach.
-pub const DYNAMIC_APPROACH_VECTOR_FLAG_RESIDUAL: i32 = -1;
 
 /// C++ DockUpdateModuleData default NumberApproachPositions residual.
 pub const DOCK_DEFAULT_NUMBER_APPROACH_POSITIONS: i32 = 0;
@@ -158,28 +156,12 @@ pub const RAILED_DOCK_FERRY_TOLERANCE_DISTANCE: f32 = 400.0;
 /// Retail ferry NumberApproachPositions residual.
 pub const RAILED_DOCK_FERRY_APPROACH_POSITIONS: i32 = 9;
 
-/// Whether approach capacity residual allows another docker.
-///
-/// Dynamic (**-1**) always allows; fixed capacity allows when `reserved < capacity`.
-pub fn dock_approach_has_free_slot(reserved: i32, capacity: i32) -> bool {
-    if capacity == DYNAMIC_APPROACH_VECTOR_FLAG_RESIDUAL {
-        return true;
-    }
-    if capacity <= 0 {
-        // Default 0 with no bones → treat as empty fixed vector (no free slots until bones).
-        return false;
-    }
-    reserved < capacity
-}
-
 /// Wave 98 honesty: dock residual pack.
 
 // ---------------------------------------------------------------------------
 // 2. Contain residual deepen (beyond Wave 87 open/transport/garrison)
 // ---------------------------------------------------------------------------
 
-/// C++ OpenContain CONTAIN_MAX_UNKNOWN residual.
-pub const CONTAIN_MAX_UNKNOWN_RESIDUAL: i32 = -1;
 /// C++ OpenContain default BurnedDeathToUnits residual (TRUE).
 pub const OPEN_CONTAIN_DEFAULT_BURNED_DEATH_TO_UNITS: bool = true;
 /// C++ OpenContain default PassengersInTurret residual (FALSE).
@@ -234,12 +216,6 @@ pub const HEAL_CONTAIN_BARRACKS_TIME_FOR_FULL_HEAL_MS: u32 = 2000;
 pub const HEAL_CONTAIN_BARRACKS_TIME_FOR_FULL_HEAL_FRAMES: u32 = 60;
 /// Retail HealContain ContainMax residual (barracks / hospital).
 pub const HEAL_CONTAIN_BARRACKS_CONTAIN_MAX: i32 = 10;
-/// Retail HealContain AllowAlliesInside residual.
-pub const HEAL_CONTAIN_BARRACKS_ALLOW_ALLIES: bool = true;
-/// Retail HealContain AllowNeutralInside residual.
-pub const HEAL_CONTAIN_BARRACKS_ALLOW_NEUTRAL: bool = false;
-/// Retail HealContain AllowEnemiesInside residual.
-pub const HEAL_CONTAIN_BARRACKS_ALLOW_ENEMIES: bool = false;
 /// Retail HealContain AllowInsideKindOf residual token.
 pub const HEAL_CONTAIN_BARRACKS_ALLOW_KIND_OF: &str = "INFANTRY";
 
@@ -257,41 +233,6 @@ pub fn heal_contain_sliver_amount(max_health: f32, frames_for_full_heal: u32) ->
     max_health / (frames_for_full_heal as f32)
 }
 
-/// Whether HealContain residual should force max-health completion this frame.
-pub fn heal_contain_done_healing(contained_frames: u32, frames_for_full_heal: u32) -> bool {
-    frames_for_full_heal > 0 && contained_frames >= frames_for_full_heal
-}
-
-/// Whether residual HealContain admits an infantry ally (barracks matrix).
-pub fn heal_contain_can_accept(
-    is_infantry: bool,
-    is_ally: bool,
-    is_enemy: bool,
-    is_neutral: bool,
-    current_count: i32,
-    contain_max: i32,
-) -> bool {
-    if !is_infantry {
-        return false;
-    }
-    if is_enemy && !HEAL_CONTAIN_BARRACKS_ALLOW_ENEMIES {
-        return false;
-    }
-    if is_neutral && !HEAL_CONTAIN_BARRACKS_ALLOW_NEUTRAL {
-        return false;
-    }
-    if is_ally && !HEAL_CONTAIN_BARRACKS_ALLOW_ALLIES {
-        return false;
-    }
-    if !is_ally && !is_enemy && !is_neutral {
-        return false;
-    }
-    if contain_max == CONTAIN_MAX_UNKNOWN_RESIDUAL {
-        return true;
-    }
-    current_count < contain_max
-}
-
 /// Wave 98 honesty: contain residual deepen pack.
 
 // ---------------------------------------------------------------------------
@@ -303,8 +244,6 @@ pub const EXIT_DOOR_1_RESIDUAL: i32 = 0;
 pub const EXIT_DOOR_2_RESIDUAL: i32 = 1;
 pub const EXIT_DOOR_3_RESIDUAL: i32 = 2;
 pub const EXIT_DOOR_4_RESIDUAL: i32 = 3;
-/// C++ DOOR_COUNT_MAX residual.
-pub const EXIT_DOOR_COUNT_MAX_RESIDUAL: i32 = 4;
 /// C++ DOOR_NONE_AVAILABLE residual.
 pub const EXIT_DOOR_NONE_AVAILABLE_RESIDUAL: i32 = -1;
 /// C++ DOOR_NONE_NEEDED residual.
@@ -341,21 +280,6 @@ pub const TRANSPORT_EXIT_DELAY_SAMPLE_FRAMES: u32 = 15;
 
 /// NUM_MODELCONDITION_DOOR_STATES residual (ModelState.h) — 4 phases per door.
 pub const NUM_MODELCONDITION_DOOR_STATES_RESIDUAL: u32 = 4;
-
-/// Transport isExitBusy residual: busy while exit countdown > 0.
-pub fn transport_exit_is_busy(exit_countdown_frames: u32) -> bool {
-    exit_countdown_frames > 0
-}
-
-/// Advance exit countdown residual one logic frame (floor at 0).
-pub fn transport_exit_countdown_tick(exit_countdown_frames: u32) -> u32 {
-    exit_countdown_frames.saturating_sub(1)
-}
-
-/// Whether ExitDoorType residual is a real door slot (0..COUNT_MAX-1).
-pub fn exit_door_is_real(door: i32) -> bool {
-    door >= EXIT_DOOR_1_RESIDUAL && door < EXIT_DOOR_COUNT_MAX_RESIDUAL
-}
 
 /// Wave 98 honesty: exit residual pack.
 
@@ -426,16 +350,6 @@ pub const PARKING_PLACE_HELIX_HEAL_AMOUNT_PER_SEC: f32 = 20.0;
 pub const HEAL_DAMAGE_TYPE_NAME_RESIDUAL: &str = "HEALING";
 /// DeathType residual for heal attempt (DEATH_NONE).
 pub const HEAL_DEATH_TYPE_NAME_RESIDUAL: &str = "NONE";
-
-/// Retail AmericaAirfield hangar capacity residual (NumRows × NumCols = **4**).
-pub fn airfield_parking_place_capacity() -> u32 {
-    (PARKING_PLACE_AIRFIELD_NUM_ROWS.max(0) * PARKING_PLACE_AIRFIELD_NUM_COLS.max(0)) as u32
-}
-
-/// True when airfield parking is full for another aircraft residual.
-pub fn airfield_parking_places_full(occupied_or_queued: u32) -> bool {
-    occupied_or_queued >= airfield_parking_place_capacity()
-}
 
 /// Parking-place residual HP/sec → per-frame amount.
 pub fn parking_place_heal_per_frame(heal_amount_per_sec: f32) -> f32 {

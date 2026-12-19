@@ -2,13 +2,6 @@
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
 impl GameLogic {
-    pub(in super::super) fn ensure_non_shell_player_presence(
-        &mut self,
-        parsed_settings: Option<&super::super::script_loader::MapMetadata>,
-    ) {
-        self.ensure_non_shell_player_presence_with_effects(parsed_settings, &mut Default::default())
-    }
-
     pub(in super::super) fn ensure_non_shell_player_presence_with_effects(
         &mut self,
         parsed_settings: Option<&super::super::script_loader::MapMetadata>,
@@ -241,18 +234,6 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.kill_player_with_interpreter_with_effects(player_id, None, effects)
-    }
-
-    pub(crate) fn kill_player_with_interpreter(
-        &mut self,
-        player_id: u32,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.kill_player_with_interpreter_with_effects(
-            player_id,
-            interpreter,
-            &mut Default::default(),
-        )
     }
 
     pub(crate) fn kill_player_with_interpreter_with_effects(

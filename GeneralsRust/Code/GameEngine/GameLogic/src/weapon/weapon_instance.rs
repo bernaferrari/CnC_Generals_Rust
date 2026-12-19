@@ -1,38 +1,22 @@
 //! Canonical leftover Weapon instance extracted from weapon/mod.rs.
 
-use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::{Arc, RwLock};
 
 use super::DisarmDamageReaction;
 use crate::common::Coord3D;
 use crate::common::LOGICFRAMES_PER_SECOND;
-use crate::common::Relationship;
-use crate::common::{INVALID_ID, ObjectID, Real, UnsignedInt};
+use crate::common::{ObjectID, Real, UnsignedInt};
 use crate::common::{KindOf, PathfindLayerEnum};
-use crate::common::{Matrix3D, TurretType};
-use crate::damage::{DamageType, DeathType};
-use crate::effects::{FXList, ObjectCreationList};
-use crate::helpers::{
-    TheGameLogic, TheTerrainLogic, TheThingFactory, get_game_logic_random_value,
-    get_game_logic_random_value_real,
-};
+use crate::damage::DamageType;
+use crate::effects::FXList;
+use crate::helpers::{TheGameLogic, TheThingFactory, get_game_logic_random_value};
 use crate::modules::CountermeasuresBehaviorInterface;
 use crate::object::collide::GameObject;
 use crate::object::drawable::DrawableArcExt;
-use crate::object::update::MissileAIUpdateModuleData;
-use crate::system::game_logic::TheObjectFactory;
-use crate::weapon::projectile_launch_cast::{
-    ProjectileLaunchKindMut, module_projectile_launch_kind,
-};
-use crate::{GameLogicError, GameLogicResult};
-use game_engine::common::ini::ini_particle_sys::ParticleSystemTemplate;
+use crate::GameLogicResult;
 
-use super::audio_event::AudioEventRts;
-use super::helpers::{
-    INVALID_OBJECT_ID, NO_MAX_SHOTS_LIMIT, ObjectId, ammo_count_for_clip_size,
-    dual_world_registry_unavailable, map_common_bonus_flags, map_weapon_slot_to_common,
-};
+use super::helpers::{INVALID_OBJECT_ID, NO_MAX_SHOTS_LIMIT, ObjectId, ammo_count_for_clip_size, dual_world_registry_unavailable, map_common_bonus_flags};
 use super::masks_enums::*;
 use super::template::WeaponTemplate;
 
@@ -354,39 +338,6 @@ impl Weapon {
         self.fire_at_position(source, position)
     }
 
-    pub fn fire_weapon_at_position_with_bonus(
-        &mut self,
-        source: ObjectId,
-        position: &Coord3D,
-        source_bonus_flags: crate::common::types::WeaponBonusConditionFlags,
-        container_bonus_flags: Option<crate::common::types::WeaponBonusConditionFlags>,
-    ) -> Result<(), WeaponError> {
-        self.fire_weapon_at_position_with_bonus_and_reload_flag(
-            source,
-            position,
-            source_bonus_flags,
-            container_bonus_flags,
-        )?;
-        Ok(())
-    }
-
-    /// Fire weapon at position with bonus integration and report whether the clip completed.
-    pub fn fire_weapon_at_position_with_bonus_and_reload_flag(
-        &mut self,
-        source: ObjectId,
-        position: &Coord3D,
-        source_bonus_flags: crate::common::types::WeaponBonusConditionFlags,
-        container_bonus_flags: Option<crate::common::types::WeaponBonusConditionFlags>,
-    ) -> Result<bool, WeaponError> {
-        self.fire_weapon_at_position_with_bonus_and_reload_flag_with_source(
-            source,
-            position,
-            source_bonus_flags,
-            container_bonus_flags,
-            None,
-        )
-    }
-
     pub(crate) fn fire_weapon_at_position_with_bonus_and_reload_flag_with_source(
         &mut self,
         source: ObjectId,
@@ -441,16 +392,6 @@ impl Weapon {
             return Ok(false);
         }
         Ok(self.load_status() == WeaponStatus::ReloadingClip)
-    }
-    /// Linked turrets call `Weapon::fireWeapon`, which does not range-check.
-    /// `check_can_fire` would return `OutOfRange` before leech/assist/shot.
-    pub fn fire_weapon_at_position_no_range_check(
-        &mut self,
-        source: ObjectId,
-        position: &Coord3D,
-        held_flags: WeaponBonusConditionFlags,
-    ) -> Result<bool, WeaponError> {
-        self.fire_weapon_at_position_no_range_check_with_source(source, position, held_flags, None)
     }
 
     pub(crate) fn fire_weapon_at_position_no_range_check_with_source(
@@ -676,11 +617,6 @@ impl Weapon {
         decision.auto_reloaded_clip
     }
 
-    /// Pre-fire weapon (for weapons with pre-attack delay)
-    pub fn pre_fire_weapon(&mut self, _source: ObjectId, _victim: ObjectId) -> GameLogicResult<()> {
-        self.pre_fire_weapon_with_consecutive(_source, _victim, None, None)
-    }
-
     pub fn pre_fire_weapon_with_consecutive(
         &mut self,
         _source: ObjectId,
@@ -834,38 +770,6 @@ impl Weapon {
         self.bonus_from_flags(flags)
     }
 
-    /// Get the attack distance including object bounding radii.
-    ///
-    /// Matches C++ Weapon::getAttackDistance() from Weapon.cpp line 2352.
-    /// Returns `getAttackRange(source)` plus the bounding circle radii of both
-    /// the source and victim objects (2D path via ATTACK_RANGE_IS_2D).
-    pub fn get_attack_distance(&self, source_obj: ObjectId, victim_obj: Option<ObjectId>) -> f32 {
-        // Wave 265: empty dual-world → zero.
-        if dual_world_registry_unavailable() {
-            return 0.0;
-        }
-
-        let mut range = self.get_attack_range(source_obj);
-
-        if let Some(victim_id) = victim_obj {
-            let source_radius = crate::object::registry::OBJECT_REGISTRY
-                .with_object(source_obj, |guard| {
-                    guard.get_geometry_info().get_bounding_circle_radius()
-                })
-                .unwrap_or(0.0);
-
-            let victim_radius = crate::object::registry::OBJECT_REGISTRY
-                .with_object(victim_id, |guard| {
-                    guard.get_geometry_info().get_bounding_circle_radius()
-                })
-                .unwrap_or(0.0);
-
-            range += source_radius + victim_radius;
-        }
-
-        range
-    }
-
     /// Check if the source object's goal position is within attack range of the target.
     ///
     /// Matches C++ Weapon::isSourceObjectWithGoalPositionWithinAttackRange()
@@ -923,41 +827,6 @@ impl Weapon {
             return false;
         }
 
-        dist_sqr <= attack_range * attack_range
-    }
-
-    /// Goal-position range test using the Objects already borrowed by the
-    /// synchronous caller. Mirrors the ID form without reacquiring either one.
-    pub(crate) fn is_source_object_with_goal_position_within_attack_range_for_objects(
-        &self,
-        source: &crate::object::Object,
-        goal_pos: &Coord3D,
-        target: Option<&crate::object::Object>,
-        target_pos: Option<&Coord3D>,
-    ) -> bool {
-        let source_radius = source.get_geometry_info().get_bounding_circle_radius();
-        let (target_position, target_radius) = if let Some(target) = target {
-            (
-                *target.get_position(),
-                target.get_geometry_info().get_bounding_circle_radius(),
-            )
-        } else if let Some(pos) = target_pos {
-            (*pos, 0.0)
-        } else {
-            return false;
-        };
-
-        let dx = goal_pos.x - target_position.x;
-        let dy = goal_pos.y - target_position.y;
-        let center_dist = (dx * dx + dy * dy).sqrt();
-        let boundary_dist = (center_dist - source_radius - target_radius).max(0.0);
-        let dist_sqr = boundary_dist * boundary_dist;
-        let bonus = self.compute_bonus_for_object(source);
-        let attack_range = self.template.get_attack_range(&bonus);
-        let min_attack_range = self.template.get_minimum_attack_range();
-        if dist_sqr < min_attack_range * min_attack_range {
-            return false;
-        }
         dist_sqr <= attack_range * attack_range
     }
 
@@ -1181,11 +1050,6 @@ impl Weapon {
         self.template.get_minimum_attack_range()
     }
 
-    /// Aim delta in radians (matches C++ Weapon::getAimDelta).
-    pub fn get_aim_delta(&self) -> f32 {
-        self.template.aim_delta
-    }
-
     /// Get clip reload time for this weapon
     pub fn get_clip_reload_time(&self, source: ObjectId) -> i32 {
         let bonus = self.compute_bonus(source, WeaponBonusConditionFlags::new());
@@ -1341,11 +1205,6 @@ impl Weapon {
             self.when_we_can_fire_again = now;
             self.rebuild_scatter_targets();
         }
-    }
-
-    /// Transfer next shot stats from another weapon
-    pub fn transfer_next_shot_stats_from(&mut self, other: &Weapon) {
-        self.apply_next_shot_stats(other.next_shot_stats());
     }
 
     /// C++ Weapon.cpp:3127-3132 source half: next-shot frame, last reload
@@ -1519,11 +1378,6 @@ impl Weapon {
         self.when_last_reload_started
     }
 
-    /// Get suspend FX frame
-    pub fn get_suspend_fx_frame(&self) -> u32 {
-        self.suspend_fx_frame
-    }
-
     pub fn get_continue_attack_range(&self) -> crate::common::Real {
         self.template.continue_attack_range
     }
@@ -1545,135 +1399,6 @@ impl Weapon {
     /// Matches C++ Weapon::getScatterTargetScalar() from Weapon.cpp line 1910
     pub fn get_scatter_target_scalar(&self) -> f32 {
         self.template.get_scatter_target_scalar()
-    }
-
-    /// Get whether this weapon is capable of following waypoint paths.
-    /// C++ Reference: Weapon.h line 673
-    pub fn is_capable_of_following_waypoint(&self) -> bool {
-        self.template.capable_of_following_waypoint
-    }
-
-    /// Get the continuous fire coast frames.
-    /// C++ Reference: Weapon.h line 676
-    pub fn get_continuous_fire_coast_frames(&self) -> u32 {
-        self.template.continuous_fire_coast_frames
-    }
-
-    /// Get the auto-reload when idle frames.
-    /// C++ Reference: Weapon.h line 677
-    pub fn get_auto_reload_when_idle_frames(&self) -> u32 {
-        self.template.auto_reload_when_idle_frames
-    }
-
-    /// Get the reload type for this weapon.
-    /// C++ Reference: Weapon.h line 667
-    pub fn get_reload_type(&self) -> WeaponReloadType {
-        self.template.reload_type
-    }
-
-    /// Get the death type for this weapon.
-    /// C++ Reference: Weapon.h line 681
-    pub fn get_death_type(&self) -> DeathType {
-        self.template.death_type
-    }
-
-    /// Set the last reload started frame.
-    /// C++ Reference: Weapon.h line 642
-    pub fn set_last_reload_started_frame(&mut self, frame: u32) {
-        self.when_last_reload_started = frame;
-    }
-
-    /// Get the fire sound for this weapon.
-    /// C++ Reference: Weapon.h line 678 (inline getFireSound)
-    pub fn get_fire_sound(&self) -> &AudioEventRts {
-        &self.template.fire_sound
-    }
-
-    /// Get the fire sound loop time.
-    /// C++ Reference: Weapon.h line 679
-    pub fn get_fire_sound_loop_time(&self) -> u32 {
-        self.template.fire_sound_loop_time
-    }
-
-    /// Check if there is clear terrain line of sight from source to victim object.
-    /// C++ Reference: Weapon.cpp line 3066 (isClearFiringLineOfSightTerrain)
-    ///
-    /// Adjusts source position upward by geometry height (eye level), then
-    /// checks terrain LOS to the victim's geometry center.
-    pub fn is_clear_firing_line_of_sight_terrain(
-        &self,
-        source_obj: ObjectId,
-        target_obj: ObjectId,
-    ) -> bool {
-        // Wave 265: empty dual-world → fail-closed.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        use crate::object::collide::Coord3D as CollideCoord;
-
-        let Some(origin) =
-            crate::object::registry::OBJECT_REGISTRY.with_object(source_obj, |source_guard| {
-                let source_pos = source_guard.get_position();
-                let source_height = source_guard
-                    .get_geometry_info()
-                    .get_max_height_above_position();
-                CollideCoord::new(source_pos.x, source_pos.y, source_pos.z + source_height)
-            })
-        else {
-            return true;
-        };
-
-        let Some(victim_pos) =
-            crate::object::registry::OBJECT_REGISTRY.with_object(target_obj, |target_guard| {
-                let center = target_guard
-                    .get_geometry_info()
-                    .get_center_position(target_guard.get_position());
-                CollideCoord::new(center.x, center.y, center.z)
-            })
-        else {
-            return true;
-        };
-
-        crate::object::collide::partition_manager::PartitionManager::is_clear_line_of_sight_terrain(
-            None,
-            &origin,
-            None,
-            &victim_pos,
-        )
-    }
-
-    /// Check if there is clear terrain LOS from source to a specific position.
-    /// C++ Reference: Weapon.cpp line 3083
-    pub fn is_clear_firing_line_of_sight_terrain_pos(
-        &self,
-        source_obj: ObjectId,
-        victim_pos: &Coord3D,
-    ) -> bool {
-        // Wave 265: empty dual-world → fail-closed.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        use crate::object::collide::Coord3D as CollideCoord;
-
-        let Some(origin) =
-            crate::object::registry::OBJECT_REGISTRY.with_object(source_obj, |source_guard| {
-                let source_pos = source_guard.get_position();
-                let source_height = source_guard
-                    .get_geometry_info()
-                    .get_max_height_above_position();
-                CollideCoord::new(source_pos.x, source_pos.y, source_pos.z + source_height)
-            })
-        else {
-            return true;
-        };
-
-        let victim = CollideCoord::new(victim_pos.x, victim_pos.y, victim_pos.z);
-
-        crate::object::collide::partition_manager::PartitionManager::is_clear_line_of_sight_terrain(
-            None, &origin, None, &victim,
-        )
     }
 
     /// Check if source at goal position would have clear terrain LOS to victim object.
@@ -1775,24 +1500,6 @@ impl Weapon {
         crate::object::collide::partition_manager::PartitionManager::is_clear_line_of_sight_terrain(
             None, &origin, None, &victim,
         )
-    }
-
-    /// Get clip reload time for this weapon with source object context.
-    /// C++ Reference: Weapon.h line 688
-    pub fn get_clip_reload_time_obj(&self, source_obj: ObjectId) -> i32 {
-        let bonus = self.compute_bonus(source_obj, WeaponBonusConditionFlags::new());
-        self.template.get_clip_reload_time(&bonus)
-    }
-
-    /// Get pre-attack delay for a specific target.
-    pub fn get_pre_attack_delay_obj(&self, source_obj: ObjectId) -> i32 {
-        self.get_pre_attack_delay(source_obj, INVALID_OBJECT_ID)
-    }
-    /// Get primary damage radius for this weapon with source object context.
-    /// C++ Reference: Weapon.h line 690
-    pub fn get_primary_damage_radius_obj(&self, source_obj: ObjectId) -> f32 {
-        let bonus = self.compute_bonus(source_obj, WeaponBonusConditionFlags::new());
-        self.template.get_primary_damage_radius(&bonus)
     }
 
     // ========================================================================
@@ -2427,28 +2134,6 @@ impl Weapon {
         }
 
         Ok(false)
-    }
-
-    /// C++ Weapon.cpp:1028-1031 `if (inflictDamage) dealDamageInternal(...)`.
-    pub(crate) fn inflict_damage_if_requested(
-        &mut self,
-        source_obj_id: ObjectId,
-        target_obj_id: Option<ObjectId>,
-        target_position: &Coord3D,
-        bonus: &WeaponBonus,
-        is_projectile_detonation: bool,
-        inflict_damage: bool,
-    ) -> Result<(), WeaponError> {
-        self.inflict_damage_if_requested_with_source(
-            source_obj_id,
-            target_obj_id,
-            target_position,
-            bonus,
-            is_projectile_detonation,
-            inflict_damage,
-            None,
-            None,
-        )
     }
 
     pub(crate) fn inflict_damage_if_requested_with_source(

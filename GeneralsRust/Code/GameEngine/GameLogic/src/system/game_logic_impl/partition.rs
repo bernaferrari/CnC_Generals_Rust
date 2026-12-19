@@ -561,10 +561,6 @@ impl PartitionManager {
     pub(crate) fn host_crc_into(&self, crc: &mut game_engine::common::crc::WordCrc) {
         self.host.crc_into(crc);
     }
-
-    pub(crate) fn host_cell_size_mut(&mut self) -> &mut Real {
-        &mut self.host.cell_size
-    }
 }
 
 #[cfg(test)]

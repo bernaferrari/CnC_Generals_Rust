@@ -250,11 +250,6 @@ impl OCLSpecialPower {
             positions.push(targeting.position + offset);
         }
     }
-
-    /// Get list of created objects
-    pub fn get_created_objects(&self) -> &[ObjectID] {
-        &self.created_objects
-    }
 }
 
 impl SpecialPowerModuleInterface for OCLSpecialPower {
@@ -334,7 +329,7 @@ impl SpecialPowerModuleInterface for OCLSpecialPower {
 mod tests {
     use super::*;
     use crate::special_power_module::integration::{
-        ObjectCreationListInterface, initialize_integration_context, set_ocl_system,
+        ObjectCreationListInterface, initialize_integration_context,
     };
     use std::sync::{Arc, RwLock};
 
@@ -369,7 +364,9 @@ mod tests {
     #[test]
     fn test_ocl_activation() {
         initialize_integration_context();
-        set_ocl_system(Arc::new(RwLock::new(TestOclSystem::default())));
+        if let Some(context) = get_integration_context() {
+            context.write().ocl_system = Some(Arc::new(RwLock::new(TestOclSystem::default())));
+        }
 
         let mut data = OCLSpecialPowerData::new("A10Strike".into(), "OCL_A10Strike".into());
         data.base.recharge_time = 60.0;

@@ -59,42 +59,6 @@ impl GameLogic {
         )
     }
 
-    /// Preview ghost: IGNORE_STEALTHED so unseen stealthed units do not redden.
-    pub fn legal_build_code_at_for_preview(
-        &self,
-        team: Team,
-        position: glam::Vec3,
-        template_name: &str,
-        builder_id: Option<ObjectId>,
-    ) -> u32 {
-        self.legal_build_code_at_for_preview_with_effects(
-            team,
-            position,
-            template_name,
-            builder_id,
-            &mut Default::default(),
-        )
-    }
-
-    pub(crate) fn legal_build_code_at_for_preview_with_effects(
-        &self,
-        team: Team,
-        position: glam::Vec3,
-        template_name: &str,
-        builder_id: Option<ObjectId>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> u32 {
-        use crate::game_logic::host_production_buildable_command_residual::LOCAL_LEGAL_IGNORE_STEALTHED;
-        self.legal_build_code_at_for_builder_ex_with_effects(
-            team,
-            position,
-            template_name,
-            builder_id,
-            LOCAL_LEGAL_IGNORE_STEALTHED,
-            effects,
-        )
-    }
-
     pub fn legal_build_code_at_for_builder_ex(
         &self,
         team: Team,
@@ -660,23 +624,6 @@ impl GameLogic {
             return preceding;
         }
         self.placement_terrain_code(position, &query_shape)
-    }
-
-    /// C++ `TheTerrainVisual->addFactionBib(them, TRUE)` on the blocking
-    /// object (BuildAssistant.cpp:713-738). W3DBibBuffer::addBib
-    /// (W3DBibBuffer.cpp:279-285) updates the bib in place per object id, and
-    /// the sync below prunes Object-kind bibs from earlier preview frames that
-    /// are no longer current blockers, so the preview set stays bounded.
-    pub(crate) fn bib_blocking_objects_for_build(
-        &self,
-        _position: glam::Vec3,
-        blocker_ids: &[ObjectId],
-    ) {
-        self.bib_blocking_objects_for_build_with_effects(
-            _position,
-            blocker_ids,
-            &mut Default::default(),
-        )
     }
 
     pub(crate) fn bib_blocking_objects_for_build_with_effects(

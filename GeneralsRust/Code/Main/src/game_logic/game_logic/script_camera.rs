@@ -112,21 +112,6 @@ pub enum AbleToAttackType {
     /// ATTACK_TUNNEL_NETWORK_GUARD — skip immobile/contained out-of-range abort
     TunnelNetworkGuard,
 }
-impl AbleToAttackType {
-    pub fn is_forced(self) -> bool {
-        matches!(
-            self,
-            AbleToAttackType::NewTargetForced | AbleToAttackType::ContinuedTargetForced
-        )
-    }
-
-    pub fn is_continued(self) -> bool {
-        matches!(
-            self,
-            AbleToAttackType::ContinuedTarget | AbleToAttackType::ContinuedTargetForced
-        )
-    }
-}
 
 /// C++ AIAttackState outer residual result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

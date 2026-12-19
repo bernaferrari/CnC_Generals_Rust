@@ -529,22 +529,6 @@ impl GameLogic {
         glam::Vec3::new(x, z, y)
     }
 
-    pub(super) fn host_script_create_team(&self, team_name: &str) -> crate::game_logic::Team {
-        if let Ok(factory) = self.team_factory.lock() {
-            if let Some(proto) = factory.find_team_prototype(team_name) {
-                let owner = proto.get_owner_name().to_string();
-                if !owner.is_empty() {
-                    if let Some(pid) = self.host_player_id_for_script_token(&owner) {
-                        if let Some(player) = self.players.get(&pid) {
-                            return player.team;
-                        }
-                    }
-                }
-            }
-        }
-        Self::resolve_host_team_name(team_name).unwrap_or(crate::game_logic::Team::Neutral)
-    }
-
     /// ScriptActions.cpp:952 resolves or creates the receiving Team before newObject.
     pub(super) fn apply_owned_script_create_object_with_effects(
         &mut self,
@@ -1520,9 +1504,6 @@ impl GameLogic {
         }
         Ok(())
     }
-    pub(super) fn host_script_ai_evacuate(&mut self, id: ObjectId) -> generals_sim::GameLogicResult<()> {
-        self.host_script_ai_evacuate_with_effects(id, &mut Default::default())
-    }
 
     pub(super) fn host_script_ai_evacuate_with_effects(
         &mut self,
@@ -1533,10 +1514,6 @@ impl GameLogic {
         let _ = self.apply_unit_locomotor_set(id, "normal");
         self.evacuate_container_now_with_effects(id, false, effects)?;
         Ok(())
-    }
-
-    pub(super) fn host_script_ai_exit(&mut self, id: ObjectId) {
-        self.host_script_ai_exit_with_effects(id, &mut Default::default());
     }
 
     pub(super) fn host_script_ai_exit_with_effects(
@@ -1687,16 +1664,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub(super) fn host_script_named_garrison_nearest(
-        &mut self,
-        unit: &str,
-    ) -> generals_sim::GameLogicResult<()> {
-        if let Some(id) = self.host_object_id_by_script_name(unit) {
-            self.host_script_garrison_nearest_for_object(id)?;
-        }
-        Ok(())
-    }
-
     pub(super) fn host_script_garrison_nearest_for_object(
         &mut self,
         unit_id: ObjectId,
@@ -1800,10 +1767,6 @@ impl GameLogic {
             self.host_script_ai_enter(unit_id, building_id)?;
         }
         Ok(())
-    }
-
-    pub(super) fn host_script_player_exit_all(&mut self, player: &str) -> generals_sim::GameLogicResult<()> {
-        self.host_script_player_exit_all_with_effects(player, &mut Default::default())
     }
 
     pub(super) fn host_script_player_exit_all_with_effects(
@@ -2209,19 +2172,6 @@ impl GameLogic {
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
         }
         Ok(())
-    }
-
-    /// CPP ScriptActions1336–1359: validate first, then leave/Normal/AttackArea.
-    pub(super) fn apply_owned_named_attack_area(
-        &mut self,
-        unit: &str,
-        area: &str,
-        this_object: Option<ObjectId>,
-    ) -> generals_sim::GameLogicResult<()> {
-        let Some(id) = self.owned_named_script_object(unit, this_object) else {
-            return Ok(());
-        };
-        self.apply_owned_named_attack_area_with_effects(id, area, &mut Default::default())
     }
 
     pub(super) fn apply_owned_named_attack_area_with_effects(

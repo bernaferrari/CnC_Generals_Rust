@@ -241,22 +241,6 @@ pub fn is_nuke_mig_template(template_name: &str) -> bool {
     n.starts_with("nuke") || n.contains("nukemig")
 }
 
-/// hq-2qedt.247: object authors a MiG missile PRIMARY (base or PLAYER_UPGRADE).
-/// `nuke`: Some(true) → Nuke General MiG weapons only, Some(false) → standard, None → any.
-pub fn authors_mig_missile(names: [Option<&str>; 2], nuke: Option<bool>) -> bool {
-    names.into_iter().flatten().any(|n| {
-        let std = n.eq_ignore_ascii_case(NAPALM_MISSILE_WEAPON)
-            || n.eq_ignore_ascii_case(BLACK_NAPALM_MISSILE_WEAPON);
-        let nk = n.eq_ignore_ascii_case(NUKE_MIG_MISSILE_WEAPON)
-            || n.eq_ignore_ascii_case(NUKE_NUKE_MISSILE_WEAPON);
-        match nuke {
-            Some(true) => nk,
-            Some(false) => std,
-            None => std || nk,
-        }
-    })
-}
-
 /// BlackNapalm PLAYER_UPGRADE residual present.
 pub fn has_black_napalm_upgrade(applied_upgrades: &HashSet<String>) -> bool {
     applied_upgrades.iter().any(|u| {
@@ -339,16 +323,6 @@ pub fn mig_spawns_radiation(loadout: MigLoadout) -> bool {
     matches!(loadout, MigLoadout::NukeBase | MigLoadout::NukeTactical)
 }
 
-/// Weapon template name residual for loadout.
-pub fn mig_weapon_name(loadout: MigLoadout) -> &'static str {
-    match loadout {
-        MigLoadout::Standard => NAPALM_MISSILE_WEAPON,
-        MigLoadout::BlackNapalm => BLACK_NAPALM_MISSILE_WEAPON,
-        MigLoadout::NukeBase => NUKE_MIG_MISSILE_WEAPON,
-        MigLoadout::NukeTactical => NUKE_NUKE_MISSILE_WEAPON,
-    }
-}
-
 /// Reload time seconds residual for delay frames @ 30 FPS.
 pub fn delay_frames_to_reload_secs(delay_frames: u32) -> f32 {
     (delay_frames.max(1) as f32) / 30.0
@@ -427,32 +401,6 @@ pub fn mig_scatter_misses_infantry(
         return false;
     }
     scatter_misses_intended_target(MIG_SCATTER_VS_INFANTRY, seed, target_hit_radius)
-}
-
-/// Legal residual splash / fire target.
-pub fn is_legal_mig_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
-/// Apply Aircraft Armor residual: +AddMaxHealth current+max (ADD_CURRENT_HEALTH_TOO).
-pub fn apply_mig_aircraft_armor_health(max_health: &mut f32, current: &mut f32, maximum: &mut f32) {
-    let live_maximum = *maximum > 0.0;
-    *max_health = (*max_health + MIG_AIRCRAFT_ARMOR_ADD_MAX_HEALTH).max(0.0);
-    if live_maximum {
-        *maximum = (*maximum + MIG_AIRCRAFT_ARMOR_ADD_MAX_HEALTH).max(0.0);
-    } else {
-        *maximum = *max_health;
-    }
-    let cap = if live_maximum { *maximum } else { *max_health };
-    *current = (*current + MIG_AIRCRAFT_ARMOR_ADD_MAX_HEALTH).max(0.0);
-    if cap > 0.0 {
-        *current = (*current).min(cap);
-    }
 }
 
 #[cfg(test)]

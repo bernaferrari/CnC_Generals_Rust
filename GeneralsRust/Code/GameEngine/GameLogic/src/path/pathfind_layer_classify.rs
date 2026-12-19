@@ -1,17 +1,11 @@
-//! C++ `PathfindLayer::classifyLayerMapCell` / `classifyWallMapCell`.
+//! C++ `PathfindLayer` wall footprint and bridge AABB cell classification.
 //!
-//! Kept out of `pathfind_layer.rs` so the layer object stays a cell matrix
-//! owner; classification is the corner-count rules from AIPathfind.cpp.
+//! Dead compatibility helpers (`is_point_on_wall`, `wall_corner_count`,
+//! `classify_wall_map_cell`, `classify_layer_map_cell`) were removed.
 
-use super::{PATHFIND_CELL_SIZE_F, PathfindCell, PathfindCellType, PathfindLayerEnum};
-use crate::common::{Coord3D, ICoord2D, ObjectID};
-use crate::object::registry::OBJECT_REGISTRY;
+use super::{PATHFIND_CELL_SIZE_F, PathfindCellType};
+use crate::common::{Coord3D, ICoord2D};
 use game_engine::system::geometry::GeometryType;
-
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    OBJECT_REGISTRY.is_empty()
-}
 
 /// Frozen geometry from the identity resolved by the driving GameLogic.
 #[derive(Clone, Copy)]
@@ -56,17 +50,6 @@ impl WallFootprint {
     }
 }
 
-/// Compatibility lookup for callers outside a borrowed Core GameLogic.
-pub fn is_point_on_wall(wall_pieces: &[ObjectID], pt: &Coord3D) -> bool {
-    if dual_world_registry_unavailable() {
-        return false;
-    }
-    wall_pieces.iter().any(|&id| {
-        OBJECT_REGISTRY.with_object(id, |wall| WallFootprint::from_object(wall).contains(pt))
-            .unwrap_or(false)
-    })
-}
-
 /// World-space corners of pathfind cell `(i, j)` — C++ classify*MapCell.
 #[inline]
 pub fn cell_corners(i: i32, j: i32) -> [Coord3D; 4] {
@@ -82,14 +65,6 @@ pub fn cell_corners(i: i32, j: i32) -> [Coord3D; 4] {
     ]
 }
 
-/// How many of the 4 cell corners sit on the wall pieces.
-pub fn wall_corner_count(i: i32, j: i32, wall_pieces: &[ObjectID]) -> u32 {
-    cell_corners(i, j)
-        .iter()
-        .filter(|pt| is_point_on_wall(wall_pieces, pt))
-        .count() as u32
-}
-
 /// Approximate C++ 4-corner bridge-polygon count when only the layer AABB exists.
 /// Interior cells → 4 (deck). Edge → 2. Corner → 1. Outside → 0.
 pub fn aabb_deck_corner_count(cell_x: i32, cell_y: i32, lo: ICoord2D, hi: ICoord2D) -> u32 {
@@ -102,69 +77,6 @@ pub fn aabb_deck_corner_count(cell_x: i32, cell_y: i32, lo: ICoord2D, hi: ICoord
         (false, false) => 4,
         (true, true) => 1,
         _ => 2,
-    }
-}
-
-/// C++ `classifyWallMapCell`: reset, LAYER_WALL, default IMPASSABLE;
-/// 4 corners → CLEAR; 1–3 → BRIDGE_IMPASSABLE; 0 stays IMPASSABLE.
-pub fn classify_wall_map_cell(
-    global_x: i32,
-    global_y: i32,
-    cell: &mut PathfindCell,
-    wall_pieces: &[ObjectID],
-) {
-    cell.reset();
-    cell.set_layer(PathfindLayerEnum::Wall);
-    cell.set_type(PathfindCellType::Impassable);
-    let count = wall_corner_count(global_x, global_y, wall_pieces);
-    if count == 4 {
-        cell.set_type(PathfindCellType::Clear);
-    } else if count != 0 {
-        cell.set_type(PathfindCellType::BridgeImpassable);
-    }
-}
-
-/// C++ `classifyLayerMapCell` without a live `Bridge` polygon:
-/// corner-count against the allocated AABB, then end/entry override.
-pub fn classify_layer_map_cell(
-    layer: PathfindLayerEnum,
-    global_x: i32,
-    global_y: i32,
-    cell: &mut PathfindCell,
-    extent_lo: ICoord2D,
-    extent_hi: ICoord2D,
-    start_cell: ICoord2D,
-    end_cell: ICoord2D,
-    destroyed: bool,
-) {
-    cell.reset();
-    cell.set_layer(layer);
-    cell.set_connect_layer(PathfindLayerEnum::Invalid);
-    cell.set_type(PathfindCellType::Impassable);
-
-    if destroyed {
-        cell.set_type(PathfindCellType::BridgeImpassable);
-        return;
-    }
-
-    if layer == PathfindLayerEnum::Wall {
-        cell.set_type(PathfindCellType::Impassable);
-        return;
-    }
-
-    let count = aabb_deck_corner_count(global_x, global_y, extent_lo, extent_hi);
-    let is_entry = (global_x == start_cell.x && global_y == start_cell.y)
-        || (global_x == end_cell.x && global_y == end_cell.y);
-
-    if count == 4 {
-        cell.set_type(PathfindCellType::Clear);
-    } else if count != 0 {
-        if is_entry {
-            cell.set_type(PathfindCellType::Clear);
-            cell.set_connect_layer(PathfindLayerEnum::Ground);
-        } else {
-            cell.set_type(PathfindCellType::BridgeImpassable);
-        }
     }
 }
 
@@ -188,81 +100,5 @@ pub fn classify_bridge_aabb_cell(
         0 => None,
         _ if is_entry => Some(PathfindCellType::Clear),
         _ => Some(PathfindCellType::BridgeImpassable),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn wall_zero_corners_stays_impassable() {
-        let mut cell = PathfindCell::new();
-        classify_wall_map_cell(0, 0, &mut cell, &[]);
-        assert_eq!(cell.get_type(), PathfindCellType::Impassable);
-        assert_eq!(cell.get_layer(), PathfindLayerEnum::Wall);
-    }
-
-    #[test]
-    fn bridge_interior_is_clear_edge_is_impassable() {
-        let mut deck = PathfindCell::new();
-        classify_layer_map_cell(
-            PathfindLayerEnum::Bridge1,
-            3,
-            3,
-            &mut deck,
-            ICoord2D::new(2, 2),
-            ICoord2D::new(6, 6),
-            ICoord2D::new(2, 4),
-            ICoord2D::new(6, 4),
-            false,
-        );
-        assert_eq!(deck.get_type(), PathfindCellType::Clear);
-
-        let mut edge = PathfindCell::new();
-        classify_layer_map_cell(
-            PathfindLayerEnum::Bridge1,
-            2,
-            3,
-            &mut edge,
-            ICoord2D::new(2, 2),
-            ICoord2D::new(6, 6),
-            ICoord2D::new(2, 4),
-            ICoord2D::new(6, 4),
-            false,
-        );
-        assert_eq!(edge.get_type(), PathfindCellType::BridgeImpassable);
-
-        let mut entry = PathfindCell::new();
-        classify_layer_map_cell(
-            PathfindLayerEnum::Bridge1,
-            2,
-            4,
-            &mut entry,
-            ICoord2D::new(2, 2),
-            ICoord2D::new(6, 6),
-            ICoord2D::new(2, 4),
-            ICoord2D::new(6, 4),
-            false,
-        );
-        assert_eq!(entry.get_type(), PathfindCellType::Clear);
-        assert_eq!(entry.get_connect_layer(), PathfindLayerEnum::Ground);
-    }
-
-    #[test]
-    fn destroyed_bridge_cells_are_bridge_impassable() {
-        let mut cell = PathfindCell::new();
-        classify_layer_map_cell(
-            PathfindLayerEnum::Bridge1,
-            3,
-            3,
-            &mut cell,
-            ICoord2D::new(2, 2),
-            ICoord2D::new(6, 6),
-            ICoord2D::new(2, 4),
-            ICoord2D::new(6, 4),
-            true,
-        );
-        assert_eq!(cell.get_type(), PathfindCellType::BridgeImpassable);
     }
 }

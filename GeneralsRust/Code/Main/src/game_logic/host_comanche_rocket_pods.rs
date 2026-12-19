@@ -162,17 +162,6 @@ pub fn rocket_pod_scatter_offset(shot_index: u32) -> (f32, f32) {
     )
 }
 
-/// Aim point residual = intended impact + ScatterTargetScalar table offset (XZ).
-pub fn rocket_pod_scatter_impact(
-    impact_x: f32,
-    impact_y: f32,
-    impact_z: f32,
-    shot_index: u32,
-) -> (f32, f32, f32) {
-    let (ox, oz) = rocket_pod_scatter_offset(shot_index);
-    (impact_x + ox, impact_y, impact_z + oz)
-}
-
 /// Whether template is a residual Comanche that receives rocket pods / combat residual.
 ///
 /// Fail-closed: name residual (not full JetAIUpdate / helipad matrix).
@@ -193,12 +182,6 @@ pub fn is_comanche_template(template_name: &str) -> bool {
 /// for the rocket-pod TERTIARY (hq-2qedt.255).
 pub fn carries_comanche_weapon_set(authored_primary: Option<&str>) -> bool {
     authored_primary == Some(COMANCHE_PRIMARY_WEAPON)
-}
-
-/// Whether residual auto weapon-chooser may pick rocket-pod tertiary.
-/// Always false (retail AutoChooseSources TERTIARY NONE).
-pub fn rocket_pods_auto_choose_allowed() -> bool {
-    false
 }
 
 /// True when residual force-fire / FIRE_WEAPON ground path should use rocket pods.
@@ -372,16 +355,6 @@ pub fn is_legal_rocket_pod_splash_target(
     is_combat_kind: bool,
 ) -> bool {
     is_alive && !is_self && !under_construction && is_combat_kind
-}
-
-/// Alias for anti-tank / cannon residual legality (same residual gates).
-pub fn is_legal_comanche_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_legal_rocket_pod_splash_target(is_alive, is_self, under_construction, is_combat_kind)
 }
 
 #[cfg(test)]

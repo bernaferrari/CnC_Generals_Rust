@@ -82,12 +82,6 @@ impl SpecialPowerUpdateModule {
         any.downcast_mut::<SpecialPowerUpdateModuleData>().expect("invalid SpecialPowerUpdate data").extra_required_science = science;
     }
 
-    pub fn set_module_data(&mut self, data: SpecialPowerUpdateModuleData) {
-        let mut guard = self.module_data.write();
-        let any: &mut dyn std::any::Any = &mut *guard;
-        *any.downcast_mut::<SpecialPowerUpdateModuleData>().expect("invalid SpecialPowerUpdate data") = data;
-    }
-
     /// Match C++ SpecialPowerUpdateModule::crc (no additional state).
 
     /// Match C++ SpecialPowerUpdateModule::xfer.

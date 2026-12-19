@@ -1012,13 +1012,6 @@ impl PathfindingGrid {
         false
     }
 
-    /// C++ linePassableCallback occupancy (AIPathfind.cpp:9553-9575): the
-    /// cell's `checkForMovement` with `considerTransient == false` bails on
-    /// `allyFixedCount` or `enemyFixed`.
-    pub(super) fn occupancy_blocks_line(&self, pos: GridPos) -> bool {
-        self.occupancy_blocks_line_on(pos, self.query_layer_enum())
-    }
-
     pub(super) fn occupancy_blocks_line_on(&self, pos: GridPos, layer: PathfindLayerEnum) -> bool {
         self.patch_occupant_blocks(pos, layer, false, self.query_seeker_infantry)
     }

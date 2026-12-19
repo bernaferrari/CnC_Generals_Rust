@@ -68,9 +68,6 @@ impl AiSideBuildList {
         }
     }
 
-    pub fn add_info(&mut self, info: BuildListInfo) {
-        self.build_list = Some(Box::new(info));
-    }
 }
 
 // AI configuration data

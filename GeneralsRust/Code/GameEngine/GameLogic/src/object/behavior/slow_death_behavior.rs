@@ -13,8 +13,7 @@ use crate::common::{
     UnsignedInt, Vector3,
 };
 use std::any::Any;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 /// Wave 413: host-only path has no dual-world factory objects.
 #[inline]
@@ -557,14 +556,6 @@ impl SlowDeathBehavior {
         Self::new_with_object_id_and_view(object_id, view)
     }
 
-    pub fn new_with_view(
-        thing: Arc<RwLock<Object>>,
-        module_data: ModuleDataView<SlowDeathBehaviorModuleData>,
-    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let object_id = thing.read().ok().map(|g| g.get_id()).unwrap_or(INVALID_ID);
-        Self::new_with_object_id_and_view(object_id, module_data)
-    }
-
     pub fn new_with_object_id_and_view(
         object_id: ObjectID,
         module_data: ModuleDataView<SlowDeathBehaviorModuleData>,
@@ -677,11 +668,6 @@ impl SlowDeathBehavior {
 
     pub(crate) fn is_slow_death_activated(&self) -> bool {
         (self.flags & (1 << Self::SLOW_DEATH_ACTIVATED)) != 0
-    }
-
-    #[allow(dead_code)]
-    fn get_destruction_frame(&self) -> UnsignedInt {
-        self.destruction_frame
     }
 
     /// Execute FX, OCLs, and weapons for a specific death phase

@@ -121,18 +121,6 @@ fn fetch_owner_and_goal_ids_from_move(
     Ok((owner_id, goal_id))
 }
 
-fn fetch_owner_and_goal_from_move(
-    helper: &AIInternalMoveToState,
-    label: &str,
-) -> Result<(Arc<RwLock<Object>>, Arc<RwLock<Object>>), String> {
-    let (_, goal_id) =
-        fetch_owner_and_goal_ids_from_move(helper, None, crate::common::INVALID_ID, label)?;
-    Ok((
-        helper.get_machine_owner()?,
-        resolve_dock_object(goal_id, label)?,
-    ))
-}
-
 trait DockResultExt<T> {
     fn into_string_err(self) -> Result<T, String>;
 }
@@ -358,7 +346,6 @@ impl AIDockApproachState {
         }
     }
 
-
     fn goal_owner(&self) -> Result<(ObjectID, ObjectID), String> {
         fetch_owner_and_goal_ids_from_move(
             &self.move_helper,
@@ -491,7 +478,6 @@ impl AIDockWaitForClearanceState {
             enter_frame: 0,
         }
     }
-
 
     fn owner_and_goal(&self) -> Result<(ObjectID, ObjectID), String> {
         let goal_id = self
@@ -1034,7 +1020,6 @@ impl DockState for AIDockMoveToDockState {
             .on_exit_with_ai(exit, ai.ok_or("dock move missing borrowed AI")?)
     }
 
-
     fn dock_locks_machine(&self) -> bool {
         true
     }
@@ -1137,16 +1122,6 @@ impl AIDockProcessDockState {
         Ok(drone_id)
     }
 
-    fn find_my_drone(&mut self) -> Result<Option<Arc<RwLock<Object>>>, String> {
-        // Wave 397: empty dual-world → Ok(None).
-        if dual_world_registry_unavailable() {
-            return Ok(None);
-        }
-
-        Ok(self
-            .find_my_drone_id()?
-            .and_then(|id| crate::object::registry::OBJECT_REGISTRY.get_object(id)))
-    }
 }
 
 impl DockState for AIDockProcessDockState {

@@ -171,20 +171,6 @@ impl SupplyTruckAIUpdate {
         self.owner = Some(Arc::downgrade(owner));
     }
 
-    /// Set audio system for voice events
-    pub fn set_audio_system(&mut self, audio_system: Arc<dyn AudioSystem>) {
-        self.audio_system = Some(audio_system);
-    }
-
-    /// Set upgrade system for supply boost calculation
-    pub fn set_upgrade_system(&mut self, upgrade_system: Arc<dyn UpgradeSystem>) {
-        self.upgrade_system = Some(upgrade_system);
-    }
-
-    fn owner_id(&self) -> ObjectID {
-        self.object_id
-    }
-
     fn update_drawable_supply_status(&self) {
         // C++ WorkerAIUpdate.cpp 1005-1015: getObject()->getDrawable().
         if let Some(owner) = &self.owner {
@@ -230,17 +216,6 @@ impl SupplyTruckAIUpdate {
             Some(ST_DOCKING) => self.state = SupplyTruckState::Docking,
             _ => {}
         }
-    }
-
-    /// Standalone callback adapter. UnitAI lends its already borrowed AI instead.
-    pub fn update(&mut self) -> StateReturnType {
-        let Some(ai) = supply_owner_ai(self.object_id) else {
-            return StateReturnType::Failure;
-        };
-        let Ok(mut ai) = ai.lock() else {
-            return StateReturnType::Failure;
-        };
-        self.update_with_ai(&mut *ai, true)
     }
 
     /// Execute this owner's supply state against the currently driving AI.
@@ -429,12 +404,6 @@ impl SupplyTruckAIUpdate {
         })
     }
 
-    /// Known supply-dock helper (warehouse vs center). Prefer
-    /// [`Self::get_action_delay_for_dock_modules`] at the Object boundary.
-    pub fn get_action_delay_for_dock(&self, is_warehouse: bool) -> u32 {
-        self.get_action_delay_for_dock_modules(is_warehouse, !is_warehouse)
-    }
-
     /// Get warehouse scan distance
     /// AI players get 2x distance
     pub fn get_warehouse_scan_distance(&self, is_ai_player: bool) -> Real {
@@ -457,10 +426,6 @@ impl SupplyTruckAIUpdate {
 
     pub fn get_state(&self) -> SupplyTruckState {
         self.state
-    }
-
-    pub fn set_state(&mut self, state: SupplyTruckState) {
-        self.state = state;
     }
 }
 

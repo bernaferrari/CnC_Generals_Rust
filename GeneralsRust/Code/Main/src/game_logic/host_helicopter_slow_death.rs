@@ -30,21 +30,6 @@ use serde::{Deserialize, Serialize};
 pub const HELI_SLOW_DEATH_LOGIC_FPS: f32 = 30.0;
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 
-#[inline]
-pub fn heli_deg_per_sec_to_rad_per_frame(deg_per_sec: f32) -> f32 {
-    deg_per_sec * DEG_TO_RAD / HELI_SLOW_DEATH_LOGIC_FPS
-}
-
-#[inline]
-pub fn heli_velocity_per_sec_to_per_frame(v: f32) -> f32 {
-    v / HELI_SLOW_DEATH_LOGIC_FPS
-}
-
-#[inline]
-pub fn heli_ms_to_frames(ms: u32) -> u32 {
-    ((ms as f32) * HELI_SLOW_DEATH_LOGIC_FPS / 1000.0).round() as u32
-}
-
 /// C++ `INI::parseDurationReal` / `ConvertDurationFromMsecsToFrames`.
 #[inline]
 pub fn heli_ms_to_duration_frames(ms: f32) -> f32 {

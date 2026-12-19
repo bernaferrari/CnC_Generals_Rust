@@ -190,42 +190,6 @@ impl ActiveBodyModuleData {
 
 crate::impl_legacy_module_data_via_base!(ActiveBodyModuleData, base);
 
-fn body_damage_type_to_u32(value: BodyDamageType) -> u32 {
-    match value {
-        BodyDamageType::Pristine => 0,
-        BodyDamageType::Damaged => 1,
-        BodyDamageType::ReallyDamaged => 2,
-        BodyDamageType::Rubble => 3,
-    }
-}
-
-fn body_damage_type_from_u32(value: u32) -> BodyDamageType {
-    match value {
-        1 => BodyDamageType::Damaged,
-        2 => BodyDamageType::ReallyDamaged,
-        3 => BodyDamageType::Rubble,
-        _ => BodyDamageType::Pristine,
-    }
-}
-
-fn armor_set_flags_to_u32(flags: &ArmorSetBitFlags) -> u32 {
-    let mut bits = 0u32;
-    for index in 0..ArmorSetFlags::BIT_NAMES.len() {
-        if flags.test(index) {
-            bits |= 1u32 << index;
-        }
-    }
-    bits
-}
-
-fn armor_set_flags_from_u32(bits: u32) -> ArmorSetBitFlags {
-    let mut flags = create_armor_set_flags();
-    for index in 0..ArmorSetFlags::BIT_NAMES.len() {
-        flags.set(index, (bits & (1u32 << index)) != 0);
-    }
-    flags
-}
-
 pub(crate) type DamageTemplateLookup<'a> =
     dyn FnMut(&str) -> Result<Option<Arc<dyn ThingTemplate>>, String> + 'a;
 

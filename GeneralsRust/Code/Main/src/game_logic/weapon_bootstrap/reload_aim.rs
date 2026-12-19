@@ -84,22 +84,6 @@ pub fn host_prefire_type_for_weapon_name(name: &str) -> HostPrefireType {
     seed_prefire_type_for(name)
 }
 
-/// Deterministic DelayBetweenShots yardstick in host seconds (frames / 30).
-///
-/// C++ stores `m_whenWeCanFireAgain` from a single `getDelayBetweenShots`
-/// draw. Live ready-checks recompute `now - last_fire >= interval`, so this
-/// must not roll — fire stamps the draw onto `last_fire_time`.
-pub fn host_delay_between_shots_secs_nominal(name: &str) -> Option<f32> {
-    leftover_delay_between_shots_secs(name, 1.0, false)
-}
-
-/// C++ `WeaponTemplate::getDelayBetweenShots` as host seconds (frames / 30).
-/// Inclusive GameLogicRandomValue when Min != Max. RATE_OF_FIRE is applied by
-/// leftover (`REAL_TO_INT_FLOOR(delay / bonusROF)`).
-pub fn host_delay_between_shots_secs(name: &str) -> Option<f32> {
-    leftover_delay_between_shots_secs(name, 1.0, true)
-}
-
 /// Per-shot leftover `get_delay_between_shots` in host seconds, with RATE_OF_FIRE.
 pub fn host_delay_between_shots_secs_with_rof(name: &str, rof: f32) -> Option<f32> {
     leftover_delay_between_shots_secs_using(name, rof, true, None)
@@ -144,11 +128,6 @@ pub fn delay_between_shots_frames(min_frames: i32, max_frames: i32) -> i32 {
         max_frames,
         gamelogic::helpers::get_game_logic_random_value,
     )
-}
-
-/// Per-shot DelayBetweenShots in host seconds (frames / 30), rolled when Min != Max.
-pub fn host_delay_between_shots_secs_rolled(name: &str) -> Option<f32> {
-    host_delay_between_shots_secs(name)
 }
 
 fn leftover_delay_between_shots_secs(name: &str, rof: f32, roll: bool) -> Option<f32> {

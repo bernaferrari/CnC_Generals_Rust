@@ -139,32 +139,6 @@ impl HostHealthEvents {
             .collect()
     }
 
-    pub(crate) fn has_damage(&self, object: ObjectId) -> bool {
-        self.events
-            .iter()
-            .any(|event| matches!(event, HostHealthEvent::Damage(event) if event.target == object))
-    }
-
-    pub(crate) fn has_heal(&self, object: ObjectId) -> bool {
-        self.events
-            .iter()
-            .any(|event| matches!(event, HostHealthEvent::Heal(event) if event.target == object))
-    }
-
-    pub(crate) fn len_damage(&self) -> usize {
-        self.events
-            .iter()
-            .filter(|event| matches!(event, HostHealthEvent::Damage(_)))
-            .count()
-    }
-
-    pub(crate) fn len_heal(&self) -> usize {
-        self.events
-            .iter()
-            .filter(|event| matches!(event, HostHealthEvent::Heal(_)))
-            .count()
-    }
-
     /// Drain only damage, leaving heals in their original relative order.
     pub(crate) fn drain_damage(&mut self) -> Vec<super::host_damage_log::HostDamageEvent> {
         let mut selected = Vec::new();

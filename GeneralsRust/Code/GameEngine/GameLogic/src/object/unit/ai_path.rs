@@ -618,9 +618,6 @@ impl UnitAIUpdate {
         )
     }
 
-    fn native_should_force_direct_path_for_off_map_start(&self, destination: &Coord3D) -> bool {
-        self.native_should_force_direct_path_for_off_map_start_with_extent(destination, None)
-    }
     fn native_should_force_direct_path_for_off_map_start_with_extent(
         &self,
         destination: &Coord3D,
@@ -653,13 +650,6 @@ impl UnitAIUpdate {
                 .install_direct_path_from_current_position(destination)
     }
 
-    fn native_line_passable_shortcut(
-        &self,
-        destination: &Coord3D,
-        pathfinder: &crate::ai::pathfind_complete::PathfindingSystem,
-    ) -> bool {
-        self.native_line_passable_shortcut_with_observations(destination, pathfinder, None)
-    }
     fn native_line_passable_shortcut_with_observations(
         &self,
         destination: &Coord3D,
@@ -702,18 +692,6 @@ impl UnitAIUpdate {
         )
     }
 
-    fn try_install_closest_path_for_invalid_destination_with_pathfinder(
-        &mut self,
-        destination: &Coord3D,
-        pathfinder: &mut crate::ai::pathfind_complete::PathfindingSystem,
-    ) -> Result<bool, String> {
-        self.try_install_closest_path_for_invalid_destination_at(
-            destination,
-            pathfinder,
-            None,
-            None,
-        )
-    }
     fn try_install_closest_path_for_invalid_destination_at(
         &mut self,
         destination: &Coord3D,
@@ -946,12 +924,6 @@ impl UnitAIUpdate {
         Ok(true)
     }
 
-    fn stop_stuck_old_path_after_failed_path_with_pathfinder(
-        &mut self,
-        pathfinder: &crate::ai::pathfind_complete::PathfindingSystem,
-    ) -> Result<(), String> {
-        self.stop_stuck_old_path_after_failed_path_at(pathfinder, TheGameLogic::get_frame())
-    }
     fn stop_stuck_old_path_after_failed_path_at(
         &mut self,
         pathfinder: &crate::ai::pathfind_complete::PathfindingSystem,
@@ -1303,9 +1275,6 @@ impl UnitAIUpdate {
     }
     pub(super) fn safe_path_search_distance(vision_range: Real, repulsed_distance: Real) -> Real {
         vision_range + repulsed_distance
-    }
-    pub(super) fn current_path_extra_distance(&self) -> Real {
-        self.runtime.data.path_extra_distance
     }
     pub(super) fn finish_completed_movement_like_cpp(&mut self) {
         if !self.runtime.data.movement_complete {

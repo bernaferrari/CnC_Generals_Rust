@@ -118,11 +118,6 @@ impl HostFxListDieData {
         }
     }
 
-    /// C++ `getDeathTypeFlag` — `1UL << (dt - 1)` (NORMAL wraps to bit 31).
-    pub fn death_type_allowed(&self, death_type: HostDeathType) -> bool {
-        generals_sim::object_death::object_death_type_flag(self.death_types, death_type.ordinal())
-    }
-
     /// C++ `DieMuxData::isDieApplicable` using leftover death/vet/status masks.
     pub fn leftover_die_mux_allows(
         &self,

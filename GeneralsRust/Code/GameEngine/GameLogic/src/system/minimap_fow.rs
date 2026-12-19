@@ -225,11 +225,6 @@ impl MinimapFowManager {
         Ok(())
     }
 
-    /// Update last frame state was modified
-    pub fn set_update_frame(&mut self, frame: UnsignedInt) {
-        self.last_update_frame = frame;
-    }
-
     /// Get last frame state was updated
     pub fn get_last_update_frame(&self) -> UnsignedInt {
         self.last_update_frame

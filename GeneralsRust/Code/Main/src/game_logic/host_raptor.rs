@@ -152,14 +152,6 @@ pub const RAPTOR_EXPERIENCE_VALUE: [u32; 4] = [50, 50, 100, 150];
 /// Retail ExperienceRequired residual.
 pub const RAPTOR_EXPERIENCE_REQUIRED: [u32; 4] = [0, 100, 200, 400];
 
-/// Convert msec residual → logic frames @ 30 FPS (round half-up).
-pub fn raptor_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * RAPTOR_LOGIC_FPS / 1000.0).round() as u32
-}
-
 fn alnum_lower(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -294,15 +286,6 @@ pub fn raptor_clip_size(is_king: bool) -> u32 {
     }
 }
 
-/// Primary weapon template name residual for chassis.
-pub fn raptor_weapon_name(is_king: bool) -> &'static str {
-    if is_king {
-        AIRF_RAPTOR_JET_MISSILE_WEAPON
-    } else {
-        RAPTOR_JET_MISSILE_WEAPON
-    }
-}
-
 /// Reload time seconds residual for delay frames @ 30 FPS.
 pub fn delay_frames_to_reload_secs(delay_frames: u32) -> f32 {
     (delay_frames.max(1) as f32) / 30.0
@@ -346,16 +329,6 @@ pub fn raptor_damage_at(distance_from_impact: f32, is_king: bool, has_laser_miss
     } else {
         0.0
     }
-}
-
-/// Legal residual splash / fire target.
-pub fn is_legal_raptor_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
 }
 
 /// Apply RaptorJetMissileWeapon ScatterRadiusVsInfantry residual to aim point.

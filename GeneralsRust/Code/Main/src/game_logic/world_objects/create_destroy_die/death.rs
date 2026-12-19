@@ -69,14 +69,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Legacy fallback for templates without receiving die declarations.
-    pub(in super::super::super) fn apply_fire_weapon_when_dead(&mut self, dying_id: ObjectId) -> generals_sim::GameLogicResult<()> {
-        self.apply_fire_weapon_when_dead_with_effects(
-            dying_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(in super::super::super) fn apply_fire_weapon_when_dead_with_effects(
         &mut self,
         dying_id: ObjectId,
@@ -271,20 +263,6 @@ impl GameLogic {
         self.request_object_destruction_with_effects(id, None, presentation_effects)
     }
 
-    /// A synchronous authored Die callback retains its admitted death credit.
-    /// Public direct deletion carries none and never manufactures a death.
-    pub(in crate::game_logic) fn request_object_destruction(
-        &mut self,
-        id: ObjectId,
-        death_credit: Option<Team>,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.request_object_destruction_with_effects(
-            id,
-            death_credit,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(in crate::game_logic) fn request_object_destruction_with_effects(
         &mut self,
         id: ObjectId,
@@ -357,22 +335,6 @@ impl GameLogic {
             object.status.destroyed = true;
         }
         Ok(())
-    }
-
-    fn begin_object_death(
-        &mut self,
-        id: ObjectId,
-        killer: Option<Team>,
-        input: Option<crate::game_logic::object::OnDieInput>,
-        topple_interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.begin_object_death_with_effects(
-            id,
-            killer,
-            input,
-            topple_interpreter,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     fn begin_object_death_with_effects(
@@ -751,19 +713,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ InstantDeathBehavior::onDie residual.
-    pub(in super::super::super) fn try_apply_instant_death(
-        &mut self,
-        id: ObjectId,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.try_apply_instant_death_with_effects(
-            id,
-            death_type,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(in super::super::super) fn try_apply_instant_death_with_effects(
         &mut self,
         id: ObjectId,
@@ -816,17 +765,6 @@ impl GameLogic {
             self.create_and_fire_temp_weapon_with_effects(id, &spec, presentation_effects)?;
         }
         Ok(true)
-    }
-
-    /// C++ KeepObjectDie residual: convert to lasting rubble, skip remove.
-    pub(in super::super::super) fn try_begin_keep_object_die_instead_of_destroy(
-        &mut self,
-        id: ObjectId,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.try_begin_keep_object_die_instead_of_destroy_with_effects(
-            id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     pub(in super::super::super) fn try_begin_keep_object_die_instead_of_destroy_with_effects(
@@ -1257,20 +1195,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub(super) fn apply_prepared_structure_topple_crush_samples(
-        &mut self,
-        building_id: ObjectId,
-        samples: Vec<crate::game_logic::host_structure_topple::StructureToppleCrushSample>,
-        weapon: &generals_sim::weapon::WeaponDefinition,
-    ) -> Result<(), String> {
-        self.apply_prepared_structure_topple_crush_samples_with_effects(
-            building_id,
-            samples,
-            weapon,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(super) fn apply_prepared_structure_topple_crush_samples_with_effects(
         &mut self,
         building_id: ObjectId,
@@ -1570,20 +1494,6 @@ impl GameLogic {
         )
     }
 
-    fn try_begin_structure_topple_with_override(
-        &mut self,
-        id: ObjectId,
-        incoming_source: Option<ObjectId>,
-        topple_interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-    ) -> bool {
-        self.try_begin_structure_topple_with_override_with_effects(
-            id,
-            incoming_source,
-            topple_interpreter,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     fn try_begin_structure_topple_with_override_with_effects(
         &mut self,
         id: ObjectId,
@@ -1660,22 +1570,6 @@ impl GameLogic {
             let orientation = object.get_orientation();
             object.set_orientation_with_effects(orientation, effects);
         }
-    }
-
-    fn try_begin_structure_die_with_override(
-        &mut self,
-        id: ObjectId,
-        incoming_source: Option<ObjectId>,
-        topple_interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        collapse_only: Option<bool>,
-    ) -> bool {
-        self.try_begin_structure_die_with_override_with_effects(
-            id,
-            incoming_source,
-            topple_interpreter,
-            collapse_only,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     fn try_begin_structure_die_with_override_with_effects(

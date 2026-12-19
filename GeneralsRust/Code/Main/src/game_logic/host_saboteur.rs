@@ -28,7 +28,7 @@
 //! - Not full internet-center spy-vision / contained-hacker disable iterate
 //! - Not network saboteur replication (network deferred)
 
-use crate::game_logic::{GameLogic, KindOf, Object, ObjectId};
+use crate::game_logic::{GameLogic, KindOf, Object};
 use game_engine::common::system::kind_of::KindOfMask;
 use generals_sim::crate_pickup::power_plant_sabotage::PowerPlantSabotagePickup;
 use serde::{Deserialize, Serialize};
@@ -660,16 +660,6 @@ pub fn is_aircraft_carrier_template(template_name: &str) -> bool {
 /// Absolute power-sabotage expiry frame residual.
 pub fn power_sabotage_until_frame(current_frame: u32) -> u32 {
     current_frame.saturating_add(SABOTEUR_POWER_DURATION_FRAMES)
-}
-
-/// Absolute military DISABLED_HACKED expiry frame residual.
-pub fn military_disable_until_frame(current_frame: u32) -> u32 {
-    current_frame.saturating_add(SABOTEUR_MILITARY_DURATION_FRAMES)
-}
-
-/// Absolute internet DISABLED_HACKED expiry frame residual.
-pub fn internet_disable_until_frame(current_frame: u32) -> u32 {
-    current_frame.saturating_add(SABOTEUR_INTERNET_DURATION_FRAMES)
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).

@@ -103,15 +103,6 @@ impl PathNode {
         self.next.and_then(|key| nodes.get(key))
     }
 
-    /// Get next node in optimized path
-    pub fn get_next_optimized<'a>(
-        &'a self,
-        nodes: &'a SlotMap<PathNodeKey, PathNode>,
-    ) -> (Option<&'a PathNode>, Coord2D, f32) {
-        let next = self.next_opti.and_then(|key| nodes.get(key));
-        (next, self.next_opti_dir_norm_2d, self.next_opti_dist_2d)
-    }
-
     /// Set next optimized node link and compute distance/direction from positions.
     pub fn set_next_optimized(
         &mut self,
@@ -145,48 +136,6 @@ impl PathNode {
         self.can_optimize = can_opt;
     }
 
-    /// Compute direction vector to next node.
-    /// `self_key` is this node's key, used to find the next node via prev lookup.
-    pub fn compute_direction_vector(
-        &self,
-        self_key: PathNodeKey,
-        nodes: &SlotMap<PathNodeKey, PathNode>,
-    ) -> Option<Coord3D> {
-        // Try to find next node (one whose prev == self_key)
-        if let Some(next) = self.get_next(self_key, nodes) {
-            let mut dir = Coord3D::new(
-                next.pos.x - self.pos.x,
-                next.pos.y - self.pos.y,
-                next.pos.z - self.pos.z,
-            );
-            let length = dir.length();
-            if length > 0.0 {
-                dir.x /= length;
-                dir.y /= length;
-                dir.z /= length;
-            }
-            Some(dir)
-        } else if let Some(prev_key) = self.prev {
-            if let Some(prev) = nodes.get(prev_key) {
-                let mut dir = Coord3D::new(
-                    self.pos.x - prev.pos.x,
-                    self.pos.y - prev.pos.y,
-                    self.pos.z - prev.pos.z,
-                );
-                let length = dir.length();
-                if length > 0.0 {
-                    dir.x /= length;
-                    dir.y /= length;
-                    dir.z /= length;
-                }
-                Some(dir)
-            } else {
-                Some(Coord3D::new(0.0, 0.0, 0.0))
-            }
-        } else {
-            Some(Coord3D::new(0.0, 0.0, 0.0))
-        }
-    }
 }
 
 /// Information about the closest point on a path
@@ -214,7 +163,6 @@ pub trait PathMovementContext {
     fn is_line_passable(&mut self, layer: PathfindLayerEnum, from: &Coord3D, to: &Coord3D) -> bool;
     fn set_debug_path_position(&mut self, position: &Coord3D);
 }
-
 
 /// Lazy SlotMap node facts consumed by the sim-owned XY progression rules.
 struct XySlotmapPathView<'a> {
@@ -468,11 +416,6 @@ impl Path {
     /// Check if path is blocked by ally
     pub fn is_blocked_by_ally(&self) -> bool {
         self.blocked_by_ally
-    }
-
-    /// Set whether path is blocked by ally
-    pub fn set_blocked_by_ally(&mut self, blocked: bool) {
-        self.blocked_by_ally = blocked;
     }
 
     fn set_opti_link(&mut self, from_key: PathNodeKey, to_key: Option<PathNodeKey>) {
@@ -759,7 +702,6 @@ pub struct PathfindCell {
     info: Option<Box<PathfindCellInfo>>,
 }
 
-
 fn path_layer_from_u32(value: u32) -> PathfindLayerEnum {
     PathfindLayerEnum::from_u32(value)
 }
@@ -810,42 +752,6 @@ impl PathfindCell {
         )
     }
 
-    /// Set as obstacle
-    pub fn set_type_as_obstacle(
-        &mut self,
-        obstacle_id: ObjectID,
-        is_fence: bool,
-        is_transparent: bool,
-        pos: &ICoord2D,
-    ) -> bool {
-        self.cell_type = CellType::Obstacle;
-        self.allocate_info(pos);
-        if let Some(ref mut info) = self.info {
-            info.obstacle_id = obstacle_id;
-            info.obstacle_is_fence = is_fence;
-            info.obstacle_is_transparent = is_transparent;
-        }
-        true
-    }
-
-    /// Prefer [`Self::set_type_as_obstacle`] with explicit flags.
-    pub fn set_type_as_obstacle_from_object(
-        &mut self,
-        obstacle: &Arc<RwLock<Object>>,
-        is_fence: bool,
-        pos: &ICoord2D,
-    ) -> bool {
-        let Ok(obj_ref) = obstacle.try_read() else {
-            return false;
-        };
-        self.set_type_as_obstacle(
-            obj_ref.get_id(),
-            is_fence,
-            obj_ref.is_any_kind_of(&[KindOf::CanSeeThrough]),
-            pos,
-        )
-    }
-
     /// Set as obstacle using a direct object reference (no Arc<Mutex> available).
     pub fn set_type_as_obstacle_for_object(
         &mut self,
@@ -863,15 +769,6 @@ impl PathfindCell {
         true
     }
 
-    /// Remove obstacle
-    /// Prefer [`Self::remove_obstacle_by_id`].
-    pub fn remove_obstacle(&mut self, obstacle: &Arc<RwLock<Object>>) -> bool {
-        let Ok(obj_ref) = obstacle.try_read() else {
-            return false;
-        };
-        self.remove_obstacle_by_id(obj_ref.get_id())
-    }
-
     /// Remove obstacle by object id.
     pub fn remove_obstacle_by_id(&mut self, obj_id: ObjectID) -> bool {
         if let Some(ref info) = self.info {
@@ -881,14 +778,6 @@ impl PathfindCell {
             }
         }
         false
-    }
-
-    /// Check if obstacle is present
-    pub fn is_obstacle_present(&self, obj_id: ObjectID) -> bool {
-        self.info
-            .as_ref()
-            .map(|info| info.obstacle_id == obj_id)
-            .unwrap_or(false)
     }
 
     /// Allocate detailed info for this cell
@@ -916,16 +805,6 @@ impl PathfindCell {
         } else {
             false
         }
-    }
-
-    /// Get zone
-    pub fn get_zone(&self) -> u16 {
-        self.zone
-    }
-
-    /// Set zone
-    pub fn set_zone(&mut self, zone: u16) {
-        self.zone = zone;
     }
 
     /// Check if pinched
@@ -1735,8 +1614,6 @@ mod tests {
         assert!(closest.pos_on_path.y.abs() < 0.001);
         assert!((closest.dist_along_path - 50.0_f32.sqrt()).abs() < 0.001);
     }
-
-
 
     #[test]
     fn a_star_path_keeps_every_waypoint_for_movement() {

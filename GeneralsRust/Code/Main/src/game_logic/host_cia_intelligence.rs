@@ -129,10 +129,6 @@ impl HostCiaIntelligence {
         current_frame >= self.expires_frame
     }
 
-    pub fn spied_object_ids(&self) -> impl Iterator<Item = ObjectId> + '_ {
-        self.spied_units.iter().map(|u| u.object_id)
-    }
-
     pub fn is_object_spied(&self, object_id: ObjectId) -> bool {
         self.spied_units.iter().any(|u| u.object_id == object_id)
     }

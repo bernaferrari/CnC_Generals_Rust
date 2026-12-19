@@ -5,11 +5,9 @@
 //!
 //! Original C++ reference: ProductionUpdate.cpp, BuildListInfo.cpp
 
-use super::{
-    PlayerUpgradeManager, UpgradeError, UpgradeResult, UpgradeTemplate, UpgradeTemplatePlayerExt,
-};
+use super::{UpgradeError, UpgradeResult, UpgradeTemplate, UpgradeTemplatePlayerExt};
 use crate::common::*;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 /// Production queue item type for upgrades
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,20 +151,6 @@ impl UpgradeProductionQueue {
         &self.queue
     }
 
-    /// Pause current upgrade
-    pub fn pause_current(&mut self) {
-        if let Some(item) = self.queue.first_mut() {
-            item.pause();
-        }
-    }
-
-    /// Resume current upgrade
-    pub fn resume_current(&mut self, current_frame: u32) {
-        if let Some(item) = self.queue.first_mut() {
-            item.resume(current_frame);
-        }
-    }
-
     /// Clear all queued upgrades
     pub fn clear(&mut self) {
         self.queue.clear();
@@ -185,75 +169,6 @@ impl UpgradeProductionQueue {
 
 /// Integration helper for production system
 pub struct UpgradeProductionIntegration;
-
-impl UpgradeProductionIntegration {
-    /// Queue an upgrade for research at a building
-    /// Matches C++ ProductionUpdate handling of upgrade research
-    pub fn queue_upgrade_research(
-        building_id: ObjectID,
-        template: Arc<UpgradeTemplate>,
-        player: &mut Player,
-        upgrade_manager: &mut PlayerUpgradeManager,
-        current_frame: u32,
-    ) -> UpgradeResult<()> {
-        // Check prerequisites
-        if !Self::check_upgrade_prerequisites(&template, player) {
-            return Err(UpgradeError::PrerequisitesNotMet(
-                template.get_name().to_string(),
-            ));
-        }
-
-        // Begin upgrade research
-        upgrade_manager.begin_upgrade(template, player, current_frame)?;
-
-        log::info!(
-            "Building {} queued upgrade research: {}",
-            building_id,
-            upgrade_manager.get_in_progress_upgrades().len()
-        );
-
-        Ok(())
-    }
-
-    /// Check if upgrade prerequisites are met
-    /// Matches C++ BuildListInfo prerequisite checking
-    fn check_upgrade_prerequisites(template: &UpgradeTemplate, player: &Player) -> bool {
-        if let Some(tree_arc) = crate::upgrade::prerequisites::get_tech_tree() {
-            let tree_guard = tree_arc.read();
-            return tree_guard.can_research(template.get_name_key(), player);
-        }
-
-        true
-    }
-
-    /// Complete an upgrade research
-    /// Matches C++ ProductionUpdate completion handling
-    pub fn complete_upgrade_research(
-        template: Arc<UpgradeTemplate>,
-        player: &mut Player,
-        upgrade_manager: &mut PlayerUpgradeManager,
-    ) {
-        // Grant upgrade to player
-        upgrade_manager.grant_upgrade(template.clone(), player);
-
-        log::info!(
-            "Completed upgrade research: {} for player {}",
-            template.get_name(),
-            player.get_id()
-        );
-    }
-
-    /// Cancel an upgrade research
-    /// Matches C++ ProductionUpdate cancellation handling
-    pub fn cancel_upgrade_research(
-        template: &UpgradeTemplate,
-        player: &mut Player,
-        upgrade_manager: &mut PlayerUpgradeManager,
-        refund_percentage: Real,
-    ) -> UpgradeResult<()> {
-        upgrade_manager.cancel_upgrade(template.get_name_key(), player, refund_percentage)
-    }
-}
 
 #[cfg(test)]
 mod tests {

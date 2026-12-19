@@ -661,14 +661,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Tick residual DamagePulseRemnant trail fields spawned by Particle Uplink
-    /// beam pulses. ParticleUplinkCannonTrailRemnant Object residual closed.
-    pub(in super::super::super) fn update_particle_remnant_fields(
-        &mut self,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.update_particle_remnant_fields_with_effects(&mut Default::default())
-    }
-
     pub(in super::super::super) fn update_particle_remnant_fields_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,

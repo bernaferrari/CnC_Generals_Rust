@@ -526,44 +526,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ GarrisonContain::onContaining setTeam + academy + CAN_ATTACK + stations.
-    /// C++ GarrisonContain::onObjectCreated InitialRoster spawn + addToContain.
-    pub(in crate::game_logic) fn apply_garrison_initial_roster(
-        &mut self,
-        container_id: ObjectId,
-        team: Team,
-        position: glam::Vec3,
-    ) {
-        self.apply_garrison_initial_roster_with_effects(
-            container_id,
-            team,
-            position,
-            None,
-            &mut Default::default(),
-        );
-    }
-
-    pub(in crate::game_logic) fn apply_garrison_initial_roster_with_effects(
-        &mut self,
-        container_id: ObjectId,
-        team: Team,
-        position: glam::Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        // Independent callers retain the existing nonfallible surface until their
-        // operation boundary is migrated; the selected factory never uses this adapter.
-        if let Err(error) = self.apply_garrison_initial_roster_with_effects_checked(
-            container_id,
-            team,
-            position,
-            interpreter,
-            ui,
-        ) {
-            log::error!("{error}");
-        }
-    }
-
     pub(in crate::game_logic) fn apply_garrison_initial_roster_with_effects_checked(
         &mut self,
         container_id: ObjectId,
@@ -964,22 +926,6 @@ impl GameLogic {
                 presentation_effects,
             );
         }
-    }
-
-    /// C++ ScriptActions::doNamedSetGarrisonEvacDisposition.
-    pub fn set_named_garrison_evac_disposition(
-        &mut self,
-        unit_name: &str,
-        disposition: u32,
-    ) -> bool {
-        let Some(id) = self.host_object_id_by_script_name(unit_name) else {
-            return false;
-        };
-        if let Some(obj) = self.objects.get_mut(&id) {
-            obj.set_garrison_evac_disposition(disposition as u8);
-            return true;
-        }
-        false
     }
 
     /// C++ GarrisonContain::recalcApparentControllingPlayer.
@@ -1626,26 +1572,6 @@ impl GameLogic {
                 container.arm_containment_door(door_open_time);
             }
         }
-    }
-
-    /// C++ putObjectAtGarrisonPoint + updateEffects GarrisonGun / FIRING_A
-    /// + trackTargets `v.toAngle()` barrel aim.
-    fn ensure_garrison_gun_effect(
-        &mut self,
-        container_id: Option<ObjectId>,
-        point_index: usize,
-        pos: glam::Vec3,
-        flash_muzzle: bool,
-        aim_at: Option<glam::Vec3>,
-    ) {
-        self.ensure_garrison_gun_effect_with_effects(
-            container_id,
-            point_index,
-            pos,
-            flash_muzzle,
-            aim_at,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     fn ensure_garrison_gun_effect_with_effects(

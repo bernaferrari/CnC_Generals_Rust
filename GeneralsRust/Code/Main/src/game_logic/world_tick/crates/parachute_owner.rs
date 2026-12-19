@@ -2,14 +2,6 @@
 use crate::game_logic::*;
 use glam::Vec3;
 impl GameLogic {
-    pub(in crate::game_logic) fn put_hijacker_in_airborne_parachute(
-        &mut self,
-        rider: ObjectId,
-        eject: Vec3,
-    ) {
-        self.put_hijacker_in_airborne_parachute_with_effects(rider, eject, &mut Default::default())
-            .expect("receiving Hijacker parachute admission failed");
-    }
     pub(in crate::game_logic) fn put_hijacker_in_airborne_parachute_with_effects(
         &mut self,
         rider_id: ObjectId,

@@ -612,24 +612,6 @@ impl GameLogic {
         }
     }
 
-    /// C++ `SpecialPowerModule::createViewObject` — spawn reveal at strike target.
-    ///
-    /// Retail Superweapon INI ViewObjectRange 250 / ViewObjectDuration 30-40s.
-    /// Fail-closed: not full ThingFactory DeletionUpdate object stack.
-    pub fn create_special_power_view_object(
-        &mut self,
-        source_object: ObjectId,
-        target_position: Vec3,
-        kind: crate::game_logic::special_power_strikes::HostSuperweaponKind,
-    ) -> bool {
-        self.create_special_power_view_object_with_effects(
-            source_object,
-            target_position,
-            kind,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn create_special_power_view_object_with_effects(
         &mut self,
         source_object: ObjectId,

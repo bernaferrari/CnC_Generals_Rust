@@ -226,15 +226,6 @@ impl HostLeafletDropKind {
         }
     }
 
-    /// Affect radius residual.
-    pub fn radius(self) -> f32 {
-        match self {
-            HostLeafletDropKind::UsaLeafletDrop | HostLeafletDropKind::UsaEarlyLeafletDrop => {
-                HOST_LEAFLET_RADIUS
-            }
-        }
-    }
-
     /// DISABLED_EMP duration frames residual.
     pub fn disabled_duration_frames(self) -> u32 {
         match self {
@@ -422,13 +413,6 @@ impl HostLeafletDropRegistry {
         v
     }
 
-    pub fn pending_of_kind(&self, kind: HostLeafletDropKind) -> Vec<&HostLeafletDropMission> {
-        self.missions
-            .values()
-            .filter(|m| m.phase == HostLeafletDropPhase::Queued && m.kind == kind)
-            .collect()
-    }
-
     pub fn completed_of_kind(&self, kind: HostLeafletDropKind) -> Vec<&HostLeafletDropMission> {
         self.missions
             .values()
@@ -473,15 +457,6 @@ impl HostLeafletDropRegistry {
                 mission.disables = disables;
                 self.disable_count = self.disable_count.saturating_add(disables);
                 self.completed_this_frame.push(mission_id);
-            }
-        }
-    }
-
-    /// Cancel pending missions owned by a destroyed source object.
-    pub fn cancel_for_source(&mut self, source: ObjectId) {
-        for mission in self.missions.values_mut() {
-            if mission.source_object == source && mission.phase == HostLeafletDropPhase::Queued {
-                mission.phase = HostLeafletDropPhase::Cancelled;
             }
         }
     }

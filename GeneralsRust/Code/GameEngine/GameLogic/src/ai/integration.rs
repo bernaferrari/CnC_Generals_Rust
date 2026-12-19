@@ -419,10 +419,6 @@ impl AiIntegrationManager {
         self.player_interfaces.insert(player_id, bridge.clone());
     }
 
-    pub fn player_interface(&self, player_id: u32) -> Option<Arc<AiPlayerBridge>> {
-        self.player_interfaces.get(&player_id).cloned()
-    }
-
     fn with_player_mut<R>(
         &mut self,
         player_id: u32,
@@ -437,17 +433,6 @@ impl AiIntegrationManager {
         f: impl FnOnce(&IntegratedAiPlayer) -> R,
     ) -> Option<R> {
         self.ai_players.get(&player_id).map(f)
-    }
-
-    /// Remove AI player
-    pub fn remove_ai_player(&mut self, player_id: u32) -> Result<(), AiError> {
-        self.player_interfaces.remove(&player_id);
-        if self.ai_players.remove(&player_id).is_some() {
-            log::info!("Removed AI player {}", player_id);
-            Ok(())
-        } else {
-            Err(AiError::InvalidObject)
-        }
     }
 
     /// Set AI player difficulty
@@ -609,30 +594,6 @@ impl AiIntegrationManager {
         }
 
         Ok(())
-    }
-
-    /// Remove a destroyed object's footprint from the pathfinder.
-    pub fn notify_object_destroyed(
-        &mut self,
-        object_id: ObjectID,
-        positions: &[Coord3D],
-    ) -> Result<(), AiError> {
-        let ai_store = the_ai();
-        if let Ok(ai_guard) = ai_store.read() {
-            if let Some(pathfinder) = ai_guard.pathfinder() {
-                if let Ok(mut pf) = pathfinder.write() {
-                    if OBJECT_REGISTRY
-                        .with_object(object_id, |obj_guard| {
-                            pf.remove_wall_from_object(obj_guard);
-                        })
-                        .is_some()
-                    {
-                        return Ok(());
-                    }
-                }
-            }
-        }
-        self.remove_pathfinding_obstacle(object_id, positions)
     }
 
     // Internal helper methods
@@ -839,13 +800,3 @@ impl game_engine::common::rts::player::AIPlayerInterface for AiPlayerBridge {
     }
 }
 
-/// Common-facing handle for a live GameLogic AI player.
-pub fn ai_player_interface(
-    player_id: u32,
-) -> Option<Arc<dyn game_engine::common::rts::player::AIPlayerInterface>> {
-    with_ai_integration(|mgr| {
-        mgr.player_interface(player_id)
-            .map(|bridge| bridge as Arc<dyn game_engine::common::rts::player::AIPlayerInterface>)
-    })
-    .flatten()
-}

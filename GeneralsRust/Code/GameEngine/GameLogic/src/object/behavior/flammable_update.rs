@@ -272,11 +272,6 @@ impl FlammableUpdate {
         self.status == FlammabilityStatus::Normal
     }
 
-    /// Check if object is on fire
-    pub fn is_on_fire(&self) -> Bool {
-        self.status == FlammabilityStatus::Aflame
-    }
-
     /// Check if object is burned out (permanent state)
     pub fn is_burned(&self) -> Bool {
         self.status == FlammabilityStatus::Burned

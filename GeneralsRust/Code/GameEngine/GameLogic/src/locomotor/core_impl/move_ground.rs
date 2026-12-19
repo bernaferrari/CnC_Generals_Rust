@@ -404,32 +404,6 @@ impl Locomotor {
         !is_valid(&half_pos) || !is_valid(&next_pos)
     }
 
-    /// Move towards position - Legs locomotor (infantry) with full physics
-    /// Matches C++ Locomotor.cpp:1594-1687 moveTowardsPositionLegs
-    pub fn move_towards_position_legs_physics(
-        &mut self,
-        current_pos: Coord3D,
-        current_angle: Real,
-        goal_pos: Coord3D,
-        on_path_dist_to_goal: Real,
-        desired_speed: Real,
-        current_speed: Real,
-        condition: BodyDamageType,
-        pivot_radius: Real,
-    ) -> (Coord3D, Real, Real) {
-        self.move_towards_position_legs_with_penalty(
-            current_pos,
-            current_angle,
-            goal_pos,
-            on_path_dist_to_goal,
-            desired_speed,
-            current_speed,
-            condition,
-            pivot_radius,
-            movement_penalty_damage_state(),
-        )
-    }
-
     fn move_towards_position_legs_with_penalty(
         &mut self,
         current_pos: Coord3D,

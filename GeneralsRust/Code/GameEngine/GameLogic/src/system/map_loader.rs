@@ -932,16 +932,6 @@ impl MapCache {
         &self.user_map_dir
     }
 
-    /// Set map directory
-    pub fn set_map_dir(&mut self, dir: PathBuf) {
-        self.map_dir = dir;
-    }
-
-    /// Set user map directory
-    pub fn set_user_map_dir(&mut self, dir: PathBuf) {
-        self.user_map_dir = dir;
-    }
-
     /// Find map metadata by name
     pub fn find_map(&self, name: &str) -> Option<&MapMetaData> {
         let lowercase_name = name.to_lowercase();

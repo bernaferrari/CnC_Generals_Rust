@@ -1,7 +1,7 @@
 // AnimatedParticleSysBoneClientUpdate - update particle systems attached to bones.
 // Ported from C++ AnimatedParticleSysBoneClientUpdate.cpp/.h.
 
-use gamelogic::common::ObjectID;
+use generals_game_domain::primitives::ObjectID;
 use gamelogic::helpers::TheGameLogic;
 use gamelogic::object::drawable::DrawableArcExt;
 use game_engine::common::thing::module::{ClientUpdateInterface, Module, ModuleDataHandle, ModuleDataRead, NameKeyType};

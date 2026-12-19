@@ -308,51 +308,6 @@ pub fn usa_tank_gun_weapon_for_template(template_name: &str) -> Weapon {
 ///
 /// Returns true when health was increased (first apply residual; idempotent via tag).
 
-/// Splash damage residual at distance (full PrimaryDamage inside radius).
-pub fn usa_tank_gun_splash_damage_at(distance: f32, damage: f32) -> f32 {
-    if distance <= USA_TANK_GUN_PRIMARY_RADIUS {
-        damage
-    } else {
-        0.0
-    }
-}
-
-/// Legal splash target residual.
-pub fn is_legal_usa_tank_splash_target(
-    is_alive: bool,
-    is_attackable: bool,
-    is_projectile: bool,
-    is_self: bool,
-) -> bool {
-    is_alive && is_attackable && !is_projectile && !is_self
-}
-
-/// Cubic Bezier residual sample for GenericTankShell DumbProjectileBehavior.
-pub fn usa_tank_shell_bezier_point(from: Vec3, to: Vec3, t: f32) -> Vec3 {
-    let t = t.clamp(0.0, 1.0);
-    let delta = to - from;
-    let p0 = from;
-    let p3 = to;
-    let p1 = from + delta * USA_SHELL_FIRST_PERCENT_INDENT + Vec3::Y * USA_SHELL_FIRST_HEIGHT;
-    let p2 = from + delta * USA_SHELL_SECOND_PERCENT_INDENT + Vec3::Y * USA_SHELL_SECOND_HEIGHT;
-    let u = 1.0 - t;
-    let tt = t * t;
-    let uu = u * u;
-    let uuu = uu * u;
-    let ttt = tt * t;
-    p0 * uuu + p1 * (3.0 * uu * t) + p2 * (3.0 * u * tt) + p3 * ttt
-}
-
-/// Flight frame residual from ground distance @ weapon speed.
-pub fn usa_tank_shell_flight_frames(from: Vec3, to: Vec3, weapon_speed: f32) -> u32 {
-    let dx = to.x - from.x;
-    let dz = to.z - from.z;
-    let dist = (dx * dx + dz * dz).sqrt().max(1.0);
-    let speed = weapon_speed.max(1.0);
-    let frames = (dist / (speed / USA_TANKS_LOGIC_FPS)).ceil() as u32;
-    frames.clamp(4, 180)
-}
-
 pub fn apply_composite_armor_health(max_health: &mut f32, current: &mut f32, maximum: &mut f32) {
     *max_health = max_health.saturating_add_f32(COMPOSITE_ARMOR_ADD_MAX_HEALTH);
     *maximum = maximum.saturating_add_f32(COMPOSITE_ARMOR_ADD_MAX_HEALTH);
@@ -367,11 +322,6 @@ impl SaturatingAddF32 for f32 {
     fn saturating_add_f32(self, rhs: f32) -> f32 {
         (self + rhs).max(0.0)
     }
-}
-
-/// Only Paladin PointDefenseLaser has SecondaryTargetTypes = INFANTRY.
-pub fn paladin_allows_secondary_infantry_intercept(template_name: &str) -> bool {
-    is_paladin_template(template_name)
 }
 
 /// Apply Crusader/Paladin TankGun ScatterRadiusVsInfantry residual to aim.

@@ -5,13 +5,6 @@ use super::*;
 use crate::game_logic::host_structure_topple::HostStructureToppleState;
 
 impl GameLogic {
-    pub(crate) fn dispatch_owned_structure_topple_fx(&mut self, id: ObjectId) {
-        self.dispatch_owned_structure_topple_fx_with_effects(
-            id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn dispatch_owned_structure_topple_fx_with_effects(
         &mut self,
         id: ObjectId,
@@ -25,18 +18,6 @@ impl GameLogic {
             .unwrap_or_default();
         self.execute_owned_structure_topple_fx_with_effects(id, effects, presentation_effects);
     }
-    fn execute_owned_structure_topple_fx(
-        &mut self,
-        id: ObjectId,
-        effects: Vec<crate::game_logic::host_structure_topple::StructureToppleFxEvent>,
-    ) {
-        self.execute_owned_structure_topple_fx_with_effects(
-            id,
-            effects,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     fn execute_owned_structure_topple_fx_with_effects(
         &mut self,
         id: ObjectId,
@@ -181,13 +162,6 @@ impl GameLogic {
         }
         Ok(completed)
     }
-    fn apply_owned_structure_topple_crushing(&mut self, id: ObjectId) -> Result<(), String> {
-        self.apply_owned_structure_topple_crushing_with_effects(
-            id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     fn apply_owned_structure_topple_crushing_with_effects(
         &mut self,
         id: ObjectId,

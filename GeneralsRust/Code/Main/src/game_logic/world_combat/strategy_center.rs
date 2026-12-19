@@ -1230,16 +1230,6 @@ impl GameLogic {
         self.point_defense_residual_intercepts
     }
 
-    /// Residual honesty counters: Avenger paints.
-    pub fn avenger_residual_paints(&self) -> u32 {
-        self.avenger.paints
-    }
-
-    /// Residual honesty counters: Avenger air laser fires.
-    pub fn avenger_residual_air_laser_fires(&self) -> u32 {
-        self.avenger.air_laser_fires
-    }
-
     /// Residual honesty counter: neutron shell blasts.
     pub fn neutron_shell_residual_blasts(&self) -> u32 {
         self.neutron_shell_residual_blasts

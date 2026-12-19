@@ -25,15 +25,6 @@ fn guard_attack_should_exit(exit_conditions: &ExitConditions, goal_id: ObjectID)
     exit_conditions.should_exit_for_goal(goal_id, TheGameLogic::get_frame())
 }
 
-fn start_guard_attack_object(
-    owner: &Arc<RwLock<Object>>,
-    nemesis_id: ObjectID,
-    follow: bool,
-    force: bool,
-) -> Result<(AIAttackObjectState, StateReturnType), String> {
-    start_guard_attack_object_with_optional_ai(owner, nemesis_id, follow, force, None)
-}
-
 fn start_guard_attack_object_with_optional_ai(
     owner: &Arc<RwLock<Object>>,
     nemesis_id: ObjectID,
@@ -761,13 +752,6 @@ impl AIGuardMachine {
 
     // ---- public API ----------------------------------------------------------
 
-    pub fn find_target_to_guard_by_id(&self) -> Option<Arc<RwLock<Object>>> {
-        if self.target_to_guard == crate::common::INVALID_ID {
-            return None;
-        }
-        get_legacy_object(self.target_to_guard)
-    }
-
     pub fn set_target_to_guard(&mut self, object: Option<&Arc<RwLock<Object>>>) {
         self.target_to_guard = if let Some(obj) = object {
             if let Ok(obj_ref) = obj.try_read() {
@@ -786,10 +770,6 @@ impl AIGuardMachine {
 
     pub fn set_target_position_to_guard(&mut self, pos: &Coord3D) {
         self.position_to_guard = *pos;
-    }
-
-    pub fn get_area_to_guard(&self) -> Option<&Arc<PolygonTrigger>> {
-        self.area_to_guard.as_ref()
     }
 
     pub fn set_area_to_guard(&mut self, area: Option<Arc<PolygonTrigger>>) {
@@ -904,53 +884,6 @@ impl AIGuardMachine {
         result
     }
 
-    pub fn look_for_inner_target(&mut self) -> bool {
-        let Some(owner_arc) = self.friend_owner_arc() else {
-            return false;
-        };
-        let Ok(owner_guard) = owner_arc.read() else {
-            return false;
-        };
-
-        if !owner_guard.is_able_to_attack() {
-            return false;
-        }
-
-        if let Some(team_arc) = owner_guard.get_team() {
-            if let Ok(team_guard) = team_arc.read() {
-                if team_guard.attack_common_target() {
-                    let team_target = team_guard.get_team_target_object();
-                    if team_target != INVALID_ID {
-                        self.set_nemesis_id(team_target);
-                        return true;
-                    }
-                }
-            }
-        }
-
-        let area = self.area_to_guard.clone();
-        let center = if let Some(area) = area.as_ref() {
-            crate::polygon_trigger::terrain_center(&area)
-        } else if let Some(target_arc) = self.find_target_to_guard_by_id() {
-            target_arc
-                .read()
-                .ok()
-                .map(|target| *target.get_position())
-                .unwrap_or_else(|| *self.get_position_to_guard())
-        } else {
-            *self.get_position_to_guard()
-        };
-
-        if let Some(target_id) =
-            scan_guard_inner_target(&owner_arc, &center, self.guard_mode, area.as_deref())
-        {
-            self.set_nemesis_id(target_id);
-            return true;
-        }
-
-        false
-    }
-
     pub fn get_std_guard_range(obj_id: ObjectID) -> f32 {
         let ai_store = the_ai();
         let ai = ai_store.read().ok();
@@ -963,8 +896,6 @@ impl AIGuardMachine {
         })
         .unwrap_or(100.0)
     }
-
-
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         if self.state_machine.is_empty() {
@@ -2792,14 +2723,6 @@ impl StateImplementation for AIGuardAttackAggressorState {
     fn set_id(&mut self, id: StateId) {
         self.base.state_mut().set_id(id);
     }
-}
-
-/// Helper function to check if an object has attacked and can be retaliated against
-pub fn has_attacked_me_and_i_can_return_fire(machine: &StateMachine) -> bool {
-    machine
-        .get_owner()
-        .as_ref()
-        .is_some_and(has_attacked_me_from_owner)
 }
 
 fn has_attacked_me_from_owner(owner: &Arc<RwLock<Object>>) -> bool {

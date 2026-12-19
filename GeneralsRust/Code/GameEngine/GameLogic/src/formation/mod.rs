@@ -41,7 +41,7 @@ pub use movement_coordinator::{
     FormationPathfinder, MovementCoordinator, MovementOrder, SpeedMatcher,
 };
 
-pub use combat_integration::{CombatBehavior, CombatState, FormationCombat, FormationTactics};
+pub use combat_integration::{CombatBehavior, FormationCombat, FormationTactics};
 
 use crate::common::{Coord3D, ObjectID, Real};
 

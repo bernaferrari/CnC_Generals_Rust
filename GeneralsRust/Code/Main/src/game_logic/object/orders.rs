@@ -155,25 +155,6 @@ impl Object {
         }
     }
 
-    /// Per-frame engagement. Never calls `set_ai_state` itself.
-    /// Takeoff no-ops unless the unit is `Docked` or still contained, so a
-    /// parked aircraft leaves once even when enter already wrote this target.
-    /// The ground-point clear and targeting observation runs only when the id changes.
-    pub fn note_attack_target(
-        &mut self,
-        target: ObjectId,
-        attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) {
-        self.note_attack_target_with_operation(
-            target,
-            attack_events,
-            audio,
-            0,
-            &mut Default::default(),
-        )
-    }
-
     pub fn note_attack_target_with_operation(
         &mut self,
         target: ObjectId,
@@ -1234,24 +1215,6 @@ impl Object {
             None,
         )
     }
-    pub(crate) fn note_garrison_occupant_entered_with_partition_owner(
-        &mut self,
-        occupant_team: Team,
-        occupant_owner: Option<u32>,
-        occupant_stealth_garrison: bool,
-        occupant_detected: bool,
-        ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
-        partition: &mut crate::game_logic::partition_manager::PartitionManager,
-    ) {
-        self.note_garrison_occupant_entered_with_partition_context(
-            occupant_team,
-            occupant_owner,
-            occupant_stealth_garrison,
-            occupant_detected,
-            ownership_events,
-            Some(partition),
-        )
-    }
     fn note_garrison_occupant_entered_with_partition_context(
         &mut self,
         occupant_team: Team,
@@ -1277,13 +1240,6 @@ impl Object {
         );
     }
 
-    /// C++ GarrisonContain::onRemoving last-occupant original-team restore.
-    pub fn restore_garrison_original_team_if_empty(
-        &mut self,
-        ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
-    ) {
-        self.restore_garrison_original_team_if_empty_with_partition_context(ownership_events, None)
-    }
     pub(crate) fn restore_garrison_original_team_if_empty_with_partition_owner(
         &mut self,
         ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
@@ -1698,17 +1654,6 @@ impl Object {
     /// True when this vehicle is a GLA Technical residual transport.
     pub fn is_technical_style_container(&self) -> bool {
         self.is_technical_transport
-    }
-
-    /// Install residual GLA Combat Cycle RiderChangeContain:
-    /// C++ Slots=1, AllowInsideKindOf=INFANTRY, passengers do not fire
-    /// (bike itself switches WeaponSet to rider weapon residual).
-    /// Fail-closed: not full STATUS_RIDER death OCL / scuttle matrix.
-    pub fn install_combat_cycle_transport(&mut self) {
-        self.is_combat_cycle_transport = true;
-        self.max_transport = crate::game_logic::host_combat_cycle::COMBAT_CYCLE_TRANSPORT_SLOTS;
-        self.passengers_allowed_to_fire = false;
-        self.armed_riders_upgrade_weapon_set = false;
     }
 
     /// True when this vehicle is a GLA Combat Cycle residual transport.
@@ -2234,14 +2179,6 @@ impl Object {
         self.add_occupant(unit_id)
     }
 
-    /// Remove an occupant from this transport/garrison.
-    pub fn exit_transport(
-        &mut self,
-        unit_id: ObjectId,
-        ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
-    ) -> bool {
-        self.exit_transport_with_partition_context(unit_id, ownership_events, None)
-    }
     pub(crate) fn exit_transport_with_partition_owner(
         &mut self,
         unit_id: ObjectId,

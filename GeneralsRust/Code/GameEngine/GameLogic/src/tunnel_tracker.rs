@@ -10,7 +10,7 @@ use crate::common::{GameResult, KindOf, ObjectID, ObjectStatusTypes, INVALID_ID}
 use crate::damage::DamageInfo;
 use crate::object::Object;
 use crate::system::game_logic::get_game_logic;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 /// Tracks the objects associated with a single tunnel network.
 /// This system allows units to move between tunnel entrances across the map.
@@ -182,18 +182,10 @@ impl TunnelTracker {
         Ok(())
     }
 
-    pub fn remove_from_contain_id(&mut self, object_id: ObjectID) -> GameResult<()> {
-        self.remove_from_contain(object_id, false)
-    }
-
     /// Check whether the specified object is contained.
     /// Matches C++ TunnelTracker::isInContainer (TunnelTracker.cpp:174-177)
     pub fn is_in_container(&self, object_id: ObjectID) -> bool {
         self.contained_ids.contains(&object_id)
-    }
-
-    pub fn is_in_container_id(&self, object_id: ObjectID) -> bool {
-        self.is_in_container(object_id)
     }
 
     /// Register that a tunnel object has been created.
@@ -209,13 +201,6 @@ impl TunnelTracker {
             self.tunnel_ids.push(tunnel_id);
         }
         Ok(())
-    }
-
-    /// Register that a tunnel object has been destroyed.
-    /// Handles critical tunnel network destruction logic.
-    /// Matches C++ TunnelTracker::onTunnelDestroyed (TunnelTracker.cpp:187-212)
-    pub fn on_tunnel_destroyed(&mut self, dead_tunnel: &Object) -> GameResult<()> {
-        self.on_tunnel_destroyed_id(dead_tunnel.get_id())
     }
 
     pub(crate) fn validate_entrance_retirement(&self, id: ObjectID) -> Result<(), String> {
@@ -407,21 +392,6 @@ impl TunnelTracker {
             }
         }
 
-        Ok(())
-    }
-
-    /// ID-first contained iteration.
-    pub fn iterate_contained_ids<F>(&self, mut func: F, reverse: bool) -> GameResult<()>
-    where
-        F: FnMut(ObjectID) -> GameResult<()>,
-    {
-        let mut ids = self.contained_ids.clone();
-        if reverse {
-            ids.reverse();
-        }
-        for object_id in ids {
-            func(object_id)?;
-        }
         Ok(())
     }
 

@@ -22,18 +22,6 @@ impl Unit {
 
         Ok(())
     }
-    pub fn get_pathfind_layer(&self) -> PathfindLayerEnum {
-        if self.can_fly {
-            PathfindLayerEnum::Top
-        } else {
-            PathfindLayerEnum::Ground
-        }
-    }
-    pub fn get_locomotor_surface_mask(&self) -> Option<LocomotorSurfaceTypeMask> {
-        self.locomotor_set
-            .get_active()
-            .map(|loco| loco.get_legal_surfaces())
-    }
     pub fn get_crusher_level(&self) -> u32 {
         self.base_arc()
             .read()

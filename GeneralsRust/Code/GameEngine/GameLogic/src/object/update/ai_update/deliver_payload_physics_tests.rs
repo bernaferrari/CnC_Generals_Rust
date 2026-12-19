@@ -5,10 +5,11 @@ use crate::contain_module_overrides::ActiveBehaviorModule;
 use crate::modules::ContainModuleInterface;
 use crate::object::behavior::physics_update::{PhysicsBehaviorModuleData, PhysicsBehaviorUpdate};
 use crate::object::{Object, PhysicsInterfaceHandle};
+use crate::prelude::ThingTemplate;
 use crate::weapon::{WeaponSlotType, WeaponStatus, WeaponTemplate, WeaponTemplateSet};
 use game_engine::common::thing::module::ModuleDataHandle;
 use std::borrow::Cow;
-use std::sync::{Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 #[derive(Debug)]
 struct DeliveryAircraftTemplate {

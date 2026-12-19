@@ -224,11 +224,6 @@ impl ExpansionStrategy {
         true
     }
 
-    /// Update expansion state
-    pub fn on_expansion_complete(&mut self) {
-        self.expansion_count += 1;
-        self.frames_since_expansion = 0;
-    }
 }
 
 impl Default for ExpansionStrategy {
@@ -284,11 +279,6 @@ impl ResourceManagementStrategy {
         self.economic_pressure = self.is_poor;
     }
 
-    /// Get allocation for specific category
-    pub fn get_allocation(&self, category: &str) -> f32 {
-        *self.allocations.get(category).unwrap_or(&0.0)
-    }
-
     /// Adjust allocations based on strategy
     pub fn adjust_for_strategy(&mut self, stance: StrategicStance, phase: GamePhase) {
         // Clear and rebuild allocations
@@ -333,19 +323,6 @@ impl ResourceManagementStrategy {
         }
     }
 
-    /// Calculate build speed modifier - matches C++ structureTimer logic
-    pub fn get_build_speed_modifier(&self) -> f32 {
-        // From C++ AIPlayer.cpp and AISkirmishPlayer.cpp
-        // If wealthy, build faster (divide timer by wealthyMod)
-        // If poor, build slower (divide timer by poorMod)
-        if self.is_wealthy {
-            1.5 // Build 50% faster
-        } else if self.is_poor {
-            0.7 // Build 30% slower
-        } else {
-            1.0
-        }
-    }
 }
 
 impl Default for ResourceManagementStrategy {
@@ -467,22 +444,6 @@ impl StrategicDecisionMaker {
         decision
     }
 
-    /// Set strategic stance manually
-    pub fn set_stance(&mut self, stance: StrategicStance) {
-        self.current_stance = stance;
-        self.resources
-            .adjust_for_strategy(stance, self.current_phase);
-    }
-
-    /// Called when attack is launched
-    pub fn on_attack_launched(&mut self) {
-        self.attack_timing.frames_since_last_attack = 0;
-    }
-
-    /// Called when expansion is completed
-    pub fn on_expansion_complete(&mut self) {
-        self.expansion.on_expansion_complete();
-    }
 }
 
 impl Default for StrategicDecisionMaker {

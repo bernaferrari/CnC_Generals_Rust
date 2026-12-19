@@ -76,19 +76,6 @@ impl GameLogic {
         Some(counts)
     }
 
-    /// C++ Object::setStatus UNDER_CONSTRUCTION edge (Object.cpp:985-1011).
-    /// Enemy mines receive ordinary Object::kill; allied/neutral mines receive
-    /// destroyObject, retaining their Body and the later physical-removal phase.
-    pub(in super::super::super) fn sweep_under_construction_footprint_mines(
-        &mut self,
-        building_id: ObjectId,
-    ) {
-        self.sweep_under_construction_footprint_mines_with_effects(
-            building_id,
-            &mut Default::default(),
-        )
-    }
-
     pub(in super::super::super) fn sweep_under_construction_footprint_mines_with_effects(
         &mut self,
         building_id: ObjectId,

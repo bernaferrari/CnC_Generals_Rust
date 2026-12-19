@@ -89,11 +89,6 @@ impl WeaponDischargeMarker {
             logic_frame: 0,
         }
     }
-
-    #[inline]
-    pub const fn is_seen(self) -> bool {
-        self.sequence != 0
-    }
 }
 
 fn default_one_f32() -> f32 {
@@ -154,10 +149,6 @@ pub(crate) fn default_mood_attack_check_rate() -> u32 {
 pub(crate) fn default_vision_range() -> f32 {
     // C++ Object.cpp:270 copies ThingTemplate::m_visionRange (default 0).
     0.0
-}
-
-fn default_true_for_auto_acquire() -> bool {
-    true
 }
 
 fn default_max_shots() -> i32 {
@@ -236,9 +227,6 @@ fn default_unset_pathfind_cell() -> (i32, i32) {
 }
 
 /// Game Object - the main entity class for all game units, buildings, etc.
-fn default_adjust_destinations() -> bool {
-    true
-}
 
 /// Frozen post-fire ammo/timer commit for C++ Weapon::privateFireWeapon ordering.
 #[derive(Debug, Clone)]
@@ -2332,7 +2320,7 @@ pub use stealth::{
     STEALTH_UPDATE_PULSE_PHASE_RATE, TINT_DISABLED_ATTACK_FRAMES, TINT_DISABLED_COLOR,
     TINT_FRENZY_COLOR, TINT_FRENZY_COLOR_INFANTRY, TINT_SUBDUAL_ATTACK_FRAMES, TINT_SUBDUAL_COLOR,
     VERY_TRANSPARENT_MATERIAL_PASS_OPACITY, drawable_disabled_dark_tint,
-    drawable_explicit_fade_opacity, drawable_status_tint_rgb, friendly_stealth_pulse_opacity,
+    drawable_explicit_fade_opacity, drawable_status_tint_rgb,
     stealth_second_material_pass_opacity, stealth_update_pulse_opacity,
 };
 pub(crate) use stealth_update::StealthWorldFacts;
@@ -2528,9 +2516,6 @@ impl Object {
     }
     pub(crate) fn restore_raw_guard_target(&mut self, value: Option<ObjectId>) {
         self.unit_ai_runtime.set_raw_guard_target(value);
-    }
-    pub(crate) fn restore_raw_guard_area(&mut self, value: Option<String>) {
-        self.unit_ai_runtime.set_raw_guard_area(value);
     }
 }
 

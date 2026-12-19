@@ -165,13 +165,6 @@ impl Object {
         );
     }
 
-    /// Consume pending DAMAGE_DEPLOY assault signal (GameLogic combat path).
-    pub fn take_pending_deploy_assault(&mut self) -> bool {
-        let v = self.status.pending_deploy_assault;
-        self.status.pending_deploy_assault = false;
-        v
-    }
-
     /// Consume pending DAMAGE_KILL_GARRISONED occupant kill count.
     pub fn take_pending_kill_garrisoned(&mut self) -> u32 {
         let v = self.status.pending_kill_garrisoned;
@@ -809,12 +802,6 @@ impl Object {
         }
     }
 
-    pub fn notify_default_auto_heal_damage(&mut self, current_frame: u32) {
-        if let Some(ah) = self.default_auto_heal.as_mut() {
-            ah.on_damage(current_frame);
-        }
-    }
-
     pub fn notify_base_regenerate_damage(&mut self, current_frame: u32, is_healing: bool) {
         if let Some(br) = self.base_regenerate.as_mut() {
             br.on_damage(current_frame, is_healing);
@@ -823,10 +810,6 @@ impl Object {
 
     pub fn has_fire_spread(&self) -> bool {
         self.fire_spread.is_some()
-    }
-
-    pub fn try_ignite_fire_spread(&mut self, current_frame: u32) -> bool {
-        self.try_ignite_fire_spread_with_body_fx(current_frame, &mut Object::standalone_body_fx)
     }
 
     pub(in crate::game_logic) fn try_ignite_fire_spread_with_body_fx(
@@ -1342,15 +1325,6 @@ impl Object {
         self.status.parachute_roll = 0.0;
         self.status.parachute_pitch_rate = 0.0;
         self.status.parachute_roll_rate = 0.0;
-    }
-
-    /// Whether low-altitude open fudge residual applied for this parachute start.
-    pub fn parachute_start_was_fudged(&self) -> bool {
-        use crate::game_logic::host_usa_pilot::parachute_start_height_was_fudged;
-        // Fudge rewrites start height; detect by comparing raw y vs stored start.
-        // After apply, start_height is fudged value; raw spawn y is current y
-        // only at apply time — host honesty uses registry counter instead.
-        parachute_start_height_was_fudged(self.get_position().y, 0.0)
     }
 
     /// Mark AmericaParachute residual chute open (after OpenDist freefall).

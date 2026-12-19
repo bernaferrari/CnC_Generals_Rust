@@ -2,14 +2,9 @@
 
 mod snapshot_queries;
 
-use crate::scripting::ScriptValue;
-use crate::object::registry::OBJECT_REGISTRY;
 use crate::player::{Player, player_list};
-use crate::scripting::engine::{get_named_object_tracker, get_script_engine};
-use crate::scripting::events::GameEventType;
-use crate::{GameLogicError, GameLogicResult};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 /// Host-path script query snapshot (IDs/poses only — no crate `Object`).
 #[derive(Debug, Clone, Default)]
@@ -246,15 +241,6 @@ impl HostScriptQuery {
         self.with_mut(|slot| slot.player_census.get(player_name).cloned())
     }
 
-    /// C++ Player::countObjectsByThingTemplate from the live host census.
-    /// `ignore_dead` matches C++ ignoreDead; under-construction is already excluded.
-    pub fn host_query_player_template_count(&self, player_name: &str,
-        type_names: &[String],
-        ignore_dead: bool,) -> Option<i32> {
-        let census = self.host_query_player_census(player_name)?;
-        Some(census.count_templates(type_names, ignore_dead))
-    }
-
     /// C++ Player::getSciencePurchasePoints from the live host census.
     pub fn host_query_player_science_purchase_points(&self, player_name: &str) -> Option<i32> {
         self.host_query_player_census(player_name).map(|c| c.science_purchase_points)
@@ -394,17 +380,6 @@ impl HostScriptQuery {
         }))
     }
 
-    pub fn host_script_area_unit_ids(&self, min_x: f32, min_z: f32, max_x: f32, max_z: f32) -> Vec<u32> {
-        self.with_mut(|slot| {
-            slot
-                .objects
-                .iter()
-                .filter(|o| o.alive && o.x >= min_x && o.x <= max_x && o.z >= min_z && o.z <= max_z)
-                .map(|o| o.id)
-                .collect()
-        })
-    }
-
     pub fn host_script_named_unit_in_area(&self, name: &str,
         min_x: f32,
         min_z: f32,
@@ -441,19 +416,6 @@ impl HostScriptQuery {
         Some(self.host_script_named_unit_in_area(
             unit_name, min_x, min_z, max_x, max_z,
         ))
-    }
-
-    /// Sync this world's host-object trigger mirror from its current query census.
-    pub fn sync_host_trigger_flags_from_snapshot(&self, world: &mut HostTriggerWorld, frame: u32) {
-        let snap = self.with_mut(|slot| slot.clone());
-        world.set_current_frame(frame);
-        for obj in &snap.objects {
-            let team = snap
-                .team_instance_ids
-                .iter()
-                .find_map(|(name, ids)| ids.contains(&obj.id).then_some(name.as_str()));
-            world.update_object_flags(obj.id, obj.x, obj.z, frame, false, team);
-        }
     }
 
     pub fn host_script_team_member_ids(&self, team_name: &str) -> Vec<u32> {
@@ -1040,8 +1002,6 @@ fn host_owner_matches(obj: &HostScriptQueryObject, player_name: &str) -> bool {
     !a.is_empty() && a == b
 }
 
-
-
 fn host_unit_counts_in_area(obj: &HostScriptQueryObject, include_crate: bool) -> bool {
     let dead_or_inert = obj.effectively_dead || !obj.alive || obj.kind_inert;
     if include_crate && host_object_has_kind(obj, crate::common::KindOf::Crate) {
@@ -1397,8 +1357,6 @@ fn leftover_command_button_kind(
     LeftoverCommandButtonKind::Unknown
 }
 
-
-
 fn host_command_button_ready_for_object(
     obj: &HostScriptQueryObject,
     command_button_name: &str,
@@ -1464,8 +1422,6 @@ pub fn host_team_did_enter_or_exit(
 ) -> bool {
     world.team_did_enter_or_exit(team_name, now, || q.host_script_team_member_ids(team_name))
 }
-
-
 
 //-------------------------------------------------------------------------------------------------
 // Helper: parse object status mask from string name

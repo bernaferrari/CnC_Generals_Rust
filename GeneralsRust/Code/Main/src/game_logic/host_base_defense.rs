@@ -886,26 +886,11 @@ pub fn supw_patriot_emp_until_frame(current_frame: u32) -> u32 {
     current_frame.saturating_add(SUPW_PATRIOT_EMP_DURATION_FRAMES)
 }
 
-/// C++ EMPUpdate.cpp:203-209 `DoesNotAffectMyOwnBuildings`:
-/// `curVictim->getControllingPlayer() == object->getControllingPlayer()`.
-/// Firing player only — same-team allied buildings are still disabled.
-pub fn is_emp_own_building(
-    is_structure: bool,
-    source_owner_player_id: Option<u32>,
-    victim_owner_player_id: Option<u32>,
-) -> bool {
-    is_structure
-        && matches!(
-            (source_owner_player_id, victim_owner_player_id),
-            (Some(a), Some(b)) if a == b
-        )
-}
-
 /// Whether residual target is legal for SupW Patriot EMP disable residual.
 ///
 /// Retail EMPPatriotEffectSpheroid EMPUpdate: vehicles / faction structures /
 /// SPAWNS_ARE_THE_WEAPONS; DoesNotAffectMyOwnBuildings skips the firing
-/// player's structures (`is_emp_own_building` / controlling player), not team.
+/// player's structures (controlling player), not team.
 /// C++ does not skip under-construction or ground EMP_HARDENED (hardened only
 /// exempts the airborne kill branch).
 pub fn is_legal_supw_patriot_emp_target(
@@ -1279,18 +1264,6 @@ pub fn is_patriot_free_to_assist(
         && !under_construction
         && !already_assisting
         && weapon_ready
-}
-
-/// Whether assistant is within leftover RequestAssistRange of the requesting Patriot.
-pub fn is_within_patriot_request_assist_range(dist_2d: f32, request_assist_range: f32) -> bool {
-    // C++ Weapon.cpp:2906-2909 compares squared 2D center distance with the
-    // signed authored range squared. Squaring makes negative nonzero ranges
-    // positive; the `>`/early-out form also admits NaN distances just as the
-    // C++ branch does. Zero is retained here for exact comparison semantics;
-    // the fire-time nonzero gate decides whether a scan occurs at all.
-    let dist_sq = dist_2d * dist_2d;
-    let range_sq = request_assist_range * request_assist_range;
-    !(dist_sq > range_sq)
 }
 
 /// Whether victim is within assist weapon AttackRange from the assistant.

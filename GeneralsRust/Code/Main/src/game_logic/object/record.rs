@@ -127,12 +127,6 @@ impl Object {
         self.special_power_override_type = power;
     }
 
-    pub fn clear_special_power_overridable_destination(&mut self) {
-        self.special_power_override_destination = None;
-        self.special_power_override_type = None;
-    }
-
-
     /// C++ AICMD_GO_PRONE residual — infantry hit the dirt briefly.
     pub fn go_prone(
         &mut self,

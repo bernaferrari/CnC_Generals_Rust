@@ -418,48 +418,4 @@ impl GameLogic {
                 .collect(),
         )
     }
-
-    /// C++ WeaponSet.cpp:716-737 — occupied container passenger recurse.
-    #[allow(dead_code)]
-    fn passenger_weapon_able_result(
-        &self,
-        source_id: ObjectId,
-        victim_id: Option<ObjectId>,
-        pos: Option<glam::Vec3>,
-        attack_type: AbleToAttackType,
-    ) -> Option<CanAttackResult> {
-        let owner_id = self.redirected_containment_owner(source_id);
-        let members = self.eligible_passenger_fire_members(owner_id)?;
-        for mid in members {
-            if !self.contained_member_can_attack(owner_id, mid) {
-                continue;
-            }
-            let r = self.get_able_to_use_weapon_against_target(mid, victim_id, pos, attack_type);
-            if matches!(
-                r,
-                CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
-            ) {
-                return Some(r);
-            }
-        }
-        None
-    }
-
-    /// C++ WeaponSet.cpp:741-756 — hive/spawn slaves POSSIBLE.
-    #[allow(dead_code)]
-    fn spawn_slaves_possible_against(
-        &self,
-        source_id: ObjectId,
-        victim_id: Option<ObjectId>,
-        pos: Option<glam::Vec3>,
-        attack_type: AbleToAttackType,
-    ) -> bool {
-        let Some(slaves) = self.live_attacking_spawn_members(source_id) else {
-            return false;
-        };
-        slaves.into_iter().any(|sid| {
-            self.get_able_to_use_weapon_against_target(sid, victim_id, pos, attack_type)
-                == CanAttackResult::Possible
-        })
-    }
 }

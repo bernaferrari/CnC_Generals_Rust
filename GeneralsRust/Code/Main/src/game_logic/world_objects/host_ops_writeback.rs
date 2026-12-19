@@ -276,11 +276,6 @@ impl GameLogic {
     ///
     /// Product user input reaches these operations through queued commands in
     /// the logic-frame command phase; do not call this from real input paths.
-    #[inline]
-    pub fn apply_direct_player_order(&mut self, order: DirectPlayerOrder) {
-        self.apply_direct_player_order_with_effects(order, &mut Default::default())
-    }
-
     pub(crate) fn apply_direct_player_order_with_effects(
         &mut self,
         order: DirectPlayerOrder,
@@ -303,11 +298,6 @@ impl GameLogic {
     }
 
     /// Wave 931: single object-lifecycle authority boundary.
-    #[inline]
-    pub fn apply_object_lifecycle_op(&mut self, op: ObjectLifecycleOp) -> ObjectLifecycleResult {
-        self.apply_object_lifecycle_op_with_effects(op, &mut Default::default())
-    }
-
     pub(crate) fn apply_object_lifecycle_op_with_effects(
         &mut self,
         op: ObjectLifecycleOp,
@@ -829,11 +819,6 @@ impl GameLogic {
         }
     }
 
-    /// Wave 943: apply post-armor damage for host objects with no shadow mapping.
-    /// Returns number of host objects mutated.
-
-    /// Wave 944: apply one shadow→host writeback mutation.
-
     /// Borrow the canonical object for one synchronous mutation.
     /// Observation sessions cannot replace its fields or receive implicit writes.
     pub fn with_host_object_mut<R>(
@@ -1286,18 +1271,6 @@ impl GameLogic {
         self.objects
             .get_mut(&id)
             .map(|object| (object, &mut self.health_events, &mut self.partition_manager))
-    }
-
-    pub(crate) fn host_object_and_ownership_events_mut(
-        &mut self,
-        id: ObjectId,
-    ) -> Option<(
-        &mut crate::game_logic::object::Object,
-        &mut crate::game_logic::host_owner_log::OwnershipEvents,
-    )> {
-        self.objects
-            .get_mut(&id)
-            .map(|object| (object, &mut self.ownership_events))
     }
 
     pub(crate) fn set_host_object_name(&mut self, id: ObjectId, name: &str) -> bool {

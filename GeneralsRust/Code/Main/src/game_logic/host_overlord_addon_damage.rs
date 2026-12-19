@@ -81,11 +81,6 @@ pub fn overlord_addon_set_damage_state_health(
     (max_health * ratio - 1.0).max(0.0)
 }
 
-/// C++ OverlordContain/HelixContain onContaining receiveGrant(true) when host STEALTHED.
-pub fn should_grant_stealth_to_portable_addon(host_stealthed: bool, is_portable: bool) -> bool {
-    host_stealthed && is_portable
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

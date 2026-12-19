@@ -394,13 +394,6 @@ impl GameLogic {
         true
     }
 
-    /// Fire leftover EMPUpdate doDisableAttack on StartFadeTime frames.
-    pub fn apply_due_emp_pulse_disables(&mut self) {
-        self.apply_due_emp_pulse_disables_with_effects(
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn apply_due_emp_pulse_disables_with_effects(
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,

@@ -312,16 +312,6 @@ pub fn distance_2d(ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
     (dx * dx + dz * dz).sqrt()
 }
 
-/// Legal residual fire target.
-pub fn is_legal_burton_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
 /// Whether producer may plant another remote charge (MaxSpecialObjects residual).
 pub fn can_plant_remote_charge(active_remote_count: u32) -> bool {
     active_remote_count < BURTON_MAX_REMOTE_CHARGES

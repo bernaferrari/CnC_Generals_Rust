@@ -1,30 +1,16 @@
 //! Leftover WeaponStore (canonical crate::weapon::WeaponStore) extracted from weapon/mod.rs.
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 
 use crate::common::Coord3D;
-use crate::common::LOGICFRAMES_PER_SECOND;
-use crate::common::Relationship;
-use crate::common::{INVALID_ID, ObjectID, Real, UnsignedInt};
-use crate::common::{KindOf, PathfindLayerEnum};
-use crate::common::{Matrix3D, TurretType};
 use crate::damage::{DamageType, DeathType};
-use crate::effects::{FXList, ObjectCreationList};
-use crate::helpers::{
-    TheGameLogic, TheTerrainLogic, TheThingFactory, get_game_logic_random_value,
-    get_game_logic_random_value_real,
-};
+use crate::effects::FXList;
+use crate::helpers::TheGameLogic;
 use crate::modules::CountermeasuresBehaviorInterface;
 use crate::object::collide::GameObject;
 use crate::object::drawable::DrawableArcExt;
-use crate::object::update::MissileAIUpdateModuleData;
-use crate::system::game_logic::TheObjectFactory;
-use crate::weapon::projectile_launch_cast::{
-    ProjectileLaunchKindMut, module_projectile_launch_kind,
-};
 use crate::{GameLogicError, GameLogicResult};
-use game_engine::common::ini::ini_particle_sys::ParticleSystemTemplate;
 
 use super::helpers::{INVALID_OBJECT_ID, ObjectId};
 use super::masks_enums::*;
@@ -459,11 +445,6 @@ impl WeaponStore {
         arc_template
     }
 
-    pub fn create_weapon_template(&mut self, name: String) -> Arc<WeaponTemplate> {
-        let template = WeaponTemplate::new(name);
-        self.add_weapon_template(template)
-    }
-
     pub fn create_weapon_override(
         &mut self,
         base_template: &Arc<WeaponTemplate>,
@@ -502,43 +483,6 @@ impl WeaponStore {
             }
         };
         Self::fire_temporary_weapon(template, source, Some(target), None, Some(&mut on_disarm_damage))
-    }
-
-    pub fn handle_projectile_detonation_at_pos(
-        template: &Arc<WeaponTemplate>,
-        source: ObjectId,
-        position: &Coord3D,
-        extra_bonus_flags: crate::common::types::WeaponBonusConditionFlags,
-        inflict_damage: bool,
-    ) -> GameLogicResult<()> {
-        Self::handle_projectile_detonation(
-            template,
-            source,
-            position,
-            extra_bonus_flags,
-            inflict_damage,
-        )
-    }
-
-    pub fn handle_projectile_detonation_at_target(
-        template: &Arc<WeaponTemplate>,
-        source: ObjectId,
-        target: ObjectId,
-        extra_bonus_flags: crate::common::types::WeaponBonusConditionFlags,
-        inflict_damage: bool,
-    ) -> GameLogicResult<()> {
-        let mut temp_weapon = Weapon::new(Arc::clone(template), WeaponSlotType::Primary);
-        temp_weapon.load_ammo_now(source)?;
-        temp_weapon
-            .fire_projectile_detonation_weapon(
-                source,
-                Some(target),
-                None,
-                extra_bonus_flags,
-                inflict_damage,
-            )
-            .map_err(|err| GameLogicError::ModuleError(err.to_string()))?;
-        Ok(())
     }
 
     pub fn get_template_count(&self) -> usize {

@@ -474,10 +474,6 @@ impl TurretAI {
         self.target_kind
     }
 
-    pub fn get_target_position(&self) -> Option<Coord3D> {
-        self.target_position
-    }
-
     fn sync_goal_object(&mut self) {
         // The machine is owned, so the goal is written directly (C++ writes
         // m_turretStateMachine->getGoalObject() through the machine pointer).
@@ -534,19 +530,6 @@ impl TurretAI {
 
     fn owner_turrets_linked(&self) -> bool {
         self.turrets_linked_cached
-    }
-
-    fn owner_is_under_construction(&self) -> bool {
-        if dual_world_registry_unavailable() || self.owner_id == crate::common::INVALID_ID {
-            return false;
-        }
-        crate::object::registry::OBJECT_REGISTRY
-            .with_object(self.owner_id, |owner| {
-                owner
-                    .get_status_bits()
-                    .test(ObjectStatusTypes::UnderConstruction)
-            })
-            .unwrap_or(false)
     }
 
     fn remove_self_as_targeter(&self) {
@@ -868,11 +851,6 @@ impl TurretAI {
         self.turn_rate = rate;
     }
 
-    /// Get pitch rate
-    pub fn get_pitch_rate(&self) -> f32 {
-        self.pitch_rate
-    }
-
     /// Set pitch rate
     pub fn set_pitch_rate(&mut self, rate: f32) {
         self.pitch_rate = rate;
@@ -897,36 +875,9 @@ impl TurretAI {
         Some(dy.atan2(dx))
     }
 
-    /// Calculate pitch to target
-    pub fn calculate_pitch_to_target(&self, target_id: ObjectID) -> Option<f32> {
-        if dual_world_registry_unavailable() || self.owner_id == crate::common::INVALID_ID {
-            return None;
-        }
-        let (owner_pos, height, range) = OBJECT_REGISTRY.with_object(self.owner_id, |owner| {
-            let height = owner.get_geometry_info().get_max_height_above_position();
-            let range = owner
-                .get_weapon_in_slot(self.weapon_slot)
-                .map(|w| w.get_attack_range(owner.get_id()))
-                .unwrap_or(1.0);
-            (*owner.get_position(), height, range)
-        })?;
-        let target_pos = OBJECT_REGISTRY.with_object(target_id, |t| *t.get_position())?;
-        Some(self.compute_desired_aim_pitch(&owner_pos, &target_pos, height, range))
-    }
-
     /// Rotate turret towards desired angle
     pub fn rotate_towards_angle(&mut self, desired_angle: f32) -> bool {
         self.friend_turn_towards_angle(desired_angle, 1.0, 0.0)
-    }
-
-    /// Rotate turret towards desired angle with speed modifier and threshold.
-    pub fn rotate_towards_angle_with_speed(
-        &mut self,
-        desired_angle: f32,
-        speed_modifier: f32,
-        threshold: f32,
-    ) -> bool {
-        self.friend_turn_towards_angle(desired_angle, speed_modifier, threshold)
     }
 
     /// Pitch turret towards desired pitch
@@ -1012,75 +963,6 @@ impl TurretAI {
                 false
             })
             .unwrap_or(false)
-    }
-
-    /// Scan for targets within turret's range and arc
-    pub fn scan_for_targets(&self) -> Vec<SharedObjectHandle> {
-        // Wave 276: empty dual-world → no targets.
-        if dual_world_registry_unavailable() {
-            return Vec::new();
-        }
-
-        let mut targets = Vec::new();
-
-        if !self.can_scan {
-            return targets;
-        }
-
-        if self.owner_id == crate::common::INVALID_ID {
-            return targets;
-        }
-        let Some((owner_id, owner_pos, range)) = crate::object::registry::OBJECT_REGISTRY
-            .with_object(self.owner_id, |owner_guard| {
-                let Some(weapon) = owner_guard.get_weapon_in_slot(self.weapon_slot) else {
-                    return None;
-                };
-                let range = weapon.get_attack_range(owner_guard.get_id());
-                Some((owner_guard.get_id(), *owner_guard.get_position(), range))
-            })
-            .flatten()
-        else {
-            return targets;
-        };
-        let Some(partition) = ThePartitionManager::get() else {
-            return targets;
-        };
-
-        for candidate_id in partition.get_objects_in_range(&owner_pos, range) {
-            if candidate_id == owner_id {
-                continue;
-            }
-            let Some(candidate_arc) = get_legacy_object(candidate_id) else {
-                continue;
-            };
-            {
-                let Ok(candidate_guard) = candidate_arc.read() else {
-                    continue;
-                };
-                if candidate_guard.is_destroyed() {
-                    continue;
-                }
-                let is_enemy = crate::object::registry::OBJECT_REGISTRY
-                    .with_object(owner_id, |owner_guard| {
-                        owner_guard.relationship_to(&candidate_guard) == Relationship::Enemies
-                    })
-                    .unwrap_or(false);
-                if !is_enemy {
-                    continue;
-                }
-            }
-            if let Some(angle_to_target) = self.calculate_angle_to_target(candidate_id) {
-                let angle_diff = Self::normalize_angle(angle_to_target - self.natural_angle).abs();
-                if angle_diff > self.scan_range {
-                    continue;
-                }
-            }
-            if self.is_target_in_weapon_range(candidate_id) {
-                targets.push(candidate_arc);
-            }
-        }
-
-        targets
     }
 
     /// Find best target from available targets
@@ -1200,16 +1082,6 @@ impl TurretAI {
         state_return
     }
 
-    /// Get hold time
-    pub fn get_hold_time(&self) -> u32 {
-        self.hold_time
-    }
-
-    /// Set hold time
-    pub fn set_hold_time(&mut self, time: u32) {
-        self.hold_time = time;
-    }
-
     pub fn get_recenter_time(&self) -> u32 {
         self.recenter_time
     }
@@ -1246,10 +1118,6 @@ impl TurretAI {
 
     pub fn get_continuous_fire_expiration_frame(&self) -> u32 {
         self.continuous_fire_expiration_frame
-    }
-
-    pub fn set_continuous_fire_expiration_frame(&mut self, frame: u32) {
-        self.continuous_fire_expiration_frame = frame;
     }
 
     pub fn get_sleep_until(&self) -> u32 {
@@ -1316,16 +1184,8 @@ impl TurretAI {
         self.play_rot_sound
     }
 
-    pub fn set_play_rot_sound(&mut self, value: bool) {
-        self.play_rot_sound = value;
-    }
-
     pub fn get_play_pitch_sound(&self) -> bool {
         self.play_pitch_sound
-    }
-
-    pub fn set_play_pitch_sound(&mut self, value: bool) {
-        self.play_pitch_sound = value;
     }
 
     fn slot_index(slot: WeaponSlotType) -> usize {
@@ -1443,10 +1303,6 @@ impl TurretAI {
         self.inter_turret_delay
     }
 
-    pub fn get_fires_while_turning(&self) -> bool {
-        self.fires_while_turning
-    }
-
     pub fn recenter_turret(&mut self) {
         // C++ `TurretAI::recenterTurret` → `setState(TURRETAI_RECENTER)`. The
         // machine is owned, so it is taken out for the enter (which loans the
@@ -1475,28 +1331,12 @@ impl TurretAI {
         self.enable_sweep_until != 0 && self.enable_sweep_until > TheGameLogic::get_frame()
     }
 
-    pub fn friend_get_positive_sweep(&self) -> bool {
-        self.positive_sweep
-    }
-
-    pub fn friend_set_positive_sweep(&mut self, value: bool) {
-        self.positive_sweep = value;
-    }
-
     pub fn set_allows_pitch(&mut self, value: bool) {
         self.allows_pitch = value;
     }
 
-    pub fn is_allows_pitch(&self) -> bool {
-        self.allows_pitch
-    }
-
     pub fn set_fire_pitch(&mut self, pitch: f32) {
         self.fire_pitch = pitch;
-    }
-
-    pub fn get_fire_pitch(&self) -> f32 {
-        self.fire_pitch
     }
 
     /// Next frame to check idle mood target (matches C++ friend_getNextIdleMoodTargetFrame)
@@ -1505,51 +1345,6 @@ impl TurretAI {
             self.next_mood_check_cached
         } else {
             TheGameLogic::get_frame()
-        }
-    }
-
-    /// Check for idle mood target acquisition (matches C++ friend_checkForIdleMoodTarget)
-    pub fn friend_check_for_idle_mood_target(&mut self) {
-        // Wave 276: empty dual-world → no factory object walks.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        if self.owner_id == crate::common::INVALID_ID {
-            return;
-        }
-        let Some(ai) = crate::object::registry::OBJECT_REGISTRY
-            .with_object(self.owner_id, |owner_guard| {
-                owner_guard.get_ai_update_interface()
-            })
-            .flatten()
-        else {
-            return;
-        };
-        let mut ai_guard = match ai.lock() {
-            Ok(guard) => guard,
-            Err(_) => return,
-        };
-        let adjustment =
-            ai_guard.get_mood_matrix_action_adjustment(crate::ai::MoodMatrixAction::Idle);
-        if (adjustment & crate::ai::mood_matrix_adjustment::AFFECT_RANGE_IGNORE_ALL) != 0 {
-            return;
-        }
-        if let Some(enemy) = ai_guard.get_next_mood_target(true, true) {
-            drop(ai_guard);
-            if let Some(owner_arc) = crate::helpers::TheGameLogic::find_object_by_id(self.owner_id)
-                .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.owner_id))
-            {
-                if let (Ok(mut owner_write), Ok(target_guard)) = (owner_arc.write(), enemy.read()) {
-                    let _ = owner_write.choose_best_weapon_for_target(
-                        &target_guard,
-                        WeaponChoiceCriteria::PreferMostDamage,
-                        crate::common::CommandSourceType::FromAi,
-                    );
-                }
-            }
-            let enemy_id = enemy.read().ok().map(|g| g.get_id());
-            self.set_current_target_from_idle_mood(enemy_id);
         }
     }
 
@@ -2019,7 +1814,6 @@ impl StateImplementation for TurretAIIdleState {
 
     fn on_exit(&mut self, _status: StateExitType) {}
 
-
     fn get_name(&self) -> &str {
         self.base.get_name()
     }
@@ -2121,7 +1915,6 @@ impl StateImplementation for TurretAIIdleScanState {
     }
 
     fn on_exit(&mut self, _status: StateExitType) {}
-
 
     fn get_name(&self) -> &str {
         self.base.get_name()
@@ -2476,11 +2269,6 @@ impl TurretAIFireWeaponState {
         Ok(StateReturnType::Failure)
     }
 
-    fn classic_on_exit(&mut self, _turret: &mut TurretAI) -> Result<(), String> {
-        // Owner status cleanup lives in `on_exit`, which has no owner loan
-        // (exits only need the machine's owner id, mirrored on the state).
-        Ok(())
-    }
 }
 
 impl StateImplementation for TurretAIFireWeaponState {
@@ -2723,7 +2511,6 @@ impl StateImplementation for TurretAIHoldTurretState {
         }
     }
 
-
     fn get_name(&self) -> &str {
         self.base.get_name()
     }
@@ -2744,7 +2531,6 @@ impl StateImplementation for TurretAIHoldTurretState {
         true
     }
 }
-
 
 /// Helper function to calculate frame sleep time
 pub fn frame_to_sleep_time(

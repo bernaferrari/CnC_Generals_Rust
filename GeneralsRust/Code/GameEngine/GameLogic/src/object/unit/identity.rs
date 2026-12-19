@@ -197,38 +197,11 @@ impl Unit {
             turn_rate: 0.0,
         })
     }
-    /// Attempt to load an occupant into this transport. Returns true on success.
-    pub fn load_occupant(&mut self, occupant: ObjectID) -> bool {
-        if self.transport_capacity == 0 {
-            return false;
-        }
-        if self.transported_units.len() >= self.transport_capacity {
-            return false;
-        }
-        if self.transported_units.contains(&occupant) {
-            return false;
-        }
-        self.transported_units.push(occupant);
-        true
-    }
-    /// Attempt to unload an occupant; returns true if it was present.
-    pub fn unload_occupant(&mut self, occupant: ObjectID) -> bool {
-        if let Some(pos) = self.transported_units.iter().position(|id| *id == occupant) {
-            self.transported_units.remove(pos);
-            true
-        } else {
-            false
-        }
-    }
     /// Remove all occupants, returning the list for callers to place them.
     pub fn unload_all(&mut self) -> Vec<ObjectID> {
         let mut out = Vec::new();
         std::mem::swap(&mut out, &mut self.transported_units);
         out
-    }
-    /// Whether this transport currently holds an occupant.
-    pub fn has_occupant(&self, occupant: ObjectID) -> bool {
-        self.transported_units.contains(&occupant)
     }
     /// Count current occupants.
     pub fn occupant_count(&self) -> usize {

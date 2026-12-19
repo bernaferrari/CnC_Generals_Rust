@@ -16,19 +16,6 @@ pub struct DefectorSpecialPowerData {
     pub duration: Real,
 }
 
-impl DefectorSpecialPowerData {
-    pub fn new(name: AsciiString) -> Self {
-        let mut base = SpecialPowerModuleData::new(name, SpecialPowerKind::Defector);
-        base.flags = SpecialPowerFlags::REQUIRES_TARGETING | SpecialPowerFlags::AFFECTS_ENEMY;
-
-        Self {
-            base,
-            max_units: 5,
-            duration: 0.0, // Permanent by default
-        }
-    }
-}
-
 pub struct DefectorSpecialPower {
     data: DefectorSpecialPowerData,
     cooldown: CooldownState,
@@ -38,17 +25,6 @@ pub struct DefectorSpecialPower {
 }
 
 impl DefectorSpecialPower {
-    pub fn new(data: DefectorSpecialPowerData) -> Self {
-        let cooldown = CooldownState::new(data.base.recharge_time, data.base.init_charge_time);
-        Self {
-            data,
-            cooldown,
-            stats: SpecialPowerStats::new(),
-            converted_units: Vec::new(),
-            revert_frame: None,
-        }
-    }
-
     fn convert_units(
         &mut self,
         targeting: &TargetingInfo,

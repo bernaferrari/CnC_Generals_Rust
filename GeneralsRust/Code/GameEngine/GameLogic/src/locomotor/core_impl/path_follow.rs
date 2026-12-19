@@ -1,19 +1,4 @@
 impl Locomotor {
-    /// Set active path from pathfinding result
-    /// Matches C++ Locomotor path integration
-    pub fn set_path(&mut self, path: crate::ai::pathfinding_system::Path, current_frame: u32) {
-        let waypoints: Vec<Coord3D> = path.waypoints.iter().map(|wp| wp.position).collect();
-        let layers: Vec<PathfindLayerEnum> = path.waypoints.iter().map(|wp| wp.layer).collect();
-
-        if !waypoints.is_empty() {
-            self.active_path = Some(ActivePath::new_with_layers(
-                waypoints,
-                layers,
-                current_frame,
-            ));
-        }
-    }
-
     /// Clear active path
     pub fn clear_path(&mut self) {
         self.active_path = None;
@@ -93,24 +78,6 @@ impl Locomotor {
             None,
         );
         Some((new_pos, new_angle, new_speed))
-    }
-
-    /// Get terrain height at position
-    /// Matches C++ terrain height queries
-    pub fn get_terrain_height(
-        &self,
-        pos: &Coord3D,
-    ) -> Real {
-        let capabilities = self.to_movement_capabilities();
-        let terrain_layer: crate::common::PathfindLayerEnum = capabilities.layer.into();
-
-        // Get terrain height from terrain logic.
-        match self.template.appearance {
-            LocomotorAppearance::Thrust | LocomotorAppearance::Wings => self.preferred_height,
-            _ => TheTerrainLogic::get()
-                .map(|terrain| terrain.get_layer_height(pos.x, pos.y, terrain_layer))
-                .unwrap_or(pos.z),
-        }
     }
 
     /// Helper: normalize angle to [-PI, PI]

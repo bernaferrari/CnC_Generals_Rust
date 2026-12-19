@@ -370,19 +370,6 @@ impl ZoneManager {
         }
     }
 
-    pub(crate) fn is_block_passable(&self, cell_x: i32, cell_y: i32) -> bool {
-        if cell_x < 0 || cell_y < 0 {
-            return false;
-        }
-        let bx = (cell_x / ZONE_BLOCK_SIZE) as usize;
-        let by = (cell_y / ZONE_BLOCK_SIZE) as usize;
-        self.zone_blocks
-            .get(bx)
-            .and_then(|c| c.get(by))
-            .map(|b| b.marked_passable)
-            .unwrap_or(true)
-    }
-
     /// C++ `PathfindZoneManager::setBridge`.
     pub(crate) fn set_bridge(&mut self, cell_x: i32, cell_y: i32, bridge: bool) {
         if cell_x < 0 || cell_y < 0 {

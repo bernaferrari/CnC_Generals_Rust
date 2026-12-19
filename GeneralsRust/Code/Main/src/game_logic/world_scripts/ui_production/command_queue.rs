@@ -19,13 +19,6 @@ impl GameLogic {
         !self.command_queue.is_empty()
     }
 
-    /// Wave 914/915: process command queue only when non-empty (skip empty dual-write path).
-    /// Returns whether any commands were processed.
-    #[inline]
-    pub fn process_commands_if_needed(&mut self) -> bool {
-        self.process_commands_if_needed_with_effects(&mut Default::default())
-    }
-
     pub(crate) fn process_commands_if_needed_with_effects(
         &mut self,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -37,17 +30,6 @@ impl GameLogic {
         }
         self.process_commands_with_effects(ui);
         true
-    }
-
-    /// Legacy/test-only convenience: queue one command and synchronously drain
-    /// the queue. Real user input must use queue-only admission so execution
-    /// remains in the logic-frame command phase.
-    #[inline]
-    pub fn queue_and_process_command(
-        &mut self,
-        command: crate::command_system::GameCommand,
-    ) -> bool {
-        self.queue_and_process_command_with_effects(command, &mut Default::default())
     }
 
     /// Legacy/test-only effects-lending implementation of the synchronous

@@ -82,14 +82,6 @@ pub const BATTLE_MASTER_DEATH_TYPE: &str = "NORMAL";
 pub const BATTLE_MASTER_PROJECTILE: &str = "BattleMasterTankShell";
 /// Retail BattleMasterTankShell MaxHealth residual.
 pub const BM_SHELL_MAX_HEALTH: f32 = 100.0;
-/// DumbProjectileBehavior FirstHeight residual.
-pub const BM_SHELL_FIRST_HEIGHT: f32 = 10.0;
-/// DumbProjectileBehavior SecondHeight residual.
-pub const BM_SHELL_SECOND_HEIGHT: f32 = 10.0;
-/// FirstPercentIndent residual (50%).
-pub const BM_SHELL_FIRST_PERCENT_INDENT: f32 = 0.50;
-/// SecondPercentIndent residual (90%).
-pub const BM_SHELL_SECOND_PERCENT_INDENT: f32 = 0.90;
 /// Retail FireFX residual.
 pub const BATTLE_MASTER_FIRE_FX: &str = "WeaponFX_GenericTankGunNoTracerSmall";
 /// Retail ProjectileDetonationFX residual.
@@ -354,43 +346,7 @@ pub fn battlemaster_splash_damage_at(
     }
 }
 
-/// Legal residual splash target.
-pub fn is_legal_battlemaster_splash_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
 /// Whether residual fire should apply Battlemaster residual path.
-
-/// Cubic Bezier residual sample for BattleMasterTankShell DumbProjectileBehavior.
-pub fn battlemaster_shell_bezier_point(from: Vec3, to: Vec3, t: f32) -> Vec3 {
-    let t = t.clamp(0.0, 1.0);
-    let delta = to - from;
-    let p0 = from;
-    let p3 = to;
-    let p1 = from + delta * BM_SHELL_FIRST_PERCENT_INDENT + Vec3::Y * BM_SHELL_FIRST_HEIGHT;
-    let p2 = from + delta * BM_SHELL_SECOND_PERCENT_INDENT + Vec3::Y * BM_SHELL_SECOND_HEIGHT;
-    let u = 1.0 - t;
-    let tt = t * t;
-    let uu = u * u;
-    let uuu = uu * u;
-    let ttt = tt * t;
-    p0 * uuu + p1 * (3.0 * uu * t) + p2 * (3.0 * u * tt) + p3 * ttt
-}
-
-/// Flight frame residual from ground distance @ WeaponSpeed 400.
-pub fn battlemaster_shell_flight_frames(from: Vec3, to: Vec3) -> u32 {
-    let dx = to.x - from.x;
-    let dz = to.z - from.z;
-    let dist = (dx * dx + dz * dz).sqrt().max(1.0);
-    let frames = (dist / (BATTLE_MASTER_PROJECTILE_SPEED / BATTLE_MASTER_LOGIC_FPS)).ceil() as u32;
-    frames.clamp(4, 180)
-}
-
 pub fn should_apply_battlemaster_residual(is_battlemaster: bool) -> bool {
     is_battlemaster
 }
@@ -586,20 +542,6 @@ where
         }
     }
     out
-}
-
-/// C++ KINDOF_PORTABLE_STRUCTURE ride-on (Overlord/Helix bunker / gattling / speaker).
-pub fn is_portable_structure_template(template_name: &str) -> bool {
-    let n = template_name.to_ascii_lowercase();
-    is_portable_structure_template_lowercase(&n)
-}
-
-fn is_portable_structure_template_lowercase(n: &str) -> bool {
-    (n.contains("overlord") || n.contains("helix") || n.contains("emperor"))
-        && (n.contains("bunker")
-            || n.contains("gattling")
-            || n.contains("gatling")
-            || n.contains("propaganda"))
 }
 
 /// C++ HordeUpdate infantry/vehicle terrain-decal matrix.

@@ -210,25 +210,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ OCL_CreateSneakAttackTunnelStart → GLASneakAttackTunnelNetworkStart residual.
-    pub fn spawn_sneak_attack_tunnel_start(
-        &mut self,
-        mission_id: u32,
-        team: Team,
-        owner_player_id: Option<u32>,
-        position: Vec3,
-        placement_angle: f32,
-    ) -> Option<ObjectId> {
-        self.spawn_sneak_attack_tunnel_start_with_effects(
-            mission_id,
-            team,
-            owner_player_id,
-            position,
-            placement_angle,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn spawn_sneak_attack_tunnel_start_with_effects(
         &mut self,
         mission_id: u32,
@@ -600,81 +581,6 @@ impl GameLogic {
         self.note_emp_spheroid_expiry(fallback_expiry);
         self.emp_pulses.record_spheroid_spawn();
         self.emp_pulse_flight_reg.record_spheroid();
-        Some(sid)
-    }
-
-    /// C++ ProjectileDetonationOCL CreateObject EMPPatriotEffectSpheroid.
-    /// Shares EMPUpdate Lifetime expire with EMPPulseEffectSpheroid.
-    pub fn spawn_emp_patriot_spheroid(
-        &mut self,
-        position: Vec3,
-        producer: ObjectId,
-    ) -> Option<ObjectId> {
-        self.spawn_emp_patriot_spheroid_with_effects(
-            position,
-            producer,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
-    pub(crate) fn spawn_emp_patriot_spheroid_with_effects(
-        &mut self,
-        position: Vec3,
-        producer: ObjectId,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Option<ObjectId> {
-        use crate::game_logic::host_base_defense::EMP_PATRIOT_EFFECT_SPHEROID;
-        use crate::game_logic::host_emp_pulse::EMP_SPHEROID_LIFETIME_FRAMES;
-        use crate::game_logic::{KindOf, ThingTemplate};
-
-        // C++ ObjectCreationList.cpp:1302-1305 (GenericObjectCreationNugget::
-        // reallyCreate): the ProjectileDetonationOCL CreateObject nugget owns
-        // the spheroid through the source object's EXACT controlling player
-        // (`getControllingPlayer()->getDefaultTeam()`), never a faction-label
-        // lookup (ambiguous with two same-faction players). A missing source
-        // object creates nothing, matching the landed deliver-payload
-        // siblings, and a dangling controller fails closed. An ownerless
-        // source keeps the legacy team-only fallback.
-        let (team, source_owner_player_id) = {
-            let source = self.objects.get(&producer)?;
-            let owner_player_id = if source.owner_player_id.is_some() {
-                Some(self.player_owner_for_host_object(source)?)
-            } else {
-                None
-            };
-            (source.team, owner_player_id)
-        };
-        if !self.templates.contains_key(EMP_PATRIOT_EFFECT_SPHEROID) {
-            let mut t = ThingTemplate::new(EMP_PATRIOT_EFFECT_SPHEROID);
-            t.add_kind_of(KindOf::Immobile)
-                .set_health(1.0)
-                .set_cost(0, 0);
-            self.templates
-                .insert(EMP_PATRIOT_EFFECT_SPHEROID.to_string(), t);
-        }
-        // C++ ObjectCreationList.cpp:1345: `newObject(tmpl, debrisOwner)` —
-        // the spheroid joins the controlling player's default Team.
-        let sid = self.create_object_for_owner_or_team_with_effects(
-            EMP_PATRIOT_EFFECT_SPHEROID,
-            team,
-            source_owner_player_id,
-            position,
-            None,
-            presentation_effects,
-        )?;
-        let mut fallback_expiry = None;
-        if let Some(o) = self.objects.get_mut(&sid) {
-            o.emp_pulse_spheroid = true;
-            o.producer_id = Some(producer);
-            if !o.has_native_emp_update() {
-                fallback_expiry = Some(self.frame.saturating_add(EMP_SPHEROID_LIFETIME_FRAMES));
-                o.emp_pulse_spheroid_expires_frame = fallback_expiry;
-            }
-            o.visual_draw_state_revision = o.visual_draw_state_revision.wrapping_add(1);
-        }
-        self.note_emp_spheroid_expiry(fallback_expiry);
-        self.supw_patriot_emp_spheroids_spawned =
-            self.supw_patriot_emp_spheroids_spawned.saturating_add(1);
         Some(sid)
     }
 

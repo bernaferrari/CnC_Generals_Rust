@@ -50,32 +50,6 @@ impl Unit {
 
         Ok(())
     }
-    /// Issue a capture building order to the unit.
-    pub fn give_capture_order(
-        &mut self,
-        building: ObjectID,
-        queue_order: bool,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let order = UnitOrder::Capture { building };
-
-        if queue_order {
-            self.order_queue.push(order);
-        } else {
-            self.current_order = Some(order);
-            self.order_queue.clear();
-        }
-
-        Ok(())
-    }
-    /// Set combat mode
-    pub fn set_combat_mode(&mut self, mode: CombatMode) {
-        self.combat_mode = mode;
-
-        // Clear attack target if switching to hold fire
-        if mode == CombatMode::HoldFire {
-            self.attack_target = None;
-        }
-    }
     /// Check if unit can move
     pub fn can_move(&self) -> bool {
         !self.is_stunned

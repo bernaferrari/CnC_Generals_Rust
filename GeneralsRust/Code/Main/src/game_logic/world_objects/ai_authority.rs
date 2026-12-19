@@ -4,10 +4,6 @@
 use super::super::*;
 
 impl GameLogic {
-    /// Owner-bound policy for host AI-decision writes. The authority bit comes
-    /// from this exact GameLogic; shadow/coupling remain frame-local gates.
-    #[inline]
-
     /// Process AI behavior for a single object
     /// Enhanced with proper enemy detection, attack decisions, and movement
     pub(in super::super) fn process_ai_behavior(
@@ -471,21 +467,6 @@ impl GameLogic {
 
     /// Leftover `AIFaceState::update` + ANGLE `locoUpdate_moveTowardsAngle`.
     /// Returns true when Face just succeeded or the goal vanished.
-    fn tick_persisted_face(
-        &mut self,
-        object_id: ObjectId,
-        target_id: Option<ObjectId>,
-        dt: f32,
-        frame: u32,
-    ) -> bool {
-        self.tick_persisted_face_with_effects(
-            object_id,
-            target_id,
-            dt,
-            frame,
-            &mut Default::default(),
-        )
-    }
     fn tick_persisted_face_with_effects(
         &mut self,
         object_id: ObjectId,
@@ -539,14 +520,6 @@ impl GameLogic {
         !u.arm_face_locomotor_goal(target_pos)
     }
 
-    /// Apply AI command to the game state
-    /// Engage a target, honoring AI decision authority (log-only when GameWorld applies).
-    ///
-    /// Player command paths should call [`Object::attack_target`] directly so orders
-    /// apply same-frame without waiting for shadow writeback.
-    /// Clear engagement, honoring AI decision authority (log-only when GameWorld applies).
-    ///
-    /// Player `command_stop` should call [`Object::stop_attack`] directly for same-frame UX.
     fn object_units_should_hunt(&self, object_id: ObjectId) -> bool {
         let Some(obj) = self.objects.get(&object_id) else {
             return false;
@@ -599,7 +572,6 @@ impl GameLogic {
                 &mut self.queued_audio_events,
             ));
         }
-        {}
     }
 
     /// Commit absolute HP on the existing owner; the health channel observes it.
@@ -609,7 +581,6 @@ impl GameLogic {
             obj.internal_change_health(hp - obj.health.current);
             self.health_events
                 .record_applied_heal(object_id, obj.health.current);
-        } else {
         }
     }
 
@@ -624,8 +595,7 @@ impl GameLogic {
         health_events.record_applied_heal(obj.id, obj.health.current);
     }
 
-    /// Consume/suicide destroy residual: log lethal HP under damage authority.
-    /// Destroy flag stays host for process_destroy_list bookkeeping.
+    /// Consume/suicide destroy: zero HP and mark destroyed for `process_destroy_list`.
     pub(in super::super) fn mark_destroyed_authority_aware(
         &mut self,
         object_id: ObjectId,
@@ -733,22 +703,12 @@ impl GameLogic {
         self.stop_attack_decision_aware(unit_id);
     }
 
-    /// Set engagement (target + Attacking), honoring AI decision authority.
-    ///
-    /// Residual fire paths should use this instead of raw `target = Some` so
-    /// GameWorld apply/writeback is last-writer when authority is on. Does not
-    /// invoke full [`Object::attack_target`] (avoids takeoff/force-attack side effects).
-    /// Set AI state, honoring AI decision authority (log-only when GameWorld applies).
     pub(crate) fn set_ai_state_decision_aware_with_effects(
         &mut self,
         unit_id: ObjectId,
         state: AIState,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        // Host applies immediately so residual FSM/combat sees the new state
-        // same-frame. Decision authority still logs for GameWorld last-write.
-        let ordinal = state.to_ordinal();
-        let _ = ordinal;
         let Some(unit) = self.objects.get(&unit_id) else {
             return Ok(false);
         };
@@ -963,8 +923,6 @@ impl GameLogic {
         target_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        // Host engagement is same-frame so residual auto-fire / continue-after-kill
-        // can shoot without waiting for shadow writeback.
         let Some(goal_position) = self
             .objects
             .get(&target_id)
@@ -1018,7 +976,6 @@ impl GameLogic {
                     crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
             }
         }
-        {}
         true
     }
 
@@ -1081,7 +1038,6 @@ impl GameLogic {
                     .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
             );
         }
-        {}
         true
     }
 
@@ -1099,9 +1055,6 @@ impl GameLogic {
         command: AICommand,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        // Host applies immediately so AI aggression/combat is same-frame.
-        // Decision authority still logs every command for GameWorld last-write.
-
         match command {
             AICommand::AttackTarget {
                 object_id,
@@ -1164,7 +1117,6 @@ impl GameLogic {
                 }
             }
             AICommand::StopAttack { object_id } => {
-                // stop_attack_decision_aware clears host + logs.
                 self.stop_attack_decision_aware(object_id);
             }
             AICommand::MoveTo {

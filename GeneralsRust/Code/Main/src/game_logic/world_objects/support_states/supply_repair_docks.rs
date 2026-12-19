@@ -893,17 +893,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub(crate) fn try_aircraft_land_for_repair(
-        &mut self,
-        unit_id: ObjectId,
-        airfield_id: ObjectId,
-    ) {
-        self.try_aircraft_land_for_repair_with_effects(
-            unit_id,
-            airfield_id,
-            &mut Default::default(),
-        );
-    }
     pub(crate) fn try_aircraft_land_for_repair_with_effects(
         &mut self,
         unit_id: ObjectId,
@@ -968,14 +957,6 @@ impl GameLogic {
             (object.is_kind_of(KindOf::Drone) && object.producer_id == Some(master_id))
                 .then_some(*id)
         })
-    }
-
-    fn heal_repair_dock_drone(&mut self, dock_id: ObjectId, drone_id: ObjectId) {
-        self.heal_repair_dock_drone_with_effects(
-            dock_id,
-            drone_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     fn heal_repair_dock_drone_with_effects(

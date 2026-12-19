@@ -66,12 +66,6 @@ pub const SUICIDE_SECONDARY_RADIUS: f32 = 50.0;
 /// Terrorist residual attack range (must get close; retail AttackRange 1–5).
 pub const SUICIDE_ATTACK_RANGE: f32 = 5.0;
 
-/// Residual fire audio.
-pub const COMBAT_CYCLE_REBEL_AUDIO: &str = "CombatCycleRebelWeapon";
-pub const COMBAT_CYCLE_RPG_AUDIO: &str = "RPGTrooperWeapon";
-pub const COMBAT_CYCLE_KELL_AUDIO: &str = "JarmenKellWeapon";
-pub const COMBAT_CYCLE_SUICIDE_AUDIO: &str = "CarBomberDie";
-
 /// Rider residual class mapped from RiderChangeContain Rider1..Rider7.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CombatCycleRider {
@@ -119,14 +113,6 @@ impl CombatCycleRider {
             Self::Hijacker => 6,
             Self::Saboteur => 7,
         }
-    }
-
-    /// Whether residual has a combat primary weapon (can attack).
-    pub fn has_combat_weapon(self) -> bool {
-        matches!(
-            self,
-            Self::Rebel | Self::TunnelDefender | Self::JarmenKell | Self::Terrorist
-        )
     }
 }
 
@@ -305,17 +291,6 @@ pub fn combat_cycle_weapon_for_rider(rider: CombatCycleRider) -> Option<Weapon> 
     }
 }
 
-/// Residual fire audio for rider class.
-pub fn combat_cycle_audio_for_rider(rider: CombatCycleRider) -> Option<&'static str> {
-    match rider {
-        CombatCycleRider::Rebel => Some(COMBAT_CYCLE_REBEL_AUDIO),
-        CombatCycleRider::TunnelDefender => Some(COMBAT_CYCLE_RPG_AUDIO),
-        CombatCycleRider::JarmenKell => Some(COMBAT_CYCLE_KELL_AUDIO),
-        CombatCycleRider::Terrorist => Some(COMBAT_CYCLE_SUICIDE_AUDIO),
-        _ => None,
-    }
-}
-
 /// Whether residual fire should apply Combat Cycle residual path.
 pub fn should_apply_combat_cycle_residual(is_combat_cycle: bool) -> bool {
     is_combat_cycle
@@ -351,16 +326,6 @@ pub fn suicide_bike_damage_at(distance_from_bike: f32) -> f32 {
     } else {
         0.0
     }
-}
-
-/// Legal residual target for combat cycle fire.
-pub fn is_legal_combat_cycle_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
 }
 
 /// Logic frames per second residual.

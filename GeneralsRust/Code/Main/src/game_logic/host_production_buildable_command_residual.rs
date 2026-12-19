@@ -702,15 +702,6 @@ pub fn production_door_allows_spawn(num_door_animations: i32, door_phase: u8) ->
     num_door_animations <= 0 || door_phase == 2
 }
 
-/// Production percent residual from framesUnderConstruction / totalFrames.
-#[inline]
-pub fn production_percent_complete_residual(frames: i32, total_frames: i32) -> f32 {
-    if total_frames <= 0 {
-        return 100.0;
-    }
-    ((frames as f32) / (total_frames as f32) * 100.0).min(100.0)
-}
-
 /// Wave 99 honesty: production residual deepen pack.
 
 // ---------------------------------------------------------------------------
@@ -794,17 +785,6 @@ pub fn unit_max_simultaneous_of_type_residual(template_name: &str) -> Option<u32
         return Some(1);
     }
     None
-}
-
-/// True when living+queued count has reached MaxSimultaneous residual.
-pub fn unit_maxed_out_for_player_residual(
-    owned_or_queued: u32,
-    max_simultaneous: Option<u32>,
-) -> bool {
-    match max_simultaneous {
-        Some(max) => owned_or_queued >= max,
-        None => false,
-    }
 }
 
 /// C++ BuildAssistant::canMakeUnit residual status mapper.
@@ -898,12 +878,6 @@ pub fn buildable_status_allows_human_residual(status: u32) -> bool {
     matches!(status, BSTATUS_YES | BSTATUS_IGNORE_PREREQUISITES)
 }
 
-/// Whether buildable status skips prerequisite residual.
-#[inline]
-pub fn buildable_status_ignores_prereq_residual(status: u32) -> bool {
-    status == BSTATUS_IGNORE_PREREQUISITES
-}
-
 /// Sell refund residual (cost × SellPercentage, floor).
 #[inline]
 pub fn sell_refund_residual(cost: u32) -> u32 {
@@ -936,85 +910,6 @@ pub fn legal_build_objects_in_the_way_residual(
         }
     }
     false
-}
-
-/// Map residual LegalBuildCode from simplified checks.
-pub fn legal_build_code_from_checks_residual(
-    in_world_bounds: bool,
-    objects_in_the_way: bool,
-) -> u32 {
-    legal_build_code_from_checks_ex_residual(in_world_bounds, objects_in_the_way, false)
-}
-
-/// Extended LegalBuildCode residual including supply-border + map-edge gates.
-pub fn legal_build_code_from_checks_ex_residual(
-    in_world_bounds: bool,
-    objects_in_the_way: bool,
-    too_close_to_supplies: bool,
-) -> u32 {
-    legal_build_code_from_checks_full_residual(
-        in_world_bounds,
-        objects_in_the_way,
-        too_close_to_supplies,
-        false,
-    )
-}
-
-/// Full residual LegalBuildCode mapper (bounds / shroud / objects / supplies / map edge).
-///
-/// C++ checks SHROUD_REVEALED first after off-map (BuildAssistant::isLocationLegalToBuild).
-pub fn legal_build_code_from_checks_full_residual(
-    in_world_bounds: bool,
-    objects_in_the_way: bool,
-    too_close_to_supplies: bool,
-    too_close_to_map_edge: bool,
-) -> u32 {
-    legal_build_code_from_checks_full_shroud_residual(
-        in_world_bounds,
-        false,
-        objects_in_the_way,
-        too_close_to_supplies,
-        too_close_to_map_edge,
-    )
-}
-
-/// Full residual mapper with explicit shroud gate.
-pub fn legal_build_code_from_checks_full_shroud_residual(
-    in_world_bounds: bool,
-    shrouded: bool,
-    objects_in_the_way: bool,
-    too_close_to_supplies: bool,
-    too_close_to_map_edge: bool,
-) -> u32 {
-    legal_build_code_from_checks_complete_residual(
-        in_world_bounds,
-        shrouded,
-        false,
-        objects_in_the_way,
-        too_close_to_supplies,
-        too_close_to_map_edge,
-    )
-}
-
-/// Complete residual mapper including LBC_NOT_FLAT_ENOUGH.
-pub fn legal_build_code_from_checks_complete_residual(
-    in_world_bounds: bool,
-    shrouded: bool,
-    not_flat_enough: bool,
-    objects_in_the_way: bool,
-    too_close_to_supplies: bool,
-    too_close_to_map_edge: bool,
-) -> u32 {
-    legal_build_code_from_checks_with_path_residual(
-        in_world_bounds,
-        shrouded,
-        objects_in_the_way,
-        too_close_to_supplies,
-        false,
-        false,
-        too_close_to_map_edge,
-        not_flat_enough,
-    )
 }
 
 /// Complete residual mapper including CLEAR_PATH / LBC_NO_CLEAR_PATH.
@@ -1089,74 +984,6 @@ pub fn footprint_height_delta_residual(samples: &[f32]) -> f32 {
 /// Fogged/Hidden both fail the SHROUD_REVEALED option residual.
 pub fn cell_shroud_blocks_build_residual(is_clear: bool) -> bool {
     !is_clear
-}
-
-/// Min distance from map edge residual helper (world units).
-pub fn min_dist_from_map_edge_residual(
-    pos: (f32, f32),
-    map_min: (f32, f32),
-    map_max: (f32, f32),
-) -> f32 {
-    let (x, z) = pos;
-    let (min_x, min_z) = map_min;
-    let (max_x, max_z) = map_max;
-    let dx = (x - min_x).min(max_x - x);
-    let dz = (z - min_z).min(max_z - z);
-    dx.min(dz)
-}
-
-/// C++ iterateFootprint extreme samples for the map-edge gate
-/// (BuildAssistant.cpp:563-576, rotated by the placement angle): a box
-/// footprint samples at its four rotated corners (rectToFourPoints,
-/// PartitionManager.cpp:787-810); a circle footprint at its four axis
-/// extremes (rotation invariant). These points bound the footprint's reach
-/// toward each map edge, so the per-sample edge gate reduces to them.
-pub fn footprint_map_edge_sample_points_residual(
-    center: (f32, f32),
-    major: f32,
-    minor: f32,
-    is_box: bool,
-    angle: f32,
-) -> [(f32, f32); 4] {
-    let (cx, cz) = center;
-    if is_box {
-        let c = angle.cos();
-        let s = angle.sin();
-        let exc = major * c;
-        let eyc = minor * c;
-        let exs = major * s;
-        let eys = minor * s;
-        [
-            (cx - exc - eys, cz + eyc - exs),
-            (cx + exc - eys, cz + eyc + exs),
-            (cx - exc + eys, cz - eyc - exs),
-            (cx + exc + eys, cz - eyc + exs),
-        ]
-    } else {
-        [
-            (cx - major, cz),
-            (cx + major, cz),
-            (cx, cz - major),
-            (cx, cz + major),
-        ]
-    }
-}
-
-/// C++ checkSampleBuildLocation map-edge gate (BuildAssistant.cpp:511-521):
-/// any footprint sample inside the MinDistFromEdgeOfMapForBuild border strip
-/// sets terrainRestricted → LBC_RESTRICTED_TERRAIN.
-pub fn footprint_map_edge_violation_residual(
-    samples: &[(f32, f32); 4],
-    map_min: (f32, f32),
-    map_max: (f32, f32),
-    min_dist: f32,
-) -> bool {
-    if min_dist <= 0.0 {
-        return false;
-    }
-    samples
-        .iter()
-        .any(|&(x, z)| min_dist_from_map_edge_residual((x, z), map_min, map_max) < min_dist)
 }
 
 /// Wave 99 honesty: buildable residual pack.
@@ -1279,48 +1106,12 @@ pub const PREREQ_SAMPLE_TABLE_RESIDUAL: &[PrereqSampleRow] = &[
     },
 ];
 
-/// Residual satisfaction for a simple unit-ownership map residual.
-///
-/// `owned` is a list of owned template names. `prereq_objects` with `or_chain`
-/// treats the list as (A) or (A|B|C…) residual groups; without or_chain every
-/// entry is required (AND). Science residual is always AND (caller passes
-/// `sciences_ok`).
-pub fn prereq_is_satisfied_residual(
-    prereq_objects: &[&str],
-    or_chain: bool,
-    owned: &[&str],
-    sciences_ok: bool,
-) -> bool {
-    if !sciences_ok {
-        return false;
-    }
-    if prereq_objects.is_empty() {
-        return true;
-    }
-    if or_chain {
-        prereq_objects
-            .iter()
-            .any(|p| owned.iter().any(|o| *o == *p))
-    } else {
-        prereq_objects
-            .iter()
-            .all(|p| owned.iter().any(|o| *o == *p))
-    }
-}
-
 /// Look up residual Prerequisites Object list for a template name (case-insensitive).
 pub fn prereq_row_for_template_residual(template_name: &str) -> Option<&'static PrereqSampleRow> {
     let n = template_name.to_ascii_lowercase();
     PREREQ_SAMPLE_TABLE_RESIDUAL
         .iter()
         .find(|r| r.unit.eq_ignore_ascii_case(template_name) || r.unit.to_ascii_lowercase() == n)
-}
-
-/// Convenience: prereq object names + or_chain for a template residual.
-pub fn prereq_objects_for_template_residual(
-    template_name: &str,
-) -> Option<(&'static [&'static str], bool)> {
-    prereq_row_for_template_residual(template_name).map(|r| (r.prereq_objects, r.or_chain))
 }
 
 /// Wave 99 honesty: prerequisite residual pack.
@@ -1451,12 +1242,6 @@ pub const COMMAND_BUTTON_INI_FIELD_NAMES: &[&str] = &[
     "WeaponSlot",
     "UnitSpecificSound",
 ];
-
-/// Whether options residual requires a target (object/pos/context).
-#[inline]
-pub fn command_option_needs_target_residual(options: u32) -> bool {
-    (options & COMMAND_OPTION_NEED_TARGET_MASK) != 0
-}
 
 /// Wave 99 honesty: command button residual deepen pack.
 

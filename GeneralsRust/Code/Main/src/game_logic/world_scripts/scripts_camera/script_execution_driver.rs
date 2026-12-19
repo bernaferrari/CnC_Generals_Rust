@@ -217,17 +217,6 @@ impl<'a> HostScriptExecutionDriver<'a> {
         Self::with_test_effects(world, interpreter, effects)
     }
 
-    /// Callback delivery while the interpreter is already borrowed by a frame
-    /// or AI script walk uses that exact interpreter, never a missing field.
-    pub(crate) fn complete_structure(&mut self, object: ObjectId) {
-        let _ = self.world
-            .notify_structure_construction_complete_with_effects(
-                object,
-                self.interpreter,
-                &mut self.ui,
-            );
-    }
-
     /// Observe production state at the immediate between-action callback in
     /// unit tests; this field/method do not exist in production builds.
     #[cfg(test)]

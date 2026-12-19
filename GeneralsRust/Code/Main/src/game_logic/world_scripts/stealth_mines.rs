@@ -980,12 +980,6 @@ impl GameLogic {
         Ok(true)
     }
 
-    /// CPP Minefield detonation/disarm ignoreDamage guards only its own
-    /// virtual-count reaction; the admitted Body hit still reaches AutoHeal.
-    fn apply_guarded_mine_body_drain(&mut self, mine_id: ObjectId, amount: f32) -> generals_sim::GameLogicResult<()> {
-        self.apply_guarded_mine_body_drain_with_effects(mine_id, amount, &mut Default::default())
-    }
-
     fn apply_guarded_mine_body_drain_with_effects(
         &mut self,
         mine_id: ObjectId,

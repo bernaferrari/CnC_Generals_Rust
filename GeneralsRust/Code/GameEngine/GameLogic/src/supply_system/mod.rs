@@ -34,14 +34,15 @@ pub use generals_sim::resource_gathering::{
     DEFAULT_WAREHOUSE_MAX_DISTANCE_SQUARED, ResourceGatheringManager,
 };
 
+// Retained solely to satisfy unused imports in `crate::economy`.
+pub struct AutoDepositUpdate;
+pub struct SupplyCenterDockUpdate;
+pub struct SupplyWarehouseDockUpdate;
+
 include!("types.rs");
 include!("money.rs");
-include!("warehouse.rs");
-include!("center.rs");
 include!("truck_states.rs");
 include!("truck_ai.rs");
-include!("auto_deposit.rs");
-include!("piles.rs");
 include!("worker.rs");
 include!("player_snapshot.rs");
 include!("tests.rs");

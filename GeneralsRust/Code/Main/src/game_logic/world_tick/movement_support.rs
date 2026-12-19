@@ -1052,27 +1052,6 @@ impl GameLogic {
         generals_sim::object::path_progression::advance_path_cursor_by_projection(path, cursor, pos)
     }
 
-    /// C++ `applyMotiveForce(0)` at locoUpdate_moveTowardsPosition entry.
-    /// Host collide/friction need the motive window even when GW owns pose.
-    pub(in super::super) fn arm_march_motive_flags(&mut self, object_ids: &[ObjectId]) {
-        for &id in object_ids {
-            let Some(mut obj) = self.objects.get_mut(&id) else {
-                continue;
-            };
-            if obj.is_disabled() || obj.host_skip_dead_locomotor() || obj.is_shock_stunned() {
-                continue;
-            }
-            if obj.waiting_for_path {
-                continue;
-            }
-            let has_move_goal =
-                obj.movement.target_position.is_some() || !obj.movement.path.is_empty();
-            if has_move_goal {
-                obj.apply_motive_force(glam::Vec3::ZERO, self.frame);
-            }
-        }
-    }
-
     /// C++ `AIUpdate.cpp:2276-2279` after movement for the frame.
     pub(in super::super) fn stamp_airborne_targets_from_locomotor(
         &mut self,

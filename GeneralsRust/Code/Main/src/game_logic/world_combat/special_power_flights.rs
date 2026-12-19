@@ -22,10 +22,6 @@ impl GameLogic {
         &self.tensile_formation_reg
     }
 
-    pub fn record_highlander_clamp(&mut self) {
-        self.highlander_body_reg.record_clamp();
-    }
-
     /// Record a residual Overlord BattleBunker enter (tests / host path).
     pub fn record_overlord_bunker_residual_enter(&mut self) {
         self.overlord_bunker_residual_enters =

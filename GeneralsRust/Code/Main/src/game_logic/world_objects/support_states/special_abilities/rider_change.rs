@@ -230,22 +230,6 @@ impl GameLogic {
         })
     }
 
-    /// Complete the C++ `RiderChangeContain::onContaining` replacement at the
-    /// arrival boundary.  This intentionally bypasses generic
-    /// `Object::add_occupant`: C++ ignores capacity, ejects the prior rider,
-    /// and boards the new rider as one ordered transaction.
-    pub(in super::super::super) fn rider_change_enter_at_arrival(
-        &mut self,
-        rider_id: ObjectId,
-        container_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.rider_change_enter_at_arrival_with_effects(
-            rider_id,
-            container_id,
-            &mut Default::default(),
-        )
-    }
-
     pub(in crate::game_logic) fn rider_change_enter_at_arrival_with_effects(
         &mut self,
         rider_id: ObjectId,

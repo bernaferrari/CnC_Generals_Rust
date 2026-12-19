@@ -140,26 +140,6 @@ impl GameLogic {
         }
     }
 
-    /// C++ SupplyCenterCreate::onBuildComplete residual.
-    pub(in crate::game_logic) fn on_supply_center_build_complete(&mut self, object_id: ObjectId) {
-        self.on_supply_center_build_complete_with_effects(object_id, None, &mut Default::default());
-    }
-
-    pub(in crate::game_logic) fn on_supply_center_build_complete_with_effects(
-        &mut self,
-        object_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        // Independent callers retain the existing nonfallible surface until their
-        // operation boundary is migrated; the selected factory never uses this adapter.
-        if let Err(error) =
-            self.on_supply_center_build_complete_with_effects_checked(object_id, interpreter, ui)
-        {
-            log::error!("{error}");
-        }
-    }
-
     pub(in crate::game_logic) fn on_supply_center_build_complete_with_effects_checked(
         &mut self,
         object_id: ObjectId,

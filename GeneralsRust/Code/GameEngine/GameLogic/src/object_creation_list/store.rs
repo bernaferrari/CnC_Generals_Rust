@@ -15,7 +15,7 @@ use crate::common::*;
 use crate::object::Object;
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 /// Object Creation List ID type (index into store)
@@ -340,11 +340,13 @@ impl ObjectCreationList {
     }
 
     /// Get number of nuggets
+    #[cfg(test)]
     pub fn get_nugget_count(&self) -> usize {
         self.nuggets.len()
     }
 
     /// Nuggets in definition order (parse/create inspection).
+    #[cfg(test)]
     pub fn nuggets(&self) -> &[Arc<dyn ObjectCreationNugget>] {
         &self.nuggets
     }
@@ -398,12 +400,6 @@ impl ObjectCreationListStore {
         self.ocls.get(name).cloned()
     }
 
-    /// Add a nugget to the store
-    /// Matches C++ ObjectCreationListStore::addObjectCreationNugget (ObjectCreationList.cpp:1591-1594)
-    pub fn add_nugget(&mut self, nugget: Arc<dyn ObjectCreationNugget>) {
-        self.nuggets.push(nugget);
-    }
-
     /// Register an OCL by name
     /// Used during INI parsing
     pub fn register_ocl(
@@ -415,12 +411,6 @@ impl ObjectCreationListStore {
         let handle = Arc::new(ocl);
         self.ocls.insert(name, handle.clone());
         handle
-    }
-
-    /// Get mutable reference to OCL (for building during parse)
-    pub fn get_ocl_mut(&mut self, name: &str) -> Option<&mut ObjectCreationList> {
-        let _ = NameKeyGenerator::name_to_key(name);
-        self.ocls.get_mut(name).map(Arc::make_mut)
     }
 
     /// Get or create OCL by name
@@ -436,17 +426,6 @@ impl ObjectCreationListStore {
     /// Get number of registered OCLs
     pub fn get_ocl_count(&self) -> usize {
         self.ocls.len()
-    }
-
-    /// Get number of nuggets
-    pub fn get_nugget_count(&self) -> usize {
-        self.nuggets.len()
-    }
-
-    /// Clear all data
-    pub fn clear(&mut self) {
-        self.ocls.clear();
-        self.nuggets.clear();
     }
 }
 
@@ -468,14 +447,6 @@ pub fn init_object_creation_list_store() {
     let cell = ocl_store_cell();
     let mut store = cell.write();
     *store = Some(ObjectCreationListStore::new());
-}
-
-/// Get handle to the active world's OCL store cell.
-pub fn get_object_creation_list_store_arc() -> game_engine::common::owned_lock::ProjectedRwLock<
-    crate::system::engine_stores::WorldDefStores,
-    Option<ObjectCreationListStore>,
-> {
-    ocl_store_cell()
 }
 
 /// Compatibility: callers that expected a 'static guard should switch to the projected handle API.
@@ -594,12 +565,6 @@ fn admit_object_creation_lists(
     }
 
     count_loaded
-}
-
-pub fn load_object_creation_lists_from_path<P: AsRef<Path>>(path: P) -> Result<usize, String> {
-    let content =
-        fs::read_to_string(&path).map_err(|err| format!("Failed to read OCL file: {err}"))?;
-    load_object_creation_lists_from_str(&content)
 }
 
 fn default_ocl_paths() -> Vec<PathBuf> {
@@ -731,7 +696,6 @@ mod tests {
         ApplyRandomForceNugget, AttackNugget, DeliverPayloadNugget, FireWeaponNugget,
     };
     use crate::object_creation_list::nuggets::{DebrisDisposition, GenericObjectCreationNugget};
-    use std::path::PathBuf;
 
     #[test]
     fn default_ocls_load_once_per_world_and_preserve_existing_content() {
@@ -759,8 +723,7 @@ mod tests {
         let nugget = ObjectCreationNugget::as_any(first_list.nuggets()[0].as_ref())
             .downcast_ref::<GenericObjectCreationNugget>().unwrap();
         assert_eq!(nugget.names, ["RealTank"]);
-        assert_eq!(first.ocl_store().read().as_ref().unwrap().get_nugget_count(), 1);
-        first.ocl_store().write().as_mut().unwrap().clear();
+        *first.ocl_store().write() = Some(ObjectCreationListStore::new());
         ensure_default_object_creation_lists_loaded_in(&first, &paths);
         assert_eq!(first.ocl_store().read().as_ref().unwrap().get_ocl_count(), 0);
         ensure_default_object_creation_lists_loaded_in(&second, &paths);
@@ -839,15 +802,6 @@ mod tests {
         assert!(store.find_object_creation_list("TestOCL").is_some());
         assert!(store.find_object_creation_list("None").is_none());
         assert!(store.find_object_creation_list("NotFound").is_none());
-    }
-
-    #[test]
-    fn test_store_add_nugget() {
-        let mut store = ObjectCreationListStore::new();
-        let nugget = Arc::new(GenericObjectCreationNugget::default());
-
-        store.add_nugget(nugget);
-        assert_eq!(store.get_nugget_count(), 1);
     }
 
     #[test]
@@ -1087,24 +1041,6 @@ End
         let _ = ocl.create_with_angle(&ctx, Some(&obj), &primary, &secondary, 0.0, 0);
         let _ = ocl.create_with_objects(&ctx, &obj, None, 0);
         fixture.retire().expect("exact live OCL fixture retirement");
-    }
-
-    #[test]
-    fn test_parse_stock_object_creation_list_file_when_present() {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../..");
-        let stock =
-            root.join("windows_game/extracted_big_files/INIZH/Data/INI/ObjectCreationList.ini");
-        if !stock.exists() {
-            return;
-        }
-
-        let count = load_object_creation_lists_from_path(&stock)
-            .expect("failed to parse stock ObjectCreationList.ini");
-        assert!(
-            count >= 200,
-            "expected at least 200 OCLs from stock data, got {}",
-            count
-        );
     }
 
     #[test]

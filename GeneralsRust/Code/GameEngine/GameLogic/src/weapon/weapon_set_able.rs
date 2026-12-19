@@ -1,7 +1,7 @@
 //! C++ `WeaponSet` targeting: getVictimAntiMask, getAbleToAttackSpecificObject,
 //! getAbleToUseWeaponAgainstTarget (WeaponSet.cpp:347-760).
 
-use crate::attack::{AbleToAttackType, CanAttackResult, is_forced_attack};
+use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::common::{CommandSourceType, Coord3D, KindOf, ObjectID, Relationship};
 use crate::modules::ai_world::AiWorld;
 use crate::object::ObjectScriptStatusBit;
@@ -10,10 +10,7 @@ use crate::player::player_list;
 use super::super::helpers::dual_world_registry_unavailable;
 use super::super::masks_enums::{WeaponAntiMask, WeaponSlotType};
 use super::WeaponSet;
-use crate::damage::DamageType;
-use generals_sim::weapon::{
-    AttackTargetAdmissionFacts, AttackTargetAdmissionHost, VictimAntiMaskFacts,
-};
+use generals_sim::weapon::{AttackTargetAdmissionFacts, AttackTargetAdmissionHost, VictimAntiMaskFacts};
 
 /// Exclusive victim anti-mask. Do not reuse `Object::get_anti_mask`.
 pub fn get_victim_anti_mask(victim_id: ObjectID) -> u32 {
@@ -155,20 +152,6 @@ impl WeaponSet {
             Some((source, target)),
             world,
         )
-    }
-
-    fn is_any_within_target_pitch_for_objects(
-        &self,
-        source: &crate::object::Object,
-        target: &crate::object::Object,
-    ) -> bool {
-        if !self.has_pitch_limit {
-            return true;
-        }
-        self.weapons
-            .iter()
-            .flatten()
-            .any(|weapon| weapon.is_within_target_pitch_for_objects(source, target))
     }
 
     pub fn get_able_to_use_weapon_against_target(
@@ -668,7 +651,6 @@ impl generals_sim::weapon::WeaponEligibilityHost for BorrowedWeaponEligibilityHo
     }
 }
 
-
 fn attack_object_legality(
     source: &crate::object::Object,
     victim: &crate::object::Object,
@@ -975,78 +957,6 @@ fn garrison_fire_goal_for_container(
         Some(None)
     }
 }
-fn passenger_fire_result(
-    source_obj: ObjectID,
-    attack_type: AbleToAttackType,
-    target_obj: Option<ObjectID>,
-    pos: &Coord3D,
-    command_source: CommandSourceType,
-) -> Option<CanAttackResult> {
-    let members = crate::object::registry::OBJECT_REGISTRY.with_object(source_obj, |src| {
-        let contain = src.get_contain()?;
-        let contain_guard = contain.try_lock().ok()?;
-        if !contain_guard.is_passenger_allowed_to_fire(None) {
-            return None;
-        }
-        Some(contain_guard.get_contained_objects().into_owned())
-    })??;
-
-    for member_id in members {
-        let result = crate::object::registry::OBJECT_REGISTRY.with_object(member_id, |member| {
-            if !member.is_able_to_attack() {
-                return CanAttackResult::NotPossible;
-            }
-            member.weapon_set.get_able_to_use_weapon_against_target(
-                attack_type,
-                member_id,
-                target_obj,
-                Some(pos),
-                command_source,
-                None,
-            )
-        });
-        if matches!(
-            result,
-            Some(CanAttackResult::Possible) | Some(CanAttackResult::PossibleAfterMoving)
-        ) {
-            return result;
-        }
-    }
-    None
-}
-
-fn passenger_fire_result_for_objects(
-    source: &crate::object::Object,
-    target: &crate::object::Object,
-    attack_type: AbleToAttackType,
-    pos: &Coord3D,
-    command_source: CommandSourceType,
-) -> Option<CanAttackResult> {
-    let contain = source.get_contain()?;
-    let contain_guard = contain.try_lock().ok()?;
-    if !contain_guard.is_passenger_allowed_to_fire(None) {
-        return None;
-    }
-    let members = contain_guard.get_contained_objects().into_owned();
-    drop(contain_guard);
-
-    for member_id in members {
-        let result = if member_id == target.get_id() {
-            use_weapon_with_objects(target, target, attack_type, pos, command_source)
-        } else {
-            crate::object::registry::OBJECT_REGISTRY.with_object(member_id, |member| {
-                use_weapon_with_objects(member, target, attack_type, pos, command_source)
-            })?
-        };
-        if matches!(
-            result,
-            CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
-        ) {
-            return Some(result);
-        }
-    }
-    None
-}
 
 fn use_weapon_with_objects(
     source: &crate::object::Object,
@@ -1072,92 +982,6 @@ fn use_weapon_with_objects(
             None,
         )
         .expect("passenger compatibility eligibility is infallible")
-}
-
-fn spawn_slave_result(
-    source_obj: ObjectID,
-    attack_type: AbleToAttackType,
-    target_obj: Option<ObjectID>,
-    pos: &Coord3D,
-    command_source: CommandSourceType,
-) -> Option<CanAttackResult> {
-    let source_arc = crate::helpers::TheGameLogic::find_object_by_id(source_obj)?;
-    let source_guard = source_arc.read().ok()?;
-    let mut spawn_mod = source_guard.get_spawn_behavior_interface_public()?;
-    drop(source_guard);
-    let mut spawn_guard = spawn_mod.access().ok()?;
-
-    // C++ WeaponSet.cpp:741-744 + SpawnBehavior.cpp:424-432: victim may be
-    // NULL for ground attacks; slaves still run getAbleToUseWeaponAgainstTarget.
-    let Some(target_id) = target_obj else {
-        let spawn = spawn_guard.get_spawn_behavior_interface()?;
-        let ids: Vec<ObjectID> = (0..spawn.get_spawn_count())
-            .filter_map(|i| spawn.get_spawn_object(i))
-            .collect();
-        drop(spawn_guard);
-        return spawn_slave_ground_result(ids, attack_type, pos, command_source);
-    };
-
-    let victim_arc = crate::helpers::TheGameLogic::find_object_by_id(target_id)?;
-    let spawn = spawn_guard.get_spawn_behavior_full_interface()?;
-    let victim_guard = victim_arc.read().ok()?;
-    Some(spawn.get_can_any_slaves_use_weapon_against_target(
-        attack_type,
-        &victim_guard,
-        pos,
-        command_source,
-    ))
-}
-
-fn spawn_slave_result_for_objects(
-    source: &crate::object::Object,
-    target: &crate::object::Object,
-    attack_type: AbleToAttackType,
-    pos: &Coord3D,
-    command_source: CommandSourceType,
-) -> Option<CanAttackResult> {
-    let mut spawn_mod = source.get_spawn_behavior_interface_public()?;
-    let mut spawn_guard = spawn_mod.access().ok()?;
-    let spawn = spawn_guard.get_spawn_behavior_full_interface()?;
-    Some(spawn.get_can_any_slaves_use_weapon_against_target(
-        attack_type,
-        target,
-        pos,
-        command_source,
-    ))
-}
-
-fn spawn_slave_ground_result(
-    spawn_ids: Vec<ObjectID>,
-    attack_type: AbleToAttackType,
-    pos: &Coord3D,
-    command_source: CommandSourceType,
-) -> Option<CanAttackResult> {
-    let mut invalid_shot = false;
-    for spawn_id in spawn_ids {
-        let result = crate::object::registry::OBJECT_REGISTRY.with_object(spawn_id, |member| {
-            member.weapon_set.get_able_to_use_weapon_against_target(
-                attack_type,
-                spawn_id,
-                None,
-                Some(pos),
-                command_source,
-                None,
-            )
-        });
-        match result {
-            Some(CanAttackResult::Possible) | Some(CanAttackResult::PossibleAfterMoving) => {
-                return result;
-            }
-            Some(CanAttackResult::InvalidShot) => invalid_shot = true,
-            _ => {}
-        }
-    }
-    Some(if invalid_shot {
-        CanAttackResult::InvalidShot
-    } else {
-        CanAttackResult::NotPossible
-    })
 }
 
 #[cfg(test)]

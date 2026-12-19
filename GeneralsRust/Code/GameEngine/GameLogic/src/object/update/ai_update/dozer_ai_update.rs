@@ -263,14 +263,6 @@ impl DozerAIUpdate {
         self.task_owner.current = task;
     }
 
-    pub fn get_is_rebuild(&self) -> bool {
-        self.task_owner.construct_is_rebuild
-    }
-
-    pub fn set_build_sub_task(&mut self, sub: DozerBuildSubTask) {
-        self.task_owner.build_sub_task = sub;
-    }
-
     pub fn get_build_sub_task(&self) -> DozerBuildSubTask {
         self.task_owner.build_sub_task
     }
@@ -504,38 +496,6 @@ impl DozerAIUpdate {
                     });
             }
         }
-    }
-
-    pub fn can_accept_new_repair(&self, target: &Object) -> bool {
-        // Wave 351: empty dual-world → false.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        if self.task_owner.current != DozerTask::Repair {
-            return true;
-        }
-        let current_id = self.task_owner.requests[DozerTask::Repair.as_index()].target_id;
-        if current_id == INVALID_ID {
-            return true;
-        }
-        let Some(current_obj) = TheGameLogic::find_object_by_id(current_id) else {
-            return true;
-        };
-        let Ok(current_guard) = current_obj.read() else {
-            return true;
-        };
-        if current_guard.get_id() == target.get_id() {
-            return false;
-        }
-        if current_guard.is_kind_of(KindOf::BridgeTower) && target.is_kind_of(KindOf::BridgeTower) {
-            let current_bridge = Self::get_bridge_id_for_tower(&current_guard);
-            let new_bridge = Self::get_bridge_id_for_tower(target);
-            if current_bridge != INVALID_ID && current_bridge == new_bridge {
-                return false;
-            }
-        }
-        true
     }
 
     pub fn set_repair_target(&mut self, target_id: ObjectID, cmd_source: CommandSourceType) {
@@ -1500,16 +1460,6 @@ impl DozerAIUpdate {
         end.x += offset.x;
         end.y += offset.y;
         end
-    }
-
-    pub fn find_good_build_or_repair_position_and_target(
-        me: &Object,
-        target: &Object,
-        position_out: &mut Coord3D,
-    ) -> Option<ObjectID> {
-        Self::find_good_build_or_repair_position_and_target_with_locomotor(
-            me, target, position_out, None,
-        )
     }
 
     pub(crate) fn find_good_build_or_repair_position_and_target_with_locomotor(

@@ -251,15 +251,6 @@ pub fn rebel_weapon(has_ap_bullets: bool) -> Weapon {
     }
 }
 
-/// Whether unit can issue capture residual (upgrade + alive).
-pub fn can_activate_rebel_capture(
-    is_rebel: bool,
-    is_alive: bool,
-    has_capture_upgrade: bool,
-) -> bool {
-    is_rebel && is_alive && has_capture_upgrade
-}
-
 /// Whether target is within StartAbilityRange residual for capture.
 pub fn rebel_capture_in_start_range(distance: f32) -> bool {
     distance <= REBEL_CAPTURE_START_RANGE

@@ -91,11 +91,6 @@ impl Command {
         }
     }
 
-    /// Create a new system command
-    pub fn for_system(kind: CommandKind, frame: UnsignedInt) -> Self {
-        Self::new(-1, kind, frame)
-    }
-
     /// Set the player index
     pub fn set_player_index(&mut self, index: Int) {
         self.player_index = index;
@@ -104,16 +99,6 @@ impl Command {
     /// Set the execution frame
     pub fn set_execution_frame(&mut self, frame: UnsignedInt) {
         self.frame = frame;
-    }
-
-    /// Attach payload data
-    pub fn set_payload(&mut self, payload: Vec<u8>) {
-        self.payload = Some(payload);
-    }
-
-    /// Get command kind
-    pub fn get_kind(&self) -> CommandKind {
-        self.kind
     }
 
     /// Get player index
@@ -614,13 +599,6 @@ impl GameLogicDispatch {
         Ok(())
     }
 
-    /// Install default bridges (command/selection/formation managers)
-    pub fn ensure_default_managers(&mut self) {
-        if let Err(err) = commands::initialize_command_system(self.max_players) {
-            warn!("Failed to initialize command system: {}", err);
-        }
-    }
-
     /// Queue a command for a specific player
     ///
     /// ## C++ Reference: GameLogicDispatch::queuePlayerCommand()
@@ -637,29 +615,6 @@ impl GameLogicDispatch {
 
         trace!("Queued player command for player {}", player_id);
         Ok(())
-    }
-
-    /// Convenience helper for queuing commands by kind
-    pub fn queue_player_command_kind(
-        &mut self,
-        player_id: Int,
-        kind: CommandKind,
-    ) -> Result<(), AsciiString> {
-        let command = Command::new(player_id, kind, self.current_frame);
-        self.queue_player_command(player_id, command)
-    }
-
-    /// Queue a pre-built RTS command
-    ///
-    /// ## C++ Reference: GameLogicDispatch::queueRtsCommand()
-    pub fn queue_rts_command(
-        &mut self,
-        player_id: Int,
-        _rts_command: RtsCommand,
-    ) -> Result<(), AsciiString> {
-        let command = Command::new(player_id, CommandKind::Rts, self.current_frame);
-        // In full implementation: serialize rts_command into command payload
-        self.queue_player_command(player_id, command)
     }
 
     /// Queue a system-level command (player independent)
@@ -693,11 +648,6 @@ impl GameLogicDispatch {
         Ok(())
     }
 
-    /// Access recent command statistics for debugging
-    pub fn processed_commands(&self) -> &[Command] {
-        &self.processed_batches
-    }
-
     /// Get command statistics for a player
     pub fn get_player_stats(&self, player_id: Int) -> Option<&PlayerCommandStats> {
         if player_id >= 0 && (player_id as usize) < self.player_stats.len() {
@@ -705,16 +655,6 @@ impl GameLogicDispatch {
         } else {
             None
         }
-    }
-
-    /// Record a batch summary from the AI subsystem
-    pub fn record_command_batch(&mut self, processed: usize, backlog: usize) {
-        if processed == 0 && backlog == 0 {
-            return;
-        }
-        trace!("AI batch: processed={}, backlog={}", processed, backlog);
-        self.processed_batches
-            .push(Command::for_system(CommandKind::System, self.current_frame));
     }
 
     /// Get current frame number
@@ -725,12 +665,6 @@ impl GameLogicDispatch {
     /// Get queue size
     pub fn get_queue_size(&self) -> usize {
         self.queue.len()
-    }
-
-    /// Set replay mode
-    pub fn set_replay_mode(&mut self, is_replay: bool) {
-        self.is_replay = is_replay;
-        debug!("Replay mode: {}", is_replay);
     }
 
     /// Queue a network command for execution at the correct frame

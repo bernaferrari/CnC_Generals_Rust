@@ -1,34 +1,11 @@
 //! Shared leftover helpers extracted from weapon/mod.rs.
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, RwLock, Weak};
-
-use crate::common::Coord3D;
-use crate::common::LOGICFRAMES_PER_SECOND;
-use crate::common::Relationship;
-use crate::common::{INVALID_ID, ObjectID, Real, UnsignedInt};
-use crate::common::{KindOf, PathfindLayerEnum};
-use crate::common::{Matrix3D, TurretType};
-use crate::damage::{DamageType, DeathType};
-use crate::effects::{FXList, ObjectCreationList};
-use crate::helpers::{
-    TheGameLogic, TheTerrainLogic, TheThingFactory, get_game_logic_random_value,
-    get_game_logic_random_value_real,
-};
+use crate::effects::FXList;
 use crate::modules::CountermeasuresBehaviorInterface;
 use crate::object::collide::GameObject;
 use crate::object::drawable::DrawableArcExt;
-use crate::object::update::MissileAIUpdateModuleData;
-use crate::system::game_logic::TheObjectFactory;
-use crate::weapon::projectile_launch_cast::{
-    ProjectileLaunchKindMut, module_projectile_launch_kind,
-};
-use crate::{GameLogicError, GameLogicResult};
-use game_engine::common::ini::ini_particle_sys::ParticleSystemTemplate;
 
-use super::masks_enums::{
-    WeaponBonusConditionFlags, WeaponBonusConditionType, WeaponSlotType, WeaponStatus,
-};
+use super::masks_enums::{WeaponBonusConditionFlags, WeaponBonusConditionType, WeaponSlotType, WeaponStatus};
 
 /// Wave 265: host-only path has no dual-world factory objects.
 #[inline]
@@ -42,26 +19,6 @@ pub(crate) const EFFECTIVELY_UNLIMITED_CLIP_AMMO: u32 = 0x7fffffff;
 /// Object ID type
 pub type ObjectId = u32;
 pub const INVALID_OBJECT_ID: ObjectId = 0;
-
-#[allow(dead_code)]
-pub(crate) fn get_player_index_for_object(object_id: ObjectId) -> Option<usize> {
-    let source_arc = TheGameLogic::find_object_by_id(object_id)?;
-    let source_guard = source_arc.read().ok()?;
-    let player_arc = source_guard.get_controlling_player()?;
-    let player_guard = player_arc.read().ok()?;
-    Some(player_guard.get_player_index() as usize)
-}
-
-#[allow(dead_code)]
-pub(crate) fn notify_special_power_completion_on_source(object_id: ObjectId) -> bool {
-    let Some(source_arc) = TheGameLogic::find_object_by_id(object_id) else {
-        return false;
-    };
-    let Ok(source_guard) = source_arc.read() else {
-        return false;
-    };
-    source_guard.notify_special_power_completion_die()
-}
 
 pub(crate) fn ammo_count_for_clip_size(clip_size: i32) -> u32 {
     if clip_size <= 0 {

@@ -3,29 +3,6 @@
 use crate::common::*;
 use std::fmt;
 
-/// OCL create location type (matching C++ OclCreateLocType)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OclCreateLocType {
-    /// Create at edge nearest to source object
-    CreateAtEdgeNearSource,
-    /// Create at edge nearest to target location
-    CreateAtEdgeNearTarget,
-    /// Create at exact target location
-    CreateAtLocation,
-    /// Use owner object's location
-    UseOwnerObject,
-    /// Create above target location (airborne)
-    CreateAboveLocation,
-    /// Create at edge farthest from target
-    CreateAtEdgeFarthestFromTarget,
-}
-
-impl Default for OclCreateLocType {
-    fn default() -> Self {
-        OclCreateLocType::CreateAtEdgeNearSource
-    }
-}
-
 /// Special power identifier type
 pub type SpecialPowerID = UnsignedInt;
 
@@ -221,16 +198,8 @@ impl SpecialPowerStats {
         self.last_activation_frame = current_frame;
     }
 
-    pub fn record_damage(&mut self, damage: Real) {
-        self.total_damage += damage;
-    }
-
     pub fn record_unit_affected(&mut self) {
         self.units_affected += 1;
-    }
-
-    pub fn record_building_affected(&mut self) {
-        self.buildings_affected += 1;
     }
 }
 
@@ -278,9 +247,6 @@ mod tests {
         assert_eq!(stats.activation_count, 1);
         assert_eq!(stats.money_spent, 1000);
         assert_eq!(stats.last_activation_frame, 100);
-
-        stats.record_damage(500.0);
-        assert_eq!(stats.total_damage, 500.0);
 
         stats.record_unit_affected();
         assert_eq!(stats.units_affected, 1);

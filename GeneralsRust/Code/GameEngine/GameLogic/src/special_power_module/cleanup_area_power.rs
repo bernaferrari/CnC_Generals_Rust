@@ -14,20 +14,6 @@ pub struct CleanupAreaPowerData {
     pub cleanup_move_range: Real,
 }
 
-impl CleanupAreaPowerData {
-    pub fn new(name: AsciiString) -> Self {
-        let mut base = SpecialPowerModuleData::new(name, SpecialPowerKind::CleanupArea);
-        base.flags = SpecialPowerFlags::REQUIRES_TARGETING | SpecialPowerFlags::AFFECTS_TERRAIN;
-        base.recharge_time = 0.0;
-        base.radius = 110.0;
-
-        Self {
-            base,
-            cleanup_move_range: 0.0,
-        }
-    }
-}
-
 pub struct CleanupAreaPower {
     data: CleanupAreaPowerData,
     cooldown: CooldownState,
@@ -36,16 +22,6 @@ pub struct CleanupAreaPower {
 }
 
 impl CleanupAreaPower {
-    pub fn new(data: CleanupAreaPowerData) -> Self {
-        let cooldown = CooldownState::new(data.base.recharge_time, data.base.init_charge_time);
-        Self {
-            data,
-            cooldown,
-            stats: SpecialPowerStats::new(),
-            owner_object_id: None,
-        }
-    }
-
     /// Set cleanup area parameters on the owning object's CleanupHazardUpdate module.
     fn cleanup_area(&mut self, targeting: &TargetingInfo) -> Result<(), String> {
         let owner_id = self
@@ -84,10 +60,6 @@ impl CleanupAreaPower {
         }
 
         Ok(())
-    }
-
-    pub fn set_owner(&mut self, owner_id: ObjectID) {
-        self.owner_object_id = Some(owner_id);
     }
 }
 

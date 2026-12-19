@@ -43,16 +43,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Complete the supported onDelete slice on the installed Object.
-    /// This also applies when onDie began earlier; deferred death effects
-    /// keep their existing queue completion and are not replayed here.
-    pub(in super::super) fn apply_object_delete_callbacks(
-        &mut self,
-        id: ObjectId,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.apply_object_delete_callbacks_with_effects(id, &mut Default::default())
-    }
-
     pub(in super::super) fn apply_object_delete_callbacks_with_effects(
         &mut self,
         id: ObjectId,
@@ -190,11 +180,6 @@ impl GameLogic {
             }
         }
         Ok(())
-    }
-
-    /// Containment onDelete. Cave's shared cave-in belongs to onDie.
-    fn delete_direct_containment(&mut self, id: ObjectId) -> generals_sim::GameLogicResult<()> {
-        self.delete_direct_containment_with_effects(id, &mut Default::default())
     }
 
     fn delete_direct_containment_with_effects(
@@ -389,16 +374,6 @@ impl GameLogic {
             self.refresh_battle_bus_armed_riders_weapon_set(container_id);
         }
         Ok(())
-    }
-
-    /// C++ TunnelContain::onDie/onDelete share m_isCurrentlyRegistered.
-    /// Keep the dying entrance installed while remapping or deleting children;
-    /// the exact registered ID is consumed before any reentrant callback.
-    pub(in super::super) fn unregister_tunnel_containment(
-        &mut self,
-        id: ObjectId,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.unregister_tunnel_containment_with_effects(id, &mut Default::default())
     }
 
     pub(in super::super) fn unregister_tunnel_containment_with_effects(

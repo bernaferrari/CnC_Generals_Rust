@@ -36,15 +36,6 @@ impl CameraPosition {
             zoom: 1.0,   // Default zoom level
         }
     }
-
-    pub fn with_angles(position: Coord3D, pitch: f32, yaw: f32) -> Self {
-        Self {
-            position,
-            pitch,
-            yaw,
-            zoom: 1.0,
-        }
-    }
 }
 
 impl Default for CameraPosition {
@@ -492,11 +483,6 @@ impl GameStartSequence {
     /// Get mutable fog of war
     pub fn get_fog_of_war_mut(&mut self) -> &mut FogOfWar {
         &mut self.fog_of_war
-    }
-
-    /// Get minimap
-    pub fn get_minimap(&self) -> &MinimapGenerator {
-        &self.minimap
     }
 
     /// Get AI players

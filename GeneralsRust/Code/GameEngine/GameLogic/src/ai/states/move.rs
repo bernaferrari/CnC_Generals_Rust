@@ -301,7 +301,6 @@ impl CppState for AIWanderInPlaceState {
         &mut self.base.base
     }
 
-
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.wander_in_place_enter(None)
     }
@@ -863,7 +862,6 @@ impl CppState for AIMoveAndTightenState {
         &mut self.base.base
     }
 
-
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.base.set_adjusts_destination(false);
         self.ok_to_repath_times = 1;
@@ -1037,7 +1035,6 @@ impl CppState for AIMoveAndDeleteState {
     fn cpp_locks_machine(&self) -> bool {
         true
     }
-
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         // C++ AIStates.cpp:3700, 3707
@@ -1336,7 +1333,6 @@ impl CppState for AIMoveAwayFromRepulsorsState {
         &mut self.base.base
     }
 
-
     fn cpp_on_enter_with_ai(
         &mut self,
         ai: &mut dyn AiStateRuntime,
@@ -1585,10 +1581,6 @@ impl AIMoveToState {
             remaining,
             blocked_only,
         });
-    }
-
-    pub fn clear_repath_limit(&mut self) {
-        self.repath_limit = None;
     }
 
     /// Compute path to goal - C++ AIInternalMoveToState::computePath() from AIStates.cpp line 1577
@@ -2080,7 +2072,6 @@ impl CppState for AIMoveToState {
     fn base_state_mut(&mut self) -> &mut State {
         &mut self.base
     }
-
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.enter_move(None)
@@ -2586,7 +2577,6 @@ impl CppState for AIMoveAndEvacuateState {
         &mut self.base.base
     }
 
-
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         let owner = self
             .base
@@ -2628,9 +2618,4 @@ impl CppState for AIMoveAndEvacuateState {
         Ok(())
     }
 }
-
-
-
-
-
 

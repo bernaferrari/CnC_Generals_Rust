@@ -125,9 +125,6 @@ impl GameLogic {
         );
         self.mark_script_camera_movement_maybe_finished();
     }
-    pub(in crate::game_logic::game_logic) fn is_script_camera_movement_finished_now(&self) -> bool {
-        self.session_view.movement_finished()
-    }
     /// Motion-blur query exceptions never delete live motion state.
     pub(crate) fn camera_movement_finished(&self) -> bool {
         #[cfg(feature = "game_client")]
@@ -148,12 +145,6 @@ impl GameLogic {
             }
         }
         self.session_view.movement_finished()
-    }
-    pub(super) fn script_camera_has_orientation_motion(&self) -> bool {
-        let camera = &self.session_view.camera;
-        camera.rotation_registers.active()
-            || camera.camera_zoom_target.is_some()
-            || camera.camera_pitch_target.is_some()
     }
     pub(in crate::game_logic::game_logic::world_scripts) fn clear_script_camera_orientation_remaining(
         &mut self,

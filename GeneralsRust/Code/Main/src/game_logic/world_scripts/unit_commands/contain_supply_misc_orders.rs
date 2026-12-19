@@ -1165,16 +1165,6 @@ impl GameLogic {
         building.production_queue.len() < before
     }
 
-    /// Wave 233: path then set AI state (executor path_to_goal_with_state residual).
-    pub fn unit_command_path_with_state(
-        &mut self,
-        id: ObjectId,
-        goal: glam::Vec3,
-        state: AIState,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.unit_command_path_with_state_ignoring(id, goal, state, None)
-    }
-
     /// C++ `ignoreObstacle(goalObject)` then move (DozerAIUpdate.cpp:210-211).
     pub fn unit_command_path_with_state_ignoring(
         &mut self,
@@ -1262,14 +1252,6 @@ impl GameLogic {
             return true;
         }
         false
-    }
-
-    #[inline]
-    pub fn unit_position_if_movable(&self, id: ObjectId) -> Option<glam::Vec3> {
-        self.objects
-            .get(&id)
-            .filter(|o| o.can_move())
-            .map(|o| o.get_position())
     }
 
     /// Wave 227: world position probe without exposing `&Object` to engine dual-read paths.

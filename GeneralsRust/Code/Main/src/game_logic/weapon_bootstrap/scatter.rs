@@ -243,13 +243,6 @@ pub(crate) fn assert_scatter_miss_is_monotone_in_hit_radius(misses: impl Fn(f32)
     );
 }
 
-/// 2D scatter aim offset residual (Y cleared — ground-plane miss).
-pub fn scatter_impact_offset(seed: impl ScatterDrawInput, scatter_radius: f32) -> glam::Vec3 {
-    let mut o = scatter_aim_offset(seed, scatter_radius);
-    o.y = 0.0;
-    o
-}
-
 /// Pure ADC/test input or live-stream draw offset. Prefer
 /// `scatter_shot_draw_logic` / `scatter_aim_offset_logic` on live fire paths.
 pub fn scatter_aim_offset(seed: impl ScatterDrawInput, scatter_radius: f32) -> glam::Vec3 {

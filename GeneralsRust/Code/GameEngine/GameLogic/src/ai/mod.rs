@@ -352,7 +352,6 @@ pub(crate) fn active_pathfinder_handle() -> Option<Arc<RwLock<Pathfinder>>> {
 // AI behavior modules
 pub mod ai_group;
 pub mod dock;
-pub mod formations; // Formation offset calculations for group movement
 pub mod group;
 
 pub mod guard;
@@ -373,10 +372,9 @@ pub mod pathfinding_system; // Production pathfinding system
 // NEW: Complete pathfinding system - faithful C++ port
 // Reference: /GeneralsMD/Code/GameEngine/Source/GameLogic/AI/AIPathfind.cpp
 // These modules provide 100% C++ compatible pathfinding with all constants matching exactly
-pub mod group_pathfinding;
 pub mod path_optimization; // Path smoothing (AIPathfind.cpp:450-696)
 #[path = "pathfind_complete/mod.rs"]
-pub mod pathfind_complete; // Complete system (all features integrated) // Group/formation pathfinding
+pub mod pathfind_complete; // Complete system (all features integrated)
 
 #[cfg(test)]
 mod pathfinding_tests;
@@ -386,7 +384,6 @@ pub mod squad;
 pub mod states;
 pub mod tn_guard;
 pub mod turret;
-pub mod turret_ai;
 
 // AI Update Modules - Specialized AI behaviors for different unit types
 pub mod modules;

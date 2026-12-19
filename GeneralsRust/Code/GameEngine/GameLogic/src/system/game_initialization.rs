@@ -1853,25 +1853,6 @@ impl GameInitializer {
 
         scripts
     }
-
-    /// Quick initialization for testing (minimal setup)
-    pub fn quick_init_for_test(map_path: &str) -> io::Result<GameState> {
-        let params = GameInitParams {
-            map_path: map_path.to_string(),
-            game_mode: GameMode::Skirmish,
-            difficulty: GameDifficulty::Normal,
-            num_players: 2,
-            player_templates: vec![
-                make_player_template("Player 1", "USA"),
-                make_player_template("Player 2", "China"),
-            ],
-            victory_type: VictoryType::default(),
-            fog_of_war_enabled: true,
-            ..Default::default()
-        };
-
-        Self::initialize_game(params)
-    }
 }
 
 /// Map cache loader for browsing available maps
@@ -1891,20 +1872,9 @@ impl MapCacheManager {
         self.cache.update_cache()
     }
 
-    /// Get cache
-    pub fn get_cache(&self) -> &MapCache {
-        &self.cache
-    }
-
     /// Find map by name
     pub fn find_map(&self, name: &str) -> Option<&super::map_loader::MapMetaData> {
         self.cache.find_map(name)
-    }
-
-    /// List all available maps
-    pub fn list_maps(&self) -> Vec<String> {
-        // Would iterate cache and return list
-        Vec::new()
     }
 }
 

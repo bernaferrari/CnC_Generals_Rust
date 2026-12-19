@@ -16,11 +16,6 @@ pub fn host_weapon_is_sniper_damage(name: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// C++ `WeaponTemplate::m_allowAttackGarrisonedBldgs` (estimate-only).
-pub fn host_weapon_allows_attack_garrisoned_bldgs(name: &str) -> bool {
-    host_allow_attack_garrisoned_for_weapon_name(name)
-}
-
 pub(in crate::game_logic) fn damage_estimate_from_rule(
     rule: &generals_sim::weapon::WeaponDefinition,
     primary_damage: f32,

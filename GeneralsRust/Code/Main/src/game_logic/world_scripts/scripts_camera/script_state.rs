@@ -873,18 +873,6 @@ impl GameLogic {
         }
     }
 
-    pub(super) fn template_mut_by_name(&mut self, name: &str) -> Option<&mut ThingTemplate> {
-        if self.templates.contains_key(name) {
-            return self.templates.get_mut(name);
-        }
-        let key = self
-            .templates
-            .keys()
-            .find(|k| k.eq_ignore_ascii_case(name))
-            .cloned()?;
-        self.templates.get_mut(&key)
-    }
-
     /// C++ `Player::setRankLevel` with the bound PlayerTemplate so rank-down
     /// re-seeds IntrinsicSciences / IntrinsicSciencePurchasePoints.
     pub fn set_player_rank_level(&mut self, player_id: u32, new_level: u32) -> bool {

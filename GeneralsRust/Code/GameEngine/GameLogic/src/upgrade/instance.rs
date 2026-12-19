@@ -67,11 +67,6 @@ impl Upgrade {
         self.progress = progress.clamp(0.0, 1.0);
     }
 
-    /// Get start frame
-    pub fn get_start_frame(&self) -> u32 {
-        self.start_frame
-    }
-
     /// Set start frame
     pub fn set_start_frame(&mut self, frame: u32) {
         self.start_frame = frame;
@@ -132,7 +127,6 @@ impl Upgrade {
         self.progress = 1.0;
     }
 }
-
 
 #[cfg(test)]
 mod tests {

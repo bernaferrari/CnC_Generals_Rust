@@ -1,17 +1,4 @@
 impl GameLogic {
-    /// Clear a completed Hacker Disable Building channel.  Unlike a generic
-    /// `PendingSpecialAbility`, HDB has an authored PackTime, so this is only
-    /// called after the packing timer has completed (or when the source itself
-    /// is no longer able to pack).  Keep the order, channel and visible
-    /// `IS_USING_ABILITY` state in one place so a later command cannot inherit
-    /// an old physical channel.
-    fn finish_hacker_disable_building_channel(
-        &mut self,
-        object_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.finish_hacker_disable_building_channel_with_effects(object_id, &mut Default::default())
-    }
-
     fn finish_hacker_disable_building_channel_with_effects(
         &mut self,
         object_id: ObjectId,
@@ -33,24 +20,6 @@ impl GameLogic {
         }
         self.set_ai_state_decision_aware_with_effects(object_id, AIState::Idle, effects)?;
         Ok(())
-    }
-
-    /// Begin the parsed HDB `PackTime` after an interrupted or completed
-    /// channel.  C++ packs on target death, alliance/relation loss, range
-    /// abort, and after a non-persistent trigger; it does not instantly turn
-    /// the hacker idle in any of those cases.
-    fn begin_hacker_disable_building_packing(
-        &mut self,
-        object_id: ObjectId,
-        target_id: ObjectId,
-        pack_time_ms: u32,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.begin_hacker_disable_building_packing_with_effects(
-            object_id,
-            target_id,
-            pack_time_ms,
-            &mut Default::default(),
-        )
     }
 
     fn begin_hacker_disable_building_packing_with_effects(
@@ -235,22 +204,6 @@ impl GameLogic {
         edge_distance <= metadata.ability_abort_range
     }
 
-    /// Enter HDB preparation and begin the exact parsed SpecialPower reload.
-    /// The executor freezes click-time readiness, but this repeats the C++
-    fn start_hacker_disable_building_preparation(
-        &mut self,
-        object_id: ObjectId,
-        target_id: ObjectId,
-        metadata: &crate::game_logic::HackerDisableBuildingMetadata,
-    ) -> bool {
-        self.start_hacker_disable_building_preparation_with_effects(
-            object_id,
-            target_id,
-            metadata,
-            &mut Default::default(),
-        )
-    }
-
     fn start_hacker_disable_building_preparation_with_effects(
         &mut self,
         object_id: ObjectId,
@@ -314,23 +267,6 @@ impl GameLogic {
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         true
-    }
-
-    /// Trigger the HDB effect at the authored preparation boundary.  A target
-    /// that is already DISABLED_HACKED remains legal; C++ refreshes its
-    /// `EffectDuration` and continues the persistent channel.
-    fn trigger_hacker_disable_building(
-        &mut self,
-        object_id: ObjectId,
-        target_id: ObjectId,
-        metadata: &crate::game_logic::HackerDisableBuildingMetadata,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.trigger_hacker_disable_building_with_effects(
-            object_id,
-            target_id,
-            metadata,
-            &mut Default::default(),
-        )
     }
 
     fn trigger_hacker_disable_building_with_effects(
@@ -404,24 +340,6 @@ impl GameLogic {
             );
         }
         Ok(())
-    }
-
-    /// Dedicated C++ `SpecialAbilityUpdate` HDB state machine.  This lives
-    /// ahead of generic PendingSpecialAbility handling so the old fixed range,
-    /// instant effect, and "already hacked" rejection cannot accidentally
-    /// re-enter the player-facing command path.
-    pub(super) fn update_hacker_disable_building_channel(
-        &mut self,
-        object_id: ObjectId,
-        pending_target_id: ObjectId,
-        dt: f32,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.update_hacker_disable_building_channel_with_effects(
-            object_id,
-            pending_target_id,
-            dt,
-            &mut Default::default(),
-        )
     }
 
     pub(super) fn update_hacker_disable_building_channel_with_effects(

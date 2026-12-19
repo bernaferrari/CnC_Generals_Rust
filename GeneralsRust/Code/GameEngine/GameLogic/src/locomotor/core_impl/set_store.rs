@@ -39,15 +39,6 @@ impl LocomotorSet {
         set
     }
 
-    /// Clear all locomotors - matches C++ LocomotorSet::clear()
-    pub fn clear(&mut self) {
-        self.locomotors.clear();
-        self.locomotor_order.clear();
-        self.active_locomotor = None;
-        self.valid_surfaces = 0;
-        self.downhill_only = false;
-    }
-
     /// Add a locomotor from a template - matches C++ LocomotorSet::addLocomotor()
     pub fn add_locomotor(&mut self, name: String, locomotor: Locomotor) {
         self.valid_surfaces |= locomotor.get_legal_surfaces();
@@ -131,45 +122,6 @@ impl LocomotorSet {
     pub fn is_empty(&self) -> bool {
         self.locomotors.is_empty()
     }
-
-    pub fn iter(&self) -> impl Iterator<Item = (&String, &Locomotor)> {
-        self.locomotors.iter()
-    }
-
-
-}
-
-// ============================================================================
-// TERRAIN SPEED MULTIPLIERS
-// ============================================================================
-
-/// Terrain speed multiplier table
-#[derive(Debug, Clone)]
-pub struct TerrainSpeedTable {
-    multipliers: HashMap<(LocomotorAppearance, u8), Real>,
-}
-
-impl TerrainSpeedTable {
-    pub fn new() -> Self {
-        let mut table = Self {
-            multipliers: HashMap::new(),
-        };
-        table.init_default_multipliers();
-        table
-    }
-
-    fn init_default_multipliers(&mut self) {
-        // C++ has no appearance×terrain speed table; multipliers stay 1.0.
-        let _ = self;
-    }
-
-    fn set(&mut self, appearance: LocomotorAppearance, terrain: u8, multiplier: Real) {
-        self.multipliers.insert((appearance, terrain), multiplier);
-    }
-
-    pub fn get_multiplier(&self, _appearance: LocomotorAppearance, _terrain: u8) -> Real {
-        1.0
-    }
 }
 
 // ============================================================================
@@ -187,7 +139,6 @@ pub type LocomotorDefinitions = game_engine::common::owned_lock::ProjectedRwLock
 /// that engine's own Locomotor.ini definitions, never another world's.
 pub struct LocomotorStore {
     templates: RwLock<HashMap<String, Arc<LocomotorTemplate>>>,
-    terrain_speeds: TerrainSpeedTable,
     definitions: Option<LocomotorDefinitions>,
 }
 
@@ -196,7 +147,6 @@ impl LocomotorStore {
     pub fn new() -> Self {
         Self {
             templates: RwLock::new(HashMap::new()),
-            terrain_speeds: TerrainSpeedTable::new(),
             definitions: None,
         }
     }
@@ -248,13 +198,6 @@ impl LocomotorStore {
         self.get_template(template_name)
             .map(|template| Locomotor::new(template))
     }
-
-    pub fn get_terrain_multiplier(&self, appearance: LocomotorAppearance, terrain: u8) -> Real {
-        self.terrain_speeds.get_multiplier(appearance, terrain)
-    }
-
-    /// Per-frame update - matches C++ LocomotorStore::update() (Locomotor.cpp:540)
-    pub fn update(&self) {}
 }
 
 /// A world's locomotor store over its own authored `definitions`.

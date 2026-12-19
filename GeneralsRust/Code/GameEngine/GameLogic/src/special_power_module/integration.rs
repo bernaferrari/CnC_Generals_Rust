@@ -11,14 +11,12 @@
 //!
 //! Port of integration logic from C++ SpecialPowerModule.cpp and related files.
 
-use super::base_power::*;
 use super::types::*;
 use crate::common::*;
 use crate::object::Object;
 use crate::player::MoneyInterface;
 use game_engine::common::game_common::MAX_TURRETS;
-use std::collections::HashMap;
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, RwLock};
 
 /// Frame counter type for synchronization
 pub type FrameCount = UnsignedInt;
@@ -203,16 +201,6 @@ pub trait GameLogicInterface: Send + Sync {
 
     /// Get frames per second
     fn get_fps(&self) -> Real;
-
-    /// Convert seconds to frames
-    fn seconds_to_frames(&self, seconds: Real) -> FrameCount {
-        (seconds * self.get_fps()) as FrameCount
-    }
-
-    /// Convert frames to seconds
-    fn frames_to_seconds(&self, frames: FrameCount) -> Real {
-        frames as Real / self.get_fps()
-    }
 }
 
 /// Default game-logic bridge backed by the global `TheGameLogic` singleton.
@@ -266,16 +254,6 @@ impl SpecialPowerIntegrationContext {
             game_logic: None,
             ocl_system: None,
         }
-    }
-
-    /// Get current game frame
-    pub fn get_current_frame(&self) -> FrameCount {
-        if let Some(game_logic) = &self.game_logic {
-            if let Ok(logic) = game_logic.read() {
-                return logic.get_frame();
-            }
-        }
-        0 // Default to frame 0 if not available
     }
 
     /// Check if object is disabled
@@ -379,22 +357,6 @@ pub fn get_integration_context() -> Option<
     Some(crate::system::engine_stores::active_services().special_power_integration())
 }
 
-/// Set object manager
-pub fn set_object_manager(manager: Arc<RwLock<dyn ObjectManagerInterface>>) {
-    if let Some(context) = get_integration_context() {
-        let mut ctx = context.write();
-        ctx.object_manager = Some(manager);
-    }
-}
-
-/// Set AI update system
-pub fn set_ai_update(ai: Arc<RwLock<dyn AIUpdateInterface>>) {
-    if let Some(context) = get_integration_context() {
-        let mut ctx = context.write();
-        ctx.ai_update = Some(ai);
-    }
-}
-
 /// Set game logic
 pub fn set_game_logic(logic: Arc<RwLock<dyn GameLogicInterface>>) {
     if let Some(context) = get_integration_context() {
@@ -403,35 +365,11 @@ pub fn set_game_logic(logic: Arc<RwLock<dyn GameLogicInterface>>) {
     }
 }
 
-/// Set player interface
-pub fn set_player(player: Arc<RwLock<dyn PlayerInterface>>) {
-    if let Some(context) = get_integration_context() {
-        let mut ctx = context.write();
-        ctx.player = Some(player);
-    }
-}
-
-/// Set terrain logic
-pub fn set_terrain_logic(logic: Arc<RwLock<dyn TerrainLogicInterface>>) {
-    if let Some(context) = get_integration_context() {
-        let mut ctx = context.write();
-        ctx.terrain_logic = Some(logic);
-    }
-}
-
 /// Set partition manager
 pub fn set_partition_manager(manager: Arc<RwLock<dyn PartitionManagerInterface>>) {
     if let Some(context) = get_integration_context() {
         let mut ctx = context.write();
         ctx.partition_manager = Some(manager);
-    }
-}
-
-/// Set object creation list (OCL) system.
-pub fn set_ocl_system(system: Arc<RwLock<dyn ObjectCreationListInterface>>) {
-    if let Some(context) = get_integration_context() {
-        let mut ctx = context.write();
-        ctx.ocl_system = Some(system);
     }
 }
 

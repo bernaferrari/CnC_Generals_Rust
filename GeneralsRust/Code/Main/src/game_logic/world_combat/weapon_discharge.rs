@@ -276,38 +276,6 @@ impl GameLogic {
 /// The receiving session supplies immediate FX while the particle registry is
 /// borrowed independently. Both authored shot paths use this same boundary.
 impl GameLogic {
-    pub(crate) fn spawn_receiving_weapon_fire_fx(
-        &mut self,
-        muzzle_position: Vec3,
-        impact_position: Option<Vec3>,
-        logic_frame: u32,
-        shooter: ObjectId,
-        target: Option<ObjectId>,
-        fire_fx: &str,
-        detonation_fx: &str,
-        fire_ocl: &str,
-        detonation_ocl: &str,
-        weapon_speed: f32,
-        damage_radius: f32,
-        drawable_transform: Option<glam::Mat4>,
-    ) -> Vec<u32> {
-        self.spawn_receiving_weapon_fire_fx_with_effects(
-            muzzle_position,
-            impact_position,
-            logic_frame,
-            shooter,
-            target,
-            fire_fx,
-            detonation_fx,
-            fire_ocl,
-            detonation_ocl,
-            weapon_speed,
-            damage_radius,
-            drawable_transform,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn spawn_receiving_weapon_fire_fx_with_effects(
         &mut self,
         muzzle_position: Vec3,

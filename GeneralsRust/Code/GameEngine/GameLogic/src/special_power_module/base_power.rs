@@ -218,16 +218,6 @@ impl SpecialPowerModule {
         }
     }
 
-    /// Set owner player
-    pub fn set_owner(&mut self, player_id: ObjectID) {
-        self.owner_player_id = Some(player_id);
-    }
-
-    /// Get owner player
-    pub fn get_owner(&self) -> Option<ObjectID> {
-        self.owner_player_id
-    }
-
     /// Check if player can afford the power
     /// Matches C++ SpecialPower::canAfford
     fn can_afford(&self, player_id: ObjectID) -> Bool {

@@ -134,22 +134,9 @@ impl StateReturnType {
         StateReturnType::Sleep(num_frames)
     }
 
-    /// Sleep forever (very long time)
-    pub fn sleep_forever() -> Self {
-        StateReturnType::Sleep(0x3fffffff)
-    }
-
     /// Check if this is a sleep return
     pub fn is_sleep(&self) -> bool {
         matches!(self, StateReturnType::Sleep(_))
-    }
-
-    /// Get sleep frames if this is a sleep return
-    pub fn get_sleep_frames(&self) -> Option<u32> {
-        match self {
-            StateReturnType::Sleep(frames) => Some(*frames),
-            _ => None,
-        }
     }
 
     /// Convert sleep to continue (for enclosing states)
@@ -174,16 +161,6 @@ impl StateReturnType {
             self,
             StateReturnType::Failure | StateReturnType::Failed | StateReturnType::Error
         )
-    }
-
-    /// Get minimum sleep time between encloser and enclosee
-    pub fn min_sleep(encloser_sleep: u32, enclosee_result: Self) -> Self {
-        match enclosee_result {
-            StateReturnType::Sleep(enclosee_sleep) => {
-                StateReturnType::Sleep(encloser_sleep.min(enclosee_sleep))
-            }
-            other => other,
-        }
     }
 }
 
@@ -888,65 +865,11 @@ impl State {
         }
     }
 
-    /// Define success transition
-    pub fn on_success(&mut self, to_state_id: StateId) {
-        self.success_state_id = to_state_id;
-    }
-
-    /// Define failure transition
-    pub fn on_failure(&mut self, to_state_id: StateId) {
-        self.failure_state_id = to_state_id;
-    }
-
-    /// Define conditional transition
-    pub fn on_condition(
-        &mut self,
-        test: StateTransFuncPtr,
-        to_state_id: StateId,
-        user_data: StateTransitionUserData,
-        description: &str,
-    ) {
-        self.transitions.push(TransitionInfo {
-            test,
-            to_state_id,
-            user_data,
-            description: description.to_string(),
-        });
-    }
-
     /// Handle state exit - called when leaving this state
     pub fn on_exit(&mut self, _exit_type: StateExitType) {
         // Default implementation - can be overridden by specific states
         if self.machine.is_some() {
             // Could notify state machine of exit if needed
-        }
-    }
-
-    /// Check for state transitions based on return status
-    pub fn check_for_transitions(
-        &self,
-        status: StateReturnType,
-        state_impl: &dyn StateImplementation,
-    ) -> StateReturnType {
-        // Check conditional transitions first
-        for transition in &self.transitions {
-            if (transition.test)(state_impl, &transition.user_data) {
-                // Would trigger state change in real implementation
-                return StateReturnType::Success;
-            }
-        }
-
-        // Check standard success/failure transitions
-        match status {
-            StateReturnType::Success if self.success_state_id != INVALID_STATE_ID => {
-                // Would transition to success state
-                StateReturnType::Success
-            }
-            StateReturnType::Failure if self.failure_state_id != INVALID_STATE_ID => {
-                // Would transition to failure state
-                StateReturnType::Success
-            }
-            other => other,
         }
     }
 }
@@ -1007,37 +930,6 @@ impl StateMachine {
     /// True until [`define_state`](Self::define_state) first runs.
     pub fn is_empty(&self) -> bool {
         self.state_map.is_empty()
-    }
-
-    fn with_transition_depth_guard<F>(&mut self, f: F) -> StateReturnType
-    where
-        F: FnOnce(&mut Self) -> StateReturnType,
-    {
-        self.control.transition_depth = self.control.transition_depth.saturating_add(1);
-        if self.control.transition_depth >= MAX_TRANSITION_RECURSION_DEPTH {
-            self.control.transition_depth = self.control.transition_depth.saturating_sub(1);
-            return StateReturnType::Failure;
-        }
-
-        let result = f(self);
-        self.control.transition_depth = self.control.transition_depth.saturating_sub(1);
-        result
-    }
-
-    fn with_sleep_transition_depth_guard<F>(&mut self, f: F) -> StateReturnType
-    where
-        F: FnOnce(&mut Self) -> StateReturnType,
-    {
-        self.control.sleep_transition_depth = self.control.sleep_transition_depth.saturating_add(1);
-        if self.control.sleep_transition_depth >= MAX_TRANSITION_RECURSION_DEPTH {
-            self.control.sleep_transition_depth =
-                self.control.sleep_transition_depth.saturating_sub(1);
-            return StateReturnType::Failure;
-        }
-
-        let result = f(self);
-        self.control.sleep_transition_depth = self.control.sleep_transition_depth.saturating_sub(1);
-        result
     }
 
     /// Run one step of the machine
@@ -1756,14 +1648,6 @@ impl StateMachine {
             return status;
         };
         self.check_condition_transitions_or_sleep(&meta, status, ai, owner)
-    }
-
-    fn check_condition_transitions(
-        &mut self,
-        meta: &StateMeta,
-        owner: &mut dyn std::any::Any,
-    ) -> StateReturnType {
-        self.check_condition_transitions_ai(meta, None, owner)
     }
 
     fn check_condition_transitions_ai(

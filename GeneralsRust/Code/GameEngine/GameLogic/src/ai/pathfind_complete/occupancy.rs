@@ -522,16 +522,6 @@ impl PathfindingSystem {
         downhill
     }
 
-    /// True when a standing ally occupies `cell` (C++ PathfindCell::isBlockedByAlly stamp).
-    pub(crate) fn cell_blocked_by_ally(
-        &self,
-        cell: GridCoord,
-        layer: PathfindLayerEnum,
-        object_id: ObjectID,
-    ) -> bool {
-        self.cell_blocked_by_ally_with_observations(cell, layer, object_id, None)
-    }
-
     pub(crate) fn cell_blocked_by_ally_with_observations(
         &self,
         cell: GridCoord,
@@ -938,12 +928,6 @@ impl PathfindingSystem {
     /// C++ `PathfindZoneManager::interactsWithBridge`.
     pub fn zone_interacts_with_bridge(&self, cell: GridCoord) -> bool {
         self.zones.interacts_with_bridge(cell.x, cell.y)
-    }
-
-    /// C++ `PathfindZoneManager::setPassable` — zone block + A* cost table.
-    pub fn set_zone_cell_passable(&mut self, cell: GridCoord, passable: bool) {
-        self.zones.set_passable(cell.x, cell.y, passable);
-        self.pathfinder.set_zone_passable(cell, passable);
     }
 
     /// C++ `PathfindZoneManager::clearPassableFlags`.

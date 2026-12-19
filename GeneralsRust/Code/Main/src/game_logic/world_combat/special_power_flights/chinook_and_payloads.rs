@@ -135,11 +135,6 @@ impl GameLogic {
         self.listening_outpost.unloads
     }
 
-    /// Residual Listening Outpost honesty: passenger fire-from-outpost shots.
-    pub fn listening_outpost_residual_passenger_fires(&self) -> u32 {
-        self.listening_outpost.passenger_fires
-    }
-
     /// Residual Listening Outpost honesty: armed-riders weapon-set upgrades.
     pub fn listening_outpost_residual_weapon_set_upgrades(&self) -> u32 {
         self.listening_outpost.weapon_set_upgrades
@@ -160,7 +155,6 @@ impl GameLogic {
         self.listening_outpost.record_unload();
     }
 
-
     /// Residual Troop Crawler counter accessors.
     pub fn troop_crawler_residual_loads(&self) -> u32 {
         self.troop_crawler.loads
@@ -179,44 +173,6 @@ impl GameLogic {
     }
     pub fn record_troop_crawler_residual_unload(&mut self) {
         self.troop_crawler.record_unload();
-    }
-    /// Dock InitialPayload TankHunter × 2 into a Listening Outpost residual.
-    ///
-    /// Fail-closed: no dock when TankHunter template is missing or capacity full.
-    pub(in super::super::super) fn apply_listening_outpost_initial_payload(
-        &mut self,
-        outpost_id: ObjectId,
-        team: Team,
-        position: Vec3,
-    ) {
-        self.apply_listening_outpost_initial_payload_with_effects(
-            outpost_id,
-            team,
-            position,
-            None,
-            &mut Default::default(),
-        );
-    }
-
-    pub(in super::super::super) fn apply_listening_outpost_initial_payload_with_effects(
-        &mut self,
-        outpost_id: ObjectId,
-        team: Team,
-        position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        // Independent callers retain the existing nonfallible surface until their
-        // operation boundary is migrated; the selected factory never uses this adapter.
-        if let Err(error) = self.apply_listening_outpost_initial_payload_with_effects_checked(
-            outpost_id,
-            team,
-            position,
-            interpreter,
-            ui,
-        ) {
-            log::error!("{error}");
-        }
     }
 
     pub(in super::super::super) fn apply_listening_outpost_initial_payload_with_effects_checked(
@@ -344,45 +300,6 @@ impl GameLogic {
         self.refresh_battle_bus_armed_riders_weapon_set(outpost_id);
 
         Ok(())
-    }
-
-    /// Dock InitialPayload Redguard × 8 into a Troop Crawler residual.
-    ///
-    /// Fail-closed: injects host seed RedGuard template when retail name missing.
-    pub(in super::super::super) fn apply_troop_crawler_initial_payload(
-        &mut self,
-        crawler_id: ObjectId,
-        team: Team,
-        position: Vec3,
-    ) {
-        self.apply_troop_crawler_initial_payload_with_effects(
-            crawler_id,
-            team,
-            position,
-            None,
-            &mut Default::default(),
-        );
-    }
-
-    pub(in super::super::super) fn apply_troop_crawler_initial_payload_with_effects(
-        &mut self,
-        crawler_id: ObjectId,
-        team: Team,
-        position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
-        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        // Independent callers retain the existing nonfallible surface until their
-        // operation boundary is migrated; the selected factory never uses this adapter.
-        if let Err(error) = self.apply_troop_crawler_initial_payload_with_effects_checked(
-            crawler_id,
-            team,
-            position,
-            interpreter,
-            ui,
-        ) {
-            log::error!("{error}");
-        }
     }
 
     pub(in super::super::super) fn apply_troop_crawler_initial_payload_with_effects_checked(

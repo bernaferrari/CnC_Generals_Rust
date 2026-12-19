@@ -1639,52 +1639,6 @@ impl GameLogic {
         self.ai_manager.get_ai_info(player_id)
     }
 
-    /// Start skirmish match with AI opponents
-    pub fn start_skirmish_match(&mut self, human_team: Team, map_name: &str) -> Result<(), String> {
-        println!(
-            "🎮 Starting skirmish match: {} vs AI",
-            human_team.get_name()
-        );
-
-        // Start new game
-        self.start_new_game(GameMode::Skirmish)?;
-
-        // Load map
-        self.load_map(map_name);
-
-        // Create human player
-        let human_player = Player::new(0, human_team, "Human Player", true);
-        self.players.insert(0, human_player);
-
-        // Create AI players with different teams
-        let ai_teams = match human_team {
-            Team::USA => vec![Team::China, Team::GLA],
-            Team::China => vec![Team::USA, Team::GLA],
-            Team::GLA => vec![Team::USA, Team::China],
-            _ => vec![Team::USA, Team::China, Team::GLA],
-        };
-
-        for (i, &team) in ai_teams.iter().enumerate() {
-            let ai_player_id = (i + 1) as u32;
-            let ai_player = Player::new(
-                ai_player_id,
-                team,
-                &format!("{} AI", team.get_name()),
-                false,
-            );
-            self.players.insert(ai_player_id, ai_player);
-        }
-
-        // Set up AI opponents
-        self.setup_skirmish_ai(0);
-
-        println!(
-            "✅ Skirmish match started with {} AI opponents!",
-            ai_teams.len()
-        );
-        Ok(())
-    }
-
     /// Demonstrate AI capabilities
     pub fn demonstrate_ai_functionality(&mut self) {
         println!("\n🤖 DEMONSTRATING AI FUNCTIONALITY:");
@@ -1790,18 +1744,6 @@ impl GameLogic {
                 map_name, templates, &mut names, new_group,
             ),
         }
-    }
-
-    /// Terrain admission provides script definitions before PlayerList::newGame
-    /// creates singleton teams. ScriptEngine::newMap is a separate later phase
-    /// (GameLogic.cpp 1468-1474), so those callbacks can observe earlier callbacks.
-    pub(in super::super) fn admit_map_script_definitions(
-        &mut self,
-        map_name: &str,
-        decoded_map: Option<&super::super::script_loader::ChunkyMap>,
-    ) -> bool {
-        let difficulty = self.script_interpreter().map(|runtime| runtime.frame().difficulty);
-        self.admit_map_script_definitions_with_difficulty(map_name, decoded_map, difficulty)
     }
 
     pub(in super::super) fn admit_map_script_definitions_with_difficulty(

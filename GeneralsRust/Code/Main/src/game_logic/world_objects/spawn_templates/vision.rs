@@ -1,6 +1,5 @@
 //! Shroud, visibility, and victory-summary host projections.
 use super::*;
-use crate::game_logic::partition_coi::HostPartitionFootprint;
 use game_engine::common::game_common::Relationship;
 
 #[derive(Clone, Copy)]
@@ -911,13 +910,6 @@ impl GameLogic {
         }
 
         true
-    }
-
-    pub fn first_opponent_id(&self, player_id: u32) -> Option<u32> {
-        self.players
-            .values()
-            .find(|player| player.id != player_id)
-            .map(|player| player.id)
     }
 
     pub fn build_victory_summary(&self, winner_id: Option<u32>) -> VictorySummary {

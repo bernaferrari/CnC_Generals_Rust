@@ -181,24 +181,6 @@ pub const RADAR_EVENT_COLOR_TABLE_RESIDUAL: &[RadarEventColorResidual] = &[
     },
 ];
 
-/// Residual die-frame offset from create: `LOGICFRAMES_PER_SECOND * secondsToLive`.
-#[inline]
-pub fn radar_event_die_frame_offset_residual(seconds_to_live: f32) -> u32 {
-    (RADAR_STEALTH_VISION_LOGIC_FPS * seconds_to_live).round() as u32
-}
-
-/// Residual fade-frame offset before die: `LOGICFRAMES_PER_SECOND * 0.5`.
-#[inline]
-pub fn radar_event_fade_frame_offset_residual() -> u32 {
-    (RADAR_STEALTH_VISION_LOGIC_FPS * RADAR_EVENT_FADE_SECONDS_BEFORE_DIE_RESIDUAL).round() as u32
-}
-
-/// Visible radar priorities residual (isPriorityVisible): STRUCTURE / UNIT / LOCAL_UNIT_ONLY.
-#[inline]
-pub fn radar_priority_is_visible_residual(priority_index: usize) -> bool {
-    matches!(priority_index, 2 | 3 | 4)
-}
-
 /// Wave 97 radar residual deepen honesty pack.
 
 // ---------------------------------------------------------------------------
@@ -231,25 +213,6 @@ pub fn spotter_mark_detected_primary_frames_residual(update_rate_frames: u32) ->
 #[inline]
 pub fn spotter_mark_detected_garrison_rider_frames_residual(update_rate_frames: u32) -> u32 {
     update_rate_frames.saturating_add(2)
-}
-
-/// StealthUpdate::markAsDetected residual expire frame.
-///
-/// - `num_frames == 0` → `now + stealth_delay` (INI StealthDelay residual)
-/// - else → max(current_expires, now + num_frames)
-#[inline]
-pub fn spotter_detection_expires_frame_residual(
-    now: u32,
-    current_expires: u32,
-    num_frames: u32,
-    stealth_delay_frames: u32,
-) -> u32 {
-    if num_frames == 0 {
-        now.saturating_add(stealth_delay_frames)
-    } else {
-        let candidate = now.saturating_add(num_frames);
-        current_expires.max(candidate)
-    }
 }
 
 /// Heat-vision second-pass opacity residual when spotted (non-mine).
@@ -686,65 +649,6 @@ pub const DYNAMIC_SHROUD_STATE_NAME_TABLE_RESIDUAL: &[&str] = &[
     "DSCRU_DONE_FOREVER",    // 4
     "DSCRU_SLEEPING",        // 5
 ];
-
-/// Apply Object ctor shroud residual: -1 → VisionRange.
-#[inline]
-pub fn vision_resolve_shroud_clearing_range_residual(
-    shroud_clearing_range: f32,
-    vision_range: f32,
-) -> f32 {
-    if (shroud_clearing_range + 1.0).abs() < 1e-6 {
-        vision_range
-    } else {
-        shroud_clearing_range
-    }
-}
-
-/// Residual AI::getAdjustedVisionRangeForObject (owner + optional guard-inner).
-///
-/// Fail-closed: not full mood matrix Sleep/Passive/Alert/Aggressive path when
-/// `apply_mood` is false; when true applies Alert/Aggressive only for AI controller.
-#[inline]
-pub fn vision_adjusted_range_residual(
-    base_vision: f32,
-    player_is_human: bool,
-    guard_inner: bool,
-    contained: bool,
-    largest_weapon_range: f32,
-    mood_alert: bool,
-    mood_aggressive: bool,
-    mood_sleep: bool,
-    apply_mood: bool,
-) -> f32 {
-    if contained {
-        return largest_weapon_range;
-    }
-    let mut range = base_vision;
-    // OWNERTYPE residual always multiplies when considered.
-    if player_is_human {
-        if guard_inner {
-            range *= VISION_GUARD_INNER_MODIFIER_HUMAN_RESIDUAL;
-        } else {
-            range *= VISION_GUARD_OUTER_MODIFIER_HUMAN_RESIDUAL;
-        }
-    } else if guard_inner {
-        range *= VISION_GUARD_INNER_MODIFIER_AI_RESIDUAL;
-    } else {
-        range *= VISION_GUARD_OUTER_MODIFIER_AI_RESIDUAL;
-    }
-    // MOOD residual only for AI controllers.
-    if apply_mood && !player_is_human {
-        if mood_sleep {
-            return 0.0;
-        }
-        if mood_alert {
-            range *= VISION_ALERT_RANGE_MODIFIER_RESIDUAL;
-        } else if mood_aggressive {
-            range *= VISION_AGGRESSIVE_RANGE_MODIFIER_RESIDUAL;
-        }
-    }
-    range
-}
 
 /// Sample VisionRange residual anchors (template, vision, shroud).
 pub const VISION_UNIT_SAMPLE_TABLE_RESIDUAL: &[(&str, f32, f32)] = &[

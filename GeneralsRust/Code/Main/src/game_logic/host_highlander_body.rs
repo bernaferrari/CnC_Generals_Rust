@@ -28,10 +28,6 @@ impl HostHighlanderBodyRegistry {
         self.clamps = self.clamps.saturating_add(1);
     }
 
-    pub fn record_unresistable_kill(&mut self) {
-        self.unresistable_kills = self.unresistable_kills.saturating_add(1);
-    }
-
 }
 
 /// C++ HighlanderBody.cpp:33-34: clamp raw `DamageInfo.in.m_amount`

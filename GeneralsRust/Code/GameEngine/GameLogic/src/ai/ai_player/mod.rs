@@ -20,9 +20,7 @@
 use super::SkillSet;
 use generals_sim::ai_economy::*;
 use generals_sim::time::LOGIC_HZ as LOGICFRAMES_PER_SECOND;
-use crate::ai::modules::{
-    BuildOrderOptimizer, StrategicDecision, StrategicDecisionMaker, ThreatAssessmentSystem,
-};
+use crate::ai::modules::{StrategicDecision, StrategicDecisionMaker};
 use crate::ai::{AI, AiError, AiGroup, AttitudeType, ScienceType, the_ai};
 use crate::ai::{CommandSourceType, GuardMode};
 use crate::common::{

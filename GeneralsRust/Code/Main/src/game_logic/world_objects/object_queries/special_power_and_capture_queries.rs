@@ -1016,15 +1016,6 @@ impl GameLogic {
         true
     }
 
-    /// Exact Object INI capture range for an already-issued capture order.
-    /// A missing `SpecialAbilityUpdate` fails closed rather than silently
-    /// granting the old generic infantry/hero radius.
-    pub fn unit_capture_start_ability_range(&self, object_id: ObjectId) -> Option<f32> {
-        self.objects
-            .get(&object_id)
-            .and_then(|obj| obj.thing().template.capture_start_ability_range)
-    }
-
     pub fn local_player_id(&self) -> Option<u32> {
         self.local_player_id
             .filter(|id| self.players.contains_key(id))

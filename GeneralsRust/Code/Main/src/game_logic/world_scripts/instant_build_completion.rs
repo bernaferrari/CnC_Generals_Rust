@@ -59,32 +59,6 @@ impl GameLogic {
         buildable.is_some_and(|name| self.script_player_can_build_template(player, name))
     }
 
-    /// Player::onStructureConstructionComplete precedes CreateModules and is
-    /// distinct from DozerAIUpdate's completion voice/radar/recharge handling.
-    pub(crate) fn complete_instant_line_build_player(
-        &mut self,
-        _producer: ObjectId,
-        structure: ObjectId,
-        owner: u32,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.complete_instant_line_build_player_with_effects(
-            _producer,
-            structure,
-            owner,
-            &mut Default::default(),
-        )
-    }
-
-    pub(crate) fn complete_instant_line_build_player_with_effects(
-        &mut self,
-        _producer: ObjectId,
-        structure: ObjectId,
-        owner: u32,
-        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.complete_owned_structure_player_with_effects(structure, owner, false, None, ui)
-    }
-
     pub(crate) fn complete_owned_structure_player(
         &mut self,
         structure: ObjectId,

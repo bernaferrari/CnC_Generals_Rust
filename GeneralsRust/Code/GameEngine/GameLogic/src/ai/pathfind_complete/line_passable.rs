@@ -301,53 +301,6 @@ impl PathfindingSystem {
         }
     }
 
-    /// Check if ground path is passable
-    /// Matches C++ Pathfinder::isGroundPathPassable() at AIPathfind.cpp:4065-4090
-    pub(crate) fn is_ground_line_passable(
-        &self,
-        from: &Coord3D,
-        to: &Coord3D,
-        is_crusher: bool,
-        diameter: i32,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-    ) -> bool {
-        let pathfinder = &self.pathfinder;
-        let radius = (diameter / 2).max(1);
-
-        let dx = to.x - from.x;
-        let dy = to.y - from.y;
-        let distance = (dx * dx + dy * dy).sqrt();
-
-        if distance < 0.1 {
-            return true;
-        }
-
-        let steps = (distance / PATHFIND_CELL_SIZE_F).ceil() as i32;
-
-        for i in 0..=steps {
-            let t = i as f32 / steps as f32;
-            let center = Coord3D::new(from.x + dx * t, from.y + dy * t, 0.0);
-            let center_grid = GridCoord::from_world(&center);
-
-            // Check all cells in radius
-            for rx in -radius..=radius {
-                for ry in -radius..=radius {
-                    let coord = GridCoord::new(center_grid.x + rx, center_grid.y + ry);
-                    if !pathfinder.is_passable_with_ignore(
-                        coord,
-                        SURFACE_GROUND,
-                        is_crusher,
-                        ignore_cells,
-                    ) {
-                        return false;
-                    }
-                }
-            }
-        }
-
-        true
-    }
-
     /// Get layer for a grid coordinate (checks bridges)
     pub(crate) fn get_layer_for_coord(&self, coord: GridCoord) -> PathfindLayerEnum {
         // Check if coordinate is on a bridge

@@ -131,22 +131,6 @@ pub(in crate::game_logic) fn is_specific_rider_free_to_exit(
 }
 
 impl GameLogic {
-    /// C++ derived containment onDie dispatch. Communal stores consume the
-    /// exact entrance identity; ordinary containers keep literal roster order.
-    pub(in crate::game_logic) fn complete_installed_containment_death(
-        &mut self,
-        id: ObjectId,
-        killer: Option<Team>,
-    ) {
-        self.complete_installed_containment_death_with_effects(
-            id,
-            killer,
-            None,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-        .expect("receiving containment death callback failed")
-    }
-
     pub(in crate::game_logic) fn complete_installed_containment_death_with_effects(
         &mut self,
         id: ObjectId,
@@ -267,19 +251,6 @@ impl GameLogic {
         self.complete_open_contain_death_with_effects(id, killer, presentation_effects)
     }
 
-    /// TransportContain389 scatters during onRemoving, before mood reset.
-    pub(in crate::game_logic) fn scatter_dying_transport_rider(
-        &mut self,
-        container_id: ObjectId,
-        rider_id: ObjectId,
-    ) {
-        self.scatter_dying_transport_rider_with_effects(
-            container_id,
-            rider_id,
-            &mut Default::default(),
-        );
-    }
-
     pub(in crate::game_logic) fn scatter_dying_transport_rider_with_effects(
         &mut self,
         container_id: ObjectId,
@@ -372,21 +343,6 @@ impl GameLogic {
             AIState::Moving,
             Some(container_id),
         );
-    }
-
-    /// Complete OpenContain::onDie while both owner and riders are installed.
-    /// The physical removal queue never repeats this callback.
-    pub(in crate::game_logic) fn complete_open_contain_death(
-        &mut self,
-        container_id: ObjectId,
-        _killer: Option<Team>,
-    ) {
-        self.complete_open_contain_death_with_effects(
-            container_id,
-            _killer,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-        .expect("receiving OpenContain death callback failed")
     }
 
     pub(in crate::game_logic) fn complete_open_contain_death_with_effects(

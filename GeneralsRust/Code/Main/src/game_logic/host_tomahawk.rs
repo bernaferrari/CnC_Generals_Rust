@@ -242,20 +242,6 @@ pub fn tomahawk_damage_at(distance_from_impact: f32) -> f32 {
     }
 }
 
-/// Legal residual splash target.
-///
-/// Retail RadiusDamageAffects includes SELF + ALLIES (friendly fire residual).
-/// Host residual still skips self-source and under-construction; allies are
-/// damageable (artillery friendly-fire residual honesty).
-pub fn is_legal_tomahawk_splash_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
 /// Residual composite loft frames: fuel lifetime honesty (fail-closed; not full
 /// DistanceToTravelBeforeTurning / dive physics).
 pub fn tomahawk_loft_composite_frames() -> u32 {

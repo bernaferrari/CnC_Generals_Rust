@@ -2,7 +2,7 @@
 //!
 //! Definitions/INI live in `module_data`; flight transitions in `flight_states`;
 //! ropes and rappellers in `combat_drop`; command dispatch in `commands`;
-//! supply queries in `supply`; ticks and rotor wash in `update`; Xfer in `snapshot`.
+//! supply queries in `supply`; ticks and rotor wash in `update`.
 //!
 //! Ported from GameLogic/Module/ChinookAIUpdate.h and
 //! GameLogic/Object/Update/AIUpdate/ChinookAIUpdate.cpp.
@@ -31,7 +31,6 @@ mod combat_drop;
 mod commands;
 mod flight_states;
 mod module_data;
-mod snapshot;
 mod supply;
 mod update;
 
@@ -199,10 +198,6 @@ impl ChinookAIUpdate {
 
     pub fn record_original_position(&mut self, pos: Coord3D) {
         self.original_pos = pos;
-    }
-
-    pub fn get_original_position(&self) -> Coord3D {
-        self.original_pos
     }
 }
 

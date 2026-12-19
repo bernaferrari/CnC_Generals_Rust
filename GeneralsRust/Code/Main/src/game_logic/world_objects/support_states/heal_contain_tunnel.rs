@@ -189,10 +189,6 @@ impl GameLogic {
         Some(id)
     }
 
-    /// C++ TunnelContain::update nemesis write + AITNGuard sally from the pool.
-    pub(super) fn tick_tunnel_network_nemesis(&mut self) {
-        self.tick_tunnel_network_nemesis_with_effects(&mut Default::default());
-    }
     pub(super) fn tick_tunnel_network_nemesis_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,

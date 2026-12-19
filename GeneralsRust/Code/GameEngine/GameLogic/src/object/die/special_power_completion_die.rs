@@ -214,18 +214,6 @@ impl SpecialPowerCompletionDie {
         }
     }
 
-    /// Notify the script engine that the special power has completed
-    pub fn notify_script_engine(&self) {
-        let player_index = self.base.get_object().and_then(|obj_arc| {
-            obj_arc
-                .read()
-                .ok()?
-                .with_controlling_player(|player_guard| player_guard.get_player_index() as usize)
-        });
-
-        self.notify_script_engine_with_player_index(player_index);
-    }
-
     /// Notify the script engine using a pre-resolved player index.
     pub fn notify_script_engine_with_player_index(&self, player_index: Option<usize>) {
         if !self.creator_set || self.creator_id == crate::common::INVALID_ID {

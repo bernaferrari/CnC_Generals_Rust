@@ -225,43 +225,6 @@ impl AICommandParmsStorage {
         self.path = parms.path.clone();
     }
 
-    /// Reconstitute command parameters from storage. A loaded button is
-    /// resolved by name in `control_bar`, the owning world's ControlBar
-    /// (C++ `TheControlBar->findCommandButton` of that engine).
-    pub fn reconstitute(
-        &self,
-        parms: &mut AICommandParms,
-        control_bar: Option<&crate::control_bar::ControlBarBridge>,
-    ) {
-        parms.cmd = self.cmd;
-        parms.cmd_source = self.cmd_source;
-        parms.pos = self.pos;
-        parms.obj = self.obj;
-        parms.other_obj = self.other_obj;
-        parms.team = if self.team_name.is_empty() {
-            None
-        } else {
-            TheTeamFactory()
-                .lock()
-                .ok()
-                .and_then(|mut factory| factory.find_team(&self.team_name))
-        };
-        parms.coords = self.coords.clone();
-        parms.waypoint = self.waypoint.clone();
-        parms.polygon = self.polygon.clone();
-        parms.int_value = self.int_value;
-        parms.damage = self.damage.clone();
-        parms.command_button = self.command_button.clone().or_else(|| {
-            if self.command_button_name.is_empty() {
-                return None;
-            }
-            control_bar
-                .and_then(|bar| bar.find_command_button_by_name(&self.command_button_name))
-                .map(|button| Arc::new(button.clone()))
-        });
-        parms.command_button_name = self.command_button_name.clone();
-        parms.path = self.path.clone();
-    }
 }
 
 pub(crate) fn ai_command_type_from_i32(value: i32) -> AICommandType {
@@ -328,13 +291,3 @@ pub(crate) fn ai_command_type_from_i32(value: i32) -> AICommandType {
     }
 }
 
-pub(crate) fn command_source_type_from_i32(value: i32) -> CommandSourceType {
-    match value {
-        0 => CommandSourceType::FromPlayer,
-        1 => CommandSourceType::FromScript,
-        2 => CommandSourceType::FromAi,
-        3 => CommandSourceType::FromDozer,
-        4 => CommandSourceType::DefaultSwitchWeapon,
-        _ => CommandSourceType::FromAi,
-    }
-}

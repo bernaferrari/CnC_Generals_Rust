@@ -10,14 +10,6 @@
 //!   ExperienceTracker.cpp:75, 91, 106, 152, 192); the degraded fail-closed
 //!   fallback used only when the owner template is unresolvable is documented
 //!   on [`ExperienceTracker::DEFAULT_EXPERIENCE_REQUIRED`].
-//! - **ExperienceRequirements** (`requirements.rs`): container for explicit
-//!   threshold arrays. Its `default_requirements` table is a Rust-only
-//!   degraded placeholder, not C++ data.
-//! - **Promotion visuals** (`visual.rs`): Rust presentation helper for the
-//!   level-change edge trigger (C++ edge-triggers
-//!   `Object::onVeterancyLevelChanged`, ExperienceTracker.cpp:161-165);
-//!   actual C++ feedback is data-driven (2D level-gain animation from
-//!   GlobalData, Object.cpp:3126-3140).
 //!
 //! # Deliberately absent (non-parity code removed — do not re-add without a
 //! C++ citation)
@@ -38,10 +30,6 @@
 //! thresholds, fixed +25%/−10%/+25% multipliers, gated sink scaling, squad
 //! sharing) and were removed.
 
-mod requirements;
 mod tracker;
-mod visual;
 
-pub use requirements::*;
 pub use tracker::*;
-pub use visual::*;

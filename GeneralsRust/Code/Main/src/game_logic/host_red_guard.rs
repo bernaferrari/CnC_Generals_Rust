@@ -142,14 +142,6 @@ pub const REDGUARD_CAPTURE_UNPACK_FRAMES: u32 = 90;
 pub const REDGUARD_CAPTURE_PREP_FRAMES: u32 = 600;
 pub const REDGUARD_CAPTURE_PACK_FRAMES: u32 = 60;
 
-/// Convert msec residual → logic frames @ 30 FPS (round half-up).
-pub fn red_guard_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * RED_GUARD_LOGIC_FPS / 1000.0).round() as u32
-}
-
 /// Whether template is a residual Red Guard infantry.
 ///
 /// Fail-closed: name residual. Excludes weapons/science/debris tokens.
@@ -295,12 +287,6 @@ pub fn distance_2d(ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
     let dx = ax - bx;
     let dz = az - bz;
     (dx * dx + dz * dz).sqrt()
-}
-
-/// Authored WeaponTemplate identity for the Red Guard residual (gun or bayonet slot).
-pub fn is_red_guard_weapon_name(weapon_name: &str) -> bool {
-    weapon_name.eq_ignore_ascii_case(REDGUARD_MACHINE_GUN)
-        || weapon_name.eq_ignore_ascii_case(REDGUARD_BAYONET)
 }
 
 /// Re-export nationalism tag helper for call sites.

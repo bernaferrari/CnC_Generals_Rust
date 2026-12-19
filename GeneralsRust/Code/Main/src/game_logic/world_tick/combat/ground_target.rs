@@ -2,18 +2,6 @@
 use super::*;
 
 impl GameLogic {
-    pub(super) fn update_ground_target_combat(
-        &mut self,
-        input: CombatAttackInput,
-        target_location: Vec3,
-    ) -> CombatShotResult {
-        self.update_ground_target_combat_with_effects(
-            input,
-            target_location,
-            &mut Default::default(),
-        )
-    }
-
     pub(super) fn update_ground_target_combat_with_effects(
         &mut self,
         input: CombatAttackInput,

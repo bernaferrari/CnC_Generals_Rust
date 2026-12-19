@@ -9,7 +9,7 @@ use crate::common::types::WeaponBonusConditionFlags;
 use crate::helpers::TheGameLogic;
 use crate::weapon::{Weapon, WeaponSlotType, WeaponTemplate, with_weapon_store};
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
+use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, NameKeyType};
 use generals_sim::object::collision_weapon::CollisionWeapon;
 use std::sync::Arc;
 
@@ -142,11 +142,6 @@ impl FireWeaponCollide {
             ever_fired: false,
             version: 1,
         })
-    }
-
-    /// Get the fire weapon collide module data
-    pub fn get_fire_weapon_collide_module_data(&self) -> ModuleDataRead<'_> {
-        ModuleDataRead::shared(&self.module_data)
     }
 
     /// Check if the weapon should fire based on status and configuration

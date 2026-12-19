@@ -286,44 +286,6 @@ impl LocomotorTemplate {
         template
     }
 
-    /// Create fixed-wing aircraft template
-    pub fn new_wings(name: String) -> Self {
-        let mut template = Self::new(name);
-        template.appearance = LocomotorAppearance::Wings;
-        template.surfaces = SURFACE_AIR;
-        template.max_speed = 35.0;
-        template.max_speed_damaged = 20.0;
-        template.acceleration = 2.0;
-        template.lift = 20.0;
-        template.max_turn_rate = 0.05;
-        template.braking = 2.0;
-        template.min_turn_speed = 10.0;
-        template.preferred_height = 80.0;
-        template.preferred_height_damping = 0.3;
-        template.circling_radius = 50.0;
-        template.behavior_z = LocomotorBehaviorZ::AbsoluteHeight;
-        template.allow_motive_force_while_airborne = true;
-        template.airborne_targeting_height = 40;
-        template.close_enough_dist = 15.0;
-        template
-    }
-
-    /// Create climber template
-    pub fn new_climber(name: String) -> Self {
-        let mut template = Self::new(name);
-        template.appearance = LocomotorAppearance::Climber;
-        template.surfaces = SURFACE_GROUND | SURFACE_CLIFF;
-        template.max_speed = 6.0;
-        template.max_speed_damaged = 3.0;
-        template.acceleration = 2.5;
-        template.max_turn_rate = 0.12;
-        template.braking = 3.5;
-        template.stick_to_ground = true;
-        template.can_move_backward = true;
-        template.close_enough_dist = 3.0;
-        template
-    }
-
     /// Matches C++ LocomotorTemplate::validate (Locomotor.cpp:343-406)
     pub fn validate(&mut self) {
         if self.max_speed_damaged < 0.0 {

@@ -26,26 +26,6 @@ pub struct DemoralizeSpecialPowerData {
     pub fx_list: Option<FXList>,
 }
 
-impl DemoralizeSpecialPowerData {
-    pub fn new(name: AsciiString) -> Self {
-        let mut base = SpecialPowerModuleData::new(name, SpecialPowerKind::Demoralize);
-        base.flags = SpecialPowerFlags::REQUIRES_TARGETING
-            | SpecialPowerFlags::AFFECTS_ENEMY
-            | SpecialPowerFlags::AFFECTS_NEUTRAL;
-
-        Self {
-            base,
-            base_range: 0.0,
-            bonus_range_per_captured: 0.0,
-            max_range: 0.0,
-            base_duration_frames: 0,
-            bonus_duration_per_captured_frames: 0,
-            max_duration_frames: 0,
-            fx_list: None,
-        }
-    }
-}
-
 pub struct DemoralizeSpecialPower {
     data: DemoralizeSpecialPowerData,
     cooldown: CooldownState,
@@ -54,20 +34,6 @@ pub struct DemoralizeSpecialPower {
 }
 
 impl DemoralizeSpecialPower {
-    pub fn new(data: DemoralizeSpecialPowerData, owner_object_id: ObjectID) -> Self {
-        let cooldown = CooldownState::new(data.base.recharge_time, data.base.init_charge_time);
-        Self {
-            data,
-            cooldown,
-            stats: SpecialPowerStats::new(),
-            owner_object_id,
-        }
-    }
-
-    pub fn set_owner_object_id(&mut self, owner_id: ObjectID) {
-        self.owner_object_id = owner_id;
-    }
-
     fn can_afford(&self, player_id: ObjectID) -> Bool {
         if self.data.base.cost <= 0 {
             return true;

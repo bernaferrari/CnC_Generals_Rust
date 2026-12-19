@@ -21,9 +21,6 @@ use generals_sim::railed_transport::{
 };
 
 impl GameLogic {
-    pub fn railed_waypoint_overlay_reset(&mut self) {
-        self.railed_waypoints.clear();
-    }
     pub fn inject_railed_waypoint(&mut self, waypoint: HostWaypointSnap) {
         if let Some(existing) = self
             .railed_waypoints

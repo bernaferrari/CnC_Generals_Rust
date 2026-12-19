@@ -24,7 +24,6 @@ pub(crate) mod helpers;
 mod masks_enums;
 mod store;
 mod template;
-mod weapon_approach;
 pub(crate) mod weapon_bonus;
 mod weapon_history;
 mod weapon_instance;

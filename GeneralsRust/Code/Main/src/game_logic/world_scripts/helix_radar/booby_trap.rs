@@ -637,10 +637,6 @@ impl GameLogic {
         Some(bid)
     }
 
-    pub fn destroy_booby_trap_special_object(&mut self, charge_id: ObjectId) {
-        self.destroy_booby_trap_special_object_with_effects(charge_id, &mut Default::default())
-    }
-
     pub(crate) fn destroy_booby_trap_special_object_with_effects(
         &mut self,
         charge_id: ObjectId,

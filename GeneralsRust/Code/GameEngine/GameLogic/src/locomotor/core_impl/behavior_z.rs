@@ -6,39 +6,6 @@ pub struct BehaviorZResult {
 }
 
 impl Locomotor {
-    /// Handle Z-axis behavior — snap or lift.
-    /// Matches C++ Locomotor::handleBehaviorZ (Locomotor.cpp:2196-2323).
-    pub fn handle_behavior_z(
-        &self,
-        current_pos: Coord3D,
-        goal_pos: Coord3D,
-        condition: BodyDamageType,
-        gravity: Real,
-        vel_z: Real,
-    ) -> (Real, bool) {
-        let result = self.handle_behavior_z_full(current_pos, goal_pos, condition, gravity, vel_z);
-        (result.lift, result.requires_constant)
-    }
-
-    pub fn handle_behavior_z_full(
-        &self,
-        current_pos: Coord3D,
-        goal_pos: Coord3D,
-        condition: BodyDamageType,
-        gravity: Real,
-        vel_z: Real,
-    ) -> BehaviorZResult {
-        self.handle_behavior_z_for(
-            current_pos,
-            goal_pos,
-            condition,
-            gravity,
-            vel_z,
-            false,
-            crate::common::PathfindLayerEnum::Ground,
-        )
-    }
-
     /// C++ `handleBehaviorZ` with DISABLED_HELD + object layer (Locomotor.cpp:2196-2323).
     pub fn handle_behavior_z_for(
         &self,

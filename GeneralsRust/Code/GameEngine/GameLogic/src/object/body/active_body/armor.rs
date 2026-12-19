@@ -113,19 +113,6 @@ impl ActiveBody {
         Ok(())
     }
 
-    /// Replace the current armor with an explicit template reference.
-    pub fn set_armor_template(&mut self, template: Arc<ArmorTemplate>) -> BodyResult<()> {
-        self.apply_armor_template(template, None)?;
-        {
-            let state = &mut self.state;
-            state.resolved_armor_flags = state.armor_set_flags.clone();
-            state.armor_flags_dirty = false;
-            state.current_damage_fx_name = None;
-        }
-        self.armor_template_name = None;
-        Ok(())
-    }
-
     fn apply_armor_template(
         &mut self,
         template: Arc<ArmorTemplate>,

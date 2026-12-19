@@ -116,25 +116,6 @@ impl CaveSystem {
             .collect()
     }
 
-    /// Resolve the tracker for a specific container object.  This is a utility
-    /// used by some legacy helper functions when dealing with distributed
-    /// garrisons.
-    pub fn find_tracker_containing_object(
-        &self,
-        object_id: ObjectID,
-    ) -> Option<Arc<RwLock<TunnelTracker>>> {
-        for tracker in self.trackers.iter().flatten() {
-            if let Ok(guard) = tracker.read() {
-                if guard.contains_container(object_id) {
-                    return Some(tracker.clone());
-                }
-            }
-        }
-
-        None
-    }
-
-
     /// Detached Core tests duplicate tracked state without sharing actor locks.
     #[cfg(test)]
     pub(crate) fn clone_fixture(&self) -> GameResult<Self> {

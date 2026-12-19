@@ -274,10 +274,6 @@ impl AIPlayer {
         Ok(())
     }
 
-    pub fn select_team_to_build_ai(&mut self) -> bool {
-        self.select_team_to_build().unwrap_or(false)
-    }
-
     /// C++ `AIPlayer::setAIDifficulty` — assign `m_difficulty` only.
     ///
     /// Does not rewrite TeamSeconds or host strategy factors (those are not in

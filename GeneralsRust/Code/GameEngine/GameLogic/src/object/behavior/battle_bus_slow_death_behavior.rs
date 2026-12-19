@@ -11,7 +11,7 @@
 
 use log::warn;
 use std::any::Any;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 use crate::common::{AsciiString, Bool, Coord3D, DisabledType, Int, ModelConditionFlags, ModuleData, ObjectID, Real, UnsignedInt};
 use crate::damage::{DamageInfo, DamageType, DeathType};
@@ -621,17 +621,6 @@ impl BattleBusSlowDeathBehavior {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let base = self.ensure_base_behavior()?;
         base.begin_slow_death(damage_info)
-    }
-
-    #[allow(dead_code)]
-    fn begin_base_with_last_damage(
-        &mut self,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let damage_info = self
-            .last_damage_info
-            .clone()
-            .unwrap_or_else(DamageInfo::default);
-        self.begin_base_slow_death(&damage_info)
     }
 
     fn execute_fx_at_object_id(

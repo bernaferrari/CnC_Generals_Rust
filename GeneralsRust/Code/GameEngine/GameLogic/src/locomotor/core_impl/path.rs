@@ -75,23 +75,6 @@ impl ActivePath {
         }
     }
 
-    pub fn current_layer(&self) -> Option<PathfindLayerEnum> {
-        if self.current_waypoint < self.layers.len() {
-            Some(self.layers[self.current_waypoint])
-        } else {
-            None
-        }
-    }
-
-    /// Get next waypoint after current
-    pub fn next_waypoint(&self) -> Option<Coord3D> {
-        if self.current_waypoint + 1 < self.waypoints.len() {
-            Some(self.waypoints[self.current_waypoint + 1])
-        } else {
-            None
-        }
-    }
-
     /// Advance to next waypoint
     pub fn advance_waypoint(&mut self) -> bool {
         if self.current_waypoint + 1 < self.waypoints.len() {
@@ -114,32 +97,6 @@ impl ActivePath {
     /// Get distance remaining on path
     pub fn distance_remaining(&self) -> Real {
         self.total_distance - self.distance_traveled - self.distance_to_waypoint
-    }
-
-    /// Check if path is complete
-    pub fn is_complete(&self) -> bool {
-        self.current_waypoint + 1 >= self.waypoints.len()
-    }
-
-    /// Get number of waypoints
-    pub fn waypoint_count(&self) -> usize {
-        self.waypoints.len()
-    }
-
-    /// Append a waypoint to the active path and update distance totals.
-    pub fn append_waypoint(&mut self, waypoint: Coord3D) {
-        if let Some(last) = self.waypoints.last().copied() {
-            let delta = (waypoint - last).length();
-            self.total_distance += delta;
-            if self.current_waypoint + 1 >= self.waypoints.len() {
-                self.distance_to_waypoint = delta;
-            }
-        } else {
-            self.total_distance = 0.0;
-            self.distance_to_waypoint = 0.0;
-        }
-        self.waypoints.push(waypoint);
-        self.layers.push(PathfindLayerEnum::Ground);
     }
 
     /// Update the last waypoint and recompute path distance.

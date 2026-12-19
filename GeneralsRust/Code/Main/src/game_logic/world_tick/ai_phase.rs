@@ -30,27 +30,6 @@ impl GameLogic {
         Ok(())
     }
     // Explicit UI-only adapter for standalone callers; native roots lend both domains.
-    pub(in super::super) fn update_match_ai_with_ui(
-        &mut self,
-        ui: &mut Option<&mut dyn crate::game_logic::ScriptUiEffects>,
-    ) -> generals_sim::GameLogicResult<()> {
-        let mut effects = crate::game_logic::ScriptPresentationEffects {
-            pristine_bones: None,
-            script_events: None,
-            partition: None,
-            pose_triggers: None,
-            audio: None,
-            terrain: None,
-            ui: ui
-                .as_mut()
-                .map(|ui| &mut **ui as &mut dyn crate::game_logic::ScriptUiEffects),
-            #[cfg(feature = "game_client")]
-            headless_particles: None,
-            view: None,
-        };
-        self.update_match_ai_with_effects(&mut effects)
-    }
-
     /// Map overrides and fallback definitions come from the driving instance.
     /// Copy only the two pathfinding values; no guard escapes into callbacks.
     pub(in super::super) fn pathfind_ai_rules(&self) -> PathfindAiRules {

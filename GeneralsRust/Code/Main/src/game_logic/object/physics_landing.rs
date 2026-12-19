@@ -121,31 +121,6 @@ impl Object {
         amount
     }
 
-    /// C++ PhysicsBehavior::applyYPRDamping residual.
-    pub(super) fn finish_physics_landing_bookkeeping(
-        &mut self,
-        old_y: f32,
-        ground_y: f32,
-        impact_vy: f32,
-        services: &mut super::PhysicsDamageServices<'_>,
-    ) {
-        let airborne_end = self.get_position().y > ground_y + 0.05;
-        if self.physics_motion.was_airborne_last_frame
-            && !airborne_end
-            && !self.immune_to_falling_damage
-            && !self.physics_motion.landing_splat_done
-        {
-            self.record_bounce_land(old_y);
-            self.physics_motion.mark_pending_ground_collide();
-            let _ = self.apply_shock_fall_damage_with_services(impact_vy, services);
-        }
-        self.physics_motion.was_airborne_last_frame = airborne_end;
-        self.stamp_airborne_target_from_locomotor();
-        if !airborne_end {
-            let _ = self.maybe_kill_when_resting_on_ground_with_services(services);
-        }
-    }
-
     /// C++ PhysicsBehavior::handleBounce residual (world-Y = C++ Z).
     ///
     /// Returns upward bounce velocity applied (0 if no bounce).

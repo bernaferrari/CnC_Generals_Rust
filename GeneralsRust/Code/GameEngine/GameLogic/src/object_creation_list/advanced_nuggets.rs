@@ -35,7 +35,7 @@ fn set_special_power_creator(object: &Arc<RwLock<Object>>, creator_id: ObjectID)
 }
 
 pub use generals_sim::object_creation_list::{
-    ApplyRandomForceNugget, AttackNugget, DeliverPayloadFormationPose, FireWeaponNugget, Payload,
+    ApplyRandomForceNugget, AttackNugget, FireWeaponNugget,
 };
 
 pub type DeliverPayloadNugget =

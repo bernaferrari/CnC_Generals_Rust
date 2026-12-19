@@ -422,19 +422,6 @@ impl GameLogic {
         &self.weapon_lasers
     }
 
-    /// Presentation / test inject for LaserName residual beams.
-    pub fn push_residual_weapon_laser_for_presentation(
-        &mut self,
-        laser: crate::game_logic::host_weapon_laser::ResidualWeaponLaser,
-    ) {
-        self.weapon_lasers.push(laser);
-    }
-
-    pub fn clear_residual_weapon_lasers_for_presentation(&mut self) {
-        self.weapon_lasers.clear();
-        self.weapon_laser_beams_spawned = 0;
-    }
-
     /// Presentation residual inject: record host floating cash text for dual-tick freeze tests.
     ///
     /// Fail-closed: not full InGameUI GPU draw. Routes AutoDeposit residual into oil derrick

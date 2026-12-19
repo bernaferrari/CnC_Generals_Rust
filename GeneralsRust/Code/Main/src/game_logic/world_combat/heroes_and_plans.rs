@@ -289,7 +289,6 @@ impl GameLogic {
         applied
     }
 
-
     /// Tick TurretAI idle-scan / HoldTurret / idle-recenter residual for
     /// Bombardment ACTIVE Strategy Centers.
     ///
@@ -720,19 +719,6 @@ impl GameLogic {
 
         // Legacy pilot/rider path (no separate chute Object).
         self.apply_rider_free_fall_damage_with_effects(id, obj.get_position(), presentation_effects)
-    }
-
-    /// Apply FreeFallDamagePercent residual to one rider and leave freefalling.
-    pub(in super::super) fn apply_rider_free_fall_damage(
-        &mut self,
-        rider_id: ObjectId,
-        eject_pos: glam::Vec3,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.apply_rider_free_fall_damage_with_effects(
-            rider_id,
-            eject_pos,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     pub(in super::super) fn apply_rider_free_fall_damage_with_effects(
@@ -2027,21 +2013,6 @@ impl GameLogic {
         best.map(|(_, p)| p)
     }
 
-    /// Apply CleanupArea hazard/mine clear residual at impact (post-projectile or instant).
-    pub fn apply_cleanup_area_at(
-        &mut self,
-        player_id: u32,
-        location: Vec3,
-        caster_id: Option<ObjectId>,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.apply_cleanup_area_at_with_effects(
-            player_id,
-            location,
-            caster_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn apply_cleanup_area_at_with_effects(
         &mut self,
         player_id: u32,
@@ -2502,23 +2473,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Apply rock/molotov splash residual at impact.
-    pub fn apply_angry_mob_projectile_at(
-        &mut self,
-        impact: glam::Vec3,
-        source: Option<ObjectId>,
-        intended_target: Option<ObjectId>,
-        kind: crate::game_logic::host_angry_mob::AngryMobProjectileKind,
-    ) -> generals_sim::GameLogicResult<(u32, bool)> {
-        self.apply_angry_mob_projectile_at_with_effects(
-            impact,
-            source,
-            intended_target,
-            kind,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn apply_angry_mob_projectile_at_with_effects(
         &mut self,
         impact: glam::Vec3,
@@ -2800,7 +2754,4 @@ impl GameLogic {
     ) -> &crate::game_logic::host_gps_scrambler::HostGpsScramblerRegistry {
         &self.gps_scramblers
     }
-
-
-
 }

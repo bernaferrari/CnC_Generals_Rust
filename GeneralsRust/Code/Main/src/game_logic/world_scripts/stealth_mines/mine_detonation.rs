@@ -164,18 +164,6 @@ impl GameLogic {
         Ok(true)
     }
 
-    pub(in super::super::super) fn detonate_mine_internal(
-        &mut self,
-        mine_id: ObjectId,
-        reason: crate::game_logic::host_mines::HostMineDetonateReason,
-        // C++ MinefieldBehavior::detonateOnce(position): onCollide fires the
-        // detonation weapon at the clipped victim point (MinefieldBehavior.cpp:257,
-        // :422-424); DemoTrapUpdate::detonate / onDamage pass the object position.
-        blast_at: Option<Vec3>,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.detonate_mine_internal_with_effects(mine_id, reason, blast_at, &mut Default::default())
-    }
-
     pub(in super::super::super) fn detonate_mine_internal_with_effects(
         &mut self,
         mine_id: ObjectId,
@@ -477,28 +465,6 @@ impl GameLogic {
         Ok(true)
     }
 
-    pub(super) fn apply_mine_splash(
-        &mut self,
-        mine_id: ObjectId,
-        blast_pos: Vec3,
-        damage: f32,
-        radius: f32,
-        kind: crate::game_logic::host_mines::HostMineKind,
-        mine_team: Team,
-        producer: Option<ObjectId>,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.apply_mine_splash_with_effects(
-            mine_id,
-            blast_pos,
-            damage,
-            radius,
-            kind,
-            mine_team,
-            producer,
-            &mut Default::default(),
-        )
-    }
-
     pub(super) fn apply_mine_splash_with_effects(
         &mut self,
         mine_id: ObjectId,
@@ -659,31 +625,12 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ MinefieldBehavior::onDamage after splash `attemptDamage`.
-    pub(super) fn chain_detonate_land_mine_from_splash(&mut self, mine_id: ObjectId) -> generals_sim::GameLogicResult<()> {
-        self.chain_detonate_land_mine_from_splash_with_effects(mine_id, &mut Default::default())
-    }
-
     pub(super) fn chain_detonate_land_mine_from_splash_with_effects(
         &mut self,
         mine_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.synchronize_mine_body_owned_with_effects(mine_id, false, false, effects)
-    }
-
-    pub(super) fn synchronize_mine_body_owned(
-        &mut self,
-        mine_id: ObjectId,
-        healing: bool,
-        self_drain: bool,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.synchronize_mine_body_owned_with_effects(
-            mine_id,
-            healing,
-            self_drain,
-            &mut Default::default(),
-        )
     }
 
     pub(super) fn apply_neutron_mine_blast(

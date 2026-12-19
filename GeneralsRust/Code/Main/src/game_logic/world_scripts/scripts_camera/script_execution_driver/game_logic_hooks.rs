@@ -105,10 +105,6 @@ impl GameLogic {
         )
     }
 
-    pub(crate) fn run_owned_object_script(&mut self, name: &str, object: ObjectId) {
-        self.run_owned_object_script_with_effects(name, object, &mut Default::default());
-    }
-
     pub(crate) fn run_owned_object_script_with_effects(
         &mut self,
         name: &str,

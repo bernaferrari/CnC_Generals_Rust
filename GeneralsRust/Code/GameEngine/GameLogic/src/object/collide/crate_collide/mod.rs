@@ -25,7 +25,6 @@ pub mod convert_to_hijacked_vehicle_crate_collide;
 
 // Sabotage crates
 pub mod sabotage_command_center_crate_collide;
-pub mod sabotage_fake_building;
 pub mod sabotage_fake_building_crate_collide;
 pub mod sabotage_internet_center_crate_collide;
 pub mod sabotage_military_factory_crate_collide;

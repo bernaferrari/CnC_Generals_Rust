@@ -193,14 +193,6 @@ impl GameLogic {
 
     /// Find the nearest supply center (refinery/supply dropzone) for a team.
 
-    pub(in super::super) fn find_nearest_harvestable_supply(
-        &mut self,
-        team: Team,
-        from: Vec3,
-    ) -> Option<ObjectId> {
-        self.find_nearest_harvestable_supply_within(team, from, None, ObjectId(u32::MAX))
-    }
-
     /// C++ `ResourceGatheringManager::findBestSupplyWarehouse` scan cap.
     /// `max_scan` is already AI-doubled via `warehouse_scan_distance`.
     /// C++ `computeRelativeCost` returns FLT_MAX when `!isClearToApproach`.
@@ -428,12 +420,6 @@ impl GameLogic {
             .into_iter()
             .map(ObjectId)
             .collect()
-    }
-
-    /// Wave 958: legacy alias — prefer [`Self::host_objects_mut`].
-    #[inline]
-    pub fn get_objects_mut(&mut self) -> &mut HostObjectStore {
-        self.host_objects_mut()
     }
 
     /// Get all players (for snapshot/save system)

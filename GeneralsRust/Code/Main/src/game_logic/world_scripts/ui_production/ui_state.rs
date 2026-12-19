@@ -442,10 +442,6 @@ impl GameLogic {
         self.radar_forced = forced;
     }
 
-    pub fn take_new_script_messages(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.new_script_messages)
-    }
-
     /// Snapshot number of active beacons (used by HUD to clear highlights).
 
     /// Object IDs currently following a path (pathfinding step residual).
@@ -466,14 +462,5 @@ impl GameLogic {
     /// Peek beacon placements queued this frame (HUD bloom residual).
     pub fn recent_beacons(&self) -> &[glam::Vec3] {
         &self.recent_beacons
-    }
-
-    /// Drain beacon placements queued this frame (presentation / UI residual).
-    pub fn drain_recent_beacons(&mut self) -> Vec<glam::Vec3> {
-        std::mem::take(&mut self.recent_beacons)
-    }
-
-    pub fn beacon_count(&self) -> usize {
-        receiving_minimap_beacon_entries(self).len()
     }
 }

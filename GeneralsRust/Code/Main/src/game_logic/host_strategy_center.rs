@@ -1381,18 +1381,6 @@ pub fn is_legal_battle_plan_member_cpp_mask(mask: u128) -> bool {
         && (mask & BATTLE_PLAN_INVALID_MEMBER_KINDOF_MASK) == 0
 }
 
-/// Residual dozer name filter (InvalidMemberKindOf DOZER).
-pub fn is_dozer_template_name(template_name: &str) -> bool {
-    let n = template_name.to_ascii_lowercase();
-    n.contains("dozer") || n.contains("constructionvehicle")
-}
-
-/// Residual drone name filter (InvalidMemberKindOf DRONE).
-pub fn is_drone_template_name(template_name: &str) -> bool {
-    let n = template_name.to_ascii_lowercase();
-    n.contains("drone") || n.contains("spyplane")
-}
-
 fn neutral_battle_plan_bonuses() -> BattlePlanBonuses {
     BattlePlanBonuses {
         armor_scalar: 1.0,
@@ -1519,13 +1507,6 @@ impl HostBattlePlanRegistry {
 
     pub fn clear(&mut self) {
         *self = Self::default();
-    }
-
-    /// Whether save/load must write this registry (active plan, door, or selection).
-    pub fn has_persistable_state(&self) -> bool {
-        !self.active_by_player.is_empty()
-            || !self.door_states.is_empty()
-            || !self.selections.is_empty()
     }
 
     /// Drop door residual for a destroyed Strategy Center.
@@ -1672,10 +1653,6 @@ impl HostBattlePlanRegistry {
 
     pub fn record_pack_clear(&mut self) {
         self.pack_clear_count = self.pack_clear_count.saturating_add(1);
-    }
-
-    pub fn record_turret_recenter(&mut self) {
-        self.turret_recenter_count = self.turret_recenter_count.saturating_add(1);
     }
 
     /// Record army buff / building / paralyze honesty after delayed ACTIVE apply.

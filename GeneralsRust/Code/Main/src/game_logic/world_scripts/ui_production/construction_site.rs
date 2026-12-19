@@ -47,30 +47,6 @@ impl GameLogic {
         )
     }
 
-    /// A synchronous LINEBUILD may restrict collision candidates to the owned
-    /// objects admitted before its first tile. C++ freshly created objects have
-    /// dirty partition information but no collision cells until the next
-    /// PartitionManager update. None retains ordinary construction behavior.
-    /// Membership filters the existing visitation order; it never reorders or
-    /// removes live objects and is not an alternate object registry.
-    pub(crate) fn move_objects_for_construction_with_candidates(
-        &mut self,
-        template_name: &str,
-        location: glam::Vec3,
-        orientation: f32,
-        builder_id: Option<ObjectId>,
-        eligible_candidates: Option<&std::collections::HashSet<ObjectId>>,
-    ) -> bool {
-        self.move_objects_for_construction_with_candidates_with_effects(
-            template_name,
-            location,
-            orientation,
-            builder_id,
-            eligible_candidates,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn move_objects_for_construction_with_candidates_with_effects(
         &mut self,
         template_name: &str,
@@ -423,25 +399,6 @@ impl GameLogic {
             template_name,
             None,
             effects,
-        )
-    }
-
-    /// Confirm placement using the caller's explicit footprint orientation.
-    pub(crate) fn is_location_legal_to_build_at_angle_for_builder(
-        &self,
-        team: Team,
-        position: glam::Vec3,
-        template_name: &str,
-        orientation: f32,
-        builder_id: Option<ObjectId>,
-    ) -> bool {
-        self.is_location_legal_to_build_at_angle_for_builder_with_effects(
-            team,
-            position,
-            template_name,
-            orientation,
-            builder_id,
-            &mut Default::default(),
         )
     }
 

@@ -3,18 +3,14 @@
 //! This module provides weapon set management functionality matching the C++ implementation,
 //! including weapon selection, locking, bonus coordination, and multi-weapon targeting logic.
 
-use super::{
-    DamageType, Weapon, WeaponBonus, WeaponBonusConditionFlags, WeaponSlotType, WeaponStatus,
-    WeaponTemplate,
-};
-use crate::attack::{AbleToAttackType, CanAttackResult};
-use crate::common::{CommandSourceType, Coord3D, KindOf, ModelConditionFlags, ObjectID, WEAPONSLOT_COUNT};
-use crate::{GameLogicError, GameLogicResult};
+use super::{DamageType, Weapon, WeaponBonusConditionFlags, WeaponSlotType, WeaponStatus, WeaponTemplate};
+use crate::common::{CommandSourceType, ModelConditionFlags, ObjectID, WEAPONSLOT_COUNT};
+use crate::GameLogicResult;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::system::kind_of::KindOfMask;
 use game_engine::thing::thing_template::WeaponTemplateSet as EngineWeaponTemplateSet;
 use std::collections::HashMap;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use thiserror::Error;
 
 #[path = "weapon_selection.rs"]
@@ -216,22 +212,6 @@ fn weapon_slot_from_u32(value: u32) -> WeaponSlotType {
     }
 }
 
-fn weapon_lock_type_to_u32(lock: WeaponLockType) -> u32 {
-    match lock {
-        WeaponLockType::NotLocked => 0,
-        WeaponLockType::LockedTemporarily => 1,
-        WeaponLockType::LockedPermanently => 2,
-    }
-}
-
-fn weapon_lock_type_from_u32(value: u32) -> WeaponLockType {
-    match value {
-        1 => WeaponLockType::LockedTemporarily,
-        2 => WeaponLockType::LockedPermanently,
-        _ => WeaponLockType::NotLocked,
-    }
-}
-
 // DamageTypeFlags is defined in src/damage.rs
 // Import with: use crate::damage::DamageTypeFlags;
 
@@ -284,32 +264,8 @@ impl WeaponSet {
         self.weapon_template_sets.push(Arc::new(template_set));
     }
 
-    /// Fresh native construction binds the receiving immutable definitions.
-    /// The stable Arcs are shared with named Xfer lookup, so the next normal
-    /// update does not interpret an identical set as a definition change.
-    pub(crate) fn install_definition_sets(
-        &mut self,
-        template_name: &str,
-        sets: Vec<Arc<WeaponTemplateSet>>,
-    ) -> Result<(), String> {
-        if self.has_any_weapons() || self.has_weapon_template_sets() {
-            return Err("receiving WeaponSet definitions are already installed".into());
-        }
-        self.weapon_template_sets = sets;
-        self.remember_thing_template_name(template_name);
-        Ok(())
-    }
-
     pub fn has_weapon_template_sets(&self) -> bool {
         !self.weapon_template_sets.is_empty()
-    }
-
-    pub(crate) fn installed_definition_sets(&self) -> Vec<Arc<WeaponTemplateSet>> {
-        self.weapon_template_sets.clone()
-    }
-
-    pub fn remember_thing_template_name(&mut self, name: &str) {
-        self.thing_template_name = name.to_string();
     }
 
     /// Serialize WeaponSet state for save/load parity with C++ WeaponSet::xfer.
@@ -325,7 +281,6 @@ impl WeaponSet {
 
     /// Resolve the serialized Thing name through this session's effective
     /// definitions, then use the same SparseMatchFinder and original wire.
-
 
     /// Update from the borrowed owner's conditions and source/container bonus mask.
     /// Resolve bonuses only when the set changes, as C++ does. Never reborrow the owner.
@@ -702,10 +657,6 @@ impl WeaponSet {
         self.weapons.get_mut(slot as usize)?.as_mut()
     }
 
-    pub fn take_weapon(&mut self, slot: WeaponSlotType) -> Option<Weapon> {
-        self.weapons.get_mut(slot as usize)?.take()
-    }
-
     pub fn restore_weapon(&mut self, slot: WeaponSlotType, weapon: Weapon) {
         if let Some(entry) = self.weapons.get_mut(slot as usize) {
             *entry = Some(weapon);
@@ -746,11 +697,6 @@ impl WeaponSet {
     /// Check if weapon set can deal specific damage type
     pub fn has_weapon_to_deal_damage_type(&self, damage_type: crate::damage::DamageType) -> bool {
         self.total_damage_type_mask.test(damage_type)
-    }
-
-    /// Check if weapon set deals only one damage type
-    pub fn has_single_damage_type(&self, damage_type: crate::damage::DamageType) -> bool {
-        self.total_damage_type_mask.test(damage_type) && self.total_damage_type_mask.count() == 1
     }
 
     /// True when every filled slot is OUT_OF_AMMO. Empty slots do not count.
@@ -983,25 +929,6 @@ impl WeaponSet {
             .map(|set| set.get_auto_choose_mask(slot))
             .unwrap_or(0)
     }
-
-    /// Check if any weapon is within target pitch limits
-    ///
-    /// Matches C++ WeaponSet::isAnyWithinTargetPitch() from WeaponSet.h line 187
-    fn is_any_within_target_pitch(&self, source_obj: ObjectID, target_obj: ObjectID) -> bool {
-        // C++ WeaponSet.cpp:408-409: no pitch-limited weapon means every aim is legal,
-        // including an empty set. Do not ask the slots.
-        if !self.has_pitch_limit {
-            return true;
-        }
-        for weapon_opt in &self.weapons {
-            if let Some(weapon) = weapon_opt {
-                if weapon.is_within_target_pitch(source_obj, target_obj) {
-                    return true;
-                }
-            }
-        }
-        false
-    }
 }
 
 impl Default for WeaponSet {
@@ -1009,29 +936,6 @@ impl Default for WeaponSet {
         Self::new()
     }
 }
-
-const WEAPON_SET_XFER_NAMES: &[&str] = &[
-    "VETERAN",
-    "ELITE",
-    "HERO",
-    "PLAYER_UPGRADE",
-    "CRATEUPGRADE_ONE",
-    "CRATEUPGRADE_TWO",
-    "VEHICLE_HIJACK",
-    "CARBOMB",
-    "MINE_CLEARING_DETAIL",
-    "WEAPON_RIDER1",
-    "WEAPON_RIDER2",
-    "WEAPON_RIDER3",
-    "WEAPON_RIDER4",
-    "WEAPON_RIDER5",
-    "WEAPON_RIDER6",
-    "WEAPON_RIDER7",
-    "WEAPON_RIDER8",
-];
-
-
-
 
 #[cfg(test)]
 mod tests {

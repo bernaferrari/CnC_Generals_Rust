@@ -171,19 +171,6 @@ impl GameLogic {
         Some(mid)
     }
 
-    /// C++ GrantStealthBehavior.cpp:147-150 `TheGameLogic->destroyObject(self)`
-    /// after the FinalRadius scan. Invisible marker has no SlowDeath — hard-remove
-    /// like Frenzy DeletionUpdate teardown.
-    pub(super) fn destroy_gps_scrambler_marker(
-        &mut self,
-        id: ObjectId,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.destroy_gps_scrambler_marker_with_effects(
-            id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(super) fn destroy_gps_scrambler_marker_with_effects(
         &mut self,
         id: ObjectId,
@@ -497,21 +484,6 @@ impl GameLogic {
             }
             self.spy_drones.record_grow_pulse();
         }
-    }
-
-    /// C++ OCL_FireWallSegment CreateObject FireWallSegment residual.
-    pub fn spawn_firewall_segment_objects(
-        &mut self,
-        wall_id: u32,
-        source_object: ObjectId,
-        source_team: Team,
-    ) -> u32 {
-        self.spawn_firewall_segment_objects_with_effects(
-            wall_id,
-            source_object,
-            source_team,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     pub(crate) fn spawn_firewall_segment_objects_with_effects(
@@ -846,24 +818,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ OCL SUPERWEAPON_SpySatellite CreateObject SpySatellitePing residual.
-    /// SpySatellitePing carries StealthDetectorUpdate (DetectionRate 500ms,
-    /// DetectionRange 0 → VisionRange 300) so stealthed units in the scan
-    /// are DETECTED while the ping lives.
-    pub fn spawn_spy_satellite_ping(
-        &mut self,
-        team: Team,
-        position: Vec3,
-        caster_id: Option<ObjectId>,
-    ) -> Option<ObjectId> {
-        self.spawn_spy_satellite_ping_with_effects(
-            team,
-            position,
-            caster_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn spawn_spy_satellite_ping_with_effects(
         &mut self,
         team: Team,
@@ -1023,5 +977,4 @@ impl GameLogic {
         }
         Ok(())
     }
-
 }

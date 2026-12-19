@@ -20,21 +20,6 @@ pub struct BaikonurLaunchPowerData {
     pub detonation_object: AsciiString,
 }
 
-impl BaikonurLaunchPowerData {
-    pub fn new(name: AsciiString, detonation_object: AsciiString) -> Self {
-        let mut base = SpecialPowerModuleData::new(name, SpecialPowerKind::BaikonurLaunch);
-        base.flags = SpecialPowerFlags::REQUIRES_TARGETING
-            | SpecialPowerFlags::AFFECTS_ENEMY
-            | SpecialPowerFlags::AFFECTS_TERRAIN
-            | SpecialPowerFlags::SUPERWEAPON;
-
-        Self {
-            base,
-            detonation_object,
-        }
-    }
-}
-
 pub struct BaikonurLaunchPower {
     data: BaikonurLaunchPowerData,
     cooldown: CooldownState,
@@ -44,21 +29,6 @@ pub struct BaikonurLaunchPower {
 }
 
 impl BaikonurLaunchPower {
-    pub fn new(data: BaikonurLaunchPowerData) -> Self {
-        let cooldown = CooldownState::new(data.base.recharge_time, data.base.init_charge_time);
-        Self {
-            data,
-            cooldown,
-            stats: SpecialPowerStats::new(),
-            owner_id: None,
-            target_position: Coord3D::new(0.0, 0.0, 0.0),
-        }
-    }
-
-    pub fn set_owner_id(&mut self, owner_id: ObjectID) {
-        self.owner_id = Some(owner_id);
-    }
-
     fn open_launch_door(&self) {
         // Wave 400: empty dual-world → no-op.
         if dual_world_registry_unavailable() {

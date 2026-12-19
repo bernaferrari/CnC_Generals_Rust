@@ -229,32 +229,6 @@ impl GameLogic {
         };
     }
 
-    /// C++ TurretAIData AllowsPitch / FirePitch / MinPhysicalPitch / GroundUnitPitch.
-    pub fn set_turret_pitch_params(
-        &mut self,
-        unit_id: ObjectId,
-        allows_pitch: bool,
-        fire_pitch_rad: f32,
-        min_pitch_rad: f32,
-        ground_unit_pitch_rad: f32,
-        pitch_rate_rad: f32,
-    ) {
-        {
-            let Some(owner) = self.objects.get_mut(&unit_id) else {
-                return;
-            };
-            (|e: &mut HostTurretExtra| {
-                e.seeded = true;
-                e.definition_overridden = true;
-                e.allows_pitch = allows_pitch;
-                e.fire_pitch = fire_pitch_rad;
-                e.min_pitch = min_pitch_rad;
-                e.ground_unit_pitch = ground_unit_pitch_rad;
-                e.pitch_rate = pitch_rate_rad.max(0.0);
-            })(&mut owner.turret_runtime)
-        };
-    }
-
     /// C++ TurretAIData Min/MaxIdleScanAngle + Interval.
     pub fn set_turret_idle_scan_params(
         &mut self,

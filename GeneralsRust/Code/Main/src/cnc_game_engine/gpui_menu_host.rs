@@ -230,7 +230,11 @@ fn export_image(
     images
         .entry((name.to_owned(), use_legacy_images))
         .or_insert_with(|| {
-            let path = directory.path().join(format!("{index}.png"));
+            // A retried miss frees a slot in the count; never reuse a file.
+            let path = (index..)
+                .map(|index| directory.path().join(format!("{index}.png")))
+                .find(|path| !path.exists())
+                .unwrap_or_default();
             let write = |image: &game_client::display::image::Image| {
                 write_menu_artwork(image, assets, &path, |filename| {
                     gamelogic::system::engine_stores::with_world_services(world, || {
@@ -515,6 +519,18 @@ impl GpuiMenuHost {
                 }
             }
         }
+        // The insignia can be asked for before the image collection loads.
+        // Forget a miss so the next frame retries instead of keeping the
+        // plain flag icon for the whole session.
+        if campaigns {
+            for side in ["USA", "GLA", "China"] {
+                if let Some(icon) = save_browser::emblem(side)
+                    && images.get(&(icon.to_owned(), false)).is_some_and(Option::is_none)
+                {
+                    images.remove(&(icon.to_owned(), false));
+                }
+            }
+        }
         let mut export = |name: &str, legacy: bool| {
             export_image(directory, images, client, world, assets, self.user_data_root.as_deref(), name, legacy)
         };
@@ -522,7 +538,8 @@ impl GpuiMenuHost {
             for control in &screen.controls {
                 if let MenuControl::Action { action: MenuAction::Press(name), .. } = control
                     && let Some((button, side)) = campaign_side(name)
-                    && let Some(path) = save_browser::emblem(side).and_then(|icon| export(icon, false))
+                    && let Some(icon) = save_browser::emblem(side)
+                    && let Some(path) = export(icon, false)
                 {
                     screen.campaign_emblems.insert(button.to_owned(), path);
                 }

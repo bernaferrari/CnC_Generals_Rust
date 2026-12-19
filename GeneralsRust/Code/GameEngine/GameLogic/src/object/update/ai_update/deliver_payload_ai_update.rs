@@ -2,10 +2,8 @@
 //!
 //! Ported from GameLogic/Object/Update/AIUpdate/DeliverPayloadAIUpdate.cpp.
 
-use std::sync::Arc;
-
 use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
-use crate::common::{AsciiString, Bool, Coord3D, FROM_CENTER_2D, FROM_CENTER_3D, Int, MODELCONDITION_DOOR_1_CLOSING, MODELCONDITION_DOOR_1_OPENING, ModelConditionFlags, ObjectID, RadiusDecal, Real, TheWeaponStore, ThingTemplate, UnsignedInt, Vec3D};
+use crate::common::{AsciiString, Bool, Coord3D, FROM_CENTER_2D, FROM_CENTER_3D, Int, MODELCONDITION_DOOR_1_CLOSING, MODELCONDITION_DOOR_1_OPENING, ModelConditionFlags, ObjectID, RadiusDecal, Real, TheWeaponStore, UnsignedInt, Vec3D};
 use crate::helpers::{
     TheAudio, TheGameLogic, ThePartitionManager, TheTerrainLogic, TheThingFactory,
     get_game_logic_random_value_real,
@@ -170,15 +168,6 @@ impl DeliverPayloadAIUpdate {
 
     pub fn get_move_to_pos(&self) -> &Coord3D {
         &self.move_to_pos
-    }
-
-    pub fn get_put_in_container_template_via_module_data(&self) -> Option<Arc<dyn ThingTemplate>> {
-        let data = self.module_data.read();
-        let data = data.downcast_ref::<DeliverPayloadAIUpdateModuleData>().expect("DeliverPayload data type");
-        if data.put_in_container_name.is_empty() {
-            return None;
-        }
-        TheThingFactory::find_template(data.put_in_container_name.as_str())
     }
 
     fn kill_delivery_decal(&mut self) {

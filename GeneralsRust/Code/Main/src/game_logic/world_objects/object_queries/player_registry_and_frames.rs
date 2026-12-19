@@ -522,12 +522,6 @@ impl GameLogic {
         self.players.contains_key(&id)
     }
 
-    /// Wave 240: lowest player id (boot local residual).
-    #[inline]
-    pub fn min_player_id(&self) -> Option<u32> {
-        self.players.keys().copied().min()
-    }
-
     /// Wave 240: display name without exposing `&Player`.
     #[inline]
     pub fn player_name(&self, id: u32) -> Option<String> {
@@ -538,12 +532,6 @@ impl GameLogic {
     #[inline]
     pub fn player_is_alive(&self, id: u32) -> bool {
         self.players.get(&id).map(|p| p.is_alive).unwrap_or(false)
-    }
-
-    /// Wave 240: local flag without exposing `&Player`.
-    #[inline]
-    pub fn player_is_local(&self, id: u32) -> bool {
-        self.is_local_player(id)
     }
 
     /// Wave 240: UI color without exposing `&Player`.
@@ -590,43 +578,6 @@ impl GameLogic {
         }
     }
 
-    /// Wave 242: extend selection without exposing `&mut Player`.
-    #[inline]
-    pub fn player_extend_selection(&mut self, id: u32, units: &[ObjectId]) {
-        let local = self.is_local_player(id);
-        let Some(player) = self.players.get_mut(&id) else {
-            return;
-        };
-        for unit in units {
-            if !player.selected_objects.contains(unit) {
-                player.selected_objects.push(*unit);
-            }
-        }
-        if local {
-            for &unit in units {
-                self.admit_local_drawable_selected(unit);
-            }
-        }
-    }
-
-    /// Wave 242: selection count without exposing `&Player`.
-    #[inline]
-    pub fn player_selected_count(&self, id: u32) -> usize {
-        self.players
-            .get(&id)
-            .map(|p| p.selected_objects.len())
-            .unwrap_or(0)
-    }
-
-    /// Wave 243: spend build cost without exposing `&mut Player`.
-    #[inline]
-    pub fn try_spend_player_resources(&mut self, id: u32, cost: &Resources) -> bool {
-        let Some(p) = self.players.get_mut(&id) else {
-            return false;
-        };
-        p.spend_resources(cost, &mut self.economy_events)
-    }
-
     /// Wave 243: refund supplies without exposing `&mut Player`.
     #[inline]
     pub fn player_refund_supplies(&mut self, id: u32, supplies: u32) {
@@ -638,17 +589,6 @@ impl GameLogic {
                 &Resources { supplies, power: 0 },
                 &mut self.economy_events,
             );
-        }
-    }
-
-    /// Wave 243: constructor team probe without exposing `&Object`.
-    #[inline]
-    pub fn unit_team_if_can_construct(&self, id: ObjectId) -> Option<Team> {
-        let obj = self.objects.get(&id)?;
-        if obj.can_construct() {
-            Some(obj.team)
-        } else {
-            None
         }
     }
 

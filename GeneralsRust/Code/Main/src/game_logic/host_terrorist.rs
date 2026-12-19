@@ -34,7 +34,7 @@
 //! - Not network suicide replication (network deferred)
 
 use super::Weapon;
-use crate::game_logic::host_toxin_tractor::{AnthraxResidualTier, is_chem_general_template};
+use crate::game_logic::host_toxin_tractor::AnthraxResidualTier;
 
 /// Logic frames per second (host fixed step).
 pub const TERRORIST_LOGIC_FPS: f32 = 30.0;
@@ -323,11 +323,6 @@ pub fn is_legal_terrorist_aoe_target(
 /// Whether residual fire should apply Terrorist suicide residual path.
 pub fn should_apply_terrorist_residual(is_terrorist: bool) -> bool {
     is_terrorist
-}
-
-/// Whether residual detonation range gate is legal (host dynamite range).
-pub fn terrorist_detonate_range_ok(distance: f32) -> bool {
-    distance <= SUICIDE_DYNAMITE_ATTACK_RANGE
 }
 
 #[cfg(test)]

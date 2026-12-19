@@ -160,33 +160,6 @@ pub const INFERNO_FIRE_BURN_AUDIO: &str = "InfernoCannonFire";
 /// Fail-closed: name residual (not full INI WeaponSet / Artillery style matrix).
 /// Excludes projectile shells (`InfernoTankShell`).
 
-/// Cubic Bezier residual sample for InfernoTankShell DumbProjectileBehavior.
-pub fn inferno_shell_bezier_point(from: Vec3, to: Vec3, t: f32) -> Vec3 {
-    let t = t.clamp(0.0, 1.0);
-    let delta = to - from;
-    let p0 = from;
-    let p3 = to;
-    let p1 =
-        from + delta * INFERNO_SHELL_FIRST_PERCENT_INDENT + Vec3::Y * INFERNO_SHELL_FIRST_HEIGHT;
-    let p2 =
-        from + delta * INFERNO_SHELL_SECOND_PERCENT_INDENT + Vec3::Y * INFERNO_SHELL_SECOND_HEIGHT;
-    let u = 1.0 - t;
-    let tt = t * t;
-    let uu = u * u;
-    let uuu = uu * u;
-    let ttt = tt * t;
-    p0 * uuu + p1 * (3.0 * uu * t) + p2 * (3.0 * u * tt) + p3 * ttt
-}
-
-/// Flight frame residual from ground distance @ WeaponSpeed 250.
-pub fn inferno_shell_flight_frames(from: Vec3, to: Vec3) -> u32 {
-    let dx = to.x - from.x;
-    let dz = to.z - from.z;
-    let dist = (dx * dx + dz * dz).sqrt().max(1.0);
-    let frames = (dist / (INFERNO_CANNON_WEAPON_SPEED / INFERNO_LOGIC_FPS)).ceil() as u32;
-    frames.clamp(8, 240)
-}
-
 /// Shell primary splash residual at distance.
 pub fn inferno_shell_damage_at(distance: f32) -> f32 {
     if distance <= INFERNO_CANNON_SHELL_RADIUS {
@@ -221,15 +194,6 @@ pub fn has_black_napalm_upgrade(applied_upgrades: &std::collections::HashSet<Str
 }
 
 // --- Wave 70 residual honesty peels ---
-
-/// Convert residual msec → logic frames @ 30 FPS.
-pub fn inferno_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * INFERNO_LOGIC_FPS / 1000.0).round() as u32
-}
-
 
 /// Apply InfernoCannonGun ScatterRadiusVsInfantry residual to aim.
 pub fn inferno_cannon_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {

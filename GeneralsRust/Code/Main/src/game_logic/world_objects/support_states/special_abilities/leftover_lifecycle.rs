@@ -1,20 +1,4 @@
 impl GameLogic {
-    fn leftover_start_sa_preparation(
-        &mut self,
-        object_id: ObjectId,
-        target_id: ObjectId,
-        kind: crate::game_logic::host_hero_abilities::LeftoverSaKind,
-        prep_ms: u32,
-    ) -> bool {
-        self.leftover_start_sa_preparation_with_effects(
-            object_id,
-            target_id,
-            kind,
-            prep_ms,
-            &mut Default::default(),
-        )
-    }
-
     fn leftover_start_sa_preparation_with_effects(
         &mut self,
         object_id: ObjectId,
@@ -142,22 +126,6 @@ impl GameLogic {
         if let Some(obj) = self.objects.get_mut(&object_id) {
             obj.ignored_obstacle_id = Some(target_id);
         }
-    }
-
-    pub(super) fn tick_leftover_special_ability(
-        &mut self,
-        object_id: ObjectId,
-        target_id: ObjectId,
-        kind: crate::game_logic::host_hero_abilities::LeftoverSaKind,
-        dt: f32,
-    ) -> generals_sim::GameLogicResult<LeftoverSaTick> {
-        self.tick_leftover_special_ability_with_effects(
-            object_id,
-            target_id,
-            kind,
-            dt,
-            &mut Default::default(),
-        )
     }
 
     pub(super) fn tick_leftover_special_ability_with_effects(
@@ -366,22 +334,6 @@ impl GameLogic {
             Some(_) => Ok(LeftoverSaTick::Finished),
         }
     }
-    pub(super) fn leftover_begin_packing(
-        &mut self,
-        object_id: ObjectId,
-        target_id: ObjectId,
-        kind: crate::game_logic::host_hero_abilities::LeftoverSaKind,
-        pack_ms: u32,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.leftover_begin_packing_with_effects(
-            object_id,
-            target_id,
-            kind,
-            pack_ms,
-            &mut Default::default(),
-        )
-    }
-
     pub(super) fn leftover_begin_packing_with_effects(
         &mut self,
         object_id: ObjectId,

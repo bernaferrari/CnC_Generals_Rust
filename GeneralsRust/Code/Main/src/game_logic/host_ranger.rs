@@ -179,35 +179,6 @@ pub fn is_ranger_template(template_name: &str) -> bool {
     n.contains("ranger") || n.contains("infantryranger")
 }
 
-/// Cubic Bezier residual sample for RangerFlashBangGrenade DumbProjectileBehavior.
-pub fn flashbang_shell_bezier_point(from: Vec3, to: Vec3, t: f32) -> Vec3 {
-    let t = t.clamp(0.0, 1.0);
-    let delta = to - from;
-    let p0 = from;
-    let p3 = to;
-    let p1 = from
-        + delta * FLASHBANG_SHELL_FIRST_PERCENT_INDENT
-        + Vec3::Y * FLASHBANG_SHELL_FIRST_HEIGHT;
-    let p2 = from
-        + delta * FLASHBANG_SHELL_SECOND_PERCENT_INDENT
-        + Vec3::Y * FLASHBANG_SHELL_SECOND_HEIGHT;
-    let u = 1.0 - t;
-    let tt = t * t;
-    let uu = u * u;
-    let uuu = uu * u;
-    let ttt = tt * t;
-    p0 * uuu + p1 * (3.0 * uu * t) + p2 * (3.0 * u * tt) + p3 * ttt
-}
-
-/// Flight frame residual from ground distance @ WeaponSpeed 120.
-pub fn flashbang_shell_flight_frames(from: Vec3, to: Vec3) -> u32 {
-    let dx = to.x - from.x;
-    let dz = to.z - from.z;
-    let dist = (dx * dx + dz * dz).sqrt().max(1.0);
-    let frames = (dist / (FLASHBANG_PROJECTILE_SPEED / RANGER_LOGIC_FPS)).ceil() as u32;
-    frames.clamp(4, 180)
-}
-
 /// Whether flashbang secondary is residual-equipped.
 pub fn has_flashbang_equipped(
     has_secondary: bool,
@@ -305,21 +276,6 @@ pub fn flashbang_damage_at(is_intended_target: bool, distance_from_impact: f32) 
     } else {
         0.0
     }
-}
-
-/// Legal residual fire / splash target.
-pub fn is_legal_ranger_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
-/// Whether residual fire is flashbang secondary path (active_weapon_slot == 1).
-pub fn is_flashbang_slot(active_weapon_slot: u8) -> bool {
-    active_weapon_slot == 1
 }
 
 /// Apply RangerFlashBangGrenadeWeapon ScatterRadius residual to aim.

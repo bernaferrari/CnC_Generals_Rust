@@ -1,11 +1,10 @@
-use crate::upgrade::UpgradeTemplatePlayerExt;
 use generals_sim::object::stealth_update::StealthUpdateRuntime;
 pub use generals_game_domain::stealth::DisguiseIdentity;
 use std::any::Any;
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use crate::common::{
-    Bool, CommandSourceType, DisabledMaskType, Int, KindOf, ObjectID, ObjectStatusMaskType,
+    Bool, CommandSourceType, DisabledMaskType, KindOf, ObjectID, ObjectStatusMaskType,
     ObjectStatusTypes, Real, Relationship, UnsignedInt, FROM_CENTER_2D,
 };
 use crate::helpers::{
@@ -22,7 +21,6 @@ use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
 use game_engine::common::thing::module::{
     Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType, StealthDisguiseControlInterface, Thing,
 };
-use log::trace;
 use std::f32::consts::PI;
 
 /// Wave 283: host-only path has no dual-world factory objects.
@@ -234,30 +232,6 @@ impl StealthController {
                     self.object_id
                 ))
             })?
-    }
-
-    fn current_status(&self) -> Result<ObjectStatusMaskType, StealthUpdateError> {
-        // Wave 283: empty dual-world → unavailable.
-        if dual_world_registry_unavailable() {
-            return Err(StealthUpdateError::new("dual-world registry unavailable"));
-        }
-
-        OBJECT_REGISTRY
-            .with_object(self.object_id, |guard| guard.get_status_bits())
-            .ok_or_else(|| {
-                StealthUpdateError::new(format!(
-                    "object {} unavailable for status query",
-                    self.object_id
-                ))
-            })
-    }
-
-    fn enforce_required_status(&self) -> Result<bool, StealthUpdateError> {
-        let status = self.current_status()?;
-        let data = self.data.read();
-        let has_required = status.contains(ObjectStatusMaskType::from_bits_retain(data.tuning.required_status));
-        let forbidden_hit = status.intersects(ObjectStatusMaskType::from_bits_retain(data.tuning.forbidden_status));
-        Ok(has_required && !forbidden_hit)
     }
 
     fn set_status_flag(
@@ -716,20 +690,6 @@ impl StealthController {
         self.disguise_halfpoint_reached = false;
     }
 
-    fn disguise_xfer_fields(&self) -> (Int, String) {
-        let identity = self.disguise_identity.read();
-        if let Some(identity) = identity.as_ref() {
-            (identity.player_index, identity.template_name.clone())
-        } else {
-            (if self.disguise_reveal_pending { 0 } else { -1 }, String::new())
-        }
-    }
-
-    /// Get the stealth level mask (StealthForbiddenConditions bitmask)
-    pub fn get_stealth_level(&self) -> UnsignedInt {
-        self.data.read().tuning.forbidden_conditions.bits()
-    }
-
     pub fn get_stealth_delay(&self) -> UnsignedInt {
         self.data.read().tuning.stealth_delay_frames
     }
@@ -738,41 +698,12 @@ impl StealthController {
         self.data.read().tuning.granted_by_special_power
     }
 
-    pub fn get_order_idle_enemies_to_attack_me_upon_reveal(&self) -> bool {
-        self.data.read().tuning.order_idle_enemies_to_attack_me_upon_reveal
-    }
-
     pub fn enemy_detection_eva_event(&self) -> Option<String> {
         self.data.read().enemy_detection_eva_event.clone()
     }
 
     pub fn own_detection_eva_event(&self) -> Option<String> {
         self.data.read().own_detection_eva_event.clone()
-    }
-
-    pub fn begin_stealth(&mut self) -> Result<(), StealthUpdateError> {
-        if !self.enforce_required_status()? {
-            return Err(StealthUpdateError::new(
-                "stealth prerequisites not satisfied",
-            ));
-        }
-
-        self.runtime.enabled = true;
-        self.runtime.allowed_frame = TheGameLogic::get_frame();
-        self.set_status_flag(ObjectStatusMaskType::CAN_STEALTH, true)?;
-        self.set_status_flag(ObjectStatusMaskType::STEALTHED, true)?;
-        trace!(
-            "Object {} entered stealth (delay {} frames)",
-            self.object_id,
-            self.data.read().tuning.stealth_delay_frames
-        );
-        Ok(())
-    }
-
-    pub fn end_stealth(&mut self) -> Result<(), StealthUpdateError> {
-        self.set_status_flag(ObjectStatusMaskType::STEALTHED, false)?;
-        self.set_status_flag(ObjectStatusMaskType::DETECTED, false)?;
-        Ok(())
     }
 
     pub fn mark_as_detected(&mut self) {
@@ -1464,51 +1395,6 @@ mod tests {
             .contains(ObjectStatusMaskType::CAN_STEALTH));
         assert!(ObjectStatusMaskType::from_bits_retain(data.tuning.forbidden_status)
             .contains(ObjectStatusMaskType::MASKED));
-    }
-
-    #[test]
-    fn begin_and_end_stealth_sets_status_flags() {
-        let object_id: ObjectID = 4242;
-        let object = Arc::new(RwLock::new(Object::new_test(object_id, 100.0)));
-        OBJECT_REGISTRY.register_object(object_id, &object);
-
-        {
-            let mut guard = object.write().unwrap();
-            guard.set_status(ObjectStatusMaskType::CAN_STEALTH, true);
-        }
-
-        let mut data = StealthUpdateModuleData::default();
-        data.set_required_status_from_tokens(&["CAN_STEALTH"])
-            .unwrap();
-        let data = ModuleDataHandle::new(data);
-        let controller = Arc::new(Mutex::new(StealthController::new(data.clone(), object_id)));
-
-        {
-            let mut guard = controller.lock().unwrap();
-            guard.begin_stealth().expect("begin stealth");
-        }
-
-        {
-            let guard = object.read().unwrap();
-            assert!(guard
-                .get_status_bits()
-                .contains(ObjectStatusMaskType::STEALTHED));
-        }
-
-        {
-            let mut guard = controller.lock().unwrap();
-            guard.mark_as_detected();
-            guard.end_stealth().expect("end stealth");
-        }
-
-        {
-            let guard = object.read().unwrap();
-            assert!(!guard
-                .get_status_bits()
-                .contains(ObjectStatusMaskType::STEALTHED));
-        }
-
-        OBJECT_REGISTRY.unregister_object(object_id);
     }
 
     #[test]

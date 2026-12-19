@@ -388,7 +388,6 @@ impl AIPlayer {
             });
         }
 
-
         // Release the roster/player read locks before BuildAssistant moves
         // occupants; those AI commands may re-enter owner/team queries.
         let team = player_guard.get_default_team();
@@ -594,22 +593,6 @@ impl AIPlayer {
             bldg_id
         );
         Ok(Some(bldg_id))
-    }
-
-    /// C++ `AIPlayer::buildStructureNow` via priority residual (no BuildListInfo ptr).
-    pub(super) fn build_structure_now(
-        &mut self,
-        priority: &ConstructionPriority,
-    ) -> Result<(), AiError> {
-        let location = if let Some(loc) = priority.desired_location {
-            loc
-        } else {
-            self.calc_closest_construction_zone_near_base(&priority.building_type)?
-                .unwrap_or(Coord3D::new(0.0, 0.0, 0.0))
-        };
-        let angle = priority.desired_angle.unwrap_or(0.0);
-        let _ = self.build_structure_now_at(&priority.building_type, location, angle, None)?;
-        Ok(())
     }
 
     /// C++ `AIPlayer::buildStructureNow` (AIPlayer.cpp).
@@ -910,13 +893,6 @@ impl AIPlayer {
         Ok(true)
     }
 
-    #[allow(dead_code)] // C++ parity: default wrapper for start_training_internal
-    pub(super) fn start_training(&mut self, order: &mut WorkOrder) -> Result<(), AiError> {
-        // Default: don't use busy factories
-        self.start_training_internal(order, false, "default")?;
-        Ok(())
-    }
-
     /// Shared factory eligibility check used by build-list and object-scan paths.
     pub(super) fn factory_candidate(
         &self,
@@ -1071,10 +1047,6 @@ impl AIPlayer {
         }
 
         Ok(busy_factory)
-    }
-
-    pub(super) fn find_factory(&self, thing_template: &str) -> Result<Option<ObjectID>, AiError> {
-        self.find_factory_internal(thing_template, false)
     }
 
     /// C++ `AIPlayer::selectTeamToBuild` (AIPlayer.cpp).

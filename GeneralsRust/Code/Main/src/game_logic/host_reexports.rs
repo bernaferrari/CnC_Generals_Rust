@@ -3,8 +3,8 @@
 //! Keeps public paths such as `crate::game_logic::HostAmbushKind`.
 
 pub use super::host_ambush::{
-    AMBUSH_RESIDUAL_TEMPLATE, AMBUSH_SPAWN_RADIUS, GLA_AMBUSH1_UNIT_COUNT, HostAmbushKind,
-    HostAmbushMission, HostAmbushPhase, HostAmbushRegistry,
+    AMBUSH_RESIDUAL_TEMPLATE, GLA_AMBUSH1_UNIT_COUNT, HostAmbushKind, HostAmbushPhase,
+    HostAmbushRegistry,
 };
 pub use super::host_angry_mob::{
     ANGRY_MOB_ATTACK_RANGE, ANGRY_MOB_DAMAGE_PER_MEMBER_TICK, ANGRY_MOB_EXPAND_INTERVAL_FRAMES,
@@ -14,12 +14,8 @@ pub use super::host_angry_mob::{
     is_angry_mob_nexus_template, is_legal_angry_mob_damage_target,
 };
 pub use super::host_aurora_bomb::{
-    AURORA_BOMB_ATTACK_RANGE, AURORA_BOMB_DAMAGE, AURORA_BOMB_DIVE_DELAY_FRAMES,
-    AURORA_BOMB_PRIMARY_WEAPON, AURORA_BOMB_RADIUS, AURORA_FUEL_AIR_DAMAGE,
-    AURORA_FUEL_AIR_IMPACT_DELAY_FRAMES, AURORA_FUEL_AIR_RADIUS, AURORA_FUEL_AIR_SUPW_DAMAGE,
-    AURORA_FUEL_AIR_SUPW_RADIUS, HostAuroraBombKind, HostAuroraBombMission, HostAuroraBombPhase,
-    HostAuroraBombRegistry, aurora_bomb_damage_at_distance, aurora_bomb_kind_for_template,
-    aurora_bomb_weapon, is_aurora_aircraft_template,
+    AURORA_BOMB_DAMAGE, AURORA_BOMB_PRIMARY_WEAPON, HostAuroraBombKind, HostAuroraBombRegistry,
+    is_aurora_aircraft_template,
 };
 pub use super::host_avenger::{
     AVENGER_AIR_LASER, AVENGER_TARGET_DESIGNATOR, HostAvengerRegistry,
@@ -31,48 +27,34 @@ pub use super::host_base_defense::{
     GATTLING_BUILDING_PRIMARY_WEAPON, GATTLING_BUILDING_SECONDARY_WEAPON, LAZR_PATRIOT_AIR_DAMAGE,
     LAZR_PATRIOT_GROUND_DAMAGE, LAZR_PATRIOT_PRIMARY_WEAPON, LAZR_PATRIOT_SECONDARY_WEAPON,
     PATRIOT_PRIMARY_WEAPON, PATRIOT_SECONDARY_WEAPON, STINGER_PRIMARY_WEAPON,
-    STINGER_SECONDARY_WEAPON, SUPW_PATRIOT_AIR_DAMAGE, SUPW_PATRIOT_EMP_DURATION_FRAMES,
-    SUPW_PATRIOT_EMP_RADIUS, SUPW_PATRIOT_GROUND_DAMAGE, SUPW_PATRIOT_PRIMARY_WEAPON,
-    SUPW_PATRIOT_SECONDARY_WEAPON, gattling_building_air_weapon, gattling_building_ground_weapon,
-    is_base_defense_structure, is_dual_slot_base_defense, is_gattling_cannon_structure,
-    is_legal_base_defense_target, is_legal_supw_patriot_emp_target,
-    is_patriot_battery_structure, is_stinger_site_structure, is_supw_patriot_template,
-    patriot_air_weapon, patriot_air_weapon_for_template, patriot_ground_weapon,
-    patriot_ground_weapon_for_template, preferred_dual_defense_slot,
-    preferred_gattling_building_slot, primary_weapon_name_for_defense,
-    secondary_weapon_name_for_defense, stinger_air_weapon, stinger_ground_weapon,
-    supw_patriot_emp_until_frame,
+    STINGER_SECONDARY_WEAPON, SUPW_PATRIOT_AIR_DAMAGE, SUPW_PATRIOT_GROUND_DAMAGE,
+    SUPW_PATRIOT_PRIMARY_WEAPON, SUPW_PATRIOT_SECONDARY_WEAPON, gattling_building_air_weapon,
+    gattling_building_ground_weapon, is_base_defense_structure, is_dual_slot_base_defense,
+    is_gattling_cannon_structure, is_legal_base_defense_target, is_patriot_battery_structure,
+    is_stinger_site_structure, is_supw_patriot_template, patriot_air_weapon_for_template,
+    preferred_dual_defense_slot, primary_weapon_name_for_defense, secondary_weapon_name_for_defense,
+    stinger_air_weapon, stinger_ground_weapon,
 };
 pub use super::host_battle_bus::{
     BATTLE_BUS_TRANSPORT_SLOTS, HostBattleBusRegistry, battle_bus_passenger_dummy_weapon,
     is_battle_bus_template,
 };
 pub use super::host_battlemaster::{
-    BATTLE_MASTER_DAMAGE, BATTLE_MASTER_RANGE, BATTLE_MASTER_TANK_GUN,
-    UPGRADE_CHINA_URANIUM_SHELLS, UPGRADE_NATIONALISM, battlemaster_weapon,
-    has_nationalism_upgrade, has_uranium_shells_upgrade, is_battlemaster_template,
-    should_apply_battlemaster_residual,
+    BATTLE_MASTER_DAMAGE, BATTLE_MASTER_TANK_GUN, UPGRADE_CHINA_URANIUM_SHELLS, UPGRADE_NATIONALISM,
+    battlemaster_weapon, has_nationalism_upgrade, has_uranium_shells_upgrade,
+    is_battlemaster_template,
 };
 pub use super::host_black_market::{
-    BLACK_MARKET_DEPOSIT_AMOUNT, BLACK_MARKET_DEPOSIT_AUDIO, BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES,
-    BLACK_MARKET_DEPOSIT_TIMING_MS, HostBlackMarketRegistry, deposit_interval_frames_from_ms,
-    is_black_market_structure, is_black_market_template, is_legal_black_market_income_source,
+    BLACK_MARKET_DEPOSIT_AMOUNT, BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES, HostBlackMarketRegistry,
+    deposit_interval_frames_from_ms, is_black_market_template, is_legal_black_market_income_source,
 };
 pub use super::host_bunker_buster::{
-    BUNKER_BUSTER_STRUCTURE_DAMAGE_MULT, HostBunkerBusterRegistry, STEALTH_JET_MISSILE_WEAPON,
-    UPGRADE_AMERICA_BUNKER_BUSTERS, bunker_buster_structure_damage,
-    is_bunker_structure_name, is_kill_garrisoned_clearer, kill_garrisoned_count,
-    should_apply_bunker_buster, should_apply_kill_garrisoned,
+    HostBunkerBusterRegistry, STEALTH_JET_MISSILE_WEAPON, UPGRADE_AMERICA_BUNKER_BUSTERS,
+    bunker_buster_structure_damage, is_bunker_structure_name, is_kill_garrisoned_clearer,
+    kill_garrisoned_count,
 };
-pub use super::host_car_bomb::{
-    CAR_BOMB_CONVERT_AUDIO, CAR_BOMB_DETONATE_AUDIO, HIJACK_AUDIO, HostCarBombRegistry,
-    SUICIDE_CAR_BOMB_ATTACK_RANGE, SUICIDE_CAR_BOMB_DAMAGE, SUICIDE_CAR_BOMB_RADIUS,
-    car_bomb_damage_at_distance, suicide_car_bomb_weapon,
-};
-pub use super::host_cash_bounty::{
-    CASH_BOUNTY1_PERCENT, CASH_BOUNTY2_PERCENT, CASH_BOUNTY3_PERCENT, HostCashBountyRegistry,
-    SCIENCE_CASH_BOUNTY1, SCIENCE_CASH_BOUNTY2, SCIENCE_CASH_BOUNTY3, compute_bounty_award,
-};
+pub use super::host_car_bomb::{HIJACK_AUDIO, HostCarBombRegistry, suicide_car_bomb_weapon};
+pub use super::host_cash_bounty::{HostCashBountyRegistry, compute_bounty_award};
 pub use super::host_cia_intelligence::{
     CIA_INTELLIGENCE_ACTIVATE_AUDIO, CIA_INTELLIGENCE_DEFAULT_VISION_RADIUS,
     CIA_INTELLIGENCE_DURATION_FRAMES, HostCiaIntelligence, HostCiaIntelligenceRegistry,
@@ -81,15 +63,14 @@ pub use super::host_cia_intelligence::{
 pub use super::host_cleanup_area::{
     CLEANUP_AREA_ACTIVATE_AUDIO, CLEANUP_AREA_HAZARD_AUDIO, CLEANUP_AREA_MINE_AUDIO,
     HOST_CLEANUP_AREA_RADIUS, HOST_CLEANUP_MAX_MOVE_DISTANCE, HOST_CLEANUP_SCAN_RANGE,
-    HostCleanupArea, HostCleanupAreaRegistry, in_cleanup_radius_2d, is_cleanup_area_caster,
+    HostCleanupArea, HostCleanupAreaRegistry, is_cleanup_area_caster,
 };
 pub use super::host_comanche_rocket_pods::{
-    COMANCHE_ANTITANK_WEAPON, COMANCHE_AT_PRIMARY_DAMAGE, COMANCHE_AT_SECONDARY_RADIUS,
-    COMANCHE_CANNON_DAMAGE, COMANCHE_PRIMARY_WEAPON, COMANCHE_ROCKET_POD_WEAPON,
-    ROCKET_POD_ATTACK_RANGE, ROCKET_POD_PRIMARY_DAMAGE, ROCKET_POD_SECONDARY_DAMAGE,
-    ROCKET_POD_SECONDARY_RADIUS, UPGRADE_COMANCHE_ROCKET_PODS, comanche_antitank_damage_at,
-    comanche_antitank_weapon, comanche_cannon_weapon, comanche_rocket_pod_weapon,
-    is_comanche_template, rocket_pod_damage_at_distance, rocket_pod_ground_fire_active,
+    COMANCHE_ANTITANK_WEAPON, COMANCHE_AT_PRIMARY_DAMAGE, COMANCHE_CANNON_DAMAGE,
+    COMANCHE_PRIMARY_WEAPON, COMANCHE_ROCKET_POD_WEAPON, ROCKET_POD_SECONDARY_RADIUS,
+    UPGRADE_COMANCHE_ROCKET_PODS, comanche_antitank_weapon, comanche_cannon_weapon,
+    comanche_rocket_pod_weapon, is_comanche_template, rocket_pod_damage_at_distance,
+    rocket_pod_ground_fire_active,
 };
 pub use super::host_combat_chinook::{
     COMBAT_CHINOOK_TRANSPORT_SLOTS, HostCombatChinookRegistry,
@@ -99,28 +80,23 @@ pub use super::host_combat_chinook::{
 pub use super::host_combat_cycle::{
     COMBAT_CYCLE_TRANSPORT_SLOTS, CombatCycleRider, REBEL_BIKER_MG, REBEL_MG_DAMAGE,
     TUNNEL_DEFENDER_BIKER_ROCKET, combat_cycle_weapon_for_rider, rider_from_template_name,
-    should_apply_combat_cycle_residual,
 };
 
 pub use super::host_deliver_payload::{
     CARGO_PLANE_APPROACH_DELAY_FRAMES, CARGO_PLANE_DOOR_DELAY_FRAMES, CARGO_PLANE_DOOR_DELAY_MS,
-    HostDeliverPayloadDropPlan, HostDeliverPayloadItemPlan, HostDeliverPayloadKind,
-    HostDeliverPayloadMission, HostDeliverPayloadPhase, HostDeliverPayloadRegistry,
-    PARADROP_CARGO_TRANSPORT, PARADROP_MAX_ATTEMPTS, PARADROP_PRE_OPEN_DISTANCE,
-    PARADROP_PUT_IN_CONTAINER, SUPPLY_DROP_CARGO_TRANSPORT, SUPPLY_DROP_CRATE_SPACING,
-    SUPPLY_DROP_DELIVERY_DISTANCE, SUPPLY_DROP_DROP_DELAY_FRAMES, SUPPLY_DROP_DROP_DELAY_MS,
-    SUPPLY_DROP_DROP_OFFSET_Y, SUPPLY_DROP_MAX_ATTEMPTS, SUPPLY_DROP_PAYLOAD_COUNT,
-    SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE, SUPPLY_DROP_PAYLOAD_TEMPLATE,
-    SUPPLY_DROP_PRE_OPEN_DISTANCE, SUPPLY_DROP_PUT_IN_CONTAINER, drop_delay_frames_from_ms,
-    residual_allowed_delivery_distance,
+    HostDeliverPayloadKind, HostDeliverPayloadPhase, HostDeliverPayloadRegistry,
+    PARADROP_MAX_ATTEMPTS, PARADROP_PRE_OPEN_DISTANCE, SUPPLY_DROP_CARGO_TRANSPORT,
+    SUPPLY_DROP_DROP_DELAY_FRAMES, SUPPLY_DROP_DROP_DELAY_MS, SUPPLY_DROP_DROP_OFFSET_Y,
+    SUPPLY_DROP_MAX_ATTEMPTS, SUPPLY_DROP_PAYLOAD_COUNT, SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE,
+    SUPPLY_DROP_PAYLOAD_TEMPLATE, SUPPLY_DROP_PRE_OPEN_DISTANCE, SUPPLY_DROP_PUT_IN_CONTAINER,
+    drop_delay_frames_from_ms, residual_allowed_delivery_distance,
 };
 pub use super::host_dragon_tank::{
-    DRAGON_PRIMARY_DAMAGE, DRAGON_RANGE, DRAGON_SECONDARY_DAMAGE, DRAGON_SECONDARY_RADIUS,
-    DRAGON_TANK_FLAME_WEAPON, DRAGON_TANK_FLAME_WEAPON_UPGRADED, UPGRADE_CHINA_BLACK_NAPALM,
-    dragon_flame_damage_at, dragon_flame_stats, dragon_flame_weapon, dragon_flame_weapon_name,
+    DRAGON_SECONDARY_RADIUS, DRAGON_TANK_FLAME_WEAPON, DRAGON_TANK_FLAME_WEAPON_UPGRADED,
+    UPGRADE_CHINA_BLACK_NAPALM, dragon_flame_damage_at, dragon_flame_weapon,
     has_black_napalm_upgrade,
 };
-pub use super::host_ecm_jam::{HOST_ECM_JAM_RADIUS, is_ecm_jammer, is_legal_ecm_jam_target};
+pub use super::host_ecm_jam::{HOST_ECM_JAM_RADIUS, is_ecm_jammer};
 pub use super::host_emergency_repair::{
     EMERGENCY_REPAIR_ACTIVATE_AUDIO, HOST_EMERGENCY_REPAIR_RADIUS, HostEmergencyRepair,
     HostEmergencyRepairLevel, HostEmergencyRepairRegistry, emergency_repair_is_ally,
@@ -142,50 +118,38 @@ pub use super::host_frenzy::{
 };
 
 pub use super::host_gattling_tank::{
-    GATTLING_BASE_DELAY_FRAMES, GATTLING_GROUND_DAMAGE, GATTLING_GROUND_RANGE, GATTLING_TANK_GUN,
-    GATTLING_TANK_GUN_AIR, GattlingFireLevel, UPGRADE_CHINA_CHAIN_GUNS, gattling_air_weapon,
-    gattling_delay_frames_for_level, gattling_ground_weapon, gattling_on_shot_fired,
-    has_chain_guns_upgrade, is_gattling_tank_template, preferred_gattling_slot,
+    GATTLING_BASE_DELAY_FRAMES, GATTLING_TANK_GUN, GATTLING_TANK_GUN_AIR, GattlingFireLevel,
+    UPGRADE_CHINA_CHAIN_GUNS, gattling_air_weapon, gattling_delay_frames_for_level,
+    gattling_ground_weapon, gattling_on_shot_fired, has_chain_guns_upgrade,
+    is_gattling_tank_template,
 };
-pub use super::host_gla_rebel::{
-    REBEL_DAMAGE, REBEL_MACHINE_GUN, REBEL_RANGE,
-    UPGRADE_GLA_AP_BULLETS as REBEL_UPGRADE_AP_BULLETS, is_gla_rebel_template, rebel_weapon,
-};
+pub use super::host_gla_rebel::{REBEL_MACHINE_GUN, is_gla_rebel_template, rebel_weapon};
 pub use super::host_gla_worker::{
-    HostGlaWorkerRegistry, UPGRADE_GLA_WORKER_SHOES, WORKER_SHOES_SPEED, WORKER_SHOES_SUPPLY_BOOST,
-    is_gla_worker_template, residual_worker_shoes_drop_off_boost, worker_residual_speed,
+    HostGlaWorkerRegistry, UPGRADE_GLA_WORKER_SHOES, WORKER_SHOES_SPEED, is_gla_worker_template,
+    worker_residual_speed,
 };
 pub use super::host_gps_scrambler::{
     GPS_SCRAMBLER_ACTIVATE_AUDIO, HOST_GPS_SCRAMBLER_RADIUS, HostGpsScrambler,
-    HostGpsScramblerRegistry, host_has_gps_stealth_module, is_immune_to_default_gps_stealth,
-    is_legal_gps_scrambler_target,
+    HostGpsScramblerRegistry, is_legal_gps_scrambler_target,
 };
 pub use super::host_hacker_income::{
-    HACKER_CASH_INTERVAL_FAST_FRAMES, HACKER_CASH_INTERVAL_FRAMES, HACKER_CASH_PING_AUDIO,
-    HACKER_CASH_REGULAR, HACKER_XP_PER_CASH_UPDATE, HostHackerIncomeRegistry,
-    cash_amount_for_level, cash_interval_frames, is_hacker_template, is_internet_center_template,
-    is_legal_hacker_income_source,
+    HACKER_CASH_INTERVAL_FAST_FRAMES, HACKER_CASH_INTERVAL_FRAMES, HACKER_CASH_REGULAR,
+    HostHackerIncomeRegistry, cash_amount_for_level, is_hacker_template,
+    is_internet_center_template, is_legal_hacker_income_source,
 };
 pub use super::host_heal::{
-    AMBULANCE_HEAL_DELAY_FRAMES, AMBULANCE_INFANTRY_HEAL_AMOUNT,
-    AMBULANCE_TRANSPORT_HEALTH_REGEN_PERCENT_PER_SEC, AMBULANCE_TRANSPORT_SLOTS,
-    AMBULANCE_VEHICLE_HEAL_AMOUNT, AMBULANCE_VEHICLE_SKIP_SELF_FOR_HEALING,
+    AMBULANCE_HEAL_DELAY_FRAMES, AMBULANCE_INFANTRY_HEAL_AMOUNT, AMBULANCE_VEHICLE_HEAL_AMOUNT,
     DEFAULT_AUTO_HEAL_AMOUNT, DEFAULT_AUTO_HEAL_DELAY_FRAMES, DEFAULT_AUTO_HEAL_START_DELAY_FRAMES,
-    HOST_AMBULANCE_HEAL_RADIUS, HOST_AMBULANCE_INFANTRY_HEAL_HP_PER_SEC,
-    HOST_AMBULANCE_VEHICLE_HEAL_HP_PER_SEC, HostAmbulanceAutoHealData, HostAmbulanceHealExclusivity,
-    HostDefaultAutoHealData,
-    ambulance_embarked_heal_hp_per_sec, ambulance_heal_is_ally,
-    is_ambulance_healer,
+    HOST_AMBULANCE_HEAL_RADIUS, HostAmbulanceAutoHealData, HostAmbulanceHealExclusivity,
+    HostDefaultAutoHealData, ambulance_heal_is_ally, is_ambulance_healer,
     is_legal_ambulance_infantry_heal_target, is_legal_ambulance_vehicle_heal_target,
 };
 pub use super::host_satellite_hack::{
-    SATELLITE_HACK_TWO_DURATION_FRAMES, SATELLITE_HACK_TWO_INTERVAL_FRAMES, SatelliteHackSpySpec,
-    is_satellite_hack_upgrade, object_authors_spy_vision_update, satellite_hack_spy_spec,
+    SatelliteHackSpySpec, object_authors_spy_vision_update, satellite_hack_spy_spec,
 };
 
 pub use super::host_helix_minigun::{
-    HELIX_MINIGUN_DAMAGE, HELIX_MINIGUN_DELAY_FRAMES, HELIX_MINIGUN_RANGE, HELIX_MINIGUN_WEAPON,
-    is_legal_helix_minigun_target,
+    HELIX_MINIGUN_DAMAGE, HELIX_MINIGUN_RANGE, HELIX_MINIGUN_WEAPON,
 };
 pub use super::host_helix_napalm::{
     HELIX_FIRESTORM_DAMAGE_PER_TICK, HELIX_FIRESTORM_DURATION_FRAMES, HELIX_FIRESTORM_RADIUS,
@@ -203,11 +167,10 @@ pub use super::host_humvee::{
     HUMVEE_MISSILE_WEAPON_AIR, HUMVEE_TRANSPORT_SLOTS, is_humvee_template,
 };
 pub use super::host_inferno_cannon::{
-    HostInfernoFireZone, HostInfernoFireZoneRegistry, INFERNO_CANNON_FIRE_AUDIO,
-    INFERNO_CANNON_PRIMARY_WEAPON, INFERNO_CANNON_SHELL_DAMAGE, INFERNO_CANNON_UPGRADED_WEAPON,
-    INFERNO_FIRE_DAMAGE_PER_TICK, INFERNO_FIRE_DAMAGE_PER_TICK_UPGRADED,
-    INFERNO_FIRE_DURATION_FRAMES, INFERNO_FIRE_RADIUS, INFERNO_FIRE_TICK_INTERVAL_FRAMES,
-    has_black_napalm_upgrade as has_inferno_black_napalm_upgrade, is_inferno_cannon_template,
+    HostInfernoFireZoneRegistry, INFERNO_CANNON_FIRE_AUDIO, INFERNO_CANNON_PRIMARY_WEAPON,
+    INFERNO_CANNON_SHELL_DAMAGE, INFERNO_FIRE_DAMAGE_PER_TICK,
+    INFERNO_FIRE_DAMAGE_PER_TICK_UPGRADED, INFERNO_FIRE_DURATION_FRAMES, INFERNO_FIRE_RADIUS,
+    INFERNO_FIRE_TICK_INTERVAL_FRAMES, is_inferno_cannon_template,
 };
 pub use super::host_leaflet_drop::{
     HOST_LEAFLET_RADIUS, HostLeafletDropKind, HostLeafletDropMission, HostLeafletDropPhase,
@@ -217,25 +180,22 @@ pub use super::host_leaflet_drop::{
 pub use super::host_listening_outpost::{
     HostListeningOutpostRegistry, LISTENING_OUTPOST_DETECTION_RANGE,
     LISTENING_OUTPOST_TRANSPORT_SLOTS, is_listening_outpost_template,
-    listening_outpost_detection_range, listening_outpost_spawn_is_detector,
 };
 pub use super::host_marauder::{
-    MARAUDER_DAMAGE, MARAUDER_RANGE, MARAUDER_TANK_GUN, MARAUDER_TANK_GUN_UPGRADE_ONE,
+    MARAUDER_DAMAGE, MARAUDER_TANK_GUN, MARAUDER_TANK_GUN_UPGRADE_ONE,
     MARAUDER_TANK_GUN_UPGRADE_TWO, MarauderWeaponTier, is_marauder_template,
     marauder_weapon_for_tier, marauder_weapon_name_for_tier, marauder_weapon_stats,
-    should_apply_marauder_residual,
 };
 
 pub use super::host_mines::{
     DOZER_MINE_CLEAR_RANGE, DOZER_MINE_CLEAR_SCAN_RANGE, DemoTrapProfile, HostMineData,
-    HostMineDetonateReason, HostMineDetonationPlan, HostMineKind, MINE_CLEARED_AUDIO,
-    can_clear_mine_kind, demo_trap_damage_at, demo_trap_profile, is_mine_clearer,
+    HostMineDetonateReason, HostMineKind, MINE_CLEARED_AUDIO, can_clear_mine_kind,
+    demo_trap_damage_at, demo_trap_profile, is_mine_clearer,
 };
 pub use super::host_missile_defender::{
     MISSILE_DEFENDER_DAMAGE, MISSILE_DEFENDER_LASER_GUIDED_WEAPON, MISSILE_DEFENDER_MISSILE_WEAPON,
-    MISSILE_DEFENDER_PRIMARY_RANGE, is_missile_defender_template,
-    missile_defender_laser_guided_weapon, missile_defender_primary_weapon,
-    should_apply_missile_defender_residual,
+    is_missile_defender_template, missile_defender_laser_guided_weapon,
+    missile_defender_primary_weapon,
 };
 pub use super::host_money_crate::{
     HostMoneyCrateEntry, HostMoneyCratePickup, HostMoneyCrateRegistry,
@@ -247,42 +207,28 @@ pub use super::host_neutron_shell::{
     NeutronEffect, UPGRADE_CHINA_NEUTRON_SHELLS, is_nuke_cannon_template,
     neutron_effect_for_target, should_apply_neutron_blast,
 };
-pub use super::host_nuke_cannon::{
-    HostNukeCannonRegistry, MEDIUM_RADIATION_DAMAGE_PER_TICK, MEDIUM_RADIATION_RADIUS,
-    NUKE_CANNON_PRIMARY_DAMAGE, NUKE_CANNON_PRIMARY_RADIUS,
-    is_nuke_cannon_template as is_nuke_cannon_primary_template, nuke_cannon_primary_damage_at,
-    should_apply_nuke_cannon_primary,
-};
+pub use super::host_nuke_cannon::{HostNukeCannonRegistry, nuke_cannon_primary_damage_at};
 
 pub use super::host_oil_derrick::{
-    HostOilDerrickRegistry, OIL_DERRICK_CAPTURE_BONUS_AUDIO, OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS,
-    OIL_DERRICK_DEPOSIT_AMOUNT, OIL_DERRICK_DEPOSIT_AUDIO, OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES,
-    OIL_DERRICK_DEPOSIT_TIMING_MS, OIL_DERRICK_FLOATING_TEXT_SCATTER_SCALE,
-    OIL_DERRICK_INITIAL_CAPTURE_BONUS, is_legal_oil_derrick_income_source,
-    is_oil_derrick_structure, is_oil_derrick_template, oil_derrick_deposit_amount,
-    structure_floating_text_scatter,
+    HostOilDerrickRegistry, OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS, OIL_DERRICK_DEPOSIT_AMOUNT,
+    OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES, OIL_DERRICK_INITIAL_CAPTURE_BONUS,
+    is_legal_oil_derrick_income_source, is_oil_derrick_template, structure_floating_text_scatter,
 };
 pub use super::host_overlord_addons::{
-    HELIX_TRANSPORT_SLOTS, HostOverlordAddonRegistry, OVERLORD_GATTLING_AIR_DAMAGE,
-    OVERLORD_GATTLING_GROUND_DAMAGE, OVERLORD_PROPAGANDA_RADIUS, UPGRADE_HELIX_GATTLING,
-    UPGRADE_HELIX_PROPAGANDA, UPGRADE_OVERLORD_GATTLING, UPGRADE_OVERLORD_PROPAGANDA,
-    is_emperor_template, is_overlord_tank_template,
-    overlord_gattling_air_weapon, should_apply_overlord_gattling_residual,
+    HELIX_TRANSPORT_SLOTS, HostOverlordAddonRegistry, OVERLORD_GATTLING_GROUND_DAMAGE,
+    UPGRADE_OVERLORD_GATTLING, is_overlord_tank_template,
 };
 pub use super::host_paradrop::{
     AMERICA_PARADROP_UNIT_COUNT, HostParadropKind, HostParadropMission, HostParadropPhase,
-    HostParadropRegistry, PARADROP_DROP_SPACING, PARADROP_RESIDUAL_TEMPLATE,
+    HostParadropRegistry, PARADROP_RESIDUAL_TEMPLATE,
 };
 pub use super::host_point_defense::{
-    AVENGER_PDL_FIRE_RANGE, PALADIN_PDL_FIRE_RANGE, PDL_INTERCEPT_AUDIO, is_missile_name_residual,
-    is_point_defense_carrier, is_primary_intercept_target, pdl_damage, pdl_delay_frames,
-    pdl_fire_range, pdl_scan_range,
+    AVENGER_PDL_FIRE_RANGE, PALADIN_PDL_FIRE_RANGE, is_point_defense_carrier,
 };
 
 pub use super::host_propaganda::{
-    HOST_PROPAGANDA_HEAL_PERCENT_PER_SEC, HOST_PROPAGANDA_TOWER_RADIUS,
-    HOST_PROPAGANDA_UPGRADED_HEAL_PERCENT_PER_SEC, UPGRADE_CHINA_SUBLIMINAL_MESSAGING,
-    is_legal_propaganda_target, is_propaganda_tower, propaganda_heal_amount,
+    UPGRADE_CHINA_SUBLIMINAL_MESSAGING, is_legal_propaganda_target, is_propaganda_tower,
+    propaganda_heal_amount,
 };
 pub use super::host_radar::HostRadarRegistry;
 pub use super::host_radar_scan::{
@@ -301,21 +247,16 @@ pub use generals_sim::bridge_behavior::{
     BRIDGE_SCAFFOLD_TEMPLATE, BRIDGE_SPLAT_DAMAGE, HostBridgeBehaviorRegistry,
     is_bridge_or_tower_template, is_bridge_span_template,
 };
-pub use super::host_red_guard::{
-    REDGUARD_DAMAGE, REDGUARD_MACHINE_GUN, REDGUARD_RANGE, is_red_guard_template, red_guard_weapon,
-    is_red_guard_weapon_name, should_apply_bayonet_residual,
-};
+pub use super::host_red_guard::{REDGUARD_DAMAGE, is_red_guard_template, red_guard_weapon};
 
 pub use generals_sim::target_acquisition::{
-    PilotVehicleCandidate, AcquisitionCandidate, pick_nearest_pilot_vehicle_target,
-    pick_nearest_service_target, pick_nearest_target, combat_target_kind,
+    AcquisitionCandidate, pick_nearest_service_target, pick_nearest_target, combat_target_kind,
 };
 pub use super::host_rng_residual::{
-    HostRandomState, pure_client_structure_scatter, pure_logic_random_int, pure_logic_random_real,
+    HostRandomState, pure_client_structure_scatter, pure_logic_random_real,
 };
 pub use super::host_rpg_trooper::{
-    RPG_TROOPER_DAMAGE, RPG_TROOPER_RANGE, TUNNEL_DEFENDER_ROCKET_WEAPON,
-    UPGRADE_GLA_AP_ROCKETS as RPG_UPGRADE_AP_ROCKETS, is_rpg_trooper_template,
+    RPG_TROOPER_DAMAGE, TUNNEL_DEFENDER_ROCKET_WEAPON, is_rpg_trooper_template,
     is_rpg_trooper_weapon_name, rpg_trooper_weapon,
 };
 pub use super::host_saboteur::{
@@ -325,42 +266,35 @@ pub use super::host_saboteur::{
 
 pub use super::host_sentry_drone::{
     SENTRY_DETECTION_RANGE, SENTRY_DRONE_GUN_WEAPON, UPGRADE_AMERICA_SENTRY_DRONE_GUN,
-    is_sentry_drone_template, sentry_detection_range, sentry_spawn_is_detector,
+    is_sentry_drone_template,
 };
 
 pub use super::host_slave_drones::{
     HELLFIRE_MISSILE_WEAPON, SCOUT_DETECTION_RANGE, SlaveDroneKind, UPGRADE_AMERICA_HELLFIRE_DRONE,
     UPGRADE_AMERICA_SCOUT_DRONE, is_hellfire_drone_template, is_scout_drone_template,
-    is_slave_drone_master_template, scout_detection_range, scout_spawn_is_detector,
+    is_slave_drone_master_template,
 };
 pub use generals_sim::sneak_attack::{
-    GLA_SNEAK_TUNNEL_TEMPLATE, HOST_SNEAK_ATTACK_RADIUS, HostSneakAttackKind,
-    HostSneakAttackMission, HostSneakAttackPhase, HostSneakAttackRegistry,
-    SNEAK_ATTACK_RESIDUAL_TEMPLATE, SNEAK_ATTACK_SHOCKWAVE_DAMAGE, SNEAK_ATTACK_SHOCKWAVE_RADIUS,
-    SNEAK_ATTACK_SPAWN_DELAY_FRAMES, is_legal_sneak_shockwave_target,
+    GLA_SNEAK_TUNNEL_TEMPLATE, HostSneakAttackKind, HostSneakAttackMission, HostSneakAttackPhase,
+    HostSneakAttackRegistry, SNEAK_ATTACK_RESIDUAL_TEMPLATE, SNEAK_ATTACK_SHOCKWAVE_DAMAGE,
+    SNEAK_ATTACK_SPAWN_DELAY_FRAMES,
 };
 
 pub use super::host_spy_satellite::{
     HostSpySatellite, HostSpySatelliteRegistry, SPY_SATELLITE_ACTIVATE_AUDIO,
     SPY_SATELLITE_DURATION_FRAMES, SPY_SATELLITE_GROW_TIME_FRAMES, SPY_SATELLITE_PING_TEMPLATE,
-    SPY_SATELLITE_RADIUS, SPY_SATELLITE_SHRINK_DELAY_FRAMES, SPY_SATELLITE_SHRINK_TIME_FRAMES,
-    SPY_SATELLITE_STEALTH_DETECTION_RANGE, SPY_SATELLITE_VISION_RANGE,
-    spy_satellite_dynamic_shroud_radius_at_elapsed,
+    SPY_SATELLITE_RADIUS, SPY_SATELLITE_STEALTH_DETECTION_RANGE, SPY_SATELLITE_VISION_RANGE,
 };
 pub use super::host_stealth_fighter::{
-    AMERICA_JET_STEALTH_FIGHTER, HostStealthFighterRegistry, SCIENCE_STEALTH_FIGHTER,
-    STEALTH_FIGHTER_DAMAGE, STEALTH_FIGHTER_MIN_RANGE, STEALTH_FIGHTER_PRIMARY_RADIUS,
-    STEALTH_FIGHTER_RANGE, STEALTH_JET_MISSILE_WEAPON as STEALTH_FIGHTER_MISSILE_WEAPON,
-    USA_STEALTH_FIGHTER, is_stealth_fighter_science,
-    player_may_produce_stealth_aircraft, requires_stealth_fighter_science,
-    stealth_fighter_damage_at,
+    HostStealthFighterRegistry, SCIENCE_STEALTH_FIGHTER, STEALTH_FIGHTER_DAMAGE,
+    is_stealth_fighter_science, player_may_produce_stealth_aircraft,
+    requires_stealth_fighter_science,
 };
 pub use super::host_strategy_center::{
-    BATTLE_PLAN_PARALYZE_FRAMES, BATTLE_PLAN_PARALYZE_TIME_MS, BOMBARDMENT_DAMAGE_MULT,
-    HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan, HostBattlePlanRegistry,
-    HostBattlePlanSelection, SEARCH_AND_DESTROY_RANGE_MULT, SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR,
-    battle_plan_paralyze_frames_from_ms, battle_plan_paralyze_until_frame,
-    is_legal_battle_plan_member, is_strategy_center_template,
+    BATTLE_PLAN_PARALYZE_FRAMES, BOMBARDMENT_DAMAGE_MULT, HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR,
+    HostBattlePlan, HostBattlePlanRegistry, HostBattlePlanSelection, SEARCH_AND_DESTROY_RANGE_MULT,
+    SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR, battle_plan_paralyze_until_frame,
+    is_strategy_center_template,
 };
 pub use super::host_structure_economy_residual::MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD;
 pub use super::host_supply_drop_zone::{
@@ -373,15 +307,10 @@ pub use super::host_supply_drop_zone::{
 };
 pub use super::host_tank_hunter::{
     TANK_HUNTER_DAMAGE, TANK_HUNTER_MISSILE_WEAPON, TANK_HUNTER_RANGE, is_tank_hunter_template,
-    is_tank_hunter_weapon_name, tank_hunter_weapon,
+    tank_hunter_weapon,
 };
 pub use super::host_terrorist::{
-    SUICIDE_DYNAMITE_PACK, SUICIDE_DYNAMITE_PRIMARY_DAMAGE, SUICIDE_DYNAMITE_PRIMARY_DAMAGE_DEMO,
-    SUICIDE_DYNAMITE_PRIMARY_DAMAGE_GAMMA, SUICIDE_DYNAMITE_PRIMARY_RADIUS,
-    SUICIDE_DYNAMITE_SECONDARY_DAMAGE, SUICIDE_DYNAMITE_SECONDARY_RADIUS, TERRORIST_SUICIDE_WEAPON,
-    TerroristDeathProfile, 
-    is_terrorist_template, should_apply_terrorist_residual, suicide_dynamite_damage_at,
-    suicide_dynamite_damage_at_profile, terrorist_suicide_weapon,
+    SUICIDE_DYNAMITE_PACK, TERRORIST_SUICIDE_WEAPON, is_terrorist_template,
     terrorist_suicide_weapon_for_profile,
 };
 
@@ -389,34 +318,26 @@ pub use super::host_troop_crawler::{
     HostTroopCrawlerRegistry, TROOP_CRAWLER_ASSAULT_RANGE, TROOP_CRAWLER_ASSAULT_WEAPON,
     TROOP_CRAWLER_DETECTION_RANGE, TROOP_CRAWLER_INITIAL_PAYLOAD_COUNT,
     TROOP_CRAWLER_TRANSPORT_SLOTS, TROOP_CRAWLER_VISION_RANGE, is_troop_crawler_template,
-    resolve_payload_template_name, should_apply_troop_crawler_assault_deploy,
-    troop_crawler_assault_weapon, troop_crawler_detection_range, troop_crawler_spawn_is_detector,
+    resolve_payload_template_name, troop_crawler_assault_weapon,
 };
 pub use super::host_tunnel_network::{
     HostTunnelNetworkRegistry, TUNNEL_FULL_HEAL_FRAMES, TUNNEL_NETWORK_GUN,
-    TUNNEL_NETWORK_GUN_DAMAGE, TUNNEL_NETWORK_GUN_DUMMY, TUNNEL_NETWORK_GUN_DUMMY_DAMAGE,
-    TUNNEL_NETWORK_GUN_RANGE, is_sneak_attack_tunnel_template, is_tunnel_network_template,
-    tunnel_network_gun_dummy_weapon, tunnel_network_gun_weapon, tunnel_network_primary_weapon,
-    tunnel_system_key, unit_can_use_tunnel,
+    TUNNEL_NETWORK_GUN_DAMAGE, TUNNEL_NETWORK_GUN_DUMMY, is_tunnel_network_template,
+    tunnel_system_key,
 };
 
 pub use super::host_unit_training::{
-    HostUnitTrainingRegistry, SCIENCE_ARTILLERY_TRAINING, SCIENCE_BATTLEMASTER_TRAINING,
-    SCIENCE_INFA_RED_GUARD_TRAINING, SCIENCE_RED_GUARD_TRAINING, SCIENCE_TECHNICAL_TRAINING,
-    UnitTrainingScience, is_unit_training_science, unit_training_level_for_template,
-    unit_training_science_from_name,
+    HostUnitTrainingRegistry, SCIENCE_BATTLEMASTER_TRAINING, SCIENCE_RED_GUARD_TRAINING,
+    is_unit_training_science,
 };
 pub use super::host_upgrades::{
     HostUpgradeKind, HostUpgradePhase, HostUpgradeRegistry, HostUpgradeResearch,
 };
 pub use super::host_usa_pilot::{
     EJECT_PILOT_TEMPLATE, HostDeathType, HostUsaPilotRegistry, PILOT_EJECT_AUDIO,
-    PILOT_RECREW_AUDIO, is_pilot_template, is_recrewable_unmanned_vehicle,
-    pilot_collide_would_like_to_collide_with, should_recrew_on_enter,
+    PILOT_RECREW_AUDIO, is_pilot_template,
 };
 pub use super::host_usa_tanks::{
-    CRUSADER_TANK_GUN, LAZR_CRUSADER_TANK_GUN, LAZR_CRUSADER_TANK_GUN_DAMAGE,
-    LAZR_PALADIN_TANK_GUN, LAZR_PALADIN_TANK_GUN_DAMAGE, PALADIN_TANK_GUN,
-    UPGRADE_AMERICA_COMPOSITE_ARMOR, is_composite_armor_unit_template, is_crusader_template,
-    is_laser_general_tank_template, is_paladin_template, usa_tank_gun_weapon_for_template,
+    CRUSADER_TANK_GUN, LAZR_CRUSADER_TANK_GUN, LAZR_CRUSADER_TANK_GUN_DAMAGE, LAZR_PALADIN_TANK_GUN,
+    LAZR_PALADIN_TANK_GUN_DAMAGE, PALADIN_TANK_GUN, UPGRADE_AMERICA_COMPOSITE_ARMOR,
 };

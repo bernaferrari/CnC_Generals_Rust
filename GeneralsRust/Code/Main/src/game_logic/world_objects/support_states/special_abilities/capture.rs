@@ -43,21 +43,6 @@ impl GameLogic {
         self.flash_with_timer_cue(target_id, color, |misc| &misc.defector_timer_tick_sound);
     }
 
-    /// C++ `OpenContain::onCollide` (`OpenContain.cpp:777-814`): when a unit
-    /// whose `getEnterTarget` is this container arrives, eject every rider
-    /// whose controlling player differs. `KINDOF_STEALTH_GARRISON` riders are
-    /// `markAsDetected` so they do not stay cloaked after the kick-out.
-    pub(super) fn eject_foreign_occupants_on_enter(
-        &mut self,
-        container_id: ObjectId,
-        entering_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.eject_foreign_occupants_on_enter_with_effects(
-            container_id,
-            entering_id,
-            &mut Default::default(),
-        )
-    }
     pub(super) fn eject_foreign_occupants_on_enter_with_effects(
         &mut self,
         container_id: ObjectId,
@@ -115,15 +100,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ `GarrisonContain::removeAllContained(TRUE)` on a capture trigger.
-    /// It exposes and ejects occupants; it does not kill them and it does not
-    /// defect the garrisonable structure in that same ability use.
-    pub(super) fn evacuate_garrison_for_capture(
-        &mut self,
-        structure_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.evacuate_garrison_for_capture_with_effects(structure_id, &mut Default::default())
-    }
     pub(super) fn evacuate_garrison_for_capture_with_effects(
         &mut self,
         structure_id: ObjectId,

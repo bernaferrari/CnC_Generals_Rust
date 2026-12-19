@@ -337,15 +337,6 @@ impl GameLogic {
         goal.z += state.guard_offset.z;
         state.guard_offset.y = self.terrain_height_at(*goal).unwrap_or(0.0);
     }
-    fn slave_repair(&mut self, id: ObjectId, master: ObjectId, data: &Data, state: &mut State) -> generals_sim::GameLogicResult<()> {
-        self.slave_repair_with_effects(
-            id,
-            master,
-            data,
-            state,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
 
     fn slave_repair_with_effects(
         &mut self,

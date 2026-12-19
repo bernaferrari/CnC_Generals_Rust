@@ -21,22 +21,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub(super) fn apply_owned_team_stop(
-        &mut self,
-        raw_team: &str,
-        calling: Option<u32>,
-        condition: Option<u32>,
-        disband: bool,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.apply_owned_team_stop_with_effects(
-            raw_team,
-            calling,
-            condition,
-            disband,
-            &mut Default::default(),
-        )
-    }
-
     pub(super) fn apply_owned_team_stop_with_effects(
         &mut self,
         raw_team: &str,

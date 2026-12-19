@@ -83,14 +83,6 @@ impl ScriptValue {
         }
     }
 
-    pub fn as_real(&self) -> Option<f64> {
-        match self {
-            ScriptValue::Float(f) => Some(*f),
-            ScriptValue::Int(i) => Some(*i as f64),
-            _ => None,
-        }
-    }
-
     pub fn as_int(&self) -> Option<i64> {
         match self {
             ScriptValue::Int(i) => Some(*i),

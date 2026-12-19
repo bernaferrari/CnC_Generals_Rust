@@ -12,9 +12,8 @@ use crate::common::{
 use crate::object::behavior::behavior_module::{
     BehaviorModuleData,
 };
-use std::collections::HashMap;
 use generals_sim::object::spawn_behavior::SpawnBehaviorSchedule;
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::{Arc, RwLock};
 
 /// Wave 346: host-only path has no dual-world factory objects.
 #[inline]
@@ -1139,10 +1138,6 @@ impl SpawnBehavior {
 
     pub fn stop_spawning(&mut self) {
         self.schedule.active = false;
-    }
-
-    pub fn start_spawning(&mut self) {
-        self.schedule.active = true;
     }
 }
 

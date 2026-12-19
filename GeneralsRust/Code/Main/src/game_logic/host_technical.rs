@@ -269,15 +269,6 @@ pub fn technical_weapon_stats(tier: TechnicalWeaponTier) -> (f32, f32, f32, u32,
     }
 }
 
-/// Apply AP bullets residual damage mult when upgrade present.
-pub fn technical_damage_with_ap(base_damage: f32, has_ap_bullets: bool) -> f32 {
-    if has_ap_bullets {
-        base_damage * TECH_AP_DAMAGE_MULT
-    } else {
-        base_damage
-    }
-}
-
 /// Reload time seconds residual for delay frames @ 30 FPS.
 pub fn delay_frames_to_reload_secs(delay_frames: u32) -> f32 {
     (delay_frames.max(1) as f32) / 30.0
@@ -313,81 +304,6 @@ pub fn technical_weapon_for_tier(tier: TechnicalWeaponTier) -> Weapon {
         frame_clock_active: false,
         frame_clock_status: Default::default(),
     }
-}
-
-/// Cannon/RPG splash residual damage at distance from impact.
-///
-/// Tier 0 MG: primary only (radius 0 → intended only; splash path returns 0 for non-intended).
-/// Tier 1/2: intended takes full primary; others within splash radius take full primary residual
-/// (fail-closed vs continuous falloff).
-pub fn technical_splash_damage_at(
-    tier: TechnicalWeaponTier,
-    is_intended_target: bool,
-    distance_from_impact: f32,
-) -> f32 {
-    let (damage, _range, _min, _delay, splash) = technical_weapon_stats(tier);
-    if is_intended_target {
-        return damage;
-    }
-    if splash > 0.0 && distance_from_impact <= splash {
-        damage
-    } else {
-        0.0
-    }
-}
-
-/// Legal residual splash target.
-pub fn is_legal_technical_splash_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
-/// Whether residual fire should apply Technical splash path (cannon/RPG tiers).
-
-/// Whether residual combat should spawn TechnicalRPGMissile (Tier Two only).
-
-/// Cubic Bezier residual sample for Technical cannon shell lob.
-pub fn technical_cannon_shell_bezier_point(from: glam::Vec3, to: glam::Vec3, t: f32) -> glam::Vec3 {
-    let t = t.clamp(0.0, 1.0);
-    let delta = to - from;
-    let p0 = from;
-    let p3 = to;
-    let p1 = from
-        + delta * TECH_CANNON_SHELL_FIRST_PERCENT_INDENT
-        + glam::Vec3::Y * TECH_CANNON_SHELL_FIRST_HEIGHT;
-    let p2 = from
-        + delta * TECH_CANNON_SHELL_SECOND_PERCENT_INDENT
-        + glam::Vec3::Y * TECH_CANNON_SHELL_SECOND_HEIGHT;
-    let u = 1.0 - t;
-    p0 * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + p3 * (t * t * t)
-}
-
-/// Flight frames from horizontal distance / WeaponSpeed @ 30 FPS.
-pub fn technical_cannon_shell_flight_frames(from: glam::Vec3, to: glam::Vec3) -> u32 {
-    let dx = to.x - from.x;
-    let dz = to.z - from.z;
-    let dist = (dx * dx + dz * dz).sqrt().max(1.0);
-    let frames = (dist / (TECH_CANNON_WEAPON_SPEED / TECHNICAL_LOGIC_FPS)).ceil() as u32;
-    frames.max(1)
-}
-
-/// Per-frame Technical RPG missile step speed.
-pub fn technical_rpg_missile_step_speed(ignited_and_steering: bool) -> f32 {
-    if ignited_and_steering {
-        TECH_RPG_MISSILE_CRUISE_SPEED / TECHNICAL_LOGIC_FPS
-    } else {
-        TECH_RPG_MISSILE_INITIAL_VELOCITY / TECHNICAL_LOGIC_FPS
-    }
-}
-
-/// Estimated straight-line flight frames at cruise speed.
-pub fn technical_rpg_flight_frames(distance: f32) -> u32 {
-    let step = technical_rpg_missile_step_speed(true).max(0.001);
-    (distance / step).ceil() as u32
 }
 
 /// 2D distance residual.

@@ -1,38 +1,25 @@
 //! Combat/firing/damage leftover impls for Weapon.
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::{Arc, RwLock};
 
 use crate::common::LOGICFRAMES_PER_SECOND;
 use crate::common::Relationship;
 use crate::common::{Coord3D, INVALID_ID};
 use crate::common::{KindOf, LocomotorSetType, PathfindLayerEnum};
-use crate::common::{Matrix3D, ObjectStatusTypes, TurretType};
+use crate::common::ObjectStatusTypes;
 use crate::damage::{DamageType, DeathType, HUGE_DAMAGE_AMOUNT};
 use crate::effects::{FXList, ObjectCreationList};
-use crate::helpers::{
-    TheGameLogic, TheTerrainLogic, TheThingFactory, get_game_logic_random_value,
-    get_game_logic_random_value_real,
-};
+use crate::helpers::{TheGameLogic, TheTerrainLogic, TheThingFactory, get_game_logic_random_value, get_game_logic_random_value_real};
 use crate::modules::CountermeasuresBehaviorInterface;
 use crate::object::Object;
 use crate::object::collide::GameObject;
 use crate::object::drawable::DrawableArcExt;
-use crate::object::update::MissileAIUpdateModuleData;
 use crate::system::engine_stores::{WorldServices, try_active_services};
 use crate::system::game_logic::TheObjectFactory;
-use crate::weapon::projectile_launch_cast::{
-    ProjectileLaunchKindMut, module_projectile_launch_kind,
-};
-use crate::{GameLogicError, GameLogicResult};
-use game_engine::common::ini::ini_particle_sys::ParticleSystemTemplate;
+use crate::weapon::projectile_launch_cast::{ProjectileLaunchKindMut, module_projectile_launch_kind};
 
-use super::helpers::{
-    INVALID_OBJECT_ID, ObjectId, ammo_count_for_clip_size, dual_world_registry_unavailable,
-    map_weapon_slot_to_common,
-};
+use super::helpers::{INVALID_OBJECT_ID, ObjectId, ammo_count_for_clip_size, dual_world_registry_unavailable, map_weapon_slot_to_common};
 use super::masks_enums::*;
-use super::store::with_weapon_store_mut;
 use super::weapon_instance::Weapon;
 
 /// Source values read once at the firing boundary, before draw callbacks.
@@ -63,59 +50,6 @@ impl RadiusDamageTarget {
 }
 
 impl Weapon {
-    pub fn handle_projectileless_flight_damage(
-        &mut self,
-        source_obj_id: ObjectId,
-        source_pos: &Coord3D,
-        target_obj_id: Option<ObjectId>,
-        target_position: &Coord3D,
-        speed: f32,
-        bonus: &WeaponBonus,
-        inflict_damage: bool,
-    ) -> Result<(), WeaponError> {
-        self.handle_projectileless_flight_damage_with_source(
-            source_obj_id,
-            source_pos,
-            target_obj_id,
-            target_position,
-            speed,
-            bonus,
-            inflict_damage,
-            None,
-            None,
-        )
-    }
-
-    pub(crate) fn handle_projectileless_flight_damage_with_source(
-        &mut self,
-        source_obj_id: ObjectId,
-        source_pos: &Coord3D,
-        target_obj_id: Option<ObjectId>,
-        target_position: &Coord3D,
-        speed: f32,
-        bonus: &WeaponBonus,
-        inflict_damage: bool,
-        borrowed_source: Option<&mut crate::object::Object>,
-        base_targeter: Option<crate::object::unit::BaseAimTargeter<'_>>,
-    ) -> Result<(), WeaponError> {
-        self.handle_projectileless_flight_damage_with_queue(
-            source_obj_id, source_pos, target_obj_id, target_position, speed, bonus,
-            inflict_damage, borrowed_source, base_targeter,
-            |template, position, delay, source, victim, bonus| {
-                let when = TheGameLogic::get_frame().wrapping_add(delay);
-                let result = with_weapon_store_mut(|store| {
-                    store.set_delayed_damage(template, position, when, source, victim, bonus);
-                });
-                if let Err(error) = result {
-                    // Weapon.cpp:1057: an absent store skips the delayed hit.
-                    log::warn!(
-                        "Failed to queue delayed damage for '{}' (source {}, delay {}): {:?}; not applying early",
-                        template.name, source, delay, error
-                    );
-                }
-            },
-        )
-    }
 
     /// Compatibility entry for direct projectileless callers. It supplies the
     /// same facts to the sim delivery decision as the production fire path,
@@ -906,50 +840,6 @@ impl Weapon {
         } else {
             0.0
         }
-    }
-
-    /// Compute whether the weapon is aimed at the target position.
-    /// Matches C++ turret-aiming logic — checks if facing direction is within `aimDelta` of target.
-    /// Contact weapons always return `true`.
-    pub fn compute_aim(&self, source_id: ObjectId, target_pos: &Coord3D) -> bool {
-        // Wave 265: empty dual-world → fail-closed.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        if self.is_contact_weapon() {
-            return true;
-        }
-
-        let aim_delta = self.template.aim_delta;
-        if aim_delta <= 0.0 {
-            return true;
-        }
-
-        let Some(ok) =
-            crate::object::registry::OBJECT_REGISTRY.with_object(source_id, |source_guard| {
-                let source_pos = source_guard.get_position();
-                let dx = target_pos.x - source_pos.x;
-                let dy = target_pos.y - source_pos.y;
-                if dx.abs() < f32::EPSILON && dy.abs() < f32::EPSILON {
-                    return true;
-                }
-                let angle_to_target = dy.atan2(dx);
-                let current_angle = source_guard.get_orientation();
-
-                let mut angle_diff = angle_to_target - current_angle;
-                if angle_diff > std::f32::consts::PI {
-                    angle_diff -= 2.0 * std::f32::consts::PI;
-                } else if angle_diff < -std::f32::consts::PI {
-                    angle_diff += 2.0 * std::f32::consts::PI;
-                }
-
-                angle_diff.abs() <= aim_delta
-            })
-        else {
-            return false;
-        };
-        ok
     }
 
     /// Apply damage to a target object.

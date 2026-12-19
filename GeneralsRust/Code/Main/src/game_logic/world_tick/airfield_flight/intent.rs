@@ -58,11 +58,6 @@ impl GameLogic {
         true
     }
 
-    /// C++ JetAIUpdate::update parked helipad auto-takeoff when health == max.
-    pub(in super::super) fn tick_helipad_repaired_auto_takeoff(&mut self) {
-        self.tick_helipad_repaired_auto_takeoff_with_effects(&mut Default::default())
-    }
-
     pub(in super::super) fn tick_helipad_repaired_auto_takeoff_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,

@@ -7,7 +7,7 @@
 //! machine scaffold. Remaining engine hooks are wired as dependent systems land.
 
 use std::any::Any;
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::{Arc, RwLock, Weak};
 
 use crate::common::{AsciiString, Bool, Coord3D, Int, KIND_OF_MASK_ALL, KIND_OF_MASK_NONE, KindOf, KindOfMaskType, LOGICFRAMES_PER_SECOND, MODELCONDITION_JAMMED, ModuleData, ObjectID, ObjectStatusMaskType, PathfindLayerEnum, Real, SECONDS_PER_LOGICFRAME_REAL, UnsignedInt, WeaponBonusConditionFlags};
 use crate::effects::FXList;
@@ -876,12 +876,6 @@ impl DumbProjectileBehavior {
         Ok(())
     }
 
-    /// Set projectile target victim
-    /// Matches C++ ProjectileUpdate::SetVictimObjectID()
-    pub fn set_victim_id(&mut self, victim_id: ObjectID) {
-        self.victim_id = victim_id;
-    }
-
     /// Set projectile launcher
     /// Matches C++ ProjectileUpdate::SetLauncherObjectID()
     pub fn set_launcher_id(&mut self, launcher_id: ObjectID) {
@@ -991,22 +985,6 @@ impl DumbProjectileBehavior {
         if self.init_flight_path(true, true).is_err() {
             let _ = TheGameLogic::destroy_object_by_id(self.owner_object_id());
         }
-    }
-
-    /// Get current flight path progress (0.0 to 1.0)
-    pub fn get_flight_progress(&self) -> Real {
-        if self.flight_path.is_empty() {
-            return 0.0;
-        }
-        (self.current_step as Real) / (self.flight_path.len() as Real)
-    }
-
-    /// Check if projectile has completed its flight
-    pub fn is_flight_complete(&self) -> bool {
-        if self.flight_path.is_empty() {
-            return false;
-        }
-        self.current_step as usize >= self.flight_path.len()
     }
 }
 

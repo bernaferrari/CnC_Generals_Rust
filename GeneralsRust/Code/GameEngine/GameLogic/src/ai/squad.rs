@@ -102,11 +102,6 @@ impl Squad {
         live
     }
 
-    /// Get the current number of objects, including dead objects
-    pub fn get_size_of_group(&self) -> usize {
-        self.object_ids.len()
-    }
-
     /// Check if an object ID is on this squad
     pub fn is_on_squad_by_id(&self, object_id: ObjectID) -> bool {
         self.object_ids.iter().any(|&id| id == object_id)
@@ -219,11 +214,6 @@ impl Squad {
         }
     }
 
-    /// Count live objects in the squad
-    pub fn count_live_objects(&mut self) -> usize {
-        self.get_live_object_ids().len()
-    }
-
     /// Get objects of a specific type from the squad
     pub fn get_object_ids_of_type(&mut self, object_type: &str) -> Vec<ObjectID> {
         let mut matching = Vec::new();
@@ -243,46 +233,6 @@ impl Squad {
     /// Check if squad contains any objects of a specific type
     pub fn contains_type(&mut self, object_type: &str) -> bool {
         !self.get_object_ids_of_type(object_type).is_empty()
-    }
-
-    /// ID-first strongest member selection.
-    pub fn get_strongest_object_id(&mut self) -> Option<ObjectID> {
-        let mut best_id = None;
-        let mut best_score = 0.0f32;
-        let ids = self.get_live_object_ids();
-        for object_id in ids {
-            if let Some(obj) = self.find_object_by_id(object_id) {
-                if let Ok(obj_ref) = obj.read() {
-                    let health = obj_ref.get_health_percentage();
-                    let damage = obj_ref.get_max_damage_potential();
-                    let score = health * 0.5 + damage * 0.5;
-                    if best_id.is_none() || score > best_score {
-                        best_score = score;
-                        best_id = Some(object_id);
-                    }
-                }
-            }
-        }
-        best_id
-    }
-
-    /// ID-first weakest member selection.
-    pub fn get_weakest_object_id(&mut self) -> Option<ObjectID> {
-        let mut best_id = None;
-        let mut lowest_health = f32::MAX;
-        let ids = self.get_live_object_ids();
-        for object_id in ids {
-            if let Some(obj) = self.find_object_by_id(object_id) {
-                if let Ok(obj_ref) = obj.read() {
-                    let health = obj_ref.get_health_percentage();
-                    if best_id.is_none() || health < lowest_health {
-                        lowest_health = health;
-                        best_id = Some(object_id);
-                    }
-                }
-            }
-        }
-        best_id
     }
 
     fn find_object_by_id(&self, obj_id: ObjectID) -> Option<Arc<RwLock<Object>>> {

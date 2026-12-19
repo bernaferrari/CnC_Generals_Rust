@@ -779,16 +779,6 @@ impl HostCargoPlaneFlight {
         }
     }
 
-    pub fn is_in_delivery_band(&self) -> bool {
-        let dist = horizontal_distance_xz(self.current_pos, self.target_pos);
-        is_close_enough_to_target_residual(
-            dist,
-            self.previous_distance,
-            self.delivery_distance,
-            self.pre_open_distance,
-        )
-    }
-
     pub fn min_turn_radius(&self) -> f32 {
         // Prefer residual B52 constants (host flight uses B52 max speed residual).
         b52_min_turn_radius_residual()
@@ -1369,15 +1359,6 @@ impl HostDeliverPayloadKind {
     /// Whether BuildingPickup residual cash should credit on drop complete.
     pub fn credits_building_pickup_cash(self) -> bool {
         matches!(self, HostDeliverPayloadKind::SupplyDropZoneCrate)
-    }
-
-    pub fn approach_audio(self) -> &'static str {
-        match self {
-            HostDeliverPayloadKind::SupplyDropZoneCrate => SUPPLY_DROP_CARGO_APPROACH_AUDIO,
-            HostDeliverPayloadKind::AmericaParadrop => "SuperweaponParadrop",
-            HostDeliverPayloadKind::SuperweaponOclBomb => "SuperweaponDaisyCutter",
-            HostDeliverPayloadKind::SuperweaponCrateDrop => SUPPLY_DROP_CARGO_APPROACH_AUDIO,
-        }
     }
 
     pub fn drop_audio(self) -> &'static str {

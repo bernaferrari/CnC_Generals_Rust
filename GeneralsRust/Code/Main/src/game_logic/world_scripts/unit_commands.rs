@@ -156,14 +156,6 @@ impl GameLogic {
             .unwrap_or(true)
     }
 
-    #[inline]
-    pub fn unit_is_dead_or_missing(&self, id: ObjectId) -> bool {
-        match self.objects.get(&id) {
-            Some(o) => !o.is_alive(),
-            None => true,
-        }
-    }
-
     /// C++ `HackInternetAIUpdate::aiDoCommand`: PACKING on HACK_INTERNET/PACKING.
     /// C++ `m_pendingCommand.store(*parms)` retains the full command parms, so
     /// the issuing command's source (stamped before dispatch reaches here) is

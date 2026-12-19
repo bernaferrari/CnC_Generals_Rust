@@ -6,11 +6,11 @@
 //! Original C++ reference: Player.cpp, Upgrade.cpp
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use super::UpgradeTemplatePlayerExt;
 use super::center::with_upgrade_center;
-use super::{Upgrade, UpgradeError, UpgradeMask, UpgradeResult, UpgradeStatus, UpgradeTemplate};
+use super::{Upgrade, UpgradeError, UpgradeMask, UpgradeResult, UpgradeTemplate};
 use crate::common::*;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::scripting::engine::get_script_engine;
@@ -321,11 +321,6 @@ impl PlayerUpgradeManager {
     pub fn add_completed_upgrade(&mut self, upgrade_key: NameKeyType, upgrade_mask: UpgradeMask) {
         self.completed_upgrades.insert(upgrade_key);
         self.active_upgrades |= upgrade_mask;
-    }
-
-    /// Get all in-progress upgrades
-    pub fn get_in_progress_upgrades(&self) -> &HashMap<NameKeyType, Upgrade> {
-        &self.in_progress_upgrades
     }
 
     /// Get total money spent on upgrades

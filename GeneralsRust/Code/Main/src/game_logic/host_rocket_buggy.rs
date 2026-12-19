@@ -131,25 +131,6 @@ pub fn buggy_primary_damage_with_ap(has_ap_rockets: bool) -> f32 {
     }
 }
 
-/// Residual secondary damage with optional AP Rockets mult.
-pub fn buggy_secondary_damage_with_ap(has_ap_rockets: bool) -> f32 {
-    if has_ap_rockets {
-        BUGGY_SECONDARY_DAMAGE * BUGGY_AP_DAMAGE_MULT
-    } else {
-        BUGGY_SECONDARY_DAMAGE
-    }
-}
-
-/// Whether residual attack range is legal (min + max gate).
-pub fn rocket_buggy_range_ok(distance: f32) -> bool {
-    distance >= BUGGY_MIN_RANGE && distance <= BUGGY_ATTACK_RANGE
-}
-
-/// Whether combat should apply Rocket Buggy residual splash path.
-pub fn should_apply_rocket_buggy_residual(is_buggy: bool) -> bool {
-    is_buggy
-}
-
 /// Deterministic residual scatter miss vs infantry.
 ///
 /// Retail ScatterRadiusVsInfantry aims at a random offset; host residual uses

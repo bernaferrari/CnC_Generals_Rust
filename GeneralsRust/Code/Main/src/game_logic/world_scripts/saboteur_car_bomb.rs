@@ -18,11 +18,6 @@ impl GameLogic {
         &self.car_bomb
     }
 
-    /// Host GLA Saboteur residual registry (honesty counters).
-    pub fn saboteur_residual(&self) -> &crate::game_logic::host_saboteur::HostSaboteurRegistry {
-        &self.saboteur
-    }
-
     /// Host USA Pilot residual registry.
     pub fn usa_pilot_residual(&self) -> &crate::game_logic::host_usa_pilot::HostUsaPilotRegistry {
         &self.usa_pilot
@@ -568,17 +563,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ ParachuteContain::onRemoving landing-legality kills.
-    /// Water (within KillWhenLandingInWaterSlop) → DAMAGE_WATER / DEATH_FLOODED.
-    /// Off-map / CELL_CLIFF / CELL_WATER / CELL_IMPASSABLE → kill().
-    fn apply_parachute_landing_legality_kill(&mut self, rider_id: ObjectId, land_pos: Vec3) -> generals_sim::GameLogicResult<()> {
-        self.apply_parachute_landing_legality_kill_with_effects(
-            rider_id,
-            land_pos,
-            &mut Default::default(),
-        )
-    }
-
     fn apply_parachute_landing_legality_kill_with_effects(
         &mut self,
         rider_id: ObjectId,
@@ -1056,13 +1040,6 @@ impl GameLogic {
         Ok((result.destroyed, result.hp_lost == 0.0 && !result.destroyed))
     }
 
-
-    /// Host GLA Worker residual registry.
-    pub fn gla_worker_residual(
-        &self,
-    ) -> &crate::game_logic::host_gla_worker::HostGlaWorkerRegistry {
-        &self.gla_worker
-    }
 
     /// Host bomb-truck disguise residual registry.
     pub fn bomb_truck_disguise(

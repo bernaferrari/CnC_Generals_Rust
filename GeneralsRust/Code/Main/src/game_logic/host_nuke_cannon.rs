@@ -149,32 +149,6 @@ pub fn nuke_cannon_ms_to_frames(ms: u32) -> u32 {
 /// Whether residual primary fire should apply Nuke Cannon area + radiation.
 ///
 /// Slot 0 = primary shell residual (not neutron secondary).
-
-/// Cubic Bezier residual sample for NukeCannonShell DumbProjectileBehavior.
-pub fn nuke_shell_bezier_point(from: Vec3, to: Vec3, t: f32) -> Vec3 {
-    let t = t.clamp(0.0, 1.0);
-    let delta = to - from;
-    let p0 = from;
-    let p3 = to;
-    let p1 = from + delta * NUKE_SHELL_FIRST_PERCENT_INDENT + Vec3::Y * NUKE_SHELL_FIRST_HEIGHT;
-    let p2 = from + delta * NUKE_SHELL_SECOND_PERCENT_INDENT + Vec3::Y * NUKE_SHELL_SECOND_HEIGHT;
-    let u = 1.0 - t;
-    let tt = t * t;
-    let uu = u * u;
-    let uuu = uu * u;
-    let ttt = tt * t;
-    p0 * uuu + p1 * (3.0 * uu * t) + p2 * (3.0 * u * tt) + p3 * ttt
-}
-
-/// Flight frame residual from ground distance @ WeaponSpeed 200.
-pub fn nuke_shell_flight_frames(from: Vec3, to: Vec3) -> u32 {
-    let dx = to.x - from.x;
-    let dz = to.z - from.z;
-    let dist = (dx * dx + dz * dz).sqrt().max(1.0);
-    let frames = (dist / (NUKE_CANNON_WEAPON_SPEED / NUKE_CANNON_LOGIC_FPS)).ceil() as u32;
-    frames.clamp(8, 180)
-}
-
 pub fn should_apply_nuke_cannon_primary(is_nuke_cannon: bool, fired_slot: u8) -> bool {
     is_nuke_cannon && fired_slot == 0
 }

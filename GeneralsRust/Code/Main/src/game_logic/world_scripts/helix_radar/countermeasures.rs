@@ -1,18 +1,4 @@
 impl GameLogic {
-    /// Residual honesty: at least one missile was diverted by Countermeasures.
-    /// C++ CountermeasuresBehavior flare OCL SpecialObject residual.
-    pub fn spawn_countermeasure_flare_object(
-        &mut self,
-        aircraft_id: ObjectId,
-        volley_index: u32,
-    ) -> Option<ObjectId> {
-        self.spawn_countermeasure_flare_object_with_effects(
-            aircraft_id,
-            volley_index,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn spawn_countermeasure_flare_object_with_effects(
         &mut self,
         aircraft_id: ObjectId,
@@ -199,11 +185,5 @@ impl GameLogic {
             }
             let _ = self.mark_object_for_destruction_with_effects(id, None, effects);
         }
-    }
-
-    pub fn countermeasures_registry(
-        &self,
-    ) -> &generals_sim::combat::countermeasures::CountermeasuresRegistry {
-        &self.countermeasures
     }
 }

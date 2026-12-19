@@ -193,26 +193,6 @@ pub fn stealth_fighter_damage_at(distance_from_impact: f32) -> f32 {
     }
 }
 
-/// Legal residual splash / fire target.
-pub fn is_legal_stealth_fighter_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
-/// Whether residual attack range is legal for Stealth Fighter missiles.
-pub fn stealth_fighter_range_ok(distance: f32) -> bool {
-    distance >= STEALTH_FIGHTER_MIN_RANGE && distance <= STEALTH_FIGHTER_RANGE
-}
-
-/// Residual damage with PLAYER_UPGRADE WeaponBonus (125%).
-pub fn stealth_fighter_damage_with_player_upgrade(base: f32) -> f32 {
-    base * STEALTH_FIGHTER_PLAYER_UPGRADE_DAMAGE_MULT
-}
-
 /// Apply StealthJetMissileWeapon ScatterRadiusVsInfantry residual to aim.
 pub fn stealth_jet_scatter_aim(
     aim: Vec3,

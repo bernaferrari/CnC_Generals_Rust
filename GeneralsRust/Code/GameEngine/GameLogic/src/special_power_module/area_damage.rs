@@ -3,14 +3,8 @@
 //! Handles damage application for area-of-effect special powers like nukes,
 //! airstrikes, and explosions. Matches C++ damage system behavior.
 
-use super::types::*;
 use crate::common::*;
 use crate::damage::{DamageInfo, DamageType, DeathType};
-use crate::helpers::TheTerrainLogic;
-use std::sync::{
-    Mutex,
-    atomic::{AtomicU32, Ordering},
-};
 
 /// Damage falloff type
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,19 +41,6 @@ pub struct AreaDamageConfig {
 }
 
 impl AreaDamageConfig {
-    pub fn new(max_damage: Real, radius: Real) -> Self {
-        Self {
-            max_damage,
-            radius,
-            min_damage: 0.0,
-            falloff: DamageFalloff::Linear,
-            damage_type: DamageTypeFlags::EXPLOSION,
-            affects_friendlies: false,
-            affects_buildings: true,
-            affects_terrain: false,
-        }
-    }
-
     /// Calculate damage at given distance from epicenter
     pub fn calculate_damage_at_distance(&self, distance: Real) -> Real {
         if distance >= self.radius {
@@ -298,52 +279,6 @@ impl AreaDamageApplicator {
 
         true
     }
-
-    /// Create damage over time effect (for radiation, fire, etc.)
-    pub fn create_damage_over_time(
-        config: &AreaDamageConfig,
-        center: &Coord3D,
-        duration: Real,
-        tick_rate: Real,
-        attacker_id: ObjectID,
-    ) -> Result<ObjectID, String> {
-        let tick_rate = tick_rate.max(0.0);
-        let duration = duration.max(0.0);
-        let current_frame = crate::helpers::TheGameLogic::get_frame();
-        let mut center = *center;
-        if let Some(terrain) = TheTerrainLogic::get() {
-            center.z = terrain.get_ground_height(center.x, center.y, None);
-        }
-        let tick_frames = (tick_rate * LOGICFRAMES_PER_SECOND as Real).max(1.0) as UnsignedInt;
-        let end_frame = current_frame + (duration * LOGICFRAMES_PER_SECOND as Real) as UnsignedInt;
-
-        log::info!(
-            "Creating damage-over-time field at {:?}: duration={}s, tick_rate={}s",
-            center,
-            duration,
-            tick_rate
-        );
-
-        let services = dot_services();
-        let id = services
-            .damage_over_time_next_id()
-            .fetch_add(1, Ordering::Relaxed);
-        let mut fields = services
-            .damage_over_time_fields()
-            .lock()
-            .expect("DOT field lock poisoned");
-        fields.push(DamageOverTimeField {
-            id,
-            config: config.clone(),
-            center,
-            end_frame,
-            next_tick_frame: current_frame,
-            tick_frames,
-            attacker_id,
-        });
-
-        Ok(id)
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -384,94 +319,6 @@ pub fn update_damage_over_time(current_frame: UnsignedInt) {
         field.next_tick_frame = current_frame + field.tick_frames;
         true
     });
-}
-
-pub fn clear_damage_over_time(
-    center: &Coord3D,
-    radius: Real,
-    damage_mask: DamageTypeFlags,
-) -> usize {
-    let mut removed = 0usize;
-    let radius_sqr = radius * radius;
-    let services = dot_services();
-    let mut fields = services
-        .damage_over_time_fields()
-        .lock()
-        .expect("DOT field lock poisoned");
-
-    fields.retain(|field| {
-        let dx = field.center.x - center.x;
-        let dy = field.center.y - center.y;
-        let dist_sqr = dx * dx + dy * dy;
-        let in_range = dist_sqr <= radius_sqr;
-        let matches = !damage_mask.is_empty() && field.config.damage_type.intersects(damage_mask);
-
-        if in_range && matches {
-            removed += 1;
-            false
-        } else {
-            true
-        }
-    });
-
-    removed
-}
-
-/// Helper for nuclear weapon effects
-pub struct NuclearDamageHelper;
-
-impl NuclearDamageHelper {
-    /// Apply nuclear blast damage with radiation
-    pub fn apply_nuclear_blast(
-        blast_center: &Coord3D,
-        blast_radius: Real,
-        blast_damage: Real,
-        radiation_radius: Real,
-        radiation_duration: Real,
-        attacker_id: ObjectID,
-    ) -> Result<DamageResult, String> {
-        log::info!("Applying nuclear blast at {:?}", blast_center);
-
-        // Apply immediate blast damage
-        let blast_config = AreaDamageConfig {
-            max_damage: blast_damage,
-            radius: blast_radius,
-            min_damage: blast_damage * 0.1, // 10% damage at edge
-            falloff: DamageFalloff::InverseSquare,
-            damage_type: DamageTypeFlags::EXPLOSION,
-            affects_friendlies: true, // Nuclear weapons damage everything
-            affects_buildings: true,
-            affects_terrain: true,
-        };
-
-        let blast_result = AreaDamageApplicator::apply_damage_at_location(
-            &blast_config,
-            blast_center,
-            attacker_id,
-        )?;
-
-        // Create radiation field
-        let radiation_config = AreaDamageConfig {
-            max_damage: blast_damage * 0.05, // 5% damage per tick
-            radius: radiation_radius,
-            min_damage: 0.0,
-            falloff: DamageFalloff::Linear,
-            damage_type: DamageTypeFlags::RADIATION,
-            affects_friendlies: true,
-            affects_buildings: false, // Radiation doesn't damage buildings
-            affects_terrain: false,
-        };
-
-        AreaDamageApplicator::create_damage_over_time(
-            &radiation_config,
-            blast_center,
-            radiation_duration,
-            1.0, // 1 second tick rate
-            attacker_id,
-        )?;
-
-        Ok(blast_result)
-    }
 }
 
 #[cfg(test)]
@@ -537,16 +384,6 @@ mod tests {
         // Falloff in outer ring
         assert!((config.calculate_damage_at_distance(75.0) - 500.0).abs() < 0.1);
         assert_eq!(config.calculate_damage_at_distance(100.0), 0.0);
-    }
-
-    #[test]
-    fn test_area_damage_config_creation() {
-        let config = AreaDamageConfig::new(2000.0, 150.0);
-
-        assert_eq!(config.max_damage, 2000.0);
-        assert_eq!(config.radius, 150.0);
-        assert_eq!(config.min_damage, 0.0);
-        assert!(matches!(config.falloff, DamageFalloff::Linear));
     }
 
     #[test]

@@ -364,13 +364,6 @@ pub fn parse_player_start_waypoints_from_chunky(
     Ok(out)
 }
 
-pub fn parse_side_build_list(map_name: &str) -> LoaderResult<Vec<SideBuildEntry>> {
-    let Some(chunky) = load_chunky_map(map_name)? else {
-        return Ok(Vec::new());
-    };
-    parse_side_build_list_from_chunky(&chunky)
-}
-
 pub fn parse_side_build_list_from_chunky(chunky: &ChunkyMap) -> LoaderResult<Vec<SideBuildEntry>> {
     let sides = parse_runtime_sides_from_chunky(chunky)?;
     Ok(sides.side_builds)
@@ -1053,11 +1046,6 @@ fn parse_side_build_entry(
         unsellable,
         repairable,
     })
-}
-
-fn skip_side_build_entry(reader: &mut BinaryReader<'_>, version: u16) -> LoaderResult<()> {
-    let _ = parse_side_build_entry(reader, version, 0)?;
-    Ok(())
 }
 
 fn parse_player_id(value: &str) -> Option<u32> {

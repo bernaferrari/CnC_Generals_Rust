@@ -90,14 +90,6 @@ impl Object {
         self.partition_last_affect_applied = false;
     }
 
-    pub fn unstamp_partition_value_threat(&mut self) {
-        self.require_partition_owner(None);
-        assert!(
-            self.partition_last_affect.is_none(),
-            "stamped actor requires explicit scalar retirement"
-        );
-    }
-
     pub(crate) fn unstamp_partition_value_threat_with_partition_owner(
         &mut self,
         partition: &mut crate::game_logic::partition_manager::PartitionManager,

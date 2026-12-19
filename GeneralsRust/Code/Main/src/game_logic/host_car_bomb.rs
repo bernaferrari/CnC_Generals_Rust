@@ -210,11 +210,6 @@ pub fn car_bomb_damage_at_distance(distance: f32) -> f32 {
     primary.max(secondary)
 }
 
-/// Whether residual attack range is legal for suicide car bomb / hijack close gate.
-pub fn car_bomb_range_ok(distance: f32) -> bool {
-    distance <= SUICIDE_CAR_BOMB_ATTACK_RANGE
-}
-
 /// ThingTemplate.cpp1347 / SparseMatchFinder.h99-147: select the best source
 /// flag set first, then test CARBOMB on that chosen set. No active catalog.
 pub(crate) fn definition_has_carbomb_weapon_set(

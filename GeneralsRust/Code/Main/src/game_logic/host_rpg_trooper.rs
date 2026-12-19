@@ -91,14 +91,6 @@ pub const RPG_TROOPER_SHROUD_CLEARING_RANGE: f32 = 400.0;
 /// Retail BuildCost residual.
 pub const RPG_TROOPER_BUILD_COST: u32 = 300;
 
-/// Convert msec residual → logic frames @ 30 FPS (round half-up).
-pub fn rpg_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * RPG_LOGIC_FPS / 1000.0).round() as u32
-}
-
 /// Whether template is a residual RPG Trooper / Tunnel Defender infantry.
 ///
 /// Fail-closed: name residual. Excludes weapons/biker/debris tokens.
@@ -239,11 +231,6 @@ pub fn is_legal_rpg_trooper_splash_target(
 /// (AP Rockets is a WeaponBonus, so the slot weapon name is unchanged).
 pub fn is_rpg_trooper_weapon_name(weapon_name: &str) -> bool {
     weapon_name.eq_ignore_ascii_case(TUNNEL_DEFENDER_ROCKET_WEAPON)
-}
-
-/// Whether residual attack range is legal (min + max gate).
-pub fn rpg_trooper_range_ok(distance: f32) -> bool {
-    distance >= RPG_TROOPER_MIN_RANGE && distance <= RPG_TROOPER_RANGE
 }
 
 /// Apply TunnelDefenderRocketWeapon ScatterRadiusVsInfantry residual to aim.

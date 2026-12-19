@@ -1019,32 +1019,6 @@ impl AISkirmishPlayer {
         }
     }
 
-    /// Adjust structure timer based on current wealth.
-    /// Matches C++ AISkirmishPlayer::processBaseBuilding (lines 242-246):
-    ///   if money < m_resourcesPoor: timer /= m_structuresPoorMod
-    ///   if money > m_resourcesWealthy: timer /= m_structuresWealthyMod
-    fn adjust_build_timer_for_wealth(&mut self) {
-        let current_money = self
-            .base
-            .get_player()
-            .and_then(|p| p.read().ok().map(|g| g.get_money().get_money()));
-        let Some(money) = current_money else {
-            return;
-        };
-
-        let rates = AIPlayer::structure_wealth_params();
-        let current_timer = self.base.get_structure_timer();
-        if current_timer == 0 {
-            return;
-        }
-
-        let new_timer = rates.scale_timer_frames(current_timer, money);
-
-        if new_timer != current_timer {
-            self.base.set_structure_timer_frames(new_timer);
-        }
-    }
-
     /// Process team building with skirmish-specific logic
     /// Matches C++ AISkirmishPlayer::processTeamBuilding
     /// C++ `AISkirmishPlayer::processTeamBuilding`.
@@ -1052,42 +1026,6 @@ impl AISkirmishPlayer {
     fn process_team_building(&mut self) {
         if self.select_team_to_build() {
             self.base.queue_units();
-        }
-    }
-
-    /// Adjust team timer based on current wealth.
-    /// Matches C++ AIPlayer::doTeamBuilding wealth adjustment:
-    ///   if money < m_resourcesPoor: timer /= m_teamsPoorMod
-    ///   if money > m_resourcesWealthy: timer /= m_teamsWealthyMod
-    fn adjust_team_timer_for_wealth(&mut self) {
-        let current_money = self
-            .base
-            .get_player()
-            .and_then(|p| p.read().ok().map(|g| g.get_money().get_money()));
-        let Some(money) = current_money else {
-            return;
-        };
-
-        let rates = AIPlayer::team_wealth_params();
-        let current_timer = self.base.get_team_timer();
-        if current_timer == 0 {
-            return;
-        }
-
-        let new_timer = rates.scale_timer_frames(current_timer, money);
-
-        if new_timer != current_timer {
-            self.base.set_team_timer_frames(new_timer);
-        }
-    }
-
-    fn clamp_build_timers(&mut self) {
-        let max_timer = 3 * LOGICFRAMES_PER_SECOND;
-        if self.base.get_structure_timer() > max_timer {
-            self.base.set_structure_timer_frames(max_timer);
-        }
-        if self.base.get_team_timer() > max_timer {
-            self.base.set_team_timer_frames(max_timer);
         }
     }
 
@@ -1186,34 +1124,6 @@ impl AISkirmishPlayer {
     /// C++ `AISkirmishPlayer::selectTeamToBuild` → AIPlayer::selectTeamToBuild.
     fn select_team_to_build(&mut self) -> bool {
         self.base.select_team_to_build().unwrap_or(false)
-    }
-
-    /// C++ `AISkirmishPlayer::selectTeamToReinforce` → AIPlayer.
-    fn select_team_to_reinforce(&mut self, min_priority: i32) -> bool {
-        self.base
-            .select_team_to_reinforce(min_priority)
-            .unwrap_or(false)
-    }
-
-    /// C++ `AISkirmishPlayer::startTraining` → findFactory + queueCreateUnit.
-    fn start_training(&mut self, order: &mut WorkOrder, busy_ok: bool, team_name: &str) -> bool {
-        self.base
-            .start_training_for_order(order, busy_ok)
-            .map(|ok| {
-                if ok {
-                    log::debug!("Queuing {} for {}", order.thing_template, team_name);
-                }
-                ok
-            })
-            .unwrap_or(false)
-    }
-
-    /// C++ `AISkirmishPlayer::isAGoodIdeaToBuildTeam` (same gates as AIPlayer).
-    fn is_a_good_idea_to_build_team(&self, proto: &TeamPrototype) -> bool {
-        // Production condition, max instances, not in queue, idle factory + money.
-        self.base
-            .is_a_good_idea_to_build_team(proto.get_name().as_str())
-            .unwrap_or(false)
     }
 
     /// Adjust build list based on skirmish conditions
@@ -1680,51 +1590,6 @@ impl AISkirmishPlayer {
         if let Err(err) = self.base.queue_dozer() {
             log::debug!("AISkirmishPlayer::queue_dozer failed: {err}");
         }
-    }
-
-    /// Manage economy based on current resource levels.
-    /// Matches C++ AIPlayer wealth/poor threshold logic used throughout
-    /// processBaseBuilding and doTeamBuilding.
-    pub fn manage_economy(&mut self) -> EconomyDecision {
-        let Some(player_arc) = self.base.get_player() else {
-            return EconomyDecision::Maintain;
-        };
-        let Ok(player_guard) = player_arc.read() else {
-            return EconomyDecision::Maintain;
-        };
-        let current_money = player_guard.get_money().get_money();
-
-        let ai_store = the_ai();
-        let (poor, wealthy) = ai_store
-            .read()
-            .ok()
-            .map(|ai| {
-                let data = ai.get_ai_data();
-                (data.resources_poor, data.resources_wealthy)
-            })
-            .unwrap_or((
-                generals_sim::ai_economy::RESOURCES_POOR,
-                generals_sim::ai_economy::RESOURCES_WEALTHY,
-            ));
-
-        let is_poor = current_money < poor;
-        let is_wealthy = current_money > wealthy;
-
-        let decision = if is_poor {
-            EconomyDecision::EmergencyEconomy
-        } else if current_money < poor + (wealthy - poor) / 3 {
-            EconomyDecision::ConserveResources
-        } else if is_wealthy {
-            EconomyDecision::InvestHeavily
-        } else {
-            EconomyDecision::Maintain
-        };
-
-        if is_poor {
-            self.base.set_team_delay_frames(0);
-        }
-
-        decision
     }
 
     /// Get AI difficulty

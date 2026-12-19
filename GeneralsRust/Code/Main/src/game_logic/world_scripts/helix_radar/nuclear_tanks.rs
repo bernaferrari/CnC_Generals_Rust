@@ -11,23 +11,6 @@ impl GameLogic {
         &self.nuclear_tanks
     }
 
-    /// Apply residual NuclearTankDeathWeapon dual-radius blast + SmallRadiationField.
-    pub fn apply_nuclear_tanks_death_detonation_at(
-        &mut self,
-        tank_id: ObjectId,
-        tank_team: Team,
-        tank_pos: Vec3,
-        nuke_general: bool,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.apply_nuclear_tanks_death_detonation_at_with_effects(
-            tank_id,
-            tank_team,
-            tank_pos,
-            nuke_general,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn apply_nuclear_tanks_death_detonation_at_with_effects(
         &mut self,
         tank_id: ObjectId,

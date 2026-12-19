@@ -771,24 +771,6 @@ pub fn tunnel_network_has_oneshot_spawn(template_name: &str) -> bool {
         && !template_name.to_ascii_lowercase().contains("sneak")
 }
 
-/// Whether residual spawn should install `StealthDetectorUpdate` fields.
-///
-/// C++ `GLATunnelNetwork` ModuleTag_13: DetectionRange **150**, DetectionRate **500**ms.
-/// Sneak-attack tunnels share TunnelContain but omit the detector module.
-pub fn tunnel_network_spawn_is_detector(template_name: &str) -> bool {
-    is_tunnel_network_template(template_name)
-        && !template_name.to_ascii_lowercase().contains("sneak")
-}
-
-/// Retail StealthDetectorUpdate DetectionRange, or `None` if this template is not a detector.
-pub fn tunnel_network_detection_range(template_name: &str) -> Option<f32> {
-    if tunnel_network_spawn_is_detector(template_name) {
-        Some(TUNNEL_NETWORK_DETECTION_RANGE)
-    } else {
-        None
-    }
-}
-
 /// Prefix a stock spawn template with the building's general prefix.
 pub fn general_prefixed_spawn_template(building: &str, stock: &str) -> String {
     const PREFIXES: &[&str] = &["GC_Slth_", "GC_Chem_", "Demo_", "Chem_", "Slth_"];

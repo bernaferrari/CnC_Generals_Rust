@@ -43,8 +43,6 @@ pub struct ExperienceTracker {
     /// Explicit IsTrainable override when the owner template is not registered.
     /// `None` looks up the owner template and defaults to false (C++ default).
     trainable_override: Option<bool>,
-    /// Test / host-wiring ExperienceValue table when the owner template is absent.
-    experience_value_table: Option<[i32; 4]>,
 }
 
 impl ExperienceTracker {
@@ -77,13 +75,7 @@ impl ExperienceTracker {
             experience_sink: Self::INVALID_ID,
             experience_scalar: 1.0,
             trainable_override: None,
-            experience_value_table: None,
         }
-    }
-
-    /// Get the owner object ID
-    pub fn owner_id(&self) -> ObjectID {
-        self.owner_id
     }
 
     /// Get current veterancy level (matches C++ getVeterancyLevel)
@@ -119,11 +111,6 @@ impl ExperienceTracker {
         self.trainable_override = Some(trainable);
     }
 
-    /// C++ ThingTemplate::getExperienceValue table when no owner object exists.
-    pub fn set_experience_value_table(&mut self, values: [i32; 4]) {
-        self.experience_value_table = Some(values);
-    }
-
     /// Get the experience sink ID
     pub fn get_experience_sink(&self) -> ObjectID {
         self.experience_sink
@@ -156,17 +143,6 @@ impl ExperienceTracker {
                 .get_template()
                 .get_experience_required(level_index),
         )
-    }
-
-    fn get_owner_template_experience_value(&self, level_index: usize) -> Option<i32> {
-        // Wave 420: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        let owner = TheGameLogic::find_object_by_id(self.owner_id)?;
-        let owner_guard = owner.read().ok()?;
-        Some(owner_guard.get_template().get_experience_value(level_index))
     }
 
     fn owner_is_trainable(&self) -> Option<bool> {
@@ -207,19 +183,6 @@ impl ExperienceTracker {
         }
         self.get_owner_template_experience_required(level_index)
             .unwrap_or_else(|| Self::fallback_experience_required(&[], level_index))
-    }
-
-    /// Set veterancy level explicitly using the degraded threshold table.
-    ///
-    /// C++ `setVeterancyLevel` reads
-    /// `getTemplate()->getExperienceRequired` (ExperienceTracker.cpp:82-95)
-    /// and has no default table; this convenience supplies
-    /// `DEFAULT_EXPERIENCE_REQUIRED`, so prefer
-    /// `set_veterancy_level_with_requirements` with template thresholds
-    /// wherever the owner template is resolvable.
-    /// Returns the old level if it changed.
-    pub fn set_veterancy_level(&mut self, new_level: VeterancyLevel) -> Option<VeterancyLevel> {
-        self.set_veterancy_level_with_requirements(new_level, &Self::DEFAULT_EXPERIENCE_REQUIRED)
     }
 
     /// Set veterancy level explicitly with custom experience requirements (matches C++ setVeterancyLevel)
@@ -339,37 +302,6 @@ impl ExperienceTracker {
         }
     }
 
-    /// Gain enough experience to reach a specific level (matches C++ gainExpForLevel)
-    ///
-    /// # Returns
-    /// Returns true if we gained at least one level, false otherwise
-    pub fn gain_exp_for_level(
-        &mut self,
-        levels_to_gain: i32,
-        can_scale_for_bonus: bool,
-        experience_required: &[i32],
-    ) -> bool {
-        if levels_to_gain <= 0 {
-            return false;
-        }
-
-        let max_level = VeterancyLevel::Heroic as i32;
-        let mut new_level = (self.current_level as i32) + levels_to_gain;
-        if new_level > max_level {
-            new_level = max_level;
-        }
-
-        if new_level > self.current_level as i32 {
-            let experience_needed = self
-                .experience_required_for_level(new_level as usize, experience_required)
-                - self.current_experience;
-            self.add_experience_points(experience_needed, can_scale_for_bonus, experience_required);
-            true
-        } else {
-            false
-        }
-    }
-
     /// Check if we can gain levels without actually doing it (matches C++ canGainExpForLevel)
     pub fn can_gain_exp_for_level(&self, levels_to_gain: i32) -> bool {
         if levels_to_gain <= 0 {
@@ -445,11 +377,6 @@ impl ExperienceTracker {
         (old_level != self.current_level).then_some(old_level)
     }
 
-    /// Check if we're accepting experience points (matches C++ isAcceptingExperiencePoints)
-    pub fn is_accepting_experience_points(&self) -> bool {
-        self.is_trainable() || self.experience_sink != Self::INVALID_ID
-    }
-
     /// Update level based on current experience (internal helper)
     fn update_level_from_experience(&mut self, experience_required: &[i32]) {
         let mut level_index: usize = 0;
@@ -464,35 +391,6 @@ impl ExperienceTracker {
 
         self.current_level = Self::level_from_index(level_index);
     }
-
-    /// Calculate experience value for killing this object (matches C++ getExperienceValue)
-    ///
-    /// # Parameters
-    /// - `object_cost`: Build cost of this object
-    /// - `killer_is_ally`: True if killer is an ally (no XP for team kills)
-    ///
-    /// # Returns
-    /// Experience points to award to the killer
-    pub fn get_experience_value(&self, _object_cost: i32, killer_is_ally: bool) -> i32 {
-        // No experience for killing an ally
-        if killer_is_ally {
-            return 0;
-        }
-
-        // C++ ExperienceTracker::getExperienceValue — template table only.
-        self.get_owner_template_experience_value(self.current_level as usize)
-            .or_else(|| {
-                self.experience_value_table
-                    .and_then(|table| table.get(self.current_level as usize).copied())
-            })
-            .unwrap_or(0)
-    }
-
-    /// C++ ExperienceTracker has no damage/hit XP API.
-    pub fn calculate_damage_experience(_damage_dealt: f32) -> i32 {
-        0
-    }
-
 }
 
 impl Default for ExperienceTracker {
@@ -523,7 +421,6 @@ mod tests {
     #[test]
     fn test_tracker_creation() {
         let tracker = ExperienceTracker::new(123);
-        assert_eq!(tracker.owner_id(), 123);
         assert_eq!(tracker.get_veterancy_level(), VeterancyLevel::Regular);
         assert_eq!(tracker.get_current_experience(), 0);
         assert_eq!(tracker.get_experience_scalar(), 1.0);
@@ -588,16 +485,6 @@ mod tests {
     }
 
     #[test]
-    fn test_set_veterancy_level_default() {
-        let mut tracker = ExperienceTracker::new(123);
-
-        let old_level = tracker.set_veterancy_level(VeterancyLevel::Elite);
-        assert_eq!(old_level, Some(VeterancyLevel::Regular));
-        assert_eq!(tracker.get_veterancy_level(), VeterancyLevel::Elite);
-        assert_eq!(tracker.get_current_experience(), 300); // Minimum for Elite with defaults
-    }
-
-    #[test]
     fn test_set_min_veterancy_level() {
         let mut tracker = ExperienceTracker::new(123);
         let req = test_experience_requirements();
@@ -613,18 +500,6 @@ mod tests {
     }
 
     #[test]
-    fn test_gain_exp_for_level() {
-        let mut tracker = trainable_tracker(123);
-        let req = test_experience_requirements();
-
-        // Gain 2 levels
-        let gained = tracker.gain_exp_for_level(2, false, &req);
-        assert!(gained);
-        assert_eq!(tracker.get_veterancy_level(), VeterancyLevel::Elite);
-        assert_eq!(tracker.get_current_experience(), 300); // Exactly at Elite threshold
-    }
-
-    #[test]
     fn test_can_gain_exp_for_level() {
         let tracker = ExperienceTracker::new(123);
 
@@ -634,12 +509,18 @@ mod tests {
         assert!(tracker.can_gain_exp_for_level(4));
 
         let mut elite = ExperienceTracker::new(124);
-        elite.set_veterancy_level(VeterancyLevel::Elite);
+        elite.set_veterancy_level_with_requirements(
+            VeterancyLevel::Elite,
+            &ExperienceTracker::DEFAULT_EXPERIENCE_REQUIRED,
+        );
         // Elite + 2 clamps to Heroic and is still a gain.
         assert!(elite.can_gain_exp_for_level(2));
 
         let mut heroic = ExperienceTracker::new(125);
-        heroic.set_veterancy_level(VeterancyLevel::Heroic);
+        heroic.set_veterancy_level_with_requirements(
+            VeterancyLevel::Heroic,
+            &ExperienceTracker::DEFAULT_EXPERIENCE_REQUIRED,
+        );
         assert!(!heroic.can_gain_exp_for_level(1));
     }
 
@@ -653,7 +534,10 @@ mod tests {
         assert!(tracker.is_trainable());
 
         // IsTrainable is a template flag, not "can still level".
-        tracker.set_veterancy_level(VeterancyLevel::Heroic);
+        tracker.set_veterancy_level_with_requirements(
+            VeterancyLevel::Heroic,
+            &ExperienceTracker::DEFAULT_EXPERIENCE_REQUIRED,
+        );
         assert!(tracker.is_trainable());
 
         tracker.set_trainable_override(false);
@@ -672,37 +556,6 @@ mod tests {
         let old = tracker.set_experience_and_level(400, &req);
         assert_eq!(old, Some(VeterancyLevel::Regular));
         assert_eq!(tracker.get_veterancy_level(), VeterancyLevel::Elite);
-    }
-
-    #[test]
-    fn test_experience_value_calculation() {
-        let tracker = ExperienceTracker::new(123);
-
-        // No owner template and no table → 0 (C++ uses ThingTemplate only).
-        let xp = tracker.get_experience_value(1000, false);
-        assert_eq!(xp, 0);
-
-        // No XP for killing ally
-        let xp = tracker.get_experience_value(1000, true);
-        assert_eq!(xp, 0);
-    }
-
-    #[test]
-    fn test_experience_value_scales_with_level() {
-        let mut tracker = ExperienceTracker::new(123);
-        let req = test_experience_requirements();
-        tracker.set_experience_value_table([20, 40, 80, 120]);
-
-        tracker.set_veterancy_level_with_requirements(VeterancyLevel::Veteran, &req);
-
-        let xp = tracker.get_experience_value(1000, false);
-        assert_eq!(xp, 40);
-    }
-
-    #[test]
-    fn test_damage_experience_calculation() {
-        let xp = ExperienceTracker::calculate_damage_experience(100.0);
-        assert_eq!(xp, 0);
     }
 
     #[test]

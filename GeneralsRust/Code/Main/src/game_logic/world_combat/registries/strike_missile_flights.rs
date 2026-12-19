@@ -1004,22 +1004,6 @@ impl GameLogic {
         )
     }
 
-    pub(crate) fn spawn_a10_strike_flight_with_effects(
-        &mut self,
-        source_id: ObjectId,
-        target: Vec3,
-        tier: crate::game_logic::special_power_strikes::A10StrikeScienceTier,
-        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Option<ObjectId> {
-        self.spawn_a10_strike_flight_for_delivery_with_effects(
-            source_id,
-            target,
-            tier,
-            None,
-            presentation_effects,
-        )
-    }
-
     pub(crate) fn spawn_a10_strike_flight_for_strike_with_effects(
         &mut self,
         source_id: ObjectId,
@@ -1232,7 +1216,6 @@ impl GameLogic {
         )
     }
 }
-
 
 /// Retail DeliverPayload Payload object for this carpet-bomb faction tier
 /// (`CarpetBomb` for the USA/AirF OCLs, `ChinaCarpetBomb` for the China OCL).

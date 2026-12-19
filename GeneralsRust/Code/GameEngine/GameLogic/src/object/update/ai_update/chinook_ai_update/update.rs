@@ -252,14 +252,4 @@ impl ChinookAIUpdate {
         self.base.update_with_ai(ai, available);
         Ok(())
     }
-
-    fn update_flight_status(&mut self, ai: &mut dyn AIUpdateInterface) {
-        // Wave 349: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-        // C++ ChinookTakeoffOrLandingState uses a 3-unit 3D pad dest, not height-only.
-        let mut runtime = AiUpdateRuntimeAdapter(ai);
-        self.update_machine_state(&mut runtime);
-    }
 }

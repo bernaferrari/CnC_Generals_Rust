@@ -25,8 +25,6 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-#[allow(dead_code)]
-const UPDATE_SLEEP_NONE: UpdateSleepTime = UpdateSleepTime::None;
 const UPDATE_SLEEP_FOREVER: UpdateSleepTime = UpdateSleepTime::Forever;
 
 /// Module data for PowerPlantUpdate
@@ -153,11 +151,6 @@ impl PowerPlantUpdate {
         if let Ok(guard) = object.read() {
             guard.reschedule_installed_update(self.module_data.handle(), self.next_call_frame_and_phase);
         }
-    }
-
-    /// Check if rods are extended
-    pub fn is_extended(&self) -> Bool {
-        self.extended
     }
 }
 

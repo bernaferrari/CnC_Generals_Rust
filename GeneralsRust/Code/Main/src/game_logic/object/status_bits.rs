@@ -457,10 +457,6 @@ impl Object {
         }
     }
 
-    pub(crate) fn set_script_disabled_owned(&mut self, disabled: bool) {
-        self.apply_script_status_disabled_side_effects(disabled);
-    }
-
     /// C++ DISABLED_SCRIPT_DISABLED residual.
     pub fn set_status_disabled_script_disabled(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
@@ -502,10 +498,6 @@ impl Object {
     /// C++ OBJECT_STATUS_MISSILE_KILLING_SELF residual.
     pub fn set_status_missile_killing_self(&mut self, v: bool) {
         self.status.missile_killing_self = v;
-    }
-
-    pub fn is_missile_killing_self(&self) -> bool {
-        self.status.missile_killing_self
     }
 
     pub fn is_script_disabled(&self) -> bool {
@@ -593,9 +585,6 @@ impl Object {
     }
     pub(crate) fn set_brainwashed_until(&mut self, deadline: u32, frame: u32) {
         self.set_remaining_disabled_until(true, deadline, frame);
-    }
-    pub(crate) fn clear_awestruck(&mut self) -> bool {
-        self.clear_remaining_disabled(false)
     }
     pub(crate) fn clear_brainwashed(&mut self) -> bool {
         self.clear_remaining_disabled(true)

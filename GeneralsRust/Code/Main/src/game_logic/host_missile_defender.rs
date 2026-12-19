@@ -176,15 +176,6 @@ pub fn is_missile_defender_template(template_name: &str) -> bool {
     n.contains("missiledefender") || n.contains("missile_defender")
 }
 
-/// Apply PLAYER_UPGRADE DAMAGE 125% residual mult honesty.
-pub fn missile_defender_damage_with_upgrade(has_upgrade: bool) -> f32 {
-    if has_upgrade {
-        MISSILE_DEFENDER_DAMAGE * MISSILE_DEFENDER_UPGRADE_DAMAGE_MULT
-    } else {
-        MISSILE_DEFENDER_DAMAGE
-    }
-}
-
 /// Build residual primary MissileDefenderMissileWeapon.
 pub fn missile_defender_primary_weapon() -> Weapon {
     Weapon {
@@ -281,16 +272,6 @@ pub fn missile_defender_splash_damage_at(
     }
 }
 
-/// Legal residual splash target.
-pub fn is_legal_missile_defender_splash_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
 /// Whether residual fire should apply Missile Defender residual path.
 pub fn should_apply_missile_defender_residual(is_missile_defender: bool) -> bool {
     is_missile_defender
@@ -304,11 +285,6 @@ pub fn can_activate_laser_guided(is_missile_defender: bool, is_alive: bool) -> b
 /// Whether target is within StartAbilityRange residual for laser guided special.
 pub fn laser_guided_in_start_range(distance: f32) -> bool {
     distance <= LASER_GUIDED_START_ABILITY_RANGE
-}
-
-/// Whether target is still inside AbilityAbortRange residual.
-pub fn laser_guided_in_abort_range(distance: f32) -> bool {
-    distance <= LASER_GUIDED_ABORT_RANGE
 }
 
 /// Whether residual fire is laser-guided secondary path (active_weapon_slot == 1).

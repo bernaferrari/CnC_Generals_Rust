@@ -2,16 +2,6 @@
 
 use game_engine::common::system::game_type::Weather;
 
-/// Parse the `HeightMapData` chunk into raw 8-bit height samples.
-pub fn parse_heightmap_data(map_name: &str) -> LoaderResult<Option<HeightMapData>> {
-    let Some(chunky) = load_chunky_map(map_name)? else {
-        return Ok(None);
-    };
-
-    parse_heightmap_data_from_chunky(&chunky)
-}
-
-
 pub fn parse_heightmap_data_from_chunky(chunky: &ChunkyMap) -> LoaderResult<Option<HeightMapData>> {
     Ok(generals_map::decode_heightmap(chunky)?)
 }
@@ -372,19 +362,6 @@ pub fn parse_runtime_polygon_triggers_from_chunky(
         payload,
         water_extent,
     ))
-}
-
-/// Parse the map's logical world bounds.
-///
-/// C++ `W3DTerrainLogic::getExtent` (W3DTerrainLogic.cpp:176-194) is zero-origin
-/// and spans `m_boundaries[m_activeBoundary] * MAP_XY_FACTOR`; the active boundary
-/// at load is index 0 (W3DTerrainLogic.cpp:137-138). `WaypointsList` holds
-/// waypoint links, never world bounds.
-pub fn parse_world_bounds(map_name: &str) -> LoaderResult<Option<(Coord3D, Coord3D)>> {
-    let Some(chunky) = load_chunky_map(map_name)? else {
-        return Ok(None);
-    };
-    parse_world_bounds_from_chunky(&chunky)
 }
 
 pub fn parse_world_bounds_from_chunky(

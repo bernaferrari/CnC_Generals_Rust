@@ -358,16 +358,6 @@ pub fn gattling_coast_spin_down(
     Some((GattlingFireLevel::Base, 0))
 }
 
-/// Legal residual gattling hit target.
-pub fn is_legal_gattling_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
-}
-
 // --- Wave 69 residual honesty peels (retail weapons / body / continuous fire) ---
 
 /// Logic frames per second residual.

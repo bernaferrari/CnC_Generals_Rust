@@ -85,26 +85,6 @@ impl PositionCalculator {
         )
     }
 
-    /// Find nearest available slot for a position
-    pub fn find_nearest_slot(&self, position: &Coord3D) -> Option<usize> {
-        let relative_pos = self.transform_to_relative(position);
-
-        let mut nearest_slot = None;
-        let mut min_distance = Real::INFINITY;
-
-        for slot in &self.shape.slots {
-            if slot.assigned_unit.is_none() {
-                let distance = Self::distance_3d(&slot.relative_position, &relative_pos);
-                if distance < min_distance {
-                    min_distance = distance;
-                    nearest_slot = Some(slot.index);
-                }
-            }
-        }
-
-        nearest_slot
-    }
-
     /// Calculate optimal slot assignment for units
     pub fn assign_slots_optimal(
         &self,
@@ -151,16 +131,6 @@ impl PositionCalculator {
         }
 
         assignments
-    }
-
-    /// Update formation center
-    pub fn set_center(&mut self, center: Coord3D) {
-        self.center = center;
-    }
-
-    /// Update formation heading
-    pub fn set_heading(&mut self, heading: Real) {
-        self.heading = heading;
     }
 
     /// Calculate distance between two 3D points
@@ -290,96 +260,12 @@ impl FormationCalculator {
         dy.atan2(dx)
     }
 
-    /// Update layout for movement
-    pub fn update_layout_for_movement(
-        &mut self,
-        layout: &mut FormationLayout,
-        new_center: Coord3D,
-        new_heading: Real,
-    ) {
-        layout.center = new_center;
-        layout.heading = new_heading;
-
-        // Recalculate positions
-        let calculator = PositionCalculator::new(layout.shape.clone(), new_center, new_heading);
-
-        for (unit_id, slot) in layout
-            .shape
-            .slots
-            .iter()
-            .filter_map(|s| s.assigned_unit.map(|id| (id, s)))
-        {
-            let world_pos = calculator.calculate_world_position(slot);
-            layout.positions.insert(unit_id, world_pos);
-        }
-    }
-
-    /// Scale formation by factor
-    pub fn scale_formation(&mut self, layout: &mut FormationLayout, scale_factor: Real) {
-        layout.shape.scale(scale_factor);
-
-        // Recalculate positions
-        let calculator =
-            PositionCalculator::new(layout.shape.clone(), layout.center, layout.heading);
-
-        for (unit_id, slot) in layout
-            .shape
-            .slots
-            .iter()
-            .filter_map(|s| s.assigned_unit.map(|id| (id, s)))
-        {
-            let world_pos = calculator.calculate_world_position(slot);
-            layout.positions.insert(unit_id, world_pos);
-        }
-    }
-
-    /// Check if positions match formation (within tolerance)
-    pub fn check_formation_coherence(
-        layout: &FormationLayout,
-        current_positions: &HashMap<ObjectID, Coord3D>,
-        tolerance: Real,
-    ) -> Real {
-        if layout.positions.is_empty() {
-            return 1.0;
-        }
-
-        let mut in_position_count = 0;
-        let mut total_count = 0;
-
-        for (&unit_id, target_pos) in &layout.positions {
-            if let Some(current_pos) = current_positions.get(&unit_id) {
-                let distance = Self::distance_3d(current_pos, target_pos);
-                if distance < tolerance {
-                    in_position_count += 1;
-                }
-                total_count += 1;
-            }
-        }
-
-        if total_count > 0 {
-            in_position_count as Real / total_count as Real
-        } else {
-            0.0
-        }
-    }
-
     /// Calculate distance between two points
     fn distance_3d(a: &Coord3D, b: &Coord3D) -> Real {
         let dx = a.x - b.x;
         let dy = a.y - b.y;
         let dz = a.z - b.z;
         (dx * dx + dy * dy + dz * dz).sqrt()
-    }
-
-    /// Set default spacing
-    pub fn set_default_spacing(&mut self, spacing: Real) {
-        self.default_spacing = spacing;
-        self.shape_cache.clear(); // Clear cache when spacing changes
-    }
-
-    /// Clear shape cache
-    pub fn clear_cache(&mut self) {
-        self.shape_cache.clear();
     }
 }
 
@@ -426,24 +312,5 @@ mod tests {
 
         let heading = FormationCalculator::calculate_heading_to_target(&current, &target);
         assert!(heading > 0.0); // Should point northeast
-    }
-
-    #[test]
-    fn test_formation_coherence() {
-        let mut calculator = FormationCalculator::new();
-
-        let mut positions = HashMap::new();
-        positions.insert(100, Coord3D::new(0.0, 0.0, 0.0));
-        positions.insert(101, Coord3D::new(10.0, 0.0, 0.0));
-
-        let layout = calculator
-            .create_layout(FormationType::Line, &positions, 0.0, None)
-            .unwrap();
-
-        // All units at their target positions
-        let coherence =
-            FormationCalculator::check_formation_coherence(&layout, &layout.positions, 10.0);
-
-        assert_eq!(coherence, 1.0);
     }
 }

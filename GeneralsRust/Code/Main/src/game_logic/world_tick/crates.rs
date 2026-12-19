@@ -625,20 +625,6 @@ impl GameLogic {
         })
     }
 
-    fn issue_command_button_hunt_special(
-        &mut self,
-        hunter_id: ObjectId,
-        target_id: ObjectId,
-        button: &str,
-    ) -> bool {
-        self.issue_command_button_hunt_special_with_effects(
-            hunter_id,
-            target_id,
-            button,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     fn issue_command_button_hunt_special_with_effects(
         &mut self,
         hunter_id: ObjectId,
@@ -1498,13 +1484,6 @@ impl GameLogic {
         }
         // C++: attacking + every member is new → idle.
         (0..a.member_ids.len()).all(|i| a.is_new_member(i))
-    }
-
-    /// C++ UndeadBody + BattleBusSlowDeathBehavior first-life / empty-hulk residual.
-    pub fn tick_battle_bus_slow_deaths(&mut self) {
-        self.tick_battle_bus_slow_deaths_with_effects(
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        ).expect("receiving battle bus slow deaths failed")
     }
 
     pub(crate) fn tick_battle_bus_slow_deaths_with_effects(

@@ -28,9 +28,6 @@ impl ActiveBody {
         }
         Ok(())
     }
-    pub(super) fn scale_ordinary_damage(&self, amount: f32) -> f32 {
-        amount * self.get_damage_scalar()
-    }
     pub(super) fn record_damage_history(
         &mut self,
         damage: &mut DamageInfo,

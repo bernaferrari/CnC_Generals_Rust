@@ -99,17 +99,6 @@ impl GameLogic {
         self.try_return_to_base_rearm_with_effects(jet_id, effects)
     }
 
-    pub(crate) fn try_jet_enter_or_repair_airfield(
-        &mut self,
-        jet_id: ObjectId,
-        airfield_id: ObjectId,
-    ) -> bool {
-        self.try_jet_enter_or_repair_airfield_with_effects(
-            jet_id,
-            airfield_id,
-            &mut Default::default(),
-        )
-    }
     pub(crate) fn try_jet_enter_or_repair_airfield_with_effects(
         &mut self,
         jet_id: ObjectId,
@@ -180,42 +169,6 @@ impl GameLogic {
         })
     }
 
-    /// Ownerless legacy airfield bound to a jet's live landing/RTB leg.
-    /// C++ keeps the producer airfield by liveness alone
-    /// (JetOrHeliReturnForLandingState::onEnter getPP(producerID),
-    /// JetAIUpdate.cpp:1509-1511) and `doLandingCommand`
-    /// (JetAIUpdate.cpp:2277-2312) accepts the commanded airfield without an
-    /// ownership/relationship check; a C++ team-owned airfield always has a
-    /// controlling player, so the host's ownerless legacy objects never hit
-    /// the one-sided-owner veto while their jet flies an explicit leg.
-    fn jet_rtb_leg_bound_to_ownerless_airfield(
-        &self,
-        jet_id: ObjectId,
-        airfield_id: ObjectId,
-    ) -> bool {
-        let Some(airfield) = self.objects.get(&airfield_id) else {
-            return false;
-        };
-        if airfield.owner_player_id.is_some()
-            || !Self::has_usable_airfield_parking_behavior(airfield)
-        {
-            return false;
-        }
-        self.objects.get(&jet_id).is_some_and(|jet| {
-            jet.is_alive()
-                && jet.producer_id == Some(airfield_id)
-                && (jet.jet_ai.landing_in_progress
-                    || jet.return_to_base_requested
-                    || jet.contained_by == Some(airfield_id))
-        })
-    }
-
-    /// Physical ReturnToBase command authority.  The command executor passes
-    /// a frozen player id, then this method revalidates that exact ownership
-    /// before it writes a request or reserves an airfield slot.
-    pub(crate) fn request_return_to_base(&mut self, jet_id: ObjectId, player_id: u32) -> bool {
-        self.request_return_to_base_with_effects(jet_id, player_id, &mut Default::default())
-    }
     pub(crate) fn request_return_to_base_with_effects(
         &mut self,
         jet_id: ObjectId,

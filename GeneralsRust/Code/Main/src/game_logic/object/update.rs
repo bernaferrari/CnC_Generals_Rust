@@ -928,15 +928,6 @@ impl Object {
         }
     }
 
-    /// C++ SalvageCrateCollide::doLevelGain residual.
-    pub fn apply_salvage_level_gain(
-        &mut self,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        feedback: &mut crate::game_logic::VeterancyFeedback<'_>,
-    ) {
-        self.apply_salvage_level_gain_in(audio, feedback, None, None);
-    }
-
     pub(crate) fn apply_salvage_level_gain_in(
         &mut self,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
@@ -1161,19 +1152,6 @@ impl Object {
     /// Returns (health_multiplier, damage_multiplier, rof_multiplier).
     fn veterancy_bonuses(level: VeterancyLevel) -> (f32, f32, f32) {
         crate::game_logic::host_unit_training::veterancy_bonus_multipliers(level)
-    }
-
-    /// Wave 79: true when AdvancedTraining ExperienceScalar residual tag is present.
-    pub fn has_advanced_training_xp_scalar(&self) -> bool {
-        use crate::game_logic::host_unit_training::{
-            UPGRADE_AMERICA_ADVANCED_TRAINING, is_advanced_training_upgrade,
-        };
-        self.has_upgrade_tag(UPGRADE_AMERICA_ADVANCED_TRAINING)
-            || self.has_upgrade_tag("UpgradeAdvancedTraining")
-            || self
-                .applied_upgrades
-                .iter()
-                .any(|u| is_advanced_training_upgrade(u))
     }
 
     /// C++ `TheGlobalData->m_healthBonus[new] / m_healthBonus[old]`,
@@ -1423,15 +1401,6 @@ impl Object {
         self.experience.current =
             generals_sim::object::veterancy::experience_required_for_level(level, thresholds);
         Some(previous)
-    }
-
-    pub(crate) fn set_exact_veterancy_level(
-        &mut self,
-        level: VeterancyLevel,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        feedback: &mut crate::game_logic::VeterancyFeedback<'_>,
-    ) -> bool {
-        self.set_exact_veterancy_level_inner(level, None, audio, feedback, None)
     }
 
     pub(crate) fn set_exact_veterancy_level_with_health_bonus_table(

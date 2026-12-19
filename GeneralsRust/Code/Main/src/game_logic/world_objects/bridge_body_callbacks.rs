@@ -12,16 +12,6 @@ use generals_sim::pathfinding::{LAYER_Z_CLOSE_ENOUGH_F, PATHFIND_CELL_SIZE_F};
 use crate::{read_or_recover, write_or_recover};
 
 impl GameLogic {
-    pub(in crate::game_logic) fn complete_owned_bridge_body_callbacks(
-        &mut self,
-        callbacks: BridgeBodyCallbacks,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.complete_owned_bridge_body_callbacks_with_effects(
-            callbacks,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(in crate::game_logic) fn complete_owned_bridge_body_callbacks_with_effects(
         &mut self,
         callbacks: BridgeBodyCallbacks,
@@ -56,13 +46,6 @@ impl GameLogic {
             self.host_radar_queue_terrain_refresh();
         }
         Ok(())
-    }
-
-    fn propagate_owned_bridge_body_change(&mut self, callbacks: BridgeBodyCallbacks) -> generals_sim::GameLogicResult<()> {
-        self.propagate_owned_bridge_body_change_with_effects(
-            callbacks,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     /// Bounded synchronous bridge delivery. Every recipient borrow ends before
@@ -158,14 +141,6 @@ impl GameLogic {
             }
             Ok(())
         })
-    }
-
-    /// Full original terrain linked-list walk. Release its borrow before
-    /// occupant callbacks, then read the next body's current state.
-    fn update_owned_bridge_damage_states(&mut self) {
-        self.update_owned_bridge_damage_states_with_effects(
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     fn update_owned_bridge_damage_states_with_effects(
@@ -486,24 +461,6 @@ impl GameLogic {
                 });
             deliver(self, id, physics);
         }
-    }
-
-    pub(in crate::game_logic) fn attempt_owned_healing_from_sole_benefactor(
-        &mut self,
-        victim: ObjectId,
-        amount: f32,
-        source: ObjectId,
-        duration_frames: u32,
-        frame: u32,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.attempt_owned_healing_from_sole_benefactor_with_effects(
-            victim,
-            amount,
-            source,
-            duration_frames,
-            frame,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     pub(in crate::game_logic) fn attempt_owned_healing_from_sole_benefactor_with_effects(

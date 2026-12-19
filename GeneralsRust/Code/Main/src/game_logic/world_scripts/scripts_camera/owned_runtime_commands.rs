@@ -375,10 +375,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub(super) fn apply_owned_sell_everything(&mut self, player: u32) -> generals_sim::GameLogicResult<()> {
-        self.apply_owned_sell_everything_with_effects(player, &mut Default::default())
-    }
-
     pub(super) fn apply_owned_sell_everything_with_effects(
         &mut self,
         player: u32,

@@ -485,27 +485,6 @@ impl HostRadiusDecalUpdateData {
         );
     }
 
-    pub fn create_radius_decal_for_owner(
-        &mut self,
-        tmpl: HostRadiusDecalTemplate,
-        radius: f32,
-        pos: Vec3,
-        frame: u32,
-        owner_index: Option<i32>,
-    ) {
-        self.create_radius_decal_with_player_view(
-            tmpl,
-            radius,
-            pos,
-            frame,
-            owner_index,
-            RadiusDecalPlayerView {
-                owner_player_index: owner_index,
-                ..Default::default()
-            },
-        );
-    }
-
     pub fn create_radius_decal_with_player_view(
         &mut self,
         tmpl: HostRadiusDecalTemplate,

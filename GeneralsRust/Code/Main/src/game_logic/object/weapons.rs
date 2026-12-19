@@ -260,20 +260,6 @@ impl Object {
         })
     }
 
-    /// Whether any authored WeaponSet slot is the Stealth Fighter missile
-    /// (`StealthJetMissileWeapon`, whose projectile carries BunkerBusterBehavior),
-    /// replacing the template-name carrier sniff (hq-2qedt.290).
-    pub(in crate::game_logic) fn authors_stealth_jet_missile_weapon(&self) -> bool {
-        (0u8..3).any(|slot| {
-            self.authored_weapon_name_for_slot(slot)
-                .is_some_and(|name| {
-                    name.eq_ignore_ascii_case(
-                        crate::game_logic::host_bunker_buster::STEALTH_JET_MISSILE_WEAPON,
-                    )
-                })
-        })
-    }
-
     /// Whether any authored WeaponSet slot is the Red Guard machine gun
     /// (hq-2qedt.262 nationalism gate replacing the template-name sniff).
     pub fn authors_red_guard_machine_gun(&self) -> bool {
@@ -882,15 +868,6 @@ impl Object {
         self.can_fire_slot_with_optional_solo_set(slot, current_time, None)
     }
 
-    pub(crate) fn can_fire_slot_with_solo_set(
-        &self,
-        slot: u8,
-        current_time: f32,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) -> bool {
-        self.can_fire_slot_with_optional_solo_set(slot, current_time, Some(solo_set))
-    }
-
     fn can_fire_slot_with_optional_solo_set(
         &self,
         slot: u8,
@@ -959,30 +936,6 @@ impl Object {
         let name = self.weapon_name_for_slot(slot).map(str::to_owned);
         let reload = self.live_reload_interval(weapon, name.as_deref(), rate());
         Self::weapon_ready_named(weapon, current_time, name.as_deref(), reload)
-    }
-
-    /// The slot `fire_at_ex` will discharge, and only if that slot is in range.
-    /// A ready primary that is out of range must not fire just because the
-    /// secondary can reach.
-    pub fn chosen_fire_slot_in_range(&self, target: &Object, current_time: f32) -> bool {
-        let hit = |slot: u8| {
-            self.weapon_slot(slot)
-                .is_some_and(|w| self.can_target_with_slot(target, w, Some(slot)))
-        };
-        let ready = |slot: u8| self.can_fire_slot(slot, current_time);
-        if self.weapon_lock_type != WeaponLockType::NotLocked {
-            return ready(self.weapon_lock_slot) && hit(self.weapon_lock_slot);
-        }
-        if self.active_weapon_slot == 2 {
-            return ready(2) && hit(2);
-        }
-        if self.active_weapon_slot == 1 && ready(1) {
-            return hit(1);
-        }
-        if ready(0) {
-            return hit(0);
-        }
-        ready(1) && self.thing.template.slot_allows_auto_choose(1) && hit(1)
     }
 
     /// Combat weapon choice.
@@ -1295,21 +1248,6 @@ impl Object {
         !self.leftover_choose_best_eliminates_zero_damage(slot, target)
     }
 
-    /// Leftover chooseBest ready: valid + READY_TO_FIRE, turret-aim demotes.
-    fn leftover_choose_best_slot_ready(
-        &self,
-        slot: u8,
-        target: &Object,
-        current_time: f32,
-    ) -> bool {
-        self.leftover_choose_best_slot_ready_with_optional_solo_set(
-            slot,
-            target,
-            current_time,
-            None,
-        )
-    }
-
     fn leftover_choose_best_slot_ready_with_optional_solo_set(
         &self,
         slot: u8,
@@ -1572,13 +1510,6 @@ impl Object {
         self.sync_shared_weapon_reload_with_optional_solo_set(None, None);
     }
 
-    pub(crate) fn sync_shared_weapon_reload_with_solo_set(
-        &mut self,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) {
-        self.sync_shared_weapon_reload_with_optional_solo_set(Some(solo_set), None);
-    }
-
     fn sync_shared_weapon_reload_with_optional_solo_set(
         &mut self,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
@@ -1763,27 +1694,6 @@ impl Object {
                 weapon.last_bonus_rof = rates[slot as usize];
             }
         }
-    }
-
-    /// C++ `Weapon::onWeaponBonusChange` (Weapon.cpp:1935-1974).
-    ///
-    /// When RATE_OF_FIRE changes while a slot is still RELOADING_CLIP or
-    /// BETWEEN_FIRING_SHOTS, C++ restarts that wait from *now* with the new
-    /// bonus delay. ShareWeaponReloadTime then copies the new next-shot stamp
-    /// and RELOADING_CLIP onto every sibling (1961-1972).
-    pub(in crate::game_logic::object) fn apply_weapon_bonus_rof_restart(
-        &mut self,
-        current_time: f32,
-    ) {
-        self.apply_weapon_bonus_rof_restart_with_optional_solo_set(current_time, None);
-    }
-
-    pub(crate) fn apply_weapon_bonus_rof_restart_with_solo_set(
-        &mut self,
-        current_time: f32,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) {
-        self.apply_weapon_bonus_rof_restart_with_optional_solo_set(current_time, Some(solo_set));
     }
 
     pub(crate) fn apply_weapon_bonus_rof_restart_with_optional_solo_set(
@@ -2104,21 +2014,6 @@ impl Object {
             > 0
     }
 
-    /// Authored weapons expose their committed deadline. Only bare residual
-    /// weapons project a nominal interval from the caller's frame.
-    pub(crate) fn possible_next_shot_frame_for_slot(
-        &self,
-        slot: u8,
-        frame: u32,
-    ) -> u32 {
-        self.possible_next_shot_frame_for_slot_with_optional_solo_set(
-            slot,
-            frame,
-            None,
-            None,
-        )
-    }
-
     pub(crate) fn possible_next_shot_frame_for_slot_with_solo_set(
         &self,
         slot: u8,
@@ -2242,20 +2137,6 @@ impl Object {
     /// Apply only PER_SHOT re-arm and shared reload synchronization.
     pub(crate) fn finish_shot_after_specialized_tracker(&mut self) {
         self.finish_shot_engagement();
-    }
-
-    pub(crate) fn finish_shot_after_specialized_tracker_with_solo_set(
-        &mut self,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) {
-        self.finish_shot_engagement_with_optional_solo_set(Some(solo_set), None);
-    }
-
-    pub(crate) fn finish_shot_after_specialized_tracker_with_owned_rof(
-        &mut self,
-        rates: &[f32; 3],
-    ) {
-        self.finish_shot_engagement_with_optional_solo_set(None, Some(rates));
     }
 
     fn finish_shot_engagement(&mut self) {

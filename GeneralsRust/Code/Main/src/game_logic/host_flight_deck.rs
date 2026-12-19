@@ -4,7 +4,7 @@
 //!
 //! Fail-closed: no FlightDeckBehavior module on the template means no deck.
 
-use crate::game_logic::{AIState, GameLogic, KindOf, ObjectId};
+use crate::game_logic::{AIState, GameLogic, ObjectId};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -128,10 +128,6 @@ impl GameLogic {
         Ok(())
     }
 
-    fn tick_one_flight_deck(&mut self, carrier_id: ObjectId) -> generals_sim::GameLogicResult<()> {
-        self.tick_one_flight_deck_with_effects(carrier_id, &mut Default::default())
-    }
-
     fn tick_one_flight_deck_with_effects(
         &mut self,
         carrier_id: ObjectId,
@@ -209,10 +205,6 @@ impl GameLogic {
     }
 
     /// C++ `FlightDeckBehavior::buildInfo`.
-    fn flight_deck_build_info(&mut self, carrier_id: ObjectId, create_units: bool) {
-        self.flight_deck_build_info_with_effects(carrier_id, create_units, &mut Default::default())
-    }
-
     fn flight_deck_build_info_with_effects(
         &mut self,
         carrier_id: ObjectId,
@@ -623,10 +615,6 @@ impl GameLogic {
     /// C++ empty-stall `queueCreateUnit` residual. Host vehicles often have no
     /// `building_data`; after `ReplacementDelay + DockAnimationDelay` we spawn
     /// the payload and taxi it onto the empty stall (`exitObjectViaDoor`).
-    fn flight_deck_update_replacements(&mut self, carrier_id: ObjectId) {
-        self.flight_deck_update_replacements_with_effects(carrier_id, &mut Default::default())
-    }
-
     fn flight_deck_update_replacements_with_effects(
         &mut self,
         carrier_id: ObjectId,
@@ -1324,11 +1312,6 @@ fn spawn_carrier_catapult_steam(
     }
     #[cfg(not(feature = "game_client"))]
     let _ = (template_name, start, start_transform, effects);
-}
-
-#[allow(dead_code)]
-fn _kindof_aircraft_hint() -> KindOf {
-    KindOf::Aircraft
 }
 
 #[cfg(test)]

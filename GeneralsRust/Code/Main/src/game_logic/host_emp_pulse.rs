@@ -31,9 +31,6 @@ use super::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-pub const EMP_PULSE_LOGIC_FPS: f32 = 30.0;
-
 /// Retail SuperweaponEMPPulse RadiusCursorRadius residual (= 200).
 /// Also matches EMPUpdateModuleData default EffectRadius when INI omits it
 /// (EMPPulseEffectSpheroid does not set EffectRadius).
@@ -314,14 +311,6 @@ pub fn leftover_emp_spark_dome_clamp(offset: glam::Vec3, victim_height: f32) -> 
     } else {
         offset
     }
-}
-
-/// Convert msec residual → logic frames @ 30 FPS (round half-up).
-pub fn emp_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) / (1000.0 / EMP_PULSE_LOGIC_FPS)).round() as u32
 }
 
 /// Name-based EMP_HARDENED residual (fail-closed vs full KindOf mask matrix).

@@ -38,8 +38,6 @@ fn moved_catalog_mutation_retains_exact_name_identity() {
     .unwrap();
     std::thread::spawn(move || {
         let mut store = store;
-        assert!(store.get_ocl_mut("OCL_MissingName").is_none());
-        assert!(store.get_ocl_mut("OCL_ExactName").is_some());
         store.get_or_create_ocl("OCL_ExactName".into());
         assert_eq!(store.get_ocl_count(), 1);
         let replacement = store.register_ocl("OCL_ExactName".into(), ObjectCreationList::new());

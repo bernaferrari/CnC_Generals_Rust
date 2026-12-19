@@ -460,13 +460,6 @@ impl CrateCollideModule for SabotageInternetCenterCrateCollide {
     }
 }
 
-/// Disable hacker callback function
-fn disable_hacker(obj: Arc<RwLock<Object>>, frame: u32) -> Result<(), GameError> {
-    let mut obj_lock = obj.write().map_err(|_| GameError::LockError)?;
-    obj_lock.set_disabled_until(DisabledType::DisabledHacked, frame);
-    Ok(())
-}
-
 fn disable_hacker_id(object_id: ObjectID, frame: u32) -> Result<(), GameError> {
     // Wave 391: empty dual-world → Ok(()).
     if dual_world_registry_unavailable() {

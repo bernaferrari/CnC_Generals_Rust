@@ -13,26 +13,6 @@ pub struct SpyVisionSpecialPowerData {
     pub vision_duration: Real,
 }
 
-impl SpyVisionSpecialPowerData {
-    pub fn new(name: AsciiString) -> Self {
-        let mut base = SpecialPowerModuleData::new(name, SpecialPowerKind::SpyVision);
-        base.flags = SpecialPowerFlags::REQUIRES_TARGETING | SpecialPowerFlags::RADAR_EFFECT;
-        let name_str = base.name.as_str();
-        if name_str.eq_ignore_ascii_case("SpecialPowerSpyDrone") {
-            base.recharge_time = 90.0; // 90000 ms
-            base.radius = 250.0;
-        } else {
-            base.recharge_time = 60.0; // 60000 ms
-            base.radius = 300.0;
-        }
-
-        Self {
-            base,
-            vision_duration: 30.0,
-        }
-    }
-}
-
 pub struct SpyVisionSpecialPower {
     data: SpyVisionSpecialPowerData,
     cooldown: CooldownState,
@@ -41,16 +21,6 @@ pub struct SpyVisionSpecialPower {
 }
 
 impl SpyVisionSpecialPower {
-    pub fn new(data: SpyVisionSpecialPowerData) -> Self {
-        let cooldown = CooldownState::new(data.base.recharge_time, data.base.init_charge_time);
-        Self {
-            data,
-            cooldown,
-            stats: SpecialPowerStats::new(),
-            active_vision_end_time: 0.0,
-        }
-    }
-
     fn reveal_area(
         &mut self,
         source_id: ObjectID,

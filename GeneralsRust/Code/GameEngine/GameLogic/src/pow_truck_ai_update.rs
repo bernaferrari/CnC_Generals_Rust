@@ -14,8 +14,7 @@ use crate::modules::ai_state_runtime::AiStateRuntime;
 use crate::modules::{AIUpdateInterface, POWTruckAIUpdateInterface};
 use crate::object::Object;
 use crate::object::unit::UnitAiStateLoan;
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
+use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
 
 /// Wave 354: host-only path has no dual-world factory objects.
 #[inline]
@@ -89,13 +88,6 @@ impl Default for POWTruckAIUpdateModuleData {
 }
 
 #[cfg(feature = "allow_surrender")]
-impl POWTruckAIUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, POW_TRUCK_AI_UPDATE_FIELDS)
-    }
-}
-
-#[cfg(feature = "allow_surrender")]
 impl ModuleData for POWTruckAIUpdateModuleData {
     fn as_any(&self) -> &dyn Any {
         self
@@ -114,110 +106,6 @@ impl ModuleData for POWTruckAIUpdateModuleData {
     }
 }
 
-
-#[cfg(feature = "allow_surrender")]
-fn parse_bored_time(
-    _ini: &mut INI,
-    data: &mut POWTruckAIUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let Some(token) = first_non_equals(tokens) else {
-        return Err(INIError::InvalidData);
-    };
-    data.base.bored_time_in_frames = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-#[cfg(feature = "allow_surrender")]
-fn parse_hang_around_distance(
-    _ini: &mut INI,
-    data: &mut POWTruckAIUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let Some(token) = first_non_equals(tokens) else {
-        return Err(INIError::InvalidData);
-    };
-    data.base.hang_around_prison_distance = INI::parse_real(token)?;
-    Ok(())
-}
-
-#[cfg(feature = "allow_surrender")]
-fn first_non_equals<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
-    tokens.iter().copied().find(|token| *token != "=")
-}
-
-#[cfg(feature = "allow_surrender")]
-const POW_TRUCK_AI_UPDATE_FIELDS: &[FieldParse<POWTruckAIUpdateModuleData>] = &[
-    FieldParse {
-        token: "BoredTime",
-        parse: parse_bored_time,
-    },
-    FieldParse {
-        token: "AtPrisonDistance",
-        parse: parse_hang_around_distance,
-    },
-];
-
-#[cfg(all(test, feature = "allow_surrender"))]
-mod tests {
-    use super::*;
-
-    fn parse_field(data: &mut POWTruckAIUpdateModuleData, token: &str, values: &[&str]) {
-        let field = POW_TRUCK_AI_UPDATE_FIELDS
-            .iter()
-            .find(|field| field.token == token)
-            .expect("field exists");
-        let mut ini = INI::new();
-        (field.parse)(&mut ini, data, values).expect("field parses");
-    }
-
-    #[test]
-    fn pow_truck_fields_accept_ini_equals_token() {
-        let mut data = POWTruckAIUpdateModuleData::default();
-
-        parse_field(&mut data, "BoredTime", &["=", "1500"]);
-        parse_field(&mut data, "AtPrisonDistance", &["=", "23.5"]);
-
-        assert_eq!(data.base.bored_time_in_frames, 45);
-        assert_eq!(data.base.hang_around_prison_distance, 23.5);
-    }
-
-}
-
-/// Module wrapper for POWTruckAIUpdate to align with module system expectations.
-#[cfg(feature = "allow_surrender")]
-#[derive(Debug)]
-pub struct POWTruckAIUpdateModule {
-    module_name_key: NameKeyType,
-    data: ModuleDataHandle,
-}
-
-#[cfg(feature = "allow_surrender")]
-impl POWTruckAIUpdateModule {
-    pub fn new(module_name_key: NameKeyType, data: ModuleDataHandle) -> Self {
-        Self {
-            module_name_key,
-            data,
-        }
-    }
-}
-
-#[cfg(feature = "allow_surrender")]
-impl Module for POWTruckAIUpdateModule {
-    fn get_module_name_key(&self) -> NameKeyType {
-        self.module_name_key
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.data.read().get_module_tag_name_key()
-    }
-
-    fn get_module_data(&self) -> game_engine::common::thing::module::ModuleDataRead<'_> {
-        game_engine::common::thing::module::ModuleDataRead::shared(&self.data)
-    }
-}
-
-
 /// Current POW truck task (stored as 4-byte C++ enum in save files: POWTruckAIUpdate.cpp:874).
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -228,124 +116,12 @@ pub enum POWTruckTask {
     ReturningPrisoners = 3,
 }
 
-impl POWTruckTask {
-    pub const fn to_u32(self) -> u32 {
-        self as u32
-    }
-
-    pub const fn from_u32(raw: u32) -> Option<Self> {
-        match raw {
-            0 => Some(Self::Waiting),
-            1 => Some(Self::FindTarget),
-            2 => Some(Self::CollectingTarget),
-            3 => Some(Self::ReturningPrisoners),
-            _ => None,
-        }
-    }
-}
-
 /// POW truck AI mode (stored as 4-byte C++ enum in save files: POWTruckAIUpdate.cpp:873).
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum POWTruckAIMode {
     Automatic = 0,
     Manual = 1,
-}
-
-impl POWTruckAIMode {
-    pub const fn to_u32(self) -> u32 {
-        self as u32
-    }
-
-    pub const fn from_u32(raw: u32) -> Option<Self> {
-        match raw {
-            0 => Some(Self::Automatic),
-            1 => Some(Self::Manual),
-            _ => None,
-        }
-    }
-}
-
-/// Persisted state mirroring C++ `POWTruckAIUpdate::xfer` v1 (`POWTruckAIUpdate.cpp:865-882`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct POWTruckAIUpdateSnapshot {
-    pub ai_mode: POWTruckAIMode,
-    pub current_task: POWTruckTask,
-    pub target_id: ObjectID,
-    pub prison_id: ObjectID,
-    pub entered_waiting_frame: UnsignedInt,
-    pub last_find_frame: UnsignedInt,
-}
-
-impl Default for POWTruckAIUpdateSnapshot {
-    fn default() -> Self {
-        Self {
-            ai_mode: POWTruckAIMode::Automatic,
-            current_task: POWTruckTask::Waiting,
-            target_id: INVALID_ID,
-            prison_id: INVALID_ID,
-            entered_waiting_frame: 0,
-            last_find_frame: 0,
-        }
-    }
-}
-
-impl POWTruckAIUpdateSnapshot {
-    /// C++ `POWTruckAIUpdate::xfer` v1 payload size:
-    /// `u8` version (1) + 4-byte `m_aiMode` + 4-byte `m_currentTask` +
-    /// 4-byte `m_targetID` + 4-byte `m_prisonID` +
-    /// 4-byte `m_enteredWaitingFrame` + 4-byte `m_lastFindFrame`.
-    pub const RETAIL_XFER_BYTE_LEN: usize = 1 + 4 * 6;
-    pub const RETAIL_XFER_VERSION: u8 = 1;
-
-    /// Serialize to C++ `POWTruckAIUpdate::xfer` v1 binary layout (4-byte LE enums).
-    pub fn write_retail_xfer_bytes(&self, out: &mut Vec<u8>) {
-        out.push(Self::RETAIL_XFER_VERSION);
-        out.extend_from_slice(&self.ai_mode.to_u32().to_le_bytes());
-        out.extend_from_slice(&self.current_task.to_u32().to_le_bytes());
-        out.extend_from_slice(&(self.target_id as u32).to_le_bytes());
-        out.extend_from_slice(&(self.prison_id as u32).to_le_bytes());
-        out.extend_from_slice(&self.entered_waiting_frame.to_le_bytes());
-        out.extend_from_slice(&self.last_find_frame.to_le_bytes());
-    }
-
-    /// Deserialize from C++ `POWTruckAIUpdate::xfer` v1 binary layout (4-byte LE enums).
-    pub fn read_retail_xfer_bytes(bytes: &[u8]) -> Result<(Self, usize), &'static str> {
-        if bytes.len() < Self::RETAIL_XFER_BYTE_LEN {
-            return Err("POWTruckAIUpdate retail xfer truncated");
-        }
-        let version = bytes[0];
-        if version != Self::RETAIL_XFER_VERSION {
-            return Err("POWTruckAIUpdate retail xfer unsupported version");
-        }
-        let read_u32 = |offset: usize| -> u32 {
-            u32::from_le_bytes([
-                bytes[offset],
-                bytes[offset + 1],
-                bytes[offset + 2],
-                bytes[offset + 3],
-            ])
-        };
-        let ai_mode = POWTruckAIMode::from_u32(read_u32(1))
-            .ok_or("POWTruckAIUpdate invalid ai_mode enum value")?;
-        let current_task = POWTruckTask::from_u32(read_u32(5))
-            .ok_or("POWTruckAIUpdate invalid current_task enum value")?;
-        let target_id = read_u32(9) as ObjectID;
-        let prison_id = read_u32(13) as ObjectID;
-        let entered_waiting_frame = read_u32(17);
-        let last_find_frame = read_u32(21);
-        Ok((
-            Self {
-                ai_mode,
-                current_task,
-                target_id,
-                prison_id,
-                entered_waiting_frame,
-                last_find_frame,
-            },
-            Self::RETAIL_XFER_BYTE_LEN,
-        ))
-    }
 }
 
 #[cfg(feature = "allow_surrender")]
@@ -380,48 +156,6 @@ impl POWTruckAIUpdate {
             entered_waiting_frame: 0,
             last_find_frame: 0,
         }
-    }
-
-    pub fn get_current_task(&self) -> POWTruckTask {
-        self.current_task
-    }
-
-    pub fn get_ai_mode(&self) -> POWTruckAIMode {
-        self.ai_mode
-    }
-
-    /// Capture persisted state mirroring C++ `POWTruckAIUpdate::xfer` (`POWTruckAIUpdate.cpp:865-882`).
-    pub fn snapshot_state(&self) -> POWTruckAIUpdateSnapshot {
-        POWTruckAIUpdateSnapshot {
-            ai_mode: self.ai_mode,
-            current_task: self.current_task,
-            target_id: self.target_id,
-            prison_id: self.prison_id,
-            entered_waiting_frame: self.entered_waiting_frame,
-            last_find_frame: self.last_find_frame,
-        }
-    }
-
-    /// Restore persisted state mirroring C++ `POWTruckAIUpdate::xfer` (`POWTruckAIUpdate.cpp:865-882`).
-    pub fn restore_state(&mut self, state: &POWTruckAIUpdateSnapshot) {
-        self.ai_mode = state.ai_mode;
-        self.current_task = state.current_task;
-        self.target_id = state.target_id;
-        self.prison_id = state.prison_id;
-        self.entered_waiting_frame = state.entered_waiting_frame;
-        self.last_find_frame = state.last_find_frame;
-    }
-
-    /// Serialize to C++ `POWTruckAIUpdate::xfer` v1 bytes (4-byte LE enums).
-    pub fn write_retail_xfer_bytes(&self, out: &mut Vec<u8>) {
-        self.snapshot_state().write_retail_xfer_bytes(out);
-    }
-
-    /// Restore from C++ `POWTruckAIUpdate::xfer` v1 bytes (4-byte LE enums).
-    pub fn read_retail_xfer_bytes(&mut self, bytes: &[u8]) -> Result<usize, &'static str> {
-        let (state, consumed) = POWTruckAIUpdateSnapshot::read_retail_xfer_bytes(bytes)?;
-        self.restore_state(&state);
-        Ok(consumed)
     }
 
     /// C++ `POWTruckAIUpdate::aiDoCommand` player branch: idle + `setTask(WAITING)`.
@@ -1164,49 +898,5 @@ impl POWTruckAIUpdateInterface for POWTruckAIUpdate {
         }
 
         self.set_task(POWTruckTask::Waiting, None);
-    }
-}
-
-#[cfg(all(test, feature = "allow_surrender"))]
-mod pow_truck_persist_tests {
-    use super::*;
-
-    #[test]
-    fn pow_truck_xfer_uses_four_byte_le_enums_and_restores_mode_and_task() {
-        let data = ModuleDataHandle::new(POWTruckAIUpdateModuleData::default());
-        let mut truck = POWTruckAIUpdate::new(data.clone(), 7);
-        let original = POWTruckAIUpdateSnapshot {
-            ai_mode: POWTruckAIMode::Manual,
-            current_task: POWTruckTask::CollectingTarget,
-            target_id: 42,
-            prison_id: 99,
-            entered_waiting_frame: 120,
-            last_find_frame: 180,
-        };
-        truck.restore_state(&original);
-
-        let mut wire = Vec::new();
-        truck.write_retail_xfer_bytes(&mut wire);
-        // C++ POWTruckAIUpdate::xfer v1: 1-byte version + six 4-byte fields = 25 bytes.
-        assert_eq!(wire.len(), POWTruckAIUpdateSnapshot::RETAIL_XFER_BYTE_LEN);
-        assert_eq!(wire[0], 1);
-        assert_eq!(&wire[1..5], &(POWTruckAIMode::Manual as u32).to_le_bytes());
-        assert_eq!(
-            &wire[5..9],
-            &(POWTruckTask::CollectingTarget as u32).to_le_bytes()
-        );
-
-        let mut restored = POWTruckAIUpdate::new(data, 7);
-        assert_eq!(restored.get_ai_mode(), POWTruckAIMode::Automatic);
-        assert_eq!(restored.get_current_task(), POWTruckTask::Waiting);
-
-        let consumed = restored.read_retail_xfer_bytes(&wire).unwrap();
-        assert_eq!(consumed, wire.len());
-        assert_eq!(restored.snapshot_state(), original);
-
-        // Serde snapshot round-trip also preserves Manual mode & mid-collection task.
-        let json = serde_json::to_string(&restored.snapshot_state()).unwrap();
-        let decoded: POWTruckAIUpdateSnapshot = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded, original);
     }
 }

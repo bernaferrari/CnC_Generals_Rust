@@ -263,10 +263,6 @@ pub fn is_condition_worse(new_state: BodyDamageType, old_state: BodyDamageType) 
     new_state.ordinal() > old_state.ordinal()
 }
 
-fn authored_fx_lists_for_state(data: &HostTransitionDamageFxData, idx: usize) -> Vec<String> {
-    authored_fx_slots_for_state(data, idx).0
-}
-
 fn authored_fx_slots_for_state(
     data: &HostTransitionDamageFxData,
     idx: usize,

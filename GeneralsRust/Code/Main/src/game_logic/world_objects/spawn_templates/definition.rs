@@ -180,18 +180,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ parity: veterancy-level XP multiplier. In C++ each template
-    /// defines per-level ExperienceValue; we approximate by scaling the
-    /// base value.  C++ values are modest multipliers, not large ones.
-    pub(in super::super::super) fn veterancy_xp_multiplier(level: VeterancyLevel) -> f32 {
-        match level {
-            VeterancyLevel::Rookie => 1.0,
-            VeterancyLevel::Veteran => 1.25,
-            VeterancyLevel::Elite => 1.5,
-            VeterancyLevel::Heroic => 2.0,
-        }
-    }
-
     pub(in super::super::super) fn should_track_player_stats(&self) -> bool {
         self.get_total_play_time() > 0.0 || self.frame > 0
     }

@@ -373,13 +373,6 @@ impl GameLogic {
         Some(index)
     }
 
-    /// Authored `NumRows × NumCols` stall count (C++ ParkingPlaceInfo length).
-    fn authored_parking_capacity(metadata: &crate::game_logic::ParkingPlaceMetadata) -> usize {
-        let rows = usize::try_from(metadata.num_rows).unwrap_or(0);
-        let cols = usize::try_from(metadata.num_cols).unwrap_or(0);
-        rows.saturating_mul(cols)
-    }
-
     /// Free stalls that C++ `reserveSpace` / `DOOR_NONE_AVAILABLE` would accept.
     pub(in super::super::super) fn count_free_airfield_parking_slots(
         spaces: Option<&[ParkingSlot]>,
@@ -545,18 +538,6 @@ impl GameLogic {
         true
     }
 
-    /// C++ `ParkingPlaceBehavior::exitObjectViaDoor` hangar/parking bone pose.
-    pub(in super::super::super) fn place_produced_jet_at_parking_pose(
-        &mut self,
-        producer_id: ObjectId,
-        jet_id: ObjectId,
-    ) -> bool {
-        self.place_produced_jet_at_parking_pose_with_effects(
-            producer_id,
-            jet_id,
-            &mut Default::default(),
-        )
-    }
     pub(in super::super::super) fn place_produced_jet_at_parking_pose_with_effects(
         &mut self,
         producer_id: ObjectId,

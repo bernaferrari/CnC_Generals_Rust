@@ -247,10 +247,6 @@ impl AIUpdateInterface {
         self.current_victim_id = victim_id;
     }
 
-    pub fn get_ignore_obstacle_id(&self) -> ObjectID {
-        self.ignore_obstacle_id
-    }
-
     pub fn ignore_obstacle(&mut self, id: ObjectID) {
         self.ignore_obstacle_id = id;
     }
@@ -280,10 +276,6 @@ impl AIUpdateInterface {
 
     pub fn set_is_recruitable(&mut self, val: bool) {
         self.is_recruitable = val;
-    }
-
-    pub fn get_final_position(&self) -> Coord3D {
-        self.final_position
     }
 
     pub fn set_final_position(&mut self, pos: Coord3D) {

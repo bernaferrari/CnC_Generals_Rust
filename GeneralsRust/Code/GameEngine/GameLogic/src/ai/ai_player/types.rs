@@ -75,10 +75,4 @@ pub struct AIPlayer {
 
     /// Strategic decision maker (new integrated system)
     pub(super) strategic_decision_maker: StrategicDecisionMaker,
-
-    /// Build order optimizer (new integrated system)
-    pub(super) build_order_optimizer: BuildOrderOptimizer,
-
-    /// Threat assessment system (new integrated system)
-    pub(super) threat_system: ThreatAssessmentSystem,
 }

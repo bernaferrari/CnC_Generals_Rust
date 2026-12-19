@@ -160,14 +160,6 @@ mod weapon_override_companion_tests {
         assert!(read_weapon_override_companions(map.to_str().unwrap()).is_empty());
     }
 }
-/// Parse high-level settings like world bounds and lighting colors.
-pub fn parse_map_settings(map_name: &str) -> LoaderResult<MapMetadata> {
-    let mut meta = MapMetadata::default();
-    let Some(chunky) = load_chunky_map(map_name)? else {
-        return Ok(meta);
-    };
-    parse_map_settings_from_loaded_chunky(map_name, &chunky, meta, None, None, None, false, false, None)
-}
 
 /// C++ `WorldHeightMap::ParseLightingDataChunk` (WorldHeightMap.cpp:758-829).
 /// Payload is: i32 timeOfDay; then 4 TOD rows of terrain[0]+objects[0] (9 floats

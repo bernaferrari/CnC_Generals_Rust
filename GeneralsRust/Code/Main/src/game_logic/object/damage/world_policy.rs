@@ -88,34 +88,6 @@ impl Object {
         )
     }
 
-    pub(in crate::game_logic) fn take_damage_from_immediate_residual_with_repulsor_policy(
-        &mut self,
-        damage: f32,
-        source: Option<ObjectId>,
-        damage_type_name: &str,
-        death_type_name: &str,
-        frame: u32,
-        health_events: &mut crate::game_logic::HostHealthEvents,
-        repulsor_policy: &bool,
-    ) -> bool {
-        let damage_type =
-            crate::game_logic::armor::damage_type_from_legacy_name(
-                damage_type_name,
-            );
-        let death_type = crate::game_logic::armor::death_type_from_legacy_name(
-            death_type_name,
-        );
-        self.take_damage_from_immediate_typed_death_with_repulsor_policy(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            frame,
-            health_events,
-            repulsor_policy,
-        )
-    }
-
     pub(in crate::game_logic) fn take_damage_from_typed_with_repulsor_policy(
         &mut self,
         damage: f32,

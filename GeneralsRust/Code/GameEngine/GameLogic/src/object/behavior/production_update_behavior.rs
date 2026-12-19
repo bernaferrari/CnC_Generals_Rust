@@ -175,16 +175,6 @@ impl ProductionEntry {
         self.exit_door = None; // Re-reserve door for next unit
     }
 
-    /// Get exit door
-    pub fn get_exit_door(&self) -> Option<usize> {
-        self.exit_door
-    }
-
-    /// Set exit door
-    pub fn set_exit_door(&mut self, door: Option<usize>) {
-        self.exit_door = door;
-    }
-
     /// Get template name for units
     pub fn get_object_template(&self) -> Option<&str> {
         self.object_to_produce.as_deref()
@@ -466,40 +456,6 @@ impl ProductionUpdateBehavior {
         }
     }
 
-    /// Cancel all units of a specific type
-    /// Matches C++ cancelAllUnitsOfType (lines 477-508)
-    pub fn cancel_all_units_of_type(&mut self, unit_type: &str) -> Vec<ProductionEntry> {
-        let mut cancelled = Vec::new();
-
-        // Iterate backwards to safely remove
-        let mut i = self.production_queue.len();
-        while i > 0 {
-            i -= 1;
-            if let Some(production) = self.production_queue.get(i) {
-                if production.get_production_type() == ProductionType::Unit
-                    && production.get_object_template() == Some(unit_type)
-                {
-                    if let Some(entry) = self.production_queue.remove(i) {
-                        cancelled.push(entry);
-                        self.remove_from_production_queue_internal();
-                    }
-                }
-            }
-        }
-
-        cancelled
-    }
-
-    pub fn cancel_one_unit_of_type(&mut self, unit_type: &str) -> Option<ProductionEntry> {
-        let index = self.production_queue.iter().position(|production| {
-            production.get_production_type() == ProductionType::Unit
-                && production.get_object_template() == Some(unit_type)
-        })?;
-        let production = self.production_queue.remove(index)?;
-        self.remove_from_production_queue_internal();
-        Some(production)
-    }
-
     /// Cancel and refund all production
     /// Matches C++ cancelAndRefundAllProduction (lines 1119-1141)
     pub fn cancel_and_refund_all_production(&mut self) -> Vec<ProductionEntry> {
@@ -549,11 +505,6 @@ impl ProductionUpdateBehavior {
     /// Get first production entry
     pub fn first_production(&self) -> Option<&ProductionEntry> {
         self.production_queue.front()
-    }
-
-    /// Get first production entry (mutable)
-    pub fn first_production_mut(&mut self) -> Option<&mut ProductionEntry> {
-        self.production_queue.front_mut()
     }
 
     /// Get production queue

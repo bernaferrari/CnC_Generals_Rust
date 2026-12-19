@@ -33,19 +33,6 @@ pub fn is_passengers_fire_upgrade(name: &str) -> bool {
         || (n.contains("overlord") && n.contains("bunker") && n.contains("battle"))
 }
 
-/// Templates that receive the flag when the upgrade completes.
-pub fn is_passengers_fire_upgrade_host(template_name: &str) -> bool {
-    let n = template_name.to_ascii_lowercase();
-    if n.contains("helix")
-        && !n.contains("bunker")
-        && !n.contains("gattling")
-        && !n.contains("propaganda")
-    {
-        return true;
-    }
-    crate::game_logic::host_overlord_addons::is_overlord_tank_template(template_name)
-}
-
 /// C++ `OverlordContain::isPassengerAllowedToFire` (`OverlordContain.cpp:553`):
 /// infantry in an installed BattleBunker may fire (unless nested).
 pub fn overlord_bunker_passengers_may_fire(bunker_slots: usize, nested: bool) -> bool {

@@ -191,9 +191,6 @@ impl GameLogic {
     pub fn railroad_registry_reset(&mut self) {
         self.railroad = HostRailroadRegistry::default();
     }
-    pub fn with_railroad_registry<R>(&self, f: impl FnOnce(&HostRailroadRegistry) -> R) -> R {
-        f(&self.railroad)
-    }
     pub fn with_railroad_registry_mut<R>(
         &mut self,
         f: impl FnOnce(&mut HostRailroadRegistry) -> R,

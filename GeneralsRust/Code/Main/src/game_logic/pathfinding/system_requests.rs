@@ -1699,27 +1699,6 @@ impl PathfindingSystem {
         snap_ground(cell)
     }
 
-    /// C++ snapClosestGoalPosition at plant (AIStates idle restake / group pad).
-    /// Occupancy ignores `seeker` so the arriver does not block their own cell.
-    pub fn snap_plant_goal(
-        &mut self,
-        pos: Vec3,
-        surfaces: u32,
-        is_crusher: bool,
-        unit_radius: f32,
-        seeker: ObjectId,
-        seeker_player: Option<u32>,
-        objects: HostObjectRead<'_>,
-        ground_source: &PathfindingGround<'_>,
-    ) -> Vec3 {
-        self.seeker_id = Some(seeker);
-        self.seeker_player = seeker_player;
-        self.grid.query_seeker_id = seeker.0;
-        self.grid
-            .update_dynamic_obstacles_ignoring(objects, Some(seeker), ground_source);
-        self.snap_closest_goal_position(pos, surfaces, is_crusher, unit_radius, ground_source)
-    }
-
     /// Rebuild structure static obstacles from live objects (map load / bulk sync).
     /// Does not clear terrain slope blocks — only ORs structure footprints.
     /// C++ `addObjectToPathfindMap` includes scaffolds (DozerAIUpdate.cpp:1698-1699).

@@ -15,7 +15,6 @@
 //! SpecialPowerModule pausedPercent frame-slide Xfer / WeaponBonus.ini table merge.
 
 use crate::command_system::SpecialPowerType;
-use crate::game_logic::KindOf;
 use crate::game_logic::host_enum_table_residual::weapon_bonus_condition_name_index;
 use serde::{Deserialize, Serialize};
 
@@ -267,20 +266,6 @@ pub fn power_starts_paused(power: &SpecialPowerType) -> bool {
     )
 }
 
-/// Expand capture unpause to all three faction capture powers.
-pub fn unpause_power_family(power: SpecialPowerType) -> Vec<SpecialPowerType> {
-    match power {
-        SpecialPowerType::RangerCaptureBuilding
-        | SpecialPowerType::RedGuardCaptureBuilding
-        | SpecialPowerType::RebelCaptureBuilding => vec![
-            SpecialPowerType::RangerCaptureBuilding,
-            SpecialPowerType::RedGuardCaptureBuilding,
-            SpecialPowerType::RebelCaptureBuilding,
-        ],
-        other => vec![other],
-    }
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostUpgradeModuleResidualLog {
     pub cost_modifier_applications: u32,
@@ -336,14 +321,6 @@ pub fn apply_production_cost_factor(base_supplies: u32, factor: f32) -> u32 {
     v.trunc().max(0.0) as u32
 }
 
-/// KindOf token match helper from host KindOf flags.
-pub fn tokens_from_kindof(k: KindOf) -> Vec<&'static str> {
-    // KindOf is bitflags-like in host — use is_* helpers via match on known bits.
-    // Callers pass explicit booleans when KindOf API differs.
-    let _ = k;
-    Vec::new()
-}
-
 // ---------------------------------------------------------------------------
 // WeaponSetUpgrade / ArmorUpgrade / LocomotorSetUpgrade residuals
 // ---------------------------------------------------------------------------
@@ -355,12 +332,6 @@ pub fn tokens_from_kindof(k: KindOf) -> Vec<&'static str> {
 fn is_residual_locomotor_set_upgrade_peel(upgrade: &str) -> bool {
     let n = upgrade.to_ascii_lowercase();
     n.contains("workershoes") || n.contains("nucleartanks")
-}
-
-/// C++ `LocomotorSetUpgrade` residual peel (no template). Heroic / AutoLoader
-/// are not peels — they only fire when the object authors the module.
-pub fn is_locomotor_set_upgrade(upgrade: &str) -> bool {
-    is_residual_locomotor_set_upgrade_peel(upgrade)
 }
 
 /// Authored `Behavior = LocomotorSetUpgrade` + `TriggeredBy` on `template_name`.
@@ -737,15 +708,6 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
     obj.cur_locomotor_name = Some(name.to_owned());
     obj.jet_ai.cur_locomotor_set = Some(token.to_string());
     true
-}
-
-/// C++ `chooseLocomotorSet` + `setModelConditionState(MODELCONDITION_PANICKING)`.
-pub fn apply_choose_locomotor_set(
-    obj: &mut crate::game_logic::object::Object,
-    kind: HostLocomotorSetKind,
-    panicking: bool,
-) -> bool {
-    apply_choose_locomotor_set_in(obj, kind, panicking, None)
 }
 
 pub(crate) fn apply_choose_locomotor_set_in(

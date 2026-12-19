@@ -200,21 +200,9 @@ impl GameLogic {
         &self.host_paradrops
     }
 
-    /// Mutable host paradrop registry (tests / honesty drain).
-    pub fn host_paradrops_mut(
-        &mut self,
-    ) -> &mut crate::game_logic::host_paradrop::HostParadropRegistry {
-        &mut self.host_paradrops
-    }
-
     /// Host GLA Rebel Ambush mission registry (queue + spawn residual).
     pub fn host_ambushes(&self) -> &crate::game_logic::host_ambush::HostAmbushRegistry {
         &self.host_ambushes
-    }
-
-    /// Mutable host ambush registry (tests / honesty drain).
-    pub fn host_ambushes_mut(&mut self) -> &mut crate::game_logic::host_ambush::HostAmbushRegistry {
-        &mut self.host_ambushes
     }
 
     /// Host USA Leaflet Drop mission registry (queue + delayed disable residual).
@@ -256,12 +244,6 @@ impl GameLogic {
     /// Total residual cash credited via Black Market AutoDeposit (observability).
     pub fn black_market_residual_cash_total(&self) -> u32 {
         self.black_markets.cash_total()
-    }
-
-
-    /// Residual Oil Derrick deposit count (observability).
-    pub fn oil_derrick_residual_deposits(&self) -> u32 {
-        self.oil_derricks.deposits()
     }
 
     /// Total residual cash from Oil Derrick periodic AutoDeposit (observability).
@@ -394,16 +376,6 @@ impl GameLogic {
         self.battle_bus.unloads
     }
 
-    /// Residual Battle Bus honesty: passenger fire-from-bus shots.
-    pub fn battle_bus_residual_passenger_fires(&self) -> u32 {
-        self.battle_bus.passenger_fires
-    }
-
-    /// Residual Battle Bus honesty: armed-riders weapon-set upgrades.
-    pub fn battle_bus_residual_weapon_set_upgrades(&self) -> u32 {
-        self.battle_bus.weapon_set_upgrades
-    }
-
     /// Record a residual Battle Bus load (tests / host path).
     pub fn record_battle_bus_residual_load(&mut self) {
         self.battle_bus.record_load();
@@ -421,7 +393,6 @@ impl GameLogic {
             }
         }
     }
-
 }
 
 #[cfg(feature = "game_client")]

@@ -46,17 +46,6 @@ impl GameLogic {
         self.tunnel_network.cross_exits
     }
 
-
-    /// Residual honesty counter: TunnelNetworkGun residual shots.
-    pub fn tunnel_network_residual_gun_fires(&self) -> u32 {
-        self.tunnel_network.gun_fires
-    }
-
-    /// Residual honesty counter: TunnelNetworkGun residual units hit.
-    pub fn tunnel_network_residual_gun_units_hit(&self) -> u32 {
-        self.tunnel_network.gun_units_hit
-    }
-
     /// Shared tunnel pool accessors for command residual.
     pub fn tunnel_network_residual(
         &self,
@@ -371,29 +360,6 @@ impl GameLogic {
         &self.cave_system
     }
 
-    pub(crate) fn resolve_bridge_span_for_repair(&self, target_id: ObjectId) -> Option<ObjectId> {
-        if let Some(sid) = self.bridge_behavior.span_id_for(target_id) {
-            return Some(sid);
-        }
-        if self.bridge_behavior.span(target_id).is_some() {
-            return Some(target_id);
-        }
-        let pos = self.objects.get(&target_id)?.get_position();
-        self.objects
-            .registered_values()
-            .filter(|o| {
-                generals_sim::bridge_behavior::is_bridge_span_template(&o.template_name)
-                    || o.is_kind_of(crate::game_logic::KindOf::Bridge)
-            })
-            .min_by(|a, b| {
-                a.get_position()
-                    .distance(pos)
-                    .partial_cmp(&b.get_position().distance(pos))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
-            .map(|o| o.id)
-    }
-
     pub(crate) fn spawn_bridge_scaffolding(&mut self, span_id: ObjectId) {
         self.spawn_bridge_scaffolding_with_effects(
             span_id,
@@ -502,13 +468,6 @@ impl GameLogic {
         }
     }
 
-    pub(super) fn play_bridge_die_fx_at(&mut self, span_id: ObjectId) {
-        self.play_bridge_die_fx_at_with_effects(
-            span_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(super) fn play_bridge_die_fx_at_with_effects(
         &mut self,
         span_id: ObjectId,
@@ -586,20 +545,6 @@ impl GameLogic {
             return Err(error);
         }
         Ok(())
-    }
-
-    pub(in crate::game_logic) fn play_bridge_body_transition(
-        &mut self,
-        span_id: ObjectId,
-        old_state: u8,
-        new_state: u8,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.play_bridge_body_transition_with_effects(
-            span_id,
-            old_state,
-            new_state,
-            &mut Default::default(),
-        )
     }
 
     pub(in crate::game_logic) fn play_bridge_body_transition_with_effects(

@@ -148,11 +148,6 @@ impl GameLogic {
         self.queue_radar_message_at(message, position, radar_notifications::RadarKind::Attack);
     }
 
-    /// Radar ally request cue.
-    pub fn queue_radar_ally<S: Into<String>>(&mut self, message: S) {
-        self.queue_radar_message_at(message, Vec3::ZERO, radar_notifications::RadarKind::Ally);
-    }
-
     /// C++ Radar::tryInfiltrationEvent residual.
     ///
     /// Notifies the **victim** controlling team (local player residual) with

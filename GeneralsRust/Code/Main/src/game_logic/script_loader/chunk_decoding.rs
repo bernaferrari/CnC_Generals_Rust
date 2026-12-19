@@ -166,20 +166,6 @@ fn dict_lookup_ci(dict: &HashMap<String, String>, keys: &[&str]) -> Option<Strin
     None
 }
 
-fn parse_ini_boolish(value: &str) -> bool {
-    matches!(
-        value.trim().to_ascii_lowercase().as_str(),
-        "1" | "true" | "yes" | "on"
-    )
-}
-
-fn dict_contains_key(dict: &HashMap<String, String>, key: &str) -> bool {
-    dict.contains_key(key)
-        || dict
-            .keys()
-            .any(|candidate| candidate.eq_ignore_ascii_case(key))
-}
-
 // Engine error/callback adapters; all byte traversal lives in generals_map.
 fn parse_chunk_toc(bytes: &[u8]) -> LoaderResult<(HashMap<u32, String>, usize)> {
     Ok(generals_map::parse_chunk_toc(bytes)?)

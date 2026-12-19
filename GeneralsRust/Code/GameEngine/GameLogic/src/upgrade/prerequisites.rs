@@ -9,9 +9,7 @@
 //! Original C++ reference: BuildListInfo.cpp, Science.cpp
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use super::{UpgradeMask, UpgradeTemplate};
 use crate::common::*;
 
 /// Prerequisite types
@@ -110,11 +108,6 @@ impl UpgradePrerequisites {
         self.add(Prerequisite::science(name, required));
     }
 
-    /// Get all prerequisites
-    pub fn get_all(&self) -> &[Prerequisite] {
-        &self.prerequisites
-    }
-
     /// Check if prerequisites are met
     /// Matches C++ BuildListInfo::canBuild logic
     pub fn are_met(&self, checker: &dyn PrerequisiteChecker) -> bool {
@@ -124,14 +117,6 @@ impl UpgradePrerequisites {
             }
         }
         true
-    }
-
-    /// Get list of unmet prerequisites
-    pub fn get_unmet(&self, checker: &dyn PrerequisiteChecker) -> Vec<&Prerequisite> {
-        self.prerequisites
-            .iter()
-            .filter(|p| p.required && !checker.check(p))
-            .collect()
     }
 }
 
@@ -269,30 +254,6 @@ impl TechTree {
         }
     }
 
-    /// Register prerequisites for an upgrade
-    pub fn register_prerequisites(
-        &mut self,
-        upgrade_key: NameKeyType,
-        prereqs: UpgradePrerequisites,
-    ) {
-        // Update dependency graph
-        for prereq in prereqs.get_all() {
-            if let PrerequisiteType::Upgrade(prereq_key) = prereq.prereq_type {
-                self.unlocks
-                    .entry(prereq_key)
-                    .or_insert_with(HashSet::new)
-                    .insert(upgrade_key);
-            }
-        }
-
-        self.upgrade_prereqs.insert(upgrade_key, prereqs);
-    }
-
-    /// Get prerequisites for an upgrade
-    pub fn get_prerequisites(&self, upgrade_key: NameKeyType) -> Option<&UpgradePrerequisites> {
-        self.upgrade_prereqs.get(&upgrade_key)
-    }
-
     /// Check if upgrade can be researched
     pub fn can_research(
         &self,
@@ -306,47 +267,12 @@ impl TechTree {
             true
         }
     }
-
-    /// Get all upgrades unlocked by completing this upgrade
-    pub fn get_unlocked_by(&self, upgrade_key: NameKeyType) -> Vec<NameKeyType> {
-        self.unlocks
-            .get(&upgrade_key)
-            .map(|set| set.iter().copied().collect())
-            .unwrap_or_default()
-    }
-
-    /// Get all currently available upgrades
-    pub fn get_available_upgrades(&self, checker: &dyn PrerequisiteChecker) -> Vec<NameKeyType> {
-        self.upgrade_prereqs
-            .iter()
-            .filter(|(_, prereqs)| prereqs.are_met(checker))
-            .map(|(key, _)| *key)
-            .collect()
-    }
 }
 
 impl Default for TechTree {
     fn default() -> Self {
         Self::new()
     }
-}
-
-pub fn get_tech_tree() -> Option<
-    game_engine::common::owned_lock::ProjectedRwLock<
-        crate::system::engine_stores::WorldDefStores,
-        TechTree,
-    >,
-> {
-    Some(crate::system::engine_stores::active_services().tech_tree())
-}
-
-pub fn get_tech_tree_mut() -> Option<
-    game_engine::common::owned_lock::ProjectedRwLock<
-        crate::system::engine_stores::WorldDefStores,
-        TechTree,
-    >,
-> {
-    get_tech_tree()
 }
 
 // Mock-based tests removed to avoid mocks in fidelity-critical code.

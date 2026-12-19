@@ -22,13 +22,6 @@ fn resolve_supply_object(id: ObjectID) -> Result<Arc<RwLock<Object>>, String> {
     TheGameLogic::find_object_by_id(id).ok_or_else(|| format!("SupplyTruck object {id} not found"))
 }
 
-/// Callback entry adapter only. Driving UnitAI uses update_with_ai instead.
-fn supply_owner_ai(owner_id: ObjectID) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
-    let owner = resolve_supply_object(owner_id).ok()?;
-    let ai = owner.read().ok()?.get_ai_update_interface();
-    ai
-}
-
 /// Owned state-machine fields. Busy/Idle have empty snapshots; the other three
 /// C++ states transfer their payload version without additional fields.
 /// No callback stores an AI handle or independently lockable module state.

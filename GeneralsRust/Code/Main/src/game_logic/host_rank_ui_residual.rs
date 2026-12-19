@@ -22,14 +22,6 @@
 //! - Not full OptionsMenu.wnd GPU / Options.ini write residual
 //! - Shell `playable_claim` stays false; network deferred
 
-use crate::game_logic::host_science_rank::{
-    RANK_SCIENCE_POINTS_DEFAULT, RANK1_SKILL_POINTS_NEEDED, RANK2_SKILL_POINTS_NEEDED,
-    RANK3_SKILL_POINTS_NEEDED, RANK4_SKILL_POINTS_NEEDED, RANK5_SCIENCE_POINTS_GRANTED,
-    RANK5_SKILL_POINTS_NEEDED, RETAIL_RANK_COUNT, RETAIL_RANK_TABLE,
-    retail_cumulative_science_points_through, retail_rank_for_level,
-    retail_rank_level_for_skill_points,
-};
-
 // ---------------------------------------------------------------------------
 // 1. Rank residual deepen — skill-points application residual
 // ---------------------------------------------------------------------------
@@ -49,116 +41,6 @@ pub struct RankSkillStateResidual {
     pub science_purchase_points: i32,
     pub level_up: i32,
     pub level_down: i32,
-}
-
-/// C++ REAL_TO_INT_CEIL residual for skill-point modifier scaling.
-pub fn skill_points_delta_after_modifier(delta: i32, modifier: f32) -> i32 {
-    game_engine::base_type::real_to_int_ceil(modifier * delta as f32)
-}
-
-/// Skill-point cap residual: Rank.ini SkillPointsNeeded at the effective level cap.
-///
-/// C++: `pointCap = getRankInfo(min(rankLevelLimit, rankCount))->m_skillPointsNeeded`
-/// — caps at the **lowest** point of the cap level (not highest).
-pub fn skill_point_cap_residual(rank_level_limit: i32) -> i32 {
-    let level_cap = rank_level_limit.max(1).min(RETAIL_RANK_COUNT as i32) as u32;
-    retail_rank_for_level(level_cap)
-        .map(|r| r.skill_points_needed)
-        .unwrap_or(RANK5_SKILL_POINTS_NEEDED)
-}
-
-/// Next rank threshold residual (`m_levelUp`); INT_MAX-style when at top rank.
-pub fn rank_level_up_threshold_residual(rank_level: u32) -> i32 {
-    retail_rank_for_level(rank_level + 1)
-        .map(|r| r.skill_points_needed)
-        .unwrap_or(i32::MAX)
-}
-
-/// Current rank floor residual (`m_levelDown`).
-pub fn rank_level_down_threshold_residual(rank_level: u32) -> i32 {
-    retail_rank_for_level(rank_level)
-        .map(|r| r.skill_points_needed)
-        .unwrap_or(0)
-}
-
-/// C++ `Player::resetRank` residual: rank 1, skill 0, SPP = intrinsic + Rank1 grant.
-pub fn reset_rank_residual(intrinsic_spp: i32) -> RankSkillStateResidual {
-    let rank1_spp = retail_rank_for_level(1)
-        .map(|r| r.science_purchase_points_granted)
-        .unwrap_or(RANK_SCIENCE_POINTS_DEFAULT);
-    RankSkillStateResidual {
-        rank_level: 1,
-        skill_points: 0,
-        science_purchase_points: intrinsic_spp.max(0) + rank1_spp,
-        level_up: rank_level_up_threshold_residual(1),
-        level_down: 0,
-    }
-}
-
-/// C++ `Player::setRankLevel` residual (upgrade-only path; downgrade resets first).
-///
-/// Grants SciencePurchasePoints + floors skill_points to each crossed rank threshold.
-pub fn set_rank_level_residual(
-    mut state: RankSkillStateResidual,
-    new_level: u32,
-    rank_level_limit: i32,
-) -> RankSkillStateResidual {
-    let mut target = new_level.max(1);
-    let hard_cap = rank_level_limit.max(1).min(RETAIL_RANK_COUNT as i32) as u32;
-    if target > hard_cap {
-        target = hard_cap;
-    }
-    if target == state.rank_level {
-        return state;
-    }
-    if target < state.rank_level {
-        state = reset_rank_residual(INTRINSIC_SCIENCE_PURCHASE_POINTS_DEFAULT_RESIDUAL);
-        if target == 1 {
-            return state;
-        }
-    }
-    for level in (state.rank_level + 1)..=target {
-        if let Some(rank) = retail_rank_for_level(level) {
-            state.science_purchase_points =
-                (state.science_purchase_points + rank.science_purchase_points_granted).max(0);
-            if state.skill_points < rank.skill_points_needed {
-                state.skill_points = rank.skill_points_needed;
-            }
-            state.level_down = rank.skill_points_needed;
-        }
-    }
-    state.rank_level = target;
-    state.level_up = rank_level_up_threshold_residual(target);
-    state
-}
-
-/// C++ `Player::addSkillPoints` residual (modifier + pointCap + rank-up while loop).
-///
-/// Returns `(new_state, level_gained)`.
-pub fn add_skill_points_residual(
-    mut state: RankSkillStateResidual,
-    delta: i32,
-    modifier: f32,
-    rank_level_limit: i32,
-) -> (RankSkillStateResidual, bool) {
-    let scaled = skill_points_delta_after_modifier(delta, modifier);
-    if scaled == 0 {
-        return (state, false);
-    }
-    let point_cap = skill_point_cap_residual(rank_level_limit);
-    let next = state.skill_points.saturating_add(scaled);
-    state.skill_points = next.min(point_cap);
-    let mut level_gained = false;
-    while state.skill_points >= state.level_up && state.level_up != i32::MAX {
-        let before = state.rank_level;
-        state = set_rank_level_residual(state, state.rank_level + 1, rank_level_limit);
-        if state.rank_level > before {
-            level_gained = true;
-        } else {
-            break;
-        }
-    }
-    (state, level_gained)
 }
 
 /// ControlBar rank progress residual:

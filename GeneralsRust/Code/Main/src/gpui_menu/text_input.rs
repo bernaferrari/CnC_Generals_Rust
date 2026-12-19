@@ -142,7 +142,10 @@ impl TextInput {
         if self.field.name != super::save_gallery::RENAME_FIELD
             && self.field.name != super::save_gallery::SEARCH_FIELD
             && self.field.name != super::options_style::SEARCH_FIELD
-            && !matches!(self.field.name.as_str(), "PopupSaveLoad.wnd:EntryDesc" | "SaveLoad.wnd:EntryDesc")
+            && !matches!(
+                self.field.name.as_str(),
+                "PopupSaveLoad.wnd:EntryDesc" | "SaveLoad.wnd:EntryDesc"
+            )
             && let Some(edit) = self.edit()
         {
             super::notify_text_edit(cx, self.revision, edit);
@@ -165,14 +168,20 @@ impl TextInput {
     }
 
     fn index_for_x(&self, x: Pixels) -> usize {
-        self.display.as_ref().map_or(self.value.len(), |(origin, line)| {
-            // The last shaped line may predate an IME commit.
-            self.value.floor_char_boundary(line.closest_index_for_x(x - origin.x))
-        })
+        self.display
+            .as_ref()
+            .map_or(self.value.len(), |(origin, line)| {
+                // The last shaped line may predate an IME commit.
+                self.value
+                    .floor_char_boundary(line.closest_index_for_x(x - origin.x))
+            })
     }
 
     fn word_at(text: &str, index: usize) -> Range<usize> {
-        let Some((start, ch)) = text[index..].chars().next().map(|ch| (index, ch))
+        let Some((start, ch)) = text[index..]
+            .chars()
+            .next()
+            .map(|ch| (index, ch))
             .or_else(|| text.char_indices().next_back())
         else {
             return 0..0;
@@ -196,7 +205,9 @@ impl TextInput {
         let trimmed = before.trim_end_matches(|c: char| !c.is_alphanumeric());
         trimmed
             .rfind(|c: char| !c.is_alphanumeric())
-            .map_or(0, |idx| idx + trimmed[idx..].chars().next().map_or(1, char::len_utf8))
+            .map_or(0, |idx| {
+                idx + trimmed[idx..].chars().next().map_or(1, char::len_utf8)
+            })
     }
 
     fn word_next(&self) -> usize {
@@ -490,7 +501,7 @@ impl Render for TextInput {
                                     point(origin.x + caret, bounds.top() + px(1.)),
                                     size(px(2.), (bounds.size.height - px(2.)).max(px(1.))),
                                 ),
-                                colors.primary,
+                                rgba(super::console::GOLD),
                             ));
                         } else {
                             let left = line.x_for_index(selection.start);
@@ -500,13 +511,18 @@ impl Render for TextInput {
                                     point(origin.x + left, bounds.top()),
                                     size(width, bounds.size.height),
                                 ),
-                                rgba(0x426d99cc),
+                                rgba(0x2c6b80cc),
                             ));
                         }
                     }
-                    if let Err(error) =
-                        line.paint(origin, bounds.size.height, TextAlign::Left, None, window, cx)
-                    {
+                    if let Err(error) = line.paint(
+                        origin,
+                        bounds.size.height,
+                        TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                    ) {
                         log::debug!("Could not draw menu input: {error}");
                     }
                 });
@@ -548,7 +564,11 @@ impl Render for TextInput {
             },
         )
         .w_full()
-        .h(if is_roster_name { px(18.) } else { window.line_height() });
+        .h(if is_roster_name {
+            px(18.)
+        } else {
+            window.line_height()
+        });
 
         let container = div()
             .id(SharedString::from(self.field.name.clone()))
@@ -557,25 +577,26 @@ impl Render for TextInput {
             .aria_placeholder(self.field.placeholder.clone())
             .aria_value(self.value.clone())
             .min_w(px(0.))
-            .text_color(colors.foreground)
+            // A recessed console field: black lip around glass that is darkest
+            // at the top, gold edge while typing, cyan under the pointer.
+            .text_color(rgba(super::console::TEXT))
             .border_1()
-            .border_color(if is_focused {
-                rgba(0xe6be78ff).into()
-            } else if is_roster_name {
-                rgba(0x547799b3).into()
+            .border_color(rgba(if is_focused {
+                super::console::GOLD_EDGE
             } else {
-                colors.border
-            })
-            .bg(if is_focused {
-                rgba(0x13243be8)
-            } else if is_roster_name {
-                rgba(0x0b172999)
-            } else {
-                rgba(0x0c1728dd)
-            })
-            .rounded_sm()
+                0x000000e0
+            }))
+            .bg(gpui_kit::linear_gradient(
+                180.,
+                gpui_kit::linear_color_stop(rgba(0x010508ff), 0.),
+                gpui_kit::linear_color_stop(
+                    rgba(if is_focused { 0x0d1f27ff } else { 0x09161cff }),
+                    1.,
+                ),
+            ))
+            .rounded(px(2.))
             .when(is_roster_name, |cell| {
-                cell.h_6().flex().items_center().px_2().text_sm()
+                cell.h(px(30.)).flex().items_center().px_2().text_sm()
             })
             .when(!is_roster_name, |cell| cell.px_3().py_2())
             .overflow_hidden()
@@ -588,9 +609,9 @@ impl Render for TextInput {
                 .tab_index(0)
                 .hover(|style| {
                     if is_focused {
-                        style.border_color(rgba(0xffd78cff))
+                        style.border_color(rgba(0xfff0b0ff))
                     } else {
-                        style.border_color(colors.ring)
+                        style.border_color(rgba(super::console::CYAN_EDGE))
                     }
                 })
                 .on_key_down(cx.listener(Self::key))
@@ -607,7 +628,8 @@ impl Render for TextInput {
                             input.cursor = input.value.len();
                             input.dragging = false;
                         } else if event.click_count == 2 {
-                            let word = Self::word_at(&input.value, input.index_for_x(event.position.x));
+                            let word =
+                                Self::word_at(&input.value, input.index_for_x(event.position.x));
                             input.anchor = word.start;
                             input.cursor = word.end;
                             input.dragging = false;
@@ -634,7 +656,13 @@ mod tests {
     #[test]
     fn double_click_selects_only_the_clicked_run() {
         let text = "Red  Équipe-二";
-        for (index, expected) in [(0, "Red"), (3, "  "), (5, "Équipe"), (12, "-"), (text.len(), "二")] {
+        for (index, expected) in [
+            (0, "Red"),
+            (3, "  "),
+            (5, "Équipe"),
+            (12, "-"),
+            (text.len(), "二"),
+        ] {
             assert_eq!(&text[TextInput::word_at(text, index)], expected);
         }
         assert_eq!(TextInput::word_at("", 0), 0..0);

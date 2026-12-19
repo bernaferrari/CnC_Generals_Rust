@@ -19,9 +19,7 @@
 // - ApplyRandomForceNugget (C++ lines 595-670)
 
 pub use generals_sim::debris::DebrisDisposition;
-pub use generals_sim::object_creation_list::{
-    AnimSet, GenericObjectCreationNugget, INVALID_ANGLE, calc_random_force_xyz,
-};
+pub use generals_sim::object_creation_list::{GenericObjectCreationNugget, INVALID_ANGLE};
 
 use super::{CreationContext, CreationResult};
 use crate::common::*;
@@ -37,8 +35,6 @@ use crate::weapon::WeaponTemplate;
 use std::any::Any;
 use std::f32::consts::PI;
 use std::sync::{Arc, RwLock};
-
-pub use game_engine::common::ini::StaticGameLODLevel;
 
 /// Base trait for all object creation nuggets
 /// Matches C++ ObjectCreationNugget abstract base class
@@ -1147,6 +1143,7 @@ fn adjust_vector(vec: &Coord3D, mtx: &Matrix3D) -> Coord3D {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use generals_sim::object_creation_list::{AnimSet, calc_random_force_xyz};
     use crate::common::types::DefaultThingTemplate;
     use crate::common::*;
     use crate::modules::{ContainModuleInterface, PhysicsBehavior};

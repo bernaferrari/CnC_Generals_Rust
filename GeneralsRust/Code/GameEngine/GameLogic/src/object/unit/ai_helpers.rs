@@ -113,17 +113,6 @@ pub(super) fn to_locomotor_body_damage_type(
 
 
 
-pub(super) fn guard_target_type_from_u32(value: u32) -> Result<GuardTargetType, String> {
-    match value {
-        0 => Ok(GuardTargetType::Location),
-        1 => Ok(GuardTargetType::Object),
-        2 => Ok(GuardTargetType::Area),
-        3 => Ok(GuardTargetType::None_),
-        _ => Err(format!("Invalid AIUpdate guard target type {value}")),
-    }
-}
-
-
 pub(super) fn locomotor_set_type_from_i32(value: i32) -> Result<LocomotorSetType, String> {
     match value {
         -1 => Ok(LocomotorSetType::Invalid),

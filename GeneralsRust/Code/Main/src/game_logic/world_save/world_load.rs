@@ -203,32 +203,6 @@ impl GameLogic {
         )
     }
 
-    fn load_map_with_script_difficulty_and_native<F>(
-        &mut self,
-        map_name: &str,
-        difficulty: Option<generals_game_domain::AIDifficulty>,
-        mut progress: F,
-        native: Option<&mut dyn crate::game_logic::NativeMapAdmission>,
-    ) -> bool
-    where
-        F: FnMut(f32, &str),
-    {
-        self.load_map_with_script_difficulty_and_native_checked(
-            map_name,
-            difficulty,
-            crate::save_load::CampaignMapContext::default(),
-            |_, _audio_policy, value, phase| {
-                progress(value, phase);
-                Ok(())
-            },
-            native,
-        )
-        .unwrap_or_else(|error| {
-            log::error!("Map admission failed: {error}");
-            false
-        })
-    }
-
     fn load_map_with_script_difficulty_and_native_checked<F>(
         &mut self,
         map_name: &str,

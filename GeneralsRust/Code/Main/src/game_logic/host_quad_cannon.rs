@@ -101,14 +101,6 @@ pub const QUAD_BUILD_TIME_FRAMES: u32 = 180;
 /// Retail TransportSlotCount residual.
 pub const QUAD_TRANSPORT_SLOT_COUNT: u32 = 3;
 
-/// Convert msec residual → logic frames @ 30 FPS (round half-up).
-pub fn quad_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * QUAD_LOGIC_FPS / 1000.0).round() as u32
-}
-
 /// Multi-barrel salvage residual tier (WEAPONSET_CRATEUPGRADE).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum QuadCannonBarrelTier {

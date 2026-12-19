@@ -33,10 +33,6 @@ impl LegacyObjectRegistry {
         None
     }
 
-    fn clear(&mut self) {
-        self.objects.clear();
-    }
-
     fn len(&self) -> usize {
         self.objects.len()
     }
@@ -58,13 +54,6 @@ impl Default for LegacyObjectRegistryFacade {
 }
 
 impl LegacyObjectRegistryFacade {
-    pub(crate) fn register_restored_object(&self, id: ObjectID, object: &Arc<RwLock<Object>>) {
-        if let Ok(mut store) = self.store.write() {
-            store.register(id, object);
-            self.set_live_count(store.len());
-        }
-    }
-
     #[inline]
     fn set_live_count(&self, n: usize) {
         self.live_count.store(n, Ordering::Release);
@@ -129,15 +118,3 @@ pub fn get_legacy_object(object_id: ObjectID) -> Option<Arc<RwLock<Object>>> {
     }
 }
 
-pub fn clear_legacy_objects() {
-    let registry = legacy();
-    if let Ok(mut guard) = registry.store.write() {
-        guard.clear();
-        registry.set_live_count(0);
-    }
-}
-
-/// Wave 248: host/presentation empty probe (lock-free).
-pub fn legacy_object_registry_is_empty() -> bool {
-    legacy().is_empty()
-}

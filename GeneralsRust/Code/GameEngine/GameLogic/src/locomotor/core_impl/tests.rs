@@ -114,115 +114,12 @@ mod tests {
     }
 
     #[test]
-    fn test_terrain_speed_multipliers() {
-        let table = TerrainSpeedTable::new();
-        // C++ Locomotor.cpp has no appearance×terrain speed table.
-        assert_eq!(
-            table.get_multiplier(LocomotorAppearance::WheelsFour, 5),
-            1.0
-        );
-        assert_eq!(table.get_multiplier(LocomotorAppearance::Wings, 2), 1.0);
-        assert_eq!(table.get_multiplier(LocomotorAppearance::Treads, 5), 1.0);
-    }
-
-    #[test]
-    fn test_movement_capabilities_conversion_basic() {
-        let hover_template = Arc::new(LocomotorTemplate::new_hover("TestHover".to_string()));
-        let hover = Locomotor::new(hover_template);
-
-        let caps = hover.to_movement_capabilities();
-        assert!(caps.amphibious);
-        assert_eq!(caps.layer, PathfindLayerEnum::Ground);
-    }
-
-    #[test]
-    fn test_requester_capabilities_include_crusher_level() {
-        let template = Arc::new(LocomotorTemplate::new_tracked("CrusherLoco".to_string()));
-        let loco = Locomotor::new(template);
-        let mut thing_template =
-            crate::common::DefaultThingTemplate::new("CrusherUnit".to_string());
-        thing_template.set_crusher_level(2);
-        assert_eq!(
-            crate::common::ThingTemplate::get_crusher_level(&thing_template),
-            2
-        );
-        let object = crate::object::Object::new_with_id(
-            Arc::new(thing_template),
-            77,
-            crate::common::ObjectStatusMaskType::none(),
-            None,
-        )
-        .expect("crusher object");
-        let _object_cleanup = RegisteredObjectCleanup(77);
-        assert_eq!(object.read().expect("object lock").get_crusher_level(), 2);
-        assert_eq!(
-            OBJECT_REGISTRY
-                .get_object(77)
-                .expect("registered object")
-                .read()
-                .expect("registered object lock")
-                .get_crusher_level(),
-            2
-        );
-
-        let caps = Locomotor::apply_requester_capabilities(loco.to_movement_capabilities(), 77);
-
-        assert!(caps.crusher);
-        drop(object);
-    }
-
-    #[test]
     fn test_locomotor_store() {
         let template = fixture_store().get_template("Infantry");
         assert!(template.is_some());
 
         let loco = fixture_store().create_locomotor("Infantry");
         assert!(loco.is_some());
-    }
-
-
-
-    #[test]
-    fn test_active_path_creation() {
-        let waypoints = vec![
-            Coord3D::new(0.0, 0.0, 0.0),
-            Coord3D::new(10.0, 0.0, 0.0),
-            Coord3D::new(10.0, 10.0, 0.0),
-        ];
-
-        let path = ActivePath::new(waypoints.clone(), 0);
-        assert_eq!(path.waypoint_count(), 3);
-        assert_eq!(path.current_waypoint, 0);
-        assert!((path.total_distance - 20.0).abs() < 0.1);
-    }
-
-    #[test]
-    fn test_active_path_navigation() {
-        let waypoints = vec![
-            Coord3D::new(0.0, 0.0, 0.0),
-            Coord3D::new(10.0, 0.0, 0.0),
-            Coord3D::new(10.0, 10.0, 0.0),
-        ];
-
-        let mut path = ActivePath::new(waypoints, 0);
-
-        // First waypoint
-        assert_eq!(path.current_target().unwrap(), Coord3D::new(0.0, 0.0, 0.0));
-
-        // Advance to next
-        assert!(path.advance_waypoint());
-        assert_eq!(path.current_target().unwrap(), Coord3D::new(10.0, 0.0, 0.0));
-
-        // Advance to last
-        assert!(path.advance_waypoint());
-        assert_eq!(
-            path.current_target().unwrap(),
-            Coord3D::new(10.0, 10.0, 0.0)
-        );
-
-        // No more waypoints
-        assert!(!path.advance_waypoint());
-        assert!(path.is_complete());
     }
 
     #[test]
@@ -236,23 +133,7 @@ mod tests {
             Coord3D::new(10.0, 0.0, 0.0),
             Coord3D::new(20.0, 0.0, 0.0),
         ];
-        let path = crate::ai::pathfinding_system::Path {
-            waypoints: waypoints
-                .iter()
-                .enumerate()
-                .map(|(i, pos)| crate::ai::pathfinding_system::PathWaypoint {
-                    position: *pos,
-                    layer: crate::ai::pathfinding_system::PathfindLayerEnum::Ground,
-                    distance: (i * 10) as f32,
-                })
-                .collect(),
-            total_cost: 20.0,
-            complete: true,
-            optimized: false,
-            created_frame: 0,
-        };
-
-        loco.set_path(path, 0);
+        loco.active_path = Some(ActivePath::new(waypoints, 0));
         assert!(loco.active_path.is_some());
 
         // Simulate update
@@ -271,35 +152,6 @@ mod tests {
     }
 
     #[test]
-    fn test_movement_capabilities_conversion() {
-        // Test ground unit
-        let ground_template = Arc::new(LocomotorTemplate::new_infantry("Infantry".to_string()));
-        let ground_loco = Locomotor::new(ground_template);
-        let ground_caps = ground_loco.to_movement_capabilities();
-        assert_eq!(
-            ground_caps.layer,
-            crate::ai::pathfinding_system::PathfindLayerEnum::Ground
-        );
-        assert!(!ground_caps.amphibious);
-
-        // Test air unit
-        let air_template = Arc::new(LocomotorTemplate::new_thrust("Helicopter".to_string()));
-        let air_loco = Locomotor::new(air_template);
-        let air_caps = air_loco.to_movement_capabilities();
-        assert_eq!(
-            air_caps.layer,
-            crate::ai::pathfinding_system::PathfindLayerEnum::Air
-        );
-        assert!(air_caps.flying);
-
-        // Test hover unit
-        let hover_template = Arc::new(LocomotorTemplate::new_hover("Hovercraft".to_string()));
-        let hover_loco = Locomotor::new(hover_template);
-        let hover_caps = hover_loco.to_movement_capabilities();
-        assert!(hover_caps.amphibious);
-    }
-
-    #[test]
     fn test_braking_distance_calculation() {
         let template = Arc::new(LocomotorTemplate::new_wheeled("TestVehicle".to_string()));
         let loco = Locomotor::new(template);
@@ -313,24 +165,6 @@ mod tests {
         // Should have a reasonable braking distance
         assert!(slow_down_dist > 0.0);
         assert!(slow_down_dist < 100.0); // Should not be excessively long
-    }
-
-    fn test_path_with_waypoints(waypoints: Vec<Coord3D>) -> crate::ai::pathfinding_system::Path {
-        crate::ai::pathfinding_system::Path {
-            waypoints: waypoints
-                .iter()
-                .enumerate()
-                .map(|(i, pos)| crate::ai::pathfinding_system::PathWaypoint {
-                    position: *pos,
-                    layer: crate::ai::pathfinding_system::PathfindLayerEnum::Ground,
-                    distance: (i * 10) as f32,
-                })
-                .collect(),
-            total_cost: 0.0,
-            complete: true,
-            optimized: false,
-            created_frame: 0,
-        }
     }
 
     /// C++ `moveTowardsPositionWheels` (Locomotor.cpp:1437-1444):
@@ -411,10 +245,7 @@ mod tests {
     fn path_following_dispatcher_sets_braking_near_goal() {
         let template = Arc::new(LocomotorTemplate::new_wheeled("Truck".to_string()));
         let mut far = Locomotor::new(template.clone());
-        far.set_path(
-            test_path_with_waypoints(vec![Coord3D::new(200.0, 0.0, 0.0)]),
-            0,
-        );
+        far.active_path = Some(ActivePath::new(vec![Coord3D::new(200.0, 0.0, 0.0)], 0));
         let dt = 1.0 / LOGICFRAMES_PER_SECOND as Real;
         let _ = far.update_path_following(
             Coord3D::new(0.0, 0.0, 0.0),
@@ -431,10 +262,7 @@ mod tests {
         );
 
         let mut near = Locomotor::new(template);
-        near.set_path(
-            test_path_with_waypoints(vec![Coord3D::new(20.0, 0.0, 0.0)]),
-            0,
-        );
+        near.active_path = Some(ActivePath::new(vec![Coord3D::new(20.0, 0.0, 0.0)], 0));
         let _ = near.update_path_following(
             Coord3D::new(0.0, 0.0, 0.0),
             0.0,
@@ -458,10 +286,7 @@ mod tests {
         template.behavior_z = LocomotorBehaviorZ::NoZMotiveForce;
         template.speed_limit_z = 999999.0;
         let mut loco = Locomotor::new(Arc::new(template));
-        loco.set_path(
-            test_path_with_waypoints(vec![Coord3D::new(100.0, 0.0, 50.0)]),
-            0,
-        );
+        loco.active_path = Some(ActivePath::new(vec![Coord3D::new(100.0, 0.0, 50.0)], 0));
         let dt = 1.0 / LOGICFRAMES_PER_SECOND as Real;
         let (pos, _angle, _speed) = loco
             .update_path_following(
@@ -808,7 +633,7 @@ mod tests {
         let near_goal = Coord3D::new(10.0, 0.0, 0.0);
         let far_goal = Coord3D::new(200.0, 0.0, 0.0);
         let start = Coord3D::new(0.0, 0.0, 0.0);
-        let (_, _, near_accel) = near.move_towards_position_legs_physics(
+        let (_, _, near_accel) = near.move_towards_position_legs_with_penalty(
             start,
             0.0,
             near_goal,
@@ -817,8 +642,9 @@ mod tests {
             10.0,
             BodyDamageType::Pristine,
             0.0,
+            movement_penalty_damage_state(),
         );
-        let (_, _, far_accel) = far.move_towards_position_legs_physics(
+        let (_, _, far_accel) = far.move_towards_position_legs_with_penalty(
             start,
             0.0,
             far_goal,
@@ -827,13 +653,19 @@ mod tests {
             10.0,
             BodyDamageType::Pristine,
             0.0,
+            movement_penalty_damage_state(),
         );
         assert_eq!(
             near_accel, far_accel,
             "TwoLegs must not invent 0.5x jump slowdown near wander radius"
         );
 
-        let mut wings = LocomotorTemplate::new_wings("Raptor".to_string());
+        let mut wings = LocomotorTemplate::new("Raptor".to_string());
+        wings.appearance = LocomotorAppearance::Wings;
+        wings.surfaces = SURFACE_AIR;
+        wings.max_speed = 35.0;
+        wings.acceleration = 2.0;
+        wings.braking = 2.0;
         wings.min_turn_speed = 20.0;
         let mut wing_loco = Locomotor::new(Arc::new(wings));
         let (_, _, wing_accel) = wing_loco.move_towards_position_other_physics(
@@ -856,7 +688,13 @@ mod tests {
     /// with no rudder/elevator clamp or circling heading rewrite.
     #[test]
     fn wings_move_towards_ignores_circling_radius_and_rudder_correction() {
-        let mut template = LocomotorTemplate::new_wings("ParityJet".to_string());
+        let mut template = LocomotorTemplate::new("ParityJet".to_string());
+        template.appearance = LocomotorAppearance::Wings;
+        template.surfaces = SURFACE_AIR;
+        template.max_speed = 35.0;
+        template.acceleration = 2.0;
+        template.braking = 2.0;
+        template.min_turn_speed = 10.0;
         template.circling_radius = 100.0;
         template.rudder_correction_degree = 5.0;
         template.rudder_correction_rate = 0.01;

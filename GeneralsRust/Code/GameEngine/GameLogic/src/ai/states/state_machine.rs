@@ -837,11 +837,6 @@ impl AIStateMachine {
         self.driver().set_goal_polygon(polygon)
     }
 
-    /// C++ copies group membership into this machine's private squad.
-    pub fn set_goal_ai_group(&mut self, group: &AIGroup) {
-        self.driver().set_goal_ai_group(group)
-    }
-
     pub fn get_goal_squad(&self) -> Option<&Arc<Squad>> {
         self.data.goal_squad.as_ref()
     }
@@ -849,16 +844,6 @@ impl AIStateMachine {
     /// Set temporary state
     pub fn set_temporary_state(&mut self, new_state_id: u32, frame_limit: u32) -> StateReturnType {
         self.driver().set_temporary_state(new_state_id, frame_limit)
-    }
-
-    /// Get temporary state ID
-    pub(crate) fn set_temporary_state_with_ai(
-        &mut self,
-        state: u32,
-        frames: u32,
-        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> StateReturnType {
-        self.driver().enter_temporary_with_ai(state, frames, ai)
     }
 
     #[cfg(test)]

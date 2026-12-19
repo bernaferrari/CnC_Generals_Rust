@@ -15,12 +15,6 @@ fn normalize_lookup_path(path: &str) -> String {
         .to_string()
 }
 
-fn push_unique_string(vec: &mut Vec<String>, candidate: String) {
-    if !vec.iter().any(|existing| existing == &candidate) {
-        vec.push(candidate);
-    }
-}
-
 fn resolve_with_file_system(path: &Path) -> Option<PathBuf> {
     let normalized = normalize_virtual_path(path);
     if normalized.is_empty() {
@@ -189,11 +183,6 @@ fn resolve_runtime_path(path: &Path) -> Option<PathBuf> {
 /// Public helper to resolve a map name to an on-disk .map file if present.
 pub fn find_map_file(map_name: &str) -> Option<PathBuf> {
     locate_map_file(map_name)
-}
-
-/// List the chunky chunk labels present in a map file (for debugging/loading).
-pub fn inspect_map_chunks(map_name: &str) -> Option<Vec<String>> {
-    inspect_map_chunks_from_chunky(&load_chunky_map(map_name).ok()??)
 }
 
 pub fn inspect_map_chunks_from_chunky(chunky: &ChunkyMap) -> Option<Vec<String>> {

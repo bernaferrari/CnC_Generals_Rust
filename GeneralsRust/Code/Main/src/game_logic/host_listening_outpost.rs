@@ -84,12 +84,6 @@ pub const LISTENING_OUTPOST_STEALTH_DELAY_MS: u32 = 2000;
 /// StealthDelay 2000ms → 60 frames @ 30 FPS.
 pub const LISTENING_OUTPOST_STEALTH_DELAY_FRAMES: u32 = 60;
 
-/// Absolute frame when Listening Outpost residual may cloak after spawn / reveal.
-/// C++ StealthUpdate.cpp:111 `m_stealthAllowedFrame = now + StealthDelay`.
-pub fn listening_outpost_stealth_allowed_frame(current_frame: u32) -> u32 {
-    current_frame.saturating_add(LISTENING_OUTPOST_STEALTH_DELAY_FRAMES)
-}
-
 /// Retail StealthForbiddenConditions residual.
 pub const LISTENING_OUTPOST_STEALTH_FORBIDDEN: &str = "MOVING RIDERS_ATTACKING";
 /// Retail InnateStealth residual.

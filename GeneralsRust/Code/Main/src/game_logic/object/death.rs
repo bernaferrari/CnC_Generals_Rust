@@ -1278,18 +1278,6 @@ impl Object {
         }
     }
 
-    /// Drain leftover Start/Delay/Done/AngleFX when a dual-peel owns fall motion.
-    pub fn poll_structure_topple_fx(
-        &mut self,
-        current_frame: u32,
-        client_random: &mut game_engine::common::random_value::RandomState,
-    ) {
-        if let Some(st) = self.structure_topple_data.as_mut() {
-            st.poll_fx(current_frame, client_random);
-        }
-        self.dispatch_pending_structure_topple_fx();
-    }
-
     pub(crate) fn restore_owned_structure_topple(
         &mut self,
         runtime: crate::game_logic::host_structure_topple::HostStructureToppleData,

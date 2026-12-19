@@ -268,15 +268,6 @@ impl AIPlayer {
         Ok(())
     }
 
-    /// Legacy compatibility wrapper used by skirmish AI paths.
-    pub fn build_specific_ai_building_at(
-        &mut self,
-        thing_name: &str,
-        location: Coord3D,
-    ) -> Result<(), AiError> {
-        self.build_specific_building_near_location(thing_name, location)
-    }
-
     /// Build near the first member of the specified team, falling back to a normal build request.
     /// C++ `AIPlayer::buildSpecificBuildingNearestTeam` (AIPlayer.cpp).
     ///

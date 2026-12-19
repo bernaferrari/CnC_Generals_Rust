@@ -1,7 +1,7 @@
 // BeaconClientUpdate - client-side beacon pulses and smoke.
 // Ported from C++ BeaconClientUpdate.cpp/.h.
 
-use gamelogic::common::{Color, Coord3D, LOGICFRAMES_PER_SECOND, ObjectID, Real, UnsignedInt};
+use generals_game_domain::primitives::{Color, Coord3D, LOGICFRAMES_PER_SECOND, ObjectID, Real, UnsignedInt};
 use gamelogic::helpers::{TheGameLogic, TheParticleSystemManager};
 use gamelogic::object::drawable::DrawableArcExt;
 use game_engine::common::system::radar::{
@@ -131,7 +131,7 @@ impl BeaconClientUpdateModule {
     fn create_particle_system(
         &self,
         drawable: &Arc<std::sync::RwLock<gamelogic::object::drawable::Drawable>>,
-        color: gamelogic::common::Color,
+        color: Color,
     ) -> Option<u32> {
         let Some(ps_manager) = TheParticleSystemManager::get() else {
             return None;

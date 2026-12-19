@@ -19,10 +19,8 @@ pub mod bridge_scaffold_behavior;
 pub mod bridge_tower_behavior;
 pub mod dumb_projectile_behavior;
 pub mod fire_weapon_update;
-pub mod fire_weapon_when_damaged_behavior;
 pub mod fire_weapon_when_damaged_behavior_new;
 pub mod fire_weapon_when_dead_behavior;
-pub mod firing_tracker_behavior;
 pub mod propaganda_center_behavior;
 pub mod propaganda_tower_behavior;
 pub mod slow_death_behavior;
@@ -249,7 +247,6 @@ pub use enemy_near_update::{
     EnemyNearUpdate, EnemyNearUpdateFactory, EnemyNearUpdateModule, EnemyNearUpdateModuleData,
 };
 pub use fire_spread_update::*;
-pub use fire_weapon_when_damaged_behavior::*;
 pub use fire_weapon_when_damaged_behavior_new::{
     FireWeaponWhenDamagedBehavior, FireWeaponWhenDamagedBehaviorFactory,
     FireWeaponWhenDamagedBehaviorModule, FireWeaponWhenDamagedBehaviorModuleData,

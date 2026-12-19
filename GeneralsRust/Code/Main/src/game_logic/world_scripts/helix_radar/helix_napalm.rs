@@ -30,29 +30,6 @@ impl GameLogic {
 
 
 
-    /// Activate Helix NapalmBomb residual at `target_position`.
-    ///
-    /// Retail: SpecialAbilityHelixNapalmBomb → SpecialObject NapalmBomb →
-    /// HeightDie → NapalmBombWeapon blast + OCL_FirestormSmall.
-    /// Requires Upgrade_HelixNapalmBomb residual unlock (TestHelix always unlocked).
-    /// BlackNapalm player upgrade residual raises Firestorm tick damage.
-    /// C++ SpecialObject NapalmBomb residual (Helix drop → HeightDie → FireWeaponWhenDead).
-    pub fn spawn_helix_napalm_bomb_projectile(
-        &mut self,
-        source_id: ObjectId,
-        from: glam::Vec3,
-        aim: glam::Vec3,
-        black_napalm: bool,
-    ) -> Option<ObjectId> {
-        self.spawn_helix_napalm_bomb_projectile_with_effects(
-            source_id,
-            from,
-            aim,
-            black_napalm,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn spawn_helix_napalm_bomb_projectile_with_effects(
         &mut self,
         source_id: ObjectId,

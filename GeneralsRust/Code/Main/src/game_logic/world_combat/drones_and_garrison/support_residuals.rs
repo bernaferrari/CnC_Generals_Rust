@@ -106,10 +106,6 @@ impl GameLogic {
         self.ecm_residual_jams
     }
 
-    pub(in crate::game_logic) fn record_ecm_residual_jam(&mut self) {
-        self.ecm_residual_jams = self.ecm_residual_jams.saturating_add(1);
-    }
-
     /// Host Microwave Tank residual registry.
     pub fn microwave_residual(&self) -> &crate::game_logic::host_microwave::HostMicrowaveRegistry {
         &self.microwaves

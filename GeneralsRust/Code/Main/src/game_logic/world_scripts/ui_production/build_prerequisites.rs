@@ -3,32 +3,6 @@
 use super::*;
 
 impl GameLogic {
-    /// Count living/under-construction Superweapon-link-key objects for a team residual.
-    pub fn count_superweapon_link_key_owned(&self, team: Team) -> u32 {
-        self.objects
-            .registered_values()
-            .filter(|o| {
-                o.team == team
-                    && o.is_alive()
-                    && o.thing().template.has_superweapon_restriction_link_key()
-            })
-            .count() as u32
-    }
-
-    /// Player-scoped counterpart of the Superweapon restriction. Faction is
-    /// still used to identify the template, but each skirmish slot has its own
-    /// quota and must not consume a same-faction opponent's allowance.
-    pub fn count_superweapon_link_key_owned_by_player(&self, player_id: u32) -> u32 {
-        self.objects
-            .registered_values()
-            .filter(|obj| {
-                obj.owner_player_id == Some(player_id)
-                    && obj.is_alive()
-                    && obj.thing().template.has_superweapon_restriction_link_key()
-            })
-            .count() as u32
-    }
-
     /// Resolved C++ `MaxSimultaneousLinkKey` for a template: the authored INI
     /// key, else the static retail identity residual — PUC / Nuke / Scud all
     /// author `MaxSimultaneousLinkKey = Superweapon` in retail Object INI, so
@@ -84,30 +58,6 @@ impl GameLogic {
                         .is_some_and(|candidate| candidate.eq_ignore_ascii_case(&link_key))
             })
             .count() as u32
-    }
-
-    /// Living constructed template names owned by a team residual (prereq scan).
-    pub fn team_owned_constructed_templates(&self, team: Team) -> Vec<String> {
-        let mut names = Vec::new();
-        for obj in self.objects.registered_values() {
-            if obj.team == team && obj.is_alive() && obj.is_constructed() {
-                names.push(obj.template_name.clone());
-            }
-        }
-        names
-    }
-
-    /// Constructed template scan for a controlling player rather than a
-    /// faction. This is the prerequisite source used by player-issued builds
-    /// and production queues.
-    pub fn player_owned_constructed_templates(&self, player_id: u32) -> Vec<String> {
-        self.objects
-            .registered_values()
-            .filter(|obj| {
-                obj.owner_player_id == Some(player_id) && obj.is_alive() && obj.is_constructed()
-            })
-            .map(|obj| obj.template_name.clone())
-            .collect()
     }
 
     /// C++ `Player::canBuild` walks leftover `getNthPrereq(i)->isSatisfied`

@@ -167,10 +167,6 @@ pub(in crate::game_logic) fn is_projectileless_object_name(name: &str) -> bool {
     n.is_empty() || n.eq_ignore_ascii_case("NONE")
 }
 
-fn host_vec_to_leftover_coord(pos: Vec3) -> glam::Vec3 {
-    glam::Vec3::new(pos.x, pos.z, pos.y)
-}
-
 #[cfg(test)]
 fn queue_live_projectileless_delayed(
     combat: &mut CombatSystem,

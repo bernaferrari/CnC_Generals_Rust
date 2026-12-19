@@ -593,19 +593,6 @@ impl GameLogic {
         Ok(true)
     }
 
-    /// C++ ToppleUpdate::onCollide residual — `crusher` may topple `prop`.
-    pub(in super::super) fn try_topple_on_collide(
-        &mut self,
-        crusher_id: ObjectId,
-        prop_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.try_topple_on_collide_with_effects(
-            crusher_id,
-            prop_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     fn with_host_collision_pair<T>(
         &mut self,
         actor_id: ObjectId,
@@ -738,23 +725,6 @@ impl GameLogic {
             self.mark_object_for_destruction_with_effects(prop_id, None, presentation_effects)?;
         }
         Ok(handled)
-    }
-
-    /// C++ ToppleUpdate::applyTopplingForce stump spawn at the tree pose.
-    pub(in super::super) fn spawn_topple_stump(
-        &mut self,
-        stump_name: &str,
-        pos: glam::Vec3,
-        orientation: f32,
-        burned: bool,
-    ) {
-        self.spawn_topple_stump_with_effects(
-            stump_name,
-            pos,
-            orientation,
-            burned,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     pub(in super::super) fn spawn_topple_stump_with_effects(
@@ -1101,21 +1071,6 @@ impl GameLogic {
             return terrain_y;
         }
         terrain_y + self.carrier_deck_height_for(obj)
-    }
-
-    /// C++ PhysicsBehavior::update obj->onCollide(NULL) after landing.
-    ///
-    /// PhysicsUpdate.cpp:1156-1165 — the `other == NULL` ground path forwards
-    /// to the container (parachute) and returns early, before the
-    /// `m_lastCollidee = other->getID()` write at PhysicsUpdate.cpp:1302.
-    /// A prior collidee therefore survives ground contact; nothing here may
-    /// clear `collision_interaction.last_collidee`.
-    pub(crate) fn dispatch_physics_ground_collide(&mut self, id: ObjectId) {
-        self.dispatch_physics_ground_collide_with_effects(
-            id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-        .expect("receiving Physics ground collide callback failed")
     }
 
     pub(crate) fn dispatch_physics_ground_collide_with_effects(

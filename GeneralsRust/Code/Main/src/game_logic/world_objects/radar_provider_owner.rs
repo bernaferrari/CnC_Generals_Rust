@@ -202,10 +202,6 @@ impl GameLogic {
             .collect();
     }
 
-    pub(crate) fn admit_host_radar_provider(&mut self, id: ObjectId) {
-        self.admit_host_radar_provider_with_effects(id, &mut Default::default())
-    }
-
     pub(crate) fn admit_host_radar_provider_with_effects(
         &mut self,
         id: ObjectId,
@@ -274,19 +270,6 @@ impl GameLogic {
     ) -> Option<R> {
         let object = self.objects.get_mut(&id)?;
         let result = operation(object);
-        self.admit_host_radar_disabled_edges(id);
-        Some(result)
-    }
-
-    pub(crate) fn with_owned_radar_disabled_partition_operation<R>(
-        &mut self,
-        id: ObjectId,
-        operation: impl FnOnce(
-            &mut Object,
-            &mut crate::game_logic::partition_manager::PartitionManager,
-        ) -> R,
-    ) -> Option<R> {
-        let result = operation(self.objects.get_mut(&id)?, &mut self.partition_manager);
         self.admit_host_radar_disabled_edges(id);
         Some(result)
     }

@@ -1,22 +1,4 @@
 impl Locomotor {
-    // ========================================================================
-    // SNAPSHOTABLE (Xfer / CRC / LoadPostProcess)
-    // Matches C++ Locomotor.cpp:712-758
-    // ========================================================================
-
-    /// CRC — checksum for save game validation.
-    /// Matches C++ Locomotor::crc (Locomotor.cpp:712-715)
-
-    /// Xfer — serialize/deserialize locomotor state for save/load.
-    /// Matches C++ Locomotor::xfer (Locomotor.cpp:722-750)
-    /// Version 2 adds donutTimer.
-
-    /// Load post-process — no-op, matches C++ Locomotor::loadPostProcess (Locomotor.cpp:755-758)
-    pub fn loco_load_post_process(&mut self) -> Result<(), String> {
-        // C++ implementation is empty
-        Ok(())
-    }
-
     // Flag helpers
     fn set_flag(&mut self, flag: u32, value: bool) {
         if value {

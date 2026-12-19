@@ -30,8 +30,7 @@
 //! - Not full SCIENCE_GattlingTankTraining → stock Gattling module wire
 //! - Not network science / veterancy replication (network deferred)
 
-use super::{ObjectId, VeterancyLevel};
-use glam::Vec3;
+use super::VeterancyLevel;
 use serde::{Deserialize, Serialize};
 
 /// Retail China Red Guard training science (StartingLevel = VETERAN).
@@ -356,24 +355,6 @@ impl HostUnitTrainingRegistry {
     }
 }
 
-/// Whether residual free always-Veteran path applies (no ScienceRequired).
-///
-/// Retail: AmericaInfantryPilot VeterancyGainCreate StartingLevel=VETERAN with
-/// ScienceRequired omitted. Fail-closed: not full free-unit crate matrix.
-pub fn is_free_always_veteran_template(template_name: &str) -> bool {
-    let n = normalize_identity(template_name);
-    n.contains("americainfantrypilot")
-        || n == "americainfantrypilot"
-        || n.ends_with("infantrypilot")
-        || n == "usapilot"
-        || n == "testpilot"
-}
-
-/// Free always-Veteran residual StartingLevel.
-pub fn free_always_veteran_starting_level() -> VeterancyLevel {
-    VeterancyLevel::Veteran
-}
-
 // --- Wave 79: GameData.ini veterancy bonus residual + AdvancedTraining XP apply ---
 
 /// GameData.ini HealthBonus residual multipliers (Regular=100% implicit).
@@ -496,13 +477,6 @@ pub fn veterancy_upgrade_name(level: VeterancyLevel) -> Option<&'static str> {
         VeterancyLevel::Elite => Some(UPGRADE_VETERANCY_ELITE),
         VeterancyLevel::Heroic => Some(UPGRADE_VETERANCY_HEROIC),
     }
-}
-
-/// C++ ActiveBody::onVeterancyLevelChanged PRESERVE_RATIO scale.
-pub fn veterancy_health_scale(old_level: VeterancyLevel, new_level: VeterancyLevel) -> f32 {
-    let (old_h, _, _) = veterancy_bonus_multipliers(old_level);
-    let (new_h, _, _) = veterancy_bonus_multipliers(new_level);
-    if old_h > 0.0 { new_h / old_h } else { 1.0 }
 }
 
 /// C++ `Object::onVeterancyLevelChanged` stealth hide

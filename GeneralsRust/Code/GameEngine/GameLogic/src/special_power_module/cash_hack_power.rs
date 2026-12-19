@@ -15,24 +15,6 @@ pub struct CashHackSpecialPowerData {
     pub steal_percentage: Real,
 }
 
-impl CashHackSpecialPowerData {
-    pub fn new(name: AsciiString) -> Self {
-        let mut base = SpecialPowerModuleData::new(name, SpecialPowerKind::CashHack);
-        base.flags = SpecialPowerFlags::INSTANT;
-        base.recharge_time = 240.0; // 4 minutes (240000 ms)
-        let name_str = base.name.as_str();
-        if name_str.eq_ignore_ascii_case("SpecialAbilityBlackLotusStealCashHack") {
-            base.recharge_time = 2.0; // 2000 ms
-        }
-
-        Self {
-            base,
-            steal_amount: 1000,
-            steal_percentage: 0.0,
-        }
-    }
-}
-
 pub struct CashHackSpecialPower {
     data: CashHackSpecialPowerData,
     cooldown: CooldownState,
@@ -40,15 +22,6 @@ pub struct CashHackSpecialPower {
 }
 
 impl CashHackSpecialPower {
-    pub fn new(data: CashHackSpecialPowerData) -> Self {
-        let cooldown = CooldownState::new(data.base.recharge_time, data.base.init_charge_time);
-        Self {
-            data,
-            cooldown,
-            stats: SpecialPowerStats::new(),
-        }
-    }
-
     fn can_afford(&self, player_id: ObjectID) -> Bool {
         if self.data.base.cost <= 0 {
             return true;

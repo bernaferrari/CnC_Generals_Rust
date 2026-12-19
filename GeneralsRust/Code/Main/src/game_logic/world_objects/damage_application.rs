@@ -458,33 +458,6 @@ impl GameLogic {
         )
     }
 
-    /// Callers that already capture a killer team preserve that provenance.
-    /// Queued and moving impacts pass no override, retaining their live-source
-    /// team lookup. Source identity still drives XP and the fresh DamageFX lookup.
-    pub(in crate::game_logic) fn apply_owned_damage_with_killer_team(
-        &mut self,
-        victim_id: ObjectId,
-        damage: f32,
-        source_id: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        fx_override: Option<crate::game_logic::combat::DamageType>,
-        context: &DamageHitContext,
-        killer_team_override: Option<Team>,
-    ) -> generals_sim::GameLogicResult<Option<OwnedDamageResult>> {
-        self.apply_owned_damage_with_killer_team_with_effects(
-            victim_id,
-            damage,
-            source_id,
-            damage_type,
-            death_type,
-            fx_override,
-            context,
-            killer_team_override,
-            &mut Default::default(),
-        )
-    }
-
     pub(in crate::game_logic) fn apply_owned_damage_with_killer_team_with_effects(
         &mut self,
         victim_id: ObjectId,

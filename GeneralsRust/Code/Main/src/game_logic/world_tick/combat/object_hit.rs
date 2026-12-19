@@ -9,28 +9,6 @@
 use super::*;
 
 impl GameLogic {
-    pub(super) fn apply_combat_object_hit(
-        &mut self,
-        attacker_id: ObjectId,
-        attacker_team: Team,
-        target_id: ObjectId,
-        target_position: Vec3,
-        slot: u8,
-        enemy_or_forced: bool,
-        weapon_damage: f32,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.apply_combat_object_hit_with_effects(
-            attacker_id,
-            attacker_team,
-            target_id,
-            target_position,
-            slot,
-            enemy_or_forced,
-            weapon_damage,
-            &mut Default::default(),
-        )
-    }
-
     pub(super) fn apply_combat_object_hit_with_effects(
         &mut self,
         attacker_id: ObjectId,

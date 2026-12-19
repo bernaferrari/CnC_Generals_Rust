@@ -362,24 +362,6 @@ impl GameLogic {
         self.present_host_upgrade_completion(team, player_id, upgrade_name, source);
     }
 
-    pub(crate) fn apply_host_upgrade_modules_from_source_with_effects(
-        &mut self,
-        team: Team,
-        player_id: u32,
-        upgrade_name: &str,
-        source: Option<ObjectId>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> u32 {
-        self.apply_host_upgrade_modules_from_source_with_interpreter_and_effects(
-            team,
-            player_id,
-            upgrade_name,
-            source,
-            None,
-            effects,
-        )
-    }
-
     pub(crate) fn apply_host_upgrade_modules_from_source_with_interpreter_and_effects(
         &mut self,
         team: Team,
@@ -389,7 +371,7 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> u32 {
-        use crate::game_logic::host_upgrades::{HostUpgradeKind, upgrade_mux_target_ids};
+        use crate::game_logic::host_upgrades::HostUpgradeKind;
 
         let kind = HostUpgradeKind::from_name(upgrade_name);
         let object_scoped = self.is_object_scoped_upgrade(upgrade_name);

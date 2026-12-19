@@ -1789,11 +1789,6 @@ impl UnitAIUpdate {
         !self.idle_blocked_by_specialized_ai() && Self::legacy_unit_is_idle(unit)
     }
 
-    pub(super) fn is_moving_in_machine(&self, machine: &AIStateMachine) -> bool {
-        !self.is_idle_in_machine(machine)
-            && (self.runtime.data.locomotor_goal_type != 0 || self.runtime.data.cpp_is_moving)
-    }
-
     pub(super) fn is_idle(&self) -> bool {
         if self.idle_blocked_by_specialized_ai() {
             return false;

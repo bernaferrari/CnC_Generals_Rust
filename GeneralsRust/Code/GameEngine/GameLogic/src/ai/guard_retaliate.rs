@@ -587,34 +587,6 @@ impl AIGuardRetaliateMachine {
             self.state_machine.set_goal_object_by_id(Some(id));
         }
     }
-    pub fn look_for_inner_target(&mut self) -> bool {
-        let Some(owner_arc) = self.context.friend_owner_arc() else {
-            return false;
-        };
-        let Ok(owner_guard) = owner_arc.read() else {
-            return false;
-        };
-        if !owner_guard.is_able_to_attack() {
-            return false;
-        }
-        if let Some(team_arc) = owner_guard.get_team() {
-            if let Ok(team_guard) = team_arc.read() {
-                if team_guard.attack_common_target() {
-                    let team_target = team_guard.get_team_target_object();
-                    if team_target != crate::common::INVALID_ID {
-                        self.context.friend_set_nemesis_to_attack(team_target);
-                        return true;
-                    }
-                }
-            }
-        }
-        let pos = self.context.position_to_guard;
-        if let Some(target_id) = scan_guard_retaliate_inner_target(&owner_arc, &pos) {
-            self.context.friend_set_nemesis_to_attack(target_id);
-            return true;
-        }
-        false
-    }
     pub fn get_std_guard_range(obj_id: ObjectID) -> f32 {
         let ai_store = the_ai();
         ai_store
@@ -2115,14 +2087,6 @@ impl StateImplementation for AIGuardRetaliateAttackAggressorState {
     fn set_id(&mut self, id: StateId) {
         self.base.state_mut().set_id(id);
     }
-}
-
-/// Helper function to check if an object has attacked and can be retaliated against
-pub fn has_attacked_me_and_i_can_return_fire_retaliate(machine: &StateMachine) -> bool {
-    machine
-        .get_owner()
-        .as_ref()
-        .is_some_and(has_attacked_me_from_owner)
 }
 
 #[cfg(test)]

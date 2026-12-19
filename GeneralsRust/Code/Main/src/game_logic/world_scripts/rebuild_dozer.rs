@@ -512,25 +512,6 @@ impl GameLogic {
         Ok(true)
     }
 
-    /// C++ TunnelContain::onCapture residual.
-    ///
-    /// Re-home entrance: `onTunnelDestroyed(old)` then `onTunnelCreated(new)`.
-    /// Passengers are NOT kicked (`isKickOutOnCapture=false`). Last old-owner
-    /// entrance cave-in destroys the shared pool (`TunnelTracker::destroyObject`).
-    pub fn on_capture_tunnel_network_residual(
-        &mut self,
-        tunnel_id: ObjectId,
-        old_team: Team,
-        new_team: Team,
-    ) {
-        self.on_capture_tunnel_network_residual_with_effects(
-            tunnel_id,
-            old_team,
-            new_team,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn on_capture_tunnel_network_residual_with_effects(
         &mut self,
         tunnel_id: ObjectId,
@@ -1473,19 +1454,6 @@ impl GameLogic {
         })
     }
 
-    /// Drop a recorded builder that is dead or no longer constructing this scaffold.
-    fn clear_stale_structure_builder(&mut self, structure_id: ObjectId) {
-        let Some(bid) = self.objects.get(&structure_id).and_then(|s| s.builder_id) else {
-            return;
-        };
-        if self.builder_is_actively_building(bid, structure_id) {
-            return;
-        }
-        if let Some(st) = self.objects.get_mut(&structure_id) {
-            st.builder_id = None;
-        }
-    }
-
     /// C++ WorkerAIUpdate::newTask — leave supply-truck mode and drop dock claim.
     ///
     /// `m_preferredDock = INVALID_ID` plus `AS_DOZER` so other workers are not
@@ -1804,68 +1772,6 @@ impl GameLogic {
         .map(|(id, _, _)| id)
     }
 
-    /// C++ DozerPrimaryIdleState bored residual: repair, else mine-clear.
-    pub(crate) fn process_dozer_bored_event(
-        &mut self,
-        id: ObjectId,
-    ) -> generals_sim::GameLogicResult<()> {
-        if self.worker_is_acting_as_supply_truck(id) {
-            return Ok(());
-        }
-        let Some((alive, can_repair, busy)) = self.objects.get(&id).map(|obj| {
-            (
-                obj.is_alive() && !obj.status.effectively_dead,
-                obj.can_repair(),
-                obj.status.under_construction || obj.contained_by.is_some(),
-            )
-        }) else {
-            return Ok(());
-        };
-        if !alive || !can_repair || busy {
-            return Ok(());
-        }
-        // C++ idleConditions: isBuildMostImportant before bored scan.
-        if self.objects.get(&id).is_some_and(|obj| {
-            obj.dozer_tasks.requests[1].target.is_some()
-                || obj.dozer_tasks.requests[0].target.is_some()
-        }) {
-            return Ok(());
-        }
-        // Idle stamp already advanced on GW; attempt service residual once.
-        if let Some(target_id) = self.find_dozer_bored_repair_target(id) {
-            let claimed_by_other = self.objects.get(&target_id).is_some_and(|target| {
-                self.frame <= target.sole_healing_benefactor_expiration_frame
-                    && target
-                        .sole_healing_benefactor
-                        .is_some_and(|healer| healer != id)
-            });
-            if claimed_by_other {
-                return Ok(());
-            }
-            let _ = self.dozer_new_task_repair(id, target_id)?;
-            self.dozer_bored_repair_events = self.dozer_bored_repair_events.saturating_add(1);
-            return Ok(());
-        }
-        if let Some(mine_id) = self.find_dozer_bored_mine_target(id) {
-            let mine_pos = self
-                .objects
-                .get(&mine_id)
-                .map(|m| m.get_position())
-                .unwrap_or(glam::Vec3::ZERO);
-            if let Some(obj) = self.objects.get_mut(&id) {
-                obj.set_weapon_condition_at_frame(8, true, self.frame);
-                obj.idle_since_frame = 0;
-            }
-
-            if self.apply_engagement_decision_aware(id, mine_id) {
-                self.path_approach_with_state(id, mine_pos, AIState::Attacking);
-                self.dozer_bored_mine_clear_events =
-                    self.dozer_bored_mine_clear_events.saturating_add(1);
-            }
-        }
-        Ok(())
-    }
-
     pub(in super::super) fn update_dozer_bored_repair(&mut self) -> generals_sim::GameLogicResult<()> {
         let now = self.frame;
         let bored = crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
@@ -1972,13 +1878,6 @@ impl GameLogic {
             }
         }
         Ok(())
-    }
-
-    /// C++ RebuildHoleBehavior::onDie / newWorkerRespawnProcess / dtor:
-    /// always `TheGameLogic->destroyObject(worker)` so the UNSELECTABLE
-    /// generated worker cannot leak when the hole or scaffold dies.
-    fn destroy_rebuild_hole_worker(&mut self, hole_id: ObjectId) -> generals_sim::GameLogicResult<()> {
-        self.destroy_rebuild_hole_worker_with_effects(hole_id, &mut Default::default())
     }
 
     fn destroy_rebuild_hole_worker_with_effects(
@@ -2113,19 +2012,6 @@ impl GameLogic {
                 self.rebuild_hole_bomb_transfers.saturating_add(n as u32);
         }
         n
-    }
-
-    /// C++ RebuildHoleExposeDie HoleName — authored module only.
-    /// A template-name substring never fabricates USA/China/fake/Scud holes.
-    pub(in super::super) fn rebuild_hole_name_for_template(
-        &self,
-        template_name: &str,
-    ) -> Option<String> {
-        self.templates
-            .get(template_name)
-            .and_then(|template| template.rebuild_hole_expose.as_ref())
-            .map(|expose| expose.hole_name.clone())
-            .filter(|name| !name.is_empty())
     }
 
     /// C++ RebuildHoleExposeDie::onDie residual — spawn hole for authored

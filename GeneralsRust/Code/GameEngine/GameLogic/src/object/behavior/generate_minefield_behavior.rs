@@ -1715,42 +1715,6 @@ impl GenerateMinefieldBehavior {
         crate::helpers::get_game_logic_random_value_real(min, max)
     }
 
-    /// Upgrade the minefield
-    pub fn upgrade_minefield(&mut self) -> BehaviorResult<()> {
-        if !self.config.read().upgradable {
-            return Ok(());
-        }
-
-        if self.state.upgraded {
-            return Ok(());
-        }
-
-        // If mines already exist, replace them with upgraded mines.
-        if self.state.generated && self.config.read().mine_name_upgraded.is_some() {
-            let mine_ids = self.state.mine_list.clone();
-            self.state.mine_list.clear();
-            self.state.generated = false;
-            self.state.upgraded = true;
-
-            for mine_id in mine_ids {
-                let _ = Self::remove_mine(mine_id);
-            }
-
-            self.place_mines()?;
-            return Ok(());
-        }
-
-        if !self.state.generated {
-            // C++ upgradeImplementation() calls placeMines() with m_upgraded still false,
-            // so the first placement uses mine_name (not mine_name_upgraded).
-            self.place_mines()?;
-            return Ok(());
-        }
-
-        self.state.upgraded = true;
-        Ok(())
-    }
-
     /// Clear all mines
     pub fn clear_mines(&mut self) -> BehaviorResult<()> {
         let mine_ids = self.state.mine_list.clone();

@@ -256,23 +256,6 @@ impl GameLogic {
         true
     }
 
-    /// C++ `SpecialAbilityUpdate::startPreparation` for MD laser.
-    fn start_leftover_laser_guided_preparation(
-        &mut self,
-        object_id: ObjectId,
-        target_id: ObjectId,
-        src_pos: glam::Vec3,
-        tgt_pos: glam::Vec3,
-    ) {
-        self.start_leftover_laser_guided_preparation_with_effects(
-            object_id,
-            target_id,
-            src_pos,
-            tgt_pos,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     fn start_leftover_laser_guided_preparation_with_effects(
         &mut self,
         object_id: ObjectId,
@@ -1581,21 +1564,6 @@ impl GameLogic {
         );
 
         Ok((kills, structure_dmg, destroyed))
-    }
-
-    /// Consume object-level DAMAGE_KILL_GARRISONED pending count into contain kills.
-    pub(in super::super) fn flush_pending_kill_garrisoned(
-        &mut self,
-        target_id: ObjectId,
-        attacker_id: Option<ObjectId>,
-        attacker_team: Team,
-    ) -> generals_sim::GameLogicResult<u32> {
-        self.flush_pending_kill_garrisoned_with_effects(
-            target_id,
-            attacker_id,
-            attacker_team,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     pub(in super::super) fn flush_pending_kill_garrisoned_with_effects(

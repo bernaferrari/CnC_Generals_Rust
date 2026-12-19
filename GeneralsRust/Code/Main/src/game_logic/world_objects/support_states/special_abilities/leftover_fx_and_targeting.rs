@@ -1,18 +1,4 @@
 impl GameLogic {
-    /// C++ SpecialAbilityUpdate approach → StartAbilityRange 3 → startPreparation
-    /// (`markSpecialPowerTriggered`) → `createSpecialObject` NapalmBomb.
-    pub(super) fn update_helix_napalm_bomb_channel(
-        &mut self,
-        object_id: ObjectId,
-        ability: crate::game_logic::PendingSpecialAbility,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.update_helix_napalm_bomb_channel_with_effects(
-            object_id,
-            ability,
-            &mut Default::default(),
-        )
-    }
-
     pub(super) fn update_helix_napalm_bomb_channel_with_effects(
         &mut self,
         object_id: ObjectId,
@@ -172,23 +158,6 @@ impl GameLogic {
         }
     }
 
-    /// Continue facing; returns true while the unit is still turning.
-    ///
-    /// Leftover-march ANGLE/`locoUpdate_moveTowardsAngle` (or POSITION_EXPLICIT
-    /// when minSpeed>0). Do not one-frame yaw-snap via `rotate_towards_position`.
-    fn leftover_continue_facing(
-        &mut self,
-        object_id: ObjectId,
-        target_id: ObjectId,
-        dt: f32,
-    ) -> bool {
-        self.leftover_continue_facing_with_effects(
-            object_id,
-            target_id,
-            dt,
-            &mut Default::default(),
-        )
-    }
     fn leftover_continue_facing_with_effects(
         &mut self,
         object_id: ObjectId,
@@ -214,10 +183,6 @@ impl GameLogic {
         } else {
             false
         }
-    }
-
-    pub(crate) fn leftover_kill_special_objects(&mut self, producer_id: ObjectId) {
-        self.leftover_kill_special_objects_with_effects(producer_id, &mut Default::default())
     }
 
     pub(crate) fn leftover_kill_special_objects_with_effects(
@@ -254,23 +219,6 @@ impl GameLogic {
         if laser {
             self.leftover_reset_laser_primary(producer_id);
         }
-    }
-
-    /// C++ `createSpecialObject` + `initLaser` for BinaryDataStream.
-    fn leftover_spawn_binary_data_stream(
-        &mut self,
-        from_id: ObjectId,
-        to_id: ObjectId,
-        lifetime_frames: u32,
-        laser_name: &str,
-    ) -> Option<ObjectId> {
-        self.leftover_spawn_binary_data_stream_with_effects(
-            from_id,
-            to_id,
-            lifetime_frames,
-            laser_name,
-            &mut Default::default(),
-        )
     }
 
     fn leftover_spawn_binary_data_stream_with_effects(
@@ -539,20 +487,6 @@ impl GameLogic {
         for id in self.hero_abilities.take_expired_disable_fx(now) {
             self.combat_particles.deactivate(id, particle_owner);
         }
-    }
-
-    pub(super) fn leftover_probe_booby_at_target(
-        &mut self,
-        planter_id: ObjectId,
-        target_id: ObjectId,
-        planter_team: crate::game_logic::Team,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.leftover_probe_booby_at_target_with_effects(
-            planter_id,
-            target_id,
-            planter_team,
-            &mut Default::default(),
-        )
     }
 
     pub(super) fn leftover_probe_booby_at_target_with_effects(

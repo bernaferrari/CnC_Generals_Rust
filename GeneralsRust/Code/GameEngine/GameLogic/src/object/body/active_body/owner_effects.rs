@@ -332,17 +332,6 @@ impl ActiveBody {
         OBJECT_REGISTRY.get_object(self.owner_id)
     }
 
-    /// Internal method to add subdual damage
-    fn internal_add_subdual_damage(&mut self, delta: f32) -> BodyResult<()> {
-        let cap = self.with_module_data(|data| data.subdual_damage_cap);
-        {
-            let state = &mut self.state;
-            state.current_subdual_damage += delta;
-            state.current_subdual_damage = state.current_subdual_damage.min(cap);
-            Ok(())
-        }
-    }
-
     /// Delete all particle systems
     pub(super) fn delete_all_particle_systems(&mut self) -> BodyResult<()> {
         if let Some(ps_manager) = TheParticleSystemManager::get() {

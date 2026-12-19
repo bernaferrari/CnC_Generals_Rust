@@ -467,35 +467,6 @@ impl FormationShape {
             orientation: 0.0,
         }
     }
-
-    /// Rotate formation to new orientation
-    pub fn rotate(&mut self, new_orientation: Real) {
-        let delta = new_orientation - self.orientation;
-        let cos_theta = delta.cos();
-        let sin_theta = delta.sin();
-
-        for slot in &mut self.slots {
-            let x = slot.relative_position.x;
-            let y = slot.relative_position.y;
-
-            slot.relative_position.x = x * cos_theta - y * sin_theta;
-            slot.relative_position.y = x * sin_theta + y * cos_theta;
-        }
-
-        self.orientation = new_orientation;
-    }
-
-    /// Scale formation by factor
-    pub fn scale(&mut self, factor: Real) {
-        for slot in &mut self.slots {
-            slot.relative_position.x *= factor;
-            slot.relative_position.y *= factor;
-        }
-
-        self.spacing *= factor;
-        self.width *= factor;
-        self.depth *= factor;
-    }
 }
 
 #[cfg(test)]
@@ -551,29 +522,5 @@ mod tests {
         let formation = FormationShape::create_scatter(10, 50.0, ScatterPattern::Random);
         assert_eq!(formation.unit_count, 10);
         assert_eq!(formation.formation_type, FormationType::Scatter);
-    }
-
-    #[test]
-    fn test_formation_rotation() {
-        let mut formation = FormationShape::create_line(3, 50.0);
-        let original_x = formation.slots[0].relative_position.x;
-
-        formation.rotate(PI / 2.0); // 90 degrees
-
-        // After 90 degree rotation, x becomes -y
-        let expected_y = original_x;
-        let actual_y = formation.slots[0].relative_position.y;
-
-        assert!((actual_y - expected_y).abs() < 0.1);
-    }
-
-    #[test]
-    fn test_formation_scaling() {
-        let mut formation = FormationShape::create_line(3, 50.0);
-        let original_spacing = formation.spacing;
-
-        formation.scale(2.0);
-
-        assert_eq!(formation.spacing, original_spacing * 2.0);
     }
 }

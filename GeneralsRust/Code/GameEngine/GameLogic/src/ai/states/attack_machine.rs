@@ -88,21 +88,6 @@ pub(crate) fn in_weapon_range_object_state(base: &State) -> Result<bool, String>
     Ok(!out_of_range)
 }
 
-/// Typed version of in_weapon_range_object for the pursue state on portable
-/// structures. When a rider (e.g., infantry on a tank) is attacking, it cannot
-/// control its own movement, so the chase state is a no-op that falls back to
-/// aim when the weapon is in range.
-/// C++ Reference: AIStates.cpp:314-316 portableStructureChaseConditions
-pub(crate) fn in_weapon_range_object_chase(
-    state: &AIAttackPursueTargetState,
-    _user_data: &StateTransitionUserData,
-) -> Result<bool, String> {
-    // C++ AIStates.cpp:313-326 portableStructureChaseConditions uses
-    // inWeaponRangeObject — not a permanent true. Riders stay in AIM/FIRE
-    // only when the current weapon can already reach the goal object.
-    in_weapon_range_object_state(&state.base.base)
-}
-
 // ---------------------------------------------------------------------------
 // Attack state machine for more complex attack behavior
 // ---------------------------------------------------------------------------
@@ -670,11 +655,6 @@ impl AttackStateMachine {
         }
     }
 
-    /// Set exit conditions
-    pub fn set_exit_conditions(&mut self, conditions: Box<dyn AttackExitConditionsInterface>) {
-        self.exit_conditions = Some(conditions);
-    }
-
     /// Check if should exit attack
     pub fn should_exit_attack(&self) -> bool {
         if let Some(ref conditions) = self.exit_conditions {
@@ -687,7 +667,6 @@ impl AttackStateMachine {
     pub fn set_goal_object(&mut self, obj_id: Option<ObjectID>) {
         self.base.set_goal_object_by_id(obj_id);
     }
-
 
     pub fn get_goal_object_id(&self) -> ObjectID {
         self.base.get_goal_object_id()
@@ -755,8 +734,6 @@ impl AttackStateMachine {
     pub fn halt(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.base.halt()
     }
-
-
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         self.base.load_post_process().map_err(|err| err.to_string())
@@ -978,7 +955,6 @@ impl CppState for AIAttackAimAtTargetState {
     fn base_state_mut(&mut self) -> &mut State {
         &mut self.base
     }
-
 
     fn cpp_on_enter_with_ai(
         &mut self,
@@ -2004,7 +1980,6 @@ impl CppState for AIAttackPursueTargetState {
         &mut self.base.base
     }
 
-
     fn cpp_on_enter_with_ai(
         &mut self,
         ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
@@ -2555,7 +2530,6 @@ impl CppState for AIAttackApproachTargetState {
         &mut self.base.base
     }
 
-
     fn cpp_on_enter_with_ai(
         &mut self,
         ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
@@ -2761,7 +2735,4 @@ impl AIAttackMoveStateMachine {
         self.base.halt()
     }
 }
-
-
-
 

@@ -171,26 +171,6 @@ pub fn is_microwave_hostile_team(
     !same_team || target_is_neutral
 }
 
-/// Ally-filter residual: should cook this relationship under host residual rules.
-///
-/// Maps retail RadiusDamageAffects ALLIES ENEMIES NEUTRALS → host filters allies out.
-pub fn microwave_ally_filter_allows(
-    same_team_ally: bool,
-    target_is_neutral: bool,
-    target_is_enemy: bool,
-) -> bool {
-    if same_team_ally {
-        return HOST_MICROWAVE_AFFECTS_ALLIES;
-    }
-    if target_is_neutral {
-        return HOST_MICROWAVE_AFFECTS_NEUTRALS;
-    }
-    if target_is_enemy {
-        return HOST_MICROWAVE_AFFECTS_ENEMIES;
-    }
-    false
-}
-
 /// Retail emitter residual: ground infantry/vehicles in field (NOT_AIRBORNE enemies).
 /// C++ `RadiusDamageAffects = ENEMIES NOT_AIRBORNE` — neutrals take no MICROWAVE.
 pub fn is_legal_microwave_emitter_target(

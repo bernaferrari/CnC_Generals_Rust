@@ -45,7 +45,6 @@ fn dual_world_registry_unavailable() -> bool {
 
 const INVALID_PARTICLE_SYSTEM_ID: ParticleSystemID = 0;
 const INVALID_DRAWABLE_ID: DrawableID = 0;
-const MAX_OUTER_NODES: usize = 16;
 const SCORCH_1: i32 = 0;
 const SCORCH_4: i32 = 4;
 
@@ -2124,29 +2123,6 @@ impl ParticleUplinkCannonUpdateModule {
 
     pub fn behavior_mut(&mut self) -> &mut ParticleUplinkCannonUpdate {
         &mut self.behavior
-    }
-}
-
-fn particle_uplink_status_from_raw(raw: UnsignedInt) -> PUCStatus {
-    match raw {
-        1 => PUCStatus::Charging,
-        2 => PUCStatus::Preparing,
-        3 => PUCStatus::AlmostReady,
-        4 => PUCStatus::ReadyToFire,
-        5 => PUCStatus::PreFire,
-        6 => PUCStatus::Firing,
-        7 => PUCStatus::PostFire,
-        8 => PUCStatus::Packing,
-        _ => PUCStatus::Idle,
-    }
-}
-
-fn particle_uplink_laser_status_from_raw(raw: UnsignedInt) -> LaserStatus {
-    match raw {
-        1 => LaserStatus::Born,
-        2 => LaserStatus::Decaying,
-        3 => LaserStatus::Dead,
-        _ => LaserStatus::None,
     }
 }
 

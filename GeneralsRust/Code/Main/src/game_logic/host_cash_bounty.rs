@@ -55,10 +55,6 @@ pub const SCIENCE_CASH_BOUNTY1: &str = "SCIENCE_CashBounty1";
 pub const SCIENCE_CASH_BOUNTY2: &str = "SCIENCE_CashBounty2";
 pub const SCIENCE_CASH_BOUNTY3: &str = "SCIENCE_CashBounty3";
 
-/// Retail SpecialAbility template residual names.
-pub const SPECIAL_ABILITY_CASH_BOUNTY1: &str = "SpecialAbilityCashBounty1";
-pub const SPECIAL_ABILITY_CASH_BOUNTY2: &str = "SpecialAbilityCashBounty2";
-pub const SPECIAL_ABILITY_CASH_BOUNTY3: &str = "SpecialAbilityCashBounty3";
 /// Retail SpecialPower enum residual (shared by all tiers).
 pub const CASH_BOUNTY_ENUM: &str = "SPECIAL_CASH_BOUNTY";
 /// Retail SciencePurchasePointCost residual (all tiers).
@@ -107,30 +103,12 @@ impl CashBountyScienceTier {
         }
     }
 
-    /// Retail Bounty percent string residual ("5%" / "10%" / "20%").
-    pub fn percent_str(self) -> &'static str {
-        match self {
-            CashBountyScienceTier::Level1 => CASH_BOUNTY1_PERCENT_STR,
-            CashBountyScienceTier::Level2 => CASH_BOUNTY2_PERCENT_STR,
-            CashBountyScienceTier::Level3 => CASH_BOUNTY3_PERCENT_STR,
-        }
-    }
-
     /// Retail science residual name for this tier.
     pub fn science_name(self) -> &'static str {
         match self {
             CashBountyScienceTier::Level1 => SCIENCE_CASH_BOUNTY1,
             CashBountyScienceTier::Level2 => SCIENCE_CASH_BOUNTY2,
             CashBountyScienceTier::Level3 => SCIENCE_CASH_BOUNTY3,
-        }
-    }
-
-    /// Retail SpecialAbility template residual name for this tier.
-    pub fn special_ability_name(self) -> &'static str {
-        match self {
-            CashBountyScienceTier::Level1 => SPECIAL_ABILITY_CASH_BOUNTY1,
-            CashBountyScienceTier::Level2 => SPECIAL_ABILITY_CASH_BOUNTY2,
-            CashBountyScienceTier::Level3 => SPECIAL_ABILITY_CASH_BOUNTY3,
         }
     }
 

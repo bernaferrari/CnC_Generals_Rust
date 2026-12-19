@@ -90,58 +90,6 @@ impl GameLogic {
         }
     }
 
-    /// C++ `recalcBonesForClientParticleSystems` on create.
-    pub(crate) fn spawn_particle_sys_bones_for_object(
-        &mut self,
-        object_id: ObjectId,
-        particle_owner: &mut dyn crate::game_logic::combat_particles::ReceivingParticlePoseAccess,
-    ) {
-        let Some(obj) = self.objects.get(&object_id) else {
-            return;
-        };
-        let bones = self.receiving_particle_sys_bones(
-            &obj.template_name, obj.model_condition_bits, Some(obj), particle_owner,
-        );
-        let pos = obj.get_position();
-        let model = obj
-            .thing()
-            .template
-            .model_name_for_conditions(obj.model_condition_bits);
-        let scale = obj.thing().template.asset_scale;
-        let yaw = obj.get_orientation();
-        let frame = self.frame;
-        let pose = crate::game_logic::combat_particles::BodyAutoParticlePose::with_visibility(
-            &model,
-            scale,
-            yaw,
-            self.host_fx_object_is_shrouded(object_id.0),
-        );
-        let source = particle_owner
-            .receiving_local_player_id()
-            .or_else(|| self.local_player_id())
-            .and_then(
-                |player| match self.current_native_slave_source(object_id, player) {
-                    Ok(source) => Some(source),
-                    Err(error) => {
-                        log::error!(
-                            "receiving ParticleSysBone source unavailable for {:?}: {error}",
-                            object_id
-                        );
-                        None
-                    }
-                },
-            );
-        self.combat_particles.sync_particle_sys_bones(
-            frame,
-            object_id,
-            pos,
-            &bones,
-            pose,
-            source.as_ref(),
-            particle_owner,
-        );
-    }
-
     /// Keep ParticleSysBone and damaged-body fire/smoke attached to live objects.
     pub(crate) fn sync_live_state_particles(
         &mut self,

@@ -31,19 +31,6 @@ impl Object {
         self.is_battle_bus_transport
     }
 
-    /// C++ UndeadBody::startSecondLife + BattleBus first-death begin.
-    pub(in crate::game_logic) fn start_battle_bus_second_life_at_frame(
-        &mut self,
-        frame: u32,
-        source: Option<&crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>,
-    ) {
-        self.start_battle_bus_second_life_with_body_fx(
-            frame,
-            source,
-            &mut Object::standalone_body_fx,
-        );
-    }
-
     pub(in crate::game_logic) fn start_battle_bus_second_life_with_body_fx(
         &mut self,
         frame: u32,
@@ -130,94 +117,6 @@ impl Object {
         self.target = None;
         self.status.attacking = false;
         let _ = BATTLE_BUS_MC_BIT_SECOND_LIFE; // set on land
-    }
-
-    /// Tick BattleBusSlowDeath first-death air time + empty hulk arming.
-    /// Returns (landed_this_tick, empty_hulk_kill).
-    pub fn tick_battle_bus_slow_death(
-        &mut self,
-        current_frame: u32,
-        _above_terrain_hint: bool,
-        passenger_count: usize,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> (bool, bool) {
-        self.tick_battle_bus_slow_death_with_fx(
-            current_frame,
-            _above_terrain_hint,
-            passenger_count,
-            &mut Self::standalone_object_fx,
-            audio,
-        )
-    }
-
-    pub(in crate::game_logic) fn tick_battle_bus_slow_death_with_fx(
-        &mut self,
-        current_frame: u32,
-        _above_terrain_hint: bool,
-        passenger_count: usize,
-        dispatch: &mut dyn FnMut(&str, &Object, bool),
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> (bool, bool) {
-        self.tick_battle_bus_slow_death_with_fx_with_operation(
-            current_frame,
-            _above_terrain_hint,
-            passenger_count,
-            dispatch,
-            audio,
-            0,
-            &mut Default::default(),
-        )
-    }
-
-    pub(in crate::game_logic) fn tick_battle_bus_slow_death_with_fx_with_operation(
-        &mut self,
-        current_frame: u32,
-        _above_terrain_hint: bool,
-        passenger_count: usize,
-        dispatch: &mut dyn FnMut(&str, &Object, bool),
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> (bool, bool) {
-        self.advance_battle_bus_throw_with_effects(operation_frame, operation_effects);
-        let (landed, empty_kill) =
-            self.finish_battle_bus_slow_death_with_fx(current_frame, passenger_count, dispatch, audio);
-        if landed {
-            self.set_status_disabled_held(true);
-        }
-        (landed, empty_kill)
-    }
-
-    /// Transform phase precedes every landing callback in this original tick.
-    pub(crate) fn advance_battle_bus_throw_with_effects(
-        &mut self,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        // Integrate residual throw height (host world-Y up).
-        let (in_first, throw_vz) = self
-            .battle_bus_body
-            .as_ref()
-            .map(|b| (b.is_in_first_death, b.throw_vz))
-            .unwrap_or((false, 0.0));
-        if in_first {
-            let pos = self.get_position();
-            let ground = self.ground_height;
-            let mut y = pos.y + throw_vz;
-            let mut new_vz = throw_vz - 0.5; // residual gravity peel
-            if new_vz < 0.0 && y <= ground {
-                y = ground;
-                new_vz = 0.0;
-            }
-            self.set_position_with_effects(
-                glam::Vec3::new(pos.x, y.max(ground), pos.z),
-                operation_frame,
-                operation_effects,
-            );
-            if let Some(body) = self.battle_bus_body.as_mut() {
-                body.throw_vz = new_vz;
-            }
-        }
     }
 
     pub(crate) fn finish_battle_bus_slow_death_with_fx(

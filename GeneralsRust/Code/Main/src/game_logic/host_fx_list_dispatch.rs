@@ -354,26 +354,6 @@ impl crate::game_logic::GameLogic {
         )
     }
 
-    pub(crate) fn dispatch_fx_list_at_host_position_oriented(
-        &mut self,
-        name: &str,
-        position: Vec3,
-        secondary: Option<Vec3>,
-        speed: f32,
-        radius: f32,
-        matrix: Option<glam::Mat4>,
-    ) -> bool {
-        self.dispatch_fx_list_at_host_position_oriented_with_effects(
-            name,
-            position,
-            secondary,
-            speed,
-            radius,
-            matrix,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn dispatch_fx_list_at_host_position_oriented_with_effects(
         &mut self,
         name: &str,

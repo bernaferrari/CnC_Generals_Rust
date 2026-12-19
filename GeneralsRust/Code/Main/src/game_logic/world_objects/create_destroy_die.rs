@@ -343,27 +343,6 @@ impl GameLogic {
         })
     }
 
-    /// Create through a player-aware path when a caller has exact provenance,
-    /// otherwise retain the legacy faction-only creation behavior.  This is a
-    /// small boundary helper for systems whose old payloads carried `Team`
-    /// while newer producer/map paths also carry the controlling player.
-    pub(crate) fn create_object_for_owner_or_team(
-        &mut self,
-        template_name: &str,
-        team: Team,
-        owner_player_id: Option<u32>,
-        position: Vec3,
-    ) -> Option<ObjectId> {
-        self.create_object_for_owner_or_team_with_effects(
-            template_name,
-            team,
-            owner_player_id,
-            position,
-            None,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn create_object_for_owner_or_team_with_effects(
         &mut self,
         template_name: &str,

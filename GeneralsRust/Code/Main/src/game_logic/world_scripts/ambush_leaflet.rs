@@ -130,22 +130,6 @@ impl GameLogic {
         Some(id)
     }
 
-    /// Ensure residual infantry template used by America Paradrop drop path.
-    pub(in super::super) fn ensure_residual_paradrop_infantry_template(&mut self) {
-        use crate::game_logic::host_paradrop::PARADROP_RESIDUAL_TEMPLATE;
-        if self.templates.contains_key(PARADROP_RESIDUAL_TEMPLATE) {
-            return;
-        }
-        let mut t = ThingTemplate::new(PARADROP_RESIDUAL_TEMPLATE);
-        t.add_kind_of(KindOf::Infantry)
-            .add_kind_of(KindOf::Selectable)
-            .add_kind_of(KindOf::Attackable)
-            .set_health(100.0)
-            .set_cost(100, 0);
-        self.templates
-            .insert(PARADROP_RESIDUAL_TEMPLATE.to_string(), t);
-    }
-
     /// Insert the kind's authored payload template when the store is empty.
     pub(in super::super) fn ensure_paradrop_kind_template(
         &mut self,
@@ -568,10 +552,6 @@ impl GameLogic {
         }
 
         self.spawn_due_ambushes_with_effects(effects);
-    }
-
-    fn spawn_due_ambushes(&mut self) {
-        self.spawn_due_ambushes_with_effects(&mut Default::default())
     }
 
     fn spawn_due_ambushes_with_effects(
@@ -1307,10 +1287,6 @@ impl GameLogic {
         &mut self.tunnel_network
     }
 
-    pub fn world_dimensions(&self) -> (f32, f32) {
-        (self.world_width, self.world_height)
-    }
-
     /// Get the current map name
     pub fn get_current_map_name(&self) -> &str {
         &self.map_name
@@ -1348,10 +1324,6 @@ impl GameLogic {
         self.objects
             .registered_values()
             .any(|obj| obj.status.attacking || obj.ai_state() == AIState::Attacking)
-    }
-
-    pub fn get_world_dimensions(&self) -> (f32, f32) {
-        (self.world_width, self.world_height)
     }
 
     // Command system compatibility methods
@@ -1547,36 +1519,6 @@ impl GameLogic {
         })
     }
 
-    /// Wave 245: can-contain probe without exposing `&Object`.
-    #[inline]
-    pub fn unit_can_contain(&self, id: ObjectId) -> bool {
-        self.objects.get(&id).is_some_and(|o| o.can_contain())
-    }
-
-    /// Wave 245: medical facility probe without exposing `&Object`.
-    #[inline]
-    pub fn unit_is_medical_facility(&self, id: ObjectId) -> bool {
-        self.objects
-            .get(&id)
-            .is_some_and(|o| o.is_kind_of(KindOf::HealPad))
-    }
-
-    /// Wave 245: building type probe without exposing `&Object`.
-    #[inline]
-    pub fn unit_building_type(&self, id: ObjectId) -> Option<crate::game_logic::BuildingType> {
-        self.objects
-            .get(&id)
-            .and_then(|o| o.building_data.as_ref().map(|b| b.building_type))
-    }
-
-    /// Wave 245: faction structure probe without exposing `&Object`.
-    #[inline]
-    pub fn unit_is_faction_structure(&self, id: ObjectId) -> bool {
-        self.objects
-            .get(&id)
-            .is_some_and(|o| o.is_faction_structure())
-    }
-
     /// Wave 245: container has space for one more without exposing `&Object`.
     #[inline]
     pub fn unit_has_capacity_for(&self, id: ObjectId, count: usize) -> bool {
@@ -1601,77 +1543,10 @@ impl GameLogic {
         })
     }
 
-    /// Wave 245: container contains unit without exposing `&Object`.
-    #[inline]
-    pub fn unit_contains(&self, container: ObjectId, unit: ObjectId) -> bool {
-        self.objects
-            .get(&container)
-            .is_some_and(|o| o.contained_units().contains(&unit))
-    }
-
-    /// Wave 245: container has any occupants without exposing `&Object`.
-    #[inline]
-    pub fn unit_has_occupants(&self, id: ObjectId) -> bool {
-        self.objects
-            .get(&id)
-            .is_some_and(|o| !o.contained_units().is_empty())
-    }
-
-    /// True only when the target has retained enough exact ContainModule data
-    /// (or an explicitly implemented host role) to validate normal player
-    /// Enter.  Missing/unsupported module masks fail closed.
-    #[inline]
-    pub fn unit_supports_normal_enter(&self, id: ObjectId) -> bool {
-        self.objects
-            .get(&id)
-            .is_some_and(|o| o.supports_normal_enter())
-    }
-
-    /// Enter-time `AllowInsideKindOf = INFANTRY` probe without exposing
-    /// `&Object`.  This reads parsed/typed contain metadata rather than a
-    /// vehicle footprint or template spelling.
-    #[inline]
-    pub fn unit_enter_infantry_only(&self, id: ObjectId) -> bool {
-        self.objects
-            .get(&id)
-            .is_some_and(|o| o.normal_enter_requires_infantry())
-    }
-
-    /// Enter-time `ForbidInsideKindOf = AIRCRAFT` (or an equivalent retained
-    /// allow mask) probe without exposing `&Object`.
-    #[inline]
-    pub fn unit_enter_forbids_aircraft(&self, id: ObjectId) -> bool {
-        self.objects
-            .get(&id)
-            .is_some_and(|o| o.normal_enter_forbids_aircraft())
-    }
-
     /// C++ `Object::getTransportSlotCount`, including parachute passengers.
     #[inline]
     pub fn unit_transport_slot_count(&self, id: ObjectId) -> usize {
         self.effective_transport_slot_count(id).unwrap_or(0)
-    }
-
-    /// C++ OpenContain relationship admission for normal Enter.
-    #[inline]
-    pub fn unit_allows_normal_enter_from_team(&self, id: ObjectId, team: Team) -> bool {
-        self.objects
-            .get(&id)
-            .is_some_and(|o| o.allows_normal_enter_from_team(team))
-    }
-
-    /// C++ `DISABLED_SUBDUED` closes a container to normal Enter.
-    #[inline]
-    pub fn unit_is_subdued_disabled(&self, id: ObjectId) -> bool {
-        self.objects
-            .get(&id)
-            .is_some_and(|o| o.is_subdued_disabled())
-    }
-
-    /// Wave 245: selectable probe without exposing `&Object`.
-    #[inline]
-    pub fn unit_is_selectable(&self, id: ObjectId) -> bool {
-        self.objects.get(&id).is_some_and(|o| o.is_selectable())
     }
 
     /// Wave 245: object-type probe without exposing `&Object`.
@@ -1710,31 +1585,6 @@ impl GameLogic {
             .collect()
     }
 
-    /// Wave 245: selectable unit ids in world XZ bounds (box-select boot residual).
-    pub fn selectable_unit_ids_in_bounds(
-        &self,
-        team: Team,
-        min_x: f32,
-        max_x: f32,
-        min_z: f32,
-        max_z: f32,
-    ) -> Vec<ObjectId> {
-        self.objects
-            .registered()
-            .filter_map(|(&id, obj)| {
-                if obj.team != team || !obj.is_selectable() {
-                    return None;
-                }
-                let p = obj.get_position();
-                if p.x >= min_x && p.x <= max_x && p.z >= min_z && p.z <= max_z {
-                    Some(id)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
     /// Player-owned selectable ids in world XZ bounds.  This is the command
     /// path counterpart to `select_objects`: faction alone is ambiguous in a
     /// same-faction skirmish.
@@ -1758,24 +1608,6 @@ impl GameLogic {
             .collect()
     }
 
-    /// Wave 245: selectable unit ids on a team matching a unit-id predicate.
-    pub fn selectable_unit_ids_for_team_where(
-        &self,
-        team: Team,
-        mut predicate: impl FnMut(ObjectId) -> bool,
-    ) -> Vec<ObjectId> {
-        self.objects
-            .registered()
-            .filter_map(|(&id, obj)| {
-                if obj.team == team && obj.is_selectable() && predicate(id) {
-                    Some(id)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
     /// Exact-player variant used by live input selection. The team-based
     /// probe remains for legacy/script callers that truly have no player id.
     pub fn selectable_unit_ids_for_player_where(
@@ -1788,24 +1620,6 @@ impl GameLogic {
             .filter_map(|(&id, obj)| {
                 (obj.owner_player_id == Some(player_id) && obj.is_selectable() && predicate(id))
                     .then_some(id)
-            })
-            .collect()
-    }
-
-    /// Wave 245: all unit ids on a team matching a unit-id predicate.
-    pub fn unit_ids_for_team_where(
-        &self,
-        team: Team,
-        mut predicate: impl FnMut(ObjectId) -> bool,
-    ) -> Vec<ObjectId> {
-        self.objects
-            .registered()
-            .filter_map(|(&id, obj)| {
-                if obj.team == team && predicate(id) {
-                    Some(id)
-                } else {
-                    None
-                }
             })
             .collect()
     }

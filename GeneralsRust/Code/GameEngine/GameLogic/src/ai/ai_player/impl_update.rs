@@ -83,8 +83,6 @@ impl AIPlayer {
             construction_priorities: Vec::new(),
             threat_assessment: ThreatAssessment::default(),
             strategic_decision_maker: StrategicDecisionMaker::new(),
-            build_order_optimizer: BuildOrderOptimizer::new(),
-            threat_system: ThreatAssessmentSystem::new(),
         }
     }
 
@@ -108,42 +106,6 @@ impl AIPlayer {
     /// Public update entrypoint used by the integration layer.
     pub fn update(&mut self) -> Result<(), AiError> {
         <Self as AiPlayerTrait>::update(self)
-    }
-
-    /// Main AI think loop with frame parameter.
-    ///
-    /// C++ `AIPlayer::update` order (AIPlayer.cpp):
-    ///   doBaseBuilding → checkReadyTeams → checkQueuedTeams →
-    ///   doTeamBuilding → doUpgradesAndSkills → updateBridgeRepair
-    ///
-    /// Optional host residuals (off by default for C++ parity):
-    /// - analysis prep before phases (`GENERALS_AI_HOST_ANALYSIS=1`)
-    /// - strength-threshold attack after phases (`GENERALS_AI_HOST_ATTACK=1`)
-    /// C++ skirmish attacks come from team scripts / AIGroup, not AIPlayer::update.
-    pub fn update_with_frame(&mut self, frame: u32) -> Result<(), AiError> {
-        if Self::host_analysis_enabled() {
-            // Host residual (not in C++ AIPlayer::update).
-            self.analyze_economic_situation()?;
-            self.analyze_military_situation()?;
-            self.analyze_threats()?;
-        }
-
-        // --- C++ AIPlayer::update phase order (timers live inside do_* ) ---
-        self.do_base_building()?;
-        self.check_ready_teams()?;
-        self.check_queued_teams()?;
-        self.do_team_building()?;
-        self.do_upgrades_and_skills()?;
-        self.update_bridge_repair()?;
-        // --- end C++ phase order ---
-
-        // Host residual: strength-threshold attack (not in C++ AIPlayer::update).
-        // Default off — opt in with GENERALS_AI_HOST_ATTACK=1 for host smoke gates.
-        if Self::host_attack_enabled() {
-            self.process_attack_decisions(frame)?;
-        }
-
-        Ok(())
     }
 
     /// Opt-in host residual attack after C++ update phases.
@@ -172,190 +134,6 @@ impl AIPlayer {
             }
             Err(_) => false,
         }
-    }
-
-    pub(super) fn process_attack_decisions(&mut self, _frame: u32) -> Result<(), AiError> {
-        let strength = self.military_state.total_military_strength;
-        let threat = self.threat_assessment.overall_threat_level;
-
-        if strength <= 0.0 {
-            return Ok(());
-        }
-
-        // C++ has no difficulty-scaled attack gate; skirmish attacks come
-        // from team OnCreate scripts.  This host residual uses a flat ratio.
-        let attack_ratio = 1.0;
-
-        if strength >= threat * attack_ratio {
-            self.launch_attack()?;
-        }
-
-        Ok(())
-    }
-
-    pub(super) fn analyze_military_situation(&mut self) -> Result<(), AiError> {
-        // Wave 255: empty dual-world → no-op success.
-
-        if dual_world_registry_unavailable() {
-            return Ok(());
-        }
-
-        let Some(player_arc) = self.get_player_arc() else {
-            return Ok(());
-        };
-        let Ok(player_guard) = player_arc.read() else {
-            return Ok(());
-        };
-
-        let mut total_strength = 0.0f32;
-        let mut counts: HashMap<String, i32> = HashMap::new();
-
-        for obj_id in player_guard.get_all_objects() {
-            let Some(kind) = OBJECT_REGISTRY
-                .with_object(obj_id, |obj_guard| {
-                    if obj_guard.is_destroyed() || obj_guard.is_effectively_dead() {
-                        return None;
-                    }
-                    if obj_guard.is_kind_of(KindOf::Infantry) {
-                        Some("infantry")
-                    } else if obj_guard.is_kind_of(KindOf::Vehicle) {
-                        Some("vehicle")
-                    } else if obj_guard.is_kind_of(KindOf::Aircraft) {
-                        Some("aircraft")
-                    } else {
-                        None
-                    }
-                })
-                .flatten()
-            else {
-                continue;
-            };
-            match kind {
-                "infantry" => {
-                    *counts.entry("infantry".to_string()).or_insert(0) += 1;
-                    total_strength += 1.0;
-                }
-                "vehicle" => {
-                    *counts.entry("vehicle".to_string()).or_insert(0) += 1;
-                    total_strength += 2.0;
-                }
-                "aircraft" => {
-                    *counts.entry("aircraft".to_string()).or_insert(0) += 1;
-                    total_strength += 3.0;
-                }
-                _ => {}
-            }
-        }
-
-        self.military_state.unit_counts_by_type = counts;
-        self.military_state.total_military_strength = total_strength;
-
-        Ok(())
-    }
-
-    pub(super) fn analyze_threats(&mut self) -> Result<(), AiError> {
-        // Wave 255: empty dual-world → no-op success.
-
-        if dual_world_registry_unavailable() {
-            return Ok(());
-        }
-
-        let Some(player_arc) = self.get_player_arc() else {
-            return Ok(());
-        };
-        let Ok(player_guard) = player_arc.read() else {
-            return Ok(());
-        };
-
-        let base_center = self.get_base_center().unwrap_or_else(Coord3D::origin);
-        let scan_radius = 500.0f32;
-
-        let mut threat_level = 0.0f32;
-        let mut immediate_threats = Vec::new();
-
-        if let Some(partition) = ThePartitionManager::get() {
-            for obj_id in partition.get_objects_in_range(&base_center, scan_radius) {
-                let Some((owner_id, target_team_arc, severity, location)) = OBJECT_REGISTRY
-                    .with_object(obj_id, |obj_guard| {
-                        if obj_guard.is_destroyed() {
-                            return None;
-                        }
-                        let owner_id = obj_guard.get_controlling_player_id()?;
-                        let target_team_arc = obj_guard.get_team()?;
-                        let severity = if obj_guard.is_kind_of(KindOf::Structure) {
-                            0.3
-                        } else if obj_guard.is_kind_of(KindOf::Vehicle) {
-                            0.7
-                        } else if obj_guard.is_kind_of(KindOf::Infantry) {
-                            0.5
-                        } else if obj_guard.is_kind_of(KindOf::Aircraft) {
-                            0.8
-                        } else {
-                            0.2
-                        };
-                        Some((
-                            owner_id,
-                            target_team_arc,
-                            severity,
-                            *obj_guard.get_position(),
-                        ))
-                    })
-                    .flatten()
-                else {
-                    continue;
-                };
-                if owner_id as u32 == self.player_id {
-                    continue;
-                }
-                if let Some(owner_arc) = player_list()
-                    .read()
-                    .ok()
-                    .and_then(|list| list.get_player(owner_id as i32).cloned())
-                {
-                    if let Ok(owner_guard) = owner_arc.read() {
-                        if owner_guard.get_player_type() == PlayerType::Neutral {
-                            continue;
-                        }
-                    }
-                }
-                let Ok(target_team) = target_team_arc.read() else {
-                    continue;
-                };
-                if player_guard.get_relationship_with_team(&target_team) != Relationship::Enemies {
-                    continue;
-                }
-
-                threat_level += severity;
-
-                immediate_threats.push(ThreatInfo {
-                    threat_id: obj_id,
-                    threat_type: ThreatType::Military,
-                    location,
-                    severity,
-                    time_detected: TheGameLogic::get_frame(),
-                    estimated_time_to_impact: 0,
-                });
-            }
-        }
-
-        self.threat_assessment.immediate_threats = immediate_threats;
-        self.threat_assessment.overall_threat_level = threat_level;
-
-        self.threat_assessment.recommended_response = if threat_level > 5.0 {
-            ThreatResponse::Emergency
-        } else if threat_level > 3.0 {
-            ThreatResponse::Attack
-        } else if threat_level > 1.0 {
-            ThreatResponse::Defend
-        } else if threat_level > 0.0 {
-            ThreatResponse::Monitor
-        } else {
-            ThreatResponse::None
-        };
-
-        self.military_state.enemy_strength_estimate = threat_level * 2.0;
-
-        Ok(())
     }
 
     pub fn get_build_delay(&self) -> u32 {
@@ -394,10 +172,6 @@ impl AIPlayer {
         self.ready_to_build_structure && self.build_delay == 0
     }
 
-    pub fn can_build_team_now(&self) -> bool {
-        self.ready_to_build_team && self.team_delay == 0
-    }
-
     pub fn is_ready_to_build_structure(&self) -> bool {
         self.ready_to_build_structure
     }
@@ -412,22 +186,6 @@ impl AIPlayer {
 
     pub fn set_ready_to_build_team(&mut self, ready: bool) {
         self.ready_to_build_team = ready;
-    }
-
-    pub fn start_structure_timer_seconds(&mut self, seconds: i32) {
-        let seconds = seconds.max(0) as u32;
-        self.structure_timer = seconds * LOGICFRAMES_PER_SECOND;
-        self.ready_to_build_structure = false;
-    }
-
-    /// Returns true if the team is already queued for building.
-    pub fn is_team_in_queue(&self, team_name: &str) -> bool {
-        self.team_build_queue.iter().any(|team| {
-            team.team_name
-                .as_deref()
-                .map(|name| name == team_name)
-                .unwrap_or(false)
-        })
     }
 
     /// Check if location is safe for building.
@@ -507,18 +265,6 @@ impl AIPlayer {
             }
         }
         is_location_safe(pos.x, pos.y, radius, candidates)
-    }
-
-    /// Update loop variant for skirmish AI that supplies its own base-building logic.
-    ///
-    /// C++ order without `doBaseBuilding` (skirmish overrides base building).
-    pub fn update_without_base_building(&mut self) -> Result<(), AiError> {
-        self.check_ready_teams()?;
-        self.check_queued_teams()?;
-        self.do_team_building()?;
-        self.do_upgrades_and_skills()?;
-        self.update_bridge_repair()?;
-        Ok(())
     }
 
     /// C++ `AIPlayer::newMap` (AIPlayer.cpp).
@@ -666,12 +412,4 @@ impl AIPlayer {
         }
     }
 
-    /// Start training for a work order with factory management.
-    pub(crate) fn start_training_for_order(
-        &mut self,
-        order: &mut WorkOrder,
-        busy_ok: bool,
-    ) -> Result<bool, AiError> {
-        self.start_training_internal(order, busy_ok, "default")
-    }
 }

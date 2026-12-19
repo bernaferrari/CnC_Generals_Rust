@@ -189,63 +189,6 @@ impl GameLogic {
         true
     }
 
-    /// Compatibility path for faction-only legacy callers. New player-command
-    /// paths must use `unit_select_if_player` so duplicate factions stay apart.
-    pub fn unit_select_if_team(&mut self, id: ObjectId, player_team: Team) -> bool {
-        let Some(obj) = self.objects.get_mut(&id) else {
-            return false;
-        };
-        if obj.team == player_team && obj.is_selectable() {
-            obj.select();
-            obj.flash_as_selected();
-        } else {
-            return false;
-        }
-        if let Some(player_id) = self
-            .objects
-            .get(&id)
-            .and_then(|object| object.owner_player_id)
-        {
-            self.apply_player_drawable_selection(player_id, &[id], false);
-        }
-        self.client_visible_contained_flash_as_selected(id);
-        true
-    }
-
-    /// Wave 232: path after stop_attack; optionally clear formation id (free move).
-    pub fn unit_command_move_clear_formation(
-        &mut self,
-        id: ObjectId,
-        destination: glam::Vec3,
-        clear_formation: bool,
-    ) -> bool {
-        if self.unit_refuses_ai_orders(id) {
-            return false;
-        }
-        if self.objects.get(&id).is_none() {
-            return false;
-        }
-        self.stop_attack_clearing_jet_targeter(id);
-        let _ = self.note_move_to_request_path(id);
-        let destination = self.clip_player_goal(id, destination);
-        if !self.assign_unit_path(id, destination, &[]) {
-            return false;
-        }
-        if let Some(unit) = self.objects.get_mut(&id) {
-            unit.unit_ai_runtime.cancel_tighten_path_check();
-            unit.ignored_obstacle_id = None;
-            if clear_formation && unit.formation_id != 0 {
-                unit.set_formation(0, glam::Vec2::ZERO);
-            }
-            unit.set_ai_state(
-                AIState::Moving,
-                self.frame,
-                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-            );
-        }
-        true
-    }
-
     /// Tighten-group prep. Formation and guard clear only when the order is
     /// kept: a queued path, or a destination stored because the unit cannot
     /// path yet. A refused path leaves the group alone.
@@ -459,31 +402,6 @@ impl GameLogic {
         };
         unit.guard_radius = radius;
         true
-    }
-
-    /// Wave 232: attack-ground with max shots + force flag.
-    pub fn unit_command_attack_ground_ex(
-        &mut self,
-        id: ObjectId,
-        location: glam::Vec3,
-        max_shots: i32,
-    ) -> bool {
-        if self.unit_refuses_ai_orders(id) {
-            return false;
-        }
-        self.stamp_player_command_source(id);
-        if !matches!(
-            self.get_able_to_use_weapon_against_target(
-                id,
-                None,
-                Some(location),
-                AbleToAttackType::NewTargetForced,
-            ),
-            CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
-        ) {
-            return false;
-        }
-        self.apply_owned_attack_position(id, location, max_shots, true)
     }
 
     /// C++ AIUpdateInterface::aiAttackPosition enters the non-forced attack
@@ -755,44 +673,6 @@ impl GameLogic {
             &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
         );
         true
-    }
-
-    /// Wave 232: toggle deployed status for deploy-style units.
-    pub fn unit_command_set_deployed(
-        &mut self,
-        id: ObjectId,
-        deployed: bool,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.unit_command_set_deployed_with_effects(
-            id,
-            deployed,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
-    pub(crate) fn unit_command_set_deployed_with_effects(
-        &mut self,
-        id: ObjectId,
-        deployed: bool,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<bool> {
-        let Some(unit) = self.objects.get(&id) else {
-            return Ok(false);
-        };
-        if deployed
-            && (unit.unit_ai_runtime.current_leaf_state() != AIState::Idle
-                || unit.unit_ai_runtime.root_state() != AIState::Idle)
-        {
-            self.enter_base_ai_idle_owned(id, effects)?;
-        }
-        let Some(unit) = self.objects.get_mut(&id) else {
-            return Ok(false);
-        };
-        unit.set_deployed(
-            deployed,
-            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-        );
-        Ok(true)
     }
 
     /// Execute an explicit Deploy toggle for an object that owns an exact

@@ -74,9 +74,6 @@ impl PlayerStatistics {
     pub(crate) fn record_built(&mut self, name: &str, mask: &KindOfMaskType) {
         self.score.add_object_built(name, mask, false);
     }
-    pub(crate) fn remove_built(&mut self, name: &str, mask: &KindOfMaskType) {
-        self.score.remove_object_built(name, mask);
-    }
     pub(crate) fn record_lost(
         &mut self,
         name: &str,
@@ -124,9 +121,6 @@ impl PlayerStatistics {
     }
     pub fn units_destroyed_self(&self) -> u32 {
         self.score.own_units_destroyed().max(0) as u32
-    }
-    pub fn structures_destroyed_self(&self) -> u32 {
-        self.score.own_buildings_destroyed().max(0) as u32
     }
     pub fn resources_spent(&self) -> u32 {
         self.score.get_total_money_spent().max(0) as u32

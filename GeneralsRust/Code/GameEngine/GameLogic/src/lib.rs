@@ -88,17 +88,6 @@ pub mod prelude;
 // #[cfg(test)]
 // mod integration_tests;
 
-// Legacy performance suites use APIs that are not part of the active port.
-// Keep them opt-in so normal focused lib tests compile.
-#[cfg(all(test, feature = "legacy_perf_tests"))]
-mod benchmarks;
-
-#[cfg(all(test, feature = "legacy_perf_tests"))]
-mod stress_tests;
-
-#[cfg(all(test, feature = "legacy_perf_tests"))]
-mod stability_tests;
-
 #[inline]
 pub(crate) fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
