@@ -356,25 +356,21 @@ impl AIDecisionSystem {
             return AttackDecision::Hold;
         }
 
-        // Assess threat - check if we're severely outnumbered
-        let attacker_pos = attacker.get_position();
-        let attacker_team = attacker.team;
-        let threat = Self::assess_threat(game_logic, attacker_pos, attacker_team, 150.0);
-
-        // If health is low and threat is high, consider retreating
-        if attacker.health.percentage() < 0.3 && threat.threat_level > 300.0 {
+        let team = attacker.team;
+        if attacker.health.percentage() < 0.3
+            && Self::assess_threat(game_logic, attacker.get_position(), team, 150.0).threat_level > 300.0
+        {
             return AttackDecision::Retreat;
         }
 
-        // Check if target is already being attacked by many allies
-        let allies_attacking =
-            Self::count_allies_attacking_target(game_logic, target_id, attacker_team);
-        if allies_attacking > 3 {
-            // Target has enough attackers, find a different target
+        // A fourth live ally is enough; later matches cannot affect this decision.
+        if game_logic.host_objects().registered_values()
+            .filter(|object| object.team == team && object.is_alive() && object.target == Some(target_id))
+            .nth(3).is_some()
+        {
             return AttackDecision::FindNewTarget;
         }
 
-        // All checks passed, attack!
         AttackDecision::Attack
     }
 
@@ -644,27 +640,6 @@ impl AIDecisionSystem {
 
         // Default medium priority
         TargetPriority::Medium
-    }
-
-    /// Count how many allies are attacking a specific target
-    fn count_allies_attacking_target(
-        game_logic: &GameLogic,
-        target_id: ObjectId,
-        team: Team,
-    ) -> u32 {
-        let mut count = 0;
-
-        for object in game_logic.host_objects().registered_values() {
-            if object.team == team && object.is_alive() {
-                if let Some(current_target) = object.target {
-                    if current_target == target_id {
-                        count += 1;
-                    }
-                }
-            }
-        }
-
-        count
     }
 
     /// Find nearest movement position toward enemy (for pursuit/engagement)
