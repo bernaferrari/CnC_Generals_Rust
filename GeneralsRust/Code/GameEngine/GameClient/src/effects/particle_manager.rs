@@ -1339,27 +1339,20 @@ impl ParticleSystemManager {
     ) -> usize {
         let mut removed = 0;
         while removed < count {
-            let candidate =
-                self.active_systems
-                    .iter()
-                    .flat_map(|(&id, system)| {
-                        let priority = system.priority();
-                        system.particles().iter().enumerate().filter_map(
-                            move |(index, particle)| {
-                                (priority as usize >= 1 && priority < priority_cap).then(|| {
-                                    let ordinal = particle
-                                        .admission_ordinal
-                                        .expect("receiver particle has admission identity");
-                                    ((priority as usize, ordinal), id, index)
-                                })
-                            },
-                        )
-                    })
-                    .min_by_key(|(key, _, _)| *key);
-            let Some((_, id, index)) = candidate else {
-                break;
-            };
-            self.remove_admitted_particle(id, index);
+            // Admission appends monotonically, restore numbers particles in
+            // stream order, and integration removes without swapping. Only
+            // each system's front can win the global priority/FIFO comparison.
+            let candidate = self.active_systems.iter().filter_map(|(&id, system)| {
+                let priority = system.priority();
+                if (priority as usize) < 1 || priority >= priority_cap {
+                    return None;
+                }
+                let ordinal = system.particles().front()?.admission_ordinal
+                    .expect("receiver particle has admission identity");
+                Some(((priority as usize, ordinal), id))
+            }).min_by_key(|(key, _)| *key);
+            let Some((_, id)) = candidate else { break };
+            self.remove_admitted_particle(id, 0);
             removed += 1;
         }
         removed

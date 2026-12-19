@@ -338,10 +338,42 @@ struct MeshFallbackTextures {
     view_cube: Arc<wgpu::TextureView>,
 }
 
+// Store two transforms per instance followed by the distinct palettes.
+// Normals consume only XYZ, leaving normal[3].w free for an exact matrix
+// offset (at most 4096). Reuse identical poses without rounding animation
+// time or changing the transforms of soldiers with independent controls.
+fn pack_skin_instances(meshes: &[Arc<MeshClass>], records: &mut Vec<Mat4>) {
+    let header = 2 * meshes.len();
+    records.clear();
+    records.reserve(header + meshes.len() * meshes[0].bone_palette.len());
+    records.resize(header, Mat4::IDENTITY);
+    let mut recent = [0usize; 4];
+    for (i, mesh) in meshes.iter().enumerate() {
+        let pose = mesh.bone_palette.as_slice();
+        let offset = recent.iter().copied().find(|&start| {
+            start != 0 && records[start..start + pose.len()] == *pose
+        }).unwrap_or_else(|| {
+            let start = records.len();
+            records.extend_from_slice(pose);
+            start
+        });
+        if recent[0] != offset {
+            recent.rotate_right(1);
+            recent[0] = offset;
+        }
+        let mut normal = mesh.transform.inverse().transpose();
+        normal.w_axis.w = offset as f32;
+        normal.x_axis.w = mesh.presentation_opacity();
+        records[2 * i] = mesh.transform;
+        records[2 * i + 1] = normal;
+    }
+}
+
 #[derive(Default)]
 pub struct RenderPassResources {
     skin_records: Vec<Mat4>,
     skin_stride: u32,
+    skin_count: u32,
     rigid_uv: Option<crate::rendering::wgpu_renderer::wgpu_material_binds::PassUvBinding>,
     projected_uv: Option<crate::rendering::wgpu_renderer::wgpu_material_binds::PassUvBinding>,
     buffers: Vec<Arc<wgpu::Buffer>>,
@@ -889,16 +921,14 @@ impl MeshRenderManager {
         let mut pass_resources = RenderPassResources::default();
         self.last_shadow_volume_quads = 0;
         let result = (|| {
-            self.render_opaque_runs(opaque_meshes, render_info, render_pass, arena, &mut pass_resources)?;
+            self.render_skin_runs(opaque_meshes, false, render_info, render_pass, arena, &mut pass_resources)?;
             if !shadow_casters.is_empty() && self.stencil_available() {
                 self.record_shadow_volumes(render_pass, shadow_casters, render_info);
                 // This pass writes pipeline and group state directly, outside
                 // RenderPassResources' tracked setters.
                 pass_resources.invalidate_command_state();
             }
-            for mesh in blended_meshes {
-                self.render_mesh(mesh, render_info, render_pass, arena, &mut pass_resources)?;
-            }
+            self.render_skin_runs(blended_meshes, true, render_info, render_pass, arena, &mut pass_resources)?;
             Ok(())
         })();
         // The pass's uniforms are staged in the arena; queue them (one write
@@ -923,7 +953,7 @@ impl MeshRenderManager {
         let mut pass_resources = RenderPassResources::default();
         self.last_shadow_volume_quads = 0;
         let result = (|| {
-            self.render_opaque_runs(opaque_meshes, render_info, render_pass, arena, &mut pass_resources)?;
+            self.render_skin_runs(opaque_meshes, false, render_info, render_pass, arena, &mut pass_resources)?;
             let mut drawn = false;
             if !shadow_casters.is_empty() && self.stencil_available() {
                 drawn = self
@@ -976,9 +1006,7 @@ impl MeshRenderManager {
     ) -> W3dResult<()> {
         let mut pass_resources = RenderPassResources::default();
         let result = (|| {
-            for mesh in blended_meshes {
-                self.render_mesh(mesh, render_info, render_pass, arena, &mut pass_resources)?;
-            }
+            self.render_skin_runs(blended_meshes, true, render_info, render_pass, arena, &mut pass_resources)?;
             Ok(())
         })();
         arena.flush(self.gpu_device.as_ref());
@@ -1074,11 +1102,12 @@ impl MeshRenderManager {
         Ok(())
     }
 
-    // Keep submission order. Only consecutive opaque draws with identical
-    // pipeline state can share a command. Each retains its complete palette.
-    fn render_opaque_runs(
+    // Blend order is already established. Only combine consecutive skins
+    // of the same opaque material or its depth-read-only fading variant.
+    fn render_skin_runs(
         &mut self,
         mut meshes: &[Arc<MeshClass>],
+        fading: bool,
         info: &RenderInfoClass,
         pass: &mut wgpu::RenderPass<'_>,
         arena: &mut FrameUniformArena,
@@ -1098,7 +1127,7 @@ impl MeshRenderManager {
             {
                 let stride = first.bone_palette.len() + 2;
                 let compatible = |mesh: &MeshClass| {
-                    !mesh.is_decal_instance && mesh.presentation_opacity() == 1.0
+                    !mesh.is_decal_instance && (mesh.presentation_opacity() < 0.999) == fading
                         && mesh.construction_front.is_none() && mesh.uv_offset_override().is_none()
                         && !(mesh.projected_shroud_eligible() && self.projected_shroud.is_some())
                         && mesh.model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
@@ -1124,12 +1153,8 @@ impl MeshRenderManager {
                     {
                         count = run;
                         resources.skin_stride = stride as u32;
-                        resources.skin_records.reserve(count * stride);
-                        for mesh in &meshes[..count] {
-                            resources.skin_records.push(mesh.transform);
-                            resources.skin_records.push(mesh.transform.inverse().transpose());
-                            resources.skin_records.extend_from_slice(&mesh.bone_palette);
-                        }
+                        resources.skin_count = count as u32;
+                        pack_skin_instances(&meshes[..count], &mut resources.skin_records);
                         self.stats.meshes_rendered += (count - 1) as u32;
                     }
                 }
@@ -1137,6 +1162,7 @@ impl MeshRenderManager {
             self.render_mesh(first, info, pass, arena, resources)?;
             resources.skin_records.clear();
             resources.skin_stride = 0;
+            resources.skin_count = 0;
             meshes = &meshes[count..];
         }
         Ok(())
@@ -1608,7 +1634,7 @@ impl MeshRenderManager {
             })
             .unwrap_or(Vec3::ZERO);
         let material_overrides = [
-            render_info.alpha_override * mesh.presentation_opacity(),
+            render_info.alpha_override * if resources.skin_count > 0 { 1.0 } else { mesh.presentation_opacity() },
             render_info.material_pass_alpha_override,
             render_info.material_pass_emissive_override,
             0.0,
@@ -1765,8 +1791,7 @@ impl MeshRenderManager {
                 model_binds.bind_group,
                 &model_binds.offsets,
             );
-            let instances = resources.skin_records.len().checked_div(resources.skin_stride as usize)
-                .unwrap_or(1) as u32;
+            let instances = resources.skin_count.max(1);
             self.issue_draw_call(prepared, pass, render_pass, instances);
         }
 
@@ -3470,6 +3495,24 @@ mod bind_cache_reuse_tests {
     /// R5: skinned meshes reuse their group-2 whole-page bone storage +
     /// dynamic-offset UV bind group on frame 2+ with zero misses.
     #[test]
+    fn repeated_pose_addresses_share_storage_but_not_instance_transforms() {
+        let mut records = Vec::new();
+        let meshes: Vec<_> = (0..128).map(|i| {
+            let mut mesh = MeshClass::new();
+            mesh.transform = Mat4::from_translation(Vec3::X * i as f32);
+            mesh.set_bone_palette(vec![Mat4::from_translation(Vec3::Y * (i % 3) as f32)]);
+            Arc::new(mesh)
+        }).collect();
+        pack_skin_instances(&meshes, &mut records);
+        assert_eq!(records.len(), 2 * 128 + 3);
+        for (i, mesh) in meshes.iter().enumerate() {
+            assert_eq!(records[2 * i], mesh.transform);
+            let offset = records[2 * i + 1].w_axis.w as usize;
+            assert_eq!(records[offset], mesh.bone_palette_view().unwrap().matrices[0]);
+        }
+    }
+
+    #[test]
     fn second_frame_reuses_skinned_bind_groups() {
         let Some(gpu) = super::sorting_queue_isolation_tests::test_gpu() else {
             return;
@@ -3543,7 +3586,14 @@ mod bind_cache_reuse_tests {
         let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
         let mut frame_stats = Vec::new();
         let mut images = Vec::new();
-        for frame in 0..4 {
+        for frame in 0..5 {
+            if frame == 4 {
+                for (i, mesh) in meshes.iter_mut().enumerate() {
+                    let mesh = Arc::make_mut(mesh);
+                    mesh.set_lighting_environment(None);
+                    mesh.set_presentation_opacity(0.25 * (i + 1) as f32);
+                }
+            }
             if frame == 3 {
                 // One independently lit soldier must split the run on both sides.
                 let mut light = LightEnvironmentClass::new();
@@ -3580,14 +3630,14 @@ mod bind_cache_reuse_tests {
                     timestamp_writes: None,
                     multiview_mask: None,
                 });
-                // The blended queue always submits individually, with the same
-                // opaque pipeline. Compare actual depth, including bone motion.
-                if frame == 2 {
+                // Unfaded meshes in the blended queue provide individual
+                // reference draws. Frame four exercises actual fading.
+                if frame == 2 || frame == 4 {
                     manager.render_pass(&mut pass, &[], &meshes, &info, &mut arena).unwrap();
                 } else {
                     manager.render_pass(&mut pass, &meshes, &[], &info, &mut arena).unwrap();
                 }
-                assert_eq!(manager.stats.draw_calls, if frame >= 2 { 3 } else { 1 });
+                assert_eq!(manager.stats.draw_calls, if matches!(frame, 2 | 3) { 3 } else { 1 });
                 assert_eq!(manager.stats.triangles_rendered, 3);
             }
             arena.flush(&gpu);
@@ -3626,6 +3676,7 @@ mod bind_cache_reuse_tests {
             frame_stats.push(manager.bind_cache_stats());
         }
         assert!(images[0].chunks_exact(4).any(|d| d != 1f32.to_ne_bytes()));
+        assert!(images[4].chunks_exact(4).all(|d| d == 1f32.to_ne_bytes()));
         assert!(images[0] == images[1], "cached bindings changed the depth image");
         assert!(images[0] == images[2], "instanced and individual depths differ");
         let (first, second) = (frame_stats[0], frame_stats[1]);

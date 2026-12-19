@@ -41,7 +41,7 @@ pub(super) fn find(
     grid: &PathfindingGrid,
     start: Cell,
     goal: Cell,
-    objects: HostObjectRead<'_>,
+    clearance: &mut impl FnMut(Cell) -> i32,
     passable: &impl Fn(GridPos) -> bool,
     cleanup_cells: &mut usize,
 ) -> Option<(Vec<Cell>, u32)> {
@@ -97,12 +97,12 @@ pub(super) fn find(
             }
         }
         let mut previous = current;
-        for pos in line_cells(current.pos, goal.pos).into_iter().skip(1) {
+        for pos in line_cells(current.pos, goal.pos).skip(1) {
             let next = grid.group_cell(pos, layer);
             if !grid.is_valid_pos(pos) {
                 break;
             }
-            if records.contains_key(&next) || grid.group_clearance(next, 6, objects) != 6 {
+            if records.contains_key(&next) || clearance(next) != 6 {
                 break;
             }
             let cost = records[&previous].cost + 5;
@@ -174,7 +174,7 @@ pub(super) fn find(
             }
             if next != goal {
                 cost +=
-                    (0.6f32 * ((6 - grid.group_clearance(next, 6, objects)) * 10) as f32) as u32;
+                    (0.6f32 * ((6 - clearance(next)) * 10) as f32) as u32;
             }
             if next == goal {
                 // The original retains the preceding neighbor's computed cost.

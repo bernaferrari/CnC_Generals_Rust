@@ -775,10 +775,13 @@ impl PathfindingSystem {
                 })
             });
             let footprint = line_footprint.as_ref();
-            // The cost and ally flag callbacks visit the same footprint back
-            // to back. Reuse the scan only within this immutable search.
-            let last = std::cell::Cell::new(None);
+            // Line seeds, neighbor costs and ally flags revisit the same cells.
+            // Bound the cache to this immutable search. A hash collision only
+            // causes a rescan, never a different mover or layer's answer.
+            let samples = [const { std::cell::Cell::new(None) }; 128];
             let sample = |c: GridCoord, layer: PathfindLayerEnum| {
+                let slot = (c.x as usize).wrapping_add((c.y as usize).wrapping_mul(37)) & 127;
+                let last = &samples[slot];
                 if let Some((key, value)) = last.get() {
                     if key == (c, layer) {
                         return value;

@@ -1094,24 +1094,21 @@ impl ParticleRenderer {
             tex_coord: [f32; 2],
         }
 
-        let billboard_vertices = [
-            BillboardVertex {
-                position: [-0.5, -0.5],
-                tex_coord: [0.0, 1.0],
-            },
-            BillboardVertex {
-                position: [0.5, -0.5],
-                tex_coord: [1.0, 1.0],
-            },
-            BillboardVertex {
-                position: [-0.5, 0.5],
-                tex_coord: [0.0, 0.0],
-            },
-            BillboardVertex {
-                position: [0.5, 0.5],
-                tex_coord: [1.0, 0.0],
-            },
+        // Circumscribe the shader's support with a triangle strip. The
+        // corners outside it contribute exactly zero, even at peak curl.
+        let vertex = |[x, y]: [f32; 2]| BillboardVertex {
+            position: [x, y], tex_coord: [x + 0.5, 0.5 - y],
+        };
+        let mut billboard_vertices = vec![
+            vertex([-0.5, -0.5]), vertex([0.5, -0.5]),
+            vertex([-0.5, 0.5]), vertex([0.5, 0.5]),
         ];
+        for inset in [0.21, 0.31] {
+            billboard_vertices.extend([
+                [-inset, -0.5], [inset, -0.5], [-0.5, -inset], [0.5, -inset],
+                [-0.5, inset], [0.5, inset], [-inset, 0.5], [inset, 0.5],
+            ].map(vertex));
+        }
 
         let billboard_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Billboard Vertex Buffer"),
@@ -1850,7 +1847,21 @@ impl ParticleRenderer {
                         last_texture = Some(std::ptr::from_ref(texture));
                     }
                     let stride = std::mem::size_of::<ParticleVertex>() as u64;
-                    render_pass.draw(0..4, (range.start / stride) as u32..(range.end / stride) as u32);
+                    // Plumes and fireballs vanish at r >= 0.5.
+                    // Cloud lobes extend to 0.49 + (0.09 + 0.06)/2 = 0.565.
+                    let vertices = if std::ptr::eq(pipeline, &self.plume_pipeline)
+                        || std::ptr::eq(pipeline, &self.fireball_pipeline)
+                    {
+                        4..12
+                    } else if std::ptr::eq(pipeline, &self.column_pipeline)
+                        || std::ptr::eq(pipeline, &self.crown_pipeline)
+                        || std::ptr::eq(pipeline, &self.dust_front_pipeline)
+                    {
+                        12..20
+                    } else {
+                        0..4
+                    };
+                    render_pass.draw(vertices, (range.start / stride) as u32..(range.end / stride) as u32);
                     draw_calls += 1;
                 };
 

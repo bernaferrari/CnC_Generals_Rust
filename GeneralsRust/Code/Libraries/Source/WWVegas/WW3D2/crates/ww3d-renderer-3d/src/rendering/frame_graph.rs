@@ -458,6 +458,7 @@ impl FrameGraphNode {
         self.queues
             .opaque
             .sort_by(|a, b| compare_opaque(submissions, *a, *b));
+        group_opaque_skins(&mut self.queues.opaque, submissions);
         prepared.opaque = collect_meshes(&self.queues.opaque, submissions);
 
         self.queues
@@ -513,6 +514,29 @@ fn collect_meshes(indices: &[usize], submissions: &[FrameGraphSubmission]) -> Ve
         .iter()
         .map(|&index| submissions[index].mesh())
         .collect()
+}
+
+// Gather interleaved formations only inside an equivalent depth-writing
+// bin. Preserve first-seen model order and FIFO within a model. Decals,
+// authored sort levels, fading bodies and multi-pass draws are barriers.
+fn group_opaque_skins(indices: &mut [usize], submissions: &[FrameGraphSubmission]) {
+    let eligible = |i: usize| {
+        let s = &submissions[i];
+        s.pipeline_hint.is_skinned && s.pipeline_hint.pass_count == 1
+            && s.sort_level == 0 && s.z_write && s.blend_mode == MaterialBlendMode::Opaque
+            && s.mesh.presentation_opacity() == 1.0 && s.mesh.construction_front.is_none()
+            && !s.mesh.is_decal_instance
+    };
+    let mut groups = HashMap::new();
+    for run in indices.chunk_by_mut(|&a, &b| eligible(a) && eligible(b)) {
+        if run.len() < 3 { continue; }
+        groups.clear();
+        run.sort_by_cached_key(|&i| {
+            let model = submissions[i].mesh.model.as_ref().map(Arc::as_ptr);
+            let order = groups.len();
+            *groups.entry(model).or_insert(order)
+        });
+    }
 }
 
 fn compare_opaque(submissions: &[FrameGraphSubmission], a: usize, b: usize) -> Ordering {
@@ -612,6 +636,33 @@ mod static_order_tests {
     use super::*;
     use crate::material_system::MaterialPassClass;
     use crate::rendering::mesh_system::MeshModelClass;
+
+    #[test]
+    fn interleaved_opaque_skins_group_by_first_use_and_stop_at_rigid_draws() {
+        use crate::rendering::mesh_system::MeshGeometryClass;
+        use ww3d_core::w3d_format::{W3dVectorStruct, W3dVertInfStruct};
+        let model = |skin| {
+            let mut m = MeshModelClass::new("formation");
+            let mut pass = MaterialPassClass::new();
+            pass.shader.set_depth_mask(DepthMaskType::Enable);
+            m.material_passes.push(pass);
+            m.set_flag(MeshGeometryClass::SKIN, skin);
+            m.vertices.push(W3dVectorStruct { x: 0., y: 0., z: 0. });
+            m.vertex_influences.push(W3dVertInfStruct { bone_idx: 0, pad: [0; 6] });
+            Arc::new(m)
+        };
+        let models = [model(true), model(true), model(false)];
+        let mut node = FrameGraphNode::new(FrameGraphPass::Main);
+        for (i, key) in [1, 0, 1, 2, 0, 1, 0].into_iter().enumerate() {
+            let mut mesh = MeshClass::new();
+            mesh.model = Some(Arc::clone(&models[key]));
+            mesh.transform = Mat4::from_translation(Vec3::X * i as f32);
+            node.submit_mesh(Arc::new(mesh), None, None);
+        }
+        let order: Vec<_> = node.prepare(Vec3::ZERO).opaque.iter()
+            .map(|m| m.transform.w_axis.x as usize).collect();
+        assert_eq!(order, [0, 2, 1, 3, 4, 6, 5]);
+    }
 
     #[test]
     fn shared_models_register_once_without_merging_distinct_instances() {

@@ -1025,10 +1025,10 @@ impl AStarPathfinder {
                 // phantom elevated duplicate — while existing elevated cells
                 // key on their own layer (AIPathfind.cpp:6148-6156).
                 // None means off-map: C++ `if (newCell == NULL) continue`.
-                let Some(neighbor_layer) = self.resolved_layer_at(neighbor_coord, expansion_layer)
-                else {
+                let Some(cell) = self.get_cell_on_layer(neighbor_coord, expansion_layer) else {
                     continue;
                 };
+                let neighbor_layer = cell.get_layer();
                 let neighbor_key: SearchKey = (neighbor_coord, neighbor_layer);
                 // C++ AIPathfind.cpp:6167-6180: onList = getOpen() || getClosed(); skip.
                 // Never update g / never reopen from examineNeighboringCells.
@@ -1063,11 +1063,7 @@ impl AStarPathfinder {
                 let force_ok = force_passable.map(|f| f(neighbor_coord)).unwrap_or(false);
                 // C++ dozerHack: KINDOF_DOZER + CELL_OBSTACLE + non-enemy obstacle.
                 let dozer_hack = if !naturally_passable && !force_ok {
-                    matches!(
-                        self.get_cell_on_layer(neighbor_coord, expansion_layer)
-                            .map(|c| c.get_type()),
-                        Some(PathfindCellType::Obstacle)
-                    ) && dozer_obstacle_ok
+                    cell.get_type() == PathfindCellType::Obstacle && dozer_obstacle_ok
                         .map(|f| f(neighbor_coord))
                         .unwrap_or(false)
                 } else {
@@ -1123,36 +1119,31 @@ impl AStarPathfinder {
                 }
                 // C++ examineNeighboringCells: pinched gets EXTRA COST_ORTHOGONAL
                 // on top of costSoFar's COST_DIAGONAL pinched surcharge.
-                let neighbor_cell = self.get_cell_on_layer(neighbor_coord, expansion_layer);
-                if neighbor_cell.map(|c| c.is_pinched()).unwrap_or(false) {
+                if cell.is_pinched() {
                     movement_cost = movement_cost.saturating_add(COST_ORTHOGONAL);
                 }
                 // C++ AIPathfind.cpp:6316-6318: CELL_OBSTACLE adds +100*COST_ORTHOGONAL
                 // unconditionally (even when validMovementPosition admits an ignored obstacle).
                 // Crusher fences and AIR already paid 100*ORTHO in movement_cost_with_ignore.
-                if let Some(cell) = neighbor_cell {
-                    if cell.get_type() == PathfindCellType::Obstacle {
-                        let is_ignored =
-                            self.is_ignored_obstacle(neighbor_coord, expansion_layer, ignore);
-                        let paid_in_cost = (naturally_passable && is_crusher)
-                            || (naturally_passable && (surfaces & SURFACE_AIR) != 0);
-                        if !paid_in_cost
-                            && (is_ignored
-                                || !naturally_passable
-                                || is_tunneling
-                                || force_ok
-                                || dozer_hack)
-                        {
-                            movement_cost = movement_cost.saturating_add(100 * COST_ORTHOGONAL);
-                        }
+                if cell.get_type() == PathfindCellType::Obstacle {
+                    let is_ignored =
+                        self.is_ignored_obstacle(neighbor_coord, expansion_layer, ignore);
+                    let paid_in_cost = (naturally_passable && is_crusher)
+                        || (naturally_passable && (surfaces & SURFACE_AIR) != 0);
+                    if !paid_in_cost
+                        && (is_ignored
+                            || !naturally_passable
+                            || is_tunneling
+                            || force_ok
+                            || dozer_hack)
+                    {
+                        movement_cost = movement_cost.saturating_add(100 * COST_ORTHOGONAL);
                     }
                 }
                 // C++ notZonePassable: ground hierarchical block not yet expanded →
                 // heavy cost (100 * COST_ORTHOGONAL), not hard reject in this path.
                 // Only applies when the resolved cell is LAYER_GROUND (AIPathfind.cpp:6156).
-                if neighbor_cell
-                    .map(|c| c.get_layer() == PathfindLayerEnum::Ground)
-                    .unwrap_or(true)
+                if neighbor_layer == PathfindLayerEnum::Ground
                     && !self.is_zone_passable(neighbor_coord)
                 {
                     movement_cost = movement_cost.saturating_add(ZONE_IMPASSABLE_COST);
@@ -1181,13 +1172,11 @@ impl AStarPathfinder {
                 // base cliff cost in movement_cost; when |dz| >= cell size, remove the
                 // flat-cliff surcharge (movement_cost always adds 7*DIAG for cliffs).
                 if let Some(h) = ground_height {
-                    if let Some(cell) = neighbor_cell {
-                        if cell.get_type() == PathfindCellType::Cliff && !cell.is_pinched() {
-                            let dz = (h(current.coord) - h(neighbor_coord)).abs();
-                            if dz >= PATHFIND_CELL_SIZE_F {
-                                // Steep cliff step: undo flat surcharge (keep base ortho/diag).
-                                movement_cost = movement_cost.saturating_sub(7 * COST_DIAGONAL);
-                            }
+                    if cell.get_type() == PathfindCellType::Cliff && !cell.is_pinched() {
+                        let dz = (h(current.coord) - h(neighbor_coord)).abs();
+                        if dz >= PATHFIND_CELL_SIZE_F {
+                            // Steep cliff step: undo flat surcharge (keep base ortho/diag).
+                            movement_cost = movement_cost.saturating_sub(7 * COST_DIAGONAL);
                         }
                     }
                 }
@@ -1195,7 +1184,7 @@ impl AStarPathfinder {
                 // C++: if (movementValid && !pinched) m_isTunneling = false.
                 // An invalid occupancy footprint is part of movementValid even
                 // though tunneling may expand through it.
-                let neighbor_pinched = neighbor_cell.map(|c| c.is_pinched()).unwrap_or(false);
+                let neighbor_pinched = cell.is_pinched();
                 if (naturally_passable || dozer_hack) && !occupancy_invalid && !neighbor_pinched {
                     is_tunneling = false;
                 }

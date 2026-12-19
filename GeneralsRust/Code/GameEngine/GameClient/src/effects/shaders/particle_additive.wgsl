@@ -369,6 +369,9 @@ fn fs_fireball(input: VertexOutput) -> BurstOutput {
              * (1.0 - smoothstep(0.43, 0.5, r));
     let uv = clamp(input.tex_coord + 0.042 * roll, vec2f(0.005), vec2f(0.995));
     let fire = textureSample(particle_texture, particle_sampler, uv);
+    // Derivatives are complete. Invisible corners need no further noise,
+    // depth lookup or framebuffer blend.
+    if edge == 0. || age >= 1. || input.alpha * input.color.a == 0. { discard; }
     // Hot filaments roll through denser, cooler folds. Advect the fine
     // structure with the lobe so motion is stable across camera changes.
     let fine = 0.56 * plume_noise(flow.yx * 1.84 + roll * 2.2 + age * 1.5);

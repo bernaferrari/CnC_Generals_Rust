@@ -577,7 +577,14 @@ impl GameLogic {
         let mut earliest = 1.0_f32;
         let mut normal = Vec3::ZERO;
         let mut first_id = u32::MAX;
+        // A footprint can span several partition cells. Keep first-visit
+        // order for contact ties without sorting or allocating per mover.
+        // A collision in this tiny table simply repeats the narrow test.
+        let mut seen = [None; 64];
         self.partition_manager.visit_sweep_candidates(lo, hi, |id| {
+            if seen[id as usize & 63].replace(id) == Some(id) {
+                return;
+            }
             let id = ObjectId(id);
             if Some(id) == owner || id == o.id || o.ignored_obstacle_id == Some(id) {
                 return;

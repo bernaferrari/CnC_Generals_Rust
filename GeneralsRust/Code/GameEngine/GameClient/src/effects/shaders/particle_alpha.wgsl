@@ -254,8 +254,9 @@ fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
     let roll = sin(12.0 * r - age * 6.8 + curl.x * 2.4);
     let uv = input.tex_coord + edge * (curl * 0.13 + axis * (0.047 * roll));
     let mask = textureSample(particle_texture, particle_sampler, clamp(uv, vec2f(0.01), vec2f(0.99)));
+    if edge * mask.a * input.alpha * input.color.a == 0. || (front && age >= 0.94) { discard; }
     let clear = contact(input, input.position.z);
-    if edge * clear * mask.a == 0. { discard; }
+    if clear == 0. { discard; }
     let rim = smoothstep(0.09, 0.39, r);
     let relief = 0.86 + 0.48 * curl.y + 0.32 * fold + 0.14 * fine;
     let bounce = (1.0 - age) * (1.0 - age) * select(0.32, 0.64, crown);

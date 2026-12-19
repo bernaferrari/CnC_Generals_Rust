@@ -95,6 +95,7 @@ struct VertexOutput {
     @location(6) fog_factor: f32,
     @location(7) vertex_diffuse: vec4<f32>,
     @location(8) vertex_illumination: vec4<f32>,
+    @location(9) @interpolate(flat) opacity: f32,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
@@ -565,23 +566,33 @@ fn vs_main(
     var bone_base = uv_transform.mapper_meta.z;
     var world = model.model;
     var normal_transform = model.normal_matrix;
-    // A batched record stores the two instance transforms before its bones.
+    // Instance headers address a shared pose table in the same storage slice.
     // Zero stride keeps ordinary single-mesh draws on their uniform path.
+    output.opacity = 1.0;
     let stride = uv_transform.mapper_meta.w;
     if stride > 2u {
-        let record = bone_base + instance * stride;
+        let record = bone_base + instance * 2u;
         world = bones[record];
         normal_transform = bones[record + 1u];
-        bone_base = record + 2u;
+        bone_base += u32(normal_transform[3].w);
+        output.opacity = normal_transform[0].w;
         palette_len = stride - 2u;
     }
-    for (var i = 0u; i < 4u; i = i + 1u) {
-        if input.bone_weights[i] > 0.0 {
-            let local_index = min(input.bone_indices[i], palette_len - 1u);
-            let bone_index = min(bone_base + local_index, storage_len - 1u);
-            let bone_matrix = bones[bone_index];
-            skinned_position += bone_matrix * vec4<f32>(input.position, 1.0) * input.bone_weights[i];
-            skinned_normal += bone_matrix * vec4<f32>(input.normal, 0.0) * input.bone_weights[i];
+    // Most authored infantry and weapons are bound to one rigid bone.
+    if all(input.bone_weights == vec4f(1., 0., 0., 0.)) {
+        let index = min(input.bone_indices.x, palette_len - 1u);
+        let bone = bones[min(bone_base + index, storage_len - 1u)];
+        skinned_position = bone * vec4f(input.position, 1.);
+        skinned_normal = bone * vec4f(input.normal, 0.);
+    } else {
+        for (var i = 0u; i < 4u; i = i + 1u) {
+            if input.bone_weights[i] > 0.0 {
+                let local_index = min(input.bone_indices[i], palette_len - 1u);
+                let bone_index = min(bone_base + local_index, storage_len - 1u);
+                let bone_matrix = bones[bone_index];
+                skinned_position += bone_matrix * vec4<f32>(input.position, 1.0) * input.bone_weights[i];
+                skinned_normal += bone_matrix * vec4<f32>(input.normal, 0.0) * input.bone_weights[i];
+            }
         }
     }
 
@@ -641,7 +652,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let normal = surface_normal(input.world_position, base_normal, layers.diffuse);
 
     let overrides = model.material_overrides;
-    let alpha_override = overrides.x;
+    let alpha_override = overrides.x * input.opacity;
     let pass_alpha_override = overrides.y;
     let emissive_scale = overrides.z;
     let blend_mode = overrides.w;

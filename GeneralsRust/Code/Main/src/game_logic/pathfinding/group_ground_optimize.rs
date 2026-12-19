@@ -10,7 +10,7 @@ pub(super) fn build(
     grid: &PathfindingGrid,
     from: Vec3,
     cells: &[Cell],
-    objects: HostObjectRead<'_>,
+    clearance: &mut impl FnMut(Cell) -> i32,
     ground_source: &PathfindingGround<'_>,
 ) -> Vec<Vec3> {
     let mut reversed: Vec<Node> = Vec::new();
@@ -95,12 +95,11 @@ pub(super) fn build(
                     grid.world_to_grid(nodes[anchor].position),
                     grid.world_to_grid(nodes[end].position),
                 )
-                .into_iter()
                 .all(|pos| {
                     if !grid.is_valid_pos(pos) {
                         return true;
                     }
-                    let pass = grid.group_clearance(Cell { pos, layer }, 6, objects) == 6
+                    let pass = clearance(Cell { pos, layer }) == 6
                         || previous.is_some() && layer != PathfindLayerEnum::Ground as u8;
                     previous = Some(pos);
                     pass

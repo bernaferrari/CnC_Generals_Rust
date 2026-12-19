@@ -41,7 +41,21 @@ impl PathfindingGrid {
             pos: self.clamp_pos(self.world_to_grid(clipped_to_pos)),
             layer: self.layer_for_destination(clipped_to_pos, ground_source) as u8,
         };
-        if self.group_clearance(goal, 6, objects) != 6 {
+        // One formation observes one immutable grid. Reuse its corridor
+        // probes through goal selection, search and line-of-sight smoothing.
+        // Compare the complete layered key so eviction only costs a rescan.
+        let mut memo = [None; 256];
+        let mut clearance = |cell: Cell| {
+            let index = (cell.pos.x as usize)
+                .wrapping_add((cell.pos.y as usize).wrapping_mul(37)) & 255;
+            if let Some((key, value)) = memo[index] {
+                if key == cell { return value; }
+            }
+            let value = self.group_clearance(cell, 6, objects);
+            memo[index] = Some((cell, value));
+            value
+        };
+        if clearance(goal) != 6 {
             let original = goal.pos;
             let mut found = None;
             'rings: for radius in 1..8 {
@@ -59,7 +73,7 @@ impl PathfindingGrid {
                         pos: GridPos::new(original.x + radius * dx, original.y + radius * dy),
                         ..goal
                     };
-                    if self.group_clearance(candidate, 6, objects) == 6 {
+                    if clearance(candidate) == 6 {
                         found = Some(candidate);
                         break 'rings;
                     }
@@ -75,8 +89,8 @@ impl PathfindingGrid {
         if !self.zones_connected(start.pos, goal.pos, SURFACE_GROUND, false) {
             return None;
         }
-        let (cells, _) = search::find(self, start, goal, objects, &passable, cleanup_cells)?;
-        Some(optimize::build(self, from, &cells, objects, ground_source))
+        let (cells, _) = search::find(self, start, goal, &mut clearance, &passable, cleanup_cells)?;
+        Some(optimize::build(self, from, &cells, &mut clearance, ground_source))
     }
 
     #[cfg(test)]
@@ -107,7 +121,7 @@ impl PathfindingGrid {
                 pos: goal,
                 layer: PathfindLayerEnum::Ground as u8,
             },
-            objects,
+            &mut |cell| self.group_clearance(cell, 6, objects),
             &|_| true,
             &mut 0,
         )?;
@@ -176,7 +190,7 @@ impl PathfindingGrid {
 
 /// Original line iterator includes the intermediate orthogonal cell at every
 /// numerator crossing, including the final crossing (AIPathfind.cpp:9097).
-fn line_cells(start: GridPos, end: GridPos) -> Vec<GridPos> {
+fn line_cells(start: GridPos, end: GridPos) -> impl Iterator<Item = GridPos> {
     let dx = (end.x - start.x).abs();
     let dy = (end.y - start.y).abs();
     let sx = if end.x >= start.x { 1 } else { -1 };
@@ -188,18 +202,17 @@ fn line_cells(start: GridPos, end: GridPos) -> Vec<GridPos> {
     };
     let mut num = den / 2;
     let mut p = start;
-    let mut out = Vec::new();
-    for _ in 0..=den {
-        out.push(p);
+    (0..=den).flat_map(move |_| {
+        let first = p;
         num += add;
-        if num >= den {
+        let extra = (num >= den).then(|| {
             num -= den;
             p.x += x1;
             p.y += y1;
-            out.push(p);
-        }
+            p
+        });
         p.x += x2;
         p.y += y2;
-    }
-    out
+        std::iter::once(first).chain(extra)
+    })
 }
