@@ -19,14 +19,17 @@ impl ScriptEngine {
     /// C++ TheControlBar of the world that built this engine (its current
     /// resolved catalog; refreshed in that world's slot).
     pub(crate) fn control_bar_bridge(&self) -> Option<Arc<crate::control_bar::ControlBarBridge>> {
-        self.control_bar_bridge.read().ok().and_then(|guard| guard.clone())
+        self.control_bar_bridge.read().clone()
     }
 
     /// This world's ControlBar slot itself (script button overrides write it).
     pub(crate) fn control_bar_bridge_slot(
         &self,
-    ) -> Arc<RwLock<Option<Arc<crate::control_bar::ControlBarBridge>>>> {
-        Arc::clone(&self.control_bar_bridge)
+    ) -> game_engine::common::owned_lock::ProjectedRwLock<
+        crate::system::engine_stores::PresentationBridgeStores,
+        Option<Arc<crate::control_bar::ControlBarBridge>>,
+    > {
+        self.control_bar_bridge.clone()
     }
 
     /// This world's ControlBar UI hooks (C++ TheControlBar->markUIDirty).
@@ -170,7 +173,7 @@ impl ScriptEngine {
             named_evac: Arc::clone(services.named_evac_disposition()),
             eva: Arc::clone(services.eva()),
             owner_world: Arc::downgrade(services),
-            control_bar_bridge: Arc::clone(services.control_bar_bridge()),
+            control_bar_bridge: services.control_bar_bridge(),
             control_bar_ui_hooks: Arc::clone(services.control_bar_ui_hooks()),
             runtime,
         }

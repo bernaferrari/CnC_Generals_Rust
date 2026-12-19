@@ -214,9 +214,7 @@ impl GameClient {
             .bind(self.subsystem_manager.display.as_ref());
         let mut messages = Vec::new();
         let logic_frame = world.get_frame();
-        let text = self.game_text_store.get_or_insert_with(|| {
-            std::sync::Arc::new(std::sync::RwLock::new(crate::game_text::GameText::default()))
-        });
+        let text = &*self.game_text_store;
         let mut driver = ReceivingClientScriptDriver {
             world,
             effects: WindowEventEffects {

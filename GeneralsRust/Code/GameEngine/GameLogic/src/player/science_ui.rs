@@ -37,17 +37,16 @@ impl LevelUpNotification {
         new_level: Int,
     ) -> Option<Self> {
         let rank_arc = ranks.store();
-        if let Ok(rank_store) = rank_arc.read() {
-            if let Some(rank_info) = rank_store.get_rank_info(new_level as usize) {
-                return Some(Self {
-                    player_index,
-                    old_level,
-                    new_level,
-                    science_points_granted: rank_info.science_purchase_points_granted,
-                    sciences_granted: rank_info.sciences_granted.clone(),
-                    rank_name: rank_info.rank_name.to_string(),
-                });
-            }
+        let rank_store = rank_arc.read();
+        if let Some(rank_info) = rank_store.get_rank_info(new_level as usize) {
+            return Some(Self {
+                player_index,
+                old_level,
+                new_level,
+                science_points_granted: rank_info.science_purchase_points_granted,
+                sciences_granted: rank_info.sciences_granted.clone(),
+                rank_name: rank_info.rank_name.to_string(),
+            });
         }
 
         None
@@ -143,7 +142,7 @@ impl RankProgressInfo {
     /// Calculate from player state
     pub fn from_player(player: &Player) -> Option<Self> {
         let rank_arc = player.rank_catalog().store();
-        let rank_store = rank_arc.read().ok()?;
+        let rank_store = rank_arc.read();
         let current_level = player.get_rank_level();
         let current_skill_points = player.get_skill_points();
 

@@ -246,9 +246,7 @@ impl InGameUI {
             let Some(__sp) = get_special_power_store() else {
                 return None;
             };
-            let Ok(store) = __sp.read() else {
-                return None;
-            };
+            let store = __sp.read();
             store
                 .find_special_power_template_by_id(power_id)
                 .map(|t| t.get_name().to_string())
@@ -353,12 +351,11 @@ impl InGameUI {
                     }
                 }
             } else if let Some(__sp) = get_special_power_store() {
-                if let Ok(store) = __sp.read() {
-                    if let Some(template) = store.find_special_power_template_by_id(pending.power_id) {
-                        let radius = template.get_radius_cursor_radius();
-                        if radius > 0.0 {
-                            return radius;
-                        }
+                let store = __sp.read();
+                if let Some(template) = store.find_special_power_template_by_id(pending.power_id) {
+                    let radius = template.get_radius_cursor_radius();
+                    if radius > 0.0 {
+                        return radius;
                     }
                 }
             }

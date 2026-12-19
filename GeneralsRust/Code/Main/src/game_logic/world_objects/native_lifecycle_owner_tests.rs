@@ -244,8 +244,9 @@ fn authored_crate_births_use_one_object_clock_or_none() {
             .world_services
             .common()
             .ini
-            .crate_system
+            .gameplay_defs
             .write()
+            .crate_system
             .insert(data);
         assert_eq!(
             world.try_create_crates_on_die(ObjectId(1234), Vec3::ZERO, Team::USA, &[key], None,),
@@ -410,8 +411,9 @@ fn authored_crate_die_rolls_each_resolved_data_row_in_die_order() {
         .world_services
         .common()
         .ini
-        .crate_system
+        .gameplay_defs
         .write()
+        .crate_system
         .apply_mixed_source(sources)
         .unwrap();
     world.set_owned_pathfinder_layer(victim, 2);

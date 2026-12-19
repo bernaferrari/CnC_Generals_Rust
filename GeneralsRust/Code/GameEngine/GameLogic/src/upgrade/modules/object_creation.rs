@@ -264,7 +264,6 @@ mod tests {
             let cell = get_object_creation_list_store();
             let register = |name: &str| {
                 cell.write()
-                    .unwrap()
                     .get_or_insert_with(ObjectCreationListStore::new)
                     .register_ocl(name.to_owned(), ObjectCreationList::new())
             };

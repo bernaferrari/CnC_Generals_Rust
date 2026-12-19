@@ -331,13 +331,21 @@ impl Default for TechTree {
     }
 }
 
-pub fn get_tech_tree() -> Option<std::sync::Arc<RwLock<TechTree>>> {
-    Some(std::sync::Arc::clone(
-        crate::system::engine_stores::active_services().tech_tree(),
-    ))
+pub fn get_tech_tree() -> Option<
+    game_engine::common::owned_lock::ProjectedRwLock<
+        crate::system::engine_stores::WorldDefStores,
+        TechTree,
+    >,
+> {
+    Some(crate::system::engine_stores::active_services().tech_tree())
 }
 
-pub fn get_tech_tree_mut() -> Option<std::sync::Arc<RwLock<TechTree>>> {
+pub fn get_tech_tree_mut() -> Option<
+    game_engine::common::owned_lock::ProjectedRwLock<
+        crate::system::engine_stores::WorldDefStores,
+        TechTree,
+    >,
+> {
     get_tech_tree()
 }
 

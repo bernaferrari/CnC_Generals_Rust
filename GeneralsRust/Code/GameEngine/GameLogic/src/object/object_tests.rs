@@ -822,7 +822,7 @@ mod tests {
         let _guard = test_state_lock();
         {
             let arc = crate::object::special_power_template::get_special_power_store_arc();
-            arc.write().expect("special power store").reset();
+            arc.write().reset();
         }
 
         let obj = Object::new_test(77_001, 100.0);
@@ -832,7 +832,6 @@ mod tests {
         {
             let arc = crate::object::special_power_template::get_special_power_store_arc();
             arc.write()
-                .expect("special power store")
                 .add_template(SpecialPowerTemplate::new("NeedsModule".to_string(), 77));
         }
 
@@ -840,7 +839,7 @@ mod tests {
 
         {
             let arc = crate::object::special_power_template::get_special_power_store_arc();
-            arc.write().expect("special power store").reset();
+            arc.write().reset();
         }
     }
 

@@ -577,16 +577,22 @@ impl SpatialSource {
     }
 }
 
+/// Coupled mutable spatial audio state guarded by a single lock.
+struct SpatialAudioState {
+    /// Active spatial sources
+    sources: HashMap<AudioHandle, SpatialSource>,
+    /// Audio listener
+    listener: SpatialListener,
+    /// Environmental parameters
+    environment: EnvironmentalAudio,
+}
+
 /// Spatial audio processor
 pub struct SpatialAudioProcessor {
     /// HRTF processor for each profile
     hrtf_processors: HashMap<HRTFProfile, HRTFProcessor>,
-    /// Active spatial sources
-    sources: Arc<RwLock<HashMap<AudioHandle, SpatialSource>>>,
-    /// Audio listener
-    listener: Arc<RwLock<SpatialListener>>,
-    /// Environmental parameters
-    environment: Arc<RwLock<EnvironmentalAudio>>,
+    /// Active sources, listener, and environmental parameters
+    state: RwLock<SpatialAudioState>,
 }
 
 impl SpatialAudioProcessor {
@@ -607,25 +613,27 @@ impl SpatialAudioProcessor {
 
         Self {
             hrtf_processors,
-            sources: Arc::new(RwLock::new(HashMap::new())),
-            listener: Arc::new(RwLock::new(SpatialListener::new())),
-            environment: Arc::new(RwLock::new(EnvironmentalAudio::new())),
+            state: RwLock::new(SpatialAudioState {
+                sources: HashMap::new(),
+                listener: SpatialListener::new(),
+                environment: EnvironmentalAudio::new(),
+            }),
         }
     }
 
     /// Add or update a spatial source
     pub fn set_source(&self, source: SpatialSource) {
-        self.sources.write().insert(source.handle, source);
+        self.state.write().sources.insert(source.handle, source);
     }
 
     /// Remove a spatial source
     pub fn remove_source(&self, handle: AudioHandle) {
-        self.sources.write().remove(&handle);
+        self.state.write().sources.remove(&handle);
     }
 
     /// Update listener properties
     pub fn update_listener(&self, listener: SpatialListener) {
-        *self.listener.write() = listener;
+        self.state.write().listener = listener;
     }
 
     /// Process spatial audio for a source
@@ -634,17 +642,17 @@ impl SpatialAudioProcessor {
         handle: AudioHandle,
         samples: &[f32],
     ) -> Option<(Vec<f32>, Vec<f32>)> {
-        let sources = self.sources.read();
-        let listener = self.listener.read();
+        let state = self.state.read();
+        let listener = &state.listener;
 
-        if let Some(source) = sources.get(&handle) {
-            let (azimuth, elevation, distance) = source.get_spherical_coords(&listener);
+        if let Some(source) = state.sources.get(&handle) {
+            let (azimuth, elevation, distance) = source.get_spherical_coords(listener);
 
             // Calculate distance attenuation
             let distance_attenuation = source.calculate_distance_attenuation(&listener.position);
 
             // Calculate Doppler shift
-            let doppler_shift = source.calculate_doppler_shift(&listener);
+            let doppler_shift = source.calculate_doppler_shift(listener);
 
             // Apply occlusion
             let occlusion_attenuation = 1.0 - source.occlusion * 0.8; // Max 80% attenuation
@@ -679,13 +687,10 @@ impl SpatialAudioProcessor {
 
     /// Update all sources based on current listener position
     pub fn update_all_sources(&self) {
-        // Copy listener position and release its read guard before acquiring
-        // `sources` to avoid an AB-BA deadlock with `process_source_audio`
-        // (which acquires `sources.read()` then `listener.read()`).
-        let listener_position = { self.listener.read().position };
-        let mut sources = self.sources.write();
+        let mut state = self.state.write();
+        let listener_position = state.listener.position;
 
-        for source in sources.values_mut() {
+        for source in state.sources.values_mut() {
             source.processed_volume = source.calculate_distance_attenuation(&listener_position);
         }
     }
@@ -792,9 +797,9 @@ mod tests {
         let source = SpatialSource::new(1, Position3D::new(10.0, 0.0, 0.0));
         processor.set_source(source);
 
-        assert!(processor.sources.read().contains_key(&1));
+        assert!(processor.state.read().sources.contains_key(&1));
 
         processor.remove_source(1);
-        assert!(!processor.sources.read().contains_key(&1));
+        assert!(!processor.state.read().sources.contains_key(&1));
     }
 }

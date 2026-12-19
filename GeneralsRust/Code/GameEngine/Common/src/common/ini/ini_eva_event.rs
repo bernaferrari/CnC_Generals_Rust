@@ -36,7 +36,6 @@
 //! };
 //! ```
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
 use std::collections::HashMap;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -628,9 +627,10 @@ pub fn parse_eva_event_definition(ini: &mut INI) -> Result<(), String> {
     let Some(common) = ini.receiving_common().cloned() else {
         return Err("EvaEvent block requires the receiving CommonServices".into());
     };
-    let mut store = common.ini.eva.write();
+    let mut gameplay = common.ini.gameplay_defs.write();
 
-    store
+    gameplay
+        .eva
         .parse_eva_event_definition(ini)
         .map_err(|e| format!("EvaEvent parse error: {:?}", e))
 }
@@ -804,11 +804,11 @@ mod tests {
         let mut info = EvaCheckInfo::default();
         info.message = EvaMessage::LowPower;
         info.priority = 7;
-        a.ini.eva.write().add_check_info(info);
+        a.ini.gameplay_defs.write().eva.add_check_info(info);
         assert_eq!(
-            a.ini.eva.read().get_check_info(EvaMessage::LowPower).map(|i| i.priority),
+            a.ini.gameplay_defs.read().eva.get_check_info(EvaMessage::LowPower).map(|i| i.priority),
             Some(7)
         );
-        assert!(b.ini.eva.read().get_check_info(EvaMessage::LowPower).is_none());
+        assert!(b.ini.gameplay_defs.read().eva.get_check_info(EvaMessage::LowPower).is_none());
     }
 }

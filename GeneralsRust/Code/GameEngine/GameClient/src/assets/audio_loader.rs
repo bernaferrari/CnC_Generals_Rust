@@ -363,23 +363,37 @@ impl AudioStore {
     }
 }
 
+/// Cohesive audio cache, live playback voices, and telemetry updated under one lock.
+struct AudioState {
+    /// Loaded assets: metadata, path index and decoded sound data.
+    // THREAD: producer→consumer handoff — load tasks write, play tasks read.
+    store: AudioStore,
+    /// Live playback instances keyed by instance id.
+    // THREAD: play/stop/pause run on tokio audio tasks, `is_sound_playing` is
+    // polled on the game thread.
+    active_instances: HashMap<u64, AudioInstance>,
+    /// Cumulative telemetry counters.
+    // THREAD: incremented by concurrent load/play tasks, read by `get_stats`.
+    stats: AudioStats,
+}
+
+impl AudioState {
+    fn new() -> Self {
+        Self {
+            store: AudioStore::new(),
+            active_instances: HashMap::new(),
+            stats: AudioStats::default(),
+        }
+    }
+}
+
 /// Complete Audio System
 pub struct AudioLoader {
     // Open an output on first playback. Decode and cache operations need no device.
     output: Mutex<Option<AudioOutput>>,
 
-    /// Loaded assets: metadata, path index and decoded sound data.
-    // THREAD: producer→consumer handoff — load tasks write, play tasks read.
-    store: RwLock<AudioStore>,
-
-    /// Live playback instances keyed by instance id.
-    // THREAD: play/stop/pause run on tokio audio tasks, `is_sound_playing` is
-    // polled on the game thread.
-    active_instances: RwLock<HashMap<u64, AudioInstance>>,
-
-    /// Cumulative telemetry counters.
-    // THREAD: incremented by concurrent load/play tasks, read by `get_stats`.
-    stats: RwLock<AudioStats>,
+    /// Loaded assets, live playback instances, and cumulative telemetry.
+    state: RwLock<AudioState>,
 
     /// Monotonic instance-id source (`fetch_add` — no lock needed).
     instance_counter: AtomicU64,
@@ -490,9 +504,7 @@ impl AudioLoader {
 
         Ok(Self {
             output: Mutex::new(None),
-            store: RwLock::new(AudioStore::new()),
-            active_instances: RwLock::new(HashMap::new()),
-            stats: RwLock::new(AudioStats::default()),
+            state: RwLock::new(AudioState::new()),
             instance_counter: AtomicU64::new(1),
             listener: AudioListener::default(),
             environment: Arc::default(),
@@ -522,11 +534,14 @@ impl AudioLoader {
 
         // Check cache
         if let Some(cached_handle) = {
-            let store = self.store.read();
-            store.index.get(path).copied()
+            let mut state = self.state.write();
+            if let Some(cached_handle) = state.store.index.get(path).copied() {
+                state.stats.cache_hits += 1;
+                Some(cached_handle)
+            } else {
+                None
+            }
         } {
-            let mut stats = self.stats.write();
-            stats.cache_hits += 1;
             return Ok(cached_handle);
         }
 
@@ -589,16 +604,16 @@ impl AudioLoader {
 
         let asset_arc = Arc::new(audio_asset);
 
-        // Publish metadata, path index and decoded data as one step.
+        // Publish metadata, path index, decoded data, and stats as one step.
         {
-            let mut store = self.store.write();
-            if let Some(&winner) = store.index.get(path) {
+            let mut state = self.state.write();
+            if let Some(&winner) = state.store.index.get(path) {
                 return Ok(winner);
             }
-            store.assets.insert(handle, asset_arc);
-            store.index.insert(path.to_path_buf(), handle);
-            store.sound_data.insert(handle, sound_data);
-            let mut stats = self.stats.write();
+            state.store.assets.insert(handle, asset_arc);
+            state.store.index.insert(path.to_path_buf(), handle);
+            state.store.sound_data.insert(handle, sound_data);
+            let stats = &mut state.stats;
             stats.cache_misses += 1;
             stats.total_assets += 1;
             stats.memory_used_mb += (data.len() as f32) / (1024.0 * 1024.0);
@@ -619,15 +634,13 @@ impl AudioLoader {
     }
 
     pub(super) fn forget_decoded_audio(&self, path: &Path) {
-        let mut store = self
-            .store
-            .write();
-        if let Some(handle) = store.index.remove(path) {
-            store.sound_data.remove(&handle);
-            if let Some(asset) = store.assets.remove(&handle) {
-                let mut stats = self.stats.write();
-                stats.memory_used_mb =
-                    (stats.memory_used_mb - asset.file_size as f32 / (1024.0 * 1024.0)).max(0.0);
+        let mut state = self.state.write();
+        if let Some(handle) = state.store.index.remove(path) {
+            state.store.sound_data.remove(&handle);
+            if let Some(asset) = state.store.assets.remove(&handle) {
+                state.stats.memory_used_mb = (state.stats.memory_used_mb
+                    - asset.file_size as f32 / (1024.0 * 1024.0))
+                    .max(0.0);
             }
         }
     }
@@ -673,8 +686,9 @@ impl AudioLoader {
     ) -> Result<u64, AudioError> {
         // Look the asset and its decoded data up in one pass.
         let (asset, sound_data, instance_id) = {
-            let store = self.store.read();
-            let asset = store
+            let state = self.state.read();
+            let asset = state
+                .store
                 .assets
                 .get(&asset_handle)
                 .cloned()
@@ -683,7 +697,8 @@ impl AudioLoader {
             // Generate instance ID
             let instance_id = self.instance_counter.fetch_add(1, Ordering::Relaxed) + 1;
 
-            let sound_data = store
+            let sound_data = state
+                .store
                 .sound_data
                 .get(&asset_handle)
                 .cloned()
@@ -753,12 +768,13 @@ impl AudioLoader {
         };
 
         {
-            let mut live = self.active_instances.write();
-            live.insert(instance_id, instance);
-            let mut stats = self.stats.write();
-            stats.active_instances = live.len() as u32;
-            stats.total_played += 1;
-            stats.peak_concurrent_sounds = stats.peak_concurrent_sounds.max(stats.active_instances);
+            let mut state = self.state.write();
+            state.active_instances.insert(instance_id, instance);
+            let active_count = state.active_instances.len() as u32;
+            state.stats.active_instances = active_count;
+            state.stats.total_played += 1;
+            state.stats.peak_concurrent_sounds =
+                state.stats.peak_concurrent_sounds.max(active_count);
         }
 
         log::debug!("Playing sound: {} (instance {})", asset.name, instance_id);
@@ -825,15 +841,16 @@ impl AudioLoader {
 
     /// Stop playing sound instance
     pub fn stop_sound(&self, instance_id: u64) -> Result<(), AudioError> {
-        if let Some(instance) = self
-            .active_instances
-            .write()
-            .remove(&instance_id)
-        {
+        let removed = {
+            let mut state = self.state.write();
+            let instance = state.active_instances.remove(&instance_id);
+            if instance.is_some() {
+                state.stats.active_instances = state.stats.active_instances.saturating_sub(1);
+            }
+            instance
+        };
+        if let Some(instance) = removed {
             instance.voice.stop();
-
-            let mut stats = self.stats.write();
-            stats.active_instances = stats.active_instances.saturating_sub(1);
 
             log::debug!("Stopped sound instance: {}", instance_id);
             Ok(())
@@ -847,8 +864,9 @@ impl AudioLoader {
     /// Pause a playing sound instance.
     pub fn pause_sound(&self, instance_id: u64) -> Result<(), AudioError> {
         if let Some(instance) = self
-            .active_instances
+            .state
             .write()
+            .active_instances
             .get_mut(&instance_id)
         {
             instance.state = PlaybackState::Paused;
@@ -865,8 +883,9 @@ impl AudioLoader {
     /// Resume a paused sound instance.
     pub fn resume_sound(&self, instance_id: u64) -> Result<(), AudioError> {
         if let Some(instance) = self
-            .active_instances
+            .state
             .write()
+            .active_instances
             .get_mut(&instance_id)
         {
             instance.state = PlaybackState::Playing;
@@ -881,18 +900,18 @@ impl AudioLoader {
     }
 
     pub fn is_sound_playing(&self, instance_id: u64) -> bool {
-        self.active_instances
+        self.state
             .read()
+            .active_instances
             .get(&instance_id)
             .is_some_and(|instance| !instance.voice.empty())
     }
 
     /// Update the gain of a playing sound instance.
     pub fn set_sound_volume(&self, instance_id: u64, volume: f32) -> Result<(), AudioError> {
-        let mut instances = self
+        let mut state = self.state.write();
+        let instance = state
             .active_instances
-            .write();
-        let instance = instances
             .get_mut(&instance_id)
             .ok_or_else(|| AudioError::EngineError("Sound instance not found".to_string()))?;
 
@@ -912,10 +931,8 @@ impl AudioLoader {
         self.listener.forward = forward;
         self.listener.up = up;
 
-        let instances = self
-            .active_instances
-            .read();
-        for instance in instances.values() {
+        let state = self.state.read();
+        for instance in state.active_instances.values() {
             if let Some(spatial) = &instance.spatial {
                 spatial.update(&self.listener);
             }
@@ -929,8 +946,9 @@ impl AudioLoader {
         position: Vec3,
     ) -> Result<(), AudioError> {
         if let Some(instance) = self
-            .active_instances
+            .state
             .write()
+            .active_instances
             .get_mut(&instance_id)
         {
             instance.position = Some(position);
@@ -963,27 +981,23 @@ impl AudioLoader {
 
     /// Update audio system (call every frame)
     pub fn update(&self) -> Result<(), AudioError> {
-        let mut instances = self
+        let mut state = self.state.write();
+        state
             .active_instances
-            .write();
-        instances.retain(|_, instance| !instance.voice.empty());
-        self.stats
-            .write()
-            .active_instances = instances.len() as u32;
+            .retain(|_, instance| !instance.voice.empty());
+        state.stats.active_instances = state.active_instances.len() as u32;
 
         Ok(())
     }
 
     /// Get audio statistics
     pub fn get_stats(&self) -> AudioStats {
-        self.stats.read().clone()
+        self.state.read().stats.clone()
     }
 
     fn apply_voice_gains(&self) {
-        let instances = self
-            .active_instances
-            .read();
-        for instance in instances.values() {
+        let state = self.state.read();
+        for instance in state.active_instances.values() {
             instance.voice.set_volume(self.gain(
                 instance.volume,
                 instance.category,
@@ -1016,8 +1030,9 @@ impl AudioLoader {
     pub fn cleanup(&self) {
         // Stop all active instances
         let instance_ids: Vec<u64> = self
-            .active_instances
+            .state
             .read()
+            .active_instances
             .keys()
             .cloned()
             .collect();
@@ -1027,10 +1042,10 @@ impl AudioLoader {
 
         // Clear all caches including sound data
         {
-            let mut store = self.store.write();
-            store.assets.clear();
-            store.index.clear();
-            store.sound_data.clear();
+            let mut state = self.state.write();
+            state.store.assets.clear();
+            state.store.index.clear();
+            state.store.sound_data.clear();
         }
 
         log::info!("Audio system cleanup complete");
@@ -1070,8 +1085,8 @@ mod tests {
         );
         assert!(loader.output.lock().is_none());
 
-        let store = loader.store.read();
-        let pcm = store.sound_data[&id].clone();
+        let state = loader.state.read();
+        let pcm = state.store.sound_data[&id].clone();
         let decoded = pcm.clone().collect::<Vec<_>>();
         assert!(decoded.iter().any(|sample| sample.abs() > 0.01));
         let (mixer, mut callback) = rodio::mixer::mixer(pcm.channels(), pcm.sample_rate());

@@ -637,12 +637,22 @@ impl Default for WeaponStore {
     }
 }
 
-fn try_weapon_store_cell() -> Option<std::sync::Arc<RwLock<Option<WeaponStore>>>> {
+fn try_weapon_store_cell() -> Option<
+    game_engine::common::owned_lock::ProjectedRwLock<
+        crate::system::engine_stores::WorldDefStores,
+        Option<WeaponStore>,
+    >,
+> {
     crate::system::engine_stores::try_active_services()
-        .map(|services| std::sync::Arc::clone(services.weapon_store()))
+        .map(|services| services.weapon_store())
 }
 
-fn weapon_store_cell() -> GameLogicResult<std::sync::Arc<RwLock<Option<WeaponStore>>>> {
+fn weapon_store_cell() -> GameLogicResult<
+    game_engine::common::owned_lock::ProjectedRwLock<
+        crate::system::engine_stores::WorldDefStores,
+        Option<WeaponStore>,
+    >,
+> {
     try_weapon_store_cell().ok_or_else(|| {
         GameLogicError::SystemNotInitialized(
             "WeaponStore requires with_world_services / install_services (no process bag)".into(),
@@ -653,9 +663,7 @@ fn weapon_store_cell() -> GameLogicResult<std::sync::Arc<RwLock<Option<WeaponSto
 /// Initialize the per-world weapon store
 pub fn initialize_weapon_store() -> GameLogicResult<()> {
     let cell = weapon_store_cell()?;
-    let mut store = cell.write().map_err(|e| {
-        GameLogicError::Threading(format!("Failed to acquire weapon store lock: {}", e))
-    })?;
+    let mut store = cell.write();
 
     if store.is_none() {
         let mut weapon_store = WeaponStore::new();
@@ -675,16 +683,12 @@ where
 {
     let cell = weapon_store_cell()?;
     {
-        let mut store = cell.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire weapon store lock: {}", e))
-        })?;
+        let mut store = cell.write();
         if let Some(weapon_store) = store.as_mut() {
             weapon_store.import_common_weapon_templates();
         }
     }
-    let store = cell.read().map_err(|e| {
-        GameLogicError::Threading(format!("Failed to acquire weapon store lock: {}", e))
-    })?;
+    let store = cell.read();
 
     match store.as_ref() {
         Some(weapon_store) => Ok(f(weapon_store)),
@@ -700,9 +704,7 @@ where
     F: FnOnce(&mut WeaponStore) -> R,
 {
     let cell = weapon_store_cell()?;
-    let mut store = cell.write().map_err(|e| {
-        GameLogicError::Threading(format!("Failed to acquire weapon store lock: {}", e))
-    })?;
+    let mut store = cell.write();
 
     match store.as_mut() {
         Some(weapon_store) => {
@@ -718,9 +720,7 @@ where
 /// Shutdown the active world's weapon store.
 pub fn shutdown_weapon_store() -> GameLogicResult<()> {
     let cell = weapon_store_cell()?;
-    let mut store = cell.write().map_err(|e| {
-        GameLogicError::Threading(format!("Failed to acquire weapon store lock: {}", e))
-    })?;
+    let mut store = cell.write();
     *store = None;
     Ok(())
 }

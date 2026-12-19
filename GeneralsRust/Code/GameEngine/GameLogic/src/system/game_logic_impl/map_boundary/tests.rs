@@ -80,7 +80,8 @@ fn active_boundary_change_notifies_only_the_objects_on_its_map() {
         assert_eq!(boundary(&owner), 0);
         assert!(!owner_radar.read().unwrap().has_map_extent());
         drop(blocked);
-        let mut ghosts = owner.services().w3d_ghost_objects().write().unwrap();
+        let ghost_lock = owner.services().w3d_ghost_objects();
+        let mut ghosts = ghost_lock.write();
         logic
             .partition_manager_mut()
             .attach_object_ghost(9191, true, &mut ghosts)

@@ -41,9 +41,7 @@ pub fn register_hlod_live_child_capture_hook_in(
     services: &crate::system::engine_stores::WorldServices,
     hook: Option<HlodLiveChildCaptureHook>,
 ) {
-    if let Ok(mut slot) = services.hlod_live_child_capture_hook().write() {
-        *slot = hook;
-    }
+    services.set_hlod_live_child_capture_hook(hook);
 }
 
 /// Ownerless compatibility registration. Production installers must use the
@@ -57,7 +55,7 @@ pub fn try_capture_hlod_live_child_states_in(
     services: &crate::system::engine_stores::WorldServices,
     request: &HlodLiveChildCaptureRequest<'_>,
 ) -> Option<Vec<HlodLiveChildState>> {
-    let hook = services.hlod_live_child_capture_hook().read().ok()?.clone()?;
+    let hook = services.hlod_live_child_capture_hook()?;
     hook(request)
 }
 

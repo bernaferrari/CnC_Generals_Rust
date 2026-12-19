@@ -43,7 +43,8 @@ fn in_world(f: impl FnOnce()) {
             // moves; retail authors MoneyDepositSound = MoneyDeposited and
             // MoneyWithdrawSound = MoneyWithdraw (Data/INI/MiscAudio.ini).
             use game_engine::common::ini::ini_misc_audio::AudioEventRTS;
-            let mut misc = engine.ini.misc_audio.write();
+            let mut assets = engine.ini.asset_defs.write();
+            let misc = &mut assets.misc_audio;
             misc.money_deposit_sound = AudioEventRTS::from_event_name("MoneyDeposited".to_string());
             misc.money_withdraw_sound = AudioEventRTS::from_event_name("MoneyWithdraw".to_string());
         }

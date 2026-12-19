@@ -102,16 +102,20 @@ pub struct AssetStats {
     pub failed_loads: u64,
 }
 
+/// Cohesive cache map and telemetry counters updated together.
+struct AssetState {
+    cache: HashMap<String, Arc<CachedAsset>>,
+    stats: AssetStats,
+}
+
 /// Complete asset management system
 /// THREAD: owned by the global `ASSET_MANAGER` (`Arc<Mutex<_>>`), but reached
 /// through `&self` loaders, so the cache keeps its own interior locks.
 pub struct AssetManager {
-    /// Asset cache
-    cache: RwLock<HashMap<String, Arc<CachedAsset>>>,
+    /// Asset cache and loading statistics
+    state: RwLock<AssetState>,
     /// Asset search paths
     search_paths: Vec<PathBuf>,
-    /// Loading statistics
-    stats: RwLock<AssetStats>,
     /// Maximum cache size in bytes
     max_cache_size: u64,
     /// Current cache size
@@ -121,21 +125,17 @@ pub struct AssetManager {
 impl AssetManager {
     /// Create new asset manager
     pub fn new() -> Self {
-        Self {
-            cache: RwLock::new(HashMap::new()),
-            search_paths: Vec::new(),
-            stats: RwLock::new(AssetStats::default()),
-            max_cache_size: 512 * 1024 * 1024, // 512MB default
-            current_cache_size: AtomicU64::new(0),
-        }
+        Self::with_cache_size(512 * 1024 * 1024) // 512MB default
     }
 
     /// Create asset manager with custom cache size
     pub fn with_cache_size(max_cache_size: u64) -> Self {
         Self {
-            cache: RwLock::new(HashMap::new()),
+            state: RwLock::new(AssetState {
+                cache: HashMap::new(),
+                stats: AssetStats::default(),
+            }),
             search_paths: Vec::new(),
-            stats: RwLock::new(AssetStats::default()),
             max_cache_size,
             current_cache_size: AtomicU64::new(0),
         }
@@ -152,19 +152,19 @@ impl AssetManager {
     pub fn load_asset(&self, name: &str) -> Result<Arc<CachedAsset>> {
         let cache_key = name.to_lowercase();
 
-        // Check cache first
+        // Check cache first (and update hit/miss stats under the same lock)
         {
-            let cache = self.cache.read();
-            if let Some(asset) = cache.get(&cache_key) {
+            let mut state = self.state.write();
+            if let Some(asset) = state.cache.get(&cache_key).cloned() {
                 // Update access time
                 // Note: This would require interior mutability in a real implementation
-                self.update_stats_cache_hit();
+                state.stats.cache_hits += 1;
+                drop(state);
                 debug!("Cache hit for asset: {}", name);
-                return Ok(Arc::clone(asset));
+                return Ok(asset);
             }
+            state.stats.cache_misses += 1;
         }
-
-        self.update_stats_cache_miss();
         debug!("Cache miss for asset: {}, loading from disk", name);
 
         // Find asset file
@@ -186,10 +186,9 @@ impl AssetManager {
             last_accessed: now,
         });
 
-        // Add to cache (with size management)
+        // Add to cache (with size management and stats update)
         self.add_to_cache(cache_key, Arc::clone(&cached_asset))?;
 
-        self.update_stats_loaded(&cached_asset);
         info!("Loaded asset: {} ({} bytes)", name, cached_asset.data.len());
 
         Ok(cached_asset)
@@ -201,8 +200,8 @@ impl AssetManager {
 
         // Check cache first
         {
-            let cache = self.cache.read();
-            if cache.contains_key(&cache_key) {
+            let state = self.state.read();
+            if state.cache.contains_key(&cache_key) {
                 return true;
             }
         }
@@ -232,14 +231,14 @@ impl AssetManager {
     pub fn clear_cache(&self) {
         info!("Clearing asset cache");
 
-        let mut cache = self.cache.write();
-        cache.clear();
+        let mut state = self.state.write();
+        state.cache.clear();
         self.current_cache_size.store(0, Ordering::Release);
     }
 
     /// Get asset loading statistics
     pub fn get_stats(&self) -> AssetStats {
-        self.stats.read().clone()
+        self.state.read().stats.clone()
     }
 
     /// Get current cache size
@@ -322,11 +321,12 @@ impl AssetManager {
             self.evict_assets(asset_size)?;
         }
 
-        // Add to cache and update size while holding the map write lock so
-        // concurrent clears/evictions cannot desynchronize the total.
+        // Add to cache and update size + stats while holding the state write lock
+        // so concurrent clears/evictions cannot desynchronize the total.
         {
-            let mut cache = self.cache.write();
-            let replaced_size = cache
+            let mut state = self.state.write();
+            let replaced_size = state
+                .cache
                 .insert(key, asset)
                 .map(|prev| prev.data.len() as u64)
                 .unwrap_or(0);
@@ -337,6 +337,8 @@ impl AssetManager {
                 self.current_cache_size
                     .fetch_sub(replaced_size - asset_size, Ordering::AcqRel);
             }
+            state.stats.total_loaded += 1;
+            state.stats.total_size += asset_size;
         }
 
         Ok(())
@@ -351,8 +353,8 @@ impl AssetManager {
 
         // Simple LRU eviction based on loaded_at time
         {
-            let cache = self.cache.read();
-            let mut assets: Vec<_> = cache.iter().collect();
+            let state = self.state.read();
+            let mut assets: Vec<_> = state.cache.iter().collect();
             assets.sort_by_key(|(_, asset)| asset.loaded_at);
 
             for (key, asset) in assets {
@@ -364,11 +366,11 @@ impl AssetManager {
             }
         }
 
-        // Evict selected assets while holding the map write lock.
+        // Evict selected assets while holding the state write lock.
         {
-            let mut cache = self.cache.write();
+            let mut state = self.state.write();
             for (key, size) in to_evict {
-                if cache.remove(&key).is_some() {
+                if state.cache.remove(&key).is_some() {
                     self.current_cache_size.fetch_sub(size, Ordering::AcqRel);
                     debug!("Evicted asset: {} ({} bytes)", key, size);
                 }
@@ -378,29 +380,10 @@ impl AssetManager {
         Ok(())
     }
 
-    /// Update statistics for cache hit
-    fn update_stats_cache_hit(&self) {
-        let mut stats = self.stats.write();
-        stats.cache_hits += 1;
-    }
-
-    /// Update statistics for cache miss
-    fn update_stats_cache_miss(&self) {
-        let mut stats = self.stats.write();
-        stats.cache_misses += 1;
-    }
-
-    /// Update statistics for loaded asset
-    fn update_stats_loaded(&self, asset: &CachedAsset) {
-        let mut stats = self.stats.write();
-        stats.total_loaded += 1;
-        stats.total_size += asset.data.len() as u64;
-    }
-
     /// Update statistics for failed load
     fn update_stats_failed(&self) {
-        let mut stats = self.stats.write();
-        stats.failed_loads += 1;
+        let mut state = self.state.write();
+        state.stats.failed_loads += 1;
     }
 }
 

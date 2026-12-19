@@ -15,8 +15,9 @@ fn grant_science_upgrade_runs_for_any_authored_science_and_not_unauthored_moab()
             .world_services
             .common()
             .ini
-            .rts_science
+            .gameplay_defs
             .write()
+            .rts_science
             .apply_override_text(
                 "Science SCIENCE_CustomRankPower\n  SciencePurchasePointCost = 0\n  IsGrantable = Yes\nEnd\n\
                  Science SCIENCE_BlockedRankPower\n  SciencePurchasePointCost = 0\n  IsGrantable = No\nEnd\n",

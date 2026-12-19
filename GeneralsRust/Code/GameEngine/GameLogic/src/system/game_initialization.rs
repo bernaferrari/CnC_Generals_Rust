@@ -1274,9 +1274,8 @@ impl GameInitializer {
         if let Some(local_index) = system_list.get_local_player_index() {
             logic_list.set_local_player_index(local_index as i32);
             let __w3d_ghosts = crate::object::the_w3d_ghost_object_manager();
-            if let Ok(mut manager) = __w3d_ghosts.write() {
-                manager.set_local_player_index(local_index as usize);
-            }
+            let mut manager = __w3d_ghosts.write();
+            manager.set_local_player_index(local_index as usize);
         }
 
         let system_players = system_list.get_all_players();

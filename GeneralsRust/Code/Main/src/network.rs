@@ -203,22 +203,28 @@ pub struct LobbyCallbacks {
     pub on_chat_received: Option<Box<dyn Fn(u32, String, ChatType) + Send + Sync>>,
 }
 
+/// Consolidated async-locked lobby/config/statistics state for `NetworkInterface`.
+///
+/// Separate from `pub enum NetworkState` to avoid breaking the public API.
+struct NetworkInterfaceState {
+    config: NetworkConfig,
+    local_player: Option<PlayerInfo>,
+    player_teams: HashMap<u8, u8>,
+    available_games: Vec<GameInfo>,
+    statistics: NetworkStatistics,
+    callbacks: LobbyCallbacks,
+}
+
 /// Main network interface that wraps the GameNetwork module
 /// THREAD: `NetworkInterface` is handed around as `Arc<RwLock<_>>` and reached
-/// from the tokio network runtime as well as the game thread, so every field
-/// keeps its own async lock: `active_session_frame_data_ready` clones the outer
-/// handle and awaits through it without a game-thread owner to borrow from.
+/// from the tokio network runtime as well as the game thread, so it keeps
+/// async locks: `active_session_frame_data_ready` clones the outer handle and
+/// awaits through it without a game-thread owner to borrow from.
 pub struct NetworkInterface {
     /// THREAD: the live GameNetwork session, owned by the network tasks.
     inner: Arc<RwLock<RealNetworkInterface>>,
-    /// THREAD: lobby/config reads come from GUI + discovery tasks.
-    config: RwLock<NetworkConfig>,
-    local_player: RwLock<Option<PlayerInfo>>,
-    player_teams: RwLock<HashMap<u8, u8>>,
-    available_games: RwLock<Vec<GameInfo>>,
-    statistics: RwLock<NetworkStatistics>,
-    /// THREAD: installed by the shell, invoked from network tasks.
-    callbacks: RwLock<LobbyCallbacks>,
+    /// THREAD: lobby/config/stats/callbacks shared across GUI, discovery, and network tasks.
+    state: RwLock<NetworkInterfaceState>,
     /// THREAD: lazily built once, then awaited by discovery/host tasks.
     lan_api: Mutex<Option<LanApi>>,
 }
@@ -257,14 +263,16 @@ impl NetworkInterface {
     async fn ensure_lan_api(&self) -> NetworkResult<tokio::sync::MutexGuard<'_, Option<LanApi>>> {
         let mut lan_guard = self.lan_api.lock().await;
         if lan_guard.is_none() {
-            let cfg = self.config.read().await.clone();
-            let player_name = self
-                .local_player
-                .read()
-                .await
-                .as_ref()
-                .map(|p| p.name.clone())
-                .unwrap_or_else(|| "Player".to_string());
+            let (cfg, player_name) = {
+                let state = self.state.read().await;
+                let cfg = state.config.clone();
+                let player_name = state
+                    .local_player
+                    .as_ref()
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| "Player".to_string());
+                (cfg, player_name)
+            };
             let mut lan_config = LanConfig::default();
             lan_config.player_name = player_name.clone();
             lan_config.login_name = player_name.clone();
@@ -307,12 +315,14 @@ impl NetworkInterface {
 
         Ok(Self {
             inner: Arc::new(RwLock::new(inner)),
-            config: RwLock::new(config),
-            local_player: RwLock::new(None),
-            player_teams: RwLock::new(HashMap::from([(0, 0)])),
-            available_games: RwLock::new(Vec::new()),
-            statistics: RwLock::new(NetworkStatistics::default()),
-            callbacks: RwLock::new(LobbyCallbacks::default()),
+            state: RwLock::new(NetworkInterfaceState {
+                config,
+                local_player: None,
+                player_teams: HashMap::from([(0, 0)]),
+                available_games: Vec::new(),
+                statistics: NetworkStatistics::default(),
+                callbacks: LobbyCallbacks::default(),
+            }),
             lan_api: Mutex::new(None),
         })
     }
@@ -339,8 +349,8 @@ impl NetworkInterface {
             guard.start_game().await.map_err(NetworkError::from)?;
         }
         {
-            let mut stored_config = self.config.write().await;
-            *stored_config = config;
+            let mut state = self.state.write().await;
+            state.config = config;
         }
         Ok(())
     }
@@ -349,8 +359,8 @@ impl NetworkInterface {
     pub async fn set_local_player(&self, player: PlayerInfo) -> NetworkResult<()> {
         log::info!("Setting local player: {:?}", player);
         {
-            let mut local_player = self.local_player.write().await;
-            *local_player = Some(player);
+            let mut state = self.state.write().await;
+            state.local_player = Some(player);
         }
         Ok(())
     }
@@ -359,8 +369,8 @@ impl NetworkInterface {
     ///
     /// This only affects how the chat `player_mask` is computed; it does not change game state.
     pub async fn set_player_team(&self, player_id: u8, team: u8) {
-        let mut guard = self.player_teams.write().await;
-        guard.insert(player_id, team);
+        let mut state = self.state.write().await;
+        state.player_teams.insert(player_id, team);
     }
 
     async fn local_player_id(&self) -> u8 {
@@ -369,20 +379,18 @@ impl NetworkInterface {
     }
 
     async fn team_chat_mask(&self) -> u8 {
-        let max_players = self.config.read().await.max_players.min(8);
         let local_id = self.local_player_id().await;
-        let local_team = self
+        let state = self.state.read().await;
+        let max_players = state.config.max_players.min(8);
+        let local_team = state
             .player_teams
-            .read()
-            .await
             .get(&local_id)
             .copied()
             .unwrap_or(local_id);
 
-        let teams = self.player_teams.read().await;
         let mut mask = 0u8;
         for pid in 0..max_players {
-            let team = teams.get(&pid).copied().unwrap_or(pid);
+            let team = state.player_teams.get(&pid).copied().unwrap_or(pid);
             if team == local_team {
                 mask |= 1u8 << pid;
             }
@@ -394,8 +402,8 @@ impl NetworkInterface {
     pub async fn set_lobby_callbacks(&self, callbacks: LobbyCallbacks) -> NetworkResult<()> {
         log::info!("Setting lobby callbacks");
         {
-            let mut stored_callbacks = self.callbacks.write().await;
-            *stored_callbacks = callbacks;
+            let mut state = self.state.write().await;
+            state.callbacks = callbacks;
         }
         Ok(())
     }
@@ -403,8 +411,8 @@ impl NetworkInterface {
     /// Start the network interface
     pub async fn start(&self) -> NetworkResult<()> {
         let port = {
-            let cfg = self.config.read().await;
-            cfg.port
+            let state = self.state.read().await;
+            state.config.port
         };
         log::info!("Starting network interface on port {}", port);
         let mut guard = self.inner.write().await;
@@ -535,21 +543,22 @@ impl NetworkInterface {
             }
         }
 
-        let mut games = self.available_games.write().await;
-        games.clear();
+        let mut state = self.state.write().await;
+        state.available_games.clear();
         if discovered.is_empty() {
             // Fallback to local entry to keep UI populated when no LAN games are present.
-            let cfg = self.config.read().await.clone();
-            games.push(GameInfo {
+            let max_players = state.config.max_players;
+            let port = state.config.port;
+            state.available_games.push(GameInfo {
                 name: "LocalHost".to_string(),
                 map_name: "DemoMap".to_string(),
                 current_players: 1,
-                max_players: cfg.max_players,
-                host_address: SocketAddr::from(([127, 0, 0, 1], cfg.port)),
+                max_players,
+                host_address: SocketAddr::from(([127, 0, 0, 1], port)),
             });
         } else {
             for info in discovered {
-                games.push(Self::convert_lan_game(info));
+                state.available_games.push(Self::convert_lan_game(info));
             }
         }
         Ok(())
@@ -574,8 +583,8 @@ impl NetworkInterface {
 
     /// Get available games
     pub async fn get_available_games(&self) -> Vec<GameInfo> {
-        let games = self.available_games.read().await;
-        games.clone()
+        let state = self.state.read().await;
+        state.available_games.clone()
     }
 
     /// Send chat message
@@ -595,8 +604,10 @@ impl NetworkInterface {
             // C++ InGameChat.cpp:207-209: "everyone" sets one bit per active
             // slot (never 0, which C++ interprets as no recipients).
             ChatType::All => {
-                let guard = self.inner.read().await;
-                let ids = guard.player_ids().await;
+                let ids = {
+                    let guard = self.inner.read().await;
+                    guard.player_ids().await
+                };
                 let mut all_mask = 0u8;
                 for pid in ids {
                     if pid < 8 {
@@ -604,7 +615,7 @@ impl NetworkInterface {
                     }
                 }
                 if all_mask == 0 {
-                    let max_p = self.config.read().await.max_players.min(8);
+                    let max_p = self.state.read().await.config.max_players.min(8);
                     all_mask = if max_p >= 8 { 0xFF } else { (1u8 << max_p) - 1 };
                 }
                 all_mask
@@ -667,8 +678,8 @@ impl NetworkInterface {
             (connected_players, tx_rate as u64, rx_rate as u64, frame)
         };
 
-        let mut stats = self.statistics.write().await;
-        *stats = NetworkStatistics {
+        let mut state = self.state.write().await;
+        state.statistics = NetworkStatistics {
             state: NetworkState::Connected,
             connected_players,
             current_frame,
@@ -677,7 +688,7 @@ impl NetworkInterface {
             bytes_received,
             uptime: Duration::from_secs(0),
         };
-        stats.clone()
+        state.statistics.clone()
     }
 
     /// Shutdown the network interface
@@ -704,8 +715,8 @@ impl NetworkInterface {
     }
 
     async fn port(&self) -> u16 {
-        let cfg = self.config.read().await;
-        cfg.port
+        let state = self.state.read().await;
+        state.config.port
     }
 }
 

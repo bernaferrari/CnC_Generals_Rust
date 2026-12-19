@@ -287,10 +287,13 @@ impl Default for PlayerScienceManager {
 
 pub fn initialize_player_science() {}
 
-pub fn get_player_science_manager() -> Option<Arc<RwLock<PlayerScienceManager>>> {
-    Some(Arc::clone(
-        crate::system::engine_stores::active_services().player_science(),
-    ))
+pub fn get_player_science_manager() -> Option<
+    game_engine::common::owned_lock::ProjectedRwLock<
+        crate::system::engine_stores::SpecialPowerStores,
+        PlayerScienceManager,
+    >,
+> {
+    Some(crate::system::engine_stores::active_services().player_science())
 }
 
 #[cfg(test)]

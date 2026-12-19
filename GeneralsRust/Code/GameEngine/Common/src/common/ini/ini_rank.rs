@@ -24,7 +24,7 @@
 //! };
 //! ```
 
-use crate::common::owned_lock::OwnedWriteGuard;
+use crate::common::owned_lock::ProjectedWriteGuard;
 use std::collections::HashMap;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -416,12 +416,16 @@ impl Default for RankInfoStore {
 
 /// The Rank.ini catalog of the CommonServices the INI loader is filling.
 /// Rank math reads each world's own catalog (`WorldServices::common().ini.rank`).
-fn ini_rank_cell() -> std::sync::Arc<parking_lot::RwLock<RankInfoStore>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.rank)
+fn ini_rank_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::GameplayIniDefs,
+    RankInfoStore,
+> {
+    crate::common::common_services::common_services().ini.rank_handle()
 }
 
 
-pub fn get_rank_info_store_mut() -> OwnedWriteGuard<RankInfoStore> {
+pub fn get_rank_info_store_mut()
+-> ProjectedWriteGuard<crate::common::ini_stores::GameplayIniDefs, RankInfoStore> {
     let cell = ini_rank_cell();
     cell.write_arc()
 }
@@ -436,11 +440,56 @@ pub fn init_rank_info_store() {
 /// Matches C++ INI::parseRankDefinition from RankInfo.cpp lines 151-154
 pub fn parse_rank_definition(ini: &mut INI) -> Result<(), String> {
     let is_override = ini.get_load_type() == crate::common::ini::INILoadType::CreateOverrides;
+    let rank_token = ini
+        .get_next_value_token()
+        .ok_or_else(|| format!("Rank parse error: {:?}", INIError::InvalidData))?;
+    let rank_level: i32 = rank_token
+        .parse()
+        .map_err(|_| format!("Rank parse error: {:?}", INIError::InvalidData))?;
+
+    // Parse off the gameplay_defs write lock because SciencesGranted reads
+    // rts_science from the same gameplay_defs group lock.
+    let mut scratch = RankInfoStore::new();
+    let mut working = if is_override {
+        let store = ini_rank_cell().read_arc();
+        if rank_level < 1 || rank_level as usize > store.rank_infos.len() {
+            return Err(format!("Rank parse error: {:?}", INIError::InvalidData));
+        }
+        let mut new_info = store.rank_infos[(rank_level - 1) as usize]
+            .get_final_override()
+            .clone();
+        new_info.next_override = None;
+        new_info
+    } else {
+        let store = ini_rank_cell().read_arc();
+        let expected_level = store.rank_infos.len() + 1;
+        if rank_level != expected_level as i32 {
+            return Err(format!("Rank parse error: {:?}", INIError::InvalidData));
+        }
+        RankInfo::new()
+    };
+
+    scratch
+        .parse_rank_fields(ini, &mut working)
+        .map_err(|e| format!("Rank parse error: {:?}", e))?;
 
     let mut store = get_rank_info_store_mut();
-    store
-        .parse_rank_definition(ini, is_override)
-        .map_err(|e| format!("Rank parse error: {:?}", e))
+    if is_override {
+        if rank_level < 1 || rank_level as usize > store.rank_infos.len() {
+            return Err(format!("Rank parse error: {:?}", INIError::InvalidData));
+        }
+        working.mark_as_override();
+        store.rank_infos[(rank_level - 1) as usize]
+            .get_final_override_mut()
+            .next_override = Some(Box::new(working));
+    } else {
+        let expected_level = store.rank_infos.len() + 1;
+        if rank_level != expected_level as i32 {
+            return Err(format!("Rank parse error: {:?}", INIError::InvalidData));
+        }
+        store.rank_infos.push(working);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

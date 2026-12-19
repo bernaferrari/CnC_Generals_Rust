@@ -29,19 +29,16 @@ fn actual_shortcut_population_observes_each_receiving_upgrade_operation() {
         {
             // The thread's test world catalog: its bridge is rebuilt below.
             let services = game_engine::common::common_services::common_services();
-            let mut definitions = services.ini.control_bar.write();
-            let button = definitions.new_command_button(BUTTON.to_owned());
+            let mut ui = services.ini.ui_defs.write();
+            let button = ui.control_bar.new_command_button(BUTTON.to_owned());
             button.command = "STOP".to_owned();
             button.upgrade = UPGRADE.to_owned();
             button.options_bits = CommandOption::NeedUpgrade as u32;
+            ui.command_set
+                .new_command_set(SET.to_owned())
+                .set_button_at_position(0, BUTTON.to_owned())
+                .unwrap();
         }
-        game_engine::common::common_services::common_services()
-            .ini
-            .command_set
-            .write()
-            .new_command_set(SET.to_owned())
-            .set_button_at_position(0, BUTTON.to_owned())
-            .unwrap();
         gamelogic::control_bar::refresh_control_bar_bridge_for_world(&gamelogic::system::engine_stores::active_services(), None).unwrap();
         {
             let bridge = gamelogic::control_bar::control_bar_bridge_in(&gamelogic::system::engine_stores::active_services()).unwrap();

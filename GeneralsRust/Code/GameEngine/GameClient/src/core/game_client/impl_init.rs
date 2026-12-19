@@ -137,16 +137,14 @@ impl GameClient {
             command_hints: Default::default(),
             owned_world_animations: OwnedWorldAnimations::default(),
             receiving_ui_images: None,
-            mapped_image_collection: None,
-            weather_setting: None,
+            client_stores: None,
             snow_manager: None,
             draw_group_info: None,
-            game_text_store: Some(game_text_store),
+            game_text_store,
             global_language_data: None,
             language_filter: None,
             smudge_manager: None,
             header_template_manager: None,
-            translator_presentation_residual: None,
             host_command_authority: None,
             font_library: None,
             tactical_view: {
@@ -734,17 +732,18 @@ impl GameClient {
             })?;
 
         // C++ parity: localized DrawGroupInfo font overrides INI values.
-        if let (Some(language), Some(draw_group_info)) = (
-            get_global_language_read(),
+        // Drop the ui_defs read guard before writing draw_group_info in the same group.
+        let override_font = get_global_language_read()
+            .map(|language| language.draw_group_info_font.clone())
+            .filter(|font| !font.name.is_empty());
+        if let (Some(font), Some(draw_group_info)) = (
+            override_font,
             game_engine::common::ini::ini_draw_group_info::get_draw_group_info(),
         ) {
-            let font = &language.draw_group_info_font;
-            if !font.name.is_empty() {
-                let mut draw_group_info = draw_group_info.write();
-                draw_group_info.font.name = font.name.clone();
-                draw_group_info.font.size = font.size;
-                draw_group_info.font.is_bold = font.bold;
-            }
+            let mut draw_group_info = draw_group_info.write();
+            draw_group_info.font.name = font.name;
+            draw_group_info.font.size = font.size;
+            draw_group_info.font.is_bold = font.bold;
         }
 
         if let Some(draw_group_info) =

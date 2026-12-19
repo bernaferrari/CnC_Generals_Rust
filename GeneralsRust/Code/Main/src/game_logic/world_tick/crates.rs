@@ -2217,7 +2217,8 @@ impl GameLogic {
                 killer_sciences: &killer_sciences,
             };
             let request = {
-                let definitions = self.world_services.common().ini.crate_system.read();
+                let gameplay = self.world_services.common().ini.gameplay_defs.read();
+                let definitions = &gameplay.crate_system;
                 crate::game_logic::host_create_crate_die::try_roll_crate_spawn_gated(
                     &definitions,
                     name,

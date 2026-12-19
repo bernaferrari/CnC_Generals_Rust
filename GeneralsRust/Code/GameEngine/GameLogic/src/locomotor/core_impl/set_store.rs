@@ -177,9 +177,11 @@ impl TerrainSpeedTable {
 // ============================================================================
 
 /// The authored Locomotor.ini catalog a world's [`LocomotorStore`] converts
-/// from: that world's own `CommonServices::ini.locomotor`.
-pub type LocomotorDefinitions =
-    Arc<parking_lot::RwLock<game_engine::common::ini::ini_locomotor::LocomotorStore>>;
+/// from: that world's own `CommonServices::ini.locomotor_handle()`.
+pub type LocomotorDefinitions = game_engine::common::owned_lock::ProjectedRwLock<
+    game_engine::common::ini_stores::WorldIniDefs,
+    game_engine::common::ini::ini_locomotor::LocomotorStore,
+>;
 
 /// C++ `TheLocomotorStore` of one GameEngine: live templates converted from
 /// that engine's own Locomotor.ini definitions, never another world's.

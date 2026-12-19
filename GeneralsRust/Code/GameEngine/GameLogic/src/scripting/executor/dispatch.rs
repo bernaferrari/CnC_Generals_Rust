@@ -240,7 +240,7 @@ impl ScriptActionDispatcher<'_> {
 
     pub(crate) fn resolve_special_power_template_name(&self, power_name: &str) -> Option<String> {
         let store_arc = get_special_power_store()?;
-        let store = store_arc.read().ok()?;
+        let store = store_arc.read();
         let template = store.find_special_power_template(power_name)?;
         Some(template.get_name().to_string())
     }

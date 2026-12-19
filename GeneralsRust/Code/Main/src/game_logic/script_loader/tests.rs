@@ -218,8 +218,9 @@ End\n";
         // C++ CommandSet::parseCommandButton resolves already-loaded buttons.
         // Make that precondition explicit instead of depending on earlier tests.
         {
-            let mut control_bar =
-                game_engine::common::common_services::common_services().ini.control_bar.write_arc();
+            let mut ui =
+                game_engine::common::common_services::common_services().ini.ui_defs.write_arc();
+            let control_bar = &mut ui.control_bar;
             for name in [
                 "Command_ConstructAmericaPowerPlant",
                 "Command_ConstructAmericaBarracks",
@@ -251,10 +252,11 @@ End\n";
             applied >= 1,
             "map.ini CommandSet/Upgrade CREATE_OVERRIDES must apply"
         );
-        let manager = game_engine::common::common_services::common_services()
+        let ui_guard = game_engine::common::common_services::common_services()
             .ini
-            .command_set
+            .ui_defs
             .read_arc();
+        let manager = &ui_guard.command_set;
         let set = manager
             .find_command_set_resolved("MapIniDozerCommandSet")
             .expect("map.ini CommandSet override must reach TheControlBar table");

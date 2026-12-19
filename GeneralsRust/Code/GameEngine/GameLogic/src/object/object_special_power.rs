@@ -893,9 +893,7 @@ impl Object {
         else {
             return false;
         };
-        let Ok(store) = store_arc.read() else {
-            return false;
-        };
+        let store = store_arc.read();
         let Some(template) = store.find_special_power_template(special_power_template_name) else {
             return false;
         };

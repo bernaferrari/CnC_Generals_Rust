@@ -188,6 +188,9 @@ impl GhostObjectManager {
 }
 
 
-pub fn the_ghost_object_manager() -> Arc<RwLock<GhostObjectManager>> {
-    Arc::clone(crate::system::engine_stores::active_services().ghost_objects())
+pub fn the_ghost_object_manager() -> game_engine::common::owned_lock::ProjectedRwLock<
+    crate::system::engine_stores::GhostObjectStores,
+    GhostObjectManager,
+> {
+    crate::system::engine_stores::active_services().ghost_objects()
 }

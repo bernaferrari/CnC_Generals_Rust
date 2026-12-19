@@ -1001,7 +1001,8 @@ impl crate::game_logic::GameLogic {
         let position = object.get_position();
         object.flash_as_selected_with_color(color);
         let event = {
-            let misc = self.world_services.common().ini.misc_audio.read();
+            let assets = self.world_services.common().ini.asset_defs.read();
+            let misc = &assets.misc_audio;
             let name = cue(&misc).playable_event_name();
             (!name.is_empty()).then(|| {
                 crate::game_logic::AudioEventRequest::new(name)

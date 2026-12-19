@@ -3,7 +3,7 @@
 //! Desc: Command buttons are the atomic units we can configure into command sets
 //!       to then display in the context sensitive user interface
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use super::ini::{FieldParse, INI, INIError, INILoadType, INIResult, LookupListRec};
 use crate::common::ini::ini_misc_audio::AudioEventRTS;
 use crate::common::rts::{SCIENCE_INVALID, ScienceType, WeaponSlotType, get_science_store};
@@ -594,15 +594,20 @@ impl Default for ControlBar {
 /// receiving instance's `CommonServices` for the duration of the INI pass
 /// (C++ INI.cpp loads into that engine's `TheControlBar`). Runtime callers
 /// borrow `command_definitions::CommandDefinitions` from their instance.
-pub(super) fn loading_control_bar_read() -> OwnedReadGuard<ControlBar> {
+pub(super) fn loading_control_bar_read()
+-> ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, ControlBar> {
     ini_control_bar_cell().read_arc()
 }
-fn control_bar_write() -> OwnedWriteGuard<ControlBar> {
+fn control_bar_write()
+-> ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, ControlBar> {
     ini_control_bar_cell().write_arc()
 }
 
-fn ini_control_bar_cell() -> std::sync::Arc<parking_lot::RwLock<ControlBar>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.control_bar)
+fn ini_control_bar_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::UiIniDefs,
+    ControlBar,
+> {
+    crate::common::common_services::common_services().ini.control_bar_handle()
 }
 
 pub fn initialize_control_bar() {
@@ -611,12 +616,14 @@ pub fn initialize_control_bar() {
 
 /// Published-catalog read for the GameClient ControlBar callers that have not
 /// yet received their instance's `CommandDefinitions`. Scheduled for deletion.
-pub fn get_control_bar() -> Option<OwnedReadGuard<ControlBar>> {
+pub fn get_control_bar()
+-> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, ControlBar>> {
     Some(loading_control_bar_read())
 }
 
 /// Test-fixture write of the published catalog. Scheduled for deletion.
-pub fn get_control_bar_mut() -> Option<OwnedWriteGuard<ControlBar>> {
+pub fn get_control_bar_mut()
+-> Option<ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, ControlBar>> {
     Some(control_bar_write())
 }
 

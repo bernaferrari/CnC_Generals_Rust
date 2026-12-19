@@ -87,7 +87,7 @@ impl crate::game_logic::GameLogic {
     /// [`resolve_misc_audio_event`] in this match's own MiscAudio (C++
     /// `TheAudio->getMiscAudio()` of the owning engine).
     pub(crate) fn misc_audio_event(&self, token: &str) -> String {
-        resolve_misc_audio_event(&self.world_services.common().ini.misc_audio.read(), token)
+        resolve_misc_audio_event(&self.world_services.common().ini.asset_defs.read().misc_audio, token)
     }
 }
 

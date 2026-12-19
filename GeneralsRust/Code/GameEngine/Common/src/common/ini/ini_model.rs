@@ -829,8 +829,11 @@ impl ModelManager {
 }
 
 /// Ensure the model manager exists and return a handle to it
-pub fn ensure_model_manager() -> Arc<RwLock<ModelManager>> {
-    Arc::clone(&crate::common::common_services::common_services().ini.model_manager)
+pub fn ensure_model_manager() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::AssetIniDefs,
+    ModelManager,
+> {
+    crate::common::common_services::common_services().ini.model_manager_handle()
 }
 
 /// Initialize (or reinitialize) the global model manager
@@ -840,8 +843,13 @@ pub fn init_global_model_manager() {
 }
 
 /// Get a handle to the model manager if it has been initialized
-pub fn get_model_manager() -> Option<Arc<RwLock<ModelManager>>> {
-    Some(Arc::clone(&crate::common::common_services::common_services().ini.model_manager))
+pub fn get_model_manager() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::AssetIniDefs,
+        ModelManager,
+    >,
+> {
+    Some(crate::common::common_services::common_services().ini.model_manager_handle())
 }
 
 /// INI parsing function for Model definition (matches C++ interface)

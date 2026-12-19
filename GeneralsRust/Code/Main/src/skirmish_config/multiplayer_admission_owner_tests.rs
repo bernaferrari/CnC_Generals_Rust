@@ -253,7 +253,7 @@ End
                 (&mut a, &second, (0x12, 0x34, 0x56), (0x11, 0x12, 0x13), true),
                 (&mut b, &first, (0xab, 0xcd, 0xef), (0x31, 0x32, 0x33), false),
             ] {
-                *common.ini.multiplayer.write() = ambient.clone();
+                common.ini.gameplay_defs.write().multiplayer = ambient.clone();
                 let settings = world.multiplayer_definitions.clone().unwrap();
                 let config = config_from_client_skirmish_setup_with_definitions(
                     &setup, None, world.player_template_definitions.as_ref(), &settings,

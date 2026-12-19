@@ -1788,7 +1788,7 @@ fn script_engine_control_bar_follows_its_own_world_slot() {
     const NAME: &str = "Command_EngineOwnedBridgeButton";
     let world_a = new_world_services();
     let world_b = new_world_services();
-    world_a.common().ini.control_bar.write().new_command_button(NAME.into()).command = "STOP".into();
+    world_a.common().ini.ui_defs.write().control_bar.new_command_button(NAME.into()).command = "STOP".into();
     let engine_a = ScriptEngine::new_with_services(&world_a).expect("engine A");
     let engine_b = ScriptEngine::new_with_services(&world_b).expect("engine B");
     assert!(engine_a.control_bar_bridge().is_none());
@@ -1838,18 +1838,14 @@ fn script_command_bar_override_lands_in_the_dispatching_engines_world() {
     let dirty_b = Arc::new(AtomicUsize::new(0));
     for (world, dirty) in [(&world_a, &dirty_a), (&world_b, &dirty_b)] {
         {
-            let mut bar = world.common().ini.control_bar.write();
-            bar.new_command_button(BUTTON.into()).command = "STOP".into();
-            bar.new_command_button(INI_BUTTON.into()).command = "STOP".into();
+            let mut ui = world.common().ini.ui_defs.write();
+            ui.control_bar.new_command_button(BUTTON.into()).command = "STOP".into();
+            ui.control_bar.new_command_button(INI_BUTTON.into()).command = "STOP".into();
+            ui.command_set
+                .new_command_set(SET.into())
+                .set_button_at_position(3, INI_BUTTON.into())
+                .unwrap();
         }
-        world
-            .common()
-            .ini
-            .command_set
-            .write()
-            .new_command_set(SET.into())
-            .set_button_at_position(3, INI_BUTTON.into())
-            .unwrap();
         crate::control_bar::refresh_control_bar_bridge_for_world(world, None).unwrap();
         *world.control_bar_ui_hooks().lock().unwrap() = Some(Arc::new(DirtyHooks(Arc::clone(dirty))));
     }

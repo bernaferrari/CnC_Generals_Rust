@@ -272,11 +272,8 @@ impl Default for AssetConfig {
 pub struct AssetManager {
     config: AssetConfig,
 
-    // Core storage
+    // Core storage and mounted archives
     cache: RwLock<AssetCache>,
-
-    // Archive management
-    big_archives: Arc<RwLock<Vec<Arc<BigArchive>>>>,
 
     // Loading system
     loading_semaphore: Semaphore,
@@ -333,6 +330,7 @@ impl Drop for ModelDependencies<'_> {
 struct AssetCache {
     assets: HashMap<AssetHandle, CachedAsset>,
     by_path: HashMap<PathBuf, AssetHandle>,
+    big_archives: Vec<Arc<BigArchive>>,
     stats: AssetStats,
     last_handle: u64,
 }
@@ -508,7 +506,6 @@ impl AssetManager {
         let manager = Self {
             config: config.clone(),
             cache: RwLock::new(AssetCache::default()),
-            big_archives: Arc::new(RwLock::new(Vec::new())),
             loading_semaphore: Semaphore::new(config.max_concurrent_loads),
             w3d_loader,
             audio_loader: worker::AssetService::default(),
@@ -740,8 +737,9 @@ impl AssetManager {
             }
         }
         let count = mounted.len() as _;
-        *self.big_archives.write() = mounted;
-        self.cache.write().stats.archives_loaded = count;
+        let mut cache = self.cache.write();
+        cache.big_archives = mounted;
+        cache.stats.archives_loaded = count;
         Ok(())
     }
 
@@ -772,7 +770,7 @@ impl AssetManager {
         let mut matching_assets = Vec::new();
 
         // Search in BIG archives
-        let archives = self.big_archives.read().clone();
+        let archives = self.cache.read().big_archives.clone();
         for archive in archives {
             let archive_matches = archive.find_matching_entries(pattern)?;
             matching_assets.extend(archive_matches);
@@ -1433,8 +1431,8 @@ impl AssetManager {
         let mut paths: Vec<PathBuf> = Vec::new();
 
         let archives: Vec<_> = {
-            let guard = self.big_archives.read();
-            guard.clone()
+            let guard = self.cache.read();
+            guard.big_archives.clone()
         };
 
         for archive in &archives {
@@ -1519,7 +1517,7 @@ impl AssetManager {
                 }),
             }
 
-            let archives = self.big_archives.read().clone();
+            let archives = self.cache.read().big_archives.clone();
             for archive in &archives {
                 if let Some(info) = archive.get_file_info(&current)
                     && let Ok(data) = archive.extract_file(&current)
@@ -1700,8 +1698,10 @@ impl SubsystemInterface for AssetManager {
             hot_reload.unregister_asset_paths(&handles);
         }
         let last_handle = cache.last_handle;
+        let big_archives = std::mem::take(&mut cache.big_archives);
         *cache = AssetCache {
             last_handle,
+            big_archives,
             ..AssetCache::default()
         };
         self.drawable_pipeline

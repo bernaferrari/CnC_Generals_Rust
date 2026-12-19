@@ -36,8 +36,9 @@ fn admitted_world(second_crate: &str) -> (GameLogic, ObjectId) {
         .world_services
         .common()
         .ini
-        .crate_system
+        .gameplay_defs
         .write()
+        .crate_system
         .apply_mixed_source(&format!(
             "CrateData DeniedCrateRow\nCreationChance = 1\nVeterancyLevel = HEROIC\nCrateObject = {PEER} 1\nEnd\n\
              CrateData FirstCrateRow\nCreationChance = 1\nCrateObject = {FIRST} 1\nEnd\n\

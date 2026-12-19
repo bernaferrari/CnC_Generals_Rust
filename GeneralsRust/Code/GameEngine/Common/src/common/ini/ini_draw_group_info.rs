@@ -458,8 +458,11 @@ pub fn parse_drop_shadow_offset_y(
 }
 
 /// Ensure the DrawGroupInfo exists and return a handle to it
-pub fn ensure_draw_group_info() -> Arc<RwLock<DrawGroupInfo>> {
-    Arc::clone(&crate::common::common_services::common_services().ini.draw_group_info)
+pub fn ensure_draw_group_info() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::UiIniDefs,
+    DrawGroupInfo,
+> {
+    crate::common::common_services::common_services().ini.draw_group_info_handle()
 }
 
 /// Initialize (or reinitialize) the global DrawGroupInfo
@@ -469,8 +472,13 @@ pub fn init_global_draw_group_info() {
 }
 
 /// Get a handle to the global DrawGroupInfo if initialized
-pub fn get_draw_group_info() -> Option<Arc<RwLock<DrawGroupInfo>>> {
-    Some(Arc::clone(&crate::common::common_services::common_services().ini.draw_group_info))
+pub fn get_draw_group_info() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::UiIniDefs,
+        DrawGroupInfo,
+    >,
+> {
+    Some(crate::common::common_services::common_services().ini.draw_group_info_handle())
 }
 
 /// INI parsing function for DrawGroupNumber definition (matches C++ interface)

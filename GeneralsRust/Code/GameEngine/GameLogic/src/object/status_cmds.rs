@@ -55,7 +55,8 @@ impl Object {
         // The old registration can survive as a fog-memory ghost. Reuse the
         // normal host ghost retirement and new registration for this world.
         let partition = world.object_registry().owning_partition();
-        let mut ghosts = crate::write_or_recover(world.w3d_ghost_objects());
+        let ghost_lock = world.w3d_ghost_objects();
+        let mut ghosts = ghost_lock.write();
         let mut partition = crate::write_or_recover(
             partition.as_ref().unwrap_or(&world.logic_managers().partition),
         );

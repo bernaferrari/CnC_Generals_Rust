@@ -112,9 +112,7 @@ impl CashHackSpecialPower {
     ) -> Result<(), String> {
         let manager = get_player_money_manager()
             .ok_or_else(|| "PlayerMoneyManager not initialized".to_string())?;
-        let mut mgr = manager
-            .write()
-            .map_err(|_| "Failed to lock PlayerMoneyManager".to_string())?;
+        let mut mgr = manager.write();
 
         let target_money = mgr.get_money(target_player_id);
         if target_money <= 0 {
@@ -142,7 +140,7 @@ impl CashHackSpecialPower {
 
     fn determine_target_player(&self, player_id: ObjectID) -> Option<ObjectID> {
         let manager = get_player_money_manager()?;
-        let mgr = manager.read().ok()?;
+        let mgr = manager.read();
 
         let __player_list_arc = player_list();
         let list = __player_list_arc.read().ok()?;

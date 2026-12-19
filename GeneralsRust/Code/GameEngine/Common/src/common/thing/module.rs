@@ -211,8 +211,12 @@ impl ModuleDataHandle {
     }
 
     pub fn from_box(data: Box<dyn ModuleData>) -> Self {
+        Self::from_shared(Arc::from(data))
+    }
+
+    fn from_shared(data: Arc<dyn ModuleData>) -> Self {
         Self(Arc::new(parking_lot::RwLock::new(ModuleDataState {
-            data: Some(ModuleDataStorage::Shared(Arc::from(data))),
+            data: Some(ModuleDataStorage::Shared(data)),
             dirty: false,
         })))
     }
@@ -223,10 +227,7 @@ impl ModuleDataHandle {
         {
             let state = self.0.read();
             if let Some(ModuleDataStorage::Shared(arc)) = &state.data {
-                return Self(Arc::new(parking_lot::RwLock::new(ModuleDataState {
-                    data: Some(ModuleDataStorage::Shared(Arc::clone(arc))),
-                    dirty: false,
-                })));
+                return Self::from_shared(Arc::clone(arc));
             }
         }
         let mut state = self.0.write();
@@ -243,10 +244,7 @@ impl ModuleDataHandle {
                 cloned
             }
         };
-        Self(Arc::new(parking_lot::RwLock::new(ModuleDataState {
-            data: Some(ModuleDataStorage::Shared(shared)),
-            dirty: false,
-        })))
+        Self::from_shared(shared)
     }
 
     pub fn read(&self) -> ModuleDataGuard<'_> {

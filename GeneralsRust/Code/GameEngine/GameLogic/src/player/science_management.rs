@@ -21,7 +21,7 @@ impl Player {
     fn rank_store_for(
         &self,
         world: Option<&crate::system::engine_stores::WorldServices>,
-    ) -> std::sync::Arc<std::sync::RwLock<crate::system::rank_info::RankInfoStore>> {
+    ) -> crate::system::rank_info::RankStoreHandle {
         match world {
             Some(world) => crate::system::rank_info::rank_info_store_for_world(world),
             None => self.rank_catalog.store(),
@@ -69,7 +69,8 @@ impl Player {
         self.science_purchase_points = intrinsic_points;
 
         let rank_arc = self.rank_store_for(world);
-        if let Ok(rank_store) = rank_arc.read() {
+        {
+            let rank_store = rank_arc.read();
             if let Some(next_rank) = rank_store.get_rank_info(2) {
                 self.level_up = next_rank.skill_points_needed;
             }
@@ -123,7 +124,8 @@ impl Player {
 
         // Get rank count from the rank info store
         let rank_arc = self.rank_store_for(world);
-        if let Ok(rank_store) = rank_arc.read() {
+        {
+            let rank_store = rank_arc.read();
             let rank_count = rank_store.get_rank_level_count() as Int;
             // Empty store (unit fixtures) must not clamp every rank to 0.
             if rank_count > 0 && new_level > rank_count {
@@ -147,7 +149,9 @@ impl Player {
 
         // Update level-up threshold for next level (C++ Player.cpp:2665-2681)
         let rank_arc = self.rank_store_for(world);
-        if let Ok(rank_store) = rank_arc.read() {
+        let sciences_to_grant = {
+            let rank_store = rank_arc.read();
+            let mut sciences_to_grant = Vec::new();
             // Set m_levelUp to the skill points needed for the next rank
             // If we're at max rank, set to INT_MAX
             if let Some(next_rank) = rank_store.get_rank_info((new_level + 1) as usize) {
@@ -172,13 +176,16 @@ impl Player {
                         }
                         self.level_down = rank_info.skill_points_needed;
 
-                        // Grant all sciences for this rank (C++ Player.cpp:2685-2691)
-                        for &science in &rank_info.sciences_granted {
-                            self.add_science_impl_for_world(science, world, frame);
-                        }
+                        // Collect sciences before dropping the grouped def_stores lock.
+                        sciences_to_grant.extend_from_slice(&rank_info.sciences_granted);
                     }
                 }
             }
+            sciences_to_grant
+        };
+        // Grant all sciences for this rank (C++ Player.cpp:2685-2691)
+        for science in sciences_to_grant {
+            self.add_science_impl_for_world(science, world, frame);
         }
 
         self.rank_level = new_level;
@@ -241,8 +248,9 @@ impl Player {
         // The read guard ends with this block: set_rank_level below refreshes
         // the same catalog under a write lock.
         let rank_arc = self.rank_catalog.store();
-        let rank_store_guard = rank_arc.read().ok();
-        let point_cap = if let Some(ref rank_store) = rank_store_guard {
+        let rank_store_guard = rank_arc.read();
+        let point_cap = {
+            let rank_store = &*rank_store_guard;
             // Cap at the lowest point of cap level, not highest
             let rank_count = rank_store.get_rank_level_count() as Int;
             let cap_level = rank_count.min(rank_level_limit);
@@ -253,8 +261,6 @@ impl Player {
             } else {
                 Int::MAX
             }
-        } else {
-            Int::MAX
         };
 
         drop(rank_store_guard);
@@ -677,14 +683,18 @@ impl Player {
         // C++ Player.cpp:2485-2495
         // Add sciences granted by all ranks up to current level
         let rank_arc = self.rank_store_for(world);
-        if let Ok(rank_store) = rank_arc.read() {
+        let sciences_to_grant = {
+            let rank_store = rank_arc.read();
+            let mut sciences_to_grant = Vec::new();
             for level in 1..=self.rank_level {
                 if let Some(rank_info) = rank_store.get_rank_info(level as usize) {
-                    for &science in &rank_info.sciences_granted {
-                        self.add_science_impl_for_world(science, world, frame);
-                    }
+                    sciences_to_grant.extend_from_slice(&rank_info.sciences_granted);
                 }
             }
+            sciences_to_grant
+        };
+        for science in sciences_to_grant {
+            self.add_science_impl_for_world(science, world, frame);
         }
 
         // C++ Player.cpp:2497-2498
@@ -820,7 +830,8 @@ mod tests {
     fn world_with_ranks(skill_points: &[i32]) -> std::sync::Arc<crate::system::engine_stores::WorldServices> {
         let world = crate::system::engine_stores::new_world_services();
         {
-            let mut ranks = world.common().ini.rank.write();
+            let mut gameplay = world.common().ini.gameplay_defs.write();
+            let ranks = &mut gameplay.rank;
             ranks.init();
             for &skill in skill_points {
                 let mut rank = game_engine::common::ini::ini_rank::RankInfo::new();
@@ -845,7 +856,7 @@ mod tests {
 
             assert!(!regular.add_skill_points(delta, crate::player::DEFAULT_RANK_LEVEL_LIMIT));
             let rank_store = killed.rank_catalog().store();
-            let ranks = rank_store.read().unwrap();
+            let ranks = rank_store.read();
             let award = killed
                 .prepare_owned_kill_skill_award(delta, &ranks, crate::player::DEFAULT_RANK_LEVEL_LIMIT)
                 .unwrap();

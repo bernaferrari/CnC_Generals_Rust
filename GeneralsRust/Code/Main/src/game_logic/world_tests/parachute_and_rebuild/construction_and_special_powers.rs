@@ -2304,7 +2304,8 @@ fn combat_kill_rank_up_acquires_science_wakes_power_notifies_script_and_feedback
         gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap(),
     );
     {
-        let mut ranks = logic.world_services.common().ini.rank.write();
+        let mut gameplay = logic.world_services.common().ini.gameplay_defs.write();
+        let ranks = &mut gameplay.rank;
         ranks.init();
         let mut rank1 = game_engine::common::ini::ini_rank::RankInfo::new();
         rank1.skill_points_needed = 0;

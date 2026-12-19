@@ -1073,7 +1073,7 @@ impl TheObjectCreationListStore {
         crate::object_creation_list::store::ensure_default_object_creation_lists_loaded();
         let key = normalize_resource_name(name);
         let store_cell = crate::object_creation_list::store::get_object_creation_list_store();
-        let store = store_cell.read().ok()?;
+        let store = store_cell.read();
         store
             .as_ref()
             .and_then(|store| store.find_object_creation_list(&key))
@@ -1094,12 +1094,12 @@ impl TheObjectCreationListStore {
         let key = normalize_resource_name(name);
         {
             let cell = crate::object_creation_list::store::get_object_creation_list_store();
-            if cell.read().expect("ocl").as_ref().is_none() {
+            if cell.read().as_ref().is_none() {
                 crate::object_creation_list::store::init_object_creation_list_store();
             }
         }
         let store_cell = crate::object_creation_list::store::get_object_creation_list_store_mut();
-        let mut store = store_cell.write().expect("ocl write");
+        let mut store = store_cell.write();
         store
             .as_mut()
             .expect("ObjectCreationListStore not initialized")
@@ -1220,7 +1220,8 @@ impl crate::system::engine_stores::WorldServices {
         if csf != lookup && csf != key {
             return csf;
         }
-        let overlay = read_or_recover(self.map_string_overlay());
+        let overlay_lock = self.map_string_overlay();
+        let overlay = overlay_lock.read();
         overlay
             .get(key)
             .or_else(|| overlay.get(lookup))
@@ -1247,7 +1248,8 @@ impl crate::system::engine_stores::WorldServices {
             .map(|raw| String::from_utf8_lossy(&raw).into_owned())
             .map_err(|err| format!("Failed reading map string file '{}': {err}", path))?;
 
-        let mut overlay = write_or_recover(self.map_string_overlay());
+        let overlay_lock = self.map_string_overlay();
+        let mut overlay = overlay_lock.write();
         overlay.clear();
         parse_map_string_file(&contents, &mut overlay);
         Ok(())
@@ -1255,7 +1257,7 @@ impl crate::system::engine_stores::WorldServices {
 
     /// C++ `GameTextManager::reset` (GameText.cpp:395) of the map-string table for this world.
     pub fn clear_map_string_file(&self) {
-        write_or_recover(self.map_string_overlay()).clear();
+        self.map_string_overlay().write().clear();
     }
 }
 

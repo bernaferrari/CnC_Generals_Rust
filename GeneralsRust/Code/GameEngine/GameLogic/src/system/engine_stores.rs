@@ -17,7 +17,9 @@ use crate::system::world_logic_managers::WorldLogicManagers;
 use crate::upgrade::center::UpgradeCenter;
 use game_engine::common::common_services::{self, CommonServices};
 use game_engine::common::ini::ini_ai_data::{self, AIDataStore};
+use game_engine::common::owned_lock::ProjectedRwLock;
 use game_engine::common::system::upgrade as common_upgrade;
+use parking_lot::RwLock as ParkingRwLock;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize};
@@ -100,6 +102,61 @@ pub struct PendingReplayCamera {
     pub player_index: i32,
 }
 
+/// Per-world renderer/visual hook callbacks consolidated under one lock.
+/// Accessors clone the `Arc` (or swap out the old `Arc`) so the lock guard
+/// is always dropped before any callback executes or drops.
+#[derive(Default)]
+struct EngineHooks {
+    hlod_live_child_capture: Option<crate::object::draw::w3d_model_draw::HlodLiveChildCaptureHook>,
+    model_obj_bounds: Option<crate::object::draw::w3d_model_draw::ModelBoundsHook>,
+    pristine_bone_lookup: Option<crate::object::draw::w3d_model_draw::PristineBoneLookupHook>,
+    sub_object_name: Option<crate::object::draw::w3d_model_draw::SubObjectNameHook>,
+    w3d_ghost_snapshot_capture: Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureHook>,
+    w3d_ghost_snapshot_capture_source:
+        Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureSourceHook>,
+}
+
+/// Ghost object managers consolidated under one lock (2 -> 1).
+/// `map_boundary.rs` locks both together via [`WorldServices::ghosts`].
+pub struct GhostObjectStores {
+    pub ghost_objects: crate::object::ghost_object::GhostObjectManager,
+    pub w3d_ghost_objects: crate::object::w3d_ghost_object::W3DGhostObjectManager,
+}
+
+/// Special-power runtime managers consolidated under one lock (4 -> 1).
+/// Callers must drop any projected guard before invoking external callbacks
+/// (see `special_power_module::update` for cooldown+snapshot separation).
+pub struct SpecialPowerStores {
+    pub player_money: crate::special_power_module::player_money::PlayerMoneyManager,
+    pub player_science: crate::special_power_module::player_science::PlayerScienceManager,
+    pub special_power_integration:
+        crate::special_power_module::integration::SpecialPowerIntegrationContext,
+    pub special_power_registry: crate::special_power_module::registry::SpecialPowerRegistry,
+}
+
+/// Per-world definition & overlay stores consolidated under one lock (7 -> 1).
+/// Callers must drop guards before calling helpers that may lock another store
+/// (e.g., `parse_object_creation_lists_from_str` runs before locking `ocl_store`).
+pub struct WorldDefStores {
+    pub weapon_store: Option<crate::weapon::WeaponStore>,
+    pub ocl_store: Option<crate::object_creation_list::store::ObjectCreationListStore>,
+    pub special_power_store: crate::object::special_power_template::SpecialPowerStore,
+    pub tech_tree: crate::upgrade::prerequisites::TechTree,
+    pub rank_info_store: crate::system::rank_info::RankInfoStore,
+    pub map_string_overlay: std::collections::HashMap<String, String>,
+    pub armor_definitions: generals_sim::armor::ArmorDefinitions,
+}
+
+/// Presentation UI bridge state and visual hooks consolidated under one lock (3 -> 1).
+/// All accessors are pure leaf reads/clones/swaps; lock guards drop before any
+/// callback execution or old-`Arc` drop.
+#[derive(Default)]
+pub struct PresentationBridgeStores {
+    in_game_ui: InGameUIState,
+    control_bar_bridge: Option<std::sync::Arc<crate::control_bar::ControlBarBridge>>,
+    hooks: EngineHooks,
+}
+
 /// Service values shared by Main and the standalone Core runtime. No Core AI.
 pub struct WorldServices {
     shroud: Arc<Mutex<ShroudManager>>,
@@ -117,7 +174,6 @@ pub struct WorldServices {
     logic_managers: WorldLogicManagers,
     players: Arc<RwLock<crate::player::PlayerList>>,
     objects: Arc<RwLock<crate::object_manager::ObjectManager>>,
-    in_game_ui: RwLock<InGameUIState>,
     eva: Arc<Mutex<EvaState>>,
     control_bar_ui_hooks: Arc<Mutex<Option<std::sync::Arc<dyn crate::control_bar::ControlBarUiHooks>>>>,
     /// C++ GameLogic::m_controlBarOverrides of this world (shared with its ControlBar).
@@ -146,7 +202,6 @@ pub struct WorldServices {
     /// Headless GameClient ImageCollection when no live client is registered
     /// (type-erased `Arc<RwLock<ImageCollection>>` owned by the GameClient crate).
     client_image_collection: Mutex<Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>>,
-    control_bar_bridge: Arc<RwLock<Option<std::sync::Arc<crate::control_bar::ControlBarBridge>>>>,
     damage_over_time_fields: Mutex<Vec<DamageOverTimeField>>,
     damage_over_time_next_id: AtomicU32,
     host_script_query: Mutex<crate::scripting::conditions::HostScriptQuerySnapshot>,
@@ -155,35 +210,20 @@ pub struct WorldServices {
     physics: Arc<RwLock<crate::physics::PhysicsEngine>>,
     sides: Arc<RwLock<generals_sim::sides::SidesList>>,
     rts_actions: Arc<RwLock<game_engine::common::rts::ActionManager>>,
-    ghost_objects: Arc<RwLock<crate::object::ghost_object::GhostObjectManager>>,
-    w3d_ghost_objects: Arc<RwLock<crate::object::w3d_ghost_object::W3DGhostObjectManager>>,
+    ghosts: Arc<ParkingRwLock<GhostObjectStores>>,
     taxi_to_takeoff: Mutex<Vec<crate::common::ObjectID>>,
     transport_statuses: Mutex<Vec<(u32, u32, i32)>>,
     pending_team_script_events: Mutex<Vec<crate::team::PendingTeamScriptEvent>>,
     named_evac_disposition: Arc<Mutex<std::collections::HashMap<String, u32>>>,
     /// C++ `TheTeamFactory` of this world (Main's GameLogic shares this handle).
     team_factory: crate::team::TeamFactoryHandle,
-    player_money: Arc<RwLock<crate::special_power_module::player_money::PlayerMoneyManager>>,
-    player_science: Arc<RwLock<crate::special_power_module::player_science::PlayerScienceManager>>,
-    special_power_integration: Arc<RwLock<crate::special_power_module::integration::SpecialPowerIntegrationContext>>,
-    special_power_registry: Arc<RwLock<crate::special_power_module::registry::SpecialPowerRegistry>>,
-    map_string_overlay: RwLock<std::collections::HashMap<String, String>>,
-    armor_definitions: RwLock<generals_sim::armor::ArmorDefinitions>,
+    special_powers: Arc<ParkingRwLock<SpecialPowerStores>>,
+    def_stores: Arc<ParkingRwLock<WorldDefStores>>,
     /// Lazy default-load attempts belong to this world, including failures.
     armor_defaults_initialized: OnceLock<()>,
-    special_power_store: Arc<RwLock<crate::object::special_power_template::SpecialPowerStore>>,
-    tech_tree: Arc<RwLock<crate::upgrade::prerequisites::TechTree>>,
-    rank_info_store: Arc<RwLock<crate::system::rank_info::RankInfoStore>>,
-    weapon_store: Arc<RwLock<Option<crate::weapon::WeaponStore>>>,
-    ocl_store: Arc<RwLock<Option<crate::object_creation_list::store::ObjectCreationListStore>>>,
     ocl_defaults_initialized: OnceLock<()>,
-    hlod_live_child_capture_hook: RwLock<Option<crate::object::draw::w3d_model_draw::HlodLiveChildCaptureHook>>,
+    presentation_bridge: Arc<ParkingRwLock<PresentationBridgeStores>>,
     committed_live_states: Mutex<std::collections::HashMap<crate::common::ObjectID, Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>>>,
-    model_obj_bounds_hook: RwLock<Option<crate::object::draw::w3d_model_draw::ModelBoundsHook>>,
-    pristine_bone_lookup_hook: RwLock<Option<crate::object::draw::w3d_model_draw::PristineBoneLookupHook>>,
-    sub_object_name_hook: RwLock<Option<crate::object::draw::w3d_model_draw::SubObjectNameHook>>,
-    w3d_ghost_snapshot_capture_hook: RwLock<Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureHook>>,
-    w3d_ghost_snapshot_capture_source_hook: RwLock<Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureSourceHook>>,
 
 
 
@@ -260,13 +300,12 @@ impl WorldServices {
             terrain: Arc::new(RwLock::new(crate::terrain::TerrainLogic::new())),
             radar_updates: Mutex::new(VecDeque::new()),
             session_flags: SessionLogicFlags::default(),
-            locomotor_store: crate::locomotor::new_locomotor_store(Arc::clone(&common.ini.locomotor)),
+            locomotor_store: crate::locomotor::new_locomotor_store(common.ini.locomotor_handle()),
             common,
             client_random: parking_lot::Mutex::new(Default::default()),
             logic_managers,
             players,
             objects,
-            in_game_ui: RwLock::new(InGameUIState::default()),
             eva: Arc::new(Mutex::new(EvaState::new_enabled())),
             control_bar_ui_hooks: Arc::new(Mutex::new(None)),
             control_bar_overrides: Default::default(),
@@ -288,7 +327,6 @@ impl WorldServices {
             legacy_object_registry: crate::ai::object_registry::new_legacy_object_registry(),
             main_game_logic: OnceLock::new(),
             client_image_collection: Mutex::new(None),
-            control_bar_bridge: Arc::new(RwLock::new(None)),
             damage_over_time_fields: Mutex::new(Vec::new()),
             damage_over_time_next_id: AtomicU32::new(50000),
             host_script_query: Mutex::new(Default::default()),
@@ -301,33 +339,37 @@ impl WorldServices {
                 crate::action_manager::GameLogicActionExecutor::install(&mut manager);
                 Arc::new(RwLock::new(manager))
             },
-            ghost_objects: Arc::new(RwLock::new(crate::object::ghost_object::GhostObjectManager::new())),
-            w3d_ghost_objects: Arc::new(RwLock::new(crate::object::w3d_ghost_object::W3DGhostObjectManager::new())),
+            ghosts: Arc::new(ParkingRwLock::new(GhostObjectStores {
+                ghost_objects: crate::object::ghost_object::GhostObjectManager::new(),
+                w3d_ghost_objects: crate::object::w3d_ghost_object::W3DGhostObjectManager::new(),
+            })),
             taxi_to_takeoff: Mutex::new(Vec::new()),
             transport_statuses: Mutex::new(Vec::new()),
             pending_team_script_events: Mutex::new(Vec::new()),
             named_evac_disposition: Arc::new(Mutex::new(std::collections::HashMap::new())),
             team_factory,
-            player_money: Arc::new(RwLock::new(crate::special_power_module::player_money::PlayerMoneyManager::new())),
-            player_science: Arc::new(RwLock::new(crate::special_power_module::player_science::PlayerScienceManager::new())),
-            special_power_integration: Arc::new(RwLock::new(crate::special_power_module::integration::SpecialPowerIntegrationContext::new())),
-            special_power_registry: Arc::new(RwLock::new(crate::special_power_module::registry::SpecialPowerRegistry::new())),
-            map_string_overlay: RwLock::new(std::collections::HashMap::new()),
-            armor_definitions: RwLock::default(),
+            special_powers: Arc::new(ParkingRwLock::new(SpecialPowerStores {
+                player_money: crate::special_power_module::player_money::PlayerMoneyManager::new(),
+                player_science:
+                    crate::special_power_module::player_science::PlayerScienceManager::new(),
+                special_power_integration:
+                    crate::special_power_module::integration::SpecialPowerIntegrationContext::new(),
+                special_power_registry:
+                    crate::special_power_module::registry::SpecialPowerRegistry::new(),
+            })),
+            def_stores: Arc::new(ParkingRwLock::new(WorldDefStores {
+                weapon_store: None,
+                ocl_store: None,
+                special_power_store: crate::object::special_power_template::SpecialPowerStore::new(),
+                tech_tree: crate::upgrade::prerequisites::TechTree::new(),
+                rank_info_store: crate::system::rank_info::RankInfoStore::default(),
+                map_string_overlay: std::collections::HashMap::new(),
+                armor_definitions: generals_sim::armor::ArmorDefinitions::default(),
+            })),
             armor_defaults_initialized: OnceLock::new(),
-            special_power_store: Arc::new(RwLock::new(crate::object::special_power_template::SpecialPowerStore::new())),
-            tech_tree: Arc::new(RwLock::new(crate::upgrade::prerequisites::TechTree::new())),
-            rank_info_store: Arc::new(RwLock::new(crate::system::rank_info::RankInfoStore::default())),
-            weapon_store: Arc::new(RwLock::new(None)),
-            ocl_store: Arc::new(RwLock::new(None)),
             ocl_defaults_initialized: OnceLock::new(),
-            hlod_live_child_capture_hook: RwLock::new(None),
+            presentation_bridge: Arc::new(ParkingRwLock::new(PresentationBridgeStores::default())),
             committed_live_states: Mutex::new(std::collections::HashMap::new()),
-            model_obj_bounds_hook: RwLock::new(None),
-            pristine_bone_lookup_hook: RwLock::new(None),
-            sub_object_name_hook: RwLock::new(None),
-            w3d_ghost_snapshot_capture_hook: RwLock::new(None),
-            w3d_ghost_snapshot_capture_source_hook: RwLock::new(None),
             scripts: crate::scripting::engine::WorldScriptState::default(),
             reentrant_locomotor_snapshot: parking_lot::Mutex::new(None),
         };
@@ -470,8 +512,12 @@ impl WorldServices {
     pub fn objects(&self) -> &Arc<RwLock<crate::object_manager::ObjectManager>> {
         &self.objects
     }
-    pub(crate) fn in_game_ui(&self) -> &RwLock<InGameUIState> {
-        &self.in_game_ui
+    pub(crate) fn in_game_ui(&self) -> ProjectedRwLock<PresentationBridgeStores, InGameUIState> {
+        ProjectedRwLock::new(
+            Arc::clone(&self.presentation_bridge),
+            |stores| &stores.in_game_ui,
+            |stores| &mut stores.in_game_ui,
+        )
     }
     pub(crate) fn eva(&self) -> &Arc<Mutex<EvaState>> {
         &self.eva
@@ -589,8 +635,15 @@ impl WorldServices {
     }
     pub(crate) fn control_bar_bridge(
         &self,
-    ) -> &Arc<RwLock<Option<std::sync::Arc<crate::control_bar::ControlBarBridge>>>> {
-        &self.control_bar_bridge
+    ) -> ProjectedRwLock<
+        PresentationBridgeStores,
+        Option<std::sync::Arc<crate::control_bar::ControlBarBridge>>,
+    > {
+        ProjectedRwLock::new(
+            Arc::clone(&self.presentation_bridge),
+            |stores| &stores.control_bar_bridge,
+            |stores| &mut stores.control_bar_bridge,
+        )
     }
     pub(crate) fn damage_over_time_fields(&self) -> &Mutex<Vec<DamageOverTimeField>> {
         &self.damage_over_time_fields
@@ -624,13 +677,26 @@ impl WorldServices {
     pub(crate) fn rts_actions(&self) -> &Arc<RwLock<game_engine::common::rts::ActionManager>> {
         &self.rts_actions
     }
-    pub(crate) fn ghost_objects(&self) -> &Arc<RwLock<crate::object::ghost_object::GhostObjectManager>> {
-        &self.ghost_objects
+    pub(crate) fn ghosts(&self) -> &Arc<ParkingRwLock<GhostObjectStores>> {
+        &self.ghosts
+    }
+    pub(crate) fn ghost_objects(
+        &self,
+    ) -> ProjectedRwLock<GhostObjectStores, crate::object::ghost_object::GhostObjectManager> {
+        ProjectedRwLock::new(
+            Arc::clone(&self.ghosts),
+            |stores| &stores.ghost_objects,
+            |stores| &mut stores.ghost_objects,
+        )
     }
     pub(crate) fn w3d_ghost_objects(
         &self,
-    ) -> &Arc<RwLock<crate::object::w3d_ghost_object::W3DGhostObjectManager>> {
-        &self.w3d_ghost_objects
+    ) -> ProjectedRwLock<GhostObjectStores, crate::object::w3d_ghost_object::W3DGhostObjectManager> {
+        ProjectedRwLock::new(
+            Arc::clone(&self.ghosts),
+            |stores| &stores.w3d_ghost_objects,
+            |stores| &mut stores.w3d_ghost_objects,
+        )
     }
     pub(crate) fn taxi_to_takeoff(&self) -> &Mutex<Vec<crate::common::ObjectID>> {
         &self.taxi_to_takeoff
@@ -667,29 +733,69 @@ impl WorldServices {
     }
     pub(crate) fn player_money(
         &self,
-    ) -> &Arc<RwLock<crate::special_power_module::player_money::PlayerMoneyManager>> {
-        &self.player_money
+    ) -> ProjectedRwLock<
+        SpecialPowerStores,
+        crate::special_power_module::player_money::PlayerMoneyManager,
+    > {
+        ProjectedRwLock::new(
+            Arc::clone(&self.special_powers),
+            |stores| &stores.player_money,
+            |stores| &mut stores.player_money,
+        )
     }
     pub(crate) fn player_science(
         &self,
-    ) -> &Arc<RwLock<crate::special_power_module::player_science::PlayerScienceManager>> {
-        &self.player_science
+    ) -> ProjectedRwLock<
+        SpecialPowerStores,
+        crate::special_power_module::player_science::PlayerScienceManager,
+    > {
+        ProjectedRwLock::new(
+            Arc::clone(&self.special_powers),
+            |stores| &stores.player_science,
+            |stores| &mut stores.player_science,
+        )
     }
     pub(crate) fn special_power_integration(
         &self,
-    ) -> &Arc<RwLock<crate::special_power_module::integration::SpecialPowerIntegrationContext>> {
-        &self.special_power_integration
+    ) -> ProjectedRwLock<
+        SpecialPowerStores,
+        crate::special_power_module::integration::SpecialPowerIntegrationContext,
+    > {
+        ProjectedRwLock::new(
+            Arc::clone(&self.special_powers),
+            |stores| &stores.special_power_integration,
+            |stores| &mut stores.special_power_integration,
+        )
     }
     pub(crate) fn special_power_registry(
         &self,
-    ) -> &Arc<RwLock<crate::special_power_module::registry::SpecialPowerRegistry>> {
-        &self.special_power_registry
+    ) -> ProjectedRwLock<
+        SpecialPowerStores,
+        crate::special_power_module::registry::SpecialPowerRegistry,
+    > {
+        ProjectedRwLock::new(
+            Arc::clone(&self.special_powers),
+            |stores| &stores.special_power_registry,
+            |stores| &mut stores.special_power_registry,
+        )
     }
-    pub fn map_string_overlay(&self) -> &RwLock<std::collections::HashMap<String, String>> {
-        &self.map_string_overlay
+    pub fn map_string_overlay(
+        &self,
+    ) -> ProjectedRwLock<WorldDefStores, std::collections::HashMap<String, String>> {
+        ProjectedRwLock::new(
+            Arc::clone(&self.def_stores),
+            |stores| &stores.map_string_overlay,
+            |stores| &mut stores.map_string_overlay,
+        )
     }
-    pub(crate) fn armor_definitions(&self) -> &RwLock<generals_sim::armor::ArmorDefinitions> {
-        &self.armor_definitions
+    pub(crate) fn armor_definitions(
+        &self,
+    ) -> ProjectedRwLock<WorldDefStores, generals_sim::armor::ArmorDefinitions> {
+        ProjectedRwLock::new(
+            Arc::clone(&self.def_stores),
+            |stores| &stores.armor_definitions,
+            |stores| &mut stores.armor_definitions,
+        )
     }
     pub(crate) fn armor_defaults_initialized(&self) -> &OnceLock<()> {
         &self.armor_defaults_initialized
@@ -699,32 +805,70 @@ impl WorldServices {
     }
     pub(crate) fn special_power_store(
         &self,
-    ) -> &Arc<RwLock<crate::object::special_power_template::SpecialPowerStore>> {
-        &self.special_power_store
+    ) -> ProjectedRwLock<WorldDefStores, crate::object::special_power_template::SpecialPowerStore> {
+        ProjectedRwLock::new(
+            Arc::clone(&self.def_stores),
+            |stores| &stores.special_power_store,
+            |stores| &mut stores.special_power_store,
+        )
     }
-    pub(crate) fn tech_tree(&self) -> &Arc<RwLock<crate::upgrade::prerequisites::TechTree>> {
-        &self.tech_tree
+    pub(crate) fn tech_tree(
+        &self,
+    ) -> ProjectedRwLock<WorldDefStores, crate::upgrade::prerequisites::TechTree> {
+        ProjectedRwLock::new(
+            Arc::clone(&self.def_stores),
+            |stores| &stores.tech_tree,
+            |stores| &mut stores.tech_tree,
+        )
     }
     /// Rank definitions owned by this world.
     pub fn rank_info_store(
         &self,
-    ) -> &Arc<RwLock<crate::system::rank_info::RankInfoStore>> {
-        &self.rank_info_store
+    ) -> ProjectedRwLock<WorldDefStores, crate::system::rank_info::RankInfoStore> {
+        ProjectedRwLock::new(
+            Arc::clone(&self.def_stores),
+            |stores| &stores.rank_info_store,
+            |stores| &mut stores.rank_info_store,
+        )
     }
     pub(crate) fn weapon_store(
         &self,
-    ) -> &Arc<RwLock<Option<crate::weapon::WeaponStore>>> {
-        &self.weapon_store
+    ) -> ProjectedRwLock<WorldDefStores, Option<crate::weapon::WeaponStore>> {
+        ProjectedRwLock::new(
+            Arc::clone(&self.def_stores),
+            |stores| &stores.weapon_store,
+            |stores| &mut stores.weapon_store,
+        )
     }
     pub(crate) fn ocl_store(
         &self,
-    ) -> &Arc<RwLock<Option<crate::object_creation_list::store::ObjectCreationListStore>>> {
-        &self.ocl_store
+    ) -> ProjectedRwLock<
+        WorldDefStores,
+        Option<crate::object_creation_list::store::ObjectCreationListStore>,
+    > {
+        ProjectedRwLock::new(
+            Arc::clone(&self.def_stores),
+            |stores| &stores.ocl_store,
+            |stores| &mut stores.ocl_store,
+        )
+    }
+    pub(crate) fn set_hlod_live_child_capture_hook(
+        &self,
+        hook: Option<crate::object::draw::w3d_model_draw::HlodLiveChildCaptureHook>,
+    ) {
+        let _old = {
+            let mut guard = self.presentation_bridge.write();
+            std::mem::replace(&mut guard.hooks.hlod_live_child_capture, hook)
+        };
     }
     pub(crate) fn hlod_live_child_capture_hook(
         &self,
-    ) -> &RwLock<Option<crate::object::draw::w3d_model_draw::HlodLiveChildCaptureHook>> {
-        &self.hlod_live_child_capture_hook
+    ) -> Option<crate::object::draw::w3d_model_draw::HlodLiveChildCaptureHook> {
+        self.presentation_bridge
+            .read()
+            .hooks
+            .hlod_live_child_capture
+            .clone()
     }
     pub(crate) fn committed_live_states(
         &self,
@@ -736,31 +880,109 @@ impl WorldServices {
     > {
         &self.committed_live_states
     }
+    pub(crate) fn set_model_obj_bounds_hook(
+        &self,
+        hook: Option<crate::object::draw::w3d_model_draw::ModelBoundsHook>,
+    ) {
+        let _old = {
+            let mut guard = self.presentation_bridge.write();
+            std::mem::replace(&mut guard.hooks.model_obj_bounds, hook)
+        };
+    }
+    pub(crate) fn has_model_obj_bounds_hook(&self) -> bool {
+        self.presentation_bridge
+            .read()
+            .hooks
+            .model_obj_bounds
+            .is_some()
+    }
     pub(crate) fn model_obj_bounds_hook(
         &self,
-    ) -> &RwLock<Option<crate::object::draw::w3d_model_draw::ModelBoundsHook>> {
-        &self.model_obj_bounds_hook
+    ) -> Option<crate::object::draw::w3d_model_draw::ModelBoundsHook> {
+        self.presentation_bridge
+            .read()
+            .hooks
+            .model_obj_bounds
+            .clone()
     }
-
+    pub(crate) fn set_pristine_bone_lookup_hook(
+        &self,
+        hook: Option<crate::object::draw::w3d_model_draw::PristineBoneLookupHook>,
+    ) {
+        let _old = {
+            let mut guard = self.presentation_bridge.write();
+            std::mem::replace(&mut guard.hooks.pristine_bone_lookup, hook)
+        };
+    }
     pub(crate) fn pristine_bone_lookup_hook(
         &self,
-    ) -> &RwLock<Option<crate::object::draw::w3d_model_draw::PristineBoneLookupHook>> {
-        &self.pristine_bone_lookup_hook
+    ) -> Option<crate::object::draw::w3d_model_draw::PristineBoneLookupHook> {
+        self.presentation_bridge
+            .read()
+            .hooks
+            .pristine_bone_lookup
+            .clone()
+    }
+    pub(crate) fn set_sub_object_name_hook(
+        &self,
+        hook: Option<crate::object::draw::w3d_model_draw::SubObjectNameHook>,
+    ) {
+        let _old = {
+            let mut guard = self.presentation_bridge.write();
+            std::mem::replace(&mut guard.hooks.sub_object_name, hook)
+        };
+    }
+    pub(crate) fn has_sub_object_name_hook(&self) -> bool {
+        self.presentation_bridge
+            .read()
+            .hooks
+            .sub_object_name
+            .is_some()
     }
     pub(crate) fn sub_object_name_hook(
         &self,
-    ) -> &RwLock<Option<crate::object::draw::w3d_model_draw::SubObjectNameHook>> {
-        &self.sub_object_name_hook
+    ) -> Option<crate::object::draw::w3d_model_draw::SubObjectNameHook> {
+        self.presentation_bridge
+            .read()
+            .hooks
+            .sub_object_name
+            .clone()
+    }
+    pub(crate) fn set_w3d_ghost_snapshot_capture_hook(
+        &self,
+        hook: Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureHook>,
+    ) {
+        let _old = {
+            let mut guard = self.presentation_bridge.write();
+            std::mem::replace(&mut guard.hooks.w3d_ghost_snapshot_capture, hook)
+        };
     }
     pub(crate) fn w3d_ghost_snapshot_capture_hook(
         &self,
-    ) -> &RwLock<Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureHook>> {
-        &self.w3d_ghost_snapshot_capture_hook
+    ) -> Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureHook> {
+        self.presentation_bridge
+            .read()
+            .hooks
+            .w3d_ghost_snapshot_capture
+            .clone()
+    }
+    pub(crate) fn set_w3d_ghost_snapshot_capture_source_hook(
+        &self,
+        hook: Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureSourceHook>,
+    ) {
+        let _old = {
+            let mut guard = self.presentation_bridge.write();
+            std::mem::replace(&mut guard.hooks.w3d_ghost_snapshot_capture_source, hook)
+        };
     }
     pub(crate) fn w3d_ghost_snapshot_capture_source_hook(
         &self,
-    ) -> &RwLock<Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureSourceHook>> {
-        &self.w3d_ghost_snapshot_capture_source_hook
+    ) -> Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureSourceHook> {
+        self.presentation_bridge
+            .read()
+            .hooks
+            .w3d_ghost_snapshot_capture_source
+            .clone()
     }
 }
 /// Standalone Core runtime; AI is mandatory, never optional or deferred.

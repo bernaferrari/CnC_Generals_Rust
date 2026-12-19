@@ -255,22 +255,20 @@ impl InGameUI {
                 ((c.a as u32) << 24) | ((c.r as u32) << 16) | ((c.g as u32) << 8) | (c.b as u32)
             })
             .unwrap_or(0xFFFFFFFF);
-        let hidden_by_science = match get_special_power_store() {
-            Some(sp_arc) => match sp_arc.read() {
-                Ok(store) => match store.find_special_power_template(template_name).cloned() {
-                    Some(template) => {
-                        let science = template.get_required_science();
-                        science != game_engine::common::rts::SCIENCE_INVALID
-                            && player
-                                .as_ref()
-                                .and_then(|p| p.read().ok().map(|g| !g.has_science(science)))
-                                .unwrap_or(true)
-                    }
-                    None => false,
-                },
-                Err(_) => false,
-            },
-            None => false,
+        let hidden_by_science = {
+            let template = get_special_power_store()
+                .and_then(|sp_arc| sp_arc.read().find_special_power_template(template_name).cloned());
+            match template {
+                Some(template) => {
+                    let science = template.get_required_science();
+                    science != game_engine::common::rts::SCIENCE_INVALID
+                        && player
+                            .as_ref()
+                            .and_then(|p| p.read().ok().map(|g| !g.has_science(science)))
+                            .unwrap_or(true)
+                }
+                None => false,
+            }
         };
         (hidden_by_science, color)
     }
@@ -411,13 +409,8 @@ impl InGameUI {
             };
             let (is_ready, ready_frame, power_type, shared) = match guard
                 .with_special_power_module_interface_by_name(lookup_name, |sp| {
-                    let template = match get_special_power_store() {
-                        Some(__sp) => match __sp.read() {
-                            Ok(store) => store.find_special_power_template(lookup_name).cloned(),
-                            Err(_) => None,
-                        },
-                        None => None,
-                    };
+                    let template = get_special_power_store()
+                        .and_then(|__sp| __sp.read().find_special_power_template(lookup_name).cloned());
                     (
                         sp.is_ready(),
                         sp.get_ready_frame(),
@@ -438,13 +431,8 @@ impl InGameUI {
                     // No live module (dual-world residual): the stored ready
                     // frame owns the countdown, and passing it means READY.
                     let ready_frame = timers[i].ready_frame;
-                    let template = match get_special_power_store() {
-                        Some(__sp) => match __sp.read() {
-                            Ok(store) => store.find_special_power_template(lookup_name).cloned(),
-                            Err(_) => None,
-                        },
-                        None => None,
-                    };
+                    let template = get_special_power_store()
+                        .and_then(|__sp| __sp.read().find_special_power_template(lookup_name).cloned());
                     (
                         ready_frame <= current_frame,
                         ready_frame,

@@ -139,19 +139,18 @@ impl FireWeaponPower {
 
         // Integrate with game systems
         if let Some(context) = get_integration_context() {
-            if let Ok(ctx) = context.read() {
-                // Execute fire weapon command
-                // Matches C++ behavior:
-                // - Check if disabled
-                // - Reload ammunition
-                // - Issue attack command
-                // - Set turret targets
-                ctx.execute_fire_weapon_at_location(
-                    owner_id,
-                    location,
-                    self.data.max_shots_to_fire,
-                )?;
-            }
+            let ctx = context.read();
+            // Execute fire weapon command
+            // Matches C++ behavior:
+            // - Check if disabled
+            // - Reload ammunition
+            // - Issue attack command
+            // - Set turret targets
+            ctx.execute_fire_weapon_at_location(
+                owner_id,
+                location,
+                self.data.max_shots_to_fire,
+            )?;
         } else {
             log::warn!("Integration context not available, fire weapon command not executed");
         }
@@ -174,13 +173,12 @@ impl FireWeaponPower {
 
         // Integrate with game systems
         if let Some(context) = get_integration_context() {
-            if let Ok(ctx) = context.read() {
-                ctx.execute_fire_weapon_at_object(
-                    owner_id,
-                    target_object,
-                    self.data.max_shots_to_fire,
-                )?;
-            }
+            let ctx = context.read();
+            ctx.execute_fire_weapon_at_object(
+                owner_id,
+                target_object,
+                self.data.max_shots_to_fire,
+            )?;
         } else {
             log::warn!("Integration context not available, fire weapon command not executed");
         }
@@ -203,16 +201,15 @@ impl FireWeaponPower {
         // Integrate with game systems
         // When no target is specified, fire at owner's current position
         if let Some(context) = get_integration_context() {
-            if let Ok(ctx) = context.read() {
-                if let Some(obj_mgr) = &ctx.object_manager {
-                    if let Ok(mgr) = obj_mgr.read() {
-                        if let Some(owner_pos) = mgr.get_object_position(owner_id) {
-                            ctx.execute_fire_weapon_at_location(
-                                owner_id,
-                                &owner_pos,
-                                self.data.max_shots_to_fire,
-                            )?;
-                        }
+            let ctx = context.read();
+            if let Some(obj_mgr) = &ctx.object_manager {
+                if let Ok(mgr) = obj_mgr.read() {
+                    if let Some(owner_pos) = mgr.get_object_position(owner_id) {
+                        ctx.execute_fire_weapon_at_location(
+                            owner_id,
+                            &owner_pos,
+                            self.data.max_shots_to_fire,
+                        )?;
                     }
                 }
             }
@@ -260,10 +257,9 @@ impl SpecialPowerModuleInterface for FireWeaponPower {
         // Match C++: disabled objects do nothing and should not pay cost
         if let Some(owner_id) = self.owner_object_id {
             if let Some(context) = super::integration::get_integration_context() {
-                if let Ok(ctx) = context.read() {
-                    if ctx.is_object_disabled(owner_id) {
-                        return ActivationResult::Disabled;
-                    }
+                let ctx = context.read();
+                if ctx.is_object_disabled(owner_id) {
+                    return ActivationResult::Disabled;
                 }
             }
         }

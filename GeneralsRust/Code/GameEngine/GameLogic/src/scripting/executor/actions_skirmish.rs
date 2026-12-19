@@ -208,7 +208,7 @@ impl ScriptActionDispatcher<'_> {
             let Some(__sp_store_arc) = get_special_power_store() else {
                 return Ok(ScriptActionResult::Success);
             };
-            let Ok(store) = __sp_store_arc.read() else { return Ok(ScriptActionResult::Success); };
+            let store = __sp_store_arc.read();
             let Some(template) = store.find_special_power_template(power_name) else {
                 return Ok(ScriptActionResult::Success);
             };

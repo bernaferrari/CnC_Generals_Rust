@@ -1195,13 +1195,21 @@ impl Default for TerrainRoads {
 }
 
 /// Ensure the terrain roads registry exists and return a handle to it
-pub fn initialize_terrain_roads() -> Arc<RwLock<TerrainRoads>> {
-    Arc::clone(&crate::common::common_services::common_services().ini.terrain_roads)
+pub fn initialize_terrain_roads() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::WorldIniDefs,
+    TerrainRoads,
+> {
+    crate::common::common_services::common_services().ini.terrain_roads_handle()
 }
 
 /// Get the terrain roads registry if it has already been initialized
-pub fn get_terrain_roads() -> Option<Arc<RwLock<TerrainRoads>>> {
-    Some(Arc::clone(&crate::common::common_services::common_services().ini.terrain_roads))
+pub fn get_terrain_roads() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::WorldIniDefs,
+        TerrainRoads,
+    >,
+> {
+    Some(crate::common::common_services::common_services().ini.terrain_roads_handle())
 }
 
 /// Parse a boolean value from string
@@ -1737,7 +1745,7 @@ mod tests {
         let handle_a = initialize_terrain_roads();
         let handle_b = initialize_terrain_roads();
 
-        assert!(Arc::ptr_eq(&handle_a, &handle_b));
+        assert!(handle_a.same_group(&handle_b));
         assert!(get_terrain_roads().is_some());
     }
 

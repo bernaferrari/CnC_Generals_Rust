@@ -135,6 +135,14 @@ impl SpecialPowerRegistry {
         }
     }
 
+    /// Update cooldowns and snapshot registered powers so callers can release
+    /// the grouped `SpecialPowerStores` lock before invoking `p.update(...)`.
+    pub(crate) fn update_cooldowns_and_collect_powers(&mut self) -> Vec<SharedSpecialPowerModule> {
+        let delta_time = SECONDS_PER_LOGICFRAME_REAL;
+        self.cooldown_manager.update(delta_time);
+        self.powers.values().cloned().collect()
+    }
+
     /// Update all powers
     pub fn update(&mut self) {
         let delta_time = SECONDS_PER_LOGICFRAME_REAL;
@@ -206,10 +214,13 @@ pub fn initialize_power_registry() {
 }
 
 /// Get the active world's power registry.
-pub fn get_power_registry() -> Option<std::sync::Arc<RwLock<SpecialPowerRegistry>>> {
-    Some(std::sync::Arc::clone(
-        crate::system::engine_stores::active_services().special_power_registry(),
-    ))
+pub fn get_power_registry() -> Option<
+    game_engine::common::owned_lock::ProjectedRwLock<
+        crate::system::engine_stores::SpecialPowerStores,
+        SpecialPowerRegistry,
+    >,
+> {
+    Some(crate::system::engine_stores::active_services().special_power_registry())
 }
 
 /// Register a power in the global registry
@@ -219,9 +230,7 @@ pub fn register_power(
 ) -> Result<SpecialPowerID, String> {
     let registry = get_power_registry().ok_or("Power registry not initialized")?;
 
-    let mut reg = registry
-        .write()
-        .map_err(|_| "Failed to acquire registry lock")?;
+    let mut reg = registry.write();
 
     Ok(reg.register_power(power, player_id))
 }
@@ -229,7 +238,7 @@ pub fn register_power(
 /// Get a power from the global registry
 pub fn get_power(power_id: SpecialPowerID) -> Option<SharedSpecialPowerModule> {
     let registry = get_power_registry()?;
-    let reg = registry.read().ok()?;
+    let reg = registry.read();
     reg.get_power(power_id)
 }
 
@@ -240,10 +249,7 @@ pub fn get_player_powers(player_id: ObjectID) -> Vec<SharedSpecialPowerModule> {
         None => return Vec::new(),
     };
 
-    let reg = match registry.read() {
-        Ok(r) => r,
-        Err(_) => return Vec::new(),
-    };
+    let reg = registry.read();
 
     reg.get_player_powers(player_id)
 }

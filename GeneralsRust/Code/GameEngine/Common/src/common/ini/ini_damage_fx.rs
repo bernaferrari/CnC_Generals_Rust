@@ -7,7 +7,7 @@
 //! Rust port: 2025
 
 use crate::common::common_services::{CommonServices, common_services, with_common_services};
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -833,10 +833,15 @@ impl DamageFXStore {
 /// Get reference to global damage FX store
 /// Get mutable reference to global damage FX store
 
-fn ini_damage_fx_cell() -> Option<std::sync::Arc<parking_lot::RwLock<DamageFXStore>>> {
+fn ini_damage_fx_cell() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::GameplayIniDefs,
+        DamageFXStore,
+    >,
+> {
     // Fail closed when CommonServices is unbound (unit combat paths).
     crate::common::common_services::try_common_services()
-        .map(|services| std::sync::Arc::clone(&services.ini.damage_fx))
+        .map(|services| services.ini.damage_fx_handle())
 }
 
 /// Initialize the damage FX store on the published CommonServices.
@@ -849,13 +854,15 @@ pub fn init_global_damage_fx_store() {
 }
 
 /// Get reference to the instance damage FX store
-pub fn get_damage_fx_store() -> Option<OwnedReadGuard<DamageFXStore>> {
+pub fn get_damage_fx_store(
+) -> Option<ProjectedReadGuard<crate::common::ini_stores::GameplayIniDefs, DamageFXStore>> {
     let cell = ini_damage_fx_cell()?;
     Some(cell.read_arc())
 }
 
 /// Get mutable reference to the instance damage FX store
-pub fn get_damage_fx_store_mut() -> Option<OwnedWriteGuard<DamageFXStore>> {
+pub fn get_damage_fx_store_mut(
+) -> Option<ProjectedWriteGuard<crate::common::ini_stores::GameplayIniDefs, DamageFXStore>> {
     let cell = ini_damage_fx_cell()?;
     Some(cell.write_arc())
 }

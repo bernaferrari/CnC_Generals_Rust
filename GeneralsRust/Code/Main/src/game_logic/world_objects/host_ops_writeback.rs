@@ -1818,7 +1818,7 @@ impl GameLogic {
             }
             if is_carbomb {
                 let extra = resolve_terrorist_in_car_voice(
-                    &self.world_services.common().ini.misc_audio.read(),
+                    &self.world_services.common().ini.asset_defs.read().misc_audio,
                     slot,
                 );
                 if let Some(extra) = extra {

@@ -2405,7 +2405,8 @@ mod tests {
                     game_engine::common::ini::RankInfoStore::new();
                 {
                     use crate::system::rank_info::{RankDefinition, RankDefinitionMode, RankInfoStore};
-                    let mut ranks = owner.services().rank_info_store().write().unwrap();
+                    let ranks_lock = owner.services().rank_info_store();
+                    let mut ranks = ranks_lock.write();
                     *ranks = RankInfoStore::new();
                     for rank in 1..=5 {
                         ranks.apply_rank_definition(RankDefinition::new(rank, RankDefinitionMode::Create)).unwrap();

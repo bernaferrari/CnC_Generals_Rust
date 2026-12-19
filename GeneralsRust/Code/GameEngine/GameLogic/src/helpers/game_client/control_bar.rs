@@ -475,11 +475,12 @@ impl ClientControlBarRosterPort {
         if names.iter().any(String::is_empty) {
             return None;
         }
-        let bridge = self.stores.control_bar_bridge().read().ok()?.clone()?;
+        let bridge = self.stores.control_bar_bridge().read().clone()?;
         let set1 = bridge.find_command_set_by_name(&names[0])?;
         let set3 = bridge.find_command_set_by_name(&names[1])?;
         let set8 = bridge.find_command_set_by_name(&names[2])?;
-        let store = self.stores.common().ini.rts_science.read();
+        let gameplay = self.stores.common().ini.gameplay_defs.read();
+        let store = &gameplay.rts_science;
         Some(ClientPurchaseSciencePresentation {
             available_points: player.get_science_purchase_points(),
             rank1_buttons: Self::purchase_science_rows_for_set(&player, &store, set1, 4),
@@ -1409,12 +1410,8 @@ impl ClientControlBarRosterPort {
                 .stores
                 .special_power_store()
                 .read()
-                .ok()
-                .and_then(|store| {
-                    store
-                        .find_special_power_template(input.special_power.as_str())
-                        .map(|template| template.get_special_power_type())
-                })?;
+                .find_special_power_template(input.special_power.as_str())
+                .map(|template| template.get_special_power_type())?;
             object_id = self.most_ready_shortcut_object(power_type)?;
         }
         let object_arc = self.stores.object_registry().get_object(object_id)?;

@@ -444,8 +444,9 @@ impl HostScriptExecutionDriver<'_> {
                 .world_services
                 .common()
                 .ini
-                .rank
+                .gameplay_defs
                 .read()
+                .rank
                 .get_rank_level_count();
             let target = requested
                 .min(self.world.rank_level_limit() as u32)

@@ -6,7 +6,7 @@
 //! Author: Colin Day, November 2001
 //! Rust port: 2025
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use std::collections::HashMap;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -540,8 +540,11 @@ impl MapData {
 /// C++ INIMapData.cpp:22-24 leaves MapData parsing empty, with no parser cursor
 /// or global MapData mutation.
 
-fn ini_map_data_cell() -> std::sync::Arc<parking_lot::RwLock<MapData>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.map_data)
+fn ini_map_data_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::WorldIniDefs,
+    MapData,
+> {
+    crate::common::common_services::common_services().ini.map_data_handle()
 }
 
 
@@ -550,13 +553,15 @@ pub fn init_global_map_data() {
 }
 
 
-pub fn get_map_data() -> Option<OwnedReadGuard<MapData>> {
+pub fn get_map_data()
+-> Option<ProjectedReadGuard<crate::common::ini_stores::WorldIniDefs, MapData>> {
     let cell = ini_map_data_cell();
     Some(cell.read_arc())
 }
 
 
-pub fn get_map_data_mut() -> Option<OwnedWriteGuard<MapData>> {
+pub fn get_map_data_mut()
+-> Option<ProjectedWriteGuard<crate::common::ini_stores::WorldIniDefs, MapData>> {
     let cell = ini_map_data_cell();
     Some(cell.write_arc())
 }

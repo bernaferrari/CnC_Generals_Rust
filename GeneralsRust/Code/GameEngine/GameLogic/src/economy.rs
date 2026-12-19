@@ -245,7 +245,7 @@ pub enum EconomicEvent {
 /// Main economy manager
 pub struct EconomyManager {
     /// Player resource storage
-    player_resources: HashMap<u32, Arc<RwLock<ResourceStorage>>>,
+    player_resources: HashMap<u32, ResourceStorage>,
     /// Economic buildings by player
     player_buildings: HashMap<u32, Vec<EconomicBuilding>>,
     /// Supply lines by player
@@ -302,27 +302,26 @@ impl EconomyManager {
             .clone()
     }
 
-    /// Get player's money (new supply system)
-    pub fn get_player_money(&mut self, player_id: u32) -> Option<Arc<RwLock<Money>>> {
-        if let Some(manager) = self.player_supply_managers.get(&player_id) {
-            if let Ok(mgr) = manager.read() {
-                return Some(mgr.get_money());
-            }
-        }
-        None
+    /// Access player's money (new supply system) under the supply-manager lock.
+    pub fn with_player_money<R>(
+        &self,
+        player_id: u32,
+        f: impl FnOnce(&Money) -> R,
+    ) -> Option<R> {
+        let manager = self.player_supply_managers.get(&player_id)?;
+        let mgr = manager.read().ok()?;
+        Some(f(mgr.get_money()))
     }
 
-    /// Get player's resource gathering manager (new supply system)
-    pub fn get_player_resource_manager(
-        &mut self,
+    /// Access player's resource gathering manager (new supply system) under the supply-manager lock.
+    pub fn with_player_resource_manager<R>(
+        &self,
         player_id: u32,
-    ) -> Option<Arc<RwLock<ResourceGatheringManager>>> {
-        if let Some(manager) = self.player_supply_managers.get(&player_id) {
-            if let Ok(mgr) = manager.read() {
-                return Some(mgr.get_resource_manager());
-            }
-        }
-        None
+        f: impl FnOnce(&ResourceGatheringManager) -> R,
+    ) -> Option<R> {
+        let manager = self.player_supply_managers.get(&player_id)?;
+        let mgr = manager.read().ok()?;
+        Some(f(mgr.get_resource_manager()))
     }
 
     /// Initialize a player's economy
@@ -361,8 +360,7 @@ impl EconomyManager {
             upkeep_costs,
         };
 
-        self.player_resources
-            .insert(player_id, Arc::new(RwLock::new(resource_storage)));
+        self.player_resources.insert(player_id, resource_storage);
         self.player_buildings.insert(player_id, Vec::new());
         self.player_supply_lines.insert(player_id, Vec::new());
         self.player_metrics
@@ -385,10 +383,7 @@ impl EconomyManager {
         }
 
         let player_key = player_id.as_u32();
-        let resources_arc = if let Some(existing) = self.player_resources.get(&player_key).cloned()
-        {
-            existing
-        } else {
+        if !self.player_resources.contains_key(&player_key) {
             let current_money = crate::player::with_player(player_key as i32, |player_guard| {
                 player_guard.get_money().get_money()
             })
@@ -399,53 +394,58 @@ impl EconomyManager {
                 (current_money as i64).min(i32::MAX as i64) as i32,
             );
             self.initialize_player_economy(player_key, starting_resources)?;
-            self.player_resources
-                .get(&player_key)
-                .cloned()
-                .ok_or_else(|| GameLogicError::InvalidObject(player_key))?
+        }
+
+        let (actual_delta, current_money, event_to_log) = {
+            let storage = self
+                .player_resources
+                .get_mut(&player_key)
+                .ok_or_else(|| GameLogicError::InvalidObject(player_key))?;
+
+            let mut actual_delta = 0;
+            let mut event_to_log = None;
+            if amount > 0 {
+                let cap = storage
+                    .storage_capacity
+                    .get(&ResourceType::Money)
+                    .copied()
+                    .unwrap_or(i32::MAX);
+                let entry = storage.resources.entry(ResourceType::Money).or_insert(0);
+                let original = *entry;
+                let updated = entry.saturating_add(amount).min(cap);
+                *entry = updated;
+                let actual_added = updated.saturating_sub(original);
+                actual_delta = actual_added;
+                if actual_added > 0 {
+                    event_to_log = Some(EconomicEvent::IncomeReceived {
+                        resource_type: ResourceType::Money,
+                        amount: actual_added,
+                        source,
+                    });
+                }
+            } else {
+                let entry = storage.resources.entry(ResourceType::Money).or_insert(0);
+                let spend = amount.abs();
+                let actual_spent = (*entry).min(spend);
+                *entry = (*entry).saturating_sub(actual_spent);
+                actual_delta = -(actual_spent as i32);
+                if actual_spent > 0 {
+                    event_to_log = Some(EconomicEvent::ResourceSpent {
+                        resource_type: ResourceType::Money,
+                        amount: actual_spent,
+                        purpose: spend_purpose.unwrap_or_else(|| "Unspecified spend".to_string()),
+                    });
+                }
+            }
+            let current_money = *storage.resources.get(&ResourceType::Money).unwrap_or(&0);
+            (actual_delta, current_money, event_to_log)
         };
 
-        let mut storage = resources_arc.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire resource lock: {}", e))
-        })?;
-
-        let mut _actual_delta = 0;
-        if amount > 0 {
-            let cap = storage
-                .storage_capacity
-                .get(&ResourceType::Money)
-                .copied()
-                .unwrap_or(i32::MAX);
-            let entry = storage.resources.entry(ResourceType::Money).or_insert(0);
-            let original = *entry;
-            let updated = entry.saturating_add(amount).min(cap);
-            *entry = updated;
-            let actual_added = updated.saturating_sub(original);
-            _actual_delta = actual_added;
-            if actual_added > 0 {
-                self.log_economic_event(EconomicEvent::IncomeReceived {
-                    resource_type: ResourceType::Money,
-                    amount: actual_added,
-                    source,
-                });
-            }
-        } else {
-            let entry = storage.resources.entry(ResourceType::Money).or_insert(0);
-            let spend = amount.abs();
-            let actual_spent = (*entry).min(spend);
-            *entry = (*entry).saturating_sub(actual_spent);
-            _actual_delta = -(actual_spent as i32);
-            if actual_spent > 0 {
-                self.log_economic_event(EconomicEvent::ResourceSpent {
-                    resource_type: ResourceType::Money,
-                    amount: actual_spent,
-                    purpose: spend_purpose.unwrap_or_else(|| "Unspecified spend".to_string()),
-                });
-            }
+        if let Some(event) = event_to_log {
+            self.log_economic_event(event);
         }
-        let current_money = *storage.resources.get(&ResourceType::Money).unwrap_or(&0);
 
-        if _actual_delta != 0 {
+        if actual_delta != 0 {
             let _ = crate::player::with_player_mut(player_key as i32, |player_guard| {
                 // C++ Money.cpp:19-67 — withdraw/deposit never touch the
                 // ScoreKeeper. Money spent is recorded only at structure
@@ -453,11 +453,11 @@ impl EconomyManager {
                 // (ProductionUpdate.cpp:879); money earned only at explicit
                 // income sites. Refunds and purchases through this central
                 // path must not move either total.
-                if _actual_delta > 0 {
-                    let actual_added = _actual_delta as u32;
+                if actual_delta > 0 {
+                    let actual_added = actual_delta as u32;
                     let _ = player_guard.get_money_mut().deposit(actual_added);
                 } else {
-                    let spend = (-_actual_delta) as u32;
+                    let spend = (-actual_delta) as u32;
                     if spend > 0 {
                         let _ = player_guard.get_money_mut().withdraw(spend);
                     }
@@ -497,11 +497,9 @@ impl EconomyManager {
 
     /// Update player resource income
     fn update_player_income(&mut self, player_id: u32, delta_time: f32) -> GameLogicResult<()> {
-        let resources_arc = self
-            .player_resources
-            .get(&player_id)
-            .ok_or_else(|| GameLogicError::InvalidObject(player_id))?
-            .clone();
+        if !self.player_resources.contains_key(&player_id) {
+            return Err(GameLogicError::InvalidObject(player_id));
+        }
 
         // Calculate total income from all sources.
         let empty_buildings = Vec::new();
@@ -534,10 +532,12 @@ impl EconomyManager {
             }
         }
 
+        let mut events_to_log: Vec<EconomicEvent> = Vec::new();
         {
-            let mut resources = resources_arc.write().map_err(|e| {
-                GameLogicError::Threading(format!("Failed to acquire resource lock: {}", e))
-            })?;
+            let resources = self
+                .player_resources
+                .get_mut(&player_id)
+                .ok_or_else(|| GameLogicError::InvalidObject(player_id))?;
 
             // Apply non-money income and check storage limits.
             for (resource_type, source, amount) in income_entries
@@ -556,7 +556,7 @@ impl EconomyManager {
                 resources.resources.insert(*resource_type, new_amount);
 
                 if actual_added > 0 {
-                    self.log_economic_event(EconomicEvent::IncomeReceived {
+                    events_to_log.push(EconomicEvent::IncomeReceived {
                         resource_type: *resource_type,
                         amount: actual_added,
                         source: *source,
@@ -580,7 +580,8 @@ impl EconomyManager {
             }
 
             // Apply upkeep costs.
-            for (&resource_type, &upkeep) in &resources.upkeep_costs.clone() {
+            let upkeep_costs = resources.upkeep_costs.clone();
+            for (&resource_type, &upkeep) in &upkeep_costs {
                 if upkeep > 0.0 {
                     let upkeep_amount = (upkeep * delta_time) as i32;
                     let current = resources
@@ -593,6 +594,9 @@ impl EconomyManager {
                     resources.resources.insert(resource_type, new_amount);
                 }
             }
+        }
+        for event in events_to_log {
+            self.log_economic_event(event);
         }
 
         // Apply money income via add_credits to keep player money in sync.
@@ -667,11 +671,7 @@ impl EconomyManager {
         }
 
         // Update resource storage with power information
-        if let Some(resources_arc) = self.player_resources.get(&player_id) {
-            let mut resources = resources_arc.write().map_err(|e| {
-                GameLogicError::Threading(format!("Failed to acquire resource lock: {}", e))
-            })?;
-
+        if let Some(resources) = self.player_resources.get_mut(&player_id) {
             resources
                 .resources
                 .insert(ResourceType::Power, total_power_generation as i32);
@@ -734,27 +734,23 @@ impl EconomyManager {
     }
     /// Calculate economic metrics for a player
     fn calculate_economic_metrics(&mut self, player_id: u32) -> GameLogicResult<()> {
-        let resources_arc = self
-            .player_resources
-            .get(&player_id)
-            .ok_or_else(|| GameLogicError::InvalidObject(player_id))?
-            .clone();
-
-        let resources = resources_arc.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire resource lock: {}", e))
-        })?;
-
         let mut metrics = EconomicMetrics::default();
+        {
+            let resources = self
+                .player_resources
+                .get(&player_id)
+                .ok_or_else(|| GameLogicError::InvalidObject(player_id))?;
 
-        // Calculate income and expenses per minute
-        for (&resource_type, &rate) in &resources.income_rates {
-            metrics.income_per_minute.insert(resource_type, rate * 60.0);
-        }
+            // Calculate income and expenses per minute
+            for (&resource_type, &rate) in &resources.income_rates {
+                metrics.income_per_minute.insert(resource_type, rate * 60.0);
+            }
 
-        for (&resource_type, &rate) in &resources.upkeep_costs {
-            metrics
-                .expenses_per_minute
-                .insert(resource_type, rate * 60.0);
+            for (&resource_type, &rate) in &resources.upkeep_costs {
+                metrics
+                    .expenses_per_minute
+                    .insert(resource_type, rate * 60.0);
+            }
         }
 
         // Calculate net income
@@ -866,43 +862,44 @@ impl EconomyManager {
         costs: HashMap<ResourceType, i32>,
         purpose: String,
     ) -> GameLogicResult<bool> {
-        let resources_arc = self
-            .player_resources
-            .get(&player_id)
-            .ok_or_else(|| GameLogicError::InvalidObject(player_id))?
-            .clone();
+        let mut events_to_log = Vec::new();
+        {
+            let resources = self
+                .player_resources
+                .get_mut(&player_id)
+                .ok_or_else(|| GameLogicError::InvalidObject(player_id))?;
 
-        let mut resources = resources_arc.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire resource lock: {}", e))
-        })?;
+            // Check if player has enough resources
+            for (&resource_type, &cost) in &costs {
+                let available = resources
+                    .resources
+                    .get(&resource_type)
+                    .copied()
+                    .unwrap_or(0);
+                if available < cost {
+                    return Ok(false); // Not enough resources
+                }
+            }
 
-        // Check if player has enough resources
-        for (&resource_type, &cost) in &costs {
-            let available = resources
-                .resources
-                .get(&resource_type)
-                .copied()
-                .unwrap_or(0);
-            if available < cost {
-                return Ok(false); // Not enough resources
+            // Deduct resources
+            for (&resource_type, &cost) in &costs {
+                let current = resources
+                    .resources
+                    .get(&resource_type)
+                    .copied()
+                    .unwrap_or(0);
+                resources.resources.insert(resource_type, current - cost);
+
+                // Log expense
+                events_to_log.push(EconomicEvent::ResourceSpent {
+                    resource_type,
+                    amount: cost,
+                    purpose: purpose.clone(),
+                });
             }
         }
-
-        // Deduct resources
-        for (&resource_type, &cost) in &costs {
-            let current = resources
-                .resources
-                .get(&resource_type)
-                .copied()
-                .unwrap_or(0);
-            resources.resources.insert(resource_type, current - cost);
-
-            // Log expense
-            self.log_economic_event(EconomicEvent::ResourceSpent {
-                resource_type,
-                amount: cost,
-                purpose: purpose.clone(),
-            });
+        for event in events_to_log {
+            self.log_economic_event(event);
         }
 
         Ok(true)
@@ -913,14 +910,10 @@ impl EconomyManager {
         &self,
         player_id: u32,
     ) -> GameLogicResult<HashMap<ResourceType, i32>> {
-        let resources_arc = self
+        let resources = self
             .player_resources
             .get(&player_id)
             .ok_or_else(|| GameLogicError::InvalidObject(player_id))?;
-
-        let resources = resources_arc.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire resource lock: {}", e))
-        })?;
 
         Ok(resources.resources.clone())
     }

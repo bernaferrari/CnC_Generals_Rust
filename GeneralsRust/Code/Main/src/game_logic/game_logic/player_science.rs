@@ -11,8 +11,9 @@ impl GameLogic {
         read: impl FnOnce(FallbackScienceCatalog<'_>) -> R,
     ) -> R {
         let common = self.world_services.common();
-        let ini = common.ini.science.read();
-        let rts = common.ini.rts_science.read();
+        let ini = common.ini.science_handle().read();
+        let gameplay = common.ini.gameplay_defs.read();
+        let rts = &gameplay.rts_science;
         let names = crate::lock_or_recover(&common.name_key_namespace);
         read(FallbackScienceCatalog::new(&ini, &rts, &names))
     }
@@ -148,7 +149,7 @@ mod tests {
         const NAME: &str = "SCIENCE_OwnerProbe";
         fn with_catalog(cost: i32, grantable: &str) -> super::super::GameLogic {
             let mut world = super::super::GameLogic::new();
-            world.with_own_services(|| world.world_services.common().ini.rts_science.write()
+            world.with_own_services(|| world.world_services.common().ini.gameplay_defs.write().rts_science
                 .apply_override_text(&format!(
                     "Science {NAME}\n SciencePurchasePointCost = {cost}\n IsGrantable = {grantable}\nEnd\n",
                 ))

@@ -36,18 +36,12 @@ pub type W3DGhostSnapshotCaptureHook =
 
 pub fn register_w3d_ghost_snapshot_capture_hook(hook: Option<W3DGhostSnapshotCaptureHook>) {
     let services = crate::system::engine_stores::active_services();
-    if let Ok(mut slot) = services.w3d_ghost_snapshot_capture_hook().write() {
-        *slot = hook;
-    }
+    services.set_w3d_ghost_snapshot_capture_hook(hook);
 }
 
 pub fn capture_w3d_ghost_snapshot(object_id: u32) -> Option<W3DGhostSnapshotCapture> {
     let services = crate::system::engine_stores::active_services();
-    let hook = services
-        .w3d_ghost_snapshot_capture_hook()
-        .read()
-        .ok()?
-        .clone()?;
+    let hook = services.w3d_ghost_snapshot_capture_hook()?;
     hook(object_id)
 }
 
@@ -58,24 +52,21 @@ pub fn register_w3d_ghost_snapshot_capture_source_hook(
     hook: Option<W3DGhostSnapshotCaptureSourceHook>,
 ) {
     let services = crate::system::engine_stores::active_services();
-    if let Ok(mut slot) = services.w3d_ghost_snapshot_capture_source_hook().write() {
-        *slot = hook;
-    }
+    services.set_w3d_ghost_snapshot_capture_source_hook(hook);
 }
 
 pub fn capture_w3d_ghost_snapshot_source(object_id: u32) -> Option<W3DGhostSnapshotCaptureSource> {
     let services = crate::system::engine_stores::active_services();
-    let hook = services
-        .w3d_ghost_snapshot_capture_source_hook()
-        .read()
-        .ok()?
-        .clone()?;
+    let hook = services.w3d_ghost_snapshot_capture_source_hook()?;
     hook(object_id)
 }
 
 /// Active non-network W3D ghost scene owner used by the runtime hooks and Main
 /// render ingress. Keeping its scene queue separate from the generic
 /// Snapshotable manager preserves the C++ render payload without downcasts.
-pub fn the_w3d_ghost_object_manager() -> Arc<RwLock<W3DGhostObjectManager>> {
-    Arc::clone(crate::system::engine_stores::active_services().w3d_ghost_objects())
+pub fn the_w3d_ghost_object_manager() -> game_engine::common::owned_lock::ProjectedRwLock<
+    crate::system::engine_stores::GhostObjectStores,
+    W3DGhostObjectManager,
+> {
+    crate::system::engine_stores::active_services().w3d_ghost_objects()
 }

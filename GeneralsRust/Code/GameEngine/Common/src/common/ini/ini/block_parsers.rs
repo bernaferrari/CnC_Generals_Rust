@@ -456,7 +456,8 @@ fn parse_locomotor_block(ini: &mut INI) -> INIResult<()> {
         log::warn!("Locomotor block outside an INI that fills a CommonServices");
         return Err(INIError::InvalidData);
     };
-    let mut store = common.ini.locomotor.write();
+    let locomotor = common.ini.locomotor_handle();
+    let mut store = locomotor.write();
     parse_locomotor_block_into(ini, &mut store)
 }
 

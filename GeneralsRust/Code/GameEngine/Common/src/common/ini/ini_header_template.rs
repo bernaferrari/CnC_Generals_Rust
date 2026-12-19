@@ -3,14 +3,17 @@
 //! Corresponds to C++ INI::parseHeaderTemplateDefinition in HeaderTemplate.cpp
 //! Parses font header templates for UI consistency.
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use crate::common::ini::{FieldParse, INI, INIError, INIResult, ini};
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 
 
-fn ini_header_template_cell() -> std::sync::Arc<parking_lot::RwLock<HeaderTemplateManager>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.header_template)
+fn ini_header_template_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::UiIniDefs,
+    HeaderTemplateManager,
+> {
+    crate::common::common_services::common_services().ini.header_template_handle()
 }
 
 pub fn init_header_template_manager() {
@@ -18,13 +21,13 @@ pub fn init_header_template_manager() {
 }
 
 pub fn get_header_template_manager()
--> Option<OwnedReadGuard<HeaderTemplateManager>> {
+-> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, HeaderTemplateManager>> {
     let cell = ini_header_template_cell();
     Some(cell.read_arc())
 }
 
 pub fn get_header_template_manager_mut()
--> Option<OwnedWriteGuard<HeaderTemplateManager>> {
+-> Option<ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, HeaderTemplateManager>> {
     let cell = ini_header_template_cell();
     Some(cell.write_arc())
 }

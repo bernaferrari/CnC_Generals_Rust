@@ -1665,11 +1665,7 @@ impl GameLogic {
         // C++ PartitionData observes resolved per-object status after the
         // shroud update. Retail W3D captures only the current local player.
         let __w3d_ghosts_r = crate::object::the_w3d_ghost_object_manager();
-        let local_player = __w3d_ghosts_r
-            .read()
-            .ok()
-            .map(|manager| manager.local_player_index())
-            .unwrap_or(0);
+        let local_player = __w3d_ghosts_r.read().local_player_index();
         let ghost_object_ids = self.partition_manager().ghost_link_object_ids();
         let mut transitions = Vec::with_capacity(ghost_object_ids.len());
         for object_id in ghost_object_ids {
@@ -1682,16 +1678,15 @@ impl GameLogic {
             transitions.push((object_id, status, capture));
         }
         let __w3d_ghosts = crate::object::the_w3d_ghost_object_manager();
-            if let Ok(mut manager) = __w3d_ghosts.write() {
-            for (object_id, status, capture) in &transitions {
-                self.partition_manager_mut().apply_object_ghost_shroud_status(
-                    *object_id,
-                    local_player,
-                    *status,
-                    capture.as_ref(),
-                    &mut manager,
-                );
-            }
+        let mut manager = __w3d_ghosts.write();
+        for (object_id, status, capture) in &transitions {
+            self.partition_manager_mut().apply_object_ghost_shroud_status(
+                *object_id,
+                local_player,
+                *status,
+                capture.as_ref(),
+                &mut manager,
+            );
         }
 
         Ok(())
@@ -1702,15 +1697,9 @@ impl GameLogic {
     /// modules that no longer hold any snapshot.
     pub fn update_orphaned_w3d_ghosts(&mut self) {
         let __w3d_ghosts_r = crate::object::the_w3d_ghost_object_manager();
-        let local_player = __w3d_ghosts_r
-            .read()
-            .ok()
-            .map(|manager| manager.local_player_index())
-            .unwrap_or(0);
+        let local_player = __w3d_ghosts_r.read().local_player_index();
         let __w3d_ghosts = crate::object::the_w3d_ghost_object_manager();
-        let Ok(mut manager) = __w3d_ghosts.write() else {
-            return;
-        };
+        let mut manager = __w3d_ghosts.write();
         let statuses: Vec<(
             crate::object::w3d_ghost_object::W3DGhostSceneId,
             crate::common::ObjectShroudStatus,

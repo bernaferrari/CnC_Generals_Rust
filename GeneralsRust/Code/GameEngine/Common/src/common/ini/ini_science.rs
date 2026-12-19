@@ -10,7 +10,7 @@
 //!
 //! Matches C++ Science.h and Science.cpp field parse table
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use std::collections::HashMap;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -356,16 +356,23 @@ impl Default for ScienceStore {
 
 /// Get mutable access to the global science store
 
-fn ini_science_cell() -> std::sync::Arc<parking_lot::RwLock<ScienceStore>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.science)
+fn ini_science_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::AssetIniDefs,
+    ScienceStore,
+> {
+    crate::common::common_services::common_services()
+        .ini
+        .science_handle()
 }
 
-pub fn get_science_store() -> OwnedReadGuard<ScienceStore> {
+pub fn get_science_store(
+) -> ProjectedReadGuard<crate::common::ini_stores::AssetIniDefs, ScienceStore> {
     let cell = ini_science_cell();
     cell.read_arc()
 }
 
-pub fn get_science_store_mut() -> OwnedWriteGuard<ScienceStore> {
+pub fn get_science_store_mut(
+) -> ProjectedWriteGuard<crate::common::ini_stores::AssetIniDefs, ScienceStore> {
     let cell = ini_science_cell();
     cell.write_arc()
 }

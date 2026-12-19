@@ -24,8 +24,7 @@
 //! End
 //! ```
 
-use crate::common::owned_lock::{OwnedReadGuard};
-use crate::common::owned_lock::{OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use std::sync::RwLock;
 
 use super::ini::{FieldParse, INI, INIError, INILoadType, INIResult};
@@ -354,8 +353,11 @@ fn parse_cpp_bool(value: &str) -> INIResult<bool> {
 /// Get the live weather setting (C++ `TheWeatherSetting->`, the final override).
 
 
-fn ini_weather_cell() -> std::sync::Arc<parking_lot::RwLock<Option<WeatherSetting>>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.weather)
+fn ini_weather_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::WorldIniDefs,
+    Option<WeatherSetting>,
+> {
+    crate::common::common_services::common_services().ini.weather_handle()
 }
 
 pub fn get_weather_setting() -> Option<WeatherSetting> {
@@ -382,13 +384,14 @@ fn with_weather_setting_mut<R>(f: impl FnOnce(&mut Option<WeatherSetting>) -> R)
     f(&mut guard)
 }
 
-fn get_weather_setting_mut() -> OwnedWriteGuard<Option<WeatherSetting>> {
+fn get_weather_setting_mut()
+-> ProjectedWriteGuard<crate::common::ini_stores::WorldIniDefs, Option<WeatherSetting>> {
     let cell = ini_weather_cell();
     cell.write_arc()
 }
 
 pub fn get_weather_setting_lock()
--> Option<OwnedReadGuard<Option<WeatherSetting>>> {
+-> Option<ProjectedReadGuard<crate::common::ini_stores::WorldIniDefs, Option<WeatherSetting>>> {
     let cell = ini_weather_cell();
     Some(cell.read_arc())
 }

@@ -192,7 +192,8 @@ impl CnCGameEngine {
                                 Ok(()) => {
                                     // The INI loader filled this CommonServices' catalog.
                                     let loader = game_engine::common::common_services::common_services();
-                                    let store = loader.ini.rank.read();
+                                    let gameplay = loader.ini.gameplay_defs.read();
+                                    let store = &gameplay.rank;
                                     if store.is_empty() {
                                         warn!("Rank.ini loaded 0 rank definitions — continuing without rank data");
                                     }
@@ -474,7 +475,7 @@ impl CnCGameEngine {
                     for (path, content) in receiving_object_sources.crate_sources() {
                         crates.apply_mixed_source(content).map_err(|error| format!("{path}: {error}"))?;
                     }
-                    *prepare_world.common().ini.crate_system.write() = crates;
+                    prepare_world.common().ini.gameplay_defs.write().crate_system = crates;
                     crate_timer.finish();
 
                     // Parse each actual Object declaration once, preserving the existing
@@ -823,9 +824,9 @@ impl CnCGameEngine {
                     // Rank.ini was parsed on the startup worker's Common owner.
                     // Admit its effective authored rows into the newly created
                     // match; that match must not consult the worker's active TLS.
-                    let startup_ranks = prepare_world.common().ini.rank.read().clone();
+                    let startup_ranks = prepare_world.common().ini.gameplay_defs.read().rank.clone();
                     let mut game_logic = GameLogic::in_application(&prepare_world.common().application);
-                    *game_logic.world_services.common().ini.rank.write() = startup_ranks;
+                    game_logic.world_services.common().ini.gameplay_defs.write().rank = startup_ranks;
                     game_logic.bind_application_assets(Arc::clone(&application_assets));
                     simulation_rules.admit_locomotors_before_objects(&mut game_logic)?;
                     game_logic.admit_startup_content(

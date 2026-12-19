@@ -706,42 +706,50 @@ impl AudioEffect for Compressor {
     }
 }
 
+/// Coupled mutable mixer state guarded by a single lock.
+struct AudioMixerState {
+    /// Audio buses
+    buses: HashMap<UnsignedInt, AudioBus>,
+    /// Audio quality setting
+    quality: AudioQuality,
+    /// Mix matrix for routing
+    mix_matrix: HashMap<(UnsignedInt, UnsignedInt), f32>,
+}
+
 /// Advanced audio mixer with bus system
 pub struct AudioMixer {
-    /// Audio buses
-    buses: RwLock<HashMap<UnsignedInt, AudioBus>>,
+    /// Buses, quality setting, and routing mix matrix
+    state: RwLock<AudioMixerState>,
     /// Master bus ID
     master_bus_id: UnsignedInt,
     /// Next available bus ID
     next_bus_id: Arc<Mutex<UnsignedInt>>,
-    /// Audio quality setting
-    quality: RwLock<AudioQuality>,
     /// Sample rate
     sample_rate: f32,
     /// Processing buffer size
     buffer_size: usize,
     /// Master limiter
     limiter: Arc<Mutex<Compressor>>,
-    /// Mix matrix for routing
-    mix_matrix: RwLock<HashMap<(UnsignedInt, UnsignedInt), f32>>,
 }
 
 impl AudioMixer {
     pub fn new(sample_rate: f32) -> Self {
         let mixer = Self {
-            buses: RwLock::new(HashMap::new()),
+            state: RwLock::new(AudioMixerState {
+                buses: HashMap::new(),
+                quality: AudioQuality::Medium,
+                mix_matrix: HashMap::new(),
+            }),
             master_bus_id: 0,
             next_bus_id: Arc::new(Mutex::new(1)),
-            quality: RwLock::new(AudioQuality::Medium),
             sample_rate,
             buffer_size: EFFECT_BUFFER_SIZE,
             limiter: Arc::new(Mutex::new(Compressor::new(999, sample_rate))),
-            mix_matrix: RwLock::new(HashMap::new()),
         };
 
         // Create master bus
         let master_bus = AudioBus::new(0, "Master".to_string());
-        mixer.buses.write().insert(0, master_bus);
+        mixer.state.write().buses.insert(0, master_bus);
 
         // Create default buses
         mixer.create_bus("Music".to_string(), Some(0));
@@ -764,15 +772,15 @@ impl AudioMixer {
         let mut bus = AudioBus::new(id, name);
         bus.parent_bus = parent_id;
 
+        let mut state = self.state.write();
         // Add to parent's children
         if let Some(parent_id) = parent_id {
-            let mut buses = self.buses.write();
-            if let Some(parent_bus) = buses.get_mut(&parent_id) {
+            if let Some(parent_bus) = state.buses.get_mut(&parent_id) {
                 parent_bus.child_buses.push(id);
             }
         }
 
-        self.buses.write().insert(id, bus);
+        state.buses.insert(id, bus);
         id
     }
 
@@ -782,7 +790,8 @@ impl AudioMixer {
             return false; // Cannot remove master bus
         }
 
-        let mut buses = self.buses.write();
+        let mut state = self.state.write();
+        let buses = &mut state.buses;
         let (parent_bus_id, children) = if let Some(bus) = buses.get(&bus_id) {
             (bus.parent_bus, bus.child_buses.clone())
         } else {
@@ -811,7 +820,7 @@ impl AudioMixer {
 
     /// Add an effect to a bus
     pub fn add_bus_effect(&self, bus_id: UnsignedInt, effect: Box<dyn AudioEffect>) -> bool {
-        if let Some(bus) = self.buses.write().get_mut(&bus_id) {
+        if let Some(bus) = self.state.write().buses.get_mut(&bus_id) {
             bus.add_effect(effect);
             true
         } else {
@@ -821,35 +830,36 @@ impl AudioMixer {
 
     /// Set bus volume
     pub fn set_bus_volume(&self, bus_id: UnsignedInt, volume: f32) {
-        if let Some(bus) = self.buses.write().get_mut(&bus_id) {
+        if let Some(bus) = self.state.write().buses.get_mut(&bus_id) {
             bus.volume = volume.clamp(0.0, 2.0);
         }
     }
 
     /// Set bus pan
     pub fn set_bus_pan(&self, bus_id: UnsignedInt, pan: f32) {
-        if let Some(bus) = self.buses.write().get_mut(&bus_id) {
+        if let Some(bus) = self.state.write().buses.get_mut(&bus_id) {
             bus.pan = pan.clamp(-1.0, 1.0);
         }
     }
 
     /// Mute/unmute a bus
     pub fn set_bus_mute(&self, bus_id: UnsignedInt, muted: bool) {
-        if let Some(bus) = self.buses.write().get_mut(&bus_id) {
+        if let Some(bus) = self.state.write().buses.get_mut(&bus_id) {
             bus.muted = muted;
         }
     }
 
     /// Solo/unsolo a bus
     pub fn set_bus_solo(&self, bus_id: UnsignedInt, solo: bool) {
-        if let Some(bus) = self.buses.write().get_mut(&bus_id) {
+        if let Some(bus) = self.state.write().buses.get_mut(&bus_id) {
             bus.solo = solo;
         }
     }
 
     /// Get bus by audio affect type
     pub fn get_bus_for_affect(&self, affect: AudioAffect) -> Option<UnsignedInt> {
-        let buses = self.buses.read();
+        let state = self.state.read();
+        let buses = &state.buses;
         match affect {
             AudioAffect::Music => buses
                 .iter()
@@ -894,45 +904,48 @@ impl AudioMixer {
         }
 
         // Process each bus
-        let mut buses = self.buses.write();
-        let bus_ids: Vec<_> = buses.keys().cloned().collect();
+        {
+            let mut state = self.state.write();
+            let buses = &mut state.buses;
+            let bus_ids: Vec<_> = buses.keys().cloned().collect();
 
-        for bus_id in bus_ids {
-            if bus_id == self.master_bus_id {
-                continue; // Process master bus last
-            }
-
-            if let Some(bus_sources) = bus_sources.get(&bus_id) {
-                // Mix sources for this bus
-                let mut bus_left = vec![0.0; buffer_size];
-                let mut bus_right = vec![0.0; buffer_size];
-
-                for (_, left, right) in bus_sources {
-                    for (i, (&l, &r)) in left.iter().zip(right.iter()).enumerate() {
-                        bus_left[i] += l;
-                        bus_right[i] += r;
-                    }
+            for bus_id in bus_ids {
+                if bus_id == self.master_bus_id {
+                    continue; // Process master bus last
                 }
 
-                // Process bus effects
-                if let Some(bus) = buses.get_mut(&bus_id) {
-                    bus.process(&mut bus_left, &mut bus_right);
+                if let Some(bus_sources) = bus_sources.get(&bus_id) {
+                    // Mix sources for this bus
+                    let mut bus_left = vec![0.0; buffer_size];
+                    let mut bus_right = vec![0.0; buffer_size];
 
-                    // Send to parent bus (or master)
-                    let parent_id = bus.parent_bus.unwrap_or(self.master_bus_id);
-                    if parent_id == self.master_bus_id {
-                        for (i, (&l, &r)) in bus_left.iter().zip(bus_right.iter()).enumerate() {
-                            master_left[i] += l;
-                            master_right[i] += r;
+                    for (_, left, right) in bus_sources {
+                        for (i, (&l, &r)) in left.iter().zip(right.iter()).enumerate() {
+                            bus_left[i] += l;
+                            bus_right[i] += r;
+                        }
+                    }
+
+                    // Process bus effects
+                    if let Some(bus) = buses.get_mut(&bus_id) {
+                        bus.process(&mut bus_left, &mut bus_right);
+
+                        // Send to parent bus (or master)
+                        let parent_id = bus.parent_bus.unwrap_or(self.master_bus_id);
+                        if parent_id == self.master_bus_id {
+                            for (i, (&l, &r)) in bus_left.iter().zip(bus_right.iter()).enumerate() {
+                                master_left[i] += l;
+                                master_right[i] += r;
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // Process master bus
-        if let Some(master_bus) = buses.get_mut(&self.master_bus_id) {
-            master_bus.process(&mut master_left, &mut master_right);
+            // Process master bus
+            if let Some(master_bus) = buses.get_mut(&self.master_bus_id) {
+                master_bus.process(&mut master_left, &mut master_right);
+            }
         }
 
         // Apply master limiter
@@ -945,13 +958,13 @@ impl AudioMixer {
 
     /// Set audio quality
     pub fn set_quality(&mut self, quality: AudioQuality) {
-        *self.quality.write() = quality;
+        self.state.write().quality = quality;
         self.buffer_size = quality.get_buffer_size();
     }
 
     /// Get current audio quality
     pub fn get_quality(&self) -> AudioQuality {
-        *self.quality.read()
+        self.state.read().quality
     }
 }
 
@@ -981,7 +994,8 @@ mod tests {
     #[test]
     fn test_audio_mixer_creation() {
         let mixer = AudioMixer::new(44100.0);
-        let buses = mixer.buses.read();
+        let state = mixer.state.read();
+        let buses = &state.buses;
 
         // Should have master + 4 default buses
         assert!(buses.len() >= 5);
@@ -1005,11 +1019,11 @@ mod tests {
         assert!(new_bus_id > 0);
 
         // Check bus exists
-        assert!(mixer.buses.read().contains_key(&new_bus_id));
+        assert!(mixer.state.read().buses.contains_key(&new_bus_id));
 
         // Remove bus
         assert!(mixer.remove_bus(new_bus_id));
-        assert!(!mixer.buses.read().contains_key(&new_bus_id));
+        assert!(!mixer.state.read().buses.contains_key(&new_bus_id));
 
         // Cannot remove master bus
         assert!(!mixer.remove_bus(0));

@@ -760,7 +760,6 @@ impl ClientSelectionPort {
             .stores
             .special_power_store()
             .read()
-            .ok()?
             .find_special_power_template_by_id(power_id)?
             .clone();
         let registry = self.stores.object_registry();
@@ -821,7 +820,6 @@ impl ClientSelectionPort {
             .stores
             .special_power_store()
             .read()
-            .ok()?
             .find_special_power_template_by_id(power_id)?
             .clone();
         let registry = self.stores.object_registry();

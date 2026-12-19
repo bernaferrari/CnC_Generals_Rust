@@ -44,7 +44,8 @@ fn defection_timer_uses_receiving_drawable_and_misc_audio() {
                     .unwrap()
                     .set_map_relationship(1, game_engine::common::game_common::Relationship::Enemies);
                 {
-                    let mut misc = world.world_services.common().ini.misc_audio.write();
+                    let mut assets = world.world_services.common().ini.asset_defs.write();
+                    let misc = &mut assets.misc_audio;
                     misc.defector_timer_tick_sound = AudioEventRTS::from_event_name(tick.into());
                     misc.defector_timer_ding_sound = AudioEventRTS::from_event_name(ding.into());
                 }
@@ -242,7 +243,7 @@ End
                     .unwrap()
                     .set_map_relationship(1, game_engine::common::game_common::Relationship::Enemies);
                 let common = world.world_services.common();
-                common.ini.misc_audio.write().defector_timer_tick_sound =
+                common.ini.asset_defs.write().misc_audio.defector_timer_tick_sound =
                     AudioEventRTS::from_event_name(tick.into());
                 common
                     .system

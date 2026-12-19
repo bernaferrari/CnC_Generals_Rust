@@ -231,8 +231,9 @@ impl MapLoader {
             |span| {
                 let definition = common
                     .ini
-                    .terrain_roads
+                    .world_defs
                     .read()
+                    .terrain_roads
                     .find_bridge(&span.template_name.as_str().into())
                     .map(|bridge| (bridge.model_name.clone(), bridge.bridge_scale));
                 let Some((model, scale)) = definition else {

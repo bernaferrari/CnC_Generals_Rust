@@ -153,7 +153,8 @@ fn script_rank_reset_uses_receiving_map_text_and_borrowed_interpreter() {
         let mut world = GameLogic::new();
         world.admit_receiving_module_content(content).unwrap();
         {
-            let mut ranks = world.world_services.common().ini.rank.write();
+            let mut gameplay = world.world_services.common().ini.gameplay_defs.write();
+            let ranks = &mut gameplay.rank;
             ranks.init();
             for (science, skill, points) in [(ids[0], 0, 2), (ids[1], 137, 7), (ids[2], 419, 11)] {
                 let mut rank = RankInfo::new();

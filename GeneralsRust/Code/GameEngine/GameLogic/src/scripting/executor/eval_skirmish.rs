@@ -46,14 +46,16 @@ impl ScriptConditionEvaluator<'_> {
             return Ok(ScriptConditionResult::False);
         };
 
-        let Some(__sp_store_arc) = get_special_power_store() else {
-            return Ok(ScriptConditionResult::False);
+        let template_name = {
+            let Some(__sp_store_arc) = get_special_power_store() else {
+                return Ok(ScriptConditionResult::False);
+            };
+            let store = __sp_store_arc.read();
+            let Some(template) = store.find_special_power_template(&power_name) else {
+                return Ok(ScriptConditionResult::False);
+            };
+            template.get_name().to_string()
         };
-        let Ok(store) = __sp_store_arc.read() else { return Ok(ScriptConditionResult::False); };
-        let Some(template) = store.find_special_power_template(&power_name) else {
-            return Ok(ScriptConditionResult::False);
-        };
-        let template_name = template.get_name().to_string();
 
         for object_id in player.get_all_objects() {
             let Some(obj_arc) = TheGameLogic::find_object_by_id(object_id) else {

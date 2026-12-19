@@ -277,13 +277,11 @@ impl InGameUI {
         if issued {
             let reselection_required = {
                 let shortcut = match get_special_power_store() {
-                    Some(sp_arc) => match sp_arc.read() {
-                        Ok(store) => store
-                            .find_special_power_template_by_id(pending.power_id)
-                            .map(|template| template.is_shortcut_power())
-                            .unwrap_or(false),
-                        Err(_) => false,
-                    },
+                    Some(sp_arc) => sp_arc
+                        .read()
+                        .find_special_power_template_by_id(pending.power_id)
+                        .map(|template| template.is_shortcut_power())
+                        .unwrap_or(false),
                     None => false,
                 };
                 shortcut
@@ -508,7 +506,7 @@ impl InGameUI {
         let Some(__sp) = get_special_power_store() else {
             return false;
         };
-        let Ok(store) = __sp.read() else { return false; };
+        let store = __sp.read();
         let Some(template) = store.find_special_power_template_by_id(power_id) else {
             return false;
         };

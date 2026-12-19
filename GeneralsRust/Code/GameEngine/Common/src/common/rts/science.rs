@@ -192,7 +192,7 @@
 //! let (purchasable, potential) = store.get_purchasable_sciences(&player);
 //! ```
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use std::any::Any;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::fs::File;
@@ -1276,11 +1276,15 @@ impl Default for ScienceStore {
 /// Initialize the global science store
 /// Get a mutable guard to the global science store.
 
-fn rts_science_cell() -> std::sync::Arc<parking_lot::RwLock<ScienceStore>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.rts_science)
+fn rts_science_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::GameplayIniDefs,
+    ScienceStore,
+> {
+    crate::common::common_services::common_services().ini.rts_science_handle()
 }
 
-pub fn get_science_store() -> Option<OwnedReadGuard<ScienceStore>> {
+pub fn get_science_store()
+-> Option<ProjectedReadGuard<crate::common::ini_stores::GameplayIniDefs, ScienceStore>> {
     let cell = rts_science_cell();
     Some(cell.read_arc())
 }
@@ -1290,7 +1294,8 @@ pub fn init_science_store() {
     *cell.write() = ScienceStore::new();
 }
 
-pub fn get_science_store_mut() -> Option<OwnedWriteGuard<ScienceStore>> {
+pub fn get_science_store_mut()
+-> Option<ProjectedWriteGuard<crate::common::ini_stores::GameplayIniDefs, ScienceStore>> {
     let cell = rts_science_cell();
     Some(cell.write_arc())
 }

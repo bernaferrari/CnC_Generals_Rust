@@ -123,7 +123,14 @@ pub fn update() {
     let current_frame = crate::helpers::TheGameLogic::get_frame();
     area_damage::update_damage_over_time(current_frame);
     if let Some(registry) = get_power_registry() {
-        let mut reg = registry.write().unwrap();
-        reg.update();
+        // Release the grouped SpecialPowerStores lock before ticking individual
+        // powers so no power callback can self-deadlock on money/science/integration.
+        let powers = registry.write().update_cooldowns_and_collect_powers();
+        let delta_time = crate::common::SECONDS_PER_LOGICFRAME_REAL;
+        for power in powers {
+            if let Ok(mut p) = power.lock() {
+                p.update(delta_time);
+            }
+        }
     }
 }

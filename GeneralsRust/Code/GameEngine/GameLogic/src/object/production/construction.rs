@@ -268,7 +268,8 @@ impl FoundationValidator {
                     // through `TheTerrainVisual->getTerrainTile` (texture class
                     // name) and `TheTerrainTypes->findTerrain`. A missing tile or
                     // unknown type is a null terrain pointer — no restriction.
-                    let sample_terrain_types = world.common().ini.terrain_types.read();
+                    let sample_world_defs = world.common().ini.world_defs.read();
+                    let sample_terrain_types = &sample_world_defs.terrain_types;
                     // C++ BuildAssistant.cpp:472-523 checkSampleBuildLocation also
                     // rejects pathfind CELL_WATER/CELL_CLIFF/CELL_IMPASSABLE (or a
                     // missing cell) at LAYER_GROUND and the

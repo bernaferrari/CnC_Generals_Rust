@@ -262,7 +262,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         let receiving_ui = game_engine::common::common_services::common_services();
         #[cfg(feature = "game_client")]
-        let control_bar_scheme = receiving_ui.ini.control_bar_scheme.read().clone();
+        let control_bar_scheme = receiving_ui.ini.control_bar_scheme_handle().read().clone();
         // Immutable application policy transfers; the old live reader never does.
         // This prepares only the detached candidate and cannot reset the receiver.
         let mut recorder_inputs = self
@@ -329,7 +329,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             let common = logic.world_services.common();
-            *common.ini.control_bar_scheme.write() = control_bar_scheme;
+            *common.ini.control_bar_scheme_handle().write() = control_bar_scheme;
             if let Some(images) = self.control_bar.fresh_ui_image_collection() {
                 let mut slot = lock_or_recover(logic.world_services.client_image_collection());
                 *slot = Some(std::sync::Arc::new(parking_lot::RwLock::new(images)));
@@ -1012,12 +1012,12 @@ impl CnCGameEngine {
     fn new_restore_world(
         live_services: &gamelogic::system::engine_stores::WorldServices,
     ) -> crate::game_logic::GameLogic {
-        let mut ranks = live_services.common().ini.rank.read().clone();
+        let mut ranks = live_services.common().ini.gameplay_defs.read().rank.clone();
         ranks.reset();
         let candidate = crate::game_logic::GameLogic::in_application(
             &live_services.common().application,
         );
-        *candidate.world_services.common().ini.rank.write() = ranks;
+        candidate.world_services.common().ini.gameplay_defs.write().rank = ranks;
         candidate
     }
 

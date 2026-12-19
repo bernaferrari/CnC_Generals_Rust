@@ -1082,15 +1082,18 @@ impl AIGroup {
         if self.is_empty() || Self::dual_world_registry_unavailable() {
             return;
         }
-        let Some(__sp_store_arc) = get_special_power_store() else {
-            return;
+        let (template, required_science) = {
+            let Some(__sp_store_arc) = get_special_power_store() else {
+                return;
+            };
+            let store = __sp_store_arc.read();
+            let Some(template) = store.find_special_power_template_by_id(special_power_id) else {
+                return;
+            };
+            (template.clone(), template.get_required_science())
         };
-        let Ok(store) = __sp_store_arc.read() else { return; };
-        let Some(template) = store.find_special_power_template_by_id(special_power_id) else {
-            return;
-        };
-        let template_name = template.get_name().to_string();
-        let required_science = template.get_required_science();
+        let template = &template;
+        let template_name = template.get_name();
         let options = SpecialPowerCommandOptions::from_bits_truncate(command_options);
         let member_ids: Vec<ObjectID> = self.member_list.clone();
         for member_id in member_ids {
@@ -1893,15 +1896,19 @@ impl AIGroup {
         &self,
         special_power_id: UnsignedInt,
     ) -> Option<Arc<RwLock<Object>>> {
-        let store_arc = get_special_power_store()?;
-        let store = store_arc.read().ok()?;
-        let template = store.find_special_power_template_by_id(special_power_id as u32)?;
+        let template_id = {
+            let store_arc = get_special_power_store()?;
+            let store = store_arc.read();
+            store
+                .find_special_power_template_by_id(special_power_id as u32)?
+                .get_id()
+        };
 
         for &member_id in &self.member_list {
             let has_special_power = OBJECT_REGISTRY
                 .with_object(member_id, |obj_ref| {
                     obj_ref
-                        .get_special_power_module(template.get_id())
+                        .get_special_power_module(template_id)
                         .is_some()
                 })
                 .unwrap_or(false);
@@ -2717,9 +2724,9 @@ mod tests {
                     .with_command_type(CommandType::DoStop),
             ),
         ));
-        *b.services().control_bar_bridge().write().unwrap() =
+        *b.services().control_bar_bridge().write() =
             Some(Arc::new(ControlBarBridge::from_command_sets(vec![with_button])));
-        *a.services().control_bar_bridge().write().unwrap() = Some(Arc::new(
+        *a.services().control_bar_bridge().write() = Some(Arc::new(
             ControlBarBridge::from_command_sets(vec![CommandSet::new("GroupSet".to_string())]),
         ));
         let template = Arc::new(DefaultThingTemplate::new("GroupMember".to_string()));
@@ -2782,7 +2789,7 @@ mod tests {
                     .with_command_type(CommandType::DoStop),
             ),
         ));
-        *world.services().control_bar_bridge().write().unwrap() = Some(Arc::new(
+        *world.services().control_bar_bridge().write() = Some(Arc::new(
             ControlBarBridge::from_command_sets(vec![first_set, second_set]),
         ));
 

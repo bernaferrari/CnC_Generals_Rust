@@ -21,19 +21,17 @@ const TEAM: &str = "CommandButtonOwnerTeam";
 
 fn install_global_button() {
     // The thread's published (global) catalog the receiving world must ignore.
-    let mut bar = game_engine::common::common_services::common_services()
-        .ini
-        .control_bar
-        .write_arc();
-    bar.new_command_button(BUTTON.into()).command = "SWITCH_WEAPON".into();
-    drop(bar);
-    game_engine::common::common_services::common_services()
-        .ini
-        .command_set
-        .write()
-        .new_command_set(COMMAND_SET.into())
-        .set_button_at_position(0, BUTTON.into())
-        .unwrap();
+    {
+        let mut ui = game_engine::common::common_services::common_services()
+            .ini
+            .ui_defs
+            .write_arc();
+        ui.control_bar.new_command_button(BUTTON.into()).command = "SWITCH_WEAPON".into();
+        ui.command_set
+            .new_command_set(COMMAND_SET.into())
+            .set_button_at_position(0, BUTTON.into())
+            .unwrap();
+    }
     gamelogic::control_bar::refresh_control_bar_bridge_for_world(&gamelogic::system::engine_stores::active_services(), None).unwrap();
     assert!(gamelogic::control_bar::control_bar_bridge_in(&gamelogic::system::engine_stores::active_services())
         .unwrap()

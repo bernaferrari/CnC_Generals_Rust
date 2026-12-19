@@ -172,7 +172,9 @@ impl GameLogic {
             self.event_queue.push(GameEvent::ObjectDestroyed(obj_id));
 
             // Remove from partition manager
-            if let Ok(mut ghost_manager) = world.w3d_ghost_objects().write() {
+            {
+                let ghost_lock = world.w3d_ghost_objects();
+                let mut ghost_manager = ghost_lock.write();
                 self.partition_manager_mut()
                     .detach_object_ghost(obj_id, &mut ghost_manager);
             }
@@ -338,7 +340,9 @@ impl GameLogic {
                     .iter()
                     .any(|module| module.name.as_str().eq_ignore_ascii_case("W3DDefaultDraw"));
             let world = self.lifecycle_world();
-            if let Ok(mut ghost_manager) = world.w3d_ghost_objects().write() {
+            {
+                let ghost_lock = world.w3d_ghost_objects();
+                let mut ghost_manager = ghost_lock.write();
                 self.partition_manager_mut().attach_object_ghost(
                     object_id,
                     ghost_eligible,
@@ -1090,7 +1094,9 @@ impl GameLogic {
     pub fn clear_all_objects(&mut self) {
         self.destroy_all_objects_immediate();
         let world = self.lifecycle_world();
-        if let Ok(mut ghost_manager) = world.w3d_ghost_objects().write() {
+        {
+            let ghost_lock = world.w3d_ghost_objects();
+            let mut ghost_manager = ghost_lock.write();
             self.partition_manager_mut()
                 .clear_ghost_objects(&mut ghost_manager);
         }
@@ -1459,7 +1465,7 @@ mod lifecycle_owner_tests {
                     .load(Ordering::Relaxed),
                 drawable_id + 1
             );
-            assert_eq!(services.w3d_ghost_objects().read().unwrap().used_count(), 1);
+            assert_eq!(services.w3d_ghost_objects().read().used_count(), 1);
         }
 
         with_active_stores(&peer, || logic.clear_all_objects());
@@ -1490,7 +1496,6 @@ mod lifecycle_owner_tests {
                 .services()
                 .w3d_ghost_objects()
                 .read()
-                .unwrap()
                 .used_count(),
             0
         );
@@ -1509,7 +1514,6 @@ mod lifecycle_owner_tests {
             peer.services()
                 .w3d_ghost_objects()
                 .read()
-                .unwrap()
                 .used_count(),
             1
         );

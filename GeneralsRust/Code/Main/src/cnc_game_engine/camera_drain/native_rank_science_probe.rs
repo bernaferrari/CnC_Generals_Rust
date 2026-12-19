@@ -21,7 +21,8 @@ fn fixture(world: &mut GameLogic, suffix: &str, cap: i32, second_points: u32) ->
     let ids = [facts.science(&names[0]).unwrap(), facts.science(&names[1]).unwrap(), facts.science(&names[2]).unwrap()];
     let content = crate::assets::ReceivingObjectContent::from_sources_with_sciences(Vec::<(String, String)>::new(), facts).map_err(anyhow::Error::msg)?;
     world.admit_receiving_module_content(content).map_err(anyhow::Error::msg)?;
-    let mut ranks = world.world_services.common().ini.rank.write();
+    let mut gameplay = world.world_services.common().ini.gameplay_defs.write();
+    let ranks = &mut gameplay.rank;
     ranks.init();
     for (points, skill, science) in [(2, 0, ids[0]), (second_points, 137, ids[1]), (11, 419, ids[2])] {
         let mut rank = RankInfo::new();

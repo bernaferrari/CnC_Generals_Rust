@@ -2078,7 +2078,7 @@ End
 "#;
         load_object_creation_lists_from_str(ini).expect("parse OCL");
         let store_cell = get_object_creation_list_store();
-        let store = store_cell.read().unwrap();
+        let store = store_cell.read();
         let ocl = store
             .as_ref()
             .and_then(|s| s.find_object_creation_list("OCL_NuggetCreateGaps"))

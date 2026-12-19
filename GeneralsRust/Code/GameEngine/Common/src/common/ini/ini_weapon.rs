@@ -8,7 +8,7 @@
 //! Author: Colin Day, November 2001 (Converted to Rust)
 //! Desc:   Parsing Weapon INI entries
 
-use crate::common::owned_lock::{OwnedWriteGuard};
+use crate::common::owned_lock::ProjectedWriteGuard;
 use crate::common::ascii_string::AsciiString;
 use crate::common::ini::INILoadType;
 use std::collections::HashMap;
@@ -1058,8 +1058,13 @@ impl Default for WeaponStore {
 /// left the store containing only the final weapon.
 /// Get a reference to the global weapon store
 
-fn ini_weapon_cell() -> std::sync::Arc<parking_lot::RwLock<WeaponStore>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.weapon)
+fn ini_weapon_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::GameplayIniDefs,
+    WeaponStore,
+> {
+    crate::common::common_services::common_services()
+        .ini
+        .weapon_handle()
 }
 
 /// Initialize the weapon store on the published CommonServices (idempotent).
@@ -1075,7 +1080,8 @@ pub fn reset_weapon_store() {
 }
 
 /// Get a mutable reference to the instance weapon store
-pub fn get_weapon_store() -> Option<OwnedWriteGuard<WeaponStore>> {
+pub fn get_weapon_store(
+) -> Option<ProjectedWriteGuard<crate::common::ini_stores::GameplayIniDefs, WeaponStore>> {
     let cell = ini_weapon_cell();
     Some(cell.write_arc())
 }

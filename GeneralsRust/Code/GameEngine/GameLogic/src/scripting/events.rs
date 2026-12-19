@@ -139,18 +139,25 @@ struct EventHistoryEntry {
     processed: bool,
 }
 
+/// Mutable state protected by [`EventManager`]'s single lock.
+#[derive(Default)]
+struct EventManagerState {
+    /// Event subscribers
+    subscribers: Vec<Arc<dyn EventSubscriber>>,
+    /// Event history (for lookups and debugging)
+    event_history: VecDeque<EventHistoryEntry>,
+    /// Event statistics
+    statistics: EventStatistics,
+}
+
 /// Game event manager
 pub struct EventManager {
     /// Event queue
     event_queue: Arc<Mutex<VecDeque<GameEvent>>>,
-    /// Event subscribers
-    subscribers: Arc<RwLock<Vec<Box<dyn EventSubscriber>>>>,
-    /// Event history (for lookups and debugging)
-    event_history: Arc<RwLock<VecDeque<EventHistoryEntry>>>,
+    /// Subscribers, history, and statistics guarded by a single lock
+    state: Arc<RwLock<EventManagerState>>,
     /// Maximum history size
     max_history_size: usize,
-    /// Event statistics
-    statistics: Arc<RwLock<EventStatistics>>,
 }
 
 /// Event processing statistics
@@ -339,10 +346,8 @@ impl EventManager {
     pub fn new() -> Self {
         Self {
             event_queue: Arc::new(Mutex::new(VecDeque::new())),
-            subscribers: Arc::new(RwLock::new(Vec::new())),
-            event_history: Arc::new(RwLock::new(VecDeque::new())),
+            state: Arc::new(RwLock::new(EventManagerState::default())),
             max_history_size: 10000,
-            statistics: Arc::new(RwLock::new(EventStatistics::default())),
         }
     }
 
@@ -364,10 +369,10 @@ impl EventManager {
 
         // Update statistics
         {
-            let mut stats = self.statistics.write().map_err(|e| {
-                GameLogicError::Threading(format!("Failed to write statistics: {}", e))
+            let mut state = self.state.write().map_err(|e| {
+                GameLogicError::Threading(format!("Failed to write event state: {}", e))
             })?;
-            stats.queued_events += 1;
+            state.statistics.queued_events += 1;
         }
 
         Ok(())
@@ -399,10 +404,10 @@ impl EventManager {
                 log::error!("Failed to process event {:?}: {}", event.event_type, e);
 
                 // Update failure statistics
-                let mut stats = self.statistics.write().map_err(|e| {
-                    GameLogicError::Threading(format!("Failed to write statistics: {}", e))
+                let mut state = self.state.write().map_err(|e| {
+                    GameLogicError::Threading(format!("Failed to write event state: {}", e))
                 })?;
-                stats.failed_events += 1;
+                state.statistics.failed_events += 1;
             }
 
             // Add to history
@@ -418,18 +423,23 @@ impl EventManager {
 
     /// Process a single event
     fn process_single_event(&self, event: &GameEvent) -> GameLogicResult<()> {
-        let subscribers = self
-            .subscribers
-            .read()
-            .map_err(|e| GameLogicError::Threading(format!("Failed to read subscribers: {}", e)))?;
+        // Clone matching subscriber handles and drop the lock before invoking
+        // callbacks so subscribers can safely re-enter EventManager (e.g.
+        // subscribe, unsubscribe_by_name, fire_event, query_history, get_statistics).
+        let matching_subscribers: Vec<Arc<dyn EventSubscriber>> = {
+            let state = self.state.read().map_err(|e| {
+                GameLogicError::Threading(format!("Failed to read event state: {}", e))
+            })?;
 
-        // Find matching subscribers
-        let matching_subscribers: Vec<_> = subscribers
-            .iter()
-            .filter(|subscriber| subscriber.get_filter().matches(event))
-            .collect();
+            state
+                .subscribers
+                .iter()
+                .filter(|subscriber| subscriber.get_filter().matches(event))
+                .cloned()
+                .collect()
+        };
 
-        // Notify subscribers
+        // Notify subscribers without holding the state lock
         for subscriber in matching_subscribers {
             if let Err(e) = subscriber.on_event(event) {
                 log::warn!(
@@ -441,15 +451,16 @@ impl EventManager {
         }
 
         // Update statistics
-        let mut stats = self
-            .statistics
+        let mut state = self
+            .state
             .write()
-            .map_err(|e| GameLogicError::Threading(format!("Failed to write statistics: {}", e)))?;
+            .map_err(|e| GameLogicError::Threading(format!("Failed to write event state: {}", e)))?;
 
-        stats.total_events += 1;
-        stats.queued_events = stats.queued_events.saturating_sub(1);
+        state.statistics.total_events += 1;
+        state.statistics.queued_events = state.statistics.queued_events.saturating_sub(1);
 
-        let count = stats
+        let count = state
+            .statistics
             .events_by_type
             .entry(event.event_type.clone())
             .or_insert(0);
@@ -462,40 +473,32 @@ impl EventManager {
     pub fn subscribe(&self, subscriber: Box<dyn EventSubscriber>) -> GameLogicResult<()> {
         log::info!("Adding event subscriber: {}", subscriber.get_name());
 
-        let mut subscribers = self.subscribers.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to write subscribers: {}", e))
+        let mut state = self.state.write().map_err(|e| {
+            GameLogicError::Threading(format!("Failed to write event state: {}", e))
         })?;
 
-        subscribers.push(subscriber);
-
-        // Update statistics
-        let mut stats = self
-            .statistics
-            .write()
-            .map_err(|e| GameLogicError::Threading(format!("Failed to write statistics: {}", e)))?;
-        stats.active_subscribers = subscribers.len() as u32;
+        state.subscribers.push(Arc::from(subscriber));
+        state.statistics.active_subscribers = state.subscribers.len() as u32;
 
         Ok(())
     }
 
     /// Remove all subscribers matching a filter
     pub fn unsubscribe_by_name(&self, name: &str) -> GameLogicResult<usize> {
-        let mut subscribers = self.subscribers.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to write subscribers: {}", e))
+        let mut state = self.state.write().map_err(|e| {
+            GameLogicError::Threading(format!("Failed to write event state: {}", e))
         })?;
 
-        let original_len = subscribers.len();
-        subscribers.retain(|subscriber| subscriber.get_name() != name);
-        let removed_count = original_len - subscribers.len();
+        let original_len = state.subscribers.len();
+        state
+            .subscribers
+            .retain(|subscriber| subscriber.get_name() != name);
+        let removed_count = original_len - state.subscribers.len();
 
         if removed_count > 0 {
             log::info!("Removed {} subscribers with name '{}'", removed_count, name);
 
-            // Update statistics
-            let mut stats = self.statistics.write().map_err(|e| {
-                GameLogicError::Threading(format!("Failed to write statistics: {}", e))
-            })?;
-            stats.active_subscribers = subscribers.len() as u32;
+            state.statistics.active_subscribers = state.subscribers.len() as u32;
         }
 
         Ok(removed_count)
@@ -507,12 +510,13 @@ impl EventManager {
         filter: &EventFilter,
         max_results: usize,
     ) -> GameLogicResult<Vec<GameEvent>> {
-        let history = self
-            .event_history
+        let state = self
+            .state
             .read()
-            .map_err(|e| GameLogicError::Threading(format!("Failed to read history: {}", e)))?;
+            .map_err(|e| GameLogicError::Threading(format!("Failed to read event state: {}", e)))?;
 
-        let matching_events: Vec<_> = history
+        let matching_events: Vec<_> = state
+            .event_history
             .iter()
             .rev() // Most recent first
             .filter(|entry| filter.matches(&entry.event))
@@ -529,14 +533,15 @@ impl EventManager {
         filter: &EventFilter,
         within_seconds: f64,
     ) -> GameLogicResult<bool> {
-        let history = self
-            .event_history
+        let state = self
+            .state
             .read()
-            .map_err(|e| GameLogicError::Threading(format!("Failed to read history: {}", e)))?;
+            .map_err(|e| GameLogicError::Threading(format!("Failed to read event state: {}", e)))?;
 
         let cutoff_time = Instant::now() - std::time::Duration::from_secs_f64(within_seconds);
 
-        let found = history
+        let found = state
+            .event_history
             .iter()
             .rev() // Most recent first
             .any(|entry| entry.event.timestamp >= cutoff_time && filter.matches(&entry.event));
@@ -546,22 +551,22 @@ impl EventManager {
 
     /// Get current statistics
     pub fn get_statistics(&self) -> GameLogicResult<EventStatistics> {
-        let stats = self
-            .statistics
+        let state = self
+            .state
             .read()
-            .map_err(|e| GameLogicError::Threading(format!("Failed to read statistics: {}", e)))?;
-        Ok(stats.clone())
+            .map_err(|e| GameLogicError::Threading(format!("Failed to read event state: {}", e)))?;
+        Ok(state.statistics.clone())
     }
 
     /// Clear event history
     pub fn clear_history(&self) -> GameLogicResult<()> {
-        let mut history = self
-            .event_history
+        let mut state = self
+            .state
             .write()
-            .map_err(|e| GameLogicError::Threading(format!("Failed to write history: {}", e)))?;
+            .map_err(|e| GameLogicError::Threading(format!("Failed to write event state: {}", e)))?;
 
-        let cleared_count = history.len();
-        history.clear();
+        let cleared_count = state.event_history.len();
+        state.event_history.clear();
 
         log::info!("Cleared {} events from history", cleared_count);
         Ok(())
@@ -569,17 +574,19 @@ impl EventManager {
 
     /// Add event to history
     fn add_to_history(&self, event: GameEvent, processed: bool) -> GameLogicResult<()> {
-        let mut history = self
-            .event_history
+        let mut state = self
+            .state
             .write()
-            .map_err(|e| GameLogicError::Threading(format!("Failed to write history: {}", e)))?;
+            .map_err(|e| GameLogicError::Threading(format!("Failed to write event state: {}", e)))?;
 
         // Add new entry
-        history.push_back(EventHistoryEntry { event, processed });
+        state
+            .event_history
+            .push_back(EventHistoryEntry { event, processed });
 
         // Trim history if too large
-        while history.len() > self.max_history_size {
-            history.pop_front();
+        while state.event_history.len() > self.max_history_size {
+            state.event_history.pop_front();
         }
 
         Ok(())
@@ -590,19 +597,19 @@ impl EventManager {
         &self,
         processing_time: std::time::Duration,
     ) -> GameLogicResult<()> {
-        let mut stats = self
-            .statistics
+        let mut state = self
+            .state
             .write()
-            .map_err(|e| GameLogicError::Threading(format!("Failed to write statistics: {}", e)))?;
+            .map_err(|e| GameLogicError::Threading(format!("Failed to write event state: {}", e)))?;
 
         let processing_time_ms = processing_time.as_secs_f64() * 1000.0;
 
         // Simple moving average
-        if stats.avg_processing_time_ms == 0.0 {
-            stats.avg_processing_time_ms = processing_time_ms;
+        if state.statistics.avg_processing_time_ms == 0.0 {
+            state.statistics.avg_processing_time_ms = processing_time_ms;
         } else {
-            stats.avg_processing_time_ms =
-                (stats.avg_processing_time_ms * 0.95) + (processing_time_ms * 0.05);
+            state.statistics.avg_processing_time_ms =
+                (state.statistics.avg_processing_time_ms * 0.95) + (processing_time_ms * 0.05);
         }
 
         Ok(())
@@ -719,12 +726,8 @@ impl Default for EventFilter {
 
 /// Named object tracker for script system
 pub struct NamedObjectTracker {
-    /// Map from object name to object ID
-    name_to_id: Arc<RwLock<HashMap<String, u32>>>,
-    /// Map from object ID to name
-    id_to_name: Arc<RwLock<HashMap<u32, String>>>,
-    /// Names that have existed at least once (used for ScriptConditions::didUnitExist parity)
-    name_history: Arc<RwLock<HashSet<String>>>,
+    /// Name/ID maps and existence history guarded by a single lock
+    state: Arc<RwLock<NamedObjectTrackerState>>,
 }
 
 /// Owned mutable state of [`NamedObjectTracker`] used only by a whole-world
@@ -785,26 +788,20 @@ impl NamedObjectTracker {
     /// Create a new named object tracker
     pub fn new() -> Self {
         Self {
-            name_to_id: Arc::new(RwLock::new(HashMap::new())),
-            id_to_name: Arc::new(RwLock::new(HashMap::new())),
-            name_history: Arc::new(RwLock::new(HashSet::new())),
+            state: Arc::new(RwLock::new(NamedObjectTrackerState::default())),
         }
     }
 
     /// Register a named object
     pub fn register_named_object(&self, name: String, object_id: u32) -> GameLogicResult<()> {
-        let mut name_map = self.name_to_id.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire name map lock: {}", e))
+        let mut state = self.state.write().map_err(|e| {
+            GameLogicError::Threading(format!(
+                "Failed to acquire named object tracker lock: {}",
+                e
+            ))
         })?;
 
-        let mut id_map = self.id_to_name.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire ID map lock: {}", e))
-        })?;
-
-        register_name_maps(&mut name_map, &mut id_map, name.clone(), object_id);
-        if let Ok(mut history) = self.name_history.write() {
-            history.insert(name.clone());
-        }
+        state.register(name.clone(), object_id);
         log::debug!("Registered named object: {} -> {}", name, object_id);
 
         Ok(())
@@ -812,13 +809,16 @@ impl NamedObjectTracker {
 
     /// Unregister an object
     pub fn unregister_object(&self, object_id: u32) -> GameLogicResult<()> {
-        let mut name_map = self.name_to_id.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire name map lock: {}", e))
+        let mut state = self.state.write().map_err(|e| {
+            GameLogicError::Threading(format!(
+                "Failed to acquire named object tracker lock: {}",
+                e
+            ))
         })?;
-        let mut id_map = self.id_to_name.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire ID map lock: {}", e))
-        })?;
-        if let Some(name) = unregister_name_maps(&mut name_map, &mut id_map, object_id) {
+        let state = &mut *state;
+        if let Some(name) =
+            unregister_name_maps(&mut state.name_to_id, &mut state.id_to_name, object_id)
+        {
             log::debug!("Unregistered named object: {} (ID: {})", name, object_id);
         }
         Ok(())
@@ -826,38 +826,51 @@ impl NamedObjectTracker {
 
     /// Get object ID by name
     pub fn get_object_id(&self, name: &str) -> GameLogicResult<Option<u32>> {
-        let name_map = self.name_to_id.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire name map lock: {}", e))
+        let state = self.state.read().map_err(|e| {
+            GameLogicError::Threading(format!(
+                "Failed to acquire named object tracker lock: {}",
+                e
+            ))
         })?;
 
-        Ok(name_map.get(name).copied())
+        Ok(state.find(name))
     }
 
     /// Get object name by ID
     pub fn get_object_name(&self, object_id: u32) -> GameLogicResult<Option<String>> {
-        let id_map = self.id_to_name.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire ID map lock: {}", e))
+        let state = self.state.read().map_err(|e| {
+            GameLogicError::Threading(format!(
+                "Failed to acquire named object tracker lock: {}",
+                e
+            ))
         })?;
 
-        Ok(id_map.get(&object_id).cloned())
+        Ok(state.name(object_id).map(str::to_owned))
     }
 
     /// Check if object is named
     pub fn is_named(&self, object_id: u32) -> GameLogicResult<bool> {
-        let id_map = self.id_to_name.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire ID map lock: {}", e))
+        let state = self.state.read().map_err(|e| {
+            GameLogicError::Threading(format!(
+                "Failed to acquire named object tracker lock: {}",
+                e
+            ))
         })?;
 
-        Ok(id_map.contains_key(&object_id))
+        Ok(state.id_to_name.contains_key(&object_id))
     }
 
     /// Get all named objects
     pub fn get_all_named_objects(&self) -> GameLogicResult<Vec<(String, u32)>> {
-        let name_map = self.name_to_id.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire name map lock: {}", e))
+        let state = self.state.read().map_err(|e| {
+            GameLogicError::Threading(format!(
+                "Failed to acquire named object tracker lock: {}",
+                e
+            ))
         })?;
 
-        Ok(name_map
+        Ok(state
+            .name_to_id
             .iter()
             .map(|(name, id)| (name.clone(), *id))
             .collect())
@@ -865,34 +878,24 @@ impl NamedObjectTracker {
 
     /// Clear all tracked named objects and history.
     pub fn clear(&self) -> GameLogicResult<()> {
-        let mut name_map = self.name_to_id.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire name map lock: {}", e))
-        })?;
-        let mut id_map = self.id_to_name.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire ID map lock: {}", e))
-        })?;
-        let mut history = self.name_history.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire name history lock: {}", e))
+        let mut state = self.state.write().map_err(|e| {
+            GameLogicError::Threading(format!(
+                "Failed to acquire named object tracker lock: {}",
+                e
+            ))
         })?;
 
-        name_map.clear();
-        id_map.clear();
-        history.clear();
+        state.name_to_id.clear();
+        state.id_to_name.clear();
+        state.name_history.clear();
         Ok(())
     }
 
     /// Move tracker contents out for the legacy construction-callback fixture.
     #[cfg(test)]
     pub(crate) fn take_state_for_world_boundary(&self) -> NamedObjectTrackerState {
-        let mut name_to_id = crate::write_or_recover(&self.name_to_id);
-        let mut id_to_name = crate::write_or_recover(&self.id_to_name);
-        let mut name_history = crate::write_or_recover(&self.name_history);
-
-        NamedObjectTrackerState {
-            name_to_id: std::mem::take(&mut *name_to_id),
-            id_to_name: std::mem::take(&mut *id_to_name),
-            name_history: std::mem::take(&mut *name_history),
-        }
+        let mut state = crate::write_or_recover(&self.state);
+        std::mem::take(&mut *state)
     }
 
     /// Restore tracker contents after the legacy construction-callback fixture.
@@ -901,23 +904,19 @@ impl NamedObjectTracker {
         &self,
         state: NamedObjectTrackerState,
     ) -> NamedObjectTrackerState {
-        let mut name_to_id = crate::write_or_recover(&self.name_to_id);
-        let mut id_to_name = crate::write_or_recover(&self.id_to_name);
-        let mut name_history = crate::write_or_recover(&self.name_history);
-
-        NamedObjectTrackerState {
-            name_to_id: std::mem::replace(&mut *name_to_id, state.name_to_id),
-            id_to_name: std::mem::replace(&mut *id_to_name, state.id_to_name),
-            name_history: std::mem::replace(&mut *name_history, state.name_history),
-        }
+        let mut guard = crate::write_or_recover(&self.state);
+        std::mem::replace(&mut *guard, state)
     }
 
     /// Check whether a named object has ever been registered.
     pub fn did_object_exist(&self, name: &str) -> GameLogicResult<bool> {
-        let history = self.name_history.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire name history lock: {}", e))
+        let state = self.state.read().map_err(|e| {
+            GameLogicError::Threading(format!(
+                "Failed to acquire named object tracker lock: {}",
+                e
+            ))
         })?;
-        Ok(history.contains(name))
+        Ok(state.name_history.contains(name))
     }
 }
 
@@ -1013,43 +1012,46 @@ fn trigger_area_aabb(area: &TriggerArea) -> Option<(f32, f32, f32, f32)> {
     None
 }
 
+/// Mutable state protected by [`AreaTracker`]'s single lock.
+#[derive(Default)]
+struct AreaTrackerState {
+    /// Registered trigger areas
+    areas: HashMap<String, TriggerArea>,
+    /// Objects in each area (area_name -> set of object IDs)
+    objects_in_areas: HashMap<String, HashSet<u32>>,
+    /// Last frame when an object entered an area (C++ Object::didEnter equivalent support)
+    last_enter_frame: HashMap<(String, u32), u32>,
+    /// Last frame when an object exited an area (C++ Object::didExit equivalent support)
+    last_exit_frame: HashMap<(String, u32), u32>,
+}
+
 /// Area tracker for enter/exit events
 pub struct AreaTracker {
-    /// Registered trigger areas
-    areas: Arc<RwLock<HashMap<String, TriggerArea>>>,
-    /// Objects in each area (area_name -> set of object IDs)
-    objects_in_areas: Arc<RwLock<HashMap<String, HashSet<u32>>>>,
-    /// Last frame when an object entered an area (C++ Object::didEnter equivalent support)
-    last_enter_frame: Arc<RwLock<HashMap<(String, u32), u32>>>,
-    /// Last frame when an object exited an area (C++ Object::didExit equivalent support)
-    last_exit_frame: Arc<RwLock<HashMap<(String, u32), u32>>>,
+    /// Areas, occupancy sets, and enter/exit frames guarded by a single lock
+    state: Arc<RwLock<AreaTrackerState>>,
 }
 
 impl AreaTracker {
     /// Create a new area tracker
     pub fn new() -> Self {
         Self {
-            areas: Arc::new(RwLock::new(HashMap::new())),
-            objects_in_areas: Arc::new(RwLock::new(HashMap::new())),
-            last_enter_frame: Arc::new(RwLock::new(HashMap::new())),
-            last_exit_frame: Arc::new(RwLock::new(HashMap::new())),
+            state: Arc::new(RwLock::new(AreaTrackerState::default())),
         }
     }
 
     /// Register a trigger area
     pub fn register_area(&self, area: TriggerArea) -> GameLogicResult<()> {
-        let mut areas = self.areas.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire areas lock: {}", e))
+        let mut state = self.state.write().map_err(|e| {
+            GameLogicError::Threading(format!("Failed to acquire area tracker lock: {}", e))
         })?;
 
         let area_name = area.name.clone();
-        areas.insert(area_name.clone(), area);
+        state.areas.insert(area_name.clone(), area);
 
         // Initialize empty set for this area
-        let mut objects_in_areas = self.objects_in_areas.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire objects in areas lock: {}", e))
-        })?;
-        objects_in_areas.insert(area_name.clone(), HashSet::new());
+        state
+            .objects_in_areas
+            .insert(area_name.clone(), HashSet::new());
 
         log::debug!("Registered trigger area: {}", area_name);
         Ok(())
@@ -1071,16 +1073,12 @@ impl AreaTracker {
 
     /// Unregister a trigger area
     pub fn unregister_area(&self, area_name: &str) -> GameLogicResult<()> {
-        let mut areas = self.areas.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire areas lock: {}", e))
+        let mut state = self.state.write().map_err(|e| {
+            GameLogicError::Threading(format!("Failed to acquire area tracker lock: {}", e))
         })?;
 
-        areas.remove(area_name);
-
-        let mut objects_in_areas = self.objects_in_areas.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire objects in areas lock: {}", e))
-        })?;
-        objects_in_areas.remove(area_name);
+        state.areas.remove(area_name);
+        state.objects_in_areas.remove(area_name);
 
         log::debug!("Unregistered trigger area: {}", area_name);
         Ok(())
@@ -1101,21 +1099,20 @@ impl AreaTracker {
             }
         }
         let frame = crate::helpers::TheGameLogic::get_frame() as u32;
-        let areas = self.areas.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire areas lock: {}", e))
+        let mut state_guard = self.state.write().map_err(|e| {
+            GameLogicError::Threading(format!("Failed to acquire area tracker lock: {}", e))
         })?;
-
-        let mut objects_in_areas = self.objects_in_areas.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire objects in areas lock: {}", e))
-        })?;
+        // Reborrow as &mut AreaTrackerState for disjoint field borrows across the loop.
+        let state = &mut *state_guard;
 
         let terrain_owner_handle = get_terrain_logic();
 
         let terrain = terrain_owner_handle.read().ok();
         let mut events = Vec::new();
 
-        for (area_name, area) in areas.iter() {
-            let was_inside = objects_in_areas
+        for (area_name, area) in state.areas.iter() {
+            let was_inside = state
+                .objects_in_areas
                 .get(area_name)
                 .map(|set| set.contains(&object_id))
                 .unwrap_or(false);
@@ -1142,14 +1139,15 @@ impl AreaTracker {
             };
 
             if is_inside && !was_inside {
-                objects_in_areas
+                state
+                    .objects_in_areas
                     .entry(area_name.clone())
                     .or_insert_with(HashSet::new)
                     .insert(object_id);
 
-                if let Ok(mut enter_frames) = self.last_enter_frame.write() {
-                    enter_frames.insert((area_name.clone(), object_id), frame);
-                }
+                state
+                    .last_enter_frame
+                    .insert((area_name.clone(), object_id), frame);
 
                 if let Some(obj_arc) = crate::helpers::TheGameLogic::find_object_by_id(object_id) {
                     // Avoid self-deadlock when called from Object::set_position while that object
@@ -1177,13 +1175,13 @@ impl AreaTracker {
 
                 events.push(event);
             } else if !is_inside && was_inside {
-                if let Some(set) = objects_in_areas.get_mut(area_name) {
+                if let Some(set) = state.objects_in_areas.get_mut(area_name) {
                     set.remove(&object_id);
                 }
 
-                if let Ok(mut exit_frames) = self.last_exit_frame.write() {
-                    exit_frames.insert((area_name.clone(), object_id), frame);
-                }
+                state
+                    .last_exit_frame
+                    .insert((area_name.clone(), object_id), frame);
 
                 if let Some(obj_arc) = crate::helpers::TheGameLogic::find_object_by_id(object_id) {
                     // Avoid self-deadlock when called from Object::set_position while that object
@@ -1231,41 +1229,44 @@ impl AreaTracker {
 
     /// Remove object from all areas (call when object is destroyed)
     pub fn remove_object(&self, object_id: u32) -> GameLogicResult<()> {
-        let mut objects_in_areas = self.objects_in_areas.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire objects in areas lock: {}", e))
+        let mut state = self.state.write().map_err(|e| {
+            GameLogicError::Threading(format!("Failed to acquire area tracker lock: {}", e))
         })?;
 
-        for set in objects_in_areas.values_mut() {
+        for set in state.objects_in_areas.values_mut() {
             set.remove(&object_id);
         }
 
-        if let Ok(mut enter_frames) = self.last_enter_frame.write() {
-            enter_frames.retain(|(_, id), _| *id != object_id);
-        }
-        if let Ok(mut exit_frames) = self.last_exit_frame.write() {
-            exit_frames.retain(|(_, id), _| *id != object_id);
-        }
+        state.last_enter_frame.retain(|(_, id), _| *id != object_id);
+        state.last_exit_frame.retain(|(_, id), _| *id != object_id);
 
         Ok(())
     }
 
     pub fn get_last_enter_frame(&self, area_name: &str, object_id: u32) -> Option<u32> {
-        let guard = self.last_enter_frame.read().ok()?;
-        guard.get(&(area_name.to_string(), object_id)).copied()
+        let state = self.state.read().ok()?;
+        state
+            .last_enter_frame
+            .get(&(area_name.to_string(), object_id))
+            .copied()
     }
 
     pub fn get_last_exit_frame(&self, area_name: &str, object_id: u32) -> Option<u32> {
-        let guard = self.last_exit_frame.read().ok()?;
-        guard.get(&(area_name.to_string(), object_id)).copied()
+        let state = self.state.read().ok()?;
+        state
+            .last_exit_frame
+            .get(&(area_name.to_string(), object_id))
+            .copied()
     }
 
     /// Get all objects in an area
     pub fn get_objects_in_area(&self, area_name: &str) -> GameLogicResult<Vec<u32>> {
-        let objects_in_areas = self.objects_in_areas.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire objects in areas lock: {}", e))
+        let state = self.state.read().map_err(|e| {
+            GameLogicError::Threading(format!("Failed to acquire area tracker lock: {}", e))
         })?;
 
-        Ok(objects_in_areas
+        Ok(state
+            .objects_in_areas
             .get(area_name)
             .map(|set| set.iter().copied().collect())
             .unwrap_or_default())
@@ -1275,17 +1276,18 @@ impl AreaTracker {
     /// Circular areas become a conservative AABB. Unresolved polygon-only
     /// areas (no radius/bounds) return `None`.
     pub fn get_area_aabb(&self, area_name: &str) -> Option<(f32, f32, f32, f32)> {
-        let areas = self.areas.read().ok()?;
-        trigger_area_aabb(areas.get(area_name)?)
+        let state = self.state.read().ok()?;
+        trigger_area_aabb(state.areas.get(area_name)?)
     }
 
     /// All named areas that have resolvable AABB geometry.
-    /// Must not re-lock `self.areas` (std `RwLock` is not re-entrant).
+    /// Must not re-lock `self.state` (std `RwLock` is not re-entrant).
     pub fn all_area_aabbs(&self) -> Vec<(String, (f32, f32, f32, f32))> {
-        let Ok(areas) = self.areas.read() else {
+        let Ok(state) = self.state.read() else {
             return Vec::new();
         };
-        areas
+        state
+            .areas
             .iter()
             .filter_map(|(name, area)| trigger_area_aabb(area).map(|aabb| (name.clone(), aabb)))
             .collect()
@@ -1293,19 +1295,20 @@ impl AreaTracker {
 
     /// Check if a trigger area is registered.
     pub fn has_area(&self, area_name: &str) -> GameLogicResult<bool> {
-        let areas = self.areas.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire areas lock: {}", e))
+        let state = self.state.read().map_err(|e| {
+            GameLogicError::Threading(format!("Failed to acquire area tracker lock: {}", e))
         })?;
-        Ok(areas.contains_key(area_name))
+        Ok(state.areas.contains_key(area_name))
     }
 
     /// Check if object is in area
     pub fn is_object_in_area(&self, object_id: u32, area_name: &str) -> GameLogicResult<bool> {
-        let objects_in_areas = self.objects_in_areas.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire objects in areas lock: {}", e))
+        let state = self.state.read().map_err(|e| {
+            GameLogicError::Threading(format!("Failed to acquire area tracker lock: {}", e))
         })?;
 
-        Ok(objects_in_areas
+        Ok(state
+            .objects_in_areas
             .get(area_name)
             .map(|set| set.contains(&object_id))
             .unwrap_or(false))

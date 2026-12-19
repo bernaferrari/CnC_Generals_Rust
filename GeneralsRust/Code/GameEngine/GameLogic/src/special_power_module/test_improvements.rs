@@ -22,7 +22,7 @@ mod tests {
         initialize_player_science();
 
         let manager = get_player_science_manager().expect("Manager should be initialized");
-        let mut mgr = manager.write().unwrap();
+        let mut mgr = manager.write();
 
         // Register player
         mgr.register_player(1);
@@ -43,7 +43,7 @@ mod tests {
         initialize_player_money();
 
         let manager = get_player_money_manager().expect("Manager should be initialized");
-        let mut mgr = manager.write().unwrap();
+        let mut mgr = manager.write();
 
         // Register player with starting money
         mgr.register_player(1, 10000);
@@ -71,7 +71,7 @@ mod tests {
         initialize_player_science();
 
         let manager = get_player_science_manager().unwrap();
-        let mut mgr = manager.write().unwrap();
+        let mut mgr = manager.write();
 
         mgr.register_player(1);
 
@@ -227,7 +227,7 @@ mod tests {
         initialize_player_money();
 
         let manager = get_player_money_manager().unwrap();
-        let mut mgr = manager.write().unwrap();
+        let mut mgr = manager.write();
 
         // Register two players
         mgr.register_player(1, 10000);

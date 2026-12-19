@@ -62,7 +62,8 @@ fn rank_action_retains_science_callback_on_its_receiving_interpreter() {
         .unwrap()
         .add_player(Arc::clone(&legacy_player));
     {
-        let mut ranks = world.core_rank_info_store().write().unwrap();
+        let ranks_lock = world.core_rank_info_store();
+        let mut ranks = ranks_lock.write();
         *ranks = RankInfoStore::new();
         for (level, points) in [0, 100, 200].into_iter().enumerate() {
             let mut rank = RankDefinition::new(level + 1, RankDefinitionMode::Create);

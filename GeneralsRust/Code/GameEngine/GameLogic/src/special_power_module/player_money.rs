@@ -320,10 +320,13 @@ impl Default for PlayerMoneyManager {
 
 pub fn initialize_player_money() {}
 
-pub fn get_player_money_manager() -> Option<Arc<RwLock<PlayerMoneyManager>>> {
-    Some(Arc::clone(
-        crate::system::engine_stores::active_services().player_money(),
-    ))
+pub fn get_player_money_manager() -> Option<
+    game_engine::common::owned_lock::ProjectedRwLock<
+        crate::system::engine_stores::SpecialPowerStores,
+        PlayerMoneyManager,
+    >,
+> {
+    Some(crate::system::engine_stores::active_services().player_money())
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@
 //! Author: Matthew D. Campbell, January 2002 (Converted to Rust)
 //! Desc:   Parsing MultiplayerSettings and MultiplayerColor INI entries
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::common::ascii_string::AsciiString;
@@ -395,16 +395,21 @@ fn parse_starting_money_default(
 }
 
 
-fn ini_multiplayer_cell() -> std::sync::Arc<parking_lot::RwLock<MultiplayerSettings>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.multiplayer)
+fn ini_multiplayer_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::GameplayIniDefs,
+    MultiplayerSettings,
+> {
+    crate::common::common_services::common_services().ini.multiplayer_handle()
 }
 
-fn multiplayer_settings_mut() -> OwnedWriteGuard<MultiplayerSettings> {
+fn multiplayer_settings_mut()
+-> ProjectedWriteGuard<crate::common::ini_stores::GameplayIniDefs, MultiplayerSettings> {
     let cell = ini_multiplayer_cell();
     cell.write_arc()
 }
 
-fn multiplayer_settings() -> OwnedReadGuard<MultiplayerSettings> {
+fn multiplayer_settings()
+-> ProjectedReadGuard<crate::common::ini_stores::GameplayIniDefs, MultiplayerSettings> {
     let cell = ini_multiplayer_cell();
     cell.read_arc()
 }

@@ -491,8 +491,8 @@ mod tests {
         const NAME: &str = "Command_TwoInstanceOwnedButton";
         let a = game_engine::common::common_services::CommonServices::new();
         let b = game_engine::common::common_services::CommonServices::new();
-        a.ini.control_bar.write().new_command_button(NAME.into()).command = "STOP".into();
-        b.ini.control_bar.write().new_command_button(NAME.into()).command = "GUARD".into();
+        a.ini.ui_defs.write().control_bar.new_command_button(NAME.into()).command = "STOP".into();
+        b.ini.ui_defs.write().control_bar.new_command_button(NAME.into()).command = "GUARD".into();
         let mut bar_a = ControlBar::new();
         let mut bar_b = ControlBar::new();
         bar_a.bind_command_definitions(Some(game_engine::common::ini::command_definitions::CommandDefinitions::from_common(&a)));
@@ -509,7 +509,7 @@ mod tests {
             "an unbound bar must not read a published peer catalog"
         );
         // Interleaved catalog edit in b is invisible to a.
-        b.ini.control_bar.write().new_command_button("Command_OnlyInB".into());
+        b.ini.ui_defs.write().control_bar.new_command_button("Command_OnlyInB".into());
         assert!(bar_a.leftover_command_button_by_name("Command_OnlyInB").is_none());
         assert!(bar_b.leftover_command_button_by_name("Command_OnlyInB").is_some());
     }
@@ -522,8 +522,8 @@ mod tests {
         const NAME: &str = "Command_TwoWorldBridgeButton";
         let a = game_engine::common::common_services::CommonServices::new();
         let b = game_engine::common::common_services::CommonServices::new();
-        a.ini.control_bar.write().new_command_button(NAME.into()).command = "STOP".into();
-        b.ini.control_bar.write().new_command_button(NAME.into()).command = "GUARD".into();
+        a.ini.ui_defs.write().control_bar.new_command_button(NAME.into()).command = "STOP".into();
+        b.ini.ui_defs.write().control_bar.new_command_button(NAME.into()).command = "GUARD".into();
         let bridge_a = std::sync::Arc::new(
             gamelogic::control_bar::ControlBarBridge::build_from_common(&a).expect("bridge a"),
         );
@@ -557,7 +557,8 @@ mod tests {
         // This bar's own CommandButton catalog.
         let services = game_engine::common::common_services::CommonServices::new();
         {
-            let mut bar = services.ini.control_bar.write();
+            let mut ui = services.ini.ui_defs.write();
+            let bar = &mut ui.control_bar;
             let button = bar.new_command_button(BUTTON.to_string());
             button.upgrade = UPGRADE.to_string();
             button.button_image = IMAGE.to_string();

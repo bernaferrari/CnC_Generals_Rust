@@ -263,12 +263,11 @@ impl EmergencyRepairPower {
     fn select_ocl_name(&self, player_id: ObjectID) -> Option<AsciiString> {
         if !self.data.upgrade_ocl.is_empty() {
             if let Some(manager) = super::player_science::get_player_science_manager() {
-                if let Ok(mgr) = manager.read() {
-                    if let Some(player_science) = mgr.get_player(player_id) {
-                        for (science, ocl) in &self.data.upgrade_ocl {
-                            if player_science.has_science(science.as_str()) {
-                                return Some(ocl.clone());
-                            }
+                let mgr = manager.read();
+                if let Some(player_science) = mgr.get_player(player_id) {
+                    for (science, ocl) in &self.data.upgrade_ocl {
+                        if player_science.has_science(science.as_str()) {
+                            return Some(ocl.clone());
                         }
                     }
                 }

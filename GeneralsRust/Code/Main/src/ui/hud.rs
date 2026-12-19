@@ -2148,8 +2148,9 @@ mod tests {
         let services = game_engine::common::common_services::CommonServices::new();
         services
             .ini
-            .control_bar
+            .ui_defs
             .write()
+            .control_bar
             .new_command_button("Command_HqD1a8xZap".to_string())
             .text_label = "&Q".to_string();
         let defs = game_engine::common::ini::command_definitions::CommandDefinitions::from_common(&services);
@@ -2197,8 +2198,9 @@ mod tests {
         let services = game_engine::common::common_services::CommonServices::new();
         services
             .ini
-            .control_bar
+            .ui_defs
             .write()
+            .control_bar
             .new_command_button("Command_HqD1a8xZap".to_string())
             .text_label = "&Q".to_string();
         let defs = game_engine::common::ini::command_definitions::CommandDefinitions::from_common(&services);

@@ -141,9 +141,9 @@ impl GameLogic {
     ) -> R {
         let common = self.world_services.common();
         let result = {
-            let mut buttons = common.ini.control_bar.write();
-            let mut sets = common.ini.command_set.write();
-            edit(&mut buttons, &mut sets)
+            let mut ui = common.ini.ui_defs.write();
+            let ui = &mut *ui;
+            edit(&mut ui.control_bar, &mut ui.command_set)
         };
         gamelogic::control_bar::refresh_control_bar_bridge_for_world(
             &self.world_services,
@@ -157,14 +157,20 @@ impl GameLogic {
         &self,
     ) -> Option<impl std::ops::Deref<Target = game_engine::common::ini::ini_command_button::ControlBar> + '_>
     {
-        Some(self.world_services.common().ini.control_bar.read())
+        Some(parking_lot::RwLockReadGuard::map(
+            self.world_services.common().ini.ui_defs.read(),
+            |g| &g.control_bar,
+        ))
     }
     /// INI CommandSet catalog owned by this world's `CommonServices`.
     pub(crate) fn world_ini_command_sets(
         &self,
     ) -> Option<impl std::ops::Deref<Target = game_engine::common::ini::ini_command_set::CommandSetManager> + '_>
     {
-        Some(self.world_services.common().ini.command_set.read())
+        Some(parking_lot::RwLockReadGuard::map(
+            self.world_services.common().ini.ui_defs.read(),
+            |g| &g.command_set,
+        ))
     }
     pub(crate) fn admitted_command_button(
         &self,

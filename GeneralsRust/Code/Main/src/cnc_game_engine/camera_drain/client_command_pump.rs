@@ -16,7 +16,7 @@ impl CnCGameEngine {
                     Action::TakeRank => old.saturating_sub(1).max(1),
                     _ => return false,
                 };
-                let count = self.game_logic.world_services.common().ini.rank.read().get_rank_level_count();
+                let count = self.game_logic.world_services.common().ini.gameplay_defs.read().rank.get_rank_level_count();
                 count > 0 && requested.min(self.game_logic.rank_level_limit().max(1) as u32)
                     .min(count as u32) < old
             });

@@ -735,8 +735,11 @@ fn load_global_mapped_image_collection(texture_size: i32) {
 }
 
 /// Ensure the mapped image collection exists and return a handle to it
-pub fn ensure_mapped_image_collection() -> Arc<RwLock<ImageCollection>> {
-    Arc::clone(&crate::common::common_services::common_services().ini.mapped_image)
+pub fn ensure_mapped_image_collection() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::UiIniDefs,
+    ImageCollection,
+> {
+    crate::common::common_services::common_services().ini.mapped_image_handle()
 }
 
 /// Initialize (or reinitialize) the global mapped image collection
@@ -746,8 +749,13 @@ pub fn init_global_mapped_image_collection() {
 }
 
 /// Get a handle to the mapped image collection if it has been initialized
-pub fn get_mapped_image_collection() -> Option<Arc<RwLock<ImageCollection>>> {
-    Some(Arc::clone(&crate::common::common_services::common_services().ini.mapped_image))
+pub fn get_mapped_image_collection() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::UiIniDefs,
+        ImageCollection,
+    >,
+> {
+    Some(crate::common::common_services::common_services().ini.mapped_image_handle())
 }
 
 /// INI parsing function for MappedImage definition (matches C++ interface)

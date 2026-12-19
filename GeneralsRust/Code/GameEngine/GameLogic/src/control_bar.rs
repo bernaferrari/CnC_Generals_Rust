@@ -128,7 +128,8 @@ impl ControlBarBridge {
             &game_engine::common::ini::ini_command_button::CommandButton,
         ) -> CommandButton,
     ) -> Result<Self, String> {
-        let control_bar = common.ini.control_bar.read();
+        let ui_defs = common.ini.ui_defs.read();
+        let control_bar = &ui_defs.control_bar;
         let button_names: Vec<String> = control_bar
             .get_button_names()
             .into_iter()
@@ -150,7 +151,7 @@ impl ControlBarBridge {
 
         let mut command_sets = HashMap::new();
         {
-            let manager = common.ini.command_set.read();
+            let manager = &ui_defs.command_set;
             for (name, set) in manager.iter_resolved_sets() {
                 let mut command_set = CommandSet::new(name.clone());
 
@@ -251,9 +252,17 @@ impl ControlBarBridge {
 }
 
 #[cfg(any(test, feature = "internal"))]
-fn with_bridge_slot<R>(f: impl FnOnce(&RwLock<Option<Arc<ControlBarBridge>>>) -> R) -> R {
+fn with_bridge_slot<R>(
+    f: impl FnOnce(
+        &game_engine::common::owned_lock::ProjectedRwLock<
+            crate::system::engine_stores::PresentationBridgeStores,
+            Option<Arc<ControlBarBridge>>,
+        >,
+    ) -> R,
+) -> R {
     let services = crate::system::engine_stores::active_services();
-    f(services.control_bar_bridge())
+    let slot = services.control_bar_bridge();
+    f(&slot)
 }
 
 /// Rebuild `world`'s bridge from the CommandButton/CommandSet catalog owned by
@@ -270,10 +279,8 @@ pub fn refresh_control_bar_bridge_for_world(
     };
     let mut bridge = bridge;
     bridge.bind_overrides(Arc::clone(world.control_bar_overrides()));
-    let mut guard = world
-        .control_bar_bridge()
-        .write()
-        .map_err(|_| "ControlBarBridge lock poisoned".to_string())?;
+    let slot = world.control_bar_bridge();
+    let mut guard = slot.write();
     *guard = Some(Arc::new(bridge));
     Ok(())
 }
@@ -282,15 +289,13 @@ pub fn refresh_control_bar_bridge_for_world(
 pub fn control_bar_bridge_for_world(
     world: &crate::system::engine_stores::WorldServices,
 ) -> Option<Arc<ControlBarBridge>> {
-    world.control_bar_bridge().read().ok().and_then(|guard| guard.clone())
+    world.control_bar_bridge().read().clone()
 }
 
 #[cfg(test)]
 fn replace_control_bar_bridge(bridge: ControlBarBridge) -> Result<(), String> {
     with_bridge_slot(|slot| {
-        let mut guard = slot
-            .write()
-            .map_err(|_| "ControlBarBridge lock poisoned".to_string())?;
+        let mut guard = slot.write();
         *guard = Some(Arc::new(bridge));
         Ok(())
     })
@@ -309,7 +314,7 @@ pub(crate) fn control_bar_bridge_for(
 pub fn control_bar_bridge_in(
     world: &crate::system::engine_stores::WorldServices,
 ) -> Option<Arc<ControlBarBridge>> {
-    world.control_bar_bridge().read().ok().and_then(|slot| slot.clone())
+    world.control_bar_bridge().read().clone()
 }
 
 
@@ -357,7 +362,7 @@ pub fn parsed_unit_build_authorization(
     };
 
     // The ControlBar of the world authorizing the build.
-    let Some(bridge) = world.control_bar_bridge().read().ok().and_then(|slot| slot.clone()) else {
+    let Some(bridge) = world.control_bar_bridge().read().clone() else {
         return ParsedUnitBuildAuthorization::Unavailable;
     };
     if !bridge.has_resolved_command_set_catalog() {
@@ -388,9 +393,7 @@ pub fn install_test_command_button(
     }
 
     with_bridge_slot(|bridge_slot| {
-        let mut guard = bridge_slot
-            .write()
-            .map_err(|_| "ControlBarBridge lock poisoned".to_string())?;
+        let mut guard = bridge_slot.write();
         let bridge = guard.get_or_insert_with(|| {
             Arc::new(ControlBarBridge {
                 buttons_by_name: Arc::new(HashMap::new()),
@@ -497,14 +500,15 @@ fn find_academy_template_context(player: PlayerHandle) -> Option<AcademyTemplate
 /// never the world published on the thread and never the authored CommandSet
 /// slot array.
 pub fn set_command_set_slot_override_in(
-    bridge_slot: &RwLock<Option<Arc<ControlBarBridge>>>,
+    bridge_slot: &game_engine::common::owned_lock::ProjectedRwLock<
+        crate::system::engine_stores::PresentationBridgeStores,
+        Option<Arc<ControlBarBridge>>,
+    >,
     command_set_name: &str,
     slot: usize,
     button_name: Option<&str>,
 ) -> Result<(), String> {
-    let guard = bridge_slot
-        .read()
-        .map_err(|_| "ControlBarBridge lock poisoned".to_string())?;
+    let guard = bridge_slot.read();
     let Some(bridge) = guard.as_ref() else {
         return Err("ControlBarBridge not initialized".to_string());
     };
@@ -815,8 +819,8 @@ mod owning_world_bridge_tests {
         // owning the Object) never use the published world's ControlBar.
         let a = Arc::new(EngineStores::new_for_world());
         let b = Arc::new(EngineStores::new_for_world());
-        *a.services().control_bar_bridge().write().unwrap() = Some(bridge_with_set("SetA"));
-        *b.services().control_bar_bridge().write().unwrap() = Some(bridge_with_set("SetB"));
+        *a.services().control_bar_bridge().write() = Some(bridge_with_set("SetA"));
+        *b.services().control_bar_bridge().write() = Some(bridge_with_set("SetB"));
         let template = Arc::new(DefaultThingTemplate::new("BridgeOwner".to_string()));
         let in_b = Object::new_with_id(template.clone(), 81, ObjectStatusMaskType::none(), None)
             .expect("object");
@@ -833,7 +837,7 @@ mod owning_world_bridge_tests {
         });
 
         // B without a ControlBar: its object sees none, not A's.
-        *b.services().control_bar_bridge().write().unwrap() = None;
+        *b.services().control_bar_bridge().write() = None;
         with_world_services(a.services(), || {
             assert!(control_bar_bridge_for(&in_b.read().unwrap()).is_none());
         });

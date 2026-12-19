@@ -5,7 +5,7 @@
 //!
 //! Purpose: INI parsing for Campaign and Mission definitions
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use crate::common::ini::ini::{FieldParse, INI, INIError, INIResult};
 use crate::common::ini::ini_misc_audio::AudioEventRTS;
 
@@ -347,18 +347,23 @@ const MISSION_FIELD_PARSE_TABLE: &[FieldParse<Mission>] = &[
 // ============================================================================
 
 
-fn ini_campaign_cell() -> std::sync::Arc<parking_lot::RwLock<CampaignStore>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.campaign)
+fn ini_campaign_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::UiIniDefs,
+    CampaignStore,
+> {
+    crate::common::common_services::common_services().ini.campaign_handle()
 }
 
 
-pub fn get_campaign_store() -> OwnedReadGuard<CampaignStore> {
+pub fn get_campaign_store()
+-> ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, CampaignStore> {
     let cell = ini_campaign_cell();
     cell.read_arc()
 }
 
 
-pub fn get_campaign_store_mut() -> OwnedWriteGuard<CampaignStore> {
+pub fn get_campaign_store_mut()
+-> ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, CampaignStore> {
     let cell = ini_campaign_cell();
     cell.write_arc()
 }

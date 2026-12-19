@@ -274,8 +274,10 @@ fn load_audio_event_inis_parallel() -> bool {
     }
 
     let services = common_services();
-    let initial_audio_settings = services.ini.audio_settings.read().clone();
-    let initial_misc_audio = services.ini.misc_audio.read().clone();
+    let (initial_audio_settings, initial_misc_audio) = {
+        let assets = services.ini.asset_defs.read();
+        (assets.audio_settings.clone(), assets.misc_audio.clone())
+    };
     let mut prefs = crate::common::user_preferences::UserPreferences::new();
     let _ = prefs.load("Options.ini");
 
@@ -401,13 +403,13 @@ fn load_audio_event_inis_parallel() -> bool {
                 // Compatibility stores mirror the serial parser's singleton
                 // writes. The live manager still receives them once at the end.
                 if parsed.audio_settings_seen {
-                    *services.ini.audio_settings.write() = parsed.audio_settings.clone();
+                    services.ini.asset_defs.write().audio_settings = parsed.audio_settings.clone();
                 }
                 for definition in &parsed.audio_events {
                     definition.admit_into(&mut manager_guard);
                 }
                 if parsed.misc_audio_seen {
-                    *services.ini.misc_audio.write() = parsed.misc_audio.clone();
+                    services.ini.asset_defs.write().misc_audio = parsed.misc_audio.clone();
                 }
                 if let AudioIniParseStatus::Failed(error) = parsed.status {
                     if let (Some(block), Some(filename)) =

@@ -110,34 +110,26 @@ pub struct BlockParse {
 /// Register an additional INI block parser at runtime (used by client-side modules).
 pub fn register_block_parser(token: &'static str, parse: INIBlockParse) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut guard = services
-        .ini
+    let mut world = services.ini.world_defs.write();
+    if world
         .extra_block_parsers
-        .write()
-        .expect("INI block parser registry poisoned");
-    if guard
         .iter()
         .any(|entry| entry.token.eq_ignore_ascii_case(token))
     {
         return false;
     }
-    guard.push(BlockParse { token, parse });
+    world.extra_block_parsers.push(BlockParse { token, parse });
     true
 }
 
 fn get_extra_block_parser(token: &str) -> Option<INIBlockParse> {
     let services = crate::common::common_services::common_services();
-    services
-        .ini
+    let world = services.ini.world_defs.read();
+    world
         .extra_block_parsers
-        .read()
-        .ok()
-        .and_then(|guard| {
-            guard
-                .iter()
-                .find(|entry| entry.token.eq_ignore_ascii_case(token))
-                .map(|entry| entry.parse)
-        })
+        .iter()
+        .find(|entry| entry.token.eq_ignore_ascii_case(token))
+        .map(|entry| entry.parse)
 }
 
 /// Prepared input belongs to this INI operation. Archive and inline bytes

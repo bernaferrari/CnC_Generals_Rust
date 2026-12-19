@@ -302,9 +302,10 @@ fn fingerprint_lone_eagle_skirmish(
         .next_command_id
         .store(1 + orders_token, std::sync::atomic::Ordering::SeqCst);
     if orders_token != 0 {
-        if let Ok(mut overlay) = services.map_string_overlay().write() {
-            overlay.insert("parallel_order".to_string(), orders_token.to_string());
-        }
+        services
+            .map_string_overlay()
+            .write()
+            .insert("parallel_order".to_string(), orders_token.to_string());
     }
     // CRC-visible order effect: offset player-1 supplies by orders_token.
     // Same token ⇒ same CRC; different tokens diverge without touching peers.
@@ -330,8 +331,8 @@ fn fingerprint_lone_eagle_skirmish(
     let order_overlay = services
         .map_string_overlay()
         .read()
-        .ok()
-        .and_then(|o| o.get("parallel_order").cloned());
+        .get("parallel_order")
+        .cloned();
     Ok(LoneEagleSkirmishFingerprint {
         frames_advanced: after.saturating_sub(before),
         frame_after: after,

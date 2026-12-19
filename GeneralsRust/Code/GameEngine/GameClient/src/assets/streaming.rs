@@ -261,6 +261,27 @@ impl Default for ViewerContext {
     }
 }
 
+/// Consolidated sync mutable state behind a single lock in [`StreamingManager`].
+///
+/// Always clone handler `Arc`s and drop this lock before any `.await` or
+/// callback invocation.
+#[derive(Default)]
+struct StreamingSyncState {
+    // The caller publishes the latest context and maintenance takes a
+    // snapshot before awaiting any work.
+    viewer: ViewerContext,
+
+    // THREAD: parallel load workers read-modify-write the counters and the
+    // running average concurrently; `get_stats` snapshots from the owner
+    // thread, so the short critical sections stay behind one lock.
+    stats: StreamingStats,
+
+    // THREAD: registered once during asset-manager init from the caller
+    // thread, cloned out per request by the load workers / maintenance task.
+    load_handler: Option<StreamingLoadHandler>,
+    evict_handler: Option<StreamingEvictHandler>,
+}
+
 /// Complete Streaming Management System
 pub struct StreamingManager {
     config: AssetConfig,
@@ -292,14 +313,9 @@ pub struct StreamingManager {
     active_workers: Arc<AtomicU64>,
     max_workers: usize,
 
-    // The caller publishes the latest context and maintenance takes a
-    // snapshot before awaiting any work.
-    viewer: Arc<RwLock<ViewerContext>>,
-
-    // THREAD: parallel load workers read-modify-write the counters and the
-    // running average concurrently; `get_stats` snapshots from the owner
-    // thread, so the short critical sections stay behind one lock.
-    stats: Arc<RwLock<StreamingStats>>,
+    // THREAD: consolidated sync state for viewer context, stats, and
+    // load/evict handlers. Always clone handlers and drop before awaiting.
+    state: Arc<RwLock<StreamingSyncState>>,
 
     // THREAD: lifecycle only — `start` pushes join handles and `shutdown`
     // drains them on the owning thread; the Mutex is interior mutability
@@ -308,11 +324,6 @@ pub struct StreamingManager {
     worker_handles: Mutex<Vec<WorkerHandle>>,
     shutdown_signal: Arc<AtomicBool>,
     worker_wakeup: Arc<Event>,
-
-    // THREAD: registered once during asset-manager init from the caller
-    // thread, cloned out per request by the load workers / maintenance task.
-    load_handler: Arc<RwLock<Option<StreamingLoadHandler>>>,
-    evict_handler: Arc<RwLock<Option<StreamingEvictHandler>>>,
 
     // THREAD: usage samples flow from `record_asset_access` callers to the
     // maintenance task, which owns the pattern map and prediction model
@@ -369,17 +380,17 @@ impl StreamingManager {
             worker_semaphore: Arc::new(Semaphore::new(max_workers)),
             active_workers: Arc::new(AtomicU64::new(0)),
             max_workers,
-            viewer: Arc::new(RwLock::new(ViewerContext::default())),
-            stats: Arc::new(RwLock::new(StreamingStats {
-                memory_budget_mb: config.cache_size_mb as f32,
+            state: Arc::new(RwLock::new(StreamingSyncState {
+                stats: StreamingStats {
+                    memory_budget_mb: config.cache_size_mb as f32,
+                    ..Default::default()
+                },
                 ..Default::default()
             })),
             workers: AssetWorkers::default(),
             worker_handles: Mutex::new(Vec::new()),
             shutdown_signal: Arc::new(AtomicBool::new(false)),
             worker_wakeup: Arc::new(Event::new()),
-            load_handler: Arc::new(RwLock::new(None)),
-            evict_handler: Arc::new(RwLock::new(None)),
             usage_tx,
             usage_rx,
         })
@@ -396,7 +407,7 @@ impl StreamingManager {
             + Sync
             + 'static,
     {
-        *self.load_handler.write() = Some(Arc::new(handler));
+        self.state.write().load_handler = Some(Arc::new(handler));
     }
 
     /// Register the handler that evicts assets from memory
@@ -407,9 +418,7 @@ impl StreamingManager {
             + Sync
             + 'static,
     {
-        *self
-            .evict_handler
-            .write() = Some(Arc::new(handler));
+        self.state.write().evict_handler = Some(Arc::new(handler));
     }
 
     /// Start streaming system
@@ -445,10 +454,9 @@ impl StreamingManager {
         let shutdown_signal = self.shutdown_signal.clone();
         let worker_wakeup = self.worker_wakeup.clone();
         let active_workers = self.active_workers.clone();
-        let stats = self.stats.clone();
+        let state = self.state.clone();
         let streaming_assets = self.streaming_assets.clone();
         let memory_used = self.memory_used.clone();
-        let load_handler = self.load_handler.clone();
 
         self.workers.spawn(async move {
             log::debug!("Streaming worker {} started", worker_id);
@@ -479,20 +487,24 @@ impl StreamingManager {
                 if let Some(request) = request {
                     active_workers.fetch_add(1, Ordering::Relaxed);
 
+                    // Clone handler Arc and drop the sync lock before awaiting or invoking callbacks.
+                    let load_handler = state.read().load_handler.clone();
+
                     // Process the request
                     let start_time = Instant::now();
                     let result = Self::process_streaming_request(
                         request,
                         &streaming_assets,
                         &memory_used,
-                        &load_handler,
+                        load_handler,
                     )
                     .await;
                     let processing_time = start_time.elapsed();
 
                     // Update statistics
                     {
-                        let mut stats = stats.write();
+                        let mut state = state.write();
+                        let stats = &mut state.stats;
                         stats.completed_requests += 1;
                         if result.is_err() {
                             stats.failed_requests += 1;
@@ -526,15 +538,13 @@ impl StreamingManager {
     /// Spawn maintenance task for background operations
     async fn spawn_maintenance_task(&self) -> Result<WorkerHandle, StreamingError> {
         let streaming_assets = self.streaming_assets.clone();
-        let viewer = self.viewer.clone();
+        let state = self.state.clone();
         let normal_tx = self.normal_priority_tx.clone();
         let background_tx = self.background_tx.clone();
         let usage_rx = self.usage_rx.clone();
         let shutdown_signal = self.shutdown_signal.clone();
         let memory_used = self.memory_used.clone();
         let memory_budget = self.memory_budget;
-        let stats = self.stats.clone();
-        let evict_handler = self.evict_handler.clone();
 
         self.workers.spawn(async move {
             log::debug!("Streaming maintenance task started");
@@ -567,7 +577,7 @@ impl StreamingManager {
                         &streaming_assets,
                         &memory_used,
                         memory_budget,
-                        &evict_handler,
+                        &state,
                     )
                     .await;
                     last_cleanup = now;
@@ -580,7 +590,7 @@ impl StreamingManager {
                 }
 
                 // Update LOD levels based on the newest viewer snapshot
-                let context = viewer.read().clone();
+                let context = state.read().viewer.clone();
                 Self::update_lod_levels(
                     &streaming_assets,
                     &context,
@@ -591,8 +601,8 @@ impl StreamingManager {
 
                 // Update memory stats
                 {
-                    let mut stats_guard = stats.write();
-                    stats_guard.memory_used_mb =
+                    let mut state_guard = state.write();
+                    state_guard.stats.memory_used_mb =
                         memory_used.load(Ordering::Relaxed) as f32 / (1024.0 * 1024.0);
                 }
 
@@ -609,7 +619,7 @@ impl StreamingManager {
         request: StreamingRequest,
         streaming_assets: &AsyncRwLock<HashMap<AssetHandle, StreamingAssetInfo>>,
         memory_used: &AtomicU64,
-        request_handler: &RwLock<Option<StreamingLoadHandler>>,
+        handler: Option<StreamingLoadHandler>,
     ) -> Result<(), StreamingError> {
         log::trace!(
             "Processing streaming request: {:?} (LOD {})",
@@ -624,10 +634,6 @@ impl StreamingManager {
         let target_lod = request.target_lod;
         let distance_hint = request.distance_hint;
         let callback = request.callback.take();
-
-        let handler = request_handler
-            .read()
-            .clone();
 
         let result = if let Some(handler) = handler {
             handler(request).await
@@ -744,8 +750,7 @@ impl StreamingManager {
 
         // Update statistics
         {
-            let mut stats = self.stats.write();
-            stats.total_requests += 1;
+            self.state.write().stats.total_requests += 1;
         }
 
         // Route to appropriate queue based on priority
@@ -785,13 +790,13 @@ impl StreamingManager {
     /// `peak_queue_size` accounting in `request_asset`.
     fn note_queue_depth(&self, tx: &Sender<StreamingRequest>) {
         let depth = Self::channel_depth(tx);
-        let mut stats = self.stats.write();
-        stats.peak_queue_size = stats.peak_queue_size.max(depth);
+        let mut state = self.state.write();
+        state.stats.peak_queue_size = state.stats.peak_queue_size.max(depth);
     }
 
     /// Update viewer context for LOD calculations
     pub fn update_viewer_context(&self, context: ViewerContext) {
-        *self.viewer.write() = context;
+        self.state.write().viewer = context;
     }
 
     /// Record asset access for pattern analysis
@@ -842,7 +847,7 @@ impl StreamingManager {
         streaming_assets: &AsyncRwLock<HashMap<AssetHandle, StreamingAssetInfo>>,
         memory_used: &AtomicU64,
         memory_budget: u64,
-        evict_handler: &RwLock<Option<StreamingEvictHandler>>,
+        state: &RwLock<StreamingSyncState>,
     ) {
         let current_usage = memory_used.load(Ordering::Relaxed);
         let memory_pressure = current_usage as f64 / memory_budget as f64;
@@ -880,22 +885,19 @@ impl StreamingManager {
                     break;
                 }
 
-                let evicted = {
-                    let handler = evict_handler
-                        .read()
-                        .clone();
-                    if let Some(handler) = handler {
-                        match handler(handle).await {
-                            Ok(_) => true,
-                            Err(err) => {
-                                log::warn!("Eviction failed for {:?}: {}", handle, err);
-                                false
-                            }
+                // Clone handler Arc and drop sync lock guard before awaiting.
+                let handler = state.read().evict_handler.clone();
+                let evicted = if let Some(handler) = handler {
+                    match handler(handle).await {
+                        Ok(_) => true,
+                        Err(err) => {
+                            log::warn!("Eviction failed for {:?}: {}", handle, err);
+                            false
                         }
-                    } else {
-                        log::warn!("No eviction handler registered for streaming cleanup");
-                        false
                     }
+                } else {
+                    log::warn!("No eviction handler registered for streaming cleanup");
+                    false
                 };
 
                 if evicted
@@ -1094,7 +1096,8 @@ impl StreamingManager {
     pub async fn update(&self) -> Result<(), StreamingError> {
         // Update statistics
         {
-            let mut stats = self.stats.write();
+            let mut state = self.state.write();
+            let stats = &mut state.stats;
             stats.active_streams = self.active_workers.load(Ordering::Relaxed) as u32;
 
             // Calculate queue sizes
@@ -1107,7 +1110,7 @@ impl StreamingManager {
 
     /// Get streaming statistics
     pub fn get_stats(&self) -> StreamingStats {
-        self.stats.read().clone()
+        self.state.read().stats.clone()
     }
 
     /// Shutdown streaming system
@@ -1282,7 +1285,6 @@ mod tests {
                     })
                 })
             });
-            let loader = RwLock::new(Some(load));
             for id in [2, 3, 4] {
                 StreamingManager::process_streaming_request(
                     StreamingRequest {
@@ -1298,7 +1300,7 @@ mod tests {
                     },
                     &assets,
                     &bytes,
-                    &loader,
+                    Some(Arc::clone(&load)),
                 ).await.unwrap();
                 assert_eq!(bytes.load(Ordering::Relaxed), 1024);
             }

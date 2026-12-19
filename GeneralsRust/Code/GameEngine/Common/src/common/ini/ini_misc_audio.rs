@@ -680,8 +680,11 @@ audio_event_parser!(parse_aircraft_wheel_screech, aircraft_wheel_screech);
 
 /// Global MiscAudio instance (thread-safe)
 /// Ensure the misc audio collection exists and return a handle to it
-pub fn ensure_misc_audio() -> Arc<RwLock<MiscAudio>> {
-    Arc::clone(&crate::common::common_services::common_services().ini.misc_audio)
+pub fn ensure_misc_audio() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::AssetIniDefs,
+    MiscAudio,
+> {
+    crate::common::common_services::common_services().ini.misc_audio_handle()
 }
 
 /// Initialize (or reinitialize) the global misc audio
@@ -692,9 +695,14 @@ pub fn init_global_misc_audio() {
 
 /// The published engine's MiscAudio. Like C++ `TheAudio` before the engine
 /// exists, no published engine means no MiscAudio (None), never a panic.
-pub fn get_misc_audio() -> Option<Arc<RwLock<MiscAudio>>> {
+pub fn get_misc_audio() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::AssetIniDefs,
+        MiscAudio,
+    >,
+> {
     crate::common::common_services::try_common_services()
-        .map(|services| Arc::clone(&services.ini.misc_audio))
+        .map(|services| services.ini.misc_audio_handle())
 }
 
 /// INI parsing function for MiscAudio definition (matches C++ interface)

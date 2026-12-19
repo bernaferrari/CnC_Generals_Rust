@@ -648,8 +648,8 @@ mod owning_world_eva_tests {
         let main_bridge = Arc::new(crate::control_bar::ControlBarBridge::from_command_sets(vec![
             crate::command_button::CommandSet::new("MainSet".to_string()),
         ]));
-        *main.control_bar_bridge().write().unwrap() = Some(Arc::clone(&main_bridge));
-        *other.control_bar_bridge().write().unwrap() =
+        *main.control_bar_bridge().write() = Some(Arc::clone(&main_bridge));
+        *other.control_bar_bridge().write() =
             Some(Arc::new(crate::control_bar::ControlBarBridge::from_command_sets(vec![])));
 
         let mut logic = crate::system::game_logic::GameLogic::new_with_world_services(Arc::clone(&main));

@@ -9,7 +9,7 @@
 //! Reference: /GeneralsMD/Code/GameEngine/Source/Common/RTS/SpecialPower.cpp
 //! Reference: /GeneralsMD/Code/GameEngine/Include/Common/SpecialPower.h
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::{OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -711,16 +711,23 @@ impl Default for SpecialPowerStore {
 }
 
 
-fn rts_special_power_cell() -> std::sync::Arc<parking_lot::RwLock<SpecialPowerStore>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.rts_special_power)
+fn rts_special_power_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::GameplayIniDefs,
+    SpecialPowerStore,
+> {
+    crate::common::common_services::common_services()
+        .ini
+        .rts_special_power_handle()
 }
 
-pub fn get_special_power_store() -> OwnedReadGuard<SpecialPowerStore> {
+pub fn get_special_power_store()
+-> ProjectedReadGuard<crate::common::ini_stores::GameplayIniDefs, SpecialPowerStore> {
     let cell = rts_special_power_cell();
     cell.read_arc()
 }
 
-pub fn get_special_power_store_mut() -> OwnedWriteGuard<SpecialPowerStore> {
+pub fn get_special_power_store_mut()
+-> ProjectedWriteGuard<crate::common::ini_stores::GameplayIniDefs, SpecialPowerStore> {
     let cell = rts_special_power_cell();
     cell.write_arc()
 }

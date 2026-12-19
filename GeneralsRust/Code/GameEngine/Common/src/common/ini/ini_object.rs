@@ -230,24 +230,26 @@ impl ThingFactory {
 
     /// Register an object definition with the factory
     pub fn register_object_definition(definition: ObjectDefinition) -> ObjectParseResult<()> {
-        let cell = std::sync::Arc::clone(
-            &crate::common::common_services::common_services().ini.object_definitions,
-        );
-        let mut registry = cell.write().map_err(|_| {
-            ObjectParseError::ThingFactoryError("Object registry lock poisoned".to_string())
-        })?;
-        registry.insert(definition.name.as_str().to_ascii_lowercase(), definition);
+        let services = crate::common::common_services::common_services();
+        services
+            .ini
+            .world_defs
+            .write()
+            .object_definitions
+            .insert(definition.name.as_str().to_ascii_lowercase(), definition);
         Ok(())
     }
 
     /// Find an existing object template by name
     pub fn find_object_template(name: &AsciiString) -> Option<ObjectDefinition> {
-        let cell = std::sync::Arc::clone(
-            &crate::common::common_services::common_services().ini.object_definitions,
-        );
-        cell.read()
-            .ok()
-            .and_then(|registry| registry.get(&name.as_str().to_ascii_lowercase()).cloned())
+        let services = crate::common::common_services::common_services();
+        services
+            .ini
+            .world_defs
+            .read()
+            .object_definitions
+            .get(&name.as_str().to_ascii_lowercase())
+            .cloned()
     }
 }
 

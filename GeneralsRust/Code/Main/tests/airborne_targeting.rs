@@ -56,7 +56,7 @@ fn load_catalog(text: &str, bulk: bool) -> LocomotorStore {
     INI::for_common(Arc::clone(&common))
         .with_inline_source(text, |ini| ini.parse_current_file())
         .unwrap();
-    common.ini.locomotor.read().clone()
+    common.ini.locomotor_handle().read().clone()
 }
 
 /// A catalog this fixture owns, holding only `template`.

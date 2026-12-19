@@ -329,13 +329,13 @@ pub enum AudioResponse {
 /// THREAD: genuinely cross-thread. `AudioEngine::start` spawns the audio
 /// processing thread (`audio_thread_main`), which reads and writes these, so
 /// they keep their locks.
-struct AudioEngineShared {
+struct AudioEngineState {
     /// Currently active audio sources
-    sources: ParkingRwLock<HashMap<AudioHandle, AudioSource>>,
+    sources: HashMap<AudioHandle, AudioSource>,
     /// Audio listener parameters
-    listener: ParkingRwLock<AudioListener>,
+    listener: AudioListener,
     /// Master volume controls
-    master_volumes: ParkingRwLock<HashMap<AudioAffect, f32>>,
+    master_volumes: HashMap<AudioAffect, f32>,
 }
 
 /// High-performance audio engine
@@ -343,8 +343,8 @@ pub struct AudioEngine {
     /// Engine configuration
     config: AudioEngineConfig,
     /// State shared with the audio worker thread
-    // THREAD: locked inside `AudioEngineShared` (shared with the worker thread).
-    shared: Arc<AudioEngineShared>,
+    // THREAD: locked inside `AudioEngineState` (shared with the worker thread).
+    shared: Arc<ParkingRwLock<AudioEngineState>>,
     /// Next available handle
     // THREAD: only bumped from the owning thread; atomic only so `allocate_handle`
     // can stay `&self`.
@@ -393,11 +393,11 @@ impl AudioEngine {
 
         let engine = Self {
             config,
-            shared: Arc::new(AudioEngineShared {
-                sources: ParkingRwLock::new(HashMap::new()),
-                listener: ParkingRwLock::new(AudioListener::default()),
-                master_volumes: ParkingRwLock::new(master_volumes),
-            }),
+            shared: Arc::new(ParkingRwLock::new(AudioEngineState {
+                sources: HashMap::new(),
+                listener: AudioListener::default(),
+                master_volumes,
+            })),
             next_handle: AtomicU32::new(1),
             command_sender: Some(command_sender),
             command_receiver: Some(command_receiver),
@@ -580,8 +580,8 @@ impl AudioEngine {
 
     /// Check if a source is currently playing
     pub fn is_playing(&self, handle: AudioHandle) -> bool {
-        let sources = self.shared.sources.read();
-        if let Some(source) = sources.get(&handle) {
+        let state = self.shared.read();
+        if let Some(source) = state.sources.get(&handle) {
             source.is_playing()
         } else {
             false
@@ -590,8 +590,7 @@ impl AudioEngine {
 
     /// Get the number of active audio sources
     pub fn active_source_count(&self) -> usize {
-        let sources = self.shared.sources.read();
-        sources.len()
+        self.shared.read().sources.len()
     }
 
     /// Process audio responses
@@ -612,7 +611,7 @@ impl AudioEngine {
     fn audio_thread_main(
         command_receiver: Receiver<AudioCommand>,
         response_sender: Sender<AudioResponse>,
-        shared: Arc<AudioEngineShared>,
+        shared: Arc<ParkingRwLock<AudioEngineState>>,
         running: Arc<std::sync::atomic::AtomicBool>,
         config: AudioEngineConfig,
         output_stream_handle: Arc<MixerDeviceSink>,
@@ -662,10 +661,10 @@ impl AudioEngine {
                 Ok(AudioCommand::UpdateListener {
                     listener: new_listener,
                 }) => {
-                    *shared.listener.write() = new_listener;
+                    shared.write().listener = new_listener;
                 }
                 Ok(AudioCommand::SetMasterVolume { affect, volume }) => {
-                    shared.master_volumes.write().insert(affect, volume);
+                    shared.write().master_volumes.insert(affect, volume);
                 }
                 Ok(AudioCommand::Shutdown) => {
                     running.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -686,7 +685,7 @@ impl AudioEngine {
     fn audio_thread_main(
         _command_receiver: Receiver<AudioCommand>,
         _response_sender: Sender<AudioResponse>,
-        _shared: Arc<AudioEngineShared>,
+        _shared: Arc<ParkingRwLock<AudioEngineState>>,
         _running: Arc<std::sync::atomic::AtomicBool>,
         _config: AudioEngineConfig,
     ) {
@@ -702,7 +701,7 @@ impl AudioEngine {
         looping: bool,
         spatial_params: Option<Audio3DParams>,
         fade_in: Option<Duration>,
-        shared: &AudioEngineShared,
+        shared: &ParkingRwLock<AudioEngineState>,
         output_stream_handle: &Arc<MixerDeviceSink>,
         response_sender: &Sender<AudioResponse>,
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -744,7 +743,7 @@ impl AudioEngine {
             audio_source.sink = Some(sink);
         }
 
-        shared.sources.write().insert(handle, audio_source);
+        shared.write().sources.insert(handle, audio_source);
 
         let _ = response_sender.send(AudioResponse::SourceStateChanged {
             handle,
@@ -758,11 +757,11 @@ impl AudioEngine {
     fn handle_stop_command(
         handle: AudioHandle,
         fade_out: Option<Duration>,
-        shared: &AudioEngineShared,
+        shared: &ParkingRwLock<AudioEngineState>,
         response_sender: &Sender<AudioResponse>,
     ) {
-        let mut sources_guard = shared.sources.write();
-        if let Some(source) = sources_guard.get_mut(&handle) {
+        let mut state_guard = shared.write();
+        if let Some(source) = state_guard.sources.get_mut(&handle) {
             source.state = if fade_out.is_some() {
                 AudioSourceState::FadingOut
             } else {
@@ -786,11 +785,11 @@ impl AudioEngine {
     #[cfg(feature = "audio")]
     fn handle_pause_command(
         handle: AudioHandle,
-        shared: &AudioEngineShared,
+        shared: &ParkingRwLock<AudioEngineState>,
         response_sender: &Sender<AudioResponse>,
     ) {
-        let mut sources_guard = shared.sources.write();
-        if let Some(source) = sources_guard.get_mut(&handle) {
+        let mut state_guard = shared.write();
+        if let Some(source) = state_guard.sources.get_mut(&handle) {
             source.state = AudioSourceState::Paused;
 
             if let Some(sink) = &source.sink {
@@ -810,11 +809,11 @@ impl AudioEngine {
     #[cfg(feature = "audio")]
     fn handle_resume_command(
         handle: AudioHandle,
-        shared: &AudioEngineShared,
+        shared: &ParkingRwLock<AudioEngineState>,
         response_sender: &Sender<AudioResponse>,
     ) {
-        let mut sources_guard = shared.sources.write();
-        if let Some(source) = sources_guard.get_mut(&handle) {
+        let mut state_guard = shared.write();
+        if let Some(source) = state_guard.sources.get_mut(&handle) {
             source.state = AudioSourceState::Playing;
 
             if let Some(sink) = &source.sink {
@@ -832,9 +831,13 @@ impl AudioEngine {
     }
 
     #[cfg(feature = "audio")]
-    fn handle_set_volume_command(handle: AudioHandle, volume: f32, shared: &AudioEngineShared) {
-        let mut sources_guard = shared.sources.write();
-        if let Some(source) = sources_guard.get_mut(&handle) {
+    fn handle_set_volume_command(
+        handle: AudioHandle,
+        volume: f32,
+        shared: &ParkingRwLock<AudioEngineState>,
+    ) {
+        let mut state_guard = shared.write();
+        if let Some(source) = state_guard.sources.get_mut(&handle) {
             source.volume = volume;
 
             if let Some(sink) = &source.sink {
@@ -848,14 +851,14 @@ impl AudioEngine {
 
     #[cfg(feature = "audio")]
     fn cleanup_finished_sources(
-        shared: &AudioEngineShared,
+        shared: &ParkingRwLock<AudioEngineState>,
         response_sender: &Sender<AudioResponse>,
     ) {
         let mut to_remove = Vec::new();
 
         {
-            let sources_guard = shared.sources.read();
-            for (handle, source) in sources_guard.iter() {
+            let state_guard = shared.read();
+            for (handle, source) in state_guard.sources.iter() {
                 if source.is_finished() {
                     to_remove.push(*handle);
                 }
@@ -863,9 +866,9 @@ impl AudioEngine {
         }
 
         if !to_remove.is_empty() {
-            let mut sources_guard = shared.sources.write();
+            let mut state_guard = shared.write();
             for handle in to_remove {
-                sources_guard.remove(&handle);
+                state_guard.sources.remove(&handle);
                 let _ = response_sender.send(AudioResponse::SourceFinished { handle });
             }
         }
@@ -880,7 +883,7 @@ impl AudioEngine {
         _looping: bool,
         _spatial_params: Option<Audio3DParams>,
         _fade_in: Option<Duration>,
-        _shared: &AudioEngineShared,
+        _shared: &ParkingRwLock<AudioEngineState>,
         _response_sender: &Sender<AudioResponse>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
@@ -890,7 +893,7 @@ impl AudioEngine {
     fn handle_stop_command(
         _handle: AudioHandle,
         _fade_out: Option<Duration>,
-        _shared: &AudioEngineShared,
+        _shared: &ParkingRwLock<AudioEngineState>,
         _response_sender: &Sender<AudioResponse>,
     ) {
     }
@@ -898,7 +901,7 @@ impl AudioEngine {
     #[cfg(not(feature = "audio"))]
     fn handle_pause_command(
         _handle: AudioHandle,
-        _shared: &AudioEngineShared,
+        _shared: &ParkingRwLock<AudioEngineState>,
         _response_sender: &Sender<AudioResponse>,
     ) {
     }
@@ -906,17 +909,22 @@ impl AudioEngine {
     #[cfg(not(feature = "audio"))]
     fn handle_resume_command(
         _handle: AudioHandle,
-        _shared: &AudioEngineShared,
+        _shared: &ParkingRwLock<AudioEngineState>,
         _response_sender: &Sender<AudioResponse>,
     ) {
     }
 
     #[cfg(not(feature = "audio"))]
-    fn handle_set_volume_command(_handle: AudioHandle, _volume: f32, _shared: &AudioEngineShared) {}
+    fn handle_set_volume_command(
+        _handle: AudioHandle,
+        _volume: f32,
+        _shared: &ParkingRwLock<AudioEngineState>,
+    ) {
+    }
 
     #[cfg(not(feature = "audio"))]
     fn cleanup_finished_sources(
-        _shared: &AudioEngineShared,
+        _shared: &ParkingRwLock<AudioEngineState>,
         _response_sender: &Sender<AudioResponse>,
     ) {
     }

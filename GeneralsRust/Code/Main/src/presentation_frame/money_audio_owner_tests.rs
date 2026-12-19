@@ -13,7 +13,7 @@ fn frozen_money_audio_preserves_cpp_player_identity_for_native_locality() {
     player.credit_supplies(25, output);
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let name = resolve_misc_audio_event(
-        &world.world_services.common().ini.misc_audio.read(),
+        &world.world_services.common().ini.asset_defs.read().misc_audio,
         money_audio_token(HostMoneyAudio::Deposit),
     );
     let requests = frame.collect_audio_events();

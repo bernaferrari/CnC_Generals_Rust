@@ -987,7 +987,7 @@ impl GameLogic {
         // C++ GameLogic::reset (GameLogic.cpp:1140): "m_rankLevelLimit = 1000;
         // this is reset every game", written to this world's own roster cap.
         self.set_rank_level_limit(generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT);
-        self.world_services.common().ini.rank.write().reset();
+        self.world_services.common().ini.gameplay_defs.write().rank.reset();
         self.rank_points_to_add_at_game_start = 0;
         self.command_overrides.clear();
         self.player_template_bindings.clear();

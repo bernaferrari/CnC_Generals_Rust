@@ -64,7 +64,8 @@ fn admit_armor_templates(
 ) -> usize {
     let count = parsed.len();
     {
-        let mut store = services.armor_definitions().write().expect("armor write");
+        let armor_lock = services.armor_definitions();
+        let mut store = armor_lock.write();
         if only_if_empty && !store.is_empty() {
             return 0;
         }
@@ -98,12 +99,7 @@ fn load_default_templates_internal(
     paths: &[PathBuf],
     use_archive: bool,
 ) -> Result<(), ArmorLoadError> {
-    if !services
-        .armor_definitions()
-        .read()
-        .expect("armor read")
-        .is_empty()
-    {
+    if !services.armor_definitions().read().is_empty() {
         return Ok(());
     }
 
@@ -193,7 +189,6 @@ pub(crate) fn find_armor_for_body(
     services
         .armor_definitions()
         .read()
-        .expect("armor read")
         .shared_template(name.as_str())
 }
 
@@ -208,7 +203,6 @@ impl TheArmorStore {
         services
             .armor_definitions()
             .write()
-            .expect("armor write")
             .register_shared_template(name.as_str(), Arc::clone(&template));
         template
     }
@@ -218,7 +212,6 @@ impl TheArmorStore {
         crate::system::engine_stores::active_services()
             .armor_definitions()
             .read()
-            .expect("armor read")
             .shared_template(name.as_str())
     }
 
@@ -234,7 +227,6 @@ impl TheArmorStore {
         crate::system::engine_stores::active_services()
             .armor_definitions()
             .read()
-            .expect("armor read")
             .len()
     }
 
@@ -243,7 +235,6 @@ impl TheArmorStore {
         crate::system::engine_stores::active_services()
             .armor_definitions()
             .write()
-            .expect("armor write")
             .clear();
     }
 }
@@ -274,23 +265,23 @@ mod tests {
             }
         });
         let name = AsciiString::from("AuthoredWorldArmor");
-        assert_eq!(first.armor_definitions().read().unwrap().find_template(name.as_str()).unwrap()
+        assert_eq!(first.armor_definitions().read().find_template(name.as_str()).unwrap()
             .adjust_damage(DamageType::Explosion, 100.0), 35.0);
-        first.armor_definitions().write().unwrap().clear();
+        first.armor_definitions().write().clear();
         ensure_default_templates_loaded_in(&first, &paths, false);
-        assert!(first.armor_definitions().read().unwrap().find_template(name.as_str()).is_none());
+        assert!(first.armor_definitions().read().find_template(name.as_str()).is_none());
         ensure_default_templates_loaded_in(&second, &paths, false);
-        assert!(second.armor_definitions().read().unwrap().find_template(name.as_str()).is_some());
+        assert!(second.armor_definitions().read().find_template(name.as_str()).is_some());
         drop(first);
         let third = WorldServices::new_for_world();
         ensure_default_templates_loaded_in(&third, &paths, false);
-        assert!(third.armor_definitions().read().unwrap().find_template(name.as_str()).is_some());
+        assert!(third.armor_definitions().read().find_template(name.as_str()).is_some());
         let existing = WorldServices::new_for_world();
         let mut template = ArmorTemplate::new();
         template.set_default(0.8);
-        existing.armor_definitions().write().unwrap().register_template(name.as_str(), template);
+        existing.armor_definitions().write().register_template(name.as_str(), template);
         ensure_default_templates_loaded_in(&existing, &paths, false);
-        assert_eq!(existing.armor_definitions().read().unwrap().find_template(name.as_str()).unwrap()
+        assert_eq!(existing.armor_definitions().read().find_template(name.as_str()).unwrap()
             .adjust_damage(DamageType::Explosion, 100.0), 80.0);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -309,10 +300,10 @@ mod tests {
         ensure_default_templates_loaded_in(&first, &paths, false);
         fs::write(&paths[0], "Armor AfterFailure\n Armor = DEFAULT 40%\nEnd\n").unwrap();
         ensure_default_templates_loaded_in(&first, &paths, false);
-        assert_eq!(first.armor_definitions().read().unwrap().len(), 0);
+        assert_eq!(first.armor_definitions().read().len(), 0);
         let second = WorldServices::new_for_world();
         ensure_default_templates_loaded_in(&second, &paths, false);
-        assert!(second.armor_definitions().read().unwrap()
+        assert!(second.armor_definitions().read()
             .find_template("AfterFailure").is_some());
         fs::remove_dir_all(dir).unwrap();
     }

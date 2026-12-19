@@ -9,9 +9,7 @@ use super::ini::{FieldParse, INIError, INIResult, INI};
 use super::ini_mapped_image::ICoord2D;
 use log::warn;
 use std::sync::OnceLock;
-use parking_lot::RwLock;
 use std::collections::HashMap;
-use std::sync::Arc;
 
 /// Maximum control bar scheme image layers (matches C++ MAX_CONTROL_BAR_SCHEME_IMAGE_LAYERS)
 const MAX_CONTROL_BAR_SCHEME_IMAGE_LAYERS: usize = 6;
@@ -1877,8 +1875,13 @@ impl Default for ControlBarSchemeManager {
 }
 
 /// Ensure the control bar scheme manager exists and return a handle to it
-pub fn ensure_control_bar_scheme_manager() -> Arc<RwLock<ControlBarSchemeManager>> {
-    Arc::clone(&crate::common::common_services::common_services().ini.control_bar_scheme)
+pub fn ensure_control_bar_scheme_manager() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::UiIniDefs,
+    ControlBarSchemeManager,
+> {
+    crate::common::common_services::common_services()
+        .ini
+        .control_bar_scheme_handle()
 }
 
 /// Initialize (or reinitialize) the global control bar scheme manager
@@ -1901,8 +1904,17 @@ fn load_control_bar_scheme_files() {
 }
 
 /// Get the control bar scheme manager if it has been initialized
-pub fn get_control_bar_scheme_manager() -> Option<Arc<RwLock<ControlBarSchemeManager>>> {
-    Some(Arc::clone(&crate::common::common_services::common_services().ini.control_bar_scheme))
+pub fn get_control_bar_scheme_manager() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::UiIniDefs,
+        ControlBarSchemeManager,
+    >,
+> {
+    Some(
+        crate::common::common_services::common_services()
+            .ini
+            .control_bar_scheme_handle(),
+    )
 }
 
 /// Parse control bar scheme definition from INI file

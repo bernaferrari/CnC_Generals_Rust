@@ -235,29 +235,36 @@ impl Default for AssetPerformanceMetrics {
     }
 }
 
+/// Consolidated mutable state behind a single lock in [`AssetValidator`].
+#[derive(Default)]
+struct ValidationState {
+    // Integrity database
+    integrity_db: HashMap<PathBuf, IntegrityRecord>,
+
+    // Fallback assets cache
+    fallback_cache: HashMap<AssetType, Vec<u8>>,
+
+    // Last known good assets cache
+    last_known_good: HashMap<AssetType, Vec<u8>>,
+
+    // Statistics
+    stats: ValidationStats,
+
+    // Known good checksums database
+    known_checksums: HashMap<PathBuf, String>,
+}
+
 /// Complete Asset Validation System
 pub struct AssetValidator {
     // Configuration
     security_config: SecurityConfig,
     fallback_configs: HashMap<AssetType, FallbackConfig>,
 
-    // Integrity database
-    integrity_db: RwLock<HashMap<PathBuf, IntegrityRecord>>,
-
     // Format validators
     format_validators: HashMap<AssetType, Box<dyn FormatValidator + Send + Sync>>,
 
-    // Fallback assets cache
-    fallback_cache: RwLock<HashMap<AssetType, Vec<u8>>>,
-
-    // Last known good assets cache
-    last_known_good: RwLock<HashMap<AssetType, Vec<u8>>>,
-
-    // Statistics
-    stats: RwLock<ValidationStats>,
-
-    // Known good checksums database
-    known_checksums: RwLock<HashMap<PathBuf, String>>,
+    // Consolidated mutable caches, integrity database, checksums, and statistics
+    state: RwLock<ValidationState>,
 }
 
 /// Trait for format-specific validators
@@ -317,12 +324,8 @@ impl AssetValidator {
         Self {
             security_config: SecurityConfig::default(),
             fallback_configs,
-            integrity_db: RwLock::new(HashMap::new()),
             format_validators,
-            fallback_cache: RwLock::new(HashMap::new()),
-            last_known_good: RwLock::new(HashMap::new()),
-            stats: RwLock::new(ValidationStats::default()),
-            known_checksums: RwLock::new(HashMap::new()),
+            state: RwLock::new(ValidationState::default()),
         }
     }
 
@@ -415,16 +418,15 @@ impl AssetValidator {
             repair_suggestions,
         };
 
-        // Update integrity database
-        self.update_integrity_record(path, &result, asset_type);
-
-        if is_valid {
-            self.store_last_known_good(asset_type, data);
-        }
-
-        // Update statistics
+        // Update integrity database, last-known-good cache, and statistics atomically
         {
-            let mut stats = self.stats.write();
+            let mut state = self.state.write();
+            Self::update_integrity_record_in(&mut state.integrity_db, path, &result, asset_type);
+            if is_valid {
+                state.last_known_good.insert(asset_type, data.to_vec());
+            }
+
+            let stats = &mut state.stats;
             stats.total_validations += 1;
             if is_valid {
                 stats.passed_validations += 1;
@@ -710,12 +712,9 @@ impl AssetValidator {
         &self,
         asset_type: AssetType,
     ) -> Result<Vec<u8>, ValidationError> {
-        // Check cache first
-        {
-            let cache = self.fallback_cache.read();
-            if let Some(cached_data) = cache.get(&asset_type) {
-                return Ok(cached_data.clone());
-            }
+        // Check cache first (drop lock guard before any `.await`).
+        if let Some(cached_data) = self.state.read().fallback_cache.get(&asset_type).cloned() {
+            return Ok(cached_data);
         }
 
         // Generate or load fallback
@@ -742,19 +741,19 @@ impl AssetValidator {
             });
         };
 
-        // Cache if configured to do so
-        if let Some(config) = self.fallback_configs.get(&asset_type) {
-            if config.cache_fallbacks {
-                self.fallback_cache
-                    .write()
+        // Cache if configured to do so and update statistics atomically
+        let should_cache = self
+            .fallback_configs
+            .get(&asset_type)
+            .is_some_and(|config| config.cache_fallbacks);
+        {
+            let mut state = self.state.write();
+            if should_cache {
+                state
+                    .fallback_cache
                     .insert(asset_type, fallback_data.clone());
             }
-        }
-
-        // Update statistics
-        {
-            let mut stats = self.stats.write();
-            stats.fallbacks_used += 1;
+            state.stats.fallbacks_used += 1;
         }
 
         log::info!(
@@ -850,8 +849,8 @@ impl AssetValidator {
 
     /// Get last known good version of asset
     async fn get_last_known_good(&self, asset_type: AssetType) -> Result<Vec<u8>, ValidationError> {
-        if let Some(data) = self.last_known_good.read().get(&asset_type) {
-            return Ok(data.clone());
+        if let Some(data) = self.state.read().last_known_good.get(&asset_type).cloned() {
+            return Ok(data);
         }
 
         Err(ValidationError::RepairFailed {
@@ -936,18 +935,16 @@ impl AssetValidator {
 
     /// Get known checksum for asset
     fn get_known_checksum(&self, path: &Path) -> Option<String> {
-        self.known_checksums.read().get(path).cloned()
+        self.state.read().known_checksums.get(path).cloned()
     }
 
     /// Update integrity database record
-    fn update_integrity_record(
-        &self,
+    fn update_integrity_record_in(
+        db: &mut HashMap<PathBuf, IntegrityRecord>,
         path: &Path,
         result: &ValidationResult,
         asset_type: AssetType,
     ) {
-        let mut db = self.integrity_db.write();
-
         let record = db
             .entry(path.to_path_buf())
             .or_insert_with(|| IntegrityRecord {
@@ -977,23 +974,17 @@ impl AssetValidator {
 
     /// Get validation statistics
     pub fn get_stats(&self) -> ValidationStats {
-        self.stats.read().clone()
+        self.state.read().stats.clone()
     }
 
     /// Get integrity record for asset
     pub fn get_integrity_record(&self, path: &Path) -> Option<IntegrityRecord> {
-        self.integrity_db.read().get(path).cloned()
+        self.state.read().integrity_db.get(path).cloned()
     }
 
     /// Add known good checksum
     pub fn add_known_checksum(&self, path: PathBuf, checksum: String) {
-        self.known_checksums.write().insert(path, checksum);
-    }
-
-    fn store_last_known_good(&self, asset_type: AssetType, data: &[u8]) {
-        self.last_known_good
-            .write()
-            .insert(asset_type, data.to_vec());
+        self.state.write().known_checksums.insert(path, checksum);
     }
 }
 

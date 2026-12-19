@@ -361,8 +361,11 @@ impl Anim2DCollection {
     }
 }
 
-pub fn ensure_anim2d_collection() -> Arc<RwLock<Anim2DCollection>> {
-    Arc::clone(&crate::common::common_services::common_services().ini.anim2d)
+pub fn ensure_anim2d_collection() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::UiIniDefs,
+    Anim2DCollection,
+> {
+    crate::common::common_services::common_services().ini.anim2d_handle()
 }
 
 pub fn initialize_anim2d_collection() {
@@ -382,8 +385,13 @@ pub fn initialize_anim2d_collection() {
     }
 }
 
-pub fn get_anim2d_collection() -> Option<Arc<RwLock<Anim2DCollection>>> {
-    Some(Arc::clone(&crate::common::common_services::common_services().ini.anim2d))
+pub fn get_anim2d_collection() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::UiIniDefs,
+        Anim2DCollection,
+    >,
+> {
+    Some(crate::common::common_services::common_services().ini.anim2d_handle())
 }
 
 pub fn parse_anim2d_definition(ini: &mut INI) -> INIResult<()> {
@@ -392,13 +400,15 @@ pub fn parse_anim2d_definition(ini: &mut INI) -> INIResult<()> {
     let name = AsciiString::from(*name_token);
 
     let collection = ensure_anim2d_collection();
-    let mut collection = collection.write();
-
-    if collection.find_template(&name).is_some() {
-        return Err(INIError::InvalidData);
-    }
-
-    let template = collection.new_template(name);
+    // Drop the ui_defs write guard before parsing fields, which read mapped_image
+    // from the same ui_defs group lock.
+    let template = {
+        let mut collection = collection.write();
+        if collection.find_template(&name).is_some() {
+            return Err(INIError::InvalidData);
+        }
+        collection.new_template(name)
+    };
     let mut template_guard = template.write();
     ini.init_from_ini_with_fields(&mut *template_guard, Anim2DTemplate::get_field_parse())?;
     Ok(())

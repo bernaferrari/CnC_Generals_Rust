@@ -8,7 +8,7 @@
 //! Author: Colin Day, April 2002 (Converted to Rust)
 //! Desc:   Special Power INI database
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use std::collections::HashMap;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -471,16 +471,21 @@ impl Default for SpecialPowerStore {
 
 /// Get a reference to the global special power store
 
-fn ini_special_power_cell() -> std::sync::Arc<parking_lot::RwLock<SpecialPowerStore>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.special_power)
+fn ini_special_power_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::AssetIniDefs,
+    SpecialPowerStore,
+> {
+    crate::common::common_services::common_services().ini.special_power_handle()
 }
 
-fn special_power_store_mut() -> OwnedWriteGuard<SpecialPowerStore> {
+fn special_power_store_mut()
+-> ProjectedWriteGuard<crate::common::ini_stores::AssetIniDefs, SpecialPowerStore> {
     let cell = ini_special_power_cell();
     cell.write_arc()
 }
 
-fn special_power_store() -> OwnedReadGuard<SpecialPowerStore> {
+fn special_power_store()
+-> ProjectedReadGuard<crate::common::ini_stores::AssetIniDefs, SpecialPowerStore> {
     let cell = ini_special_power_cell();
     cell.read_arc()
 }
@@ -489,11 +494,13 @@ pub fn initialize_special_power_store() {
     let _ = ini_special_power_cell();
 }
 
-pub fn get_special_power_store() -> Option<OwnedReadGuard<SpecialPowerStore>> {
+pub fn get_special_power_store()
+-> Option<ProjectedReadGuard<crate::common::ini_stores::AssetIniDefs, SpecialPowerStore>> {
     Some(special_power_store())
 }
 
-pub fn get_special_power_store_mut() -> Option<OwnedWriteGuard<SpecialPowerStore>> {
+pub fn get_special_power_store_mut()
+-> Option<ProjectedWriteGuard<crate::common::ini_stores::AssetIniDefs, SpecialPowerStore>> {
     Some(special_power_store_mut())
 }
 

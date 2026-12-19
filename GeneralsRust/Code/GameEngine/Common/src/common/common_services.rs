@@ -179,14 +179,7 @@ pub struct ApplicationChannels {
 
 impl ApplicationChannels {
     pub fn new() -> Self {
-        Self {
-            message_stream: Arc::new(RwLock::new(MessageStream::new())),
-            message_local_player_index: AtomicI32::new(0),
-            file_system: Arc::new(Mutex::new(FileSystem::new())),
-            archives: Default::default(),
-            mapped_image_load_cache: Default::default(),
-            extensions: ParkingMutex::new(HashMap::new()),
-        }
+        Self::with_shared_file_system(Arc::new(Mutex::new(FileSystem::new())))
     }
 
     /// Create a fresh application channel bundle with completely independent
@@ -620,12 +613,12 @@ mod independence_tests {
         let a = Arc::new(CommonServices::new());
         let b = Arc::new(CommonServices::new());
         // Mutate weapon catalogs independently.
-        a.ini.weapon.write().clear();
-        b.ini.weapon.write().clear();
+        a.ini.weapon_handle().write().clear();
+        b.ini.weapon_handle().write().clear();
         // Use name_key-free marker: clear leaves empty; insert via raw field count.
         // Science store length proxy: is_empty.
-        assert!(a.ini.science.read().is_empty());
-        assert!(b.ini.science.read().is_empty());
+        assert!(a.ini.science_handle().read().is_empty());
+        assert!(b.ini.science_handle().read().is_empty());
 
         let barrier = StdArc::new(Barrier::new(2));
         let a2 = Arc::clone(&a);
@@ -637,11 +630,11 @@ mod independence_tests {
             with_common_services(&a2, || {
                 // Give each scoped owner a different audio-event locale.
                 *common_services().audio_event_localization_language.lock() = "fr".into();
-                *common_services().ini.damage_fx.write() =
+                *common_services().ini.damage_fx_handle().write() =
                     crate::common::ini::ini_damage_fx::DamageFXStore::new();
                 common_services()
                     .ini
-                    .damage_fx
+                    .damage_fx_handle()
                     .write()
                     .init();
                 bar1.wait();
@@ -665,8 +658,8 @@ mod independence_tests {
         t2.join().unwrap();
         assert_eq!(a.audio_event_localization_language.lock().as_str(), "fr");
         assert_eq!(b.audio_event_localization_language.lock().as_str(), "de");
-        assert!(!Arc::ptr_eq(&a.ini.weapon, &b.ini.weapon));
-        assert!(!Arc::ptr_eq(&a.ini.damage_fx, &b.ini.damage_fx));
+        assert!(!a.ini.weapon_handle().same_group(&b.ini.weapon_handle()));
+        assert!(!a.ini.damage_fx_handle().same_group(&b.ini.damage_fx_handle()));
         assert!(!Arc::ptr_eq(&a.credits_manager, &b.credits_manager));
         assert!(!Arc::ptr_eq(&a.resource_manager, &b.resource_manager));
         assert!(!Arc::ptr_eq(&a.online_chat_colors, &b.online_chat_colors));

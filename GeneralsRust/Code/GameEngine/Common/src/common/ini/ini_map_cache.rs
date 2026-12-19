@@ -6,7 +6,7 @@
 //! Author: Matthew D. Campbell, February 2002
 //! Rust port: 2025
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -231,8 +231,11 @@ impl MapMetaData {
 /// Field parsing functions for MapMetaDataReader
 
 
-fn ini_map_cache_cell() -> std::sync::Arc<parking_lot::RwLock<MapCache>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.map_cache)
+fn ini_map_cache_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::WorldIniDefs,
+    MapCache,
+> {
+    crate::common::common_services::common_services().ini.map_cache_handle()
 }
 
 
@@ -241,13 +244,15 @@ pub fn init_global_map_cache() {
 }
 
 
-pub fn get_map_cache() -> Option<OwnedReadGuard<MapCache>> {
+pub fn get_map_cache()
+-> Option<ProjectedReadGuard<crate::common::ini_stores::WorldIniDefs, MapCache>> {
     let cell = ini_map_cache_cell();
     Some(cell.read_arc())
 }
 
 
-pub fn get_map_cache_mut() -> Option<OwnedWriteGuard<MapCache>> {
+pub fn get_map_cache_mut()
+-> Option<ProjectedWriteGuard<crate::common::ini_stores::WorldIniDefs, MapCache>> {
     let cell = ini_map_cache_cell();
     Some(cell.write_arc())
 }

@@ -14,20 +14,80 @@ use std::any::Any;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
+/// Handle to a world's projected rank store or a standalone fixture store.
+#[derive(Clone)]
+pub enum RankStoreHandle {
+    Projected(
+        game_engine::common::owned_lock::ProjectedRwLock<
+            crate::system::engine_stores::WorldDefStores,
+            RankInfoStore,
+        >,
+    ),
+    Standalone(std::sync::Arc<parking_lot::RwLock<RankInfoStore>>),
+}
+
+impl Default for RankStoreHandle {
+    fn default() -> Self {
+        Self::Standalone(std::sync::Arc::new(parking_lot::RwLock::new(
+            RankInfoStore::default(),
+        )))
+    }
+}
+
+/// Read guard over a [`RankStoreHandle`].
+pub enum RankStoreReadGuard<'a> {
+    Projected(parking_lot::MappedRwLockReadGuard<'a, RankInfoStore>),
+    Standalone(parking_lot::RwLockReadGuard<'a, RankInfoStore>),
+}
+
+impl std::ops::Deref for RankStoreReadGuard<'_> {
+    type Target = RankInfoStore;
+
+    #[inline]
+    fn deref(&self) -> &RankInfoStore {
+        match self {
+            Self::Projected(guard) => guard,
+            Self::Standalone(guard) => guard,
+        }
+    }
+}
+
+impl RankStoreHandle {
+    pub fn read(&self) -> RankStoreReadGuard<'_> {
+        match self {
+            Self::Projected(lock) => RankStoreReadGuard::Projected(lock.read()),
+            Self::Standalone(lock) => RankStoreReadGuard::Standalone(lock.read()),
+        }
+    }
+
+    fn write_with(&self, f: impl FnOnce(&mut RankInfoStore)) {
+        match self {
+            Self::Projected(lock) => {
+                let mut guard = lock.write();
+                f(&mut guard);
+            }
+            Self::Standalone(lock) => {
+                let mut guard = lock.write();
+                f(&mut guard);
+            }
+        }
+    }
+}
+
 /// One world's rank catalog (C++ `TheRankInfoStore`): the world's authored
 /// `Rank.ini` rows plus the GameLogic view derived from them. A Player holds
 /// the catalog of the world that created it, so rank math never resolves a
 /// catalog through whichever world is published on the current thread.
 #[derive(Clone, Default)]
 pub struct RankCatalog {
-    authored: std::sync::Arc<parking_lot::RwLock<game_engine::common::ini::ini_rank::RankInfoStore>>,
-    store: std::sync::Arc<RwLock<RankInfoStore>>,
+    authored: std::sync::Arc<parking_lot::RwLock<game_engine::common::ini_stores::GameplayIniDefs>>,
+    store: RankStoreHandle,
 }
 
 impl std::fmt::Debug for RankCatalog {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RankCatalog")
-            .field("authored_levels", &self.authored.read().get_rank_level_count())
+            .field("authored_levels", &self.authored.read().rank.get_rank_level_count())
             .finish()
     }
 }
@@ -36,8 +96,8 @@ impl RankCatalog {
     /// The catalog owned by `world`.
     pub fn for_world(world: &crate::system::engine_stores::WorldServices) -> Self {
         Self {
-            authored: std::sync::Arc::clone(&world.common().ini.rank),
-            store: std::sync::Arc::clone(world.rank_info_store()),
+            authored: std::sync::Arc::clone(&world.common().ini.gameplay_defs),
+            store: RankStoreHandle::Projected(world.rank_info_store()),
         }
     }
 
@@ -46,50 +106,49 @@ impl RankCatalog {
     pub fn from_rows(rows: RankInfoStore) -> Self {
         Self {
             authored: Default::default(),
-            store: std::sync::Arc::new(RwLock::new(rows)),
+            store: RankStoreHandle::Standalone(std::sync::Arc::new(parking_lot::RwLock::new(rows))),
         }
     }
 
     /// The rank rows, refreshed from this world's authored `Rank.ini`.
-    pub fn store(&self) -> std::sync::Arc<RwLock<RankInfoStore>> {
-        sync_rank_store(&self.authored.read(), &self.store);
-        std::sync::Arc::clone(&self.store)
+    pub fn store(&self) -> RankStoreHandle {
+        sync_rank_store(&self.authored.read().rank, &self.store);
+        self.store.clone()
     }
 }
 
 /// Synchronize the receiving world's effective INI rank definitions.
 pub fn rank_info_store_for_world(
     world: &crate::system::engine_stores::WorldServices,
-) -> std::sync::Arc<RwLock<RankInfoStore>> {
+) -> RankStoreHandle {
     RankCatalog::for_world(world).store()
 }
 
 fn sync_rank_store(
     common: &game_engine::common::ini::ini_rank::RankInfoStore,
-    store: &std::sync::Arc<RwLock<RankInfoStore>>,
+    store: &RankStoreHandle,
 ) {
     if common.is_empty() {
         return;
     }
-    let Ok(mut dest) = store.write() else {
-        return;
-    };
-    dest.clear();
-    let count = common.get_rank_level_count();
-    for level in 1..=count {
-        let Some(src) = common.get_rank_info(level) else {
-            continue;
-        };
-        let definition = RankDefinition {
-            rank: level as usize,
-            rank_name: src.rank_name.clone(),
-            skill_points_needed: src.skill_points_needed,
-            science_purchase_points_granted: src.science_purchase_points_granted as i32,
-            sciences_granted: src.sciences_granted.clone(),
-            mode: RankDefinitionMode::Create,
-        };
-        let _ = dest.apply_rank_definition(definition);
-    }
+    store.write_with(|dest| {
+        dest.clear();
+        let count = common.get_rank_level_count();
+        for level in 1..=count {
+            let Some(src) = common.get_rank_info(level) else {
+                continue;
+            };
+            let definition = RankDefinition {
+                rank: level as usize,
+                rank_name: src.rank_name.clone(),
+                skill_points_needed: src.skill_points_needed,
+                science_purchase_points_granted: src.science_purchase_points_granted as i32,
+                sciences_granted: src.sciences_granted.clone(),
+                mode: RankDefinitionMode::Create,
+            };
+            let _ = dest.apply_rank_definition(definition);
+        }
+    });
 }
 
 

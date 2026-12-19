@@ -269,7 +269,6 @@ mod radius_cursor_port_tests {
         owner
             .special_power_store()
             .write()
-            .unwrap()
             .add_template(template.clone());
         let owner_target = cash_hack_target_object(TARGET_ID);
         mark_enemy_relationship(&owner_source, &owner_target);
@@ -305,7 +304,6 @@ mod radius_cursor_port_tests {
         owner
             .special_power_store()
             .write()
-            .unwrap()
             .add_template(template.clone());
         admit_object(&owner, &owner_source);
         admit_object(&foreign, &foreign_source);
@@ -338,7 +336,6 @@ mod radius_cursor_port_tests {
         owner
             .special_power_store()
             .write()
-            .unwrap()
             .add_template(template.clone());
         let foreign_target = cash_hack_target_object(TARGET_ID);
         mark_enemy_relationship(&foreign_source, &foreign_target);
@@ -968,7 +965,6 @@ mod radius_cursor_port_tests {
         world
             .special_power_store()
             .write()
-            .unwrap()
             .add_template((*template).clone());
         let prototype = world
             .team_factory()
@@ -2427,7 +2423,7 @@ mod radius_cursor_port_tests {
         let root_science = crate::common::NameKeyGenerator::name_to_key(&root_name)
             as crate::common::science::ScienceType;
         let root_info = game_engine::common::rts::science::ScienceInfo::new(root_science, &root_name);
-        world.common().ini.rts_science.write().add_science(root_info);
+        world.common().ini.gameplay_defs.write().rts_science.add_science(root_info);
         if let Some(player) = world.players().read().unwrap().get_player(1).cloned() {
             player
                 .write()
@@ -2437,7 +2433,7 @@ mod radius_cursor_port_tests {
         let mut info = game_engine::common::rts::science::ScienceInfo::new(science, command_name);
         info.science_purchase_point_cost = 1;
         info.prereq_sciences = vec![root_science];
-        world.common().ini.rts_science.write().add_science(info);
+        world.common().ini.gameplay_defs.write().rts_science.add_science(info);
         science
     }
 

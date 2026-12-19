@@ -641,7 +641,8 @@ where
 
 fn grant_all_sciences(player: &mut gamelogic::player::Player, world: Option<&gamelogic::system::engine_stores::WorldServices>, frame: u32) {
     if let Some(world) = world {
-        let store = world.common().ini.rts_science.read();
+        let gameplay = world.common().ini.gameplay_defs.read();
+        let store = &gameplay.rts_science;
         for (&science, _) in store.iter() {
             if science != SCIENCE_INVALID && store.is_science_grantable(science) {
                 player.add_science_impl_for_world(science, Some(world), frame);

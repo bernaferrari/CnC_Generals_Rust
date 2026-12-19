@@ -370,72 +370,68 @@ impl Default for SpecialPowerIntegrationContext {
 
 pub fn initialize_integration_context() {}
 
-pub fn get_integration_context() -> Option<Arc<RwLock<SpecialPowerIntegrationContext>>> {
-    Some(Arc::clone(
-        crate::system::engine_stores::active_services().special_power_integration(),
-    ))
+pub fn get_integration_context() -> Option<
+    game_engine::common::owned_lock::ProjectedRwLock<
+        crate::system::engine_stores::SpecialPowerStores,
+        SpecialPowerIntegrationContext,
+    >,
+> {
+    Some(crate::system::engine_stores::active_services().special_power_integration())
 }
 
 /// Set object manager
 pub fn set_object_manager(manager: Arc<RwLock<dyn ObjectManagerInterface>>) {
     if let Some(context) = get_integration_context() {
-        if let Ok(mut ctx) = context.write() {
-            ctx.object_manager = Some(manager);
-        }
+        let mut ctx = context.write();
+        ctx.object_manager = Some(manager);
     }
 }
 
 /// Set AI update system
 pub fn set_ai_update(ai: Arc<RwLock<dyn AIUpdateInterface>>) {
     if let Some(context) = get_integration_context() {
-        if let Ok(mut ctx) = context.write() {
-            ctx.ai_update = Some(ai);
-        }
+        let mut ctx = context.write();
+        ctx.ai_update = Some(ai);
     }
 }
 
 /// Set game logic
 pub fn set_game_logic(logic: Arc<RwLock<dyn GameLogicInterface>>) {
     if let Some(context) = get_integration_context() {
-        if let Ok(mut ctx) = context.write() {
-            ctx.game_logic = Some(logic);
-        }
+        let mut ctx = context.write();
+        ctx.game_logic = Some(logic);
     }
 }
 
 /// Set player interface
 pub fn set_player(player: Arc<RwLock<dyn PlayerInterface>>) {
     if let Some(context) = get_integration_context() {
-        if let Ok(mut ctx) = context.write() {
-            ctx.player = Some(player);
-        }
+        let mut ctx = context.write();
+        ctx.player = Some(player);
     }
 }
 
 /// Set terrain logic
 pub fn set_terrain_logic(logic: Arc<RwLock<dyn TerrainLogicInterface>>) {
     if let Some(context) = get_integration_context() {
-        if let Ok(mut ctx) = context.write() {
-            ctx.terrain_logic = Some(logic);
-        }
+        let mut ctx = context.write();
+        ctx.terrain_logic = Some(logic);
     }
 }
 
 /// Set partition manager
 pub fn set_partition_manager(manager: Arc<RwLock<dyn PartitionManagerInterface>>) {
     if let Some(context) = get_integration_context() {
-        if let Ok(mut ctx) = context.write() {
-            ctx.partition_manager = Some(manager);
-        }
+        let mut ctx = context.write();
+        ctx.partition_manager = Some(manager);
     }
 }
 
 /// Set object creation list (OCL) system.
 pub fn set_ocl_system(system: Arc<RwLock<dyn ObjectCreationListInterface>>) {
     if let Some(context) = get_integration_context() {
-        if let Ok(mut ctx) = context.write() {
-            ctx.ocl_system = Some(system);
-        }
+        let mut ctx = context.write();
+        ctx.ocl_system = Some(system);
     }
 }
 

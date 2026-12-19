@@ -40,7 +40,7 @@ pub fn check(prefix: &str, group: &str, read: impl Fn(&LocomotorTemplate) -> [f3
             );
             if bulk {
                 assert_eq!(
-                    load_locomotors_from_str(&mut common.ini.locomotor.write(), &text).unwrap(),
+                    load_locomotors_from_str(&mut common.ini.locomotor_handle().write(), &text).unwrap(),
                     1
                 );
             } else {
@@ -48,7 +48,7 @@ pub fn check(prefix: &str, group: &str, read: impl Fn(&LocomotorTemplate) -> [f3
                     .with_inline_source(&text, |ini| ini.parse_current_file())
                     .unwrap();
             }
-            let template = common.ini.locomotor.read().find_template(&name).unwrap().clone();
+            let template = common.ini.locomotor_handle().read().find_template(&name).unwrap().clone();
             let actual = read(&template);
             for i in 0..5 {
                 let expected = u32::from_str_radix(row[i + 6], 16).unwrap();

@@ -262,35 +262,19 @@ impl ClientVisualHookPort {
         frame: i32,
         bone_name: &str,
     ) -> Option<(i32, Matrix3D)> {
-        let hook = self
-            .stores
-            .pristine_bone_lookup_hook()
-            .read()
-            .ok()?
-            .clone()?;
+        let hook = self.stores.pristine_bone_lookup_hook()?;
         hook(model, scale, frame, bone_name)
     }
 
     pub fn lookup_sub_object_names(&self, model: &str) -> Vec<String> {
-        let Some(hook) = self
-            .stores
-            .sub_object_name_hook()
-            .read()
-            .ok()
-            .and_then(|guard| guard.clone())
-        else {
+        let Some(hook) = self.stores.sub_object_name_hook() else {
             return Vec::new();
         };
         hook(model)
     }
 
     pub fn lookup_model_obj_bounds(&self, model: &str) -> Option<([f32; 3], [f32; 3])> {
-        let hook = self
-            .stores
-            .model_obj_bounds_hook()
-            .read()
-            .ok()?
-            .clone()?;
+        let hook = self.stores.model_obj_bounds_hook()?;
         hook(model)
     }
 }

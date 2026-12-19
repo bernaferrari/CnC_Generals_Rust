@@ -179,8 +179,11 @@ impl Default for ParsedCrateSystem {
 // ---------------------------------------------------------------------------
 
 /// Ensure the crate system exists.
-pub fn ensure_crate_system() -> Arc<RwLock<ParsedCrateSystem>> {
-    Arc::clone(&crate::common::common_services::common_services().ini.crate_system)
+pub fn ensure_crate_system() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::GameplayIniDefs,
+    ParsedCrateSystem,
+> {
+    crate::common::common_services::common_services().ini.crate_system_handle()
 }
 
 /// Initialize (clear) the crate system.
@@ -190,8 +193,13 @@ pub fn initialize_crate_system() {
 }
 
 /// Get a handle to the crate system if initialized.
-pub fn get_crate_system() -> Option<Arc<RwLock<ParsedCrateSystem>>> {
-    Some(Arc::clone(&crate::common::common_services::common_services().ini.crate_system))
+pub fn get_crate_system() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::GameplayIniDefs,
+        ParsedCrateSystem,
+    >,
+> {
+    Some(crate::common::common_services::common_services().ini.crate_system_handle())
 }
 
 // ---------------------------------------------------------------------------

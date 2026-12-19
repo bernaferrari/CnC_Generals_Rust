@@ -81,7 +81,7 @@ impl GameLogic {
     fn with_script_button_powers<R>(&self, observe: impl FnOnce(&SpecialPowerStore) -> R) -> R {
         match &self.receiving_module_content {
             Some(content) => observe(&content.action_definitions().powers),
-            None => observe(&self.world_services.common().ini.rts_special_power.read()),
+            None => observe(&self.world_services.common().ini.gameplay_defs.read().rts_special_power),
         }
     }
 }

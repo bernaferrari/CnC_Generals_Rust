@@ -468,11 +468,10 @@ impl RtsCommandFactory {
 
         let power_id = get_special_power_store()
             .and_then(|store_arc| {
-                store_arc.read().ok().and_then(|store| {
-                    store
-                        .find_special_power_template(power_type.as_str())
-                        .map(|t| t.get_id())
-                })
+                let store = store_arc.read();
+                store
+                    .find_special_power_template(power_type.as_str())
+                    .map(|t| t.get_id())
             })
             .unwrap_or(0);
         let options = 0;

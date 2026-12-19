@@ -20,8 +20,7 @@ pub enum CommandDefinitions {
     Admitted(Arc<ReceivingActionDefinitions>),
     /// INI catalog owned by the instance's `CommonServices`.
     Loaded {
-        buttons: Arc<RwLock<ControlBar>>,
-        sets: Arc<RwLock<CommandSetManager>>,
+        ui_defs: Arc<RwLock<crate::common::ini_stores::UiIniDefs>>,
     },
 }
 
@@ -29,22 +28,21 @@ impl CommandDefinitions {
     /// The INI catalog owned by exactly this `CommonServices`.
     pub fn from_common(common: &crate::common::common_services::CommonServices) -> Self {
         Self::Loaded {
-            buttons: Arc::clone(&common.ini.control_bar),
-            sets: Arc::clone(&common.ini.command_set),
+            ui_defs: Arc::clone(&common.ini.ui_defs),
         }
     }
 
     pub fn with_buttons<R>(&self, f: impl FnOnce(&ControlBar) -> R) -> R {
         match self {
             Self::Admitted(defs) => f(&defs.buttons),
-            Self::Loaded { buttons, .. } => f(&buttons.read()),
+            Self::Loaded { ui_defs } => f(&ui_defs.read().control_bar),
         }
     }
 
     pub fn with_sets<R>(&self, f: impl FnOnce(&CommandSetManager) -> R) -> R {
         match self {
             Self::Admitted(defs) => f(&defs.sets),
-            Self::Loaded { sets, .. } => f(&sets.read()),
+            Self::Loaded { ui_defs } => f(&ui_defs.read().command_set),
         }
     }
 
@@ -52,7 +50,10 @@ impl CommandDefinitions {
     pub fn buttons(&self) -> ButtonsRef<'_> {
         match self {
             Self::Admitted(defs) => ButtonsRef::Admitted(&defs.buttons),
-            Self::Loaded { buttons, .. } => ButtonsRef::Loaded(buttons.read()),
+            Self::Loaded { ui_defs } => ButtonsRef::Loaded(parking_lot::RwLockReadGuard::map(
+                ui_defs.read(),
+                |g| &g.control_bar,
+            )),
         }
     }
 
@@ -85,10 +86,7 @@ impl CommandDefinitions {
     pub fn same_owner(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Admitted(a), Self::Admitted(b)) => Arc::ptr_eq(a, b),
-            (
-                Self::Loaded { buttons: a, sets: c },
-                Self::Loaded { buttons: b, sets: d },
-            ) => Arc::ptr_eq(a, b) && Arc::ptr_eq(c, d),
+            (Self::Loaded { ui_defs: a }, Self::Loaded { ui_defs: b }) => Arc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -97,7 +95,7 @@ impl CommandDefinitions {
 /// Read view of one instance's CommandButton catalog.
 pub enum ButtonsRef<'a> {
     Admitted(&'a ControlBar),
-    Loaded(parking_lot::RwLockReadGuard<'a, ControlBar>),
+    Loaded(parking_lot::MappedRwLockReadGuard<'a, ControlBar>),
 }
 
 impl std::ops::Deref for ButtonsRef<'_> {
@@ -135,9 +133,9 @@ mod tests {
         let a = CommonServices::new();
         let b = CommonServices::new();
         for (services, button) in [(&a, "Command_A"), (&b, "Command_B")] {
-            services.ini.control_bar.write().new_command_button(button.to_string());
-            let mut sets = services.ini.command_set.write();
-            let set = sets.new_command_set("SharedSetName".to_string());
+            let mut ui = services.ini.ui_defs.write();
+            ui.control_bar.new_command_button(button.to_string());
+            let set = ui.command_set.new_command_set("SharedSetName".to_string());
             set.set_button_at_position(0, button.to_string()).unwrap();
         }
         let da = CommandDefinitions::from_common(&a);

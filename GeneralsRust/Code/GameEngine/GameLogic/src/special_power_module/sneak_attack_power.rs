@@ -77,8 +77,8 @@ impl SneakAttackPower {
             .ok_or_else(|| "SpecialPower integration context not initialized".to_string())?;
         let ocl_system = integration
             .read()
-            .ok()
-            .and_then(|ctx| ctx.ocl_system.clone())
+            .ocl_system
+            .clone()
             .ok_or_else(|| {
                 "OCL system not available in SpecialPower integration context".to_string()
             })?;

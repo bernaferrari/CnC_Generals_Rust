@@ -3,7 +3,7 @@
 //! Corresponds to C++ INI::parseMetaMapDefinition in MetaEvent.cpp
 //! Parses keyboard command mappings for game actions.
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use crate::common::ini::{FieldParse, INI, INIError, INIResult, LookupListRec, ini};
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
@@ -630,8 +630,11 @@ fn parse_display_name(ini: &mut INI, target: &mut MetaMapRec, _tokens: &[&str]) 
 /// Get a read reference to the MetaMap
 /// Get a write reference to the MetaMap
 
-fn ini_meta_map_cell() -> std::sync::Arc<parking_lot::RwLock<MetaMap>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.meta_map)
+fn ini_meta_map_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::UiIniDefs,
+    MetaMap,
+> {
+    crate::common::common_services::common_services().ini.meta_map_handle()
 }
 
 
@@ -640,13 +643,14 @@ pub fn init_meta_map() {
 }
 
 
-pub fn get_meta_map() -> Option<OwnedReadGuard<MetaMap>> {
+pub fn get_meta_map() -> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, MetaMap>> {
     let cell = ini_meta_map_cell();
     Some(cell.read_arc())
 }
 
 
-pub fn get_meta_map_mut() -> Option<OwnedWriteGuard<MetaMap>> {
+pub fn get_meta_map_mut()
+-> Option<ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, MetaMap>> {
     let cell = ini_meta_map_cell();
     Some(cell.write_arc())
 }

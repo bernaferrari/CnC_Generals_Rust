@@ -290,6 +290,31 @@ struct PathMaps {
     handle_to_path: HashMap<AssetHandle, PathBuf>,
 }
 
+/// Consolidated mutable state behind a single lock in [`SharedState`].
+struct HotReloadState {
+    /// Main thread writes (`register_dependency`), worker task reads (cascade
+    /// reloads), main thread reads (`generate_debug_visualization`).
+    dependencies: HashMap<AssetHandle, AssetDependency>,
+
+    /// Main thread writes (`register_asset_path`), worker task reads.
+    paths: PathMaps,
+
+    /// Worker task writes (attempt records), both sides read (max-attempt
+    /// throttle in the worker, error log on the main thread).
+    reload_attempts: HashMap<PathBuf, Vec<ReloadAttempt>>,
+
+    /// Main thread writes (`record_asset_load`), profiler task writes memory
+    /// samples, main thread reads (`get_profiler_data`, debug visualization).
+    profiler_data: ProfilerData,
+
+    /// Main thread writes (`register_reload_callback`), worker task reads.
+    reload_callbacks: ReloadCallbacks,
+
+    /// Main thread writes (`register_memory_snapshot_provider`), profiler task
+    /// reads (calls the provider every snapshot interval).
+    memory_snapshot_provider: Option<Arc<dyn Fn() -> MemorySnapshotData + Send + Sync>>,
+}
+
 /// State shared between the main thread and the worker/profiler tasks.
 ///
 /// Every field documents its thread ownership. These locks are the genuinely
@@ -302,31 +327,14 @@ struct SharedState {
     shutdown_signal: AtomicBool,
     shutdown_notify: WorkerNotification,
 
-    /// Main thread writes (`register_dependency`), worker task reads (cascade
-    /// reloads), main thread reads (`generate_debug_visualization`).
-    dependencies: RwLock<HashMap<AssetHandle, AssetDependency>>,
-
-    /// Main thread writes (`register_asset_path`), worker task reads.
-    paths: RwLock<PathMaps>,
-
-    /// Worker task writes (attempt records), both sides read (max-attempt
-    /// throttle in the worker, error log on the main thread).
-    reload_attempts: RwLock<HashMap<PathBuf, Vec<ReloadAttempt>>>,
+    /// Consolidated registration tables, reload attempts, profiler data, and
+    /// callbacks. Always clone callback `Arc`s and drop this lock before
+    /// invoking them or awaiting.
+    state: RwLock<HotReloadState>,
 
     /// Worker task writes reload counters, main thread writes
     /// `dependency_updates` and reads snapshots (`get_stats`).
     stats: Mutex<HotReloadStats>,
-
-    /// Main thread writes (`record_asset_load`), profiler task writes memory
-    /// samples, main thread reads (`get_profiler_data`, debug visualization).
-    profiler_data: RwLock<ProfilerData>,
-
-    /// Main thread writes (`register_reload_callback`), worker task reads.
-    reload_callbacks: RwLock<ReloadCallbacks>,
-
-    /// Main thread writes (`register_memory_snapshot_provider`), profiler task
-    /// reads (calls the provider every snapshot interval).
-    memory_snapshot_provider: RwLock<Option<Arc<dyn Fn() -> MemorySnapshotData + Send + Sync>>>,
 }
 
 /// Main-thread-owned lifecycle resources, installed by `start` and torn down
@@ -379,25 +387,27 @@ impl HotReloadManager {
             shared: Arc::new(SharedState {
                 shutdown_signal: AtomicBool::new(false),
                 shutdown_notify: WorkerNotification::new(),
-                dependencies: RwLock::new(HashMap::new()),
-                paths: RwLock::new(PathMaps::default()),
-                reload_attempts: RwLock::new(HashMap::new()),
-                stats: Mutex::new(HotReloadStats::default()),
-                profiler_data: RwLock::new(ProfilerData {
-                    asset_loads: Vec::new(),
-                    memory_usage: Vec::new(),
-                    performance_metrics: PerformanceMetrics {
-                        fps: 0.0,
-                        frame_time_ms: 0.0,
-                        asset_loading_time_ms: 0.0,
-                        memory_pressure: 0.0,
-                        io_wait_time_ms: 0.0,
-                        validation_time_ms: 0.0,
+                state: RwLock::new(HotReloadState {
+                    dependencies: HashMap::new(),
+                    paths: PathMaps::default(),
+                    reload_attempts: HashMap::new(),
+                    profiler_data: ProfilerData {
+                        asset_loads: Vec::new(),
+                        memory_usage: Vec::new(),
+                        performance_metrics: PerformanceMetrics {
+                            fps: 0.0,
+                            frame_time_ms: 0.0,
+                            asset_loading_time_ms: 0.0,
+                            memory_pressure: 0.0,
+                            io_wait_time_ms: 0.0,
+                            validation_time_ms: 0.0,
+                        },
+                        hot_reload_history: Vec::new(),
                     },
-                    hot_reload_history: Vec::new(),
+                    reload_callbacks: HashMap::new(),
+                    memory_snapshot_provider: None,
                 }),
-                reload_callbacks: RwLock::new(HashMap::new()),
-                memory_snapshot_provider: RwLock::new(None),
+                stats: Mutex::new(HotReloadStats::default()),
             }),
             config,
             watch_paths,
@@ -657,8 +667,8 @@ impl HotReloadManager {
     ) {
         // Find affected asset handles
         {
-            let handle_map = shared.paths.read();
-            if let Some(handle) = handle_map.path_to_handle.get(&change.path) {
+            let state = shared.state.read();
+            if let Some(handle) = state.paths.path_to_handle.get(&change.path) {
                 change.affected_handles.push(*handle);
             }
         }
@@ -695,14 +705,13 @@ impl HotReloadManager {
         shared: &SharedState,
         reload_queue: &mut VecDeque<PathBuf>,
     ) {
-        let handle_map = shared.paths.read();
-        let dependencies = shared.dependencies.read();
+        let state = shared.state.read();
         let mut queued = HashSet::new();
         for handle in &change.affected_handles {
-            if let Some(dependency) = dependencies.get(handle) {
+            if let Some(dependency) = state.dependencies.get(handle) {
                 // Queue all dependents for reload
                 for dependent_handle in &dependency.dependents {
-                    if let Some(path) = handle_map.handle_to_path.get(dependent_handle) {
+                    if let Some(path) = state.paths.handle_to_path.get(dependent_handle) {
                         if queued.insert(path.clone()) {
                             reload_queue.push_back(path.clone());
                         }
@@ -714,23 +723,20 @@ impl HotReloadManager {
 
     /// Perform actual asset reload
     async fn perform_asset_reload(path: &Path, shared: &SharedState, config: &HotReloadConfig) {
-        let registered_handle = || {
-            shared.paths.read()
-                .path_to_handle.get(path).copied()
-        };
+        let registered_handle = || shared.state.read().paths.path_to_handle.get(path).copied();
         let Some(handle) = registered_handle() else {
             return;
         };
         let asset_type =
             AssetType::from_extension(path.extension().and_then(|e| e.to_str()).unwrap_or(""));
 
+        // Clone callback Arcs and drop the lock before invoking any handler or awaiting.
         let handlers = {
-            let callbacks = shared
+            let state = shared.state.read();
+            state
                 .reload_callbacks
-                .read();
-            callbacks
                 .get(&asset_type)
-                .or_else(|| callbacks.get(&AssetType::Unknown))
+                .or_else(|| state.reload_callbacks.get(&AssetType::Unknown))
                 .cloned()
         };
 
@@ -759,23 +765,23 @@ impl HotReloadManager {
 
             // The watcher can retire this handle during the callback. Keep the
             // history only for the current registration and the current event.
-            let paths = shared.paths.read();
-            if paths.path_to_handle.get(path) == Some(&handle) {
-                let mut attempts = shared.reload_attempts.write();
-                let history = attempts.entry(path.to_path_buf()).or_default();
-                if attempt_number == 1 {
-                    history.clear();
+            {
+                let mut state = shared.state.write();
+                if state.paths.path_to_handle.get(path) == Some(&handle) {
+                    let history = state.reload_attempts.entry(path.to_path_buf()).or_default();
+                    if attempt_number == 1 {
+                        history.clear();
+                    }
+                    history.push(ReloadAttempt {
+                        path: path.to_path_buf(),
+                        attempt_number,
+                        timestamp: start_time,
+                        success,
+                        error,
+                        reload_time,
+                    });
                 }
-                history.push(ReloadAttempt {
-                    path: path.to_path_buf(),
-                    attempt_number,
-                    timestamp: start_time,
-                    success,
-                    error,
-                    reload_time,
-                });
             }
-            drop(paths);
 
             let mut stats = shared.stats.lock();
             stats.total_reloads += 1;
@@ -810,12 +816,10 @@ impl HotReloadManager {
 
                 let now = Instant::now();
 
-                // Take memory snapshot
+                // Take memory snapshot (clone provider Arc and drop lock before invoking)
                 if now.duration_since(last_memory_snapshot) >= memory_snapshot_interval {
-                    let snapshot_data = {
-                        let provider = shared.memory_snapshot_provider.read().clone();
-                        provider.map(|provider| provider())
-                    };
+                    let provider = shared.state.read().memory_snapshot_provider.clone();
+                    let snapshot_data = provider.map(|provider| provider());
 
                     let snapshot = MemorySnapshot {
                         timestamp: SystemTime::now(),
@@ -845,22 +849,15 @@ impl HotReloadManager {
                             .unwrap_or(0),
                     };
 
-                    shared
-                        .profiler_data
-                        .write()
-                        .memory_usage
-                        .push(snapshot);
-                    last_memory_snapshot = now;
-                }
-
-                // Limit memory usage snapshots to last 1000 entries
-                {
-                    let mut data = shared
-                        .profiler_data
-                        .write();
-                    if data.memory_usage.len() > 1000 {
-                        data.memory_usage.drain(0..100); // Remove oldest 100 entries
+                    {
+                        let mut state = shared.state.write();
+                        state.profiler_data.memory_usage.push(snapshot);
+                        // Limit memory usage snapshots to last 1000 entries
+                        if state.profiler_data.memory_usage.len() > 1000 {
+                            state.profiler_data.memory_usage.drain(0..100); // Remove oldest 100 entries
+                        }
                     }
+                    last_memory_snapshot = now;
                 }
 
                 delay(Duration::from_millis(1000)).await;
@@ -872,33 +869,33 @@ impl HotReloadManager {
 
     /// Register asset dependency
     pub fn register_dependency(&self, dependent: AssetHandle, dependencies: Vec<AssetHandle>) {
-        let mut deps = self
-            .shared
-            .dependencies
-            .write();
+        {
+            let mut state = self.shared.state.write();
+            let deps = &mut state.dependencies;
 
-        // Update dependent's dependencies
-        let dependency_info = deps.entry(dependent).or_insert_with(|| AssetDependency {
-            dependent,
-            dependencies: Vec::new(),
-            dependents: Vec::new(),
-            last_check: SystemTime::now(),
-        });
-
-        dependency_info.dependencies = dependencies.clone();
-        dependency_info.last_check = SystemTime::now();
-
-        // Update dependencies' dependents lists
-        for dep_handle in dependencies {
-            let dep_info = deps.entry(dep_handle).or_insert_with(|| AssetDependency {
-                dependent: dep_handle,
+            // Update dependent's dependencies
+            let dependency_info = deps.entry(dependent).or_insert_with(|| AssetDependency {
+                dependent,
                 dependencies: Vec::new(),
                 dependents: Vec::new(),
                 last_check: SystemTime::now(),
             });
 
-            if !dep_info.dependents.contains(&dependent) {
-                dep_info.dependents.push(dependent);
+            dependency_info.dependencies = dependencies.clone();
+            dependency_info.last_check = SystemTime::now();
+
+            // Update dependencies' dependents lists
+            for dep_handle in dependencies {
+                let dep_info = deps.entry(dep_handle).or_insert_with(|| AssetDependency {
+                    dependent: dep_handle,
+                    dependencies: Vec::new(),
+                    dependents: Vec::new(),
+                    last_check: SystemTime::now(),
+                });
+
+                if !dep_info.dependents.contains(&dependent) {
+                    dep_info.dependents.push(dependent);
+                }
             }
         }
 
@@ -908,9 +905,9 @@ impl HotReloadManager {
 
     /// Register asset path mapping
     pub fn register_asset_path(&self, handle: AssetHandle, path: PathBuf) {
-        let mut maps = self.shared.paths.write();
-        maps.path_to_handle.insert(path.clone(), handle);
-        maps.handle_to_path.insert(handle, path);
+        let mut state = self.shared.state.write();
+        state.paths.path_to_handle.insert(path.clone(), handle);
+        state.paths.handle_to_path.insert(handle, path);
     }
 
     pub(super) fn unregister_asset_paths(&self, handles: &[AssetHandle]) {
@@ -918,16 +915,20 @@ impl HotReloadManager {
             return;
         }
         let handles: HashSet<_> = handles.iter().copied().collect();
-        let mut maps = self.shared.paths.write();
-        let mut attempts = self.shared.reload_attempts.write();
-        maps.path_to_handle.retain(|path, handle| {
+        let mut state = self.shared.state.write();
+        let HotReloadState {
+            paths,
+            reload_attempts,
+            ..
+        } = &mut *state;
+        paths.path_to_handle.retain(|path, handle| {
             let keep = !handles.contains(handle);
             if !keep {
-                attempts.remove(path);
+                reload_attempts.remove(path);
             }
             keep
         });
-        maps.handle_to_path.retain(|handle, _| !handles.contains(handle));
+        paths.handle_to_path.retain(|handle, _| !handles.contains(handle));
     }
 
     /// Register reload callback for an asset type
@@ -939,8 +940,9 @@ impl HotReloadManager {
             + 'static,
     {
         self.shared
-            .reload_callbacks
+            .state
             .write()
+            .reload_callbacks
             .entry(asset_type)
             .or_default()
             .push(Arc::new(callback));
@@ -951,18 +953,16 @@ impl HotReloadManager {
     where
         F: Fn() -> MemorySnapshotData + Send + Sync + 'static,
     {
-        *self
-            .shared
-            .memory_snapshot_provider
-            .write() = Some(Arc::new(provider));
+        self.shared.state.write().memory_snapshot_provider = Some(Arc::new(provider));
     }
 
     /// Record asset load for profiling
     pub fn record_asset_load(&self, profile: LoadProfile) {
         if self.config.enable_profiling {
             self.shared
-                .profiler_data
+                .state
                 .write()
+                .profiler_data
                 .asset_loads
                 .push(profile);
         }
@@ -978,26 +978,15 @@ impl HotReloadManager {
 
     /// Get profiler data
     pub fn get_profiler_data(&self) -> ProfilerData {
-        self.shared
-            .profiler_data
-            .read()
-            .clone()
+        self.shared.state.read().profiler_data.clone()
     }
 
     /// Generate debug visualization data
     pub fn generate_debug_visualization(&self) -> DebugVisualization {
-        let dependencies = self
-            .shared
-            .dependencies
-            .read();
-        let reload_attempts = self
-            .shared
-            .reload_attempts
-            .read();
-        let profiler = self
-            .shared
-            .profiler_data
-            .read();
+        let state = self.shared.state.read();
+        let dependencies = &state.dependencies;
+        let reload_attempts = &state.reload_attempts;
+        let profiler = &state.profiler_data;
         let mut dependency_graph = Vec::new();
         let mut memory_breakdown = HashMap::new();
         let mut load_timeline = Vec::new();
@@ -1286,19 +1275,19 @@ mod tests {
             assert_eq!(calls.load(Ordering::Relaxed), 6);
             assert_eq!(manager.get_stats().successful_reloads, 4);
             assert_eq!(manager.get_stats().failed_reloads, 2);
-            assert_eq!(manager.shared.reload_attempts.read()[&absolute].len(), 1);
+            assert_eq!(manager.shared.state.read().reload_attempts[&absolute].len(), 1);
 
             let replacement = AssetHandle(2);
             manager.register_asset_path(replacement, absolute.clone());
             manager.unregister_asset_paths(&[handle]);
             {
-                let maps = manager.shared.paths.read();
-                assert!(!maps.path_to_handle.contains_key(&relative));
-                assert!(!maps.handle_to_path.contains_key(&handle));
-                assert_eq!(maps.path_to_handle.get(&absolute), Some(&replacement));
+                let state = manager.shared.state.read();
+                assert!(!state.paths.path_to_handle.contains_key(&relative));
+                assert!(!state.paths.handle_to_path.contains_key(&handle));
+                assert_eq!(state.paths.path_to_handle.get(&absolute), Some(&replacement));
             }
             manager.unregister_asset_paths(&[replacement]);
-            assert!(manager.shared.reload_attempts.read().is_empty());
+            assert!(manager.shared.state.read().reload_attempts.is_empty());
             HotReloadManager::perform_asset_reload(&absolute, &manager.shared, &config).await;
             assert_eq!(calls.load(Ordering::Relaxed), 6);
         });

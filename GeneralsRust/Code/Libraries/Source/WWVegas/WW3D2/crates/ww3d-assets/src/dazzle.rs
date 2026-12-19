@@ -943,12 +943,17 @@ impl DazzleVisibilityHandler for DefaultDazzleVisibilityHandler {
     }
 }
 
+#[derive(Default)]
+struct DazzleTypes {
+    dazzle_types: HashMap<String, DazzleTypeClass>,
+    lensflare_types: HashMap<String, LensflareTypeClass>,
+}
+
 /// Host-owned dazzle runtime (C++ WW3D dazzle statics). Pass `&` / `Arc` — no process LazyLock.
 pub struct DazzleState {
     visibility_handler: Mutex<Arc<dyn DazzleVisibilityHandler>>,
     texture_provider: Mutex<Arc<dyn DazzleTextureProvider>>,
-    dazzle_types: RwLock<HashMap<String, DazzleTypeClass>>,
-    lensflare_types: RwLock<HashMap<String, LensflareTypeClass>>,
+    types: RwLock<DazzleTypes>,
     rendering_enabled: AtomicBool,
 }
 
@@ -957,8 +962,7 @@ impl Default for DazzleState {
         Self {
             visibility_handler: Mutex::new(Arc::new(DefaultDazzleVisibilityHandler)),
             texture_provider: Mutex::new(Arc::new(DefaultDazzleTextureProvider)),
-            dazzle_types: RwLock::new(HashMap::new()),
-            lensflare_types: RwLock::new(HashMap::new()),
+            types: RwLock::new(DazzleTypes::default()),
             rendering_enabled: AtomicBool::new(true),
         }
     }
@@ -989,27 +993,29 @@ impl DazzleState {
     }
 
     pub fn register_dazzle_type(&self, name: String, config: DazzleInitClass) {
-        self.dazzle_types
+        self.types
             .write()
+            .dazzle_types
             .insert(name.clone(), DazzleTypeClass::new(name, config));
     }
 
     pub fn register_lensflare_type(&self, name: String, config: LensflareInitClass) {
-        self.lensflare_types
+        self.types
             .write()
+            .lensflare_types
             .insert(name.clone(), LensflareTypeClass::new(name, config));
     }
 
     pub fn get_dazzle_type(&self, name: &str) -> Option<DazzleTypeClass> {
-        self.dazzle_types.read().get(name).cloned()
+        self.types.read().dazzle_types.get(name).cloned()
     }
 
     pub fn get_lensflare_type(&self, name: &str) -> Option<LensflareTypeClass> {
-        self.lensflare_types.read().get(name).cloned()
+        self.types.read().lensflare_types.get(name).cloned()
     }
 
     pub fn get_dazzle_type_names(&self) -> Vec<String> {
-        self.dazzle_types.read().keys().cloned().collect()
+        self.types.read().dazzle_types.keys().cloned().collect()
     }
 
     pub fn set_rendering_enabled(&self, enabled: bool) {
@@ -1021,8 +1027,9 @@ impl DazzleState {
     }
 
     pub fn clear_types(&self) {
-        self.dazzle_types.write().clear();
-        self.lensflare_types.write().clear();
+        let mut types = self.types.write();
+        types.dazzle_types.clear();
+        types.lensflare_types.clear();
     }
 }
 

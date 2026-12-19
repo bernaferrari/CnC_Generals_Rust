@@ -3,7 +3,7 @@
 //! Desc: Command sets are a configurable set of CommandButtons, we will use the sets as
 //!       part of the context sensitive user interface
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::ProjectedWriteGuard;
 use std::collections::HashMap;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -432,48 +432,54 @@ impl CommandSetManager {
             None => return Err(INIError::InvalidData),
         };
 
-        let mut manager = loading_command_set_write();
-
-        // Check if command set already exists.
-        // C++ ControlBar.cpp:1949-1981 (KM's note): on a duplicate the existing
-        // set is re-used and its fields re-parsed ("nuke the old button with
-        // the new one"); the DEBUG_CRASH there is debug-only. Recovered retail
-        // repacks legitimately re-author CommandSet blocks inside
-        // MappedImages TextureSize_512 control-bar files before
-        // Data/INI/CommandSet.ini loads, so a hard abort here killed the whole
-        // strict parse and left the ControlBar bridge uninitialized.
-        if manager.find_command_set(&name).is_some() {
-            if ini.get_load_type() != super::ini::INILoadType::CreateOverrides {
-                log::debug!(
-                    "Duplicate command set {} found at line {} in '{}' — re-parsing into existing set (retail overwrite)",
-                    name,
-                    ini.get_line_num(),
-                    ini.get_filename()
-                );
-                let existing_set = manager
-                    .find_command_set_mut(&name)
-                    .expect("command set just found is missing");
-                existing_set.parse_command_set_fields(ini)?;
-                existing_set.validate()?;
+        let is_override = ini.get_load_type() == super::ini::INILoadType::CreateOverrides;
+        // Parse off the ui_defs write lock because CommandSet button slot
+        // parsing calls loading_control_bar_read() on the same ui_defs group.
+        let (existed, mut working) = {
+            let manager = ini_command_set_cell().read_arc();
+            if let Some(existing) = manager.find_command_set(&name) {
+                let mut cloned = existing.clone();
+                if is_override {
+                    cloned.mark_as_override();
+                } else {
+                    log::debug!(
+                        "Duplicate command set {} found at line {} in '{}' — re-parsing into existing set (retail overwrite)",
+                        name,
+                        ini.get_line_num(),
+                        ini.get_filename()
+                    );
+                }
+                (true, cloned)
             } else {
-                // Create override
+                let mut created = CommandSet::new(name.to_string());
+                if is_override {
+                    created.mark_as_override();
+                }
+                (false, created)
+            }
+        };
+
+        working.parse_command_set_fields(ini)?;
+        working.validate()?;
+
+        let mut manager = loading_command_set_write();
+        if existed {
+            if is_override {
                 let base_set = manager
                     .find_command_set(&name)
-                    .expect("command set just found is missing")
-                    .clone();
+                    .cloned()
+                    .unwrap_or_else(|| working.clone());
                 let override_set = manager.new_command_set_override(&base_set);
-                override_set.parse_command_set_fields(ini)?;
-                override_set.validate()?;
+                *override_set = working;
+            } else if let Some(existing_set) = manager.find_command_set_mut(&name) {
+                *existing_set = working;
+            } else {
+                let slot = manager.new_command_set(name.to_string());
+                *slot = working;
             }
         } else {
-            // Create new command set
-            let command_set = manager.new_command_set(name.to_string());
-            if ini.get_load_type() == super::ini::INILoadType::CreateOverrides {
-                command_set.mark_as_override();
-            }
-
-            command_set.parse_command_set_fields(ini)?;
-            command_set.validate()?;
+            let slot = manager.new_command_set(name.to_string());
+            *slot = working;
         }
 
         Ok(())
@@ -491,8 +497,11 @@ impl Default for CommandSetManager {
 /// Get a reference to the global command set manager
 /// Get a mutable reference to the global command set manager
 
-fn ini_command_set_cell() -> std::sync::Arc<parking_lot::RwLock<CommandSetManager>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.command_set)
+fn ini_command_set_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::UiIniDefs,
+    CommandSetManager,
+> {
+    crate::common::common_services::common_services().ini.command_set_handle()
 }
 
 
@@ -504,7 +513,8 @@ pub fn initialize_command_set_manager() {
 /// Load-time write of the CommandSet catalog in the CommonServices being
 /// loaded (C++ INI::load into that engine's TheControlBar). Runtime callers
 /// borrow their instance's `CommandDefinitions` instead.
-fn loading_command_set_write() -> OwnedWriteGuard<CommandSetManager> {
+fn loading_command_set_write()
+-> ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, CommandSetManager> {
     ini_command_set_cell().write_arc()
 }
 
@@ -733,7 +743,8 @@ mod tests {
         let services = std::sync::Arc::new(crate::common::common_services::CommonServices::new());
         crate::common::common_services::with_common_services(&services, || {
             {
-                let mut control_bar = services.ini.control_bar.write();
+                let control_bar_handle = services.ini.control_bar_handle();
+                let mut control_bar = control_bar_handle.write();
                 control_bar.clear();
                 control_bar.new_command_button("Command_TransportExit".to_string());
             }
@@ -759,7 +770,7 @@ mod tests {
             );
             assert!(command_set.validate().is_ok());
 
-            services.ini.control_bar.write().clear();
+            services.ini.ui_defs.write().control_bar.clear();
         });
     }
 

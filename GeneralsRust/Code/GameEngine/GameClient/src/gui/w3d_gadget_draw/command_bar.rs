@@ -79,19 +79,25 @@ pub fn w3d_command_bar_background_draw(
     let Some((pos_x, pos_y)) = background_marker_screen_position(window) else {
         return;
     };
-    let manager = manager_handle.read();
-    if !manager.marker_base_captured() {
-        return;
-    }
-    let base_pos = manager.get_background_marker_pos();
-    let offset = ICoord2D {
-        x: pos_x - base_pos.x,
-        y: pos_y - base_pos.y,
+    let draws = {
+        let manager = manager_handle.read();
+        if !manager.marker_base_captured() {
+            return;
+        }
+        let base_pos = manager.get_background_marker_pos();
+        let offset = ICoord2D {
+            x: pos_x - base_pos.x,
+            y: pos_y - base_pos.y,
+        };
+        let mut draws = Vec::new();
+        manager.draw_background_with(offset, &mut |image, sx, sy, ex, ey| {
+            draws.push((image.to_string(), sx, sy, ex, ey));
+        });
+        draws
     };
-
-    manager.draw_background_with(offset, &mut |image, sx, sy, ex, ey| {
-        scheme_draw_image(image, sx, sy, ex, ey, draw_context)
-    });
+    for (image, sx, sy, ex, ey) in draws {
+        scheme_draw_image(&image, sx, sy, ex, ey, draw_context);
+    }
 }
 pub fn w3d_command_bar_foreground_draw(
     window: &GameWindow,
@@ -108,18 +114,25 @@ pub fn w3d_command_bar_foreground_draw(
         return;
     };
 
-    let manager = manager_handle.read();
-    if !manager.marker_base_captured() {
-        return;
-    }
-    let base_pos = manager.get_foreground_marker_pos();
-    let offset = ICoord2D {
-        x: pos_x - base_pos.x,
-        y: pos_y - base_pos.y,
+    let draws = {
+        let manager = manager_handle.read();
+        if !manager.marker_base_captured() {
+            return;
+        }
+        let base_pos = manager.get_foreground_marker_pos();
+        let offset = ICoord2D {
+            x: pos_x - base_pos.x,
+            y: pos_y - base_pos.y,
+        };
+        let mut draws = Vec::new();
+        manager.draw_foreground_with(offset, &mut |image, sx, sy, ex, ey| {
+            draws.push((image.to_string(), sx, sy, ex, ey));
+        });
+        draws
     };
-    manager.draw_foreground_with(offset, &mut |image, sx, sy, ex, ey| {
-        scheme_draw_image(image, sx, sy, ex, ey, draw_context)
-    });
+    for (image, sx, sy, ex, ey) in draws {
+        scheme_draw_image(&image, sx, sy, ex, ey, draw_context);
+    }
 }
 
 #[cfg(test)]

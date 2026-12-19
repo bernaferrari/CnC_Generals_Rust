@@ -8,8 +8,7 @@
 //!
 //! Rust port: 2025
 
-use crate::common::owned_lock::{OwnedWriteGuard};
-use crate::common::owned_lock::{OwnedReadGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use crate::common::ini::ini::{FieldParse, INI, INIError, INIResult};
 use parking_lot::RwLock;
 use std::sync::Arc;
@@ -239,30 +238,38 @@ impl GlobalLanguage {
 
 /// Initialize the global language settings
 pub fn init_global_language() {
-    let _ = crate::common::common_services::common_services().ini.global_language;
+    let _ = crate::common::common_services::common_services().ini.global_language_handle();
 }
 
 /// Get a read reference to the global language settings
-pub fn get_global_language() -> Option<std::sync::Arc<parking_lot::RwLock<GlobalLanguage>>> {
-    Some(std::sync::Arc::clone(
-        &crate::common::common_services::common_services().ini.global_language,
-    ))
+pub fn get_global_language() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::UiIniDefs,
+        GlobalLanguage,
+    >,
+> {
+    Some(
+        crate::common::common_services::common_services()
+            .ini
+            .global_language_handle(),
+    )
 }
 
 /// Get a read guard to the global language settings
-pub fn get_global_language_read() -> Option<OwnedReadGuard<GlobalLanguage>> {
-    let cell = std::sync::Arc::clone(
-        &crate::common::common_services::common_services().ini.global_language,
-    );
+pub fn get_global_language_read()
+-> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, GlobalLanguage>> {
+    let cell = crate::common::common_services::common_services()
+        .ini
+        .global_language_handle();
     Some(cell.read_arc())
 }
 
 /// Get a write guard to the global language settings
-pub fn get_global_language_write() -> Option<OwnedWriteGuard<GlobalLanguage>>
-{
-    let cell = std::sync::Arc::clone(
-        &crate::common::common_services::common_services().ini.global_language,
-    );
+pub fn get_global_language_write()
+-> Option<ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, GlobalLanguage>> {
+    let cell = crate::common::common_services::common_services()
+        .ini
+        .global_language_handle();
     Some(cell.write_arc())
 }
 

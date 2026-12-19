@@ -465,7 +465,8 @@ impl ClientRadiusCursorPort {
     /// identity crosses into GameClient.
     pub fn most_ready_shortcut_object(&self, power_id: UnsignedInt) -> Option<ObjectID> {
         let power_type = {
-            let store = self.stores.special_power_store().read().ok()?;
+            let sp_lock = self.stores.special_power_store();
+            let store = sp_lock.read();
             store
                 .find_special_power_template_by_id(power_id)
                 .map(|template| template.get_special_power_type())
@@ -608,7 +609,6 @@ impl ClientRadiusCursorPort {
         self.stores
             .special_power_store()
             .read()
-            .ok()?
             .find_special_power_template_by_id(power_id)
             .map(|template| template.get_radius_cursor_radius())
     }

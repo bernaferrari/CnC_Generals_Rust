@@ -456,31 +456,40 @@ impl Default for ObjectCreationListStore {
     }
 }
 
-fn ocl_store_cell() -> std::sync::Arc<std::sync::RwLock<Option<ObjectCreationListStore>>> {
-    std::sync::Arc::clone(crate::system::engine_stores::active_services().ocl_store())
+fn ocl_store_cell() -> game_engine::common::owned_lock::ProjectedRwLock<
+    crate::system::engine_stores::WorldDefStores,
+    Option<ObjectCreationListStore>,
+> {
+    crate::system::engine_stores::active_services().ocl_store()
 }
 
 /// Initialize the per-world store
 pub fn init_object_creation_list_store() {
     let cell = ocl_store_cell();
-    let mut store = cell.write().unwrap();
+    let mut store = cell.write();
     *store = Some(ObjectCreationListStore::new());
 }
 
-/// Get Arc to the active world's OCL store cell.
-pub fn get_object_creation_list_store_arc()
--> std::sync::Arc<std::sync::RwLock<Option<ObjectCreationListStore>>> {
+/// Get handle to the active world's OCL store cell.
+pub fn get_object_creation_list_store_arc() -> game_engine::common::owned_lock::ProjectedRwLock<
+    crate::system::engine_stores::WorldDefStores,
+    Option<ObjectCreationListStore>,
+> {
     ocl_store_cell()
 }
 
-/// Compatibility: callers that expected a 'static guard should switch to the Arc API.
-pub fn get_object_creation_list_store()
--> std::sync::Arc<std::sync::RwLock<Option<ObjectCreationListStore>>> {
+/// Compatibility: callers that expected a 'static guard should switch to the projected handle API.
+pub fn get_object_creation_list_store() -> game_engine::common::owned_lock::ProjectedRwLock<
+    crate::system::engine_stores::WorldDefStores,
+    Option<ObjectCreationListStore>,
+> {
     ocl_store_cell()
 }
 
-pub fn get_object_creation_list_store_mut()
--> std::sync::Arc<std::sync::RwLock<Option<ObjectCreationListStore>>> {
+pub fn get_object_creation_list_store_mut() -> game_engine::common::owned_lock::ProjectedRwLock<
+    crate::system::engine_stores::WorldDefStores,
+    Option<ObjectCreationListStore>,
+> {
     ocl_store_cell()
 }
 
@@ -563,7 +572,8 @@ fn admit_object_creation_lists(
 
     let count_loaded = parsed.len();
 
-    let mut store_guard = services.ocl_store().write().expect("ocl store write");
+    let ocl_lock = services.ocl_store();
+    let mut store_guard = ocl_lock.write();
     if only_if_empty && store_guard.as_ref().is_some_and(|store| store.get_ocl_count() > 0) {
         return count_loaded;
     }
@@ -613,11 +623,11 @@ fn ensure_default_object_creation_lists_loaded_in(
     paths: &[PathBuf],
 ) {
     services.ocl_defaults_initialized().get_or_init(|| {
-        if services.ocl_store()
+        if services
+            .ocl_store()
             .read()
-            .ok()
-            .and_then(|g| g.as_ref().map(|store| store.get_ocl_count() > 0))
-            .unwrap_or(false)
+            .as_ref()
+            .is_some_and(|store| store.get_ocl_count() > 0)
         {
             return;
         }
@@ -743,23 +753,23 @@ mod tests {
                 scope.spawn(|| ensure_default_object_creation_lists_loaded_in(&first, &paths));
             }
         });
-        let first_list = first.ocl_store().read().unwrap().as_ref().unwrap()
+        let first_list = first.ocl_store().read().as_ref().unwrap()
             .find_object_creation_list("OCL_AuthoredWorld").unwrap();
         assert_eq!(first_list.get_nugget_count(), 1);
         let nugget = ObjectCreationNugget::as_any(first_list.nuggets()[0].as_ref())
             .downcast_ref::<GenericObjectCreationNugget>().unwrap();
         assert_eq!(nugget.names, ["RealTank"]);
-        assert_eq!(first.ocl_store().read().unwrap().as_ref().unwrap().get_nugget_count(), 1);
-        first.ocl_store().write().unwrap().as_mut().unwrap().clear();
+        assert_eq!(first.ocl_store().read().as_ref().unwrap().get_nugget_count(), 1);
+        first.ocl_store().write().as_mut().unwrap().clear();
         ensure_default_object_creation_lists_loaded_in(&first, &paths);
-        assert_eq!(first.ocl_store().read().unwrap().as_ref().unwrap().get_ocl_count(), 0);
+        assert_eq!(first.ocl_store().read().as_ref().unwrap().get_ocl_count(), 0);
         ensure_default_object_creation_lists_loaded_in(&second, &paths);
-        assert!(second.ocl_store().read().unwrap().as_ref().unwrap()
+        assert!(second.ocl_store().read().as_ref().unwrap()
             .find_object_creation_list("OCL_AuthoredWorld").is_some());
         drop(first);
         let third = WorldServices::new_for_world();
         ensure_default_object_creation_lists_loaded_in(&third, &paths);
-        assert!(third.ocl_store().read().unwrap().as_ref().unwrap()
+        assert!(third.ocl_store().read().as_ref().unwrap()
             .find_object_creation_list("OCL_AuthoredWorld").is_some());
         let existing = WorldServices::new_for_world();
         let mut store = ObjectCreationListStore::new();
@@ -767,9 +777,9 @@ mod tests {
             "ObjectCreationList OCL_AuthoredWorld\n CreateObject\n ObjectNames = ExistingTank\n End\n CreateObject\n ObjectNames = ExistingInfantry\n End\n End\n"
         ).unwrap();
         for (name, list) in parsed { store.register_ocl(name, list); }
-        *existing.ocl_store().write().unwrap() = Some(store);
+        *existing.ocl_store().write() = Some(store);
         ensure_default_object_creation_lists_loaded_in(&existing, &paths);
-        assert_eq!(existing.ocl_store().read().unwrap().as_ref().unwrap()
+        assert_eq!(existing.ocl_store().read().as_ref().unwrap()
             .find_object_creation_list("OCL_AuthoredWorld").unwrap().get_nugget_count(), 2);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -788,10 +798,10 @@ mod tests {
         ensure_default_object_creation_lists_loaded_in(&first, &paths);
         fs::write(&paths[0], "ObjectCreationList OCL_AfterFailure\n CreateObject\n ObjectNames = Tank\n End\n End\n").unwrap();
         ensure_default_object_creation_lists_loaded_in(&first, &paths);
-        assert!(first.ocl_store().read().unwrap().is_none());
+        assert!(first.ocl_store().read().is_none());
         let second = WorldServices::new_for_world();
         ensure_default_object_creation_lists_loaded_in(&second, &paths);
-        assert!(second.ocl_store().read().unwrap().as_ref().unwrap()
+        assert!(second.ocl_store().read().as_ref().unwrap()
             .find_object_creation_list("OCL_AfterFailure").is_some());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -844,7 +854,7 @@ mod tests {
     fn test_global_store_init() {
         init_object_creation_list_store();
         let store_cell = get_object_creation_list_store();
-        let store = store_cell.read().unwrap();
+        let store = store_cell.read();
         assert!(store.is_some());
     }
 
@@ -864,7 +874,7 @@ End
         assert_eq!(count, 1);
 
         let store_cell = get_object_creation_list_store();
-        let store = store_cell.read().unwrap();
+        let store = store_cell.read();
         let ocl = store
             .as_ref()
             .and_then(|s| s.find_object_creation_list("OCL_Test"))
@@ -929,7 +939,7 @@ End
         assert_eq!(count, 1);
 
         let store_cell = get_object_creation_list_store();
-        let store = store_cell.read().unwrap();
+        let store = store_cell.read();
         let ocl = store
             .as_ref()
             .and_then(|s| s.find_object_creation_list("OCL_Advanced"))
@@ -992,7 +1002,7 @@ End
         assert_eq!(count, 1);
 
         let store_cell = get_object_creation_list_store();
-        let store = store_cell.read().unwrap();
+        let store = store_cell.read();
         let ocl = store
             .as_ref()
             .and_then(|s| s.find_object_creation_list("OCL_AllNuggetHeaders"))
@@ -1120,7 +1130,7 @@ End
         assert_eq!(count_b, 1);
 
         let store_cell = get_object_creation_list_store();
-        let store = store_cell.read().unwrap();
+        let store = store_cell.read();
         let store = store.as_ref().expect("store missing");
         assert!(store.find_object_creation_list("OCL_A").is_some());
         assert!(store.find_object_creation_list("OCL_B").is_some());
@@ -1150,7 +1160,7 @@ End
         load_object_creation_lists_from_str(second).expect("second load failed");
 
         let store_cell = get_object_creation_list_store();
-        let store = store_cell.read().unwrap();
+        let store = store_cell.read();
         let ocl = store
             .as_ref()
             .and_then(|s| s.find_object_creation_list("OCL_Reload"))

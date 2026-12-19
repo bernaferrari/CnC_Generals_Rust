@@ -796,11 +796,15 @@ impl CnCGameEngine {
                     if host.surface.radar.hero_reticle.is_none() {
                         host.surface.radar.hero_reticle = resolve("HeroReticle");
                     }
-                    hud.read_frame_art(
-                        manager,
-                        &self.game_logic.world_services.common().ini.control_bar_scheme.read(),
-                        &mut resolve,
-                    );
+                    let control_bar_scheme = self
+                        .game_logic
+                        .world_services
+                        .common()
+                        .ini
+                        .control_bar_scheme_handle()
+                        .read()
+                        .clone();
+                    hud.read_frame_art(manager, &control_bar_scheme, &mut resolve);
                     if !host.classic_buttons
                         && self.game_logic.game_mode() == crate::game_logic::GameMode::Replay
                     {

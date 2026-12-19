@@ -28,6 +28,26 @@ impl ClientInputAuthority {
     }
 }
 
+/// Consolidated per-`GameClient` definition and residual stores whose handles
+/// are not required verbatim as `Arc<std::sync::RwLock<T>>` by sealed modules.
+pub struct ClientStoreDefs {
+    mapped_image_collection: crate::display::image::ImageCollection,
+    weather_setting: Option<crate::snow::WeatherSetting>,
+    translator_presentation_residual:
+        crate::presentation_translator_residual::TranslatorPresentationResidual,
+}
+
+impl Default for ClientStoreDefs {
+    fn default() -> Self {
+        Self {
+            mapped_image_collection: crate::display::image::ImageCollection::new(),
+            weather_setting: None,
+            translator_presentation_residual:
+                crate::presentation_translator_residual::TranslatorPresentationResidual::default(),
+        }
+    }
+}
+
 /// The main GameClient struct - central hub for all client operations
 pub struct GameClient {
     // Core state
@@ -67,16 +87,14 @@ pub struct GameClient {
     command_hints: crate::gui::command_hints::CommandHintState,
     owned_world_animations: OwnedWorldAnimations,
     receiving_ui_images: Option<crate::display::image::ImageCollection>,
-    mapped_image_collection: Option<std::sync::Arc<parking_lot::RwLock<crate::display::image::ImageCollection>>>,
-    weather_setting: Option<std::sync::Arc<std::sync::RwLock<crate::snow::WeatherSetting>>>,
+    client_stores: Option<std::sync::Arc<parking_lot::RwLock<ClientStoreDefs>>>,
     snow_manager: Option<std::sync::Arc<std::sync::Mutex<crate::snow::SnowManager>>>,
     draw_group_info: Option<std::sync::Arc<std::sync::RwLock<crate::draw_group_info::DrawGroupInfo>>>,
-    game_text_store: Option<std::sync::Arc<std::sync::RwLock<crate::game_text::GameText>>>,
+    game_text_store: std::sync::Arc<std::sync::RwLock<crate::game_text::GameText>>,
     global_language_data: Option<std::sync::Arc<std::sync::RwLock<crate::global_language::GlobalLanguageData>>>,
     language_filter: Option<std::sync::Arc<std::sync::RwLock<crate::language_filter::LanguageFilter>>>,
     smudge_manager: Option<std::sync::Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>>,
     header_template_manager: Option<std::sync::Arc<std::sync::Mutex<crate::gui::header_template::HeaderTemplateManager>>>,
-    translator_presentation_residual: Option<std::sync::Arc<std::sync::RwLock<crate::presentation_translator_residual::TranslatorPresentationResidual>>>,
     host_command_authority: Option<std::sync::Arc<dyn Fn(&[crate::message_stream::game_message::GameMessage]) + Send + Sync>>,
     font_library: Option<std::sync::Arc<std::sync::Mutex<crate::gui::font::FontLibrary>>>,
     /// C++ `TheTacticalView` — owned per receiving client.

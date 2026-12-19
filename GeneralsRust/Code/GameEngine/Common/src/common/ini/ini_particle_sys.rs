@@ -416,8 +416,11 @@ impl Default for ParticleSystemManager {
 }
 
 /// Ensure the particle system manager exists and return a handle to it
-pub fn ensure_particle_system_manager() -> Arc<RwLock<ParticleSystemManager>> {
-    Arc::clone(&crate::common::common_services::common_services().ini.particle_system)
+pub fn ensure_particle_system_manager() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::AssetIniDefs,
+    ParticleSystemManager,
+> {
+    crate::common::common_services::common_services().ini.particle_system_handle()
 }
 
 /// Initialize (or reinitialize) the global particle system manager
@@ -426,8 +429,13 @@ pub fn initialize_particle_system_manager() {
 }
 
 /// Get a handle to the global particle system manager if initialized
-pub fn get_particle_system_manager() -> Option<Arc<RwLock<ParticleSystemManager>>> {
-    Some(Arc::clone(&crate::common::common_services::common_services().ini.particle_system))
+pub fn get_particle_system_manager() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::AssetIniDefs,
+        ParticleSystemManager,
+    >,
+> {
+    Some(crate::common::common_services::common_services().ini.particle_system_handle())
 }
 
 /// Parse a boolean value from string

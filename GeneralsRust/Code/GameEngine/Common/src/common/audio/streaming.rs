@@ -169,6 +169,13 @@ impl StreamBuffer {
     }
 }
 
+struct AudioStreamerState {
+    /// Current stream state
+    state: StreamState,
+    /// Stream buffers
+    buffers: VecDeque<StreamBuffer>,
+}
+
 /// Audio streaming engine
 pub struct AudioStreamer {
     /// Unique handle
@@ -177,18 +184,15 @@ pub struct AudioStreamer {
     source: StreamSource,
     /// Audio metadata
     metadata: AudioMetadata,
-    /// Current stream state
+    /// Current stream state and decoded buffers
     // THREAD: kept locked - written by the streaming worker thread spawned in `new()`.
-    state: Arc<RwLock<StreamState>>,
+    shared: Arc<RwLock<AudioStreamerState>>,
     /// Stream quality
     quality: StreamQuality,
     ring_buffer: Option<(
         crossbeam_channel::Sender<f32>,
         crossbeam_channel::Receiver<f32>,
     )>,
-    /// Stream buffers
-    // THREAD: kept locked - filled by the streaming worker thread spawned in `new()`.
-    buffers: Arc<RwLock<VecDeque<StreamBuffer>>>,
     /// Current playback position in samples
     // THREAD: written by the streaming worker thread spawned in `new()`;
     // an atomic replaces the RwLock (single writer, relaxed reads).
@@ -217,7 +221,7 @@ impl std::fmt::Debug for AudioStreamer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AudioStreamer")
             .field("handle", &self.handle)
-            .field("state", &self.state.read())
+            .field("state", &self.shared.read().state)
             .field("quality", &self.quality)
             .field("looping", &self.looping)
             .field("target_sample_rate", &self.target_sample_rate)
@@ -277,8 +281,10 @@ impl AudioStreamer {
         let (command_sender, command_receiver) = unbounded();
         let (status_sender, status_receiver) = unbounded();
 
-        let buffers = Arc::new(RwLock::new(VecDeque::with_capacity(STREAM_BUFFER_COUNT)));
-        let state = Arc::new(RwLock::new(StreamState::Initializing));
+        let shared = Arc::new(RwLock::new(AudioStreamerState {
+            state: StreamState::Initializing,
+            buffers: VecDeque::with_capacity(STREAM_BUFFER_COUNT),
+        }));
         let position = Arc::new(AtomicU64::new(0));
 
         let ring_buffer = {
@@ -291,10 +297,9 @@ impl AudioStreamer {
             handle,
             source: source.clone(),
             metadata,
-            state: state.clone(),
+            shared: shared.clone(),
             quality,
             ring_buffer,
-            buffers: buffers.clone(),
             position: position.clone(),
             looping: false,
             loop_start: 0,
@@ -322,8 +327,7 @@ impl AudioStreamer {
                     thread_source,
                     thread_metadata,
                     thread_quality,
-                    buffers,
-                    state,
+                    shared,
                     position,
                 );
             })
@@ -339,7 +343,7 @@ impl AudioStreamer {
 
     /// Get current stream state
     pub fn state(&self) -> StreamState {
-        *self.state.read()
+        self.shared.read().state
     }
 
     /// Get current playback position in samples
@@ -479,8 +483,7 @@ impl AudioStreamer {
         source: StreamSource,
         metadata: AudioMetadata,
         quality: StreamQuality,
-        buffers: Arc<RwLock<VecDeque<StreamBuffer>>>,
-        state: Arc<RwLock<StreamState>>,
+        shared: Arc<RwLock<AudioStreamerState>>,
         position: Arc<AtomicU64>,
     ) {
         let mut decoder = match Self::create_decoder(&source, &metadata) {
@@ -495,7 +498,7 @@ impl AudioStreamer {
         };
 
         let mut current_state = StreamState::Buffering;
-        *state.write() = current_state;
+        shared.write().state = current_state;
         let _ = status_sender.send(StreamStatus::StateChanged(current_state));
 
         let mut should_loop = false;
@@ -508,26 +511,28 @@ impl AudioStreamer {
                 match command {
                     StreamCommand::Play => {
                         current_state = StreamState::Playing;
-                        *state.write() = current_state;
+                        shared.write().state = current_state;
                         let _ = status_sender.send(StreamStatus::StateChanged(current_state));
                     }
                     StreamCommand::Pause => {
                         current_state = StreamState::Paused;
-                        *state.write() = current_state;
+                        shared.write().state = current_state;
                         let _ = status_sender.send(StreamStatus::StateChanged(current_state));
                     }
                     StreamCommand::Stop => {
                         current_state = StreamState::Finished;
-                        *state.write() = current_state;
+                        shared.write().state = current_state;
                         let _ = status_sender.send(StreamStatus::StateChanged(current_state));
                         break;
                     }
                     StreamCommand::Seek(samples) => {
                         current_state = StreamState::Seeking;
-                        *state.write() = current_state;
-
-                        // Clear buffers
-                        buffers.write().clear();
+                        {
+                            let mut guard = shared.write();
+                            guard.state = current_state;
+                            // Clear buffers
+                            guard.buffers.clear();
+                        }
 
                         // Seek in decoder
                         if let Err(e) = decoder.seek(samples) {
@@ -539,7 +544,7 @@ impl AudioStreamer {
                         }
 
                         current_state = StreamState::Playing;
-                        *state.write() = current_state;
+                        shared.write().state = current_state;
                         let _ = status_sender.send(StreamStatus::StateChanged(current_state));
                     }
                     StreamCommand::SetLoop(looping, start, end) => {
@@ -554,7 +559,7 @@ impl AudioStreamer {
 
             // Stream data if needed
             if matches!(current_state, StreamState::Playing | StreamState::Buffering) {
-                let buffer_count = buffers.read().len();
+                let buffer_count = shared.read().buffers.len();
 
                 if buffer_count < STREAM_BUFFER_COUNT {
                     // Decode more data
@@ -569,7 +574,7 @@ impl AudioStreamer {
                             if frames_read > 0 {
                                 buffer.frame_count = frames_read;
                                 buffer.timestamp = position.load(Ordering::Relaxed);
-                                buffers.write().push_back(buffer);
+                                shared.write().buffers.push_back(buffer);
 
                                 // Update position
                                 let new_position =
@@ -612,7 +617,7 @@ impl AudioStreamer {
                                     }
                                 } else {
                                     current_state = StreamState::Finished;
-                                    *state.write() = current_state;
+                                    shared.write().state = current_state;
                                     let _ = status_sender
                                         .send(StreamStatus::StateChanged(current_state));
                                     let _ = status_sender.send(StreamStatus::Finished);
@@ -624,7 +629,7 @@ impl AudioStreamer {
                             let _ = status_sender
                                 .send(StreamStatus::Error(format!("Decode error: {}", e)));
                             current_state = StreamState::Error;
-                            *state.write() = current_state;
+                            shared.write().state = current_state;
                             let _ = status_sender.send(StreamStatus::StateChanged(current_state));
                             break;
                         }
@@ -639,7 +644,7 @@ impl AudioStreamer {
                     && fill_level > MIN_BUFFER_FILL_LEVEL
                 {
                     current_state = StreamState::Playing;
-                    *state.write() = current_state;
+                    shared.write().state = current_state;
                     let _ = status_sender.send(StreamStatus::StateChanged(current_state));
                 }
             }

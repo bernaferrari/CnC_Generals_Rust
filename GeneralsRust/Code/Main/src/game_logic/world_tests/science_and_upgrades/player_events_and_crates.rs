@@ -28,7 +28,8 @@ fn run_rank_script(world: &mut GameLogic, action: generals_sim::scripting::progr
 
 /// Admit authored Rank.ini rows into one world's own CommonServices.
 fn admit_rank_rows(world: &GameLogic, skill_points: &[i32]) {
-    let mut ranks = world.world_services.common().ini.rank.write();
+    let mut gameplay = world.world_services.common().ini.gameplay_defs.write();
+    let ranks = &mut gameplay.rank;
     ranks.init();
     for &skill in skill_points {
         let mut rank = game_engine::common::ini::ini_rank::RankInfo::new();
@@ -192,7 +193,8 @@ fn script_set_rank_level_plays_eva_general_level_up() {
     ).unwrap();
     logic.admit_receiving_module_content(content).unwrap();
     {
-        let mut ranks = logic.world_services.common().ini.rank.write();
+        let mut gameplay = logic.world_services.common().ini.gameplay_defs.write();
+        let ranks = &mut gameplay.rank;
         ranks.init();
         for skill in [0, 800, 1500] {
             let mut rank = game_engine::common::ini::ini_rank::RankInfo::new();
@@ -2758,11 +2760,12 @@ fn crate_death_uses_receiving_world_definitions_after_reset() {
     let mut a = GameLogic::new();
     let mut b = GameLogic::new();
     {
-        let mut defs = a.world_services.common().ini.crate_system.write();
+        let mut gameplay = a.world_services.common().ini.gameplay_defs.write();
+        let defs = &mut gameplay.crate_system;
         defs.insert(definition("Shared", "A_Drop"));
         defs.insert(definition("OnlyA", "A_OnlyDrop"));
     }
-    b.world_services.common().ini.crate_system.write().insert(definition("Shared", "B_Drop"));
+    b.world_services.common().ini.gameplay_defs.write().crate_system.insert(definition("Shared", "B_Drop"));
 
     die(&mut a, 47101, "Shared");
     die(&mut b, 47102, "Shared");
@@ -2773,7 +2776,8 @@ fn crate_death_uses_receiving_world_definitions_after_reset() {
     assert_eq!(count(&b, "A_OnlyDrop"), 0);
 
     {
-        let mut defs = b.world_services.common().ini.crate_system.write();
+        let mut gameplay = b.world_services.common().ini.gameplay_defs.write();
+        let defs = &mut gameplay.crate_system;
         defs.reset();
         defs.insert(definition("Shared", "B_Replacement"));
     }

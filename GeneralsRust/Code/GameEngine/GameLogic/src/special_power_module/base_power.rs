@@ -77,9 +77,7 @@ impl SpecialPowerModuleData {
         let Some(manager) = super::player_science::get_player_science_manager() else {
             return false;
         };
-        let Ok(mgr) = manager.read() else {
-            return false;
-        };
+        let mgr = manager.read();
         let Some(player_science) = mgr.get_player(player_id) else {
             return false;
         };

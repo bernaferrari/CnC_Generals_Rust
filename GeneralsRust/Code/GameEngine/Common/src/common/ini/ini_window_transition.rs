@@ -4,7 +4,7 @@
 //! Reference: GeneralsMD/Code/GameEngine/Include/GameClient/GameWindowTransitions.h
 //! Parses [WindowTransition] blocks from INI files for GUI window animations.
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 
@@ -197,20 +197,29 @@ impl WindowTransitionStore {
 /// Initialize the window transition store
 
 
-fn ini_window_transition_cell() -> std::sync::Arc<parking_lot::RwLock<WindowTransitionStore>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.window_transition)
+fn ini_window_transition_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::UiIniDefs,
+    WindowTransitionStore,
+> {
+    crate::common::common_services::common_services().ini.window_transition_handle()
 }
 
 pub fn init_window_transition_store() {
     let _ = ini_window_transition_cell();
 }
 
-pub fn get_window_transition_store() -> OwnedReadGuard<WindowTransitionStore> {
+pub fn get_window_transition_store() -> ProjectedReadGuard<
+    crate::common::ini_stores::UiIniDefs,
+    WindowTransitionStore,
+> {
     let cell = ini_window_transition_cell();
     cell.read_arc()
 }
 
-pub fn get_window_transition_store_mut() -> OwnedWriteGuard<WindowTransitionStore> {
+pub fn get_window_transition_store_mut() -> ProjectedWriteGuard<
+    crate::common::ini_stores::UiIniDefs,
+    WindowTransitionStore,
+> {
     let cell = ini_window_transition_cell();
     cell.write_arc()
 }

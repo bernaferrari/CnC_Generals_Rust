@@ -1136,7 +1136,7 @@ fn mounted_retaliation_response(shot: RetaliationShot) {
             locomotor.surfaces = LocomotorSurfaceTypeMask(crate::locomotor::SURFACE_GROUND);
             locomotor.max_speed = 3.0;
             locomotor.acceleration = 0.1;
-            world.services().common().ini.locomotor.write().add_template(locomotor).unwrap();
+            world.services().common().ini.locomotor_handle().write().add_template(locomotor).unwrap();
 
             assert_eq!(
                 get_thing_factory().unwrap().as_mut().unwrap().load_ini_text(

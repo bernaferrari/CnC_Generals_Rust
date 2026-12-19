@@ -309,26 +309,36 @@ pub struct LocalizationStats {
     pub memory_used_kb: u32,
 }
 
-/// Complete Localization Management System
-pub struct LocalizationManager {
+/// Consolidated mutable state behind a single lock in [`LocalizationManager`].
+///
+/// Keeping `current_language`, `language_packs`, `available_languages`,
+/// `translation_cache`, and `stats` under one lock eliminates torn reads
+/// across language switches and lookups.
+struct LocalizationState {
     // Current language
-    current_language: RwLock<String>,
+    current_language: String,
 
     // Language packs
-    language_packs: RwLock<HashMap<String, LanguagePack>>,
-    available_languages: RwLock<Vec<LanguageInfo>>,
+    language_packs: HashMap<String, LanguagePack>,
+    available_languages: Vec<LanguageInfo>,
 
     // Translation cache
-    translation_cache: RwLock<HashMap<String, String>>,
+    translation_cache: HashMap<String, String>,
+
+    // Statistics
+    stats: LocalizationStats,
+}
+
+/// Complete Localization Management System
+pub struct LocalizationManager {
+    // Consolidated mutable localization state
+    state: RwLock<LocalizationState>,
 
     // Fallback chain
     fallback_languages: Vec<String>,
 
     // Configuration
     base_path: PathBuf,
-
-    // Statistics
-    stats: RwLock<LocalizationStats>,
 
     // Regex for format string parsing
     format_regex: Regex,
@@ -343,16 +353,18 @@ impl LocalizationManager {
         let base_path = PathBuf::from("localization");
 
         Ok(Self {
-            current_language: RwLock::new(initial_language.clone()),
-            language_packs: RwLock::new(HashMap::new()),
-            available_languages: RwLock::new(Vec::new()),
-            translation_cache: RwLock::new(HashMap::new()),
+            state: RwLock::new(LocalizationState {
+                current_language: initial_language.clone(),
+                language_packs: HashMap::new(),
+                available_languages: Vec::new(),
+                translation_cache: HashMap::new(),
+                stats: LocalizationStats {
+                    current_language: initial_language,
+                    ..Default::default()
+                },
+            }),
             fallback_languages: vec!["english".to_string()],
             base_path,
-            stats: RwLock::new(LocalizationStats {
-                current_language: initial_language,
-                ..Default::default()
-            }),
             format_regex: Regex::new(FORMAT_PATTERN).expect("static format pattern"),
         })
     }
@@ -365,10 +377,7 @@ impl LocalizationManager {
         self.discover_language_packs()?;
 
         // Load default language pack
-        let current_lang = self
-            .current_language
-            .read()
-            .clone();
+        let current_lang = self.state.read().current_language.clone();
         self.load_language_pack(&current_lang)?;
 
         // Load fallback languages
@@ -380,9 +389,7 @@ impl LocalizationManager {
 
         log::info!(
             "Localization system initialized with {} languages",
-            self.available_languages
-            .read()
-            .len()
+            self.state.read().available_languages.len()
         );
 
         Ok(())
@@ -424,15 +431,9 @@ impl LocalizationManager {
         }
 
         let count = available_languages.len();
-        *self
-            .available_languages
-            .write() = available_languages;
-
-        // Update stats
-        {
-            let mut stats = self.stats.write();
-            stats.available_languages = count as u32;
-        }
+        let mut state = self.state.write();
+        state.available_languages = available_languages;
+        state.stats.available_languages = count as u32;
 
         Ok(())
     }
@@ -498,19 +499,18 @@ impl LocalizationManager {
         // Validate language pack
         self.validate_language_pack(&language_pack)?;
 
-        // Store language pack
-        self.language_packs
-            .write()
-            .insert(language_code.to_string(), language_pack.clone());
-
-        // Update stats
+        // Store language pack and update stats atomically
         {
-            let mut stats = self.stats.write();
-            stats.total_keys = stats
+            let mut state = self.state.write();
+            state
+                .language_packs
+                .insert(language_code.to_string(), language_pack.clone());
+            state.stats.total_keys = state
+                .stats
                 .total_keys
                 .max(language_pack.translations.len() as u32);
-            stats.translated_keys = language_pack.metadata.translated_strings;
-            stats.memory_used_kb += (content.len() / 1024) as u32;
+            state.stats.translated_keys = language_pack.metadata.translated_strings;
+            state.stats.memory_used_kb += (content.len() / 1024) as u32;
         }
 
         log::info!(
@@ -583,14 +583,16 @@ impl LocalizationManager {
 
     /// Switch to different language
     pub fn switch_language(&self, language_code: &str) -> Result<(), LocalizationError> {
-        let old_language = self
-            .current_language
-            .read()
-            .clone();
-
-        if old_language == language_code {
-            return Ok(()); // Already using this language
-        }
+        let (old_language, is_loaded) = {
+            let state = self.state.read();
+            if state.current_language == language_code {
+                return Ok(()); // Already using this language
+            }
+            (
+                state.current_language.clone(),
+                state.language_packs.contains_key(language_code),
+            )
+        };
 
         log::info!(
             "Switching language from {} to {}",
@@ -598,43 +600,27 @@ impl LocalizationManager {
             language_code
         );
 
-        // Load language pack if not already loaded
-        if !self
-            .language_packs
-            .read()
-            .contains_key(language_code)
-        {
+        // Load language pack if not already loaded (no lock held during disk I/O).
+        if !is_loaded {
             self.load_language_pack(language_code)?;
         }
 
-        // Verify language pack is available
-        if !self
-            .language_packs
-            .read()
-            .contains_key(language_code)
+        // Atomically verify pack availability, update current_language, clear
+        // the translation cache, and record stats.
         {
-            return Err(LocalizationError::LanguageSwitchFailed {
-                from: old_language,
-                to: language_code.to_string(),
-                error: "Language pack not available".to_string(),
-            });
-        }
+            let mut state = self.state.write();
+            if !state.language_packs.contains_key(language_code) {
+                return Err(LocalizationError::LanguageSwitchFailed {
+                    from: old_language,
+                    to: language_code.to_string(),
+                    error: "Language pack not available".to_string(),
+                });
+            }
 
-        // Update current language
-        *self
-            .current_language
-            .write() = language_code.to_string();
-
-        // Clear translation cache
-        self.translation_cache
-            .write()
-            .clear();
-
-        // Update stats
-        {
-            let mut stats = self.stats.write();
-            stats.current_language = language_code.to_string();
-            stats.language_switches += 1;
+            state.current_language = language_code.to_string();
+            state.translation_cache.clear();
+            state.stats.current_language = language_code.to_string();
+            state.stats.language_switches += 1;
         }
 
         log::info!("Language switched successfully to {}", language_code);
@@ -648,46 +634,39 @@ impl LocalizationManager {
 
     /// Get localized text with formatting parameters
     pub fn get_text_with_params(&self, key: &str, params: Option<FormatParams>) -> String {
-        // Check cache first
         let cache_key = if params.is_some() {
             format!("{}:formatted", key)
         } else {
             key.to_string()
         };
 
-        {
-            let cache = self
-                .translation_cache
-                .read();
-            if let Some(cached_text) = cache.get(&cache_key) {
-                let mut stats = self.stats.write();
-                stats.cache_hits += 1;
-                return cached_text.clone();
-            }
+        // Hold a single lock across cache check, lookup, formatting, cache insert,
+        // and stats update so language switches cannot cause torn reads.
+        let mut state = self.state.write();
+        if let Some(cached_text) = state.translation_cache.get(&cache_key).cloned() {
+            state.stats.cache_hits += 1;
+            return cached_text;
         }
 
-        // Get translation
-        let translation = self.get_translation_internal(key);
+        let translation = self.get_translation_in(&mut state, key);
         let formatted_text = match params.as_ref() {
-            Some(params_ref) => self.format_text(&translation, params_ref),
+            Some(params_ref) => {
+                let language_info = state
+                    .language_packs
+                    .get(&state.current_language)
+                    .map(|pack| pack.language.clone())
+                    .unwrap_or_else(Self::create_default_english);
+                self.format_text_with_language(&translation, params_ref, &language_info)
+            }
             None => translation,
         };
 
-        // Cache result
-        {
-            let mut cache = self
-                .translation_cache
-                .write();
-            cache.insert(cache_key, formatted_text.clone());
-        }
-
-        // Update stats
-        {
-            let mut stats = self.stats.write();
-            stats.cache_misses += 1;
-            if params.is_some() {
-                stats.format_operations += 1;
-            }
+        state
+            .translation_cache
+            .insert(cache_key, formatted_text.clone());
+        state.stats.cache_misses += 1;
+        if params.is_some() {
+            state.stats.format_operations += 1;
         }
 
         formatted_text
@@ -695,45 +674,39 @@ impl LocalizationManager {
 
     /// Get pluralized text based on count
     pub fn get_plural_text(&self, key: &str, count: i64, params: Option<FormatParams>) -> String {
-        let current_lang = self
-            .current_language
-            .read()
-            .clone();
-        let language_packs = self
-            .language_packs
-            .read();
+        let plural_text = {
+            let state = self.state.read();
+            state
+                .language_packs
+                .get(&state.current_language)
+                .and_then(|pack| {
+                    pack.translations.get(key).and_then(|translation| {
+                        let plural_form = self.get_plural_form(count, &pack.language.plural_rule);
+                        translation.plural_forms.get(plural_form).map(|text| {
+                            if let Some(params_ref) = params.as_ref() {
+                                self.format_text_with_language(text, params_ref, &pack.language)
+                            } else {
+                                text.clone()
+                            }
+                        })
+                    })
+                })
+        };
 
-        if let Some(pack) = language_packs.get(&current_lang) {
-            if let Some(translation) = pack.translations.get(key) {
-                let plural_form = self.get_plural_form(count, &pack.language.plural_rule);
-
-                if plural_form < translation.plural_forms.len() {
-                    let text = &translation.plural_forms[plural_form];
-                    return if let Some(params) = params {
-                        self.format_text(text, &params)
-                    } else {
-                        text.clone()
-                    };
-                }
-            }
+        if let Some(text) = plural_text {
+            return text;
         }
 
-        // Fallback to regular translation
+        // Fallback to regular translation (lock already dropped)
         self.get_text_with_params(key, params)
     }
 
-    /// Get translation with fallback logic
-    fn get_translation_internal(&self, key: &str) -> String {
-        let current_lang = self
-            .current_language
-            .read()
-            .clone();
-        let language_packs = self
-            .language_packs
-            .read();
+    /// Get translation with fallback logic using an already-locked state.
+    fn get_translation_in(&self, state: &mut LocalizationState, key: &str) -> String {
+        let current_lang = &state.current_language;
 
         // Try current language first
-        if let Some(pack) = language_packs.get(&current_lang) {
+        if let Some(pack) = state.language_packs.get(current_lang) {
             if let Some(translation) = pack.translations.get(key) {
                 return translation.text.clone();
             }
@@ -741,11 +714,11 @@ impl LocalizationManager {
 
         // Try fallback languages
         for fallback_lang in &self.fallback_languages {
-            if fallback_lang == &current_lang {
+            if fallback_lang == current_lang {
                 continue; // Already tried
             }
 
-            if let Some(pack) = language_packs.get(fallback_lang) {
+            if let Some(pack) = state.language_packs.get(fallback_lang) {
                 if let Some(translation) = pack.translations.get(key) {
                     log::debug!(
                         "Using fallback translation for '{}' from {}",
@@ -758,29 +731,19 @@ impl LocalizationManager {
         }
 
         // No translation found
-        {
-            let mut stats = self.stats.write();
-            stats.missing_keys += 1;
-        }
+        state.stats.missing_keys += 1;
 
         log::warn!("Translation not found: {}", key);
         format!("[MISSING: {}]", key)
     }
 
-    /// Format text with parameters
-    fn format_text(&self, template: &str, params: &FormatParams) -> String {
-        let current_lang = self
-            .current_language
-            .read()
-            .clone();
-        let language_packs = self
-            .language_packs
-            .read();
-        let language_info = language_packs
-            .get(&current_lang)
-            .map(|pack| pack.language.clone())
-            .unwrap_or_else(Self::create_default_english);
-
+    /// Format text with parameters using the given language info snapshot.
+    fn format_text_with_language(
+        &self,
+        template: &str,
+        params: &FormatParams,
+        language_info: &LanguageInfo,
+    ) -> String {
         let mut result = template.to_string();
 
         for captures in self.format_regex.captures_iter(template) {
@@ -793,25 +756,25 @@ impl LocalizationManager {
                     Some("d") => match value {
                         FormatValue::Integer(i) => i.to_string(),
                         FormatValue::Float(f) => (*f as i64).to_string(),
-                        _ => value.format(&language_info),
+                        _ => value.format(language_info),
                     },
                     Some("f") => match value {
                         FormatValue::Float(f) => format!("{:.2}", f),
                         FormatValue::Integer(i) => format!("{:.2}", *i as f64),
-                        _ => value.format(&language_info),
+                        _ => value.format(language_info),
                     },
                     Some("c") => match value {
-                        FormatValue::Float(f) => FormatValue::Currency(*f).format(&language_info),
+                        FormatValue::Float(f) => FormatValue::Currency(*f).format(language_info),
                         FormatValue::Integer(i) => {
-                            FormatValue::Currency(*i as f64).format(&language_info)
+                            FormatValue::Currency(*i as f64).format(language_info)
                         }
-                        _ => value.format(&language_info),
+                        _ => value.format(language_info),
                     },
                     Some("p") => match value {
-                        FormatValue::Float(f) => FormatValue::Percentage(*f).format(&language_info),
-                        _ => value.format(&language_info),
+                        FormatValue::Float(f) => FormatValue::Percentage(*f).format(language_info),
+                        _ => value.format(language_info),
                     },
-                    _ => value.format(&language_info),
+                    _ => value.format(language_info),
                 };
 
                 result = result.replace(full_match, &formatted_value);
@@ -873,22 +836,15 @@ impl LocalizationManager {
     }
     /// Get list of available languages
     pub fn get_available_languages(&self) -> Vec<LanguageInfo> {
-        self.available_languages
-            .read()
-            .clone()
+        self.state.read().available_languages.clone()
     }
 
     /// Get current language info
     pub fn get_current_language(&self) -> Option<LanguageInfo> {
-        let current_lang = self
-            .current_language
-            .read()
-            .clone();
-        let language_packs = self
+        let state = self.state.read();
+        state
             .language_packs
-            .read();
-        language_packs
-            .get(&current_lang)
+            .get(&state.current_language)
             .map(|pack| pack.language.clone())
     }
 
@@ -899,17 +855,16 @@ impl LocalizationManager {
 
     /// Get language completion percentage
     pub fn get_completion_percentage(&self, language_code: &str) -> f32 {
-        let language_packs = self
+        self.state
+            .read()
             .language_packs
-            .read();
-        language_packs
             .get(language_code)
             .map_or(0.0, |pack| pack.language.completion)
     }
 
     /// Get localization statistics
     pub fn get_stats(&self) -> LocalizationStats {
-        self.stats.read().clone()
+        self.state.read().stats.clone()
     }
 
     /// Preload commonly used translations into cache
@@ -939,9 +894,7 @@ impl LocalizationManager {
 
     /// Clear translation cache
     pub fn clear_cache(&self) {
-        self.translation_cache
-            .write()
-            .clear();
+        self.state.write().translation_cache.clear();
         log::debug!("Translation cache cleared");
     }
 
@@ -951,35 +904,33 @@ impl LocalizationManager {
         language_code: &str,
         output_path: &Path,
     ) -> Result<(), LocalizationError> {
-        let language_packs = self
-            .language_packs
-            .read();
-        if let Some(pack) = language_packs.get(language_code) {
-            let json = serde_json::to_string_pretty(pack)
-                .map_err(|e| LocalizationError::EncodingError(e.to_string()))?;
+        // Serialize while holding the read lock; perform disk I/O after dropping it.
+        let json = {
+            let state = self.state.read();
+            let pack = state.language_packs.get(language_code).ok_or_else(|| {
+                LocalizationError::LanguagePackNotFound {
+                    language: language_code.to_string(),
+                }
+            })?;
+            serde_json::to_string_pretty(pack)
+                .map_err(|e| LocalizationError::EncodingError(e.to_string()))?
+        };
 
-            std::fs::write(output_path, json)?;
-            log::info!(
-                "Exported translations for {} to {}",
-                language_code,
-                output_path.display()
-            );
-            Ok(())
-        } else {
-            Err(LocalizationError::LanguagePackNotFound {
-                language: language_code.to_string(),
-            })
-        }
+        std::fs::write(output_path, json)?;
+        log::info!(
+            "Exported translations for {} to {}",
+            language_code,
+            output_path.display()
+        );
+        Ok(())
     }
 
     /// Validate all loaded language packs
     pub fn validate_all_languages(&self) -> HashMap<String, Vec<String>> {
         let mut validation_results = HashMap::new();
-        let language_packs = self
-            .language_packs
-            .read();
+        let state = self.state.read();
 
-        for (lang_code, pack) in language_packs.iter() {
+        for (lang_code, pack) in state.language_packs.iter() {
             let mut issues = Vec::new();
 
             // Check translation coverage
@@ -1375,10 +1326,7 @@ mod tests {
     fn test_localization_manager_creation() {
         pollster::block_on(async {
             let manager = LocalizationManager::new("english".to_string()).unwrap();
-            let current = manager
-                .current_language
-                .read()
-                .clone();
+            let current = manager.state.read().current_language.clone();
             assert_eq!(current, "english");
         });
     }

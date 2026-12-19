@@ -3,7 +3,7 @@
 //! Corresponds to C++ INI::parseInGameUIDefinition in InGameUI.cpp
 //! Parses UI configuration for in-game elements like messages, captions, and superweapon countdowns.
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use crate::common::ini::{FieldParse, INI, INIError, INIResult, ini};
 use std::sync::{OnceLock, RwLock};
 
@@ -835,8 +835,11 @@ fn parse_move_rmb_scroll_anchor(
 /// Get a read reference to the InGameUI settings
 /// Get a write reference to the InGameUI settings
 
-fn ini_in_game_ui_cell() -> std::sync::Arc<parking_lot::RwLock<InGameUISettings>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.in_game_ui)
+fn ini_in_game_ui_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::UiIniDefs,
+    InGameUISettings,
+> {
+    crate::common::common_services::common_services().ini.in_game_ui_handle()
 }
 
 
@@ -845,13 +848,15 @@ pub fn init_in_game_ui_settings() {
 }
 
 
-pub fn get_in_game_ui_settings() -> Option<OwnedReadGuard<InGameUISettings>> {
+pub fn get_in_game_ui_settings()
+-> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, InGameUISettings>> {
     let cell = ini_in_game_ui_cell();
     Some(cell.read_arc())
 }
 
 
-pub fn get_in_game_ui_settings_mut() -> Option<OwnedWriteGuard<InGameUISettings>> {
+pub fn get_in_game_ui_settings_mut()
+-> Option<ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, InGameUISettings>> {
     let cell = ini_in_game_ui_cell();
     Some(cell.write_arc())
 }

@@ -10,7 +10,7 @@
 //!
 //! Rust port: 2025
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 
 use crate::common::ini::ini::{FieldParse, INI, INIError, INIResult};
 use parking_lot::RwLock;
@@ -277,21 +277,26 @@ impl MouseSettings {
 /// Get a write reference to the global mouse settings
 /// Get cursor info by name
 
-fn ini_mouse_cell() -> std::sync::Arc<parking_lot::RwLock<MouseSettings>> {
-    std::sync::Arc::clone(&crate::common::common_services::common_services().ini.mouse)
+fn ini_mouse_cell() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::UiIniDefs,
+    MouseSettings,
+> {
+    crate::common::common_services::common_services().ini.mouse_handle()
 }
 
 pub fn init_global_mouse_settings() {
     let _ = ini_mouse_cell();
-    let _ = crate::common::common_services::common_services().ini.cursor_info;
+    let _ = crate::common::common_services::common_services().ini.cursor_info_handle();
 }
 
-pub fn get_mouse_settings() -> Option<OwnedReadGuard<MouseSettings>> {
+pub fn get_mouse_settings()
+-> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, MouseSettings>> {
     let cell = ini_mouse_cell();
     Some(cell.read_arc())
 }
 
-pub fn get_mouse_settings_mut() -> Option<OwnedWriteGuard<MouseSettings>> {
+pub fn get_mouse_settings_mut()
+-> Option<ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, MouseSettings>> {
     let cell = ini_mouse_cell();
     Some(cell.write_arc())
 }
@@ -300,19 +305,18 @@ pub fn get_mouse_settings_mut() -> Option<OwnedWriteGuard<MouseSettings>> {
 
 pub fn get_cursor_info(
     name: &str,
-) -> Option<OwnedReadGuard<HashMap<String, CursorInfo>>> {
+) -> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, HashMap<String, CursorInfo>>> {
     let _ = name;
-    let cell = std::sync::Arc::clone(
-        &crate::common::common_services::common_services().ini.cursor_info,
-    );
+    let cell = crate::common::common_services::common_services().ini.cursor_info_handle();
     Some(cell.read_arc())
 }
 
 pub fn add_cursor_info(name: String, info: CursorInfo) {
     crate::common::common_services::common_services()
         .ini
-        .cursor_info
+        .ui_defs
         .write()
+        .cursor_info
         .insert(name, info);
 }
 

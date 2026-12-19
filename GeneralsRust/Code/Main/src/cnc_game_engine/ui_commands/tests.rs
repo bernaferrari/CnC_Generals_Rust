@@ -264,7 +264,7 @@ mod tests {
         // Retail MiscAudio.ini: AllCheerSound = UI_AllCheerSound, read from
         // the cheering engine's own MiscAudio.
         let world = gamelogic::system::engine_stores::new_world_services();
-        world.common().ini.misc_audio.write().all_cheer_sound =
+        world.common().ini.asset_defs.write().misc_audio.all_cheer_sound =
             game_engine::common::ini::ini_misc_audio::AudioEventRTS::from_event_name(
                 "UI_AllCheerSound".to_string(),
             );
@@ -288,8 +288,9 @@ mod tests {
         for (services, sound) in [(&a, "BlackLotusVoiceModeBuilding"), (&b, "PeerVoice")] {
             services
                 .ini
-                .control_bar
+                .ui_defs
                 .write()
+                .control_bar
                 .new_command_button("Command_BlackLotusHackBuilding".to_string())
                 .unit_specific_sound =
                 game_engine::common::ini::ini_misc_audio::AudioEventRTS::from_event_name(

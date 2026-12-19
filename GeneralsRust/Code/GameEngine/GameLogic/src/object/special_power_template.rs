@@ -397,28 +397,41 @@ impl SpecialPowerStore {
     }
 }
 
-pub fn get_special_power_store_arc() -> std::sync::Arc<RwLock<SpecialPowerStore>> {
-    std::sync::Arc::clone(crate::system::engine_stores::active_services().special_power_store())
+pub fn get_special_power_store_arc() -> game_engine::common::owned_lock::ProjectedRwLock<
+    crate::system::engine_stores::WorldDefStores,
+    SpecialPowerStore,
+> {
+    crate::system::engine_stores::active_services().special_power_store()
 }
 
-pub fn get_special_power_store() -> Option<std::sync::Arc<RwLock<SpecialPowerStore>>> {
+pub fn get_special_power_store() -> Option<
+    game_engine::common::owned_lock::ProjectedRwLock<
+        crate::system::engine_stores::WorldDefStores,
+        SpecialPowerStore,
+    >,
+> {
     Some(get_special_power_store_arc())
 }
 
-pub fn get_special_power_store_mut() -> Option<std::sync::Arc<RwLock<SpecialPowerStore>>> {
+pub fn get_special_power_store_mut() -> Option<
+    game_engine::common::owned_lock::ProjectedRwLock<
+        crate::system::engine_stores::WorldDefStores,
+        SpecialPowerStore,
+    >,
+> {
     Some(get_special_power_store_arc())
 }
 
 /// Lock the active world's special-power store for reading.
 pub fn with_special_power_store<R>(f: impl FnOnce(&SpecialPowerStore) -> R) -> Option<R> {
     let arc = get_special_power_store_arc();
-    let guard = arc.read().ok()?;
+    let guard = arc.read();
     Some(f(&*guard))
 }
 
 pub fn with_special_power_store_mut<R>(f: impl FnOnce(&mut SpecialPowerStore) -> R) -> Option<R> {
     let arc = get_special_power_store_arc();
-    let mut guard = arc.write().ok()?;
+    let mut guard = arc.write();
     Some(f(&mut *guard))
 }
 
@@ -432,26 +445,28 @@ pub(crate) fn special_power_template_from_ini(
     if let Some(definitions) = ini.receiving_special_power_definitions() {
         let definition = definitions.find_template(name.as_str())?;
         let store_arc = get_special_power_store_arc();
-        if let Ok(store) = store_arc.read() {
+        {
+            let store = store_arc.read();
             if let Some(existing) = store.find_special_power_template_arc(definition.name.as_str()) {
                 return Some(existing);
             }
         }
         let template = convert_from_rts_special_power(definition);
-        if let Ok(mut store) = store_arc.write() {
+        {
+            let mut store = store_arc.write();
             if let Some(existing) = store.find_special_power_template_arc(template.get_name()) {
                 return Some(existing);
             }
             return Some(store.add_template_shared(template));
         }
-        return Some(Arc::new(template));
     }
     Some(find_or_create_special_power_template(name))
 }
 
 pub fn find_or_create_special_power_template(name: &AsciiString) -> Arc<SpecialPowerTemplate> {
     let store_arc = get_special_power_store_arc();
-    if let Ok(store) = store_arc.read() {
+    {
+        let store = store_arc.read();
         if let Some(template) = store.find_special_power_template_arc(name.as_str()) {
             return template;
         }
@@ -463,19 +478,15 @@ pub fn find_or_create_special_power_template(name: &AsciiString) -> Arc<SpecialP
     if let Some(rts_template) = rts_store.find_template(name.as_str()) {
         let template = convert_from_rts_special_power(rts_template);
         drop(rts_store);
-        if let Ok(mut store) = store_arc.write() {
-            if let Some(existing) = store.find_special_power_template_arc(template.get_name()) {
-                return existing;
-            }
-            return store.add_template_shared(template);
+        let mut store = store_arc.write();
+        if let Some(existing) = store.find_special_power_template_arc(template.get_name()) {
+            return existing;
         }
-        return Arc::new(template);
+        return store.add_template_shared(template);
     }
     drop(rts_store);
 
-    let mut store = store_arc
-        .write()
-        .expect("SpecialPowerStore missing during template creation");
+    let mut store = store_arc.write();
     if let Some(existing) = store.find_special_power_template_arc(name.as_str()) {
         return existing;
     }

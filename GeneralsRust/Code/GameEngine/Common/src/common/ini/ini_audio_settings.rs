@@ -9,7 +9,7 @@
 //!
 //! Rust port: 2025
 
-use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};
+use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use crate::common::ini::ini::{FieldParse, INI, INIError, INIResult};
 use crate::common::user_preferences::UserPreferences;
 use parking_lot::RwLock;
@@ -730,8 +730,11 @@ pub const FIELD_PARSE_TABLE: &[FieldParse<AudioSettings>] = &[
 ];
 
 /// Ensure the audio settings exist and return a handle to it
-pub fn ensure_audio_settings() -> Arc<RwLock<AudioSettings>> {
-    Arc::clone(&crate::common::common_services::common_services().ini.audio_settings)
+pub fn ensure_audio_settings() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::AssetIniDefs,
+    AudioSettings,
+> {
+    crate::common::common_services::common_services().ini.audio_settings_handle()
 }
 
 /// Initialize (or reinitialize) the global audio settings
@@ -741,18 +744,25 @@ pub fn init_global_audio_settings() {
 }
 
 /// Get a handle to the global audio settings if initialized
-pub fn get_audio_settings() -> Option<Arc<RwLock<AudioSettings>>> {
+pub fn get_audio_settings() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::AssetIniDefs,
+        AudioSettings,
+    >,
+> {
     crate::common::common_services::try_common_services()
-        .map(|services| Arc::clone(&services.ini.audio_settings))
+        .map(|services| services.ini.audio_settings_handle())
 }
 
 /// Get a read guard to the global audio settings
-pub fn get_audio_settings_read() -> Option<OwnedReadGuard<AudioSettings>> {
+pub fn get_audio_settings_read()
+-> Option<ProjectedReadGuard<crate::common::ini_stores::AssetIniDefs, AudioSettings>> {
     let cell = ensure_audio_settings();
     Some(cell.read_arc())
 }
 /// Get a write guard to the global audio settings
-pub fn get_audio_settings_write() -> Option<OwnedWriteGuard<AudioSettings>> {
+pub fn get_audio_settings_write()
+-> Option<ProjectedWriteGuard<crate::common::ini_stores::AssetIniDefs, AudioSettings>> {
     let cell = ensure_audio_settings();
     Some(cell.write_arc())
 }

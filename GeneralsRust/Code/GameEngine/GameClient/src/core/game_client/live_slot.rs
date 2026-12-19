@@ -366,9 +366,7 @@ impl GameClient {
         );
         self.script_display
             .bind(self.subsystem_manager.display.as_ref());
-        let text = self.game_text_store.get_or_insert_with(|| {
-            std::sync::Arc::new(std::sync::RwLock::new(crate::game_text::GameText::default()))
-        });
+        let text = &*self.game_text_store;
         (
             ClientFrameWriter {
                 frame: &mut self.frame,

@@ -489,9 +489,8 @@ impl GameClient {
             return;
         }
         let __w3d_ghosts = gamelogic::object::the_w3d_ghost_object_manager();
-        if let Ok(mut manager) = __w3d_ghosts.write() {
-            manager.update_orphaned_objects(&[]);
-        }
+        let mut manager = __w3d_ghosts.write();
+        manager.update_orphaned_objects(&[]);
     }
 
     pub fn update_drawables(

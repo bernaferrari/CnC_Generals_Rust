@@ -41,12 +41,11 @@ impl GameLogic {
             };
             let data = {
                 let common = self.world_services.common();
-                common.ini.crate_system.read().get(name).map(|parsed| {
+                let gameplay = common.ini.gameplay_defs.read();
+                gameplay.crate_system.get(name).map(|parsed| {
                     CrateTemplate::from_parsed_with_science(parsed, |science| {
-                        common
-                            .ini
+                        gameplay
                             .rts_science
-                            .read()
                             .get_science_from_internal_name(science)
                     })
                 })

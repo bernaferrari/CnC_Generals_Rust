@@ -352,16 +352,26 @@ impl GameClient {
         &mut self.draw_schedule
     }
 
+    fn ensure_client_stores(
+        &mut self,
+    ) -> &std::sync::Arc<parking_lot::RwLock<ClientStoreDefs>> {
+        self.client_stores.get_or_insert_with(|| {
+            std::sync::Arc::new(parking_lot::RwLock::new(ClientStoreDefs::default()))
+        })
+    }
+
     pub fn ensure_mapped_image_collection(
         &mut self,
-    ) -> std::sync::Arc<parking_lot::RwLock<crate::display::image::ImageCollection>> {
-        self.mapped_image_collection
-            .get_or_insert_with(|| {
-                std::sync::Arc::new(parking_lot::RwLock::new(
-                    crate::display::image::ImageCollection::new(),
-                ))
-            })
-            .clone()
+    ) -> game_engine::common::owned_lock::ProjectedRwLock<
+        ClientStoreDefs,
+        crate::display::image::ImageCollection,
+    > {
+        let stores = std::sync::Arc::clone(self.ensure_client_stores());
+        game_engine::common::owned_lock::ProjectedRwLock::new(
+            stores,
+            |g| &g.mapped_image_collection,
+            |g| &mut g.mapped_image_collection,
+        )
     }
 
     /// Returns true the first time `key` is seen for this client (log it).
@@ -371,15 +381,23 @@ impl GameClient {
 
     pub fn ensure_weather_setting(
         &mut self,
-    ) -> std::sync::Arc<std::sync::RwLock<crate::snow::WeatherSetting>> {
-        self.weather_setting
-            .get_or_insert_with(|| {
-                let initial = game_engine::common::ini::ini_weather::get_weather_setting()
-                    .map(|common| crate::snow::WeatherSetting::from_common(&common))
-                    .unwrap_or_default();
-                std::sync::Arc::new(std::sync::RwLock::new(initial))
-            })
-            .clone()
+    ) -> game_engine::common::owned_lock::ProjectedRwLock<
+        ClientStoreDefs,
+        crate::snow::WeatherSetting,
+    > {
+        let stores = std::sync::Arc::clone(self.ensure_client_stores());
+        if stores.read().weather_setting.is_none() {
+            // Read common weather outside the client_stores write lock to avoid cross-lock ordering.
+            let initial = game_engine::common::ini::ini_weather::get_weather_setting()
+                .map(|common| crate::snow::WeatherSetting::from_common(&common))
+                .unwrap_or_default();
+            stores.write().weather_setting.get_or_insert(initial);
+        }
+        game_engine::common::owned_lock::ProjectedRwLock::new(
+            stores,
+            |g| g.weather_setting.as_ref().expect("weather_setting initialized"),
+            |g| g.weather_setting.as_mut().expect("weather_setting initialized"),
+        )
     }
 
 
@@ -398,20 +416,12 @@ impl GameClient {
     pub fn ensure_game_text_store(
         &mut self,
     ) -> std::sync::Arc<std::sync::RwLock<crate::game_text::GameText>> {
-        self.game_text_store
-            .get_or_insert_with(|| {
-                std::sync::Arc::new(std::sync::RwLock::new(crate::game_text::GameText::default()))
-            })
-            .clone()
+        std::sync::Arc::clone(&self.game_text_store)
     }
 
     /// Borrow this client's existing text catalog for a synchronous UI phase.
     pub fn game_text_store(&mut self) -> &std::sync::RwLock<crate::game_text::GameText> {
-        let store = self.game_text_store
-            .get_or_insert_with(|| {
-                std::sync::Arc::new(std::sync::RwLock::new(crate::game_text::GameText::default()))
-            });
-        &**store
+        &*self.game_text_store
     }
 
     /// Replace map-specific labels for one receiving GameText owner.
@@ -482,16 +492,16 @@ impl GameClient {
 
     pub fn ensure_translator_presentation_residual(
         &mut self,
-    ) -> std::sync::Arc<
-        std::sync::RwLock<crate::presentation_translator_residual::TranslatorPresentationResidual>,
+    ) -> game_engine::common::owned_lock::ProjectedRwLock<
+        ClientStoreDefs,
+        crate::presentation_translator_residual::TranslatorPresentationResidual,
     > {
-        self.translator_presentation_residual
-            .get_or_insert_with(|| {
-                std::sync::Arc::new(std::sync::RwLock::new(
-                    crate::presentation_translator_residual::TranslatorPresentationResidual::default(),
-                ))
-            })
-            .clone()
+        let stores = std::sync::Arc::clone(self.ensure_client_stores());
+        game_engine::common::owned_lock::ProjectedRwLock::new(
+            stores,
+            |g| &g.translator_presentation_residual,
+            |g| &mut g.translator_presentation_residual,
+        )
     }
 
 

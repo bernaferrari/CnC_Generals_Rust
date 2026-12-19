@@ -132,10 +132,9 @@ impl GameLogic {
             .map_err(|e| e.to_string())?
             .restore_active_boundary_from_snapshot(boundary);
 
-        let mut ghosts = write_or_recover(world.ghost_objects());
-        let mut w3d_ghosts = write_or_recover(world.w3d_ghost_objects());
-        ghosts.release_partition_data();
-        w3d_ghosts.release_partition_data();
+        let mut ghost_stores = world.ghosts().write();
+        ghost_stores.ghost_objects.release_partition_data();
+        ghost_stores.w3d_ghost_objects.release_partition_data();
         for id in ids {
             write_or_recover(&self.objects[id]).detach_map_boundary_observations();
         }
@@ -157,8 +156,8 @@ impl GameLogic {
         }
         write_or_recover(&self.partition).restore_boundary_shroud(revealed, width, height, false);
 
-        ghosts.lock_ghost_objects(true);
-        w3d_ghosts.set_lock_ghost_objects(true);
+        ghost_stores.ghost_objects.lock_ghost_objects(true);
+        ghost_stores.w3d_ghost_objects.set_lock_ghost_objects(true);
         let ctx = ModuleCtx {
             partition: &self.partition,
             shroud: world.shroud(),
@@ -197,12 +196,11 @@ impl GameLogic {
         };
         self.partition_manager_mut()
             .restore_boundary_shroud(fogged, width, height, true);
-        ghosts.restore_partition_data();
-        ghosts.lock_ghost_objects(false);
-        w3d_ghosts.restore_partition_data();
-        w3d_ghosts.set_lock_ghost_objects(false);
-        drop(ghosts);
-        drop(w3d_ghosts);
+        ghost_stores.ghost_objects.restore_partition_data();
+        ghost_stores.ghost_objects.lock_ghost_objects(false);
+        ghost_stores.w3d_ghost_objects.restore_partition_data();
+        ghost_stores.w3d_ghost_objects.set_lock_ghost_objects(false);
+        drop(ghost_stores);
 
         if let Some(recalc) = world.client_visuals().recalc_camera_constraints.get() {
             recalc();

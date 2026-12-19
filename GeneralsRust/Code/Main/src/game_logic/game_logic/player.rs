@@ -529,7 +529,8 @@ impl GameLogic {
             return Ok(());
         }
         let ranks: Vec<_> = {
-            let ranks = self.world_services.common().ini.rank.read();
+            let gameplay = self.world_services.common().ini.gameplay_defs.read();
+            let ranks = &gameplay.rank;
             (1..=ranks.get_rank_level_count())
                 .filter_map(|level| ranks.get_rank_info(level).cloned())
                 .collect()

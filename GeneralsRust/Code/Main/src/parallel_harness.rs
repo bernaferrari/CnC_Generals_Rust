@@ -393,7 +393,7 @@ impl RetailWorldDefinitions {
                 .map_err(|error| invalid(path, &error))?;
         }
         let ranks = game_engine::common::common_services::common_services()
-            .ini.rank.read().clone();
+            .ini.gameplay_defs.read().rank.clone();
 
         let mut player_templates = PlayerTemplateStore::new_owned();
         for (path, text) in startup.definition_texts("PlayerTemplate.ini") {
@@ -498,14 +498,14 @@ impl RetailWorldDefinitions {
         // Roads and OCL before any object content is admitted.
         self.rules.admit(logic)?;
         logic.admit_locomotor_definitions(self.locomotors.clone())?;
-        *logic.world_services.common().ini.rank.write() = self.ranks.clone();
+        logic.world_services.common().ini.gameplay_defs.write().rank = self.ranks.clone();
         logic.admit_startup_content(startup()?)?;
         logic.admit_player_template_definitions(self.player_templates.clone())?;
         logic.multiplayer_definitions = Some(Arc::clone(&self.multiplayer));
         logic.upgrade_definition_base = self.upgrade_definitions.clone();
         logic.upgrade_definitions = self.upgrade_definitions.clone();
         logic.set_ai_definition_base(self.ai_data.clone());
-        *logic.world_services.common().ini.crate_system.write() = self.crates.clone();
+        logic.world_services.common().ini.gameplay_defs.write().crate_system = self.crates.clone();
         Ok(())
     }
 
@@ -876,7 +876,7 @@ mod retail_root_tests {
     fn retail_world_ranks_resolve_with_their_own_sciences() {
         let definitions = RetailWorldDefinitions::load_for_verification().unwrap();
         let world = definitions.boot_skirmish_world().unwrap();
-        let catalog = &world.world_services.common().ini.rank;
+        let catalog = world.world_services.common().ini.rank_handle();
         {
             let ranks = catalog.read();
             assert_eq!(ranks.get_rank_level_count(), 5);

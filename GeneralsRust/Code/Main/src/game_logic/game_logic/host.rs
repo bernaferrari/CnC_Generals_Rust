@@ -1434,7 +1434,12 @@ impl GameLogic {
         self.world_services.players()
     }
     /// Rank definitions used by this match's Core player callbacks.
-    pub fn core_rank_info_store(&self) -> &std::sync::Arc<std::sync::RwLock<gamelogic::system::rank_info::RankInfoStore>> {
+    pub fn core_rank_info_store(
+        &self,
+    ) -> game_engine::common::owned_lock::ProjectedRwLock<
+        gamelogic::system::engine_stores::WorldDefStores,
+        gamelogic::system::rank_info::RankInfoStore,
+    > {
         self.world_services.rank_info_store()
     }
 
@@ -1448,7 +1453,8 @@ impl GameLogic {
     /// granted science named through this world's receiving science catalog.
     pub fn authored_ranks(&self) -> crate::game_logic::AuthoredRanks {
         use crate::game_logic::{AuthoredRank, AuthoredRanks};
-        let ranks = self.world_services.common().ini.rank.read();
+        let gameplay = self.world_services.common().ini.gameplay_defs.read();
+        let ranks = &gameplay.rank;
         let facts = self.receiving_module_content.as_ref().map(|content| content.science_facts());
         AuthoredRanks::from_rows(
             (1..=ranks.get_rank_level_count())
@@ -1473,7 +1479,8 @@ impl GameLogic {
     pub(crate) fn admit_retail_rank_catalog_for_test(&self) {
         use crate::game_logic::host_science_rank::RETAIL_RANK_TABLE;
         let facts = self.receiving_module_content.as_ref().map(|content| content.science_facts());
-        let mut ranks = self.world_services.common().ini.rank.write();
+        let mut gameplay = self.world_services.common().ini.gameplay_defs.write();
+        let ranks = &mut gameplay.rank;
         ranks.init();
         for row in &RETAIL_RANK_TABLE {
             let mut rank = game_engine::common::ini::ini_rank::RankInfo::new();

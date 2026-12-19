@@ -134,7 +134,7 @@ fn evaluator_command_buttons_come_from_the_evaluating_engines_world() {
     const NAME: &str = "Command_EvaluatorOwnedButton";
     let world_a = new_world_services();
     let world_b = new_world_services();
-    world_a.common().ini.control_bar.write().new_command_button(NAME.into()).command = "STOP".into();
+    world_a.common().ini.ui_defs.write().control_bar.new_command_button(NAME.into()).command = "STOP".into();
     for world in [&world_a, &world_b] {
         crate::control_bar::refresh_control_bar_bridge_for_world(world, None).unwrap();
     }

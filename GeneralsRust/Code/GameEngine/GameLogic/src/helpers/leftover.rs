@@ -80,8 +80,9 @@ impl TheInGameUI {
             false
         };
         if changed {
-            if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-                state.last_selection_frame = TheGameLogic::get_frame();
+            if let Some(w) = world {
+                let frame = TheGameLogic::get_frame();
+                w.in_game_ui().write().last_selection_frame = frame;
             }
         }
     }
@@ -92,8 +93,9 @@ impl TheInGameUI {
             guard.set_selected(true);
             guard.flash_as_selected();
         }
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            state.last_selection_frame = TheGameLogic::get_frame();
+        if let Some(w) = world {
+            let frame = TheGameLogic::get_frame();
+            w.in_game_ui().write().last_selection_frame = frame;
         }
 
         let object_id = drawable.get_object_id();
@@ -122,8 +124,9 @@ impl TheInGameUI {
         if let Ok(mut guard) = drawable.write() {
             guard.set_selected(false);
         }
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            state.last_selection_frame = TheGameLogic::get_frame();
+        if let Some(w) = world {
+            let frame = TheGameLogic::get_frame();
+            w.in_game_ui().write().last_selection_frame = frame;
         }
 
         let object_id = drawable.get_object_id();
@@ -149,8 +152,8 @@ impl TheInGameUI {
 
     /// Set displayed maximum warning.
     pub fn set_displayed_max_warning(world: Option<&crate::system::engine_stores::WorldServices>, show: bool) {
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            state.displayed_max_warning = show;
+        if let Some(w) = world {
+            w.in_game_ui().write().displayed_max_warning = show;
         }
     }
 
@@ -163,30 +166,29 @@ impl TheInGameUI {
         duration_seconds: Real,
         z_rise_per_second: Real,
     ) {
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            state.world_animations.push(WorldAnimationEntry {
+        if let Some(w) = world {
+            let created_frame = TheGameLogic::get_frame();
+            w.in_game_ui().write().world_animations.push(WorldAnimationEntry {
                 animation_name: animation_name.to_string(),
                 position: *position,
                 fade_on_expire,
                 duration_seconds,
                 z_rise_per_second,
-                created_frame: TheGameLogic::get_frame(),
+                created_frame,
             });
         }
     }
 
     pub fn take_world_animations(world: Option<&crate::system::engine_stores::WorldServices>) -> Vec<WorldAnimationEntry> {
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            return std::mem::take(&mut state.world_animations);
+        if let Some(w) = world {
+            return std::mem::take(&mut w.in_game_ui().write().world_animations);
         }
         Vec::new()
     }
 
     /// C++ `TheInGameUI->message` of `world`'s engine.
     pub fn display_message_in(world: &crate::system::engine_stores::WorldServices, message: &str) {
-        if let Ok(mut state) = world.in_game_ui().write() {
-            state.messages.push(message.to_string());
-        }
+        world.in_game_ui().write().messages.push(message.to_string());
         log::info!("UI Message: {}", message);
     }
 
@@ -212,14 +214,13 @@ impl TheInGameUI {
         position: &Coord3D,
         color: crate::common::Color,
     ) {
-        if let Ok(mut state) = world.in_game_ui().write() {
-            state.floating_texts.push(FloatingTextEntry {
-                text: text.to_string(),
-                position: *position,
-                color,
-                created_frame: TheGameLogic::get_frame(),
-            });
-        }
+        let created_frame = TheGameLogic::get_frame();
+        world.in_game_ui().write().floating_texts.push(FloatingTextEntry {
+            text: text.to_string(),
+            position: *position,
+            color,
+            created_frame,
+        });
     }
 
     /// `addFloatingText` of the engine that owns `object`.
@@ -246,8 +247,8 @@ impl TheInGameUI {
     /// Drain displayed UI messages (C++ `TheInGameUI->message` output; the HUD
     /// consumes these, tests and hosts use this to observe/clear them).
     pub fn drain_displayed_messages(world: Option<&crate::system::engine_stores::WorldServices>) -> Vec<String> {
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            std::mem::take(&mut state.messages)
+        if let Some(w) = world {
+            std::mem::take(&mut w.in_game_ui().write().messages)
         } else {
             Vec::new()
         }
@@ -293,7 +294,9 @@ impl TheInGameUI {
         template: &SpecialPowerTemplate,
         ready_frame: UnsignedInt,
     ) {
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
+        if let Some(w) = world {
+            let ui = w.in_game_ui();
+            let mut state = ui.write();
             state.superweapons.retain(|entry| {
                 !(entry.player_index == player_index
                     && entry.object_id == object_id
@@ -314,7 +317,9 @@ impl TheInGameUI {
     /// strip against this each frame, mirroring the C++ same-process
     /// `m_superweapons` map (addSuperweapon / removeSuperweapon).
     pub fn superweapon_entries(world: Option<&crate::system::engine_stores::WorldServices>) -> Vec<(Int, String, ObjectID, UnsignedInt)> {
-        if let Some(Ok(state)) = world.map(|w| w.in_game_ui().read()) {
+        if let Some(w) = world {
+            let ui = w.in_game_ui();
+            let state = ui.read();
             return state
                 .superweapons
                 .iter()
@@ -338,7 +343,9 @@ impl TheInGameUI {
         object_id: ObjectID,
         template: &SpecialPowerTemplate,
     ) {
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
+        if let Some(w) = world {
+            let ui = w.in_game_ui();
+            let mut state = ui.write();
             state.superweapons.retain(|entry| {
                 !(entry.player_index == player_index
                     && entry.object_id == object_id
@@ -352,8 +359,8 @@ impl TheInGameUI {
     pub fn remove_idle_worker(object: &crate::object::Object, player_index: Int) {
         let world = object.owning_world_services();
         let world = world.as_deref();
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            state.idle_workers.remove(object.get_id(), player_index);
+        if let Some(w) = world {
+            w.in_game_ui().write().idle_workers.remove(object.get_id(), player_index);
         }
     }
 
@@ -361,15 +368,15 @@ impl TheInGameUI {
     pub fn add_idle_worker(object: &crate::object::Object, player_index: Int) {
         let world = object.owning_world_services();
         let world = world.as_deref();
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            state.idle_workers.add(object.get_id(), player_index);
+        if let Some(w) = world {
+            w.in_game_ui().write().idle_workers.add(object.get_id(), player_index);
         }
     }
 
     /// Drain pending idle worker add/remove events (matches InGameUI idle worker bookkeeping).
     pub fn take_idle_worker_events(world: Option<&crate::system::engine_stores::WorldServices>) -> Vec<IdleWorkerEvent> {
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            return state.idle_workers.take();
+        if let Some(w) = world {
+            return w.in_game_ui().write().idle_workers.take();
         }
         Vec::new()
     }
@@ -377,16 +384,16 @@ impl TheInGameUI {
     /// C++ parity: InGameUI::clearPopupMessageData().
     /// Sets a flag consumed by GameClient's popup handler.
     pub fn request_popup_message_clear(world: Option<&crate::system::engine_stores::WorldServices>) {
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            state.popup_clear_requested = true;
+        if let Some(w) = world {
+            w.in_game_ui().write().popup_clear_requested = true;
         }
     }
 
     /// Consume and return whether a popup clear was requested.
     /// Called by GameClient's popup handler each frame.
     pub fn consume_popup_clear_request(world: Option<&crate::system::engine_stores::WorldServices>) -> bool {
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            return std::mem::take(&mut state.popup_clear_requested);
+        if let Some(w) = world {
+            return std::mem::take(&mut w.in_game_ui().write().popup_clear_requested);
         }
         false
     }
@@ -394,15 +401,15 @@ impl TheInGameUI {
     /// C++ ScriptActions::doDisableInput / doEnableInput.
     /// `true` = disable (teardown), `false` = enable (restore mouse).
     pub fn request_cinematic_input_lock(world: Option<&crate::system::engine_stores::WorldServices>, disable: bool) {
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            state.cinematic_input_lock = Some(disable);
+        if let Some(w) = world {
+            w.in_game_ui().write().cinematic_input_lock = Some(disable);
         }
     }
 
     /// Consume a pending cinematic input-lock request.
     pub fn take_cinematic_input_lock(world: Option<&crate::system::engine_stores::WorldServices>) -> Option<bool> {
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
-            return state.cinematic_input_lock.take();
+        if let Some(w) = world {
+            return w.in_game_ui().write().cinematic_input_lock.take();
         }
         None
     }
@@ -412,7 +419,9 @@ impl TheInGameUI {
         if old_player < 0 || new_player < 0 {
             return;
         }
-        if let Some(Ok(mut state)) = world.map(|w| w.in_game_ui().write()) {
+        if let Some(w) = world {
+            let ui = w.in_game_ui();
+            let mut state = ui.write();
             for entry in &mut state.superweapons {
                 if entry.object_id == object_id && entry.player_index == old_player {
                     entry.player_index = new_player;
@@ -642,7 +651,8 @@ pub(crate) fn radar_notify_audio_event_for_world(
     event_name: &str,
     player_index: i32,
 ) -> Option<AudioEventRts> {
-    let misc = world.common().ini.misc_audio.read();
+    let misc_audio_guard = world.common().ini.asset_defs.read();
+    let misc = &misc_audio_guard.misc_audio;
     let configured = |ev: &game_engine::common::ini::ini_misc_audio::AudioEventRTS,
                       fallback: &'static str|
      -> String {
@@ -1079,11 +1089,9 @@ mod in_game_ui_eva_ownership_tests {
         let b = new_world_services();
         a.map_string_overlay()
             .write()
-            .unwrap()
             .insert("GUI:AddCash".into(), "A+$%d".into());
         b.map_string_overlay()
             .write()
-            .unwrap()
             .insert("GUI:AddCash".into(), "B+$%d".into());
         let mut object = crate::object::Object::new_test_from_template(
             9101,
@@ -1113,7 +1121,8 @@ mod in_game_ui_eva_ownership_tests {
             TheInGameUI::display_message_for(&orphan, "orphan");
         });
         let ui = |w: &Arc<crate::system::engine_stores::WorldServices>| {
-            let state = w.in_game_ui().read().unwrap();
+            let ui_lock = w.in_game_ui();
+            let state = ui_lock.read();
             (state.messages.clone(), state.floating_texts.len())
         };
         assert_eq!(ui(&a), (vec!["owned".to_string()], 1));

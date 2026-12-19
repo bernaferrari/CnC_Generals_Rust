@@ -438,13 +438,21 @@ impl Default for TerrainTypes {
 }
 
 /// Ensure the terrain registry exists and return a handle to it
-pub fn initialize_terrain_types() -> Arc<RwLock<TerrainTypes>> {
-    Arc::clone(&crate::common::common_services::common_services().ini.terrain_types)
+pub fn initialize_terrain_types() -> crate::common::owned_lock::ProjectedRwLock<
+    crate::common::ini_stores::WorldIniDefs,
+    TerrainTypes,
+> {
+    crate::common::common_services::common_services().ini.terrain_types_handle()
 }
 
 /// Get the terrain registry if it has already been initialized
-pub fn get_terrain_types() -> Option<Arc<RwLock<TerrainTypes>>> {
-    Some(Arc::clone(&crate::common::common_services::common_services().ini.terrain_types))
+pub fn get_terrain_types() -> Option<
+    crate::common::owned_lock::ProjectedRwLock<
+        crate::common::ini_stores::WorldIniDefs,
+        TerrainTypes,
+    >,
+> {
+    Some(crate::common::common_services::common_services().ini.terrain_types_handle())
 }
 
 /// Parse a boolean value from string
@@ -1013,7 +1021,7 @@ mod tests {
         let handle_a = initialize_terrain_types();
         let handle_b = initialize_terrain_types();
 
-        assert!(Arc::ptr_eq(&handle_a, &handle_b));
+        assert!(handle_a.same_group(&handle_b));
         assert!(get_terrain_types().is_some());
     }
 

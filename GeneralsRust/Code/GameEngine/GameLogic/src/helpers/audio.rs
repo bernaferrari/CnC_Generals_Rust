@@ -783,12 +783,16 @@ impl TheAudio {
     /// This engine's authored MiscAudio.ini (C++ `TheAudio->getMiscAudio()`).
     pub fn misc_audio_ini(
         &self,
-    ) -> parking_lot::RwLockReadGuard<'_, game_engine::common::ini::ini_misc_audio::MiscAudio> {
-        self.common.ini.misc_audio.read()
+    ) -> parking_lot::MappedRwLockReadGuard<
+        '_,
+        game_engine::common::ini::ini_misc_audio::MiscAudio,
+    > {
+        parking_lot::RwLockReadGuard::map(self.common.ini.asset_defs.read(), |g| &g.misc_audio)
     }
 
     pub fn misc_audio(&self) -> MiscAudioEvents {
-        let misc_audio = self.common.ini.misc_audio.read();
+        let asset_defs = self.common.ini.asset_defs.read();
+        let misc_audio = &asset_defs.misc_audio;
         MiscAudioEvents {
             crate_heal: AudioEventRts::new(leftover_misc_event_name(&misc_audio.crate_heal)),
             crate_shroud: AudioEventRts::new(leftover_misc_event_name(&misc_audio.crate_shroud)),
@@ -1252,7 +1256,7 @@ mod leftover_the_audio_tests {
     fn leftover_get_misc_audio_reads_live_ini_event_name() {
         // C++ TheAudio->getMiscAudio() returns the live MiscAudio after INI parse.
         let world = crate::system::engine_stores::new_for_world();
-        world.services().common().ini.misc_audio.write().crate_heal =
+        world.services().common().ini.asset_defs.write().misc_audio.crate_heal =
             game_engine::common::ini::ini_misc_audio::AudioEventRTS::from_event_name(
                 "CrateHeal".to_string(),
             );
@@ -1264,7 +1268,7 @@ mod leftover_the_audio_tests {
     fn leftover_get_misc_audio_maps_all_cheer_sound() {
         // C++ MiscAudio.ini AllCheerSound = UI_AllCheerSound.
         let world = crate::system::engine_stores::new_for_world();
-        world.services().common().ini.misc_audio.write().all_cheer_sound =
+        world.services().common().ini.asset_defs.write().misc_audio.all_cheer_sound =
             game_engine::common::ini::ini_misc_audio::AudioEventRTS::from_event_name(
                 "UI_AllCheerSound".to_string(),
             );
@@ -1374,7 +1378,7 @@ mod leftover_the_audio_tests {
         assert!((music(&manager_a) - 0.25).abs() < 1e-5);
         assert!((music(&manager_b) - 0.75).abs() < 1e-5);
         // Each engine's misc audio is its own MiscAudio.ini.
-        a.common().ini.misc_audio.write().unit_promoted =
+        a.common().ini.asset_defs.write().misc_audio.unit_promoted =
             game_engine::common::ini::ini_misc_audio::AudioEventRTS::from_event_name("PromotedInA".into());
         assert_eq!(TheAudio::of(&a).misc_audio().unit_promoted.get_event_name(), "PromotedInA");
         assert_ne!(TheAudio::of(&b).misc_audio().unit_promoted.get_event_name(), "PromotedInA");
@@ -1411,7 +1415,8 @@ mod leftover_the_audio_tests {
 
         // When MiscAudio.ini configures custom values, those take precedence.
         {
-            let mut misc = world.common().ini.misc_audio.write();
+            let mut assets = world.common().ini.asset_defs.write();
+            let misc = &mut assets.misc_audio;
             misc.radar_structure_under_attack_sound =
                 game_engine::common::ini::ini_misc_audio::AudioEventRTS::from_event_name(
                     "CustomStructureBeep".into(),

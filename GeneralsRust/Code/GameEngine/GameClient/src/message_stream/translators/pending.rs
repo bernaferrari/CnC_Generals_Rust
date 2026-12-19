@@ -135,7 +135,7 @@ pub(super) fn pending_special_power_payload(
 ) -> Option<(crate::helpers::PendingSpecialPower, SpecialPowerTemplate)> {
     let power = ui.get_pending_special_power()?;
     let __sp = get_special_power_store()?;
-    let store = __sp.read().ok()?;
+    let store = __sp.read();
     let template = store
         .find_special_power_template_by_id(power.power_id)?
         .clone();
