@@ -866,6 +866,27 @@ End
         "rotated default Y stays 8"
     );
 
+    // The projected roster is admitted before final item visibility. A fully
+    // faded caster must stop darkening the receiver on that same frame.
+    for item in &mut render.render_items {
+        item.set_presentation_opacity(0.0);
+    }
+    admit(&mut render);
+    render.synchronize_native_projected_shadow_casters();
+    assert!(
+        pixels(&mut render) == bare,
+        "fully faded caster left a decal"
+    );
+    for item in &mut render.render_items {
+        item.set_presentation_opacity(1.0);
+    }
+    admit(&mut render);
+    render.synchronize_native_projected_shadow_casters();
+    assert!(
+        pixels(&mut render) == shaded,
+        "visible caster did not recover"
+    );
+
     // A mirror-only object must not leave a projected shadow in the main view.
     for item in &mut render.render_items {
         item.sea_mirror_only = true;
