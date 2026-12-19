@@ -286,9 +286,6 @@ impl AStarPathfinder {
         layer: PathfindLayerEnum,
         is_crusher: bool,
     ) -> bool {
-        is_crusher
-            && self
-                .obstacle_fence
-                .contains(&Self::obstacle_key(coord, layer))
+        is_crusher && self.is_obstacle_fence_on_layer(coord, layer)
     }
 }

@@ -171,6 +171,13 @@ pub struct ConstructorLookupReceipt {
     actor: Weak<()>,
 }
 
+impl ConstructorLookupReceipt {
+    /// The admitted lifetime's ObjectID.
+    pub fn id(&self) -> ObjectId {
+        self.id
+    }
+}
+
 impl<T: RosterEntry> ObjectRoster<T> {
     #[inline]
     fn mark_objects_mutably_accessed(&mut self) {
@@ -189,6 +196,20 @@ impl<T: RosterEntry> ObjectRoster<T> {
             constructor_world: Arc::downgrade(world),
             ..Self::default()
         }
+    }
+
+    /// Stable dense-storage slot for a live id, if registered. Slots never
+    /// move while their object lives, so parallel slot-indexed side tables
+    /// (hot-component columns) can key on them with O(1) write-through.
+    #[inline]
+    pub fn slot_index_of(&self, id: &ObjectId) -> Option<usize> {
+        self.slot_for_id(id)
+    }
+
+    /// Current length of the dense slot storage (including free holes).
+    #[inline]
+    pub fn slot_storage_len(&self) -> usize {
+        self.slots.len()
     }
 
     #[inline]

@@ -165,6 +165,32 @@ impl GameLogic {
         let shroud_owner = self.world_services.shroud();
         let mut shroud_guard = None;
         for (&id, obj) in self.objects.registered() {
+            // Contiguous hot-row prefilter: a template that authors no
+            // ParticleSysBone in any DrawModule can never produce bones in
+            // either the receiving or standalone enumeration, so with no
+            // live owner-keyed bone systems the iteration below is provably
+            // inert for this object (empty bones + empty owned hit the
+            // "nothing authored" continue after needlessly building the sync
+            // key, taking the shroud lock and probing the catalog). The bit
+            // mirrors `has_particle_sys_bones` and the runtime template flag
+            // is re-checked here, so the skip stays exact even if a rebind
+            // mutates template flags after admission. Objects whose bit is
+            // set (or whose row is missing) fall through to the exact legacy
+            // checks unchanged.
+            if self
+                    .objects
+                    .hot_identity_for(&id)
+                    .is_some_and(|hot| {
+                    hot.alive_status_bits
+                        & (crate::game_logic::game_logic::hot_components::alive_bits::PARTICLE_BONES_ALWAYS
+                            | crate::game_logic::game_logic::hot_components::alive_bits::PARTICLE_BONES_CONDITIONAL)
+                        == 0
+                })
+                && (bone_systems.is_empty() || !bone_systems.contains_key(&id))
+                && !obj.thing().template.has_particle_sys_bones
+            {
+                continue;
+            }
             if receiving_active
                 && obj.thing().template.receiving_object_definition.is_some()
                 && (!obj.thing().template.has_particle_sys_bones

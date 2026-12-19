@@ -6,7 +6,7 @@
 // ladder and its main expansion loop, the examineCellsCallback line seed,
 // path reconstruction and checkChangeLayers.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 
 use super::cell::{
     COST_DIAGONAL, COST_ORTHOGONAL, GridCoord, PATHFIND_CELL_SIZE_F, PathfindCell,
@@ -34,21 +34,28 @@ pub struct SearchPathNode {
 /// A* pathfinding algorithm implementation
 /// Matches C++ Pathfinder::internalFindPath() at AIPathfind.cpp:6438-6694
 pub struct AStarPathfinder {
-    /// C++ `Pathfinder::m_map` — LAYER_GROUND cells.
-    pub(crate) grid: Vec<Vec<PathfindCell>>,
+    /// C++ `Pathfinder::m_map` — LAYER_GROUND cells as one contiguous flat
+    /// row-major vector (`idx = y * width + x`); every ground probe in the
+    /// search loop is a single array load instead of a pointer chase.
+    pub(crate) grid: Vec<PathfindCell>,
     /// C++ `Pathfinder::m_layers[layer]` — elevated layer cells, lazy-allocated.
     /// Missing slot / CELL_IMPASSABLE → C++ `PathfindLayer::getCell` returns NULL
     /// and `Pathfinder::getCell` falls back to `m_map` (ground).
-    layer_grids: HashMap<PathfindLayerEnum, Vec<Vec<Option<PathfindCell>>>>,
+    layer_grids: rustc_hash::FxHashMap<PathfindLayerEnum, Vec<Vec<Option<PathfindCell>>>>,
     pub(crate) width: usize,
     pub(crate) height: usize,
-    /// Cell -> owning obstacle object id (C++ PathfindCellInfo::obstacleID).
-    /// Keyed by (x, y, layer) so Top/Ground obstacles are independent.
-    pub(crate) obstacle_owners: HashMap<(i32, i32, u8), u32>,
-    /// C++ PathfindCellInfo::m_obstacleIsFence.
-    pub(crate) obstacle_fence: HashSet<(i32, i32, u8)>,
-    /// C++ PathfindCellInfo::m_obstacleIsTransparent (KINDOF_CAN_SEE_THROUGH).
-    pub(crate) obstacle_transparent: HashSet<(i32, i32, u8)>,
+    /// Contiguous ground-layer obstacle facts parallel to `grid`
+    /// (C++ PathfindCellInfo::obstacleID / m_obstacleIsFence /
+    /// m_obstacleIsTransparent). `owner == 0` means no obstacle: ObjectID 0 is
+    /// never valid and `set_cell_obstacle_id` substitutes 1 for absent owners.
+    pub(crate) ground_obstacles: Vec<super::cell::CellObstacle>,
+    /// Elevated-layer obstacle facts (bridges/walls are a tiny minority of
+    /// cells, so a hash table beats dense storage here).
+    pub(crate) layer_obstacles: rustc_hash::FxHashMap<(i32, i32, u8), super::cell::CellObstacle>,
+    /// Reusable generation-stamped search scratch: visit/line-clear tables,
+    /// records arena and open heap. Cleared in O(1) per query — zero per-query
+    /// grid-sized zeroing or heap allocation.
+    pub(crate) search_scratch: std::sync::Mutex<super::open_set::SearchScratch>,
     /// Ground cells with a stamped connection to an elevated layer, in
     /// ground-grid visitation order (x, then y).
     pub(super) ground_connections: BTreeSet<GridCoord>,
@@ -67,22 +74,23 @@ pub struct AStarPathfinder {
     pub(super) zone_blocks_wide: usize,
     pub(super) zone_blocks_high: usize,
     pub(super) zone_blocks_passable: Vec<bool>,
-    pub(super) outside_zone_impassable: HashSet<(i32, i32)>,
+    pub(super) outside_zone_impassable: rustc_hash::FxHashSet<(i32, i32)>,
 }
 
 impl AStarPathfinder {
     pub fn new(width: usize, height: usize) -> Self {
-        let grid = vec![vec![PathfindCell::new(); height]; width];
+        let cells = width.saturating_mul(height);
+        let grid = vec![PathfindCell::new(); cells];
         let zone_blocks_wide = width.div_ceil(Self::ZONE_BLOCK_SIZE as usize);
         let zone_blocks_high = height.div_ceil(Self::ZONE_BLOCK_SIZE as usize);
         Self {
             grid,
-            layer_grids: HashMap::new(),
+            layer_grids: rustc_hash::FxHashMap::default(),
             width,
             height,
-            obstacle_owners: HashMap::new(),
-            obstacle_fence: HashSet::new(),
-            obstacle_transparent: HashSet::new(),
+            ground_obstacles: vec![super::cell::CellObstacle::default(); cells],
+            layer_obstacles: rustc_hash::FxHashMap::default(),
+            search_scratch: std::sync::Mutex::new(super::open_set::SearchScratch::new(width, height)),
             ground_connections: BTreeSet::new(),
             zone_generation: 0,
             hier_zone_cache: None,
@@ -90,20 +98,19 @@ impl AStarPathfinder {
             zone_blocks_wide,
             zone_blocks_high,
             zone_blocks_passable: vec![true; zone_blocks_wide * zone_blocks_high],
-            outside_zone_impassable: HashSet::new(),
+            outside_zone_impassable: rustc_hash::FxHashSet::default(),
         }
     }
 
     pub fn reset(&mut self) {
-        for row in self.grid.iter_mut() {
-            for cell in row.iter_mut() {
-                *cell = PathfindCell::new();
-            }
+        for cell in self.grid.iter_mut() {
+            *cell = PathfindCell::new();
         }
         self.layer_grids.clear();
-        self.obstacle_owners.clear();
-        self.obstacle_fence.clear();
-        self.obstacle_transparent.clear();
+        for entry in self.ground_obstacles.iter_mut() {
+            *entry = super::cell::CellObstacle::default();
+        }
+        self.layer_obstacles.clear();
         self.ground_connections.clear();
         self.clear_zone_passable_flags();
         self.note_zone_dirty();
@@ -131,18 +138,27 @@ impl AStarPathfinder {
         (coord.x, coord.y, layer as u8)
     }
 
+    /// Flat row-major index of an in-bounds cell (`idx = y * width + x`).
+    #[inline(always)]
+    pub(crate) fn flat_index(&self, coord: GridCoord) -> usize {
+        coord.y as usize * self.width + coord.x as usize
+    }
+
     /// C++ `Pathfinder::m_map[x][y]` — ground only, no layer fallback.
+    #[inline(always)]
     fn get_ground_cell(&self, coord: GridCoord) -> Option<&PathfindCell> {
         if self.in_bounds(coord) {
-            Some(&self.grid[coord.x as usize][coord.y as usize])
+            Some(&self.grid[self.flat_index(coord)])
         } else {
             None
         }
     }
 
+    #[inline(always)]
     fn get_ground_cell_mut(&mut self, coord: GridCoord) -> Option<&mut PathfindCell> {
         if self.in_bounds(coord) {
-            Some(&mut self.grid[coord.x as usize][coord.y as usize])
+            let idx = self.flat_index(coord);
+            Some(&mut self.grid[idx])
         } else {
             None
         }
@@ -231,7 +247,7 @@ impl AStarPathfinder {
                 // C++ PathfindLayer::getCell: Impassable cells are ignored.
             }
         }
-        Some(&self.grid[coord.x as usize][coord.y as usize])
+        Some(&self.grid[self.flat_index(coord)])
     }
 
     pub fn width(&self) -> usize {
@@ -916,8 +932,18 @@ impl AStarPathfinder {
 
         // The heap alone orders work (C++ putOnSortedOpenList). Membership,
         // costs, ancestry and ally flags share one record per search cell.
-        let mut open_set = OpenSet::new();
-        let mut visits = SearchVisits::for_grid(self.width, self.height);
+        // Scratch is persistent per finder: generation-stamped ground tables
+        // reset in O(1) and heap/arena capacity is reused across searches.
+        // The finder is only ever searched under its owner's write lock, so this
+        // mutex is uncontended; it exists to satisfy Sync through the host's
+        // Arc<RwLock> type chain. Poison recovery keeps a panicked search from
+        // wedging every later query.
+        let mut scratch = self.search_scratch.lock().unwrap_or_else(|e| e.into_inner());
+        scratch.open.clear();
+        scratch.visits.begin_search(self.width, self.height);
+        let scratch = &mut *scratch;
+        let open_set = &mut scratch.open;
+        let visits = &mut scratch.visits;
 
         // Initialize start node
         // Matches C++ PathfindCell::startPathfind() at AIPathfind.cpp:1216-1219
@@ -954,7 +980,7 @@ impl AStarPathfinder {
             // C++ compares PathfindCell pointers: dest XY on destinationLayer.
             if current.coord == goal && current.layer == dest_layer {
                 return Ok((
-                    self.reconstruct_path_with_layers(&visits, current_key),
+                    self.reconstruct_path_with_layers(&*visits, current_key),
                     iterations,
                 ));
             }
@@ -984,8 +1010,8 @@ impl AStarPathfinder {
                 current.layer,
                 current.g_score,
                 current.f_score,
-                &mut open_set,
-                &mut visits,
+                &mut *open_set,
+                &mut *visits,
             );
 
             // C++ examineNeighboringCells: examineCellsCallback along parent→goal
@@ -1003,8 +1029,8 @@ impl AStarPathfinder {
                     force_passable,
                     line_cell_ok,
                     cell_allowed,
-                    &mut open_set,
-                    &mut visits,
+                    &mut *open_set,
+                    &mut *visits,
                 );
             }
 
@@ -1224,7 +1250,7 @@ impl AStarPathfinder {
         // Matches C++ at AIPathfind.cpp:6635-6693
         if allow_partial {
             Ok((
-                self.reconstruct_path_with_layers(&visits, best_key),
+                self.reconstruct_path_with_layers(&*visits, best_key),
                 iterations,
             ))
         } else {

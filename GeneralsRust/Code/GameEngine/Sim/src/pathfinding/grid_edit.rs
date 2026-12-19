@@ -51,10 +51,7 @@ impl AStarPathfinder {
         if !Self::is_elevated_layer(layer) {
             self.ground_connections.remove(&coord);
         }
-        let key = Self::obstacle_key(coord, layer);
-        self.obstacle_owners.remove(&key);
-        self.obstacle_fence.remove(&key);
-        self.obstacle_transparent.remove(&key);
+        self.clear_obstacle_entry_at(coord, layer);
     }
 
     /// Stored type on `layer` with **no** C++ getCell fallback.
@@ -188,7 +185,8 @@ impl AStarPathfinder {
 
         for x in min_x..=max_x {
             for y in min_y..=max_y {
-                let cell = &mut self.grid[x as usize][y as usize];
+                let idx = y as usize * self.width + x as usize;
+                let cell = &mut self.grid[idx];
                 if cell.get_type() == PathfindCellType::Impassable {
                     cell.set_type(PathfindCellType::Clear);
                 }
@@ -198,7 +196,7 @@ impl AStarPathfinder {
 
         for x in min_x..=max_x {
             for y in min_y..=max_y {
-                if self.grid[x as usize][y as usize].get_type() != PathfindCellType::Clear {
+                if self.grid[y as usize * self.width + x as usize].get_type() != PathfindCellType::Clear {
                     continue;
                 }
                 let mut total_count = 0;
@@ -213,7 +211,7 @@ impl AStarPathfinder {
                         if dx == 0 && dy == 0 {
                             continue;
                         }
-                        if self.grid[nx as usize][ny as usize].get_type() == PathfindCellType::Clear
+                        if self.grid[ny as usize * self.width + nx as usize].get_type() == PathfindCellType::Clear
                         {
                             total_count += 1;
                             if dx == 0 || dy == 0 {
@@ -223,14 +221,15 @@ impl AStarPathfinder {
                     }
                 }
                 if orthogonal_count < 2 || total_count < 4 {
-                    self.grid[x as usize][y as usize].set_pinched(true);
+                    self.grid[y as usize * self.width + x as usize].set_pinched(true);
                 }
             }
         }
 
         for x in min_x..=max_x {
             for y in min_y..=max_y {
-                let cell = &mut self.grid[x as usize][y as usize];
+                let idx = y as usize * self.width + x as usize;
+                let cell = &mut self.grid[idx];
                 if cell.is_pinched() && cell.get_type() == PathfindCellType::Clear {
                     cell.set_type(PathfindCellType::Impassable);
                     cell.set_pinched(false);
@@ -240,7 +239,7 @@ impl AStarPathfinder {
 
         for x in min_x..=max_x {
             for y in min_y..=max_y {
-                if self.grid[x as usize][y as usize].get_type() != PathfindCellType::Clear {
+                if self.grid[y as usize * self.width + x as usize].get_type() != PathfindCellType::Clear {
                     continue;
                 }
                 let mut obstacle_adjacent = false;
@@ -257,7 +256,7 @@ impl AStarPathfinder {
                         if dx != 0 && dy != 0 {
                             continue;
                         }
-                        if self.grid[nx as usize][ny as usize].get_type()
+                        if self.grid[ny as usize * self.width + nx as usize].get_type()
                             == PathfindCellType::Obstacle
                         {
                             obstacle_adjacent = true;
@@ -269,7 +268,7 @@ impl AStarPathfinder {
                     }
                 }
                 if obstacle_adjacent {
-                    self.grid[x as usize][y as usize].set_pinched(true);
+                    self.grid[y as usize * self.width + x as usize].set_pinched(true);
                 }
             }
         }

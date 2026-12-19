@@ -85,6 +85,44 @@ pub enum PathfindLayerEnum {
     Wall = 15,
 }
 
+/// Ground-layer obstacle facts in one contiguous byte-sized record
+/// (C++ PathfindCellInfo::obstacleID / m_obstacleIsFence /
+/// m_obstacleIsTransparent). `owner == 0` means no obstacle.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct CellObstacle {
+    pub owner: u32,
+    pub flags: u8,
+    pub _pad: [u8; 3],
+}
+
+impl CellObstacle {
+    pub const FENCE: u8 = 1;
+    pub const TRANSPARENT: u8 = 2;
+    /// Presence marker independent of the owner value so even a (never
+    /// valid in practice) zero ObjectID cannot alias with absence.
+    pub const PRESENT: u8 = 4;
+
+    #[inline(always)]
+    pub fn is_present(self) -> bool {
+        self.flags & Self::PRESENT != 0
+    }
+
+    #[inline(always)]
+    pub fn is_fence(self) -> bool {
+        self.flags & Self::FENCE != 0
+    }
+
+    #[inline(always)]
+    pub fn is_transparent(self) -> bool {
+        self.flags & Self::TRANSPARENT != 0
+    }
+
+    #[inline(always)]
+    pub fn owner(self) -> Option<u32> {
+        self.is_present().then_some(self.owner)
+    }
+}
+
 pub const LAYER_WALL: u8 = PathfindLayerEnum::Wall as u8;
 pub const LAYER_LAST: u8 = LAYER_WALL;
 

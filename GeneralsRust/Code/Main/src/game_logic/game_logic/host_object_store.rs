@@ -9,8 +9,11 @@ use generals_sim::object::{ObjectIdentity, ObjectRoster, RosterEntry};
 use generals_sim::production::PendingSpecialPowerConstructionButton;
 
 /// Application access to the match's roster. Membership changes stay internal.
+/// The second tuple field is the contiguous hot-component columns indexed by
+/// the roster's stable dense storage slot, kept live by O(1) write-through on
+/// `admit`/removal and `sync_hot_slot` mutation chokepoints.
 #[derive(Debug, Default)]
-pub struct HostObjectStore(ObjectRoster<Object>);
+pub struct HostObjectStore(ObjectRoster<Object>, super::hot_components::HotSimComponents);
 
 impl RosterEntry for Object {
     fn roster_identity(&self) -> ObjectIdentity<'_> {
@@ -38,18 +41,61 @@ impl std::ops::IndexMut<&ObjectId> for HostObjectStore {
     }
 }
 
+fn receipt_id(receipt: &ConstructorLookupReceipt) -> ObjectId {
+    receipt.id()
+}
+
 impl HostObjectStore {
     pub fn new() -> Self {
         Self::default()
     }
 
     pub(in crate::game_logic) fn new_for_world(world: &std::sync::Arc<()>) -> Self {
-        Self(ObjectRoster::new_for_world(world))
+        Self(ObjectRoster::new_for_world(world), super::hot_components::HotSimComponents::default())
+    }
+
+    /// Contiguous hot-component columns indexed by stable roster slot, kept
+    /// live by write-through (never a per-tick roster scan).
+    pub(crate) fn hot(&self) -> &super::hot_components::HotSimComponents {
+        &self.1
+    }
+
+    /// O(1) write-through of one object's hot row after a mutation chokepoint
+    /// (position, health/damage, model-condition). No-op for unknown ids.
+    pub(crate) fn sync_hot_slot(&mut self, id: ObjectId) {
+        let Some(slot) = self.0.slot_index_of(&id) else {
+            return;
+        };
+        if let Some(obj) = self.0.lookup(&id) {
+            self.1.write_row(slot, obj);
+        }
+    }
+
+    /// Hot row for a live object id in one dense array lookup, or None.
+    #[inline]
+    pub(crate) fn hot_identity_for(&self, id: &ObjectId) -> Option<&super::hot_components::HotIdentityFlags> {
+        let slot = self.0.slot_index_of(id)?;
+        self.1.row_identity(slot)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rebuild_hot_components_for_test(&mut self) {
+        let roster = &self.0;
+        let rows: Vec<(usize, &Object)> = roster
+            .registered()
+            .filter_map(|(id, obj)| roster.slot_index_of(id).map(|slot| (slot, obj)))
+            .collect();
+        self.1.rebuild_from_slots(rows.into_iter());
     }
 
     pub(crate) fn admit(&mut self, id: ObjectId, object: Object) {
         Self::assert_detached_drawable(&object);
         self.0.admit(id, object);
+        if let Some(slot) = self.0.slot_index_of(&id) {
+            if let Some(obj) = self.0.lookup(&id) {
+                self.1.write_row(slot, obj);
+            }
+        }
     }
 
     pub(in crate::game_logic) fn initialize_pilot_find_vehicle(&mut self, id: ObjectId, frame: u32) {
@@ -354,20 +400,41 @@ impl HostObjectStore {
 
     #[cfg(test)]
     pub fn insert(&mut self, id: ObjectId, object: Object) -> Option<Object> {
-        self.0.insert(id, object)
+        let previous = self.0.insert(id, object);
+        if let Some(slot) = self.0.slot_index_of(&id) {
+            if let Some(obj) = self.0.lookup(&id) {
+                self.1.write_row(slot, obj);
+            }
+        }
+        previous
     }
 
     #[cfg(test)]
     pub(crate) fn remove(&mut self, id: &ObjectId) -> Option<Object> {
-        self.0.remove(id)
+        let slot = self.0.slot_index_of(id);
+        let removed = self.0.remove(id);
+        if removed.is_some() {
+            if let Some(slot) = slot {
+                self.1.clear_row(slot);
+            }
+        }
+        removed
     }
 
     pub(crate) fn remove_owned(&mut self, id: &ObjectId) -> Option<Box<Object>> {
-        self.0.remove_owned(id)
+        let slot = self.0.slot_index_of(id);
+        let removed = self.0.remove_owned(id);
+        if removed.is_some() {
+            if let Some(slot) = slot {
+                self.1.clear_row(slot);
+            }
+        }
+        removed
     }
 
     pub(crate) fn clear(&mut self) {
-        self.0.clear()
+        self.0.clear();
+        self.1.clear();
     }
 
     pub(crate) fn failed_retirement_reason(&self) -> Option<&str> {
@@ -406,7 +473,11 @@ impl HostObjectStore {
         object: Object,
     ) -> Result<ConstructorLookupReceipt, (Object, ConstructorLookupError)> {
         Self::assert_detached_drawable(&object);
-        self.0.admit_constructor_lookup(object)
+        let result = self.0.admit_constructor_lookup(object);
+        if let Ok(receipt) = &result {
+            self.sync_hot_slot(receipt_id(receipt));
+        }
+        result
     }
 
     fn assert_detached_drawable(_object: &Object) {
@@ -421,7 +492,13 @@ impl HostObjectStore {
         &mut self,
         receipt: &ConstructorLookupReceipt,
     ) -> Result<(), ConstructorLookupError> {
-        self.0.register_constructor_lookup(receipt)
+        let result = self.0.register_constructor_lookup(receipt);
+        if result.is_ok() {
+            // Constructor initialization runs between admission and
+            // registration; rewrite the row so registered objects are exact.
+            self.sync_hot_slot(receipt_id(receipt));
+        }
+        result
     }
 
     pub(in crate::game_logic) fn retain_failed_constructor_lookup(

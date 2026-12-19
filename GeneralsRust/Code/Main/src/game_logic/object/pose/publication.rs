@@ -219,7 +219,11 @@ impl crate::game_logic::GameLogic {
         frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        self.publish_position(id, position, frame, effects, TreeReaction::Placement)
+        let applied = self.publish_position(id, position, frame, effects, TreeReaction::Placement);
+        if applied {
+            self.objects.sync_hot_slot(id);
+        }
+        applied
     }
 
     // Only integrated travel sweeps vegetation. Spawns, teleports and
@@ -231,7 +235,11 @@ impl crate::game_logic::GameLogic {
         frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        self.publish_position(id, position, frame, effects, TreeReaction::Travel)
+        let applied = self.publish_position(id, position, frame, effects, TreeReaction::Travel);
+        if applied {
+            self.objects.sync_hot_slot(id);
+        }
+        applied
     }
 
     fn publish_position(
