@@ -45,6 +45,29 @@ pub struct PreparedMeshModel {
     positions: Arc<[glam::Vec3]>,
     influences: Arc<[([u32; 4], [f32; 4])]>,
     indices: Arc<[u32]>,
+    /// Model-space bounding sphere (xyz center, w radius) for GPU frustum
+    /// culling. Skinned models carry a conservatively expanded radius so
+    /// limbs, deaths and prone poses never clip at the screen edge.
+    pub(crate) local_sphere: [f32; 4],
+}
+
+fn bounding_sphere(positions: &[glam::Vec3], skinned: bool) -> [f32; 4] {
+    if positions.is_empty() {
+        return [0.0, 0.0, 0.0, -1.0];
+    }
+    let mut center = glam::Vec3::ZERO;
+    for p in positions {
+        center += *p;
+    }
+    center /= positions.len() as f32;
+    let mut radius = 0.0f32;
+    for p in positions {
+        radius = radius.max((*p - center).length());
+    }
+    if skinned {
+        radius = (radius * 2.0).max(radius + 8.0);
+    }
+    [center.x, center.y, center.z, radius]
 }
 
 /// Flatten only the triangles owned by each material batch. The source face
@@ -283,6 +306,9 @@ impl PreparedMeshModel {
                 });
                 (Some(Arc::new(buffer)), index_data.len() as u32)
             };
+            let positions: Arc<[glam::Vec3]> =
+                vertex_data.chunks_exact(stride).map(Vec3::from_slice).collect();
+            let local_sphere = bounding_sphere(&positions, is_skinned);
             Self {
                 rounded_stone: None,
                 stone_mask,
@@ -294,9 +320,10 @@ impl PreparedMeshModel {
                 is_skinned,
                 source_revision: model.revision(),
                 pass_index_ranges,
-                positions: vertex_data.chunks_exact(stride).map(Vec3::from_slice).collect(),
+                positions,
                 influences: Arc::clone(&influences),
                 indices: Arc::from(index_data),
+                local_sphere,
             }
         };
         let stone_tex_name = if !is_skinned
@@ -385,6 +412,9 @@ pub struct RenderPassResources {
     /// Single CameraUniform slice staged once per render pass and shared across
     /// every mesh draw in that pass.
     camera_slice: Option<crate::rendering::frame_uniform_arena::FrameUniformSlice>,
+    /// Active indirect batch for the mesh being drawn: the draw consumes the
+    /// compute-culled dense instance span and the batch's indirect args.
+    indirect_batch: Option<super::IndirectBatchDraw>,
 }
 
 // Match the four mesh slots. The dynamic offsets are part of the binding:
@@ -544,6 +574,16 @@ pub struct MeshRenderManager {
     skinned_groups: crate::rendering::wgpu_renderer::wgpu_material_binds::ModelGroupCache,
     /// Persistent GPU animation library shared by every skinned instance.
     pub(crate) animation_library: super::GpuAnimationLibrary,
+    /// GPU frustum culling + indirect draw system (persistent grow-only buffers).
+    pub(crate) indirect: super::GpuIndirectDrawSystem,
+    /// Cached indirect group-2 bind groups keyed by pipeline/arena page and
+    /// the persistent visible/anim buffers (zero per-frame creation once warm).
+    indirect_groups: crate::rendering::wgpu_renderer::wgpu_material_binds::ModelGroupCache,
+    /// This frame's indirect plan, built before the scene pass opens.
+    indirect_plan: Option<super::IndirectFramePlan>,
+    /// Permanent two-mat4 identity storage bound as `instances` for rigid
+    /// draws that are not instanced, keeping bind groups cacheable.
+    rigid_dummy_instances: Option<Arc<wgpu::Buffer>>,
     /// Shared dynamic-offset Camera / rigid UV bind groups keyed by pipeline + slot + page (R5).
     dynamic_uniform_groups:
         crate::rendering::wgpu_renderer::wgpu_material_binds::SingleDynamicGroupCache,
@@ -638,6 +678,10 @@ impl MeshRenderManager {
             decal_queue: Vec::new(),
             fvf_containers: Vec::new(),
             animation_library: super::GpuAnimationLibrary::new(),
+            indirect: super::GpuIndirectDrawSystem::new(),
+            indirect_groups: Default::default(),
+            indirect_plan: None,
+            rigid_dummy_instances: None,
             live_csm,
             model_groups: Default::default(),
             skinned_groups: Default::default(),
@@ -845,6 +889,7 @@ impl MeshRenderManager {
             .retain(|_, (owner, _)| owner.strong_count() != 0);
         self.model_groups.retain(|_, group| group.pages_alive());
         self.skinned_groups.retain(|_, group| group.pages_alive());
+        self.indirect_groups.retain(|_, group| group.pages_alive());
         self.dynamic_uniform_groups
             .retain(|_, group| group.page_alive());
         self.bind_cache.begin_frame();
@@ -1128,6 +1173,224 @@ impl MeshRenderManager {
 
     // Blend order is already established. Only combine consecutive skins
     // of the same opaque material or its depth-read-only fading variant.
+    /// Permanent identity two-mat4 storage bound as `instances` for rigid
+    /// draws that are not instanced, so bind groups stay cached per page.
+    pub(crate) fn rigid_dummy_instances(&mut self) -> Arc<wgpu::Buffer> {
+        if self.rigid_dummy_instances.is_none() {
+            let identity = [Mat4::IDENTITY, Mat4::IDENTITY];
+            self.rigid_dummy_instances = Some(Arc::new(
+                self.gpu_device.wgpu_device().create_buffer_init(
+                    &wgpu::util::BufferInitDescriptor {
+                        label: Some("Rigid dummy instances"),
+                        contents: bytemuck::cast_slice(&identity),
+                        usage: wgpu::BufferUsages::STORAGE,
+                    },
+                ),
+            ));
+        }
+        Arc::clone(self.rigid_dummy_instances.as_ref().unwrap())
+    }
+
+    /// True when a rigid mesh can join an instanced indirect opaque batch:
+    /// single opaque material pass, indexed geometry, no per-instance
+    /// material state the batch cannot carry.
+    fn rigid_indirect_eligible(
+        &self,
+        mesh: &MeshClass,
+        model: &Arc<crate::rendering::mesh_system::MeshModelClass>,
+        first: &MeshClass,
+    ) -> bool {
+        if mesh.is_decal_instance
+            || mesh.presentation_opacity() < 0.999
+            || mesh.construction_front.is_some()
+            || mesh.uv_offset_override().is_some()
+            || (mesh.projected_shroud_eligible() && self.projected_shroud.is_some())
+            || !mesh.model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
+            || mesh.get_sort_level() != first.get_sort_level()
+            || mesh.frozen_fow_visibility().model_uniform_values()
+                != first.frozen_fow_visibility().model_uniform_values()
+        {
+            return false;
+        }
+        match (first.get_lighting_environment(), mesh.get_lighting_environment()) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b)
+                || crate::rendering::wgpu_renderer::wgpu_material_binds::same_draw_lighting(a, b),
+            _ => false,
+        }
+    }
+
+    /// Plan this frame's indirect batches over the ordered opaque mesh list,
+    /// upload inputs/args/frustum planes, and record the culling compute pass
+    /// into `encoder` (which runs before any scene pass opens). Both skinned
+    /// GPU-animation-library runs and rigid single-pass opaque runs coalesce;
+    /// every other mesh falls back to the direct path untouched.
+    pub fn prepare_indirect_frame(
+        &mut self,
+        opaque: &[Arc<MeshClass>],
+        view_proj: &Mat4,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
+        self.indirect_plan = None;
+        if std::env::var_os("GENERALS_NO_INDIRECT").is_some() {
+            return;
+        }
+        let mut plan = super::IndirectFramePlan::default();
+        let mut out_base = 0u32;
+        let mut i = 0usize;
+        while i < opaque.len() {
+            let first = opaque[i].as_ref();
+            let mut run = 0usize;
+            let mut skinned = false;
+            let mut bone_count = 0u16;
+            let mut batch_prepared: Option<Arc<PreparedMeshModel>> = None;
+            let Some(model) = first.model.as_ref() else {
+                i += 1;
+                continue;
+            };
+            let is_sorting = self.renderer_3d.as_ref().is_some_and(|r|
+                DX8FVFCategoryContainer::sorting_for_mesh(r, model.flags, first.get_sort_level()));
+            if !is_sorting && opaque.len() - i > 1 {
+                if model.is_skinned()
+                    && first.bone_palette.is_empty()
+                    && let Some(first_pose) = first.gpu_anim_pose()
+                {
+                    // Mirror the stride-2 run detection in render_skin_runs.
+                    let model = Arc::clone(model);
+                    let lib_compatible = |mesh: &MeshClass| {
+                        !mesh.is_decal_instance && mesh.presentation_opacity() >= 0.999
+                            && mesh.construction_front.is_none() && mesh.uv_offset_override().is_none()
+                            && !(mesh.projected_shroud_eligible() && self.projected_shroud.is_some())
+                            && mesh.model.as_ref().is_some_and(|m| Arc::ptr_eq(m, &model))
+                            && mesh.get_sort_level() == first.get_sort_level()
+                            && mesh.frozen_fow_visibility().model_uniform_values()
+                                == first.frozen_fow_visibility().model_uniform_values()
+                            && mesh.bone_palette.is_empty()
+                            && mesh.gpu_anim_pose().is_some_and(|pose| pose.bone_count == first_pose.bone_count)
+                            && match (first.get_lighting_environment(), mesh.get_lighting_environment()) {
+                                (None, None) => true,
+                                (Some(a), Some(b)) => Arc::ptr_eq(a, b)
+                                    || crate::rendering::wgpu_renderer::wgpu_material_binds::same_draw_lighting(a, b),
+                                _ => false,
+                            }
+                    };
+                    let count = opaque[i..].iter().take(1024)
+                        .take_while(|mesh| lib_compatible(mesh)).count();
+                    if count > 1 {
+                        if let Ok(prepared) = self.preparemodel(&model) {
+                            if prepared.material_passes.len() == 1
+                                && prepared.material_passes[0].shader.blend_mode() == MaterialBlendMode::Opaque
+                                && prepared.is_skinned
+                                && prepared.index_buffer.is_some()
+                                && !prepared.pass_index_ranges.is_empty()
+                            {
+                                run = count;
+                                skinned = true;
+                                bone_count = first_pose.bone_count;
+                                batch_prepared = Some(prepared);
+                            }
+                        }
+                    }
+                } else if !model.is_skinned() {
+                    let model = Arc::clone(model);
+                    let count = opaque[i..].iter().take(1024)
+                        .take_while(|mesh| self.rigid_indirect_eligible(mesh, &model, first)).count();
+                    if count > 1 {
+                        if let Ok(prepared) = self.preparemodel(&model) {
+                            if prepared.material_passes.len() == 1
+                                && prepared.material_passes[0].shader.blend_mode() == MaterialBlendMode::Opaque
+                                && !prepared.is_skinned
+                                && prepared.index_buffer.is_some()
+                                && prepared.rounded_stone.is_none()
+                                && !prepared.pass_index_ranges.is_empty()
+                            {
+                                run = count;
+                                batch_prepared = Some(prepared);
+                            }
+                        }
+                    }
+                }
+            }
+            if run == 0 {
+                i += 1;
+                continue;
+            }
+            let Some(prepared) = batch_prepared else {
+                i += 1;
+                continue;
+            };
+            let batch_index = plan.args.len() as u32;
+            let (first_index, index_count) = prepared.pass_index_ranges[0];
+            plan.args.push(super::DrawIndexedIndirectArgs {
+                index_count,
+                instance_count: 0,
+                first_index,
+                base_vertex: 0,
+                first_instance: 0,
+            });
+            let indirect_byte_offset = batch_index as u64
+                * std::mem::size_of::<super::DrawIndexedIndirectArgs>() as u64;
+            for mesh in &opaque[i..i + run] {
+                let (normal, sphere) = if skinned {
+                    let pose = mesh.gpu_anim_pose().expect("planned skinned batch has a pose");
+                    let mut normal = mesh.transform.inverse().transpose();
+                    normal.x_axis.w = mesh.presentation_opacity();
+                    normal.y_axis.w = f32::from_bits(pose.pose_a_base);
+                    normal.z_axis.w = f32::from_bits(pose.pose_b_base);
+                    normal.w_axis.w = pose.blend_t;
+                    (normal, prepared.local_sphere)
+                } else {
+                    let mut normal = mesh.transform.inverse().transpose();
+                    normal.x_axis.w = mesh.presentation_opacity();
+                    (normal, prepared.local_sphere)
+                };
+                plan.inputs.push(super::GpuInstanceInput {
+                    world: mesh.transform.to_cols_array_2d(),
+                    normal_and_anim: normal.to_cols_array_2d(),
+                    local_sphere: sphere,
+                    batch_meta: [batch_index, out_base, 0, 0],
+                });
+            }
+            plan.by_first_mesh.insert(
+                Arc::as_ptr(&opaque[i]) as usize,
+                super::IndirectBatchDraw {
+                    indirect_byte_offset,
+                    out_base_mat4: out_base,
+                    input_count: run as u32,
+                    skinned,
+                    bone_count,
+                },
+            );
+            out_base += 2 * run as u32;
+            i += run;
+        }
+        if plan.inputs.is_empty() {
+            return;
+        }
+        let planes = super::extract_frustum_planes(view_proj);
+        let gpu = self.gpu_device.clone();
+        self.indirect.record_cull_pass(
+            gpu.as_ref(),
+            encoder,
+            &plan.inputs,
+            &plan.args,
+            &planes,
+        );
+        self.indirect_plan = Some(plan);
+    }
+
+    /// Access the planned batch starting at `mesh`, if any.
+    pub(crate) fn indirect_batch_for(&self, mesh: &Arc<MeshClass>) -> Option<super::IndirectBatchDraw> {
+        self.indirect_plan
+            .as_ref()
+            .and_then(|plan| plan.by_first_mesh.get(&(Arc::as_ptr(mesh) as usize)).copied())
+    }
+
+    /// Discard the frame's indirect plan (end of the mesh flush).
+    pub fn clear_indirect_plan(&mut self) {
+        self.indirect_plan = None;
+    }
+
     fn render_skin_runs(
         &mut self,
         mut meshes: &[Arc<MeshClass>],
@@ -1141,6 +1404,25 @@ impl MeshRenderManager {
         let enabled = !cfg!(debug_assertions) || std::env::var_os("GENERALS_NO_SKIN_BATCH").is_none();
         while let Some(first) = meshes.first() {
             let mut count = 1;
+            // GPU-culled indirect batches planned before the scene pass opened
+            // take precedence: one draw_indexed_indirect replaces the whole run.
+            if !fading && info.additional_material_passes.is_empty()
+                && let Some(batch) = self.indirect_batch_for(first)
+                && (batch.input_count as usize) <= meshes.len()
+            {
+                count = batch.input_count as usize;
+                resources.skin_count = batch.input_count;
+                resources.indirect_batch = Some(batch);
+                self.stats.meshes_rendered += (count - 1) as u32;
+                self.render_mesh(first, info, pass, arena, resources)?;
+                resources.indirect_batch = None;
+                resources.skin_records.clear();
+                resources.skin_stride = 0;
+                resources.skin_count = 0;
+                resources.skin_palette_len = 0;
+                meshes = &meshes[count..];
+                continue;
+            }
             if enabled && meshes.len() > 1 && info.additional_material_passes.is_empty()
                 && let Some(model) = first.model.as_ref()
                 && model.is_skinned()
@@ -1228,6 +1510,7 @@ impl MeshRenderManager {
             resources.skin_stride = 0;
             resources.skin_count = 0;
             resources.skin_palette_len = 0;
+            resources.indirect_batch = None;
             meshes = &meshes[count..];
         }
         Ok(())
@@ -1341,6 +1624,7 @@ impl MeshRenderManager {
         arena: &mut FrameUniformArena,
         resources: &mut RenderPassResources,
     ) -> W3dResult<()> {
+        let dummy_instances = self.rigid_dummy_instances();
         let Some(projected) = self.projected_shroud.as_ref() else {
             return Ok(());
         };
@@ -1507,6 +1791,7 @@ impl MeshRenderManager {
                 arena,
                 &mut self.dynamic_uniform_groups,
                 &mut resources.projected_uv,
+                &dummy_instances,
             )?;
             #[cfg(test)]
             if binds.created {
@@ -1760,7 +2045,53 @@ impl MeshRenderManager {
         resources.retain_buffer(Arc::clone(&model_binds.model_buffer));
         resources.retain_buffer(Arc::clone(&model_binds.lighting_buffer));
 
-        let (uv_group, uv_offset): (Arc<wgpu::BindGroup>, u32) = if prepared.is_skinned {
+        let indirect_batch = resources.indirect_batch.filter(|batch| {
+            batch.skinned == prepared.is_skinned
+                && self.indirect.visible_buffer().is_some()
+                && self.indirect.indirect_buffer().is_some()
+        });
+        let (uv_group, uv_offset): (Arc<wgpu::BindGroup>, u32) = if let Some(batch) = indirect_batch {
+            // GPU-culled indirect batch: bind the dense visible instance span
+            // and let the compute-pass instance count drive the draw.
+            let visible = Arc::clone(self.indirect.visible_buffer().expect("checked above"));
+            if batch.skinned {
+                let gpu = Arc::clone(&self.gpu_device);
+                let anim_library = self.animation_library.ensure_gpu_buffer(&gpu);
+                let binds = WgpuMaterialBinds::skinned_group2_indirect(
+                    self.gpu_device.as_ref(),
+                    pipeline.as_ref(),
+                    MESH_UV_GROUP,
+                    &visible,
+                    batch.out_base_mat4,
+                    u32::from(batch.bone_count),
+                    &anim_library,
+                    Some(pass),
+                    render_info.time,
+                    arena,
+                    &mut self.indirect_groups,
+                )?;
+                self.bind_cache.record_lookup(binds.created);
+                resources.retain_buffer(Arc::clone(&binds.buffer));
+                resources.retain_buffer(visible);
+                (binds.bind_group, binds.offset)
+            } else {
+                let binds = WgpuMaterialBinds::rigid_group2_indirect(
+                    self.gpu_device.as_ref(),
+                    pipeline.as_ref(),
+                    MESH_UV_GROUP,
+                    &visible,
+                    batch.out_base_mat4,
+                    Some(pass),
+                    render_info.time,
+                    arena,
+                    &mut self.indirect_groups,
+                )?;
+                self.bind_cache.record_lookup(binds.created);
+                resources.retain_buffer(Arc::clone(&binds.buffer));
+                resources.retain_buffer(visible);
+                (binds.bind_group, binds.offset)
+            }
+        } else if prepared.is_skinned {
             let identity_palette = [Mat4::IDENTITY];
             let palette = mesh
                 .bone_palette_view()
@@ -1817,6 +2148,7 @@ impl MeshRenderManager {
             resources.retain_buffer(Arc::clone(&binds.uv_transform_buffer));
             (binds.bind_group, binds.offset)
         } else {
+            let dummy = self.rigid_dummy_instances();
             let uv_transform_binds = WgpuMaterialBinds::uv_transform_dynamic(
                 self.gpu_device.as_ref(),
                 pipeline.as_ref(),
@@ -1826,6 +2158,7 @@ impl MeshRenderManager {
                 arena,
                 &mut self.dynamic_uniform_groups,
                 &mut resources.rigid_uv,
+                &dummy,
             )?;
             self.bind_cache.record_lookup(uv_transform_binds.created);
             resources.retain_buffer(uv_transform_binds.buffer);
@@ -1922,8 +2255,26 @@ impl MeshRenderManager {
                 model_binds.bind_group,
                 &model_binds.offsets,
             );
-            let instances = resources.skin_count.max(1);
-            self.issue_draw_call(prepared, pass, render_pass, instances);
+            if let Some(batch) = indirect_batch {
+                let pass_index = pass.get_pass_index();
+                // Indirect batches only plan single-pass models; pass 0 owns
+                // the whole index range the args were built from.
+                if pass_index == 0 && prepared.index_buffer.is_some()
+                    && let Some(indirect_buf) = self.indirect.indirect_buffer()
+                {
+                    let indirect_buf = Arc::clone(indirect_buf);
+                    resources.retain_buffer(Arc::clone(&indirect_buf));
+                    render_pass.draw_indexed_indirect(&indirect_buf, batch.indirect_byte_offset);
+                    self.stats.draw_calls += 1;
+                    self.stats.triangles_rendered +=
+                        prepared.pass_index_ranges[0].1 / 3 * batch.input_count;
+                } else {
+                    self.issue_draw_call(prepared, pass, render_pass, batch.input_count);
+                }
+            } else {
+                let instances = resources.skin_count.max(1);
+                self.issue_draw_call(prepared, pass, render_pass, instances);
+            }
         }
 
         self.stats.material_passes += 1;

@@ -98,6 +98,9 @@ var cascade_shadow_sampler: sampler_comparison;
 @group(2) @binding(0)
 var<uniform> uv_transform: UVTransformUniform;
 
+@group(2) @binding(1)
+var<storage, read> instances: array<mat4x4<f32>>;
+
 struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
@@ -118,6 +121,7 @@ struct VertexOutput {
     @location(6) fog_factor: f32,
     @location(7) vertex_diffuse: vec4<f32>,
     @location(8) vertex_illumination: vec4<f32>,
+    @location(9) @interpolate(flat) opacity: f32,
 };
 
 /// Compute environment map coordinates from world normal and camera view
@@ -312,18 +316,31 @@ fn apply_uv_mapper(uv: vec2<f32>, channel: u32) -> vec2<f32> {
 fn vs_main(
     vertex: VertexInput,
     @builtin(vertex_index) vertex_index: u32,
+    @builtin(instance_index) instance: u32,
 ) -> VertexOutput {
     var out: VertexOutput;
 
+    // Indirect instanced draws carry two header matrices per instance in the
+    // dense GPU-culled span; ordinary draws keep the uniform transform.
+    var world_matrix = model.model;
+    var normal_matrix = model.normal_matrix;
+    out.opacity = 1.0;
+    if uv_transform.mapper_meta.w == 2u {
+        let record = uv_transform.mapper_meta.z + instance * 2u;
+        world_matrix = instances[record];
+        normal_matrix = instances[record + 1u];
+        out.opacity = normal_matrix[0].w;
+    }
+
     // Transform position to world space
-    let world_pos = model.model * vec4<f32>(vertex.position, 1.0);
+    let world_pos = world_matrix * vec4<f32>(vertex.position, 1.0);
     out.world_position = world_pos.xyz;
 
     // Transform to clip space
     out.clip_position = camera.view_proj * world_pos;
 
     // Transform normal to world space
-    out.world_normal = normalize((model.normal_matrix * vec4<f32>(vertex.normal, 0.0)).xyz);
+    out.world_normal = normalize((normal_matrix * vec4<f32>(vertex.normal, 0.0)).xyz);
 
     // Pass through texture coordinates with optional UV mapping
     out.tex_coords0 = apply_uv_mapper(vertex.tex_coords0, 0u);
@@ -697,7 +714,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let normal = surface_normal(in.world_position, base_normal, layers.diffuse);
 
     let overrides = model.material_overrides;
-    let alpha_override = overrides.x;
+    let alpha_override = overrides.x * in.opacity;
     let pass_alpha_override = overrides.y;
     let emissive_scale = overrides.z;
     let blend_mode = overrides.w;

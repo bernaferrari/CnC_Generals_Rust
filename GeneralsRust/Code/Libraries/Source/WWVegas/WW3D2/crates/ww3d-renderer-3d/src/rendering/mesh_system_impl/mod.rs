@@ -69,6 +69,7 @@ use ww3d_core::*;
 use ww3d_gpu::device::GpuDevice;
 
 mod animation_library;
+mod indirect_draw;
 mod bind_cache;
 mod cast_ray_aligned;
 mod collect_billboard_xform;
@@ -102,6 +103,10 @@ pub use render_manager::{
 };
 pub use animation_library::{
     GpuAnimClipHandle, GpuAnimPoseRef, GpuAnimationLibrary, pack_gpu_lib_skin_instances,
+};
+pub use indirect_draw::{
+    DrawIndexedIndirectArgs, GpuIndirectDrawSystem, GpuInstanceInput, IndirectBatchDraw,
+    IndirectFramePlan, extract_frustum_planes,
 };
 pub use static_sort::{StaticSortEntry, StaticSortFlushGuard, StaticSortManager};
 

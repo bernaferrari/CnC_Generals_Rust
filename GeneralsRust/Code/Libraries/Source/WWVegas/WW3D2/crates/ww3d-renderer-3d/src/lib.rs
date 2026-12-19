@@ -230,6 +230,13 @@ pub struct Renderer {
     buffer_manager: ww3d_gpu::buffer::BufferManager,
     frame_uniform_arenas: Vec<FrameUniformArena>,
     frame_uniform_index: usize,
+    /// Prepared frame-graph queues + non-mesh static entries stashed by
+    /// `prepare_indirect_frame` so the mesh flush reuses the exact ordering
+    /// the indirect plan was built from.
+    early_flush: Option<(
+        rendering::frame_graph::FrameGraphPreparedQueues,
+        Vec<std::sync::Arc<dyn crate::render_object_system::RenderObjClass>>,
+    )>,
     swapchain_state: Option<RendererSwapchainState>,
 
     mesh_render_manager: rendering::mesh_system::MeshRenderManager,
@@ -317,6 +324,7 @@ impl Renderer {
             buffer_manager,
             frame_uniform_arenas,
             frame_uniform_index: 0,
+            early_flush: None,
             swapchain_state: None,
             mesh_render_manager,
             registered_mesh_models: HashMap::new(),
@@ -622,11 +630,18 @@ impl Renderer {
         let context = FrameGraphPassContext::from_render_info(FrameGraphPass::Main, info);
         node.set_context(context);
         let _static_flush_guard = self.renderer_3d.as_ref().map(|r| rendering::mesh_system::StaticSortManager::begin_flush(std::sync::Arc::clone(r)));
-        let mut non_mesh_static = node.ingest_static_sort_entries();
-        let prepared = node.prepare(camera_pos);
-        // A flush consumes its submissions; subsequent flushes draw only newly
-        // admitted work, including meshes whose authored level remains nonzero.
-        node.reset();
+        let (prepared, mut non_mesh_static) = match self.early_flush.take() {
+            Some(stashed) => stashed,
+            None => {
+                let non_mesh_static = node.ingest_static_sort_entries();
+                let prepared = node.prepare(camera_pos);
+                // A flush consumes its submissions; subsequent flushes draw
+                // only newly admitted work, including meshes whose authored
+                // level remains nonzero.
+                node.reset();
+                (prepared, non_mesh_static)
+            }
+        };
         self.pending_shadow_caster_submissions =
             Self::build_shadow_caster_submissions(&prepared.shadow_casters);
         let mut blended_and_decals = prepared.combined_translucent();
@@ -719,6 +734,7 @@ impl Renderer {
             render_obj.render(info)?;
         }
         if let Some(r3d) = self.renderer_3d.as_ref() { rendering::mesh_system::StaticSortManager::flush_static_sort_list(r3d); }
+        self.mesh_render_manager.clear_indirect_plan();
         Ok(())
     }
 
@@ -744,7 +760,9 @@ impl Renderer {
         let result = self.mesh_render_manager.record_occlusion_meshes(
             pass, meshes, &info, arena, layer,
         );
-        arena.flush(self.gpu_device.as_ref());
+        // No per-call arena flush: the frame flushes once before its single
+        // submit. Hundreds of occlusion chunks per frame otherwise each cost
+        // a transient Metal staging buffer per `write_buffer`.
         result?;
         Ok(())
     }
@@ -787,7 +805,60 @@ impl Renderer {
                 pass, meshes, &info, arena, OcclusionMaskLayer::SelectionEdge,
             )?;
         }
-        arena.flush(self.gpu_device.as_ref());
+        Ok(())
+    }
+
+    /// Upload every byte staged in this frame's uniform arena. The frame's
+    /// passes all execute after its single `queue.submit`, and every
+    /// `write_buffer` queued before that submit lands first, so one flush at
+    /// the end of the frame covers every allocation the frame made.
+    pub fn flush_active_frame_uniforms(&mut self) {
+        if self.frame_uniform_arenas.is_empty() {
+            return;
+        }
+        let index = self.frame_uniform_index.min(self.frame_uniform_arenas.len() - 1);
+        let gpu = self.gpu_device.clone();
+        self.frame_uniform_arenas[index].flush(gpu.as_ref());
+    }
+
+    /// Prepare the frame-graph queues early, plan GPU-indirect batches over
+    /// the ordered opaque list, and record the frustum-culling compute pass
+    /// into the frame encoder BEFORE any scene pass opens (Metal TBDR: the
+    /// scene pass must not split). The mesh flush reuses the stashed queues,
+    /// so instance ordering is exactly what the plan was built from. Called
+    /// once per frame before the frame schedule runs; direct render callers
+    /// that skip it simply draw through the direct path.
+    pub fn prepare_indirect_frame(
+        &mut self,
+        frame: &mut ww3d_engine::RenderFrame,
+    ) -> RendererResult<()> {
+        // A mesh flush abandoned on an error frame must never leak stale
+        // queues into this frame's ordering or the next frame's flush.
+        self.early_flush = None;
+        self.mesh_render_manager.clear_indirect_plan();
+        let mut info = self.build_render_info()?;
+        info.time = frame.timing.total_seconds();
+        let camera_pos = info.camera.get_position();
+        let view_proj = info.camera.get_cached_view_projection_matrix();
+        let (prepared, non_mesh_static) = {
+            let node = self.frame_graph.node_mut(FrameGraphPass::Main);
+            let context = FrameGraphPassContext::from_render_info(FrameGraphPass::Main, &info);
+            node.set_context(context);
+            let _static_flush_guard = self.renderer_3d.as_ref().map(|r| rendering::mesh_system::StaticSortManager::begin_flush(std::sync::Arc::clone(r)));
+            let non_mesh_static = node.ingest_static_sort_entries();
+            let prepared = node.prepare(camera_pos);
+            node.reset();
+            (prepared, non_mesh_static)
+        };
+        {
+            let encoder = frame.encoder();
+            self.mesh_render_manager.prepare_indirect_frame(
+                &prepared.opaque,
+                &view_proj,
+                encoder,
+            );
+        }
+        self.early_flush = Some((prepared, non_mesh_static));
         Ok(())
     }
 
