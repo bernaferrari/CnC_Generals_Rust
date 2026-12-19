@@ -37,6 +37,29 @@ fn cell_bounds(cells: &[(i32, i32)]) -> Option<[i32; 4]> {
     }))
 }
 
+/// Compact broadphase occupant written at registration: identity plus the
+/// contact circle `ContactBounds::of` computes (`|major| + |minor|` for box,
+/// `|major|` otherwise). Sixteen bytes, read inline from the cell's own vec.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CellOccupant {
+    pub(super) id: u32,
+    pub(super) x: f32,
+    pub(super) z: f32,
+    pub(super) contact_radius: f32,
+}
+
+impl CellOccupant {
+    #[inline(always)]
+    pub(super) fn of(id: u32, x: f32, z: f32, fp: HostPartitionFootprint) -> Self {
+        let contact_radius = if fp.is_box {
+            fp.major_radius.abs() + fp.minor_radius.abs()
+        } else {
+            fp.major_radius.abs()
+        };
+        Self { id, x, z, contact_radius }
+    }
+}
+
 /// Minimal partition manager mirroring WW3D map reveal + collide broadphase residual.
 #[derive(Debug, Default)]
 pub struct PartitionManager {
@@ -48,8 +71,20 @@ pub struct PartitionManager {
     /// Derived from the receiving logical terrain when this grid is admitted.
     terrain_high: Vec<f32>,
     revealed_players: FxHashSet<u32>,
-    /// Cell key (cx, cz) → object ids currently registered for collide residual.
-    cells: FxHashMap<(i32, i32), Vec<u32>>,
+    /// Dense cell storage for the admitted grid (`cz * w + cx`), zero hashing
+    /// on insert, remove, neighbor walk, radius query, and sweep. An empty vec
+    /// is exactly an unoccupied cell; `occupied_dense_cells` tracks non-empty.
+    dense_cells: Vec<Vec<CellOccupant>>,
+    /// Occupied cell count within `dense_cells`, maintained on 0↔1 transitions
+    /// so `cell_count` stays exact and O(1).
+    occupied_dense_cells: usize,
+    /// Cell key (cx, cz) → occupants, only for pre-map or out-of-grid
+    /// coordinates (negative or beyond the admitted dimensions).
+    overflow_cells: FxHashMap<(i32, i32), Vec<CellOccupant>>,
+    /// Objects sitting in the dirty queue with `update_cells == true`; their
+    /// stored occupant pose can lag their live pose arbitrarily, so broadphase
+    /// pre-rejection must fall through to the exact object read for them.
+    pending_cell_updates: FxHashSet<u32>,
     /// Object id → every overlapping cell (C++ COI list).
     object_cells: FxHashMap<u32, PartitionObject>,
     /// Every module of `object_cells` that covers at least one cell, with its
@@ -98,7 +133,10 @@ impl PartitionManager {
             grid: None,
             terrain_high: Vec::new(),
             revealed_players: FxHashSet::default(),
-            cells: FxHashMap::default(),
+            dense_cells: Vec::new(),
+            occupied_dense_cells: 0,
+            overflow_cells: FxHashMap::default(),
+            pending_cell_updates: FxHashSet::default(),
             object_cells: FxHashMap::default(),
             bounds_by_id: Vec::new(),
             ghost_cells: FxHashMap::default(),
@@ -170,6 +208,11 @@ impl PartitionManager {
                 dimensions: [width, height],
                 cell_size,
             });
+        self.dense_cells = match self.grid {
+            Some(grid) => vec![Vec::new(); grid.dimensions[0] * grid.dimensions[1]],
+            None => Vec::new(),
+        };
+        self.occupied_dense_cells = 0;
     }
 
     pub(in crate::game_logic) fn rebuild_terrain_high(
@@ -239,6 +282,133 @@ impl PartitionManager {
             y += y2;
         }
         highest
+    }
+
+    /// Dense slot for in-grid coordinates; pre-map or out-of-grid
+    /// coordinates live in the overflow map instead.
+    #[inline(always)]
+    fn dense_slot(&self, cx: i32, cz: i32) -> Option<usize> {
+        let grid = self.grid?;
+        let [w, h] = grid.dimensions;
+        if cx >= 0 && cz >= 0 && (cx as usize) < w && (cz as usize) < h {
+            Some(cz as usize * w + cx as usize)
+        } else {
+            None
+        }
+    }
+
+    /// Occupants of one cell, `None` exactly where the legacy sparse map had
+    /// no entry (an empty dense vec is an unoccupied cell).
+    #[inline(always)]
+    pub(super) fn cell_slice(&self, cx: i32, cz: i32) -> Option<&[CellOccupant]> {
+        if let Some(slot) = self.dense_slot(cx, cz) {
+            let list = &self.dense_cells[slot];
+            return (!list.is_empty()).then_some(list.as_slice());
+        }
+        self.overflow_cells.get(&(cx, cz)).map(Vec::as_slice)
+    }
+
+    /// Mutable occupant vec for one cell, materializing overflow entries.
+    #[inline(always)]
+    fn cell_vec_mut(&mut self, cx: i32, cz: i32) -> &mut Vec<CellOccupant> {
+        match self.dense_slot(cx, cz) {
+            Some(slot) => &mut self.dense_cells[slot],
+            None => self.overflow_cells.entry((cx, cz)).or_default(),
+        }
+    }
+
+    #[inline(always)]
+    fn push_cell_occupant(&mut self, key: (i32, i32), occupant: CellOccupant) {
+        if let Some(slot) = self.dense_slot(key.0, key.1) {
+            let list = &mut self.dense_cells[slot];
+            if list.is_empty() {
+                self.occupied_dense_cells += 1;
+            }
+            list.push(occupant);
+        } else {
+            self.overflow_cells.entry(key).or_default().push(occupant);
+        }
+    }
+
+    /// Drop every membership of `id` in `key`, mirroring the legacy sparse
+    /// removal of emptied overflow cells and the dense occupancy count.
+    fn remove_cell_occupant(&mut self, key: (i32, i32), id: u32) {
+        if let Some(slot) = self.dense_slot(key.0, key.1) {
+            let list = &mut self.dense_cells[slot];
+            let occupied = !list.is_empty();
+            list.retain(|occupant| occupant.id != id);
+            if occupied && list.is_empty() {
+                self.occupied_dense_cells -= 1;
+            }
+        } else if let Some(list) = self.overflow_cells.get_mut(&key) {
+            list.retain(|occupant| occupant.id != id);
+            if list.is_empty() {
+                self.overflow_cells.remove(&key);
+            }
+        }
+    }
+
+    /// Exact occupied-cell count the legacy sparse map reported: a cell
+    /// exists exactly while at least one occupant is registered in it.
+    #[inline(always)]
+    pub(super) fn occupied_cell_count(&self) -> usize {
+        self.occupied_dense_cells + self.overflow_cells.len()
+    }
+
+    /// Objects queued with `update_cells` can have arbitrarily stale occupant
+    /// poses; broadphase pre-rejection falls through to exact reads for them.
+    #[inline(always)]
+    pub(in crate::game_logic) fn is_pending_cell_update(&self, id: u32) -> bool {
+        self.pending_cell_updates.contains(&id)
+    }
+
+    /// Iterate every occupied cell (dense row-major, then overflow) exactly
+    /// for consumers whose result is order-independent after their own sort.
+    pub(super) fn for_each_occupied_cell<'a>(&'a self, mut visit: impl FnMut((i32, i32), &'a [CellOccupant])) {
+        if let Some(grid) = self.grid {
+            let w = grid.dimensions[0];
+            for (slot, list) in self.dense_cells.iter().enumerate() {
+                if list.is_empty() {
+                    continue;
+                }
+                visit(((slot % w) as i32, (slot / w) as i32), list);
+            }
+        }
+        for (&key, list) in &self.overflow_cells {
+            visit(key, list);
+        }
+    }
+
+    /// Sorted `(cell, ids)` rows exactly as the continuation capture exposes
+    /// them; shared by save/load and parity assertions.
+    pub(super) fn captured_cell_id_rows(&self) -> Vec<((i32, i32), Vec<u32>)> {
+        let mut rows: Vec<((i32, i32), Vec<u32>)> = Vec::new();
+        self.for_each_occupied_cell(|cell, occupants| {
+            rows.push((cell, occupants.iter().map(|occupant| occupant.id).collect()));
+        });
+        rows.sort_by_key(|row| row.0);
+        rows
+    }
+
+    /// Rebuild dense/overflow membership from a continuation capture. Occupant
+    /// poses are unknown at this point; infinite contact radii conservatively
+    /// disable broadphase pre-rejection until the next live re-registration.
+    pub(super) fn rebucket_captured_cells(&mut self, cells: Vec<((i32, i32), Vec<u32>)>) {
+        for list in self.dense_cells.iter_mut() {
+            list.clear();
+        }
+        self.overflow_cells.clear();
+        self.occupied_dense_cells = 0;
+        for (key, ids) in cells {
+            for id in ids {
+                self.push_cell_occupant(key, CellOccupant {
+                    id,
+                    x: 0.0,
+                    z: 0.0,
+                    contact_radius: f32::INFINITY,
+                });
+            }
+        }
     }
 
     fn receiving_cell_coords(&self, x: f32, z: f32) -> (i32, i32) {
@@ -374,15 +544,25 @@ impl PartitionManager {
         if let Some(module) = self.object_cells.get_mut(&id)
             && keys.as_ref().is_none_or(|cells| module.cells == *cells)
         {
-            for key in &module.cells {
-                let list = self.cells.get_mut(key).expect("registered partition cell");
-                if list.last() != Some(&id)
-                    && let Some(at) = list.iter().position(|&actor| actor == id)
-                {
-                    list[at..].rotate_left(1);
+            // Move the key list out so the occupant tables can mutate without
+            // aliasing the module borrow; nothing observes the emptied module
+            // before it is restored below.
+            let rotated = std::mem::take(&mut module.cells);
+            module.footprint_stamp = Some(stamp);
+            // Same-cell coverage still re-stamps the pose: an object walking
+            // inside one 40x40 cell must not keep its entry-point occupant
+            // coordinates or broadphase pre-rejection goes stale.
+            let occupant = CellOccupant::of(id, x, z, fp);
+            for key in &rotated {
+                let list = self.cell_vec_mut(key.0, key.1);
+                if let Some(at) = list.iter().position(|entry| entry.id == id) {
+                    list[at] = occupant;
+                    if at + 1 < list.len() {
+                        list[at..].rotate_left(1);
+                    }
                 }
             }
-            module.footprint_stamp = Some(stamp);
+            self.object_cells.get_mut(&id).expect("registration module").cells = rotated;
             return;
         }
         let keys = keys.expect("changed coverage requires new cells");
@@ -391,8 +571,9 @@ impl PartitionManager {
             let old = std::mem::take(&mut module.cells);
             self.remove_live_cell_membership(id, &old);
         }
+        let occupant = CellOccupant::of(id, x, z, fp);
         for key in &keys {
-            self.cells.entry(*key).or_default().push(id);
+            self.push_cell_occupant(*key, occupant);
         }
         let bounds = cell_bounds(&keys);
         let module = self.object_cells.entry(id).or_default();
@@ -439,12 +620,7 @@ impl PartitionManager {
 
     fn remove_live_cell_membership(&mut self, id: u32, cells: &[(i32, i32)]) {
         for key in cells {
-            if let Some(list) = self.cells.get_mut(key) {
-                list.retain(|&i| i != id);
-                if list.is_empty() {
-                    self.cells.remove(key);
-                }
-            }
+            self.remove_cell_occupant(*key, id);
         }
     }
 
@@ -455,8 +631,8 @@ impl PartitionManager {
         let mut out = Vec::new();
         for dz in -1..=1 {
             for dx in -1..=1 {
-                if let Some(list) = self.cells.get(&(cx + dx, cz + dz)) {
-                    out.extend(list.iter().copied());
+                if let Some(list) = self.cell_slice(cx + dx, cz + dz) {
+                    out.extend(list.iter().map(|occupant| occupant.id));
                 }
             }
         }
@@ -473,8 +649,8 @@ impl PartitionManager {
         };
         let mut out = Vec::new();
         for key in &keys.cells {
-            if let Some(list) = self.cells.get(key) {
-                out.extend(list.iter().copied());
+            if let Some(list) = self.cell_slice(key.0, key.1) {
+                out.extend(list.iter().map(|occupant| occupant.id));
             }
         }
         out.sort_unstable();
@@ -494,7 +670,7 @@ impl PartitionManager {
         let mut out = Vec::new();
         self.visit_occupied_radius_candidates(&query, |cell, objects| {
             if query.accepts(cell) {
-                out.extend(objects.iter().copied());
+                out.extend(objects.iter().map(|occupant| occupant.id));
             }
         });
         out.sort_unstable();
@@ -516,28 +692,29 @@ impl PartitionManager {
     fn visit_occupied_radius_candidates<'a>(
         &'a self,
         query: &radius_query::RadiusCellQuery,
-        mut visit: impl FnMut([i32; 2], &'a [u32]),
+        mut visit: impl FnMut([i32; 2], &'a [CellOccupant]),
     ) {
-        if let Some(([min_x, min_z], [max_x, max_z])) = query.local_lookup_bounds(self.cells.len())
+        if let Some(([min_x, min_z], [max_x, max_z])) =
+            query.local_lookup_bounds(self.occupied_cell_count())
         {
             for z in min_z..=max_z {
                 for x in min_x..=max_x {
-                    if let Some(objects) = self.cells.get(&(x, z)) {
+                    if let Some(objects) = self.cell_slice(x, z) {
                         visit([x, z], objects);
                     }
                 }
             }
         } else {
-            for (&(x, z), objects) in &self.cells {
-                visit([x, z], objects);
-            }
+            // Every consumer sorts by a tie-free traversal key or sorts and
+            // dedups ids, so dense row-major then overflow order is exact.
+            self.for_each_occupied_cell(|(x, z), objects| visit([x, z], objects));
         }
     }
 
     fn occupied_cells_in_radius_order(
         &self,
         query: &radius_query::RadiusCellQuery,
-    ) -> Vec<((i32, i64, i64), &[u32])> {
+    ) -> Vec<((i32, i64, i64), &[CellOccupant])> {
         let mut cells = Vec::new();
         self.visit_occupied_radius_candidates(query, |cell, occupants| {
             if let Some(key) = query.traversal_key(cell) {
@@ -609,7 +786,8 @@ impl PartitionManager {
         // A hash probe can cost several sequential bounds checks. Keep
         // small boxes local, but avoid rechecking a large body in every
         // fine cell. Sorting duplicates also costs more in dense cells.
-        let cell_limit = if DISTINCT { self.cells.len() / 4 } else { self.cells.len() };
+        let occupied = self.occupied_cell_count();
+        let cell_limit = if DISTINCT { occupied / 4 } else { occupied };
         let local_limit = (self.bounds_by_id.len() / 8).min(cell_limit);
         if area <= local_limit as i64 {
             if !DISTINCT {
@@ -622,16 +800,18 @@ impl PartitionManager {
             let mut spill = Vec::new();
             for z in z0..=z1 {
                 for x in x0..=x1 {
-                    let Some(cell) = self.cells.get(&(x, z)) else { continue };
+                    let Some(cell) = self.cell_slice(x, z) else { continue };
                     if spill.is_empty() && used + cell.len() <= local.len() {
-                        local[used..used + cell.len()].copy_from_slice(cell);
+                        for (slot, occupant) in local[used..used + cell.len()].iter_mut().zip(cell) {
+                            *slot = occupant.id;
+                        }
                         used += cell.len();
                     } else {
                         if spill.is_empty() {
                             spill.reserve(used + cell.len());
                             spill.extend_from_slice(&local[..used]);
                         }
-                        spill.extend_from_slice(cell);
+                        spill.extend(cell.iter().map(|occupant| occupant.id));
                     }
                 }
             }
@@ -663,6 +843,121 @@ impl PartitionManager {
         }
     }
 
+    /// Visits every object registered in any partition cell overlapped by the
+    /// XZ capsule of half-width `radius` around the segment `from -> to`.
+    /// Objects spanning multiple cells may be visited more than once, exactly
+    /// like `visit_sweep_candidates`; swept narrowphase reductions are
+    /// idempotent and order-independent by construction.
+    ///
+    /// Stepping follows the segment's major cell axis, so long diagonal
+    /// sweeps touch O(length) cells instead of the swept bounding box's
+    /// O(length^2). Every span is padded conservatively, so the capsule's
+    /// cells are a strict superset of what the same capsule's bounding-box
+    /// query would visit.
+    pub(in crate::game_logic) fn visit_swept_segment_candidates(
+        &self,
+        from: glam::Vec3,
+        to: glam::Vec3,
+        radius: f32,
+        mut visit: impl FnMut(u32),
+    ) {
+        self.for_each_swept_segment_cell(from, to, radius, |cx, cz| {
+            if let Some(occupants) = self.cell_slice(cx, cz) {
+                for occupant in occupants {
+                    visit(occupant.id);
+                }
+            }
+        });
+    }
+
+    /// Cell-level capsule walk behind `visit_swept_segment_candidates`;
+    /// columns may repeat across the degenerate path boundary by design.
+    pub(super) fn for_each_swept_segment_cell(
+        &self,
+        from: glam::Vec3,
+        to: glam::Vec3,
+        radius: f32,
+        mut visit: impl FnMut(i32, i32),
+    ) {
+        let radius = radius.max(0.0);
+        let min_x = from.x.min(to.x) - radius;
+        let max_x = from.x.max(to.x) + radius;
+        let min_z = from.z.min(to.z) - radius;
+        let max_z = from.z.max(to.z) + radius;
+        let (cx0, cz0) = self.receiving_cell_coords(min_x, min_z);
+        let (cx1, cz1) = self.receiving_cell_coords(max_x, max_z);
+        let area = (i64::from(cx1) - i64::from(cx0) + 1)
+            .saturating_mul(i64::from(cz1) - i64::from(cz0) + 1);
+        let dxz = (to.x - from.x, to.z - from.z);
+        // Short segments and tiny swaths stay on the exact rectangle walk.
+        if area <= 9 || dxz.0 * dxz.0 + dxz.1 * dxz.1 < 1e-6 {
+            for cz in cz0..=cz1 {
+                for cx in cx0..=cx1 {
+                    visit(cx, cz);
+                }
+            }
+            return;
+        }
+
+        let cell_size = self
+            .grid
+            .map_or(PARTITION_CELL_SIZE_RESIDUAL, |grid| grid.cell_size);
+        let origin = self.grid.map_or([0.0, 0.0], |grid| grid.origin);
+        // Continuous cell-space endpoints and radius.
+        let ax = (from.x - origin[0]) / cell_size;
+        let az = (from.z - origin[1]) / cell_size;
+        let bx = (to.x - origin[0]) / cell_size;
+        let bz = (to.z - origin[1]) / cell_size;
+        let r = radius / cell_size;
+        let (dmaj, dmin) = (bx - ax, bz - az);
+        // Major axis is the one with more cell-space travel.
+        let x_major = dmaj.abs() >= dmin.abs();
+        let (a_maj, a_min, b_maj, b_min) = if x_major {
+            (ax, az, bx, bz)
+        } else {
+            (az, ax, bz, bx)
+        };
+        let span_maj = b_maj - a_maj;
+        let slope = (b_min - a_min) / span_maj;
+        // Stepped columns cover the endpoint caps as well; interpolation is
+        // clamped to the segment so cap discs are reached through endpoints.
+        // The capsule lies strictly inside the world AABB, so columns outside
+        // the AABB cell range cannot overlap it; clamping sheds the endpoint
+        // halo cells without dropping a single overlapped cell.
+        let (col_lo, col_hi, minor_lo, minor_hi) = if x_major {
+            (cx0, cx1, cz0, cz1)
+        } else {
+            (cz0, cz1, cx0, cx1)
+        };
+        let first = ((a_maj.min(b_maj) - r).floor() as i32)
+            .saturating_sub(1)
+            .max(col_lo);
+        let last = ((a_maj.max(b_maj) + r).ceil() as i32 + 1).min(col_hi);
+        // Conservative minor padding: a capsule point in this column sits
+        // within r (per axis) of a centerline point whose major coordinate is
+        // within r + 1 of the column, and the centerline minor shears by at
+        // most |slope| per major unit. Grazing cells stay included.
+        let pad = r + slope.abs() * (r + 1.0) + 1.0;
+        for column in first..=last {
+            let t0 = ((column as f32) - a_maj) / span_maj;
+            let t1 = ((column as f32) + 1.0 - a_maj) / span_maj;
+            let center = |t: f32| a_min + (b_min - a_min) * t.clamp(0.0, 1.0);
+            let c0 = center(t0);
+            let c1 = center(t1);
+            let lo = c0.min(c1) - pad;
+            let hi = c0.max(c1) + pad;
+            let zlo = (lo.floor() as i32).max(minor_lo);
+            let zhi = (hi.ceil() as i32).min(minor_hi);
+            for minor in zlo..=zhi {
+                if x_major {
+                    visit(column, minor);
+                } else {
+                    visit(minor, column);
+                }
+            }
+        }
+    }
+
     /// Zero-allocation broadphase visitor for all objects in partition cells
     /// overlapping `[min_x..=max_x] x [min_z..=max_z]`. Objects spanning
     /// multiple cells may be visited more than once; callers selecting the
@@ -679,9 +974,9 @@ impl PartitionManager {
         let (cmax_x, cmax_z) = self.receiving_cell_coords(max_x, max_z);
         for cz in cmin_z..=cmax_z {
             for cx in cmin_x..=cmax_x {
-                if let Some(occupants) = self.cells.get(&(cx, cz)) {
-                    for &id in occupants {
-                        visit(id);
+                if let Some(occupants) = self.cell_slice(cx, cz) {
+                    for occupant in occupants {
+                        visit(occupant.id);
                     }
                 }
             }
@@ -701,9 +996,9 @@ impl PartitionManager {
         let cells = self.occupied_cells_in_radius_order(&query);
         let mut seen = HashSet::new();
         for (_, occupants) in cells {
-            for id in occupants.iter().rev().copied() {
-                if seen.insert(id) {
-                    visit(id);
+            for occupant in occupants.iter().rev() {
+                if seen.insert(occupant.id) {
+                    visit(occupant.id);
                 }
             }
         }
@@ -728,7 +1023,8 @@ impl PartitionManager {
             if found_radius.is_some_and(|found| ring > found) {
                 break;
             }
-            for id in occupants.iter().rev().copied() {
+            for occupant in occupants.iter().rev() {
+                let id = occupant.id;
                 if !seen.insert(id) {
                     continue;
                 }
@@ -753,12 +1049,17 @@ impl PartitionManager {
     }
 
     pub fn cell_count(&self) -> usize {
-        self.cells.len()
+        self.occupied_cell_count()
     }
 
     /// Drop collide registration without clearing FOW reveal residual.
     pub fn clear_registered_objects(&mut self) {
-        self.cells.clear();
+        for list in self.dense_cells.iter_mut() {
+            list.clear();
+        }
+        self.overflow_cells.clear();
+        self.occupied_dense_cells = 0;
+        self.pending_cell_updates.clear();
         self.object_cells.clear();
         self.bounds_by_id.clear();
         self.dirty.clear();
@@ -809,7 +1110,13 @@ mod tests {
         partition.register_object_geometry(8, x, z, footprint);
         partition.register_object_geometry(7, x, z, footprint);
         for key in &expected {
-            assert_eq!(partition.cells[key].as_slice(), &[8, 7]);
+            let ids: Vec<u32> = partition
+                .cell_slice(key.0, key.1)
+                .expect("registered cell")
+                .iter()
+                .map(|occupant| occupant.id)
+                .collect();
+            assert_eq!(ids, &[8, 7]);
         }
         assert!(partition.unregister_object(7));
         assert!(partition.stamped_footprint_cells(7, x, z, footprint).is_none());
@@ -864,11 +1171,11 @@ mod tests {
                 let (x0, z0) = pm.receiving_cell_coords(lo.x, lo.z);
                 let (x1, z1) = pm.receiving_cell_coords(hi.x, hi.z);
                 let mut expected = Vec::new();
-                for (&(x, z), ids) in &pm.cells {
+                pm.for_each_occupied_cell(|(x, z), occupants| {
                     if (x0..=x1).contains(&x) && (z0..=z1).contains(&z) {
-                        expected.extend_from_slice(ids);
+                        expected.extend(occupants.iter().map(|occupant| occupant.id));
                     }
-                }
+                });
                 expected.sort_unstable();
                 expected.dedup();
                 let mut every = Vec::new();
@@ -1007,23 +1314,22 @@ mod tests {
                 ] {
                     let query = partition.radius_cell_query(x, z, radius);
                     let query_sorted = partition.radius_cell_query(x, z, radius.max(0.0));
-                    let mut ids: Vec<_> = partition
-                        .cells
-                        .iter()
-                        .filter(|(cell, _)| query_sorted.accepts([cell.0, cell.1]))
-                        .flat_map(|(_, occupants)| occupants.iter().copied())
-                        .collect();
+                    let mut ids: Vec<u32> = Vec::new();
+                    partition.for_each_occupied_cell(|cell, occupants| {
+                        if query_sorted.accepts([cell.0, cell.1]) {
+                            ids.extend(occupants.iter().map(|occupant| occupant.id));
+                        }
+                    });
                     ids.sort_unstable();
                     ids.dedup();
                     assert_eq!(partition.ids_in_radius(x, z, radius), ids);
 
-                    let mut buckets: Vec<_> = partition
-                        .cells
-                        .iter()
-                        .filter_map(|(&(x, z), occupants)| {
-                            Some((query.traversal_key([x, z])?, occupants))
-                        })
-                        .collect();
+                    let mut buckets: Vec<((i32, i64, i64), Vec<u32>)> = Vec::new();
+                    partition.for_each_occupied_cell(|(x, z), occupants| {
+                        if let Some(key) = query.traversal_key([x, z]) {
+                            buckets.push((key, occupants.iter().map(|occupant| occupant.id).collect()));
+                        }
+                    });
                     buckets.sort_unstable_by_key(|(key, _)| *key);
                     let mut seen = HashSet::new();
                     let mut encounters = Vec::new();
@@ -1102,5 +1408,298 @@ mod tests {
         assert_eq!(calls[&4], 1);
         assert!(!accepted.contains(&4));
         assert_eq!(accepted, vec![6, 7, 8]);
+    }
+
+    /// Exact minimum XZ distance between a segment and an axis-aligned cell
+    /// rectangle; zero when they overlap. Test reference oracle only.
+    fn xz_segment_cell_distance(ax: f32, az: f32, bx: f32, bz: f32, cell: [f32; 4]) -> f32 {
+        // Sample the exact segment-to-aabb distance by clamping segment
+        // points: exact for convex shapes — compute min over segment of the
+        // point-to-rect distance using the slab parametric form.
+        let mut best = f32::INFINITY;
+        // The closest pair between a segment and a convex rect lies either
+        // with the segment endpoint closest to the rect or at a rect corner
+        // projected onto the segment. Checking endpoints-in-rect, rect
+        // corners-on-segment, and edge-edge crossings covers convex-convex
+        // exactly; a cheap dense sampling is exact enough as a test oracle
+        // because implementation padding exceeds one full cell everywhere.
+        let point_rect = |px: f32, pz: f32| {
+            let dx = (cell[0] - px).max(0.0).max(px - cell[2]);
+            let dz = (cell[1] - pz).max(0.0).max(pz - cell[3]);
+            (dx * dx + dz * dz).sqrt()
+        };
+        best = best.min(point_rect(ax, az)).min(point_rect(bx, bz));
+        let seg_point = |t: f32| (ax + (bx - ax) * t, az + (bz - az) * t);
+        for &(cx, cz) in &[(cell[0], cell[1]), (cell[2], cell[1]), (cell[0], cell[3]), (cell[2], cell[3])] {
+            let dx = bx - ax;
+            let dz = bz - az;
+            let len2 = dx * dx + dz * dz;
+            let t = if len2 > 0.0 {
+                (((cx - ax) * dx + (cz - az) * dz) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (px, pz) = seg_point(t);
+            let d = ((px - cx) * (px - cx) + (pz - cz) * (pz - cz)).sqrt();
+            best = best.min(d);
+        }
+        // Edge-edge intersections mean zero distance.
+        let crosses = |x1: f32, z1: f32, x2: f32, z2: f32, x3: f32, z3: f32, x4: f32, z4: f32| {
+            let d = (x2 - x1) * (z4 - z3) - (z2 - z1) * (x4 - x3);
+            if d.abs() < 1e-12 {
+                return false;
+            }
+            let t = ((x3 - x1) * (z4 - z3) - (z3 - z1) * (x4 - x3)) / d;
+            let u = ((x3 - x1) * (z2 - z1) - (z3 - z1) * (x2 - x1)) / d;
+            (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)
+        };
+        let edges = [
+            (cell[0], cell[1], cell[2], cell[1]),
+            (cell[2], cell[1], cell[2], cell[3]),
+            (cell[2], cell[3], cell[0], cell[3]),
+            (cell[0], cell[3], cell[0], cell[1]),
+        ];
+        for &(x3, z3, x4, z4) in &edges {
+            if crosses(ax, az, bx, bz, x3, z3, x4, z4) {
+                return 0.0;
+            }
+        }
+        // Segment fully inside rect (both endpoints) → zero.
+        let inside = |px: f32, pz: f32| {
+            px >= cell[0] && px <= cell[2] && pz >= cell[1] && pz <= cell[3]
+        };
+        if inside(ax, az) || inside(bx, bz) {
+            return 0.0;
+        }
+        best
+    }
+
+    #[test]
+    fn swept_segment_candidates_cover_capsule_cells_with_linear_cost() {
+        let origin = [0.0f32, 0.0f32];
+        let mut shroud = generals_sim::shroud::ShroudManager::new();
+        shroud
+            .init_shroud_grid_at_origin_with_cell_size(origin, 80.0, 80.0, 10.0)
+            .unwrap();
+        let mut pm = PartitionManager::new();
+        pm.configure_grid_from_shroud(&shroud);
+        // Deterministic pseudo-random population of circles and boxes.
+        let mut state = 0x12345678u32;
+        let mut rng = move || {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state >> 8) as f32 / 16777216.0
+        };
+        for id in 1..=120u32 {
+            let x = rng() * 780.0 + 10.0;
+            let z = rng() * 780.0 + 10.0;
+            let fp = if id % 3 == 0 {
+                HostPartitionFootprint {
+                    major_radius: 6.0 + rng() * 10.0,
+                    minor_radius: 2.0 + rng() * 4.0,
+                    angle: rng() * 3.0,
+                    is_small: false,
+                    is_box: true,
+                }
+            } else {
+                HostPartitionFootprint {
+                    major_radius: 3.0 + rng() * 5.0,
+                    minor_radius: 3.0,
+                    angle: 0.0,
+                    is_small: false,
+                    is_box: false,
+                }
+            };
+            pm.register_object_geometry(id, x, z, fp);
+        }
+        let cell_size = 10.0f32;
+        // 500+ deterministic segments across angles, lengths, and coordinates.
+        let mut checked = 0usize;
+        let mut long_diag_savings = Vec::new();
+        for case in 0..540usize {
+            let t = case as f32;
+            let fx = (t * 37.0) % 700.0 + 40.0;
+            let fz = (t * 53.0) % 700.0 + 40.0;
+            let angle = (t * 0.71) % 6.28;
+            let length = 30.0 + (t * 17.0) % 350.0;
+            let mut tx = fx + angle.cos() * length;
+            let mut tz = fz + angle.sin() * length;
+            if case % 5 == 4 {
+                // negative / out-of-grid endpoints
+                tx -= 850.0;
+            }
+            if case % 7 == 6 {
+                tz -= 880.0;
+            }
+            let from = glam::Vec3::new(fx, 0.0, fz);
+            let to = glam::Vec3::new(tx, 0.0, tz);
+            let radius = 8.0 + (t * 3.0) % 24.0;
+            let mut visited = std::collections::HashSet::new();
+            let mut visited_cells = std::collections::HashSet::new();
+            pm.visit_swept_segment_candidates(from, to, radius, |id| {
+                visited.insert(id);
+            });
+            pm.for_each_swept_segment_cell(from, to, radius, |cx, cz| {
+                visited_cells.insert((cx, cz));
+            });
+            // Reference: every object in any cell overlapping the capsule,
+            // computed with the exact segment-cell oracle.
+            let mut reference = std::collections::HashSet::new();
+            let minx = fx.min(tx) - radius - cell_size;
+            let maxx = fx.max(tx) + radius + cell_size;
+            let minz = fz.min(tz) - radius - cell_size;
+            let maxz = fz.max(tz) + radius + cell_size;
+            let (ccx0, ccz0) = pm.receiving_cell_coords(minx, minz);
+            let (ccx1, ccz1) = pm.receiving_cell_coords(maxx, maxz);
+            for cz in ccz0..=ccz1 {
+                for cx in ccx0..=ccx1 {
+                    let rect = [
+                        origin[0] + cx as f32 * cell_size,
+                        origin[1] + cz as f32 * cell_size,
+                        origin[0] + (cx + 1) as f32 * cell_size,
+                        origin[1] + (cz + 1) as f32 * cell_size,
+                    ];
+                    if xz_segment_cell_distance(fx, fz, tx, tz, rect) <= radius {
+                        if let Some(occupants) = pm.cell_slice(cx, cz) {
+                            for occupant in occupants {
+                                reference.insert(occupant.id);
+                            }
+                        }
+                    }
+                }
+            }
+            let missing: Vec<u32> = reference.difference(&visited).copied().collect();
+            assert!(
+                missing.is_empty(),
+                "case {case}: capsule objects missed by traversal: {missing:?}"
+            );
+            checked += 1;
+            // Cost check on long diagonal sweeps: traversal must visit
+            // strictly fewer cells than the axis-aligned box walk.
+            if length > 200.0 && (angle.cos().abs() - angle.sin().abs()).abs() < 0.3 {
+                let lo = glam::Vec3::new(fx.min(tx) - radius, 0.0, fz.min(tz) - radius);
+                let hi = glam::Vec3::new(fx.max(tx) + radius, 0.0, fz.max(tz) + radius);
+                let (bx0, bz0) = pm.receiving_cell_coords(lo.x, lo.z);
+                let (bx1, bz1) = pm.receiving_cell_coords(hi.x, hi.z);
+                let box_area = (bx1 - bx0 + 1) as i64 * (bz1 - bz0 + 1) as i64;
+                long_diag_savings.push((box_area, visited_cells.len() as i64));
+            }
+        }
+        assert!(checked >= 500);
+        assert!(!long_diag_savings.is_empty());
+        for (box_area, capsule_cells) in long_diag_savings {
+            assert!(
+                capsule_cells < box_area,
+                "long diagonal capsule {capsule_cells} not below box {box_area}"
+            );
+        }
+    }
+
+    #[test]
+    fn dense_and_overflow_cells_stay_consistent_across_moves_and_removals() {
+        let origin = [0.0f32, 0.0f32];
+        let mut shroud = generals_sim::shroud::ShroudManager::new();
+        shroud
+            .init_shroud_grid_at_origin_with_cell_size(origin, 100.0, 100.0, 10.0)
+            .unwrap();
+        let mut pm = PartitionManager::new();
+        pm.configure_grid_from_shroud(&shroud);
+        let fp = HostPartitionFootprint::small_circle(2.0);
+        // In-grid registrations land in dense storage; footprint fill clips
+        // out-of-grid coverage away entirely, exactly like the sparse map.
+        pm.register_object_geometry(1, 50.0, 50.0, fp);
+        pm.register_object_geometry(2, 55.0, 55.0, fp);
+        pm.register_object_geometry(3, -41.3, -42.7, fp);
+        let count = pm.occupied_cell_count();
+        assert_eq!(count, pm.cell_count());
+        let rows = pm.captured_cell_id_rows();
+        assert_eq!(rows.len(), count);
+        assert!(
+            pm.overflow_cells.is_empty(),
+            "grid-clipped coverage never reaches overflow: {:?}",
+            pm.overflow_cells.keys().collect::<Vec<_>>()
+        );
+        assert!(pm.object_cells[&3].cells.is_empty(), "off-map object keeps no COI cells");
+        // COI neighbor order identical for dense membership: newest first.
+        let order = pm.neighbor_ids_in_coi_order(1);
+        assert_eq!(order.first(), Some(&2));
+        // Moves inside the grid stay dense and counts remain exact.
+        pm.register_object_geometry(2, 95.0, 95.0, fp);
+        assert!(pm.cell_slice(9, 9).is_some());
+        let before = pm.occupied_cell_count();
+        pm.unregister_object(2);
+        assert_eq!(pm.occupied_cell_count(), before - 1);
+        // Radius query reads dense membership.
+        let wide = pm.ids_in_radius(50.0, 50.0, 30.0);
+        assert!(wide.contains(&1));
+        // Pre-map registrations use overflow exclusively; installing the grid
+        // clears them through configure, so the modes never mix.
+        let mut premap = PartitionManager::new();
+        premap.register_object_geometry(9, -41.3, -42.7, fp);
+        premap.register_object_geometry(10, 13.0, 17.0, fp);
+        assert!(!premap.overflow_cells.is_empty());
+        assert!(premap.dense_cells.is_empty());
+        assert_eq!(premap.occupied_cell_count(), premap.overflow_cells.len());
+        let rows = premap.captured_cell_id_rows();
+        assert_eq!(rows.len(), premap.overflow_cells.len());
+        // Re-bucketing a capture restores identical membership rows.
+        let mut restored = PartitionManager::new();
+        restored.rebucket_captured_cells(rows.clone());
+        assert_eq!(restored.captured_cell_id_rows(), rows);
+    }
+
+    #[test]
+    fn same_cell_reregistration_refreshes_occupant_pose() {
+        let origin = [0.0f32, 0.0f32];
+        let mut shroud = generals_sim::shroud::ShroudManager::new();
+        shroud
+            .init_shroud_grid_at_origin_with_cell_size(origin, 100.0, 100.0, 10.0)
+            .unwrap();
+        let mut pm = PartitionManager::new();
+        pm.configure_grid_from_shroud(&shroud);
+        let fp = HostPartitionFootprint::small_circle(1.0);
+        // Both units live in cell (0, 0); 3.0 apart with combined radius
+        // 2.0 means the exact contact check fails: not touching.
+        pm.register_object_geometry(1, 5.0, 5.0, fp);
+        pm.register_object_geometry(2, 8.0, 5.0, fp);
+        // Move unit 1 inside the SAME cell right next to unit 2. Coverage is
+        // unchanged, so this exercises the rotation branch that previously
+        // kept the entry-point pose.
+        pm.register_object_geometry(1, 6.5, 5.0, fp);
+        let occupants = pm.cell_slice(0, 0).expect("dense cell");
+        let moved = occupants.iter().find(|o| o.id == 1).expect("unit 1 occupant");
+        assert_eq!(moved.x, 6.5, "occupant x must refresh on same-cell moves");
+        assert_eq!(moved.z, 5.0, "occupant z must refresh on same-cell moves");
+        assert_eq!(moved.contact_radius, 1.0);
+        // The shock broadphase pre-rejection circle test must pass for this
+        // real contact (distance 1.5 < reach 1.0 + 1.0 + 0.01 + 0.02); with
+        // the stale entry pose at x = 5.0 it would have falsely rejected.
+        let other = occupants.iter().find(|o| o.id == 2).expect("unit 2 occupant");
+        let dx = 6.5 - other.x;
+        let dz = 5.0 - other.z;
+        let reach = 1.0 + other.contact_radius + 0.01 + 0.02;
+        assert!(
+            dx * dx + dz * dz <= reach * reach,
+            "pre-rejection must not drop the real contact"
+        );
+    }
+
+    #[test]
+    fn pending_cell_update_flag_tracks_dirty_queue_lifecycle() {
+        let mut pm = PartitionManager::new();
+        let birth = std::sync::Arc::new(());
+        // attach via the internal identity path used by dirty tests
+        pm.attach_receiving_identity_for_test(7, &birth);
+        assert!(pm.is_pending_cell_update(7), "attach dirties with cells=true");
+        let dirty = pm.take_next_receiving_dirty().expect("queued");
+        assert_eq!(dirty.object_id, 7);
+        assert!(!pm.is_pending_cell_update(7), "pop clears the pending flag");
+        pm.mark_receiving_object_dirty(7, &birth, false);
+        assert!(!pm.is_pending_cell_update(7), "collision-only dirty is exact");
+        pm.mark_receiving_object_dirty(7, &birth, true);
+        assert!(pm.is_pending_cell_update(7), "upgrade arms the pending flag");
+        pm.mark_receiving_object_dirty(7, &birth, false);
+        assert!(pm.is_pending_cell_update(7), "flag is not disarmed by later collision-only dirties");
+        pm.detach_dirty_partition(7, None);
+        assert!(!pm.is_pending_cell_update(7), "detach clears the pending flag");
     }
 }

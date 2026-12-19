@@ -63,6 +63,11 @@ impl super::PartitionManager {
         object.bind_partition_namespace(&self.namespace);
     }
 
+    #[cfg(test)]
+    pub(super) fn attach_receiving_identity_for_test(&mut self, id: u32, birth: &Arc<()>) {
+        self.attach_receiving_identity(id, birth);
+    }
+
     fn attach_receiving_identity(&mut self, id: u32, birth: &Arc<()>) -> bool {
         if let Some(module) = self.object_cells.get(&id) {
             assert!(
@@ -131,8 +136,14 @@ impl super::PartitionManager {
             );
             dirty.update_cells |= cells;
             dirty.check_collisions = true;
+            if dirty.update_cells {
+                self.pending_cell_updates.insert(id);
+            }
         } else {
             module.pending_index = Some(self.dirty.len());
+            if cells {
+                self.pending_cell_updates.insert(id);
+            }
             self.dirty.push(PartitionWork::Object(PartitionDirty {
                 object_id: id,
                 update_cells: cells,
@@ -145,6 +156,7 @@ impl super::PartitionManager {
     /// Unregister cancels contacts. A retained ghost inherits an already
     /// queued COI refresh at the old module's place in the dirty list.
     pub(super) fn detach_dirty_partition(&mut self, id: u32, ghost: Option<W3DGhostSceneId>) {
+        self.pending_cell_updates.remove(&id);
         self.dirty.retain_mut(|work| {
             if let PartitionWork::Object(dirty) = work
                 && dirty.object_id == id
@@ -176,6 +188,7 @@ impl super::PartitionManager {
         loop {
             match self.dirty.pop()? {
                 PartitionWork::Object(dirty) => {
+                    self.pending_cell_updates.remove(&dirty.object_id);
                     if let Some(module) = self.object_cells.get_mut(&dirty.object_id) {
                         module.pending_index = None;
                     }

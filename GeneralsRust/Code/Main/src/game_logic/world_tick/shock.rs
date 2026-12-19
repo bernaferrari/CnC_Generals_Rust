@@ -354,7 +354,21 @@ impl GameLogic {
                     let partition = &self.partition_manager;
                     let objects = &self.objects;
                     let bounds = super::motion_sweep::ContactBounds::of(object);
-                    partition.for_each_neighbor_id_in_coi_order(id.0, |other| {
+                    partition.for_each_neighbor_occupant_in_coi_order(id.0, |other, occupant| {
+                        // In-cache contact-circle rejection. A neighbor that is
+                        // not waiting on its own cell refresh cannot have moved
+                        // more than the sub-dirty-threshold drift since its
+                        // registration stamped this occupant; the 0.02 pad covers
+                        // that worst-case drift, so a miss here proves the exact
+                        // `may_touch` check (itself padded by 0.01) would fail.
+                        if !partition.is_pending_cell_update(other) {
+                            let dx = bounds.position.x - occupant.x;
+                            let dz = bounds.position.z - occupant.z;
+                            let reach = bounds.radius + occupant.contact_radius + 0.01 + 0.02;
+                            if dx * dx + dz * dz > reach * reach {
+                                return;
+                            }
+                        }
                         let Some(other_object) = objects.get(&ObjectId(other)) else {
                             return;
                         };

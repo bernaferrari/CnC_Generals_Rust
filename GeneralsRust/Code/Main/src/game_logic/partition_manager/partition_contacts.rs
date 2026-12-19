@@ -56,17 +56,29 @@ impl super::PartitionManager {
         id: u32,
         mut visit: impl FnMut(u32),
     ) {
+        self.for_each_neighbor_occupant_in_coi_order(id, |other, _| visit(other));
+    }
+
+    /// Same COI visitation with each neighbor's registration-stamped occupant
+    /// inline, so broadphase consumers can pre-reject disjoint contact circles
+    /// without chasing the object store.
+    #[inline]
+    pub(in crate::game_logic) fn for_each_neighbor_occupant_in_coi_order(
+        &self,
+        id: u32,
+        mut visit: impl FnMut(u32, super::CellOccupant),
+    ) {
         let Some(module) = self.object_cells.get(&id) else {
             return;
         };
         for cell in &module.cells {
-            if let Some(occupants) = self.cells.get(cell) {
+            if let Some(occupants) = self.cell_slice(cell.0, cell.1) {
                 if occupants.len() < 2 {
                     continue;
                 }
-                for other in occupants.iter().rev().copied() {
-                    if other != id {
-                        visit(other);
+                for occupant in occupants.iter().rev().copied() {
+                    if occupant.id != id {
+                        visit(occupant.id, occupant);
                     }
                 }
             }

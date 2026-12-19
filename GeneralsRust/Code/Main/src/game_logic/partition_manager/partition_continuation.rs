@@ -162,11 +162,10 @@ impl GameLogic {
             modules.push((*id, module.cells.clone()));
         }
         modules.sort_by_key(|row| row.0);
-        let mut cells: Vec<_> = partition
-            .cells
-            .iter()
-            .map(|(cell, ids)| (*cell, ids.clone()))
-            .collect();
+        let mut cells: Vec<((i32, i32), Vec<u32>)> = Vec::new();
+        partition.for_each_occupied_cell(|cell, occupants| {
+            cells.push((cell, occupants.iter().map(|occupant| occupant.id).collect()));
+        });
         cells.sort_by_key(|row| row.0);
         // The named GhostObject block recreates orphan coverage from geometry.
         let dirty = partition
@@ -232,7 +231,7 @@ impl GameLogic {
                 },
             );
         }
-        self.partition_manager.cells = state.cells.into_iter().collect();
+        self.partition_manager.rebucket_captured_cells(state.cells);
         self.partition_manager.reindex_module_bounds();
         for (id, cell) in state.observations {
             self.partition_manager
@@ -380,7 +379,7 @@ mod tests {
                     .unwrap();
                 assert_eq!(a, other);
                 // Production factory attachment marks modules dirty; no query flush.
-                assert!(owner.partition_manager.cells.is_empty());
+                assert_eq!(owner.partition_manager.occupied_cell_count(), 0);
                 assert_eq!(
                     owner
                         .capture_partition_continuation()
@@ -394,7 +393,7 @@ mod tests {
                 owner
                     .update_owned_partition_with_effects(&mut Default::default())
                     .unwrap();
-                let old_cells = owner.partition_manager.cells.clone();
+                let old_cells = owner.partition_manager.captured_cell_id_rows();
                 let old = owner.objects[&a].get_position();
                 owner
                     .objects
@@ -421,7 +420,7 @@ mod tests {
                         &mut owner.partition_manager,
                     );
                 assert_eq!(
-                    owner.partition_manager.cells, old_cells,
+                    owner.partition_manager.captured_cell_id_rows(), old_cells,
                     "pose mutation must not eagerly update COIs"
                 );
                 let history =
@@ -461,7 +460,7 @@ mod tests {
                     partition_record_bytes(&peer),
                     peer_history
                 );
-                assert_ne!(owner.partition_manager.cells, old_cells);
+                assert_ne!(owner.partition_manager.captured_cell_id_rows(), old_cells);
             },
         );
     }
