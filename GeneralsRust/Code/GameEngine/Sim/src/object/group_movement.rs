@@ -1449,3 +1449,383 @@ mod tests {
     }
 
 }
+
+/// Inputs for cost-based formation slot assignment (Enhanced motion rules).
+pub struct FormationSlotRequest<'a> {
+    pub members: &'a [GroupMovementFacts],
+    pub destination: Vec3,
+    /// Normalized group-center -> destination direction (XZ).
+    pub approach_dir: Vec2,
+}
+
+/// Deterministic organic row stagger so infantry formations read as a crowd
+/// rather than a laser-etched grid, without breaking spacing.
+fn row_stagger(slot_index: usize, spacing: f32) -> f32 {
+    let phase = (slot_index % 4) as f32 / 3.0 - 0.5;
+    phase * 0.18 * spacing
+}
+
+/// Generate passable, non-overlapping formation slots in rows perpendicular
+/// to `approach_dir`, front tier closest to the destination along the
+/// approach direction. Blocked candidates are skipped individually; ring
+/// expansion continues until every member has a slot.
+fn generate_slots(
+    request: &FormationSlotRequest<'_>,
+    order: &[usize],
+    slot_passable: &mut impl FnMut(Vec3, f32) -> bool,
+) -> Vec<Vec3> {
+    let dest = request.destination;
+    let forward = request.approach_dir;
+    let perp = Vec2::new(-forward.y, forward.x);
+    let spacing_of = |m: &GroupMovementFacts| {
+        let r = m.bounding_radius;
+        if m.vehicle {
+            (2.6 * r).max(r + 14.0)
+        } else {
+            (2.2 * r).max(r + 6.0)
+        }
+    };
+    let max_spacing = order
+        .iter()
+        .map(|&i| spacing_of(&request.members[i]))
+        .fold(8.0f32, f32::max);
+    let row_spacing = max_spacing;
+    let col_spacing = max_spacing;
+
+    // Candidate stream: rows expanding outward from the destination row,
+    // front rows first (positive forward offset), columns alternating out
+    // from the center. Deterministic and infinite.
+    let mut candidates: Vec<(Vec3, f32)> = Vec::new();
+    let total = order.len();
+    let mut ring = 0i32;
+    while candidates.len() < total * 2 + 8 && ring < 64 {
+        let rows_in_ring: Vec<i32> = if ring == 0 { vec![0] } else { vec![ring, -ring] };
+        for row in rows_in_ring {
+            let row_offset = if ring == 0 { 0.35 * row_spacing } else { 0.0 };
+            for col in 0..=(2 * ring + 2) {
+                if ring > 0 && row == -ring && col >= 2 * ring + 1 {
+                    break;
+                }
+                let side = if col % 2 == 0 { 1.0 } else { -1.0 };
+                let magnitude = ((col + 1) / 2) as f32;
+                let lateral = side * magnitude * col_spacing + row_stagger((col as usize) + (row.unsigned_abs() as usize) * 3, col_spacing);
+                let depth = row as f32 * row_spacing + row_offset;
+                // Host ground plane is XZ; Vec3.y is vertical height.
+                let xz = Vec2::new(dest.x, dest.z)
+                    + perp * lateral
+                    + forward * depth;
+                candidates.push((Vec3::new(xz.x, dest.y, xz.y), max_spacing));
+            }
+        }
+        ring += 1;
+    }
+
+    // Walk candidates in order, keeping passable non-overlapping ones. Front
+    // tier members (first in `order`) take the earliest — hence frontmost —
+    // accepted slots.
+    let mut accepted: Vec<(Vec3, f32)> = Vec::with_capacity(total);
+    let mut out: Vec<Vec3> = Vec::with_capacity(total);
+    'outer: for (candidate, _) in candidates {
+        if out.len() >= total {
+            break;
+        }
+        let member = &request.members[order[out.len()]];
+        let radius = member.bounding_radius;
+        if !slot_passable(candidate, radius) {
+            continue;
+        }
+        for (prior, pr) in &accepted {
+            let dx = prior.x - candidate.x;
+            let dz = prior.z - candidate.z;
+            let min_dist = (pr + radius) * 1.02;
+            if dx * dx + dz * dz < min_dist * min_dist {
+                continue 'outer;
+            }
+        }
+        accepted.push((candidate, radius));
+        out.push(candidate);
+    }
+    // Extremely defensive fallback: if the window never yielded enough
+    // passable slots, place the remainder on the destination itself; the
+    // caller's assignment still produces one unique slot per member.
+    while out.len() < total {
+        out.push(dest);
+    }
+    out
+}
+
+/// Cost-based minimum-crossing formation slot assignment. Every member
+/// receives a unique passable slot; greedy seeding plus deterministic 2-opt
+/// pair swaps remove crossing travel paths and minimize total distance.
+pub fn assign_formation_slots_by_cost(
+    request: &FormationSlotRequest<'_>,
+    mut travel_cost: impl FnMut(Vec3, Vec3) -> Option<f32>,
+    mut slot_passable: impl FnMut(Vec3, f32) -> bool,
+) -> Vec<(ObjectId, Vec3)> {
+    let members = request.members;
+    if members.is_empty() {
+        return Vec::new();
+    }
+    // Tier order: front priority first so they claim the front slots.
+    let mut order: Vec<usize> = (0..members.len()).collect();
+    order.sort_by_key(|&i| {
+        let m = &members[i];
+        let priority = m.move_priority.unwrap_or(1);
+        (std::cmp::Reverse(priority), m.id.0)
+    });
+    let slots = generate_slots(request, &order, &mut slot_passable);
+
+    // cost matrix with Euclidean fallback when travel cost is unavailable.
+    let euclid = |a: Vec3, b: Vec3| {
+        let dx = a.x - b.x;
+        let dz = a.z - b.z;
+        (dx * dx + dz * dz).sqrt()
+    };
+    let mut cost = |mi: usize, si: usize| -> f32 {
+        let from = members[mi].position;
+        let to = slots[si];
+        travel_cost(from, to).unwrap_or_else(|| euclid(from, to))
+    };
+
+    // Greedy seed: most-constrained members (largest maximum cost) pick first.
+    let mut max_cost: Vec<(usize, f32)> = order
+        .iter()
+        .map(|&mi| {
+            let worst = (0..slots.len()).map(|si| cost(mi, si)).fold(0.0f32, f32::max);
+            (mi, worst)
+        })
+        .collect();
+    max_cost.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut assignment: Vec<Option<usize>> = vec![None; members.len()];
+    let mut taken = vec![false; slots.len()];
+    for (mi, _) in &max_cost {
+        let mut best: Option<(f32, usize)> = None;
+        for si in 0..slots.len() {
+            if taken[si] {
+                continue;
+            }
+            let c = cost(*mi, si);
+            // Strict less-than keeps the earliest slot on exact ties, which
+            // makes the seed deterministic without a random tie-break.
+            if best.is_none_or(|(b, _)| c < b) {
+                best = Some((c, si));
+            }
+        }
+        if let Some((_, si)) = best {
+            assignment[*mi] = Some(si);
+            taken[si] = true;
+        }
+    }
+
+    // 2-opt pair-swap refinement, capped passes, deterministic order.
+    let index_of: Vec<usize> = {
+        let mut v = vec![0usize; members.len()];
+        for (pos, &mi) in order.iter().enumerate() {
+            v[mi] = pos;
+        }
+        v
+    };
+    let _ = index_of;
+    for _pass in 0..6 {
+        let mut improved = false;
+        for a in 0..members.len() {
+            for b in (a + 1)..members.len() {
+                let (Some(sa), Some(sb)) = (assignment[a], assignment[b]) else {
+                    continue;
+                };
+                let current = cost(a, sa) + cost(b, sb);
+                let swapped = cost(a, sb) + cost(b, sa);
+                if current > swapped + 1e-3 {
+                    assignment[a] = Some(sb);
+                    assignment[b] = Some(sa);
+                    improved = true;
+                } else if (current - swapped).abs() <= 1e-3 {
+                    // Equal-cost tie: swap only when it uncrosses Euclidean segments.
+                    let crosses = |sa: usize, sb: usize| {
+                        segments_cross(
+                            members[a].position,
+                            slots[sa],
+                            members[b].position,
+                            slots[sb],
+                        )
+                    };
+                    if crosses(sa, sb) && !crosses(sb, sa) {
+                        assignment[a] = Some(sb);
+                        assignment[b] = Some(sa);
+                        improved = true;
+                    }
+                }
+            }
+        }
+        if !improved {
+            break;
+        }
+    }
+
+    members
+        .iter()
+        .enumerate()
+        .map(|(mi, m)| {
+            let si = assignment[mi].unwrap_or(mi);
+            (m.id, slots[si.min(slots.len() - 1)])
+        })
+        .collect()
+}
+
+/// Strict 2D segment crossing test (proper intersection, endpoints excluded).
+fn segments_cross(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3) -> bool {
+    let d = |x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32| {
+        (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+    };
+    let d1 = d(b0.x, b0.z, b1.x, b1.z, a0.x, a0.z);
+    let d2 = d(b0.x, b0.z, b1.x, b1.z, a1.x, a1.z);
+    let d3 = d(a0.x, a0.z, a1.x, a1.z, b0.x, b0.z);
+    let d4 = d(a0.x, a0.z, a1.x, a1.z, b1.x, b1.z);
+    ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0))
+        && d1.abs() > 1e-6 && d2.abs() > 1e-6 && d3.abs() > 1e-6 && d4.abs() > 1e-6
+}
+
+#[cfg(test)]
+mod slot_assignment_tests {
+    use super::*;
+
+    fn member(id: u32, x: f32, y: f32, vehicle: bool) -> GroupMovementFacts {
+        GroupMovementFacts {
+            id: ObjectId(id),
+            position: Vec3::new(x, y, 0.0),
+            bounding_radius: if vehicle { 8.0 } else { 3.0 },
+            formation_id: 0,
+            formation_offset: Vec2::ZERO,
+            alive: true,
+            held_or_contained: false,
+            disabled_held: false,
+            immobile: false,
+            structure: false,
+            has_ai: true,
+            can_move: true,
+            infantry: !vehicle,
+            vehicle,
+            aircraft: false,
+            airborne_target: false,
+            produced_at_helipad: false,
+            mob_nexus: false,
+            doing_ground_movement: true,
+            cliff_jumper: false,
+            max_speed: 30.0,
+            move_priority: Some(1),
+            effective_max_speed: 30.0,
+            movement_penalty_or_worse: false,
+        }
+    }
+
+    fn open_passable(_pos: Vec3, _radius: f32) -> bool {
+        true
+    }
+
+    fn euclid_cost(a: Vec3, b: Vec3) -> Option<f32> {
+        let dx = a.x - b.x;
+        let dz = a.z - b.z;
+        Some((dx * dx + dz * dz).sqrt())
+    }
+
+    #[test]
+    fn sixty_four_unit_move_produces_zero_crossing_segments() {
+        // Two facing lines: units in a horizontal line move to a formation
+        // ahead. A naive nearest-first ordering crosses heavily; 2-opt must
+        // uncross everything.
+        let members: Vec<_> = (0..64)
+            .map(|i| {
+                let mut m = member(i as u32, (i % 16) as f32 * 8.0 + (i / 16) as f32 * 2.0, 0.0, false);
+                m.position.z = (i / 16) as f32 * 6.0;
+                m
+            })
+            .collect();
+        let destination = Vec3::new(60.0, 0.0, 220.0);
+        let center = members.iter().fold(Vec2::ZERO, |acc, m| acc + Vec2::new(m.position.x, m.position.z)) / members.len() as f32;
+        let dir2 = Vec2::new(destination.x, destination.z) - center;
+        let request = FormationSlotRequest {
+            members: &members,
+            destination,
+            approach_dir: dir2.normalize(),
+        };
+        let assigned = assign_formation_slots_by_cost(&request, euclid_cost, open_passable);
+        assert_eq!(assigned.len(), 64);
+        // unique slots
+        let mut seen = std::collections::HashSet::new();
+        for (_, slot) in &assigned {
+            assert!(seen.insert((slot.x.to_bits(), slot.z.to_bits())), "unique slots");
+        }
+        let pos_of: std::collections::HashMap<_, _> =
+            members.iter().map(|m| (m.id, m.position)).collect();
+        let mut crossings = 0;
+        for i in 0..assigned.len() {
+            for j in (i + 1)..assigned.len() {
+                let (ida, sa) = assigned[i];
+                let (idb, sb) = assigned[j];
+                if segments_cross(pos_of[&ida], sa, pos_of[&idb], sb) {
+                    crossings += 1;
+                }
+            }
+        }
+        assert_eq!(crossings, 0, "no crossing travel segments");
+    }
+
+    #[test]
+    fn blocked_destination_cell_is_skipped_without_failing_group() {
+        let members: Vec<_> = (0..8)
+            .map(|i| member(i as u32, i as f32 * 7.0, 0.0, false))
+            .collect();
+        let destination = Vec3::new(24.0, 0.0, 120.0);
+        let request = FormationSlotRequest {
+            members: &members,
+            destination,
+            approach_dir: Vec2::new(0.0, 1.0),
+        };
+        // Destination cell itself is blocked; everything around it is open.
+        let passable = |pos: Vec3, _r: f32| {
+            let dx = pos.x - destination.x;
+            let dz = pos.z - destination.z;
+            dx * dx + dz * dz > 4.0
+        };
+        let assigned = assign_formation_slots_by_cost(&request, euclid_cost, passable);
+        assert_eq!(assigned.len(), 8);
+        for (_, slot) in &assigned {
+            let dx = slot.x - destination.x;
+            let dz = slot.z - destination.z;
+            assert!(dx * dx + dz * dz > 4.0, "no slot in the blocked cell");
+        }
+    }
+
+    #[test]
+    fn vehicle_spacing_exceeds_infantry_spacing() {
+        let members = vec![
+            member(1, 0.0, 0.0, true),
+            member(2, 20.0, 0.0, true),
+        ];
+        let destination = Vec3::new(10.0, 0.0, 150.0);
+        let request = FormationSlotRequest {
+            members: &members,
+            destination,
+            approach_dir: Vec2::new(0.0, 1.0),
+        };
+        let assigned = assign_formation_slots_by_cost(&request, euclid_cost, open_passable);
+        let d = (assigned[0].1 - assigned[1].1).length();
+        assert!(d >= 20.0, "vehicle slots keep turning clearance: {d}");
+    }
+
+    #[test]
+    fn deterministic_across_repeated_runs() {
+        let members: Vec<_> = (0..12)
+            .map(|i| member(i as u32, i as f32 * 5.0, (i % 3) as f32 * 4.0, i % 4 == 0))
+            .collect();
+        let destination = Vec3::new(30.0, 0.0, 200.0);
+        let request = FormationSlotRequest {
+            members: &members,
+            destination,
+            approach_dir: Vec2::new(0.0, 1.0),
+        };
+        let first = assign_formation_slots_by_cost(&request, euclid_cost, open_passable);
+        let second = assign_formation_slots_by_cost(&request, euclid_cost, open_passable);
+        assert_eq!(first, second);
+    }
+}

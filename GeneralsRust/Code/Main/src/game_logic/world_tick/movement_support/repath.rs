@@ -273,7 +273,16 @@ impl GameLogic {
                         concessions.push((id, true, surfaces, is_crusher, obj.selection_radius));
                     }
                 } else if stuck {
-                    match ({
+                    // Enhanced mode: patch ONLY the obstructed portion first
+                    // — rejoin the original tail at the earliest reachable
+                    // waypoint (up to 6 nodes ahead) and splice the untouched
+                    // remainder. Full patch_path remains the fallback.
+                    let local_patch = if self.motion_rules.enhanced() {
+                        self.try_local_segment_patch(id, from, &original, surfaces)
+                    } else {
+                        None
+                    };
+                    match local_patch.or_else(|| {
                         let ground_owner = self.world_services.terrain();
                         let ground_loan = ground_owner
                             .read()
@@ -628,5 +637,156 @@ impl GameLogic {
             obj.retry_path = false;
             obj.set_status_moving(false);
         }
+    }
+}
+
+impl GameLogic {
+    /// Enhanced-mode obstructed-portion patch: scan up to 6 original nodes
+    /// ahead for the earliest waypoint reachable from `from` — directly when
+    /// line-of-sight is clear, or through one perpendicular detour midpoint
+    /// around the obstruction — and splice the untouched tail of the
+    /// original path behind it. Returns `None` when no clean rejoin exists,
+    /// leaving the full `patch_path` fallback in charge.
+    fn try_local_segment_patch(
+        &self,
+        id: ObjectId,
+        from: Vec3,
+        original: &crate::game_logic::pathfinding::PathRoute,
+        surfaces: u32,
+    ) -> Option<crate::game_logic::pathfinding::PathRoute> {
+        let grid = &self.pathfinding_system.grid;
+        let nodes: Vec<Vec3> = original.nodes().iter().map(|node| node.position).collect();
+        if nodes.len() < 2 {
+            return None;
+        }
+        let is_crusher = self
+            .objects
+            .get(&id)
+            .is_some_and(|o| o.crusher_level > 0);
+        let passable = |point: Vec3| {
+            let cell = grid.world_to_grid(point);
+            grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces, is_crusher)
+        };
+        let los_clear = |a: Vec3, b: Vec3| grid.solid_contact(a, b, false).is_none();
+        let cell = grid.grid_size();
+        let scan = nodes.len().min(7); // current + up to 6 ahead
+        for end in 1..scan {
+            let rejoin = nodes[end];
+            if !passable(rejoin) {
+                continue;
+            }
+            if los_clear(from, rejoin) {
+                let mut points = vec![from];
+                points.extend_from_slice(&nodes[end..]);
+                return Some(self.route_for_points(points));
+            }
+            // One perpendicular detour midpoint around the obstruction.
+            let mid = (from + rejoin) * 0.5;
+            let dir = (rejoin - from).with_y(0.0);
+            if dir.length_squared() < 1e-4 {
+                continue;
+            }
+            let perp = Vec3::new(-dir.z, 0.0, dir.x).normalize() * 2.0 * cell;
+            for sign in [1.0f32, -1.0] {
+                let detour = mid + perp * sign;
+                if passable(detour) && los_clear(from, detour) && los_clear(detour, rejoin) {
+                    let mut points = vec![from, detour];
+                    points.extend_from_slice(&nodes[end..]);
+                    return Some(self.route_for_points(points));
+                }
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod local_patch_tests {
+    use super::*;
+    use generals_sim::pathfinding::{PathfindCellType, SURFACE_GROUND};
+
+    #[test]
+    fn local_patch_rejoins_tail_preserving_far_waypoints() {
+        let mut logic = GameLogic::new();
+        // Four-leg route along +x at z=100; a small wall blocks leg 1 only.
+        let nodes = vec![
+            Vec3::new(0.0, 0.0, 100.0),
+            Vec3::new(40.0, 0.0, 100.0),
+            Vec3::new(80.0, 0.0, 100.0),
+            Vec3::new(120.0, 0.0, 100.0),
+        ];
+        {
+            let grid = &mut logic.pathfinding_system.grid;
+            for wx in [15.0, 25.0] {
+                for wz in [95.0, 105.0] {
+                    let cell = grid.world_to_grid(Vec3::new(wx, 0.0, wz));
+                    grid.set_cell_type(cell, PathfindCellType::Impassable);
+                }
+            }
+        }
+        let original = logic.route_for_points(nodes.clone());
+        let patched = logic
+            .try_local_segment_patch(
+                ObjectId(1),
+                Vec3::new(0.0, 0.0, 100.0),
+                &original,
+                SURFACE_GROUND,
+            )
+            .expect("local patch must rejoin around the small wall");
+        let patched_nodes: Vec<Vec3> =
+            patched.nodes().iter().map(|node| node.position).collect();
+        // The untouched tail waypoints survive verbatim.
+        assert!(
+            patched_nodes.iter().any(|p| (p.x - 80.0).abs() < 1.0 && (p.z - 100.0).abs() < 1.0),
+            "leg-3 waypoint preserved: {patched_nodes:?}"
+        );
+        assert!(
+            patched_nodes.iter().any(|p| (p.x - 120.0).abs() < 1.0 && (p.z - 100.0).abs() < 1.0),
+            "final waypoint preserved: {patched_nodes:?}"
+        );
+        // The patch itself never crosses the wall.
+        for pair in patched_nodes.windows(2) {
+            assert!(
+                logic
+                    .pathfinding_system
+                    .grid
+                    .solid_contact(pair[0], pair[1], false)
+                    .is_none(),
+                "patched leg {:?} stays clear of the obstruction",
+                pair
+            );
+        }
+    }
+
+    #[test]
+    fn local_patch_returns_none_when_no_rejoin_is_clear() {
+        let mut logic = GameLogic::new();
+        // Same route, but a huge wall blocks everything: no clean rejoin.
+        let nodes = vec![
+            Vec3::new(0.0, 0.0, 100.0),
+            Vec3::new(40.0, 0.0, 100.0),
+            Vec3::new(80.0, 0.0, 100.0),
+        ];
+        {
+            let grid = &mut logic.pathfinding_system.grid;
+            for wx in (10..=110).step_by(10) {
+                for wz in (60..=140).step_by(10) {
+                    let cell = grid.world_to_grid(Vec3::new(wx as f32, 0.0, wz as f32));
+                    grid.set_cell_type(cell, PathfindCellType::Impassable);
+                }
+            }
+        }
+        let original = logic.route_for_points(nodes);
+        assert!(
+            logic
+                .try_local_segment_patch(
+                    ObjectId(1),
+                    Vec3::new(0.0, 0.0, 100.0),
+                    &original,
+                    SURFACE_GROUND,
+                )
+                .is_none(),
+            "full patch_path fallback takes over when no local rejoin exists"
+        );
     }
 }

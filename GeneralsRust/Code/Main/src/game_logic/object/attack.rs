@@ -1481,6 +1481,7 @@ impl Object {
             return false;
         }
         self.movement_goal_object = None;
+        self.crowd_flow_goal = None;
         audio.stop_loop(self);
         self.movement.target_position = None;
         self.movement.velocity = Vec3::ZERO;

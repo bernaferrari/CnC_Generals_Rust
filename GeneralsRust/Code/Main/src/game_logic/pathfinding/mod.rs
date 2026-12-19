@@ -533,6 +533,7 @@ pub struct PathfindingGrid {
 mod ground;
 pub use ground::PathfindingGround;
 mod closest_cost;
+mod crowd_flow;
 mod grid_bridge_owner;
 mod grid_core;
 mod grid_flight;
@@ -895,6 +896,8 @@ pub struct PathfindingSystem {
     seeker_is_human: bool,
     /// C++ `KINDOF_DOZER` for dozerHack.
     seeker_is_dozer: bool,
+    /// Bounded LRU of shared crowd flow fields (Enhanced motion only).
+    crowd_flow_cache: crowd_flow::CrowdFlowCache,
     /// C++ `locomotorSet.isDownhillOnly()`.
     seeker_downhill_only: bool,
     /// C++ `AIUpdateInterface::canPathThroughUnits` for findClosestPath goal accept.

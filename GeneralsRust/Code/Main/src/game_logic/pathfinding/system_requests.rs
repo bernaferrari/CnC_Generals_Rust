@@ -17,6 +17,7 @@ impl PathfindingSystem {
             closest_path_scratch: Default::default(),
             bridge_jumps_cache: std::cell::RefCell::new(None),
             path_schedule: Default::default(),
+            crowd_flow_cache: Default::default(),
             seeker_player: None,
             seeker_is_infantry: false,
             seeker_wings: false,

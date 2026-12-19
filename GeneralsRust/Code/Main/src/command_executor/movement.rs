@@ -225,6 +225,11 @@ impl<'a> CommandExecutor<'a> {
             return Ok(result);
         }
         self.apply_group_desired_speed(units, false);
+        // Enhanced crowd move: build/reuse ONE shared flow field for the
+        // whole group order, then either translate rigidly (classic local
+        // goals) or fall back to cost-based minimum-crossing slot assignment
+        // when rigid translation gives up on a longer/obstructed move.
+        let mut crowd_flow_goal_cell: Option<(i32, i32)> = None;
         let translated = if from_player && units.len() > 1 && self.game_logic.motion_rules.enhanced() {
             let facts = self.group_movement_facts(units);
             let ground_layer = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
@@ -236,19 +241,104 @@ impl<'a> CommandExecutor<'a> {
             if !all_on_ground_layer {
                 None
             } else {
-                let grid = &self.game_logic.pathfinding_system.grid;
-                group_movement::local_group_goals(&facts, destination, |id, from, to| {
-                    let Some(unit) = self.game_logic.host_object(id) else { return false };
-                    let cell = grid.world_to_grid(to);
-                    let surfaces = if unit.locomotor_surfaces == 0 {
-                        generals_sim::pathfinding::SURFACE_GROUND
-                    } else {
-                        unit.locomotor_surfaces
-                    };
-                    grid.is_valid_pos(cell)
-                        && grid.cell_passable_for(cell, surfaces, false)
-                        && grid.solid_contact(from, to, false).is_none()
-                })
+                let first_surfaces = facts.iter().find_map(|m| {
+                    self.game_logic.host_object(m.id).map(|unit| {
+                        if unit.locomotor_surfaces == 0 {
+                            generals_sim::pathfinding::SURFACE_GROUND
+                        } else {
+                            unit.locomotor_surfaces
+                        }
+                    })
+                });
+                let surfaces = first_surfaces.unwrap_or(generals_sim::pathfinding::SURFACE_GROUND);
+                let (mut bmin, mut bmax) = (destination, destination);
+                for m in &facts {
+                    bmin = bmin.min(m.position);
+                    bmax = bmax.max(m.position);
+                }
+                let flow = self.game_logic.pathfinding_system.get_or_build_crowd_flow(
+                    destination, bmin, bmax, surfaces, false,
+                );
+                crowd_flow_goal_cell = Some(flow.goal_cell);
+                let rigid = {
+                    let grid = &self.game_logic.pathfinding_system.grid;
+                    group_movement::local_group_goals(&facts, destination, |id, from, to| {
+                        let Some(unit) = self.game_logic.host_object(id) else { return false };
+                        let cell = grid.world_to_grid(to);
+                        let surfaces = if unit.locomotor_surfaces == 0 {
+                            generals_sim::pathfinding::SURFACE_GROUND
+                        } else {
+                            unit.locomotor_surfaces
+                        };
+                        grid.is_valid_pos(cell)
+                            && grid.cell_passable_for(cell, surfaces, false)
+                            && grid.solid_contact(from, to, false).is_none()
+                    })
+                };
+                match rigid {
+                    Some(goals) => Some(goals),
+                    None => {
+                        // Rigid translation gave up: assign passable,
+                        // non-overlapping formation slots minimizing crossing
+                        // with flow-aware travel costs.
+                        let center = facts.iter().fold(glam::Vec3::ZERO, |acc, m| acc + m.position)
+                            / facts.len().max(1) as f32;
+                        let flat = glam::Vec2::new(destination.x - center.x, destination.z - center.z);
+                        let approach_dir = if flat.length_squared() > 1e-4 {
+                            flat.normalize()
+                        } else {
+                            glam::Vec2::Y
+                        };
+                        let request = group_movement::FormationSlotRequest {
+                            members: &facts,
+                            destination,
+                            approach_dir,
+                        };
+                        let flow_cost = std::sync::Arc::clone(&flow);
+                        let grid = &self.game_logic.pathfinding_system.grid;
+                        let assigned = group_movement::assign_formation_slots_by_cost(
+                            &request,
+                            move |from, to| {
+                                let euclid = {
+                                    let dx = from.x - to.x;
+                                    let dz = from.z - to.z;
+                                    (dx * dx + dz * dz).sqrt()
+                                };
+                                let fa = flow_cost.sample_cost_world(glam::Vec2::new(from.x, from.z));
+                                let fb = flow_cost.sample_cost_world(glam::Vec2::new(to.x, to.z));
+                                match (fa, fb) {
+                                    (Some(a), Some(b)) => Some(euclid.max((a - b).abs())),
+                                    _ => Some(euclid),
+                                }
+                            },
+                            |pos, radius| {
+                                let cell = grid.world_to_grid(pos);
+                                if !grid.is_valid_pos(cell)
+                                    || !grid.cell_passable_for(cell, surfaces, false)
+                                {
+                                    return false;
+                                }
+                                // Larger units probe the ring around the slot
+                                // cell so wide hulls never overlap walls.
+                                if radius > grid.grid_size() * 0.5 {
+                                    for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                                        let n = crate::game_logic::pathfinding::GridPos {
+                                            x: cell.x + dx,
+                                            y: cell.y + dy,
+                                        };
+                                        if grid.is_valid_pos(n)
+                                            && !grid.cell_passable_for(n, surfaces, false)
+                                        {
+                                            return false;
+                                        }
+                                    }
+                                }
+                                true
+                            },
+                        );
+                        Some(assigned)
+                    }
+                }
             }
         } else {
             None
@@ -320,12 +410,19 @@ impl<'a> CommandExecutor<'a> {
                     if skip {
                         continue;
                     }
-                    if from_player {
-                        let _ =
-                            self.game_logic
-                                .unit_command_move_free(*unit_id, *goal, destination);
+                    let issued = if from_player {
+                        self.game_logic
+                            .unit_command_move_free(*unit_id, *goal, destination)
                     } else {
-                        let _ = self.game_logic.unit_command_script_move_to(*unit_id, *goal);
+                        self.game_logic.unit_command_script_move_to(*unit_id, *goal)
+                    };
+                    if issued {
+                        if let (Some(cell), Some(unit)) = (
+                            crowd_flow_goal_cell,
+                            self.game_logic.host_objects_mut().get_mut(unit_id),
+                        ) {
+                            unit.crowd_flow_goal = Some(cell);
+                        }
                     }
                 }
                 if from_player {
@@ -355,6 +452,12 @@ impl<'a> CommandExecutor<'a> {
                     missing = true;
                 }
                 continue;
+            }
+            if let (Some(cell), Some(unit)) = (
+                crowd_flow_goal_cell,
+                self.game_logic.host_objects_mut().get_mut(&unit_id),
+            ) {
+                unit.crowd_flow_goal = Some(cell);
             }
             moved.push(unit_id);
             debug!("Unit {} moving to {:?}", unit_id.0, goal);

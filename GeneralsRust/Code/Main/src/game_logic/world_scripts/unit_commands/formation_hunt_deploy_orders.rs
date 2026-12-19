@@ -232,6 +232,9 @@ impl GameLogic {
         if let Some(unit) = self.objects.get_mut(&id) {
             unit.unit_ai_runtime.cancel_tighten_path_check();
             unit.ignored_obstacle_id = None;
+            // Any replacing move order drops the shared crowd-flow hint; the
+            // group crowd order re-stamps it after the path is assigned.
+            unit.crowd_flow_goal = None;
             if clear_formation && unit.formation_id != 0 {
                 unit.set_formation(0, glam::Vec2::ZERO);
             }

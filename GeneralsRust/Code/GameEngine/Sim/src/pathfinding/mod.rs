@@ -38,6 +38,7 @@
 mod astar;
 mod cell;
 mod find_position_sampling;
+pub mod flow_field;
 mod grid_edit;
 pub mod group;
 mod hierarchical;
@@ -58,6 +59,7 @@ pub use cell::{
     SURFACE_WATER, ZONE_IMPASSABLE_COST,
 };
 pub use find_position_sampling::find_position_around_candidates;
+pub use flow_field::FlowField;
 pub use line_traversal::visit_cell_line;
 pub use route::{PathCursor, PathRoute, PathRouteNode, off_map_quick_path, quick_path_points};
 pub use schedule::{

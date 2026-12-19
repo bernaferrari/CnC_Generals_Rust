@@ -1096,7 +1096,7 @@ impl GameLogic {
         if let Some(slide) = departure {
             flat_target = slide.goal;
         }
-        let direction = (flat_target - current_pos).normalize_or_zero();
+        let mut direction = (flat_target - current_pos).normalize_or_zero();
 
         if !(direction.length() > 0.) {
             return self.maintain_coincident_goal(id, &goal, outcome, travel_pass, effects);
@@ -1113,6 +1113,13 @@ impl GameLogic {
         };
         let footing =
             obj.ground_footing(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
+        // Enhanced crowd flow: blend the shared field's turn anticipation
+        // into the course BEFORE traffic planning layers avoidance on top.
+        if angle_position_goal.is_none() {
+            if let Some(steered) = self.crowd_flow_direction(obj, current_pos, direction) {
+                direction = steered;
+            }
+        }
         let traffic = if angle_position_goal.is_none() {
             self.traffic_plan(&travel_pass.lanes, obj, direction, rates.braking)
         } else {

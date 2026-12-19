@@ -811,6 +811,12 @@ pub struct Object {
     /// Movement system
     pub movement: Movement,
 
+    /// Runtime-only shared crowd flow-field hint: the goal cell of the
+    /// `FlowField` this unit is steering with. Cleared on stop, death, or a
+    /// replacing move order; never serialized and never read in Classic mode.
+    #[serde(skip, default)]
+    pub(crate) crowd_flow_goal: Option<(i32, i32)>,
+
     /// Experience system
     pub experience: Experience,
     /// C++ ExperienceTracker::m_experienceSink — forward kill XP to this object.

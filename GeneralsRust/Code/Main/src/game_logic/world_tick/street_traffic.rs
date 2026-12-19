@@ -380,7 +380,8 @@ impl GameLogic {
             return None;
         }
         let walking = steering_role(o)? == GroundRole::Walker;
-        let plan = self.plan_ground_motion(lanes, o, goal, braking, walking)?;
+        let mut plan = self.plan_ground_motion(lanes, o, goal, braking, walking)?;
+        self.apply_crowd_flow_steering(lanes, o, &mut plan);
         debug_assert!(plan.heading.is_normalized() && plan.speed_limit >= 0.,
             "frame {} driver {:?} invalid steering {:?}", self.frame, o.id, plan);
         log::trace!(target: "world::traffic",
@@ -521,6 +522,94 @@ impl GameLogic {
         }
         let speed_limit = limit.min(stopping_speed(braking, room[best]));
         Some(TrafficPlan { heading: headings[best], speed_limit })
+    }
+
+    /// Enhanced-mode crowd steering: blend the shared flow field's turn
+    /// anticipation into the traffic heading, funnel units through narrow
+    /// passages without lateral wedging, and cap speed deterministically
+    /// when a goal-closer ally holds the chokepoint. No-op in Classic mode
+    /// and for any unit without a live `crowd_flow_goal` hint.
+    fn apply_crowd_flow_steering(&self, lanes: &TrafficFrame, o: &Object, plan: &mut TrafficPlan) {
+        use super::crowd_navigation::{
+            chokepoint_speed_cap, in_narrow_passage, ChokepointPeer,
+        };
+        let Some(goal_cell) = o.crowd_flow_goal else { return };
+        let surfaces = if o.locomotor_surfaces != 0 {
+            o.locomotor_surfaces
+        } else {
+            generals_sim::pathfinding::SURFACE_GROUND
+        };
+        let Some(flow) = self.pathfinding_system.lookup_crowd_flow(
+            goal_cell,
+            surfaces,
+            o.crusher_level > 0,
+        ) else {
+            return;
+        };
+        let pos = o.get_position();
+        let pos_xz = glam::Vec2::new(pos.x, pos.z);
+        let cell = flow.cell_size.max(1.0);
+
+        // Narrow-passage compression and chokepoint priority. The flow-field
+        // turn anticipation itself is blended into the march direction
+        // BEFORE traffic planning so this post-pass never fights the
+        // avoidance output.
+        let clearance_here = flow.sample_clearance(pos_xz);
+        let ahead_xz = pos_xz + glam::Vec2::new(plan.heading.x, plan.heading.z) * 2.0 * cell;
+        let clearance_ahead = flow.sample_clearance(ahead_xz);
+        if !in_narrow_passage(clearance_here, clearance_ahead) {
+            return;
+        }
+        // Suppress outward lateral separation: dampen the heading component
+        // perpendicular to the route course so units funnel single-file
+        // instead of wedging sideways into the walls of the gap.
+        if let Some(axis) = course(o) {
+            let lateral = plan.heading - axis * plan.heading.dot(axis);
+            if lateral.length_squared() > 1e-6 {
+                let funneled = axis + lateral * 0.2;
+                if funneled.length_squared() > 1e-6 {
+                    plan.heading = funneled.normalize();
+                }
+            }
+        }
+        // Chokepoint priority scan over nearby moving allies ahead.
+        let body = Hull::of(o);
+        let self_radius = body.half.x.max(body.half.z);
+        let forward = Vec3::new(plan.heading.x, 0.0, plan.heading.z);
+        let self_cost = flow.sample_cost_world(pos_xz).unwrap_or(f32::MAX);
+        let scan = Vec3::splat(self_radius * 2.0 + 30.0);
+        let mut peers: Vec<ChokepointPeer> = Vec::new();
+        lanes.visit(pos - scan, pos + scan, |lane| {
+            if lane.layer != o.pathfind_layer || lane.approach.id == o.id.0 {
+                return;
+            }
+            let peer_center = lane.approach.hull.center;
+            let delta = (peer_center - pos).with_y(0.0);
+            let peer_radius = lane.approach.hull.half.x.max(lane.approach.hull.half.z);
+            let range = 2.5 * (self_radius + peer_radius);
+            let ahead = delta.dot(forward);
+            let lateral_off = (delta - forward * ahead).length();
+            let within_range =
+                ahead > 0.0 && ahead < range && lateral_off < (self_radius + peer_radius) * 1.2;
+            if within_range {
+                // Only allies heading the same way participate in the queue;
+                // oncoming traffic is handled by the crossing reservations.
+                if lane.approach.axis != Vec3::ZERO && lane.approach.axis.dot(forward) < 0.3 {
+                    return;
+                }
+                peers.push(ChokepointPeer {
+                    id: lane.approach.id,
+                    within_range: true,
+                    flow_cost: flow.sample_cost_world(glam::Vec2::new(peer_center.x, peer_center.z)),
+                    speed: lane.approach.speed,
+                });
+            }
+        });
+        if let Some(cap) =
+            chokepoint_speed_cap(o.id.0, self_cost, o.movement.max_speed, &peers)
+        {
+            plan.speed_limit = plan.speed_limit.min(cap);
+        }
     }
 
     fn plan_ground_motion(

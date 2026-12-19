@@ -508,6 +508,9 @@ impl GameLogic {
         unit.is_approach_path = false;
         unit.is_safe_path = false;
         unit.requested_victim_id = None;
+        // Every fresh move order drops the shared crowd-flow hint; group
+        // crowd orders re-stamp it once the new path is assigned.
+        unit.crowd_flow_goal = None;
         let landed_chinook = unit.chinook_ai.as_ref().is_some_and(|ai| {
             ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Landed
         });

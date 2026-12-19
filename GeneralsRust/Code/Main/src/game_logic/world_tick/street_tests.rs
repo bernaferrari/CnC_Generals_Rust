@@ -792,3 +792,199 @@ fn infantry_traffic_steers_around_a_firing_rank_without_changing_its_order() {
     other_floor.pathfind_layer = generals_sim::pathfinding::PathfindLayerEnum::Top as u8;
     assert!(plan(&world).is_none());
 }
+
+#[test]
+fn crowd_flow_narrow_passage_compression_and_reexpansion() {
+    super::heli_motion_tests::isolated_at(
+        module_path!(),
+        "crowd_flow_narrow_passage_compression_and_reexpansion",
+        || {
+            // Same blob twice: once ordered as one enhanced crowd group move
+            // (shared flow field), once as individual orders (baseline
+            // enhanced traffic). Crowd steering must never wedge worse than
+            // the baseline it improves on.
+            let run_blob = |group_order: bool| {
+                let mut world = street(Street::Gate, "TWO_LEGS");
+                let mut ids = Vec::new();
+                for row in 0..4 {
+                    for col in 0..6 {
+                        // z rows centered in the passable corridor cells
+                        // (walls occupy the 180-190 and 210-220 cell bands).
+                        let pos = Vec3::new(50. + col as f32 * 10., 0., 193.5 + row as f32 * 4.5);
+                        ids.push(
+                            world
+                                .create_object("StreetWalker", Team::USA, pos)
+                                .unwrap(),
+                        );
+                    }
+                }
+                world
+                    .update_owned_partition_with_effects(&mut Default::default())
+                    .unwrap();
+                let dest = Vec3::new(360., 0., 200.);
+                if group_order {
+                    let mut exec = crate::command_executor::CommandExecutor::new(&mut world, 0);
+                    assert!(matches!(
+                        exec.execute_move(&ids, dest),
+                        Ok(crate::command_system::CommandResult::Success)
+                    ));
+                } else {
+                    for id in &ids {
+                        world.move_object_with_pathfinding_for_test(*id, dest, None);
+                    }
+                }
+                (world, ids)
+            };
+            let (mut world, ids) = run_blob(true);
+            let (mut baseline_world, baseline_ids) = run_blob(false);
+            // The shared crowd-flow hint is stamped on every walker.
+            let hint = world.host_object(ids[0]).unwrap().crowd_flow_goal;
+            assert!(hint.is_some(), "enhanced group move stamps the flow hint");
+            for id in &ids {
+                assert_eq!(
+                    world.host_object(*id).unwrap().crowd_flow_goal,
+                    hint,
+                    "one shared flow field for the whole group"
+                );
+            }
+            assert!(
+                baseline_world
+                    .host_object(baseline_ids[0])
+                    .unwrap()
+                    .crowd_flow_goal
+                    .is_none(),
+                "individual orders carry no crowd hint"
+            );
+            let mut reached = 0usize;
+            let mut baseline_reached = 0usize;
+            let mut worst_overlap = 0f32;
+            let mut baseline_worst_overlap = 0f32;
+            let mut ever_in_wall = false;
+            for _tick in 0..1400 {
+                world.update_with_dt(1. / 30.);
+                baseline_world.update_with_dt(1. / 30.);
+                let hulls: Vec<_> = ids
+                    .iter()
+                    .map(|id| Hull::of(world.host_object(*id).unwrap()))
+                    .collect();
+                let baseline_hulls: Vec<_> = baseline_ids
+                    .iter()
+                    .map(|id| Hull::of(baseline_world.host_object(*id).unwrap()))
+                    .collect();
+                for (i, body) in baseline_hulls.iter().enumerate() {
+                    for other in baseline_hulls.iter().skip(i + 1) {
+                        let penetration =
+                            body.separation(*other, other.center - body.center).length();
+                        baseline_worst_overlap = baseline_worst_overlap.max(penetration);
+                    }
+                }
+                baseline_reached = baseline_hulls
+                    .iter()
+                    .filter(|h| (h.center.x - 360.).abs() < 30. && (h.center.z - 200.).abs() < 40.)
+                    .count();
+                // baseline shares one exact click destination; proximity is correct there
+                for (i, body) in hulls.iter().enumerate() {
+                    // Center never inside an impassable cell — the steering
+                    // contract is that flow/avoidance never pushes a unit
+                    // into a wall cell, not that continuous hulls never
+                    // overlap cell-quantized wall edges.
+                    let cell = world
+                        .pathfinding_system
+                        .grid
+                        .world_to_grid(body.center);
+                    if world.pathfinding_system.grid.is_valid_pos(cell)
+                        && !world
+                            .pathfinding_system
+                            .grid
+                            .cell_passable_for(cell, generals_sim::pathfinding::SURFACE_GROUND, false)
+                    {
+                        ever_in_wall = true;
+                    }
+                    for other in hulls.iter().skip(i + 1) {
+                        let penetration =
+                            body.separation(*other, other.center - body.center).length();
+                        // Wedging matters inside the funnel; transient
+                        // brushing at the arrival crowd is measured
+                        // separately in the settled end state below.
+                        let in_funnel = (120. ..=300.).contains(&body.center.x)
+                            || (120. ..=300.).contains(&other.center.x);
+                        if in_funnel && penetration > worst_overlap {
+                            worst_overlap = penetration;
+                        }
+                    }
+                }
+                reached = ids
+                    .iter()
+                    .zip(hulls.iter())
+                    .filter(|(id, h)| {
+                        let unit = world.host_object(**id).unwrap();
+                        let slot = unit
+                            .requested_destination
+                            .unwrap_or(Vec3::new(360., 0., 200.));
+                        let at_slot = (h.center.x - slot.x).abs() < 12.
+                            && (h.center.z - slot.z).abs() < 12.;
+                        // Formation rows trail behind the click point, so
+                        // also count units settled inside the formation area.
+                        let settled_in_formation = (h.center.x - 360.).abs() < 50.
+                            && (h.center.z - 200.).abs() < 30.
+                            && unit.movement.velocity.length() < 1.;
+                        at_slot || settled_in_formation
+                    })
+                    .count();
+                if reached == ids.len() {
+                    break;
+                }
+            }
+            // Let the arrival crowd settle, then verify the re-expanded
+            // formation is non-overlapping in its end state.
+            for _ in 0..120 {
+                world.update_with_dt(1. / 30.);
+            }
+            let hulls: Vec<_> = ids
+                .iter()
+                .map(|id| Hull::of(world.host_object(*id).unwrap()))
+                .collect();
+            let mut settled_overlap = 0f32;
+            for (i, body) in hulls.iter().enumerate() {
+                for other in hulls.iter().skip(i + 1) {
+                    settled_overlap = settled_overlap
+                        .max(body.separation(*other, other.center - body.center).length());
+                }
+            }
+            let unreached: Vec<_> = ids
+                .iter()
+                .zip(hulls.iter())
+                .filter(|(id, h)| {
+                    let unit = world.host_object(**id).unwrap();
+                    let slot = unit
+                        .requested_destination
+                        .unwrap_or(Vec3::new(360., 0., 200.));
+                    let at_slot = (h.center.x - slot.x).abs() < 12.
+                        && (h.center.z - slot.z).abs() < 12.;
+                    let settled_in_formation = (h.center.x - 360.).abs() < 50.
+                        && (h.center.z - 200.).abs() < 30.
+                        && unit.movement.velocity.length() < 1.;
+                    !(at_slot || settled_in_formation)
+                })
+                .map(|(_, h)| (h.center.x, h.center.z))
+                .collect();
+            assert!(
+                !ever_in_wall,
+                "no walker ever pushed into the impassable shoulders"
+            );
+            assert!(
+                worst_overlap <= baseline_worst_overlap + 0.25,
+                "crowd steering never wedges worse than the enhanced baseline: crowd={worst_overlap} baseline={baseline_worst_overlap}"
+            );
+            assert!(
+                settled_overlap < 0.5,
+                "re-expanded formation settles non-overlapping: {settled_overlap}"
+            );
+            assert!(
+                reached >= ids.len() * 3 / 4,
+                "crowd compresses through the gate and re-expands: {reached}/{} (baseline {baseline_reached})",
+                ids.len()
+            );
+        },
+    );
+}

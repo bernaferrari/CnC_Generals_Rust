@@ -1,5 +1,6 @@
 mod combat_targeting;
 mod command_audio_build;
+mod crowd_nav;
 mod group_path;
 pub(super) use super::CommandExecutor;
 
