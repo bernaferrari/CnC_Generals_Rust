@@ -547,6 +547,7 @@ fn apply_uv_mapper(uv: vec2<f32>, channel: u32) -> vec2<f32> {
 fn vs_main(
     input: VertexInput,
     @builtin(vertex_index) vertex_index: u32,
+    @builtin(instance_index) instance: u32,
 ) -> VertexOutput {
     var output: VertexOutput;
 
@@ -556,12 +557,24 @@ fn vs_main(
 
     // Apply bone transformations with weights
     let storage_len = arrayLength(&bones);
-    let palette_len = select(
+    var palette_len = select(
         storage_len,
         uv_transform.mapper_meta.y,
         uv_transform.mapper_meta.y > 0u,
     );
-    let bone_base = uv_transform.mapper_meta.z;
+    var bone_base = uv_transform.mapper_meta.z;
+    var world = model.model;
+    var normal_transform = model.normal_matrix;
+    // A batched record stores the two instance transforms before its bones.
+    // Zero stride keeps ordinary single-mesh draws on their uniform path.
+    let stride = uv_transform.mapper_meta.w;
+    if stride > 2u {
+        let record = bone_base + instance * stride;
+        world = bones[record];
+        normal_transform = bones[record + 1u];
+        bone_base = record + 2u;
+        palette_len = stride - 2u;
+    }
     for (var i = 0u; i < 4u; i = i + 1u) {
         if input.bone_weights[i] > 0.0 {
             let local_index = min(input.bone_indices[i], palette_len - 1u);
@@ -573,13 +586,13 @@ fn vs_main(
     }
 
     // Apply model transformation
-    let world_pos = model.model * skinned_position;
+    let world_pos = world * skinned_position;
     output.clip_position = camera.view_proj * world_pos;
     output.tex_coords0 = apply_uv_mapper(input.tex_coords0, 0u);
     output.tex_coords1 = apply_uv_mapper(input.tex_coords1, 1u);
     output.tex_coords2 = apply_uv_mapper(input.tex_coords2, 2u);
     output.tex_coords3 = apply_uv_mapper(input.tex_coords3, 3u);
-    output.world_normal = normalize((model.normal_matrix * skinned_normal).xyz);
+    output.world_normal = normalize((normal_transform * skinned_normal).xyz);
     output.world_position = world_pos.xyz;
 
     // Calculate fog factor if fog is enabled

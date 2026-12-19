@@ -331,6 +331,8 @@ struct MeshFallbackTextures {
 
 #[derive(Default)]
 pub struct RenderPassResources {
+    skin_records: Vec<Mat4>,
+    skin_stride: u32,
     rigid_uv: Option<crate::rendering::wgpu_renderer::wgpu_material_binds::PassUvBinding>,
     projected_uv: Option<crate::rendering::wgpu_renderer::wgpu_material_binds::PassUvBinding>,
     buffers: Vec<Arc<wgpu::Buffer>>,
@@ -885,9 +887,7 @@ impl MeshRenderManager {
         let mut pass_resources = RenderPassResources::default();
         self.last_shadow_volume_quads = 0;
         let result = (|| {
-            for mesh in opaque_meshes {
-                self.render_mesh(mesh, render_info, render_pass, arena, &mut pass_resources)?;
-            }
+            self.render_opaque_runs(opaque_meshes, render_info, render_pass, arena, &mut pass_resources)?;
             if !shadow_casters.is_empty() && self.stencil_available() {
                 self.record_shadow_volumes(render_pass, shadow_casters, render_info);
                 // This pass writes pipeline and group state directly, outside
@@ -921,9 +921,7 @@ impl MeshRenderManager {
         let mut pass_resources = RenderPassResources::default();
         self.last_shadow_volume_quads = 0;
         let result = (|| {
-            for mesh in opaque_meshes {
-                self.render_mesh(mesh, render_info, render_pass, arena, &mut pass_resources)?;
-            }
+            self.render_opaque_runs(opaque_meshes, render_info, render_pass, arena, &mut pass_resources)?;
             let mut drawn = false;
             if !shadow_casters.is_empty() && self.stencil_available() {
                 drawn = self
@@ -1070,6 +1068,74 @@ impl MeshRenderManager {
             self.render_mesh_with_occlusion(
                 mesh, render_info, render_pass, arena, &mut resources, Some(layer),
             )?;
+        }
+        Ok(())
+    }
+
+    // Keep submission order. Only consecutive opaque draws with identical
+    // pipeline state can share a command. Each retains its complete palette.
+    fn render_opaque_runs(
+        &mut self,
+        mut meshes: &[Arc<MeshClass>],
+        info: &RenderInfoClass,
+        pass: &mut wgpu::RenderPass<'_>,
+        arena: &mut FrameUniformArena,
+        resources: &mut RenderPassResources,
+    ) -> W3dResult<()> {
+        // Keep an unbatched reference path for dev GPU comparisons.
+        let enabled = !cfg!(debug_assertions) || std::env::var_os("GENERALS_NO_SKIN_BATCH").is_none();
+        while let Some(first) = meshes.first() {
+            let mut count = 1;
+            if enabled && meshes.len() > 1 && info.additional_material_passes.is_empty()
+                && let Some(model) = first.model.as_ref()
+                && model.is_skinned()
+                && meshes[1].model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
+                && !self.renderer_3d.as_ref().is_some_and(|r|
+                    DX8FVFCategoryContainer::sorting_for_mesh(r, model.flags, first.get_sort_level()))
+                && (1..=256).contains(&first.bone_palette.len())
+            {
+                let stride = first.bone_palette.len() + 2;
+                let compatible = |mesh: &MeshClass| {
+                    !mesh.is_decal_instance && mesh.presentation_opacity() == 1.0
+                        && mesh.construction_front.is_none() && mesh.uv_offset_override().is_none()
+                        && !(mesh.projected_shroud_eligible() && self.projected_shroud.is_some())
+                        && mesh.model.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
+                        && mesh.get_sort_level() == first.get_sort_level()
+                        && mesh.frozen_fow_visibility().model_uniform_values()
+                            == first.frozen_fow_visibility().model_uniform_values()
+                        && mesh.bone_palette.len() + 2 == stride
+                        && match (first.get_lighting_environment(), mesh.get_lighting_environment()) {
+                            (None, None) => true,
+                            (Some(a), Some(b)) => Arc::ptr_eq(a, b)
+                                || crate::rendering::wgpu_renderer::wgpu_material_binds::same_draw_lighting(a, b),
+                            _ => false,
+                        }
+                };
+                // Cap scratch space and each arena allocation at 256 KiB.
+                let run = meshes.iter().take((4096 / stride).min(128))
+                    .take_while(|mesh| compatible(mesh)).count();
+                if run > 1 {
+                    let prepared = self.preparemodel(model)?;
+                    if let [material] = prepared.material_passes.as_slice()
+                        && material.shader.blend_mode() == MaterialBlendMode::Opaque
+                        && prepared.is_skinned
+                    {
+                        count = run;
+                        resources.skin_stride = stride as u32;
+                        resources.skin_records.reserve(count * stride);
+                        for mesh in &meshes[..count] {
+                            resources.skin_records.push(mesh.transform);
+                            resources.skin_records.push(mesh.transform.inverse().transpose());
+                            resources.skin_records.extend_from_slice(&mesh.bone_palette);
+                        }
+                        self.stats.meshes_rendered += (count - 1) as u32;
+                    }
+                }
+            }
+            self.render_mesh(first, info, pass, arena, resources)?;
+            resources.skin_records.clear();
+            resources.skin_stride = 0;
+            meshes = &meshes[count..];
         }
         Ok(())
     }
@@ -1301,6 +1367,7 @@ impl MeshRenderManager {
                 pipeline.as_ref(),
                 2,
                 palette,
+                0,
                 None,
                 render_info.time,
                 arena,
@@ -1374,7 +1441,7 @@ impl MeshRenderManager {
         // while retaining each range's index selection and avoiding a second
         // draw of any geometry that the source model does not own.
         for pass in &prepared.material_passes {
-            self.issue_draw_call(prepared, pass, render_pass, "«shroud»");
+            self.issue_draw_call(prepared, pass, render_pass, 1);
         }
         self.stats.material_passes += prepared.material_passes.len() as u32;
         self.stats.shader_switches += 1;
@@ -1592,7 +1659,8 @@ impl MeshRenderManager {
                 self.gpu_device.as_ref(),
                 pipeline.as_ref(),
                 MESH_UV_GROUP,
-                palette,
+                if resources.skin_stride == 0 { palette } else { &resources.skin_records },
+                resources.skin_stride,
                 Some(pass),
                 render_info.time,
                 arena,
@@ -1698,7 +1766,9 @@ impl MeshRenderManager {
                 model_binds.bind_group,
                 &model_binds.offsets,
             );
-            self.issue_draw_call(prepared, pass, render_pass, &mesh.name);
+            let instances = resources.skin_records.len().checked_div(resources.skin_stride as usize)
+                .unwrap_or(1) as u32;
+            self.issue_draw_call(prepared, pass, render_pass, instances);
         }
 
         self.stats.material_passes += 1;
@@ -1754,7 +1824,7 @@ impl MeshRenderManager {
         prepared: &PreparedMeshModel,
         pass: &MaterialPassClass,
         render_pass: &mut wgpu::RenderPass<'_>,
-        mesh_name: &str,
+        instances: u32,
     ) {
         // Get the pass index for filtering
         let pass_index = pass.get_pass_index();
@@ -1772,14 +1842,14 @@ impl MeshRenderManager {
         };
         if prepared.index_buffer.is_some() && count > 0 {
             // Draw only the indices for this specific pass
-            render_pass.draw_indexed(start_index..start_index + count, 0, 0..1);
+            render_pass.draw_indexed(start_index..start_index + count, 0, 0..instances);
             self.stats.draw_calls += 1;
-            self.stats.triangles_rendered += count / 3;
+            self.stats.triangles_rendered += count / 3 * instances;
         } else if count > 0 {
             // For non-indexed rendering, we can't easily filter by pass
-            render_pass.draw(0..prepared.vertex_count, 0..1);
+            render_pass.draw(0..prepared.vertex_count, 0..instances);
             self.stats.draw_calls += 1;
-            self.stats.triangles_rendered += prepared.vertex_count / 3;
+            self.stats.triangles_rendered += prepared.vertex_count / 3 * instances;
         }
     }
 
@@ -3411,6 +3481,7 @@ mod bind_cache_reuse_tests {
             Some(wgpu::TextureFormat::Depth32Float),
         );
         let mut model = MeshModelClass::new("bind_cache_skinned_triangle");
+        model.set_flag(crate::rendering::mesh_system::MeshGeometryClass::SKIN, true);
         model.vertices = vec![
             W3dVectorStruct { x: -1.0, y: -1.0, z: 0.0 },
             W3dVectorStruct { x: 1.0, y: -1.0, z: 0.0 },
@@ -3432,7 +3503,7 @@ mod bind_cache_reuse_tests {
         model.vertex_count = 3;
         model.index_count = 3;
         let model = Arc::new(model);
-        let meshes: Vec<Arc<MeshClass>> = (0..3)
+        let mut meshes: Vec<Arc<MeshClass>> = (0..3)
             .map(|i| {
                 let mut mesh = MeshClass::new();
                 mesh.model = Some(Arc::clone(&model));
@@ -3451,28 +3522,36 @@ mod bind_cache_reuse_tests {
         let mut arena = crate::rendering::frame_uniform_arena::FrameUniformArena::new(&gpu, 1 << 20);
         let target = gpu.wgpu_device().create_texture(&wgpu::TextureDescriptor {
             label: Some("bind-cache-skinned-target"),
-            size: wgpu::Extent3d { width: 8, height: 8, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width: 64, height: 64, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let depth = gpu.wgpu_device().create_texture(&wgpu::TextureDescriptor {
             label: Some("bind-cache-skinned-depth"),
-            size: wgpu::Extent3d { width: 8, height: 8, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width: 64, height: 64, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
         let mut frame_stats = Vec::new();
-        for _ in 0..2 {
+        let mut images = Vec::new();
+        for frame in 0..4 {
+            if frame == 3 {
+                // One independently lit soldier must split the run on both sides.
+                let mut light = LightEnvironmentClass::new();
+                light.ambient = Vec3::splat(0.6);
+                Arc::make_mut(&mut meshes[1]).set_lighting_environment(Some(Arc::new(light)));
+            }
+            manager.reset_stats();
             arena.reset();
             manager.begin_frame_caches();
             let mut encoder = gpu
@@ -3502,20 +3581,60 @@ mod bind_cache_reuse_tests {
                     timestamp_writes: None,
                     multiview_mask: None,
                 });
-                manager
-                    .render_pass(&mut pass, &meshes, &[], &info, &mut arena)
-                    .expect("skinned mesh draw");
+                // The blended queue always submits individually, with the same
+                // opaque pipeline. Compare actual depth, including bone motion.
+                if frame == 2 {
+                    manager.render_pass(&mut pass, &[], &meshes, &info, &mut arena).unwrap();
+                } else {
+                    manager.render_pass(&mut pass, &meshes, &[], &info, &mut arena).unwrap();
+                }
+                assert_eq!(manager.stats.draw_calls, if frame >= 2 { 3 } else { 1 });
+                assert_eq!(manager.stats.triangles_rendered, 3);
             }
             arena.flush(&gpu);
-            gpu.queue().submit([encoder.finish()]);
+            let readback = gpu.wgpu_device().create_buffer(&wgpu::BufferDescriptor {
+                label: Some("material-draw-readback"),
+                size: 256 * 64,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            encoder.copy_texture_to_buffer(
+                depth.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &readback,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(256),
+                        rows_per_image: Some(64),
+                    },
+                },
+                depth.size(),
+            );
+            gpu.queue().submit(Some(encoder.finish()));
+            let slice = readback.slice(..);
+            let (tx, rx) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |result| {
+                let _ = tx.send(result);
+            });
+            gpu.wgpu_device()
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+            rx.recv().unwrap().unwrap();
+            let data = slice.get_mapped_range().unwrap();
+            images.push(data.to_vec());
+            drop(data);
+            readback.unmap();
             frame_stats.push(manager.bind_cache_stats());
         }
+        assert!(images[0].chunks_exact(4).any(|d| d != 1f32.to_ne_bytes()));
+        assert!(images[0] == images[1], "cached bindings changed the depth image");
+        assert!(images[0] == images[2], "instanced and individual depths differ");
         let (first, second) = (frame_stats[0], frame_stats[1]);
         let lookups_per_draw = 3;
-        assert_eq!(first.hits + first.misses, 3 * lookups_per_draw);
+        assert_eq!(first.hits + first.misses, lookups_per_draw);
         assert_eq!(first.misses, lookups_per_draw);
         assert_eq!(second.misses, 0, "{second:?}");
-        assert_eq!(second.hits, 3 * lookups_per_draw);
+        assert_eq!(second.hits, lookups_per_draw);
     }
 }
 

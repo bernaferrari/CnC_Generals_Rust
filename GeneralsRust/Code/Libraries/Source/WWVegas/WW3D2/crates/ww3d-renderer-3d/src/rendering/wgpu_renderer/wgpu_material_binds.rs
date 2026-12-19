@@ -601,20 +601,24 @@ impl WgpuMaterialBinds {
         pipeline: &wgpu::RenderPipeline,
         slot: u32,
         bones: &[Mat4],
+        instance_stride: u32,
         material_pass: Option<&MaterialPassClass>,
         animation_time: f32,
         arena: &mut FrameUniformArena,
         group_cache: &mut ModelGroupCache,
     ) -> Result<SkinnedGroup2Binds> {
-        let packed = crate::rendering::wgpu_renderer::bone_palette::bone_palette_bytes(bones);
+        let identity = [Mat4::IDENTITY];
+        let bones = if bones.is_empty() { &identity } else { bones };
+        let packed: &[u8] = bytemuck::cast_slice(bones);
         // Align to sizeof(mat4x4<f32>) = 64 bytes so `bone_base = offset / 64`
         // addresses the exact palette start inside the whole-page storage view.
-        let bones_slice = arena.allocate(gpu, &packed, 64)?;
+        let bones_slice = arena.allocate(gpu, packed, 64)?;
         let bone_count = (packed.len() / std::mem::size_of::<Mat4>()).max(1) as u32;
         let bone_base = (bones_slice.offset / std::mem::size_of::<Mat4>() as u64) as u32;
         let mut uv_uniform = build_uv_transform_uniform(material_pass, animation_time);
         uv_uniform.mapper_meta[1] = bone_count;
         uv_uniform.mapper_meta[2] = bone_base;
+        uv_uniform.mapper_meta[3] = instance_stride;
         let uv_slice = arena.allocate(gpu, bytemuck::bytes_of(&uv_uniform), 256)?;
 
         let key = (
@@ -797,6 +801,23 @@ fn build_lighting_uniform(
         lights,
         drawable_additive_ambient: vec3_to_array(drawable_additive_ambient, 0.0),
     }
+}
+
+/// Compare only the lighting data actually consumed by the mesh shader.
+pub(crate) fn same_draw_lighting(a: &LightEnvironmentClass, b: &LightEnvironmentClass) -> bool {
+    if a.ambient != b.ambient || a.drawable_material_ambient() != b.drawable_material_ambient() {
+        return false;
+    }
+    let count = a.output_light_count().min(4);
+    if count != b.output_light_count().min(4) {
+        return false;
+    }
+    if count == 0 {
+        return a.lights.is_empty() && b.lights.is_empty();
+    }
+    (0..count).all(|i| {
+        bytemuck::bytes_of(&pack_output_light(a, i)) == bytemuck::bytes_of(&pack_output_light(b, i))
+    })
 }
 
 fn pack_output_light(environment: &LightEnvironmentClass, index: usize) -> PackedLight {
