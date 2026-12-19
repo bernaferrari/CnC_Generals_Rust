@@ -231,6 +231,17 @@ fn inside_game_window(position: gpui::Point<gpui::Pixels>, size: gpui::Size<gpui
         && position.x < size.width && position.y < size.height
 }
 
+/// `GENERALS_PROBE_AUTO_CROWD=<command>@<tick>`: fire a crowd probe from the
+/// host itself once the match reaches the tick, so the benchmark cannot race
+/// an externally written control command.
+#[cfg(debug_assertions)]
+fn auto_crowd_spec() -> Option<(String, u32)> {
+    let raw = std::env::var("GENERALS_PROBE_AUTO_CROWD").ok()?;
+    let (command, tick) = raw.split_once('@')?;
+    let tick = tick.trim().parse().ok()?;
+    (!command.trim().is_empty()).then(|| (command.trim().to_string(), tick))
+}
+
 // Opt-in, isolated benchmark. Use normal object creation and orders so the
 // same frame pays for AI, collision, weapons, effects and mesh submission.
 #[cfg(debug_assertions)]
@@ -273,7 +284,7 @@ fn crowd_probe(engine: &mut CnCGameEngine, command: &str) -> String {
         let mut sites = (-reach..=reach)
             .flat_map(|x| (-reach..=reach).map(move |z| (x, z)))
             .collect::<Vec<_>>();
-        sites.sort_by_key(|&(x, z)| x * x + z * z);
+        sites.sort_by_key(|&(x, z)| (x * x + z * z, x, z));
         let Some(mut center) = sites.into_iter().find_map(|(x, z)| {
             let site = origin + glam::Vec3::new(x as f32 * 40., 0., z as f32 * 40.);
             let margin = if extreme {
@@ -516,6 +527,8 @@ struct GeneralsGpuiHostView {
     game_focus: FocusHandle,
     #[cfg(debug_assertions)]
     crowd_probe_4k: bool,
+    #[cfg(debug_assertions)]
+    auto_crowd_fired: bool,
     last_physical_size: (u32, u32),
     runtime_bridge: Option<super::RuntimeHostBridge>,
     last_frame_start: Option<Instant>,
@@ -663,6 +676,8 @@ impl GeneralsGpuiHostView {
             layout_scale: WindowLayoutScale::default(),
             #[cfg(debug_assertions)]
             crowd_probe_4k: false,
+            #[cfg(debug_assertions)]
+            auto_crowd_fired: false,
             last_physical_size: (phys_w, phys_h),
             runtime_bridge: super::RuntimeHostBridge::from_command_line(&cmd_args),
             last_frame_start: None,
@@ -964,6 +979,19 @@ impl GeneralsGpuiHostView {
         let mut update_ms = 0.;
         let projection = if let Some(engine) = self.engine.as_mut() {
             engine.with_build_plans(|plans, engine| plans.run_schedule(engine));
+            // Host-fired crowd admission: the probe must exist by the exact
+            // warmup tick, not whenever an external control write lands.
+            #[cfg(debug_assertions)]
+            if !self.auto_crowd_fired
+                && engine.presentation_or_live_game_mode() == crate::game_logic::GameMode::Skirmish
+                && let Some((command, target_tick)) = auto_crowd_spec()
+                && engine.presentation_or_boot_logic_frame() >= target_tick
+            {
+                engine.runtime_host_last_gameplay_cmd = crowd_probe(engine, &command);
+                self.auto_crowd_fired = true;
+                self.crowd_probe_4k = engine.runtime_host_last_gameplay_cmd.starts_with("crowd_ready")
+                    && std::env::var_os("GENERALS_CROWD_4K").is_some();
+            }
             // The same opt-in, per-process test channel as the Winit host.
             // A normal GPUI session neither polls files nor builds snapshots.
             if let Some(bridge) = self.runtime_bridge.as_mut() {
@@ -1105,7 +1133,14 @@ impl GeneralsGpuiHostView {
                             && let Some(engine) = self.engine.as_mut()
                         {
                             self.awaiting_main_menu = false;
-                            let command = format!("queue_new_game|mode=skirmish|faction=USA|map={map}");
+                            let mut command = format!("queue_new_game|mode=skirmish|faction=USA|map={map}");
+                            if let Ok(seed) = std::env::var("GENERALS_PROBE_SEED")
+                                && seed.trim().parse::<u32>().is_ok()
+                            {
+                                let enemy = std::env::var("GENERALS_PROBE_ENEMY_FACTION")
+                                    .unwrap_or_else(|_| "China".into());
+                                command.push_str(&format!("|seed={}|enemy_faction={enemy}", seed.trim()));
+                            }
                             if let Err(error) = engine.apply_runtime_host_command(&command) {
                                 self.init_error = Some(format!("Direct skirmish failed {error}"));
                                 return false;
@@ -2406,6 +2441,8 @@ pub fn run_cnc_game_in_gpui(
                                     layout_scale: WindowLayoutScale::default(),
                                     #[cfg(debug_assertions)]
                                     crowd_probe_4k: false,
+                                    #[cfg(debug_assertions)]
+                                    auto_crowd_fired: false,
                                     last_physical_size: (width, height),
                                     runtime_bridge: None,
                                     last_frame_start: None,

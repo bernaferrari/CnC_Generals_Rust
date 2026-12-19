@@ -73,7 +73,7 @@ def start_skirmish(process, directory, scene="Lone Eagle"):
     wait_for(process, lambda: status().get("state") == "InGame", 120, scene)
 
 
-def start_crowd(process, directory, warmup, nuclear=False, meadow=False, extreme=False):
+def start_crowd(process, directory, warmup, nuclear=False, meadow=False, extreme=False, auto=False):
     def status():
         return read_status(directory / "status.txt")
 
@@ -86,7 +86,8 @@ def start_crowd(process, directory, warmup, nuclear=False, meadow=False, extreme
     else:
         command, count = "probe_skirmish_crowd", 128
     issued = time.monotonic()
-    send(directory, command)
+    if not auto:
+        send(directory, command)
     # Validate the same snapshot that satisfied the wait. The next poll
     # can catch a partially published status file.
     def admission():
@@ -159,7 +160,7 @@ def camera_motion(positions):
     }
 
 
-def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60):
+def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60, logic_ticks=None):
     deadline = time.monotonic() + 90 + warmup / 30
     first = None
     last = None
@@ -195,7 +196,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 if pan:
                     send(directory, "gpui_pointer|right_down|860|420")
                 start = now
-                deadline = start + seconds + 5
+                deadline = start + (max(seconds, logic_ticks) + 60 if logic_ticks else seconds + 5)
             if first and (not last or status["windowed_presented_frames"] != last["windowed_presented_frames"]):
                 if status["render_size"] != first["render_size"] or (last and tick < int(last["logic_frame"])):
                     raise RuntimeError("Resolution or simulation clock changed during sampling")
@@ -237,7 +238,8 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                                       tuple(map(float, camera.split(",")))))
                 last = status
                 elapsed = now - start
-                if elapsed >= next_sample or elapsed >= seconds:
+                end_reached = (tick - int(first["logic_frame"]) >= logic_ticks) if logic_ticks else (elapsed >= seconds)
+                if elapsed >= next_sample or end_reached:
                     point = {"seconds": round(elapsed, 2), "tick": tick,
                              "camera": status.get("camera_target"),
                              "selected_count": status.get("selected_count"),
@@ -247,7 +249,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                         point["resident_mib"] = resident_mib(process.pid)
                     samples.append(point)
                     next_sample = elapsed + 5.
-                if elapsed >= seconds:
+                if end_reached:
                     if pan:
                         send(directory, "gpui_pointer|right_up|860|420")
                     break
@@ -306,6 +308,14 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "sampled_stages_p95_ms": {
             key: statistics.quantiles(values, n=20, method="inclusive")[-1]
             for key, values in stages.items() if len(values) >= 2
+        },
+        "determinism": {
+            "start_tick": int(first["logic_frame"]),
+            "end_tick": int(last["logic_frame"]),
+            "camera_targets": [s.get("camera_target") for s in (first, last)],
+            "start_objects": int(first["presentation_object_count"]) if first.get("presentation_object_count") else None,
+            "end_objects": int(last["presentation_object_count"]) if last.get("presentation_object_count") else None,
+            "end_kills": int(last["match_kills"]) if last.get("match_kills") else None,
         },
         "samples": samples,
         "sampled_present_ms_median": statistics.median(timings),
@@ -376,11 +386,19 @@ def main():
     parser.add_argument("--memory", action="store_true",
                         help="sample game process RSS via ps every five seconds (macOS/Linux)")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
+    parser.add_argument("--seed", type=int,
+                        help="pin the skirmish RNG seed and enemy faction (default 1337 for --extreme-crowd, 0 disables)")
+    parser.add_argument("--logic-ticks", type=int,
+                        help="stop sampling after this many advanced logic ticks instead of wall-clock seconds")
     args = parser.parse_args()
     if args.limit is None:
         args.limit = 120 if args.extreme_crowd else 60
     if args.warmup is None:
         args.warmup = 24 if args.extreme_crowd else 300
+    if args.seed is None and args.extreme_crowd:
+        args.seed = 1337
+    if args.logic_ticks is not None and args.logic_ticks < 1:
+        parser.error("--logic-ticks must be positive")
     if args.extreme_crowd:
         if args.meadow or args.crowd or args.nuclear_crowd:
             parser.error("choose one crowd fixture")
@@ -435,6 +453,14 @@ def main():
         env.pop("GENERALS_PROBE_DIRECT_MAP", None)
         if args.direct:
             env["GENERALS_PROBE_DIRECT_MAP"] = f"Maps/{args.scene}/{args.scene}.map"
+        env.pop("GENERALS_PROBE_SEED", None)
+        env.pop("GENERALS_PROBE_AUTO_CROWD", None)
+        seeding = bool(args.seed)
+        if seeding:
+            env["GENERALS_PROBE_SEED"] = str(args.seed)
+        auto_crowd = bool(args.extreme_crowd and seeding)
+        if auto_crowd:
+            env["GENERALS_PROBE_AUTO_CROWD"] = f"probe_extreme_crowd@{args.warmup}"
         env.pop("GENERALS_CROWD_4K", None)
         if args.crowd_4k:
             env["GENERALS_CROWD_4K"] = "1"
@@ -455,7 +481,7 @@ def main():
                 if args.drive:
                     follow_unit(process, directory)
                 if args.crowd:
-                    crowd, admission_ms = start_crowd(process, directory, args.warmup, args.nuclear_crowd, args.meadow, args.extreme_crowd)
+                    crowd, admission_ms = start_crowd(process, directory, args.warmup, args.nuclear_crowd, args.meadow, args.extreme_crowd, auto=auto_crowd)
                 if args.crowd_4k:
                     wait_for(process, lambda: read_status(directory / "status.txt").get("render_size") == "3840x2160",
                              10, "3840x2160 crowd surface")
@@ -463,7 +489,7 @@ def main():
                 if log:
                     # Use a separate reader so sampling never seeks the child's output descriptor.
                     offset = timing_log.stat().st_size
-                report = sample(process, directory, args.seconds, args.warmup, states, args.memory, args.pan, args.limit)
+                report = sample(process, directory, args.seconds, args.warmup, states, args.memory, args.pan, args.limit, logic_ticks=args.logic_ticks)
                 if log:
                     with timing_log.open("rb") as reader:
                         reader.seek(offset)
@@ -485,6 +511,7 @@ def main():
                     if motion["longest_repeat_run"] >= 5:
                         report["pan_warning"] = "Camera stopped for five or more consecutive frames. Check drag capture."
                     report["order"] = "gpui_pointer right drag"
+                report["seed"] = args.seed if seeding else None
                 report["direct"] = args.direct
                 report["scene"] = args.scene or "Menu"
                 report["hud_backend_requested"] = args.hud_backend or "default"

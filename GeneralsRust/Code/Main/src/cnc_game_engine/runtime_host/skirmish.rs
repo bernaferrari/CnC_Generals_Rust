@@ -5,11 +5,10 @@ use super::*;
 /// before Start snapshots GameInfo. Without this the UI's Random selection
 /// silently overrides `faction=USA`.
 #[cfg(feature = "game_client")]
-fn set_host_skirmish_faction(
-    setup: &mut game_client::gui::skirmish_setup::SkirmishSetup,
+fn resolve_host_skirmish_faction_index(
     definitions: &game_engine::common::rts::player_template::PlayerTemplateStore,
     faction: &str,
-) -> Result<(), String> {
+) -> Result<i32, String> {
     let faction = faction.trim();
     let name = if faction.eq_ignore_ascii_case("usa") || faction.eq_ignore_ascii_case("america") {
         "FactionAmerica"
@@ -20,9 +19,18 @@ fn set_host_skirmish_faction(
     } else {
         return Err(format!("unsupported host skirmish faction: {faction}"));
     };
-    let index = definitions.find_template_index(name)
+    definitions.find_template_index(name)
         .and_then(|index| i32::try_from(index).ok())
-        .ok_or_else(|| format!("receiving player template is missing: {name}"))?;
+        .ok_or_else(|| format!("receiving player template is missing: {name}"))
+}
+
+#[cfg(feature = "game_client")]
+fn set_host_skirmish_faction(
+    setup: &mut game_client::gui::skirmish_setup::SkirmishSetup,
+    definitions: &game_engine::common::rts::player_template::PlayerTemplateStore,
+    faction: &str,
+) -> Result<(), String> {
+    let index = resolve_host_skirmish_faction_index(definitions, faction)?;
     let info = setup.lobby_mut();
     let local_ip = info.get_local_ip();
     fn unique(mut slots: impl Iterator<Item = usize>) -> Option<usize> {
@@ -36,6 +44,52 @@ fn set_host_skirmish_faction(
         .ok_or("host skirmish local human slot is ambiguous")?;
     info.get_slot_mut(slot).ok_or("host skirmish local slot disappeared")?
         .set_player_template(index);
+    Ok(())
+}
+
+/// Apply an explicitly requested enemy faction to the first occupied AI
+/// slot. `faction=USA` alone left the opponent on the lobby's Random (-1),
+/// so two benchmark runs could roll different enemy rosters.
+#[cfg(feature = "game_client")]
+fn set_host_skirmish_enemy_faction(
+    setup: &mut game_client::gui::skirmish_setup::SkirmishSetup,
+    definitions: &game_engine::common::rts::player_template::PlayerTemplateStore,
+    faction: &str,
+) -> Result<(), String> {
+    let index = resolve_host_skirmish_faction_index(definitions, faction)?;
+    let info = setup.lobby_mut();
+    let slot = (0..game_engine::System::CHALLENGE_MAX_SLOTS)
+        .find(|&slot| info.get_slot(slot).is_some_and(|entry| entry.is_occupied() && !entry.is_human()))
+        .ok_or("host skirmish has no occupied AI slot")?;
+    info.get_slot_mut(slot).ok_or("host skirmish enemy slot disappeared")?
+        .set_player_template(index);
+    Ok(())
+}
+
+/// The queued NewGame path's deterministic pin application. Shares one
+/// implementation between the command handler and its focused test.
+#[cfg(feature = "game_client")]
+fn apply_host_skirmish_queue_args(
+    setup: &mut game_client::gui::skirmish_setup::SkirmishSetup,
+    definitions: Option<&game_engine::common::rts::player_template::PlayerTemplateStore>,
+    args: &HashMap<String, String>,
+) -> Result<(), String> {
+    let require_defs = || definitions.ok_or_else(|| "receiving world has no player template definitions".to_string());
+    if let Some(faction) = args.get("faction")
+        && !faction.trim().eq_ignore_ascii_case("random")
+        && !faction.trim().is_empty()
+    {
+        set_host_skirmish_faction(setup, require_defs()?, faction)?;
+    }
+    if let Some(enemy) = args.get("enemy_faction")
+        && !enemy.trim().eq_ignore_ascii_case("random")
+        && !enemy.trim().is_empty()
+    {
+        set_host_skirmish_enemy_faction(setup, require_defs()?, enemy)?;
+    }
+    if let Some(seed) = args.get("seed").and_then(|raw| raw.trim().parse::<u32>().ok()) {
+        setup.lobby_mut().set_seed(seed as i32);
+    }
     Ok(())
 }
 
@@ -749,14 +803,12 @@ impl CnCGameEngine {
             // The queued path freezes GameInfo before the launch label is
             // applied. Resolve the explicit local side after seeding empty
             // slots, just as the direct start path does for a populated lobby.
-            if mode_code == 2
-                && let Some(faction) = args.get("faction")
-                && !faction.trim().eq_ignore_ascii_case("random")
-                && !faction.trim().is_empty()
-            {
-                let definitions = self.game_logic.player_template_definitions.as_ref()
-                    .ok_or("receiving world has no player template definitions")?;
-                set_host_skirmish_faction(&mut setup, definitions, faction)?;
+            if mode_code == 2 {
+                apply_host_skirmish_queue_args(
+                    &mut setup,
+                    self.game_logic.player_template_definitions.as_ref(),
+                    args,
+                )?;
             }
         }
         let configured_rate = self.fps_limiter.configured_rate();
@@ -829,5 +881,45 @@ mod faction_tests {
         assert_eq!(peer.lobby().get_slot(0).unwrap().get_player_template(), -1);
         assert!(set_host_skirmish_faction(&mut owner, &definitions, "invalid").is_err());
         assert_eq!(owner.lobby().get_slot(0).unwrap().get_player_template(), expected);
+    }
+
+    #[test]
+    fn queue_new_game_pin_args_target_local_enemy_and_seed() {
+        // Self-contained catalog: the slot witnesses have no FactionChina.
+        let mut definitions = game_engine::common::rts::player_template::PlayerTemplateStore::new_owned();
+        definitions.apply_source(
+            "PlayerTemplate FactionAmerica\n Side = America\n BaseSide = America\n StartingBuilding = AmericaCommandCenter\nEnd\n\
+             PlayerTemplate FactionChina\n Side = China\n BaseSide = China\n StartingBuilding = ChinaCommandCenter\nEnd\n",
+            game_engine::common::ini::INILoadType::Overwrite,
+        ).expect("admit pin test templates");
+        let mut setup = game_client::gui::skirmish_setup::SkirmishSetup::default();
+        // The same empty-lobby seeding runtime_host_cmd_queue_new_game performs.
+        {
+            use game_client::gui::skirmish_setup::SlotState;
+            let info = setup.lobby_mut();
+            if let Some(slot) = info.get_slot_mut(0) {
+                slot.set_state(SlotState::Player, "Player".into(), 1);
+                slot.set_player_template(-1);
+                slot.set_team_number(0);
+                slot.set_start_pos(0);
+            }
+            if let Some(slot) = info.get_slot_mut(1) {
+                slot.set_state(SlotState::MedAI, "AI".into(), 0);
+                slot.set_player_template(-1);
+                slot.set_team_number(1);
+                slot.set_start_pos(1);
+            }
+        }
+        let args = HashMap::from([
+            ("faction".to_string(), "USA".to_string()),
+            ("enemy_faction".to_string(), "China".to_string()),
+            ("seed".to_string(), "1337".to_string()),
+        ]);
+        apply_host_skirmish_queue_args(&mut setup, Some(&definitions), &args).unwrap();
+        let usa = definitions.find_template_index("FactionAmerica").unwrap() as i32;
+        let china = definitions.find_template_index("FactionChina").unwrap() as i32;
+        assert_eq!(setup.lobby().get_slot(0).unwrap().get_player_template(), usa);
+        assert_eq!(setup.lobby().get_slot(1).unwrap().get_player_template(), china);
+        assert_eq!(setup.lobby().snapshot().seed, 1337);
     }
 }
