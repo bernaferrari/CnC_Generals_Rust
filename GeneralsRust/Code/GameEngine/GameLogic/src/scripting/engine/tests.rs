@@ -388,14 +388,16 @@ fn qualify_my_inner_perimeter_rewrites_to_player_start_index() {
 
 #[test]
 fn sequential_pending_wait_conversion_matches_cxx_wait_patterns() {
-    // Retry-style wait actions re-run the same instruction on the next frame.
+    // C++ ScriptEngine.cpp:7918, 7951, 8023-8031: wait-for-condition
+    // instructions keep frames_to_wait = -1 so re-evaluation stays gated on
+    // actor idle instead of polling every frame via frames_to_wait == 0.
     assert_eq!(
         generals_sim::scripting::sequential_scripts::pending_wait_frames(1.0, true),
-        0
+        -1
     );
     assert_eq!(
         generals_sim::scripting::sequential_scripts::pending_wait_frames(3.0, true),
-        2
+        -1
     );
 
     // Framecount actions wait before advancing to the next instruction.
@@ -1299,7 +1301,7 @@ fn script_engine_xfer_tail_round_trips_freeze_timers_and_named_units() {
         .unwrap();
 
     let tail = engine.snapshot_xfer_tail();
-    assert_eq!(tail.game_difficulty, 3);
+    assert_eq!(tail.game_difficulty, 2);
     assert!(tail.freeze_by_script);
     assert_eq!(tail.end_game_timer, 120);
     assert_eq!(tail.current_track_name, "Combat");

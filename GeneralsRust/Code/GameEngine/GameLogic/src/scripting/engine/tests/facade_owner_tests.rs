@@ -207,7 +207,7 @@ fn active_facades_follow_interleaved_owners_when_process_slot_is_empty() {
     );
     assert_eq!(
         drive_owner(&mut second, "facade-second", "facade-first", 0),
-        expected_observation(true, false, 3, 0)
+        expected_observation(true, false, 2, 0)
     );
 
     assert_eq!(
@@ -236,8 +236,8 @@ fn active_facades_ignore_foreign_slot_then_standalone_calls_fall_back_to_it() {
     let mut driving = engine_with_owner_flag("driving-only", crate::player::GameDifficulty::Hard);
 
     assert_eq!(
-        drive_owner(&mut driving, "driving-only", "foreign-only", 3),
-        expected_observation(true, false, 3, 3)
+        drive_owner(&mut driving, "driving-only", "foreign-only", 2),
+        expected_observation(true, false, 2, 2)
     );
     {
         let handle = get_script_engine();

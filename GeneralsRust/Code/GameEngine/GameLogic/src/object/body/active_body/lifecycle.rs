@@ -69,7 +69,7 @@ impl ActiveBody {
     pub fn new_with_owner(module_data: ActiveBodyModuleData, owner_id: ObjectId) -> Self {
         let mut body = Self::new_inert_with_owner(module_data, owner_id);
         body.armor_world = try_active_services().as_ref().map(Arc::downgrade);
-        body.set_correct_damage_state().unwrap_or_default();
+        let _ = body.set_correct_damage_state_without_owner_lookup();
         if let Some(default_name) = body.module_data.default_armor_template.clone() {
             if let Err(err) = body.set_armor_by_name(default_name.clone()) {
                 log::warn!(
@@ -135,7 +135,10 @@ impl ActiveBody {
         self.engine_template = Some(template);
         self.state.armor_flags_dirty = true;
         self.validate_armor_and_damage_fx()?;
-        self.set_correct_damage_state()
+        // Caller (`install_body_for_module_with_definitions`) applies rubble pose
+        // directly to the exact borrowed owner; never look up by numeric ID here.
+        let _ = self.set_correct_damage_state_without_owner_lookup();
+        Ok(())
     }
 
     pub(crate) fn bind_compatibility_object_template(
@@ -204,8 +207,12 @@ impl ActiveBody {
         )
     }
 
-    /// Set the correct damage state based on current health
-    pub(super) fn set_correct_damage_state(&mut self) -> BodyResult<()> {
+    pub(crate) fn set_treat_as_structure_without_owner_lookup(&mut self, value: bool) {
+        self.treat_as_structure = value;
+        let _ = self.set_correct_damage_state_without_owner_lookup();
+    }
+
+    pub(super) fn set_correct_damage_state_without_owner_lookup(&mut self) -> (bool, BodyDamageType) {
         let is_structure = self.is_structure_for_damage_state();
         let thresholds = match &self.definitions {
             Some(definitions) => definitions.thresholds(),
@@ -216,24 +223,27 @@ impl ActiveBody {
                 )
             }),
         };
-        let new_state = {
-            let state = &mut self.state;
-            // C++ calcDamageState returns BODY_PRISTINE before the divide when
-            // TheGlobalData is null.
-            let new_state = if let Some((damaged_thresh, really_damaged_thresh)) = thresholds {
-                Self::calc_damage_state(
-                    state.current_health,
-                    state.max_health,
-                    is_structure,
-                    damaged_thresh,
-                    really_damaged_thresh,
-                )
-            } else {
-                BodyDamageType::Pristine
-            };
-            state.current_damage_state = new_state;
-            new_state
+        let state = &mut self.state;
+        // C++ calcDamageState returns BODY_PRISTINE before the divide when
+        // TheGlobalData is null.
+        let new_state = if let Some((damaged_thresh, really_damaged_thresh)) = thresholds {
+            Self::calc_damage_state(
+                state.current_health,
+                state.max_health,
+                is_structure,
+                damaged_thresh,
+                really_damaged_thresh,
+            )
+        } else {
+            BodyDamageType::Pristine
         };
+        state.current_damage_state = new_state;
+        (is_structure, new_state)
+    }
+
+    /// Set the correct damage state based on current health
+    pub(super) fn set_correct_damage_state(&mut self) -> BodyResult<()> {
+        let (is_structure, new_state) = self.set_correct_damage_state_without_owner_lookup();
 
         // C++ ActiveBody.cpp:184-212: apply structure-rubble pose (geometry Z,
         // pathfinder reclassify, NO_COLLISIONS) when the owner lock is free.

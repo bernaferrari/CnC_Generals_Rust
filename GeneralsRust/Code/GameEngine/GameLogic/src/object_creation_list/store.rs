@@ -956,11 +956,13 @@ End
         assert_eq!(count, 1);
 
         let store_cell = get_object_creation_list_store();
-        let store = store_cell.read();
-        let ocl = store
-            .as_ref()
-            .and_then(|s| s.find_object_creation_list("OCL_AllNuggetHeaders"))
-            .expect("OCL_AllNuggetHeaders missing after parse");
+        let ocl = {
+            let store = store_cell.read();
+            store
+                .as_ref()
+                .and_then(|s| s.find_object_creation_list("OCL_AllNuggetHeaders"))
+                .expect("OCL_AllNuggetHeaders missing after parse")
+        };
         assert_eq!(ocl.get_nugget_count(), 5);
 
         let create = ObjectCreationNugget::as_any(ocl.nuggets()[0].as_ref())

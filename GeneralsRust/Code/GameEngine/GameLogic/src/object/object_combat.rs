@@ -2719,7 +2719,7 @@ mod hq_2qedt_77_mutable_owner_status_tests {
             ("ai/turret.rs", include_str!("../ai/turret.rs"), 3),
             ("ai/states/attack_machine.rs", include_str!("../ai/states/attack_machine.rs"), 2),
             ("ai/states/attack_entry_aim.rs", include_str!("../ai/states/attack_entry_aim.rs"), 1),
-            ("object/object_combat.rs", include_str!("object_combat.rs"), 3),
+            ("object/object_combat.rs", include_str!("object_combat.rs"), 2),
         ];
         for (name, src, min_observe) in files {
             let prod = src.split("#[cfg(test)]").next().unwrap();

@@ -62,7 +62,7 @@ impl StructureBody {
     /// Create a new structure body
     pub fn new(module_data: StructureBodyModuleData, owner_id: ObjectId) -> Self {
         let mut active_body = ActiveBody::new_with_owner(module_data.base.clone(), owner_id);
-        active_body.set_treat_as_structure(true);
+        active_body.set_treat_as_structure_without_owner_lookup(true);
         Self {
             active_body,
             module_data,
