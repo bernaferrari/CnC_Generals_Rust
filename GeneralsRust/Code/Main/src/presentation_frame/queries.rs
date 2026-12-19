@@ -1,5 +1,5 @@
 use super::*;
-use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
+use game_engine::common::fast_hash::FxHashMap;
 
 fn template_uses_overlord_draw(template: &str) -> bool {
     let t = template.to_ascii_lowercase();
@@ -420,45 +420,54 @@ impl PresentationFrame {
         // carry the original gameplay template, so make the frozen direct
         // visual identity authoritative for every matching resident row—not
         // merely for an absent/deferred-death fallback row.
-        let direct_visual_templates: FxHashMap<_, _> = self
-            .direct_host_drawables
-            .iter()
-            .filter(|direct| direct.resident && !direct.visual_template_name.trim().is_empty())
-            .map(|direct| (direct.object.id, direct))
-            .collect();
+        // Only resident IDs need a fallback check. Track ownership in
+        // the same lookup as the visual override, including blank names.
+        let mut residents = FxHashMap::with_capacity_and_hasher(
+            self.direct_host_drawables.len(), Default::default(),
+        );
+        for direct in self.direct_host_drawables.iter().filter(|d| d.resident) {
+            let (visual, _) = residents.entry(direct.object.id).or_insert((None, false));
+            if !direct.visual_template_name.trim().is_empty() {
+                *visual = Some(direct);
+            }
+        }
 
-        let mut inputs = Vec::new();
-        let mut owned_mesh_ids = FxHashSet::default();
+        let mut inputs = Vec::with_capacity(self.objects.len().max(residents.len()));
         for object in self.drawable_objects() {
             if object.engine_bridged {
                 // RenderBridge owns this ID even if a host Drawable is resident.
-                owned_mesh_ids.insert(object.id);
+                if let Some((_, owned)) = residents.get_mut(&object.id) {
+                    *owned = true;
+                }
                 continue;
             }
             if !mesh_allowed(object, false) {
                 continue;
             }
             let mut input = make_input(object);
-            if let Some(direct) = direct_visual_templates.get(&object.id) {
-                apply_direct(&mut input, direct);
+            if let Some((visual, owned)) = residents.get_mut(&object.id) {
+                if let Some(direct) = visual {
+                    apply_direct(&mut input, direct);
+                }
+                *owned = true;
             }
-            owned_mesh_ids.insert(input.id);
             inputs.push(input);
         }
 
         for direct in &self.direct_host_drawables {
-            if !direct.resident || owned_mesh_ids.contains(&direct.object.id) {
+            if !direct.resident {
                 continue;
             }
-            if !mesh_allowed(&direct.object, true) {
+            let Some((_, owned)) = residents.get_mut(&direct.object.id) else { continue };
+            if *owned || !mesh_allowed(&direct.object, true) {
                 continue;
             }
+            *owned = true;
 
             let mut input = make_input(&direct.object);
             // Direct visual identity is frozen from immutable ThingTemplate /
             // committed disguise state, never mutable Object template bookkeeping.
             apply_direct(&mut input, direct);
-            owned_mesh_ids.insert(input.id);
             inputs.push(input);
         }
         inputs

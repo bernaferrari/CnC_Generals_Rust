@@ -478,6 +478,8 @@ struct GeneralsGpuiHostView {
     deployment_paint: Option<Instant>,
     menu_events: Receiver<MenuEvent>,
     game_focus: FocusHandle,
+    #[cfg(debug_assertions)]
+    crowd_probe_4k: bool,
     last_physical_size: (u32, u32),
     runtime_bridge: Option<super::RuntimeHostBridge>,
     last_frame_start: Option<Instant>,
@@ -623,6 +625,8 @@ impl GeneralsGpuiHostView {
             #[cfg(target_os = "macos")]
             icon_dark: None,
             layout_scale: WindowLayoutScale::default(),
+            #[cfg(debug_assertions)]
+            crowd_probe_4k: false,
             last_physical_size: (phys_w, phys_h),
             runtime_bridge: super::RuntimeHostBridge::from_command_line(&cmd_args),
             last_frame_start: None,
@@ -731,6 +735,14 @@ impl GeneralsGpuiHostView {
         let phys_h = (f64::from(f32::from(viewport.height)) * scale)
             .round()
             .max(1.0) as u32;
+        // Benchmark a fixed backing surface independently of the display's
+        // available desktop area. Only the opt-in debug crowd command sets it.
+        #[cfg(debug_assertions)]
+        let (phys_w, phys_h) = if self.crowd_probe_4k {
+            (3840, 2160)
+        } else {
+            (phys_w, phys_h)
+        };
         let Some(gpui_host) = self.gpui_host.as_ref() else {
             return false;
         };
@@ -925,6 +937,8 @@ impl GeneralsGpuiHostView {
                     #[cfg(debug_assertions)]
                     if matches!(command.as_str(), "probe_skirmish_crowd" | "probe_nuclear_crowd") && std::env::var_os("GENERALS_CROWD_PROBE").is_some() {
                         engine.runtime_host_last_gameplay_cmd = crowd_probe(engine, command == "probe_nuclear_crowd");
+                        self.crowd_probe_4k = engine.runtime_host_last_gameplay_cmd.starts_with("crowd_ready")
+                            && std::env::var_os("GENERALS_CROWD_4K").is_some();
                         continue;
                     }
                     #[cfg(debug_assertions)]
@@ -2338,6 +2352,8 @@ pub fn run_cnc_game_in_gpui(
                                     #[cfg(target_os = "macos")]
                                     icon_dark: None,
                                     layout_scale: WindowLayoutScale::default(),
+                                    #[cfg(debug_assertions)]
+                                    crowd_probe_4k: false,
                                     last_physical_size: (width, height),
                                     runtime_bridge: None,
                                     last_frame_start: None,

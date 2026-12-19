@@ -2,7 +2,8 @@
 
 Run from GeneralsRust after building the gpui-menu generals binary. The
 window is 1920x1080 logical pixels. Check render_size in the report for
-the actual resolution. Presentation samples come from the status file,
+the actual resolution. --crowd-4k requires a 3840x2160 backing surface.
+Presentation samples come from the status file,
 so FPS counts only window surface presents. The runtime counts gaps between
 successful presents even if the status poll misses a frame. Occlusion resets
 the interval and is reported separately. --crowd uses a debug-only skirmish
@@ -267,6 +268,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         },
         "samples": samples,
         "sampled_present_ms_median": statistics.median(timings),
+        "sampled_present_ms_p99": statistics.quantiles(timings, n=100, method="inclusive")[-1],
         "sampled_present_ms_p95": statistics.quantiles(timings, n=20, method="inclusive")[-1],
     }
 
@@ -281,11 +283,14 @@ def main():
     parser.add_argument("--particles", type=int, choices=[0, 1, 2], default=2)
     maps = parser.add_mutually_exclusive_group()
     maps.add_argument("--lone-eagle", dest="scene", action="store_const", const="Lone Eagle")
+    maps.add_argument("--heartland-shield", dest="scene", action="store_const", const="Heartland Shield")
     maps.add_argument("--heartland", dest="scene", action="store_const", const="Heartland")
     parser.add_argument("--hud-backend", choices=["gpui", "wnd"],
                         help="Use wnd to include the control bar in GPU captures; GPUI overlays draw separately")
     parser.add_argument("--no-vsync", action="store_true",
                         help="Request unsynchronized presentation to probe throughput above display refresh")
+    parser.add_argument("--crowd-4k", action="store_true",
+                        help="Require a fixed 3840x2160 render target with --crowd or --nuclear-crowd")
     parser.add_argument("--crowd", action="store_true",
                         help="Order two opposing 64-unit formations after the skirmish warmup")
     parser.add_argument("--nuclear-crowd", action="store_true",
@@ -299,6 +304,8 @@ def main():
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     args = parser.parse_args()
     args.crowd |= args.nuclear_crowd
+    if args.crowd_4k and not args.crowd:
+        parser.error("--crowd-4k requires --crowd or --nuclear-crowd")
     if args.crowd and (args.drive or not args.scene):
         parser.error("--crowd requires a skirmish map and cannot be combined with --drive")
     if args.pan and (args.drive or args.scene != "Lone Eagle"):
@@ -330,6 +337,9 @@ def main():
         if args.hud_backend:
             command.append(f"-hud_backend={args.hud_backend}")
         env = dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")
+        env.pop("GENERALS_CROWD_4K", None)
+        if args.crowd_4k:
+            env["GENERALS_CROWD_4K"] = "1"
         if args.crowd:
             env["GENERALS_CROWD_PROBE"] = "1"
         with subprocess.Popen(command, stdout=subprocess.DEVNULL, env=env) as process:
@@ -340,6 +350,9 @@ def main():
                     follow_unit(process, directory)
                 if args.crowd:
                     crowd = start_crowd(process, directory, args.warmup, args.nuclear_crowd)
+                if args.crowd_4k:
+                    wait_for(process, lambda: read_status(directory / "status.txt").get("render_size") == "3840x2160",
+                             10, "3840x2160 crowd surface")
                 states = ("InGame",) if args.scene else MENU
                 report = sample(process, directory, args.seconds, args.warmup, states, args.memory, args.pan, args.limit)
                 if args.crowd:
