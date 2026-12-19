@@ -13,6 +13,9 @@ pub(super) struct HudTip {
     detail: String,
     cost: Option<u32>,
     status: &'static str,
+    /// Show the production shortcuts as keycaps: Shift queues five,
+    /// right-click cancels one.
+    queue_keys: bool,
 }
 
 impl HudTip {
@@ -22,8 +25,55 @@ impl HudTip {
             detail,
             status,
             cost: None,
+            queue_keys: false,
         }
     }
+}
+
+/// A small raised keycap, as on a keyboard legend.
+fn keycap(label: &'static str) -> gpui::Div {
+    div()
+        .flex_none()
+        .h(px(18.))
+        .px(px(6.))
+        .flex()
+        .items_center()
+        .rounded(px(4.))
+        .border_1()
+        .border_b_2()
+        .border_color(rgba(0x6f93a8ff))
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(rgba(0x2a4b5eff), 0.),
+            linear_color_stop(rgba(0x0e2330ff), 1.),
+        ))
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgba(0xe3f0f5ff))
+        .child(label)
+}
+
+/// The production shortcuts: Shift ×5 and right-click −1.
+fn queue_keys_row() -> gpui::Div {
+    let pair = |key: &'static str, effect: &'static str, color: u32| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .child(keycap(key))
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgba(color))
+                    .child(effect),
+            )
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(14.))
+        .child(pair("\u{21e7} Shift", "\u{00d7}5", 0xffd280ff))
+        .child(pair("Right-click", "\u{2212}1", 0xff9a7aff))
 }
 
 // Position the card from the socket, never from the moving pointer. Keep
@@ -127,6 +177,9 @@ fn dock_tip(
             .join("\n");
         card = card.child(div().px(px(10.)).pt(px(5.)).child(detail));
     }
+    if data.queue_keys {
+        card = card.child(div().px(px(10.)).pt(px(7.)).child(queue_keys_row()));
+    }
     if !data.status.is_empty() {
         card = card.child(
             div()
@@ -147,53 +200,73 @@ fn dock_tip(
 
 impl Render for HudTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .w(px(302.))
-            .p_3()
-            .bg(rgba(0x081828fa))
-            .rounded_md()
-            .border_1()
-            .border_color(rgba(0x537691ff))
-            .text_color(rgba(0xe7eff9ff))
-            .text_sm()
+        // Same card as the command tooltip: square corners, a teal title
+        // band, then a dark body, so every hint reads as part of the console.
+        let body = div()
+            .px(px(10.))
+            .pt(px(6.))
+            .pb(px(8.))
             .flex()
             .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .gap_3()
-                    .justify_between()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(div().flex_1().min_w_0().child(self.title.clone()))
-                    .children(
-                        self.cost
-                            .map(|n| div().text_color(rgba(0xffd186ff)).child(format!("$ {n}"))),
-                    ),
-            )
+            .gap(px(4.))
             .when(!self.detail.is_empty(), |d| {
                 d.child(
                     div()
-                        .flex_none()
                         .w_full()
-                        .text_xs()
+                        .text_size(px(12.))
                         .line_height(px(17.))
                         .text_color(rgba(0xbccfe2ff))
                         .child(self.detail.clone()),
                 )
             })
+            .when(self.queue_keys, |d| d.child(queue_keys_row()))
             .when(!self.status.is_empty(), |d| {
                 d.child(
                     div()
-                        .flex_none()
                         .w_full()
-                        .text_xs()
+                        .text_size(px(12.))
                         .line_height(px(17.))
-                        .text_color(rgba(0xffcd89ff))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba(0xffc47aff))
                         .child(self.status),
                 )
-            })
+            });
+        div()
+            .w(px(280.))
+            .rounded(px(2.))
+            .overflow_hidden()
+            .border_1()
+            .border_color(rgba(0x5f8fa8ff))
+            .bg(rgba(0x061521f7))
+            .shadow_md()
+            .text_color(rgba(0xe3f0f5ff))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .px(px(10.))
+                    .py(px(5.))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(rgba(0x23627bff), 0.),
+                        linear_color_stop(rgba(0x0e3246ff), 1.),
+                    ))
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::BOLD)
+                    .child(div().flex_1().min_w_0().child(self.title.clone()))
+                    .children(
+                        self.cost
+                            .map(|n| div().text_color(rgba(0xffd280ff)).child(format!("$ {n}"))),
+                    ),
+            )
+            .when(
+                !self.detail.is_empty() || self.queue_keys || !self.status.is_empty(),
+                |d| d.child(body),
+            )
     }
 }
 
@@ -243,6 +316,7 @@ fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
         ));
     }
     HudTip {
+        queue_keys: false,
         title,
         detail,
         cost: button
@@ -265,16 +339,7 @@ fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
 }
 
 fn grid_rect(width: f32, height: f32, slot: usize) -> [f32; 4] {
-    let h = (height - 8.) * 0.5;
-    // Keep art readable on ultrawide screens without changing slot order.
-    let w = ((width - 8.) / 7.).min((h - 4.) * 1.45 + 4.);
-    let origin = (width - 7. * w) * 0.5;
-    [
-        origin + 2. + w * (slot / 2) as f32,
-        6. + h * (slot % 2) as f32,
-        (w - 4.).max(1.),
-        (h - 4.).max(1.),
-    ]
+    super::native_dock::cell_rect(width, height, slot)
 }
 
 // The retail palette has fourteen commands. The final two sockets complete
@@ -332,21 +397,51 @@ fn socket([x, y, w, h]: [f32; 4]) -> gpui::Div {
         )
 }
 
+// Hover and "on" must never read alike. Hover is a cool cyan lift of the
+// glass; an active toggle (overcharge, a selected stance) is a thick gold
+// frame, a warm glow rising from the bottom and a lit pip in the corner.
 fn command_glass(enabled: bool, active: bool) -> gpui::Div {
     div()
         .absolute()
         .inset_0()
         .rounded(px(2.))
-        .border_1()
-        .border_color(rgba(if active { 0xffd97dff } else { 0x02080caa }))
-        .bg(linear_gradient(
-            180.,
-            linear_color_stop(rgba(if enabled { 0xe1f5ff38 } else { 0x34526e22 }), 0.),
-            linear_color_stop(rgba(0x06152300), 0.36),
-        ))
+        .when(active, |d| d.border_2())
+        .when(!active, |d| d.border_1())
+        .border_color(rgba(if active { 0xffcf4aff } else { 0x02080caa }))
+        .bg(if active {
+            linear_gradient(
+                0.,
+                linear_color_stop(rgba(0xffc23a66), 0.),
+                linear_color_stop(rgba(0xffc23a00), 0.55),
+            )
+        } else {
+            linear_gradient(
+                180.,
+                linear_color_stop(rgba(if enabled { 0xe1f5ff38 } else { 0x34526e22 }), 0.),
+                linear_color_stop(rgba(0x06152300), 0.36),
+            )
+        })
+        .when(active, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top(px(3.))
+                    .right(px(3.))
+                    .size(px(6.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(rgba(0x5a3a00ff))
+                    .bg(rgba(0xffe27aff))
+                    .shadow_sm(),
+            )
+        })
         .when(enabled, |d| {
-            d.group_hover(COMMAND_FACE, |d| {
-                d.bg(rgba(0xffdc871f)).border_color(rgba(0xffe8b6ff))
+            d.group_hover(COMMAND_FACE, move |d| {
+                if active {
+                    d.border_color(rgba(0xfff0b0ff))
+                } else {
+                    d.bg(rgba(0xbfeaff24)).border_color(rgba(0x8fe3ffff))
+                }
             })
         })
 }
@@ -509,11 +604,8 @@ impl GeneralsGpuiHostView {
                 }
             }
         } else if side.is_none() {
-            for (slot, filled) in occupied.into_iter().enumerate().take(14) {
-                if !filled {
-                    grid = grid.child(socket(grid_rect(panel_w, panel_h, slot)));
-                }
-            }
+            // The bottom housing bakes a mesh socket under every cell, so
+            // empty slots need no element of their own.
         } else if let Some(side) = side
             && commands.len() == shortcuts
             && side.shows_quick_selection()
@@ -526,7 +618,7 @@ impl GeneralsGpuiHostView {
         let tray_bottom = if side.is_some() {
             1.
         } else {
-            dock.panel_h + 42.
+            dock.panel_h + super::native_dock::RAIL_H + 8.
         };
         let available = (height - tray_bottom - 36.) / shortcuts.max(1) as f32;
         let (shortcut_w, shortcut_h) = if let Some(side) = side {
@@ -539,7 +631,23 @@ impl GeneralsGpuiHostView {
         };
         let mut tray = div()
             .absolute()
-            .when(side.is_none(), |tray| tray.right(px(7.)))
+            .when(side.is_none(), |tray| {
+                // A small gunmetal rack flush with the screen edge holds the
+                // special-power keys, like a pod of the dock.
+                tray.right_0()
+                    .p(px(4.))
+                    .pr(px(5.))
+                    .rounded_l(px(3.))
+                    .border_1()
+                    .border_r_0()
+                    .border_color(rgba(0x0a0d10ff))
+                    .bg(gpui::linear_gradient(
+                        90.,
+                        gpui::linear_color_stop(rgba(0x56626aff), 0.),
+                        gpui::linear_color_stop(rgba(0x2a3237ff), 1.),
+                    ))
+                    .shadow_lg()
+            })
             .when_some(side, |tray, s| {
                 let rack = tray
                     .bg(rgba(0x091923fa))
@@ -557,7 +665,7 @@ impl GeneralsGpuiHostView {
             })
             .bottom(px(tray_bottom))
             .flex()
-            .when(side.is_none(), |d| d.flex_col().gap_1());
+            .when(side.is_none(), |d| d.flex_col().gap(px(4.)));
         let grid_keys =
             engine.modern_production_enabled() && engine.modern_setting("ModernKeys", 0) == 1;
         let tips = !engine.receiving_tooltips_disabled();
@@ -621,8 +729,7 @@ impl GeneralsGpuiHostView {
             let command_tip = |engine: &CnCGameEngine| {
                 let mut data = tip(engine, &command);
                 if queued.is_some() && engine.modern_production_enabled() {
-                    data.detail
-                        .push_str("\nRight-click to cancel one · Shift for up to five");
+                    data.queue_keys = true;
                 }
                 data
             };
@@ -674,7 +781,7 @@ impl GeneralsGpuiHostView {
                 .shadow_md()
                 .border_1()
                 .border_color(rgba(if active {
-                    0xffb740ff
+                    0xffcf4aff
                 } else if command.enabled {
                     0x93a4adff
                 } else {
@@ -702,12 +809,22 @@ impl GeneralsGpuiHostView {
                         .opacity(if command.enabled { 1. } else { 0.52 }),
                 )
             } else {
+                // No artwork: the name in full on up to two lines over the
+                // glass, never cut to "Spy Sat…".
                 item.child(
                     div()
                         .max_w_full()
-                        .px_1()
-                        .truncate()
-                        .text_size(px((width / 80.).clamp(10., 14.)))
+                        .max_h_full()
+                        .px(px(3.))
+                        .overflow_hidden()
+                        .text_center()
+                        .text_size(px(if rect.is_none() {
+                            10.
+                        } else {
+                            (width / 80.).clamp(10., 14.)
+                        }))
+                        .line_height(px(if rect.is_none() { 12. } else { 16. }))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgba(0xd2e2f2ff))
                         .child(tip(engine, &command).title),
                 )
@@ -737,7 +854,25 @@ impl GeneralsGpuiHostView {
                         .border_color(rgba(0xffd474ff)),
                 );
             }
-            if let Some(percent) = command.ready_percent.filter(|p| *p < 100) {
+            if let Some(percent) = command.ready_percent.filter(|p| *p < 100)
+                && side.is_none()
+                && rect.is_none()
+            {
+                // Recharging power: the same sweep as a build in progress,
+                // with the charge on top.
+                item = item.child(production_sweep(percent as f32 / 100.)).child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(0xe8f4faff))
+                        .child(format!("{percent}%")),
+                );
+            } else if let Some(percent) = command.ready_percent.filter(|p| *p < 100) {
                 item = item.child(
                     div()
                         .absolute()

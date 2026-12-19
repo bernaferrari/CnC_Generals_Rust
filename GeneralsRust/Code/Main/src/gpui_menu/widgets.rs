@@ -1,5 +1,7 @@
 //! Shell menu widgets: lobby slots, map preview, credits, choice lists and sliders.
+use super::console;
 use super::*;
+use gpui_kit::{linear_color_stop, linear_gradient};
 
 pub(super) fn render_lobby(
     headings: &[Option<&str>; 4],
@@ -18,7 +20,15 @@ pub(super) fn render_lobby(
             .flex_basis(px(0.))
             .flex_grow([1.28, 0.86, 1.55, 0.61][column])
     };
-    let row = || div().flex().flex_shrink_0().items_center().gap_2().px_2().py_1();
+    let row = || {
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .py_1()
+    };
     div()
         .flex()
         .flex_col()
@@ -44,9 +54,7 @@ pub(super) fn render_lobby(
                         .text_xs()
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(0xe0b86cff))
-                        .child(SharedString::from(
-                            label.unwrap_or_default().to_uppercase(),
-                        ))
+                        .child(SharedString::from(label.unwrap_or_default().to_uppercase()))
                 })),
         )
         .children(slots.iter().enumerate().map(|(index, slot)| {
@@ -129,73 +137,79 @@ pub(super) fn render_map_preview(
                         .object_fit(ObjectFit::Fill)
                 })),
         )
-        .children(preview.positions.iter().enumerate().map(|(index, position)| {
-            let name = position.name.clone();
-            let (bg_color, border_color, text_color) = if position.occupied {
-                (rgba(0xe0b86cff), rgba(0xffe4a6ff), rgb(0x101c29).into())
-            } else {
-                (rgba(0x071421ef), rgba(0xa2c8e3ef), colors.foreground)
-            };
-            let button = div()
-                .id(SharedString::from(name.clone()))
-                .absolute()
-                .left(gpui::relative(f32::from(position.x_thousandths) / 1000.0))
-                .top(gpui::relative(f32::from(position.y_thousandths) / 1000.0))
-                .ml(px(-13.))
-                .mt(px(-13.))
-                .size(px(26.))
-                .rounded_full()
-                .border_2()
-                .border_color(border_color)
-                .bg(bg_color)
-                .shadow_sm()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_xs()
-                .font_weight(FontWeight::BOLD)
-                .text_color(text_color)
-                .child(SharedString::from(position.text.clone()));
-            if position.enabled {
-                let context_name = name.clone();
-                button
-                    .tab_index(index as isize)
-                    .cursor_pointer()
-                    .focus(|style| {
-                        style
-                            .bg(rgba(0x215478ff))
-                            .text_color(rgb(0xffffff))
-                            .border_color(rgba(0xffdeb0ff))
-                    })
-                    .hover(|style| {
-                        style
-                            .bg(rgba(0x215478ff))
-                            .text_color(rgb(0xffffff))
-                            .border_color(rgba(0xffdeb0ff))
-                    })
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        activate(
-                            cx,
-                            revision,
-                            MenuAction::Press(name.clone()),
-                            view.text_edits(cx),
-                        );
-                    }))
-                    .on_mouse_up(
-                        gpui::MouseButton::Right,
-                        cx.listener(move |view, _, _, cx| {
-                            activate(
-                                cx,
-                                revision,
-                                MenuAction::RightPress(context_name.clone()),
-                                view.text_edits(cx),
-                            );
-                        }),
-                    )
-            } else {
-                button.opacity(0.85)
-            }
-        }));
+        .children(
+            preview
+                .positions
+                .iter()
+                .enumerate()
+                .map(|(index, position)| {
+                    let name = position.name.clone();
+                    let (bg_color, border_color, text_color) = if position.occupied {
+                        (rgba(0xe0b86cff), rgba(0xffe4a6ff), rgb(0x101c29).into())
+                    } else {
+                        (rgba(0x071421ef), rgba(0xa2c8e3ef), colors.foreground)
+                    };
+                    let button = div()
+                        .id(SharedString::from(name.clone()))
+                        .absolute()
+                        .left(gpui::relative(f32::from(position.x_thousandths) / 1000.0))
+                        .top(gpui::relative(f32::from(position.y_thousandths) / 1000.0))
+                        .ml(px(-13.))
+                        .mt(px(-13.))
+                        .size(px(26.))
+                        .rounded_full()
+                        .border_2()
+                        .border_color(border_color)
+                        .bg(bg_color)
+                        .shadow_sm()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_xs()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(text_color)
+                        .child(SharedString::from(position.text.clone()));
+                    if position.enabled {
+                        let context_name = name.clone();
+                        button
+                            .tab_index(index as isize)
+                            .cursor_pointer()
+                            .focus(|style| {
+                                style
+                                    .bg(rgba(0x215478ff))
+                                    .text_color(rgb(0xffffff))
+                                    .border_color(rgba(0xffdeb0ff))
+                            })
+                            .hover(|style| {
+                                style
+                                    .bg(rgba(0x215478ff))
+                                    .text_color(rgb(0xffffff))
+                                    .border_color(rgba(0xffdeb0ff))
+                            })
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                activate(
+                                    cx,
+                                    revision,
+                                    MenuAction::Press(name.clone()),
+                                    view.text_edits(cx),
+                                );
+                            }))
+                            .on_mouse_up(
+                                gpui::MouseButton::Right,
+                                cx.listener(move |view, _, _, cx| {
+                                    activate(
+                                        cx,
+                                        revision,
+                                        MenuAction::RightPress(context_name.clone()),
+                                        view.text_edits(cx),
+                                    );
+                                }),
+                            )
+                    } else {
+                        button.opacity(0.85)
+                    }
+                }),
+        );
     div()
         .flex()
         .flex_col()
@@ -217,7 +231,7 @@ pub(super) fn render_map_preview(
 pub(super) fn render_credits(
     lines: &[CreditLine],
     revision: u64,
-    colors: &ColorTokens,
+    _colors: &ColorTokens,
     logo: Option<&std::path::Path>,
 ) -> gpui::AnyElement {
     use gpui_kit::{linear_color_stop, linear_gradient};
@@ -226,9 +240,9 @@ pub(super) fn render_credits(
         .flex_col()
         .size_full()
         .bg(linear_gradient(
-            145.,
-            linear_color_stop(rgb(0x0c2036), 0.),
-            linear_color_stop(rgb(0x030812), 0.85),
+            180.,
+            linear_color_stop(rgb(0x0a2230), 0.),
+            linear_color_stop(rgb(0x02070b), 0.85),
         ))
         .child(
             div()
@@ -243,7 +257,9 @@ pub(super) fn render_credits(
                         .text_color(gpui::rgba(line.rgba))
                         .text_center();
                     let row = if line.emphasized {
-                        row.text_base().line_height(px(19.)).font_weight(FontWeight::SEMIBOLD)
+                        row.text_base()
+                            .line_height(px(19.))
+                            .font_weight(FontWeight::SEMIBOLD)
                     } else {
                         row.text_sm().line_height(px(16.))
                     };
@@ -265,9 +281,9 @@ pub(super) fn render_credits(
                 .justify_between()
                 .flex_shrink_0()
                 .p_3()
-                .bg(rgb(0x0a1527))
+                .bg(rgb(0x040b10))
                 .border_t_1()
-                .border_color(rgba(0x6287a7a0))
+                .border_color(rgba(0x000000ff))
                 .child(
                     div()
                         .id(MenuAction::DismissCredits.element_id())
@@ -277,32 +293,99 @@ pub(super) fn render_credits(
                         .items_center()
                         .gap_2()
                         .px_4()
-                        .h(px(44.))
+                        .h(px(40.))
                         .aria_label("Back")
+                        .rounded(px(2.))
                         .border_1()
-                        .border_color(rgba(0x6287a7a0))
-                        .bg(rgba(0x0e1b2eee))
+                        .border_color(rgba(0x000000e0))
+                        .bg(console::glass(false))
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors.foreground)
-                        .focus(|style| {
-                            style.bg(colors.accent).border_color(colors.primary)
-                        })
-                        .hover(|style| {
-                            style.bg(colors.accent).border_color(colors.primary)
-                        })
-                        .child(gpui_kit::component::Icon::default()
-                            .path("icons/arrow-left.svg").size(px(18.)))
+                        .text_color(rgba(console::TEXT))
+                        .focus(|style| style.border_color(rgba(console::CYAN_EDGE)))
+                        .hover(|style| style.border_color(rgba(console::CYAN_EDGE)))
+                        .child(
+                            gpui_kit::component::Icon::default()
+                                .path("icons/arrow-left.svg")
+                                .size(px(18.)),
+                        )
                         .child("BACK")
                         .on_click(move |_, _, cx| {
                             activate(cx, revision, MenuAction::DismissCredits, Vec::new())
                         }),
                 )
                 .children(logo.map(|path| {
-                    img(path).w(px(160.)).h(px(44.)).object_fit(ObjectFit::Contain)
+                    img(path)
+                        .w(px(160.))
+                        .h(px(44.))
+                        .object_fit(ObjectFit::Contain)
                 })),
         )
         .into_any_element()
+}
+
+/// Hover group shared by each dropdown Button and its console face.
+const CHOICE_GROUP: &str = "console-choice";
+
+/// The console face of a dropdown trigger or row: glass with a black edge
+/// that lights cyan under the pointer or keyboard focus, gold when `chosen`.
+/// Rows mark the chosen entry with a gold strip on the left instead of a
+/// full gold frame.
+fn choice_face(chosen: bool, enabled: bool, focused: bool, row: bool) -> gpui::Div {
+    let edge = if !enabled {
+        0x00000080
+    } else if chosen && !row {
+        console::GOLD_EDGE
+    } else if focused {
+        console::CYAN_EDGE
+    } else if row {
+        0x00000000
+    } else {
+        0x000000e0
+    };
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .w_full()
+        .rounded(px(2.))
+        .border_1()
+        .border_color(rgba(edge))
+        .when(row && chosen, |face| {
+            face.border_l_2().border_color(rgba(console::GOLD_EDGE))
+        })
+        .map(|face| {
+            if row && !chosen {
+                face.bg(rgba(0x00000000))
+            } else if enabled {
+                face.bg(console::glass(chosen))
+            } else {
+                face.bg(rgba(0x050c11cc))
+            }
+        })
+        .text_sm()
+        .text_color(rgba(if !enabled {
+            0x5f7884ff
+        } else if chosen {
+            console::GOLD
+        } else {
+            console::TEXT
+        }))
+        .when(enabled, |face| {
+            face.group_hover(CHOICE_GROUP, move |style| {
+                let style = style.border_color(rgba(if chosen && !row {
+                    0xfff0b0ff
+                } else {
+                    console::CYAN_EDGE
+                }));
+                if row && !chosen {
+                    style.bg(console::glass(false))
+                } else {
+                    style
+                }
+            })
+        })
 }
 
 fn choice_label(text: &str, option: Option<&MenuChoice>, reserve_marker: bool) -> gpui::Div {
@@ -317,22 +400,24 @@ fn choice_label(text: &str, option: Option<&MenuChoice>, reserve_marker: bool) -
         .justify_center()
         .children(option.and_then(|item| item.swatch_rgb).map(|color| {
             div()
-                .size(px(14.))
-                .rounded_full()
+                .size(px(12.))
+                .rounded(px(1.))
                 .border_1()
-                .border_color(rgba(0xffffff77))
+                .border_color(rgba(0x000000ff))
                 .bg(rgb(color))
         }))
-        .children(option.and_then(|item| item.icon.as_deref()).map(|path| {
-            img(path).size_full().object_fit(ObjectFit::Contain)
-        }))
+        .children(
+            option
+                .and_then(|item| item.icon.as_deref())
+                .map(|path| img(path).size_full().object_fit(ObjectFit::Contain)),
+        )
         .children(fallback_random.then(|| {
             div()
                 .size(px(16.))
-                .rounded_sm()
+                .rounded(px(2.))
                 .border_1()
-                .border_color(rgba(0xe0b86cbb))
-                .bg(rgba(0x1b2c46ee))
+                .border_color(rgba(0xc9a24aff))
+                .bg(rgba(0x2a2108ff))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -380,39 +465,47 @@ pub(super) fn render_choices(
     let has_badges = choices.items.iter().any(|item| item.icon.is_some());
     let has_swatches = choices.items.iter().any(|item| item.swatch_rgb.is_some());
     let reserve_marker = has_badges || has_swatches;
+    // The Button stays invisible and keeps focus, keys and aria; the console
+    // face inside it draws the glass so the kit's ghost hover never shows.
+    let face = choice_face(is_open, enabled, false, false)
+        .min_h(px(if roster { 30. } else { 36. }))
+        .pl(px(8.))
+        .pr(px(6.))
+        .child(choice_label(
+            label,
+            current,
+            reserve_marker && (!roster || enabled),
+        ))
+        .children(enabled.then(|| {
+            div()
+                .flex_none()
+                .text_size(px(9.))
+                .text_color(rgba(if is_open {
+                    console::GOLD
+                } else {
+                    console::MUTED
+                }))
+                .child(if is_open { "▲" } else { "▼" })
+        }));
     let trigger = Button::new(SharedString::from(choices.name.clone()))
         .ghost()
         .with_size(Size::Small)
-        .when(roster, |button| button.compact().min_h(px(30.)))
+        .when(roster, |button| button.compact())
         .disabled(!enabled)
-        .dropdown_caret(enabled)
         .tab_stop(enabled)
         .aria_expanded(is_open)
         .accessibility_label(label.to_owned())
-        .when(label.chars().count() > 16, |button| button.tooltip(label.to_owned()))
+        .when(label.chars().count() > 16, |button| {
+            button.tooltip(label.to_owned())
+        })
         .tab_index(index as isize)
         .w_full()
-        .when(!roster, |button| button.min_h(px(36.)))
-        .rounded_sm()
-        .border_1()
-        .border_color(if is_open {
-            colors.primary
-        } else if enabled {
-            rgba(0x547799cc).into()
-        } else {
-            rgba(0x3a4d6855).into()
-        })
-        .bg(if is_open {
-            rgba(0x163254f2)
-        } else if enabled {
-            rgba(0x0c182ce6)
-        } else {
-            rgba(0x0a132299)
-        })
-        .when(enabled, |button| {
-            button.cursor_pointer()
-        })
-        .child(choice_label(label, current, reserve_marker && (!roster || enabled)));
+        .h_auto()
+        .p_0()
+        .rounded(px(2.))
+        .group(CHOICE_GROUP)
+        .when(enabled, |button| button.cursor_pointer())
+        .child(face);
     let picker = if enabled {
         let owner = cx.entity().downgrade();
         let name = choices.name.clone();
@@ -451,31 +544,47 @@ pub(super) fn render_choices(
             .trigger(trigger)
             .content(move |_, window, cx| {
                 let list_id = SharedString::from(format!("choices/{name}"));
-                let handles: Vec<_> = items.iter().enumerate().map(|(row, _)| {
-                    window.use_keyed_state((list_id.clone(), row), cx, |_, cx| cx.focus_handle())
-                        .read(cx).clone()
-                }).collect();
-                let rows: Vec<_> = items.iter().enumerate()
+                let handles: Vec<_> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(row, _)| {
+                        window
+                            .use_keyed_state((list_id.clone(), row), cx, |_, cx| cx.focus_handle())
+                            .read(cx)
+                            .clone()
+                    })
+                    .collect();
+                let rows: Vec<_> = items
+                    .iter()
+                    .enumerate()
                     .filter(|(_, item)| item.enabled)
                     .map(|(row, _)| (row, handles[row].clone()))
                     .collect();
                 // Only move focus on opening. Preserve the highlighted row on redraw.
                 let popup = cx.entity().downgrade();
-                let scroll = window.use_keyed_state(list_id.clone(), cx, |window, _| {
-                    let scroll = gpui::ScrollHandle::default();
-                    if let Some((row, handle)) = rows.iter()
-                        .find(|(row, _)| Some(*row) == selected).or_else(|| rows.first())
-                    {
-                        scroll.scroll_to_item(*row);
-                        let handle = handle.clone();
-                        window.on_next_frame(move |window, cx| {
-                            if popup.upgrade().is_some_and(|popup| popup.read(cx).is_open()) {
-                                handle.focus(window, cx);
-                            }
-                        });
-                    }
-                    scroll
-                }).read(cx).clone();
+                let scroll = window
+                    .use_keyed_state(list_id.clone(), cx, |window, _| {
+                        let scroll = gpui::ScrollHandle::default();
+                        if let Some((row, handle)) = rows
+                            .iter()
+                            .find(|(row, _)| Some(*row) == selected)
+                            .or_else(|| rows.first())
+                        {
+                            scroll.scroll_to_item(*row);
+                            let handle = handle.clone();
+                            window.on_next_frame(move |window, cx| {
+                                if popup
+                                    .upgrade()
+                                    .is_some_and(|popup| popup.read(cx).is_open())
+                                {
+                                    handle.focus(window, cx);
+                                }
+                            });
+                        }
+                        scroll
+                    })
+                    .read(cx)
+                    .clone();
                 let key_scroll = scroll.clone();
                 // Outer non-scrolling wrapper holds border/bg/shadow so borders never scroll off.
                 div()
@@ -484,7 +593,9 @@ pub(super) fn render_choices(
                     .max_w(window.viewport_size().width - px(16.))
                     .max_h(px(268.).min(window.viewport_size().height - px(24.)))
                     .on_key_down(move |event, window, cx| {
-                        let current = rows.iter().position(|(_, handle)| handle.is_focused(window));
+                        let current = rows
+                            .iter()
+                            .position(|(_, handle)| handle.is_focused(window));
                         let last = rows.len().saturating_sub(1);
                         let next = match event.keystroke.key.as_str() {
                             "home" => 0,
@@ -503,10 +614,15 @@ pub(super) fn render_choices(
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .rounded_sm()
+                    .p(px(3.))
+                    .rounded(px(3.))
                     .border_1()
-                    .border_color(rgba(0x6691b7ff))
-                    .bg(rgba(0x0b1628fa))
+                    .border_color(rgba(0x0a0d10ff))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(rgba(0x5a666dff), 0.),
+                        linear_color_stop(rgba(0x262e33ff), 1.),
+                    ))
                     .shadow_lg()
                     .child(
                         div()
@@ -515,7 +631,11 @@ pub(super) fn render_choices(
                             .flex()
                             .flex_col()
                             .gap(px(2.))
-                            .p_1()
+                            .p(px(3.))
+                            .rounded(px(2.))
+                            .border_1()
+                            .border_color(rgba(0x000000ff))
+                            .bg(rgba(0x061017fa))
                             .id(list_id)
                             .track_scroll(&scroll)
                             .overflow_y_scroll()
@@ -526,6 +646,7 @@ pub(super) fn render_choices(
                                 };
                                 let owner = owner.clone();
                                 let is_selected = selected == Some(row);
+                                let focused = handles[row].is_focused(window);
                                 Button::new(event.element_id())
                                     .ghost()
                                     .with_size(Size::Small)
@@ -535,20 +656,17 @@ pub(super) fn render_choices(
                                     .selected(is_selected)
                                     .disabled(!item.enabled)
                                     .w_full()
+                                    .h_auto()
+                                    .p_0()
+                                    .rounded(px(2.))
                                     .flex_shrink_0()
-                                    .when(is_selected, |button| {
-                                        button
-                                            .border_l_2()
-                                            .border_color(rgba(0x7acef5ff))
-                                            .bg(rgba(0x1b3a60cc))
-                                    })
+                                    .group(CHOICE_GROUP)
+                                    .when(item.enabled, |button| button.cursor_pointer())
                                     .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .justify_between()
-                                            .w_full()
-                                            .gap_2()
+                                        choice_face(is_selected, item.enabled, focused, true)
+                                            .min_h(px(28.))
+                                            .pl(px(6.))
+                                            .pr(px(8.))
                                             .child(choice_label(
                                                 &item.text,
                                                 Some(item),
@@ -556,9 +674,10 @@ pub(super) fn render_choices(
                                             ))
                                             .children(is_selected.then(|| {
                                                 div()
+                                                    .flex_none()
                                                     .text_xs()
                                                     .font_weight(FontWeight::BOLD)
-                                                    .text_color(rgba(0x7acef5ff))
+                                                    .text_color(rgba(console::GOLD))
                                                     .child("✓")
                                             })),
                                     )
@@ -654,16 +773,20 @@ pub(super) fn render_slider(
         "SliderGameSpeed" => Some("icons/gauge.svg"),
         _ => None,
     };
-    let metal = |top, bottom| linear_gradient(
-        180.,
-        linear_color_stop(rgba(top), 0.),
-        linear_color_stop(rgba(bottom), 1.),
-    );
+    let metal = |top, bottom| {
+        linear_gradient(
+            180.,
+            linear_color_stop(rgba(top), 0.),
+            linear_color_stop(rgba(bottom), 1.),
+        )
+    };
     let track = div()
         .id(SharedString::from(format!("{name}/track")))
         .role(gpui::accesskit::Role::Slider)
         .aria_label(slider.text.clone())
-        .when(game_speed, |track| track.aria_value(game_speed_label(display_value)))
+        .when(game_speed, |track| {
+            track.aria_value(game_speed_label(display_value))
+        })
         .aria_numeric_value(f64::from(display_value))
         .aria_min_numeric_value(f64::from(min))
         .aria_max_numeric_value(f64::from(max))
@@ -681,42 +804,45 @@ pub(super) fn render_slider(
             d.cursor_pointer()
                 .tab_index(1)
                 .focus_visible(|style| style.border_color(accent))
-                .on_key_down(cx.listener(move |view, key: &gpui::KeyDownEvent, window, cx| {
-                    let next = match key.keystroke.key.as_str() {
-                        "left" => display_value.saturating_sub(step_size),
-                        "right" => display_value.saturating_add(step_size),
-                        "pageup" if game_speed => (display_value / 15 + 1) * 15,
-                        "pagedown" if game_speed => (display_value - 1) / 15 * 15,
-                        "pageup" => display_value.saturating_add(step_size * 5),
-                        "pagedown" => display_value.saturating_sub(step_size * 5),
-                        "home" => min,
-                        "end" => max,
-                        "up" | "down" => {
-                            if key.keystroke.key == "up" {
-                                window.focus_prev(cx);
-                            } else {
-                                window.focus_next(cx);
+                .on_key_down(
+                    cx.listener(move |view, key: &gpui::KeyDownEvent, window, cx| {
+                        let next = match key.keystroke.key.as_str() {
+                            "left" => display_value.saturating_sub(step_size),
+                            "right" => display_value.saturating_add(step_size),
+                            "pageup" if game_speed => (display_value / 15 + 1) * 15,
+                            "pagedown" if game_speed => (display_value - 1) / 15 * 15,
+                            "pageup" => display_value.saturating_add(step_size * 5),
+                            "pagedown" => display_value.saturating_sub(step_size * 5),
+                            "home" => min,
+                            "end" => max,
+                            "up" | "down" => {
+                                if key.keystroke.key == "up" {
+                                    window.focus_prev(cx);
+                                } else {
+                                    window.focus_next(cx);
+                                }
+                                window.prevent_default();
+                                cx.stop_propagation();
+                                return;
                             }
-                            window.prevent_default();
-                            cx.stop_propagation();
-                            return;
+                            _ => return,
                         }
-                        _ => return,
-                    }.clamp(min, max);
-                    if next != display_value {
-                        activate(
-                            cx,
-                            view.frame.revision,
-                            MenuAction::SetSlider {
-                                name: key_track_name.clone(),
-                                value: next,
-                            },
-                            view.text_edits(cx),
-                        );
-                    }
-                    window.prevent_default();
-                    cx.stop_propagation();
-                }))
+                        .clamp(min, max);
+                        if next != display_value {
+                            activate(
+                                cx,
+                                view.frame.revision,
+                                MenuAction::SetSlider {
+                                    name: key_track_name.clone(),
+                                    value: next,
+                                },
+                                view.text_edits(cx),
+                            );
+                        }
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }),
+                )
         })
         .child(
             div()
@@ -739,7 +865,11 @@ pub(super) fn render_slider(
                         .left(gpui::relative(position))
                         .w(px(1.))
                         .h(px(if major { 22. } else { 14. }))
-                        .bg(if major { rgba(0x85a2baa0) } else { rgba(0x70899e77) })
+                        .bg(if major {
+                            rgba(0x85a2baa0)
+                        } else {
+                            rgba(0x70899e77)
+                        })
                 }))
                 .child(
                     div()
@@ -781,14 +911,20 @@ pub(super) fn render_slider(
                                 .border_color(rgb(0xffdc97))
                                 .bg(metal(0xffdc94ff, 0xb47b30ff))
                                 .children((0..3).map(|_| {
-                                    div().w(px(2.)).h(px(10.)).bg(rgb(0x745020))
-                                        .border_r_1().border_color(rgb(0xffde9b))
+                                    div()
+                                        .w(px(2.))
+                                        .h(px(10.))
+                                        .bg(rgb(0x745020))
+                                        .border_r_1()
+                                        .border_color(rgb(0xffde9b))
                                 })),
                         ),
                 )
                 .child(
                     gpui::canvas(
-                        |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+                        |bounds, window, _| {
+                            window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal)
+                        },
                         move |bounds, hitbox, window, _| {
                             let down_name = down_name.clone();
                             let down_owner = owner.clone();
@@ -869,19 +1005,16 @@ pub(super) fn render_slider(
                                             _ => return,
                                         }
                                     };
-                                    let offset = f64::from(f32::from(
-                                        event.position.x - bounds.origin.x,
-                                    ));
+                                    let offset =
+                                        f64::from(f32::from(event.position.x - bounds.origin.x));
                                     let value = (f64::from(min)
                                         + span * (offset / width).clamp(0.0, 1.0))
-                                    .round()
-                                        as i32;
+                                    .round() as i32;
                                     if value != last_sent {
                                         let mut live_revision = revision;
                                         let mut edits = Vec::new();
                                         entity.update(cx, |view, cx| {
-                                            view.dragging_slider =
-                                                Some((move_name.clone(), value));
+                                            view.dragging_slider = Some((move_name.clone(), value));
                                             live_revision = view.frame.revision;
                                             edits = view.text_edits(cx);
                                             cx.notify();
@@ -904,7 +1037,11 @@ pub(super) fn render_slider(
                                 move |event: &gpui::MouseUpEvent, phase, _, cx| {
                                     if phase.bubble() && event.button == gpui::MouseButton::Left {
                                         let _ = up_owner.update(cx, |view, cx| {
-                                            if view.dragging_slider.as_ref().is_some_and(|(n, _)| n == &name) {
+                                            if view
+                                                .dragging_slider
+                                                .as_ref()
+                                                .is_some_and(|(n, _)| n == &name)
+                                            {
                                                 view.dragging_slider = None;
                                                 cx.notify();
                                             }
@@ -940,7 +1077,10 @@ pub(super) fn render_slider(
                 .gap_2()
                 .text_sm()
                 .children(icon.map(|path| {
-                    gpui_kit::component::Icon::default().path(path).size(px(16.)).text_color(accent)
+                    gpui_kit::component::Icon::default()
+                        .path(path)
+                        .size(px(16.))
+                        .text_color(accent)
                 }))
                 .child(
                     div()
@@ -953,10 +1093,20 @@ pub(super) fn render_slider(
                     div()
                         .flex_shrink_0()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if enabled { accent } else { colors.muted_foreground })
+                        .text_color(if enabled {
+                            accent
+                        } else {
+                            colors.muted_foreground
+                        })
                         .child(SharedString::from(value)),
                 ),
         )
-        .child(div().flex().items_center().when(!enabled, |d| d.opacity(0.45)).child(track))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .when(!enabled, |d| d.opacity(0.45))
+                .child(track),
+        )
         .into_any_element()
 }

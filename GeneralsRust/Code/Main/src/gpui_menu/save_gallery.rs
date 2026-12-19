@@ -488,17 +488,9 @@ fn command(
             rgba(0x000000e0)
         })
         .bg(if gold {
-            gpui::linear_gradient(
-                180.,
-                gpui::linear_color_stop(rgb(0xffda92), 0.),
-                gpui::linear_color_stop(rgb(0xdba553), 1.),
-            )
+            rgb(GOLD).into()
         } else if danger {
-            gpui::linear_gradient(
-                180.,
-                gpui::linear_color_stop(rgb(0x4a1a14), 0.),
-                gpui::linear_color_stop(rgb(0x1e0907), 1.),
-            )
+            rgb(0x40252a).into()
         } else {
             super::console::glass(false)
         })
@@ -516,6 +508,7 @@ fn command(
                 d.border_color(rgb(0xff8a78))
             } else {
                 d.border_color(rgba(super::console::CYAN_EDGE))
+                    .bg(super::console::glass_hot(false))
             }
         })
         .focus(move |d| {

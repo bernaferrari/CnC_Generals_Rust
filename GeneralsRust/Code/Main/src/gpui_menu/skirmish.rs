@@ -1,6 +1,6 @@
 //! GPUI layout for the skirmish lobby and map browser.
 
-use super::{MenuAction, MenuControl, MenuRow, MenuScreen};
+use super::{MenuAction, MenuControl, MenuRow, MenuScreen, console};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{
     AnyElement, FontWeight, ObjectFit, SharedString, base::ColorTokens, div, img, prelude::*, px,
@@ -28,16 +28,16 @@ impl gpui_kit::Render for HonorTooltip {
     ) -> impl IntoElement {
         div()
             .max_w(px(280.))
-            .rounded_sm()
+            .rounded(px(2.))
             .border_1()
             .border_color(if self.1 {
-                rgba(0xe0b86ccc)
+                rgba(console::GOLD_EDGE)
             } else {
-                rgba(0x6287a799)
+                rgba(0x000000ff)
             })
             .px_3()
             .py_2()
-            .bg(rgba(0x07101ef7))
+            .bg(console::glass(false))
             .shadow_md()
             .flex()
             .flex_col()
@@ -47,9 +47,9 @@ impl gpui_kit::Render for HonorTooltip {
                     .text_xs()
                     .font_weight(FontWeight::BOLD)
                     .text_color(if self.1 {
-                        rgba(0xe0b86cff)
+                        rgba(console::GOLD)
                     } else {
-                        rgba(0x93a4baff)
+                        rgba(console::MUTED)
                     })
                     .child(if self.1 {
                         "EARNED HONOR"
@@ -68,9 +68,13 @@ impl gpui_kit::Render for HonorTooltip {
 
 fn medal_layout(width: f32) -> (usize, f32) {
     // Reserve the map column, frame, gutters and rack padding.
-    let space = width.min(1312.) - sidebar_width(width, false) - if width < 1024. { 80. } else { 136. };
+    let space =
+        width.min(1312.) - sidebar_width(width, false) - if width < 1024. { 80. } else { 136. };
     let columns = if space >= 528. { 12 } else { 6 };
-    (columns, (space / columns as f32 - 4.).floor().clamp(28., 52.))
+    (
+        columns,
+        (space / columns as f32 - 4.).floor().clamp(28., 52.),
+    )
 }
 
 pub(super) fn render_honors(honors: &[BattleHonor], width: f32) -> AnyElement {
@@ -79,30 +83,50 @@ pub(super) fn render_honors(honors: &[BattleHonor], width: f32) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .gap_2()
+        .gap(px(8.))
         .w_full()
-        .px_3()
-        .py_2()
-        .rounded_sm()
+        .px(px(10.))
+        .pt(px(8.))
+        .pb(px(10.))
+        .rounded(px(2.))
         .border_1()
-        .border_color(rgba(0x6287a75e))
-        .bg(gpui_kit::linear_gradient(
-            180.,
-            gpui_kit::linear_color_stop(rgba(0x162b40ff), 0.),
-            gpui_kit::linear_color_stop(rgba(0x081222ff), 1.),
-        ))
+        .border_color(rgba(0x000000ff))
+        .bg(rgba(0x03090dff))
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap_3()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgba(0xe9bb6aff))
-                .child("BATTLE HONORS")
-                .child(div().flex_1().h(px(1.)).bg(rgba(0x7998b54a)))
-                .child(div().text_color(rgba(0xbacbdcff))
-                    .child(SharedString::from(format!("{earned_count} of {} earned", honors.len())))),
+                .gap(px(10.))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(console::GOLD))
+                        .child("BATTLE HONORS"),
+                )
+                .child(div().flex_1().h(px(1.)).bg(rgba(0x3fb9d633)))
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(3.))
+                        .text_size(px(11.))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgba(if earned_count > 0 {
+                                    console::GOLD
+                                } else {
+                                    console::MUTED
+                                }))
+                                .child(SharedString::from(earned_count.to_string())),
+                        )
+                        .child(
+                            div()
+                                .text_color(rgba(0x5f7884ff))
+                                .child(SharedString::from(format!("/ {}", honors.len()))),
+                        ),
+                ),
         )
         .children(honors.chunks(columns).enumerate().map(|(row, medals)| {
             div()
@@ -112,6 +136,8 @@ pub(super) fn render_honors(honors: &[BattleHonor], width: f32) -> AnyElement {
                 .children(medals.iter().enumerate().map(|(column, honor)| {
                     let label = SharedString::from(honor.label.clone());
                     let earned = honor.earned;
+                    // The medal art stands on its own: locked honors stay
+                    // dim until hovered, earned ones shine at full strength.
                     let cell = div()
                         .id(("battle-honor", row * columns + column))
                         .aria_label(honor.label.clone())
@@ -119,55 +145,85 @@ pub(super) fn render_honors(honors: &[BattleHonor], width: f32) -> AnyElement {
                         .justify_center()
                         .items_center()
                         .size(px(size))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(if earned { rgba(0xffce78ff) } else { rgba(0x63819b77) })
-                        .bg(rgba(0x040c17ff))
-                        .opacity(if earned { 1. } else { 0.59 })
-                        .hover(|style| style.opacity(1.).border_color(rgba(0xaadfffff)))
+                        .opacity(if earned { 1. } else { 0.4 })
+                        .hover(|style| style.opacity(1.))
                         .tooltip(move |_, cx| {
                             cx.new(|_| HonorTooltip(label.clone(), earned)).into()
                         });
                     if let Some(path) = honor.image.as_deref() {
-                        cell.child(img(path).size(px(size - 6.)).object_fit(ObjectFit::Contain))
+                        cell.child(img(path).size(px(size - 2.)).object_fit(ObjectFit::Contain))
                     } else {
-                        cell.text_xs().child(SharedString::from(format!("{}", row * columns + column + 1)))
+                        cell.text_size(px((size * 0.42).round()))
+                            .text_color(rgba(if earned { console::GOLD } else { 0x3d5a68ff }))
+                            .child("★")
                     }
                 }))
         }))
         .into_any_element()
 }
 
-pub(super) fn render_stats(stats: &[(String, String)], colors: &ColorTokens) -> AnyElement {
+/// The career numbers as a flat readout: one row, thin dividers, no frames,
+/// so they read as data rather than buttons.
+/// Career readout beside the map: a gold label and hairline with the small
+/// reset link on the right, the numbers underneath.
+fn service_record(stats: Vec<AnyElement>, reset: Vec<AnyElement>) -> gpui_kit::Div {
     div()
-        .grid()
-        .grid_cols(2)
-        .gap_2()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .pt(px(6.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(console::GOLD))
+                        .child("SERVICE RECORD"),
+                )
+                .child(div().flex_1().h(px(1.)).bg(rgba(0x3fb9d633)))
+                .children(reset),
+        )
+        .children(stats)
+}
+
+pub(super) fn render_stats(stats: &[(String, String)], _colors: &ColorTokens) -> AnyElement {
+    div()
+        .flex()
         .w_full()
         .flex_shrink_0()
-        .pt_2()
         .children(stats.iter().enumerate().map(|(i, (label, value))| {
             div()
+                .flex_1()
+                .min_w(px(0.))
                 .flex()
                 .flex_col()
                 .items_center()
-                .border_t_1()
-                .border_color(rgba(0x6287a750))
-                .pt_1()
-                .when(i % 2 == 1, |cell| cell.border_l_1())
+                .gap(px(2.))
+                .when(i > 0, |cell| {
+                    cell.border_l_1().border_color(rgba(0x3fb9d62a))
+                })
                 .child(
                     div()
-                        .text_lg()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors.foreground)
+                        .text_size(px(20.))
+                        .line_height(px(22.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(console::TEXT))
                         .child(SharedString::from(value.clone())),
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .px(px(2.))
+                        .text_size(px(9.))
+                        .line_height(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_center()
-                        .text_color(colors.muted_foreground)
-                        .child(SharedString::from(label.clone())),
+                        .text_color(rgba(0x7fa3b5ff))
+                        .child(SharedString::from(label.to_uppercase())),
                 )
         }))
         .into_any_element()
@@ -187,14 +243,20 @@ pub(super) fn map_label(text: &str) -> (&str, Option<u8>) {
 pub(crate) const TOGGLE_FAVORITE: &str = "SkirmishMapSelectMenu.wnd:ToggleFavorite";
 
 fn favorite_action(index: usize) -> MenuAction {
-    MenuAction::Select { name: TOGGLE_FAVORITE.into(), index }
+    MenuAction::Select {
+        name: TOGGLE_FAVORITE.into(),
+        index,
+    }
 }
 
 pub(super) fn favorite_selected(controls: &[MenuControl]) -> Option<MenuAction> {
     controls.iter().find_map(|control| match control {
         MenuControl::MapTile {
-            selected: true, enabled: true, favorite: Some(_),
-            action: MenuAction::Select { index, .. }, ..
+            selected: true,
+            enabled: true,
+            favorite: Some(_),
+            action: MenuAction::Select { index, .. },
+            ..
         } => Some(favorite_action(*index)),
         _ => None,
     })
@@ -210,12 +272,27 @@ pub(super) fn with_favorite(
     cx: &mut gpui_kit::Context<super::MenuView>,
 ) -> AnyElement {
     use gpui_kit::component::Icon;
-    let label = if starred { format!("Remove {text} from favorites") } else { format!("Add {text} to favorites") };
-    let star = div().id(("map-favorite", row))
-        .role(gpui_kit::accesskit::Role::Button).aria_label(label).aria_selected(starred)
-        .tab_index(tab as isize).cursor_pointer()
-        .absolute().top_2().right_2().size(px(30.))
-        .flex().items_center().justify_center().rounded_sm().border_1()
+    let label = if starred {
+        format!("Remove {text} from favorites")
+    } else {
+        format!("Add {text} to favorites")
+    };
+    let star = div()
+        .id(("map-favorite", row))
+        .role(gpui_kit::accesskit::Role::Button)
+        .aria_label(label)
+        .aria_selected(starred)
+        .tab_index(tab as isize)
+        .cursor_pointer()
+        .absolute()
+        .top_2()
+        .right_2()
+        .size(px(30.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_sm()
+        .border_1()
         .bg(rgba(if starred { 0xf4cd83ff } else { 0x071421e8 }))
         .text_color(rgba(if starred { 0x071421ff } else { 0xdce9f5ff }))
         .border_color(rgba(if starred { 0xffe2a9ff } else { 0x99bfd260 }))
@@ -227,10 +304,20 @@ pub(super) fn with_favorite(
             super::activate(cx, revision, favorite_action(row), view.text_edits(cx));
         }));
     // Siblings keep a click on the star independent of the provisional map selection.
-    div().relative().min_w(px(0.)).w_full().child(tile).child(star).into_any_element()
+    div()
+        .relative()
+        .min_w(px(0.))
+        .w_full()
+        .child(tile)
+        .child(star)
+        .into_any_element()
 }
 
-pub(super) fn map_tile(text: &str, image: Option<&std::path::Path>, selected: bool) -> gpui_kit::Div {
+pub(super) fn map_tile(
+    text: &str,
+    image: Option<&std::path::Path>,
+    selected: bool,
+) -> gpui_kit::Div {
     map_tile_with_height(text, image, selected, 110.)
 }
 
@@ -249,8 +336,16 @@ pub(super) fn map_tile_with_height(
         .overflow_hidden()
         .rounded_sm()
         .border_1()
-        .border_color(if selected { rgba(0xf4cd83ff) } else { rgba(0x40576fff) })
-        .bg(if selected { rgba(0x28394aff) } else { rgba(0x0e1d30ff) })
+        .border_color(if selected {
+            rgba(0xf4cd83ff)
+        } else {
+            rgba(0x40576fff)
+        })
+        .bg(if selected {
+            rgba(0x28394aff)
+        } else {
+            rgba(0x0e1d30ff)
+        })
         .child(
             div()
                 .relative()
@@ -262,27 +357,60 @@ pub(super) fn map_tile_with_height(
                 .overflow_hidden()
                 .bg(rgba(0x13283aff))
                 .children(image.map(|path| img(path).size_full().object_fit(ObjectFit::Cover)))
-                .children(image.is_none().then(|| Icon::default().path("icons/map.svg").size(px(28.))))
+                .children(
+                    image
+                        .is_none()
+                        .then(|| Icon::default().path("icons/map.svg").size(px(28.))),
+                )
                 .child(div().absolute().inset_0().bg(linear_gradient(
-                    180., linear_color_stop(rgba(0x00000000), 0.52),
+                    180.,
+                    linear_color_stop(rgba(0x00000000), 0.52),
                     linear_color_stop(rgba(0x0311228f), 1.),
                 )))
                 .children(players.map(|count| {
-                    div().absolute().bottom_2().right_2().flex().gap_1().items_center()
-                        .rounded_sm().px_2().py(px(3.)).bg(rgba(0x071421eb))
-                        .text_xs().font_weight(FontWeight::SEMIBOLD)
+                    div()
+                        .absolute()
+                        .bottom_2()
+                        .right_2()
+                        .flex()
+                        .gap_1()
+                        .items_center()
+                        .rounded_sm()
+                        .px_2()
+                        .py(px(3.))
+                        .bg(rgba(0x071421eb))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
                         .child(Icon::default().path("icons/users.svg").size(px(14.)))
                         .child(SharedString::from(count.to_string()))
                 }))
                 .children(selected.then(|| {
-                    div().absolute().top_2().left_2().p_1().rounded_sm()
-                        .bg(rgba(0xf4cd83ff)).text_color(rgba(0x071421ff))
+                    div()
+                        .absolute()
+                        .top_2()
+                        .left_2()
+                        .p_1()
+                        .rounded_sm()
+                        .bg(rgba(0xf4cd83ff))
+                        .text_color(rgba(0x071421ff))
                         .child(Icon::default().path("icons/check.svg").size(px(16.)))
                 })),
         )
-        .child(div().px_3().py_2().truncate().text_sm().line_height(px(20.)).font_weight(FontWeight::SEMIBOLD)
-            .text_color(if selected { rgba(0xffdc99ff) } else { rgba(0xe5eff9ff) })
-            .child(SharedString::from(name.to_owned())))
+        .child(
+            div()
+                .px_3()
+                .py_2()
+                .truncate()
+                .text_sm()
+                .line_height(px(20.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if selected {
+                    rgba(0xffdc99ff)
+                } else {
+                    rgba(0xe5eff9ff)
+                })
+                .child(SharedString::from(name.to_owned())),
+        )
 }
 
 pub(super) fn sidebar_width(width: f32, map_browser: bool) -> f32 {
@@ -304,16 +432,25 @@ fn capacities<'a>(labels: impl Iterator<Item = &'a str>) -> Vec<u8> {
 }
 
 pub(super) fn selection_hidden(controls: &[MenuControl], size: Option<u8>) -> bool {
-    size.is_some() && !controls.iter().any(|control| matches!(
-        control, MenuControl::MapTile { text, selected: true, .. } if map_label(text).1 == size
-    ))
+    size.is_some() && !controls.iter().any(|control| {
+        matches!(
+            control, MenuControl::MapTile { text, selected: true, .. } if map_label(text).1 == size
+        )
+    })
 }
 
 fn capacity_selection(controls: &[MenuControl], size: Option<u8>) -> Option<MenuAction> {
-    if !selection_hidden(controls, size) { return None; }
+    if !selection_hidden(controls, size) {
+        return None;
+    }
     controls.iter().find_map(|control| match control {
-        MenuControl::MapTile { action, text, enabled: true, favorite: Some(_), .. }
-            if map_label(text).1 == size => Some(action.clone()),
+        MenuControl::MapTile {
+            action,
+            text,
+            enabled: true,
+            favorite: Some(_),
+            ..
+        } if map_label(text).1 == size => Some(action.clone()),
         _ => None,
     })
 }
@@ -327,22 +464,50 @@ pub(super) fn capacity_filter(
         MenuControl::MapTile { text, .. } => Some(text.as_str()),
         _ => None,
     }));
-    if sizes.is_empty() { return None; }
+    if sizes.is_empty() {
+        return None;
+    }
     let active = selected.filter(|n| sizes.contains(n));
     let choices = std::iter::once(None).chain(sizes.into_iter().map(Some));
-    let bar = div().flex().items_center().gap_1().text_sm()
+    let bar = div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .text_sm()
         .child(div().pr_2().text_color(rgba(0xb9cde0ff)).child("Players"))
         .children(choices.map(|size| {
             let label = size.map_or_else(|| "All".to_owned(), |n| n.to_string());
-            div().id(("map-capacity", size.unwrap_or(0) as usize))
+            div()
+                .id(("map-capacity", size.unwrap_or(0) as usize))
                 .role(gpui_kit::accesskit::Role::Button)
                 .aria_label(size.map_or_else(|| "All maps".to_owned(), |n| format!("{n} players")))
-                .aria_selected(active == size).tab_index(0)
-                .flex().items_center().justify_center().h(px(30.)).min_w(px(34.)).px_2()
-                .rounded_sm().border_1().cursor_pointer().font_weight(FontWeight::SEMIBOLD)
-                .bg(rgba(if active == size { 0x29384aff } else { 0x101e32ff }))
-                .text_color(rgba(if active == size { 0xffda91ff } else { 0xc9d9ecff }))
-                .border_color(rgba(if active == size { 0xf4cd83ff } else { 0x38516aff }))
+                .aria_selected(active == size)
+                .tab_index(0)
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(30.))
+                .min_w(px(34.))
+                .px_2()
+                .rounded_sm()
+                .border_1()
+                .cursor_pointer()
+                .font_weight(FontWeight::SEMIBOLD)
+                .bg(rgba(if active == size {
+                    0x29384aff
+                } else {
+                    0x101e32ff
+                }))
+                .text_color(rgba(if active == size {
+                    0xffda91ff
+                } else {
+                    0xc9d9ecff
+                }))
+                .border_color(rgba(if active == size {
+                    0xf4cd83ff
+                } else {
+                    0x38516aff
+                }))
                 .hover(|d| d.bg(rgba(0x213950ff)))
                 .focus_visible(|d| d.border_color(rgba(0xffffffff)))
                 .on_click(cx.listener(move |view, _, _, cx| {
@@ -374,6 +539,7 @@ pub(super) fn render(
     let mut map = Vec::new();
     let mut map_actions = Vec::new();
     let mut stats = Vec::new();
+    let mut reset = Vec::new();
     let mut speed = Vec::new();
     let mut funds = Vec::new();
     let mut limits = Vec::new();
@@ -389,9 +555,17 @@ pub(super) fn render(
             }
             MenuRow::Control(MenuControl::MapTile { text, selected, .. }) => {
                 if *selected {
-                    captions.push(div().w_full().py_2().text_center().text_lg()
-                        .font_weight(FontWeight::SEMIBOLD).text_color(rgba(0xffda91ff))
-                        .child(SharedString::from(text.clone())).into_any_element());
+                    captions.push(
+                        div()
+                            .w_full()
+                            .py_2()
+                            .text_center()
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba(0xffda91ff))
+                            .child(SharedString::from(text.clone()))
+                            .into_any_element(),
+                    );
                 }
                 if active.is_some() && map_label(text).1 != active {
                     continue;
@@ -421,10 +595,12 @@ pub(super) fn render(
                 ..
             }) => match name.rsplit(':').next() {
                 Some("ButtonSelectMap") => &mut map_actions,
-                Some("ButtonReset") => &mut stats,
+                Some("ButtonReset") => &mut reset,
                 Some("CheckboxLimitSuperweapons") => &mut limits,
                 Some("RadioButtonSystemMaps") => &mut official,
-                Some("RadioButtonUserMaps" | "RadioButtonFavoriteMaps" | "RadioButtonRecentMaps") => &mut unofficial,
+                Some(
+                    "RadioButtonUserMaps" | "RadioButtonFavoriteMaps" | "RadioButtonRecentMaps",
+                ) => &mut unofficial,
                 Some("ButtonStart" | "ButtonOK") => &mut primary,
                 Some("ButtonBack") => &mut footer,
                 _ => &mut main,
@@ -440,16 +616,33 @@ pub(super) fn render(
     let tile_count = tiles.len();
     if tile_count > 0 {
         let columns = if width >= 1060. { 3 } else { 2 };
-        main.push(div().grid().grid_cols(columns).gap_3().w_full()
-            .id("map-gallery").role(gpui_kit::accesskit::Role::ListBox)
-            .children(tiles).into_any_element());
+        main.push(
+            div()
+                .grid()
+                .grid_cols(columns)
+                .gap_3()
+                .w_full()
+                .id("map-gallery")
+                .role(gpui_kit::accesskit::Role::ListBox)
+                .children(tiles)
+                .into_any_element(),
+        );
     } else if map_browser && main.is_empty() {
-        main.push(div().p_5().text_sm().text_color(colors.muted_foreground)
-            .child("No maps in this category.").into_any_element());
+        main.push(
+            div()
+                .p_5()
+                .text_sm()
+                .text_color(colors.muted_foreground)
+                .child("No maps in this category.")
+                .into_any_element(),
+        );
     }
     let filters: Vec<_> = official.into_iter().chain(unofficial).collect();
-    let show_sidebar =
-        !map.is_empty() || !map_actions.is_empty() || !captions.is_empty() || !stats.is_empty();
+    let show_sidebar = !map.is_empty()
+        || !map_actions.is_empty()
+        || !captions.is_empty()
+        || !stats.is_empty()
+        || !reset.is_empty();
     let border = rgba(0x6287a7b8);
     // The full roster, medal rack and map statistics share the height left
     // after both fixed footers. Reserve their gutters only on taller screens.
@@ -526,113 +719,151 @@ pub(super) fn render(
                     // The console's panel: gunmetal rim, teal header band,
                     // dark glass body.
                     super::console::panel(
-                    div()
-                        .flex()
-                        .flex_1()
-                        .w_full()
-                        .min_h(px(0.))
-                        .flex_col()
-                        .children(title.map(|title| {
-                            super::console::header(title, None)
-                                .when(compact, |d| d.py(px(6.)))
-                                .children(screen.capacity_warning.as_ref().map(|warning| {
-                                    div()
-                                        .min_w_0()
-                                        .ml_3()
-                                        .truncate()
-                                        .text_sm()
-                                        .text_color(rgba(0xffce7aff))
-                                        .child(SharedString::from(warning.clone()))
-                                }))
-                                .children(capacity.map(|(_, bar)| bar))
-                        }))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_1()
-                                .min_h(px(0.))
-                                .gap(px(if compact { 8. } else { 16. }))
-                                .p(px(if compact { 8. } else { 16. }))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_1()
-                                        .min_w(px(0.))
-                                        .flex_col()
-                                        .gap_3()
-                                        .children((!filters.is_empty()).then(|| {
-                                            div()
-                                                .flex()
-                                                .gap_2()
-                                                .border_b_1()
-                                                .border_color(rgba(0x6287a750))
-                                                .items_center()
-                                                .children(filters)
-                                                .children((tile_count > 0 && !narrow).then(|| div().flex_1().text_right()
-                                                    .text_sm().text_color(colors.muted_foreground)
-                                                    .child(SharedString::from(format!("{tile_count} {}", if tile_count == 1 { "map" } else { "maps" })))))
-                                        }))
-                                        .child(
-                                            // Outer non-scrolling wrapper holds border/bg/rounded so borders never scroll off.
-                                            div()
-                                                .flex()
-                                                .flex_1()
-                                                .min_h(px(0.))
-                                                .flex_col()
-                                                .overflow_hidden()
-                                                .child(
-                                                    div()
-                                                        .flex()
-                                                        .flex_1()
-                                                        .min_h(px(0.))
-                                                        .flex_col()
-                                                        .when(!map_browser, |list| list.gap_2())
-                                                        .overflow_y_scrollbar()
-                                                        .id((
-                                                            "skirmish-settings",
-                                                            if map_browser { ((tile_count + 1) * 9 + active.unwrap_or(0) as usize) * 8 + category } else { 0 },
-                                                        ))
-                                                        .children(main.into_iter().map(|item| {
-                                                            div().flex_shrink_0().child(item)
-                                                        })),
-                                                ),
-                                        ),
-                                )
-                                .children(show_sidebar.then(|| {
-                                    // Outer non-scrolling card holds border/bg/rounded; inner child scrolls.
-                                    div()
-                                        .w(px(sidebar_width(width, map_browser)))
-                                        .min_h(px(0.))
-                                        .flex_shrink_0()
-                                        .flex()
-                                        .flex_col()
-                                        .overflow_hidden()
-                                        .rounded(px(2.))
-                                        .border_1()
-                                        .border_color(rgba(0x000000ff))
-                                        .bg(rgba(0x03090dff))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .flex_1()
-                                                .min_h(px(0.))
-                                                .flex_col()
-                                                .items_center()
-                                                .gap_2()
-                                                .p(px(if narrow { 4. } else { 12. }))
-                                                .overflow_y_scrollbar()
-                                                .id(("skirmish-sidebar", usize::from(map_browser)))
-                                                .children(captions)
-                                                .children(map)
-                                                .children(map_actions.into_iter().map(|action| {
-                                                    div().w_full().flex().flex_col().child(action)
-                                                }))
-                                                .children(stats),
-                                        )
-                                })),
-                        )
-                        .children(rules)
-                        .child(actions),
+                        div()
+                            .flex()
+                            .flex_1()
+                            .w_full()
+                            .min_h(px(0.))
+                            .flex_col()
+                            .children(title.map(|title| {
+                                super::console::header(title, None)
+                                    .when(compact, |d| d.py(px(6.)))
+                                    .children(screen.capacity_warning.as_ref().map(|warning| {
+                                        div()
+                                            .min_w_0()
+                                            .ml_3()
+                                            .truncate()
+                                            .text_sm()
+                                            .text_color(rgba(0xffce7aff))
+                                            .child(SharedString::from(warning.clone()))
+                                    }))
+                                    .children(capacity.map(|(_, bar)| bar))
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_1()
+                                    .min_h(px(0.))
+                                    .gap(px(if compact { 8. } else { 16. }))
+                                    .p(px(if compact { 8. } else { 16. }))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_1()
+                                            .min_w(px(0.))
+                                            .flex_col()
+                                            .gap_3()
+                                            .children((!filters.is_empty()).then(|| {
+                                                div()
+                                                    .flex()
+                                                    .gap_2()
+                                                    .border_b_1()
+                                                    .border_color(rgba(0x6287a750))
+                                                    .items_center()
+                                                    .children(filters)
+                                                    .children((tile_count > 0 && !narrow).then(
+                                                        || {
+                                                            div()
+                                                                .flex_1()
+                                                                .text_right()
+                                                                .text_sm()
+                                                                .text_color(colors.muted_foreground)
+                                                                .child(SharedString::from(format!(
+                                                                    "{tile_count} {}",
+                                                                    if tile_count == 1 {
+                                                                        "map"
+                                                                    } else {
+                                                                        "maps"
+                                                                    }
+                                                                )))
+                                                        },
+                                                    ))
+                                            }))
+                                            .child(
+                                                // Outer non-scrolling wrapper holds border/bg/rounded so borders never scroll off.
+                                                div()
+                                                    .flex()
+                                                    .flex_1()
+                                                    .min_h(px(0.))
+                                                    .flex_col()
+                                                    .overflow_hidden()
+                                                    .child(
+                                                        div()
+                                                            .flex()
+                                                            .flex_1()
+                                                            .min_h(px(0.))
+                                                            .flex_col()
+                                                            .when(!map_browser, |list| list.gap_2())
+                                                            .overflow_y_scrollbar()
+                                                            .id((
+                                                                "skirmish-settings",
+                                                                if map_browser {
+                                                                    ((tile_count + 1) * 9
+                                                                        + active.unwrap_or(0)
+                                                                            as usize)
+                                                                        * 8
+                                                                        + category
+                                                                } else {
+                                                                    0
+                                                                },
+                                                            ))
+                                                            .children(main.into_iter().map(
+                                                                |item| {
+                                                                    div()
+                                                                        .flex_shrink_0()
+                                                                        .child(item)
+                                                                },
+                                                            )),
+                                                    ),
+                                            ),
+                                    )
+                                    .children(show_sidebar.then(|| {
+                                        // Outer non-scrolling card holds border/bg/rounded; inner child scrolls.
+                                        div()
+                                            .w(px(sidebar_width(width, map_browser)))
+                                            .min_h(px(0.))
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .flex_col()
+                                            .overflow_hidden()
+                                            .rounded(px(2.))
+                                            .border_1()
+                                            .border_color(rgba(0x000000ff))
+                                            .bg(rgba(0x03090dff))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_1()
+                                                    .min_h(px(0.))
+                                                    .flex_col()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .p(px(if narrow { 4. } else { 12. }))
+                                                    .overflow_y_scrollbar()
+                                                    .id((
+                                                        "skirmish-sidebar",
+                                                        usize::from(map_browser),
+                                                    ))
+                                                    .children(captions)
+                                                    .children(map)
+                                                    .children(map_actions.into_iter().map(
+                                                        |action| {
+                                                            div()
+                                                                .w_full()
+                                                                .flex()
+                                                                .flex_col()
+                                                                .child(action)
+                                                        },
+                                                    ))
+                                                    .children(
+                                                        (!stats.is_empty() || !reset.is_empty())
+                                                            .then(|| service_record(stats, reset)),
+                                                    ),
+                                            )
+                                    })),
+                            )
+                            .children(rules)
+                            .child(actions),
                     )
                     .flex_1()
                     .w_full()
@@ -646,10 +877,24 @@ pub(super) fn render(
 mod tests {
     use super::*;
 
-    fn tile(index: usize, text: &str, selected: bool, enabled: bool, favorite: Option<bool>) -> MenuControl {
+    fn tile(
+        index: usize,
+        text: &str,
+        selected: bool,
+        enabled: bool,
+        favorite: Option<bool>,
+    ) -> MenuControl {
         MenuControl::MapTile {
-            action: MenuAction::Select { name: "maps".into(), index },
-            text: text.into(), selected, enabled, favorite, map_path: String::new(), image: None,
+            action: MenuAction::Select {
+                name: "maps".into(),
+                index,
+            },
+            text: text.into(),
+            selected,
+            enabled,
+            favorite,
+            map_path: String::new(),
+            image: None,
         }
     }
 
@@ -678,8 +923,13 @@ mod tests {
         ];
         assert_eq!(capacity_selection(&controls, None), None);
         assert_eq!(capacity_selection(&controls, Some(2)), None);
-        assert_eq!(capacity_selection(&controls, Some(4)),
-            Some(MenuAction::Select { name: "maps".into(), index: 7 }));
+        assert_eq!(
+            capacity_selection(&controls, Some(4)),
+            Some(MenuAction::Select {
+                name: "maps".into(),
+                index: 7
+            })
+        );
     }
 
     #[test]
@@ -687,21 +937,39 @@ mod tests {
         for width in [800., 920., 1024., 1152., 1280., 1600.] {
             let (columns, size) = super::medal_layout(width);
             let gutters = if width < 1024. { 80. } else { 136. };
-            assert!(columns as f32 * size + gutters + super::sidebar_width(width, false) <= width.min(1312.));
+            assert!(
+                columns as f32 * size + gutters + super::sidebar_width(width, false)
+                    <= width.min(1312.)
+            );
             assert_eq!(12 % columns, 0);
         }
     }
 
     #[test]
     fn map_sizes_are_sorted_unique_and_ignore_unlabeled_maps() {
-        assert_eq!(super::capacities(["Bay (8)", "Bay (Night)", "Lake (2)", "Hill (8)",
-            "Village (Night) (4)", "Large (16)"].into_iter()), [2, 4, 8]);
+        assert_eq!(
+            super::capacities(
+                [
+                    "Bay (8)",
+                    "Bay (Night)",
+                    "Lake (2)",
+                    "Hill (8)",
+                    "Village (Night) (4)",
+                    "Large (16)"
+                ]
+                .into_iter()
+            ),
+            [2, 4, 8]
+        );
     }
 
     #[test]
     fn only_numeric_player_suffixes_become_capacity_badges() {
         assert_eq!(super::map_label("Lone Eagle (4)"), ("Lone Eagle", Some(4)));
-        assert_eq!(super::map_label("Bay (Night) (2)"), ("Bay (Night)", Some(2)));
+        assert_eq!(
+            super::map_label("Bay (Night) (2)"),
+            ("Bay (Night)", Some(2))
+        );
         for name in ["Bay (Night)", "Bay (12)", "Bay"] {
             assert_eq!(super::map_label(name), (name, None));
         }

@@ -63,20 +63,12 @@ impl ControlBar {
         if !self.native_hud {
             return;
         }
+        // Every GPUI dock floats over a full-window tactical view, as the
+        // retail control bar overlays the battlefield. The bottom dock's
+        // pods leave open battlefield between them; reserving the strip
+        // would leave those gaps black.
         let (width, height) = viewport.display_size();
-        let visible = self.control_bar_stage != ControlBarStage::Hidden;
-        // GPUI side panels float over the world. The gap between the
-        // command deck and the portrait needs a real camera ray.
-        let bottom = if visible && !self.native_side() {
-            self.native_panel_height(width as f32) as i32 + 34
-        } else {
-            0
-        };
-        viewport.set_native_rect(
-            0,
-            (width as i32).max(1),
-            (height as i32 - bottom).max(1),
-        );
+        viewport.set_native_rect(0, (width as i32).max(1), (height as i32).max(1));
     }
 
     pub(crate) fn set_native_bar_visible(
@@ -383,17 +375,17 @@ mod native_grid_tests {
         assert_eq!(viewport.2, 720);
         bar.set_native_hud(true);
         bar.set_native_bar_visible(true, &mut viewport);
-        assert_eq!(viewport.2, 720 - 174 - 34);
+        assert_eq!(viewport.2, 720);
         bar.toggle_native_density(&mut viewport);
         for (width, height) in [(640, 480), (1280, 720), (3840, 2160)] {
             viewport = View(width, height, height as i32);
             bar.sync_native_viewport(&mut viewport);
             let actual = bar.native_panel_height(width as f32);
             assert!(actual < ControlBar::native_grid_height(width as f32));
-            assert_eq!(viewport.2, height as i32 - actual as i32 - 34);
+            assert_eq!(viewport.2, height as i32);
         }
         bar.toggle_native_density(&mut viewport);
-        assert_eq!(viewport.2, 2160 - 174 - 34);
+        assert_eq!(viewport.2, 2160);
         bar.set_native_bar_visible(false, &mut viewport);
         bar.toggle_native_density(&mut viewport);
         assert_eq!(viewport.2, 2160);

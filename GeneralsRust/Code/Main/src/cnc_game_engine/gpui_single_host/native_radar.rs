@@ -59,7 +59,7 @@ impl GeneralsGpuiHostView {
             .w(px(w))
             .h(px(h))
             .overflow_hidden()
-            .bg(gpui::rgb(0x060d11));
+            .bg(gpui::rgb(0x0c1a22));
         let panel = if self.radar.is_empty() {
             panel
                 .flex()

@@ -15,7 +15,7 @@ fn render_loading_map(map: &MapPreview, compact: bool) -> Option<gpui::AnyElemen
     let scale = edge / map.width.max(map.height) as f32;
     Some(div().relative().flex_shrink_0()
         .w(px(map.width as f32 * scale)).h(px(map.height as f32 * scale))
-        .bg(rgb(0x0d2032)).border_1().border_color(rgb(0x54748c))
+        .bg(rgb(0x02070b)).border_1().border_color(rgb(0x5f8fa8)).shadow_lg()
         .children(map.image.as_deref().map(|path| {
             img(path).absolute().inset_0().size_full().object_fit(ObjectFit::Fill)
         }))
@@ -40,34 +40,46 @@ pub(super) fn render_briefing(info: &LoadingBriefing, colors: &ColorTokens, comp
         let general = &info.commanders[0];
         let features: Vec<_> = general.strategy.lines().map(str::trim)
             .filter(|s| !s.is_empty()).map(str::to_owned).collect();
-        return div().flex().flex_col().w_full().gap_4()
-            .child(div().flex().items_center().gap_5().w_full()
-                .children(render_loading_map(&info.map, compact))
-                .child(div().flex().flex_col().min_w(px(0.)).flex_1().gap_2()
-                    .child(div().text_xl().font_weight(FontWeight::BOLD)
-                        .text_color(colors.foreground).truncate().child(info.battlefield.clone()))
-                    .children(info.slots.values().filter(|slot| !slot.name.is_empty()).map(|slot| {
-                        let mut side = slot.side.clone();
-                        if !slot.team.is_empty() && !slot.team.eq_ignore_ascii_case("none") {
-                            if !side.is_empty() { side.push_str("  ·  "); }
-                            side.push_str(&slot.team);
-                        }
-                        div().flex().items_center().justify_between().gap_2().w_full()
-                            .border_t_1().border_color(rgb(0x284057)).pt_2().text_sm()
-                            .child(div().min_w(px(0.)).truncate().text_color(colors.foreground).child(slot.name.clone()))
-                            .child(div().truncate().text_color(rgb(0xb2c9df)).child(side))
-                    }))))
+        let rows = info.slots.values().filter(|slot| !slot.name.is_empty()).map(|slot| {
+            let mut side = slot.side.clone();
+            if !slot.team.is_empty() && !slot.team.eq_ignore_ascii_case("none") {
+                if !side.is_empty() { side.push_str("  ·  "); }
+                side.push_str(&slot.team);
+            }
+            // One player per glass row, a gold tick at its edge.
+            div().flex().items_center().justify_between().gap_2().w_full()
+                .h(px(if compact { 24. } else { 28. })).px_3()
+                .bg(rgba(0x0c1d28d0)).border_l_2().border_color(rgb(0xdba553))
+                .text_sm()
+                .child(div().min_w(px(0.)).truncate().font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.foreground).child(slot.name.clone()))
+                .child(div().flex_none().truncate().text_color(rgb(0x9fc3d6)).child(side))
+        });
+        return div().flex().items_center().w_full().gap(px(if compact { 16. } else { 24. }))
+            .children(render_loading_map(&info.map, compact))
+            .child(div().flex().flex_col().min_w(px(0.)).flex_1().gap_2()
+                .child(div().text_2xl().font_weight(FontWeight::BOLD)
+                    .text_color(rgb(0xe8f4fa)).truncate().child(info.battlefield.clone()))
+                .child(div().flex().flex_col().gap_1().children(rows)))
             .when(!features.is_empty(), |card| card.child(
-                div().flex().items_center().gap_3().pt_3().border_t_1().border_color(rgb(0x284057))
-                    .children(general.portrait.path.clone().map(|path| {
-                        img(path).size(px(46.)).flex_shrink_0().object_fit(ObjectFit::Contain)
-                    }))
-                    .child(div().flex().flex_col().flex_1().min_w(px(0.)).gap_1()
-                        .child(div().text_xs().font_weight(FontWeight::BOLD)
-                            .text_color(rgb(0xffd68c)).child(general.name.clone()))
-                        .child(div().w_full().flex().flex_wrap().gap_x_3().gap_y_1()
-                            .text_sm().text_color(rgb(0xb2c9df))
-                            .children(features.into_iter().map(|feature| div().child(feature)))))))
+                // The general's panel: portrait, name and every feature
+                // as a tag, separated from the roster by a hairline.
+                div().flex().flex_col().gap_2().flex_none()
+                    .w(px(if compact { 220. } else { 300. }))
+                    .pl(px(if compact { 14. } else { 20. }))
+                    .border_l_1().border_color(rgba(0x3fb9d633))
+                    .child(div().flex().items_center().gap_3()
+                        .children(general.portrait.path.clone().map(|path| {
+                            img(path).size(px(if compact { 40. } else { 52. })).flex_shrink_0()
+                                .object_fit(ObjectFit::Contain)
+                        }))
+                        .child(div().text_sm().font_weight(FontWeight::BOLD)
+                            .text_color(rgb(0xffd68c)).child(general.name.clone())))
+                    .child(div().w_full().flex().flex_wrap().gap_1()
+                        .children(features.into_iter().map(|feature| div()
+                            .px(px(6.)).py(px(2.)).text_xs()
+                            .bg(rgba(0x0b1a24e0)).border_1().border_color(rgba(0x2c4a5cff))
+                            .text_color(rgb(0xb2c9df)).child(feature))))))
             .into_any_element();
     }
     let portraits = info.commanders.iter().filter(|p| **p != LoadPersona::default());
@@ -114,9 +126,9 @@ pub(crate) fn render_progress(label: &str, percent: u8, colors: &ColorTokens) ->
                 .gap_2()
                 .child(
                     div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(colors.foreground)
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(0x9fc3d6))
                         .child(SharedString::from(if label.is_empty() {
                             "Loading battlefield…".to_owned()
                         } else {
@@ -132,24 +144,26 @@ pub(crate) fn render_progress(label: &str, percent: u8, colors: &ColorTokens) ->
                 ),
         )
         .child(
+            // A sharp gold fill with a bright leading edge in a dark trough.
             div()
-                .h(px(10.))
+                .h(px(8.))
                 .w_full()
                 .overflow_hidden()
-                .rounded_sm()
                 .border_1()
-                .border_color(rgba(0x6287a799))
-                .bg(rgba(0x0b1628ff))
-                .p(px(2.))
+                .border_color(rgba(0x2c4a5cff))
+                .bg(rgba(0x050c12ff))
+                .p(px(1.))
                 .child(
                     div()
                         .h_full()
                         .w(gpui::relative(f32::from(clamped) / 100.0))
-                        .rounded_sm()
+                        .flex()
+                        .justify_end()
                         .bg(gpui::linear_gradient(
-                            180., gpui::linear_color_stop(rgb(0xffda92), 0.),
-                            gpui::linear_color_stop(rgb(0xdba553), 1.),
-                        )),
+                            90., gpui::linear_color_stop(rgb(0x9c6f2e), 0.),
+                            gpui::linear_color_stop(rgb(0xffd68c), 1.),
+                        ))
+                        .child(div().w(px(2.)).h_full().bg(rgb(0xfff3d2))),
                 ),
         )
         .into_any_element()

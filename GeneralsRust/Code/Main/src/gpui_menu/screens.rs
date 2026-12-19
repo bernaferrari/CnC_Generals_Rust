@@ -44,7 +44,7 @@ impl MenuView {
             let viewport = window.viewport_size();
             let width = (viewport.width - px(if compact { 24. } else { 64. })).min(px(1120.));
             let height = viewport.height - px(32.);
-            let footer = footer.p_4().flex_shrink_0().border_t_1().border_color(rgb(0x36516c))
+            let footer = footer.p_4().flex_shrink_0().bg(rgba(0x040b10ff)).border_t_1().border_color(rgba(0x000000ff))
                 .when(actions.len() > 1, |row| row.justify_between())
                 .when(actions.len() <= 1, |row| row.justify_end())
                 .children(actions);
@@ -54,9 +54,11 @@ impl MenuView {
                 }))
                 .child(div().relative().size_full().bg(rgba(0x040c19aa))
                     .flex().items_center().justify_center()
-                    .child(pane.relative().w(width).max_h(height).gap_0().overflow_hidden()
-                        .bg(rgba(0x091829f5)).border_1().border_t_2().border_color(rgb(0x526f8a))
-                        .shadow_lg().child(score.heading(save_replay)).children(content).child(footer)))
+                    // The console's panel around the battle report.
+                    .child(pane.relative().w(width).max_h(height).gap_0().child(
+                        console::panel(div().flex().flex_col().min_h(px(0.))
+                            .child(score.heading(save_replay)).children(content).child(footer))
+                            .w_full().max_h(height))))
                 .into_any_element();
         }
         let footer = if actions.len() > 1 {
@@ -102,6 +104,47 @@ impl MenuView {
         let shell = matches!(self.frame.screen.layout.as_str(), "shellgameloadscreen.wnd" | "legalpage.wnd");
         let logo = self.frame.screen.shell_logo.as_deref()
             .filter(|_| matches!(backdrop, shell_style::StageBackdrop::Solid));
+        let kicker = if shell {
+            self.frame.screen.controls.iter().any(|control| matches!(control,
+                MenuControl::LoadingBriefing(info) if !info.battlefield.is_empty()))
+                .then_some("LOADING REPLAY")
+        } else if self.frame.screen.layout == "multiplayerloadscreen.wnd" {
+            Some("LOADING BATTLEFIELD")
+        } else {
+            Some("DEPLOYING MISSION")
+        };
+        // A hairline that glows in the middle and fades out at both edges.
+        let rule = |color: u32| {
+            let clear = color & 0xffff_ff00;
+            div().w_full().h(px(1.)).flex()
+                .child(div().flex_1().h_full().bg(gpui::linear_gradient(90.,
+                    gpui::linear_color_stop(rgba(clear), 0.), gpui::linear_color_stop(rgba(color), 1.))))
+                .child(div().flex_1().h_full().bg(gpui::linear_gradient(90.,
+                    gpui::linear_color_stop(rgba(color), 0.), gpui::linear_color_stop(rgba(clear), 1.))))
+        };
+        // Briefing band across the bottom of the screen, in the console's
+        // style: a glowing top rule over dark glass, the briefing in a
+        // centred column and the progress bars along its foot.
+        let band = div().relative().w_full().flex().flex_col()
+            .child(rule(0x3fb9d6ff))
+            .child(rule(0x3fb9d640))
+            .child(div().w_full().flex().justify_center()
+                .bg(gpui::linear_gradient(180.,
+                    gpui::linear_color_stop(rgba(0x0a1822f0), 0.),
+                    gpui::linear_color_stop(rgba(0x03080cfa), 1.)))
+                .child(div().w(px(1040.)).max_w_full().flex().flex_col()
+                    .gap(px(if compact { 10. } else { 14. }))
+                    .px(px(if compact { 18. } else { 36. }))
+                    .pt(px(if compact { 14. } else { 20. }))
+                    .pb(px(if compact { 16. } else { 26. }))
+                    .children(kicker.map(|text| div().flex().items_center().gap_3()
+                        .child(div().flex_none().text_xs().font_weight(FontWeight::BOLD)
+                            .text_color(rgb(0xffd68c)).child(text))
+                        .child(div().flex_1().h(px(1.)).bg(rgba(0xffd68c33)))))
+                    .when(!body.is_empty(), |card| card.child(
+                        div().min_h(px(0.)).flex().flex_col().gap_2()
+                            .overflow_y_scrollbar().id("loading-briefing").children(body)))
+                    .children(progress)));
         pane.child(shell_style::stage(backdrop, &colors).bg(rgb(0x081524)).child(
             div().relative().size_full().flex().flex_col().items_center().justify_end()
                 .children(logo.map(|path| {
@@ -109,22 +152,7 @@ impl MenuView {
                         .overflow_hidden().child(img(path).w(px(if compact { 300. } else { 394. }))
                             .max_w_full().h(px(142.)).max_h_full().object_fit(ObjectFit::Contain))
                 }))
-                .p(px(if compact { 18. } else { 36. }))
-                .child(div().w(px(660.)).max_w_full().max_h_full().flex().flex_col()
-                    .gap_3().bg(rgba(0x081524f5)).border_1().border_color(rgb(0x42627d))
-                    .p(px(if compact { 16. } else { 22. })).shadow_lg()
-                    .when(shell && self.frame.screen.controls.iter().any(|control|
-                        matches!(control, MenuControl::LoadingBriefing(info) if !info.battlefield.is_empty())),
-                        |card| card.child(div().text_xs().font_weight(FontWeight::BOLD)
-                            .text_color(rgb(0xffd68c)).child("LOADING REPLAY")))
-                    .when(!shell, |card| card.child(div().text_xs().font_weight(FontWeight::BOLD)
-                        .text_color(rgb(0xffd68c)).child(if self.frame.screen.layout == "multiplayerloadscreen.wnd" {
-                            "LOADING BATTLEFIELD"
-                        } else { "DEPLOYING MISSION" })))
-                    .when(!body.is_empty(), |card| card.child(
-                        div().min_h(px(0.)).flex().flex_col().gap_2()
-                            .overflow_y_scrollbar().id("loading-briefing").children(body)))
-                    .children(progress))
+                .child(band)
         )).into_any_element()
     }
 
@@ -154,18 +182,12 @@ impl MenuView {
                     .justify_center()
                     .p_6()
                     .child(
-                        div()
-                            .w(px(480.))
-                            .max_w_full()
-                            .max_h_full()
-                            .overflow_hidden()
-                            .border_1()
-                            .border_t_2()
-                            .border_color(rgba(0x6287a7bb))
-                            .bg(rgba(0x081324f7))
-                            .shadow_lg()
-                            .flex()
-                            .flex_col()
+                        // Confirmations use the console's panel frame.
+                        console::panel(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .min_h(px(0.))
                             .child(
                                 div()
                                     .flex_1()
@@ -185,9 +207,9 @@ impl MenuView {
                                 div()
                                     .flex_shrink_0()
                                     .p_3()
-                                    .bg(rgba(0x0b172bea))
+                                    .bg(rgba(0x040b10ff))
                                     .border_t_1()
-                                    .border_color(rgba(0x6287a766))
+                                    .border_color(rgba(0x000000ff))
                                     .flex()
                                     .flex_wrap()
                                     .items_center()
@@ -197,6 +219,10 @@ impl MenuView {
                                     .children((!self.classic && !action_items.is_empty()).then(|| div().flex_1()))
                                     .children(action_items),
                             ),
+                        )
+                        .w(px(480.))
+                        .max_w_full()
+                        .max_h_full(),
                     ),
             ),
         )
@@ -246,61 +272,41 @@ impl MenuView {
                     .justify_center()
                     .p_6()
                     .child(
-                        div()
-                            .w(px(384.))
-                            .max_w_full()
-                            .max_h_full()
-                            .overflow_hidden()
-                            .border_1()
-                            .border_t_2()
-                            .border_color(rgba(0x6287a7cc))
-                            .bg(rgba(0x081324fa))
-                            .shadow_lg()
-                            .flex()
-                            .flex_col()
+                        // The console's panel: gunmetal rim, teal header
+                        // band with the match clock, glass body.
+                        console::panel(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .min_h(px(0.))
+                                .child(
+                                    console::header("Game paused", None)
+                                        .children(self.frame.screen.elapsed_seconds.filter(|_| !self.classic).map(|seconds| {
+                                            div().flex().items_center().gap_2().text_sm()
+                                                .text_color(rgba(0xb9dbe8ff))
+                                                .child(gpui_kit::component::Icon::default().path("icons/clock.svg").size(px(15.)))
+                                                .child(SharedString::from(match_clock(seconds)))
+                                        })),
+                                )
                             .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .px_5()
-                                    .py_3()
-                                    .bg(rgba(0x0d1b31ea))
-                                    .border_b_1()
-                                    .border_color(rgba(0x6287a788))
-                                    .child(
-                                        div()
-                                            .flex().items_center().gap_2()
-                                            .children((!self.classic).then(|| gpui_kit::component::Icon::default()
-                                                .path("icons/pause.svg").size(px(18.))))
-                                            .text_base()
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(rgba(0xe0b86cff))
-                                            .child("GAME PAUSED"),
-                                    )
-                                    .children(self.frame.screen.elapsed_seconds.filter(|_| !self.classic).map(|seconds| {
-                                        div().flex().items_center().gap_2().text_sm()
-                                            .text_color(colors.muted_foreground)
-                                            .child(gpui_kit::component::Icon::default().path("icons/clock.svg").size(px(15.)))
-                                            .child(SharedString::from(match_clock(seconds)))
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_h(px(0.))
-                                    .p_3()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_2()
-                                    .overflow_y_scrollbar()
-                                    .id(SharedString::from(format!(
-                                        "pause-menu/{}",
-                                        self.frame.screen.layout
-                                    )))
-                                    .children(items),
-                            ),
+                                    div()
+                                        .flex_1()
+                                        .min_h(px(0.))
+                                        .p_3()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_2()
+                                        .overflow_y_scrollbar()
+                                        .id(SharedString::from(format!(
+                                            "pause-menu/{}",
+                                            self.frame.screen.layout
+                                        )))
+                                        .children(items),
+                                ),
+                        )
+                        .w(px(384.))
+                        .max_w_full()
+                        .max_h_full(),
                     ),
             ),
         )

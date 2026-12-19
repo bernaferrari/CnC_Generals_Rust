@@ -283,7 +283,7 @@ fn caption(text: impl Into<SharedString>) -> Div {
     div()
         .text_xs()
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(0x9cb4cb))
+        .text_color(rgba(super::console::MUTED))
         .child(text.into())
 }
 
@@ -303,21 +303,45 @@ fn button(
         .flex()
         .items_center()
         .justify_center()
-        .h(px(38.))
+        .h(px(36.))
         .px_3()
         .gap_2()
         .border_1()
-        .rounded_sm()
+        .rounded(px(2.))
         .font_weight(FontWeight::SEMIBOLD)
-        .bg(rgb(if primary { 0xe6bc76 } else { 0x1b2e43 }))
-        .border_color(rgb(if primary { 0xffdfa0 } else { 0x3d5871 }))
-        .text_color(rgb(if primary { 0x101b27 } else { 0xe3edf6 }))
-        .when(!enabled, |d| d.opacity(0.45))
+        .map(|d| {
+            if primary && enabled {
+                d.bg(rgb(0xe6bc76))
+                    .border_color(rgb(0xffdfa0))
+                    .text_color(rgb(0x101d2c))
+            } else {
+                d.bg(super::console::glass(false))
+                    .border_color(rgba(0x000000e0))
+                    .text_color(rgba(if enabled {
+                        super::console::TEXT
+                    } else {
+                        0x5f7884ff
+                    }))
+            }
+        })
         .when(enabled, |d| {
             d.tab_index(0)
                 .cursor_pointer()
-                .hover(move |d| d.bg(rgb(if primary { 0xffdc9a } else { 0x29455f })))
-                .focus(|d| d.border_color(rgb(0xffffff)))
+                .hover(move |d| {
+                    if primary {
+                        d.bg(rgb(0xffdc9a)).border_color(rgb(0xffebc5))
+                    } else {
+                        d.border_color(rgba(super::console::CYAN_EDGE))
+                            .bg(super::console::glass_hot(false))
+                    }
+                })
+                .focus(move |d| {
+                    d.border_color(if primary {
+                        rgb(0xffffff)
+                    } else {
+                        rgba(super::console::CYAN_EDGE)
+                    })
+                })
                 .active(|d| d.opacity(0.8))
                 .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                     submit(view, action.clone(), cx);
@@ -337,10 +361,10 @@ fn section(narrow: bool) -> Div {
         .flex_shrink_0()
         .min_w(px(0.))
         .p_4()
-        .rounded_md()
-        .bg(rgb(0x102237))
+        .rounded(px(2.))
+        .bg(rgb(0x03090d))
         .border_1()
-        .border_color(rgb(0x293e55))
+        .border_color(rgb(0x000000))
 }
 
 fn setup(
@@ -692,9 +716,10 @@ pub(super) fn render(
         .items_center()
         .flex_wrap()
         .gap_2()
-        .p_4()
+        .p_3()
+        .bg(rgb(0x040b10))
         .border_t_1()
-        .border_color(rgb(0x2d425a))
+        .border_color(rgb(0x000000))
         .child(button(
             screen,
             LanAction::Back,
@@ -731,42 +756,15 @@ pub(super) fn render(
         .justify_center()
         .bg(rgba(0x030c17ad))
         .child(
-            div()
-                .flex()
-                .flex_col()
-                .w(px(width))
-                .max_h(px((f32::from(size.height) - 32.).max(180.)))
-                .bg(rgb(0x0b1929))
-                .rounded_lg()
-                .border_1()
-                .border_color(rgb(0x42627e))
-                .overflow_hidden()
-                .text_sm()
-                .text_color(rgb(0xe5eff7))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .p_4()
-                        .flex_shrink_0()
-                        .flex_wrap()
-                        .border_b_1()
-                        .border_color(rgb(0x2d425a))
-                        .child(
-                            Icon::default()
-                                .path("icons/globe.svg")
-                                .size(px(22.))
-                                .text_color(rgb(0xe6bc76)),
-                        )
-                        .child(
-                            div()
-                                .text_xl()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(title),
-                        )
-                        .child(div().flex_1())
-                        .children(
+            super::console::panel(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .text_sm()
+                    .child(
+                        super::console::header(title, None).flex_wrap().children(
                             ((playing || screen.phase == LanPhase::Direct)
                                 && !screen.address.is_empty())
                             .then(|| {
@@ -777,19 +775,22 @@ pub(super) fn render(
                                 })
                             }),
                         ),
-                )
-                .child(content)
-                .when(playing, |panel| {
-                    // Keep the composer accessible while the roster and maps scroll.
-                    panel.child(
-                        div()
-                            .flex_shrink_0()
-                            .px_4()
-                            .pb_4()
-                            .child(chat(view, screen, window, cx)),
                     )
-                })
-                .child(footer),
+                    .child(content)
+                    .when(playing, |panel| {
+                        // Keep the composer accessible while the roster and maps scroll.
+                        panel.child(
+                            div()
+                                .flex_shrink_0()
+                                .px_4()
+                                .pb_4()
+                                .child(chat(view, screen, window, cx)),
+                        )
+                    })
+                    .child(footer),
+            )
+            .w(px(width))
+            .max_h(px((f32::from(size.height) - 32.).max(180.))),
         )
         .into_any_element()
 }

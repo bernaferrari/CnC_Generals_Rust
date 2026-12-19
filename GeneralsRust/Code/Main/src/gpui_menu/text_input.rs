@@ -588,9 +588,9 @@ impl Render for TextInput {
             }))
             .bg(gpui_kit::linear_gradient(
                 180.,
-                gpui_kit::linear_color_stop(rgba(0x010508ff), 0.),
+                gpui_kit::linear_color_stop(rgba(0x050d12ff), 0.),
                 gpui_kit::linear_color_stop(
-                    rgba(if is_focused { 0x0d1f27ff } else { 0x09161cff }),
+                    rgba(if is_focused { 0x0b1a21ff } else { 0x08141aff }),
                     1.,
                 ),
             ))

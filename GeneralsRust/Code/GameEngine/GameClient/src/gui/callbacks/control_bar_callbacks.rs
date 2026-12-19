@@ -1803,15 +1803,15 @@ mod tests {
         let mut callbacks = ControlBarCallbacks::new();
         owner.with_manager(|manager| {
             callbacks.finish_show_control_bar(&mut bar, &mut viewport, None, false, true, manager);
-            assert_eq!(viewport.height, 601 - 112 - 34);
+            assert_eq!(viewport.height, 601);
             viewport.display = (3840, 2160);
             bar.sync_native_viewport(&mut viewport);
-            assert_eq!(viewport.height, 2160 - 174 - 34);
+            assert_eq!(viewport.height, 2160);
             callbacks.hide_control_bar_owned(&mut bar, &mut viewport, None, true, true, manager);
             assert_eq!(viewport.height, 2160);
             assert_eq!(bar.get_control_bar_stage(), ControlBarStage::Hidden);
             callbacks.toggle_native_bar(&mut bar, &mut viewport, manager);
-            assert_eq!(viewport.height, 2160 - 174 - 34);
+            assert_eq!(viewport.height, 2160);
             assert!(callbacks.is_visible());
             assert_eq!(manager.window_count(), 0);
         });

@@ -36,9 +36,25 @@ impl MenuView {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let RowScope {
-            revision, shell_screen, command_rail, compact, alert_dialog, destructive_dialog, pause_menu,
-            file_browser, replay_scroll, roster, save_browser, loading_screen, load_available, score,
-            score_tabs, options, skirmish_screen, colors, skirmish_viewport,
+            revision,
+            shell_screen,
+            command_rail,
+            compact,
+            alert_dialog,
+            destructive_dialog,
+            pause_menu,
+            file_browser,
+            replay_scroll,
+            roster,
+            save_browser,
+            loading_screen,
+            load_available,
+            score,
+            score_tabs,
+            options,
+            skirmish_screen,
+            colors,
+            skirmish_viewport,
         } = *scope;
         let text_fields = &self.text_fields;
 
@@ -46,8 +62,15 @@ impl MenuView {
             MenuRow::Control(control) => control,
             MenuRow::Lobby { headings, slots } => {
                 return render_lobby(
-                    &headings, &slots, text_fields, index, revision,
-                    self.open_picker.as_deref(), &colors, skirmish_viewport.height.into(), cx,
+                    &headings,
+                    &slots,
+                    text_fields,
+                    index,
+                    revision,
+                    self.open_picker.as_deref(),
+                    &colors,
+                    skirmish_viewport.height.into(),
+                    cx,
                 );
             }
         };
@@ -63,11 +86,27 @@ impl MenuView {
                     .into_any_element();
             }
             MenuControl::ReplayFile { filename, .. } => {
-                return div().flex().items_center().gap_2().px_3().py_2()
-                    .bg(rgb(0x10243b)).text_sm().font_weight(FontWeight::SEMIBOLD)
-                    .child(gpui_kit::component::Icon::default().path("icons/play.svg")
-                        .size(px(16.)).text_color(rgb(0xeac37c)))
-                    .child(div().flex_1().min_w(px(0.)).child(SharedString::from(filename.clone())))
+                return div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .bg(rgb(0x10243b))
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(
+                        gpui_kit::component::Icon::default()
+                            .path("icons/play.svg")
+                            .size(px(16.))
+                            .text_color(rgb(0xeac37c)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .child(SharedString::from(filename.clone())),
+                    )
                     .into_any_element();
             }
             MenuControl::MapCaption(text) => {
@@ -87,7 +126,9 @@ impl MenuView {
                 return div()
                     .when(!loading_screen && !alert_dialog, |d| d.px_2().py_1())
                     .text_sm()
-                    .when(loading_screen, |d| d.text_lg().font_weight(FontWeight::SEMIBOLD))
+                    .when(loading_screen, |d| {
+                        d.text_lg().font_weight(FontWeight::SEMIBOLD)
+                    })
                     .when(alert_dialog, |d| d.text_base())
                     .text_color(colors.foreground)
                     .child(SharedString::from(text.clone()))
@@ -97,14 +138,30 @@ impl MenuView {
                 return render_briefing(briefing, &colors, compact);
             }
             MenuControl::ChallengeRoster(cards) => {
-                return render_challenge_roster(cards, revision, roster.as_ref().unwrap(), compact, cx);
+                return render_challenge_roster(
+                    cards,
+                    revision,
+                    roster.as_ref().unwrap(),
+                    compact,
+                    cx,
+                );
             }
-            MenuControl::ScoreSummary(score) => return score.render(&colors, self.classic, window, score_tabs.clone()),
-            MenuControl::BattleHonors(honors) => return skirmish::render_honors(
-                honors, skirmish_viewport.width.into(),
-            ),
+            MenuControl::ScoreSummary(score) => {
+                return score.render(&colors, self.classic, window, score_tabs.clone());
+            }
+            MenuControl::BattleHonors(honors) => {
+                return skirmish::render_honors(honors, skirmish_viewport.width.into());
+            }
             MenuControl::CareerStats(stats) => return skirmish::render_stats(stats, &colors),
-            MenuControl::MapTile { action, text, selected, enabled, image, favorite, .. } => {
+            MenuControl::MapTile {
+                action,
+                text,
+                selected,
+                enabled,
+                image,
+                favorite,
+                ..
+            } => {
                 let event = action.clone();
                 let tile = skirmish::map_tile(text, image.as_deref(), *selected)
                     .id(event.element_id())
@@ -123,8 +180,13 @@ impl MenuView {
                 } else {
                     tile.opacity(0.5).into_any_element()
                 };
-                if *enabled && let (Some(starred), MenuAction::Select { index: row, .. }) = (favorite, action) {
-                    return skirmish::with_favorite(tile, *row, *starred, text, index, revision, cx);
+                if *enabled
+                    && let (Some(starred), MenuAction::Select { index: row, .. }) =
+                        (favorite, action)
+                {
+                    return skirmish::with_favorite(
+                        tile, *row, *starred, text, index, revision, cx,
+                    );
                 }
                 return tile;
             }
@@ -136,7 +198,12 @@ impl MenuView {
                 return render_map_preview(preview, index, revision, &colors, sidebar, cx);
             }
             MenuControl::Credits(lines) => {
-                return render_credits(lines, revision, &colors, self.frame.screen.shell_logo.as_deref());
+                return render_credits(
+                    lines,
+                    revision,
+                    &colors,
+                    self.frame.screen.shell_logo.as_deref(),
+                );
             }
             MenuControl::Progress { label, percent } => {
                 return render_progress(label, *percent, &colors);
@@ -180,9 +247,20 @@ impl MenuView {
                     cx,
                 );
             }
-            MenuControl::ReplayRow { action, text, enabled, selected, .. }
-            | MenuControl::SaveRow { action, text, enabled, selected, .. } =>
-                (action, &None, text, enabled, selected, false),
+            MenuControl::ReplayRow {
+                action,
+                text,
+                enabled,
+                selected,
+                ..
+            }
+            | MenuControl::SaveRow {
+                action,
+                text,
+                enabled,
+                selected,
+                ..
+            } => (action, &None, text, enabled, selected, false),
             MenuControl::Action {
                 action,
                 alternate,
@@ -195,29 +273,36 @@ impl MenuView {
         let event = event.clone();
         if checkbox {
             let checked = *selected == Some(true);
+            // A console switch: a sunken black socket that lights gold with
+            // a dark check when on.
             let indicator = div()
                 .size(px(18.))
                 .flex_shrink_0()
-                .rounded_sm()
-                .border_2()
-                .border_color(if checked {
-                    colors.primary
+                .rounded(px(2.))
+                .border_1()
+                .border_color(rgba(if checked {
+                    super::console::GOLD_EDGE
                 } else if *enabled {
-                    rgba(0x7acef599).into()
+                    0x000000ff
                 } else {
-                    rgba(0x3a4d6877).into()
-                })
+                    0x00000080
+                }))
                 .bg(if checked {
-                    colors.primary
+                    rgb(0xe6bc76)
                 } else {
-                    rgba(0x060e1bff).into()
+                    rgb(0x061017)
                 })
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_xs()
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(0x071421))
+                .text_color(rgb(0x1a1205))
+                .when(*enabled && !checked, |socket| {
+                    socket.group_hover("console-check", |style| {
+                        style.border_color(rgba(super::console::CYAN_EDGE))
+                    })
+                })
                 .children(checked.then_some("✓"));
             let toggle = div()
                 .id(event.element_id())
@@ -235,7 +320,7 @@ impl MenuView {
                 .min_h(px(36.))
                 .px_3()
                 .py_2()
-                .rounded_sm()
+                .rounded(px(2.))
                 .border_1()
                 .border_color(rgba(0x00000000))
                 .child(indicator)
@@ -245,10 +330,11 @@ impl MenuView {
                         .min_w(px(0.))
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(if *enabled {
-                            colors.foreground
-                        } else {
-                            colors.muted_foreground
+                        .text_color(rgba(if *enabled { 0xc9dde6ff } else { 0x5f7884ff }))
+                        .when(*enabled, |label| {
+                            label.group_hover("console-check", |style| {
+                                style.text_color(rgba(super::console::TEXT))
+                            })
                         })
                         .child(SharedString::from(text.clone())),
                 );
@@ -256,21 +342,8 @@ impl MenuView {
                 toggle
                     .tab_index(index as isize)
                     .cursor_pointer()
-                    .focus(|style| {
-                        style
-                            .border_color(colors.primary)
-                            .bg(rgba(0x1d4069ee))
-                    })
-                    .hover(|style| {
-                        style
-                            .border_color(rgba(0x7acef5ff))
-                            .bg(if checked {
-                                rgba(0x1e4a7aee)
-                            } else {
-                                rgba(0x142845ee)
-                            })
-                    })
-                    .active(|style| style.bg(rgba(0x1a3f66ff)).text_color(rgb(0xffffff)))
+                    .group("console-check")
+                    .focus(|style| style.border_color(rgba(super::console::CYAN_EDGE)))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         activate(cx, revision, event.clone(), view.text_edits(cx));
                     }))
@@ -299,69 +372,130 @@ impl MenuView {
         } else {
             text
         };
-        let confirm_destructive = destructive_dialog && matches!(button_short_name, "ButtonYes" | "ButtonOk" | "ButtonOK");
+        let confirm_destructive = destructive_dialog
+            && matches!(button_short_name, "ButtonYes" | "ButtonOk" | "ButtonOK");
         let primary_cta = if confirm_destructive {
             false
         } else if report_button {
-            button_short_name == "ButtonContinue" || (button_short_name == "ButtonOk"
-                && !self.frame.screen.controls.iter().any(|control| matches!(control,
+            button_short_name == "ButtonContinue"
+                || (button_short_name == "ButtonOk"
+                    && !self.frame.screen.controls.iter().any(|control| {
+                        matches!(control,
                     MenuControl::Action { action: MenuAction::Press(name), enabled: true, .. }
-                    if name.ends_with(":ButtonContinue"))))
-        } else { !(load_available && button_short_name == "ButtonSave") && matches!(
-            button_short_name,
-            "ButtonStart"
-                | "ButtonPlay"
-                | "ButtonOK"
-                | "ButtonOk"
-                | "ButtonAccept"
-                | "ButtonAdvanceAccept"
-                | "ButtonLoad"
-                | "ButtonSave"
-                | "ButtonYes"
-                | "ButtonSaveDescConfirm"
-                | "ButtonLoadConfirm"
-                | "ButtonLoadReplay"
-        ) };
-        let destructive_cta = confirm_destructive || matches!(
-            button_short_name,
-            "ButtonExit" | "ButtonQuit" | "ButtonDelete" | "ButtonExitGame"
-                | "ButtonDeleteReplay" | "ButtonDeleteConfirm" | "ButtonOverwriteConfirm"
-        );
+                    if name.ends_with(":ButtonContinue"))
+                    }))
+        } else {
+            !(load_available && button_short_name == "ButtonSave")
+                && matches!(
+                    button_short_name,
+                    "ButtonStart"
+                        | "ButtonPlay"
+                        | "ButtonOK"
+                        | "ButtonOk"
+                        | "ButtonAccept"
+                        | "ButtonAdvanceAccept"
+                        | "ButtonLoad"
+                        | "ButtonSave"
+                        | "ButtonYes"
+                        | "ButtonSaveDescConfirm"
+                        | "ButtonLoadConfirm"
+                        | "ButtonLoadReplay"
+                )
+        };
+        let destructive_cta = confirm_destructive
+            || matches!(
+                button_short_name,
+                "ButtonExit"
+                    | "ButtonQuit"
+                    | "ButtonDelete"
+                    | "ButtonExitGame"
+                    | "ButtonDeleteReplay"
+                    | "ButtonDeleteConfirm"
+                    | "ButtonOverwriteConfirm"
+            );
         let skirmish_action = matches!(&event, MenuAction::Press(name)
+        if matches!(name.as_str(),
+            "SkirmishGameOptionsMenu.wnd:ButtonStart"
+            | "SkirmishGameOptionsMenu.wnd:ButtonBack"
+            | "SkirmishGameOptionsMenu.wnd:ButtonSelectMap"
+            | "SkirmishMapSelectMenu.wnd:ButtonOK"
+            | "SkirmishMapSelectMenu.wnd:ButtonBack"
+        ));
+        // Sidebar keys beside the skirmish map share the console glass.
+        let console_key = !self.classic
+            && matches!(&event, MenuAction::Press(name)
             if matches!(name.as_str(),
-                "SkirmishGameOptionsMenu.wnd:ButtonStart"
-                | "SkirmishGameOptionsMenu.wnd:ButtonBack"
-                | "SkirmishGameOptionsMenu.wnd:ButtonSelectMap"
-                | "SkirmishMapSelectMenu.wnd:ButtonOK"
-                | "SkirmishMapSelectMenu.wnd:ButtonBack"
+                "SkirmishGameOptionsMenu.wnd:ButtonSelectMap"
             ));
-        let button_art = (self.classic && selected.is_none() && matches!(event, MenuAction::Press(_)))
-            .then_some(self.frame.screen.button_art.as_ref())
-            .flatten();
+        // Secondary footer commands (Back, Cancel, Defaults) as console keys.
+        let footer_key = !self.classic
+            && !primary_cta
+            && !list_row
+            && !radio_button
+            && !console_key
+            && (skirmish_action
+                || (options.is_some()
+                    && matches!(
+                        button_short_name,
+                        "ButtonBack" | "ButtonCancel" | "ButtonDefaults"
+                    )));
+        // Clearing the career record is rare: a small text link, not a key.
+        let reset_link = !self.classic
+            && matches!(&event, MenuAction::Press(name)
+            if name == "SkirmishGameOptionsMenu.wnd:ButtonReset");
+        let button_art =
+            (self.classic && selected.is_none() && matches!(event, MenuAction::Press(_)))
+                .then_some(self.frame.screen.button_art.as_ref())
+                .flatten();
 
-        let shell_command = (command_rail || (pause_menu && !self.classic)) && !radio_button && !list_row;
-        let back = !self.classic && (button_short_name.ends_with("Back")
-            || button_short_name.ends_with("Cancel"));
+        let shell_command =
+            (command_rail || (pause_menu && !self.classic)) && !radio_button && !list_row;
+        let back = !self.classic
+            && (button_short_name.ends_with("Back") || button_short_name.ends_with("Cancel"));
         let modern_pause = pause_menu && !self.classic;
         let lead = matches!(button_short_name, "ButtonContinue" | "ButtonReturn")
             || (button_short_name == "ButtonSinglePlayer" && !self.frame.screen.controls.iter().any(|c|
                 matches!(c, MenuControl::Action { action: MenuAction::Press(name), .. } if name.ends_with(":ButtonContinue"))));
         let save_replay = report_button && button_short_name == "ButtonSaveReplay";
-        let gold_action = *enabled && !self.classic && primary_cta && (skirmish_action
-            || options.is_some() || file_browser || alert_dialog || report_button);
+        let gold_action = *enabled
+            && !self.classic
+            && primary_cta
+            && (skirmish_action
+                || options.is_some()
+                || file_browser
+                || alert_dialog
+                || report_button);
         let label_content = if save_replay {
-            div().flex().items_center().gap_2().text_sm().font_weight(FontWeight::SEMIBOLD)
-                .child(gpui_kit::component::Icon::default().path("icons/save.svg").size(px(16.)))
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(
+                    gpui_kit::component::Icon::default()
+                        .path("icons/save.svg")
+                        .size(px(16.)),
+                )
                 .child(SharedString::from(text.clone()))
         } else if shell_command {
             shell_style::command_label(
-                button_short_name, text, *enabled, self.frame.screen.continue_save.as_ref(),
-                self.frame.screen.campaign_emblems.get(button_short_name).map(PathBuf::as_path),
+                button_short_name,
+                text,
+                *enabled,
+                self.frame.screen.continue_save.as_ref(),
+                self.frame
+                    .screen
+                    .campaign_emblems
+                    .get(button_short_name)
+                    .map(PathBuf::as_path),
             )
         } else if (file_browser && list_row) || matches!(control, MenuControl::ReplayRow { .. }) {
             let (title, detail, new_save) = match control {
                 MenuControl::ReplayRow { detail, .. } => (text.as_str(), detail.as_str(), false),
-                MenuControl::SaveRow { detail, new_save, .. } => (text.as_str(), detail.as_str(), *new_save),
+                MenuControl::SaveRow {
+                    detail, new_save, ..
+                } => (text.as_str(), detail.as_str(), *new_save),
                 _ => {
                     let (title, detail) = text.split_once(" · ").unwrap_or((text.as_str(), ""));
                     (title, detail, false)
@@ -370,40 +504,104 @@ impl MenuView {
             let replay = self.frame.screen.layout.contains("replay");
             let clock = self.frame.screen.elapsed_seconds.filter(|_| new_save);
             div()
-                .flex().w_full().min_w(px(0.)).items_center().gap_3()
-                .child(gpui_kit::component::Icon::default()
-                    .path(if new_save { "icons/plus.svg" } else if replay { "icons/play.svg" } else { "icons/save.svg" })
-                    .size(px(18.)).text_color(if *selected == Some(true) {
-                        rgba(0xffd489ff).into()
-                    } else { colors.muted_foreground }))
-                .child(div().flex().flex_1().min_w(px(0.)).flex_col()
-                    .child(div().truncate().font_weight(FontWeight::SEMIBOLD)
-                        .when(new_save, |label| label.text_color(rgb(0xffda94)))
-                        .child(SharedString::from(title.to_owned())))
-                    .children((!detail.is_empty() && (new_save || replay || compact)).then(|| div().truncate().text_xs()
-                        .text_color(colors.muted_foreground)
-                        .child(SharedString::from(detail.to_owned())))))
-                .children(matches!(control, MenuControl::ReplayRow { mismatch: true, .. }).then(|| {
-                    div().flex_shrink_0().rounded_sm().px_2().py_1().text_xs()
-                        .bg(rgba(0xffbd5820)).text_color(rgb(0xffd58e))
-                        .child("Version mismatch")
+                .flex()
+                .w_full()
+                .min_w(px(0.))
+                .items_center()
+                .gap_3()
+                .child(
+                    gpui_kit::component::Icon::default()
+                        .path(if new_save {
+                            "icons/plus.svg"
+                        } else if replay {
+                            "icons/play.svg"
+                        } else {
+                            "icons/save.svg"
+                        })
+                        .size(px(18.))
+                        .text_color(if *selected == Some(true) {
+                            rgba(0xffd489ff).into()
+                        } else {
+                            colors.muted_foreground
+                        }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .flex_col()
+                        .child(
+                            div()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .when(new_save, |label| label.text_color(rgb(0xffda94)))
+                                .child(SharedString::from(title.to_owned())),
+                        )
+                        .children(
+                            (!detail.is_empty() && (new_save || replay || compact)).then(|| {
+                                div()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(colors.muted_foreground)
+                                    .child(SharedString::from(detail.to_owned()))
+                            }),
+                        ),
+                )
+                .children(
+                    matches!(control, MenuControl::ReplayRow { mismatch: true, .. }).then(|| {
+                        div()
+                            .flex_shrink_0()
+                            .rounded_sm()
+                            .px_2()
+                            .py_1()
+                            .text_xs()
+                            .bg(rgba(0xffbd5820))
+                            .text_color(rgb(0xffd58e))
+                            .child("Version mismatch")
+                    }),
+                )
+                .children(clock.map(|seconds| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_sm()
+                        .text_color(rgb(0xffda94))
+                        .child(
+                            gpui_kit::component::Icon::default()
+                                .path("icons/clock.svg")
+                                .size(px(15.)),
+                        )
+                        .child(SharedString::from(match_clock(seconds)))
                 }))
-                .children(clock.map(|seconds| div().flex().items_center().gap_2().text_sm()
-                    .text_color(rgb(0xffda94))
-                    .child(gpui_kit::component::Icon::default().path("icons/clock.svg").size(px(15.)))
-                    .child(SharedString::from(match_clock(seconds)))))
-                .children((save_browser && !new_save && !compact).then(|| div().text_sm()
-                    .text_color(colors.muted_foreground).child(SharedString::from(detail.to_owned()))))
-                .child(div().w(px(16.)).flex_shrink_0()
-                    .children((*selected == Some(true)).then(|| gpui_kit::component::Icon::default()
-                        .path("icons/check.svg").size(px(16.)))))
+                .children((save_browser && !new_save && !compact).then(|| {
+                    div()
+                        .text_sm()
+                        .text_color(colors.muted_foreground)
+                        .child(SharedString::from(detail.to_owned()))
+                }))
+                .child(
+                    div()
+                        .w(px(16.))
+                        .flex_shrink_0()
+                        .children((*selected == Some(true)).then(|| {
+                            gpui_kit::component::Icon::default()
+                                .path("icons/check.svg")
+                                .size(px(16.))
+                        })),
+                )
         } else if back {
             div()
                 .flex()
                 .items_center()
                 .gap_2()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(gpui_kit::component::Icon::default().path("icons/arrow-left.svg").size(px(18.)))
+                .child(
+                    gpui_kit::component::Icon::default()
+                        .path("icons/arrow-left.svg")
+                        .size(px(18.)),
+                )
                 .child(SharedString::from(text.clone()))
         } else if radio_button && !map_filter {
             let is_on = *selected == Some(true);
@@ -421,15 +619,17 @@ impl MenuView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .children(is_on.then(|| {
-                            div().size(px(6.)).rounded_full().bg(colors.primary)
-                        })),
+                        .children(
+                            is_on.then(|| div().size(px(6.)).rounded_full().bg(colors.primary)),
+                        ),
                 )
                 .child(SharedString::from(text.clone()))
         } else {
             div()
                 .relative()
-                .when(!list_row && !map_filter, |d| d.font_weight(FontWeight::SEMIBOLD))
+                .when(!list_row && !map_filter, |d| {
+                    d.font_weight(FontWeight::SEMIBOLD)
+                })
                 .child(SharedString::from(text.clone()))
         };
 
@@ -443,23 +643,37 @@ impl MenuView {
                 gpui::accesskit::Role::Button
             })
             .aria_label(match control {
-                MenuControl::ReplayRow { detail, mismatch, .. } => {
+                MenuControl::ReplayRow {
+                    detail, mismatch, ..
+                } => {
                     let mut label = text.clone();
-                    if !detail.is_empty() { label.push_str(&format!(", {detail}")); }
-                    if *mismatch { label.push_str(", Version mismatch"); }
+                    if !detail.is_empty() {
+                        label.push_str(&format!(", {detail}"));
+                    }
+                    if *mismatch {
+                        label.push_str(", Version mismatch");
+                    }
                     label
                 }
-                MenuControl::SaveRow { detail, .. } if !detail.is_empty() => format!("{text}, {detail}"),
+                MenuControl::SaveRow { detail, .. } if !detail.is_empty() => {
+                    format!("{text}, {detail}")
+                }
                 _ => text.clone(),
             })
             .when_some(*selected, |item, active| item.aria_selected(active))
             .flex()
             .items_center()
-            .when(!list_row && !radio_button && !shell_command && !back, |d| d.justify_center())
+            .when(!list_row && !radio_button && !shell_command && !back, |d| {
+                d.justify_center()
+            })
             .when(back || shell_command, |d| d.justify_start().text_left())
             .px_4()
             .py_2()
-            .min_h(if list_row || map_filter { px(34.) } else { px(40.) })
+            .min_h(if list_row || map_filter {
+                px(34.)
+            } else {
+                px(40.)
+            })
             .rounded_sm()
             .border_1()
             .border_color(if primary_cta {
@@ -474,19 +688,26 @@ impl MenuView {
             } else {
                 rgba(0x101d32e2)
             })
-            .when(!list_row && !radio_button && (shell_screen || score.is_some() || skirmish_screen), |button| {
-                button
-                    .rounded_none()
-                    .border_t_1()
-                    .border_b_1()
-                    .border_color(if primary_cta {
-                        rgba(0xe0b86cee).into()
-                    } else {
-                        colors.primary
-                    })
-                    .bg(if primary_cta { rgba(0x173558ec) } else { rgba(0x101d32de) })
-                    .text_center()
-            })
+            .when(
+                !list_row && !radio_button && (shell_screen || score.is_some() || skirmish_screen),
+                |button| {
+                    button
+                        .rounded_none()
+                        .border_t_1()
+                        .border_b_1()
+                        .border_color(if primary_cta {
+                            rgba(0xe0b86cee).into()
+                        } else {
+                            colors.primary
+                        })
+                        .bg(if primary_cta {
+                            rgba(0x173558ec)
+                        } else {
+                            rgba(0x101d32de)
+                        })
+                        .text_center()
+                },
+            )
             .when(radio_button && !map_filter, |button| {
                 button
                     .px_3()
@@ -506,44 +727,61 @@ impl MenuView {
                     .text_sm()
             })
             .when(skirmish_action, |button| button.min_w(px(152.)))
-            .when((file_browser || alert_dialog || report_button) && !self.classic && !list_row, |button| {
-                button.min_w(px(104.)).min_h(px(42.)).rounded_none()
-                    .border_color(if destructive_cta { rgba(0xc8717199) } else { rgba(0x6287a7aa) })
-                    .when(destructive_cta, |button| button.text_color(rgb(0xffb2aa)))
-            })
+            .when(
+                (file_browser || alert_dialog || report_button) && !self.classic && !list_row,
+                |button| {
+                    button
+                        .min_w(px(104.))
+                        .min_h(px(42.))
+                        .rounded_none()
+                        .border_color(if destructive_cta {
+                            rgba(0xc8717199)
+                        } else {
+                            rgba(0x6287a7aa)
+                        })
+                        .when(destructive_cta, |button| button.text_color(rgb(0xffb2aa)))
+                },
+            )
             .when(gold_action, |button| {
-                button.bg(gpui::linear_gradient(
-                    180.,
-                    gpui::linear_color_stop(rgb(0xffda92), 0.),
-                    gpui::linear_color_stop(rgb(0xdba553), 1.),
-                )).border_color(rgb(0xffdfa0)).text_color(rgb(0x101d2c))
+                button
+                    .bg(gpui::linear_gradient(
+                        180.,
+                        gpui::linear_color_stop(rgb(0xffda92), 0.),
+                        gpui::linear_color_stop(rgb(0xdba553), 1.),
+                    ))
+                    .border_color(rgb(0xffdfa0))
+                    .text_color(rgb(0x101d2c))
             })
             .when(skirmish_action && !self.classic && !primary_cta, |button| {
                 button.bg(rgba(0x15293fe6)).border_color(rgba(0x6484a6bb))
             })
             .when(map_filter, |tab| {
-                tab.px(px(if f32::from(skirmish_viewport.width) < 920. { 6. } else { 12. }))
-                    .py_2()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .rounded_none()
-                    .border_0()
-                    .border_b_2()
-                    .border_color(if *selected == Some(true) {
-                        rgba(0x7acef5ff)
-                    } else {
-                        rgba(0x00000000)
-                    })
-                    .bg(if *selected == Some(true) {
-                        rgba(0x1a315266)
-                    } else {
-                        rgba(0x00000000)
-                    })
-                    .text_color(if *selected == Some(true) {
-                        colors.foreground
-                    } else {
-                        colors.muted_foreground
-                    })
+                tab.px(px(if f32::from(skirmish_viewport.width) < 920. {
+                    6.
+                } else {
+                    12.
+                }))
+                .py_2()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .rounded_none()
+                .border_0()
+                .border_b_2()
+                .border_color(if *selected == Some(true) {
+                    rgba(0x7acef5ff)
+                } else {
+                    rgba(0x00000000)
+                })
+                .bg(if *selected == Some(true) {
+                    rgba(0x1a315266)
+                } else {
+                    rgba(0x00000000)
+                })
+                .text_color(if *selected == Some(true) {
+                    colors.foreground
+                } else {
+                    colors.muted_foreground
+                })
             })
             .when(list_row, |row| {
                 row.w_full()
@@ -570,35 +808,73 @@ impl MenuView {
             })
             .when(save_browser && list_row, |row| {
                 let new_save = matches!(control, MenuControl::SaveRow { new_save: true, .. });
-                row.flex_shrink_0().min_h(px(if new_save { 64. } else { 48. }))
-                    .when(new_save, |row| row.border_1().border_l_2()
-                        .border_color(rgba(0xd4ac6977))
-                        .bg(if *selected == Some(true) { rgba(0x303139ff) } else { rgba(0x1b2230ff) }))
+                row.flex_shrink_0()
+                    .min_h(px(if new_save { 64. } else { 48. }))
+                    .when(new_save, |row| {
+                        row.border_1()
+                            .border_l_2()
+                            .border_color(rgba(0xd4ac6977))
+                            .bg(if *selected == Some(true) {
+                                rgba(0x303139ff)
+                            } else {
+                                rgba(0x1b2230ff)
+                            })
+                    })
             })
             .when(shell_command, |button| {
+                // Console keys: black lip over teal glass, the lead entry in gold.
                 button
-                    .min_h(px(if button_short_name == "ButtonContinue" { 62. } else if compact { 44. } else { 52. }))
+                    .min_h(px(if button_short_name == "ButtonContinue" {
+                        62.
+                    } else if compact {
+                        44.
+                    } else {
+                        50.
+                    }))
                     .flex_shrink_0()
+                    .rounded(px(2.))
                     .border_1()
-                    .border_l_2()
-                    .border_color(if lead { rgba(0xe6bd72ff) } else { rgba(0x506f8d4d) })
+                    .border_color(rgba(if lead {
+                        super::console::GOLD_EDGE
+                    } else {
+                        0x000000e0
+                    }))
                     .text_left()
-                    .text_color(if lead { rgb(0xffdfa0) } else { rgb(0xe5eff9) })
-                    .bg(if lead { rgba(0x25364bff) } else { rgba(0x13263bc9) })
+                    .text_color(rgba(if lead {
+                        super::console::GOLD
+                    } else {
+                        super::console::TEXT
+                    }))
+                    .bg(super::console::glass(lead))
             })
             .when(pause_menu && !self.classic, |button| {
-                button.rounded_none()
-                    .when(lead, |button| button.bg(gpui::linear_gradient(
-                        180., gpui::linear_color_stop(rgb(0xffda92), 0.),
-                        gpui::linear_color_stop(rgb(0xdba553), 1.),
-                    )).border_color(rgb(0xffdfa0)).text_color(rgb(0x101d2c)))
-                    .when(!lead, |button| button.bg(rgba(0x13263b80))
-                        .border_color(rgba(0x6083a145)))
+                button
+                    .rounded_none()
+                    .when(lead, |button| {
+                        button
+                            .bg(gpui::linear_gradient(
+                                180.,
+                                gpui::linear_color_stop(rgb(0xffda92), 0.),
+                                gpui::linear_color_stop(rgb(0xdba553), 1.),
+                            ))
+                            .border_color(rgb(0xffdfa0))
+                            .text_color(rgb(0x101d2c))
+                    })
+                    .when(!lead, |button| {
+                        button.bg(rgba(0x13263b80)).border_color(rgba(0x6083a145))
+                    })
                     .when(destructive_cta, |button| button.text_color(rgb(0xffb4a8)))
             })
-            .when(save_replay, |button| button
-                .px_3().py_1().min_h(px(32.)).flex_shrink_0()
-                .text_color(rgb(0xd5e6f5)).bg(rgb(0x162f48)).border_color(rgb(0x42617a)))
+            .when(save_replay, |button| {
+                button
+                    .px_3()
+                    .py_1()
+                    .min_h(px(32.))
+                    .flex_shrink_0()
+                    .text_color(rgb(0xd5e6f5))
+                    .bg(rgb(0x162f48))
+                    .border_color(rgb(0x42617a))
+            })
             .when_some(button_art, |button, artwork| {
                 button
                     .relative()
@@ -607,24 +883,105 @@ impl MenuView {
                     .border_color(rgba(0x00000000))
                     .child(artwork.render(*enabled))
             })
+            .when(console_key, |key| {
+                key.w_full()
+                    .min_w(px(0.))
+                    .min_h(px(34.))
+                    .py_1()
+                    .flex_shrink_0()
+                    .rounded(px(2.))
+                    .border_1()
+                    .border_color(rgba(0x000000e0))
+                    .bg(super::console::glass(false))
+                    .text_sm()
+                    .text_color(rgba(super::console::TEXT))
+            })
+            .when(footer_key, |key| {
+                key.rounded(px(2.))
+                    .border_1()
+                    .border_color(rgba(0x000000e0))
+                    .bg(super::console::glass(false))
+                    .text_color(rgba(super::console::TEXT))
+            })
+            .when(reset_link, |link| {
+                link.w_auto()
+                    .min_w(px(0.))
+                    .min_h(px(0.))
+                    .flex_none()
+                    .px(px(2.))
+                    .py_0()
+                    .rounded(px(2.))
+                    .border_0()
+                    .bg(rgba(0x00000000))
+                    .text_size(px(11.))
+                    .text_color(rgba(0x7fa3b5ff))
+            })
             .child(label_content);
 
         if *enabled {
             let alternate = alternate.clone();
-            let replay_row = replay_scroll.is_some() && matches!(control, MenuControl::ReplayRow { .. });
+            let replay_row =
+                replay_scroll.is_some() && matches!(control, MenuControl::ReplayRow { .. });
             action
                 .tab_index(index as isize)
                 .cursor_pointer()
                 .when(button_art.is_none(), |button| {
                     button
-                        .focus(|style| style.bg(colors.accent).text_color(rgb(0xffffff)).border_color(rgb(0xf5f8ff)))
-                        .hover(|style| {
-                            if gold_action || (modern_pause && lead) {
-                                style.bg(rgb(0xffdf9e)).text_color(rgb(0x101d2c)).border_color(rgb(0xffebc5))
+                        .focus(|style| {
+                            style
+                                .bg(colors.accent)
+                                .text_color(rgb(0xffffff))
+                                .border_color(rgb(0xf5f8ff))
+                        })
+                        .when(console_key, |key| {
+                            key.focus(|style| style.border_color(rgba(super::console::CYAN_EDGE)))
+                        })
+                        .when(reset_link, |link| {
+                            link.focus(|style| style.text_color(rgba(super::console::CYAN_EDGE)))
+                        })
+                        .when(footer_key, |key| {
+                            key.focus(|style| style.border_color(rgba(super::console::CYAN_EDGE)))
+                        })
+                        .when(shell_command && !modern_pause, |key| {
+                            key.focus(move |style| {
+                                style.border_color(rgba(if lead {
+                                    0xfff0b0ff
+                                } else {
+                                    super::console::CYAN_EDGE
+                                }))
+                            })
+                        })
+                        .hover(move |style| {
+                            if shell_command && !modern_pause {
+                                style
+                                    .border_color(rgba(if lead {
+                                        0xfff0b0ff
+                                    } else {
+                                        super::console::CYAN_EDGE
+                                    }))
+                                    .bg(super::console::glass_hot(lead))
+                            } else if footer_key {
+                                style
+                                    .border_color(rgba(super::console::CYAN_EDGE))
+                                    .bg(super::console::glass_hot(false))
+                            } else if reset_link {
+                                style.text_color(rgba(0xff9a8aff))
+                            } else if console_key {
+                                style
+                                    .border_color(rgba(super::console::CYAN_EDGE))
+                                    .bg(super::console::glass_hot(false))
+                            } else if gold_action || (modern_pause && lead) {
+                                style
+                                    .bg(rgb(0xffdf9e))
+                                    .text_color(rgb(0x101d2c))
+                                    .border_color(rgb(0xffebc5))
                             } else if destructive_cta {
                                 style.bg(rgba(0x521d24ee)).border_color(rgba(0xe06c75ff))
                             } else if primary_cta {
-                                style.bg(rgba(0x1e4a7aee)).text_color(rgb(0xffffff)).border_color(rgba(0xf2cd85ff))
+                                style
+                                    .bg(rgba(0x1e4a7aee))
+                                    .text_color(rgb(0xffffff))
+                                    .border_color(rgba(0xf2cd85ff))
                             } else {
                                 style.bg(colors.accent).border_color(colors.primary)
                             }
@@ -649,18 +1006,22 @@ impl MenuView {
                         }
                     }),
                 )
-                .on_click(cx.listener(move |view, click: &gpui::ClickEvent, window, cx| {
-                    if replay_row {
-                        view.focus.focus(window, cx);
-                        if (click.click_count() >= 2 || matches!(click, gpui::ClickEvent::Keyboard(_)))
-                            && let Some(load) = replay::selected_load(&view.frame.screen.controls, Some(&event))
-                        {
-                            activate(cx, revision, load, Vec::new());
-                            return;
+                .on_click(
+                    cx.listener(move |view, click: &gpui::ClickEvent, window, cx| {
+                        if replay_row {
+                            view.focus.focus(window, cx);
+                            if (click.click_count() >= 2
+                                || matches!(click, gpui::ClickEvent::Keyboard(_)))
+                                && let Some(load) =
+                                    replay::selected_load(&view.frame.screen.controls, Some(&event))
+                            {
+                                activate(cx, revision, load, Vec::new());
+                                return;
+                            }
                         }
-                    }
-                    activate(cx, revision, event.clone(), view.text_edits(cx));
-                }))
+                        activate(cx, revision, event.clone(), view.text_edits(cx));
+                    }),
+                )
                 .into_any_element()
         } else {
             action

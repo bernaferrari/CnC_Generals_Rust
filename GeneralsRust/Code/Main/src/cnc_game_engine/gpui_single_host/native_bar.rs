@@ -571,7 +571,9 @@ impl GeneralsGpuiHostView {
             (
                 0.,
                 width,
-                screen_h - engine.control_bar.native_panel_height(width) - 34.,
+                screen_h
+                    - engine.control_bar.native_panel_height(width)
+                    - super::native_dock::RAIL_H,
             )
         };
         let (x, y, glyph, opacity, position, target) =
@@ -583,23 +585,22 @@ impl GeneralsGpuiHostView {
             } else {
                 None
             };
+        // Styled like the HUD tooltips: an alarm-red header band over dark
+        // glass, the radar preview framed in the body and the victim's
+        // health on the same segmented LED bar as the unit card.
         let mut alert = div()
             .id("hud-damage-alert")
             .absolute()
             .occlude()
             .flex()
-            .items_center()
-            .justify_center()
             .cursor_pointer()
-            .rounded_md()
+            .rounded(px(2.))
             .overflow_hidden()
-            .bg(rgba(0x241916f7))
             .border_1()
-            .border_color(rgba(0xff9551ff))
-            .font_weight(FontWeight::BOLD)
-            .text_color(rgba(0xffbc79ff))
+            .border_color(rgba(0xd4553aff))
+            .shadow_lg()
             .opacity(opacity)
-            .hover(|s| s.bg(rgba(0x703719ff)));
+            .hover(|s| s.border_color(rgba(0xffb08aff)));
         alert = if let Some(map) = preview {
             let victim = engine.presentation_ro(target);
             let name = victim
@@ -608,12 +609,14 @@ impl GeneralsGpuiHostView {
             let hp = victim.map_or(0., |o| {
                 (o.health_current / o.health_max.max(1.)).clamp(0., 1.)
             });
+            let tone = health_tone(hp);
+            const SEGMENTS: usize = 16;
             alert
-                .left(px(left + (x - 74.).clamp(8., usable - 156.)))
-                .top(px((y - 55.).clamp(8., height - 118.)))
-                .w(px(148.))
-                .h(px(110.))
+                .left(px(left + (x - 80.).clamp(8., usable - 168.)))
+                .top(px((y - 60.).clamp(8., height - 128.)))
+                .w(px(160.))
                 .flex_col()
+                .bg(rgba(0x061017f7))
                 .child(
                     div()
                         .w_full()
@@ -622,31 +625,86 @@ impl GeneralsGpuiHostView {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .text_size(px(12.))
-                        .child("Under attack")
-                        .child(div().text_size(px(18.)).child(glyph)),
-                )
-                .child(map)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px(px(8.))
-                        .w_full()
-                        .h(px(22.))
+                        .bg(gpui::linear_gradient(
+                            180.,
+                            gpui::linear_color_stop(rgba(0x9a2a16ff), 0.),
+                            gpui::linear_color_stop(rgba(0x4e1009ff), 1.),
+                        ))
                         .text_size(px(11.))
-                        .text_color(rgba(0xf1f7ffff))
-                        .child(div().truncate().child(name)),
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(0xffe6dcff))
+                        .child("UNDER ATTACK")
+                        .child(div().text_size(px(15.)).line_height(px(16.)).child(glyph)),
                 )
-                .child(meter(hp, health_tone(hp)))
+                .child(
+                    div().p(px(4.)).pb(px(0.)).child(
+                        div()
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(rgba(0x000000ff))
+                            .child(map),
+                    ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(6.))
+                        .px(px(6.))
+                        .pt(px(4.))
+                        .text_size(px(11.))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba(0xe8f4faff))
+                                .child(name),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgba(tone))
+                                .child(format!("{:.0}%", hp * 100.)),
+                        ),
+                )
+                .child(
+                    div()
+                        .m(px(6.))
+                        .mt(px(3.))
+                        .h(px(7.))
+                        .flex()
+                        .gap(px(1.))
+                        .p(px(1.))
+                        .bg(rgba(0x03080bff))
+                        .border_1()
+                        .border_color(rgba(0x000000ff))
+                        .children((0..SEGMENTS).map(|i| {
+                            let lit = (i as f32 + 0.5) / SEGMENTS as f32 <= hp;
+                            div()
+                                .flex_1()
+                                .h_full()
+                                .bg(rgba(if lit { tone } else { 0x10231aff }))
+                        })),
+                )
         } else {
             alert
                 .left(px(left + x - 15.))
                 .top(px(y - 15.))
                 .size(px(30.))
-                .text_size(px(24.))
-                .line_height(px(24.))
+                .items_center()
+                .justify_center()
+                .bg(gpui::linear_gradient(
+                    180.,
+                    gpui::linear_color_stop(rgba(0x9a2a16f7), 0.),
+                    gpui::linear_color_stop(rgba(0x4e1009f7), 1.),
+                ))
+                .text_size(px(20.))
+                .line_height(px(22.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgba(0xffe6dcff))
                 .child(glyph)
         };
         if !engine.receiving_tooltips_disabled() {
@@ -722,7 +780,8 @@ impl GeneralsGpuiHostView {
         {
             self.economy.open = false;
         }
-        let dock = super::native_dock::Dock::new(width, height);
+        let dock =
+            super::native_dock::Dock::new(width, height).with_card(!frame.selected.is_empty());
         let backing = side
             .is_none()
             .then(|| self.dock.backing(dock, frame.local_team(), window));
@@ -731,7 +790,9 @@ impl GeneralsGpuiHostView {
             .bottom_0()
             .left(px(side.map_or(0., |s| s.x)))
             .w(px(side.map_or(width, |s| s.width)))
-            .h(px(side.map_or(height + 34., |s| s.screen_h)))
+            .h(px(side.map_or(height + super::native_dock::RAIL_H, |s| {
+                s.screen_h
+            })))
             .children(backing)
             .when(side.is_none(), |d| {
                 // Only the pods and their tabs own pointer events; the
@@ -894,7 +955,7 @@ impl GeneralsGpuiHostView {
                 .border_1()
                 .border_color(rgba(if accent { 0xc8a467ff } else { console.rim }))
                 .bg(if accent {
-                    steel(0x936327ff, 0x382214ff)
+                    steel(0x4a3719ff, 0x1a130bff)
                 } else {
                     steel(console.reflection, console.recess)
                 })
@@ -913,18 +974,12 @@ impl GeneralsGpuiHostView {
                         .size(px((utility[2] * 0.5).clamp(13., 20.).round())),
                 )
                 .children(count.filter(|&n| n > 0).map(|value| {
+                    // The count is engraved in the key's corner, inside its
+                    // edge, rather than a tag hanging off it.
                     div()
                         .absolute()
-                        .top(px(-3.))
-                        .right(px(-3.))
-                        .min_w(px(14.))
-                        .px(px(2.))
-                        .rounded(px(2.))
-                        .bg(rgba(0x05121bf0))
-                        .border_1()
-                        .border_color(rgba(0xc8a467ff))
-                        .flex()
-                        .justify_center()
+                        .bottom(px(1.))
+                        .right(px(4.))
                         .text_size(px(10.))
                         .line_height(px(12.))
                         .font_weight(FontWeight::BOLD)
@@ -943,7 +998,6 @@ impl GeneralsGpuiHostView {
                 .into_any_element()
         };
         let mut column: Vec<gpui::AnyElement> = Vec::new();
-        let mut left = div().flex_1().min_w_0().flex().items_center().gap_1();
         if side.is_none() {
             column.push(key(
                 "hud-menu",
@@ -988,17 +1042,7 @@ impl GeneralsGpuiHostView {
                     .gap_0()
                     .px(px(6.))
             });
-        let [centre_tab, right_tab] = dock.tabs();
-        let mut tools = div()
-            .absolute()
-            .top(px(3.))
-            .left(px(centre_tab[0]))
-            .w(px(centre_tab[2]))
-            .h(px(super::native_dock::RAIL_H - 3.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .px(px(dock.margin()));
+        let mut energy_column = None;
         let mut queued = 0;
         let mut producers = 0;
         let mut furthest = 0_f32;
@@ -1098,64 +1142,57 @@ impl GeneralsGpuiHostView {
                         ""
                     },
                 );
-                const LEDS: usize = 18;
+                // A full-height column of green cells beside the radar,
+                // filled from the bottom: lit = drawn, dim = spare
+                // capacity, red = demand beyond supply.
+                let [gx, gy, gw, gh] = dock.power();
+                let pad = 3.;
+                let bolt = (gw - 2.).min(12.);
+                let cells = (((gh - 2. * pad - bolt - 4.) / 5.).floor() as usize).max(4);
                 let scale = used.max(supplied).max(1) as f32;
-                let lit = ((used as f32 / scale) * LEDS as f32).ceil() as usize;
-                let cap = ((supplied as f32 / scale) * LEDS as f32).round() as usize;
-                let leds = div()
-                    .flex_1()
-                    .min_w(px(60.))
-                    .h(px(10.))
+                let lit = ((used as f32 / scale) * cells as f32).ceil() as usize;
+                let cap = ((supplied as f32 / scale) * cells as f32).round() as usize;
+                let column = div()
                     .flex()
+                    .flex_col_reverse()
                     .gap(px(2.))
-                    .children((0..LEDS).map(|i| {
+                    .children((0..cells).map(|i| {
                         let on = i < lit.min(cap);
                         let over = i >= cap && i < lit;
                         let spare = !on && !over && i < cap;
                         div()
-                            .flex_1()
-                            .h_full()
+                            .w_full()
+                            .h(px(3.))
                             .rounded(px(1.))
                             .bg(rgba(if over {
                                 0xff4a33ff
                             } else if on {
-                                color
+                                0x5cf06aff
                             } else if spare {
-                                (color & 0xffffff00) | 0x40
+                                0x2c7a3aff
                             } else {
-                                0x0a1116ff
+                                0x173322ff
                             }))
                             .when(on || over, |d| d.shadow_sm())
                     }));
-                left = left.child(
+                energy_column = Some(
                     div()
                         .id("hud-energy")
-                        .flex_1()
-                        .max_w(px(300.))
-                        .min_w_0()
-                        .h(px(25.))
-                        .px(px(7.))
+                        .absolute()
+                        .left(px(gx + 2.))
+                        .top(px(super::native_dock::RAIL_H + gy + pad))
+                        .w(px(gw - 4.))
+                        .h(px(gh - 2. * pad))
                         .flex()
+                        .flex_col()
+                        .justify_between()
                         .items_center()
-                        .gap(px(6.))
-                        .rounded(px(3.))
-                        .border_1()
-                        .border_color(rgba(console.rim))
-                        .bg(steel(0x020507ff, console.recess))
-                        .shadow_sm()
-                        .text_color(rgba(color))
+                        .child(column.w_full())
                         .child(
                             gpui_kit::component::Icon::default()
                                 .path("icons/zap.svg")
-                                .size(px(font)),
-                        )
-                        .child(leds)
-                        .child(
-                            div()
-                                .flex_none()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px((font - 1.).max(11.)))
-                                .child(format!("{used}/{supplied}")),
+                                .size(px(bolt))
+                                .text_color(rgba(color)),
                         )
                         .when(tips, |b| {
                             b.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
@@ -1179,10 +1216,8 @@ impl GeneralsGpuiHostView {
                 right.child(rank)
             };
         }
-        if side.is_none() {
-            tools = tools.child(left);
-        }
         let mut side_cash = None;
+        let mut slot_cash = None;
         if !replay {
             let money = formatted_supplies(frame.local_supplies as u64);
             // Reserve the full balance and income first on narrow docks.
@@ -1193,9 +1228,13 @@ impl GeneralsGpuiHostView {
                 .items_center()
                 .justify_center()
                 .font_weight(FontWeight::BOLD)
-                .text_size(px(font + 2.))
-                .line_height(px(font + 3.))
-                .text_color(rgba(0xffd188ff))
+                .text_size(px(if side.is_none() { font } else { font + 2. }))
+                .line_height(px(font + if side.is_none() { 1. } else { 3. }))
+                .text_color(rgba(if side.is_none() {
+                    0xd6f6ffff
+                } else {
+                    0xffd188ff
+                }))
                 .child(money);
             if let Some(rate) = rate.filter(|&value| value > 0) {
                 let income = format!("+{}/min", formatted_supplies(u64::from(rate)));
@@ -1211,6 +1250,7 @@ impl GeneralsGpuiHostView {
             }
             let badge_width = (font * 3.5).clamp(42., 64.);
             let show_badge = modern
+                && queued > 0
                 && side.map_or(width >= 1240., |s| {
                     s.width - s.cash_h - 28. >= balance_width + badge_width
                 });
@@ -1224,17 +1264,10 @@ impl GeneralsGpuiHostView {
                 .px_3()
                 .gap_2()
                 .when(side.is_none(), |d| {
-                    // A recessed readout plate, like the retail money window.
-                    d.h(px(25.))
-                        .rounded(px(3.))
-                        .border_1()
-                        .border_color(rgba(console.rim))
-                        .shadow_sm()
-                        .bg(if self.economy.open {
-                            steel(console.key, console.recess)
-                        } else {
-                            steel(0x020507ff, console.recess)
-                        })
+                    // Fills the readout slot baked into the command tab.
+                    d.size_full()
+                        .min_w_0()
+                        .when(self.economy.open, |d| d.bg(rgba(0x3fb9d628)))
                 })
                 .when(side.is_some(), |d| {
                     d.border_color(rgba(0x365169ff))
@@ -1273,7 +1306,9 @@ impl GeneralsGpuiHostView {
                                     )
                                     .child(count),
                             )
-                            .child(meter(furthest, console.light)),
+                            // The dock's slot is one line tall; the grid
+                            // buttons already show production progress.
+                            .when(side.is_some(), |d| d.child(meter(furthest, console.light))),
                     )
                 })
                 .when_some(side, |d, s| {
@@ -1323,7 +1358,16 @@ impl GeneralsGpuiHostView {
             if side.is_some() {
                 side_cash = Some(cash);
             } else {
-                tools = tools.child(cash);
+                let [x, y, w, h] = dock.cash_slot();
+                slot_cash = Some(
+                    div()
+                        .absolute()
+                        .left(px(x + 3.))
+                        .top(px(super::native_dock::RAIL_H + y + 3.))
+                        .w(px(w - 6.))
+                        .h(px(h - 6.))
+                        .child(cash),
+                );
             }
         }
         strip = if let Some(s) = side {
@@ -1438,78 +1482,110 @@ impl GeneralsGpuiHostView {
                 },
             );
             let title = match frame.selected.as_slice() {
+                [] => None,
                 [id] => engine
                     .presentation_ro(*id)
                     .map(|o| engine.hud_template_label(&o.template_name)),
-                _ => None,
+                many => Some(format!("{} selected", many.len())),
             };
-            let tab_h = super::native_dock::RAIL_H - 3.;
-            let badge = tab_h - 8.;
+            let [nx, ny, nw, nh] = dock.name_slot();
             let plaque = div()
                 .absolute()
-                .top(px(3.))
-                .left(px(right_tab[0] + 8.))
-                .w(px((width - right_tab[0] - 18.).max(0.)))
-                .h(px(tab_h))
+                .left(px(nx + 6.))
+                .top(px(super::native_dock::RAIL_H + ny))
+                .w(px(nw - 12.))
+                .h(px(nh))
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .justify_center()
                 .child(
                     div()
-                        .flex_1()
                         .min_w_0()
                         .truncate()
+                        .text_size(px(13.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgba(0xeef4f8ff))
+                        .text_color(rgba(0xd6f6ffff))
                         .children(title),
-                )
-                .child(
-                    div()
-                        .id("hud-rank")
-                        .relative()
-                        .flex_none()
-                        .size(px(badge))
-                        .rounded_full()
-                        .border_2()
-                        .border_color(rgba(if ready { 0xffd36cff } else { 0x9c7a3eff }))
-                        .bg(steel(0x4a3616ff, 0x0c0904ff))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px((badge * 0.55).round()))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(rgba(0xffd98cff))
-                        .cursor_pointer()
-                        .when(ready, |d| d.shadow_md())
-                        .hover(|d| d.border_color(rgba(0xffe7a8ff)))
-                        .child(level.to_string())
-                        .when(tips, |b| {
-                            b.tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
-                        })
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            if let Some(engine) = view.engine.as_mut() {
-                                engine.try_purchase_next_generals_science();
-                                cx.notify();
-                            }
-                        })),
                 );
+            let [rx, ry, rw, rh] = dock.rank_slot();
+            let rank = div()
+                .id("hud-rank")
+                .absolute()
+                .left(px(rx + 3.))
+                .top(px(super::native_dock::RAIL_H + ry + 3.))
+                .w(px(rw - 6.))
+                .h(px(rh - 6.))
+                .rounded(px(2.))
+                .when(ready, |d| {
+                    d.border_1()
+                        .border_color(rgba(0xffd36cff))
+                        .bg(rgba(0xffc23a30))
+                })
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(((rh - 6.) * 0.72).round()))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgba(if ready { 0xffe7a8ff } else { 0xe6c27aff }))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgba(0xffd36c24)))
+                .child(level.to_string())
+                .when(tips, |b| {
+                    b.tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
+                })
+                .on_click(cx.listener(|view, _, _, cx| {
+                    if let Some(engine) = view.engine.as_mut() {
+                        engine.try_purchase_next_generals_science();
+                        cx.notify();
+                    }
+                }));
             strip
-                .child(tools.child(div().flex_1()))
+                .children(slot_cash)
+                .when(!replay, |d| d.child(rank))
+                .children(energy_column)
                 .child(keys)
-                .when(!replay, |d| d.child(plaque))
+                .when(!replay && dock.card, |d| d.child(plaque))
         };
         if !replay
             && !self.economy.open
             && let Some(player) = engine.game_logic.get_player(engine.current_player_id)
         {
-            let mut groups = div()
-                .absolute()
-                .left(px(side.map_or(dock.grid()[0], |s| {
-                    if s.left { s.width + 8. } else { 8. - s.x }
-                })))
-                .bottom(px(if side.is_some() { 8. } else { height + 40. }))
-                .flex()
-                .gap_1();
+            // On the bottom dock the groups sit in the command tab, left of
+            // the money readout, and the selection actions to its right, on
+            // the same line as the slots baked into the tab.
+            let bottom = side.is_none();
+            let tab_x = dock.tabs()[0][0];
+            let [cash_x, band_y, cash_w, band_h] = dock.cash_slot();
+            let rank_x = dock.rank_slot()[0];
+            let lane = |d: gpui::Div, x0: f32, x1: f32| {
+                d.absolute()
+                    .left(px(x0))
+                    .top(px(super::native_dock::RAIL_H + band_y))
+                    .w(px((x1 - x0).max(0.)))
+                    .h(px(band_h))
+                    .overflow_hidden()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+            };
+            let mut groups = if bottom {
+                lane(div(), tab_x + 16., cash_x - 10.)
+            } else {
+                div()
+                    .absolute()
+                    .left(px(
+                        side.map_or(0., |s| if s.left { s.width + 8. } else { 8. - s.x })
+                    ))
+                    .bottom(px(8.))
+                    .flex()
+                    .gap_1()
+            };
+            let mut extras = if bottom {
+                lane(div(), cash_x + cash_w + 10., rank_x - 10.).justify_end()
+            } else {
+                div().flex().gap_1()
+            };
+            let mut extra_count = 0;
             let mut occupied = 0u16;
             let mut exact_match = false;
             for slot in (1..=9).chain([0]) {
@@ -1551,53 +1627,103 @@ impl GeneralsGpuiHostView {
                     },
                 );
                 let cell_width = (width * 0.052 - 4.).clamp(30., 58.);
+                let number = div()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgba(if critical {
+                        health_tone(0.)
+                    } else {
+                        0xffce80ff
+                    }))
+                    .child(if critical {
+                        format!("{slot}!")
+                    } else {
+                        slot.to_string()
+                    });
                 let mut cell = div()
                     .id(("hud-group", slot as usize))
                     .cursor_pointer()
                     .occlude()
-                    .flex()
-                    .flex_col()
-                    .w(px(cell_width))
-                    .overflow_hidden()
-                    .rounded(px(3.))
-                    .shadow_md()
-                    .border_1()
-                    .border_color(rgba(if selected { console.light } else { console.rim }))
-                    .bg(if selected {
-                        steel(console.reflection, console.key)
-                    } else {
-                        steel(console.key, console.recess)
-                    })
-                    .hover(move |d| d.bg(rgba(console.reflection)))
-                    .child(
+                    .flex();
+                if bottom {
+                    // A glass key cut into the tab, styled like the slots:
+                    // gold when the group is the selection, cyan on hover.
+                    cell = cell
+                        .relative()
+                        .flex_none()
+                        .h_full()
+                        .min_w(px(38.))
+                        .px(px(7.))
+                        .items_center()
+                        .justify_center()
+                        .gap(px(4.))
+                        .rounded(px(2.))
+                        .border_1()
+                        .border_color(rgba(if selected { 0xffcf4aff } else { 0x000000e0 }))
+                        .bg(gpui::linear_gradient(
+                            180.,
+                            gpui::linear_color_stop(
+                                rgba(if selected { 0x3b2f0cff } else { 0x10262fff }),
+                                0.,
+                            ),
+                            gpui::linear_color_stop(rgba(0x050e14ff), 1.),
+                        ))
+                        .hover(|d| d.border_color(rgba(0x8fe3ffff)))
+                        .child(number.text_size(px(13.)))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(rgba(0xb8d4e0ff))
+                                .child(format!("×{count}")),
+                        );
+                } else {
+                    cell = cell
+                        .flex_col()
+                        .w(px(cell_width))
+                        .overflow_hidden()
+                        .rounded(px(3.))
+                        .shadow_md()
+                        .border_1()
+                        .border_color(rgba(if selected { console.light } else { console.rim }))
+                        .bg(if selected {
+                            steel(console.reflection, console.key)
+                        } else {
+                            steel(console.key, console.recess)
+                        })
+                        .hover(move |d| d.bg(rgba(console.reflection)))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .px(px(if compact { 2. } else { 5. }))
+                                .h(px(22.))
+                                .text_size(px((cell_width * 0.31).clamp(10., 14.)))
+                                .child(number)
+                                .child(
+                                    div()
+                                        .text_size(px((cell_width * 0.27).clamp(9., 13.)))
+                                        .child(format!("×{count}")),
+                                ),
+                        );
+                }
+                if modern && bottom {
+                    // Health as a hairline along the key's lower edge.
+                    cell = cell.child(
                         div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .px(px(if compact { 2. } else { 5. }))
-                            .h(px(22.))
-                            .text_size(px((cell_width * 0.31).clamp(10., 14.)))
+                            .absolute()
+                            .left(px(3.))
+                            .right(px(3.))
+                            .bottom(px(2.))
+                            .h(px(2.))
+                            .bg(rgba(0x0b1a22ff))
                             .child(
                                 div()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(rgba(if critical {
-                                        health_tone(0.)
-                                    } else {
-                                        0xffce80ff
-                                    }))
-                                    .child(if critical {
-                                        format!("{slot}!")
-                                    } else {
-                                        slot.to_string()
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px((cell_width * 0.27).clamp(9., 13.)))
-                                    .child(format!("×{count}")),
+                                    .h_full()
+                                    .w(relative(health.clamp(0., 1.)))
+                                    .bg(rgba(health_tone(health))),
                             ),
                     );
-                if modern {
+                } else if modern {
                     cell = cell.child(meter(health, health_tone(health)));
                     if can_focus {
                         cell = cell.on_mouse_down(
@@ -1648,31 +1774,48 @@ impl GeneralsGpuiHostView {
                 })
             {
                 let action = |id: &'static str, label: String, hint: HudTip| {
-                    div()
+                    let base = div()
                         .id(id)
                         .cursor_pointer()
                         .occlude()
                         .flex()
+                        .flex_none()
                         .items_center()
                         .justify_center()
-                        .h(px(26.))
-                        .px(px(8.))
-                        .rounded(px(3.))
-                        .border_1()
-                        .border_color(rgba(console.rim))
-                        .bg(steel(console.reflection, console.recess))
-                        .shadow_md()
-                        .hover(move |d| {
-                            d.bg(steel(console.reflection, console.key))
-                                .border_color(rgba(console.light))
-                        })
-                        .text_size(px(12.))
-                        .text_color(rgba(console.light))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(label)
-                        .when(tips, |d| {
-                            d.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
-                        })
+                        .font_weight(FontWeight::SEMIBOLD);
+                    if bottom {
+                        base.h_full()
+                            .px(px(8.))
+                            .rounded(px(2.))
+                            .border_1()
+                            .border_color(rgba(0x000000e0))
+                            .bg(gpui::linear_gradient(
+                                180.,
+                                gpui::linear_color_stop(rgba(0x10262fff), 0.),
+                                gpui::linear_color_stop(rgba(0x050e14ff), 1.),
+                            ))
+                            .hover(|d| d.border_color(rgba(0x8fe3ffff)))
+                            .text_size(px(11.))
+                            .text_color(rgba(0x9fdcf0ff))
+                    } else {
+                        base.h(px(26.))
+                            .px(px(8.))
+                            .rounded(px(3.))
+                            .border_1()
+                            .border_color(rgba(console.rim))
+                            .bg(steel(console.reflection, console.recess))
+                            .shadow_md()
+                            .hover(move |d| {
+                                d.bg(steel(console.reflection, console.key))
+                                    .border_color(rgba(console.light))
+                            })
+                            .text_size(px(12.))
+                            .text_color(rgba(console.light))
+                    }
+                    .child(label)
+                    .when(tips, |d| {
+                        d.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
+                    })
                 };
                 if let Some(slot) = suggested_slot(occupied, exact_match) {
                     let hint = HudTip::new(
@@ -1680,7 +1823,8 @@ impl GeneralsGpuiHostView {
                         format!("Save this selection with Ctrl+{slot}. Press {slot} to recall it."),
                         "Ctrl + any number assigns that slot",
                     );
-                    groups = groups.child(
+                    extra_count += 1;
+                    extras = extras.child(
                         action("save-group", format!("+ Group {slot}"), hint).on_click(
                             cx.listener(move |view, _, _, cx| {
                                 if let Some(e) = view.engine.as_mut()
@@ -1703,7 +1847,8 @@ impl GeneralsGpuiHostView {
                         "Add nearby ungrouped combat units. Ground and air stay separate.".into(),
                         "Existing groups stay unchanged",
                     );
-                    groups = groups.child(
+                    extra_count += 1;
+                    extras = extras.child(
                         action("expand-group", format!("+ {nearby} nearby"), hint).on_click(
                             cx.listener(|view, _, _, cx| {
                                 if let Some(e) = view.engine.as_mut() {
@@ -1725,18 +1870,32 @@ impl GeneralsGpuiHostView {
                     );
                 }
             }
-            strip = strip.child(groups);
+            if extra_count > 0 && !bottom {
+                groups = groups.child(extras);
+                strip = strip.child(groups);
+            } else {
+                strip = strip.child(groups);
+                if extra_count > 0 {
+                    strip = strip.child(extras);
+                }
+            }
         }
         // On the bottom dock the bay sits in the right-hand housing well.
         let well = dock.detail();
         let detail_width = side.map_or(well[2], |_| detail_width);
         let height = side.map_or(well[3], |_| height);
+        // In the bottom dock the card sits inside its well behind a thin
+        // dark bezel, so the portrait never runs into the frame.
+        let bezel = side.map_or(4., |_| 0.);
         let mut detail = div()
             .absolute()
-            .bottom(px(side.map_or(dock.margin(), |_| 0.)))
-            .right(px(side.map_or(width - well[0] - well[2], |_| 0.)))
-            .w(px(detail_width))
-            .h(px(height))
+            .bottom(px(side.map_or(dock.margin() + bezel, |_| 0.)))
+            .right(px(side.map_or(width - well[0] - well[2] + bezel, |_| 0.)))
+            .w(px(detail_width - 2. * bezel))
+            .h(px(height - 2. * bezel))
+            .when(side.is_none(), |d| {
+                d.rounded(px(3.)).border_1().border_color(rgba(0x000000c0))
+            })
             .when(side.is_some(), |d| {
                 d.right_0()
                     .w(px(detail_width + 12.))
@@ -2189,14 +2348,124 @@ impl GeneralsGpuiHostView {
                     None
                 };
                 let image = portrait.and_then(|n| engine.promotion_artwork(&n, &mut true));
-                // Use the whole selection bay for the authored portrait.
-                // A bottom scrim keeps the caption readable over bright artwork.
-                let caption_h = (font + 13.).round();
                 let ratio = if max_hp > 0. {
                     (hp / max_hp).clamp(0., 1.)
                 } else {
                     0.
                 };
+                if side.is_none() {
+                    // Bottom dock, Red Alert 3 style: a readout socket on
+                    // the left, a framed portrait on the right with a
+                    // segmented LED health bar under it. The tab above the
+                    // card carries the name.
+                    let inner_w = detail_width - 2. * bezel - 12.;
+                    let info_w = (inner_w * 0.28).clamp(52., 76.).round();
+                    let tone = health_tone(ratio);
+                    const SEGMENTS: usize = 18;
+                    let bar = div()
+                        .flex_none()
+                        .h(px(9.))
+                        .w_full()
+                        .flex()
+                        .gap(px(1.))
+                        .p(px(1.))
+                        .bg(rgba(0x03080bff))
+                        .border_1()
+                        .border_color(rgba(0x000000ff))
+                        .children((0..SEGMENTS).map(|i| {
+                            let lit = (i as f32 + 0.5) / SEGMENTS as f32 <= ratio;
+                            div()
+                                .flex_1()
+                                .h_full()
+                                .bg(rgba(if lit { tone } else { 0x10231aff }))
+                        }));
+                    let picture = div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(rgba(0x5f8fa8ff))
+                        .bg(rgba(0x02070bff))
+                        .when_some(image, |d, art| {
+                            d.child(
+                                img(art)
+                                    .absolute()
+                                    .inset_0()
+                                    .size_full()
+                                    .object_fit(ObjectFit::Cover),
+                            )
+                        });
+                    let socket = div()
+                        .flex_none()
+                        .w(px(info_w))
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(3.))
+                        .px(px(3.))
+                        .border_1()
+                        .border_color(rgba(0x000000e0))
+                        .bg(gpui::linear_gradient(
+                            180.,
+                            gpui::linear_color_stop(rgba(0x10262fff), 0.),
+                            gpui::linear_color_stop(rgba(0x050e14ff), 1.),
+                        ))
+                        .when(max_hp > 0., |d| {
+                            d.child(
+                                div()
+                                    .text_size(px(16.))
+                                    .line_height(px(18.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgba(tone))
+                                    .child(format!("{:.0}%", ratio * 100.)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .line_height(px(12.))
+                                    .text_color(rgba(0x8fb3c4ff))
+                                    .child(health_label(hp, max_hp)),
+                            )
+                        })
+                        .when_some(condition, |d, status| {
+                            d.child(
+                                div()
+                                    .mt(px(4.))
+                                    .text_size(px(10.))
+                                    .line_height(px(12.))
+                                    .text_center()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgba(0xffda8bff))
+                                    .child(status),
+                            )
+                        });
+                    detail = detail
+                        .p(px(6.))
+                        .flex_row()
+                        .justify_start()
+                        .gap(px(6.))
+                        .bg(rgba(0x03090dff))
+                        .child(socket)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .child(picture)
+                                .when(max_hp > 0., |d| d.child(bar)),
+                        );
+                    return Some(strip.child(detail).into_any_element());
+                }
+                // Use the whole selection bay for the authored portrait.
+                // A bottom scrim keeps the caption readable over bright artwork.
+                let caption_h = (font + 13.).round();
                 let mut caption = div()
                     .absolute()
                     .bottom(px(3.))

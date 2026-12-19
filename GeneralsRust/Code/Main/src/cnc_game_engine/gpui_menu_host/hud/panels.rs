@@ -20,82 +20,125 @@ enum Content {
     Promotions(Promotions),
 }
 
-#[derive(PartialEq)]
-pub(in crate::cnc_game_engine::gpui_menu_host) struct Banner {
-    bounds: Rect,
-    image: Rect,
-    face: BannerFace,
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Outcome {
+    Victory,
+    Defeat,
+    Over,
 }
 
+/// The end-of-match result, drawn natively over a dimmed battlefield: a
+/// tinted band across the screen with glowing rules and the localized
+/// result title. The script banner still decides when it shows; only its
+/// paint moves to GPUI.
 #[derive(PartialEq)]
-enum BannerFace {
-    Image(Artwork),
-    Caption(String),
+pub(in crate::cnc_game_engine::gpui_menu_host) struct Banner {
+    outcome: Outcome,
+    title: String,
 }
 
 impl Banner {
     pub(super) fn read(
         manager: &WindowManager,
-        resolve: &mut impl FnMut(&str) -> Option<Artwork>,
+        _resolve: &mut impl FnMut(&str) -> Option<Artwork>,
     ) -> Option<Self> {
         let banner = manager.outcome_banner()?;
-        let rect = |(x, y, w, h)| Rect(x, y, w, h);
-        Some(Self {
-            bounds: rect(banner.frame),
-            image: rect(banner.image),
-            face: match resolve(banner.artwork) {
-                Some(art) => BannerFace::Image(art),
-                None => {
-                    // A missing atlas must never leave a player guessing the result.
-                    let label = manager.fetch_game_text(match banner.artwork {
-                        "Victorious" => "GUI:Victory",
-                        "Defeated" => "GUI:Defeat",
-                        _ => "GUI:GameOver",
-                    });
-                    BannerFace::Caption(if label.is_empty() || label.starts_with("MISSING:") {
-                        banner.artwork.to_owned()
-                    } else {
-                        label
-                    })
-                }
-            },
-        })
+        Some(Self::named(banner.artwork, manager))
+    }
+
+    /// Picks the result from the retail artwork or panel name and its
+    /// localized title, falling back to English when the string is missing.
+    fn named(name: &str, manager: &WindowManager) -> Self {
+        let (outcome, key, fallback) = if name.starts_with("Victor") {
+            (Outcome::Victory, "GUI:Victory", "Victory")
+        } else if name.starts_with("ObserverQuit") || name == "GameOver" {
+            (Outcome::Over, "GUI:GameOver", "Game Over")
+        } else if name.contains("Defeat") {
+            (Outcome::Defeat, "GUI:Defeat", "Defeat")
+        } else {
+            (Outcome::Over, "GUI:GameOver", "Game Over")
+        };
+        let label = manager.fetch_game_text(key);
+        let title = if label.is_empty() || label.starts_with("MISSING:") {
+            fallback.to_owned()
+        } else {
+            label
+        };
+        Self {
+            outcome,
+            title: title.to_uppercase(),
+        }
     }
 
     pub(in crate::cnc_game_engine::gpui_menu_host) fn paint(
         &self,
         layer: Div,
-        sx: f32,
-        sy: f32,
+        _sx: f32,
+        _sy: f32,
     ) -> Div {
-        let aspect = (self.image.2 as f32 * sx).max(1.) / (self.image.3 as f32 * sy).max(1.);
-        layer
+        use gpui_kit::{linear_color_stop, linear_gradient};
+        // Band tint, accent and title colour per result.
+        let (tint, accent, ink) = match self.outcome {
+            Outcome::Defeat => (0x2a0805f2, 0xff5a3cff, 0xffd9ccff),
+            Outcome::Victory => (0x07202ef2, 0xffc84aff, 0xfff3d2ff),
+            Outcome::Over => (0x0b1620f2, 0x8fb8c8ff, 0xe6f0f5ff),
+        };
+        let clear = tint & 0xffff_ff00;
+        let fade = accent & 0xffff_ff00;
+        // Two halves, each fading out toward its screen edge.
+        let halves = |solid: u32, edge: u32| {
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .child(div().flex_1().h_full().bg(linear_gradient(
+                    90.,
+                    linear_color_stop(rgba(edge), 0.),
+                    linear_color_stop(rgba(solid), 1.),
+                )))
+                .child(div().flex_1().h_full().bg(linear_gradient(
+                    90.,
+                    linear_color_stop(rgba(solid), 0.),
+                    linear_color_stop(rgba(edge), 1.),
+                )))
+        };
+        let rule = || {
+            div()
+                .relative()
+                .w_full()
+                .h(px(2.))
+                .child(halves(accent, fade))
+        };
+        let band = div()
+            .relative()
+            .w_full()
+            .py(px(22.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(6.))
+            .child(halves(tint, clear))
             .child(
-                self.bounds
-                    .layer(sx, sy)
-                    .bg(rgb(0x081625))
-                    .border_1()
-                    .border_color(rgb(0x8499ad)),
-            )
-            .child(match &self.face {
-                BannerFace::Image(art) => self.image.layer(sx, sy).child(
-                    img(art.clone())
-                        .size_full()
-                        .aspect_ratio(aspect)
-                        .object_fit(ObjectFit::Fill),
-                ),
-                BannerFace::Caption(label) => self
-                    .image
-                    .layer(sx, sy)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_center()
-                    .font_weight(FontWeight::BOLD)
-                    .text_size(px((self.image.3 as f32 * sy * 0.22).clamp(16., 54.)))
-                    .text_color(rgb(0xffdc94))
-                    .child(label.clone()),
-            })
+                div()
+                    .relative()
+                    .text_size(px(88.))
+                    .line_height(px(96.))
+                    .font_weight(FontWeight::BLACK)
+                    .text_color(rgba(ink))
+                    .child(self.title.clone()),
+            );
+        layer.child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .bg(rgba(0x0000_0099))
+                .child(rule())
+                .child(band)
+                .child(rule()),
+        )
     }
 }
 
@@ -416,12 +459,7 @@ impl Panel {
                 {
                     return None;
                 }
-                let image = win.instance_data().enabled_draw_data[0].image.as_ref()?;
-                Content::Banner(Banner {
-                    bounds: Rect::from_window(root),
-                    image: Rect::from_window(&win),
-                    face: BannerFace::Image(resolve(&image.name)?),
-                })
+                Content::Banner(Banner::named(root.get_name(), manager))
             }
             _ => return None,
         };
@@ -532,23 +570,13 @@ pub(in crate::cnc_game_engine::gpui_menu_host) fn check_retail_panel(
             native.set_host_draws_outcomes(true, effects);
             native.create_script_message_window(script.to_str().unwrap(), effects);
             assert!(native.get_window_list().is_empty(), "{file}");
-            let banner = Banner::read(&native, &mut |name| {
-                assert_eq!(name, assets[0]);
-                Some(art.clone())
-            })
-            .unwrap_or_else(|| panic!("missing native {file}"));
-            assert_eq!(banner.bounds, original.bounds);
-            assert_eq!(banner.image, original.image);
-            assert!(
-                matches!(Banner::read(&native, &mut |_| None).unwrap().face, BannerFace::Caption(label) if !label.is_empty())
-            );
-            native.set_screen_size(3840, 2160);
-            let resized = Banner::read(&native, &mut |_| Some(art.clone())).unwrap();
-            assert!(resized.bounds.2 > original.bounds.2);
+            let banner = Banner::read(&native, &mut |_| None)
+                .unwrap_or_else(|| panic!("missing native {file}"));
+            assert_eq!(banner.outcome, original.outcome, "{file}");
+            assert!(!banner.title.is_empty());
             native.set_host_draws_outcomes(false, effects);
             assert!(native.outcome_banner().is_none());
-            let materialized = native.get_window_list()[0].clone();
-            assert_eq!(Rect::from_window(&materialized.borrow()), resized.bounds);
+            assert_eq!(native.get_window_list().len(), 1);
             native.destroy_script_message_window(effects);
             assert!(native.get_window_list().is_empty());
             native.set_host_draws_outcomes(true, effects);
@@ -569,10 +597,11 @@ pub(in crate::cnc_game_engine::gpui_menu_host) fn check_retail_panel(
             assert_eq!(action.label.value, "Done");
             return;
         }
-        ("victorious.wnd", Content::Banner(..)) => assert_eq!(assets, ["Victorious"]),
-        ("defeat.wnd" | "localdefeat.wnd", Content::Banner(..)) => assert_eq!(assets, ["Defeated"]),
-        ("observerquit.wnd", Content::Banner(..)) => assert_eq!(assets, ["GameOver"]),
+        ("victorious.wnd", Content::Banner(b)) => assert_eq!(b.outcome, Outcome::Victory),
+        ("defeat.wnd" | "localdefeat.wnd", Content::Banner(b)) => {
+            assert_eq!(b.outcome, Outcome::Defeat)
+        }
+        ("observerquit.wnd", Content::Banner(b)) => assert_eq!(b.outcome, Outcome::Over),
         _ => panic!("incorrect GPUI panel for {file}"),
     }
-    assert!(Panel::read(&root, &manager, || None, &mut |_| None).is_none());
 }
