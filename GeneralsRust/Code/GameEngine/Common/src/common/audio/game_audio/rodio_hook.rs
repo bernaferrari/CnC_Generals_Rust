@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
+use parking_lot::Mutex;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::common::audio::audio_cache::AudioFileCache;
 #[cfg(any(not(target_arch = "wasm32"), feature = "browser-audio"))]
@@ -470,12 +472,7 @@ impl RodioPlaybackHook {
         min_distance: Real,
         max_distance: Real,
     ) -> Real {
-        let listener = self
-            .listener_position
-            .lock()
-            .ok()
-            .map(|l| *l)
-            .unwrap_or_else(|| Coord3D::ZERO);
+        let listener = *self.listener_position.lock();
         let dx = position.x - listener.x;
         let dy = position.y - listener.y;
         let dz = position.z - listener.z;
@@ -497,22 +494,8 @@ impl RodioPlaybackHook {
     }
 
     fn listener_pose(&self) -> (Coord3D, Coord3D) {
-        let position = self
-            .listener_position
-            .lock()
-            .ok()
-            .map(|l| *l)
-            .unwrap_or(Coord3D::ZERO);
-        let orientation = self
-            .listener_orientation
-            .lock()
-            .ok()
-            .map(|l| *l)
-            .unwrap_or(Coord3D {
-                x: 0.0,
-                y: 1.0,
-                z: 0.0,
-            });
+        let position = *self.listener_position.lock();
+        let orientation = *self.listener_orientation.lock();
         (position, orientation)
     }
 
@@ -719,7 +702,7 @@ impl RodioPlaybackHook {
             completed_music_loops,
         );
         self.refresh_sink_volume(&state);
-        self.sinks.lock().unwrap().insert(handle, state);
+        self.sinks.lock().insert(handle, state);
         Ok(())
     }
 }
@@ -733,51 +716,45 @@ impl SoundPlaybackHook for RodioPlaybackHook {
         self.play_with_observation(event, Some(on_screen))
     }
     fn stop(&self, handle: AudioHandle) {
-        if let Some(state) = self.sinks.lock().unwrap().remove(&handle) {
+        if let Some(state) = self.sinks.lock().remove(&handle) {
             state.sink.stop();
         }
     }
 
     fn pause(&self, handle: AudioHandle) {
-        if let Some(state) = self.sinks.lock().unwrap().get(&handle) {
+        if let Some(state) = self.sinks.lock().get(&handle) {
             state.sink.pause();
         }
     }
     fn set_listener_position(&self, position: &Coord3D) {
-        if let Ok(mut listener) = self.listener_position.lock() {
-            *listener = *position;
-        }
-        if let Ok(sinks) = self.sinks.lock() {
-            for state in sinks.values() {
-                if state.position.is_some() {
-                    self.refresh_sink_volume(state);
-                    self.refresh_positional_pan(state);
-                }
+        *self.listener_position.lock() = *position;
+        let sinks = self.sinks.lock();
+        for state in sinks.values() {
+            if state.position.is_some() {
+                self.refresh_sink_volume(state);
+                self.refresh_positional_pan(state);
             }
         }
     }
 
     fn set_listener_orientation(&self, orientation: &Coord3D) {
-        if let Ok(mut stored) = self.listener_orientation.lock() {
-            *stored = *orientation;
-        }
-        if let Ok(sinks) = self.sinks.lock() {
-            for state in sinks.values() {
-                if state.position.is_some() {
-                    self.refresh_positional_pan(state);
-                }
+        *self.listener_orientation.lock() = *orientation;
+        let sinks = self.sinks.lock();
+        for state in sinks.values() {
+            if state.position.is_some() {
+                self.refresh_positional_pan(state);
             }
         }
     }
 
     fn resume(&self, handle: AudioHandle) {
-        if let Some(state) = self.sinks.lock().unwrap().get(&handle) {
+        if let Some(state) = self.sinks.lock().get(&handle) {
             state.sink.play();
         }
     }
 
     fn is_playing(&self, handle: AudioHandle) -> bool {
-        let mut sinks = self.sinks.lock().unwrap();
+        let mut sinks = self.sinks.lock();
         let Some(state) = sinks.get(&handle) else {
             return false;
         };
@@ -793,7 +770,7 @@ impl SoundPlaybackHook for RodioPlaybackHook {
 
     fn set_event_volume(&self, event: &AudioEventRts) {
         let handle = event.get_playing_handle();
-        let mut sinks = self.sinks.lock().unwrap();
+        let mut sinks = self.sinks.lock();
         let Some(state) = sinks.get_mut(&handle) else {
             return;
         };
@@ -808,7 +785,7 @@ impl SoundPlaybackHook for RodioPlaybackHook {
     }
 
     fn set_sink_volume(&self, handle: AudioHandle, volume: Real) {
-        let mut sinks = self.sinks.lock().unwrap();
+        let mut sinks = self.sinks.lock();
         let Some(state) = sinks.get_mut(&handle) else {
             return;
         };
@@ -819,7 +796,7 @@ impl SoundPlaybackHook for RodioPlaybackHook {
     }
 
     fn music_loop_count(&self, handle: AudioHandle) -> Int {
-        let sinks = self.sinks.lock().unwrap();
+        let sinks = self.sinks.lock();
         let Some(state) = sinks.get(&handle) else {
             return 0;
         };
@@ -827,7 +804,7 @@ impl SoundPlaybackHook for RodioPlaybackHook {
     }
 
     fn is_sink_paused(&self, handle: AudioHandle) -> bool {
-        let sinks = self.sinks.lock().unwrap();
+        let sinks = self.sinks.lock();
         sinks
             .get(&handle)
             .map(|state| state.sink.is_paused())

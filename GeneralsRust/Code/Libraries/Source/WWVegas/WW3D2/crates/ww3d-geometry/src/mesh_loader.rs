@@ -586,7 +586,11 @@ impl MeshLoader for W3dLoader {
                                         }
                                     }
                                 } else {
-                                    let _ = cursor.seek(SeekFrom::Start(sub_end));
+                                    if cursor.seek(SeekFrom::Start(sub_end)).is_err() {
+                                        return MeshLoadResult::Error(
+                                            "Failed to skip W3D sub-chunk".to_string(),
+                                        );
+                                    }
                                 }
                             }
                             Some(W3DChunkType::VertexNormals) => {
@@ -603,7 +607,11 @@ impl MeshLoader for W3dLoader {
                                         }
                                     }
                                 } else {
-                                    let _ = cursor.seek(SeekFrom::Start(sub_end));
+                                    if cursor.seek(SeekFrom::Start(sub_end)).is_err() {
+                                        return MeshLoadResult::Error(
+                                            "Failed to skip W3D sub-chunk".to_string(),
+                                        );
+                                    }
                                 }
                             }
                             Some(W3DChunkType::Triangles) => {
@@ -620,7 +628,11 @@ impl MeshLoader for W3dLoader {
                                         }
                                     }
                                 } else {
-                                    let _ = cursor.seek(SeekFrom::Start(sub_end));
+                                    if cursor.seek(SeekFrom::Start(sub_end)).is_err() {
+                                        return MeshLoadResult::Error(
+                                            "Failed to skip W3D sub-chunk".to_string(),
+                                        );
+                                    }
                                 }
                             }
                             Some(W3DChunkType::StageTexcoords) => {
@@ -642,7 +654,11 @@ impl MeshLoader for W3dLoader {
                             }
                             _ => {
                                 // Skip unknown sub-chunk
-                                let _ = cursor.seek(SeekFrom::Start(sub_end));
+                                if cursor.seek(SeekFrom::Start(sub_end)).is_err() {
+                                    return MeshLoadResult::Error(
+                                        "Failed to skip W3D sub-chunk".to_string(),
+                                    );
+                                }
                             }
                         }
                     }
@@ -698,7 +714,11 @@ impl MeshLoader for W3dLoader {
                 }
                 _ => {
                     // Skip other top-level chunks
-                    let _ = cursor.seek(SeekFrom::Start(chunk_end));
+                    if cursor.seek(SeekFrom::Start(chunk_end)).is_err() {
+                        return MeshLoadResult::Error(
+                            "Failed to skip W3D chunk".to_string(),
+                        );
+                    }
                 }
             }
         }

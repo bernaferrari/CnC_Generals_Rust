@@ -243,7 +243,7 @@ impl AnimationChannel {
             }
         }
 
-        *values.last().unwrap()
+        values.last().copied().unwrap_or(0.0)
     }
 
     /// Spherical linear interpolation for quaternions
@@ -270,7 +270,7 @@ impl AnimationChannel {
             }
         }
 
-        *quats.last().unwrap()
+        quats.last().copied().unwrap_or(Quat::IDENTITY)
     }
 }
 
@@ -292,7 +292,7 @@ impl BitChannel {
             }
         }
 
-        *self.values.last().unwrap()
+        self.values.last().copied().unwrap_or(true)
     }
 }
 

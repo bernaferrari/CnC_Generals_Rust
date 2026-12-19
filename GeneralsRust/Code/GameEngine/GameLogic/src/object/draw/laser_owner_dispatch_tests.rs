@@ -601,8 +601,7 @@ fn owner_aware_laser_draw_uses_bound_world_texture_aspect_and_terrain_height() {
         .services()
         .client_visuals()
         .texture_aspect_hook
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(foreign_texture_aspect);
+        .lock() = Some(foreign_texture_aspect);
     install_flat_terrain(foreign_engine.services(), 16);
     crate::system::engine_stores::install_active(foreign_engine);
 
@@ -617,8 +616,7 @@ fn owner_aware_laser_draw_uses_bound_world_texture_aspect_and_terrain_height() {
     *owner_world
         .client_visuals()
         .texture_aspect_hook
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(owner_texture_aspect);
+        .lock() = Some(owner_texture_aspect);
     install_flat_terrain(&owner_world, 8);
 
     let start = Coord3D::new(5.0, 5.0, 0.0);

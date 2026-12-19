@@ -1,0 +1,601 @@
+use super::*;
+
+#[test]
+fn chinook_collects_and_deposits_while_hovering_at_supply_docks() {
+    use crate::game_logic::{ObjectAudio, SupplyTruckState};
+
+    let fixture = supply_deposit_fixture_ini(
+        "AmericaVehicleChinook",
+        "AirSupplyCenter",
+        100,
+        Some("AirSupplyWarehouse"),
+    )
+    .replacen("KindOf = HARVESTER", "KindOf = HARVESTER VEHICLE AIRCRAFT", 1)
+    .replacen("SupplyTruckAIUpdate", "ChinookAIUpdate", 1)
+    .replacen("MaxBoxes = 4", "MaxBoxes = 1", 1);
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([("chinook-docking.ini".into(), fixture)])
+        .expect("supply templates");
+    world.add_player(Player::new(0, Team::USA, "Collector", true));
+    let depot_position = Vec3::new(300.0, 0.0, 0.0);
+    let hover = Vec3::Y * 100.0;
+    let center = world
+        .create_object_for_player("AirSupplyCenter", 0, depot_position)
+        .expect("supply center");
+    let warehouse = world
+        .create_object("AirSupplyWarehouse", Team::Neutral, Vec3::ZERO)
+        .expect("warehouse");
+    world
+        .host_object_mut(warehouse)
+        .expect("warehouse object")
+        .set_warehouse_boxes(10);
+    let chinook = world
+        .create_object_for_player("AmericaVehicleChinook", 0, hover)
+        .expect("Chinook");
+    {
+        let collector = world.host_object_mut(chinook).expect("collector");
+        collector.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+        collector.close_enough_dist_3d = true;
+        collector.target = Some(warehouse);
+        collector.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
+    }
+
+    for _ in 0..2 {
+        let _ = world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
+    }
+    assert_eq!(world.host_object(warehouse).expect("warehouse object").warehouse_boxes(), 10);
+
+    world.host_object_mut(chinook).expect("collector").close_enough_dist_3d = false;
+    // C++ AIDock.cpp:585-598: the box that fills the collector is a
+    // successful action, so the dock session ends one invocation later —
+    // the next scheduled action discovers gainOneBox rejecting the full
+    // load. The third tick covers that discovery.
+    for _ in 0..3 {
+        let _ = world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
+    }
+    assert_eq!(world.host_object(warehouse).expect("warehouse object").warehouse_boxes(), 9);
+    let cash_before = world.get_player(0).expect("collector owner").resources.supplies;
+    {
+        let collector = world.host_object(chinook).expect("collector");
+        assert_eq!(collector.carried_supply_boxes(), 1);
+        assert_eq!(collector.ai_state(), AIState::ReturningResources);
+        assert_ne!(collector.supply_truck_state, SupplyTruckState::DockingCenter);
+    }
+    world.set_owned_object_position_with_effects(
+        chinook,
+        depot_position + hover,
+        world.frame,
+        &mut Default::default(),
+    );
+
+    for _ in 0..2 {
+        let _ = world.update_support_states(&[chinook, warehouse, center], 1.0 / 30.0);
+    }
+    let collector = world.host_object(chinook).expect("collector");
+    assert_eq!(collector.get_position().y, hover.y);
+    assert_eq!(collector.carried_supply_boxes(), 0);
+    assert_eq!(
+        world.get_player(0).expect("collector owner").resources.supplies,
+        cash_before + world.supply_box_value() as u32,
+    );
+}
+
+#[test]
+fn collector_deposits_partial_load_when_last_box_deletes_warehouse() {
+    use crate::game_logic::ObjectAudio;
+
+    let fixture = supply_deposit_fixture_ini("PileCollector", "PileDepot", 100, Some("LastPile"))
+        .replace("Behavior = SupplyWarehouseDockUpdate DockTag", "Behavior = SupplyWarehouseDockUpdate DockTag\n  DeleteWhenEmpty = Yes");
+    let mut world = GameLogic::new();
+    world
+        .admit_object_ini_sources([("last-supply-box.ini".into(), fixture)])
+        .expect("supply templates");
+    world.add_player(Player::new(0, Team::USA, "Collector", true));
+    let center = world
+        .create_object_for_player("PileDepot", 0, Vec3::ZERO)
+        .expect("supply center");
+    let warehouse_position = Vec3::X * 80.0;
+    let warehouse = world
+        .create_object("LastPile", Team::Neutral, warehouse_position)
+        .expect("supply pile");
+    world
+        .host_object_mut(warehouse)
+        .expect("supply pile")
+        .set_warehouse_boxes(1);
+    let collector_id = world
+        .create_object_for_player("PileCollector", 0, warehouse_position)
+        .expect("collector");
+    let collector = world.host_object_mut(collector_id).expect("collector");
+    collector.target = Some(warehouse);
+    collector.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
+    for _ in 0..2 {
+        let _ = world.update_support_states(&[collector_id, warehouse, center], 1.0 / 30.0);
+    }
+
+    assert!(!world.host_object(warehouse).is_some_and(|pile| pile.is_alive()));
+    let collector = world.host_object(collector_id).expect("collector");
+    assert_eq!(collector.carried_supply_boxes(), 1);
+    assert_eq!(collector.ai_state(), AIState::ReturningResources);
+
+    world.set_owned_object_position_with_effects(collector_id, Vec3::ZERO, world.frame, &mut Default::default());
+    for _ in 0..2 {
+        let _ = world.update_support_states(&[collector_id, center], 1.0 / 30.0);
+    }
+    let payouts = world.take_supply_dropoff_events();
+    assert_eq!(payouts.len(), 1);
+    assert_eq!(payouts[0].carrier_id, collector_id);
+    assert_eq!(payouts[0].carried_amount, world.supply_box_value() as u32);
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn supply_center_pays_each_removed_box_and_skips_empty_drawable_callbacks() {
+    use crate::fixture_content::supply_status::SupplyStatusRecorder;
+    use crate::game_logic::{ScriptPresentationEffects, SupplyTruckState};
+    use game_engine::common::bit_flags::ModelConditionFlags;
+
+    let truck_draw = " Draw = W3DModelDraw TruckDraw
+  DefaultConditionState
+   Model = NONE
+  End
+ End
+";
+    let fixture = supply_deposit_fixture_ini("BoxTruck", "BoxCenter", 100, None)
+        .replacen(" KindOf = HARVESTER
+", &format!(" KindOf = VEHICLE HARVESTER
+{truck_draw}"), 1);
+    let mut world = GameLogic::new();
+    world.admit_object_ini_sources([("box-deposit.ini".into(), fixture)]).unwrap();
+    world.add_player(Player::new(0, Team::China, "Dock owner", true));
+    let center = world.create_object_for_player("BoxCenter", 0, Vec3::ZERO).unwrap();
+    let truck = world.create_object_for_player("BoxTruck", 0, Vec3::X * 12.5).unwrap();
+    let cash_before = world.get_player(0).unwrap().resources.supplies;
+    let box_value = world.supply_box_value() as u32;
+    let mut view = SupplyStatusRecorder::default();
+
+    for (cargo, expected) in [
+        (3, vec![(truck, 4, 2, true), (truck, 4, 1, true), (truck, 4, 0, false)]),
+        (0, Vec::new()),
+    ] {
+        world.frame += 1;
+        let frame = world.frame;
+        let carrier = world.host_object_mut(truck).unwrap();
+        carrier.set_carried_supply_boxes(cargo);
+        carrier.set_ai_state(
+            AIState::ReturningResources,
+            frame,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        carrier.supply_truck_state = SupplyTruckState::DockingCenter;
+        carrier.supply_truck_next_dock_action_frame = frame;
+        carrier.preferred_dock_id = Some(center);
+        world
+            .update_support_states_with_effects(
+                &[truck, center],
+                1.0 / 30.0,
+                &mut ScriptPresentationEffects { view: Some(&mut view), ..Default::default() },
+            )
+            .unwrap();
+        let callbacks: Vec<_> = view.calls.drain(..).map(|call| {
+            assert_eq!(call.draw_modules, 1);
+            let carrying = call.condition_bits & (1u128 << ModelConditionFlags::CARRYING) != 0;
+            (call.object_id, call.maximum, call.current, carrying)
+        }).collect();
+        assert_eq!(callbacks, expected);
+        assert_eq!(world.host_object(truck).unwrap().carried_supply_boxes(), 0);
+        assert_eq!(world.get_player(0).unwrap().resources.supplies, cash_before + 3 * box_value);
+        let payouts = world.take_supply_dropoff_events();
+        assert_eq!(payouts.len(), usize::from(cargo != 0));
+        if let Some(payout) = payouts.first() {
+            assert_eq!(payout.carrier_id, truck);
+            assert_eq!(payout.player_id, 0);
+            assert_eq!(payout.carried_amount, 3 * box_value);
+        }
+    }
+}
+
+#[test]
+fn supply_dropoff_grants_authored_dock_stealth_and_preserves_permanent_grants() {
+    use crate::game_logic::SupplyTruckState;
+
+    const DEPOT: &str = "CloakedDepot";
+    const STOCK_LOOKING_DEPOT: &str = "GLASupplyStash";
+    const TRUCK: &str = "CloakedDepotCollector";
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(1, Team::GLA, "Dock owner", true));
+    let grant = supply_deposit_fixture_ini(TRUCK, DEPOT, 100, None)
+        .replace(
+            " Behavior = SupplyCenterDockUpdate DockTag\n",
+            " Behavior = SupplyCenterDockUpdate DockTag\n GrantTemporaryStealth = 1400\n",
+        )
+        .replace(
+            "  SupplyCenterActionDelay = 0\n End\n",
+            "  SupplyCenterActionDelay = 0\n End\n Behavior = StealthUpdate StealthTag\n InnateStealth = No\n End\n",
+        );
+    let no_grant = supply_deposit_fixture_ini("PlainCollector", STOCK_LOOKING_DEPOT, 100, None);
+    logic.admit_object_ini_sources([("dock-grants.ini".into(), grant + no_grant.as_str())]).unwrap();
+
+    let start_cash = logic.get_player(1).unwrap().resources.supplies;
+    let placements = [
+        (DEPOT, false, None, 0),
+        (DEPOT, true, None, 42),
+        (DEPOT, true, Some(12), 42),
+        (DEPOT, true, Some(0), 0),
+        (STOCK_LOOKING_DEPOT, true, None, 0),
+    ];
+    let mut ids = Vec::new();
+    for (i, (template, cloaked, initial_grant, expected)) in placements.into_iter().enumerate() {
+        let site = Vec3::new(0.0, 0.0, i as f32 * 48.0);
+        let center = logic.create_object_for_player(template, 1, site).unwrap();
+        logic.host_object_mut(center).unwrap().status.stealthed = cloaked;
+        let truck = logic.create_object_for_player(TRUCK, 1, site + Vec3::X * 12.5).unwrap();
+        if let Some(frames) = initial_grant {
+            logic.receive_stealth_grant(truck, true, frames);
+        }
+        let collector = logic.host_object_mut(truck).unwrap();
+        collector.set_carried_supply_boxes(1);
+        collector.set_ai_state(
+            AIState::ReturningResources,
+            0,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        collector.supply_truck_state = SupplyTruckState::DockingCenter;
+        collector.supply_truck_next_dock_action_frame = 0;
+        collector.preferred_dock_id = Some(center);
+
+        logic.update_support_states(&[truck, center], 1.0 / 30.0).unwrap();
+        let collector = logic.host_object(truck).unwrap();
+        assert_eq!(collector.carried_supply_boxes(), 0, "{template}");
+        assert_eq!(collector.stealth_update.frames_granted, expected, "{template}");
+        assert_eq!(collector.status.stealthed, expected != 0 || initial_grant == Some(0), "{template}");
+        ids.push(truck);
+    }
+
+    assert_eq!(logic.get_player(1).unwrap().resources.supplies, start_cash + 5 * 100);
+    assert_eq!(
+        logic.take_supply_dropoff_events().iter().map(|event| event.carrier_id).collect::<Vec<_>>(),
+        ids,
+    );
+}
+
+#[test]
+fn authored_signed_supply_uses_receiving_price_and_real_dock() {
+    use crate::game_logic::SupplyTruckState;
+    use game_engine::common::ini::ini_game_data::ProductionEnergyRules;
+    use game_engine::common::system::DataChunkOutput;
+    use generals_sim::scripting::program::{
+        Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
+        ScriptActionType, ScriptList,
+    };
+    const DOCK_OWNER: u32 = 12;
+
+    fn run_set_value(world: &mut GameLogic, cash: i32) {
+        let mut action = ScriptAction::new(ScriptActionType::WarehouseSetValue);
+        action
+            .add_parameter(Parameter::with_string(
+                ParameterType::Unit,
+                "PriceDepot".into(),
+            ))
+            .unwrap();
+        action
+            .add_parameter(Parameter::with_int(ParameterType::Int, cash))
+            .unwrap();
+        let mut condition = OrCondition::new();
+        condition
+            .set_first_and_condition(Some(Box::new(Condition::new(ConditionType::ConditionTrue))));
+        let mut script = Script::new();
+        script.script_name = "PriceDepotFixture".into();
+        script.condition = Some(Box::new(condition));
+        script.action = Some(Box::new(action));
+        script.is_one_shot = true;
+        let mut list = ScriptList::new();
+        list.append_script(Box::new(script));
+        world
+            .with_owned_script_engine(|engine, world| {
+                engine
+                    .set_script_list_for_player(0, Some(Box::new(list)))
+                    .unwrap();
+                world.update_local_script_engine_with_owner(engine).unwrap();
+            })
+            .unwrap();
+    }
+
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "authored_signed_supply_uses_receiving_price_and_real_dock",
+        || {
+            let custom_dir = tempfile::tempdir().unwrap();
+            let stock_dir = tempfile::tempdir().unwrap();
+            let custom_map = custom_dir.path().join("SupplyValueCustom.map");
+            let stock_map = stock_dir.path().join("SupplyValueStock.map");
+            let custom_map = custom_map.to_str().unwrap();
+            let stock_map = stock_map.to_str().unwrap();
+            let mut map = DataChunkOutput::new();
+            map.open_data_chunk("HeightMapData", 3);
+            for value in [21, 21, 1, 441] {
+                map.write_int(value);
+            }
+            for _ in 0..441 {
+                map.write_byte(8);
+            }
+            map.close_data_chunk();
+            map.open_data_chunk("ObjectsList", 3);
+            map.close_data_chunk();
+            let bytes = map.into_ckmp_bytes();
+            std::fs::write(custom_map, &bytes).unwrap();
+            std::fs::write(stock_map, &bytes).unwrap();
+            std::fs::write(
+                custom_dir.path().join("Map.ini"),
+                "GameData\n ValuePerSupplyBox = 40\nEnd\n",
+            )
+            .unwrap();
+            std::fs::write(
+                custom_dir.path().join("Solo.ini"),
+                "GameData\n ValuePerSupplyBox = 125\nEnd\n",
+            )
+            .unwrap();
+
+            let warehouse_ini = FINITE_WAREHOUSE.replace(
+                "StartingBoxes = 100",
+                "StartingBoxes = 100\n DeleteWhenEmpty = Yes",
+            );
+            let templates = supply_deposit_fixture_ini("PriceTruck", "PriceCenter", 100, None)
+                + warehouse_ini.as_str();
+            let spawn = |world: &mut GameLogic, path: &str| {
+                world
+                    .admit_object_ini_sources([(
+                        "SupplyValueObjects.ini".into(),
+                        templates.clone(),
+                    )])
+                    .unwrap();
+                world.start_new_game(GameMode::SinglePlayer).unwrap();
+                assert!(world.load_map(path));
+                let mut player = Player::new(DOCK_OWNER, Team::USA, "Dock owner", true);
+                player.resources.supplies = 0;
+                world.add_player(player);
+                let warehouse = world
+                    .create_object("FiniteWarehouse", Team::Neutral, Vec3::new(54.5, 0.0, 40.0))
+                    .unwrap();
+                let center = world
+                    .create_object_for_player("PriceCenter", DOCK_OWNER, Vec3::new(40.0, 0.0, 40.0))
+                    .unwrap();
+                let truck = world
+                    .create_object_for_player("PriceTruck", DOCK_OWNER, Vec3::new(52.5, 0.0, 40.0))
+                    .unwrap();
+                assert!(world.set_host_object_name(warehouse, "PriceDepot"));
+                world.initialize_receiving_named_cache_for_fixture();
+                assert_eq!(
+                    world.host_object(warehouse).unwrap().drawable_supply_boxes,
+                    100
+                );
+                (warehouse, center, truck)
+            };
+
+            let baseline = ProductionEnergyRules::default()
+                .overlay_ini_text("GameData\n ValuePerSupplyBox = 75\nEnd\n")
+                .unwrap();
+            let mut custom = GameLogic::new();
+            custom.admit_production_energy_base(baseline);
+            let mut stock = GameLogic::new();
+            stock.admit_production_energy_base(baseline);
+            let custom_ids = spawn(&mut custom, custom_map);
+            let stock_ids = spawn(&mut stock, stock_map);
+            assert_eq!(
+                custom_ids, stock_ids,
+                "worlds use the same object identities"
+            );
+
+            for (world, (warehouse, center, truck), boxes, cash) in [
+                (&mut custom, custom_ids, 2, 125),
+                (&mut stock, stock_ids, 3, 75),
+            ] {
+                run_set_value(world, 151);
+                assert_eq!(world.host_object(warehouse).unwrap().warehouse_boxes(), boxes);
+                let remaining = if cash == 125 {
+                    run_set_value(world, -126);
+                    assert_eq!(world.host_object(warehouse).unwrap().warehouse_boxes(), -1);
+                    -2
+                } else {
+                    boxes - 1
+                };
+                assert_eq!(
+                    world.host_object(warehouse).unwrap().warehouse_boxes(),
+                    if cash == 125 { -1 } else { boxes }
+                );
+                assert_eq!(world.get_player(DOCK_OWNER).unwrap().resources.supplies, 0);
+                world.frame += 1;
+                let frame = world.frame;
+                {
+                    let (collector, attack_events) =
+                        world.host_object_and_attack_events_mut(truck).unwrap();
+                    let mut audio = Vec::new();
+                    let mut audio = crate::game_logic::ObjectAudio::record(&mut audio);
+                    collector.set_target(Some(warehouse), frame, attack_events, &mut audio);
+                    collector.set_ai_state(AIState::Gathering, frame, &mut audio);
+                    collector.supply_truck_state = SupplyTruckState::DockingWarehouse;
+                    collector.supply_truck_next_dock_action_frame = frame;
+                }
+                world
+                    .update_support_states(&[truck, warehouse], 1.0 / 30.0)
+                    .unwrap();
+                assert_eq!(
+                    world.host_object(warehouse).unwrap().warehouse_boxes(),
+                    remaining
+                );
+                assert_eq!(world.host_object(truck).unwrap().drawable_supply_boxes, 1);
+                {
+                    let collector = world.host_object_mut(truck).unwrap();
+                    collector.set_ai_state(
+                        AIState::ReturningResources,
+                        frame,
+                        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+                    );
+                    collector.supply_truck_state = SupplyTruckState::DockingCenter;
+                    collector.supply_truck_next_dock_action_frame = frame;
+                    collector.preferred_dock_id = Some(center);
+                }
+                world
+                    .update_support_states(&[truck, center], 1.0 / 30.0)
+                    .unwrap();
+                assert_eq!(world.host_object(truck).unwrap().drawable_supply_boxes, 0);
+                let owner = world.get_player(DOCK_OWNER).unwrap();
+                assert_eq!(owner.resources.supplies, cash);
+                assert_eq!(owner.statistics.money_earned(), cash);
+                let events = world.take_supply_dropoff_events();
+                assert_eq!(events.len(), 1);
+                assert_eq!(events[0].carried_amount, cash);
+            }
+
+            std::fs::remove_file(custom_dir.path().join("Solo.ini")).unwrap();
+            for (path, boxes) in [(custom_map, 4), (stock_map, 3)] {
+                assert!(custom.load_map(path));
+                let warehouse = custom
+                    .create_object("FiniteWarehouse", Team::Neutral, Vec3::ZERO)
+                    .unwrap();
+                assert!(custom.set_host_object_name(warehouse, "PriceDepot"));
+                custom.initialize_receiving_named_cache_for_fixture();
+                assert!(custom.apply_warehouse_set_value("PriceDepot", 151));
+                assert_eq!(
+                    custom.host_object(warehouse).unwrap().drawable_supply_boxes,
+                    boxes
+                );
+            }
+            assert_eq!(stock.get_player(DOCK_OWNER).unwrap().resources.supplies, 75);
+        },
+    );
+}
+
+#[test]
+fn supply_center_deposits_credit_center_owner_and_reject_allies() {
+    use crate::game_logic::SupplyTruckState;
+
+    let mut logic = GameLogic::new();
+    let mut usa = Player::new(0, Team::USA, "USA", true);
+    usa.resources.supplies = 100;
+    usa.alliance_team = 1;
+    logic.add_player(usa);
+    let mut china = Player::new(1, Team::China, "China", false);
+    china.resources.supplies = 50;
+    china.alliance_team = 1;
+    logic.add_player(china);
+
+    // Authored before the first Object (ThingFactory owns every definition).
+    // The center's dock ring is its authored geometry (DockUpdate.cpp approach
+    // positions sit on the bounding circle), not a default selection radius.
+    logic
+        .admit_object_ini_sources([(
+            "SupplyDepositFixture.ini".into(),
+            supply_deposit_fixture_ini("AmericaVehicleChinook", "ChinaSupplyCenter", 100, None),
+        )])
+        .expect("authored supply deposit fixture");
+
+    // C++ ActionManager::canTransferSuppliesAt (ActionManager.cpp:224-230):
+    // a supply center must be controlled by the SAME player as the docking
+    // truck ("not merely an ally... otherwise you may find yourself funding
+    // your allies. ick.").  An allied center is not a legal deposit target,
+    // so no dock, no credit, and the cargo stays aboard.
+    let ally_center_id = logic
+        .create_object_for_player("ChinaSupplyCenter", 1, Vec3::ZERO)
+        .expect("ally center");
+    let allied_collector_id = logic
+        .create_object_for_player("AmericaVehicleChinook", 0, Vec3::new(1.0, 0.0, 0.0))
+        .expect("allied collector");
+    {
+        let collector = logic
+            .host_object_mut(allied_collector_id)
+            .expect("collector mut");
+        collector.set_carried_supply_boxes(1);
+        collector.set_ai_state(
+            AIState::ReturningResources,
+            0,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        collector.supply_truck_state = SupplyTruckState::DockingCenter;
+        collector.supply_truck_next_dock_action_frame = 0;
+        collector.preferred_dock_id = Some(ally_center_id);
+    }
+
+    let _ = logic.update_support_states(&[allied_collector_id, ally_center_id], 1.0 / 30.0);
+
+    assert_eq!(
+        logic.get_player(1).expect("china").resources.supplies,
+        50,
+        "allied center must not accept a foreign collector's deposit"
+    );
+    assert_eq!(
+        logic.get_player(0).expect("usa").resources.supplies,
+        100,
+        "no allied cross-credit may mint or move cash"
+    );
+    let allied_collector = logic
+        .host_object(allied_collector_id)
+        .expect("allied collector after rejected dock");
+    assert_eq!(
+        allied_collector.carried_supply_boxes(), 1,
+        "rejected dock must keep the cargo aboard"
+    );
+    assert!(logic.take_supply_dropoff_events().is_empty());
+
+    // C++ SupplyCenterDockUpdate::action (SupplyCenterDockUpdate.cpp:494-530)
+    // credits the CENTER's controlling player and its ScoreKeeper.  Because
+    // ActionManager.cpp:229 restricts legal center docks to the same player,
+    // that credit path is exercised with China docking at its own center.
+    let own_center_id = logic
+        .create_object_for_player("ChinaSupplyCenter", 1, Vec3::new(8.0, 0.0, 0.0))
+        .expect("own center");
+    // Dock approach residual: the collector must sit on the dock's approach
+    // ring to claim it in one tick — goal = dock + dir * (radius * 0.5);
+    // authored GeometryMajorRadius 25 → 12.5 east of the center at (8, 0, 0).
+    let own_collector_id = logic
+        .create_object_for_player("AmericaVehicleChinook", 1, Vec3::new(20.5, 0.0, 0.0))
+        .expect("china collector");
+    {
+        let collector = logic
+            .host_object_mut(own_collector_id)
+            .expect("collector mut");
+        collector.set_carried_supply_boxes(1);
+        collector.set_ai_state(
+            AIState::ReturningResources,
+            0,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        collector.supply_truck_state = SupplyTruckState::DockingCenter;
+        collector.supply_truck_next_dock_action_frame = 0;
+        collector.preferred_dock_id = Some(own_center_id);
+    }
+
+    let _ = logic.update_support_states(&[own_collector_id, own_center_id], 1.0 / 30.0);
+
+    assert_eq!(
+        logic.get_player(1).expect("china").resources.supplies,
+        150,
+        "C++ SupplyCenterDockUpdate deposits to the center owner"
+    );
+    assert_eq!(
+        logic
+            .get_player(1)
+            .expect("china")
+            .statistics
+            .money_earned(),
+        100,
+        "C++ ScoreKeeper::addMoneyEarned must count the drop-off"
+    );
+    assert_eq!(
+        logic.get_player(0).expect("usa").statistics.money_earned(),
+        0,
+        "allied collector owner must not score the center's deposit"
+    );
+    let collector = logic
+        .host_object(own_collector_id)
+        .expect("collector after drop");
+    assert_eq!(
+        collector.drawable_supply_boxes, 0,
+        "C++ loseOneBox must clear collector crate count on drop-off"
+    );
+    assert!(
+        !crate::game_logic::host_supply_gather::collector_carrying_from_boxes(
+            collector.drawable_supply_boxes
+        )
+    );
+}

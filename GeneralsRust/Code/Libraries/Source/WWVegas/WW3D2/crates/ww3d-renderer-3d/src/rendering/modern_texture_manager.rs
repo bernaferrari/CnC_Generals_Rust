@@ -338,8 +338,8 @@ impl ModernTextureManager {
             anisotropy,
         };
 
-        if !self.samplers.contains_key(&key) {
-            let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
+        Ok(self.samplers.entry(key).or_insert_with(|| {
+            self.device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("Texture Sampler"),
                 address_mode_u: Self::convert_wrap_mode(wrap),
                 address_mode_v: Self::convert_wrap_mode(wrap),
@@ -356,12 +356,8 @@ impl ModernTextureManager {
                     1
                 },
                 border_color: None,
-            });
-
-            self.samplers.insert(key.clone(), sampler);
-        }
-
-        Ok(self.samplers.get(&key).unwrap())
+            })
+        }))
     }
 
     /// Convert our texture filter to WGPU format

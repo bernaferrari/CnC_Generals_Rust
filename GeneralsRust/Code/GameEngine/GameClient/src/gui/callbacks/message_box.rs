@@ -1301,6 +1301,12 @@ use crate::gui::game_window::WindowEventEffects;
 
     #[test]
     fn test_message_box_system() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/MessageBox.wnd").is_err()
+            || crate::gui::window_manager::resolve_window_script_path("Menus/QuitMessageBox.wnd").is_err()
+        {
+            eprintln!("SKIP test_message_box_system: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         #[cfg(not(target_arch = "wasm32"))]
         if let crate::test_process::TestProcess::ParentVerified =
@@ -1320,6 +1326,12 @@ use crate::gui::game_window::WindowEventEffects;
 
     #[test]
     fn test_global_functions() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/MessageBox.wnd").is_err()
+            || crate::gui::window_manager::resolve_window_script_path("Menus/QuitMessageBox.wnd").is_err()
+        {
+            eprintln!("SKIP test_global_functions: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         #[cfg(not(target_arch = "wasm32"))]
         if let crate::test_process::TestProcess::ParentVerified =
@@ -1346,7 +1358,7 @@ use crate::gui::game_window::WindowEventEffects;
 
 }
 
-/// Residual: last MessageBox action requested by residual peels.
+/// Last MessageBox action recorded on this system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ResidualMessageBoxAction {
@@ -1362,23 +1374,14 @@ pub enum ResidualMessageBoxAction {
     Hide = 9,
 }
 
-pub fn residual_message_box_last_action(owner: &MessageBoxSystem) -> ResidualMessageBoxAction {
+pub fn message_box_last_action(owner: &MessageBoxSystem) -> ResidualMessageBoxAction {
     owner.last_action
 }
-pub fn residual_message_box_is_visible(owner: &MessageBoxSystem) -> bool {
+pub fn message_box_is_visible(owner: &MessageBoxSystem) -> bool {
     owner.standard.visible
 }
-pub fn residual_message_box_type_ordinal(owner: &MessageBoxSystem) -> u8 {
-    match owner.standard.message_type {
-        MessageBoxType::Ok => 0,
-        MessageBoxType::OkCancel => 1,
-        MessageBoxType::YesNo => 2,
-        MessageBoxType::YesNoCancel => 3,
-        _ => 0,
-    }
-}
 
-/// Residual: bind MessageBox control name keys (no layout load).
+/// Bind MessageBox control name keys (no layout load).
 pub fn simulate_message_box_bind_controls() -> bool {
     let button_ok = NameKeyGenerator::name_to_key("MessageBox.wnd:ButtonOk");
     let button_yes = NameKeyGenerator::name_to_key("MessageBox.wnd:ButtonYes");
@@ -1388,7 +1391,7 @@ pub fn simulate_message_box_bind_controls() -> bool {
     true
 }
 
-fn residual_show(
+fn apply_message_box_show(
     title: &str,
     body: &str,
     kind: MessageBoxType,
@@ -1411,7 +1414,7 @@ pub fn simulate_message_box_show_ok(
     body: &str,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
-    residual_show(
+    apply_message_box_show(
         title,
         body,
         MessageBoxType::Ok,
@@ -1424,7 +1427,7 @@ pub fn simulate_message_box_show_yes_no(
     body: &str,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
-    residual_show(
+    apply_message_box_show(
         title,
         body,
         MessageBoxType::YesNo,
@@ -1437,7 +1440,7 @@ pub fn simulate_message_box_show_ok_cancel(
     body: &str,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
-    residual_show(
+    apply_message_box_show(
         title,
         body,
         MessageBoxType::OkCancel,
@@ -1450,7 +1453,7 @@ pub fn simulate_message_box_show_yes_no_cancel(
     body: &str,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
-    residual_show(
+    apply_message_box_show(
         title,
         body,
         MessageBoxType::YesNoCancel,
@@ -1458,7 +1461,7 @@ pub fn simulate_message_box_show_yes_no_cancel(
         effects,
     )
 }
-fn residual_result(
+fn apply_message_box_result(
     result: MessageBoxResult,
     action: ResidualMessageBoxAction,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
@@ -1474,13 +1477,13 @@ pub fn simulate_message_box_ok_button_gadget_selected(
     _manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
-    residual_result(MessageBoxResult::Ok, ResidualMessageBoxAction::Ok, effects)
+    apply_message_box_result(MessageBoxResult::Ok, ResidualMessageBoxAction::Ok, effects)
 }
 pub fn simulate_message_box_yes_button_gadget_selected(
     _manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
-    residual_result(
+    apply_message_box_result(
         MessageBoxResult::Yes,
         ResidualMessageBoxAction::Yes,
         effects,
@@ -1490,13 +1493,13 @@ pub fn simulate_message_box_no_button_gadget_selected(
     _manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
-    residual_result(MessageBoxResult::No, ResidualMessageBoxAction::No, effects)
+    apply_message_box_result(MessageBoxResult::No, ResidualMessageBoxAction::No, effects)
 }
 pub fn simulate_message_box_cancel_button_gadget_selected(
     _manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
-    residual_result(
+    apply_message_box_result(
         MessageBoxResult::Cancel,
         ResidualMessageBoxAction::Cancel,
         effects,
@@ -1669,10 +1672,10 @@ mod os_wnd_tests {
             );
             effects.with_message_boxes(|system| {
                 assert_eq!(
-                    residual_message_box_last_action(system),
+                    message_box_last_action(system),
                     ResidualMessageBoxAction::Yes
                 );
-                assert!(!residual_message_box_is_visible(system));
+                assert!(!message_box_is_visible(system));
             });
             assert!(!drive_os_wnd_message_box_ok_like_cpp(effects));
         });
@@ -1692,7 +1695,7 @@ mod os_wnd_tests {
             ));
             effects.with_message_boxes(|system| {
                 assert_eq!(
-                    residual_message_box_last_action(system),
+                    message_box_last_action(system),
                     ResidualMessageBoxAction::Ok
                 );
             });

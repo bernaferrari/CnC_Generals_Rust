@@ -66,9 +66,9 @@ pub use campaign_playthrough::{
     run_retail_campaign_and_challenge_playthrough, start_challenge_playthrough,
 };
 pub use challenge_generals::{
-    NUM_GENERALS, ResidualChallengeGeneralsAction, residual_challenge_generals_bio_name_len,
-    residual_challenge_generals_difficulty, residual_challenge_generals_starts_enabled,
-    residual_challenge_generals_template_num, simulate_challenge_generals_init,
+    ChallengeGeneralsAction, NUM_GENERALS, challenge_generals_bio_name_len,
+    challenge_generals_difficulty, challenge_generals_starts_enabled,
+    challenge_generals_template_num, simulate_challenge_generals_init,
     simulate_challenge_generals_prepare_default, simulate_challenge_generals_set_bio_name,
     simulate_challenge_generals_set_difficulty, simulate_challenge_generals_set_starts_enabled,
     simulate_challenge_generals_set_template_num,
@@ -85,7 +85,6 @@ pub mod gadgets;
 pub mod game_font;
 pub mod game_window;
 pub mod game_window_global;
-pub mod game_window_manager;
 pub mod game_window_manager_script;
 pub mod game_window_transitions;
 pub mod game_window_transitions_styles;
@@ -94,13 +93,13 @@ pub mod header_template;
 pub mod ime_manager;
 pub mod menu_audio;
 pub use ime_manager::{
-    ResidualImeAction, drive_os_wnd_ime_clear_candidates_like_cpp,
+    ImeAction, drive_os_wnd_ime_clear_candidates_like_cpp,
     drive_os_wnd_ime_prepare_composition_cycle_like_cpp, drive_os_wnd_ime_result_like_cpp,
-    residual_ime_candidate_count, residual_ime_is_composing, residual_ime_is_enabled,
-    residual_ime_last_action, simulate_ime_candidate_list, simulate_ime_clear_candidates,
-    simulate_ime_disable, simulate_ime_enable, simulate_ime_end_composition,
-    simulate_ime_prepare_composition_cycle, simulate_ime_reset, simulate_ime_result_string,
-    simulate_ime_start_composition, simulate_ime_update_composition,
+    ime_candidate_count, ime_is_composing, ime_is_enabled, ime_last_action,
+    simulate_ime_candidate_list, simulate_ime_clear_candidates, simulate_ime_disable,
+    simulate_ime_enable, simulate_ime_end_composition, simulate_ime_prepare_composition_cycle,
+    simulate_ime_reset, simulate_ime_result_string, simulate_ime_start_composition,
+    simulate_ime_update_composition,
 };
 mod challenge_game_info;
 pub mod ingame_ui;
@@ -127,12 +126,12 @@ pub mod window_manager;
 pub mod window_script;
 pub mod window_video_manager;
 pub use window_video_manager::{
-    ResidualWindowVideoAction, WINDOW_VIDEO_PLAY_TYPE_NAMES, WINDOW_VIDEO_STATE_NAMES,
-    WindowVideoPlayType, WindowVideoState, residual_window_video_last_action,
-    residual_window_video_pause_all, residual_window_video_playing_count,
-    residual_window_video_stop_all, simulate_window_video_init, simulate_window_video_pause_all,
-    simulate_window_video_prepare_control_cycle, simulate_window_video_reset,
-    simulate_window_video_resume_all, simulate_window_video_stop_all, simulate_window_video_update,
+    WINDOW_VIDEO_PLAY_TYPE_NAMES, WINDOW_VIDEO_STATE_NAMES, WindowVideoAction,
+    WindowVideoPlayType, WindowVideoState, simulate_window_video_init,
+    simulate_window_video_pause_all, simulate_window_video_prepare_control_cycle,
+    simulate_window_video_reset, simulate_window_video_resume_all, simulate_window_video_stop_all,
+    simulate_window_video_update, window_video_last_action, window_video_pause_all,
+    window_video_playing_count, window_video_stop_all,
 };
 
 // Re-export main types for convenience

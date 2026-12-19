@@ -137,8 +137,13 @@ where
     where
         T: ParticlePropertyValue,
     {
-        let key_times = self.key_times.as_ref().unwrap();
-        let values = self.values.as_ref().unwrap();
+        let (Some(key_times), Some(values)) = (self.key_times.as_ref(), self.values.as_ref())
+        else {
+            return self.start.clone();
+        };
+        if key_times.is_empty() || values.is_empty() {
+            return self.start.clone();
+        }
         let first_time = key_times[0];
         if age <= first_time {
             if first_time > 0.0 {

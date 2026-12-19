@@ -12,6 +12,14 @@ mod script_status_owner_tests;
 #[path = "replay_observer_color_tests.rs"]
 mod replay_observer_color_tests;
 
+fn read_or_recover<T>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(|error| error.into_inner())
+}
+
+fn write_or_recover<T>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write().unwrap_or_else(|error| error.into_inner())
+}
+
 // Host weather, replay, terrain, and bridge subsystem state.
 impl GameLogic {
     pub fn weather_state(&self) -> &RuntimeWeatherState {
@@ -661,7 +669,7 @@ if let Ok(mut list) = __arc_bind.write() {
 
     pub fn terrain_height_at(&self, world_pos: Vec3) -> Option<f32> {
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+        let terrain = read_or_recover(owner);
         self.terrain_height_with_geometry(world_pos, terrain.geometry())
     }
 
@@ -681,7 +689,7 @@ if let Ok(mut list) = __arc_bind.write() {
     /// C++ raw map ground sampling; no bridge layer or presentation remapping.
     pub(crate) fn raw_terrain_ground_height_at(&self, position: Vec3) -> f32 {
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+        let terrain = read_or_recover(owner);
         let height_map = terrain.height_map();
         if height_map.has_height_map() {
             return height_map.get_ground_height(position.x, position.z, None);
@@ -701,7 +709,7 @@ if let Ok(mut list) = __arc_bind.write() {
     /// getLayerHeight. Positional effects/crushing must not climb a deck.
     pub(crate) fn terrain_ground_height_at(&self, world_pos: Vec3) -> Option<f32> {
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+        let terrain = read_or_recover(owner);
         self.terrain_ground_with_height_map(world_pos, terrain.height_map())
     }
 
@@ -727,11 +735,7 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     pub(crate) fn terrain_is_cliff_at(&self, world_pos: Vec3) -> bool {
-        let terrain = self
-            .world_services
-            .terrain()
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let terrain = read_or_recover(self.world_services.terrain());
         super::terrain::TerrainData::cliff_with_height_map(
             self.terrain.as_ref(),
             world_pos,
@@ -743,7 +747,7 @@ if let Ok(mut list) = __arc_bind.write() {
     /// local water fallback only when this owner has no admitted logical map.
     pub(crate) fn is_underwater_at(&self, world_pos: Vec3) -> bool {
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
+        let terrain = read_or_recover(owner);
         self.underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions())
             .is_some()
     }
@@ -765,7 +769,7 @@ if let Ok(mut list) = __arc_bind.write() {
 
     pub(crate) fn water_surface_at(&self, world_pos: Vec3) -> Option<f32> {
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
+        let terrain = read_or_recover(owner);
         terrain
             .regions()
             .water_height_at_location(world_pos.x, world_pos.z)
@@ -783,7 +787,7 @@ if let Ok(mut list) = __arc_bind.write() {
     /// receiving ground or bridge height when there is no submerged surface.
     pub fn surface_ht_at(&self, world_pos: Vec3) -> Option<f32> {
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
+        let terrain = read_or_recover(owner);
         self.underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions())
             .or_else(|| self.terrain_height_with_geometry(world_pos, terrain.geometry()))
     }
@@ -804,7 +808,7 @@ if let Ok(mut list) = __arc_bind.write() {
         world_pos: Vec3,
     ) -> (Option<f32>, Option<f32>, bool) {
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
+        let terrain = read_or_recover(owner);
         let land = self.terrain_height_with_geometry(world_pos, terrain.geometry());
         let water_surface =
             self.underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions());
@@ -912,7 +916,7 @@ if let Ok(mut list) = __arc_bind.write() {
         &self,
     ) -> Option<game_client::terrain::height_map::HeightMap> {
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+        let terrain = read_or_recover(owner);
         self.terrain_heightmap_snapshot_with_height_map(terrain.height_map())
     }
 
@@ -1073,11 +1077,7 @@ if let Ok(mut list) = __arc_bind.write() {
         if width == 0 || height == 0 {
             return None;
         }
-        let terrain = self
-            .world_services
-            .terrain()
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let terrain = read_or_recover(self.world_services.terrain());
         if !terrain.has_height_map()
             && let Some(samples) = self.terrain.as_ref().and_then(|terrain| terrain.coarse_heights())
             && samples.dimensions() == (width, height)
@@ -1108,11 +1108,7 @@ if let Ok(mut list) = __arc_bind.write() {
         &mut self,
         raw: Option<&generals_sim::terrain::TerrainHeightMapSnapshot>,
     ) -> Result<(), String> {
-        let mut terrain = self
-            .world_services
-            .terrain()
-            .write()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut terrain = write_or_recover(self.world_services.terrain());
         let height_map = terrain.height_map_mut();
         if let Some(raw) = raw {
             height_map.restore_saved(raw)?;
@@ -1156,13 +1152,7 @@ if let Ok(mut list) = __arc_bind.write() {
 
         // Raw loaded bytes remain canonical. Only worlds without a raw grid
         // use the coarse samples for ground queries.
-        if self
-            .world_services
-            .terrain()
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .has_height_map()
-        {
+        if read_or_recover(self.world_services.terrain()).has_height_map() {
             return true;
         }
 
@@ -1177,9 +1167,7 @@ if let Ok(mut list) = __arc_bind.write() {
             let wall_height = self.pathfind_ai_rules().wall_height;
             ({
                 let ground_owner = self.world_services.terrain();
-                let ground_loan = ground_owner
-                    .read()
-                    .unwrap_or_else(|error| error.into_inner());
+                let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
                     self.map_loaded,
@@ -1203,35 +1191,38 @@ if let Ok(mut list) = __arc_bind.write() {
     /// Re-apply structure footprints onto the static path/LOS grid.
     /// Call after map object spawn bulk and when a structure dies.
     pub fn sync_structure_path_blocks(&mut self) {
+        let owner = self.world_services.terrain().clone();
+        let terrain = read_or_recover(&owner);
         if self.terrain.is_some() {
             // Reclassification observes admitted bridges. Bridge factories
             // belong to map/restore admission: rebuilding footprints after
             // deletion must not resurrect the Object that was just retired.
-            let owner = self.world_services.terrain().clone();
-            let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
             self.reclassify_pathfinding_from_terrain(terrain.geometry(), terrain.regions());
         } else {
             self.pathfinding_system.grid.reclassify_ground();
-            self.refresh_owned_bridge_pathfinder_states();
+            let ground_source =
+                if self.map_loaded || terrain.geometry().height_map.has_height_map() {
+                    crate::game_logic::pathfinding::PathfindingGround::receiving(terrain.geometry())
+                } else {
+                    crate::game_logic::pathfinding::PathfindingGround::Flat(0.0)
+                };
+            self.refresh_owned_bridge_pathfinder_states_with_ground(&ground_source);
         }
         let wall_height = self.pathfind_ai_rules().wall_height;
-        ({
-            let ground_owner = self.world_services.terrain();
-            let ground_loan = ground_owner
+        let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+            terrain.geometry(),
+            self.map_loaded,
+            self.terrain.as_ref(),
+            &self.pathfinding_system.grid,
+        );
+        self.pathfinding_system.apply_structure_static_blocks(
+            self.objects
                 .read()
-                .unwrap_or_else(|error| error.into_inner());
-            let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                ground_loan.geometry(),
-                self.map_loaded,
-                self.terrain.as_ref(),
-                &self.pathfinding_system.grid,
-            );
-            self.pathfinding_system.apply_structure_static_blocks(
-                self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
-                wall_height,
-                &ground_source,
-            )
-        });
+                .with_players(&self.players)
+                .with_team_factory(&self.team_factory),
+            wall_height,
+            &ground_source,
+        );
     }
 
     /// Block one structure footprint without full rebuild.
@@ -1259,9 +1250,7 @@ if let Ok(mut list) = __arc_bind.write() {
         };
         ({
             let ground_owner = self.world_services.terrain();
-            let ground_loan = ground_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
                 self.map_loaded,
@@ -1329,7 +1318,7 @@ if let Ok(mut list) = __arc_bind.write() {
     ) -> generals_sim::GameLogicResult<()> {
         self.register_landmark_bridges_from_spawned_objects_with_effects_checked(effects)?;
         let owner = self.world_services.terrain().clone();
-        let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
+        let terrain = read_or_recover(&owner);
         self.reclassify_pathfinding_from_terrain(terrain.geometry(), terrain.regions());
 
         Ok(())
@@ -1631,12 +1620,9 @@ if let Ok(mut list) = __arc_bind.write() {
     ) -> generals_sim::GameLogicResult<()> {
         let owner = self.world_services.terrain().clone();
         let mut already_admitted = false;
-        owner
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .for_each_bridge(|bridge| {
-                already_admitted |= bridge.get_bridge_info().bridge_object_id == id.0;
-            });
+        read_or_recover(&owner).for_each_bridge(|bridge| {
+            already_admitted |= bridge.get_bridge_info().bridge_object_id == id.0;
+        });
         if already_admitted {
             return Ok(());
         }
@@ -1660,14 +1646,11 @@ if let Ok(mut list) = __arc_bind.write() {
         info.source_map_object_index = source_map_object_index;
         let layer = self.reserve_owned_bridge(&info);
         let owner = self.world_services.terrain().clone();
-        owner
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .prepend_bridge_on_layer(
-                info.clone(),
-                game_engine::common::ascii_string::AsciiString::from(template_name),
-                generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32),
-            );
+        write_or_recover(&owner).prepend_bridge_on_layer(
+            info.clone(),
+            game_engine::common::ascii_string::AsciiString::from(template_name),
+            generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32),
+        );
         self.bridge_behavior.register_span(
             id,
             Vec3::new(info.from_left.x, info.from_left.z, info.from_left.y),

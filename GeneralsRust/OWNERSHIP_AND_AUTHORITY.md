@@ -4,6 +4,19 @@
 
 Preserve C++ **behavior**. Do not preserve C++ **pointer ownership**.
 
+## Authoritative Simulation Owners
+
+| Layer | Path | Status & Role |
+|-------|------|---------------|
+| Live match simulation | `Code/Main/src/game_logic/` | **Authoritative** host for native match simulation (objects, players, tick loop, combat, production, movement, scripts, save/load). |
+| Pure deterministic kernels | `Code/GameEngine/Sim/` | **Authoritative** pure simulation rules and deterministic kernels reused by `Main` (no ambient globals or engine singletons). |
+| Transitional compatibility + `ModuleFactory` data layer | `Code/GameEngine/GameLogic/` | **Non-authoritative** for native match simulation; supplies shared types, `ModuleFactory`/module-data registration, and compatibility adapters. Its `ai/`, `path/`, `formation/`, `state_machine/`, and `supply_system/` subdirectories are legacy/non-authoritative for native matches. |
+
+Sealed modules inside `Code/GameEngine/GameLogic/` (do not edit without explicit `Unseal:` per `sealed_modules.toml`):
+- `Code/GameEngine/GameLogic/src/resource.rs`
+- `Code/GameEngine/GameLogic/src/system/radar_notifier.rs`
+- `Code/GameEngine/GameLogic/src/system/world_logic_managers.rs`
+
 ## Runtime interfaces and original-game comparisons
 
 The application owns mounted content and command channels. A match receives

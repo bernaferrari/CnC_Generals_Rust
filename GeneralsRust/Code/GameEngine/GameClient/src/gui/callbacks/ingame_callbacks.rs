@@ -331,19 +331,19 @@ impl ReplayControlCallbacks {
         self.position
     }
 
-    /// Residual-friendly: start playback without gadget wiring.
+    /// Start playback without gadget wiring.
     pub fn play(&mut self) {
         self.playing = true;
         self.paused = false;
     }
 
-    /// Residual-friendly: pause playback.
+    /// Pause playback.
     pub fn pause(&mut self) {
         self.playing = false;
         self.paused = true;
     }
 
-    /// Residual-friendly: stop and reset position.
+    /// Stop and reset position.
     pub fn stop(&mut self) {
         self.playing = false;
         self.paused = false;
@@ -351,7 +351,7 @@ impl ReplayControlCallbacks {
         self.fast_forward = false;
     }
 
-    /// Residual-friendly: seek normalized position 0.0..=1.0.
+    /// Seek normalized position 0.0..=1.0.
     pub fn seek(&mut self, position: f64) {
         self.position = position.clamp(0.0, 1.0);
     }
@@ -367,7 +367,6 @@ pub struct IdleWorkerCallbacks {
     worker_count: i32,
     idle_workers: Vec<generals_game_domain::primitives::ObjectID>,
     next_index: usize,
-    last_action: ResidualIdleWorkerAction,
 }
 
 impl IdleWorkerCallbacks {
@@ -376,7 +375,6 @@ impl IdleWorkerCallbacks {
             worker_count: 0,
             idle_workers: Vec::new(),
             next_index: 0,
-            last_action: ResidualIdleWorkerAction::None,
         }
     }
 
@@ -565,7 +563,7 @@ mod tests {
     }
 }
 
-/// Residual: last InGameChat action requested by residual peels.
+/// Last InGameChat action recorded on this UI state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ResidualInGameChatAction {
@@ -581,16 +579,13 @@ pub enum ResidualInGameChatAction {
     Reset = 9,
 }
 
-pub fn residual_in_game_chat_last_action(owner: &InGameUISystem) -> ResidualInGameChatAction {
+pub fn in_game_chat_last_action(owner: &InGameUISystem) -> ResidualInGameChatAction {
     owner.chat.last_action
 }
-pub fn residual_in_game_chat_is_active(owner: &InGameUISystem) -> bool {
-    owner.chat.active
-}
-pub fn residual_in_game_chat_type_ordinal(owner: &InGameUISystem) -> u8 {
+pub fn in_game_chat_type_ordinal(owner: &InGameUISystem) -> u8 {
     chat_type_to_ord(&owner.chat.chat_type)
 }
-pub fn residual_in_game_chat_text(owner: &InGameUISystem) -> String {
+pub fn in_game_chat_text(owner: &InGameUISystem) -> String {
     owner.chat.last_text.clone()
 }
 fn chat_type_to_ord(chat_type: &InGameChatType) -> u8 {
@@ -607,7 +602,7 @@ fn ord_to_chat_type(ordinal: u8) -> InGameChatType {
         _ => InGameChatType::Everyone,
     }
 }
-/// Residual: bind InGameChat control name keys (no layout load).
+/// Bind InGameChat control name keys (no layout load).
 pub fn simulate_in_game_chat_bind_controls() -> bool {
     let _ = NameKeyGenerator::name_to_key("InGameChat.wnd:ButtonClear");
     let _ = NameKeyGenerator::name_to_key("InGameChat.wnd:TextEntryChat");
@@ -856,10 +851,10 @@ mod os_wnd_tests {
             "OS WND click on ButtonClear must clear chat residual"
         );
         assert_eq!(
-            residual_in_game_chat_last_action(client.in_game_callbacks()),
+            in_game_chat_last_action(client.in_game_callbacks()),
             ResidualInGameChatAction::Clear
         );
-        assert!(residual_in_game_chat_text(client.in_game_callbacks()).is_empty());
+        assert!(in_game_chat_text(client.in_game_callbacks()).is_empty());
     }
 
     #[test]
@@ -876,11 +871,11 @@ mod os_wnd_tests {
             "OS WND clicks must submit chat residual"
         );
         assert_eq!(
-            residual_in_game_chat_last_action(client.in_game_callbacks()),
+            in_game_chat_last_action(client.in_game_callbacks()),
             ResidualInGameChatAction::Submit
         );
         assert_eq!(
-            residual_in_game_chat_text(client.in_game_callbacks()),
+            in_game_chat_text(client.in_game_callbacks()),
             "gl hf"
         );
         assert!(!client.with_window_event_effects(None, |effects| {
@@ -890,29 +885,10 @@ mod os_wnd_tests {
 }
 
 // ---------------------------------------------------------------------------
-// IdleWorker residual peels
+// IdleWorker control helpers
 // ---------------------------------------------------------------------------
 
-/// Residual: last IdleWorker action requested by residual peels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualIdleWorkerAction {
-    None = 0,
-    SetCount = 1,
-    SelectNext = 2,
-    Button = 3,
-}
-
-pub fn residual_idle_worker_last_action(owner: &InGameUISystem) -> ResidualIdleWorkerAction {
-    owner.idle_worker.last_action
-}
-pub fn residual_idle_worker_count(owner: &InGameUISystem) -> i32 {
-    owner.idle_worker.worker_count
-}
-pub fn residual_idle_worker_next_index(owner: &InGameUISystem) -> usize {
-    owner.idle_worker.next_index
-}
-/// Residual: bind IdleWorker control name keys.
+/// Bind IdleWorker control name keys.
 pub fn simulate_idle_worker_bind_controls() -> bool {
     let _ = NameKeyGenerator::name_to_key("IdleWorker.wnd:ButtonSelectNextIdleWorker");
     true
@@ -928,7 +904,6 @@ pub fn simulate_idle_worker_set_count(
     }
     effects.with_ingame_ui(|owner| {
         owner.idle_worker.worker_count = count;
-        owner.idle_worker.last_action = ResidualIdleWorkerAction::SetCount;
     });
     let enabled = count > 0 && effects.ui().get_input_enabled();
     if let Some(button) = receiving_manager
@@ -949,7 +924,6 @@ pub fn simulate_idle_worker_select_next(
         } else {
             (idle.next_index + 1) % count
         };
-        idle.last_action = ResidualIdleWorkerAction::SelectNext;
         true
     })
 }
@@ -957,10 +931,7 @@ pub fn simulate_idle_worker_button_gadget_selected(
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
     let _ = simulate_idle_worker_bind_controls();
-    let result = simulate_idle_worker_select_next(effects);
-    effects
-        .with_ingame_ui(|owner| owner.idle_worker.last_action = ResidualIdleWorkerAction::Button);
-    result
+    simulate_idle_worker_select_next(effects)
 }
 pub fn simulate_idle_worker_prepare_select(
     count: i32,
@@ -971,7 +942,7 @@ pub fn simulate_idle_worker_prepare_select(
         && simulate_idle_worker_button_gadget_selected(effects)
 }
 
-/// Residual: last ReplayControl action requested by residual peels.
+/// Last ReplayControl action recorded on this UI state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ResidualReplayControlAction {
@@ -983,15 +954,12 @@ pub enum ResidualReplayControlAction {
     Seek = 5,
 }
 
-pub fn residual_replay_control_last_action(owner: &InGameUISystem) -> ResidualReplayControlAction {
+pub fn replay_control_last_action(owner: &InGameUISystem) -> ResidualReplayControlAction {
     owner.replay.last_action
 }
-pub fn residual_replay_control_position(owner: &InGameUISystem) -> f64 {
-    owner.replay.position
-}
-/// Residual: bind ReplayControls name keys (no layout).
+/// Bind ReplayControls name keys (no layout).
 pub fn simulate_replay_control_bind_controls() -> bool {
-    // C++ ReplayControls.cpp has no named Button* keys in layout strings; residual honesty uses logical buttons.
+    // C++ ReplayControls.cpp has no named Button* keys in layout strings; logical buttons are keyed here.
     let _ = NameKeyGenerator::name_to_key("ReplayControls.wnd:ButtonPlay");
     let _ = NameKeyGenerator::name_to_key("ReplayControls.wnd:ButtonPause");
     let _ = NameKeyGenerator::name_to_key("ReplayControls.wnd:ButtonStop");
@@ -1149,14 +1117,14 @@ mod replay_control_os_wnd_tests {
             "OS WND click on ButtonPlay must latch Play residual"
         );
         assert_eq!(
-            residual_replay_control_last_action(client.in_game_callbacks()),
+            replay_control_last_action(client.in_game_callbacks()),
             ResidualReplayControlAction::Play
         );
         assert!(client.with_window_event_effects(None, |effects| {
             drive_os_wnd_replay_control_pause_like_cpp(effects)
         }));
         assert_eq!(
-            residual_replay_control_last_action(client.in_game_callbacks()),
+            replay_control_last_action(client.in_game_callbacks()),
             ResidualReplayControlAction::Pause
         );
         assert!(!client.with_window_event_effects(None, |effects| {

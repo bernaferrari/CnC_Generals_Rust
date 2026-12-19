@@ -1308,6 +1308,12 @@ mod os_wnd_tests {
 
     #[test]
     fn retail_quit_options_click_opens_defaults_and_closes_the_live_layout() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/QuitMenu.wnd").is_err()
+            || crate::gui::window_manager::resolve_window_script_path("Menus/OptionsMenu.wnd").is_err()
+        {
+            eprintln!("SKIP retail_quit_options_click_opens_defaults_and_closes_the_live_layout: retail assets missing");
+            return;
+        }
         use crate::test_process::{TestProcess, run_bounded};
         if matches!(
             run_bounded(
@@ -1398,6 +1404,12 @@ mod os_wnd_tests {
 
     #[test]
     fn retail_quit_save_load_click_creates_initialized_popup_layout() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/QuitMenu.wnd").is_err()
+            || crate::gui::window_manager::resolve_window_script_path("Menus/PopupSaveLoad.wnd").is_err()
+        {
+            eprintln!("SKIP retail_quit_save_load_click_creates_initialized_popup_layout: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         with_fixture(|effects| {
             effects.with_manager(|manager, effects| manager.reset(effects));
@@ -1486,6 +1498,12 @@ mod os_wnd_tests {
 
     #[test]
     fn retail_exit_click_opens_a_modal_and_obeys_no_and_yes() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/QuitMenu.wnd").is_err()
+            || crate::gui::window_manager::resolve_window_script_path("Menus/QuitMessageBox.wnd").is_err()
+        {
+            eprintln!("SKIP retail_exit_click_opens_a_modal_and_obeys_no_and_yes: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         with_fixture(|effects| {
             assert!(effects.with_manager(ensure_live_quit_menu_layout));
@@ -1520,6 +1538,12 @@ mod os_wnd_tests {
 
     #[test]
     fn receiving_playback_restart_confirmation_belongs_to_the_recorder() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/QuitNoSave.wnd").is_err()
+            || crate::gui::window_manager::resolve_window_script_path("Menus/MessageBox.wnd").is_err()
+        {
+            eprintln!("SKIP receiving_playback_restart_confirmation_belongs_to_the_recorder: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         with_fixture(|effects| {
             effects.menu_world = Some(crate::gui::campaign_launch_host_bridge::MenuWorldFacts {
@@ -1546,6 +1570,10 @@ mod os_wnd_tests {
 
     #[test]
     fn receiving_playback_uses_no_save_menu_and_can_resume() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/QuitNoSave.wnd").is_err() {
+            eprintln!("SKIP receiving_playback_uses_no_save_menu_and_can_resume: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         with_fixture(|effects| {
             effects.menu_world = Some(crate::gui::campaign_launch_host_bridge::MenuWorldFacts {
@@ -1571,6 +1599,10 @@ mod os_wnd_tests {
 
     #[test]
     fn retail_quit_menu_toggle_tracks_live_wnd_visibility() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/QuitMenu.wnd").is_err() {
+            eprintln!("SKIP retail_quit_menu_toggle_tracks_live_wnd_visibility: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         with_fixture(|effects| {
             // This is intentionally the production toggle, not the residual

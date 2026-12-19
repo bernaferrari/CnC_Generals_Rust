@@ -67,7 +67,8 @@ impl TextureLoader {
     ) -> RendererResult<&TextureBaseClass> {
         // Check if already loaded
         if self.loaded_textures.contains_key(filename) {
-            return Ok(self.loaded_textures.get(filename).unwrap());
+            let texture = &self.loaded_textures[filename];
+            return Ok(texture);
         }
 
         // Load texture from file
@@ -79,10 +80,14 @@ impl TextureLoader {
             .insert(filename.to_string(), Box::new(texture));
 
         // Get the texture after insertion to avoid borrowing conflict
-        match self.loaded_textures.get(filename) {
-            Some(texture) => Ok(texture),
-            None => panic!("Texture was just inserted but not found"), // Should never happen
-        }
+        self.loaded_textures
+            .get(filename)
+            .map(AsRef::as_ref)
+            .ok_or_else(|| {
+                Error::Generic(format!(
+                    "Texture '{filename}' missing immediately after cache insert"
+                ))
+            })
     }
 
     /// Unload texture
@@ -432,7 +437,9 @@ impl TextureLoader {
             texture_base
         };
 
-        let _ = texture_base.ensure_gpu_texture(&self.device, &self.queue);
+        if let Err(err) = texture_base.ensure_gpu_texture(&self.device, &self.queue) {
+            warn!("Failed to upload missing fallback texture to GPU: {err}");
+        }
         texture_base.set_name(MISSING_TEXTURE_NAME);
         texture_base.set_full_path(MISSING_TEXTURE_NAME);
         Ok(texture_base)

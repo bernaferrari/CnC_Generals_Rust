@@ -217,16 +217,17 @@ pub(crate) struct ClientVisualState {
     /// Presentation FX object poses for this world/session only.
     pub(crate) host_fx_poses: Mutex<HostFxPoseMap>,
     pub(crate) terrain_water_receiver: Mutex<Option<Arc<TerrainWaterReceiver>>>,
-    pub(crate) terrain_visual_raw_height: Mutex<Option<fn(i32, i32, i32)>>,
-    pub(crate) terrain_visual_lighting_changed: Mutex<Option<fn()>>,
+    pub(crate) terrain_visual_raw_height: parking_lot::Mutex<Option<fn(i32, i32, i32)>>,
+    pub(crate) terrain_visual_lighting_changed: parking_lot::Mutex<Option<fn()>>,
     pub(crate) recalc_camera_constraints: std::sync::OnceLock<fn()>,
-    pub(crate) terrain_visual_add_prop: Mutex<Option<fn(u32, [f32; 3], f32, f32, &str)>>,
+    pub(crate) terrain_visual_add_prop:
+        parking_lot::Mutex<Option<fn(u32, [f32; 3], f32, f32, &str)>>,
     pub(crate) terrain_visual_pending_props: Mutex<Vec<(u32, [f32; 3], f32, f32, String)>>,
     /// Leftover `addWaterVelocity` impulses queued for this world only.
     pub(crate) water_velocity_impulses: Mutex<Vec<(Real, Real, Real, Real, UnsignedInt)>>,
-    pub(crate) texture_aspect_hook: Mutex<Option<fn(&str) -> Option<Real>>>,
-    pub(crate) preload_asset_hook: Mutex<Option<fn(&str)>>,
-    pub(crate) receives_dynamic_lights_hook: Mutex<Option<fn(ObjectID, bool)>>,
+    pub(crate) texture_aspect_hook: parking_lot::Mutex<Option<fn(&str) -> Option<Real>>>,
+    pub(crate) preload_asset_hook: parking_lot::Mutex<Option<fn(&str)>>,
+    pub(crate) receives_dynamic_lights_hook: parking_lot::Mutex<Option<fn(ObjectID, bool)>>,
     /// Type-erased receiving-client legacy tracer/ray owner. GameLogic cannot
     /// name the GameClient concrete type; installation and downcasting both
     /// happen in GameClient, scoped to this world rather than the process.
@@ -252,15 +253,15 @@ impl Default for ClientVisualState {
             observer_audio_view: Mutex::new(None),
             host_fx_poses: Mutex::new(HostFxPoseMap::default()),
             terrain_water_receiver: Mutex::new(None),
-            terrain_visual_raw_height: Mutex::new(None),
-            terrain_visual_lighting_changed: Mutex::new(None),
+            terrain_visual_raw_height: parking_lot::Mutex::new(None),
+            terrain_visual_lighting_changed: parking_lot::Mutex::new(None),
             recalc_camera_constraints: std::sync::OnceLock::new(),
-            terrain_visual_add_prop: Mutex::new(None),
+            terrain_visual_add_prop: parking_lot::Mutex::new(None),
             terrain_visual_pending_props: Mutex::new(Vec::new()),
             water_velocity_impulses: Mutex::new(Vec::new()),
-            texture_aspect_hook: Mutex::new(None),
-            preload_asset_hook: Mutex::new(None),
-            receives_dynamic_lights_hook: Mutex::new(None),
+            texture_aspect_hook: parking_lot::Mutex::new(None),
+            preload_asset_hook: parking_lot::Mutex::new(None),
+            receives_dynamic_lights_hook: parking_lot::Mutex::new(None),
             legacy_tracer_ray_owner: Mutex::new(None),
             bridge_fx_pending: Mutex::new(None),
         }

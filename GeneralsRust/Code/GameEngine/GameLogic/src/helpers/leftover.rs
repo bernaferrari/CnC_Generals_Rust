@@ -716,8 +716,7 @@ pub fn register_terrain_visual_raw_height_hook(hook: Option<fn(i32, i32, i32)>) 
     *terrain_visuals()
         .client_visuals()
         .terrain_visual_raw_height
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = hook;
+        .lock() = hook;
 }
 
 /// Register the live GameClient `staticLightingChanged` hook.
@@ -725,8 +724,7 @@ pub fn register_terrain_visual_lighting_changed_hook(hook: Option<fn()>) {
     *terrain_visuals()
         .client_visuals()
         .terrain_visual_lighting_changed
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = hook;
+        .lock() = hook;
 }
 
 /// Register the live GameClient `TheTerrainRenderObject->addProp` hook.
@@ -734,8 +732,7 @@ pub fn register_terrain_visual_add_prop_hook(hook: Option<fn(u32, [f32; 3], f32,
     *terrain_visuals()
         .client_visuals()
         .terrain_visual_add_prop
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = hook;
+        .lock() = hook;
 }
 
 impl TheTerrainVisual {
@@ -747,12 +744,11 @@ impl TheTerrainVisual {
     /// C++ `W3DTerrainVisual::setRawMapHeight` — playable-grid coords.
     pub fn set_raw_map_height(&self, x: i32, y: i32, height: i32) {
         let services = terrain_visuals();
-        let slot = services
+        let hook = *services
             .client_visuals()
             .terrain_visual_raw_height
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        if let Some(hook) = *slot {
+            .lock();
+        if let Some(hook) = hook {
             hook(x, y, height);
         }
     }
@@ -760,12 +756,11 @@ impl TheTerrainVisual {
     /// C++ `HeightMapRenderObjClass::staticLightingChanged`.
     pub fn static_lighting_changed(&self) {
         let services = terrain_visuals();
-        let slot = services
+        let hook = *services
             .client_visuals()
             .terrain_visual_lighting_changed
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        if let Some(hook) = *slot {
+            .lock();
+        if let Some(hook) = hook {
             hook();
         }
     }
@@ -784,19 +779,13 @@ impl TheTerrainVisual {
         }
         let location = [position.x, position.y, position.z];
         let visuals = terrain_visuals();
-        let mut forwarded = false;
-        {
-            let slot = visuals
-                .client_visuals()
-                .terrain_visual_add_prop
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            if let Some(hook) = *slot {
-                hook(drawable_id, location, angle, scale, model_name);
-                forwarded = true;
-            }
-        }
-        if !forwarded {
+        let hook = *visuals
+            .client_visuals()
+            .terrain_visual_add_prop
+            .lock();
+        if let Some(hook) = hook {
+            hook(drawable_id, location, angle, scale, model_name);
+        } else {
             visuals
                 .client_visuals()
                 .terrain_visual_pending_props

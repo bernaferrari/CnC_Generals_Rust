@@ -68,8 +68,10 @@ pub(super) fn clip_polygon_against_plane(
         }
     };
 
+    let Some(mut prev) = vertices.last() else {
+        return Vec::new();
+    };
     let mut output = Vec::new();
-    let mut prev = vertices.last().unwrap();
     let mut prev_value = prev.local[axis];
     let mut prev_inside = inside(prev_value);
 

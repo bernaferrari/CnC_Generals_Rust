@@ -178,30 +178,36 @@ impl PrototypeLoader for BoxLoader {
             return Err(W3DError::IoError("truncated box chunk".into()));
         }
         let mut off = 0usize;
-        let read_u32 = |off: &mut usize| {
-            let v = u32::from_le_bytes(data[*off..*off + 4].try_into().unwrap());
+        let read_u32 = |off: &mut usize| -> Result<u32, W3DError> {
+            let bytes: [u8; 4] = data
+                .get(*off..*off + 4)
+                .and_then(|s| s.try_into().ok())
+                .ok_or_else(|| W3DError::IoError("truncated box chunk".into()))?;
             *off += 4;
-            v
+            Ok(u32::from_le_bytes(bytes))
         };
-        let read_f32 = |off: &mut usize| {
-            let v = f32::from_le_bytes(data[*off..*off + 4].try_into().unwrap());
+        let read_f32 = |off: &mut usize| -> Result<f32, W3DError> {
+            let bytes: [u8; 4] = data
+                .get(*off..*off + 4)
+                .and_then(|s| s.try_into().ok())
+                .ok_or_else(|| W3DError::IoError("truncated box chunk".into()))?;
             *off += 4;
-            v
+            Ok(f32::from_le_bytes(bytes))
         };
-        let _version = read_u32(&mut off);
-        let attributes = read_u32(&mut off);
+        let _version = read_u32(&mut off)?;
+        let attributes = read_u32(&mut off)?;
         let name = w3d_string_from_bytes(&data[off..off + 32]);
         off += 32;
         let r = data[off];
         let g = data[off + 1];
         let b = data[off + 2];
         off += 4; // C++ W3dRGBStruct is r,g,b,pad
-        let cx = read_f32(&mut off);
-        let cy = read_f32(&mut off);
-        let cz = read_f32(&mut off);
-        let ex = read_f32(&mut off);
-        let ey = read_f32(&mut off);
-        let ez = read_f32(&mut off);
+        let cx = read_f32(&mut off)?;
+        let cy = read_f32(&mut off)?;
+        let cz = read_f32(&mut off)?;
+        let ex = read_f32(&mut off)?;
+        let ey = read_f32(&mut off)?;
+        let ez = read_f32(&mut off)?;
         Ok(Box::new(BoxPrototype {
             name,
             attributes,

@@ -113,10 +113,10 @@ impl TextureClass {
     /// Retain a two-dimensional DDS block chain for upload or software decode.
     pub fn from_dds_data(name: &str, dds: ww3d_assets::image::DdsData) -> Result<Self> {
         use ww3d_assets::image::{DdsCompression, DdsTextureType};
-        let format = match dds.compression {
-            Some(DdsCompression::Dxt1) => TextureFormat::Bc1RgbaUnorm,
-            Some(DdsCompression::Dxt3) => TextureFormat::Bc2RgbaUnorm,
-            Some(DdsCompression::Dxt5) => TextureFormat::Bc3RgbaUnorm,
+        let (format, compression) = match dds.compression {
+            Some(c @ DdsCompression::Dxt1) => (TextureFormat::Bc1RgbaUnorm, c),
+            Some(c @ DdsCompression::Dxt3) => (TextureFormat::Bc2RgbaUnorm, c),
+            Some(c @ DdsCompression::Dxt5) => (TextureFormat::Bc3RgbaUnorm, c),
             None => return Err(Error::InvalidData("DDS is not block compressed".into())),
         };
         if dds.texture_type != DdsTextureType::Texture2D || dds.width == 0 || dds.height == 0
@@ -126,7 +126,6 @@ impl TextureClass {
         {
             return Err(Error::InvalidData("Invalid 2D DDS mip chain".into()));
         }
-        let compression = dds.compression.unwrap();
         for level in 0..dds.mip_levels {
             let width = (dds.width >> level).max(1);
             let height = (dds.height >> level).max(1);

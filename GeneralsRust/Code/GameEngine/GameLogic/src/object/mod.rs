@@ -42,7 +42,6 @@ pub mod weapon;
 pub mod drawable;
 pub use drawable::{DebrisDrawAnims, DrawableArcExt, apply_debris_draw};
 pub mod crate_registry_bind;
-pub mod experience_tracker;
 pub mod firing_tracker;
 pub mod ghost_object;
 pub mod iterator;
@@ -60,7 +59,6 @@ pub use partition_data::{
 
 pub mod registry;
 pub mod simple_object;
-pub mod simple_object_iterator;
 pub mod structure;
 pub mod types;
 #[path = "unit/mod.rs"]

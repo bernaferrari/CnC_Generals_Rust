@@ -265,7 +265,7 @@ impl BoundingVolumeUtils {
         sorted_objects.sort_by(|a, b| {
             let a_center = a.position[axis];
             let b_center = b.position[axis];
-            a_center.partial_cmp(&b_center).unwrap()
+            a_center.total_cmp(&b_center)
         });
 
         // Split into two halves

@@ -347,17 +347,17 @@ fn chat_requests_change_only_the_receiving_client() {
         assert!(simulate_in_game_chat_reset(effects));
     });
     assert_eq!(
-        residual_in_game_chat_text(first.in_game_callbacks()),
+        in_game_chat_text(first.in_game_callbacks()),
         "first draft"
     );
     assert_eq!(
-        residual_in_game_chat_type_ordinal(first.in_game_callbacks()),
+        in_game_chat_type_ordinal(first.in_game_callbacks()),
         2
     );
-    assert!(residual_in_game_chat_text(peer.in_game_callbacks()).is_empty());
+    assert!(in_game_chat_text(peer.in_game_callbacks()).is_empty());
     drop(peer);
     assert_eq!(
-        residual_in_game_chat_text(first.in_game_callbacks()),
+        in_game_chat_text(first.in_game_callbacks()),
         "first draft"
     );
 }

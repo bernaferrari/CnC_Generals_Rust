@@ -299,11 +299,20 @@ impl PreparedMeshModel {
                 indices: Arc::from(index_data),
             }
         };
-        let stone = !is_skinned && !index_data.is_empty() && index_data.len() <= 12288
+        let stone_tex_name = if !is_skinned
+            && !index_data.is_empty()
+            && index_data.len() <= 12288
             && material_passes.len() == 1
-            && material_passes[0].get_texture(0).is_some_and(|tex| stone_texture(tex.get_name()));
-        let rounded = if stone {
-            let name = material_passes[0].get_texture(0).unwrap().get_name().to_ascii_lowercase();
+        {
+            material_passes[0]
+                .get_texture(0)
+                .map(|tex| tex.get_name())
+                .filter(|name| stone_texture(name))
+        } else {
+            None
+        };
+        let rounded = stone_tex_name.and_then(|name| {
+            let name = name.to_ascii_lowercase();
             let coastal = name.contains("prgrey");
             round_stones(&vertex_data, &index_data, coastal).map(|(v, i)| {
                 let ranges = pass_index_ranges.iter().map(|&(start, len)| (start * 4, len * 4)).collect();
@@ -311,7 +320,7 @@ impl PreparedMeshModel {
                 let mask = (1 << 13) | (u32::from(snow) << 14) | (u32::from(coastal) << 15);
                 Arc::new(upload(&v, i, mask, material_passes.clone(), ranges))
             })
-        } else { None };
+        });
         let mut prepared = upload(&vertex_data, index_data, 0, material_passes, pass_index_ranges);
         prepared.rounded_stone = rounded;
         Ok(prepared)
@@ -767,27 +776,20 @@ impl MeshRenderManager {
     fn preparemodel(&mut self, model: &Arc<MeshModelClass>) -> W3dResult<Arc<PreparedMeshModel>> {
         let key = Arc::as_ptr(model) as usize;
         let current_revision = model.revision();
-        let needs_rebuild = self
-            .preparedmodels
-            .get(&key)
-            .map(|(owner, prepared)| {
-                !std::sync::Weak::ptr_eq(owner, &Arc::downgrade(model))
-                    || prepared.source_revision != current_revision
-            })
-            .unwrap_or(true);
-
-        if needs_rebuild {
-            let prepared = Arc::new(PreparedMeshModel::frommodel(
-                self.gpu_device.wgpu_device(),
-                model.as_ref(),
-            )?);
-            self.preparedmodels.insert(key, (Arc::downgrade(model), prepared));
+        if let Some((owner, prepared)) = self.preparedmodels.get(&key) {
+            if std::sync::Weak::ptr_eq(owner, &Arc::downgrade(model))
+                && prepared.source_revision == current_revision
+            {
+                return Ok(Arc::clone(prepared));
+            }
         }
-        let prepared = self
-            .preparedmodels
-            .get(&key)
-            .expect("prepared model must exist")
-            .1.clone();
+
+        let prepared = Arc::new(PreparedMeshModel::frommodel(
+            self.gpu_device.wgpu_device(),
+            model.as_ref(),
+        )?);
+        self.preparedmodels
+            .insert(key, (Arc::downgrade(model), Arc::clone(&prepared)));
         Ok(prepared)
     }
 
@@ -1160,15 +1162,12 @@ impl MeshRenderManager {
         resources: &mut RenderPassResources,
         occlusion_mask: Option<OcclusionMaskLayer>,
     ) -> W3dResult<()> {
-        if mesh.model.is_none() {
+        let Some(model) = mesh.model.as_ref() else {
             return Ok(());
-        }
+        };
         self.stats.meshes_rendered += 1;
 
-        let prepared = {
-            let model = mesh.model.as_ref().unwrap();
-            self.preparemodel(model)?
-        };
+        let prepared = self.preparemodel(model)?;
         let prepared = if render_info.camera.surface_detail {
             prepared.rounded_stone.as_ref().unwrap_or(&prepared)
         } else {

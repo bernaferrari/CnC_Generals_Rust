@@ -593,8 +593,12 @@ impl ParticleBuffer {
     /// Get end color
     pub fn get_end_color(&self) -> Vec3 {
         if self.color_property.num_keyframes > 1 {
-            let values = self.color_property.values.as_ref().unwrap();
-            values.last().cloned().unwrap_or(self.color_property.start)
+            self.color_property
+                .values
+                .as_ref()
+                .and_then(|values| values.last())
+                .copied()
+                .unwrap_or(self.color_property.start)
         } else {
             self.color_property.start
         }
@@ -603,10 +607,11 @@ impl ParticleBuffer {
     /// Get end opacity
     pub fn get_end_opacity(&self) -> f32 {
         if self.opacity_property.num_keyframes > 1 {
-            let values = self.opacity_property.values.as_ref().unwrap();
-            values
-                .last()
-                .cloned()
+            self.opacity_property
+                .values
+                .as_ref()
+                .and_then(|values| values.last())
+                .copied()
                 .unwrap_or(self.opacity_property.start)
         } else {
             self.opacity_property.start

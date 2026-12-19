@@ -139,7 +139,6 @@ image = { version = "0.25.10", features = ["png", "tga", "jpeg", "bmp", "dds"] }
 raw-window-handle = "0.6.2"
 cosmic-text = "0.19.0"
 sys-locale = "0.3.2"
-spirv-reflect = "0.2.3"
 
 # Audio / input
 rodio = { version = "0.22.2", features = ["playback", "wav", "symphonia", "symphonia-adpcm"] }
@@ -196,7 +195,6 @@ num_cpus = "1.17.0"
 bitflags = { version = "2.13.2", features = ["serde"] }
 bit-vec = "0.10.1"
 rustc-hash = "2.1.2"
-nix = "0.31.3"
 winapi = "0.3.9"
 windows-sys = "0.61.2"
 objc = "0.2.7"
@@ -214,14 +212,11 @@ rhai = { version = "1.26.1", features = ["sync"] }
 
 # CLI / tools / extra UI
 clap = { version = "4.6.6", features = ["derive"] }
-texture_packer = "0.30.0"
 native-dialog = "0.9.7"
 
 # Test / bench
 criterion = { version = "0.8.2", features = ["html_reports"] }
-approx = "0.5.1"
 proptest = "1.11.0"
-mockall = "0.15.0"
 
 # Observability (optional GameNetwork)
 metrics = "0.24.6"

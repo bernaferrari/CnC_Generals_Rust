@@ -460,6 +460,10 @@ mod tests {
 
     #[test]
     fn test_menu_state_transitions() {
+        if crate::gui::window_manager::resolve_window_script_path("EstablishConnectionsScreen.wnd").is_err() {
+            eprintln!("SKIP test_menu_state_transitions: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         let mut menu = EstablishConnectionsMenu::new();
         let mut wm = WindowManager::new();
@@ -562,6 +566,10 @@ mod tests {
 
     #[test]
     fn test_abort_sets_state() {
+        if crate::gui::window_manager::resolve_window_script_path("EstablishConnectionsScreen.wnd").is_err() {
+            eprintln!("SKIP test_abort_sets_state: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         let mut menu = EstablishConnectionsMenu::new();
         let mut wm = WindowManager::new();

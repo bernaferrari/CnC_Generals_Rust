@@ -242,11 +242,10 @@ impl SurfaceClass {
 
     /// Draw a single pixel (RGBA order).
     pub fn draw_pixel(&self, x: u32, y: u32, color: [u8; 4]) -> Result<()> {
-        ensure_uncompressed(self.inner.desc.format)?;
+        let bytes_per_pixel = uncompressed_pixel_stride(self.inner.desc.format)?;
         if x >= self.inner.desc.width || y >= self.inner.desc.height {
             return Ok(());
         }
-        let bytes_per_pixel = pixel_stride(self.inner.desc.format).unwrap();
         let mut lock = self.lock_mut();
         let offset = y as usize * lock.pitch() + x as usize * bytes_per_pixel;
         write_rgba_pixel(
@@ -276,11 +275,10 @@ impl SurfaceClass {
 
     /// Determine whether an entire column is transparent (alpha == 0).
     pub fn is_transparent_column(&self, column: u32) -> Result<bool> {
-        ensure_uncompressed(self.inner.desc.format)?;
+        let bytes_per_pixel = uncompressed_pixel_stride(self.inner.desc.format)?;
         if column >= self.inner.desc.width {
             return Ok(true);
         }
-        let bytes_per_pixel = pixel_stride(self.inner.desc.format).unwrap();
         let lock = self.lock();
         for y in 0..self.inner.desc.height {
             let offset = y as usize * lock.pitch() + column as usize * bytes_per_pixel;
@@ -297,8 +295,7 @@ impl SurfaceClass {
 
     /// Compute the bounding box of all pixels with non-zero alpha.
     pub fn find_nonzero_alpha_bounds(&self) -> Result<Option<SurfaceRect>> {
-        ensure_uncompressed(self.inner.desc.format)?;
-        let bytes_per_pixel = pixel_stride(self.inner.desc.format).unwrap();
+        let bytes_per_pixel = uncompressed_pixel_stride(self.inner.desc.format)?;
         let lock = self.lock();
 
         let mut min_x = self.inner.desc.width;
@@ -343,10 +340,9 @@ impl SurfaceClass {
 
     /// Apply an HSV hue shift (legacy behaviour approximation).
     pub fn hue_shift(&self, hsv_shift: Vector3) -> Result<()> {
-        ensure_uncompressed(self.inner.desc.format)?;
+        let bytes_per_pixel = uncompressed_pixel_stride(self.inner.desc.format)?;
         let mut lock = self.lock_mut();
         let pitch = lock.pitch();
-        let bytes_per_pixel = pixel_stride(self.inner.desc.format).unwrap();
 
         for y in 0..self.inner.desc.height {
             for x in 0..self.inner.desc.width {
@@ -376,8 +372,7 @@ impl SurfaceClass {
 
     /// Check if all colour channels are identical for every pixel.
     pub fn is_monochrome(&self) -> Result<bool> {
-        ensure_uncompressed(self.inner.desc.format)?;
-        let bytes_per_pixel = pixel_stride(self.inner.desc.format).unwrap();
+        let bytes_per_pixel = uncompressed_pixel_stride(self.inner.desc.format)?;
         let lock = self.lock();
         for chunk in lock.pixels().chunks_exact(bytes_per_pixel) {
             let rgba = read_rgba_pixel(chunk, self.inner.desc.format);
@@ -439,13 +434,9 @@ fn pixel_stride(format: TextureFormat) -> Option<usize> {
     }
 }
 
-fn ensure_uncompressed(format: TextureFormat) -> Result<()> {
-    if pixel_stride(format).is_none() {
-        return Err(Error::Generic(
-            "Operation requires an uncompressed surface format".into(),
-        ));
-    }
-    Ok(())
+fn uncompressed_pixel_stride(format: TextureFormat) -> Result<usize> {
+    pixel_stride(format)
+        .ok_or_else(|| Error::Generic("Operation requires an uncompressed surface format".into()))
 }
 
 fn read_rgba_pixel(data: &[u8], format: TextureFormat) -> [u8; 4] {

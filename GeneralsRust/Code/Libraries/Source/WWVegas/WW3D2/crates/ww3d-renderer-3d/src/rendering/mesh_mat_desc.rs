@@ -808,10 +808,7 @@ impl MeshMatDesc {
         if pass >= MAX_PASSES {
             panic!("Pass index out of range");
         }
-        if self.material_array[pass].is_none() {
-            self.material_array[pass] = Some(Arc::new(MatBuffer::new(self.vertex_count)));
-        }
-        self.material_array[pass].as_mut().unwrap()
+        self.material_array[pass].get_or_insert_with(|| Arc::new(MatBuffer::new(self.vertex_count)))
     }
 
     /// Get or create texture array
@@ -824,10 +821,8 @@ impl MeshMatDesc {
         if pass >= MAX_PASSES || stage >= MAX_TEX_STAGES {
             panic!("Pass/stage index out of range");
         }
-        if self.texture_array[pass][stage].is_none() {
-            self.texture_array[pass][stage] = Some(Arc::new(TexBuffer::new(self.poly_count)));
-        }
-        self.texture_array[pass][stage].as_mut().unwrap()
+        self.texture_array[pass][stage]
+            .get_or_insert_with(|| Arc::new(TexBuffer::new(self.poly_count)))
     }
 
     /// Get or create shader array
@@ -836,13 +831,8 @@ impl MeshMatDesc {
         if pass >= MAX_PASSES {
             panic!("Pass index out of range");
         }
-        if self.shader_array[pass].is_none() {
-            self.shader_array[pass] = Some(ShareBuffer::new(vec![
-                ShaderClass::default();
-                self.poly_count
-            ]));
-        }
-        self.shader_array[pass].as_mut().unwrap()
+        self.shader_array[pass]
+            .get_or_insert_with(|| ShareBuffer::new(vec![ShaderClass::default(); self.poly_count]))
     }
 }
 

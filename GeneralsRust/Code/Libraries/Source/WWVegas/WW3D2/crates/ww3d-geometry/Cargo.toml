@@ -13,8 +13,6 @@ workspace = true
 ww3d-core = { path = "../ww3d-core" }
 glam = {workspace = true, features = ["bytemuck"]}
 bytemuck = {workspace = true, features = ["derive"]}
-thiserror = {workspace = true}
-bitflags = {workspace = true}
 ww3d-assets = { path = "../ww3d-assets", optional = true }
 binrw = {workspace = true}
 rand = {workspace = true}

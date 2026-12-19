@@ -353,10 +353,11 @@ impl AdvancedAnimatable3DObj {
                 // Check if current animation has ended
                 self.layers
                     .first()
-                    .and_then(|layer| layer.animation.as_ref())
-                    .map(|anim| {
-                        let current_time = self.layers.first().unwrap().current_time;
-                        current_time >= anim.num_frames as f32 / anim.frame_rate
+                    .and_then(|layer| {
+                        layer
+                            .animation
+                            .as_ref()
+                            .map(|anim| layer.current_time >= anim.num_frames as f32 / anim.frame_rate)
                     })
                     .unwrap_or(false)
             }

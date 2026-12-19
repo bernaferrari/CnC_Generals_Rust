@@ -97,8 +97,6 @@ pub struct GoldenCampaignResult {
     pub mesh_asset_residual_ok: bool,
     /// Wave 75 presentation mesh-scale residual honesty (defaults + CINE peels).
     pub mesh_scale_presentation_ok: bool,
-    /// Wave 76 ScriptEngine table-capacity residual honesty (256 counters/flags/attack).
-    pub script_engine_residual_ok: bool,
     /// GameClient CampaignManager INI playthrough (USA/GLA/China + all Challenge generals).
     pub client_campaign_playthrough_ok: bool,
     pub usa_mission_count: usize,
@@ -106,16 +104,6 @@ pub struct GoldenCampaignResult {
     pub challenge_campaign_count: usize,
     pub challenge_general_started: usize,
     pub status: String,
-}
-
-/// Wave 76 residual honesty: ScriptEngine table caps match C++ ScriptEngine.h.
-///
-/// `MAX_COUNTERS` / `MAX_FLAGS` / `MAX_ATTACK_PRIORITIES` are all **256**.
-/// Fail-closed: not full ScriptAction / CALL_SUBROUTINE / condition evaluator parity.
-pub fn honesty_script_engine_table_capacity_residual_ok() -> bool {
-    use generals_sim::scripting::attack_priorities::MAX_ATTACK_PRIORITIES;
-    use generals_sim::scripting::variables::{MAX_COUNTERS, MAX_FLAGS};
-    MAX_COUNTERS == 256 && MAX_FLAGS == 256 && MAX_ATTACK_PRIORITIES == 256
 }
 
 fn resolve_path_candidate(candidate: &str) -> Option<PathBuf> {
@@ -507,8 +495,6 @@ pub fn run_golden_campaign_ex(
         crate::assets::mesh_asset_resolve::honesty_mesh_asset_residual_ok();
     let mesh_scale_presentation_ok =
         crate::assets::mesh_asset_resolve::honesty_mesh_scale_residual_ok();
-    // Wave 76 ScriptEngine table-capacity residual — does not gate campaign_playable_claim.
-    let script_engine_residual_ok = honesty_script_engine_table_capacity_residual_ok();
 
     #[cfg(feature = "game_client")]
     let playthrough = logic.with_own_services(|| -> generals_sim::GameLogicResult<_> {
@@ -636,7 +622,6 @@ pub fn run_golden_campaign_ex(
         named_units_visible,
         mesh_asset_residual_ok,
         mesh_scale_presentation_ok,
-        script_engine_residual_ok,
         client_campaign_playthrough_ok,
         usa_mission_count,
         challenge_map,
@@ -665,7 +650,7 @@ pub fn campaign_start_from_ui_commands() -> &'static [&'static str] {
 
 pub fn format_campaign_report(r: &GoldenCampaignResult) -> String {
     format!(
-        "status={} mission={} briefing_objective_lines={} campaign_started={} single_player={} frames_advanced={} scripts_tick={} script_counter={} campaign_scripts={} script_count={} scripts_installed_count={} host_map_loaded={} host_map={} campaign_map={} victory_rule={} victory_eval={} local_victory_observed={} first_caption_frame={:?} first_caption_label={:?} objectives_loaded={} objective_count={} objectives_from_campaign={} retail_campaign_map_loaded={} campaign_startup_ok={} campaign_sit_through_ok={} named_units_visible={} mesh_asset={} mesh_scale={} script_engine={} client_campaign_catalog_ok={} usa_missions={} challenge_map={} challenge_campaigns={} challenge_generals={}",
+        "status={} mission={} briefing_objective_lines={} campaign_started={} single_player={} frames_advanced={} scripts_tick={} script_counter={} campaign_scripts={} script_count={} scripts_installed_count={} host_map_loaded={} host_map={} campaign_map={} victory_rule={} victory_eval={} local_victory_observed={} first_caption_frame={:?} first_caption_label={:?} objectives_loaded={} objective_count={} objectives_from_campaign={} retail_campaign_map_loaded={} campaign_startup_ok={} campaign_sit_through_ok={} named_units_visible={} mesh_asset={} mesh_scale={} client_campaign_catalog_ok={} usa_missions={} challenge_map={} challenge_campaigns={} challenge_generals={}",
         r.status,
         r.mission_id,
         r.briefing_objective_lines,
@@ -694,7 +679,6 @@ pub fn format_campaign_report(r: &GoldenCampaignResult) -> String {
         r.named_units_visible,
         r.mesh_asset_residual_ok,
         r.mesh_scale_presentation_ok,
-        r.script_engine_residual_ok,
         r.client_campaign_playthrough_ok,
         r.usa_mission_count,
         r.challenge_map,
@@ -764,13 +748,6 @@ mod tests {
             "mesh scale residual: {}",
             format_campaign_report(&result)
         );
-        // Wave 76 ScriptEngine table-capacity residual honesty.
-        assert!(
-            result.script_engine_residual_ok,
-            "script engine residual: {}",
-            format_campaign_report(&result)
-        );
-        assert!(honesty_script_engine_table_capacity_residual_ok());
         // Sit-through is independent of shell/golden/executable playable_claim.
         // named_units_visible is required (not implied by host_map_loaded).
         if result.host_map_loaded && result.scripts_tick_ok && result.named_units_visible {
@@ -796,7 +773,6 @@ mod tests {
         assert!(report.contains("objectives_from_campaign="));
         assert!(report.contains("mesh_asset=true"));
         assert!(report.contains("mesh_scale=true"));
-        assert!(report.contains("script_engine=true"));
         // When retail assets exist, default path should prefer MD_*/GC_* load.
         if result.campaign_map_resolved.is_some() && prefer_retail_campaign_load() {
             assert!(

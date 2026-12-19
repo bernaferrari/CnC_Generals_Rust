@@ -49,12 +49,15 @@ pub struct MainServices {
     pub drive_frame_count: AtomicU32,
     pub command_line_args: Mutex<Option<CommandLineArgs>>,
     pub debug_system: Mutex<Option<Arc<DebugSystem>>>,
+    #[cfg(test)]
     pub fow_test_lock: Arc<parking_lot::Mutex<()>>,
-    pub resource_asset_manager: Mutex<Option<Arc<ResourceAssetManager>>>,
+    pub resource_asset_manager: parking_lot::Mutex<Option<Arc<ResourceAssetManager>>>,
     pub next_live_popup_generation: AtomicUsize,
     pub debug_camera_move_logs: AtomicUsize,
     pub debug_camera_move_to_logs: AtomicUsize,
+    #[cfg(test)]
     pub host_state_residual_test_env_lock: Arc<parking_lot::Mutex<()>>,
+    #[cfg(test)]
     pub hud_feedback_chain_lock: Arc<parking_lot::Mutex<()>>,
 }
 
@@ -88,12 +91,15 @@ impl MainServices {
             drive_frame_count: AtomicU32::new(0),
             command_line_args: Mutex::new(None),
             debug_system: Mutex::new(None),
+            #[cfg(test)]
             fow_test_lock: Arc::new(parking_lot::Mutex::new(())),
-            resource_asset_manager: Mutex::new(None),  // Option<Arc<ResourceAssetManager>>
+            resource_asset_manager: parking_lot::Mutex::new(None),  // Option<Arc<ResourceAssetManager>>
             next_live_popup_generation: AtomicUsize::new(1),
             debug_camera_move_logs: AtomicUsize::new(0),
             debug_camera_move_to_logs: AtomicUsize::new(0),
+            #[cfg(test)]
             host_state_residual_test_env_lock: Arc::new(parking_lot::Mutex::new(())),
+            #[cfg(test)]
             hud_feedback_chain_lock: Arc::new(parking_lot::Mutex::new(())),
         }
     }

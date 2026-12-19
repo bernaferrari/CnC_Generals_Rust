@@ -198,7 +198,7 @@ fn staged_restore_rejects_unavailable_map_before_snapshot_restore() {
                 Err(err) => err,
             };
             assert!(
-                err.contains("is unavailable"),
+                err.as_str().contains("is unavailable"),
                 "unexpected error: {err}"
             );
         },
@@ -271,7 +271,7 @@ fn malformed_client_chunk_rejects_candidate_before_touching_live_client() {
             )
             .err()
             .expect("reject malformed client chunk");
-            assert!(err.contains("invalid CHUNK_GameClient"), "{err}");
+            assert!(err.as_str().contains("invalid CHUNK_GameClient"), "{err}");
             assert_eq!(live.get_frame(), 777);
         },
     );
@@ -815,7 +815,7 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
                 Err(err) => err,
             };
             assert!(
-                err.contains("forced failure after staged snapshot restore"),
+                err.as_str().contains("forced failure after staged snapshot restore"),
                 "{err}"
             );
             assert!(
@@ -2156,7 +2156,7 @@ End
                     failed_receiver,
                 );
                 assert!(
-                    matches!(&failure, Err(error) if error.contains("rollback witness")),
+                    matches!(&failure, Err(error) if error.as_str().contains("rollback witness")),
                     "requested late rollback callback was not reached: {:?}",
                     failure.as_ref().err()
                 );

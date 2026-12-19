@@ -8,6 +8,10 @@
       "constructs": 3,
       "undocumented": 0
     },
+    "Code/GameEngine/Common/src/common/system/local_file_system.rs": {
+      "constructs": 1,
+      "undocumented": 0
+    },
     "Code/GameEngine/Common/src/common/system/registry.rs": {
       "constructs": 2,
       "undocumented": 0
@@ -74,6 +78,14 @@
     },
     "Code/Main/src/assets/manager.rs": {
       "constructs": 1,
+      "undocumented": 0
+    },
+    "Code/Main/src/cnc_game_engine/app_icon.rs": {
+      "constructs": 1,
+      "undocumented": 0
+    },
+    "Code/Main/src/cnc_game_engine/host_window.rs": {
+      "constructs": 5,
       "undocumented": 0
     },
     "Code/Main/src/cnc_game_engine/multi_instance/mod.rs": {

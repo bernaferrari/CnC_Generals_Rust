@@ -191,7 +191,7 @@ fn unavailable_map_staging_preserves_actual_receiver_and_peer_viewports() {
                 panic!("the unavailable saved map was staged");
             };
             assert!(
-                error.contains("saved map 'No Such Native Viewport Map' is unavailable"),
+                error.as_str().contains("saved map 'No Such Native Viewport Map' is unavailable"),
                 "unexpected staging rejection: {error}"
             );
             assert_eq!(receiver.session_view.capture(), before);

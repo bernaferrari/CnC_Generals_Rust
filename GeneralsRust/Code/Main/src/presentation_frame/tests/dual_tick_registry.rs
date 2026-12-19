@@ -342,7 +342,7 @@ fn usa_ranger_presentation_model_key_non_empty_for_mesh_resolve() {
 }
 
 #[test]
-fn mesh_scale_presentation_residual_wave75() {
+fn mesh_scale_preserved_on_presentation_frame() {
     let mut logic = GameLogic::new();
     let cfg = golden_skirmish_config("MeshScalePres");
     logic.admit_object_ini_sources([("fixture-objects.ini".into(), "Object USA_Humvee\nEnd\n".into())]).expect("fixture Object content admitted before NewGame");
@@ -368,9 +368,9 @@ fn mesh_scale_presentation_residual_wave75() {
     assert!((unit.mesh_scale - 1.0).abs() < 0.001);
 }
 
-/// Wave 77 residual: unit/structure ground-height frozen on presentation objects.
+/// Unit/structure ground-height frozen on presentation objects.
 #[test]
-fn ground_height_presentation_residual_wave77() {
+fn ground_height_defaults_on_presentation_frame() {
     let mut logic = GameLogic::new();
     let cfg = golden_skirmish_config("GroundHeightPres");
     logic.admit_object_ini_sources([("fixture-objects.ini".into(), "Object USA_Ranger\nEnd\n".into())]).expect("fixture Object content admitted before NewGame");

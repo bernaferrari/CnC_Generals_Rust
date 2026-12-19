@@ -133,11 +133,8 @@ impl LodObject {
     pub fn add_lod_level(&mut self, lod_level: LodLevel) {
         self.lod_levels.push(lod_level);
         // Sort by distance threshold
-        self.lod_levels.sort_by(|a, b| {
-            a.distance_threshold
-                .partial_cmp(&b.distance_threshold)
-                .unwrap()
-        });
+        self.lod_levels
+            .sort_by(|a, b| a.distance_threshold.total_cmp(&b.distance_threshold));
     }
 
     /// Set the current LOD level

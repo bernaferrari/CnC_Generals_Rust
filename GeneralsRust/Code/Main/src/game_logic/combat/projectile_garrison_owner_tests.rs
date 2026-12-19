@@ -184,7 +184,7 @@ fn academy_bytes(world: &GameLogic, player: u32) -> Vec<u8> {
 /// (Object.cpp:1930-1944 — UNRESISTABLE/NORMAL, max-health amount) with
 /// launcher scoreTheKill immediately before.
 #[test]
-fn residual_flashbang_kills_exact_count_in_containment_order_through_owned_kill() {
+fn flashbang_kills_exact_count_in_containment_order_through_owned_kill() {
     let mut owner = world();
     install_templates(&mut owner, false);
     let (building, occupants) =
@@ -237,7 +237,7 @@ fn residual_flashbang_kills_exact_count_in_containment_order_through_owned_kill(
 /// order; occupants missing the required kindof are skipped without consuming
 /// the kill count.
 #[test]
-fn residual_flashbang_skips_occupants_without_required_kindof_in_order() {
+fn flashbang_skips_occupants_without_required_kindof_in_order() {
     let mut owner = world();
     install_templates(&mut owner, false);
     let (building, occupants) =
@@ -258,7 +258,7 @@ fn residual_flashbang_skips_occupants_without_required_kindof_in_order() {
 /// MissileAIUpdate.cpp:341-349 shares the victim loop but never calls
 /// recordClearedGarrisonedBuilding. The asymmetry is retail behavior.
 #[test]
-fn residual_missile_flavor_clears_without_academy_stat() {
+fn missile_flavor_clears_without_academy_stat() {
     let mut owner = world();
     install_templates(&mut owner, false);
     let (_building, occupants) = garrison_fixture(&mut owner, &["AmericaRanger", "AmericaRanger"]);
@@ -292,7 +292,7 @@ fn residual_missile_flavor_clears_without_academy_stat() {
 /// non-garrison contains fall through to the normal detonation; occupants are
 /// unaffected.
 #[test]
-fn residual_immune_and_non_garrison_containers_are_unaffected() {
+fn immune_and_non_garrison_containers_are_unaffected() {
     for non_garrison in [false, true] {
         let mut owner = world();
         install_templates(&mut owner, !non_garrison);

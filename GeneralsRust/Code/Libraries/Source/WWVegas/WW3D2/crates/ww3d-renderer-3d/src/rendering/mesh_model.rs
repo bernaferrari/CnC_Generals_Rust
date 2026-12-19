@@ -696,11 +696,12 @@ impl MeshModel {
 
     /// Get current material description (mutable)
     fn current_mat_desc_mut(&mut self) -> &mut MeshMatDesc {
-        if self.use_alternate && self.alternate_mat_desc.is_some() {
-            self.alternate_mat_desc.as_mut().unwrap()
-        } else {
-            &mut self.def_mat_desc
+        if self.use_alternate {
+            if let Some(alt) = self.alternate_mat_desc.as_mut() {
+                return alt;
+            }
         }
+        &mut self.def_mat_desc
     }
 
     /// Install alternate material description

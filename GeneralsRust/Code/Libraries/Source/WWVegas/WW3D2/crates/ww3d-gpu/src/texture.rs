@@ -474,7 +474,8 @@ impl TextureManager {
         format: wgpu::TextureFormat,
         label: Option<&str>,
     ) -> Result<Arc<GpuTexture>, GpuError> {
-        let mut texture = self.create_texture_2d(
+        let mut texture = GpuTexture::create_2d(
+            &self.device,
             width,
             height,
             format,
@@ -482,8 +483,8 @@ impl TextureManager {
             label,
         )?;
 
-        // Upload texture data
-        Arc::get_mut(&mut texture).unwrap().write_data(
+        // Upload texture data before sharing via Arc
+        texture.write_data(
             &self.device,
             data,
             wgpu::Origin3d::ZERO,
@@ -495,7 +496,10 @@ impl TextureManager {
             0,
         );
 
-        Ok(texture)
+        let texture_arc = Arc::new(texture);
+        self.textures.push(texture_arc.clone());
+        self.update_stats();
+        Ok(texture_arc)
     }
 
     /// Get texture from cache or create new one

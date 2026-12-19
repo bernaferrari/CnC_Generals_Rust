@@ -28,8 +28,6 @@ pub mod commands;
 #[path = "control_bar_impl/mod.rs"]
 pub mod control_bar;
 pub mod control_bar_beacon;
-pub mod control_bar_command;
-pub mod control_bar_command_processing;
 pub mod control_bar_multi_select;
 mod host_command_bridge;
 pub use control_bar_multi_select::{

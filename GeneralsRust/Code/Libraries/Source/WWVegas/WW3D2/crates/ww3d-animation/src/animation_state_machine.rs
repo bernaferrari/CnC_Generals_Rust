@@ -321,8 +321,9 @@ impl AnimationStateMachine {
             };
 
             if should_transition {
-                let pending = self.pending_transition.take().unwrap();
-                self.execute_transition(pending.target_state, pending.blend_duration);
+                if let Some(pending) = self.pending_transition.take() {
+                    self.execute_transition(pending.target_state, pending.blend_duration);
+                }
             }
         }
 

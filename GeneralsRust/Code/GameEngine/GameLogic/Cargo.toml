@@ -10,7 +10,6 @@ authors = ["C&C Generals Zero Hour Rust Project"]
 workspace = true
 
 [dependencies]
-ww3d-core = { workspace = true }
 # Core dependencies
 thiserror = { workspace = true }
 log = {workspace = true}
@@ -49,10 +48,6 @@ rhai = {workspace = true, features = ["sync"]}
 
 [dev-dependencies]
 game_engine = { path = "../Common", features = ["test-ambient-services"] }
-pollster = { workspace = true }
-criterion = {workspace = true}
-proptest = {workspace = true}
-env_logger = {workspace = true}
 
 [features]
 # Test-only: per-thread owned worlds for tests that never publish one (see engine_stores).

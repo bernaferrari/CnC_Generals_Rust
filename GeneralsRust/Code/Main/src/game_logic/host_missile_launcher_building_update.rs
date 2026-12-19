@@ -1,13 +1,10 @@
 //! Host MissileLauncherBuildingUpdate door state machine.
 //!
-//! C++ `MissileLauncherBuildingUpdate` keys DOOR_1 model conditions to the
+//! C++ `MissileLauncherBuildingUpdate` keys `DOOR_1` model conditions to the
 //! special-power ready frame (Scud Storm, Nuclear Missile, Cruise Missile).
-//! Leftover GameLogic already matches C++; live host objects never enter
-//! leftover `OBJECT_REGISTRY`, so Wave 382 fail-closes that update.
-//!
-//! This residual walks leftover ThingFactory module data when loaded, else
-//! retail door-time residuals, and applies the same switchToState / update
-//! transitions onto host `model_condition_bits`.
+//! Walks leftover ThingFactory module data when loaded, else retail door-time
+//! fallbacks, and applies `switchToState` / `update` transitions onto host
+//! `model_condition_bits`.
 
 use crate::command_system::SpecialPowerType;
 use serde::{Deserialize, Serialize};
@@ -77,7 +74,7 @@ pub struct HostMissileLauncherBuildingUpdateData {
     pub timeout_frame: u32,
     /// C++ `initiateIntentToDoSpecialPower` pending until the next host tick.
     pub pending_initiate: bool,
-    /// C++ `Drawable::setAnimationLoopDuration` residual.
+    /// C++ `Drawable::setAnimationLoopDuration`.
     pub animation_loop_duration: u32,
     /// Last FX / idle-audio cue emitted by a state switch (drained by host).
     pub pending_fx: Option<String>,
@@ -203,10 +200,10 @@ impl HostMissileLauncherBuildingUpdateData {
     }
 }
 
-/// Template names that author MissileLauncherBuildingUpdate without leftover factory.
+/// Template names that author `MissileLauncherBuildingUpdate` without leftover factory.
 pub fn is_missile_launcher_building_template(template_name: &str) -> bool {
     leftover_missile_launcher_module_data(template_name).is_some()
-        || residual_missile_launcher_ini(template_name).is_some()
+        || fallback_missile_launcher_ini(template_name).is_some()
 }
 
 /// Map leftover SpecialPowerTemplate / host template name to the door power.
@@ -312,12 +309,12 @@ fn nonempty_ini(value: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Retail residual when leftover ThingFactory is empty.
-pub fn residual_missile_launcher_ini(template_name: &str) -> Option<HostMissileLauncherIni> {
-    residual_ini_for_power(special_power_from_object_template(template_name)?)
+/// Retail fallback INI when leftover ThingFactory is empty.
+pub fn fallback_missile_launcher_ini(template_name: &str) -> Option<HostMissileLauncherIni> {
+    fallback_ini_for_power(special_power_from_object_template(template_name)?)
 }
 
-fn residual_ini_for_power(power: SpecialPowerType) -> Option<HostMissileLauncherIni> {
+fn fallback_ini_for_power(power: SpecialPowerType) -> Option<HostMissileLauncherIni> {
     let mut ini = HostMissileLauncherIni::default();
     match power {
         SpecialPowerType::ScudStorm => {
@@ -341,7 +338,7 @@ fn residual_ini_for_power(power: SpecialPowerType) -> Option<HostMissileLauncher
 
 pub fn missile_launcher_ini_for_template(template_name: &str) -> Option<HostMissileLauncherIni> {
     leftover_missile_launcher_module_data(template_name)
-        .or_else(|| residual_missile_launcher_ini(template_name))
+        .or_else(|| fallback_missile_launcher_ini(template_name))
 }
 
 impl crate::game_logic::Object {
@@ -350,20 +347,20 @@ impl crate::game_logic::Object {
         let tmpl = self.get_template();
         if tmpl.has_missile_launcher_behavior == Some(false) {
             if let Some(traits) = tmpl.legacy_traits_for_name(&self.template_name) {
-                return residual_ini_for_power(traits.missile_launcher.clone()?);
+                return fallback_ini_for_power(traits.missile_launcher.clone()?);
             }
         }
         leftover_missile_launcher_module_data(&self.template_name)
-            .or_else(|| residual_ini_for_power(self.residual_missile_launcher_power()?))
+            .or_else(|| fallback_ini_for_power(self.fallback_missile_launcher_power()?))
     }
 
     pub(crate) fn installed_missile_launcher_power(&self) -> Option<SpecialPowerType> {
         leftover_missile_launcher_module_data(&self.template_name)
             .and_then(|ini| special_power_from_template_name(&ini.special_power_template_name))
-            .or_else(|| self.residual_missile_launcher_power())
+            .or_else(|| self.fallback_missile_launcher_power())
     }
 
-    fn residual_missile_launcher_power(&self) -> Option<SpecialPowerType> {
+    fn fallback_missile_launcher_power(&self) -> Option<SpecialPowerType> {
         self.get_template()
             .legacy_traits_for_name(&self.template_name)
             .map_or_else(
@@ -397,7 +394,7 @@ mod tests {
     }
 
     fn ini_with_door_fx() -> HostMissileLauncherIni {
-        let mut ini = residual_missile_launcher_ini("GLAScudStorm").unwrap();
+        let mut ini = fallback_missile_launcher_ini("GLAScudStorm").unwrap();
         ini.opening_fx = Some("FX_TestDoorOpening".into());
         ini.open_fx = Some("FX_TestDoorOpen".into());
         ini.waiting_to_close_fx = Some("FX_TestDoorWaitClose".into());
@@ -407,8 +404,8 @@ mod tests {
     }
 
     #[test]
-    fn residual_ini_does_not_invent_door_fx_names() {
-        let ini = residual_missile_launcher_ini("GLAScudStorm").unwrap();
+    fn fallback_ini_does_not_invent_door_fx_names() {
+        let ini = fallback_missile_launcher_ini("GLAScudStorm").unwrap();
         assert!(ini.opening_fx.is_none());
         assert!(ini.open_fx.is_none());
         assert!(ini.waiting_to_close_fx.is_none());
@@ -440,7 +437,7 @@ mod tests {
     #[test]
     fn door_open_stashes_pending_idle_audio_like_cpp() {
         let mut d = HostMissileLauncherBuildingUpdateData::from_ini(
-            residual_missile_launcher_ini("GLAScudStorm").unwrap(),
+            fallback_missile_launcher_ini("GLAScudStorm").unwrap(),
         );
         d.update(0, 240, false);
         assert!(d.pending_idle_audio.is_none());

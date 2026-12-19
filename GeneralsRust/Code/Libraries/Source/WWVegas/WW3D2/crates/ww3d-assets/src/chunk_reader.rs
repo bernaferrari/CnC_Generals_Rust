@@ -19,7 +19,6 @@
 //! - Error handling for malformed data
 
 use glam::{Quat, Vec2, Vec3, Vec4};
-use std::convert::TryInto;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use thiserror::Error;
 
@@ -204,8 +203,18 @@ impl<R: Read + Seek> ChunkReader<R> {
             Err(e) => return Err(ChunkError::Io(e)),
         }
 
-        let chunk_type = u32::from_le_bytes(header_bytes[0..4].try_into().unwrap());
-        let chunk_size = u32::from_le_bytes(header_bytes[4..8].try_into().unwrap());
+        let chunk_type = u32::from_le_bytes([
+            header_bytes[0],
+            header_bytes[1],
+            header_bytes[2],
+            header_bytes[3],
+        ]);
+        let chunk_size = u32::from_le_bytes([
+            header_bytes[4],
+            header_bytes[5],
+            header_bytes[6],
+            header_bytes[7],
+        ]);
 
         let header = ChunkHeader {
             chunk_type,

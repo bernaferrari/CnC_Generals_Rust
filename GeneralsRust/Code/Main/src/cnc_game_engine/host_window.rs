@@ -307,19 +307,11 @@ impl GpuiNativeHostWindow {
             origin: CGPoint,
             size: CGSize,
         }
-        // SAFETY: Field layout matches macOS 64-bit CoreGraphics CGRect/NSRect ABI.
-        unsafe impl objc::Encode for CGPoint {
-            fn encode() -> objc::Encoding {
-                unsafe { objc::Encoding::from_str("{CGPoint=dd}") }
-            }
-        }
-        unsafe impl objc::Encode for CGSize {
-            fn encode() -> objc::Encoding {
-                unsafe { objc::Encoding::from_str("{CGSize=dd}") }
-            }
-        }
+        // SAFETY: Field layout matches macOS 64-bit CoreGraphics CGRect/NSRect ABI (CGFloat = f64).
         unsafe impl objc::Encode for CGRect {
             fn encode() -> objc::Encoding {
+                // SAFETY: "{CGRect={CGPoint=dd}{CGSize=dd}}" is a valid Objective-C
+                // type encoding matching CGRect on 64-bit macOS.
                 unsafe { objc::Encoding::from_str("{CGRect={CGPoint=dd}{CGSize=dd}}") }
             }
         }

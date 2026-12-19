@@ -1342,10 +1342,10 @@ fn test_victory_action() {
     crate::helpers::TheGameLogic::set_input_enabled(prior_input);
 }
 
-fn wave14_triangle_area() -> crate::polygon_trigger::PolygonTrigger {
+fn triangle_trigger_area() -> crate::polygon_trigger::PolygonTrigger {
     crate::polygon_trigger::PolygonTrigger::new(
         1411,
-        crate::common::AsciiString::from("Wave14PolyPad"),
+        crate::common::AsciiString::from("TrianglePolyPad"),
         vec![
             crate::common::ICoord3D::new(0, 0, 0),
             crate::common::ICoord3D::new(20, 0, 0),
@@ -1412,7 +1412,7 @@ fn live_named_inside_uses_point_in_trigger_not_aabb() {
     host_trigger_world
         .lock()
         .expect("trigger world")
-        .set_trigger_areas(&[wave14_triangle_area()]);
+        .set_trigger_areas(&[triangle_trigger_area()]);
 
     crate::scripting::HostScriptQuery::published_for_test().set_host_script_query_snapshot(
         crate::scripting::HostScriptQuerySnapshot {
@@ -1438,7 +1438,7 @@ fn live_named_inside_uses_point_in_trigger_not_aabb() {
     inside
         .add_parameter(Parameter::with_string(
             ParameterType::TriggerArea,
-            "Wave14PolyPad".into(),
+            "TrianglePolyPad".into(),
         ))
         .unwrap();
     assert!(
@@ -1472,7 +1472,7 @@ fn live_named_inside_uses_point_in_trigger_not_aabb() {
     outside
         .add_parameter(Parameter::with_string(
             ParameterType::TriggerArea,
-            "Wave14PolyPad".into(),
+            "TrianglePolyPad".into(),
         ))
         .unwrap();
     assert!(
@@ -1486,7 +1486,7 @@ fn named_inside_uses_interleaved_owners_with_identical_trigger_ids() {
     let _lock = crate::test_sync::lock();
     crate::object::registry::OBJECT_REGISTRY.clear();
     crate::scripting::HostScriptQuery::published_for_test().clear_host_script_query_snapshot();
-    let near = wave14_triangle_area();
+    let near = triangle_trigger_area();
     let far = crate::polygon_trigger::PolygonTrigger::new(
         near.get_id(),
         near.get_trigger_name().clone(),
@@ -1515,7 +1515,7 @@ fn named_inside_uses_interleaved_owners_with_identical_trigger_ids() {
                 ..Default::default()
             }],
             // An empty explicit owner must not fall back to this host AABB.
-            areas: [("Wave14PolyPad".into(), (0.0, 0.0, 20.0, 20.0))]
+            areas: [("TrianglePolyPad".into(), (0.0, 0.0, 20.0, 20.0))]
                 .into_iter()
                 .collect(),
             ..Default::default()
@@ -1534,7 +1534,7 @@ fn named_inside_uses_interleaved_owners_with_identical_trigger_ids() {
     condition
         .add_parameter(Parameter::with_string(
             ParameterType::TriggerArea,
-            "Wave14PolyPad".into(),
+            "TrianglePolyPad".into(),
         ))
         .unwrap();
     assert!(a.evaluate_condition(&mut condition).unwrap());
@@ -1556,7 +1556,7 @@ fn live_named_entered_exited_use_two_frame_host_flags() {
     let host_trigger_world = std::sync::Arc::new(std::sync::Mutex::new(
         crate::scripting::HostTriggerWorld::default(),
     ));
-    let trigger = wave14_triangle_area();
+    let trigger = triangle_trigger_area();
     host_trigger_world
         .lock()
         .expect("trigger world")
@@ -1600,7 +1600,7 @@ fn live_named_entered_exited_use_two_frame_host_flags() {
     entered
         .add_parameter(Parameter::with_string(
             ParameterType::TriggerArea,
-            "Wave14PolyPad".into(),
+            "TrianglePolyPad".into(),
         ))
         .unwrap();
     assert!(
@@ -1640,7 +1640,7 @@ fn live_named_entered_exited_use_two_frame_host_flags() {
     exited
         .add_parameter(Parameter::with_string(
             ParameterType::TriggerArea,
-            "Wave14PolyPad".into(),
+            "TrianglePolyPad".into(),
         ))
         .unwrap();
     assert!(
@@ -1671,7 +1671,7 @@ fn live_named_entered_exited_use_two_frame_host_flags() {
     team_inside
         .add_parameter(Parameter::with_string(
             ParameterType::TriggerArea,
-            "Wave14PolyPad".into(),
+            "TrianglePolyPad".into(),
         ))
         .unwrap();
     team_inside

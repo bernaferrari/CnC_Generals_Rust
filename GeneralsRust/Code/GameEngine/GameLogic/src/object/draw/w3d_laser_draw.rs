@@ -753,8 +753,7 @@ impl W3DLaserDraw {
                     let hook = *services
                         .client_visuals()
                         .texture_aspect_hook
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        .lock();
                     hook.and_then(|hook| hook(&*texture_name)).unwrap_or(1.0)
                 }
                 None => crate::object::draw::texture_aspect_ratio(&*texture_name).unwrap_or(1.0),

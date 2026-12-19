@@ -180,7 +180,9 @@ impl TextureData {
         let mut current_height = self.dimensions.height;
 
         while self.mip_levels.len() < max_mips && current_width > 1 && current_height > 1 {
-            let prev_level = self.mip_levels.last().unwrap();
+            let Some(prev_level) = self.mip_levels.last() else {
+                break;
+            };
             let next_width = (current_width / 2).max(1);
             let next_height = (current_height / 2).max(1);
 

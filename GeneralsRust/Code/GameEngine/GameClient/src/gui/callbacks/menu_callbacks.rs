@@ -251,8 +251,6 @@ impl MenuCallbacks for MainMenu {
 
 /// Single Player Menu implementation
 pub struct SinglePlayerMenu {
-    residual_action: ResidualSinglePlayerMenuAction,
-
     initialized: bool,
     parent_id: i32,
     button_new_id: i32,
@@ -266,8 +264,6 @@ pub struct SinglePlayerMenu {
 impl SinglePlayerMenu {
     pub fn new() -> Self {
         Self {
-            residual_action: ResidualSinglePlayerMenuAction::None,
-
             initialized: false,
             parent_id: 0,
             button_new_id: 0,
@@ -907,7 +903,7 @@ impl Default for MenuManager {
 
 
 
-/// Residual: last CreditsMenu action requested by residual peels.
+/// Last CreditsMenu action recorded on this menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ResidualCreditsMenuAction {
@@ -918,17 +914,17 @@ pub enum ResidualCreditsMenuAction {
     Shutdown = 4,
 }
 
-pub fn residual_credits_menu_last_action(
+pub fn credits_menu_last_action(
     effects: &mut WindowEventEffects<'_>,
 ) -> ResidualCreditsMenuAction {
     effects.with_credits_menu(|menu, _effects| menu.residual_action)
 }
 
-pub fn residual_credits_menu_is_active(effects: &mut WindowEventEffects<'_>) -> bool {
+pub fn credits_menu_is_active(effects: &mut WindowEventEffects<'_>) -> bool {
     effects.with_credits_menu(|menu, _effects| menu.residual_active)
 }
 
-/// Residual: bind CreditsMenu parent control ID (no INI/audio/layout load).
+/// Bind CreditsMenu parent control ID (no INI/audio/layout load).
 pub fn simulate_credits_menu_bind_controls(effects: &mut WindowEventEffects<'_>) -> bool {
     effects.with_credits_menu(|menu, effects| {
         menu.parent_id =
@@ -940,7 +936,7 @@ pub fn simulate_credits_menu_bind_controls(effects: &mut WindowEventEffects<'_>)
     })
 }
 
-/// Residual: ESC skip path without shell pop.
+/// ESC skip path without shell pop.
 pub fn simulate_credits_menu_skip(effects: &mut WindowEventEffects<'_>) -> bool {
     effects.with_credits_menu(|menu, effects| {
         if !menu.initialized {
@@ -954,7 +950,7 @@ pub fn simulate_credits_menu_skip(effects: &mut WindowEventEffects<'_>) -> bool 
     })
 }
 
-/// Residual: credits finished path without shell pop.
+/// Credits finished path without shell pop.
 pub fn simulate_credits_menu_finished(effects: &mut WindowEventEffects<'_>) -> bool {
     effects.with_credits_menu(|menu, effects| {
         if !menu.initialized {
@@ -968,7 +964,7 @@ pub fn simulate_credits_menu_finished(effects: &mut WindowEventEffects<'_>) -> b
     })
 }
 
-/// Residual: shutdown latch without audio/layout teardown.
+/// Shutdown latch without audio/layout teardown.
 pub fn simulate_credits_menu_shutdown(effects: &mut WindowEventEffects<'_>) -> bool {
     effects.with_credits_menu(|menu, effects| {
         menu.initialized = false;
@@ -981,7 +977,7 @@ pub fn simulate_credits_menu_shutdown(effects: &mut WindowEventEffects<'_>) -> b
     })
 }
 
-/// Residual: bind + skip composite (MainMenu ButtonCredits exit honesty).
+/// Bind + skip composite.
 pub fn simulate_credits_menu_prepare_skip(effects: &mut WindowEventEffects<'_>) -> bool {
     if !simulate_credits_menu_bind_controls(effects) {
         return false;
@@ -990,7 +986,7 @@ pub fn simulate_credits_menu_prepare_skip(effects: &mut WindowEventEffects<'_>) 
 }
 
 /// Human click-through: OS LeftDown/Up on `CreditsMenu.wnd:ParentCreditsWindow`
-/// (C++ named layout hit; ESC skip latches via residual). Not `simulate_*` first.
+/// (C++ named layout hit). Not `simulate_*` first.
 pub fn drive_os_wnd_credits_menu_skip_like_cpp(
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
@@ -1020,7 +1016,7 @@ pub fn drive_os_wnd_credits_menu_prepare_skip_like_cpp(
     if !clicked {
         return false;
     }
-    residual_credits_menu_last_action(effects) == ResidualCreditsMenuAction::Skip
+    credits_menu_last_action(effects) == ResidualCreditsMenuAction::Skip
 }
 
 #[cfg(test)]
@@ -1064,10 +1060,10 @@ mod credits_os_wnd_tests {
                 "OS WND click on ParentCreditsWindow must latch skip residual"
             );
             assert_eq!(
-                residual_credits_menu_last_action(effects),
+                credits_menu_last_action(effects),
                 ResidualCreditsMenuAction::Skip
             );
-            assert!(!residual_credits_menu_is_active(effects));
+            assert!(!credits_menu_is_active(effects));
         });
     }
 
@@ -1078,38 +1074,14 @@ mod credits_os_wnd_tests {
             install_parent(effects, 140);
             assert!(drive_os_wnd_credits_menu_finished_like_cpp(effects));
             assert_eq!(
-                residual_credits_menu_last_action(effects),
+                credits_menu_last_action(effects),
                 ResidualCreditsMenuAction::Finished
             );
         });
     }
 }
 
-/// Residual: last SinglePlayerMenu action requested by residual peels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualSinglePlayerMenuAction {
-    None = 0,
-    New = 1,
-    Load = 2,
-    Back = 3,
-}
-
-pub fn residual_single_player_menu_last_action(
-    effects: &mut WindowEventEffects<'_>,
-) -> ResidualSinglePlayerMenuAction {
-    effects.with_single_player_menu(|menu, _effects| menu.residual_action)
-}
-
-pub fn residual_single_player_menu_is_bound(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_single_player_menu(|menu, _effects| menu.initialized)
-}
-
-pub fn residual_single_player_menu_button_pushed(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_single_player_menu(|menu, _effects| menu.button_pushed)
-}
-
-/// Residual: bind SinglePlayerMenu control IDs (no layout load).
+/// Bind SinglePlayerMenu control IDs (no layout load).
 pub fn simulate_single_player_menu_bind_controls(effects: &mut WindowEventEffects<'_>) -> bool {
     effects.with_single_player_menu(|menu, effects| {
         menu.parent_id =
@@ -1126,7 +1098,7 @@ pub fn simulate_single_player_menu_bind_controls(effects: &mut WindowEventEffect
     })
 }
 
-/// Residual: fire ButtonNew without shell push MapSelectMenu.
+/// Fire ButtonNew without shell push MapSelectMenu.
 pub fn simulate_single_player_menu_new_button_gadget_selected(
     effects: &mut WindowEventEffects<'_>,
 ) -> bool {
@@ -1146,12 +1118,11 @@ pub fn simulate_single_player_menu_new_button_gadget_selected(
             return false;
         }
         menu.button_pushed = true;
-        menu.residual_action = ResidualSinglePlayerMenuAction::New;
         true
     })
 }
 
-/// Residual: fire ButtonLoad without save/load menu open.
+/// Fire ButtonLoad without save/load menu open.
 pub fn simulate_single_player_menu_load_button_gadget_selected(
     effects: &mut WindowEventEffects<'_>,
 ) -> bool {
@@ -1170,14 +1141,11 @@ pub fn simulate_single_player_menu_load_button_gadget_selected(
         if menu.button_pushed {
             return false;
         }
-        // C++ Load path returns Handled without always setting button_pushed in all builds;
-        // residual latches Load without shell navigation.
-        menu.residual_action = ResidualSinglePlayerMenuAction::Load;
         true
     })
 }
 
-/// Residual: fire ButtonBack without shell pop.
+/// Fire ButtonBack without shell pop.
 pub fn simulate_single_player_menu_back_button_gadget_selected(
     effects: &mut WindowEventEffects<'_>,
 ) -> bool {
@@ -1197,12 +1165,11 @@ pub fn simulate_single_player_menu_back_button_gadget_selected(
             return false;
         }
         menu.button_pushed = true;
-        menu.residual_action = ResidualSinglePlayerMenuAction::Back;
         true
     })
 }
 
-/// Residual: clear button_pushed latch (re-enter honesty).
+/// Clear button_pushed latch.
 pub fn simulate_single_player_menu_clear_button_pushed(
     effects: &mut WindowEventEffects<'_>,
 ) -> bool {
@@ -1212,17 +1179,13 @@ pub fn simulate_single_player_menu_clear_button_pushed(
     })
 }
 
-/// Residual: bind + New composite (campaign map select entry honesty).
+/// Bind + New composite.
 pub fn simulate_single_player_menu_prepare_new(effects: &mut WindowEventEffects<'_>) -> bool {
     if !simulate_single_player_menu_bind_controls(effects) {
         return false;
     }
     simulate_single_player_menu_new_button_gadget_selected(effects)
 }
-
-
-#[cfg(test)]
-mod menu_callbacks_shell_borrow_residual_tests {}
 
 /// Disjoint operation-scoped loans of the canonical client menu fields.
 /// Taking a loan never moves, replaces, or publishes the menu object.

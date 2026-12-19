@@ -12,18 +12,15 @@ workspace = true
 [dependencies]
 ww3d-core = { path = "../ww3d-core" }
 wgpu = { workspace = true }
-winit = {workspace = true, optional = true}
-raw-window-handle = {workspace = true}
 bytemuck = {workspace = true, features = ["derive"]}
 thiserror = {workspace = true}
-bitflags = {workspace = true}
 parking_lot = {workspace = true}
 log = {workspace = true}
 glam = {workspace = true, features = ["bytemuck"]}
 
 [features]
-default = ["winit"]
-winit = ["dep:winit"]
+default = []
+winit = []
 gpu-integration-tests = []
 # Opt-in native DirectX loader. Default Windows builds stay WGPU-only.
 d3d = []

@@ -501,11 +501,9 @@ impl AABTreeBuilder {
 
     /// Export to runtime AABTree format
     fn export_to_aabtree(&self) -> AABTree {
-        if self.root.is_none() {
+        let Some(root) = self.root.as_ref() else {
             return AABTree::new();
-        }
-
-        let root = self.root.as_ref().unwrap();
+        };
 
         let node_count = self.count_nodes(root);
         let poly_count = self.polys.len();

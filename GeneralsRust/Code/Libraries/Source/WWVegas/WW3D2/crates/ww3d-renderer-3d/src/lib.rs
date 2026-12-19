@@ -33,8 +33,6 @@ pub mod pointgr;
 mod render_batch;
 pub mod rendering;
 pub mod seglinerenderer;
-pub mod texturefilter;
-pub mod textureloader;
 pub mod utils;
 pub mod w3d_animation_loader;
 pub mod w3d_renderer;
@@ -42,8 +40,6 @@ pub mod w3d_renderer;
 // Alias for backward compatibility
 pub mod math_utilities {
     // Standardize on glam for 2025
-    pub use crate::texturefilter;
-    pub use crate::textureloader;
     pub use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
     // Legacy-friendly aliases
     pub type Vector3 = Vec3;

@@ -237,7 +237,7 @@ impl<T: Clone + Interpolate> AnimationChannel<T> for LERPAnimationChannel<T> {
         self.keys.push(AnimationKey::new(value, time));
         // Sort keys by time to maintain proper order
         self.keys
-            .sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap());
+            .sort_by(|a, b| a.time.total_cmp(&b.time));
     }
 
     fn insert_key(&mut self, index: usize, value: T, time: f32) {
@@ -245,7 +245,7 @@ impl<T: Clone + Interpolate> AnimationChannel<T> for LERPAnimationChannel<T> {
             self.keys.insert(index, AnimationKey::new(value, time));
             // Sort keys by time to maintain proper order
             self.keys
-                .sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap());
+                .sort_by(|a, b| a.time.total_cmp(&b.time));
         }
     }
 
@@ -323,14 +323,14 @@ impl<T: Clone + Interpolate> AnimationChannel<T> for StepAnimationChannel<T> {
     fn add_key(&mut self, value: T, time: f32) {
         self.keys.push(AnimationKey::new(value, time));
         self.keys
-            .sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap());
+            .sort_by(|a, b| a.time.total_cmp(&b.time));
     }
 
     fn insert_key(&mut self, index: usize, value: T, time: f32) {
         if index <= self.keys.len() {
             self.keys.insert(index, AnimationKey::new(value, time));
             self.keys
-                .sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap());
+                .sort_by(|a, b| a.time.total_cmp(&b.time));
         }
     }
 

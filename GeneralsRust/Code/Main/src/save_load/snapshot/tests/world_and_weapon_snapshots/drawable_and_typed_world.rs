@@ -3,7 +3,7 @@ use super::super::*;
 use super::authored_snapshot_world;
 
 #[test]
-fn drawable_camo_stealth_look_snapshot_residual_wave79() {
+fn drawable_camo_stealth_look_survives_snapshot_restore() {
     let mut source = GameLogic::new();
     let mut template = ThingTemplate::new("CamoDrawableSnap");
     template

@@ -162,7 +162,7 @@ pub struct WindowVideoManager {
     stop_all_movies: bool,
     pause_all_movies: bool,
     objective_movie_index: u8,
-    residual_action: ResidualWindowVideoAction,
+    last_action: WindowVideoAction,
     video_player_slot: Option<crate::video_player::VideoPlayerHandle>,
 }
 
@@ -180,7 +180,7 @@ impl WindowVideoManager {
             stop_all_movies: false,
             pause_all_movies: false,
             objective_movie_index: 0,
-            residual_action: ResidualWindowVideoAction::None,
+            last_action: WindowVideoAction::None,
             video_player_slot: None,
         }
     }
@@ -513,10 +513,10 @@ impl WindowVideoManager {
     }
 }
 
-/// Residual: last WindowVideoManager action requested by residual peels.
+/// Last WindowVideoManager action recorded on this manager.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
-pub enum ResidualWindowVideoAction {
+pub enum WindowVideoAction {
     None = 0,
     Init = 1,
     Reset = 2,
@@ -526,88 +526,84 @@ pub enum ResidualWindowVideoAction {
     Update = 6,
 }
 
-/// Diagnostics belong to the same receiving manager as their stream observations.
-fn residual_wv_action_store(manager: &mut WindowVideoManager, action: ResidualWindowVideoAction) {
-    manager.residual_action = action;
-}
-pub fn residual_window_video_last_action(
+pub fn window_video_last_action(
     manager: &WindowVideoManager,
-) -> ResidualWindowVideoAction {
-    manager.residual_action
+) -> WindowVideoAction {
+    manager.last_action
 }
-pub fn residual_window_video_stop_all(manager: &WindowVideoManager) -> bool {
+pub fn window_video_stop_all(manager: &WindowVideoManager) -> bool {
     manager.stop_all_movies
 }
-pub fn residual_window_video_pause_all(manager: &WindowVideoManager) -> bool {
+pub fn window_video_pause_all(manager: &WindowVideoManager) -> bool {
     manager.pause_all_movies
 }
-pub fn residual_window_video_playing_count(manager: &WindowVideoManager) -> usize {
+pub fn window_video_playing_count(manager: &WindowVideoManager) -> usize {
     manager.playing_videos.len()
 }
 
-/// Residual: init window video manager without movies.
+/// Init window video manager without movies.
 pub fn simulate_window_video_init(manager: &mut WindowVideoManager) -> bool {
     with_window_video_manager(manager, |manager| {
         manager.init();
-        residual_wv_action_store(manager, ResidualWindowVideoAction::Init);
-        residual_window_video_playing_count(manager) == 0
-            && !residual_window_video_stop_all(manager)
-            && !residual_window_video_pause_all(manager)
+        manager.last_action = WindowVideoAction::Init;
+        window_video_playing_count(manager) == 0
+            && !window_video_stop_all(manager)
+            && !window_video_pause_all(manager)
     })
 }
 
-/// Residual: reset window video manager residual.
+/// Reset window video manager.
 pub fn simulate_window_video_reset(manager: &mut WindowVideoManager) -> bool {
     with_window_video_manager(manager, |manager| {
         manager.reset();
-        residual_wv_action_store(manager, ResidualWindowVideoAction::Reset);
-        residual_window_video_playing_count(manager) == 0
+        manager.last_action = WindowVideoAction::Reset;
+        window_video_playing_count(manager) == 0
     })
 }
 
-/// Residual: pause all movies residual (global flag).
+/// Pause all movies (global flag).
 pub fn simulate_window_video_pause_all(manager: &mut WindowVideoManager) -> bool {
     with_window_video_manager(manager, |manager| {
         manager.pause_all_movies();
-        residual_wv_action_store(manager, ResidualWindowVideoAction::PauseAll);
-        residual_window_video_pause_all(manager)
+        manager.last_action = WindowVideoAction::PauseAll;
+        window_video_pause_all(manager)
     })
 }
 
-/// Residual: resume all movies residual.
+/// Resume all movies.
 pub fn simulate_window_video_resume_all(manager: &mut WindowVideoManager) -> bool {
     with_window_video_manager(manager, |manager| {
         manager.resume_all_movies();
-        residual_wv_action_store(manager, ResidualWindowVideoAction::ResumeAll);
-        !residual_window_video_pause_all(manager)
+        manager.last_action = WindowVideoAction::ResumeAll;
+        !window_video_pause_all(manager)
     })
 }
 
-/// Residual: stop all movies residual.
+/// Stop all movies.
 pub fn simulate_window_video_stop_all(manager: &mut WindowVideoManager) -> bool {
     with_window_video_manager(manager, |manager| {
         manager.stop_all_movies();
-        residual_wv_action_store(manager, ResidualWindowVideoAction::StopAll);
-        residual_window_video_stop_all(manager)
+        manager.last_action = WindowVideoAction::StopAll;
+        window_video_stop_all(manager)
     })
 }
 
-/// Residual: update window video manager residual.
+/// Update window video manager.
 pub fn simulate_window_video_update(manager: &mut WindowVideoManager) -> bool {
     with_window_video_manager(manager, |manager| {
         manager.update();
-        residual_wv_action_store(manager, ResidualWindowVideoAction::Update);
+        manager.last_action = WindowVideoAction::Update;
         true
     })
 }
 
-/// Residual play-type names residual.
+/// Window video play-type names.
 pub const WINDOW_VIDEO_PLAY_TYPE_NAMES: &[&str] = &["Once", "Loop", "ShowLastFrame"];
 
-/// Residual state names residual.
+/// Window video state names.
 pub const WINDOW_VIDEO_STATE_NAMES: &[&str] = &["Start", "Stop", "Pause", "Play", "Hidden"];
 
-/// Residual: init + pause + resume + stop composite.
+/// Init + pause + resume + stop composite.
 pub fn simulate_window_video_prepare_control_cycle(manager: &mut WindowVideoManager) -> bool {
     if !simulate_window_video_init(manager) {
         return false;
@@ -624,7 +620,7 @@ pub fn simulate_window_video_prepare_control_cycle(manager: &mut WindowVideoMana
     if !simulate_window_video_update(manager) {
         return false;
     }
-    residual_window_video_stop_all(manager) && residual_window_video_playing_count(manager) == 0
+    window_video_stop_all(manager) && window_video_playing_count(manager) == 0
 }
 
 #[cfg(test)]
@@ -1282,14 +1278,14 @@ mod receiving_video_diagnostics_tests {
             let mut peer = WindowVideoManager::new();
             assert!(simulate_window_video_reset(&mut peer));
             assert_eq!(
-                residual_window_video_last_action(&peer),
-                ResidualWindowVideoAction::Reset
+                window_video_last_action(&peer),
+                WindowVideoAction::Reset
             );
         }
-        assert!(residual_window_video_pause_all(&owner));
+        assert!(window_video_pause_all(&owner));
         assert_eq!(
-            residual_window_video_last_action(&owner),
-            ResidualWindowVideoAction::PauseAll
+            window_video_last_action(&owner),
+            WindowVideoAction::PauseAll
         );
     }
 }

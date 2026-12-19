@@ -519,8 +519,7 @@ impl MeshClass {
                                 transform.transform_point3(Vec3::new(vertex.x, vertex.y, vertex.z))
                             })
                             .collect();
-                        self.deformed_world_vertices = Some(fallback);
-                        self.deformed_world_vertices.as_deref().unwrap()
+                        self.deformed_world_vertices.insert(fallback).as_slice()
                     }
                 };
 
@@ -1103,10 +1102,10 @@ impl MeshClass {
                 })
                 .collect();
 
-            let material_pass = records
-                .first()
-                .map(|record| Arc::clone(&record.material_pass))
-                .expect("records must be non-empty");
+            let Some(first_record) = records.first() else {
+                continue;
+            };
+            let material_pass = Arc::clone(&first_record.material_pass);
 
             let mut model =
                 MeshModelClass::new(&format!("{}_Decals_{}", self.get_name(), group_index));

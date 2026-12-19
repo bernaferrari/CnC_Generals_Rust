@@ -195,13 +195,13 @@ impl GpuBuffer {
         let (tx, rx) = std::sync::mpsc::channel();
 
         buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
-            tx.send(result).unwrap();
+            let _ = tx.send(result);
         });
 
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
 
         rx.recv()
-            .unwrap()
+            .map_err(|_| GpuError::InvalidOperation("Buffer map callback dropped".to_string()))?
             .map_err(|_| GpuError::InvalidOperation("Failed to map buffer".to_string()))?;
 
         let data = buffer_slice.get_mapped_range().expect("buffer map").to_vec();
@@ -400,7 +400,9 @@ impl BufferManager {
         )?;
 
         self.staging_buffers.push(buffer);
-        Ok(self.staging_buffers.last_mut().unwrap())
+        self.staging_buffers
+            .last_mut()
+            .ok_or_else(|| GpuError::InvalidOperation("Failed to retrieve staging buffer".to_string()))
     }
 
     /// Update buffer data using staging buffer
@@ -450,7 +452,9 @@ impl BufferManager {
                 last_update: std::time::Instant::now(),
             };
             self.staging_buffers.push(new_staging);
-            self.staging_buffers.last_mut().unwrap()
+            self.staging_buffers
+                .last_mut()
+                .ok_or_else(|| GpuError::InvalidOperation("Failed to retrieve staging buffer".to_string()))?
         };
 
         staging.write_data_offset(&self.device, data, 0);

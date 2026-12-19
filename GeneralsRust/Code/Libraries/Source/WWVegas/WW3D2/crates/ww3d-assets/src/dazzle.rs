@@ -18,6 +18,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use parking_lot::{Mutex, RwLock};
+
 use crate::texture::TextureBase;
 
 // ============================================================================
@@ -943,20 +945,20 @@ impl DazzleVisibilityHandler for DefaultDazzleVisibilityHandler {
 
 /// Host-owned dazzle runtime (C++ WW3D dazzle statics). Pass `&` / `Arc` — no process LazyLock.
 pub struct DazzleRuntime {
-    visibility_handler: std::sync::Mutex<Arc<dyn DazzleVisibilityHandler>>,
-    texture_provider: std::sync::Mutex<Arc<dyn DazzleTextureProvider>>,
-    dazzle_types: std::sync::Mutex<HashMap<String, DazzleTypeClass>>,
-    lensflare_types: std::sync::Mutex<HashMap<String, LensflareTypeClass>>,
+    visibility_handler: Mutex<Arc<dyn DazzleVisibilityHandler>>,
+    texture_provider: Mutex<Arc<dyn DazzleTextureProvider>>,
+    dazzle_types: RwLock<HashMap<String, DazzleTypeClass>>,
+    lensflare_types: RwLock<HashMap<String, LensflareTypeClass>>,
     rendering_enabled: AtomicBool,
 }
 
 impl Default for DazzleRuntime {
     fn default() -> Self {
         Self {
-            visibility_handler: std::sync::Mutex::new(Arc::new(DefaultDazzleVisibilityHandler)),
-            texture_provider: std::sync::Mutex::new(Arc::new(DefaultDazzleTextureProvider)),
-            dazzle_types: std::sync::Mutex::new(HashMap::new()),
-            lensflare_types: std::sync::Mutex::new(HashMap::new()),
+            visibility_handler: Mutex::new(Arc::new(DefaultDazzleVisibilityHandler)),
+            texture_provider: Mutex::new(Arc::new(DefaultDazzleTextureProvider)),
+            dazzle_types: RwLock::new(HashMap::new()),
+            lensflare_types: RwLock::new(HashMap::new()),
             rendering_enabled: AtomicBool::new(true),
         }
     }
@@ -964,25 +966,19 @@ impl Default for DazzleRuntime {
 
 impl DazzleRuntime {
     pub fn visibility_handler(&self) -> Arc<dyn DazzleVisibilityHandler> {
-        self.visibility_handler
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone()
+        self.visibility_handler.lock().clone()
     }
 
     pub fn install_visibility_handler(&self, handler: Arc<dyn DazzleVisibilityHandler>) {
-        *self.visibility_handler.lock().unwrap_or_else(|p| p.into_inner()) = handler;
+        *self.visibility_handler.lock() = handler;
     }
 
     pub fn texture_provider(&self) -> Arc<dyn DazzleTextureProvider> {
-        self.texture_provider
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone()
+        self.texture_provider.lock().clone()
     }
 
     pub fn install_texture_provider(&self, provider: Arc<dyn DazzleTextureProvider>) {
-        *self.texture_provider.lock().unwrap_or_else(|p| p.into_inner()) = provider;
+        *self.texture_provider.lock() = provider;
     }
 
     pub fn fetch_texture(&self, name: &str) -> Option<Arc<TextureBase>> {
@@ -994,41 +990,26 @@ impl DazzleRuntime {
 
     pub fn register_dazzle_type(&self, name: String, config: DazzleInitClass) {
         self.dazzle_types
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .write()
             .insert(name.clone(), DazzleTypeClass::new(name, config));
     }
 
     pub fn register_lensflare_type(&self, name: String, config: LensflareInitClass) {
         self.lensflare_types
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .write()
             .insert(name.clone(), LensflareTypeClass::new(name, config));
     }
 
     pub fn get_dazzle_type(&self, name: &str) -> Option<DazzleTypeClass> {
-        self.dazzle_types
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(name)
-            .cloned()
+        self.dazzle_types.read().get(name).cloned()
     }
 
     pub fn get_lensflare_type(&self, name: &str) -> Option<LensflareTypeClass> {
-        self.lensflare_types
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(name)
-            .cloned()
+        self.lensflare_types.read().get(name).cloned()
     }
 
     pub fn get_dazzle_type_names(&self) -> Vec<String> {
-        self.dazzle_types
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .keys()
-            .cloned()
-            .collect()
+        self.dazzle_types.read().keys().cloned().collect()
     }
 
     pub fn set_rendering_enabled(&self, enabled: bool) {
@@ -1040,8 +1021,8 @@ impl DazzleRuntime {
     }
 
     pub fn clear_types(&self) {
-        self.dazzle_types.lock().unwrap_or_else(|p| p.into_inner()).clear();
-        self.lensflare_types.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.dazzle_types.write().clear();
+        self.lensflare_types.write().clear();
     }
 }
 

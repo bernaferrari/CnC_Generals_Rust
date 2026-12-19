@@ -92,7 +92,7 @@ impl DistanceLodController {
 
         // Keep sorted by distance
         self.lod_levels
-            .sort_by(|a, b| a.min_distance.partial_cmp(&b.min_distance).unwrap());
+            .sort_by(|a, b| a.min_distance.total_cmp(&b.min_distance));
 
         // Update indices after sorting
         for (i, level) in self.lod_levels.iter_mut().enumerate() {

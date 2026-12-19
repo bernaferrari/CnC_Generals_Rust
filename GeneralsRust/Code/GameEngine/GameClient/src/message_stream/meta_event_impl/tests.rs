@@ -18,11 +18,11 @@ mod tests {
     }
     use std::fs;
 
-    fn repo_root() -> PathBuf {
+    fn repo_root() -> Option<PathBuf> {
         let mut dir = std::env::current_dir().expect("current_dir");
         loop {
             if dir.join("GeneralsMD").is_dir() && dir.join("windows_game").is_dir() {
-                return dir;
+                return Some(dir);
             }
             if !dir.pop() {
                 let seed = std::env::current_dir().expect("current_dir");
@@ -30,16 +30,18 @@ mod tests {
                     game_engine::common::system::install_layout::worktree_main_checkout_root(&seed)
                 {
                     if root.join("GeneralsMD").is_dir() && root.join("windows_game").is_dir() {
-                        return root;
+                        return Some(root);
                     }
                 }
-                panic!("failed to locate repository root");
+                return None;
             }
         }
     }
 
     fn active_command_map_names() -> Vec<String> {
-        let root = repo_root();
+        let Some(root) = repo_root() else {
+            return Vec::new();
+        };
         let paths = [
             root.join("windows_game/extracted_big_files_v2/INIZH/Data/INI/CommandMap.ini"),
             root.join("windows_game/extracted_big_files_v2/INIZH/Data/INI/CommandMapDebug.ini"),

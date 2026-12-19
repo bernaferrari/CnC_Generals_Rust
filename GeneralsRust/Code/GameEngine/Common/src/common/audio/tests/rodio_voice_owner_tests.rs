@@ -1,12 +1,13 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::*;
+use parking_lot::Mutex;
 use rodio::Source;
 use std::collections::HashMap;
 use std::io::Read;
 use std::num::{NonZeroU16, NonZeroU32};
 use std::process::Stdio;
-use std::sync::{Arc, Barrier, Mutex};
+use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -284,7 +285,7 @@ fn offline_managers_keep_live_stream_sliders_and_pause_on_the_receiving_sinks() 
         for (handle, kind) in [(1001, AudioType::Music), (1002, AudioType::Streaming)] {
             let sink = Player::connect_new(&mixer);
             sink.append(finite_pcm(0.1, 128).repeat_infinite());
-            hook.sinks.lock().unwrap().insert(
+            hook.sinks.lock().insert(
                 handle,
                 RodioSinkState::new(
                     RodioVoice::Flat(sink),
@@ -376,7 +377,7 @@ fn offline_flat_voice_preserves_pause_volume_completion_and_registry_removal() {
     let sink = Player::connect_new(&mixer);
     sink.append(finite_pcm(0.4, 4_096));
     let hook = Arc::new(empty_hook());
-    hook.sinks.lock().unwrap().insert(
+    hook.sinks.lock().insert(
         1_001,
         RodioSinkState::new(
             RodioVoice::Flat(sink),
@@ -424,7 +425,7 @@ fn offline_spatial_voice_preserves_listener_pan_and_volume_controls() {
         SpatialPlayer::connect_new(&mixer, [0.0, 0.0, -1.0], [-0.1, 0.0, 0.0], [0.1, 0.0, 0.0]);
     sink.append(finite_pcm(0.4, 8_192));
     let hook = Arc::new(empty_hook());
-    hook.sinks.lock().unwrap().insert(
+    hook.sinks.lock().insert(
         1_002,
         RodioSinkState::new(
             RodioVoice::Spatial(sink),
@@ -482,7 +483,7 @@ fn offline_voice_registry_serializes_concurrent_hook_controls() {
     let sink = Player::connect_new(&mixer);
     sink.append(finite_pcm(0.4, 128).repeat_infinite());
     let hook = Arc::new(empty_hook());
-    hook.sinks.lock().unwrap().insert(
+    hook.sinks.lock().insert(
         1_003,
         RodioSinkState::new(
             RodioVoice::Flat(sink),
@@ -676,7 +677,7 @@ fn music_loop_queries_follow_only_samples_consumed_by_the_receiving_mixer() {
         let voice = RodioVoice::Flat(Player::connect_new(&mixer));
         let loops = voice.append_event(finite_pcm(0.25, 441), true);
         let hook = empty_hook();
-        hook.sinks.lock().unwrap().insert(
+        hook.sinks.lock().insert(
             1001,
             RodioSinkState::new(voice, 1.0, None, (0.0, 0.0), loops),
         );

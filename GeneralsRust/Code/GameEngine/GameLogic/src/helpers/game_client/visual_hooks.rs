@@ -219,26 +219,24 @@ impl ClientVisualHookPort {
     }
 
     pub fn texture_aspect_ratio(&self, texture_name: &str) -> Option<Real> {
-        (*self
+        let hook = *self
             .stores
             .client_visuals()
             .texture_aspect_hook
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()))
-        .and_then(|hook| hook(texture_name))
+            .lock();
+        hook.and_then(|hook| hook(texture_name))
     }
 
     pub fn preload_draw_asset(&self, name: &str) {
         if name.is_empty() {
             return;
         }
-        if let Some(hook) = *self
+        let hook = *self
             .stores
             .client_visuals()
             .preload_asset_hook
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-        {
+            .lock();
+        if let Some(hook) = hook {
             hook(name);
         }
     }
@@ -253,13 +251,12 @@ impl ClientVisualHookPort {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(object_id, receives);
-        if let Some(hook) = *self
+        let hook = *self
             .stores
             .client_visuals()
             .receives_dynamic_lights_hook
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-        {
+            .lock();
+        if let Some(hook) = hook {
             hook(object_id, receives);
         }
     }

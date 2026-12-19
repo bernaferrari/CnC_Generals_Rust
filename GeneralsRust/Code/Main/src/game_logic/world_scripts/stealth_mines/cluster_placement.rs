@@ -154,7 +154,8 @@ mod tests {
     use crate::game_logic::{NativeObjectRetirement, NativeSlaveSource, NativeViewEffects};
     use game_engine::common::ini::ini_fx_list::{FXList, FXNugget};
     use glam::Vec3 as Coord3D;
-    use std::sync::{Arc, Mutex};
+    use parking_lot::Mutex;
+    use std::sync::Arc;
 
     struct OrderedView {
         events: Arc<Mutex<Vec<&'static str>>>,
@@ -196,7 +197,7 @@ mod tests {
             _: game_client::core::game_client::NativeDrawableBirthContext,
             _: &mut game_engine::common::thing::module_factory::ModuleFactory,
         ) -> Result<(), String> {
-            self.events.lock().unwrap().push("mine");
+            self.events.lock().push("mine");
             Ok(())
         }
         fn particle_systems_mut(
@@ -238,7 +239,7 @@ mod tests {
                 Some(&Coord3D::new(200.0, 200.0, 3.0)),
                 "object-source FX uses the generating bomb pose"
             );
-            self.0.lock().unwrap().push("fx");
+            self.0.lock().push("fx");
             Ok(())
         }
     }
@@ -253,19 +254,15 @@ mod tests {
             "receiver",
             true,
         ));
-        world
-            .world_services
-            .shroud()
-            .lock()
-            .unwrap()
-            .init_shroud_grid(256.0, 256.0);
-        world
-            .world_services
-            .shroud()
-            .lock()
-            .unwrap()
-            .reveal_map_for_player_permanently(1)
-            .unwrap();
+        {
+            let mut shroud = world
+                .world_services
+                .shroud()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            shroud.init_shroud_grid(256.0, 256.0);
+            shroud.reveal_map_for_player_permanently(1).unwrap();
+        }
         world.admit_receiving_module_content(
             crate::assets::ReceivingObjectContent::from_sources([(
                 "cluster-fx.ini".into(),
@@ -336,7 +333,7 @@ mod tests {
             .filter(|object| object.template_name == "ReceivingClusterMine")
             .count();
         assert!(mine_count > 0, "flight impact must create authored mines");
-        let events = events.lock().unwrap();
+        let events = events.lock();
         assert_eq!(events.last(), Some(&"fx"));
         assert!(
             events[..events.len() - 1]
@@ -389,7 +386,7 @@ mod tests {
             &mut effects,
         );
         assert!(ids.is_empty());
-        assert!(events.lock().unwrap().is_empty());
+        assert!(events.lock().is_empty());
     }
 
     #[test]
@@ -398,7 +395,11 @@ mod tests {
         world.clear_all_players();
         world.add_player(crate::game_logic::Player::new(1, Team::China, "receiver", true));
         {
-            let mut shroud = world.world_services.shroud().lock().unwrap();
+            let mut shroud = world
+                .world_services
+                .shroud()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             shroud.init_shroud_grid(500., 500.);
             shroud.reveal_map_for_player_permanently(1).unwrap();
         }
@@ -428,7 +429,7 @@ mod tests {
             None,
             &mut effects,
         );
-        assert!(events.lock().unwrap().iter().all(|event| *event == "mine"));
+        assert!(events.lock().iter().all(|event| *event == "mine"));
     }
 
     #[test]
@@ -441,19 +442,15 @@ mod tests {
             "receiver",
             true,
         ));
-        world
-            .world_services
-            .shroud()
-            .lock()
-            .unwrap()
-            .init_shroud_grid(256.0, 256.0);
-        world
-            .world_services
-            .shroud()
-            .lock()
-            .unwrap()
-            .reveal_map_for_player_permanently(1)
-            .unwrap();
+        {
+            let mut shroud = world
+                .world_services
+                .shroud()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            shroud.init_shroud_grid(256.0, 256.0);
+            shroud.reveal_map_for_player_permanently(1).unwrap();
+        }
         world.admit_receiving_module_content(
             crate::assets::ReceivingObjectContent::from_sources([(
                 "cluster-fx-none.ini".into(),
@@ -490,7 +487,8 @@ mod tests {
             &mut effects,
         );
         assert!(!ids.is_empty());
-        assert_eq!(events.lock().unwrap().len(), ids.len());
-        assert!(events.lock().unwrap().iter().all(|event| *event == "mine"));
+        let events = events.lock();
+        assert_eq!(events.len(), ids.len());
+        assert!(events.iter().all(|event| *event == "mine"));
     }
 }

@@ -360,7 +360,12 @@ impl AdaptiveDeltaMotionChannelClass {
             data, checkpoints: Vec::with_capacity((num_frames as usize).div_ceil(16) * vector_len) };
         let mut values = [0.0; 4];
         for (i, value) in values.iter_mut().take(vector_len).enumerate() {
-            *value = f32::from_le_bytes(channel.data[i * 4..i * 4 + 4].try_into().unwrap());
+            let bytes: [u8; 4] = channel
+                .data
+                .get(i * 4..i * 4 + 4)
+                .and_then(|s| s.try_into().ok())
+                .ok_or("truncated adaptive base")?;
+            *value = f32::from_le_bytes(bytes);
             if !value.is_finite() { return Err("non-finite adaptive base"); }
         }
         channel.checkpoints.extend_from_slice(&values[..vector_len]);

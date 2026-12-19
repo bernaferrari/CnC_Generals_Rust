@@ -1126,29 +1126,51 @@ impl TheGameClient {
     pub fn update_drawables(&self, frame: UnsignedInt) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock().unwrap();
-        let expired: Vec<u32> = map
-            .iter()
-            .filter_map(|(id, state)| {
-                if let Some(expiration) = state.expiration_frame {
-                    if frame >= expiration {
-                        return Some(*id);
+        let (expired, removed_states): (Vec<u32>, Vec<DrawableState>) = {
+            let mut map = visuals.drawables.lock().unwrap();
+            let expired: Vec<u32> = map
+                .iter()
+                .filter_map(|(id, state)| {
+                    if let Some(expiration) = state.expiration_frame {
+                        if frame >= expiration {
+                            return Some(*id);
+                        }
                     }
+                    None
+                })
+                .collect();
+            let mut removed_states = Vec::with_capacity(expired.len());
+            for id in &expired {
+                if let Some(state) = map.remove(id) {
+                    removed_states.push(state);
                 }
-                None
-            })
-            .collect();
+            }
+            (expired, removed_states)
+        };
 
-        for id in expired {
-            map.remove(&id);
-            let removed_tree = {
-                let mut tree_map = visuals.terrain_trees.lock().unwrap();
-                tree_map.remove(&id).is_some()
-            };
-            if removed_tree {
-                if let Some(hook) = get_terrain_tree_hook() {
-                    hook(TerrainTreeEvent::Remove(id));
+        if expired.is_empty() {
+            return;
+        }
+
+        let (removed_tree_ids, removed_trees): (Vec<u32>, Vec<TerrainTreeRegistration>) = {
+            let mut tree_map = visuals.terrain_trees.lock().unwrap();
+            let mut ids = Vec::new();
+            let mut trees = Vec::new();
+            for id in expired {
+                if let Some(tree) = tree_map.remove(&id) {
+                    ids.push(id);
+                    trees.push(tree);
                 }
+            }
+            (ids, trees)
+        };
+
+        drop(removed_states);
+        drop(removed_trees);
+
+        for id in removed_tree_ids {
+            if let Some(hook) = get_terrain_tree_hook() {
+                hook(TerrainTreeEvent::Remove(id));
             }
         }
     }

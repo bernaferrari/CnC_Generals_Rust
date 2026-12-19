@@ -532,7 +532,7 @@ fn horizontal_slider_track_split_uses_cpp_thumb_width_13() {
     assert_eq!(HORIZONTAL_SLIDER_THUMB_WIDTH, 13);
     assert_eq!(
         HORIZONTAL_SLIDER_THUMB_WIDTH,
-        crate::gui_callbacks::game_window::HORIZONTAL_SLIDER_THUMB_WIDTH
+        crate::gui::game_window::HORIZONTAL_SLIDER_THUMB_WIDTH
     );
     // At minVal, split is HORIZONTAL_SLIDER_THUMB_WIDTH / 2 = 6 (not 4 from width 8).
     assert_eq!(horizontal_slider_split_pos(2.5, 10, 10), 6);

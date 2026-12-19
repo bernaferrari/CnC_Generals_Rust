@@ -266,11 +266,21 @@ pub fn trigger_sound(
     for entry in &sound_list.entries {
         if previous_frame < entry.frame && current_frame >= entry.frame {
             if entry.is_stop {
-                let _ = library.stop_audio(&entry.sound_name);
+                if let Err(err) = library.stop_audio(&entry.sound_name) {
+                    log::warn!("Failed to stop animated sound '{}': {err}", entry.sound_name);
+                }
             } else if entry.is_2d {
-                let _ = library.play_2d_audio(&entry.sound_name);
-            } else {
-                let _ = library.play_3d_audio(&entry.sound_name, transform);
+                if let Err(err) = library.play_2d_audio(&entry.sound_name) {
+                    log::warn!(
+                        "Failed to play 2D animated sound '{}': {err}",
+                        entry.sound_name
+                    );
+                }
+            } else if let Err(err) = library.play_3d_audio(&entry.sound_name, transform) {
+                log::warn!(
+                    "Failed to play 3D animated sound '{}': {err}",
+                    entry.sound_name
+                );
             }
             last_frame = entry.frame;
         }

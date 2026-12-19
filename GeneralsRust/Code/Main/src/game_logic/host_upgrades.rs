@@ -1,28 +1,19 @@
-//! Host upgrade queue/complete residual.
+//! Host upgrade queue/complete tracking and unlock effects.
 //!
-//! Residual slice: `QueueUpgrade` → research complete → unlocks something
-//! **observable** on host GameLogic:
+//! Tracks `QueueUpgrade` → research complete → observable unlocks on host `GameLogic`:
 //! - Capture building research unlocks infantry capture ability
 //! - FlashBang research equips Ranger secondary grenade + upgrade tag
 //! - TOW Missile research equips Humvee secondary + upgrade tag
-//! - Supply Lines research tags supply centers **and** grants residual
-//!   drop-off cash boost (economy residual; C++ Chinook `UpgradedSupplyBoost`)
+//! - Supply Lines research tags supply centers and grants a drop-off cash boost
+//!   (C++ Chinook `UpgradedSupplyBoost`)
 //!
-//! Wave 62 residual pack (retail Upgrade.ini cost/time + stealth forbidden):
-//! - Retail BuildCost / BuildTime residual honesty for HostUpgradeKind
-//!   (SupplyLines 800/30s, FlashBang 800/30s, TOW 800/30s, Capture 1000/30s,
-//!   CompositeArmor 2000/60s, Camouflage 2000/60s, CamoNetting 500/5s,
-//!   NeutronShells 2500/60s, NuclearTanks 2000/60s, …)
-//! - Live ControlBar research uses the parsed Upgrade.ini BuildTime; the
-//!   built-in table remains the no-archive fallback
-//! - StealthForbiddenConditions residual: Camouflage Rebel = ATTACKING
-//!   USING_ABILITY; CamoNetting structures = ATTACKING USING_ABILITY
-//!   TAKING_DAMAGE NO_BLACK_MARKET
+//! Live ControlBar research uses the parsed `Upgrade.ini` `BuildTime`; the
+//! built-in table remains the no-archive fallback.
 //!
-//! Fail-closed: not full science tree / prerequisite matrix,
-//! WeaponSetUpgrade module matrix, full per-unit INI `UpgradedSupplyBoost`
+//! Limitations: does not model the full science/prerequisite matrix,
+//! `WeaponSetUpgrade` module matrix, per-unit INI `UpgradedSupplyBoost`
 //! matrix (Chinook 60), or multiplayer upgrade replication.
-//! WorkerShoes residual lives in `host_gla_worker` (speed + supply boost 8).
+//! WorkerShoes lives in `host_gla_worker` (speed + supply boost 8).
 
 use super::{ObjectId, Team};
 use crate::game_logic::object::Object;
@@ -101,19 +92,17 @@ pub const UPGRADE_AMERICA_MOAB: &str = "Upgrade_AmericaMOAB";
 pub const UPGRADE_CHINA_SATELLITE_HACK_ONE: &str = "Upgrade_ChinaSatelliteHackOne";
 /// China Satellite Hack Two residual.
 pub const UPGRADE_CHINA_SATELLITE_HACK_TWO: &str = "Upgrade_ChinaSatelliteHackTwo";
-/// America Countermeasures residual.
+/// America Countermeasures.
 pub use generals_sim::combat::countermeasures::UPGRADE_AMERICA_COUNTERMEASURES;
-/// Fortified structure AddMaxHealth residual (retail BlackMarket path honesty).
-pub const FORTIFIED_STRUCTURE_ADD_MAX_HEALTH: f32 = 500.0;
 
-/// Residual drop-off cash boost when Supply Lines is unlocked for the player.
+/// Drop-off cash boost when Supply Lines is unlocked for the player.
 ///
 /// Matches C++ America Chinook `UpgradedSupplyBoost = 60` applied once per
 /// SupplyCenter dock action (`SupplyCenterDockUpdate::action` +
-/// `ChinookAIUpdate::getUpgradedSupplyBoost`). Host residual applies this
+/// `ChinookAIUpdate::getUpgradedSupplyBoost`). Host applies this
 /// player-level flat boost on resource return deposit (not per-box, not
 /// per-template matrix).
-pub const SUPPLY_LINES_RESIDUAL_DROP_OFF_BOOST: u32 = 60;
+pub const SUPPLY_LINES_DROP_OFF_BOOST: u32 = 60;
 
 /// Normalize upgrade identity the same way Player does (alphanumeric lower).
 pub fn normalize_upgrade_identity(name: &str) -> String {
@@ -123,11 +112,11 @@ pub fn normalize_upgrade_identity(name: &str) -> String {
         .collect()
 }
 
-/// Residual cash added on a supply-center deposit when Supply Lines is active.
-/// Fail-closed: 0 when the upgrade is not unlocked.
-pub fn residual_supply_lines_drop_off_boost(has_supply_lines: bool) -> u32 {
+/// Cash added on a supply-center deposit when Supply Lines is active.
+/// Returns 0 when the upgrade is not unlocked.
+pub fn supply_lines_drop_off_boost(has_supply_lines: bool) -> u32 {
     if has_supply_lines {
-        SUPPLY_LINES_RESIDUAL_DROP_OFF_BOOST
+        SUPPLY_LINES_DROP_OFF_BOOST
     } else {
         0
     }
@@ -180,7 +169,7 @@ pub(crate) fn object_can_produce_upgrade_receiving(
     upgrade_name: &str,
 ) -> bool {
     let Some(definitions) = definitions else {
-        return residual_command_set_allows_upgrade(object, upgrade_name);
+        return command_set_allows_upgrade(object, upgrade_name);
     };
     let Some(set_name) = host_object_command_set_name(object) else {
         return false;
@@ -233,8 +222,8 @@ fn upgrade_names_match(button_upgrade: &str, requested: &str) -> bool {
         || normalize_upgrade_identity(button_upgrade) == normalize_upgrade_identity(requested)
 }
 
-/// Residual CommandSet owners used when the parsed catalog is unavailable.
-pub fn residual_upgrade_command_set_producers(upgrade_name: &str) -> &'static [&'static str] {
+/// Fallback CommandSet owners used when the parsed catalog is unavailable.
+pub fn upgrade_command_set_producers(upgrade_name: &str) -> &'static [&'static str] {
     let n = normalize_upgrade_identity(upgrade_name);
     if n.contains("supplylines") {
         &["AmericaSupplyCenter", "ChinaSupplyCenter", "GLASupplyStash"]
@@ -251,8 +240,8 @@ pub fn residual_upgrade_command_set_producers(upgrade_name: &str) -> &'static [&
     }
 }
 
-fn residual_command_set_allows_upgrade(object: &Object, upgrade_name: &str) -> bool {
-    let preferred = residual_upgrade_command_set_producers(upgrade_name);
+fn command_set_allows_upgrade(object: &Object, upgrade_name: &str) -> bool {
+    let preferred = upgrade_command_set_producers(upgrade_name);
     if preferred.is_empty() {
         return true;
     }
@@ -561,16 +550,9 @@ impl HostUpgradeKind {
         self.retail_research_frames().max(1)
     }
 
-    /// Compatibility spelling retained for residual callers.  It now returns
-    /// the retail fallback duration; live commands may use a modded parsed
-    /// template duration instead.
-    pub fn residual_research_frames(self) -> u32 {
-        self.default_research_frames()
-    }
-
-    /// Retail Upgrade.ini BuildCost residual (cash).
+    /// Retail Upgrade.ini BuildCost (cash).
     ///
-    /// Fail-closed: `Other` / unknown → **0**.
+    /// Returns **0** for `Other` / unknown.
     pub fn retail_build_cost(self) -> u32 {
         match self {
             HostUpgradeKind::CaptureBuilding => 1000, // Upgrade_AmericaRangerCaptureBuilding
@@ -866,7 +848,7 @@ impl HostUpgradeRegistry {
             // path debits cash; default to retail matrix for residual honesty.
             build_cost_paid: kind.retail_build_cost(),
             retail_research_frames: kind.retail_research_frames(),
-            residual_research_frames: kind.residual_research_frames(),
+            residual_research_frames: kind.default_research_frames(),
         };
         self.entries.insert(id, entry);
         self.pending_index.insert(key, id);
@@ -930,7 +912,7 @@ impl HostUpgradeRegistry {
                     source_object: None,
                     build_cost_paid: kind.retail_build_cost(),
                     retail_research_frames: kind.retail_research_frames(),
-                    residual_research_frames: kind.residual_research_frames(),
+                    residual_research_frames: kind.default_research_frames(),
                 },
             );
             self.completed_this_frame.push(id);
@@ -1084,12 +1066,12 @@ mod tests {
 
     #[test]
     fn supply_lines_drop_off_boost_fail_closed() {
-        assert_eq!(residual_supply_lines_drop_off_boost(false), 0);
+        assert_eq!(supply_lines_drop_off_boost(false), 0);
         assert_eq!(
-            residual_supply_lines_drop_off_boost(true),
-            SUPPLY_LINES_RESIDUAL_DROP_OFF_BOOST
+            supply_lines_drop_off_boost(true),
+            SUPPLY_LINES_DROP_OFF_BOOST
         );
-        assert!(SUPPLY_LINES_RESIDUAL_DROP_OFF_BOOST > 0);
+        assert!(SUPPLY_LINES_DROP_OFF_BOOST > 0);
     }
 
     #[test]

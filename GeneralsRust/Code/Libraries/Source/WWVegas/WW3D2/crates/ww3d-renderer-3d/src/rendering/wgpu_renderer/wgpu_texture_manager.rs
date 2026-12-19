@@ -93,9 +93,10 @@ impl WgpuTextureManager {
         };
 
         // Create WGPU texture
+        let queue = self.queue.as_ref().ok_or(Error::InitializationFailed)?;
         let texture = WgpuTexture::from_image_rgba8(
             device,
-            self.queue.as_ref().unwrap(),
+            queue,
             &rgba_img,
             mip_levels,
             Some(name),

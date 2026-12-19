@@ -243,16 +243,15 @@ impl SegLineRendererClass {
         // Generate geometry for the line
         self.generate_line_geometry(points, colors, widths);
 
-        if self.vertex_buffer.is_none() || self.index_buffer.is_none() {
+        let (Some(vertex_buffer), Some(index_buffer)) =
+            (self.vertex_buffer.as_ref(), self.index_buffer.as_ref())
+        else {
             return;
-        }
+        };
 
         // Set up render state
-        render_pass.set_vertex_buffer(0, self.vertex_buffer.as_ref().unwrap().slice(..));
-        render_pass.set_index_buffer(
-            self.index_buffer.as_ref().unwrap().slice(..),
-            wgpu::IndexFormat::Uint16,
-        );
+        render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
+        render_pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint16);
 
         // Draw the line
         let index_count = ((points.len() - 1) * 6) as u32; // 6 indices per segment (2 triangles)
@@ -393,11 +392,9 @@ impl SegLineRendererClass {
 
     /// Update bind group with current resources (C++ linerender.cpp lines 150-200)
     fn update_bind_group(&mut self) {
-        if self.texture.is_none() {
+        let Some(texture) = self.texture.as_ref() else {
             return;
-        }
-
-        let texture = self.texture.as_ref().unwrap();
+        };
 
         // Create texture view
         let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());

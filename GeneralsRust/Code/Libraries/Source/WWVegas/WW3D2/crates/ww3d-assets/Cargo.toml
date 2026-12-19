@@ -12,7 +12,6 @@ serde = {workspace = true, features = ["derive"]}
 ww3d-core = { path = "../ww3d-core" }
 ww3d-gpu = { path = "../ww3d-gpu" }
 glam = {workspace = true, features = ["bytemuck"]}
-binrw = {workspace = true}
 
 thiserror = {workspace = true}
 bytemuck = {workspace = true, features = ["derive"]}
@@ -20,7 +19,6 @@ wgpu = {workspace = true}
 parking_lot = {workspace = true}
 
 [dev-dependencies]
-tempfile = {workspace = true}
 anyhow = {workspace = true}
 serde_json = {workspace = true}
 pollster = {workspace = true}

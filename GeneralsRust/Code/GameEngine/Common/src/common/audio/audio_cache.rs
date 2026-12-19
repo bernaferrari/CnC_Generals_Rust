@@ -4,11 +4,12 @@
 //! functionality of the C++ AudioFileCache. It manages memory usage and implements
 //! LRU (Least Recently Used) eviction to keep memory usage under control.
 
+use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::common::audio::audio_event_rts::{AudioEventInfo, AudioEventRts};
@@ -203,11 +204,11 @@ impl AudioFileCache {
         resolve: impl FnOnce(&str) -> Vec<String>,
     ) -> Arc<[String]> {
         let _lock = self.operation_lock.lock().unwrap();
-        if let Some(paths) = self.state.read().unwrap().playback_paths.get(name) {
+        if let Some(paths) = self.state.read().playback_paths.get(name) {
             return Arc::clone(paths);
         }
         let paths: Arc<[String]> = resolve(name).into();
-        self.state.write().unwrap().playback_paths.insert(name.to_owned(), Arc::clone(&paths));
+        self.state.write().playback_paths.insert(name.to_owned(), Arc::clone(&paths));
         paths
     }
 
@@ -215,20 +216,19 @@ impl AudioFileCache {
     pub fn add_search_path<P: AsRef<Path>>(&self, path: P) {
         self.state
             .write()
-            .unwrap()
             .search_paths
             .push(path.as_ref().to_path_buf());
     }
 
     /// Clear all search paths
     pub fn clear_search_paths(&self) {
-        self.state.write().unwrap().search_paths.clear();
+        self.state.write().search_paths.clear();
     }
 
     /// Set maximum cache size
     pub fn set_max_size(&self, max_size: usize) {
         let _lock = self.operation_lock.lock().unwrap();
-        let mut state = self.state.write().unwrap();
+        let mut state = self.state.write();
         // C++ setMaxSize only updates the limit; later misses handle pressure.
         state.max_size = max_size;
         state.stats.max_size = max_size;
@@ -237,12 +237,12 @@ impl AudioFileCache {
     /// Open/load an audio file - main entry point
     pub fn open_file(&self, event: &AudioEventRts) -> Option<Arc<Vec<u8>>> {
         let _lock = self.operation_lock.lock().unwrap();
-        let search_paths = self.state.read().unwrap().search_paths.clone();
+        let search_paths = self.state.read().search_paths.clone();
         // Filesystem existence checks happen after the state read guard drops.
         let file_path = self.resolve_file_path(&search_paths, event)?;
 
         {
-            let mut state = self.state.write().unwrap();
+            let mut state = self.state.write();
             state.stats.total_requests += 1;
             if let Some(data) = Self::get_cached_file(&mut state, &file_path) {
                 state.stats.hit_count += 1;
@@ -256,11 +256,11 @@ impl AudioFileCache {
             Ok(data) => data,
             Err(e) => {
                 eprintln!("Failed to load audio file {:?}: {}", file_path, e);
-                self.state.write().unwrap().stats.miss_count += 1;
+                self.state.write().stats.miss_count += 1;
                 return None;
             }
         };
-        let mut state = self.state.write().unwrap();
+        let mut state = self.state.write();
         self.cache_loaded_file(&mut state, file_path, file_data)
     }
 
@@ -276,7 +276,7 @@ impl AudioFileCache {
         let _lock = self.operation_lock.lock().unwrap();
 
         {
-            let mut state = self.state.write().unwrap();
+            let mut state = self.state.write();
             state.stats.total_requests += 1;
             if let Some(data) = Self::get_cached_file(&mut state, &path) {
                 state.stats.hit_count += 1;
@@ -291,13 +291,13 @@ impl AudioFileCache {
         // Do not hold the state lock across the caller-supplied loader. The
         // transaction mutex remains held, matching the existing serialization.
         let Some(data) = loader() else {
-            let mut state = self.state.write().unwrap();
+            let mut state = self.state.write();
             state.negative_cache.insert(path);
             state.stats.miss_count += 1;
             return None;
         };
         let file_size = data.len();
-        let mut state = self.state.write().unwrap();
+        let mut state = self.state.write();
         if !Self::ensure_space_available(&mut state, file_size) {
             state.stats.miss_count += 1;
             return None;
@@ -322,7 +322,7 @@ impl AudioFileCache {
     /// Close/release a file (decrement reference count)
     pub fn close_file(&self, file_path: &Path) {
         let _lock = self.operation_lock.lock().unwrap();
-        let mut state = self.state.write().unwrap();
+        let mut state = self.state.write();
         if let Some(open_file) = state.cache.get_mut(file_path) {
             if !open_file.release_ref() {
                 // Keep the zero-reference entry for reuse until pressure/maintenance.
@@ -333,7 +333,7 @@ impl AudioFileCache {
     /// Force removal of files using a specific file handle (for when files are deleted externally)
     pub fn close_any_samples_using_file(&self, file_data: &Vec<u8>) {
         let _lock = self.operation_lock.lock().unwrap();
-        let mut state = self.state.write().unwrap();
+        let mut state = self.state.write();
 
         // Preserve the current Rust pointer-comparison behavior exactly; this
         // consolidation does not reinterpret the file handle semantics.
@@ -360,19 +360,19 @@ impl AudioFileCache {
 
     /// Get current cache statistics
     pub fn get_statistics(&self) -> CacheStats {
-        self.state.read().unwrap().stats.clone()
+        self.state.read().stats.clone()
     }
 
     /// Get current cache size and entry count
     pub fn cache_info(&self) -> (usize, usize, usize) {
-        let state = self.state.read().unwrap();
+        let state = self.state.read();
         (state.current_size, state.max_size, state.cache.len())
     }
 
     /// Clear all cached files
     pub fn clear_cache(&self) {
         let _lock = self.operation_lock.lock().unwrap();
-        let mut state = self.state.write().unwrap();
+        let mut state = self.state.write();
         state.cache.clear();
         state.current_size = 0;
         state.access_order.clear();
@@ -386,7 +386,7 @@ impl AudioFileCache {
     /// Perform maintenance - remove unused files, update stats
     pub fn maintenance(&self) {
         let _lock = self.operation_lock.lock().unwrap();
-        let mut state = self.state.write().unwrap();
+        let mut state = self.state.write();
         let now = SystemTime::now();
         let max_age_seconds = 300; // 5 minutes
 
@@ -418,7 +418,7 @@ impl AudioFileCache {
 
     /// Get memory usage information
     pub fn memory_info(&self) -> (usize, usize, f64) {
-        let state = self.state.read().unwrap();
+        let state = self.state.read();
         let usage_percent = (state.current_size as f64 / state.max_size as f64) * 100.0;
         (state.current_size, state.max_size, usage_percent)
     }
@@ -427,7 +427,6 @@ impl AudioFileCache {
     pub fn get_cached_files(&self) -> Vec<(PathBuf, usize, u32)> {
         self.state
             .read()
-            .unwrap()
             .cache
             .iter()
             .map(|(path, open_file)| {
@@ -442,13 +441,13 @@ impl AudioFileCache {
 
     /// Check if a specific file is cached
     pub fn is_cached(&self, file_path: &Path) -> bool {
-        self.state.read().unwrap().cache.contains_key(file_path)
+        self.state.read().cache.contains_key(file_path)
     }
 
     /// Preload a file into cache (if space available)
     pub fn preload_file(&self, file_path: &Path) -> bool {
         let _lock = self.operation_lock.lock().unwrap();
-        if self.state.read().unwrap().cache.contains_key(file_path) {
+        if self.state.read().cache.contains_key(file_path) {
             return true;
         }
 
@@ -456,7 +455,7 @@ impl AudioFileCache {
         match self.load_audio_file(file_path) {
             Ok(data) => {
                 let file_size = data.len();
-                let mut state = self.state.write().unwrap();
+                let mut state = self.state.write();
                 if !Self::ensure_space_available(&mut state, file_size) {
                     return false;
                 }
@@ -476,7 +475,7 @@ impl AudioFileCache {
     /// Remove a specific file from cache
     pub fn remove_file(&self, file_path: &Path) -> bool {
         let _lock = self.operation_lock.lock().unwrap();
-        let mut state = self.state.write().unwrap();
+        let mut state = self.state.write();
         if let Some(open_file) = state.cache.remove(file_path) {
             state.current_size -= open_file.file_size as usize;
             if let Some(pos) = state.access_order.iter().position(|p| p == file_path) {

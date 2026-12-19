@@ -269,9 +269,10 @@ impl SoftShadowResolve {
             // A same-size swapchain rebuild can replace depth independently.
             if &t.depth != depth {
                 let group = self.depth_group(device, depth, &t.coverage);
-                let targets = self.targets.as_mut().unwrap();
-                targets.depth = depth.clone();
-                targets.blur_x = group;
+                if let Some(targets) = self.targets.as_mut() {
+                    targets.depth = depth.clone();
+                    targets.blur_x = group;
+                }
             }
             return;
         }

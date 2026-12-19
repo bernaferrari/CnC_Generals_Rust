@@ -20,7 +20,6 @@ gpui-kit = { workspace = true, optional = true }
 
 # Image processing and texture packing
 image = { workspace = true }
-texture_packer = { workspace = true, optional = true }
 walkdir = { workspace = true }
 
 # File handling
@@ -43,4 +42,4 @@ required-features = ["ui"]
 
 [features]
 default = []
-ui = ["dep:gpui-kit", "dep:rfd", "dep:texture_packer", "dep:serde_json", "dep:log", "dep:env_logger", "dep:uuid", "dep:chrono"]
+ui = ["dep:gpui-kit", "dep:rfd", "dep:serde_json", "dep:log", "dep:env_logger", "dep:uuid", "dep:chrono"]

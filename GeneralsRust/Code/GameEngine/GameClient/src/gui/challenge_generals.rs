@@ -507,10 +507,10 @@ pub fn create_challenge_generals() -> ChallengeGenerals {
     ChallengeGenerals::new()
 }
 
-/// Residual: last ChallengeGenerals action requested by residual peels.
+/// Last ChallengeGenerals action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
-pub enum ResidualChallengeGeneralsAction {
+pub enum ChallengeGeneralsAction {
     None = 0,
     Init = 1,
     SetStartsEnabled = 2,
@@ -519,13 +519,13 @@ pub enum ResidualChallengeGeneralsAction {
     SelectTemplate = 5,
 }
 
-pub fn residual_challenge_generals_starts_enabled(generals: &ChallengeGenerals) -> bool {
+pub fn challenge_generals_starts_enabled(generals: &ChallengeGenerals) -> bool {
     generals.challenge_generals()[0].is_starting_enabled()
 }
-pub fn residual_challenge_generals_bio_name_len(generals: &ChallengeGenerals) -> usize {
+pub fn challenge_generals_bio_name_len(generals: &ChallengeGenerals) -> usize {
     generals.challenge_generals()[0].bio_name().len()
 }
-pub fn residual_challenge_generals_difficulty(
+pub fn challenge_generals_difficulty(
     campaign: &crate::gui::campaign_manager::CampaignManager,
 ) -> u8 {
     match campaign.get_game_difficulty() {
@@ -534,7 +534,7 @@ pub fn residual_challenge_generals_difficulty(
         crate::gui::campaign_manager::GameDifficulty::Hard => 2,
     }
 }
-pub fn residual_challenge_generals_template_num(
+pub fn challenge_generals_template_num(
     campaign: &crate::gui::campaign_manager::CampaignManager,
 ) -> i32 {
     campaign.get_xfer_challenge_generals_player_template_num()
@@ -668,16 +668,25 @@ mod tests {
     fn test_difficulty_setting() {
         crate::test_support::ensure_ambient_host();
         let mut campaign = crate::gui::campaign_manager::CampaignManager::new();
-        assert_eq!(residual_challenge_generals_difficulty(&campaign), 1);
+        assert_eq!(challenge_generals_difficulty(&campaign), 1);
         assert!(simulate_challenge_generals_set_difficulty(&mut campaign, 2));
-        assert_eq!(residual_challenge_generals_difficulty(&campaign), 2);
+        assert_eq!(challenge_generals_difficulty(&campaign), 2);
         assert!(simulate_challenge_generals_set_difficulty(&mut campaign, 0));
-        assert_eq!(residual_challenge_generals_difficulty(&campaign), 0);
+        assert_eq!(challenge_generals_difficulty(&campaign), 0);
     }
 
     #[test]
     fn game_client_projection_uses_the_common_locked_general_table() {
         crate::test_support::ensure_ambient_host();
+        if matches!(
+            ensure_challenge_generals_loaded(),
+            Err(game_engine::common::ini::ChallengeGeneralsLoadError::SourceNotFound)
+        ) {
+            eprintln!(
+                "SKIP game_client_projection_uses_the_common_locked_general_table: retail assets missing"
+            );
+            return;
+        }
         let mut generals = ChallengeGenerals::new();
         generals.init();
 

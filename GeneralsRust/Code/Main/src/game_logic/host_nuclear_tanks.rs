@@ -1,30 +1,17 @@
-//! Host China Nuclear Tanks residual (death blast + locomotor speed + radiation).
+//! Host China Nuclear Tanks (death blast + locomotor speed + radiation).
 //!
-//! Residual slice (playability):
-//! - `Upgrade_ChinaNuclearTanks` PLAYER_UPGRADE residual equips eligible China tanks
-//!   (Battlemaster / Overlord / Emperor chassis):
-//!   - Locomotor residual speed: Battlemaster **25 → 35**, Overlord/Emperor **20 → 30**.
-//!   - On death: dual-radius `NuclearTankDeathWeapon` residual
-//!     Primary **25**/r**25** + Secondary **10**/r**75** (Nuke_ general: **110**/r**80** +
-//!     **70**/r**100**).
-//!   - Spawns residual `OCL_RadiationFieldSmall` / `SmallRadiationFieldWeapon`:
-//!     **5** dmg / r**15** / tick **750**ms / lifetime **2500**ms.
-//! - Honesty counters for upgrade apply / death detonate / radiation.
+//! `Upgrade_ChinaNuclearTanks` applies to eligible China tanks
+//! (Battlemaster / Overlord / Emperor chassis):
+//! - Speed: Battlemaster **25 → 35**, Overlord/Emperor **20 → 30**.
+//! - On death: dual-radius `NuclearTankDeathWeapon`
+//!   Primary **25**/r**25** + Secondary **10**/r**75** (Nuke_ general: **110**/r**80** +
+//!   **70**/r**100**), DamageType `EXPLOSION`, FireOCL `OCL_RadiationFieldSmall`.
+//! - Radiation: `SmallRadiationFieldWeapon` **5** dmg / r**15** / tick **750**ms (**23**f)
+//!   / lifetime **2500**ms (**75**f), DamageType `RADIATION`.
+//! - Upgrade: BuildCost **2000**, BuildTime **60**s (**1800**f).
 //!
-//! Wave 70 residual pack (retail Weapon.ini / Upgrade.ini / Locomotor.ini):
-//! - Death weapon residual: NuclearTankDeathWeapon Primary **25**/r**25** + Secondary
-//!   **10**/r**75**, DamageType **EXPLOSION**, FireOCL **OCL_RadiationFieldSmall**;
-//!   Nuke_ general **110**/r**80** + **70**/r**100**.
-//! - Radiation residual: SmallRadiationFieldWeapon **5**/r**15**, tick **750**ms → **23**f,
-//!   lifetime **2500**ms → **75**f, DamageType **RADIATION**.
-//! - Speed residual: Battlemaster **25 → 35** / Damaged **32**; Overlord **20 → 30**.
-//! - Upgrade residual: BuildCost **2000**, BuildTime **60**s → **1800**f.
-//!
-//! Fail-closed honesty:
-//! - Not full FireWeaponWhenDeadBehavior exclusive module / RequiresAllTriggers matrix
-//! - Not full LocomotorSetUpgrade visual / Nuclear*Locomotor pitch-roll matrix
-//! - Not full Nuke_ fusion locomotor / red FX particle matrix
-//! - Not network nuclear-tanks replication (network deferred)
+//! Limitations: not full `FireWeaponWhenDeadBehavior` / `LocomotorSetUpgrade`
+//! visual matrix, Nuke_ fusion locomotor FX, or network replication.
 
 use super::ObjectId;
 use glam::Vec3;
@@ -65,59 +52,33 @@ pub const NUKE_GEN_SECONDARY_RADIUS: f32 = 100.0;
 pub const SMALL_RADIATION_DAMAGE: f32 = 5.0;
 /// Retail SmallRadiationFieldWeapon PrimaryDamageRadius.
 pub const SMALL_RADIATION_RADIUS: f32 = 15.0;
-/// Retail DelayBetweenShots 750ms → 23 frames @ 30 FPS.
+/// Retail SmallRadiationFieldWeapon DelayBetweenShots 750ms → 23 frames @ 30 FPS.
 pub const SMALL_RADIATION_TICK_FRAMES: u32 = 23;
-/// Retail SmallRadiationFieldWeapon DelayBetweenShots residual (msec).
-pub const SMALL_RADIATION_TICK_MS: u32 = 750;
-/// Retail RadiationFieldSmall LifetimeUpdate residual (msec).
-pub const SMALL_RADIATION_DURATION_MS: u32 = 2_500;
 /// Retail RadiationFieldSmall LifetimeUpdate 2500ms → 75 frames.
 pub const SMALL_RADIATION_DURATION_FRAMES: u32 = 75;
-/// Retail NuclearTankDeathWeapon DamageType residual.
+/// Retail NuclearTankDeathWeapon DamageType.
 pub const NUCLEAR_TANK_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail NuclearTankDeathWeapon DeathType residual.
+/// Retail NuclearTankDeathWeapon DeathType.
 pub const NUCLEAR_TANK_DEATH_TYPE: &str = "EXPLODED";
-/// Retail NuclearTankDeathWeapon FireOCL residual.
+/// Retail NuclearTankDeathWeapon FireOCL.
 pub const NUCLEAR_TANK_FIRE_OCL: &str = "OCL_RadiationFieldSmall";
 /// Retail object spawned by that OCL.
 pub const SMALL_RADIATION_FIELD_OBJECT: &str = "RadiationFieldSmall";
-/// Retail RadiationFieldSmall Body MaxHealth residual.
+/// Retail RadiationFieldSmall Body MaxHealth.
 pub const SMALL_RADIATION_FIELD_MAX_HEALTH: f32 = 100.0;
-/// Retail NuclearTankDeathWeapon FireFX residual.
-pub const NUCLEAR_TANK_FIRE_FX: &str = "WeaponFX_NapalmMissileDetonation";
-/// Retail NuclearTankDeathWeapon template residual.
-pub const NUCLEAR_TANK_DEATH_WEAPON: &str = "NuclearTankDeathWeapon";
-/// Retail SmallRadiationFieldWeapon DamageType residual.
+/// Retail SmallRadiationFieldWeapon DamageType.
 pub const SMALL_RADIATION_DAMAGE_TYPE: &str = "RADIATION";
-/// Retail SmallRadiationFieldWeapon DeathType residual.
-pub const SMALL_RADIATION_DEATH_TYPE: &str = "NORMAL";
-/// Retail SmallRadiationFieldWeapon FireFX residual.
-pub const SMALL_RADIATION_FIRE_FX: &str = "WeaponFX_SmallRadiationFieldWeapon";
-/// Retail SmallRadiationFieldWeapon template residual.
-pub const SMALL_RADIATION_WEAPON: &str = "SmallRadiationFieldWeapon";
 /// Logic frames per second (host fixed step).
 pub const NUCLEAR_TANKS_LOGIC_FPS: f32 = 30.0;
-/// Retail Upgrade_ChinaNuclearTanks BuildCost residual.
+/// Retail Upgrade_ChinaNuclearTanks BuildCost.
 pub const NUCLEAR_TANKS_UPGRADE_BUILD_COST: u32 = 2_000;
-/// Retail Upgrade_ChinaNuclearTanks BuildTime residual (seconds).
-pub const NUCLEAR_TANKS_UPGRADE_BUILD_TIME_SEC: f32 = 60.0;
 /// BuildTime 60s → 1800 frames @ 30 FPS.
 pub const NUCLEAR_TANKS_UPGRADE_BUILD_TIME_FRAMES: u32 = 1_800;
-/// Retail BattleMasterLocomotor SpeedDamaged residual.
-pub const BATTLEMASTER_BASE_SPEED_DAMAGED: f32 = 25.0;
-/// Retail NuclearBattleMasterLocomotor SpeedDamaged residual.
-pub const BATTLEMASTER_NUCLEAR_SPEED_DAMAGED: f32 = 32.0;
-/// Retail OverlordLocomotor SpeedDamaged residual.
-pub const OVERLORD_BASE_SPEED_DAMAGED: f32 = 20.0;
-/// Retail NuclearOverlordLocomotor SpeedDamaged residual.
-pub const OVERLORD_NUCLEAR_SPEED_DAMAGED: f32 = 30.0;
 
-/// Residual detonation audio.
+/// Detonation audio.
 pub const NUCLEAR_TANK_DEATH_AUDIO: &str = "NuclearTankDeathWeapon";
-/// Residual radiation ambient audio.
+/// Radiation ambient audio.
 pub const SMALL_RADIATION_AUDIO: &str = "RadiationPoolAmbientLoop";
-/// Residual upgrade-complete audio cue.
-pub const NUCLEAR_TANKS_UPGRADE_AUDIO: &str = "UpgradeChinaNuclearTanks";
 
 /// Whether template is eligible for Nuclear Tanks residual (Battlemaster / Overlord / Emperor).
 ///
@@ -193,21 +154,12 @@ pub fn is_overlord_chassis_for_nuclear_speed(template_name: &str) -> bool {
     n.contains("overlord") || (n.contains("emperor") && n.contains("tank")) || n == "testemperor"
 }
 
-/// Residual max_speed after Nuclear Tanks upgrade.
-pub fn nuclear_tanks_residual_speed(template_name: &str) -> f32 {
+/// Upgraded max_speed after Nuclear Tanks upgrade.
+pub fn nuclear_tanks_upgraded_speed(template_name: &str) -> f32 {
     if is_overlord_chassis_for_nuclear_speed(template_name) {
         OVERLORD_NUCLEAR_SPEED
     } else {
         BATTLEMASTER_NUCLEAR_SPEED
-    }
-}
-
-/// Base residual max_speed without Nuclear Tanks (for tests / idempotent refresh).
-pub fn nuclear_tanks_base_speed(template_name: &str) -> f32 {
-    if is_overlord_chassis_for_nuclear_speed(template_name) {
-        OVERLORD_BASE_SPEED
-    } else {
-        BATTLEMASTER_BASE_SPEED
     }
 }
 
@@ -549,7 +501,7 @@ mod tests {
     use crate::game_logic::Team;
 
     #[test]
-    fn residual_gate_eligibility() {
+    fn gate_eligibility() {
         assert!(is_nuclear_tanks_eligible("ChinaTankBattleMaster"));
         assert!(is_nuclear_tanks_eligible("ChinaTankOverlord"));
         assert!(is_nuclear_tanks_eligible("Tank_ChinaTankEmperor"));
@@ -562,9 +514,9 @@ mod tests {
     }
 
     #[test]
-    fn residual_speed_and_damage() {
-        assert!((nuclear_tanks_residual_speed("ChinaTankBattleMaster") - 35.0).abs() < 0.01);
-        assert!((nuclear_tanks_residual_speed("ChinaTankOverlord") - 30.0).abs() < 0.01);
+    fn speed_and_damage() {
+        assert!((nuclear_tanks_upgraded_speed("ChinaTankBattleMaster") - 35.0).abs() < 0.01);
+        assert!((nuclear_tanks_upgraded_speed("ChinaTankOverlord") - 30.0).abs() < 0.01);
         assert!((nuclear_tank_death_damage_at(0.0, false) - 25.0).abs() < 0.01);
         assert!((nuclear_tank_death_damage_at(50.0, false) - 10.0).abs() < 0.01);
         assert!((nuclear_tank_death_damage_at(0.0, true) - 110.0).abs() < 0.01);
@@ -572,7 +524,7 @@ mod tests {
     }
 
     #[test]
-    fn residual_upgrade_tag_and_radiation() {
+    fn upgrade_tag_and_radiation() {
         let mut tags = HashSet::new();
         tags.insert(UPGRADE_CHINA_NUCLEAR_TANKS.to_string());
         assert!(has_nuclear_tanks_upgrade(&tags));

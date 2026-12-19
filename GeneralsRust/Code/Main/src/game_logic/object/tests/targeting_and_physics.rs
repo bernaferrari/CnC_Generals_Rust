@@ -1094,7 +1094,7 @@ fn kill_when_resting_and_bounce_land_residual() {
 }
 
 #[test]
-fn physics_wave10_held_wreck_friction_stun_shock() {
+fn physics_held_wreck_friction_stun_shock() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::{

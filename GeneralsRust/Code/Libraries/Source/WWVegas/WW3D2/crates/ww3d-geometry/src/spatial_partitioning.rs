@@ -73,19 +73,18 @@ impl OctreeNode {
             Vec3::new(half_extent.x, half_extent.y, half_extent.z),
         ];
 
-        let mut children = Vec::with_capacity(8);
-        for offset in &offsets {
-            let child_center = center + *offset;
+        let children = offsets.map(|offset| {
+            let child_center = center + offset;
             let child_bounds = AABox::new(child_center, half_extent);
-            children.push(OctreeNode::new(
+            OctreeNode::new(
                 child_bounds,
                 self.max_objects_per_node,
                 self.max_depth,
                 self.depth + 1,
-            ));
-        }
+            )
+        });
 
-        self.children = Some(children.into_boxed_slice().try_into().unwrap());
+        self.children = Some(Box::new(children));
     }
 
     /// Query objects within a sphere

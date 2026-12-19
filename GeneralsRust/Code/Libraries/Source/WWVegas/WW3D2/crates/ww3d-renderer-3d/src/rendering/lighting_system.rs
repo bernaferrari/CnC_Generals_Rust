@@ -1,5 +1,7 @@
 //! Lighting system - equivalent to C++ LightEnvironmentClass
 
+use std::sync::atomic::Ordering;
+
 use crate::texture_system::TextureClass;
 use glam::{Mat4, Vec3};
 
@@ -13,12 +15,13 @@ const WWMATH_EPSILON: f32 = 1.0e-5;
 
 /// C++ `Set_Lighting_LOD_Cutoff`.
 pub fn set_lighting_lod_cutoff(r3d: &crate::process_state::Renderer3dRuntime, cutoff: f32) {
-    *r3d.lighting_lod_cutoff.lock().unwrap_or_else(|p| p.into_inner()) = cutoff;
+    r3d.lighting_lod_cutoff
+        .store(cutoff.to_bits(), Ordering::Relaxed);
 }
 
 /// C++ `Get_Lighting_LOD_Cutoff` (default 0.5, cutoff² = 0.25).
 pub fn get_lighting_lod_cutoff(r3d: &crate::process_state::Renderer3dRuntime) -> f32 {
-    *r3d.lighting_lod_cutoff.lock().unwrap_or_else(|p| p.into_inner())
+    f32::from_bits(r3d.lighting_lod_cutoff.load(Ordering::Relaxed))
 }
 
 fn lighting_lod_cutoff2(r3d: &crate::process_state::Renderer3dRuntime) -> f32 {

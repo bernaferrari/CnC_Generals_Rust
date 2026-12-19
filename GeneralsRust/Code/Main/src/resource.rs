@@ -8,9 +8,10 @@
 
 use anyhow::{anyhow, Result};
 use log::{debug, info, warn};
+use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 /// Application icon resource ID
@@ -152,7 +153,7 @@ impl AssetManager {
 
         // Check cache first
         {
-            let cache = self.cache.read().unwrap_or_else(|e| e.into_inner());
+            let cache = self.cache.read();
             if let Some(asset) = cache.get(&cache_key) {
                 // Update access time
                 // Note: This would require interior mutability in a real implementation
@@ -199,7 +200,7 @@ impl AssetManager {
 
         // Check cache first
         {
-            let cache = self.cache.read().unwrap_or_else(|e| e.into_inner());
+            let cache = self.cache.read();
             if cache.contains_key(&cache_key) {
                 return true;
             }
@@ -231,38 +232,29 @@ impl AssetManager {
         info!("Clearing asset cache");
 
         {
-            let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+            let mut cache = self.cache.write();
             cache.clear();
         }
 
         {
-            let mut cache_size = self
-                .current_cache_size
-                .write()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut cache_size = self.current_cache_size.write();
             *cache_size = 0;
         }
     }
 
     /// Get asset loading statistics
     pub fn get_stats(&self) -> AssetStats {
-        self.stats.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.stats.read().clone()
     }
 
     /// Get current cache size
     pub fn get_cache_size(&self) -> u64 {
-        *self
-            .current_cache_size
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
+        *self.current_cache_size.read()
     }
 
     /// Get cache utilization (0.0 to 1.0)
     pub fn get_cache_utilization(&self) -> f64 {
-        let current = *self
-            .current_cache_size
-            .read()
-            .unwrap_or_else(|e| e.into_inner());
+        let current = *self.current_cache_size.read();
         current as f64 / self.max_cache_size as f64
     }
 
@@ -327,10 +319,7 @@ impl AssetManager {
 
         // Check if we need to evict assets
         {
-            let current_size = self
-                .current_cache_size
-                .write()
-                .unwrap_or_else(|e| e.into_inner());
+            let current_size = self.current_cache_size.write();
             if *current_size + asset_size > self.max_cache_size {
                 drop(current_size);
                 self.evict_assets(asset_size)?;
@@ -339,16 +328,13 @@ impl AssetManager {
 
         // Add to cache
         {
-            let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+            let mut cache = self.cache.write();
             cache.insert(key, asset);
         }
 
         // Update cache size
         {
-            let mut current_size = self
-                .current_cache_size
-                .write()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut current_size = self.current_cache_size.write();
             *current_size += asset_size;
         }
 
@@ -364,7 +350,7 @@ impl AssetManager {
 
         // Simple LRU eviction based on loaded_at time
         {
-            let cache = self.cache.read().unwrap_or_else(|e| e.into_inner());
+            let cache = self.cache.read();
             let mut assets: Vec<_> = cache.iter().collect();
             assets.sort_by_key(|(_, asset)| asset.loaded_at);
 
@@ -379,11 +365,8 @@ impl AssetManager {
 
         // Evict selected assets
         {
-            let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
-            let mut current_size = self
-                .current_cache_size
-                .write()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut cache = self.cache.write();
+            let mut current_size = self.current_cache_size.write();
 
             for (key, size) in to_evict {
                 cache.remove(&key);
@@ -397,26 +380,26 @@ impl AssetManager {
 
     /// Update statistics for cache hit
     fn update_stats_cache_hit(&self) {
-        let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
+        let mut stats = self.stats.write();
         stats.cache_hits += 1;
     }
 
     /// Update statistics for cache miss
     fn update_stats_cache_miss(&self) {
-        let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
+        let mut stats = self.stats.write();
         stats.cache_misses += 1;
     }
 
     /// Update statistics for loaded asset
     fn update_stats_loaded(&self, asset: &CachedAsset) {
-        let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
+        let mut stats = self.stats.write();
         stats.total_loaded += 1;
         stats.total_size += asset.data.len() as u64;
     }
 
     /// Update statistics for failed load
     fn update_stats_failed(&self) {
-        let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
+        let mut stats = self.stats.write();
         stats.failed_loads += 1;
     }
 }
@@ -430,10 +413,7 @@ impl Default for AssetManager {
 /// Initialize global asset manager
 pub fn init_asset_manager() -> std::sync::Arc<AssetManager> {
     let services = crate::main_services::main_services();
-    let mut guard = services
-        .resource_asset_manager
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut guard = services.resource_asset_manager.lock();
     if guard.is_none() {
         let mut manager = AssetManager::new();
         if let Ok(current_dir) = std::env::current_dir() {
@@ -454,10 +434,7 @@ pub fn init_asset_manager() -> std::sync::Arc<AssetManager> {
 /// Get global asset manager
 pub fn get_asset_manager() -> Option<std::sync::Arc<AssetManager>> {
     let services = crate::main_services::main_services();
-    let guard = services
-        .resource_asset_manager
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let guard = services.resource_asset_manager.lock();
     guard.as_ref().cloned()
 }
 

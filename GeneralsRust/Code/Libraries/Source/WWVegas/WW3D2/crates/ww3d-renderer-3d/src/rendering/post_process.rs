@@ -829,7 +829,9 @@ impl SceneFinish {
         }) {
             *cache = Some(Self::new(frame.device(), size, format, settings));
         }
-        let state = cache.as_mut().unwrap();
+        let Some(state) = cache.as_mut() else {
+            return;
+        };
         let index = frame.frame_index();
         let previous = state.previous.filter(|(i, old)| {
             i.wrapping_add(1) == index

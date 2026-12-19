@@ -31,7 +31,7 @@ fn populate(logic: &mut GameLogic, enemy_inside: bool) {
         [
             Some(crate::fixture_content::FixtureWeapon::from_stats(
                 "FixtureWeapon0",
-                &wave21_guard_weapon(),
+                &guard_test_weapon(),
             )),
             None,
             None,

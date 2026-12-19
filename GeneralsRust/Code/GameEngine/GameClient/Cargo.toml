@@ -62,7 +62,6 @@ wgpu = {workspace = true, features = ["wgsl", "spirv"]}
 winit = {workspace = true}
 pollster = {workspace = true}
 bytemuck = {workspace = true, features = ["derive"]}
-raw-window-handle = {workspace = true}
 
 # Advanced 3D formats and processing
 # rend3 = { version = "0.3", optional = true }  # Removed due to wgpu version conflicts
@@ -76,7 +75,6 @@ image = {workspace = true, features = ["png", "tga", "jpeg", "bmp", "dds"]}
 
 # Audio support
 realfft = { workspace = true }
-num_cpus = {workspace = true}
 
 # Video playback - using simpler alternatives for now
 # ffmpeg-next = { version = "6.0", optional = true }  # Removed due to compilation issues
@@ -108,11 +106,6 @@ dashmap = {workspace = true}
 # Windows `windows` crate (Foundation / Direct3D / DXGI / WASAPI / input) is unused.
 # Production GameClient talks to the OS through wgpu, winit and Rodio.
 
-# Linux Platform - X11/Wayland, ALSA/PulseAudio, Vulkan support
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
-libc = { workspace = true }
-
-
 # macOS Platform - Cocoa, Metal, Core Audio support
 [target.'cfg(target_os = "macos")'.dependencies]
 # Core Foundation and Cocoa
@@ -124,10 +117,7 @@ objc = { workspace = true, optional = true }
 
 [dev-dependencies]
 generals_save = { path = "../Save" }
-approx = {workspace = true}
 criterion = {workspace = true, features = ["html_reports"]}
-proptest = {workspace = true}
-mockall = {workspace = true}
 
 [features]
 # Multiplayer/network remains deferred. Keep the ordinary client build native,
@@ -213,7 +203,6 @@ async-io = "2.6"
 futures = { workspace = true, features = ["thread-pool"] }
 rodio = { workspace = true }
 tokio = { workspace = true, optional = true }
-spirv-reflect = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = "0.4"

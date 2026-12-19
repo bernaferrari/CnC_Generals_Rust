@@ -9,8 +9,3 @@ workspace = true
 
 [dependencies]
 glam = {workspace = true, features = ["bytemuck"]}
-bitflags = {workspace = true}
-ww3d-core = { path = "../ww3d-core" }
-
-[dev-dependencies]
-approx = {workspace = true}

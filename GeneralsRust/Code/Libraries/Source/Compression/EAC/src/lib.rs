@@ -540,16 +540,3 @@ mod tests {
         }
     }
 }
-pub mod btreeabout;
-pub mod btreecodex;
-pub mod btreedecode;
-pub mod btreeencode;
-pub mod codex;
-pub mod huffabout;
-pub mod huffcodex;
-pub mod huffdecode;
-pub mod huffencode;
-pub mod refabout;
-pub mod refcodex;
-pub mod refdecode;
-pub mod refencode;

@@ -679,11 +679,14 @@ impl SpatialAudioProcessor {
 
     /// Update all sources based on current listener position
     pub fn update_all_sources(&self) {
-        let listener = self.listener.read();
+        // Copy listener position and release its read guard before acquiring
+        // `sources` to avoid an AB-BA deadlock with `process_source_audio`
+        // (which acquires `sources.read()` then `listener.read()`).
+        let listener_position = { self.listener.read().position };
         let mut sources = self.sources.write();
 
         for source in sources.values_mut() {
-            source.processed_volume = source.calculate_distance_attenuation(&listener.position);
+            source.processed_volume = source.calculate_distance_attenuation(&listener_position);
         }
     }
 }

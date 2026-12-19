@@ -307,11 +307,9 @@ impl Font3DInstanceClass {
 
     /// Render text
     pub fn render_text(&self, text: &str) {
-        if self.font_data.is_none() {
+        let Some(font_data) = self.font_data.as_ref() else {
             return;
-        }
-
-        let font_data = self.font_data.as_ref().unwrap();
+        };
         let mut current_x = self.position.x;
         let current_y = self.position.y;
         let current_z = self.position.z;

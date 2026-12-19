@@ -81,8 +81,11 @@ impl Timing {
                 .zip(bytes.chunks_exact(16))
                 .enumerate()
                 .filter_map(|(i, (label, pair))| {
-                    let start = u64::from_le_bytes(pair[..8].try_into().unwrap());
-                    let end = u64::from_le_bytes(pair[8..].try_into().unwrap());
+                    let (Ok(start_bytes), Ok(end_bytes)) = (pair[..8].try_into(), pair[8..].try_into()) else {
+                        return None;
+                    };
+                    let start = u64::from_le_bytes(start_bytes);
+                    let end = u64::from_le_bytes(end_bytes);
                     (start > 0 && end > start && end != u64::MAX).then_some((i, label, start, end))
                 });
             let Some(first) = intervals.clone().map(|(_, _, start, _)| start).min() else {

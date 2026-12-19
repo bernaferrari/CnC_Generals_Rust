@@ -39,9 +39,7 @@ impl DecalMesh {
         size: f32,
         texture: Rc<Texture>,
     ) -> Option<usize> {
-        self.parent_mesh.as_ref()?;
-
-        let parent = self.parent_mesh.as_ref().unwrap();
+        let parent = self.parent_mesh.as_ref()?;
 
         // Find triangles that intersect with the decal area
         let decal_plane = Plane::from_point_normal(position, normal);
@@ -124,11 +122,9 @@ impl DecalMesh {
 
     /// Render a single decal
     fn render_decal(&self, decal: &Decal, render_info: &RenderInfoClass) {
-        if self.parent_mesh.is_none() {
+        let Some(parent) = self.parent_mesh.as_ref() else {
             return;
-        }
-
-        let parent = self.parent_mesh.as_ref().unwrap();
+        };
 
         // In a real implementation, this would set up the decal geometry
         // and render it using the appropriate shader/texture
@@ -276,11 +272,9 @@ impl SkinDecalMesh {
 
     /// Render a single skinned decal
     fn render_skinned_decal(&self, decal: &Decal, render_info: &RenderInfoClass) {
-        if self.base_mesh.parent_mesh.is_none() {
+        let Some(parent) = self.base_mesh.parent_mesh.as_ref() else {
             return;
-        }
-
-        let parent = self.base_mesh.parent_mesh.as_ref().unwrap();
+        };
 
         // In a real implementation, this would transform decal vertices
         // by the appropriate bone matrices before rendering

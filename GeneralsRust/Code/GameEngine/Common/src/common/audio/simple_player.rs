@@ -2,10 +2,11 @@
 //! Converted from Windows Media Format SDK to cross-platform Rust
 //! Original Windows-specific implementation converted to use modern audio libraries
 
+use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{
-    Arc, Mutex,
+    Arc,
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use std::thread;
@@ -214,7 +215,7 @@ impl SimplePlayer {
 
         // Store completion handler
         {
-            let mut handler_guard = self.completion_handler.lock().unwrap();
+            let mut handler_guard = self.completion_handler.lock();
             *handler_guard = completion_callback;
         }
 
@@ -223,7 +224,7 @@ impl SimplePlayer {
         self.buffers_outstanding.store(0, Ordering::Relaxed);
 
         {
-            let mut status_guard = self.status.lock().unwrap();
+            let mut status_guard = self.status.lock();
             *status_guard = PlayerStatus::Opening;
         }
 
@@ -235,7 +236,7 @@ impl SimplePlayer {
     pub fn close(&mut self) -> HResult {
         self.should_stop.store(true, Ordering::Relaxed);
 
-        if let Some(handle) = self.current_handle.lock().unwrap().take() {
+        if let Some(handle) = self.current_handle.lock().take() {
             let _ = self.audio_engine.stop_source(handle);
         }
 
@@ -246,7 +247,7 @@ impl SimplePlayer {
         let _ = self.audio_engine.stop();
 
         {
-            let mut status_guard = self.status.lock().unwrap();
+            let mut status_guard = self.status.lock();
             *status_guard = PlayerStatus::Stopped;
         }
 
@@ -266,22 +267,22 @@ impl SimplePlayer {
 
     /// Check if there are any events to process
     pub fn has_events(&self) -> bool {
-        !self.event_queue.lock().unwrap().is_empty()
+        !self.event_queue.lock().is_empty()
     }
 
     /// Get the next event from the queue
     pub fn get_next_event(&self) -> Option<PlayerEvent> {
-        self.event_queue.lock().unwrap().pop_front()
+        self.event_queue.lock().pop_front()
     }
 
     /// Get current playback status
     pub fn get_status(&self) -> PlayerStatus {
-        *self.status.lock().unwrap()
+        *self.status.lock()
     }
 
     /// Get last error
     pub fn get_last_error(&self) -> HResult {
-        *self.last_error.lock().unwrap()
+        *self.last_error.lock()
     }
 
     /// Start the playback thread
@@ -294,15 +295,15 @@ impl SimplePlayer {
             Err(_) => return E_FAIL,
         };
 
-        *self.current_handle.lock().unwrap() = Some(handle);
+        *self.current_handle.lock() = Some(handle);
 
         {
-            let mut status_guard = self.status.lock().unwrap();
+            let mut status_guard = self.status.lock();
             *status_guard = PlayerStatus::Playing;
         }
 
         {
-            let mut queue_guard = self.event_queue.lock().unwrap();
+            let mut queue_guard = self.event_queue.lock();
             queue_guard.push_back(PlayerEvent::Opened);
             queue_guard.push_back(PlayerEvent::Started);
         }
@@ -342,25 +343,25 @@ impl SimplePlayer {
 
             if should_stop.load(Ordering::Relaxed) {
                 {
-                    let mut status_guard = status.lock().unwrap();
+                    let mut status_guard = status.lock();
                     *status_guard = PlayerStatus::Stopped;
                 }
 
-                let mut queue_guard = event_queue.lock().unwrap();
+                let mut queue_guard = event_queue.lock();
                 queue_guard.push_back(PlayerEvent::Stopped);
             } else {
                 {
-                    let mut status_guard = status.lock().unwrap();
+                    let mut status_guard = status.lock();
                     *status_guard = PlayerStatus::Stopped;
                 }
 
-                let mut queue_guard = event_queue.lock().unwrap();
+                let mut queue_guard = event_queue.lock();
                 queue_guard.push_back(PlayerEvent::EndOfFile);
             }
 
-            *current_handle.lock().unwrap() = None;
+            *current_handle.lock() = None;
 
-            if let Some(handler) = completion_handler.lock().unwrap().as_ref() {
+            if let Some(handler) = completion_handler.lock().as_ref() {
                 handler(result);
             }
 
@@ -413,12 +414,12 @@ impl SimplePlayer {
 
     /// Pause playback (simplified implementation)
     pub fn pause(&self) -> HResult {
-        let mut status_guard = self.status.lock().unwrap();
+        let mut status_guard = self.status.lock();
         if *status_guard != PlayerStatus::Playing {
             return E_FAIL;
         }
 
-        if let Some(handle) = self.current_handle.lock().unwrap().as_ref().copied() {
+        if let Some(handle) = self.current_handle.lock().as_ref().copied() {
             if self.audio_engine.pause(handle).is_ok() {
                 *status_guard = PlayerStatus::Paused;
                 return S_OK;
@@ -429,12 +430,12 @@ impl SimplePlayer {
     }
 
     pub fn resume(&self) -> HResult {
-        let mut status_guard = self.status.lock().unwrap();
+        let mut status_guard = self.status.lock();
         if *status_guard != PlayerStatus::Paused {
             return E_FAIL;
         }
 
-        if let Some(handle) = self.current_handle.lock().unwrap().as_ref().copied() {
+        if let Some(handle) = self.current_handle.lock().as_ref().copied() {
             if self.audio_engine.resume(handle).is_ok() {
                 *status_guard = PlayerStatus::Playing;
                 return S_OK;
@@ -516,7 +517,7 @@ mod tests {
         // Note: actual file playback testing would require test audio files
         // For now, we just test status management
         {
-            let mut status_guard = player.status.lock().unwrap();
+            let mut status_guard = player.status.lock();
             *status_guard = PlayerStatus::Playing;
         }
 
@@ -530,7 +531,7 @@ mod tests {
         assert!(!player.has_events());
 
         {
-            let mut queue_guard = player.event_queue.lock().unwrap();
+            let mut queue_guard = player.event_queue.lock();
             queue_guard.push_back(PlayerEvent::Opened);
             queue_guard.push_back(PlayerEvent::Started);
         }

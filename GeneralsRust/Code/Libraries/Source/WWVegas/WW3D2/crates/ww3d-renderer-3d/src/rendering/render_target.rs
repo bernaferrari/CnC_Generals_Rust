@@ -8,6 +8,7 @@
 //!
 //! Matches C++ WW3D render target functionality.
 
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::sync::Arc;
 use wgpu::{CommandEncoder, Device, RenderPass, Texture, TextureView};
@@ -255,8 +256,13 @@ impl RenderTargetManager {
             Some(RenderTargetFormat::Depth32Float),
             1,
         );
-        self.targets.insert(name.clone(), target);
-        self.targets.get(&name).unwrap()
+        match self.targets.entry(name) {
+            Entry::Occupied(mut entry) => {
+                entry.insert(target);
+                entry.into_mut()
+            }
+            Entry::Vacant(entry) => entry.insert(target),
+        }
     }
 
     /// Create an HDR render target
@@ -270,8 +276,13 @@ impl RenderTargetManager {
             Some(RenderTargetFormat::Depth32Float),
             1,
         );
-        self.targets.insert(name.clone(), target);
-        self.targets.get(&name).unwrap()
+        match self.targets.entry(name) {
+            Entry::Occupied(mut entry) => {
+                entry.insert(target);
+                entry.into_mut()
+            }
+            Entry::Vacant(entry) => entry.insert(target),
+        }
     }
 
     /// Create a depth-only render target (for shadow maps)
@@ -285,8 +296,13 @@ impl RenderTargetManager {
             Some(RenderTargetFormat::Depth32Float),
             1,
         );
-        self.targets.insert(name.clone(), target);
-        self.targets.get(&name).unwrap()
+        match self.targets.entry(name) {
+            Entry::Occupied(mut entry) => {
+                entry.insert(target);
+                entry.into_mut()
+            }
+            Entry::Vacant(entry) => entry.insert(target),
+        }
     }
 
     /// Create a minimap render target
@@ -300,8 +316,13 @@ impl RenderTargetManager {
             None,
             1,
         );
-        self.targets.insert(name.clone(), target);
-        self.targets.get(&name).unwrap()
+        match self.targets.entry(name) {
+            Entry::Occupied(mut entry) => {
+                entry.insert(target);
+                entry.into_mut()
+            }
+            Entry::Vacant(entry) => entry.insert(target),
+        }
     }
 
     /// Create a portal render target
@@ -315,8 +336,13 @@ impl RenderTargetManager {
             Some(RenderTargetFormat::Depth32Float),
             1,
         );
-        self.targets.insert(name.clone(), target);
-        self.targets.get(&name).unwrap()
+        match self.targets.entry(name) {
+            Entry::Occupied(mut entry) => {
+                entry.insert(target);
+                entry.into_mut()
+            }
+            Entry::Vacant(entry) => entry.insert(target),
+        }
     }
 
     /// Get a render target by name

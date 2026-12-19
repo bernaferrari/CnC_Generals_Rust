@@ -5,7 +5,7 @@ use super::super::*;
 use generals_sim::combat::laser_beam::{LaserBeamKind, LaserBeamLifetime};
 
 impl GameLogic {
-    /// C++ SpecialAbilityUpdate SpecialObject = LaserBeam residual for MD laser lock.
+    /// C++ SpecialAbilityUpdate SpecialObject = LaserBeam for MD laser lock.
     pub fn spawn_missile_defender_laser_beam(
         &mut self,
         shooter_id: ObjectId,
@@ -490,14 +490,14 @@ impl GameLogic {
         self.activate_missile_defender_laser_guided(object_id, target_id)
     }
 
-    /// Record Combat Cycle residual rider load honesty.
+    /// Record Combat Cycle rider load count.
     pub fn record_combat_cycle_residual_load(&mut self) {
         self.combat_cycle_residual_loads = self.combat_cycle_residual_loads.saturating_add(1);
     }
 
-    /// Apply residual rider weapon switch to a Combat Cycle (RiderChangeContain residual).
+    /// Apply rider weapon switch to a Combat Cycle (`RiderChangeContain`).
     ///
-    /// Fail-closed: not full STATUS_RIDER death OCL / scuttle / stealth matrix.
+    /// Fail-closed: not full `STATUS_RIDER` death OCL / scuttle / stealth matrix.
     pub fn apply_combat_cycle_rider(
         &mut self,
         object_id: ObjectId,
@@ -622,9 +622,9 @@ impl GameLogic {
         true
     }
 
-    /// Refresh Combat Cycle weapon from current occupant residual.
+    /// Refresh Combat Cycle weapon from current occupant.
     ///
-    /// Empty bike → PRIMARY NONE; single rider → rider weapon residual.
+    /// Empty bike → PRIMARY NONE; single rider → rider weapon.
     pub fn refresh_combat_cycle_rider_weapon(&mut self, container_id: ObjectId) {
         use crate::game_logic::host_combat_cycle::{
             CombatCycleRider, combat_cycle_weapon_for_rider, rider_from_template_name,
@@ -677,7 +677,7 @@ impl GameLogic {
         let _ = self.apply_combat_cycle_rider(container_id, rider);
     }
 
-    /// Advance Toxin Tractor poison field residual zones (medium spray + small death).
+    /// Advance Toxin Tractor poison field zones (medium spray + small death).
     pub(in super::super) fn update_toxin_tractor_poison_zones(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_toxin_tractor_poison_zones_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -929,8 +929,8 @@ impl GameLogic {
         Ok((hits, any_destroyed))
     }
 
-    /// Residual Sentry Drone auto-fire: a gun-equipped Sentry acquires the
-    /// nearest enemy in weapon range without a manual AttackObject order.
+    /// Sentry Drone auto-fire: a gun-equipped Sentry acquires the nearest enemy
+    /// in weapon range without a manual AttackObject order.
     /// The acquired victim remains a normal pending attack while the exact
     /// parsed DeployStyleAIUpdate module unpacks; only ReadyToAttack may deal
     /// damage. Fail-closed: no guessed turret alignment/manual animation/LOS.
@@ -1076,30 +1076,30 @@ impl GameLogic {
         Ok(())
     }
 
-    /// Residual: attach Scout or Hellfire drone to a master vehicle (Humvee residual).
+    /// Attach a Scout, Battle, or Hellfire drone to a master vehicle.
     ///
-    /// Spawns the drone near the master and records attach honesty. Does not
-    /// grant the master upgrade (callers grant first, like Object::giveUpgrade).
-    /// Fail-closed: not full ObjectCreationUpgrade ConflictsWith / ProductionUpdate.
+    /// Spawns the drone near the master without granting the master upgrade
+    /// (callers grant first, like `Object::giveUpgrade`).
+    /// Fail-closed: not full `ObjectCreationUpgrade` `ConflictsWith` / `ProductionUpdate`.
     pub fn residual_attach_slave_drone(
         &mut self,
         master_id: ObjectId,
         kind: crate::game_logic::host_slave_drones::SlaveDroneKind,
     ) -> Option<ObjectId> {
-        self.residual_attach_slave_drone_with_effects(
+        self.attach_slave_drone_with_effects(
             master_id,
             kind,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
     }
 
-    pub(crate) fn residual_attach_slave_drone_with_effects(
+    pub(crate) fn attach_slave_drone_with_effects(
         &mut self,
         master_id: ObjectId,
         kind: crate::game_logic::host_slave_drones::SlaveDroneKind,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        self.residual_attach_slave_drone_with_interpreter_and_effects(
+        self.attach_slave_drone_with_interpreter_and_effects(
             master_id,
             kind,
             None,
@@ -1107,21 +1107,21 @@ impl GameLogic {
         )
     }
 
-    pub(crate) fn residual_attach_slave_drone_with_interpreter_and_effects(
+    pub(crate) fn attach_slave_drone_with_interpreter_and_effects(
         &mut self,
         master_id: ObjectId,
         kind: crate::game_logic::host_slave_drones::SlaveDroneKind,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        self.residual_attach_slave_drone_checked(master_id, kind, interpreter, presentation_effects)
+        self.attach_slave_drone_checked(master_id, kind, interpreter, presentation_effects)
             .unwrap_or_else(|error| {
                 log::error!("{error}");
                 None
             })
     }
 
-    pub(crate) fn residual_attach_slave_drone_checked(
+    pub(crate) fn attach_slave_drone_checked(
         &mut self,
         master_id: ObjectId,
         kind: crate::game_logic::host_slave_drones::SlaveDroneKind,
@@ -1304,14 +1304,14 @@ impl GameLogic {
         Ok(Some(drone_id))
     }
 
-    /// Host bunker-buster residual registry (tests / HUD honesty).
+    /// Host bunker-buster registry.
     pub fn bunker_buster_residual(
         &self,
     ) -> &crate::game_logic::host_bunker_buster::HostBunkerBusterRegistry {
         &self.bunker_buster
     }
 
-    /// Apply BunkerBuster residual to a structure target:
+    /// Apply BunkerBuster to a structure target:
     /// 100 typed occupant damage + force-exit (C++ harmAndForceExitAllContained)
     /// and amplified structure damage vs bunkers.
     ///
@@ -1583,8 +1583,6 @@ impl GameLogic {
         Ok((kills, structure_dmg, destroyed))
     }
 
-    /// Apply KILL_GARRISONED residual: kill `floor(damage)` garrisoned occupants.
-
     /// Consume object-level DAMAGE_KILL_GARRISONED pending count into contain kills.
     pub(in super::super) fn flush_pending_kill_garrisoned(
         &mut self,
@@ -1624,7 +1622,8 @@ impl GameLogic {
         )
     }
 
-    /// Fail-closed: no structure HP damage (C++ ActiveBody KillGarrisoned path).
+    /// Apply KILL_GARRISONED: kill `floor(damage)` garrisoned occupants
+    /// with no structure HP damage (C++ ActiveBody KillGarrisoned path).
     pub(in super::super) fn apply_kill_garrisoned_to_target(
         &mut self,
         target_id: ObjectId,

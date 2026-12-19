@@ -109,8 +109,7 @@ pub fn register_texture_aspect_hook_in(
     *services
         .client_visuals()
         .texture_aspect_hook
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Some(hook);
+        .lock() = Some(hook);
 }
 
 pub fn register_texture_aspect_hook(hook: fn(&str) -> Option<Real>) {
@@ -125,8 +124,7 @@ pub fn register_preload_asset_hook_in(
     *services
         .client_visuals()
         .preload_asset_hook
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Some(hook);
+        .lock() = Some(hook);
 }
 
 pub fn register_preload_asset_hook(hook: fn(&str)) {
@@ -147,8 +145,7 @@ pub fn register_receives_dynamic_lights_hook_in(
     *services
         .client_visuals()
         .receives_dynamic_lights_hook
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Some(hook);
+        .lock() = Some(hook);
 }
 
 pub fn register_receives_dynamic_lights_hook(hook: fn(ObjectID, bool)) {
@@ -188,12 +185,11 @@ pub fn terrain_track_client() -> Option<Arc<dyn TerrainTrackClient>> {
 
 pub fn texture_aspect_ratio(texture_name: &str) -> Option<Real> {
     let services = crate::system::engine_stores::active_services();
-    (*services
+    let hook = *services
         .client_visuals()
         .texture_aspect_hook
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()))
-    .and_then(|hook| hook(texture_name))
+        .lock();
+    hook.and_then(|hook| hook(texture_name))
 }
 
 pub fn preload_draw_asset(name: &str) {
@@ -201,12 +197,11 @@ pub fn preload_draw_asset(name: &str) {
         return;
     }
     let services = crate::system::engine_stores::active_services();
-    if let Some(hook) = *services
+    let hook = *services
         .client_visuals()
         .preload_asset_hook
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-    {
+        .lock();
+    if let Some(hook) = hook {
         hook(name);
     }
 }

@@ -2,6 +2,20 @@
 //! Object publication, then commit membership and receiving Energy influence.
 use super::*;
 
+fn lock_factory(
+    factory: &gamelogic::team::TeamFactoryHandle,
+) -> gamelogic::team::TeamFactoryGuard<'_> {
+    factory.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+fn read_or_recover<T>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(|error| error.into_inner())
+}
+
+fn write_or_recover<T>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write().unwrap_or_else(|error| error.into_inner())
+}
+
 struct TeamAdmissionTarget {
     name: String,
     previous: Option<u32>,
@@ -59,7 +73,7 @@ impl GameLogic {
             return Ok(());
         }
         let owner = self.team_factory.clone();
-        let factory = owner.lock().unwrap_or_else(|error| error.into_inner());
+        let factory = lock_factory(&owner);
         if !Self::prepared_host_team_is_current(&factory, &prepared) {
             return Ok(());
         }
@@ -135,27 +149,18 @@ impl GameLogic {
         // Check capability before constructing a new effectful Team. Existing
         // instances (including a Running synchronous outer creation) remain
         // admissible and never replay their creation actions.
-        let existing_by_name = factory.instances().snapshot().into_iter().any(|team| {
-            team.read()
-                .unwrap_or_else(|error| error.into_inner())
-                .get_name()
-                .as_str()
-                == target.name
-        });
-        let exact_matches = target
+        let previous_team = target
             .previous
-            .and_then(|id| factory.instances().find_by_id(id))
-            .is_some_and(|team| {
-                team.read()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .get_name()
-                    .as_str()
-                    == target.name
-            });
+            .and_then(|id| factory.instances().find_by_id(id));
+        let exact_matches = previous_team
+            .as_ref()
+            .is_some_and(|team| read_or_recover(team).get_name().as_str() == target.name);
         if !exact_matches
-            && !existing_by_name
             && interpreter.is_none()
             && self.session_scripts.is_none()
+            && !factory.instances().snapshot().into_iter().any(|team| {
+                read_or_recover(&team).get_name().as_str() == target.name
+            })
             && factory
                 .find_team_prototype(&target.name)
                 .is_some_and(|prototype| {
@@ -166,18 +171,10 @@ impl GameLogic {
             return Err(invalid("Team creation requires driving interpreter"));
         }
         let selected = match target.previous {
-            Some(identity) => {
-                let existing = factory
-                    .instances()
-                    .find_by_id(identity)
+            Some(_identity) => {
+                let existing = previous_team
                     .ok_or_else(|| invalid("requested exact Team instance is missing"))?;
-                let same = existing
-                    .read()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .get_name()
-                    .as_str()
-                    == target.name;
-                if same {
+                if exact_matches {
                     Some((existing, Vec::new()))
                 } else {
                     factory
@@ -192,7 +189,7 @@ impl GameLogic {
         let (team, create_effects) = selected
             .ok_or_else(|| invalid("requested Team prototype/instance cannot be resolved"))?;
         let identity = {
-            let team = team.read().unwrap_or_else(|error| error.into_inner());
+            let team = read_or_recover(&team);
             if let Some(reason) = team.creation_failure() {
                 return Err(generals_sim::GameLogicError::TeamCreationFailed(reason.into()));
             }
@@ -210,10 +207,7 @@ impl GameLogic {
             team,
             identity,
         };
-        let factory = self
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let factory = lock_factory(&self.team_factory);
         if !Self::prepared_host_team_is_current(&factory, &prepared) {
             return Ok(HostTeamPreparation::Invalidated);
         }
@@ -229,10 +223,7 @@ impl GameLogic {
             .find_by_id(prepared.identity)
             .is_some_and(|current| {
                 std::sync::Arc::ptr_eq(&current, &prepared.team)
-                    && current
-                        .read()
-                        .unwrap_or_else(|error| error.into_inner())
-                        .get_controlling_player_id()
+                    && read_or_recover(&current).get_controlling_player_id()
                         == prepared.target.owner
             })
     }
@@ -257,7 +248,7 @@ impl GameLogic {
             return Ok(id);
         };
         let owner = self.team_factory.clone();
-        let factory = owner.lock().unwrap_or_else(|error| error.into_inner());
+        let factory = lock_factory(&owner);
         if !Self::prepared_host_team_is_current(&factory, &prepared)
             || object.team_instance_name.trim() != prepared.target.name
             || object.team_instance_id != prepared.target.previous
@@ -284,25 +275,17 @@ impl GameLogic {
         factory: &gamelogic::team::TeamFactory,
         activate: bool,
     ) -> bool {
-        let was_member = factory.instances().snapshot().iter().any(|team| {
-            team.read()
-                .unwrap_or_else(|error| error.into_inner())
-                .get_members()
-                .contains(&id.0)
-        });
+        let mut was_member = false;
         for previous in factory.instances().snapshot() {
             if !std::sync::Arc::ptr_eq(&previous, &prepared.team) {
-                previous
-                    .write()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .remove_member(id.0);
+                let mut prev = write_or_recover(&previous);
+                was_member |= prev.get_members().contains(&id.0);
+                prev.remove_member(id.0);
             }
         }
         {
-            let mut team = prepared
-                .team
-                .write()
-                .unwrap_or_else(|error| error.into_inner());
+            let mut team = write_or_recover(&prepared.team);
+            was_member |= team.get_members().contains(&id.0);
             team.add_member(id.0);
             if activate {
                 team.set_active();
@@ -331,8 +314,7 @@ impl GameLogic {
             }
         };
         teams.into_iter().find_map(|team| {
-            team.read()
-                .unwrap_or_else(|error| error.into_inner())
+            read_or_recover(&team)
                 .creation_failure()
                 .map(|reason| generals_sim::GameLogicError::TeamCreationFailed(reason.into()))
         })
@@ -357,13 +339,11 @@ impl GameLogic {
             .lock()
             .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
         if !creates_new
-            && factory.instances().snapshot().iter().any(|team| {
-                team.read()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .get_name()
-                    .as_str()
-                    == name
-            })
+            && factory
+                .instances()
+                .snapshot()
+                .iter()
+                .any(|team| read_or_recover(team).get_name().as_str() == name)
         {
             return Ok(());
         }
@@ -408,39 +388,35 @@ impl GameLogic {
         if actions.is_empty() {
             return Ok(());
         }
-        team.write()
-            .unwrap_or_else(|error| error.into_inner())
-            .begin_creation_actions();
+        write_or_recover(team).begin_creation_actions();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.run_team_creation_effects_with_effects(actions, interpreter, ui)
         }));
         match outcome {
             Ok(result) => {
-                team.write()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .finish_creation_actions(
+                let post_creation_failure = {
+                    let mut team_guard = write_or_recover(team);
+                    team_guard.finish_creation_actions(
                         result
                             .as_ref()
                             .map(|_| ())
                             .map_err(|error| error.to_string()),
                     );
-                if result.is_ok() {
-                    if let Some(reason) = team
-                        .read()
-                        .unwrap_or_else(|error| error.into_inner())
-                        .creation_failure()
-                    {
-                        return Err(generals_sim::GameLogicError::TeamCreationFailed(reason.into()));
+                    if result.is_ok() {
+                        team_guard.creation_failure().map(str::to_owned)
+                    } else {
+                        None
                     }
+                };
+                if let Some(reason) = post_creation_failure {
+                    return Err(generals_sim::GameLogicError::TeamCreationFailed(reason));
                 }
                 result
             }
             Err(payload) => {
-                team.write()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .finish_creation_actions(Err(
-                        "Team creation actions panicked; exact partial Team is retained".into(),
-                    ));
+                write_or_recover(team).finish_creation_actions(Err(
+                    "Team creation actions panicked; exact partial Team is retained".into(),
+                ));
                 std::panic::resume_unwind(payload)
             }
         }

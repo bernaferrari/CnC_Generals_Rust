@@ -446,12 +446,11 @@ impl UniformBufferManager {
 
     /// Update frame uniforms
     pub fn update_frame_uniforms(&mut self, uniforms: &FrameUniforms) -> &wgpu::Buffer {
-        if self.frame_buffer.is_none() {
-            self.frame_buffer = Some(uniforms.create_buffer(&self.device));
-        } else {
-            uniforms.update_buffer(&self.queue, self.frame_buffer.as_ref().unwrap());
+        if let Some(ref buffer) = self.frame_buffer {
+            uniforms.update_buffer(&self.queue, buffer);
         }
-        self.frame_buffer.as_ref().unwrap()
+        self.frame_buffer
+            .get_or_insert_with(|| uniforms.create_buffer(&self.device))
     }
 
     /// Allocate object uniform buffer from pool

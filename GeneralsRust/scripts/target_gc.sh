@@ -22,6 +22,7 @@ set -u
 APPLY=0
 DAYS=21
 PROFILE="dev"
+NEXT=""
 for arg in "$@"; do
   case "$arg" in
     --apply) APPLY=1 ;;

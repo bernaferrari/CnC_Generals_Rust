@@ -181,7 +181,7 @@ impl AdvancedLightingManager {
         }
 
         // Sort by influence strength and take top N
-        influences.sort_by(|a, b| b.intensity.partial_cmp(&a.intensity).unwrap());
+        influences.sort_by(|a, b| b.intensity.total_cmp(&a.intensity));
         influences.truncate(max_lights);
 
         influences

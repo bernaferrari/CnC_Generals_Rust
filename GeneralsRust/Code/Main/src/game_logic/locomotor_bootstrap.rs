@@ -2059,7 +2059,7 @@ mod tests {
     }
 
     #[test]
-    fn locomotor_wave81_seed_entries_resolve_retail_movement() {
+    fn core_unit_locomotor_seeds_resolve_retail_movement() {
         let store = default_host_locomotor_store();
         for (name, speed) in [
             (BASIC_HUMAN_LOCOMOTOR, 20.0),
@@ -2084,7 +2084,7 @@ mod tests {
     }
 
     #[test]
-    fn locomotor_wave92_seed_entries_resolve_retail_movement() {
+    fn heavy_and_air_locomotor_seeds_resolve_retail_movement() {
         let store = default_host_locomotor_store();
         for (name, speed) in [
             (OVERLORD_LOCOMOTOR, 20.0),
@@ -2118,7 +2118,7 @@ mod tests {
     }
 
     #[test]
-    fn locomotor_wave103_seed_entries_resolve_retail_movement() {
+    fn specialist_and_aircraft_locomotor_seeds_resolve_retail_movement() {
         let store = default_host_locomotor_store();
         for (name, speed) in [
             (BOMB_TRUCK_LOCOMOTOR, 50.0),

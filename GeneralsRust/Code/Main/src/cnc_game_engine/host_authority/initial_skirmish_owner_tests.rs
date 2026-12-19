@@ -592,7 +592,7 @@ fn rejected_initial_records_and_unknown_authored_definition_preserve_running_own
             let peer_before = persisted(&peer);
             let error = stage(&mut saves, "historic", &source).err().unwrap();
             assert!(
-                error.contains(
+                error.as_str().contains(
                     "Missing saved initial SkirmishGameInfo and native resolved admission"
                 ),
                 "{error}"
@@ -601,6 +601,7 @@ fn rejected_initial_records_and_unknown_authored_definition_preserve_running_own
                 stage(&mut saves, "malformed", &source)
                     .err()
                     .unwrap()
+                    .as_str()
                     .contains("invalid saved initial Skirmish map/rules")
             );
             assert_eq!(persisted(&source), before);
@@ -620,8 +621,8 @@ fn rejected_initial_records_and_unknown_authored_definition_preserve_running_own
             save(&mut saves, "unknown", &source);
             let before = persisted(&source);
             let error = stage(&mut saves, "unknown", &source).err().unwrap();
-            assert!(error.contains("invalid prototype coverage"), "{error}");
-            assert!(error.contains("UnknownAuthoredDefinition"), "{error}");
+            assert!(error.as_str().contains("invalid prototype coverage"), "{error}");
+            assert!(error.as_str().contains("UnknownAuthoredDefinition"), "{error}");
             assert_eq!(persisted(&source), before);
             assert_eq!(persisted(&peer), peer_before);
         },
@@ -796,7 +797,7 @@ fn actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_auth
                 .err()
                 .unwrap();
             assert!(
-                error.contains("unresolved or invalid color index -1"),
+                error.as_str().contains("unresolved or invalid color index -1"),
                 "{error}"
             );
             assert_eq!(persisted(&source), before);

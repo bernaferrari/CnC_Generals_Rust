@@ -38,7 +38,7 @@ impl MeshOptimizer {
                 .map(|&idx| vertex_scores[idx as usize])
                 .sum::<f32>()
                 / 3.0;
-            score_b.partial_cmp(&score_a).unwrap()
+            score_b.total_cmp(&score_a)
         });
 
         // Reorder triangles
@@ -112,7 +112,10 @@ impl MeshOptimizer {
                 let cost = errors[v0] + errors[v1];
                 let total_cost = cost.error();
 
-                if best_edge.is_none() || total_cost < best_edge.as_ref().unwrap().1 {
+                if best_edge
+                    .as_ref()
+                    .is_none_or(|&(_, best_cost)| total_cost < best_cost)
+                {
                     best_edge = Some((edge, total_cost));
                 }
             }
@@ -446,7 +449,9 @@ impl MeshOptimizer {
 
         // Greedily select the next strip that shares the most vertices
         for _ in 1..strips.len() {
-            let prev_strip = optimized.last().unwrap();
+            let Some(prev_strip) = optimized.last() else {
+                break;
+            };
             let mut best_index = None;
             let mut best_similarity = 0;
 
@@ -514,7 +519,9 @@ impl MeshOptimizer {
 
         // Greedily select the next triangle that shares the most vertices
         for _ in 1..mesh.triangles.len() {
-            let prev = optimized.last().unwrap();
+            let Some(prev) = optimized.last() else {
+                break;
+            };
             let mut best_index = None;
             let mut best_similarity = 0;
 

@@ -2255,16 +2255,10 @@ impl DistanceConstraint {
 
 impl Constraint for DistanceConstraint {
     fn solve(&mut self, bodies: &mut HashMap<PhysicsBodyId, RigidBody>, dt: f32) {
-        let body_a = bodies.get(&self.body_a);
-        let body_b = bodies.get(&self.body_b);
-
-        if body_a.is_none() || body_b.is_none() {
+        let (Some(body_a), Some(body_b)) = (bodies.get(&self.body_a), bodies.get(&self.body_b))
+        else {
             return;
-        }
-
-        // Get world-space anchor positions
-        let body_a = body_a.unwrap();
-        let body_b = body_b.unwrap();
+        };
 
         let world_anchor_a = body_a.position + body_a.rotation * self.anchor_a;
         let world_anchor_b = body_b.position + body_b.rotation * self.anchor_b;
@@ -2305,28 +2299,30 @@ impl Constraint for DistanceConstraint {
         let lambda = constraint_error / (w_sum + alpha);
 
         // Apply position corrections
-        let body_a = bodies.get_mut(&self.body_a).unwrap();
-        let correction_a = direction * lambda * body_a.inv_mass;
-        body_a.position += correction_a;
+        if let Some(body_a) = bodies.get_mut(&self.body_a) {
+            let correction_a = direction * lambda * body_a.inv_mass;
+            body_a.position += correction_a;
 
-        let angular_correction_a = body_a.inv_inertia_world * r_a.cross(direction * lambda);
-        let angle_a = angular_correction_a.length();
-        if angle_a > 0.0001 {
-            let axis_a = angular_correction_a / angle_a;
-            let delta_rot_a = Quat::from_axis_angle(axis_a, angle_a);
-            body_a.rotation = (delta_rot_a * body_a.rotation).normalize();
+            let angular_correction_a = body_a.inv_inertia_world * r_a.cross(direction * lambda);
+            let angle_a = angular_correction_a.length();
+            if angle_a > 0.0001 {
+                let axis_a = angular_correction_a / angle_a;
+                let delta_rot_a = Quat::from_axis_angle(axis_a, angle_a);
+                body_a.rotation = (delta_rot_a * body_a.rotation).normalize();
+            }
         }
 
-        let body_b = bodies.get_mut(&self.body_b).unwrap();
-        let correction_b = direction * lambda * body_b.inv_mass;
-        body_b.position -= correction_b;
+        if let Some(body_b) = bodies.get_mut(&self.body_b) {
+            let correction_b = direction * lambda * body_b.inv_mass;
+            body_b.position -= correction_b;
 
-        let angular_correction_b = body_b.inv_inertia_world * r_b.cross(direction * lambda);
-        let angle_b = angular_correction_b.length();
-        if angle_b > 0.0001 {
-            let axis_b = angular_correction_b / angle_b;
-            let delta_rot_b = Quat::from_axis_angle(axis_b, -angle_b);
-            body_b.rotation = (delta_rot_b * body_b.rotation).normalize();
+            let angular_correction_b = body_b.inv_inertia_world * r_b.cross(direction * lambda);
+            let angle_b = angular_correction_b.length();
+            if angle_b > 0.0001 {
+                let axis_b = angular_correction_b / angle_b;
+                let delta_rot_b = Quat::from_axis_angle(axis_b, -angle_b);
+                body_b.rotation = (delta_rot_b * body_b.rotation).normalize();
+            }
         }
     }
 }
@@ -2377,15 +2373,10 @@ impl HingeConstraint {
 
 impl Constraint for HingeConstraint {
     fn solve(&mut self, bodies: &mut HashMap<PhysicsBodyId, RigidBody>, dt: f32) {
-        let body_a = bodies.get(&self.body_a);
-        let body_b = bodies.get(&self.body_b);
-
-        if body_a.is_none() || body_b.is_none() {
+        let (Some(body_a), Some(body_b)) = (bodies.get(&self.body_a), bodies.get(&self.body_b))
+        else {
             return;
-        }
-
-        let body_a = body_a.unwrap();
-        let body_b = body_b.unwrap();
+        };
 
         // Part 1: Position constraint (keep anchors together)
         let world_anchor_a = body_a.position + body_a.rotation * self.anchor_a;
@@ -2416,18 +2407,22 @@ impl Constraint for HingeConstraint {
                 let alpha = position_compliance / (dt * dt);
                 let lambda = -distance / (w_sum + alpha);
 
-                let body_a = bodies.get_mut(&self.body_a).unwrap();
-                body_a.position += direction * lambda * body_a.inv_mass;
+                if let Some(body_a) = bodies.get_mut(&self.body_a) {
+                    body_a.position += direction * lambda * body_a.inv_mass;
+                }
 
-                let body_b = bodies.get_mut(&self.body_b).unwrap();
-                body_b.position -= direction * lambda * body_b.inv_mass;
+                if let Some(body_b) = bodies.get_mut(&self.body_b) {
+                    body_b.position -= direction * lambda * body_b.inv_mass;
+                }
             }
         }
 
         // Part 2: Orientation constraint (keep hinge axes aligned)
         // This is the primary constraint for hinge behavior
-        let body_a = bodies.get(&self.body_a).unwrap();
-        let body_b = bodies.get(&self.body_b).unwrap();
+        let (Some(body_a), Some(body_b)) = (bodies.get(&self.body_a), bodies.get(&self.body_b))
+        else {
+            return;
+        };
 
         let world_axis_a = body_a.rotation * self.axis_a;
         let world_axis_b = body_b.rotation * self.axis_b;
@@ -2464,35 +2459,40 @@ impl Constraint for HingeConstraint {
             // Apply angular impulses to both bodies
             let angular_impulse = correction_axis * lambda;
 
-            let body_a = bodies.get_mut(&self.body_a).unwrap();
-            if body_a.inv_mass > 0.0 {
-                let world_inertia_inv = body_a.inv_inertia_world;
-                let angular_velocity = world_inertia_inv * angular_impulse;
-                let angle = angular_velocity.length();
-                if angle > 0.0001 {
-                    let axis = angular_velocity / angle;
-                    let delta_rot = Quat::from_axis_angle(axis, angle);
-                    body_a.rotation = (delta_rot * body_a.rotation).normalize();
+            if let Some(body_a) = bodies.get_mut(&self.body_a) {
+                if body_a.inv_mass > 0.0 {
+                    let world_inertia_inv = body_a.inv_inertia_world;
+                    let angular_velocity = world_inertia_inv * angular_impulse;
+                    let angle = angular_velocity.length();
+                    if angle > 0.0001 {
+                        let axis = angular_velocity / angle;
+                        let delta_rot = Quat::from_axis_angle(axis, angle);
+                        body_a.rotation = (delta_rot * body_a.rotation).normalize();
+                    }
                 }
             }
 
-            let body_b = bodies.get_mut(&self.body_b).unwrap();
-            if body_b.inv_mass > 0.0 {
-                let world_inertia_inv = body_b.inv_inertia_world;
-                let angular_velocity = world_inertia_inv * (-angular_impulse);
-                let angle = angular_velocity.length();
-                if angle > 0.0001 {
-                    let axis = angular_velocity / angle;
-                    let delta_rot = Quat::from_axis_angle(axis, angle);
-                    body_b.rotation = (delta_rot * body_b.rotation).normalize();
+            if let Some(body_b) = bodies.get_mut(&self.body_b) {
+                if body_b.inv_mass > 0.0 {
+                    let world_inertia_inv = body_b.inv_inertia_world;
+                    let angular_velocity = world_inertia_inv * (-angular_impulse);
+                    let angle = angular_velocity.length();
+                    if angle > 0.0001 {
+                        let axis = angular_velocity / angle;
+                        let delta_rot = Quat::from_axis_angle(axis, angle);
+                        body_b.rotation = (delta_rot * body_b.rotation).normalize();
+                    }
                 }
             }
 
             // Part 3: Velocity damping to reduce oscillation
             // Apply damping impulses proportional to relative angular velocity along constraint axis
             if self.damping > 0.0001 {
-                let body_a_ref = bodies.get(&self.body_a).unwrap();
-                let body_b_ref = bodies.get(&self.body_b).unwrap();
+                let (Some(body_a_ref), Some(body_b_ref)) =
+                    (bodies.get(&self.body_a), bodies.get(&self.body_b))
+                else {
+                    return;
+                };
 
                 // Get the hinge axis in world space
                 let hinge_axis_a = body_a_ref.rotation * self.axis_a;
@@ -2511,12 +2511,16 @@ impl Constraint for HingeConstraint {
                     let damping_impulse = hinge_axis * (-vel_along_axis * self.damping);
 
                     // Apply damping to body A
-                    let body_a_mut = bodies.get_mut(&self.body_a).unwrap();
-                    body_a_mut.angular_velocity += body_a_mut.inv_inertia_world * damping_impulse;
+                    if let Some(body_a_mut) = bodies.get_mut(&self.body_a) {
+                        body_a_mut.angular_velocity +=
+                            body_a_mut.inv_inertia_world * damping_impulse;
+                    }
 
                     // Apply damping to body B (opposite direction)
-                    let body_b_mut = bodies.get_mut(&self.body_b).unwrap();
-                    body_b_mut.angular_velocity -= body_b_mut.inv_inertia_world * damping_impulse;
+                    if let Some(body_b_mut) = bodies.get_mut(&self.body_b) {
+                        body_b_mut.angular_velocity -=
+                            body_b_mut.inv_inertia_world * damping_impulse;
+                    }
                 }
             }
         }

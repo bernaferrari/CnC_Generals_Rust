@@ -20,7 +20,6 @@ pub mod properties;
 pub mod sorting_renderer;
 pub mod streak;
 
-pub mod sortingrenderer;
 pub use buffer::*;
 pub use emitter::*;
 pub use integration::*;

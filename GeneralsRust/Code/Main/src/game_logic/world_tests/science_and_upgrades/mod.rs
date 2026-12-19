@@ -3,7 +3,7 @@
 use super::super::*;
 use super::helpers::*;
 
-fn wave21_guard_weapon() -> Weapon {
+fn guard_test_weapon() -> Weapon {
     Weapon {
         range: 400.0,
         can_target_ground: true,
@@ -17,7 +17,7 @@ fn wave21_guard_weapon() -> Weapon {
 /// (WeaponSet.cpp getAbleToAttackSpecificObject, Weapon.cpp
 /// estimateWeaponDamage). Parse the test's stated stats as Weapon.ini.
 fn arm_guard(object: &mut crate::game_logic::Object) {
-    crate::fixture_content::arm_with_stats(object, wave21_guard_weapon());
+    crate::fixture_content::arm_with_stats(object, guard_test_weapon());
 }
 
 fn mark_guard_scan_due(logic: &mut GameLogic, id: crate::game_logic::ObjectId) {

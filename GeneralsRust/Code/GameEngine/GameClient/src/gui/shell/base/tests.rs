@@ -9,6 +9,10 @@ mod tests {
 
     #[test]
     fn score_push_payload_is_owned_while_deferred_and_plain_push_supersedes_it() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/MainMenu.wnd").is_err() {
+            eprintln!("SKIP score_push_payload_is_owned_while_deferred_and_plain_push_supersedes_it: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
         { // was test_owner.with_scope
@@ -824,6 +828,10 @@ End
 
     #[test]
     fn shell_game_start_pushes_main_menu_when_stack_is_empty_like_cpp() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/MainMenu.wnd").is_err() {
+            eprintln!("SKIP shell_game_start_pushes_main_menu_when_stack_is_empty_like_cpp: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
         { // was test_owner.with_scope
@@ -1057,6 +1065,10 @@ End
 
     #[test]
     fn test_push_hidden_top_completes_immediately_like_cpp() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/MainMenu.wnd").is_err() {
+            eprintln!("SKIP test_push_hidden_top_completes_immediately_like_cpp: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
         { // was test_owner.with_scope
@@ -1094,6 +1106,10 @@ End
 
     #[test]
     fn closing_the_only_score_screen_reveals_the_running_shell() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/MainMenu.wnd").is_err() {
+            eprintln!("SKIP closing_the_only_score_screen_reveals_the_running_shell: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         let mut shell = Shell::new();
         shell.init().unwrap();

@@ -45,7 +45,7 @@ use parking_lot::RwLock as ParkingRwLock;
 /// live on their receiving presentation/audio owners.
 #[derive(Debug)]
 pub struct RandomServices {
-    pub logic: Mutex<RandomState>,
+    pub logic: ParkingMutex<RandomState>,
     pub logic_base_seed: AtomicU32,
     /// Instance-owned MSVC CRT `rand()` / `srand()` state (default seed 1).
     pub crt_hold_rand: ParkingMutex<u32>,
@@ -54,7 +54,7 @@ pub struct RandomServices {
 impl Default for RandomServices {
     fn default() -> Self {
         Self {
-            logic: Mutex::new(RandomState::default()),
+            logic: ParkingMutex::new(RandomState::default()),
             logic_base_seed: AtomicU32::new(0),
             crt_hold_rand: ParkingMutex::new(1),
         }
@@ -63,18 +63,13 @@ impl Default for RandomServices {
 
 impl RandomServices {
     pub fn init_with_seed(&self, seed: u32) {
-        match self.logic.lock() {
-            Ok(mut g) => g.seed_random(seed),
-            Err(p) => p.into_inner().seed_random(seed),
-        }
+        self.logic.lock().seed_random(seed);
         self.logic_base_seed.store(seed, Ordering::SeqCst);
     }
 
     pub fn with_logic_mut<R>(&self, f: impl FnOnce(&mut RandomState) -> R) -> R {
-        match self.logic.lock() {
-            Ok(mut g) => f(&mut g),
-            Err(p) => f(&mut p.into_inner()),
-        }
+        let mut g = self.logic.lock();
+        f(&mut g)
     }
 }
 
@@ -265,7 +260,7 @@ pub struct CommonServices {
     /// NameKeyGenerator namespace (was process NAME_KEY_STATE bag).
     pub name_key_namespace: Mutex<NameKeyNamespace>,
     /// Session logic RNG publish slot for this instance.
-    logic_rng_owner: Mutex<Option<SessionRandom>>,
+    logic_rng_owner: ParkingMutex<Option<SessionRandom>>,
     /// Simulation clock for this instance (was process SimClockBag).
     pub sim_clock: Mutex<SimulationClock>,
     /// Players with pending C++ recordIncome marks (was PendingIncomeBag).
@@ -313,7 +308,7 @@ impl Default for CommonServices {
             thing_factory: Arc::new(ParkingMutex::new(None)),
             module_factory: Arc::new(ParkingMutex::new(None)),
             name_key_namespace: Mutex::new(NameKeyNamespace::new()),
-            logic_rng_owner: Mutex::new(None),
+            logic_rng_owner: ParkingMutex::new(None),
             sim_clock: Mutex::new(SimulationClock::default()),
             pending_income: Mutex::new(HashSet::new()),
             player_object_world: Mutex::new(None),
@@ -375,16 +370,16 @@ impl CommonServices {
 
     pub fn with_logic_rng_owner<R>(&self, owner: SessionRandom, f: impl FnOnce() -> R) -> R {
         let prev = {
-            let mut slot = self.logic_rng_owner.lock().unwrap_or_else(|p| p.into_inner());
+            let mut slot = self.logic_rng_owner.lock();
             std::mem::replace(&mut *slot, Some(owner))
         };
         struct Restore<'a> {
-            slot: &'a Mutex<Option<SessionRandom>>,
+            slot: &'a ParkingMutex<Option<SessionRandom>>,
             prev: Option<SessionRandom>,
         }
         impl Drop for Restore<'_> {
             fn drop(&mut self) {
-                *self.slot.lock().unwrap_or_else(|p| p.into_inner()) = self.prev.take();
+                *self.slot.lock() = self.prev.take();
             }
         }
         let _restore = Restore {
@@ -395,10 +390,7 @@ impl CommonServices {
     }
 
     pub fn scoped_logic_rng(&self) -> Option<SessionRandom> {
-        self.logic_rng_owner
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone()
+        self.logic_rng_owner.lock().clone()
     }
 }
 

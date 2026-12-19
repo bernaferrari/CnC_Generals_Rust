@@ -112,18 +112,20 @@ impl MeshGeometry {
 
     /// Ensure a cull tree exists and return an immutable reference to it.
     pub fn ensure_cull_tree(&mut self) -> &AABTree {
-        if self.cull_tree.is_none() {
-            self.rebuild_cull_tree();
-        }
-        self.cull_tree.as_ref().unwrap()
+        let tree = match self.cull_tree.take() {
+            Some(existing) => existing,
+            None => self.build_cull_tree(),
+        };
+        self.cull_tree.insert(tree)
     }
 
     /// Ensure a cull tree exists and return a mutable reference to it.
     pub fn ensure_cull_tree_mut(&mut self) -> &mut AABTree {
-        if self.cull_tree.is_none() {
-            self.rebuild_cull_tree();
-        }
-        self.cull_tree.as_mut().unwrap()
+        let tree = match self.cull_tree.take() {
+            Some(existing) => existing,
+            None => self.build_cull_tree(),
+        };
+        self.cull_tree.insert(tree)
     }
 
     /// Add a vertex to the mesh
@@ -223,10 +225,10 @@ impl MeshGeometry {
         self.cull_tree = None;
     }
 
-    fn rebuild_cull_tree(&mut self) {
+    fn build_cull_tree(&self) -> AABTree {
         let mut builder = AABTreeBuilder::new();
         builder.build_aabtree(self);
-        self.cull_tree = Some(builder.export());
+        builder.export()
     }
 
     /// Update bounding volumes
@@ -340,7 +342,7 @@ impl MeshGeometry {
                         + vertex_scores[self.triangles[i].indices[2] as usize]
                 })
                 .sum::<f32>();
-            score_b.partial_cmp(&score_a).unwrap()
+            score_b.total_cmp(&score_a)
         });
 
         // Reorder triangles

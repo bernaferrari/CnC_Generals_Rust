@@ -597,9 +597,22 @@ impl MeshModelClass {
                 })
                 .collect();
         }
-        let Some(index) = self.material_batches.iter().position(|batch| {
-            batch.source_pass_index == pass_idx && batch.face_indices.contains(&(poly_idx as u32))
-        }) else {
+        let Some((index, face_offset)) =
+            self.material_batches
+                .iter()
+                .enumerate()
+                .find_map(|(i, batch)| {
+                    if batch.source_pass_index == pass_idx {
+                        batch
+                            .face_indices
+                            .iter()
+                            .position(|&face| face == poly_idx as u32)
+                            .map(|pos| (i, pos))
+                    } else {
+                        None
+                    }
+                })
+        else {
             return;
         };
         let old = &self.material_batches[index];
@@ -609,11 +622,6 @@ impl MeshModelClass {
         {
             return;
         }
-        let face_offset = old
-            .face_indices
-            .iter()
-            .position(|&face| face == poly_idx as u32)
-            .unwrap();
         let mut parts = Vec::with_capacity(3);
         if face_offset > 0 {
             let mut before = old.clone();

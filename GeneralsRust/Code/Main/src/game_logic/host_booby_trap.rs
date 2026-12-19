@@ -1,38 +1,22 @@
-//! Host GLA Rebel BoobyTrap residual (plant on structure → detonate on capture/death).
+//! Host GLA Rebel BoobyTrap (plant on structure → detonate on capture/death).
 //!
-//! Residual slice (playability):
-//! - `Upgrade_GLAInfantryRebelBoobyTrapAttack` PLAYER_UPGRADE residual unlocks
-//!   `SpecialAbilityBoobyTrap` for Rebel infantry.
-//! - Plant residual: walk to enemy/ally/neutral structure within StartAbilityRange **5**
-//!   → mark structure `OBJECT_STATUS_BOOBY_TRAPPED` (host residual flag).
-//! - Reload residual: **7500** ms (**225** frames).
-//! - Detonate residual when:
-//!   - Enemy (or non-ally) captures / completes capture of the structure, or
-//!   - Structure dies, or
-//!   - Residual explicit trigger (enter / special-ability on trapped structure).
-//! - Detonation: `BoobyTrapDetonationWeapon` dual-radius residual
-//!   Primary **200** / (r**5** + geometry) + Secondary **50** / (r**15** + geometry).
-//! - Allies of planter do not trigger detonation (C++ checkAndDetonateBoobyTrap).
+//! - `Upgrade_GLAInfantryRebelBoobyTrapAttack` unlocks `SpecialAbilityBoobyTrap`
+//!   for Rebel infantry.
+//! - Plant within `StartAbilityRange` **5**, marking the structure
+//!   `OBJECT_STATUS_BOOBY_TRAPPED`; reload **7500** ms (**225** frames).
+//! - Detonates on non-ally capture completion, structure death, or explicit
+//!   trigger; allies of the planter do not trigger detonation (C++
+//!   `checkAndDetonateBoobyTrap`).
+//! - `BoobyTrapDetonationWeapon`: Primary **200** / (r**5** + geometry) +
+//!   Secondary **50** / (r**15** + geometry), `EXPLOSION`/`EXPLODED`.
+//! - `MaxSpecialObjects` **100**, `SpecialObjectsPersistent = Yes`.
+//! - Upgrade: BuildCost **1000**, BuildTime **30**s (**900**f).
 //!
-//! Wave 68 residual pack (retail Weapon.ini / SpecialPower.ini / Upgrade.ini /
-//! WeaponObjects.ini / GLAInfantry.ini honesty):
-//! - Weapon: Primary **200**/r**5**, Secondary **50**/r**15**, DamageType EXPLOSION,
-//!   DeathType EXPLODED; GeometryBasedDamageWeapon/FX residual
-//! - Ability: StartAbilityRange **5**, ReloadTime **7500**ms → **225**f,
-//!   MaxSpecialObjects **100**, SpecialObjectsPersistent **Yes**
-//! - Upgrade: BuildCost **1000**, BuildTime **30**s → **900**f
-//! - Object: Vision/Shroud **25**, MaxHealth **1**, KindOf BOOBY_TRAP NO_COLLIDE MINE,
-//!   Geometry CYLINDER **8**/ **8**, StealthDelay **0**, InnateStealth **Yes**
-//!
-//! Fail-closed honesty:
-//! - BoobyTrap SpecialObject spawn + MaxSpecialObjects residual closed
-//!   (StickyBomb bone matrix / stealth GPU / geometry partition fail-closed)
-//! - Not full geometry-based partition iterate FROM_BOUNDINGSPHERE_3D matrix
-//! - Not network booby-trap replication (network deferred)
+//! Limitations: not full StickyBomb bone/stealth GPU/geometry partition matrix
+//! or network replication.
 
 #[cfg(test)]
 use super::ObjectId;
-use glam::Vec3;
 pub use generals_sim::combat::booby_trap::{
     BOOBY_MAX_SPECIAL_OBJECTS, BOOBY_RELOAD_FRAMES, BoobyTrapRegistry as HostBoobyTrapRegistry,
     booby_trap_ready,
@@ -156,42 +140,9 @@ pub fn booby_trap_damage_at(distance: f32, geometry_radius: f32) -> f32 {
     }
 }
 
-/// Outer splash radius including geometry residual.
-pub fn booby_trap_splash_radius(geometry_radius: f32) -> f32 {
-    BOOBY_SECONDARY_RADIUS + geometry_radius
-}
-
-/// 2D distance residual.
-pub fn distance_2d(ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
-    let dx = ax - bx;
-    let dz = az - bz;
-    (dx * dx + dz * dz).sqrt()
-}
-
-/// Legal residual detonation victim (alive combat kind).
-///
-/// C++ `StickyBombUpdate::detonate` applies the geometry weapon to every
-/// `FROM_BOUNDINGSPHERE_3D` object, including the trapped structure at dist 0
-/// (primary ring). Leftover `sticky_bomb_update.rs` already matches.
-pub fn is_legal_booby_victim(is_alive: bool, under_construction: bool, combat_kind: bool) -> bool {
-    is_alive && !under_construction && combat_kind
-}
-
 /// Whether trigger unit is an ally of planter (should NOT detonate).
 pub fn is_planter_ally(planter_team: super::Team, trigger_team: super::Team) -> bool {
     planter_team == trigger_team
-}
-
-
-/// Residual plant range check (StartAbilityRange + radii pad).
-pub fn in_plant_range(
-    planter_pos: Vec3,
-    target_pos: Vec3,
-    planter_radius: f32,
-    target_radius: f32,
-) -> bool {
-    let dist = distance_2d(planter_pos.x, planter_pos.z, target_pos.x, target_pos.z);
-    dist <= BOOBY_START_ABILITY_RANGE + planter_radius + target_radius
 }
 
 #[cfg(test)]
@@ -201,7 +152,7 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn residual_gate_planter_and_upgrade() {
+    fn gate_planter_and_upgrade() {
         assert!(is_booby_trap_planter_template("GLAInfantryRebel"));
         assert!(is_booby_trap_planter_template("Demo_GLAInfantryRebel"));
         assert!(!is_booby_trap_planter_template("GLAInfantryTerrorist"));
@@ -212,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn residual_damage_and_reload() {
+    fn damage_and_reload() {
         assert!((booby_trap_damage_at(0.0, 10.0) - 200.0).abs() < 0.01);
         // primary_r = 5+10=15, secondary_r=15+10=25
         assert!((booby_trap_damage_at(20.0, 10.0) - 50.0).abs() < 0.01);
@@ -225,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn residual_registry_plant_and_detonate() {
+    fn registry_plant_and_detonate() {
         let mut reg = HostBoobyTrapRegistry::new();
         reg.install(
             ObjectId(10),

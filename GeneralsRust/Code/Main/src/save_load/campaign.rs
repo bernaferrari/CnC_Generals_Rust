@@ -1028,29 +1028,6 @@ impl CampaignManager {
         }
     }
 
-    /// Residual honesty: Campaign.ini-derived USA + Challenge map table present.
-    pub fn honesty_campaign_ini_table_ok(&self) -> bool {
-        let usa_ok = ["usa_01", "usa_02", "usa_03", "usa_04", "usa_05"]
-            .iter()
-            .all(|id| {
-                self.mission_definitions
-                    .get(*id)
-                    .map(|m| m.map_name.starts_with("MD_USA"))
-                    .unwrap_or(false)
-            });
-        let challenge_ok = self
-            .mission_definitions
-            .get("challenge_0_01")
-            .map(|m| m.map_name == "GC_ChemGeneral")
-            .unwrap_or(false)
-            && self
-                .mission_definitions
-                .get("challenge_0_07")
-                .map(|m| m.map_name == "GC_ChinaBoss")
-                .unwrap_or(false);
-        usa_ok && challenge_ok && self.mission_definitions.len() >= 12
-    }
-
     fn add_sample_honors(&mut self) {
         let honor = BattleHonor {
             id: "first_victory".to_string(),
@@ -1220,9 +1197,20 @@ mod tests {
         let profile = tempfile::tempdir().unwrap();
         let mut manager = CampaignManager::with_campaign_directory(profile.path().to_owned());
         manager.init().expect("campaign manager init");
-        assert!(
-            manager.honesty_campaign_ini_table_ok(),
-            "Campaign.ini residual USA + CHALLENGE_0 map table must seed"
+        for id in ["usa_01", "usa_02", "usa_03", "usa_04", "usa_05"] {
+            assert!(
+                manager
+                    .get_mission_info(id)
+                    .is_some_and(|m| m.map_name.starts_with("MD_USA")),
+                "expected seeded USA mission {id}"
+            );
+        }
+        assert!(manager.mission_definitions.len() >= 12);
+        assert_eq!(
+            manager
+                .get_mission_info("challenge_0_01")
+                .map(|m| m.map_name.as_str()),
+            Some("GC_ChemGeneral")
         );
         assert_eq!(
             manager

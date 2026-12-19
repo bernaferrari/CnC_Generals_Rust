@@ -670,6 +670,10 @@ mod tests {
 
     #[test]
     fn test_main_menu_init_unhides_startup_controls_like_cpp_layout_hide() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/MainMenu.wnd").is_err() {
+            eprintln!("SKIP test_main_menu_init_unhides_startup_controls_like_cpp_layout_hide: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         // MainMenu::init still invokes the Core shell-map helper, which uses shared
         // engine state. This checks the receiving menu/window owner path, not Core

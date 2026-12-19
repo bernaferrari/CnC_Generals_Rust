@@ -1,6 +1,5 @@
 //! C++-style GUICallbacks module shims.
 
-pub mod control_bar_callback;
 pub mod control_bar_popup_description;
 pub mod diplomacy;
 pub mod extended_message_box;

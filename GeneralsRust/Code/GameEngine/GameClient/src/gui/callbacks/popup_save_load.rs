@@ -658,6 +658,10 @@ mod tests {
 
     #[test]
     fn named_live_load_confirms_the_exact_host_row() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/PopupSaveLoad.wnd").is_err() {
+            eprintln!("SKIP named_live_load_confirms_the_exact_host_row: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         with_test_effects(|effects| {
             {
@@ -710,6 +714,10 @@ mod tests {
 
     #[test]
     fn live_save_description_confirm_emits_the_host_request() {
+        if crate::gui::window_manager::resolve_window_script_path("Menus/PopupSaveLoad.wnd").is_err() {
+            eprintln!("SKIP live_save_description_confirm_emits_the_host_request: retail assets missing");
+            return;
+        }
         crate::test_support::ensure_ambient_host();
         with_test_effects(|effects| {
             {

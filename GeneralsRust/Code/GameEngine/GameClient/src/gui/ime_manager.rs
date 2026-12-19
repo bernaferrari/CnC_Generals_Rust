@@ -56,7 +56,7 @@ pub struct ImeManager {
     selected_index: usize,
     candidates: Vec<String>,
     candidate_window: Option<Weak<RefCell<GameWindow>>>,
-    last_action: ResidualImeAction,
+    last_action: ImeAction,
     os_associate: Option<ImeOsAssociateHook>,
 }
 
@@ -82,7 +82,7 @@ impl ImeManager {
             selected_index: 0,
             candidates: Vec::new(),
             candidate_window: None,
-            last_action: ResidualImeAction::None,
+            last_action: ImeAction::None,
             os_associate: None,
         }
     }
@@ -457,10 +457,10 @@ pub fn service_os_ime_message(
     }
 }
 
-/// Residual: last IME action requested by residual peels.
+/// Last IME action recorded on this manager.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
-pub enum ResidualImeAction {
+pub enum ImeAction {
     None = 0,
     Enable = 1,
     Disable = 2,
@@ -473,22 +473,22 @@ pub enum ResidualImeAction {
     Reset = 9,
 }
 
-pub fn residual_ime_last_action(ime: &ImeManager) -> ResidualImeAction {
+pub fn ime_last_action(ime: &ImeManager) -> ImeAction {
     ime.last_action
 }
-pub fn residual_ime_is_enabled(ime: &ImeManager) -> bool {
+pub fn ime_is_enabled(ime: &ImeManager) -> bool {
     ime.is_enabled()
 }
-pub fn residual_ime_is_composing(ime: &ImeManager) -> bool {
+pub fn ime_is_composing(ime: &ImeManager) -> bool {
     ime.is_composing()
 }
-pub fn residual_ime_candidate_count(ime: &ImeManager) -> usize {
+pub fn ime_candidate_count(ime: &ImeManager) -> usize {
     ime.candidate_count()
 }
 
 fn perform_ime(
     message: ImeMessage,
-    action: ResidualImeAction,
+    action: ImeAction,
     effects: &mut WindowEventEffects<'_>,
 ) -> bool {
     let handled = service_ime_message(message, effects);
@@ -504,7 +504,7 @@ pub fn simulate_ime_enable(effects: &mut WindowEventEffects<'_>) -> bool {
         return false;
     };
     ime.enable();
-    ime.last_action = ResidualImeAction::Enable;
+    ime.last_action = ImeAction::Enable;
     ime.is_enabled()
 }
 pub fn simulate_ime_disable(effects: &mut WindowEventEffects<'_>) -> bool {
@@ -512,13 +512,13 @@ pub fn simulate_ime_disable(effects: &mut WindowEventEffects<'_>) -> bool {
         return false;
     };
     ime.disable();
-    ime.last_action = ResidualImeAction::Disable;
+    ime.last_action = ImeAction::Disable;
     !ime.is_enabled()
 }
 pub fn simulate_ime_start_composition(effects: &mut WindowEventEffects<'_>) -> bool {
     perform_ime(
         ImeMessage::StartComposition,
-        ResidualImeAction::StartComposition,
+        ImeAction::StartComposition,
         effects,
     )
 }
@@ -532,14 +532,14 @@ pub fn simulate_ime_update_composition(
             text: text.to_owned(),
             cursor_pos,
         },
-        ResidualImeAction::UpdateComposition,
+        ImeAction::UpdateComposition,
         effects,
     )
 }
 pub fn simulate_ime_result_string(text: &str, effects: &mut WindowEventEffects<'_>) -> bool {
     perform_ime(
         ImeMessage::ResultString(text.to_owned()),
-        ResidualImeAction::ResultString,
+        ImeAction::ResultString,
         effects,
     )
 }
@@ -556,21 +556,21 @@ pub fn simulate_ime_candidate_list(
             page_size: candidates.len().max(1),
             index_base: 1,
         },
-        ResidualImeAction::CandidateList,
+        ImeAction::CandidateList,
         effects,
     )
 }
 pub fn simulate_ime_clear_candidates(effects: &mut WindowEventEffects<'_>) -> bool {
     perform_ime(
         ImeMessage::ClearCandidateList,
-        ResidualImeAction::ClearCandidates,
+        ImeAction::ClearCandidates,
         effects,
     )
 }
 pub fn simulate_ime_end_composition(effects: &mut WindowEventEffects<'_>) -> bool {
     perform_ime(
         ImeMessage::EndComposition,
-        ResidualImeAction::EndComposition,
+        ImeAction::EndComposition,
         effects,
     )
 }
@@ -580,7 +580,7 @@ pub fn simulate_ime_reset(effects: &mut WindowEventEffects<'_>) -> bool {
             return false;
         };
         ime.reset(manager);
-        ime.last_action = ResidualImeAction::Reset;
+        ime.last_action = ImeAction::Reset;
         true
     })
 }
@@ -610,7 +610,7 @@ fn click_any_ime_candidate_gadget(
 }
 
 /// Human click-through: OS LeftDown/Up on `IMECandidateWindow.wnd:TextArea`
-/// (C++ candidate list hit) then composition cycle residual.
+/// (C++ candidate list hit) then composition cycle.
 pub fn drive_os_wnd_ime_prepare_composition_cycle_like_cpp(
     text: &str,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
@@ -670,11 +670,11 @@ mod os_wnd_tests {
             "OS WND click on IME TextArea must run composition cycle residual"
         );
         assert_eq!(
-            residual_ime_last_action(client.ime()),
-            ResidualImeAction::CandidateList
+            ime_last_action(client.ime()),
+            ImeAction::CandidateList
         );
-        assert_eq!(residual_ime_candidate_count(client.ime()), 3);
-        assert!(residual_ime_is_composing(client.ime()));
+        assert_eq!(ime_candidate_count(client.ime()), 3);
+        assert!(ime_is_composing(client.ime()));
         assert!(!client.with_window_event_effects(None, |effects| {
             drive_os_wnd_ime_prepare_composition_cycle_like_cpp("", effects)
         }));
@@ -689,9 +689,9 @@ mod os_wnd_tests {
             assert!(drive_os_wnd_ime_clear_candidates_like_cpp(effects));
         });
         assert_eq!(
-            residual_ime_last_action(client.ime()),
-            ResidualImeAction::ClearCandidates
+            ime_last_action(client.ime()),
+            ImeAction::ClearCandidates
         );
-        assert_eq!(residual_ime_candidate_count(client.ime()), 0);
+        assert_eq!(ime_candidate_count(client.ime()), 0);
     }
 }

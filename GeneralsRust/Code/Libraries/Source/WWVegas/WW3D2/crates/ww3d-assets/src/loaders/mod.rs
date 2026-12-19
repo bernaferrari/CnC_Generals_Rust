@@ -81,8 +81,16 @@ fn register_extra_prototypes(data: &[u8], asset_manager: &mut AssetManager) {
     let loaders = DefaultLoaders::new().as_vec();
     let mut offset = 0usize;
     while offset + 8 <= data.len() {
-        let chunk_type = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
-        let raw_size = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().unwrap());
+        let (Some(type_bytes), Some(size_bytes)) = (
+            data.get(offset..offset + 4)
+                .and_then(|s| <[u8; 4]>::try_from(s).ok()),
+            data.get(offset + 4..offset + 8)
+                .and_then(|s| <[u8; 4]>::try_from(s).ok()),
+        ) else {
+            break;
+        };
+        let chunk_type = u32::from_le_bytes(type_bytes);
+        let raw_size = u32::from_le_bytes(size_bytes);
         let chunk_size = (raw_size & 0x7FFF_FFFF) as usize;
         offset += 8;
         if offset + chunk_size > data.len() {
@@ -288,15 +296,8 @@ fn normalized_mesh_name(mesh: &W3DMesh, name_override: Option<&str>) -> String {
     name_override
         .map(str::trim)
         .filter(|name| !name.is_empty())
-        .or_else(|| {
-            mesh.header
-                .mesh_name
-                .trim()
-                .is_empty()
-                .then_some("unnamed_mesh")
-                .or(Some(mesh.header.mesh_name.trim()))
-        })
-        .unwrap()
+        .or_else(|| Some(mesh.header.mesh_name.trim()).filter(|name| !name.is_empty()))
+        .unwrap_or("unnamed_mesh")
         .to_string()
 }
 

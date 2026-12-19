@@ -28,8 +28,6 @@ pub mod simd_math;
 pub mod spatial_partitioning;
 pub mod texture_mapper;
 
-pub mod meshgeometry;
-pub mod meshmatdesc;
 pub use aabtree::*;
 pub use bounding_volumes::*;
 pub use decal_mesh::*;

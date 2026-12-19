@@ -443,7 +443,7 @@ impl DecalSystem {
         if let Some(oldest_id) = self
             .decals
             .iter()
-            .min_by(|a, b| a.1.creation_time.partial_cmp(&b.1.creation_time).unwrap())
+            .min_by(|a, b| a.1.creation_time.total_cmp(&b.1.creation_time))
             .map(|(id, _)| *id)
         {
             self.decals.remove(&oldest_id);

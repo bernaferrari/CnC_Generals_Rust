@@ -349,7 +349,8 @@ impl GpuContext {
 
     /// Get current frame texture for rendering
     pub fn get_current_frame(&self) -> Result<wgpu::SurfaceTexture, GpuError> {
-        acquire_surface_texture(self.surface.as_ref().unwrap())
+        let surface = self.surface.as_ref().ok_or(GpuError::NotInitialized)?;
+        acquire_surface_texture(surface)
     }
 
     /// Submit command buffer to queue

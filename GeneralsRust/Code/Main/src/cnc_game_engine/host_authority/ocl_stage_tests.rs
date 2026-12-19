@@ -351,7 +351,7 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                     native,
                 )
             });
-            assert!(failed.err().unwrap().contains("after actual map admission"));
+            assert!(failed.err().unwrap().as_str().contains("after actual map admission"));
             assert!(Arc::ptr_eq(
                 active.current_armor_definitions().unwrap(),
                 &active_armor

@@ -59,8 +59,6 @@ num_cpus = {workspace = true}
 num_enum = { workspace = true }
 
 # Compression
-lz4 = {workspace = true, optional = true}
-zstd = {workspace = true, optional = true}
 generals_compression = { workspace = true }
 eac_compression = { path = "../../Libraries/Source/Compression/EAC" }
 
@@ -70,7 +68,6 @@ glam = { workspace = true }
 pollster = { workspace = true }
 
 # System interaction
-nix = {workspace = true, optional = true}
 sysinfo = { workspace = true, optional = true }
 
 
@@ -81,9 +78,9 @@ test-ambient-services = []
 default = []
 audio = ["symphonia", "realfft"]
 browser-audio = ["audio", "dep:rodio", "rodio/wasm-bindgen"]
-compression = ["lz4", "zstd"]
+compression = []
 windows = []
-unix = ["nix"]
+unix = []
 sysinfo = ["dep:sysinfo"]
 notify = []
 legacy-files = []
@@ -111,7 +108,6 @@ tempfile = {workspace = true}
 # crate's own unit tests only (same trick gamelogic uses for its dev-deps).
 game_engine = { path = ".", features = ["test-ambient-services"] }
 futures = {workspace = true}
-criterion = {workspace = true, features = ["html_reports"]}
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rodio = { workspace = true, features = ["symphonia", "wav"] }
