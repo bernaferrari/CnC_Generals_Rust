@@ -982,20 +982,17 @@ impl ForwardPass {
                     }
                     let Some(model) = graphics_system.get_model(&item.model_name) else { continue };
                     let Some(mesh) = model.meshes.get(item.mesh_index) else { continue };
-                    let mut pose = if mesh.vertex_influences.is_some() {
-                        Self::sample_bone_palette_for_item_with_model_resolver(item, |name| {
-                            graphics_system.get_model(name).map(Arc::as_ref)
-                        })
-                    } else {
-                        None
-                    };
                     // Soldiers playing raw clips reuse the baked shared frame
-                    // instead of re-sampling the HTree per item. Compressed
-                    // blending stays on the exact CPU path above.
-                    if item.capture_bone_controls.is_empty()
+                    // slice directly without re-sampling the HTree or cloning.
+                    let cached_slice: Option<(AnimClipKey, usize, usize)> = if mesh.vertex_influences.is_some()
+                        && item.capture_bone_controls.is_empty()
+                        && matches!(
+                            item.bone_palette_source,
+                            RenderItemBonePaletteSource::FrozenDrawState
+                                | RenderItemBonePaletteSource::HierarchyBindPose
+                        )
                         && let Some(binding) = item.animation_binding.as_ref()
-                        && let Some(model_asset) = graphics_system.get_model(&item.model_name)
-                        && let Some(anim) = binding.animation(model_asset.as_ref())
+                        && let Some(anim) = binding.animation(model.as_ref())
                         && matches!(anim.motion, crate::assets::W3dAnimationMotion::Raw(_))
                         && let Some((frame_a, _, _)) = anim.library_frame_sample(item.animation_frame)
                     {
@@ -1004,18 +1001,35 @@ impl ForwardPass {
                             let entry = bake_gpu_anim_clip_entry(graphics_system, item);
                             self.gpu_anim_clips.insert(key, CachedGpuAnimClip { entry });
                         }
-                        if let Some(entry) = self.gpu_anim_clips.get(&key).and_then(|c| c.entry.as_ref())
-                            && frame_a < entry.num_frames
-                        {
-                            let bc = usize::from(entry.bone_count);
-                            let start = frame_a as usize * bc;
-                            if entry.frames.len() >= start + bc {
-                                pose = Some(entry.frames[start..start + bc].to_vec());
+                        self.gpu_anim_clips.get(&key).and_then(|c| c.entry.as_ref()).and_then(|entry| {
+                            if frame_a < entry.num_frames {
+                                let bc = usize::from(entry.bone_count);
+                                let start = frame_a as usize * bc;
+                                (entry.frames.len() >= start + bc).then_some((key, start, bc))
+                            } else {
+                                None
                             }
-                        }
-                    }
+                        })
+                    } else {
+                        None
+                    };
+                    let fallback_pose = if cached_slice.is_none() && mesh.vertex_influences.is_some() {
+                        Self::sample_bone_palette_for_item_with_model_resolver(item, |name| {
+                            graphics_system.get_model(name).map(Arc::as_ref)
+                        })
+                    } else {
+                        None
+                    };
+                    let pose_slice: Option<&[Mat4]> = match cached_slice {
+                        Some((key, start, bc)) => self
+                            .gpu_anim_clips
+                            .get(&key)
+                            .and_then(|c| c.entry.as_ref())
+                            .map(|e| &e.frames[start..start + bc]),
+                        None => fallback_pose.as_deref(),
+                    };
                     sprite_stack_handled[idx] = sprite_stack.queue_item(
-                        &device, &queue, mesh, item, &mut decode_tex, pose.as_deref(),
+                        &device, &queue, mesh, item, &mut decode_tex, pose_slice,
                         || sample_resolved_hierarchy_bind_pose_palette(model),
                         || self.field_models.replacement(mesh, item.house_color,
                             model.hierarchy_for_sampled_hlod_or_legacy()),

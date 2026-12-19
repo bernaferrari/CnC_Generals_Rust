@@ -36,12 +36,15 @@ pub type ModelGroupCache = std::collections::HashMap<(usize, usize, usize, usize
 pub struct CachedModelGroup {
     model_page: std::sync::Weak<wgpu::Buffer>,
     lighting_page: std::sync::Weak<wgpu::Buffer>,
+    extra_page: Option<std::sync::Weak<wgpu::Buffer>>,
     bind_group: Arc<wgpu::BindGroup>,
 }
 
 impl CachedModelGroup {
     pub(crate) fn pages_alive(&self) -> bool {
-        self.model_page.strong_count() != 0 && self.lighting_page.strong_count() != 0
+        self.model_page.strong_count() != 0
+            && self.lighting_page.strong_count() != 0
+            && self.extra_page.as_ref().is_none_or(|p| p.strong_count() != 0)
     }
 }
 
@@ -558,6 +561,7 @@ impl WgpuMaterialBinds {
                 group_cache.insert(key, CachedModelGroup {
                     model_page: Arc::downgrade(&model_slice.buffer),
                     lighting_page: Arc::downgrade(&lighting_slice.buffer),
+                    extra_page: None,
                     bind_group: Arc::clone(&group),
                 });
                 group
@@ -664,6 +668,7 @@ impl WgpuMaterialBinds {
                     CachedModelGroup {
                         model_page: Arc::downgrade(&bones_slice.buffer),
                         lighting_page: Arc::downgrade(&uv_slice.buffer),
+                        extra_page: Some(Arc::downgrade(anim_library)),
                         bind_group: Arc::clone(&group),
                     },
                 );
