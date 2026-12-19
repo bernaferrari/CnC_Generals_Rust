@@ -358,7 +358,7 @@ impl BehaviorModuleInterface for CleanupHazardUpdate {
                 .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id))
         })
         .ok_or("Object lost")?;
-        let mut me = me_arc.write().unwrap();
+        let mut me = crate::write_or_recover(&me_arc);
 
         me.set_weapon_set_flag(WeaponSetType::Veteran);
         let guard = self.module_data.read();

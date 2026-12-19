@@ -8,7 +8,7 @@ use super::{
     AnimatedParticleSysBoneClientUpdateModule, BeaconClientUpdateModule, LaserUpdateModule,
     LaserUpdateModuleData, SwayClientUpdateModule,
 };
-use gamelogic::common::INVALID_ID;
+use generals_game_domain::primitives::INVALID_ID;
 use game_engine::common::{
     ini::INI,
     name_key_generator::NameKeyGenerator,

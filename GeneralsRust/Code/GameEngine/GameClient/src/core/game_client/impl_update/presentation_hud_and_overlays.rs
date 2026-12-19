@@ -123,7 +123,6 @@ impl GameClient {
         let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
             return;
         };
-        let ui = ui;
         ui.replace_floating_texts_from_presentation(entries);
     }
 
@@ -140,7 +139,6 @@ impl GameClient {
         let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
             return;
         };
-        let ui = ui;
         ui.replace_world_anims_from_presentation(entries);
     }
 

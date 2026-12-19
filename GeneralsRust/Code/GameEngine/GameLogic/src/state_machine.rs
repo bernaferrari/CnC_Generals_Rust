@@ -1065,20 +1065,14 @@ impl StateMachine {
             let goal_polygon = self.get_goal_polygon();
             let goal_waypoint = self.get_goal_waypoint();
             let step_owner = self.get_owner();
-            let freeze_parent = self
-                .state_map
-                .get(&state_id)
-                .is_some_and(|state| state.freezes_parent_during_update());
-            if freeze_parent {
-                self.control.locked = true;
-            }
-            let status = {
+            let (freeze_parent, status) = {
                 let Some(state) = self.state_map.get_mut(&state_id) else {
-                    if freeze_parent {
-                        self.control.locked = machine_locked;
-                    }
                     return StateUpdate::Complete(StateReturnType::Failure);
                 };
+                let freeze_parent = state.freezes_parent_during_update();
+                if freeze_parent {
+                    self.control.locked = true;
+                }
                 if let Some(owner) = step_owner {
                     state.note_step_owner(owner);
                 }
@@ -1087,12 +1081,13 @@ impl StateMachine {
                 state.bind_goal_squad(goal_squad);
                 state.bind_goal_polygon(goal_polygon);
                 state.bind_goal_waypoint(goal_waypoint);
-                state.update_with_control(
+                let status = state.update_with_control(
                     &mut self.control,
                     Some(ai.as_state_runtime()),
                     machine_locked,
                     owner,
-                )
+                );
+                (freeze_parent, status)
             };
             if let Some(state_id) = self.control.current_state_id {
                 if let Some((pos, clear_object)) = self
@@ -1392,43 +1387,35 @@ impl StateMachine {
         }
 
         if let Some(current_id) = self.control.current_state_id {
-            let outgoing_locks = self
-                .state_map
-                .get(&current_id)
-                .is_some_and(|state| state.unlocks_machine_on_exit());
-            let restore = self
-                .state_map
-                .get(&current_id)
-                .and_then(|state| state.exit_restore_goal());
-            if let Some(current_state) = self.state_map.get_mut(&current_id) {
-                if let Some(ref mut ai_ref) = ai {
+            let (outgoing_locks, restore) =
+                if let Some(current_state) = self.state_map.get_mut(&current_id) {
+                    let outgoing_locks = current_state.unlocks_machine_on_exit();
+                    let restore = current_state.exit_restore_goal();
                     current_state.on_exit_with_control(
                         &mut self.control,
                         StateExitType::Normal,
-                        Some(&mut **ai_ref),
+                        match ai.as_mut() {
+                            Some(ai_ref) => Some(&mut **ai_ref),
+                            None => None,
+                        },
                         owner,
                     );
+                    (outgoing_locks, restore)
                 } else {
-                    current_state.on_exit_with_control(
-                        &mut self.control,
-                        StateExitType::Normal,
-                        None,
-                        owner,
-                    );
-                }
-            }
+                    (false, None)
+                };
             if outgoing_locks {
                 self.unlock();
             }
             if let Some(current_state) = self.state_map.get_mut(&current_id) {
-                match ai.as_mut() {
-                    Some(ai) => current_state.on_exit_after_unlock(
-                        StateExitType::Normal,
-                        Some(&mut **ai),
-                        owner,
-                    ),
-                    None => current_state.on_exit_after_unlock(StateExitType::Normal, None, owner),
-                }
+                current_state.on_exit_after_unlock(
+                    StateExitType::Normal,
+                    match ai.as_mut() {
+                        Some(ai_ref) => Some(&mut **ai_ref),
+                        None => None,
+                    },
+                    owner,
+                );
             }
             if let Some(origin) = restore {
                 self.unlock();
@@ -1448,48 +1435,38 @@ impl StateMachine {
             let goal_pos = self.get_goal_position();
             let goal_squad = self.get_goal_squad();
             let goal_polygon = self.get_goal_polygon();
-            let locks_machine = self
-                .state_map
-                .get(&current_id)
-                .map(|state| state.locks_machine())
-                .unwrap_or(false);
-            if locks_machine {
-                self.lock();
-            }
-            if let Some(owner) = self.get_owner() {
-                if let Some(state) = self.state_map.get_mut(&current_id) {
-                    state.note_step_owner(owner);
-                }
-            }
+            let step_owner = self.get_owner();
             let guard_mode = self.get_guard_mode_raw();
-            let guard_polygon = self.get_goal_polygon();
-            if let Some(state) = self.state_map.get_mut(&current_id) {
-                state.note_guard_enter(guard_mode, guard_polygon);
-            }
             let waypoint = self.get_goal_waypoint();
-            let mut status = {
+            let (locks_machine, mut status) = {
                 let Some(new_state) = self.state_map.get_mut(&current_id) else {
-                    if locks_machine {
-                        self.unlock();
-                    }
                     return StateReturnType::Failure;
                 };
+                let locks_machine = new_state.locks_machine();
+                if locks_machine {
+                    self.control.lock();
+                }
+                if let Some(owner) = step_owner {
+                    new_state.note_step_owner(owner);
+                }
+                new_state.note_guard_enter(guard_mode, goal_polygon.clone());
                 new_state.bind_goal_object_id(goal_id);
                 new_state.bind_goal_position(goal_pos);
                 new_state.bind_goal_squad(goal_squad);
                 new_state.bind_goal_polygon(goal_polygon);
                 new_state.bind_goal_waypoint(waypoint);
-                let ai_ref = ai.as_mut().map(|ai_ref| {
-                    &mut **ai_ref as &mut dyn crate::modules::ai_state_runtime::AiStateRuntime
-                });
-                new_state.on_enter_with_control(
+                let status = new_state.on_enter_with_control(
                     &mut self.control,
-                    ai_ref,
+                    match ai.as_mut() {
+                        Some(ai_ref) => Some(&mut **ai_ref),
+                        None => None,
+                    },
                     goal_id,
                     goal_pos,
                     waypoint,
                     owner,
-                )
+                );
+                (locks_machine, status)
             };
             if let Some(id) = self.control.current_state_id {
                 if let Some((pos, clear_object)) = self
@@ -1565,43 +1542,60 @@ impl StateMachine {
     fn check_for_transitions_inner(
         &mut self,
         status: StateReturnType,
-        mut ai: Option<&mut dyn crate::modules::ai_state_runtime::AiStateRuntime>,
+        ai: Option<&mut dyn crate::modules::ai_state_runtime::AiStateRuntime>,
         owner: &mut dyn std::any::Any,
     ) -> StateReturnType {
         let Some(state_id) = self.control.current_state_id else {
             return StateReturnType::Failure;
         };
-        let Some(meta) = self.state_meta.get(&state_id).cloned() else {
+        let Some(meta) = self.state_meta.get(&state_id) else {
             return status;
         };
 
         match status {
-            StateReturnType::Continue => self.check_condition_transitions_ai(&meta, ai, owner),
-            _ if status.is_success() => match meta.success_state_id {
-                EXIT_MACHINE_WITH_SUCCESS => {
-                    let _ = self.set_state_entering_impl(MACHINE_DONE_STATE_ID, ai, owner);
-                    StateReturnType::Success
+            StateReturnType::Continue => {
+                if meta.transitions.is_empty() {
+                    return StateReturnType::Continue;
                 }
-                EXIT_MACHINE_WITH_FAILURE => {
-                    let _ = self.set_state_entering_impl(MACHINE_DONE_STATE_ID, ai, owner);
-                    StateReturnType::Failure
+                let transitions = meta.transitions.clone();
+                self.check_condition_transitions_with_default(
+                    &transitions,
+                    StateReturnType::Continue,
+                    ai,
+                    owner,
+                )
+            }
+            _ if status.is_success() => {
+                let next = meta.success_state_id;
+                match next {
+                    EXIT_MACHINE_WITH_SUCCESS => {
+                        let _ = self.set_state_entering_impl(MACHINE_DONE_STATE_ID, ai, owner);
+                        StateReturnType::Success
+                    }
+                    EXIT_MACHINE_WITH_FAILURE => {
+                        let _ = self.set_state_entering_impl(MACHINE_DONE_STATE_ID, ai, owner);
+                        StateReturnType::Failure
+                    }
+                    // C++ StateMachine.cpp:122 unconditional internalSetState:
+                    // INVALID falls through so set_state_entering_impl maps it to
+                    // the machine default state (StateMachine.cpp:551-559).
+                    next => self.set_state_entering_impl(next, ai, owner),
                 }
-                // C++ StateMachine.cpp:122 unconditional internalSetState:
-                // INVALID falls through so set_state_entering_impl maps it to
-                // the machine default state (StateMachine.cpp:551-559).
-                next => self.set_state_entering_impl(next, ai, owner),
-            },
-            _ if status.is_failure() => match meta.failure_state_id {
-                EXIT_MACHINE_WITH_SUCCESS => {
-                    let _ = self.set_state_entering_impl(MACHINE_DONE_STATE_ID, ai, owner);
-                    StateReturnType::Success
+            }
+            _ if status.is_failure() => {
+                let next = meta.failure_state_id;
+                match next {
+                    EXIT_MACHINE_WITH_SUCCESS => {
+                        let _ = self.set_state_entering_impl(MACHINE_DONE_STATE_ID, ai, owner);
+                        StateReturnType::Success
+                    }
+                    EXIT_MACHINE_WITH_FAILURE => {
+                        let _ = self.set_state_entering_impl(MACHINE_DONE_STATE_ID, ai, owner);
+                        StateReturnType::Failure
+                    }
+                    next => self.set_state_entering_impl(next, ai, owner),
                 }
-                EXIT_MACHINE_WITH_FAILURE => {
-                    let _ = self.set_state_entering_impl(MACHINE_DONE_STATE_ID, ai, owner);
-                    StateReturnType::Failure
-                }
-                next => self.set_state_entering_impl(next, ai, owner),
-            },
+            }
             other => other,
         }
     }
@@ -1643,15 +1637,20 @@ impl StateMachine {
         let Some(state_id) = self.control.current_state_id else {
             return StateReturnType::Failure;
         };
-        let Some(meta) = self.state_meta.get(&state_id).cloned() else {
+        let Some(meta) = self.state_meta.get(&state_id) else {
             return status;
         };
-        self.check_condition_transitions_or_sleep(&meta, status, ai, owner)
+        if meta.transitions.is_empty() {
+            return status;
+        }
+        let transitions = meta.transitions.clone();
+        self.check_condition_transitions_with_default(&transitions, status, ai, owner)
     }
 
-    fn check_condition_transitions_ai(
+    fn check_condition_transitions_with_default(
         &mut self,
-        meta: &StateMeta,
+        transitions: &[StateConditionInfo],
+        default_status: StateReturnType,
         mut ai: Option<&mut dyn crate::modules::ai_state_runtime::AiStateRuntime>,
         owner: &mut dyn std::any::Any,
     ) -> StateReturnType {
@@ -1661,12 +1660,12 @@ impl StateMachine {
         let Some(state) = self.state_map.get(&state_id) else {
             return StateReturnType::Failure;
         };
-        for transition in &meta.transitions {
+        for transition in transitions {
             let matched = match transition.evaluate(
                 state.as_ref(),
                 owner,
                 match ai.as_mut() {
-                    Some(ai) => Some(&mut **ai),
+                    Some(ai_ref) => Some(&mut **ai_ref),
                     None => None,
                 },
             ) {
@@ -1688,52 +1687,7 @@ impl StateMachine {
                 };
             }
         }
-        StateReturnType::Continue
-    }
-
-    fn check_condition_transitions_or_sleep(
-        &mut self,
-        meta: &StateMeta,
-        status: StateReturnType,
-        mut ai: Option<&mut dyn crate::modules::ai_state_runtime::AiStateRuntime>,
-        owner: &mut dyn std::any::Any,
-    ) -> StateReturnType {
-        let Some(state_id) = self.control.current_state_id else {
-            return StateReturnType::Failure;
-        };
-        let Some(state) = self.state_map.get(&state_id) else {
-            return StateReturnType::Failure;
-        };
-
-        for transition in &meta.transitions {
-            let matched = match transition.evaluate(
-                state.as_ref(),
-                owner,
-                match ai.as_mut() {
-                    Some(ai) => Some(&mut **ai),
-                    None => None,
-                },
-            ) {
-                Ok(matched) => matched,
-                Err(error) => {
-                    log::warn!(
-                        "State condition '{}' failed: {}",
-                        transition.description,
-                        error
-                    );
-                    return StateReturnType::Failure;
-                }
-            };
-            if matched {
-                return match transition.to_state_id {
-                    EXIT_MACHINE_WITH_SUCCESS => StateReturnType::Success,
-                    EXIT_MACHINE_WITH_FAILURE => StateReturnType::Failure,
-                    next => self.set_state_entering_impl(next, ai, owner),
-                };
-            }
-        }
-
-        status
+        default_status
     }
 
     /// Get current state ID

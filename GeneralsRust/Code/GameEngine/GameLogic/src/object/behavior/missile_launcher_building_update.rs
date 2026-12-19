@@ -432,7 +432,7 @@ impl UpdateModuleInterface for MissileLauncherBuildingUpdate {
         let now = TheGameLogic::get_frame();
 
         {
-            let obj = obj_arc.read().unwrap();
+            let obj = crate::read_or_recover(&obj_arc);
             if obj.test_status(OBJECT_STATUS_UNDER_CONSTRUCTION) {
                 return Ok(UPDATE_SLEEP_NONE);
             }
@@ -457,7 +457,7 @@ impl UpdateModuleInterface for MissileLauncherBuildingUpdate {
                 0
             };
 
-            let mut obj = obj_arc.write().unwrap();
+            let mut obj = crate::write_or_recover(&obj_arc);
 
             // Check timeouts
             if self.timeout_frame != 0 && now > self.timeout_frame {

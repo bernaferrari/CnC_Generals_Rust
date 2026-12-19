@@ -22,7 +22,6 @@ pub struct StateMachineControl {
     pub(super) locked: bool,
     pub(super) default_state_inited: bool,
     pub(super) name: String,
-    pub(super) debug_output: bool,
     pub(super) transition_depth: u32,
     pub(super) sleep_transition_depth: u32,
 }
@@ -44,7 +43,6 @@ impl StateMachineControl {
             locked: false,
             default_state_inited: false,
             name: name.to_string(),
-            debug_output: false,
             transition_depth: 0,
             sleep_transition_depth: 0,
         }
@@ -63,9 +61,9 @@ impl StateMachineControl {
         if let Some(weak) = obj {
             if let Some(strong) = weak.upgrade() {
                 if let Ok(guard) = strong.read() {
-                    self.goal_object_id = guard.get_id();
-                    self.internal_set_goal_position(guard.get_position().clone());
-                    return;
+        self.goal_object_id = guard.get_id();
+        self.internal_set_goal_position(*guard.get_position());
+        return;
                 }
             }
         }
@@ -110,13 +108,6 @@ impl StateMachineControl {
         self.owner_id
     }
 
-    pub fn set_owner_id(&mut self, owner_id: crate::common::ObjectID) {
-        if self.owner_id != owner_id {
-            self.owner = None;
-        }
-        self.owner_id = owner_id;
-    }
-
     /// Set goal object
     pub fn set_goal_object(&mut self, obj: Option<Weak<RwLock<Object>>>) {
         if self.locked {
@@ -137,9 +128,9 @@ impl StateMachineControl {
                 if let Some(arc) = crate::helpers::TheGameLogic::find_object_by_id(id)
                     .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(id))
                 {
-                    if let Ok(guard) = arc.read() {
-                        self.internal_set_goal_position(guard.get_position().clone());
-                    }
+                if let Ok(guard) = arc.read() {
+                    self.internal_set_goal_position(*guard.get_position());
+                }
                 }
             }
             _ => {

@@ -176,11 +176,15 @@ impl<S: CppState> CppStateAdapter<S> {
         Self { inner }
     }
 
-    fn map_result(label: &str, result: Result<StateReturnType, String>) -> StateReturnType {
+    fn map_result<T: CppState>(inner: &T, result: Result<StateReturnType, String>) -> StateReturnType {
         match result {
             Ok(value) => value,
             Err(err) => {
-                log::warn!("C++ state {} returned error: {}", label, err);
+                log::warn!(
+                    "C++ state {} returned error: {}",
+                    inner.base_state().get_name(),
+                    err
+                );
                 StateReturnType::Failure
             }
         }
@@ -195,13 +199,11 @@ impl<S: CppState + 'static> core::StateImplementation for CppStateAdapter<S> {
         ai: Option<&mut dyn crate::modules::ai_state_runtime::AiStateRuntime>,
         _owner: &mut dyn Any,
     ) {
-        let name = self.inner.base_state().get_name().to_string();
-        let _ = Self::map_result(
-            &name,
-            self.inner
-                .cpp_on_exit_with_control(control, exit, ai)
-                .map(|_| StateReturnType::Continue),
-        );
+        let result = self
+            .inner
+            .cpp_on_exit_with_control(control, exit, ai)
+            .map(|_| StateReturnType::Continue);
+        let _ = Self::map_result(&self.inner, result);
     }
     fn on_enter_with_control(
         &mut self,
@@ -212,16 +214,13 @@ impl<S: CppState + 'static> core::StateImplementation for CppStateAdapter<S> {
         _waypoint: Option<crate::waypoint::WaypointId>,
         _owner: &mut dyn Any,
     ) -> StateReturnType {
-        let name = self.inner.base_state().get_name().to_string();
-        Self::map_result(
-            name.as_str(),
-            self.inner.cpp_on_enter_with_control(control, ai),
-        )
+        let result = self.inner.cpp_on_enter_with_control(control, ai);
+        Self::map_result(&self.inner, result)
     }
 
     fn on_enter(&mut self) -> StateReturnType {
-        let state_name = self.inner.base_state().get_name().to_string();
-        Self::map_result(state_name.as_str(), self.inner.cpp_on_enter())
+        let result = self.inner.cpp_on_enter();
+        Self::map_result(&self.inner, result)
     }
 
     fn on_enter_with_ai(
@@ -230,18 +229,13 @@ impl<S: CppState + 'static> core::StateImplementation for CppStateAdapter<S> {
         _goal_id: crate::common::ObjectID,
         _goal_pos: crate::common::Coord3D,
     ) -> StateReturnType {
-        let state_name = self.inner.base_state().get_name().to_string();
-        Self::map_result(state_name.as_str(), self.inner.cpp_on_enter_with_ai(ai))
+        let result = self.inner.cpp_on_enter_with_ai(ai);
+        Self::map_result(&self.inner, result)
     }
 
     fn on_exit(&mut self, exit: StateExitType) {
-        let state_name = self.inner.base_state().get_name().to_string();
-        let _ = Self::map_result(
-            state_name.as_str(),
-            self.inner
-                .cpp_on_exit(exit)
-                .map(|_| StateReturnType::Continue),
-        );
+        let result = self.inner.cpp_on_exit(exit).map(|_| StateReturnType::Continue);
+        let _ = Self::map_result(&self.inner, result);
     }
 
     fn on_exit_with_ai(
@@ -249,26 +243,24 @@ impl<S: CppState + 'static> core::StateImplementation for CppStateAdapter<S> {
         exit: StateExitType,
         ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
     ) {
-        let name = self.inner.base_state().get_name().to_string();
-        let _ = Self::map_result(
-            &name,
-            self.inner
-                .cpp_on_exit_with_ai(exit, ai)
-                .map(|_| StateReturnType::Continue),
-        );
+        let result = self
+            .inner
+            .cpp_on_exit_with_ai(exit, ai)
+            .map(|_| StateReturnType::Continue);
+        let _ = Self::map_result(&self.inner, result);
     }
 
     fn update(&mut self) -> StateReturnType {
-        let state_name = self.inner.base_state().get_name().to_string();
-        Self::map_result(state_name.as_str(), self.inner.cpp_on_update())
+        let result = self.inner.cpp_on_update();
+        Self::map_result(&self.inner, result)
     }
 
     fn update_with_ai(
         &mut self,
         ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
     ) -> StateReturnType {
-        let state_name = self.inner.base_state().get_name().to_string();
-        Self::map_result(state_name.as_str(), self.inner.cpp_on_update_with_ai(ai))
+        let result = self.inner.cpp_on_update_with_ai(ai);
+        Self::map_result(&self.inner, result)
     }
     fn update_with_control(
         &mut self,
@@ -277,12 +269,10 @@ impl<S: CppState + 'static> core::StateImplementation for CppStateAdapter<S> {
         machine_locked: bool,
         owner: &mut dyn Any,
     ) -> StateReturnType {
-        let name = self.inner.base_state().get_name().to_string();
-        Self::map_result(
-            &name,
-            self.inner
-                .cpp_on_update_with_context(control, ai, machine_locked, owner),
-        )
+        let result = self
+            .inner
+            .cpp_on_update_with_context(control, ai, machine_locked, owner);
+        Self::map_result(&self.inner, result)
     }
 
     fn is_idle(&self) -> bool {

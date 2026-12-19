@@ -66,7 +66,7 @@ impl TerrainLogic {
         obj: &Arc<RwLock<Object>>,
         effect: &mut impl FnMut(TerrainHeightChange),
     ) -> Result<(), String> {
-        let obj_guard = obj.read().unwrap();
+        let obj_guard = crate::read_or_recover(obj);
         if obj_guard.get_geometry_info().get_is_small() {
             return Ok(());
         }

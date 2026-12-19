@@ -208,7 +208,7 @@ impl CrushDie {
     fn crush_location_check(&self, crusher: &Object, victim: &Object) -> CrushEnum {
         // Get crush flags from body module
         let (front_crushed, back_crushed) = if let Some(body) = victim.get_body_module() {
-            let body_guard = body.lock().unwrap();
+            let body_guard = crate::lock_or_recover(&body);
             (
                 body_guard.get_front_crushed(),
                 body_guard.get_back_crushed(),
@@ -332,7 +332,7 @@ impl CrushDie {
 
         // C++ lines 171-172: Update body module crush flags
         if let Some(body) = object.get_body_module() {
-            let mut body_guard = body.lock().unwrap();
+            let mut body_guard = crate::lock_or_recover(&body);
             if let Err(err) = body_guard.set_front_crushed(front_crushed) {
                 log::warn!(
                     "CrushDie: failed to set front-crushed flag for object {}: {}",

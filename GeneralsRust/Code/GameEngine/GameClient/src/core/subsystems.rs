@@ -529,7 +529,8 @@ impl InGameUISubsystem {
         &mut self,
         entries: &[(String, [f32; 3], (u8, u8, u8, u8), u32, u32)],
     ) {
-        self.presentation_floating_texts = entries.to_vec();
+        self.presentation_floating_texts.clear();
+        self.presentation_floating_texts.extend_from_slice(entries);
     }
 
     pub fn presentation_floating_texts(&self) -> &[(String, [f32; 3], (u8, u8, u8, u8), u32, u32)] {
@@ -540,7 +541,8 @@ impl InGameUISubsystem {
         &mut self,
         entries: &[game_engine::common::world_animation::WorldAnimationPresentation],
     ) {
-        self.presentation_world_anims = entries.to_vec();
+        self.presentation_world_anims.clear();
+        self.presentation_world_anims.extend_from_slice(entries);
     }
 
     pub fn presentation_world_anims(

@@ -370,22 +370,24 @@ impl BorrowedAiWorld<'_> {
     ) {
         self.score_native_kill(owner, damage.input.source_id);
         crate::write_or_recover(owner).begin_owned_on_die();
-        let (id, handles, ai, proxies) = {
+        let (id, handles, ai, ai_proxy) = {
             let object = crate::read_or_recover(owner);
+            let ai = object.get_ai_update_interface();
+            let ai_proxy = ai.as_ref().map(|_| {
+                object
+                    .installed_ai_update_proxy()
+                    .expect("admitted lethal AI descriptor")
+            });
             (
                 object.get_id(),
                 object.death_callback_entries(),
-                object.get_ai_update_interface(),
-                object
-                    .get_ai_update_interface()
-                    .map(|_| {
-                        object
-                            .installed_ai_update_proxy()
-                            .expect("admitted lethal AI descriptor")
-                    })
-                    .into_iter()
-                    .collect::<Vec<_>>(),
+                ai,
+                ai_proxy,
             )
+        };
+        let proxies = match &ai_proxy {
+            Some(proxy) => std::slice::from_ref(proxy),
+            None => &[],
         };
         for handle in handles {
             let contain = handle.with_module(|module| {
@@ -419,7 +421,7 @@ impl BorrowedAiWorld<'_> {
             });
             if slow_applicable {
                 if !ai_dead {
-                    self.mark_native_ai_dead(&ai, &proxies);
+                    self.mark_native_ai_dead(&ai, proxies);
                     self.begin_native_slow_death(owner, damage);
                 }
                 continue;
@@ -441,7 +443,7 @@ impl BorrowedAiWorld<'_> {
                     .expect("admitted InstantDeath callback")
             });
             if destroy {
-                self.mark_native_ai_dead(&ai, &proxies);
+                self.mark_native_ai_dead(&ai, proxies);
                 self.destroy_object_owned(id)
                     .expect("admitted InstantDeath destruction");
             }

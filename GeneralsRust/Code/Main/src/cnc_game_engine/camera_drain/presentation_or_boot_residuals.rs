@@ -137,15 +137,19 @@ impl CnCGameEngine {
         }
         // Wave 846: diplomacy / template / sciences host residuals.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            self.host_match_diplomacy_players = Some(pres.players.clone());
+            self.host_match_diplomacy_players
+                .get_or_insert_with(Vec::new)
+                .clone_from(&pres.players);
             self.host_match_known_template_names = Some(std::sync::Arc::clone(&pres.known_template_names));
             // Wave 901: sciences residual from freeze only (no player_unlocked dual-read).
-            let mut sciences = std::collections::HashMap::new();
+            let sciences = self
+                .host_match_unlocked_sciences
+                .get_or_insert_with(|| std::collections::HashMap::with_capacity(pres.players.len().max(1)));
+            sciences.clear();
             sciences.insert(pres.local_player_id, pres.local_unlocked_sciences.clone());
             for p in &pres.players {
                 sciences.entry(p.id).or_insert_with(Vec::new);
             }
-            self.host_match_unlocked_sciences = Some(sciences);
         } else {
             // Wave 901: cold residual fail-closed (boot_player_info already residual-only).
             self.host_match_diplomacy_players = Some(Vec::new());
@@ -183,8 +187,8 @@ impl CnCGameEngine {
         // Wave 849: stamp match outcome residuals from freeze (or clear when none).
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             self.host_match_over = Some(pres.match_over);
-            self.host_match_victory_label = pres.victory_label.clone();
-            self.host_match_victory_summary = pres.victory_summary.clone();
+            self.host_match_victory_label.clone_from(&pres.victory_label);
+            self.host_match_victory_summary.clone_from(&pres.victory_summary);
             if pres.match_over {
                 self.host_match_victory_winner = Some(pres.victory_winner_id());
             } else {
@@ -194,19 +198,22 @@ impl CnCGameEngine {
         // An installed freeze owns the match selection residual, including
         // an empty deselect. The engine list is only the boot residual.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
+            let dst = self.host_match_selected_ids.get_or_insert_with(Vec::new);
             if !pres.selected.is_empty() {
-                self.host_match_selected_ids = Some(pres.selected.clone());
+                dst.clone_from(&pres.selected);
             } else {
-                let from_objs: Vec<_> = pres
-                    .objects
-                    .iter()
-                    .filter(|o| o.selected && !o.destroyed && o.health_current > 0.0)
-                    .map(|o| o.id)
-                    .collect();
-                self.host_match_selected_ids = Some(from_objs);
+                dst.clear();
+                dst.extend(
+                    pres.objects
+                        .iter()
+                        .filter(|o| o.selected && !o.destroyed && o.health_current > 0.0)
+                        .map(|o| o.id),
+                );
             }
         } else if !self.selected_objects.is_empty() {
-            self.host_match_selected_ids = Some(self.selected_objects.clone());
+            self.host_match_selected_ids
+                .get_or_insert_with(Vec::new)
+                .clone_from(&self.selected_objects);
         }
         // Wave 851/853: alive residual stamped inside host_refresh_local_train_producer_residuals
         // (single freeze walk or single host get_objects scan).
@@ -346,23 +353,20 @@ impl CnCGameEngine {
         // Wave 840/843/860: if freeze still holds shell residual after match load, prefer
         // host_match_map_name (no live GameLogic dual-read). Live probe only when residual cold.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
-            let freeze = pres.world_env.map_name.clone();
+            let freeze = pres.world_env.map_name.as_str();
             if matches!(
                 self.current_state,
                 GameState::InGame | GameState::Paused | GameState::Loading
-            ) && Self::map_name_is_shell_residual(&freeze)
+            ) && Self::map_name_is_shell_residual(freeze)
             {
                 if let Some(host) = self.host_match_map_name.as_ref() {
-                    if !Self::map_name_is_shell_residual(host) {
-                        return host.clone();
-                    }
-                    // Wave 860: warm residual still shell — fail-closed to residual, no live dual-read.
+                    // Wave 860: warm residual wins (even if shell) with no live dual-read.
                     return host.clone();
                 }
                 // Wave 896: residual cold under InGame shell freeze — fail-closed to freeze
                 // (no get_current_map_name dual-read). Match-start stamps host_match_map_name.
             }
-            return freeze;
+            return freeze.to_owned();
         }
         if let Some(host) = self.host_match_map_name.as_ref() {
             return host.clone();

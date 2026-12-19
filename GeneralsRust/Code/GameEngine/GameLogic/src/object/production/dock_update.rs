@@ -590,7 +590,7 @@ impl DockUpdateInterface for DockUpdate {
         let Some(obj) = resolve_dock_object(obj_id) else {
             return Ok(());
         };
-        let mut obj_guard = obj.write().unwrap();
+        let mut obj_guard = crate::write_or_recover(&obj);
 
         let clear = MODELCONDITION_DOCKING_ENDING;
         let set = MODELCONDITION_DOCKING_BEGINNING | MODELCONDITION_DOCKING;
@@ -640,7 +640,7 @@ impl DockUpdateInterface for DockUpdate {
         let Some(obj) = resolve_dock_object(obj_id) else {
             return Ok(());
         };
-        let mut obj_guard = obj.write().unwrap();
+        let mut obj_guard = crate::write_or_recover(&obj);
 
         let clear = MODELCONDITION_DOCKING_BEGINNING;
         let set = MODELCONDITION_DOCKING_ACTIVE;
@@ -695,7 +695,7 @@ impl DockUpdateInterface for DockUpdate {
         let Some(obj) = resolve_dock_object(obj_id) else {
             return Ok(());
         };
-        let mut obj_guard = obj.write().unwrap();
+        let mut obj_guard = crate::write_or_recover(&obj);
 
         let clear = MODELCONDITION_DOCKING_ACTIVE | MODELCONDITION_DOCKING;
         let set = MODELCONDITION_DOCKING_ENDING;
@@ -826,7 +826,7 @@ impl RepairDockUpdate {
 
         // C++ heals through the body interface. Release the Object read before
         // body callbacks, which may synchronously read or mutate their owner.
-        let body = { unit.read().unwrap().get_body_module() };
+        let body = { crate::read_or_recover(&unit).get_body_module() };
         let Some(body) = body else {
             return Ok(false);
         };
@@ -1009,7 +1009,7 @@ impl DockUpdateInterface for RepairDockUpdate {
         if keep_docked {
             if let Some(drone_id) = drone_id {
                 if let Some(drone) = resolve_dock_object(drone_id) {
-                    let body = { drone.read().unwrap().get_body_module() };
+                    let body = { crate::read_or_recover(&drone).get_body_module() };
                     if let Some(body) = body {
                         let mut body_guard = body.lock().expect("repair dock drone body poisoned");
                         let mut healing_info =
@@ -1156,7 +1156,7 @@ impl SupplyCenterDockUpdate {
         supply_truck: Option<&mut dyn crate::modules::SupplyTruckDockControl>,
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         let legacy_ai = if supply_truck.is_none() {
-            let Some(handle) = obj.read().unwrap().get_ai_update_interface() else {
+            let Some(handle) = crate::read_or_recover(obj).get_ai_update_interface() else {
                 return Ok(false);
             };
             Some(handle)
@@ -1219,7 +1219,7 @@ impl SupplyCenterDockUpdate {
                     if let Ok(owner_guard) = owner.read() {
                         if owner_guard.test_status(ObjectStatusTypes::Stealthed) {
                             let (can_stealth, stealth) = {
-                                let docker = obj.read().unwrap();
+                                let docker = crate::read_or_recover(obj);
                                 (
                                     docker.test_status(ObjectStatusTypes::CanStealth),
                                     docker.get_stealth(),
@@ -1257,12 +1257,14 @@ impl SupplyCenterDockUpdate {
             }
 
             if display_money {
-                let mut pos = *obj.read().unwrap().get_position();
+                let (mut pos, world) = {
+                    let guard = crate::read_or_recover(obj);
+                    (*guard.get_position(), guard.owning_world_services())
+                };
                 pos.z = TheTerrainLogic::get()
                     .map(|terrain| terrain.get_ground_height(pos.x, pos.y, None))
                     .unwrap_or(pos.z);
                 // C++ TheGameText / TheInGameUI of the docker's engine.
-                let world = obj.read().ok().and_then(|guard| guard.owning_world_services());
                 let template = TheGameText::fetch_from(world.as_ref(), "GUI:AddCash");
                 let text = if template.contains("%d") {
                     template.replace("%d", &value.to_string())
@@ -1707,13 +1709,13 @@ mod inherited_parser_tests {
         assert_eq!(repair.base.number_approach_positions_data, 4);
         assert!(!repair.base.is_allow_passthrough);
         let mut supply = SupplyCenterDockUpdateData::default();
-        ini.with_inline_source("AllowsPassthrough = No\nGrantTemporaryStealth = 2s\nNumberApproachPositions = 6\nEnd\n", |ini| supply.parse_from_ini(ini)).unwrap();
+        ini.with_inline_source("AllowsPassthrough = No\nGrantTemporaryStealth = 2000ms\nNumberApproachPositions = 6\nEnd\n", |ini| supply.parse_from_ini(ini)).unwrap();
         assert_eq!(supply.grant_temporary_stealth_frames, 60);
         assert_eq!(supply.base.number_approach_positions_data, 6);
         assert!(!supply.base.is_allow_passthrough);
         assert!(
             ini.with_inline_source(
-                "GrantTemporaryStealth = 1s\nUnknownDockField = 3\nEnd\n",
+                "GrantTemporaryStealth = 1000ms\nUnknownDockField = 3\nEnd\n",
                 |ini| supply.parse_from_ini(ini)
             )
             .is_err()

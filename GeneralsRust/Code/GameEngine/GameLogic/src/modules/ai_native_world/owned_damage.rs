@@ -546,23 +546,23 @@ impl BorrowedAiWorld<'_> {
             }
             None => None,
         };
-        let prior_source = body
-            .try_lock()
-            .map_err(|_| "damage body unavailable")?
-            .get_last_damage_info()
-            .map(|damage| damage.input.source_id)
-            .unwrap_or(crate::common::INVALID_ID);
+        let (prior_source, lethal) = {
+            let mut body_guard = body.try_lock().map_err(|_| "damage body unavailable")?;
+            let prior_source = body_guard
+                .get_last_damage_info()
+                .map(|damage| damage.input.source_id)
+                .unwrap_or(crate::common::INVALID_ID);
+            let lethal = body_guard
+                .assess_owned_native_damage(&candidate)
+                .map_err(|error| error.to_string())?;
+            (prior_source, lethal)
+        };
         let observations = OwnedDamageObservation {
             frame: self.services.frame,
             is_structure,
             incoming_source_preferred: incoming_preferred,
             previous_source_exists: self.object(prior_source).is_some(),
         };
-        let lethal = body
-            .try_lock()
-            .map_err(|_| "damage body unavailable")?
-            .assess_owned_native_damage(&candidate)
-            .map_err(|error| error.to_string())?;
         if lethal {
             self.validate_native_lethal(owner, &candidate)?;
         }

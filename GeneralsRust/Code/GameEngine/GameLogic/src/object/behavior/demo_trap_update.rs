@@ -563,7 +563,7 @@ impl BehaviorModuleInterface for DemoTrapUpdate {
         }) else {
             return Ok(());
         };
-        let mut me = me_arc.write().unwrap();
+        let mut me = crate::write_or_recover(&me_arc);
 
         me.set_weapon_set_flag(WeaponSetType::Veteran);
         let guard = self.module_data.read();

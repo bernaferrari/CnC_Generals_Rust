@@ -226,7 +226,7 @@ impl ProductionUpdate {
         }
 
         // Take cost
-        let mut player_guard = player.write().unwrap();
+        let mut player_guard = crate::write_or_recover(&player);
         let cost = upgrade.calc_cost_to_build(&*player_guard).max(0) as u32;
         let mut money = player_guard.get_money_mut();
         if money.withdraw(cost).is_err() {
@@ -272,7 +272,7 @@ impl ProductionUpdate {
 
         if let Some(idx) = pos {
             // Refund money
-            let mut player_guard = player.write().unwrap();
+            let mut player_guard = crate::write_or_recover(&player);
             let cost = upgrade.calc_cost_to_build(&*player_guard).max(0) as u32;
             let mut money = player_guard.get_money_mut();
             if let Err(err) = money.deposit(cost) {
@@ -334,7 +334,7 @@ impl ProductionUpdate {
             return false;
         };
 
-        let mut player_guard = player.write().unwrap();
+        let mut player_guard = crate::write_or_recover(&player);
         let cost = unit_type.calc_cost_to_build(Some(&*player_guard)).max(0) as u32;
         let mut money = player_guard.get_money_mut();
         if money.withdraw(cost).is_err() {
@@ -390,7 +390,7 @@ impl ProductionUpdate {
                     if let Some(template) = thing_factory.get_template(template_id) {
                         // Refund money
                         if let Some(player) = object.get_controlling_player() {
-                            let mut player_guard = player.write().unwrap();
+                            let mut player_guard = crate::write_or_recover(&player);
                             let cost =
                                 template.calc_cost_to_build(Some(&*player_guard)).max(0) as u32;
                             let mut money = player_guard.get_money_mut();

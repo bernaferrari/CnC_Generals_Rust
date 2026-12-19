@@ -722,23 +722,35 @@ impl CnCGameEngine {
 
             // Wave 966: full unit catalog residual for host select-similar.
             // Wave 1055: reverse map object_id → control group (lowest group wins).
-            let mut object_hotkey_group: game_engine::common::fast_hash::FxHashMap<u32, i8> =
-                game_engine::common::fast_hash::FxHashMap::default();
-            if let Some(hotkey_squads) = self
-                .game_logic
-                .get_player(self.current_player_id)
-                .map(|player| &player.hotkey_squads)
-            {
-                for (group, ids) in hotkey_squads.iter().enumerate() {
-                    let g = i8::try_from(group).unwrap_or(-1);
-                    if g < 0 {
-                        continue;
+            let object_hotkey_group: game_engine::common::fast_hash::FxHashMap<u32, i8> =
+                if let Some(hotkey_squads) = self
+                    .game_logic
+                    .get_player(self.current_player_id)
+                    .map(|player| &player.hotkey_squads)
+                {
+                    let total_entries: usize = hotkey_squads.iter().map(Vec::len).sum();
+                    if total_entries == 0 {
+                        Default::default()
+                    } else {
+                        let mut map =
+                            game_engine::common::fast_hash::FxHashMap::with_capacity_and_hasher(
+                                total_entries,
+                                Default::default(),
+                            );
+                        for (group, ids) in hotkey_squads.iter().enumerate() {
+                            let g = i8::try_from(group).unwrap_or(-1);
+                            if g < 0 {
+                                continue;
+                            }
+                            for id in ids {
+                                map.entry(id.0).or_insert(g);
+                            }
+                        }
+                        map
                     }
-                    for id in ids {
-                        object_hotkey_group.entry(id.0).or_insert(g);
-                    }
-                }
-            }
+                } else {
+                    Default::default()
+                };
             let supply_box_value = self.game_logic.supply_box_value();
             let catalog_unchanged = self
                 .game_client
