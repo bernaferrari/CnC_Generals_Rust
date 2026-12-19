@@ -1,6 +1,8 @@
 //! PartitionManager.cpp3677-3941: exact Parachute opening query, receiving owner.
 use super::*;
 use glam::Vec3;
+
+use crate::read_or_recover;
 /// Original five-unit rings and ping-pong angular order. Caller supplies the
 /// actual session's start angle and original tryPosition observations.
 fn find_position_around(
@@ -52,7 +54,7 @@ impl GameLogic {
         &self, from: Vec3, to: Vec3, surfaces: u32,
     ) -> bool {
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+        let terrain = read_or_recover(owner);
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             terrain.geometry(), self.map_loaded, self.terrain.as_ref(), &self.pathfinding_system.grid,
         );
@@ -124,7 +126,7 @@ impl GameLogic {
     ) -> Option<Vec3> {
         let mover = self.objects.get(&id)?;
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+        let terrain = read_or_recover(owner);
         let grid = &self.pathfinding_system.grid;
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             terrain.geometry(), self.map_loaded, self.terrain.as_ref(), grid,
@@ -178,11 +180,7 @@ impl GameLogic {
             return Ok(Some(center));
         }
         {
-            let terrain = self
-                .world_services
-                .terrain()
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(self.world_services.terrain());
             if self.map_loaded
                 && !terrain.has_height_map()
                 && self.terrain.is_none()
@@ -290,11 +288,7 @@ impl GameLogic {
             return Ok(Some(center));
         }
         {
-            let terrain = self
-                .world_services
-                .terrain()
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(self.world_services.terrain());
             let point = glam::Vec3::new(center.x, center.z, center.y);
             let extent = if terrain.has_height_map() {
                 terrain.get_maximum_pathfind_extent()
@@ -402,7 +396,7 @@ impl GameLogic {
         }
         {
             let terrain_owner = self.world_services.terrain();
-            let terrain = terrain_owner.read().unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(terrain_owner);
             if self.map_loaded && !terrain.has_height_map() && self.terrain.is_none() {
                 return Err(generals_sim::GameLogicError::Configuration(
                     "Partition dock query lacks receiving terrain".into(),
@@ -457,9 +451,7 @@ impl GameLogic {
         }
         {
             let terrain_owner = self.world_services.terrain();
-            let terrain = terrain_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(terrain_owner);
             if self.map_loaded
                 && !terrain.has_height_map()
                 && self.terrain.is_none()

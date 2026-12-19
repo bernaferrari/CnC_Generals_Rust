@@ -6,6 +6,8 @@ use log::{debug, info, warn};
 use std::collections::HashMap;
 use ww3d_engine::FrameTiming;
 
+use crate::lock_or_recover;
+
 /// One synchronous delivery borrows the receiving presentation's audio stream.
 struct ReceivingAudioSelection<'a> {
     audio: &'a mut game_engine::common::random_value::RandomState,
@@ -473,10 +475,7 @@ impl AudioManagerSubsystem {
     }
     fn retire_common_audio_receipts(&mut self) {
         if let Some(device) = &self.common_audio_device {
-            device
-                .lock()
-                .expect("native audio device poisoned")
-                .retire_audio_handles(&self.common_audio_handles);
+            lock_or_recover(device).retire_audio_handles(&self.common_audio_handles);
         }
         self.common_audio_handles.clear();
     }
@@ -569,9 +568,7 @@ impl AudioManagerSubsystem {
             !token
         };
         if let Some(device) = self.common_audio_device.as_ref() {
-            let mut device = device
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut device = lock_or_recover(device);
             for handle in handles {
                 if self.common_audio_handles.contains(&handle) {
                     device.remove_audio_event(handle);
@@ -628,7 +625,7 @@ impl AudioManagerSubsystem {
         if self.battle_mix.mode != 0 && self._sounds_on && !admitted.is_empty()
             && let Some(device) = &self.common_audio_device
         {
-            let manager = device.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let manager = lock_or_recover(device);
             let listener = manager.get_listener_position();
             self.battle_mix.set_listener(*listener);
             self.battle_mix.sliders = manager.miles_volume_sliders();
@@ -695,9 +692,7 @@ impl AudioManagerSubsystem {
                             self.voice_variation_indexes.get(key).copied().unwrap_or(-1)
                         });
                         let outcome = self.common_audio_device.as_ref().map(|manager| {
-                            let mut manager = manager
-                                .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            let mut manager = lock_or_recover(manager);
                             let (volume, cutoff) = if self.battle_mix.mode != 0
                                 && let Some(info) = manager.find_audio_event_info(&event.event_type)
                             {

@@ -188,9 +188,7 @@ fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
     let rally_cell = logic.pathfinding_system.grid.world_to_grid(rally);
     let cpp_adjusted_rally = ({
         let ground_owner = logic.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             logic.map_loaded,
@@ -862,9 +860,7 @@ fn guard_object_adjusts_off_an_impassable_post() {
         .set_cell_type(blocked, PathfindCellType::Obstacle);
     let expected = ({
         let ground_owner = logic.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             logic.map_loaded,
@@ -899,9 +895,7 @@ fn guard_object_adjusts_off_an_impassable_post() {
         .expect("guard2");
     let expected2 = ({
         let ground_owner = logic.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             logic.map_loaded,

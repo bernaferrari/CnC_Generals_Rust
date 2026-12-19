@@ -2,19 +2,7 @@
 //! Object publication, then commit membership and receiving Energy influence.
 use super::*;
 
-fn lock_factory(
-    factory: &gamelogic::team::TeamFactoryHandle,
-) -> gamelogic::team::TeamFactoryGuard<'_> {
-    factory.lock().unwrap_or_else(|error| error.into_inner())
-}
-
-fn read_or_recover<T>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
-    lock.read().unwrap_or_else(|error| error.into_inner())
-}
-
-fn write_or_recover<T>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
-    lock.write().unwrap_or_else(|error| error.into_inner())
-}
+use crate::{lock_factory, read_or_recover, write_or_recover};
 
 struct TeamAdmissionTarget {
     name: String,

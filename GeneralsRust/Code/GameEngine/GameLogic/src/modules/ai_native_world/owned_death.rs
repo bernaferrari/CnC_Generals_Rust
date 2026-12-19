@@ -120,36 +120,28 @@ impl BorrowedAiWorld<'_> {
         };
         let source_arc = Arc::clone(&source);
         let victim_arc = victim;
-        let victim = victim_arc.read().expect("admitted score victim");
+        let victim = crate::read_or_recover(victim_arc);
         let source_guard = if Arc::ptr_eq(&source, victim_arc) {
             None
         } else {
-            Some(source.read().expect("admitted score source"))
+            Some(crate::read_or_recover(&source))
         };
         let source = source_guard.as_deref().unwrap_or(&victim);
         let Some(victim_player) = self.controller(&victim) else {
             return;
         };
-        if !victim_player
-            .read()
-            .expect("admitted victim player")
-            .is_playable_side()
+        if !crate::read_or_recover(&victim_player).is_playable_side()
             || victim.is_kind_of(KindOf::IgnoredInGui)
         {
             return;
         }
-        let index = victim_player
-            .read()
-            .expect("admitted victim player")
-            .get_player_index();
+        let index = crate::read_or_recover(&victim_player).get_player_index();
         let observation = ScoreObservation {
             object: &victim,
             player: Some(index),
         };
         let scoring = self.update_scheduler.is_scoring_enabled();
-        victim_player
-            .write()
-            .expect("admitted victim player")
+        crate::write_or_recover(&victim_player)
             .get_score_keeper_mut()
             .add_object_lost_obj_with_policy(&observation, scoring);
         if source.relationship_to_with_players(&victim, self.players) != Relationship::Enemies {
@@ -159,9 +151,7 @@ impl BorrowedAiWorld<'_> {
             if Arc::ptr_eq(&killer, &victim_player) {
                 return;
             }
-            killer
-                .write()
-                .expect("admitted killer player")
+            crate::write_or_recover(&killer)
                 .get_score_keeper_mut()
                 .add_object_destroyed_obj_with_policy(&observation, scoring);
         }
@@ -176,8 +166,7 @@ impl BorrowedAiWorld<'_> {
         proxies: &[game_engine::common::thing::update_module::UpdateModulePtr],
     ) {
         if let Some(ai) = ai {
-            ai.lock()
-                .expect("admitted dying AI")
+            crate::lock_or_recover(ai)
                 .mark_dead_owned()
                 .expect("admitted death latch");
             self
@@ -193,7 +182,7 @@ impl BorrowedAiWorld<'_> {
     }
     fn begin_native_slow_death(&mut self, owner: &Arc<RwLock<Object>>, damage: &DamageInfo) {
         let (id, max_health, handles, proxies) = {
-            let object = owner.read().expect("admitted slow owner");
+            let object = crate::read_or_recover(owner);
             (
                 object.get_id(),
                 object.get_max_health(),
@@ -211,7 +200,7 @@ impl BorrowedAiWorld<'_> {
                     .downcast_mut::<SlowDeathBehavior>()
                     .map(|slow| {
                         if slow.is_applicable_owned(
-                            &owner.read().expect("admitted slow owner"),
+                            &crate::read_or_recover(owner),
                             damage,
                         ) {
                             slow.probability_owned(damage, max_health) as u64
@@ -380,12 +369,9 @@ impl BorrowedAiWorld<'_> {
         damage: &DamageInfo,
     ) {
         self.score_native_kill(owner, damage.input.source_id);
-        owner
-            .write()
-            .expect("admitted dying owner")
-            .begin_owned_on_die();
+        crate::write_or_recover(owner).begin_owned_on_die();
         let (id, handles, ai, proxies) = {
-            let object = owner.read().expect("admitted dying owner");
+            let object = crate::read_or_recover(owner);
             (
                 object.get_id(),
                 object.death_callback_entries(),
@@ -406,9 +392,7 @@ impl BorrowedAiWorld<'_> {
                 crate::contain_module_overrides::contain_handle_for_module(module)
             });
             if let Some(contain) = contain {
-                let actual = owner
-                    .read()
-                    .expect("admitted contain DIE owner")
+                let actual = crate::read_or_recover(owner)
                     .get_contain()
                     .expect("admitted contain interface");
                 assert!(
@@ -424,16 +408,13 @@ impl BorrowedAiWorld<'_> {
             }
             let ai_dead = ai
                 .as_ref()
-                .is_some_and(|ai| ai.lock().expect("admitted dying AI").is_ai_in_dead_state());
+                .is_some_and(|ai| crate::lock_or_recover(ai).is_ai_in_dead_state());
             let slow_applicable = handle.with_module(|module| {
                 module
                     .as_any_mut()
                     .downcast_mut::<SlowDeathBehavior>()
                     .is_some_and(|slow| {
-                        slow.is_applicable_owned(
-                            &owner.read().expect("admitted dying owner"),
-                            damage,
-                        )
+                        slow.is_applicable_owned(&crate::read_or_recover(owner), damage)
                     })
             });
             if slow_applicable {
@@ -456,11 +437,7 @@ impl BorrowedAiWorld<'_> {
                     .owned_instant_death()
                     .expect("admitted InstantDeath");
                 instant
-                    .destroy_on_die_owned(
-                        &owner.read().expect("admitted dying owner"),
-                        damage,
-                        ai_dead,
-                    )
+                    .destroy_on_die_owned(&crate::read_or_recover(owner), damage, ai_dead)
                     .expect("admitted InstantDeath callback")
             });
             if destroy {
@@ -471,27 +448,24 @@ impl BorrowedAiWorld<'_> {
         }
         // CPP: radar removal follows every die module and precedes partition.
         {
-            let mut object = owner.write().expect("admitted onDie radar owner");
+            let mut object = crate::write_or_recover(owner);
             if object.owned_radar_data().is_some() {
                 assert!(self.services.radar.remove_object(id), "admitted radar link");
                 object.clear_owned_radar_data();
             }
         }
         {
-            let mut object = owner.write().expect("admitted onDie tail owner");
+            let mut object = crate::write_or_recover(owner);
             self.maintain_partition(&mut object, false);
         }
         let player = {
-            let object = owner.read().expect("admitted onDie tail owner");
+            let object = crate::read_or_recover(owner);
             self.controller(&object)
         };
         if let Some(player) = player {
-            let index = player
-                .read()
-                .expect("admitted onDie player")
-                .get_player_index();
+            let index = crate::read_or_recover(&player).get_player_index();
             if index == self.players.get_local_player_index() && damage.input.source_id != id {
-                let object = owner.read().expect("admitted local death owner");
+                let object = crate::read_or_recover(owner);
                 if object.is_kind_of(KindOf::Structure)
                     && object.is_kind_of(KindOf::CountsForVictory)
                 {

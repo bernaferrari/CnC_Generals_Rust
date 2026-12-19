@@ -722,7 +722,7 @@ impl UnitAIUpdate {
 
         // getStateMachine()->clear(); setGoalWaypoint(NULL);
         if let Some(machine) = self.ai_state_machine.as_mut() {
-            let mut runtime = super::UnitAiStateRuntime::new(&mut self.runtime, true);
+            let mut runtime = super::UnitAiStateLoan::new(&mut self.runtime, true);
             let _ = machine.driver().clear_with_ai(&mut runtime);
             machine.set_goal_waypoint(None);
         }
@@ -792,7 +792,7 @@ impl UnitAIUpdate {
         // C++ after clear: getCurrentStateID() == INVALID_STATE_ID → default state.
         self.runtime.data.last_command_source = CommandSourceType::FromAi;
         if let Some(machine) = self.ai_state_machine.as_mut() {
-            let mut runtime = super::UnitAiStateRuntime::new(&mut self.runtime, true);
+            let mut runtime = super::UnitAiStateLoan::new(&mut self.runtime, true);
             let _ = machine
                 .driver()
                 .set_state_with_ai(crate::state_machine::INVALID_STATE_ID, &mut runtime);
@@ -1681,7 +1681,7 @@ impl UnitAIUpdate {
     }
     pub(super) fn ai_idle(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let Some(machine) = self.ai_state_machine.as_mut() {
-            let mut runtime = super::UnitAiStateRuntime::new(&mut self.runtime, true);
+            let mut runtime = super::UnitAiStateLoan::new(&mut self.runtime, true);
             let mut driver = machine.driver();
             driver.clear_with_ai(&mut runtime)?;
             let params = crate::ai::AiCommandParams::new(
@@ -1787,7 +1787,7 @@ impl UnitAIUpdate {
     }
     pub(super) fn set_temporary_state(&mut self, state: AIStateType, frame_limit: UnsignedInt) {
         if let Some(machine) = self.ai_state_machine.as_mut() {
-            let mut runtime = super::UnitAiStateRuntime::new(&mut self.runtime, true);
+            let mut runtime = super::UnitAiStateLoan::new(&mut self.runtime, true);
             let _ =
                 machine
                     .driver()
@@ -1802,7 +1802,7 @@ impl UnitAIUpdate {
         machine.unlock();
         machine.set_goal_path(path);
         machine.install_follow_exit_path(path);
-        let mut runtime = super::UnitAiStateRuntime::new(&mut self.runtime, true);
+        let mut runtime = super::UnitAiStateLoan::new(&mut self.runtime, true);
         let _ = machine.driver().enter_temporary_with_ai(
             AIStateType::FollowExitProductionPath as u32,
             10 * crate::common::LOGICFRAMES_PER_SECOND as UnsignedInt,

@@ -3,6 +3,9 @@
 use super::*;
 use installed_draw_pose::{NativeCameraPoseUnavailable, ObjectVisualState};
 
+#[cfg(feature = "game_client")]
+use crate::lock_or_recover;
+
 pub struct NativeInstalledPoseLoan<'a> {
     #[cfg(feature = "game_client")]
     pub(super) pending_native_props: &'a mut game_client::terrain::terrain_visual::TerrainPropQueue,
@@ -84,9 +87,7 @@ impl NativeInstalledPoseLoan<'_> {
         }
         let trees = terrain.tree_buffer_mut();
         if trees.need_to_update_texture() {
-            let mut assets = assets
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut assets = lock_or_recover(assets);
             trees.hydrate_tree_texture_sources(|path| {
                 assets.archive_file_system_mut().open_file_sync(path).ok()
             });
@@ -112,9 +113,7 @@ impl NativeInstalledPoseLoan<'_> {
         terrain.admit_authored_tree(
             request,
             |name| {
-                let mut assets = assets
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let mut assets = lock_or_recover(assets);
                 super::native_tree_mesh::load_native_tree_mesh(&mut assets, name)
             },
             rng,

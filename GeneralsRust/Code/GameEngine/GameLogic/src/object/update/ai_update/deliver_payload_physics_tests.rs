@@ -91,10 +91,7 @@ impl Drop for RegisteredAircraft {
         // guards. On RED, release poisoned test modules before Object::Drop
         // invokes onDelete; otherwise a second panic would hide the diagnosis.
         if std::thread::panicking() {
-            let mut object = self
-                .owner
-                .write()
-                .unwrap_or_else(|error| error.into_inner());
+            let mut object = crate::write_or_recover(&self.owner);
             object.physics = None;
             object.behaviors.clear();
             object.update_module_handles.clear();

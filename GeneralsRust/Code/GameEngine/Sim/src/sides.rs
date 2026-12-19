@@ -11,6 +11,12 @@ use game_engine::common::system::{DataChunkInfo, DataChunkInput, DataChunkOutput
 use glam::Vec3;
 use std::sync::Mutex;
 
+fn lock_or_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub const STANDARD_SKIRMISH_SCRIPTS: &str = "Data\\Scripts\\SkirmishScripts.scb";
 
 #[derive(Debug, Clone, Default)]
@@ -346,15 +352,10 @@ impl SidesList {
         open_archive: impl FnOnce() -> Option<(Vec<u8>, ScriptListReadInfo)>,
     ) {
         self.prepare_for_skirmish(
-            |name| {
-                namespace
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .name_to_key(name)
-            },
+            |name| lock_or_recover(namespace).name_to_key(name),
             || {
                 let (data, scripts) = open_archive()?;
-                let mut names = namespace.lock().unwrap_or_else(|error| error.into_inner());
+                let mut names = lock_or_recover(namespace);
                 let mut input = DataChunkInput::with_namespace(data, &mut names);
                 read_standard_skirmish_scripts(&mut input, scripts)
             },

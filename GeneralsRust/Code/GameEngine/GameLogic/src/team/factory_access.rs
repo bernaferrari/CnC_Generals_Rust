@@ -105,15 +105,13 @@ impl TeamFactoryHandle {
     /// Zero-allocation check: true iff any live team instance owned by
     /// `controller` still has a non-zero generic script attempt mask.
     pub fn has_pending_generic_scripts_for_controller(&self, controller: u32) -> bool {
-        self.with_read_without_flushing(|factory| {
+        crate::unwrap_lock_result(self.with_read_without_flushing(|factory| {
             let mut pending = false;
             factory.visit_owned_prototype_names(Some(controller), |name| {
                 let mut cursor = factory.instances().condition_after(name, None);
                 while let Some(team_id) = cursor {
                     if let Some(team) = factory.instances().find_by_id(team_id) {
-                        let guard = team
-                            .read()
-                            .unwrap_or_else(|error| error.into_inner());
+                        let guard = crate::read_or_recover(&team);
                         if (0..MAX_GENERIC_SCRIPTS)
                             .any(|slot| guard.should_attempt_generic_script(slot))
                         {
@@ -126,22 +124,18 @@ impl TeamFactoryHandle {
                 true
             });
             pending
-        })
-        .unwrap_or_else(|error| error.into_inner())
+        }))
     }
 
     /// Whether an admitted eligible slot has a non-empty definition and thus
     /// requires the receiving session's interpreter for its scheduled phase.
     pub fn generic_scripts_require_interpreter_for_controller(&self, controller: u32) -> bool {
-        self.with_read_without_flushing(|factory| {
+        crate::unwrap_lock_result(self.with_read_without_flushing(|factory| {
             factory
                 .owned_team_generic_script_entries(controller)
                 .into_iter()
                 .any(|(prototype, team)| {
-                    let team = match team.read() {
-                        Ok(team) => team,
-                        Err(error) => error.into_inner(),
-                    };
+                    let team = crate::read_or_recover(&team);
                     (0..MAX_GENERIC_SCRIPTS).any(|index| {
                         team.should_attempt_generic_script(index)
                             && prototype
@@ -149,15 +143,15 @@ impl TeamFactoryHandle {
                                 .is_some_and(|name| !name.is_empty())
                     })
                 })
-        })
-        .unwrap_or_else(|error| error.into_inner())
+        }))
     }
 
     /// Resolve a team without constructing `TeamFactoryGuard`: its Drop
     /// intentionally drains queued factory callbacks after unlocking.
     fn resolve_team_without_flushing(&self, team_id: TeamID) -> Option<Arc<RwLock<Team>>> {
-        self.with_read_without_flushing(|factory| factory.instances().find_by_id(team_id))
-            .unwrap_or_else(|error| error.into_inner())
+        crate::unwrap_lock_result(
+            self.with_read_without_flushing(|factory| factory.instances().find_by_id(team_id)),
+        )
     }
 
     /// Mark a team's trigger-area edge flag without flushing factory callbacks.
@@ -166,10 +160,7 @@ impl TeamFactoryHandle {
         let Some(team) = self.resolve_team_without_flushing(team_id) else {
             return false;
         };
-        let mut team = match team.write() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let mut team = crate::write_or_recover(&team);
         team.set_entered_exited();
         true
     }
@@ -177,10 +168,7 @@ impl TeamFactoryHandle {
     /// Read a team's trigger-area edge flag without flushing factory callbacks.
     pub fn team_entered_or_exited(&self, team_id: TeamID) -> Option<bool> {
         let team = self.resolve_team_without_flushing(team_id)?;
-        let team = match team.read() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let team = crate::read_or_recover(&team);
         Some(team.did_enter_or_exit())
     }
 
@@ -209,10 +197,9 @@ impl generals_sim::scripting::generic_team_scripts::GenericTeamScripts for TeamF
     type Team = Arc<RwLock<Team>>;
 
     fn prototypes(&self, controller: u32) -> Vec<Self::Prototype> {
-        self.with_read_without_flushing(|factory| {
+        crate::unwrap_lock_result(self.with_read_without_flushing(|factory| {
             factory.owned_team_prototypes_for_controller(controller)
-        })
-        .unwrap_or_else(PoisonError::into_inner)
+        }))
     }
 
     fn live_prototypes_after(
@@ -220,7 +207,7 @@ impl generals_sim::scripting::generic_team_scripts::GenericTeamScripts for TeamF
         controller: u32,
         after_ordinal: Option<usize>,
     ) -> Option<(u64, Vec<(usize, Self::Prototype)>)> {
-        Some(
+        Some(crate::unwrap_lock_result(
             self.with_read_without_flushing(|factory| {
                 let mut out = Vec::new();
                 let mut ordinal = 0usize;
@@ -235,42 +222,38 @@ impl generals_sim::scripting::generic_team_scripts::GenericTeamScripts for TeamF
                     true
                 });
                 (factory.instances().admission_epoch(), out)
-            })
-            .unwrap_or_else(PoisonError::into_inner),
-        )
+            }),
+        ))
     }
 
     fn admission_epoch(&self) -> Option<u64> {
-        Some(
-            self.with_read_without_flushing(|factory| factory.instances().admission_epoch())
-                .unwrap_or_else(PoisonError::into_inner),
-        )
+        Some(crate::unwrap_lock_result(
+            self.with_read_without_flushing(|factory| factory.instances().admission_epoch()),
+        ))
     }
 
     fn teams(&self, controller: u32, prototype: &Self::Prototype) -> Vec<Self::Team> {
-        self.with_read_without_flushing(|factory| {
+        crate::unwrap_lock_result(self.with_read_without_flushing(|factory| {
             factory.generic_script_teams_for_owned_prototype(controller, prototype)
-        })
-        .unwrap_or_else(PoisonError::into_inner)
+        }))
     }
 
     fn owns_team(&self, prototype: &Self::Prototype, team: &Self::Team) -> bool {
-        self.with_read_without_flushing(|factory| factory.owns_generic_instance(prototype, team))
-            .unwrap_or_else(PoisonError::into_inner)
+        crate::unwrap_lock_result(
+            self.with_read_without_flushing(|factory| factory.owns_generic_instance(prototype, team)),
+        )
     }
 
     fn team_id(&self, team: &Self::Team) -> u32 {
-        team.read().unwrap_or_else(PoisonError::into_inner).get_id()
+        crate::read_or_recover(team).get_id()
     }
 
     fn should_attempt(&self, team: &Self::Team, slot: usize) -> bool {
-        team.read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .should_attempt_generic_script(slot)
+        crate::read_or_recover(team).should_attempt_generic_script(slot)
     }
 
     fn attempt_mask(&self, team: &Self::Team) -> u32 {
-        let guard = team.read().unwrap_or_else(PoisonError::into_inner);
+        let guard = crate::read_or_recover(team);
         let mut mask = 0u32;
         for slot in 0..generals_sim::team::MAX_GENERIC_SCRIPTS {
             if guard.should_attempt_generic_script(slot) {
@@ -281,9 +264,7 @@ impl generals_sim::scripting::generic_team_scripts::GenericTeamScripts for TeamF
     }
 
     fn disable_attempt(&self, team: &Self::Team, slot: usize) {
-        team.write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .disable_generic_script_attempt(slot);
+        crate::write_or_recover(team).disable_generic_script_attempt(slot);
     }
 
     fn prototype_name<'a>(&self, prototype: &'a Self::Prototype) -> &'a str {

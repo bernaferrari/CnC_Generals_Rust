@@ -271,7 +271,7 @@ fn prepared_native_driver_preserves_cpp_logical_lock_during_commands() {
     let parent = std::ptr::from_ref(ai.ai_state_machine.as_ref().unwrap());
     let native = &mut *ai;
     let machine = native.ai_state_machine.as_mut().unwrap();
-    let mut runtime = crate::object::unit::UnitAiStateRuntime::new(&mut native.runtime, true);
+    let mut runtime = crate::object::unit::UnitAiStateLoan::new(&mut native.runtime, true);
     machine.set_state_with_ai(crate::ai::states::AIStateType::Wait as u32, &mut runtime);
     let result = machine.update_state_machine(&mut runtime, |driver, ai, _owner| {
         let _held_owner = owner.write().unwrap();

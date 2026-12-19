@@ -1142,7 +1142,7 @@ impl GameLogic {
     ) -> Option<Vec<glam::Vec3>> {
         let pos = glam::Vec3::new(from.x, from.z, from.y);
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let terrain = crate::read_or_recover(owner);
         let graph = terrain.waypoints();
         let start = graph.closest_on_path(&pos, path_label)?;
         let chain = graph.walk_link0_chain(start, generals_sim::terrain::WAYPOINT_PATH_LIMIT);

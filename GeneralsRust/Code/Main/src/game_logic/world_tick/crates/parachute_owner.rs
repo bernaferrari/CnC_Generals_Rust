@@ -118,37 +118,43 @@ impl GameLogic {
         {
             return Ok(false);
         }
-        if self.objects.get(&rider_id).unwrap().contained_by.is_some() {
+        let Some(rider) = self.objects.get(&rider_id) else {
+            return Ok(false);
+        };
+        if rider.contained_by.is_some() {
             return Ok(false);
         }
-        self.objects
-            .get_mut(&chute_id)
-            .unwrap()
-            .occupants
-            .push(rider_id);
+        let Some(chute) = self.objects.get_mut(&chute_id) else {
+            return Ok(false);
+        };
+        chute.occupants.push(rider_id);
         // ParachuteContain.h45 explicitly is NOT enclosing: the passenger
         // stays visible and registered throughout its redeploy callbacks.
         // redeployOccupants precedes onContaining (and its HELD mutation).
         let redeployed = if let Some(firepoint) =
             self.parachute_bone_matrix(chute_id, "FIREPOINT", 1, effects)?
         {
-            let transform = self.objects.get(&chute_id).unwrap().get_transform_matrix() * firepoint;
-            let trigger_position = self.host_trigger_world.lock()
-                .unwrap_or_else(|error| error.into_inner())
+            let Some(chute) = self.objects.get(&chute_id) else {
+                return Ok(false);
+            };
+            let transform = chute.get_transform_matrix() * firepoint;
+            let trigger_position = crate::lock_or_recover(&self.host_trigger_world)
                 .object_integer_position(rider_id.0);
-            let reaction = self
-                .objects
-                .get_mut(&rider_id)
-                .unwrap()
-                .prepare_owned_transform_tree_reaction(
-                    transform,
-                    self.frame,
-                    &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                    trigger_position,
-                );
+            let Some(rider) = self.objects.get_mut(&rider_id) else {
+                return Ok(false);
+            };
+            let reaction = rider.prepare_owned_transform_tree_reaction(
+                transform,
+                self.frame,
+                &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
+                trigger_position,
+            );
             self.complete_owned_position_reaction(rider_id, reaction, effects)
         } else {
-            let position = self.objects.get(&chute_id).unwrap().get_position();
+            let Some(chute) = self.objects.get(&chute_id) else {
+                return Ok(false);
+            };
+            let position = chute.get_position();
             self.set_owned_object_position_with_effects(rider_id, position, self.frame, effects)
         };
         if !redeployed || !original(self) {
@@ -160,7 +166,9 @@ impl GameLogic {
             return Ok(false);
         }
         {
-            let rider = self.objects.get_mut(&rider_id).unwrap();
+            let Some(rider) = self.objects.get_mut(&rider_id) else {
+                return Ok(false);
+            };
             rider.set_status_parachuting(true);
             let para = crate::game_logic::host_enum_table_residual::model_condition_bit_name_index(
                 "PARACHUTING",
@@ -172,7 +180,7 @@ impl GameLogic {
         }
         self.objects
             .get_mut(&chute_id)
-            .unwrap()
+            .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?
             .parachute_attachments
             .as_mut()
             .ok_or_else(|| {
@@ -309,31 +317,37 @@ impl GameLogic {
         };
         // Source updateBonePositions/updateOffsetsFromBones observe the literal
         // current roster, not the onRemoving parameter after it was erased.
-        let attachment_rider = self
-            .objects
-            .get(&chute_id)
-            .unwrap()
-            .occupants
-            .first()
-            .copied();
+        let Some(chute) = self.objects.get(&chute_id) else {
+            return Ok(false);
+        };
+        let attachment_rider = chute.occupants.first().copied();
         self.ensure_parachute_attachment_bones(chute_id, attachment_rider, effects)?;
         if !original(self) {
             return Ok(false);
         }
         self.update_parachute_attachment_offsets(chute_id, attachment_rider);
-        let chute = self.objects.get(&chute_id).unwrap();
+        let chute = self
+            .objects
+            .get(&chute_id)
+            .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?;
         let mut position = chute.get_position()
             + chute
                 .parachute_attachments
                 .as_ref()
-                .unwrap()
+                .ok_or_else(|| {
+                    generals_sim::GameLogicError::Configuration(
+                        "ParachuteContain source attachment state unavailable".into(),
+                    )
+                })?
                 .rider_attach_offset;
         if !self.set_owned_object_position_with_effects(rider_id, position, self.frame, effects)
             || !original(self)
         {
             return Ok(false);
         }
-        let rider = self.objects.get(&rider_id).unwrap();
+        let Some(rider) = self.objects.get(&rider_id) else {
+            return Ok(false);
+        };
         let terrain = super::super::flight_terrain::FlightTerrainView {
             grid: &self.pathfinding_system.grid,
             logical: Some(self.world_services.terrain().as_ref()),
@@ -349,38 +363,41 @@ impl GameLogic {
                 return Ok(false);
             }
         }
-        let yaw = self.objects.get(&chute_id).unwrap().get_orientation();
-        self.objects
-            .get_mut(&rider_id)
-            .unwrap()
-            .set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
-        if effects.view.is_some() {
-            let chute = self.objects.get(&chute_id).unwrap();
-            let cache = chute.parachute_attachments.as_ref().unwrap();
+        let Some(chute) = self.objects.get(&chute_id) else {
+            return Ok(false);
+        };
+        let yaw = chute.get_orientation();
+        let Some(rider) = self.objects.get_mut(&rider_id) else {
+            return Ok(false);
+        };
+        rider.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
+        if let Some(local_player_id) = effects.view.as_ref().map(|view| view.local_player_id()) {
+            let chute = self
+                .objects
+                .get(&chute_id)
+                .ok_or(generals_sim::GameLogicError::InvalidObject(chute_id.0))?;
+            let cache = chute.parachute_attachments.as_ref().ok_or_else(|| {
+                generals_sim::GameLogicError::Configuration(
+                    "ParachuteContain source attachment state unavailable".into(),
+                )
+            })?;
             let matrix = crate::game_logic::object::parachute_contain::sway_matrix(
                 cache.rider_sway_offset,
                 chute.status.parachute_pitch,
                 chute.status.parachute_roll,
             );
             let source = self
-                .current_native_slave_source(
-                    rider_id,
-                    effects.view.as_ref().unwrap().local_player_id(),
-                )
+                .current_native_slave_source(rider_id, local_player_id)
                 .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_owned()))?;
             // Source positionRider uses current HELD after callbacks, not a saved flag.
-            let instance = self
-                .objects
-                .get(&rider_id)
-                .unwrap()
-                .is_held_disabled()
-                .then_some(matrix);
-            effects
-                .view
-                .as_deref_mut()
-                .unwrap()
-                .set_drawable_instance_transform(&source, instance)
-                .map_err(generals_sim::GameLogicError::Configuration)?;
+            let Some(rider) = self.objects.get(&rider_id) else {
+                return Ok(false);
+            };
+            let instance = rider.is_held_disabled().then_some(matrix);
+            if let Some(view) = effects.view.as_deref_mut() {
+                view.set_drawable_instance_transform(&source, instance)
+                    .map_err(generals_sim::GameLogicError::Configuration)?;
+            }
         }
         Ok(true)
     }
@@ -405,13 +422,13 @@ impl GameLogic {
                     .transform_vector3(cache.rider_attach_bone);
             (offset, sway - offset)
         });
-        let cache = self
+        let Some(cache) = self
             .objects
             .get_mut(&chute_id)
-            .unwrap()
-            .parachute_attachments
-            .as_mut()
-            .unwrap();
+            .and_then(|object| object.parachute_attachments.as_mut())
+        else {
+            return;
+        };
         cache.para_sway_offset = sway;
         cache.para_attach_offset = attach;
         if let Some((attach, sway)) = rider_offsets {
@@ -446,33 +463,40 @@ impl GameLogic {
             let cache = self
                 .objects
                 .get_mut(&chute)
-                .unwrap()
+                .ok_or(generals_sim::GameLogicError::InvalidObject(chute.0))?
                 .parachute_attachments
                 .as_mut()
-                .unwrap();
+                .ok_or_else(|| {
+                    generals_sim::GameLogicError::Configuration(
+                        "ParachuteContain source attachment state unavailable".into(),
+                    )
+                })?;
             cache.para_sway_bone = sway;
             cache.para_attach_bone = attach;
             cache.need_para_bones = false;
         }
         if let Some(rider) = rider.filter(|_| rider_needed) {
-            let attach = self
-                .parachute_bone(rider, "PARA_MAN", 0, effects)?
-                .unwrap_or_else(|| {
-                    Vec3::Y
-                        * self
-                            .objects
-                            .get(&rider)
-                            .unwrap()
-                            .geometry_info()
-                            .max_height_above_position()
-                });
+            let attach = match self.parachute_bone(rider, "PARA_MAN", 0, effects)? {
+                Some(bone) => bone,
+                None => {
+                    let rider_obj = self
+                        .objects
+                        .get(&rider)
+                        .ok_or(generals_sim::GameLogicError::InvalidObject(rider.0))?;
+                    Vec3::Y * rider_obj.geometry_info().max_height_above_position()
+                }
+            };
             let cache = self
                 .objects
                 .get_mut(&chute)
-                .unwrap()
+                .ok_or(generals_sim::GameLogicError::InvalidObject(chute.0))?
                 .parachute_attachments
                 .as_mut()
-                .unwrap();
+                .ok_or_else(|| {
+                    generals_sim::GameLogicError::Configuration(
+                        "ParachuteContain source attachment state unavailable".into(),
+                    )
+                })?;
             cache.rider_attach_bone = attach;
             cache.need_rider_bones = false;
         }

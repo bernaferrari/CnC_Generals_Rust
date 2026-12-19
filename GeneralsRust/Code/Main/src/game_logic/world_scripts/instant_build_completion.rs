@@ -1,6 +1,8 @@
 //! The Player side of BuildAssistant's instant structure creation path.
 use super::super::*;
 
+use crate::read_or_recover;
+
 impl GameLogic {
     /// C++ BuildAssistant::isPossibleToMakeUnit. Content definitions are resolved
     /// before callbacks; every segment rereads the constructor's current set.
@@ -139,9 +141,7 @@ impl GameLogic {
         if let Some(object) = self.objects.get(&structure) {
             ({
                 let ground_owner = self.world_services.terrain();
-                let ground_loan = ground_owner
-                    .read()
-                    .unwrap_or_else(|error| error.into_inner());
+                let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
                     self.map_loaded,

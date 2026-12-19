@@ -124,7 +124,7 @@ impl UnitAIUpdate {
                 .ai_state_machine
                 .as_mut()
                 .ok_or("scheduled AI machine disappeared")?;
-            let mut runtime = super::UnitAiStateRuntime {
+            let mut runtime = super::UnitAiStateLoan {
                 runtime: &mut self.runtime,
                 parent_exists: true,
                 parent_state_id: None,
@@ -158,7 +158,7 @@ impl UnitAIUpdate {
                 .ai_state_machine
                 .as_mut()
                 .ok_or("scheduled movement machine absent")?;
-            let mut runtime = super::UnitAiStateRuntime {
+            let mut runtime = super::UnitAiStateLoan {
                 runtime: &mut self.runtime,
                 parent_exists: true,
                 parent_state_id: None,
@@ -214,7 +214,7 @@ impl UnitAIUpdate {
                 .ai_state_machine
                 .as_mut()
                 .ok_or("Dead AI machine disappeared")?;
-            let mut runtime = super::UnitAiStateRuntime {
+            let mut runtime = super::UnitAiStateLoan {
                 runtime: &mut self.runtime,
                 parent_exists: true,
                 parent_state_id: None,

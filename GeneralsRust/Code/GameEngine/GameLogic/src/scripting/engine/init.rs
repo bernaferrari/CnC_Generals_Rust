@@ -130,7 +130,7 @@ impl ScriptEngine {
         let services = crate::system::engine_stores::new_world_services();
         match game_engine::common::common_services::try_common_services() {
             Some(common) => {
-                let mut names = common.name_key_namespace.lock().unwrap_or_else(|p| p.into_inner());
+                let mut names = crate::lock_or_recover(&common.name_key_namespace);
                 Self::new_with_names(&services, &mut names)
             }
             None => Self::new_with_services(&services),
@@ -141,7 +141,7 @@ impl ScriptEngine {
     pub fn new_with_services(
         services: &std::sync::Arc<crate::system::engine_stores::WorldServices>,
     ) -> GameLogicResult<Self> {
-        let mut names = services.common().name_key_namespace.lock().unwrap_or_else(|p| p.into_inner());
+        let mut names = crate::lock_or_recover(&services.common().name_key_namespace);
         Self::new_with_names(services, &mut names)
     }
 
@@ -249,9 +249,7 @@ impl ScriptEngine {
         let player_id = team.read().ok()?.get_controlling_player_id()?;
         let player = self.players.read().ok()?.get_player(player_id as i32).cloned()?;
         let key = player.read().ok()?.get_player_name_key();
-        self.common.name_key_namespace.lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .key_to_name(key)
+        crate::lock_or_recover(&self.common.name_key_namespace).key_to_name(key)
     }
 
     /// C++ friend_executeAction scopes the actual team and its controller,

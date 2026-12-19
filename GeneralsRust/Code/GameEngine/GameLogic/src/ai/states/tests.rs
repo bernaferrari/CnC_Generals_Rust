@@ -52,12 +52,9 @@ use std::io::Cursor;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Mutex as StdMutex, OnceLock, RwLock, Weak};
 
-fn test_guard() -> std::sync::MutexGuard<'static, ()> {
-    static TEST_LOCK: OnceLock<StdMutex<()>> = OnceLock::new();
-    TEST_LOCK
-        .get_or_init(|| StdMutex::new(()))
-        .lock()
-        .unwrap_or_else(|err| err.into_inner())
+fn test_guard() -> parking_lot::MutexGuard<'static, ()> {
+    static TEST_LOCK: parking_lot::Mutex<()> = parking_lot::const_mutex(());
+    TEST_LOCK.lock()
 }
 
 fn unique_missing_waypoint_name() -> String {

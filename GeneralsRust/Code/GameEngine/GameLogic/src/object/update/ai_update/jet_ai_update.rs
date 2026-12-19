@@ -22,7 +22,7 @@ use crate::modules::ai_state_runtime::AiStateRuntime;
 use crate::object::behavior::behavior_module::{PPInfo, RunwayReservationType};
 use crate::object::drawable::DrawableArcExt;
 use crate::object::registry::OBJECT_REGISTRY;
-use crate::object::unit::UnitAiStateRuntime;
+use crate::object::unit::UnitAiStateLoan;
 use crate::terrain::get_terrain_logic;
 use crate::waypoint::Waypoint;
 use crate::weapon::{WeaponReloadType, WeaponSlotType, WeaponStatus};
@@ -252,7 +252,7 @@ impl JetStateMachine {
     fn set_state(
         &mut self,
         state: JetAIStateType,
-        ai: &mut UnitAiStateRuntime<'_, '_>,
+        ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
         jet_ai: &mut JetAIUpdate,
     ) {
@@ -265,7 +265,7 @@ impl JetStateMachine {
 
     fn clear(
         &mut self,
-        ai: &mut UnitAiStateRuntime<'_, '_>,
+        ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
         jet_ai: &mut JetAIUpdate,
     ) {
@@ -277,7 +277,7 @@ impl JetStateMachine {
 
     fn update(
         &mut self,
-        ai: &mut UnitAiStateRuntime<'_, '_>,
+        ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
         jet_ai: &mut JetAIUpdate,
     ) {
@@ -358,7 +358,7 @@ impl JetStateMachine {
 
     fn on_enter(
         &mut self,
-        ai: &mut UnitAiStateRuntime<'_, '_>,
+        ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
         jet_ai: &mut JetAIUpdate,
     ) {
@@ -554,7 +554,7 @@ impl JetStateMachine {
     fn on_exit(
         &mut self,
         state: JetAIStateType,
-        ai: &mut UnitAiStateRuntime<'_, '_>,
+        ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
         jet_ai: &mut JetAIUpdate,
     ) {
@@ -652,7 +652,7 @@ impl JetStateMachine {
     fn on_update(
         &mut self,
         state: JetAIStateType,
-        ai: &mut UnitAiStateRuntime<'_, '_>,
+        ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
         jet_ai: &mut JetAIUpdate,
     ) -> crate::state_machine::StateReturnType {
@@ -1056,7 +1056,7 @@ impl JetStateMachine {
     }
     fn issue_taxi_path(
         &mut self,
-        ai: &mut UnitAiStateRuntime<'_, '_>,
+        ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
         jet_ai: &mut JetAIUpdate,
     ) {
@@ -1172,7 +1172,7 @@ impl JetStateMachine {
 
     fn issue_jet_flight_path(
         &mut self,
-        ai: &mut UnitAiStateRuntime<'_, '_>,
+        ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
         jet_ai: &mut JetAIUpdate,
         landing: bool,
@@ -1225,7 +1225,7 @@ impl JetStateMachine {
 
     fn enter_heli_takeoff_or_landing(
         &mut self,
-        _ai: &mut UnitAiStateRuntime<'_, '_>,
+        _ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
         jet_ai: &mut JetAIUpdate,
         landing: bool,
@@ -1282,7 +1282,7 @@ impl JetStateMachine {
 
     fn update_heli_takeoff_or_landing(
         &mut self,
-        ai: &mut UnitAiStateRuntime<'_, '_>,
+        ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
         jet_ai: &mut JetAIUpdate,
     ) -> crate::state_machine::StateReturnType {
@@ -1485,7 +1485,7 @@ impl JetAIUpdate {
         })
     }
 
-    pub fn on_object_created(&mut self, ai: &mut UnitAiStateRuntime<'_, '_>) {
+    pub fn on_object_created(&mut self, ai: &mut UnitAiStateLoan<'_, '_>) {
         self.set_allow_air_loco(false);
         let _ = ai.choose_locomotor_set(LocomotorSetType::Taxiing);
         self.engines_on = true;
@@ -1505,7 +1505,7 @@ impl JetAIUpdate {
 
     pub fn update_with_ai(
         &mut self,
-        ai: &mut UnitAiStateRuntime<'_, '_>,
+        ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
         inherited_is_moving: bool,
     ) {
@@ -1620,7 +1620,7 @@ impl JetAIUpdate {
     pub fn handle_command(
         &mut self,
         params: &AiCommandParams,
-        ai: &mut UnitAiStateRuntime<'_, '_>,
+        ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
     ) -> bool {
         // Wave 309: empty dual-world → fail-closed.
@@ -1803,7 +1803,7 @@ impl JetAIUpdate {
         &mut self,
         airfield_id: ObjectID,
         cmd_source: crate::ai::CommandSourceType,
-        ai: &mut UnitAiStateRuntime<'_, '_>,
+        ai: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut AIStateMachineDriver<'_>,
     ) {
         // Wave 309: empty dual-world → no-op.
@@ -1926,11 +1926,11 @@ impl JetAIUpdate {
         self.afterburners_on = enable;
     }
 
-    pub fn add_waypoint_to_goal_path(&self, ai: &mut UnitAiStateRuntime<'_, '_>, pos: &Coord3D) {
+    pub fn add_waypoint_to_goal_path(&self, ai: &mut UnitAiStateLoan<'_, '_>, pos: &Coord3D) {
         let _ = ai.append_goal_position_to_path(pos);
     }
 
-    fn get_producer_location(&mut self, ai: Option<&mut UnitAiStateRuntime<'_, '_>>) {
+    fn get_producer_location(&mut self, ai: Option<&mut UnitAiStateLoan<'_, '_>>) {
         if self.producer_location.position().is_some() {
             return;
         }

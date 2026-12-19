@@ -1063,9 +1063,7 @@ fn retail_harvesters_parse_and_accept_gather_through_live_command_authority() {
             .world_to_grid(Vec3::new(20.0, 0.0, 0.0));
         let direct_ground_path = ({
             let ground_owner = game_logic.world_services.terrain();
-            let ground_loan = ground_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let ground_loan = crate::read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
                 game_logic.map_loaded,

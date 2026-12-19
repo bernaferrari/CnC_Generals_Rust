@@ -13,6 +13,12 @@ use std::collections::VecDeque;
 
 use ww3d_collision::SphereClass;
 
+fn lock_or_recover<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Structure for passing new particles from emitter to buffer
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NewParticle {
@@ -239,7 +245,7 @@ impl ParticleBuffer {
         };
 
         // Initialize cost and value arrays with screen area of 1.0
-        let runtime = crate::process_state::ParticlesRuntime::new();
+        let runtime = crate::process_state::ParticlesState::new();
         let min_lod = buffer.calculate_cost_value_arrays(1.0, &runtime);
 
         // Ensure LOD is no less than minimum allowed
@@ -1010,7 +1016,7 @@ impl ParticleBuffer {
         viewport_width: f32,
         viewport_height: f32,
         view_plane_size: (f32, f32),
-        particles: &crate::process_state::ParticlesRuntime,
+        particles: &crate::process_state::ParticlesState,
     ) {
         // Calculate screen area projection
         let sphere = self.get_bounding_sphere();
@@ -1051,7 +1057,7 @@ impl ParticleBuffer {
     }
 
     /// Calculate cost and value arrays for LOD selection
-    fn calculate_cost_value_arrays(&mut self, screen_area: f32, particles: &crate::process_state::ParticlesRuntime) -> usize {
+    fn calculate_cost_value_arrays(&mut self, screen_area: f32, particles: &crate::process_state::ParticlesState) -> usize {
         // Calculate cost heuristic for each LOD level
         // Cost factor is based on 1/16 (0.0625) of total since decimation uses 16 steps
         let cost_factor = match self.render_mode {
@@ -1082,7 +1088,7 @@ impl ParticleBuffer {
         // Calculate value heuristic
         let mut lod = 0;
         {
-            let lod_sizes = particles.lod_max_screen_sizes.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            let lod_sizes = lock_or_recover(&particles.lod_max_screen_sizes).clone();
             // Find first LOD where MaxScreenSize >= screen_area
             while lod < self.lod_count && lod_sizes[lod] < screen_area {
                 self.value[lod] = AT_MIN_LOD;
@@ -1166,23 +1172,23 @@ impl ParticleBuffer {
 
     /// Set global LOD max screen size for a specific level
     pub fn set_lod_max_screen_size(
-        runtime: &crate::process_state::ParticlesRuntime,
+        runtime: &crate::process_state::ParticlesState,
         lod_level: usize,
         max_screen_size: f32,
     ) {
         if lod_level < 17 {
-            let mut sizes = runtime.lod_max_screen_sizes.lock().unwrap_or_else(|p| p.into_inner());
+            let mut sizes = lock_or_recover(&runtime.lod_max_screen_sizes);
             sizes[lod_level] = max_screen_size;
         }
     }
 
     /// Get global LOD max screen size for a specific level
     pub fn get_lod_max_screen_size(
-        runtime: &crate::process_state::ParticlesRuntime,
+        runtime: &crate::process_state::ParticlesState,
         lod_level: usize,
     ) -> f32 {
         if lod_level < 17 {
-            runtime.lod_max_screen_sizes.lock().unwrap_or_else(|p| p.into_inner())[lod_level]
+            lock_or_recover(&runtime.lod_max_screen_sizes)[lod_level]
         } else {
             NO_MAX_SCREEN_SIZE
         }

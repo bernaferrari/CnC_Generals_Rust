@@ -672,9 +672,7 @@ pub(crate) fn replace_ai_integration_for_world_boundary(
     next: Option<AiIntegrationManager>,
 ) -> Option<AiIntegrationManager> {
     let slot = ai_integration_slot();
-    let mut manager = slot
-        .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut manager = crate::write_or_recover(&slot);
     std::mem::replace(&mut *manager, next)
 }
 

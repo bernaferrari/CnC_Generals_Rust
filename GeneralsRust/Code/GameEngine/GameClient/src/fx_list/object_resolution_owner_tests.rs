@@ -56,14 +56,11 @@ fn bound_object_sound_keeps_the_callers_published_common_owner() {
     let peer = new_world_services();
     let (seen, observations) = mpsc::channel();
     let (checked, shroud_checks) = mpsc::channel();
-    *owner.common().system.audio_shroud_resolver.lock().unwrap() =
-        Some(Arc::new(ObserveShroud { checked }));
-    *owner
-        .common()
-        .system
-        .audio_locality_resolver
-        .lock()
-        .unwrap() = Some(Arc::new(ObserveLocality { seen }));
+    {
+        let mut hooks = owner.common().system.audio_hooks.lock();
+        hooks.shroud_resolver = Some(Arc::new(ObserveShroud { checked }));
+        hooks.locality_resolver = Some(Arc::new(ObserveLocality { seen }));
+    }
     let audio = with_world_services(&owner, || {
         let mut audio = AudioManager::new();
         audio.init();
@@ -535,8 +532,8 @@ fn bound_fx_manager_uses_the_receiving_authored_catalog() {
     let peer = shrouded_positional_world(1, 0b10, position);
     let owner_sounds = Arc::new(Sounds::default());
     let peer_sounds = Arc::new(Sounds::default());
-    *owner.common().system.gameplay_audio_dispatch.lock().unwrap() = Some(owner_sounds.clone());
-    *peer.common().system.gameplay_audio_dispatch.lock().unwrap() = Some(peer_sounds.clone());
+    owner.common().system.audio_hooks.lock().gameplay_dispatch = Some(owner_sounds.clone());
+    peer.common().system.audio_hooks.lock().gameplay_dispatch = Some(peer_sounds.clone());
 
     let install = |world: &WorldServices, sound: &str| {
         let mut definition = Definition::new(NAME.into());

@@ -1242,6 +1242,7 @@ pub struct CnCGameEngine {
     /// Draw attack-order lines residual.
     pub(crate) show_attack_lines: bool,
     pub(crate) frame_counter: u32,
+    pub(crate) render_call_count: u32,
     pub(crate) fps: f32,
     pub(super) average_fps_tracker: super::run_loop::AverageFpsTracker,
     pub(super) native_display: super::native_display::NativeDisplayState,

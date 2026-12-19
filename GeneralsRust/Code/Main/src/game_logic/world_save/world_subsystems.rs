@@ -12,13 +12,7 @@ mod script_status_owner_tests;
 #[path = "replay_observer_color_tests.rs"]
 mod replay_observer_color_tests;
 
-fn read_or_recover<T>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
-    lock.read().unwrap_or_else(|error| error.into_inner())
-}
-
-fn write_or_recover<T>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
-    lock.write().unwrap_or_else(|error| error.into_inner())
-}
+use crate::{read_or_recover, write_or_recover};
 
 // Host weather, replay, terrain, and bridge subsystem state.
 impl GameLogic {

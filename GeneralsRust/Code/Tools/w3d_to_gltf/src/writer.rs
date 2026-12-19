@@ -47,7 +47,7 @@ pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
                     "translation": [p.translation.x, p.translation.y, p.translation.z],
                     "rotation": [p.rotation.q[0], p.rotation.q[1], p.rotation.q[2], p.rotation.q[3]]
                 }),
-            );
+            )?;
             node_indices.push(node_index);
         }
         for (i, p) in h.pivots.iter().enumerate() {
@@ -60,7 +60,9 @@ pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
                         let arr = parent_obj
                             .get_mut("children")
                             .and_then(|v| v.as_array_mut())
-                            .unwrap();
+                            .ok_or_else(|| {
+                                anyhow::anyhow!("glTF parent node missing children array")
+                            })?;
                         arr.push(json!(node_indices[i]));
                     }
                 }
@@ -106,7 +108,7 @@ pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
             let skins = root
                 .get_mut("skins")
                 .and_then(|v| v.as_array_mut())
-                .unwrap();
+                .ok_or_else(|| anyhow::anyhow!("glTF root missing skins array"))?;
             let skin_idx = skins.len();
             skins.push(json!({
                 "inverseBindMatrices": ibm_acc,
@@ -133,14 +135,14 @@ pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
                 }
             } else {
                 root.as_object_mut()
-                    .unwrap()
+                    .ok_or_else(|| anyhow::anyhow!("glTF root is not an object"))?
                     .insert("extensionsUsed".into(), json!(["KHR_lights_punctual"]));
             }
         }
         // Ensure root extensions object
         if root.get("extensions").is_none() {
             root.as_object_mut()
-                .unwrap()
+                .ok_or_else(|| anyhow::anyhow!("glTF root is not an object"))?
                 .insert("extensions".into(), json!({}));
         }
         // Create lights array
@@ -149,18 +151,22 @@ pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
             let extensions = root
                 .get_mut("extensions")
                 .and_then(|v| v.as_object_mut())
-                .unwrap();
+                .ok_or_else(|| anyhow::anyhow!("glTF root missing extensions object"))?;
             if extensions.get("KHR_lights_punctual").is_none() {
                 extensions.insert("KHR_lights_punctual".into(), json!({"lights":[]}));
             }
             let khr = extensions
                 .get_mut("KHR_lights_punctual")
                 .and_then(|v| v.as_object_mut())
-                .unwrap();
+                .ok_or_else(|| {
+                    anyhow::anyhow!("glTF KHR_lights_punctual extension is not an object")
+                })?;
             let lights_arr = khr
                 .get_mut("lights")
                 .and_then(|v| v.as_array_mut())
-                .unwrap();
+                .ok_or_else(|| {
+                    anyhow::anyhow!("glTF KHR_lights_punctual missing lights array")
+                })?;
             for l in &file.lights {
                 let mut obj = json!({
                     "type": match l.kind { W3dLightKind::Point => "point", W3dLightKind::Directional => "directional", W3dLightKind::Spot => "spot" },
@@ -169,15 +175,17 @@ pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
                 });
                 if let Some(r) = l.range {
                     obj.as_object_mut()
-                        .unwrap()
+                        .ok_or_else(|| anyhow::anyhow!("glTF light entry is not an object"))?
                         .insert("range".into(), json!(r));
                 }
                 if let W3dLightKind::Spot = l.kind {
                     if let Some(ang) = l.spot_angle {
-                        obj.as_object_mut().unwrap().insert(
-                            "spot".into(),
-                            json!({"outerConeAngle": (ang.to_radians()) }),
-                        );
+                        obj.as_object_mut()
+                            .ok_or_else(|| anyhow::anyhow!("glTF light entry is not an object"))?
+                            .insert(
+                                "spot".into(),
+                                json!({"outerConeAngle": (ang.to_radians()) }),
+                            );
                     }
                 }
                 let idx = lights_arr.len();
@@ -190,21 +198,23 @@ pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
             let mut node = json!({ "name": format!("Light_{}", i) });
             if let Some(p) = l.position {
                 node.as_object_mut()
-                    .unwrap()
+                    .ok_or_else(|| anyhow::anyhow!("glTF light node is not an object"))?
                     .insert("translation".into(), json!([p.x, p.y, p.z]));
             }
             if let Some(d) = l.direction {
                 let q = quat_from_to([0.0, 0.0, -1.0], [d.x, d.y, d.z]);
                 node.as_object_mut()
-                    .unwrap()
+                    .ok_or_else(|| anyhow::anyhow!("glTF light node is not an object"))?
                     .insert("rotation".into(), json!([q[0], q[1], q[2], q[3]]));
             }
             // Add node extension reference
-            node.as_object_mut().unwrap().insert(
-                "extensions".into(),
-                json!({"KHR_lights_punctual": {"light": light_indices[i]}}),
-            );
-            let ni = push_node_json(&mut root, node);
+            node.as_object_mut()
+                .ok_or_else(|| anyhow::anyhow!("glTF light node is not an object"))?
+                .insert(
+                    "extensions".into(),
+                    json!({"KHR_lights_punctual": {"light": light_indices[i]}}),
+                );
+            let ni = push_node_json(&mut root, node)?;
             scene_nodes.push(ni);
         }
     }
@@ -354,7 +364,7 @@ pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
             pos_view,
             mesh.vertices.len() as u32,
             compute_min_max_vec3(&mesh.vertices),
-        );
+        )?;
         let mut norm_acc_opt: Option<usize> = None;
         if let Some(norm_view) = norm_view_opt {
             norm_acc_opt = Some(push_accessor_vec3_json(
@@ -698,16 +708,18 @@ pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
                 obj.insert("extras".into(), extras);
             }
         }
-        let mesh_idx = push_mesh_json(&mut root, mesh_obj);
+        let mesh_idx = push_mesh_json(&mut root, mesh_obj)?;
 
         // attach to a node, link skin if present and mesh has influences
         let mut node_obj = json!({ "name": mesh.container_name(), "mesh": mesh_idx });
-        if skin_index_opt.is_some() && !mesh.vertex_influences.is_empty() {
-            if let Some(obj) = node_obj.as_object_mut() {
-                obj.insert("skin".into(), json!(skin_index_opt.unwrap()));
+        if let Some(skin_index) = skin_index_opt {
+            if !mesh.vertex_influences.is_empty() {
+                if let Some(obj) = node_obj.as_object_mut() {
+                    obj.insert("skin".into(), json!(skin_index));
+                }
             }
         }
-        let node_idx = push_node_json(&mut root, node_obj);
+        let node_idx = push_node_json(&mut root, node_obj)?;
         scene_nodes.push(node_idx);
     }
 
@@ -732,7 +744,7 @@ pub fn convert_to_gltf(file: &W3dFile) -> Result<(JsonValue, Vec<u8>)> {
         buffer_index,
         &joint_node_indices,
         hierarchy_ref,
-    );
+    )?;
     // Final safety pass: ensure NORMAL accessors are unit-length (repair in-place)
     ensure_unit_normals(&mut root, &mut bin);
     // Remove empty animations array if none were added (some validators dislike empty arrays)
@@ -911,22 +923,22 @@ fn quat_from_to(a: [f32; 3], b: [f32; 3]) -> [f32; 4] {
     q
 }
 
-fn push_node_json(root: &mut JsonValue, node_obj: JsonValue) -> usize {
+fn push_node_json(root: &mut JsonValue, node_obj: JsonValue) -> Result<usize> {
     let nodes = root
         .get_mut("nodes")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .ok_or_else(|| anyhow::anyhow!("glTF root missing nodes array"))?;
     nodes.push(node_obj);
-    nodes.len() - 1
+    Ok(nodes.len() - 1)
 }
 
-fn push_mesh_json(root: &mut JsonValue, mesh_obj: JsonValue) -> usize {
+fn push_mesh_json(root: &mut JsonValue, mesh_obj: JsonValue) -> Result<usize> {
     let meshes = root
         .get_mut("meshes")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .ok_or_else(|| anyhow::anyhow!("glTF root missing meshes array"))?;
     meshes.push(mesh_obj);
-    meshes.len() - 1
+    Ok(meshes.len() - 1)
 }
 
 fn ensure_children_vec_json(root: &mut JsonValue, parent_index: usize) {
@@ -1161,11 +1173,11 @@ fn push_accessor_vec3_json_with_bounds(
     view: usize,
     count: u32,
     minmax: Option<([f32; 3], [f32; 3])>,
-) -> usize {
+) -> Result<usize> {
     let accessors = root
         .get_mut("accessors")
         .and_then(|v| v.as_array_mut())
-        .unwrap();
+        .ok_or_else(|| anyhow::anyhow!("glTF root missing accessors array"))?;
     let mut acc =
         json!({ "bufferView": view, "componentType": 5126, "count": count, "type": "VEC3" });
     if let Some((min, max)) = minmax {
@@ -1175,7 +1187,7 @@ fn push_accessor_vec3_json_with_bounds(
         }
     }
     accessors.push(acc);
-    accessors.len() - 1
+    Ok(accessors.len() - 1)
 }
 
 fn export_animations(
@@ -1185,14 +1197,14 @@ fn export_animations(
     buffer_index: usize,
     joint_node_indices: &Option<Vec<usize>>,
     hierarchy_ref: Option<&W3dHierarchy>,
-) {
+) -> Result<()> {
     if file.animations.is_empty() {
-        return;
+        return Ok(());
     }
     let nodes_for_pivots = if let Some(v) = joint_node_indices {
         v
     } else {
-        return;
+        return Ok(());
     };
     let hname = hierarchy_ref.map(|h| h.name()).unwrap_or_default();
 
@@ -1328,14 +1340,14 @@ fn export_animations(
             let samplers = anim_obj
                 .get_mut("samplers")
                 .and_then(|v| v.as_array_mut())
-                .unwrap();
+                .ok_or_else(|| anyhow::anyhow!("glTF animation missing samplers array"))?;
             let s_idx = samplers.len();
             samplers.push(json!({ "input": t_acc, "output": v_acc, "interpolation": "LINEAR" }));
             // Channel
             let channels = anim_obj
                 .get_mut("channels")
                 .and_then(|v| v.as_array_mut())
-                .unwrap();
+                .ok_or_else(|| anyhow::anyhow!("glTF animation missing channels array"))?;
             let node_index = *nodes_for_pivots.get(pivot as usize).unwrap_or(&0usize);
             channels.push(json!({ "sampler": s_idx, "target": { "node": node_index, "path": "translation" } }));
         }
@@ -1380,13 +1392,13 @@ fn export_animations(
             let samplers = anim_obj
                 .get_mut("samplers")
                 .and_then(|v| v.as_array_mut())
-                .unwrap();
+                .ok_or_else(|| anyhow::anyhow!("glTF animation missing samplers array"))?;
             let s_idx = samplers.len();
             samplers.push(json!({ "input": t_acc, "output": v_acc, "interpolation": "LINEAR" }));
             let channels = anim_obj
                 .get_mut("channels")
                 .and_then(|v| v.as_array_mut())
-                .unwrap();
+                .ok_or_else(|| anyhow::anyhow!("glTF animation missing channels array"))?;
             let node_index = *nodes_for_pivots.get(pivot as usize).unwrap_or(&0usize);
             channels.push(
                 json!({ "sampler": s_idx, "target": { "node": node_index, "path": "rotation" } }),
@@ -1468,13 +1480,13 @@ fn export_animations(
             let samplers = anim_obj
                 .get_mut("samplers")
                 .and_then(|v| v.as_array_mut())
-                .unwrap();
+                .ok_or_else(|| anyhow::anyhow!("glTF animation missing samplers array"))?;
             let s_idx = samplers.len();
             samplers.push(json!({ "input": t_acc, "output": v_acc, "interpolation": "LINEAR" }));
             let channels = anim_obj
                 .get_mut("channels")
                 .and_then(|v| v.as_array_mut())
-                .unwrap();
+                .ok_or_else(|| anyhow::anyhow!("glTF animation missing channels array"))?;
             let node_index = *nodes_for_pivots.get(pivot as usize).unwrap_or(&0usize);
             channels.push(
                 json!({ "sampler": s_idx, "target": { "node": node_index, "path": "rotation" } }),
@@ -1551,13 +1563,17 @@ fn export_animations(
                                 let samplers = anim_obj
                                     .get_mut("samplers")
                                     .and_then(|v| v.as_array_mut())
-                                    .unwrap();
+                                    .ok_or_else(|| {
+                                        anyhow::anyhow!("glTF animation missing samplers array")
+                                    })?;
                                 let s_idx = samplers.len();
                                 samplers.push(json!({ "input": t_acc, "output": v_acc, "interpolation": "LINEAR" }));
                                 let channels = anim_obj
                                     .get_mut("channels")
                                     .and_then(|v| v.as_array_mut())
-                                    .unwrap();
+                                    .ok_or_else(|| {
+                                        anyhow::anyhow!("glTF animation missing channels array")
+                                    })?;
                                 // Route to node 0 (first mesh node) for now
                                 let node_index = 0usize;
                                 channels.push(json!({ "sampler": s_idx, "target": { "node": node_index, "path": "weights", "extensions": {"_targetMorphIndex": idx} } }));
@@ -1621,13 +1637,13 @@ fn export_animations(
                 let samplers = anim_obj
                     .get_mut("samplers")
                     .and_then(|v| v.as_array_mut())
-                    .unwrap();
+                    .ok_or_else(|| anyhow::anyhow!("glTF animation missing samplers array"))?;
                 let s_idx = samplers.len();
                 samplers.push(json!({ "input": t_acc, "output": v_acc, "interpolation": "STEP" }));
                 let channels = anim_obj
                     .get_mut("channels")
                     .and_then(|v| v.as_array_mut())
-                    .unwrap();
+                    .ok_or_else(|| anyhow::anyhow!("glTF animation missing channels array"))?;
                 channels.push(
                     json!({ "sampler": s_idx, "target": { "node": node_index, "path": "scale" } }),
                 );
@@ -1644,10 +1660,11 @@ fn export_animations(
             let animations = root
                 .get_mut("animations")
                 .and_then(|v| v.as_array_mut())
-                .unwrap();
+                .ok_or_else(|| anyhow::anyhow!("glTF root missing animations array"))?;
             animations.push(anim_obj);
         }
     }
+    Ok(())
 }
 
 // accessors & views moved to writer_buffers.rs

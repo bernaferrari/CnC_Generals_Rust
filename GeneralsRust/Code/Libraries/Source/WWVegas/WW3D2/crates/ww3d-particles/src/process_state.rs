@@ -1,19 +1,19 @@
-//! Owned particles session state. Host constructs [`ParticlesRuntime`] and passes `&` / `Arc`.
+//! Owned particles session state. Host constructs [`ParticlesState`] and passes `&` / `Arc`.
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
-pub struct ParticlesRuntime {
+pub struct ParticlesState {
     pub default_remove_on_complete: AtomicBool,
     pub lod_max_screen_sizes: Mutex<[f32; 17]>,
 }
 
-impl Default for ParticlesRuntime {
+impl Default for ParticlesState {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl ParticlesRuntime {
+impl ParticlesState {
     pub fn new() -> Self {
         Self {
             default_remove_on_complete: AtomicBool::new(true),
@@ -31,8 +31,8 @@ mod independence_tests {
 
     #[test]
     fn two_particles_runtimes_on_two_threads_are_independent() {
-        let a = Arc::new(ParticlesRuntime::new());
-        let b = Arc::new(ParticlesRuntime::new());
+        let a = Arc::new(ParticlesState::new());
+        let b = Arc::new(ParticlesState::new());
         let barrier = Arc::new(Barrier::new(2));
         let a2 = Arc::clone(&a);
         let b2 = Arc::clone(&b);

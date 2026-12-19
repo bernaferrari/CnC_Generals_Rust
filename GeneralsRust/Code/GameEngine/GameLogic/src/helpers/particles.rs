@@ -15,10 +15,7 @@ pub fn register_fx_list_manager_on(
     services: &crate::system::engine_stores::WorldServices,
     manager: Arc<dyn FXListManagerInterface>,
 ) {
-    *services
-        .fx_list_manager()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(manager);
+    *services.fx_list_manager().lock() = Some(manager);
 }
 
 /// Install an FX manager into the active world after constructing it from
@@ -46,11 +43,7 @@ pub fn get_fx_list_manager() -> Option<Arc<dyn FXListManagerInterface>> {
 pub fn fx_list_manager_on(
     services: &crate::system::engine_stores::WorldServices,
 ) -> Option<Arc<dyn FXListManagerInterface>> {
-    services
-        .fx_list_manager()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    services.fx_list_manager().lock().clone()
 }
 
 impl TheFXList {
@@ -128,11 +121,7 @@ fn with_host_fx_poses_mut_on<R>(
     services: &crate::system::engine_stores::WorldServices,
     f: impl FnOnce(&mut HostFxPoseMap) -> R,
 ) -> R {
-    let mut map = services
-        .client_visuals()
-        .host_fx_poses
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut map = services.client_visuals().host_fx_poses.lock();
     f(&mut map)
 }
 
@@ -248,20 +237,13 @@ pub fn register_particle_system_manager(manager: Arc<dyn ParticleSystemManagerIn
     let Some(services) = crate::system::engine_stores::try_active_services() else {
         return false;
     };
-    *services
-        .particle_system_manager()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(manager);
+    *lock_or_recover(services.particle_system_manager()) = Some(manager);
     true
 }
 
 fn get_particle_system_manager() -> Option<Arc<dyn ParticleSystemManagerInterface>> {
     let services = crate::system::engine_stores::try_active_services()?;
-    services
-        .particle_system_manager()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    lock_or_recover(services.particle_system_manager()).clone()
 }
 
 pub type ScorchHook = Arc<dyn Fn(&Coord3D, Real, i32) + Send + Sync>;
@@ -316,66 +298,52 @@ pub fn register_scorch_hook(hook: ScorchHook) -> bool {
     let Some(services) = crate::system::engine_stores::try_active_services() else {
         return false;
     };
-    *services.scorch_hook().lock().unwrap_or_else(|p| p.into_inner()) = Some(hook);
+    *services.scorch_hook().lock() = Some(hook);
     true
 }
 
 fn get_scorch_hook() -> Option<ScorchHook> {
     let services = crate::system::engine_stores::try_active_services()?;
-    services.scorch_hook().lock().unwrap_or_else(|p| p.into_inner()).clone()
+    services.scorch_hook().lock().clone()
 }
 
 pub fn register_terrain_tree_hook(hook: TerrainTreeHook) -> bool {
     let Some(services) = crate::system::engine_stores::try_active_services() else {
         return false;
     };
-    *services.terrain_tree_hook().lock().unwrap_or_else(|p| p.into_inner()) = Some(hook);
+    *services.terrain_tree_hook().lock() = Some(hook);
     true
 }
 
 fn get_terrain_tree_hook() -> Option<TerrainTreeHook> {
     let services = crate::system::engine_stores::try_active_services()?;
-    services.terrain_tree_hook().lock().unwrap_or_else(|p| p.into_inner()).clone()
+    services.terrain_tree_hook().lock().clone()
 }
 
 pub fn register_terrain_unit_moved_hook(hook: TerrainUnitMovedHook) -> bool {
     let Some(services) = crate::system::engine_stores::try_active_services() else {
         return false;
     };
-    *services
-        .terrain_unit_moved_hook()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(hook);
+    *services.terrain_unit_moved_hook().lock() = Some(hook);
     true
 }
 
 fn get_terrain_unit_moved_hook() -> Option<TerrainUnitMovedHook> {
     let services = crate::system::engine_stores::try_active_services()?;
-    services
-        .terrain_unit_moved_hook()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    services.terrain_unit_moved_hook().lock().clone()
 }
 
 pub fn register_animation_metadata_hook(hook: AnimationMetadataHook) -> bool {
     let Some(services) = crate::system::engine_stores::try_active_services() else {
         return false;
     };
-    *services
-        .animation_metadata_hook()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(hook);
+    *services.animation_metadata_hook().lock() = Some(hook);
     true
 }
 
 fn get_animation_metadata_hook() -> Option<AnimationMetadataHook> {
     let services = crate::system::engine_stores::try_active_services()?;
-    services
-        .animation_metadata_hook()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    services.animation_metadata_hook().lock().clone()
 }
 
 impl TheParticleSystemManager {
@@ -633,7 +601,7 @@ mod particle_attach_support {
 
     #[derive(Debug)]
     pub struct RecordingParticleManager {
-        templates: Mutex<HashMap<String, u32>>,
+        templates: parking_lot::Mutex<HashMap<String, u32>>,
         next_template_id: AtomicU32,
         next_system_id: AtomicU32,
         /// system_id -> attached object_id
@@ -645,7 +613,7 @@ mod particle_attach_support {
     impl RecordingParticleManager {
         pub fn new() -> Self {
             Self {
-                templates: Mutex::new(HashMap::new()),
+                templates: parking_lot::Mutex::new(HashMap::new()),
                 next_template_id: AtomicU32::new(1),
                 next_system_id: AtomicU32::new(1),
                 attached: Mutex::new(HashMap::new()),
@@ -655,7 +623,7 @@ mod particle_attach_support {
         }
 
         pub fn register_template(&self, name: &str) -> u32 {
-            let mut map = self.templates.lock().unwrap_or_else(|e| e.into_inner());
+            let mut map = self.templates.lock();
             if let Some(&id) = map.get(name) {
                 return id;
             }
@@ -680,14 +648,13 @@ mod particle_attach_support {
 
     impl ParticleSystemManagerInterface for RecordingParticleManager {
         fn find_template(&self, name: &str) -> Option<u32> {
-            self.templates.lock().ok()?.get(name).copied()
+            self.templates.lock().get(name).copied()
         }
 
         fn create_particle_system(&self, template_id: u32) -> Option<u32> {
             let known = self
                 .templates
                 .lock()
-                .ok()?
                 .values()
                 .any(|&id| id == template_id);
             if !known {

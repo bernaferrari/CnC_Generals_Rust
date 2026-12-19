@@ -361,11 +361,7 @@ pub fn debug_assert_impl(condition: bool, message: &str, file: &str, line: u32) 
 /// Global debug system instance
 pub fn init_debug_system() {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .debug_system
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = services.system.debug_system.lock();
     if slot.is_none() {
         *slot = Some(Arc::new(Mutex::new(DebugSystem::default())));
     } else if let Some(system) = slot.as_ref() {
@@ -380,17 +376,12 @@ pub fn get_debug_system() -> Option<Arc<Mutex<DebugSystem>>> {
         .system
         .debug_system
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
         .clone()
 }
 
 pub fn init_profiler() {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .profiler
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = services.system.profiler.lock();
     if slot.is_none() {
         *slot = Some(Arc::new(Profiler::new()));
     } else if let Some(profiler) = slot.as_ref() {
@@ -404,7 +395,6 @@ pub fn get_profiler() -> Option<Arc<Profiler>> {
         .system
         .profiler
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
         .clone()
 }
 

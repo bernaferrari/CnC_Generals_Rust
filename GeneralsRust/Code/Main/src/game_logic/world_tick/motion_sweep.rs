@@ -634,7 +634,7 @@ impl GameLogic {
         });
         if (airborne || owner.is_some()) && travel.with_y(0.).length_squared() > 0.0001 {
             let owner = self.world_services.terrain();
-            let read = owner.read().unwrap_or_else(|e| e.into_inner());
+            let read = crate::read_or_recover(owner);
             let map = read.height_map();
             if let Some(t) = ridge_hit(from, to, |p| {
                 self.terrain_ground_with_height_map(p, map)

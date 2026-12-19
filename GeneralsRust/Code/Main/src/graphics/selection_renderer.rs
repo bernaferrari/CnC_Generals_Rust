@@ -357,7 +357,7 @@ pub struct SelectionRenderer {
     drag_rect_pipeline: wgpu::RenderPipeline,
     uniform_buffer: wgpu::Buffer,
     uniform_bind_group: wgpu::BindGroup,
-    buffers: std::sync::Mutex<SelectionDynamicBuffers>,
+    buffers: parking_lot::Mutex<SelectionDynamicBuffers>,
 }
 
 /// One GPU resource set per active render-pipeline device. The callbacks keep
@@ -572,7 +572,7 @@ impl SelectionRenderer {
             drag_rect_pipeline,
             uniform_buffer,
             uniform_bind_group,
-            buffers: std::sync::Mutex::new(SelectionDynamicBuffers::default()),
+            buffers: parking_lot::Mutex::new(SelectionDynamicBuffers::default()),
         }
     }
 
@@ -602,7 +602,7 @@ impl SelectionRenderer {
             bytemuck::cast_slice(view_proj.to_cols_array().as_ref()),
         );
 
-        let mut bufs = self.buffers.lock().unwrap_or_else(|e| e.into_inner());
+        let mut bufs = self.buffers.lock();
         let bufs = &mut *bufs;
         let vertex_buffer = SelectionDynamicBuffers::upload(
             &mut bufs.world_vertices,
@@ -647,7 +647,7 @@ impl SelectionRenderer {
 
         let bytes: &[u8] = bytemuck::cast_slice(vertices);
         let required = (bytes.len() as u64).max(4);
-        let mut bufs = self.buffers.lock().unwrap_or_else(|e| e.into_inner());
+        let mut bufs = self.buffers.lock();
         let needs_alloc = bufs
             .overlays
             .get(label)

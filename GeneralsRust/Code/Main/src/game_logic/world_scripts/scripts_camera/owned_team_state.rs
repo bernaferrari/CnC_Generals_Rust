@@ -5,6 +5,8 @@ use generals_sim::team_destruction::{
     EmptyTeamInstanceFacts, EmptyTeamSweepHost, execute_empty_team_sweep,
 };
 
+use crate::{lock_factory, read_or_recover, write_or_recover};
+
 /// Owning-world adapter for the sim-owned empty-team scan. Instance updates
 /// above remain host/script work; only the filter/restart/deletion order is
 /// extracted here.
@@ -15,32 +17,20 @@ struct OwnedEmptyTeamSweepHost<'w, 'e> {
 
 impl EmptyTeamSweepHost for OwnedEmptyTeamSweepHost<'_, '_> {
     fn prototype_instance_order(&mut self, prototype: &str) -> Vec<u32> {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let factory = lock_factory(&self.world.team_factory);
         factory
             .instances()
             .snapshot_for_prototype(prototype)
             .into_iter()
-            .map(|team| {
-                team.read()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .get_id()
-            })
+            .map(|team| read_or_recover(&team).get_id())
             .collect()
     }
 
     fn empty_team_facts(&mut self, team_id: u32) -> Option<EmptyTeamInstanceFacts> {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let factory = lock_factory(&self.world.team_factory);
         let team = factory.instances().find_by_id(team_id)?;
         let (empty, active, controller) = {
-            let team = team.read().unwrap_or_else(|error| error.into_inner());
+            let team = read_or_recover(&team);
             (
                 team.get_members().is_empty(),
                 team.is_active(),
@@ -200,10 +190,7 @@ impl GameLogic {
             // we skip all empty prototypes without cloning their Arcs or
             // re-acquiring the factory lock for each of them.
             let (mut live_prototypes, mut initial_epoch) = {
-                let factory = self
-                    .team_factory
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
+                let factory = lock_factory(&self.team_factory);
                 let mut live: Vec<(usize, std::sync::Arc<generals_sim::team::TeamPrototype>)> =
                     Vec::new();
                 let mut ordinal = 0usize;
@@ -226,10 +213,7 @@ impl GameLogic {
                 let (current_ordinal, prototype) = live_prototypes[next_live_idx].clone();
                 next_live_idx += 1;
                 let name = prototype.get_name().as_str();
-                let mut cursor = self
-                    .team_factory
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
+                let mut cursor = lock_factory(&self.team_factory)
                     .instances()
                     .condition_after(name, None);
                 if cursor.is_none() {
@@ -237,10 +221,7 @@ impl GameLogic {
                 }
                 while let Some(id) = cursor {
                     let (team, successor) = {
-                        let factory = self
-                            .team_factory
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner());
+                        let factory = lock_factory(&self.team_factory);
                         let Some(team) = factory.instances().find_by_id(id) else {
                             break;
                         };
@@ -250,7 +231,7 @@ impl GameLogic {
                     let mut step = TeamStateStep::default();
                     while step != TeamStateStep::Done {
                         let (members, needs_enemy_sighting) = {
-                            let team = team.read().unwrap_or_else(|error| error.into_inner());
+                            let team = read_or_recover(&team);
                             (
                                 team.get_members().to_vec(),
                                 team.needs_enemy_sighting_observation(&step),
@@ -259,7 +240,7 @@ impl GameLogic {
                         let observation =
                             self.observe_owned_team_state(&members, needs_enemy_sighting);
                         let callback = {
-                            let mut team = team.write().unwrap_or_else(|error| error.into_inner());
+                            let mut team = write_or_recover(&team);
                             team.advance_owned_state(&mut step, observation)
                                 .map(|name| (name, team.get_controlling_player_id()))
                         };
@@ -267,10 +248,7 @@ impl GameLogic {
                             self.run_owned_team_script_with_effects_checked(
                                 engine, &cb_name, id, controller, ui,
                             )?;
-                            let current = self
-                                .team_factory
-                                .lock()
-                                .unwrap_or_else(|error| error.into_inner())
+                            let current = lock_factory(&self.team_factory)
                                 .instances()
                                 .find_by_id(id);
                             if !current.is_some_and(|current| Arc::ptr_eq(&current, &team)) {
@@ -278,10 +256,7 @@ impl GameLogic {
                             }
                         }
                     }
-                    let factory = self
-                        .team_factory
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
+                    let factory = lock_factory(&self.team_factory);
                     cursor = if factory.instances().find_by_id(id).is_some() {
                         factory.instances().condition_after(name, Some(id))
                     } else {
@@ -301,10 +276,7 @@ impl GameLogic {
                 // remaining live prototypes strictly after `current_ordinal` in
                 // exact admission order.
                 let refreshed = {
-                    let factory = self
-                        .team_factory
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
+                    let factory = lock_factory(&self.team_factory);
                     let cur_epoch = factory.instances().admission_epoch();
                     if cur_epoch != initial_epoch {
                         initial_epoch = cur_epoch;

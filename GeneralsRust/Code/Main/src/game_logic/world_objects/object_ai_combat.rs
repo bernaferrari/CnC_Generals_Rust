@@ -4,6 +4,8 @@
 use super::super::*;
 use super::weapon_upgrades::UpgradeRecipients;
 
+use crate::{lock_factory, read_or_recover};
+
 impl GameLogic {
     pub(in super::super) fn update_player_upgrades(&mut self) {
         self.update_player_upgrades_with_effects(&mut Default::default())
@@ -418,16 +420,13 @@ impl GameLogic {
                 ) as u32;
             }
         } else {
-            let teams = self
-                .team_factory
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
+            let teams = lock_factory(&self.team_factory)
                 .owned_team_instances_for_controller(player_id);
             for owned_team in teams {
                 // Snapshot each current Team immediately before visiting it, so
                 // synchronous changes to later Teams are visible at their turn.
                 let (team_id, members) = {
-                    let team = owned_team.read().unwrap_or_else(|error| error.into_inner());
+                    let team = read_or_recover(&owned_team);
                     (team.get_id(), team.get_members().to_vec())
                 };
                 for raw in members {
@@ -579,14 +578,11 @@ impl GameLogic {
     }
 
     pub(crate) fn ordered_upgrade_owner_object_ids(&self, player_id: u32) -> Vec<ObjectId> {
-        let teams = self
-            .team_factory
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        let teams = lock_factory(&self.team_factory)
             .owned_team_instances_for_controller(player_id);
         let mut ids = Vec::new();
         for team in teams {
-            let team = team.read().unwrap_or_else(|e| e.into_inner());
+            let team = read_or_recover(&team);
             let team_id = team.get_id();
             for &raw in team.get_members() {
                 let id = ObjectId(raw);

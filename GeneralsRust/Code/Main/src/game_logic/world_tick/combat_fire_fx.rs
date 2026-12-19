@@ -180,9 +180,7 @@ impl GameLogic {
             let shrouded = match fx_local_player {
                 Some(player) => {
                     let guard = shroud_guard.get_or_insert_with(|| {
-                        shroud_owner
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner())
+                        crate::lock_or_recover(shroud_owner)
                     });
                     guard
                         .get_host_object_shroud_status(player, id.0)

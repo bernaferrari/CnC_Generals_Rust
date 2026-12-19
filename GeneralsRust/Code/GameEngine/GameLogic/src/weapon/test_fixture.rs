@@ -38,9 +38,7 @@ impl Drop for ScopedWeaponFixture<'_> {
     fn drop(&mut self) {
         if let Some(previous) = self.previous_terrain.take() {
             let terrain_owner_handle = crate::terrain::get_terrain_logic();
-            let mut terrain = terrain_owner_handle
-                .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut terrain = crate::write_or_recover(&terrain_owner_handle);
             *terrain = previous;
         }
     }

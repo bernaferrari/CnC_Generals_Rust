@@ -470,7 +470,7 @@ fn laser_width_reset_consumes_current_canonical_update_width() {
 
 
 struct CaptureSceneLines {
-    submissions: std::sync::Mutex<Vec<game_engine::common::system::SceneLineDesc>>,
+    submissions: parking_lot::Mutex<Vec<game_engine::common::system::SceneLineDesc>>,
 }
 
 impl game_engine::common::system::SceneSubmission for CaptureSceneLines {
@@ -479,10 +479,7 @@ impl game_engine::common::system::SceneSubmission for CaptureSceneLines {
         _drawable_id: u32,
         desc: &game_engine::common::system::SceneLineDesc,
     ) -> Option<game_engine::common::system::SceneLineId> {
-        self.submissions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(desc.clone());
+        self.submissions.lock().push(desc.clone());
         Some(1)
     }
     fn update_line(
@@ -507,23 +504,17 @@ fn owner_aware_laser_draw_submits_line_to_bound_visual_world_not_active_world() 
     let _serial = crate::test_sync::lock();
     let foreign_engine = crate::system::engine_stores::new_for_world();
     let foreign_scene = Arc::new(CaptureSceneLines {
-        submissions: std::sync::Mutex::new(Vec::new()),
+        submissions: parking_lot::Mutex::new(Vec::new()),
     });
-    *foreign_engine
-        .services()
-        .scene_submission()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(foreign_scene.clone());
+    *crate::lock_or_recover(foreign_engine.services().scene_submission()) =
+        Some(foreign_scene.clone());
     crate::system::engine_stores::install_active(foreign_engine);
 
     let owner_world = crate::system::engine_stores::new_world_services();
     let owner_scene = Arc::new(CaptureSceneLines {
-        submissions: std::sync::Mutex::new(Vec::new()),
+        submissions: parking_lot::Mutex::new(Vec::new()),
     });
-    *owner_world
-        .scene_submission()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(owner_scene.clone());
+    *crate::lock_or_recover(owner_world.scene_submission()) = Some(owner_scene.clone());
 
     let start = Coord3D::new(1.0, 2.0, 3.0);
     let end = Coord3D::new(4.0, 5.0, 6.0);
@@ -545,19 +536,8 @@ fn owner_aware_laser_draw_submits_line_to_bound_visual_world_not_active_world() 
         &crate::helpers::DrawTimeObservation::new(None, false, false, true),
     );
 
-    assert_eq!(
-        owner_scene
-            .submissions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .len(),
-        1
-    );
-    assert!(foreign_scene
-        .submissions
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .is_empty());
+    assert_eq!(owner_scene.submissions.lock().len(), 1);
+    assert!(foreign_scene.submissions.lock().is_empty());
     owner.clear_modules();
 }
 
@@ -590,33 +570,29 @@ fn owner_aware_laser_draw_uses_bound_world_texture_aspect_and_terrain_height() {
     let _serial = crate::test_sync::lock();
     let foreign_engine = crate::system::engine_stores::new_for_world();
     let foreign_scene = Arc::new(CaptureSceneLines {
-        submissions: std::sync::Mutex::new(Vec::new()),
+        submissions: parking_lot::Mutex::new(Vec::new()),
     });
-    *foreign_engine
-        .services()
-        .scene_submission()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(foreign_scene.clone());
-    *foreign_engine
+    *crate::lock_or_recover(foreign_engine.services().scene_submission()) =
+        Some(foreign_scene.clone());
+    foreign_engine
         .services()
         .client_visuals()
-        .texture_aspect_hook
-        .lock() = Some(foreign_texture_aspect);
+        .hooks
+        .lock()
+        .texture_aspect_hook = Some(foreign_texture_aspect);
     install_flat_terrain(foreign_engine.services(), 16);
     crate::system::engine_stores::install_active(foreign_engine);
 
     let owner_world = crate::system::engine_stores::new_world_services();
     let owner_scene = Arc::new(CaptureSceneLines {
-        submissions: std::sync::Mutex::new(Vec::new()),
+        submissions: parking_lot::Mutex::new(Vec::new()),
     });
-    *owner_world
-        .scene_submission()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(owner_scene.clone());
-    *owner_world
+    *crate::lock_or_recover(owner_world.scene_submission()) = Some(owner_scene.clone());
+    owner_world
         .client_visuals()
-        .texture_aspect_hook
-        .lock() = Some(owner_texture_aspect);
+        .hooks
+        .lock()
+        .texture_aspect_hook = Some(owner_texture_aspect);
     install_flat_terrain(&owner_world, 8);
 
     let start = Coord3D::new(5.0, 5.0, 0.0);
@@ -644,10 +620,7 @@ fn owner_aware_laser_draw_uses_bound_world_texture_aspect_and_terrain_height() {
         &crate::helpers::DrawTimeObservation::new(None, false, false, true),
     );
 
-    let submissions = owner_scene
-        .submissions
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let submissions = owner_scene.submissions.lock();
     assert_eq!(submissions.len(), 2);
     for desc in submissions.iter() {
         assert_eq!(
@@ -671,10 +644,6 @@ fn owner_aware_laser_draw_uses_bound_world_texture_aspect_and_terrain_height() {
         );
     }
     drop(submissions);
-    assert!(foreign_scene
-        .submissions
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .is_empty());
+    assert!(foreign_scene.submissions.lock().is_empty());
     owner.clear_modules();
 }

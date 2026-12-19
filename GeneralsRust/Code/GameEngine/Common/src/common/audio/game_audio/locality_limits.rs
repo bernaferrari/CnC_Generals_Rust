@@ -47,9 +47,9 @@ impl AudioManager {
         };
         let resolver = common
             .system
-            .audio_locality_resolver
+            .audio_hooks
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .locality_resolver
             .clone();
         resolver.as_deref().is_none_or(|resolver| {
             self.should_play_locally_with_resolver(

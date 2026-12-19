@@ -20,24 +20,20 @@ pub trait RadarTerrainPaintSource: Send + Sync {
 
 pub fn register_radar_terrain_paint_source(source: Arc<dyn RadarTerrainPaintSource>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .radar_paint_source
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    if slot.is_some() {
+    let mut hooks = services.system.radar_hooks.lock();
+    if hooks.paint_source.is_some() {
         return false;
     }
-    *slot = Some(source);
+    hooks.paint_source = Some(source);
     true
 }
 
 fn paint_source() -> Option<Arc<dyn RadarTerrainPaintSource>> {
     crate::common::common_services::common_services()
         .system
-        .radar_paint_source
+        .radar_hooks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .paint_source
         .clone()
 }
 

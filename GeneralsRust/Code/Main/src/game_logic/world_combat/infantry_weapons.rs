@@ -1497,9 +1497,7 @@ impl GameLogic {
     pub(crate) fn ocl_map_extents(&self) -> (f32, f32, f32, f32) {
         let terrain_owner = self.world_services.terrain();
         {
-            let terrain = terrain_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let terrain = crate::read_or_recover(terrain_owner);
             let ext = terrain.get_extent();
             if ext.hi.x > ext.lo.x && ext.hi.y > ext.lo.y {
                 return (ext.lo.x, ext.lo.y, ext.hi.x, ext.hi.y);

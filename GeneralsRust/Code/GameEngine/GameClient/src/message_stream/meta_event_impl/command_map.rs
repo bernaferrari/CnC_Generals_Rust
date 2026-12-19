@@ -266,8 +266,10 @@ pub fn apply_receiving_graphics_meta(
     use game_engine::common::message_stream::GraphicsMetaAction as Action;
     match action {
         Action::ToggleBehindBuildings => {
-            let data = common.system.global_data.lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let data = match common.system.global_data.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
             data.as_ref()?;
             Some(toggle_behind_buildings(show_markers))
         }
@@ -294,9 +296,11 @@ fn lower_graphics_detail(
 ) -> Option<()> {
     // CommandXlat.cpp:3102 initializes isLowDetails to FALSE and never
     // assigns to it. Every invocation reaches the lowering branch.
-    let authored = common.system.global_data.lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone()?;
+    let authored = match common.system.global_data.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+    .clone()?;
     {
         let mut data = authored.write();
         data.use_shadow_volumes = false;

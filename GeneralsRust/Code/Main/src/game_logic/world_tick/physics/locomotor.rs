@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::lock_or_recover;
+
 impl GameLogic {
     /// C++ `Locomotor::handleBehaviorZ` live pose (Locomotor.cpp:2196-2323).
     ///
@@ -51,10 +53,7 @@ impl GameLogic {
             }
             _ => self.surface_ht_at(position).unwrap_or(raw),
         };
-        let trigger_position = self
-            .host_trigger_world
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        let trigger_position = lock_or_recover(&self.host_trigger_world)
             .object_integer_position(id.0);
         let object = self
             .objects
@@ -90,10 +89,7 @@ impl GameLogic {
         surface_y: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let trigger_position = self
-            .host_trigger_world
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        let trigger_position = lock_or_recover(&self.host_trigger_world)
             .object_integer_position(id.0);
         let Some(object) = self.objects.get_mut(&id) else {
             return false;

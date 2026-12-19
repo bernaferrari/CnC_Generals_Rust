@@ -1,5 +1,5 @@
 //! Original ordinary/quick contain-exit path effects on this installed AI.
-use super::ai_core::{UnitAIUpdate, UnitAiRuntime};
+use super::ai_core::{UnitAIUpdate, UnitAiState};
 use super::imports::*;
 
 impl UnitAIUpdate {
@@ -83,7 +83,7 @@ impl UnitAIUpdate {
         let goal_layer = world.layer_for_destination(&position)?;
         let (radius_cells, center) =
             crate::ai::pathfind_complete::PathfindingSystem::compute_radius_and_center(radius);
-        let cell = UnitAiRuntime::compute_goal_cell(&position, center);
+        let cell = UnitAiState::compute_goal_cell(&position, center);
         let size = generals_sim::pathfinding::PATHFIND_CELL_SIZE_F;
         let mut diameter = 2.0 * radius;
         if diameter > size && diameter < 2.0 * size {
@@ -96,7 +96,7 @@ impl UnitAIUpdate {
             goal_radius = 2;
             goal_center = true;
         }
-        let goal_cell = UnitAiRuntime::compute_goal_cell(&position, goal_center);
+        let goal_cell = UnitAiState::compute_goal_cell(&position, goal_center);
         let bridge = if goal_layer != crate::common::PathfindLayerEnum::Ground {
             let owner = owner.read().map_err(|_| "exit vehicle poisoned")?;
             world.bridge_layer_interaction(&owner, goal_layer)?
@@ -204,7 +204,7 @@ impl UnitAIUpdate {
             machine.unlock();
             machine.set_goal_path(&path);
             machine.install_follow_exit_path(&path);
-            let mut runtime = super::UnitAiStateRuntime {
+            let mut runtime = super::UnitAiStateLoan {
                 runtime: &mut self.runtime,
                 parent_exists: true,
                 parent_state_id: None,
@@ -227,7 +227,7 @@ impl UnitAIUpdate {
         }
         .and_then(|_| {
             let layer = world.layer_for_destination(&end)?;
-            let mut runtime = super::UnitAiStateRuntime {
+            let mut runtime = super::UnitAiStateLoan {
                 runtime: &mut self.runtime,
                 parent_exists: true,
                 parent_state_id: None,

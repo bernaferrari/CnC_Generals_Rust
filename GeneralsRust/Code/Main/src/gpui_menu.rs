@@ -1,4 +1,5 @@
 //! Native menu presentation. The game process owns the receiving menu and world.
+pub(crate) mod console;
 pub(crate) mod lan;
 pub(crate) mod menu_button;
 pub(crate) mod options_style;

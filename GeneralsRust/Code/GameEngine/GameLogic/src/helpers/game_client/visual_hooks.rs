@@ -78,21 +78,13 @@ impl ClientVisualHookPort {
     fn terrain_decal_client(
         &self,
     ) -> Option<Arc<dyn generals_presentation::draw::TerrainDecalClient>> {
-        self.stores
-            .terrain_decal_client()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        self.stores.terrain_decal_client().lock().clone()
     }
 
     fn terrain_track_client(
         &self,
     ) -> Option<Arc<dyn generals_presentation::draw::TerrainTrackClient>> {
-        self.stores
-            .terrain_track_client()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        self.stores.terrain_track_client().lock().clone()
     }
 
     pub fn set_terrain_decal(&self, desc: &generals_presentation::draw::TerrainDecalDesc) {
@@ -219,11 +211,12 @@ impl ClientVisualHookPort {
     }
 
     pub fn texture_aspect_ratio(&self, texture_name: &str) -> Option<Real> {
-        let hook = *self
+        let hook = self
             .stores
             .client_visuals()
-            .texture_aspect_hook
-            .lock();
+            .hooks
+            .lock()
+            .texture_aspect_hook;
         hook.and_then(|hook| hook(texture_name))
     }
 
@@ -231,11 +224,12 @@ impl ClientVisualHookPort {
         if name.is_empty() {
             return;
         }
-        let hook = *self
+        let hook = self
             .stores
             .client_visuals()
-            .preload_asset_hook
-            .lock();
+            .hooks
+            .lock()
+            .preload_asset_hook;
         if let Some(hook) = hook {
             hook(name);
         }
@@ -249,13 +243,13 @@ impl ClientVisualHookPort {
             .client_visuals()
             .receives_dynamic_light_states
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(object_id, receives);
-        let hook = *self
+        let hook = self
             .stores
             .client_visuals()
-            .receives_dynamic_lights_hook
-            .lock();
+            .hooks
+            .lock()
+            .receives_dynamic_lights_hook;
         if let Some(hook) = hook {
             hook(object_id, receives);
         }
@@ -268,23 +262,36 @@ impl ClientVisualHookPort {
         frame: i32,
         bone_name: &str,
     ) -> Option<(i32, Matrix3D)> {
-        let guard = self.stores.pristine_bone_lookup_hook().read().ok()?;
-        guard.as_ref()?(model, scale, frame, bone_name)
+        let hook = self
+            .stores
+            .pristine_bone_lookup_hook()
+            .read()
+            .ok()?
+            .clone()?;
+        hook(model, scale, frame, bone_name)
     }
 
     pub fn lookup_sub_object_names(&self, model: &str) -> Vec<String> {
-        let Ok(guard) = self.stores.sub_object_name_hook().read() else {
-            return Vec::new();
-        };
-        let Some(hook) = guard.as_ref() else {
+        let Some(hook) = self
+            .stores
+            .sub_object_name_hook()
+            .read()
+            .ok()
+            .and_then(|guard| guard.clone())
+        else {
             return Vec::new();
         };
         hook(model)
     }
 
     pub fn lookup_model_obj_bounds(&self, model: &str) -> Option<([f32; 3], [f32; 3])> {
-        let guard = self.stores.model_obj_bounds_hook().read().ok()?;
-        guard.as_ref()?(model)
+        let hook = self
+            .stores
+            .model_obj_bounds_hook()
+            .read()
+            .ok()?
+            .clone()?;
+        hook(model)
     }
 }
 
@@ -343,12 +350,7 @@ impl ClientVisualHandle {
     }
 
     pub fn set_terrain_water_receiver(&self, receiver: Arc<TerrainWaterReceiver>) {
-        *self
-            .stores
-            .client_visuals()
-            .terrain_water_receiver
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(receiver);
+        *self.stores.client_visuals().terrain_water_receiver.lock() = Some(receiver);
     }
 
     /// World admitted to this client, shared by input and presentation.
@@ -445,14 +447,11 @@ impl ClientVisualHandle {
             .client_visuals()
             .weapon_recoils
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
             .push((object_id, amount, aim_angle));
     }
 
     pub fn snapshot_objectless_drawables(&self) -> Vec<(u32, DrawableState)> {
-        let Ok(map) = self.stores.client_visuals().drawables.lock() else {
-            return Vec::new();
-        };
+        let map = self.stores.client_visuals().drawables.lock();
         let mut entries: Vec<(u32, DrawableState)> = map
             .iter()
             .filter_map(|(id, state)| {
@@ -500,14 +499,7 @@ impl ClientVisualHandle {
     }
 
     pub fn take_weapon_recoils(&self) -> Vec<(ObjectID, f32, f32)> {
-        std::mem::take(
-            &mut *self
-                .stores
-                .client_visuals()
-                .weapon_recoils
-                .lock()
-                .unwrap_or_else(|p| p.into_inner()),
-        )
+        std::mem::take(&mut *self.stores.client_visuals().weapon_recoils.lock())
     }
 
     /// Frozen latest dynamic-light states in exactly this world. The map is
@@ -519,7 +511,6 @@ impl ClientVisualHandle {
             .client_visuals()
             .receives_dynamic_light_states
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
             .iter()
             .map(|(object_id, receives)| (*object_id, *receives))
             .collect();
@@ -532,49 +523,18 @@ impl ClientVisualHandle {
     /// the active slot, so reset must use the owner captured by the engine.
     pub fn clear_visual_state_for_reset(&self) {
         let visuals = self.stores.client_visuals();
-        let drawables =
-            std::mem::take(&mut *visuals.drawables.lock().unwrap_or_else(|p| p.into_inner()));
-        visuals
-            .model_draw_frames
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clear();
-        visuals
-            .wheel_info
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clear();
-        visuals
-            .point_lights
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clear();
+        let drawables = std::mem::take(&mut *visuals.drawables.lock());
+        visuals.model_draw_frames.lock().clear();
+        visuals.wheel_info.lock().clear();
+        visuals.point_lights.lock().clear();
         visuals
             .next_point_light
             .store(1, std::sync::atomic::Ordering::Relaxed);
-        visuals
-            .terrain_trees
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clear();
-        visuals
-            .weapon_recoils
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clear();
-        visuals
-            .receives_dynamic_light_states
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clear();
-        *visuals
-            .observer_look_at
-            .lock()
-            .unwrap_or_else(|p| p.into_inner()) = None;
-        *visuals
-            .observer_audio_view
-            .lock()
-            .unwrap_or_else(|p| p.into_inner()) = None;
+        visuals.terrain_trees.lock().clear();
+        visuals.weapon_recoils.lock().clear();
+        visuals.receives_dynamic_light_states.lock().clear();
+        visuals.set_observer_look_at(None);
+        *visuals.observer_audio_view.lock() = None;
         drop(drawables);
     }
 }
@@ -585,24 +545,23 @@ pub fn create_scene_point_light() -> u64 {
     let id = visuals
         .next_point_light
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    if let Ok(mut lights) = visuals.point_lights.lock() {
-        lights.insert(
-            id,
-            ScenePointLightState {
-                light: ScenePointLight {
-                    id,
-                    pos: [0.0; 3],
-                    ambient: [0.0; 3],
-                    diffuse: [0.0; 3],
-                    far_start: 5.0,
-                    far_end: 15.0,
-                    enabled: true,
-                    fade_remaining: 0,
-                },
-                fade: None,
+    let mut lights = visuals.point_lights.lock();
+    lights.insert(
+        id,
+        ScenePointLightState {
+            light: ScenePointLight {
+                id,
+                pos: [0.0; 3],
+                ambient: [0.0; 3],
+                diffuse: [0.0; 3],
+                far_start: 5.0,
+                far_end: 15.0,
+                enabled: true,
+                fade_remaining: 0,
             },
-        );
-    }
+            fade: None,
+        },
+    );
     id
 }
 
@@ -616,51 +575,43 @@ pub fn update_scene_point_light(
 ) {
     let stores = crate::system::engine_stores::active_services();
     let visuals = stores.client_visuals();
-    if let Ok(mut lights) = visuals.point_lights.lock() {
-        if let Some(light) = lights.get_mut(&id) {
-            light.update(pos, ambient, diffuse, far_start, far_end);
-        }
+    let mut lights = visuals.point_lights.lock();
+    if let Some(light) = lights.get_mut(&id) {
+        light.update(pos, ambient, diffuse, far_start, far_end);
     }
 }
 
 pub fn fade_scene_point_light(id: u64, frames: u32) {
     let stores = crate::system::engine_stores::active_services();
     let visuals = stores.client_visuals();
-    if let Ok(mut lights) = visuals.point_lights.lock() {
-        if let Some(light) = lights.get_mut(&id) {
-            light.begin_fade(frames);
-        }
+    let mut lights = visuals.point_lights.lock();
+    if let Some(light) = lights.get_mut(&id) {
+        light.begin_fade(frames);
     }
 }
 
 pub fn tick_scene_point_lights() {
     let stores = crate::system::engine_stores::active_services();
     let visuals = stores.client_visuals();
-    if let Ok(mut lights) = visuals.point_lights.lock() {
-        let mut dead = Vec::new();
-        for (&id, light) in lights.iter_mut() {
-            if light.advance_fade() {
-                dead.push(id);
-            }
+    let mut lights = visuals.point_lights.lock();
+    let mut dead = Vec::new();
+    for (&id, light) in lights.iter_mut() {
+        if light.advance_fade() {
+            dead.push(id);
         }
-        for id in dead {
-            lights.remove(&id);
-        }
+    }
+    for id in dead {
+        lights.remove(&id);
     }
 }
 
 pub fn scene_point_lights() -> Vec<ScenePointLight> {
     let stores = crate::system::engine_stores::active_services();
     let visuals = stores.client_visuals();
-    visuals
-        .point_lights
-        .lock()
-        .map(|lights| {
-            lights
-                .values()
-                .filter(|state| state.light.enabled)
-                .map(|state| state.light.clone())
-                .collect()
-        })
-        .unwrap_or_default()
+    let lights = visuals.point_lights.lock();
+    lights
+        .values()
+        .filter(|state| state.light.enabled)
+        .map(|state| state.light.clone())
+        .collect()
 }

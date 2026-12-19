@@ -669,7 +669,7 @@ impl Object {
             script_flash: Default::default(),
 
             dock_cancel_epoch: 0,
-            unit_ai_runtime: generals_sim::object::ai::UnitAiRuntime::with_auto_acquire(
+            unit_ai_runtime: generals_sim::object::ai::UnitAiState::with_auto_acquire(
                 auto_acquire_when_idle,
             ),
             construction_power_admitted: false,
@@ -1367,7 +1367,7 @@ impl Object {
             script_flash: Default::default(),
 
             dock_cancel_epoch: 0,
-            unit_ai_runtime: generals_sim::object::ai::UnitAiRuntime::with_auto_acquire(
+            unit_ai_runtime: generals_sim::object::ai::UnitAiState::with_auto_acquire(
                 auto_acquire_when_idle,
             ),
             construction_power_admitted: false,

@@ -1146,7 +1146,7 @@ use crate::message_stream::game_message::GameMessageType;
         if let Ok(mut runtime_global) = runtime_global_data::write_safe() {
             runtime_global.texture_reduction_factor = 0;
         }
-        let r3d = ww3d_renderer_3d::Renderer3dRuntime::new();
+        let r3d = ww3d_renderer_3d::Renderer3dState::new();
         ww3d_renderer_3d::rendering::texture_quality::set_texture_reduction(
             &r3d,
             0,
@@ -1171,7 +1171,7 @@ use crate::message_stream::game_message::GameMessageType;
         init_global_data();
         let global_data = get_global_data().expect("global data should be available for LOD test");
         global_data.write().texture_reduction_factor = 0;
-        let r3d = ww3d_renderer_3d::Renderer3dRuntime::new();
+        let r3d = ww3d_renderer_3d::Renderer3dState::new();
         ww3d_renderer_3d::rendering::texture_quality::set_texture_reduction(
             &r3d,
             0,

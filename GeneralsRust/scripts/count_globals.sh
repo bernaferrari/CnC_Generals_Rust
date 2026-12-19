@@ -470,20 +470,7 @@ else:
 # onto owned per-instance context instead (see root AGENTS.md).
 ALLOW_OPAQUE_WRAPPERS = {
     "AdvancedRuntime",
-    "BorrowedFxRuntime",
-    "DazzleRuntime",
-    "HostFxRuntime",
     "LobbyRuntime",
-    "ObjectFxRuntime",
-    "ObjectSlot",
-    "ParticlesRuntime",
-    "PerfGatherRegistryBag",
-    "RenderCallCountSlot",
-    "Renderer3dRuntime",
-    "ResolvedSkirmishSlot",
-    "SluiRosterTicksSlot",
-    "UnitAiRuntime",
-    "UnitAiStateRuntime",
 }
 pat_opaque_struct = re.compile(
     r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?struct[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:Slot|Bag|Runtime))\b"

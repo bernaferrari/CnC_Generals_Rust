@@ -9,9 +9,17 @@
 // Rust already has the full implementation in gui/font.rs (FontLibrary, GameFont, FontDesc,
 // FontMetrics, FontData trait, DefaultFontData). This file provides C++-style compat wrappers.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::font::{FontDesc, FontMetrics, GameFont, get_font_library};
+
+#[inline]
+fn lock_or_recover<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    match lock.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
 
 // ---------------------------------------------------------------------------
 // FontLibrary global singleton accessor  (C++: TheFontLibrary)
@@ -28,18 +36,18 @@ pub use super::font::get_font_library as the_font_library;
 
 /// C++ parity: `FontLibrary::init()`.
 pub fn init() -> Result<(), Box<dyn std::error::Error>> {
-    get_font_library().lock().unwrap_or_else(|e| e.into_inner()).init_mut()
+    lock_or_recover(&get_font_library()).init_mut()
 }
 
 /// C++ parity: `FontLibrary::reset()` — deletes all cached fonts.
 pub fn reset() -> Result<(), Box<dyn std::error::Error>> {
-    get_font_library().lock().unwrap_or_else(|e| e.into_inner()).reset_mut()
+    lock_or_recover(&get_font_library()).reset_mut()
 }
 
 /// C++ parity: `FontLibrary::update()` — periodic maintenance.
 /// In C++ this was a no-op. In Rust we clean up dead weak references.
 pub fn update() -> Result<(), Box<dyn std::error::Error>> {
-    get_font_library().lock().unwrap_or_else(|e| e.into_inner()).update_mut()
+    lock_or_recover(&get_font_library()).update_mut()
 }
 
 // ---------------------------------------------------------------------------
@@ -52,26 +60,26 @@ pub fn update() -> Result<(), Box<dyn std::error::Error>> {
 /// C++ parity: `FontLibrary::getFont(name, pointSize, bold)`.
 /// Searches the library for an existing match, loading a new font if needed.
 pub fn get_font(name: &str, point_size: i32, bold: bool) -> Option<Arc<GameFont>> {
-    get_font_library().lock().unwrap_or_else(|e| e.into_inner())
+    lock_or_recover(&get_font_library())
         .get_font_by_name(name, point_size, bold)
         .ok()
 }
 
 /// C++ parity: `FontLibrary::firstFont()` — returns the first loaded font.
 pub fn first_font() -> Option<Arc<GameFont>> {
-    get_font_library().lock().unwrap_or_else(|e| e.into_inner()).first_font()
+    lock_or_recover(&get_font_library()).first_font()
 }
 
 /// C++ parity: `FontLibrary::nextFont(font)` — returns the font after `desc`.
 /// In C++ this followed the `next` pointer on the linked list.
 /// Rust follows the same newest-first traversal through the owned order list.
 pub fn next_font(desc: &FontDesc) -> Option<Arc<GameFont>> {
-    get_font_library().lock().unwrap_or_else(|e| e.into_inner()).next_font(desc)
+    lock_or_recover(&get_font_library()).next_font(desc)
 }
 
 /// C++ parity: `FontLibrary::getCount()` — number of unique fonts loaded.
 pub fn get_count() -> usize {
-    get_font_library().lock().unwrap_or_else(|e| e.into_inner()).get_count()
+    lock_or_recover(&get_font_library()).get_count()
 }
 
 // ---------------------------------------------------------------------------
@@ -81,7 +89,7 @@ pub fn get_count() -> usize {
 /// C++ parity: `FontLibrary::deleteAllFonts()`.
 /// Removes all loaded fonts from the library cache.
 pub fn delete_all_fonts() {
-    get_font_library().lock().unwrap_or_else(|e| e.into_inner()).clear_cache();
+    lock_or_recover(&get_font_library()).clear_cache();
 }
 
 /// C++ parity: `FontLibrary::linkFont(font)`.
@@ -100,7 +108,7 @@ pub fn link_font(_font: &Arc<GameFont>) {
 pub fn unlink_font(desc: &FontDesc) {
     // Rust doesn't expose individual removal. Mark for cleanup.
     // The C++ code walked the linked list to find and splice out the font.
-    get_font_library().lock().unwrap_or_else(|e| e.into_inner()).cleanup_cache();
+    lock_or_recover(&get_font_library()).cleanup_cache();
 }
 
 // ---------------------------------------------------------------------------

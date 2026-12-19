@@ -393,17 +393,13 @@ trait PhysicsStorageAccess {
 
 impl PhysicsStorageAccess for Arc<Mutex<dyn PhysicsBehavior>> {
     fn with_ref<R>(&self, f: impl FnOnce(&dyn PhysicsBehavior) -> R) -> R {
-        match self.lock() {
-            Ok(guard) => f(&*guard),
-            Err(poisoned) => f(&*poisoned.into_inner()),
-        }
+        let guard = crate::lock_or_recover(self);
+        f(&*guard)
     }
 
     fn with_mut<R>(&self, f: impl FnOnce(&mut dyn PhysicsBehavior) -> R) -> R {
-        match self.lock() {
-            Ok(mut guard) => f(&mut *guard),
-            Err(poisoned) => f(&mut *poisoned.into_inner()),
-        }
+        let mut guard = crate::lock_or_recover(self);
+        f(&mut *guard)
     }
 }
 
@@ -663,7 +659,7 @@ mod physics_behavior_default_tests {
         let physics_for_setter = physics.clone();
         let entered = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let entered_flag = Arc::clone(&entered);
-        let _guard = physics.lock().unwrap_or_else(|err| err.into_inner());
+        let _guard = crate::lock_or_recover(&physics);
         let setter = std::thread::spawn(move || {
             entered_flag.store(true, std::sync::atomic::Ordering::SeqCst);
             physics_for_setter.set_velocity(&Vec3D::new(2.0, 3.0, 4.0));
@@ -690,7 +686,7 @@ mod physics_behavior_default_tests {
             vel: Vec3D::new(1.5, -2.0, 0.5),
             stick: true,
         });
-        let mut guard = physics.lock().unwrap_or_else(|err| err.into_inner());
+        let mut guard = crate::lock_or_recover(&physics);
         assert_eq!(PhysicsBehavior::get_velocity(&*guard).x, 1.5);
         guard.set_velocity(&Vec3D::new(0.0, 4.0, 0.5));
         guard.scrub_velocity_2d(0.0);

@@ -142,10 +142,7 @@ impl BorrowedAiWorld<'_> {
                     mask,
                     self.update_scheduler.is_loading_map(),
                     &mut |object, disable_proof| {
-                        player
-                            .write()
-                            .expect("admitted construction player")
-                            .add_radar(disable_proof);
+                        crate::write_or_recover(&player).add_radar(disable_proof);
                         object.extend_radar_at(frame);
                     },
                 );

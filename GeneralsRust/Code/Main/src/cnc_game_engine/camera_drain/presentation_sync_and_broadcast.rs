@@ -1,6 +1,9 @@
 use super::*;
 
 #[cfg(feature = "game_client")]
+use crate::write_or_recover;
+
+#[cfg(feature = "game_client")]
 struct ClientWorldLoan<'a> {
     logic: &'a mut crate::game_logic::GameLogic,
     paused: bool,
@@ -629,7 +632,7 @@ impl CnCGameEngine {
             let sw_timers: Vec<(String, String, bool)> = if !pres.superweapon_display_enabled {
                 Vec::new()
             } else {
-                let mut text = self.game_client.game_text_store().write().unwrap_or_else(|error| error.into_inner());
+                let mut text = write_or_recover(self.game_client.game_text_store());
                 pres.superweapon_timers
                     .iter()
                     .filter(|t| t.unlocked)

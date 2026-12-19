@@ -6,7 +6,8 @@
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::sync::{Arc, Mutex, RwLock};
+use parking_lot::RwLock;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::common::{
@@ -326,7 +327,7 @@ impl FileSystem {
 
         // Check cache first
         {
-            let cache = self.file_exist_cache.read().unwrap();
+            let cache = self.file_exist_cache.read();
             if let Some(&exists) = cache.get(&key) {
                 return exists;
             }
@@ -340,7 +341,7 @@ impl FileSystem {
 
         // Update cache
         {
-            let mut cache = self.file_exist_cache.write().unwrap();
+            let mut cache = self.file_exist_cache.write();
             cache.insert(key, exists);
         }
 
@@ -395,7 +396,7 @@ impl FileSystem {
 
     /// Clear the file existence cache
     pub fn clear_cache(&self) {
-        let mut cache = self.file_exist_cache.write().unwrap();
+        let mut cache = self.file_exist_cache.write();
         cache.clear();
     }
 
@@ -502,6 +503,13 @@ pub fn are_music_files_on_cd() -> bool {
         .is_some_and(|files| files.are_music_files_on_cd())
 }
 
+#[inline]
+fn lock_or_recover<T: ?Sized>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// C++ `FileSystem::areMusicFilesOnCD` (does not require a live `FileSystem` instance).
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub fn are_music_files_on_cd() -> bool {
@@ -511,7 +519,7 @@ pub fn are_music_files_on_cd() -> bool {
     };
 
     if let Some(cd) = get_cd_manager() {
-        let cd = cd.lock().unwrap_or_else(|e| e.into_inner());
+        let cd = lock_or_recover(&cd);
         for index in 0..cd.drive_count() {
             if let Some(drive) = cd.get_drive(index) {
                 let root = drive.get_path();

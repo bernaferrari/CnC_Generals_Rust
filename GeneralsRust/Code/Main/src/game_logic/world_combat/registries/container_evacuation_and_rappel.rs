@@ -339,7 +339,7 @@ impl GameLogic {
             }
             let end = {
                 let owner = self.world_services.terrain();
-                let loan = owner.read().unwrap_or_else(|error| error.into_inner());
+                let loan = crate::read_or_recover(owner);
                 let ground = PathfindingGround::for_terrain(
                     loan.geometry(),
                     self.map_loaded,

@@ -27,7 +27,10 @@ pub fn open(owner: &WindowManagerOwner, cache: &Arc<Mutex<MapCache>>) {
     callbacks::set_skirmish_button_pushed(owner, false);
     let prefs = SkirmishPreferences::new();
     let (path, meta) = {
-        let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = match cache.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
         let path = prefs.preferred_map_in(&mut cache);
         let meta = cache.find_map(&path);
         (path, meta)
@@ -35,7 +38,10 @@ pub fn open(owner: &WindowManagerOwner, cache: &Arc<Mutex<MapCache>>) {
     let name = prefs.get_user_name();
     let wins = SkirmishBattleHonors::new().get_wins();
     {
-        let mut setup = setup.lock().unwrap_or_else(|e| e.into_inner());
+        let mut setup = match setup.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
         setup.set_use_system_maps(prefs.uses_system_map_dir());
         let lobby = setup.lobby_mut();
         lobby.set_local_ip(0);

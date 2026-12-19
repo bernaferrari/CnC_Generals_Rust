@@ -7,6 +7,8 @@ use game_engine::common::ini::ini_game_data::{
 use generals_sim::terrain::TerrainGeometry;
 use std::sync::Arc;
 
+use crate::read_or_recover;
+
 /// GameData light frozen for Main's WGPU presentation path.
 ///
 /// `light_pos` deliberately stays in the authored C++ W3D coordinate basis
@@ -765,7 +767,7 @@ impl PresentationWorldEnv {
         let bounds = logic.world_bounds();
         let height_grid = {
             let owner = logic.world_services.terrain();
-            let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(owner);
             let geometry = terrain.geometry();
             let has_core_grid = geometry.height_map.has_height_map();
             let reused = logic
@@ -805,11 +807,7 @@ impl PresentationWorldEnv {
                     .and_then(|p| p.to_str().map(|s| s.to_string()))
             });
         let (height_grid, water_areas, runtime_heightmap) = {
-            let terrain = logic
-                .world_services
-                .terrain()
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(logic.world_services.terrain());
             let height_grid = height_grid.unwrap_or_else(|| {
                 CoarseHeightGrid::sample((wmin, wmax), |world| {
                     logic.terrain_height_with_geometry(world, terrain.geometry())

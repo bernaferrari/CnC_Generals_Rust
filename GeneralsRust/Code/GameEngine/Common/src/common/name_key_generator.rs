@@ -167,7 +167,7 @@ impl NameKeyGenerator {
     pub fn init() {
         {
             let services = crate::common::common_services::common_services();
-            let mut state = services.name_key_namespace.lock().unwrap_or_else(|p| p.into_inner());
+            let mut state = services.name_key_namespace.lock().expect("NameKeyNamespace mutex poisoned");
             state.reset();
         }
     }
@@ -194,7 +194,7 @@ impl NameKeyGenerator {
         let mut state = services
             .name_key_namespace
             .lock()
-            .unwrap_or_else(|p| p.into_inner());
+            .expect("NameKeyNamespace mutex poisoned");
         f(&mut state)
     }
 
@@ -211,7 +211,7 @@ impl NameKeyGenerator {
         services: &crate::common::common_services::CommonServices,
         name: &str,
     ) -> NameKeyType {
-        services.name_key_namespace.lock().unwrap_or_else(|p| p.into_inner()).name_to_key(name)
+        services.name_key_namespace.lock().expect("NameKeyNamespace mutex poisoned").name_to_key(name)
     }
 
     /// Convert a name string to a key with case sensitivity explicitly requested.
@@ -226,7 +226,7 @@ impl NameKeyGenerator {
     pub fn name_to_key_lowercase(name: &str) -> NameKeyType {
         {
             let services = crate::common::common_services::common_services();
-            let mut state = services.name_key_namespace.lock().unwrap_or_else(|p| p.into_inner());
+            let mut state = services.name_key_namespace.lock().expect("NameKeyNamespace mutex poisoned");
             state.name_to_lowercase_key(name)
         }
     }
@@ -240,7 +240,7 @@ impl NameKeyGenerator {
         services: &crate::common::common_services::CommonServices,
         key: NameKeyType,
     ) -> Option<String> {
-        services.name_key_namespace.lock().unwrap_or_else(|p| p.into_inner()).key_to_name(key)
+        services.name_key_namespace.lock().expect("NameKeyNamespace mutex poisoned").key_to_name(key)
     }
 
     /// Clear all registered names (used by save/load and tests).

@@ -12,9 +12,22 @@
 //!
 //! Rust conversion: 2025
 
+use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
+
+#[inline]
+fn read_or_recover<T: ?Sized>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[inline]
+fn write_or_recover<T: ?Sized>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Fast critical section for high-performance synchronization
 pub struct FastCriticalSection {
@@ -39,7 +52,7 @@ impl FastCriticalSection {
 
     /// Enter the critical section (blocking)
     pub fn enter(&self) -> CriticalSectionGuard<'_> {
-        let _guard = self.mutex.lock().unwrap();
+        let _guard = self.mutex.lock();
         self.is_locked.store(true, Ordering::Release);
         CriticalSectionGuard {
             section: self,
@@ -49,7 +62,7 @@ impl FastCriticalSection {
 
     /// Try to enter the critical section (non-blocking)
     pub fn try_enter(&self) -> Option<CriticalSectionGuard<'_>> {
-        if let Ok(_guard) = self.mutex.try_lock() {
+        if let Some(_guard) = self.mutex.try_lock() {
             self.is_locked.store(true, Ordering::Release);
             Some(CriticalSectionGuard {
                 section: self,
@@ -74,7 +87,7 @@ impl FastCriticalSection {
 /// RAII guard for critical section
 pub struct CriticalSectionGuard<'a> {
     section: &'a FastCriticalSection,
-    _guard: std::sync::MutexGuard<'a, ()>,
+    _guard: parking_lot::MutexGuard<'a, ()>,
 }
 
 impl<'a> Drop for CriticalSectionGuard<'a> {
@@ -102,14 +115,14 @@ impl<T> ReadWriteCriticalSection<T> {
 
     /// Enter for reading (shared access)
     pub fn read(&self) -> std::sync::RwLockReadGuard<'_, T> {
-        let guard = self.data.read().unwrap();
+        let guard = read_or_recover(&self.data);
         self.reader_count.fetch_add(1, Ordering::AcqRel);
         guard
     }
 
     /// Enter for writing (exclusive access)
     pub fn write(&self) -> WriteLockGuard<'_, T> {
-        let guard = self.data.write().unwrap();
+        let guard = write_or_recover(&self.data);
         self.writer_active.store(true, Ordering::Release);
         WriteLockGuard {
             guard,

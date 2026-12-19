@@ -9,6 +9,11 @@ use rustc_hash::FxHashMap;
 use std::collections::hash_map::Entry;
 use std::sync::{Arc, RwLock};
 
+fn read_or_recover<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// One world's live TeamFactory instances and their two traversal orders.
 #[derive(Debug)]
 pub struct TeamInstanceRoster<T> {
@@ -94,7 +99,7 @@ impl<T> TeamInstanceRoster<T> {
     }
 
     fn prototype_name(team: &RwLock<T>, name: &impl Fn(&T) -> &str) -> String {
-        let team = team.read().unwrap_or_else(|error| error.into_inner());
+        let team = read_or_recover(team);
         name(&team).to_owned()
     }
 

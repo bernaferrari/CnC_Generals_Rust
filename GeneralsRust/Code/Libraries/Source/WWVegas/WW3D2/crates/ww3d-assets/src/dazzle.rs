@@ -382,7 +382,7 @@ impl DazzleTypeClass {
     /// Matches C++ DazzleTypeClass::Get_Dazzle_Texture.
     pub fn get_dazzle_texture(&mut self) -> Option<Arc<TextureBase>> {
         if self.primary_texture.is_none() {
-            // Texture fill is host-driven via DazzleRuntime::fetch_texture.
+            // Texture fill is host-driven via DazzleState::fetch_texture.
         }
         self.primary_texture.as_ref().map(Arc::clone)
     }
@@ -391,7 +391,7 @@ impl DazzleTypeClass {
     /// Matches C++ DazzleTypeClass::Get_Halo_Texture.
     pub fn get_halo_texture(&mut self) -> Option<Arc<TextureBase>> {
         if self.secondary_texture.is_none() {
-            // Texture fill is host-driven via DazzleRuntime::fetch_texture.
+            // Texture fill is host-driven via DazzleState::fetch_texture.
         }
         self.secondary_texture.as_ref().map(Arc::clone)
     }
@@ -500,7 +500,7 @@ impl LensflareTypeClass {
     /// Get lensflare texture (lazy load).
     pub fn get_texture(&mut self) -> Option<Arc<TextureBase>> {
         if self.texture.is_none() {
-            // Texture fill is host-driven via DazzleRuntime::fetch_texture.
+            // Texture fill is host-driven via DazzleState::fetch_texture.
         }
         self.texture.as_ref().map(Arc::clone)
     }
@@ -944,7 +944,7 @@ impl DazzleVisibilityHandler for DefaultDazzleVisibilityHandler {
 }
 
 /// Host-owned dazzle runtime (C++ WW3D dazzle statics). Pass `&` / `Arc` — no process LazyLock.
-pub struct DazzleRuntime {
+pub struct DazzleState {
     visibility_handler: Mutex<Arc<dyn DazzleVisibilityHandler>>,
     texture_provider: Mutex<Arc<dyn DazzleTextureProvider>>,
     dazzle_types: RwLock<HashMap<String, DazzleTypeClass>>,
@@ -952,7 +952,7 @@ pub struct DazzleRuntime {
     rendering_enabled: AtomicBool,
 }
 
-impl Default for DazzleRuntime {
+impl Default for DazzleState {
     fn default() -> Self {
         Self {
             visibility_handler: Mutex::new(Arc::new(DefaultDazzleVisibilityHandler)),
@@ -964,7 +964,7 @@ impl Default for DazzleRuntime {
     }
 }
 
-impl DazzleRuntime {
+impl DazzleState {
     pub fn visibility_handler(&self) -> Arc<dyn DazzleVisibilityHandler> {
         self.visibility_handler.lock().clone()
     }
@@ -1027,7 +1027,7 @@ impl DazzleRuntime {
 }
 
 /// Install a custom visibility handler.
-pub fn install_dazzle_visibility_handler(runtime: &DazzleRuntime, handler: Arc<dyn DazzleVisibilityHandler>) {
+pub fn install_dazzle_visibility_handler(runtime: &DazzleState, handler: Arc<dyn DazzleVisibilityHandler>) {
     runtime.install_visibility_handler(handler);
 }
 
@@ -1041,49 +1041,49 @@ struct DefaultDazzleTextureProvider;
 
 impl DazzleTextureProvider for DefaultDazzleTextureProvider {
     fn get_texture(&self, _name: &str) -> Option<Arc<TextureBase>> {
-        // Real loads go through a host-installed provider on DazzleRuntime.
+        // Real loads go through a host-installed provider on DazzleState.
         None
     }
 }
 
 /// Install a custom texture provider for dazzle/lensflare assets.
-pub fn install_dazzle_texture_provider(runtime: &DazzleRuntime, provider: Arc<dyn DazzleTextureProvider>) {
+pub fn install_dazzle_texture_provider(runtime: &DazzleState, provider: Arc<dyn DazzleTextureProvider>) {
     runtime.install_texture_provider(provider);
 }
 
-/// Initialize is a no-op; construct [`DazzleRuntime::default`] on the host.
+/// Initialize is a no-op; construct [`DazzleState::default`] on the host.
 pub fn init_dazzle_system() {}
 
 /// Register a dazzle type on an owned runtime.
-pub fn register_dazzle_type(runtime: &DazzleRuntime, name: String, config: DazzleInitClass) {
+pub fn register_dazzle_type(runtime: &DazzleState, name: String, config: DazzleInitClass) {
     runtime.register_dazzle_type(name, config);
 }
 
-pub fn register_lensflare_type(runtime: &DazzleRuntime, name: String, config: LensflareInitClass) {
+pub fn register_lensflare_type(runtime: &DazzleState, name: String, config: LensflareInitClass) {
     runtime.register_lensflare_type(name, config);
 }
 
-pub fn get_dazzle_type(runtime: &DazzleRuntime, name: &str) -> Option<DazzleTypeClass> {
+pub fn get_dazzle_type(runtime: &DazzleState, name: &str) -> Option<DazzleTypeClass> {
     runtime.get_dazzle_type(name)
 }
 
-pub fn get_lensflare_type(runtime: &DazzleRuntime, name: &str) -> Option<LensflareTypeClass> {
+pub fn get_lensflare_type(runtime: &DazzleState, name: &str) -> Option<LensflareTypeClass> {
     runtime.get_lensflare_type(name)
 }
 
-pub fn get_dazzle_type_names(runtime: &DazzleRuntime) -> Vec<String> {
+pub fn get_dazzle_type_names(runtime: &DazzleState) -> Vec<String> {
     runtime.get_dazzle_type_names()
 }
 
-pub fn set_dazzle_rendering_enabled(runtime: &DazzleRuntime, enabled: bool) {
+pub fn set_dazzle_rendering_enabled(runtime: &DazzleState, enabled: bool) {
     runtime.set_rendering_enabled(enabled);
 }
 
-pub fn is_dazzle_rendering_enabled(runtime: &DazzleRuntime) -> bool {
+pub fn is_dazzle_rendering_enabled(runtime: &DazzleState) -> bool {
     runtime.is_rendering_enabled()
 }
 
-pub fn clear_dazzle_types(runtime: &DazzleRuntime) {
+pub fn clear_dazzle_types(runtime: &DazzleState) {
     runtime.clear_types();
 }
 
@@ -1097,8 +1097,8 @@ mod tests {
 
     #[test]
     fn dazzle_runtimes_are_independent() {
-        let a = DazzleRuntime::default();
-        let b = DazzleRuntime::default();
+        let a = DazzleState::default();
+        let b = DazzleState::default();
         a.set_rendering_enabled(false);
         assert!(!a.is_rendering_enabled());
         assert!(b.is_rendering_enabled());
@@ -1388,7 +1388,7 @@ mod tests {
 
     #[test]
     fn test_type_registration() {
-        let runtime = DazzleRuntime::default();
+        let runtime = DazzleState::default();
         clear_dazzle_types(&runtime); // Clean slate
 
         let config = DazzleInitClass::default();
@@ -1404,7 +1404,7 @@ mod tests {
 
     #[test]
     fn test_global_rendering_flag() {
-        let runtime = DazzleRuntime::default();
+        let runtime = DazzleState::default();
         set_dazzle_rendering_enabled(&runtime, false);
         assert!(!is_dazzle_rendering_enabled(&runtime));
 

@@ -713,26 +713,29 @@ fn terrain_visuals() -> Arc<crate::system::engine_stores::WorldServices> {
 
 /// Register the live GameClient `W3DTerrainVisual::setRawMapHeight` hook.
 pub fn register_terrain_visual_raw_height_hook(hook: Option<fn(i32, i32, i32)>) {
-    *terrain_visuals()
+    terrain_visuals()
         .client_visuals()
-        .terrain_visual_raw_height
-        .lock() = hook;
+        .hooks
+        .lock()
+        .terrain_visual_raw_height = hook;
 }
 
 /// Register the live GameClient `staticLightingChanged` hook.
 pub fn register_terrain_visual_lighting_changed_hook(hook: Option<fn()>) {
-    *terrain_visuals()
+    terrain_visuals()
         .client_visuals()
-        .terrain_visual_lighting_changed
-        .lock() = hook;
+        .hooks
+        .lock()
+        .terrain_visual_lighting_changed = hook;
 }
 
 /// Register the live GameClient `TheTerrainRenderObject->addProp` hook.
 pub fn register_terrain_visual_add_prop_hook(hook: Option<fn(u32, [f32; 3], f32, f32, &str)>) {
-    *terrain_visuals()
+    terrain_visuals()
         .client_visuals()
-        .terrain_visual_add_prop
-        .lock() = hook;
+        .hooks
+        .lock()
+        .terrain_visual_add_prop = hook;
 }
 
 impl TheTerrainVisual {
@@ -744,10 +747,11 @@ impl TheTerrainVisual {
     /// C++ `W3DTerrainVisual::setRawMapHeight` — playable-grid coords.
     pub fn set_raw_map_height(&self, x: i32, y: i32, height: i32) {
         let services = terrain_visuals();
-        let hook = *services
+        let hook = services
             .client_visuals()
-            .terrain_visual_raw_height
-            .lock();
+            .hooks
+            .lock()
+            .terrain_visual_raw_height;
         if let Some(hook) = hook {
             hook(x, y, height);
         }
@@ -756,10 +760,11 @@ impl TheTerrainVisual {
     /// C++ `HeightMapRenderObjClass::staticLightingChanged`.
     pub fn static_lighting_changed(&self) {
         let services = terrain_visuals();
-        let hook = *services
+        let hook = services
             .client_visuals()
-            .terrain_visual_lighting_changed
-            .lock();
+            .hooks
+            .lock()
+            .terrain_visual_lighting_changed;
         if let Some(hook) = hook {
             hook();
         }
@@ -779,10 +784,11 @@ impl TheTerrainVisual {
         }
         let location = [position.x, position.y, position.z];
         let visuals = terrain_visuals();
-        let hook = *visuals
+        let hook = visuals
             .client_visuals()
-            .terrain_visual_add_prop
-            .lock();
+            .hooks
+            .lock()
+            .terrain_visual_add_prop;
         if let Some(hook) = hook {
             hook(drawable_id, location, angle, scale, model_name);
         } else {
@@ -790,7 +796,6 @@ impl TheTerrainVisual {
                 .client_visuals()
                 .terrain_visual_pending_props
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
                 .push((drawable_id, location, angle, scale, model_name.to_string()));
         }
     }
@@ -801,18 +806,14 @@ impl TheTerrainVisual {
             .client_visuals()
             .terrain_visual_pending_props
             .lock()
-            .map(|mut pending| pending.drain(..).collect())
-            .unwrap_or_else(|_| Vec::new())
+            .drain(..)
+            .collect()
     }
 
     pub fn add_water_velocity(&self, _x: Real, _y: Real, _velocity: Real, _preferred_height: Real) {
         let frame = TheGameLogic::get_frame();
         let services = terrain_visuals();
-        let mut impulses = services
-            .client_visuals()
-            .water_velocity_impulses
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let mut impulses = services.client_visuals().water_velocity_impulses.lock();
         if impulses.len() >= MAX_WATER_VELOCITY_IMPULSES {
             impulses.remove(0);
         }
@@ -834,15 +835,11 @@ impl TheTerrainVisual {
             .client_visuals()
             .water_velocity_impulses
             .lock()
-            .map(|mut impulses| {
-                impulses
-                    .drain(..)
-                    .map(|(x, y, velocity, preferred_height, _frame)| {
-                        (x, y, velocity, preferred_height)
-                    })
-                    .collect()
+            .drain(..)
+            .map(|(x, y, velocity, preferred_height, _frame)| {
+                (x, y, velocity, preferred_height)
             })
-            .unwrap_or_else(|_| Vec::new())
+            .collect()
     }
 }
 

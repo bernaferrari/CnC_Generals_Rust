@@ -19,8 +19,11 @@ use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::lock_or_recover;
 
 /// Debug system configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -265,12 +268,12 @@ impl DebugSystem {
             let formatted = format!("[{}] [{}] {}\n", timestamp, level.to_uppercase(), message);
 
             {
-                let mut writer_guard = writer.lock().unwrap_or_else(|e| e.into_inner());
+                let mut writer_guard = writer.lock();
                 writer_guard.write_all(formatted.as_bytes())?;
 
                 // Update stats
                 {
-                    let mut stats = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut stats = self.stats.lock();
                     stats.log_entries_written += 1;
                     stats.total_log_size += formatted.len() as u64;
 
@@ -295,10 +298,7 @@ impl DebugSystem {
             return;
         }
 
-        let mut timers = self
-            .performance_timers
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut timers = self.performance_timers.lock();
         let timer = timers
             .entry(name.to_string())
             .or_insert_with(|| PerformanceTimer::new(name.to_string()));
@@ -311,10 +311,7 @@ impl DebugSystem {
             return;
         }
 
-        let mut timers = self
-            .performance_timers
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut timers = self.performance_timers.lock();
         if let Some(timer) = timers.get_mut(name) {
             timer.stop();
 
@@ -330,24 +327,21 @@ impl DebugSystem {
 
     /// Get performance statistics
     pub fn get_performance_stats(&self) -> std::collections::HashMap<String, PerformanceTimer> {
-        self.performance_timers
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.performance_timers.lock().clone()
     }
 
     /// Get debug system statistics
     pub fn get_stats(&self) -> DebugStats {
-        self.stats.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.stats.lock().clone()
     }
 
     /// Flush log buffers to disk
     pub fn flush(&self) -> Result<()> {
         if let Some(ref writer) = self.log_writer {
-            let mut writer_guard = writer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut writer_guard = writer.lock();
             writer_guard.flush()?;
 
-            let mut stats = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+            let mut stats = self.stats.lock();
             stats.last_flush_time = SystemTime::now();
         }
         Ok(())
@@ -384,7 +378,7 @@ impl DebugSystem {
         file.flush()?;
 
         {
-            let mut stats = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+            let mut stats = self.stats.lock();
             stats.crashes_handled += 1;
         }
 
@@ -422,10 +416,7 @@ pub fn initialize_debug_system(config: Option<DebugConfig>) -> Result<Arc<DebugS
 
     {
         let services = crate::main_services::main_services();
-        let mut global_system = services
-            .debug_system
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut global_system = lock_or_recover(&services.debug_system);
         *global_system = Some(system.clone());
     }
 
@@ -435,11 +426,7 @@ pub fn initialize_debug_system(config: Option<DebugConfig>) -> Result<Arc<DebugS
 
 /// Get the global debug system
 pub fn get_debug_system() -> Option<Arc<DebugSystem>> {
-    crate::main_services::main_services()
-        .debug_system
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+    lock_or_recover(&crate::main_services::main_services().debug_system).clone()
 }
 
 /// Start a performance timer on the global debug system

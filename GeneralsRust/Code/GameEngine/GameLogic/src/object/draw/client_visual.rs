@@ -55,10 +55,7 @@ pub fn register_terrain_decal_client_in(
     services: &crate::system::engine_stores::WorldServices,
     client: Arc<dyn TerrainDecalClient>,
 ) {
-    *services
-        .terrain_decal_client()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(client);
+    *services.terrain_decal_client().lock() = Some(client);
 }
 
 pub fn register_terrain_decal_client(client: Arc<dyn TerrainDecalClient>) {
@@ -72,10 +69,7 @@ pub fn register_terrain_track_client_in(
     services: &crate::system::engine_stores::WorldServices,
     client: Arc<dyn TerrainTrackClient>,
 ) {
-    *services
-        .terrain_track_client()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(client);
+    *services.terrain_track_client().lock() = Some(client);
 }
 
 pub fn register_terrain_track_client(client: Arc<dyn TerrainTrackClient>) {
@@ -90,26 +84,19 @@ pub fn register_terrain_track_client(client: Arc<dyn TerrainTrackClient>) {
 pub fn terrain_visual_clients_registered_in(
     services: &crate::system::engine_stores::WorldServices,
 ) -> bool {
-    services
-        .terrain_track_client()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .is_some()
-        && services
-            .terrain_decal_client()
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .is_some()
+    services.terrain_track_client().lock().is_some()
+        && services.terrain_decal_client().lock().is_some()
 }
 
 pub fn register_texture_aspect_hook_in(
     services: &crate::system::engine_stores::WorldServices,
     hook: fn(&str) -> Option<Real>,
 ) {
-    *services
+    services
         .client_visuals()
-        .texture_aspect_hook
-        .lock() = Some(hook);
+        .hooks
+        .lock()
+        .texture_aspect_hook = Some(hook);
 }
 
 pub fn register_texture_aspect_hook(hook: fn(&str) -> Option<Real>) {
@@ -121,10 +108,11 @@ pub fn register_preload_asset_hook_in(
     services: &crate::system::engine_stores::WorldServices,
     hook: fn(&str),
 ) {
-    *services
+    services
         .client_visuals()
-        .preload_asset_hook
-        .lock() = Some(hook);
+        .hooks
+        .lock()
+        .preload_asset_hook = Some(hook);
 }
 
 pub fn register_preload_asset_hook(hook: fn(&str)) {
@@ -142,10 +130,11 @@ pub fn register_receives_dynamic_lights_hook_in(
     services: &crate::system::engine_stores::WorldServices,
     hook: fn(ObjectID, bool),
 ) {
-    *services
+    services
         .client_visuals()
-        .receives_dynamic_lights_hook
-        .lock() = Some(hook);
+        .hooks
+        .lock()
+        .receives_dynamic_lights_hook = Some(hook);
 }
 
 pub fn register_receives_dynamic_lights_hook(hook: fn(ObjectID, bool)) {
@@ -167,28 +156,21 @@ pub fn set_receives_dynamic_lights(object_id: ObjectID, receives: bool) {
 
 pub fn terrain_decal_client() -> Option<Arc<dyn TerrainDecalClient>> {
     let services = crate::system::engine_stores::try_active_services()?;
-    services
-        .terrain_decal_client()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    services.terrain_decal_client().lock().clone()
 }
 
 pub fn terrain_track_client() -> Option<Arc<dyn TerrainTrackClient>> {
     let services = crate::system::engine_stores::try_active_services()?;
-    services
-        .terrain_track_client()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    services.terrain_track_client().lock().clone()
 }
 
 pub fn texture_aspect_ratio(texture_name: &str) -> Option<Real> {
     let services = crate::system::engine_stores::active_services();
-    let hook = *services
+    let hook = services
         .client_visuals()
-        .texture_aspect_hook
-        .lock();
+        .hooks
+        .lock()
+        .texture_aspect_hook;
     hook.and_then(|hook| hook(texture_name))
 }
 
@@ -197,10 +179,11 @@ pub fn preload_draw_asset(name: &str) {
         return;
     }
     let services = crate::system::engine_stores::active_services();
-    let hook = *services
+    let hook = services
         .client_visuals()
-        .preload_asset_hook
-        .lock();
+        .hooks
+        .lock()
+        .preload_asset_hook;
     if let Some(hook) = hook {
         hook(name);
     }

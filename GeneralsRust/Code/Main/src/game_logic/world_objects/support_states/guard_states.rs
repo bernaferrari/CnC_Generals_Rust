@@ -66,10 +66,7 @@ impl GameLogic {
         &self,
         name: &str,
     ) -> Option<(glam::Vec3, f32, game_engine::polygon_trigger::PolygonTrigger)> {
-        let trigger = self
-            .host_trigger_world
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        let trigger = crate::lock_or_recover(&self.host_trigger_world)
             .trigger_area_by_canonical_name(name)?;
         // C++ PolygonTrigger::getCenterPoint uses the integer bounds midpoint.
         // Its terrain singleton belongs to this map; resolve the height through

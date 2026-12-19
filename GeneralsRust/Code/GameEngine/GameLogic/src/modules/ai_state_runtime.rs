@@ -606,7 +606,7 @@ impl AiStateRuntime for AiUpdateRuntimeAdapter<'_> {
 }
 
 // Concrete existing interface implementations retain their exact operations.
-// Native UnitAiRuntime implements the capability directly after its field split.
+// Native UnitAiState implements the capability directly after its field split.
 impl<T: AIUpdateInterface> AiStateRuntime for T {
     fn attitude(&self) -> Option<AIAttitudeType> {
         Some(self.get_attitude())

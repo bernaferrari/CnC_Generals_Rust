@@ -9,6 +9,8 @@ use generals_sim::object::BodyDamageType;
 use glam::Vec3 as Coord3D;
 use generals_sim::pathfinding::{LAYER_Z_CLOSE_ENOUGH_F, PATHFIND_CELL_SIZE_F};
 
+use crate::{read_or_recover, write_or_recover};
+
 impl GameLogic {
     pub(in crate::game_logic) fn complete_owned_bridge_body_callbacks(
         &mut self,
@@ -172,20 +174,15 @@ impl GameLogic {
     ) {
         let owner = self.world_services.terrain().clone();
         let mut ids = Vec::new();
-        owner
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
+        read_or_recover(&owner)
             .for_each_bridge(|bridge| ids.push(bridge.get_bridge_info().bridge_object_id));
         for raw_id in ids {
             let mut bridge = None;
-            owner
-                .read()
-                .unwrap_or_else(|e| e.into_inner())
-                .for_each_bridge(|record| {
-                    if record.get_bridge_info().bridge_object_id == raw_id {
-                        bridge = Some(record.clone());
-                    }
-                });
+            read_or_recover(&owner).for_each_bridge(|record| {
+                if record.get_bridge_info().bridge_object_id == raw_id {
+                    bridge = Some(record.clone());
+                }
+            });
             let Some(bridge) = bridge else {
                 continue;
             };
@@ -195,19 +192,14 @@ impl GameLogic {
                 .objects
                 .get(&id)
                 .map(|o| o.body_damage_state);
-            let transition = owner
-                .write()
-                .unwrap_or_else(|e| e.into_inner())
-                .observe_host_bridge_body(raw_id, state);
+            let transition = write_or_recover(&owner).observe_host_bridge_body(raw_id, state);
             let Some((_, old, new)) = transition else {
                 continue;
             };
             if new == BodyDamageType::Rubble {
                 ({
                     let ground_owner = self.world_services.terrain();
-                    let ground_loan = ground_owner
-                        .read()
-                        .unwrap_or_else(|error| error.into_inner());
+                    let ground_loan = read_or_recover(ground_owner);
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
@@ -245,9 +237,7 @@ impl GameLogic {
                 if !self.bridge_behavior.is_scaffold_present(id) {
                     ({
                         let ground_owner = self.world_services.terrain();
-                        let ground_loan = ground_owner
-                            .read()
-                            .unwrap_or_else(|error| error.into_inner());
+                        let ground_loan = read_or_recover(ground_owner);
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
@@ -264,10 +254,7 @@ impl GameLogic {
                 }
             }
         }
-        owner
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .finish_host_bridge_damage_scan();
+        write_or_recover(&owner).finish_host_bridge_damage_scan();
     }
 
     /// TerrainLogic.cpp852–905 visits the current Object list, checking
@@ -298,11 +285,7 @@ impl GameLogic {
                     hi: glam::Vec2::new(location.x + radius, location.y + radius),
                 };
                 let mut interacts = false;
-                self.world_services
-                    .terrain()
-                    .read()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .for_each_bridge(|bridge| {
+                read_or_recover(self.world_services.terrain()).for_each_bridge(|bridge| {
                         if bridge.get_bridge_info().bridge_object_id == bridge_id {
                             interacts = (bridge.is_point_on_bridge(&location)
                                 || bridge.is_cell_on_end(&bounds))
@@ -421,11 +404,7 @@ impl GameLogic {
             return;
         };
         let mut record = None;
-        self.world_services
-            .terrain()
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .for_each_bridge(|bridge| {
+        read_or_recover(self.world_services.terrain()).for_each_bridge(|bridge| {
                 if bridge.is_point_on_bridge(&Coord3D::new(position.x, position.z, position.y))
                     && record.is_none()
                 {

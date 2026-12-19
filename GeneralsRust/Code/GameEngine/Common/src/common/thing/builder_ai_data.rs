@@ -348,12 +348,13 @@ End",
     }
 
     #[test]
-    fn parse_duration_real_field_accepts_duration_suffixes() {
+    fn parse_duration_real_field_matches_cpp_scan_real() {
         let mut parsed = 0.0;
         parse_duration_real_field(&mut |value| parsed = value, &["1500ms"]).expect("duration");
         assert!((parsed - 45.0).abs() < f32::EPSILON);
 
+        // C++ INI::parseDurationReal uses scanReal ("%f"): "1.5s" scans 1.5 ms, not seconds.
         parse_duration_real_field(&mut |value| parsed = value, &["1.5s"]).expect("duration");
-        assert!((parsed - 45.0).abs() < f32::EPSILON);
+        assert!((parsed - INI::convert_duration_msecs_to_frames(1.5)).abs() < f32::EPSILON);
     }
 }

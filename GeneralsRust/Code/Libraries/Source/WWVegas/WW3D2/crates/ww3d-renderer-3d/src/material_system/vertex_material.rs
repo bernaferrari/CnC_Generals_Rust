@@ -247,14 +247,14 @@ impl VertexMaterialClass {
     /// Clone the material
     ///
     /// C++ Reference: vertmaterial.h line 116 (Clone method)
-    pub fn clone_material(&self, r3d: &crate::process_state::Renderer3dRuntime) -> Self {
+    pub fn clone_material(&self, r3d: &crate::process_state::Renderer3dState) -> Self {
         let mut cloned = self.clone();
         cloned.unique_id = r3d.next_vertex_material_id.fetch_add(1, Ordering::Relaxed);
         cloned
     }
 
     /// Allocate a session-unique material id.
-    pub fn new_in(r3d: &crate::process_state::Renderer3dRuntime) -> Self {
+    pub fn new_in(r3d: &crate::process_state::Renderer3dState) -> Self {
         let mut m = Self::new();
         m.unique_id = r3d.next_vertex_material_id.fetch_add(1, Ordering::Relaxed);
         m
@@ -628,7 +628,7 @@ impl VertexMaterialClass {
     /// Make this material unique by generating a new ID
     ///
     /// C++ Reference: vertmaterial.h line 243
-    pub fn make_unique(&mut self, r3d: &crate::process_state::Renderer3dRuntime) {
+    pub fn make_unique(&mut self, r3d: &crate::process_state::Renderer3dState) {
         self.unique_id = r3d.next_vertex_material_id.fetch_add(1, Ordering::Relaxed);
         self.crc_dirty = true;
     }
@@ -1003,7 +1003,7 @@ mod tests {
         original.set_shininess(64.0);
         original.set_diffuse_rgb(1.0, 0.0, 0.0);
 
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let cloned = original.clone_material(&r3d);
         assert_eq!(cloned.get_name(), "Original");
         assert_eq!(cloned.get_shininess(), 64.0);
@@ -1018,7 +1018,7 @@ mod tests {
         let mut material1 = VertexMaterialClass::new();
         let id1 = material1.get_unique_id();
 
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         material1.make_unique(&r3d);
         let id2 = material1.get_unique_id();
 

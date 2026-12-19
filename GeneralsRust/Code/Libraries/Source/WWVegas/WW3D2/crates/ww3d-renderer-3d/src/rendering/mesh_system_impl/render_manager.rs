@@ -12,6 +12,12 @@ use crate::material_system::ColorSourceType;
 use crate::rendering::wgpu_renderer::wgpu_pipeline_manager::OcclusionMaskLayer;
 use std::borrow::Cow;
 
+fn lock_or_recover<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// C++ `WW3DAssetManager::Get_Texture` parity (W3DAssetManager.cpp:127-225):
 /// resolves a W3D pass-texture name to a hydrated `TextureClass` (decoded
 /// RGBA8 pixels). The host installs an archive-backed implementation; the mesh
@@ -511,7 +517,7 @@ struct ProjectedShroudTextureGroup {
 
 pub struct MeshRenderManager {
     gpu_device: Arc<GpuDevice>,
-    pub renderer_3d: Option<Arc<crate::process_state::Renderer3dRuntime>>,
+    pub renderer_3d: Option<Arc<crate::process_state::Renderer3dState>>,
     // Weak owners pin allocation identity, not model lifetime. Preparations
     // retire at the next frame boundary after the last mesh releases its model.
     preparedmodels: HashMap<usize, (std::sync::Weak<MeshModelClass>, Arc<PreparedMeshModel>)>,
@@ -2180,10 +2186,7 @@ impl MeshRenderManager {
         resources: &mut RenderPassResources,
     ) -> W3dResult<()> {
         let tasks = {
-            let mut guard = category
-                .render_tasks
-                .lock()
-                .expect("texture category render tasks mutex poisoned");
+            let mut guard = lock_or_recover(&category.render_tasks);
             if guard.is_empty() {
                 return Ok(());
             }
@@ -3229,7 +3232,7 @@ mod sorting_queue_isolation_tests {
         let device = gpu.wgpu_device();
         let mut manager = MeshRenderManager::new(gpu.clone());
         manager.set_render_formats(wgpu::TextureFormat::Rgba8Unorm, Some(ww3d_gpu::SCENE_DEPTH_FORMAT));
-        let runtime = Arc::new(crate::process_state::Renderer3dRuntime::new());
+        let runtime = Arc::new(crate::process_state::Renderer3dState::new());
         StaticSortManager::set_sorting_enabled(&runtime, true);
         manager.renderer_3d = Some(runtime);
 

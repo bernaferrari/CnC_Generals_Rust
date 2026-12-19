@@ -11,6 +11,8 @@ use game_engine::common::ini::ini_multiplayer::MultiplayerSettings;
 use game_engine::common::rts::player_template::{PlayerTemplate, PlayerTemplateStore};
 use game_engine::common::system::skirmish_game_info::SKIRMISH_MAX_SLOTS;
 
+use crate::{lock_or_recover, write_or_recover};
+
 // GameInfo.h: original negative selections are distinct from resolved indices.
 const RANDOM_SELECTION: i32 = -1;
 const OBSERVER_SELECTION: i32 = -2;
@@ -241,7 +243,7 @@ impl CnCGameEngine {
             local.portrait.name = context.local_general_portrait;
             let store = self.game_client.ensure_game_text_store();
             {
-                let mut text = store.write().unwrap_or_else(|err| err.into_inner());
+                let mut text = write_or_recover(&store);
                 for (index, slot) in context.slots.into_iter().enumerate() {
                     briefing.slots.insert(
                         index as u8,
@@ -259,7 +261,7 @@ impl CnCGameEngine {
             if let Some(name) = context.map_name.as_deref() {
                 let cache = self.ensure_receiving_map_cache();
                 let metadata = {
-                    let mut cache = cache.lock().unwrap_or_else(|err| err.into_inner());
+                    let mut cache = lock_or_recover(&cache);
                     cache.update_cache();
                     cache.find_map(name)
                 };
@@ -363,7 +365,7 @@ impl CnCGameEngine {
     fn admitted_skirmish_load_screen_context(&mut self) -> Option<LoadScreenInitContext> {
         let admission = self.game_logic.initial_skirmish_admission.as_ref()?;
         let store = self.game_client.ensure_game_text_store();
-        let mut text = store.write().unwrap_or_else(|error| error.into_inner());
+        let mut text = write_or_recover(&store);
         Some(skirmish_load_screen_context(
             admission,
             self.game_logic.player_template_definitions.as_ref(),

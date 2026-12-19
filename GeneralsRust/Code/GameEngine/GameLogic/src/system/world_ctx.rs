@@ -38,10 +38,10 @@ impl ModuleCtx<'_> {
     /// players, in that order) are taken per object, so timing never depends on
     /// lock contention, then the unconditional borrowed route runs inline.
     pub fn maintain_partition_cell(&self, object: &mut Object) {
-        let mut partition = self.partition.write().unwrap_or_else(|e| e.into_inner());
-        let mut shroud = self.shroud.lock().unwrap_or_else(|e| e.into_inner());
-        let mut objects = self.objects.write().unwrap_or_else(|e| e.into_inner());
-        let players = self.players.read().unwrap_or_else(|e| e.into_inner());
+        let mut partition = crate::write_or_recover(self.partition);
+        let mut shroud = crate::lock_or_recover(self.shroud);
+        let mut objects = crate::write_or_recover(self.objects);
+        let players = crate::read_or_recover(self.players);
         object.handle_partition_cell_maintenance_borrowed(
             &mut partition,
             &mut shroud,

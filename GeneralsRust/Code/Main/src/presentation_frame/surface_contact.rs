@@ -28,7 +28,7 @@ impl SurfaceContact {
 
     pub fn at(world: &GameLogic, position: Vec3, ride_height: f32) -> Option<Self> {
         let owner = world.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
+        let terrain = crate::read_or_recover(owner);
         let map = terrain.geometry();
         let ground = world.terrain_ground_with_height_map(position, &map.height_map)?;
         let support = world.pathfinding_system.grid.support_below(

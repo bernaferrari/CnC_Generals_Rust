@@ -66,7 +66,7 @@ fn with_audio<R>(
     use game_client::fx_list::{FxSource, GameClientFxRuntime};
     let secondary = world.objects[&id].last_damage_source;
     let mut effects = crate::game_logic::ScriptPresentationEffects::default();
-    let source = crate::game_logic::host_fx_list_dispatch::HostFxRuntime {
+    let source = crate::game_logic::host_fx_list_dispatch::HostFxBorrow {
         world,
         effects: &mut effects,
     }

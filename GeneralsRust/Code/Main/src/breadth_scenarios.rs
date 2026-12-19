@@ -364,11 +364,7 @@ pub fn breadth_economy_combat() -> BreadthCategoryResult {
         // the local player must see the target. A live game seeds map shroud and
         // runs Object::look every frame.
         // Mark this target as seen by the local player before issuing capture.
-        logic
-            .world_services
-            .shroud()
-            .lock()
-            .expect("shroud")
+        crate::lock_or_recover(logic.world_services.shroud())
             .mark_host_object_seen(0, eid.0);
         // Authored module timers seed at full ReloadTime on spawn (C++
         // SpecialPowerModule ctor recharge). ScriptActions' named-set

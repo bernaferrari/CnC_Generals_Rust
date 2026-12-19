@@ -940,12 +940,11 @@ impl AiProbe {
             .into_iter()
             .map(|(name, count)| format!("{name}x{count}"))
             .collect();
-        let teams = logic
-            .team_factory
-            .with_read_without_flushing(|factory| factory.instances().snapshot())
-            .unwrap_or_else(|error| error.into_inner());
+        let teams = crate::read_factory_without_flushing(&logic.team_factory, |factory| {
+            factory.instances().snapshot()
+        });
         for team in teams {
-            let team = team.read().unwrap_or_else(|error| error.into_inner());
+            let team = crate::read_or_recover(&team);
             if team.get_controlling_player_id() != Some(1) || team.get_member_count() == 0 {
                 continue;
             }

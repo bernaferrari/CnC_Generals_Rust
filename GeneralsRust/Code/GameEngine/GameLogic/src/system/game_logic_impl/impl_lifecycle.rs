@@ -1129,9 +1129,7 @@ impl GameLogic {
     }
 
     fn rebuild_spatial_index_from_live_objects(&self) {
-        self.partition
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::write_or_recover(&self.partition)
             .rebuild_host_positions(self.live_object_positions());
     }
 

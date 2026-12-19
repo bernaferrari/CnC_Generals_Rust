@@ -158,7 +158,7 @@ impl GameLogic {
         let ground_height = object.ground_height;
         let (layer, height) = {
             let owner = self.world_services.terrain();
-            let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+            let terrain = crate::read_or_recover(owner);
             let (layer, surface) = self.pathfinding_system.grid.destination_surface(&terrain, position);
             let height = if layer == PathfindLayerEnum::Ground {
                 let ground = if terrain.has_height_map() {

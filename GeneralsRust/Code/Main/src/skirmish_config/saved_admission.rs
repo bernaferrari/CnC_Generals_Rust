@@ -93,7 +93,7 @@ impl SavedSkirmishAdmission {
     pub(super) fn capture(
         config: &SkirmishMatchConfig,
         assigned: &[SkirmishSlotConfig],
-        resolved: &[ResolvedSkirmishSlot<'_>],
+        resolved: &[ResolvedSkirmishEntry<'_>],
     ) -> Result<Self, String> {
         Self::capture_with_settings(config, assigned, resolved, None)
     }
@@ -101,7 +101,7 @@ impl SavedSkirmishAdmission {
     pub(super) fn capture_with_settings(
         config: &SkirmishMatchConfig,
         assigned: &[SkirmishSlotConfig],
-        resolved: &[ResolvedSkirmishSlot<'_>],
+        resolved: &[ResolvedSkirmishEntry<'_>],
         multiplayer: Option<&game_engine::common::ini::ini_multiplayer::MultiplayerSettings>,
     ) -> Result<Self, String> {
         let mut config_copy = config.clone();

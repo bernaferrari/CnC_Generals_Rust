@@ -13,11 +13,7 @@ pub(super) enum SessionScripts {
 
 impl SessionScripts {
     pub(super) fn new(world: &WorldServices) -> Self {
-        let mut names = world
-            .common()
-            .name_key_namespace
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let mut names = crate::lock_or_recover(&world.common().name_key_namespace);
         Self::Receiving(ScriptInterpreter::new(MAX_PLAYER_COUNT, &mut names))
     }
 

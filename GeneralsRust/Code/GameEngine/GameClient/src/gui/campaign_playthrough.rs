@@ -164,10 +164,11 @@ pub fn resolve_campaign_map_file(map_name: &str) -> Option<std::path::PathBuf> {
 fn campaign_map_loadable(files: &Mutex<FileSystem>, map_name: &str) -> bool {
     // DifficultySelect and ChallengeMenu pass the authored map name to the
     // original loader. TerrainLogic opens it through the mounted filesystem.
-    let mounted = files
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .open_mounted_file(map_name, FileAccess::READ);
+    let mounted = match files.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+    .open_mounted_file(map_name, FileAccess::READ);
     let bytes = match mounted {
         Some(mut file) => file.read_entire_and_close().ok(),
         None => resolve_campaign_map_file(map_name).and_then(|path| std::fs::read(path).ok()),

@@ -546,11 +546,7 @@ impl GameLogic {
         // terrain_height_at ordinarily obtains this same read borrow for each
         // bridge query. Pass it explicitly so a queued writer cannot cause a
         // recursive read acquisition halfway through the grid.
-        let terrain = self
-            .world_services
-            .terrain()
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let terrain = crate::read_or_recover(self.world_services.terrain());
         let geometry = terrain.geometry();
         let logical_loaded = geometry.height_map.has_height_map();
         let mut samples = Vec::with_capacity((W * H) as usize);

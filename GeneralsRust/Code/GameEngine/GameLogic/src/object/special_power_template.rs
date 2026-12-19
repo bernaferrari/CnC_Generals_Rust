@@ -931,7 +931,9 @@ mod tests {
     #[test]
     fn parse_duration_frames_uses_canonical_duration_parser() {
         assert_eq!(parse_duration_frames("1500ms"), Some(45));
-        assert_eq!(parse_duration_frames("1.5s"), Some(45));
+        // C++ INI::parseDurationUnsignedInt (INI.cpp:1693-1697) uses scanUnsignedInt ("%u"):
+        // "1.5s" scans 1 ms -> ceil(1 * 30 / 1000) == 1 frame.
+        assert_eq!(parse_duration_frames("1.5s"), Some(1));
         assert_eq!(parse_duration_frames(""), None);
     }
 

@@ -11,6 +11,22 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use crate::ClientInstant as Instant;
 
+#[inline]
+fn lock_or_recover<T>(lock: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    match lock.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
+#[inline]
+fn write_or_recover<T>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    match lock.write() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
 use crate::{
     drawable::Drawable,
     game_text::GameText,
@@ -806,10 +822,7 @@ impl InGameUISubsystem {
     /// catalog; an unbound UI has no strings.
     pub fn game_text(&self, key: &str) -> (String, bool) {
         match self.game_text.as_deref() {
-            Some(store) => store
-                .write()
-                .unwrap_or_else(|error| error.into_inner())
-                .fetch_with_exists_owned(key),
+            Some(store) => write_or_recover(store).fetch_with_exists_owned(key),
             None => (format!("MISSING: '{}'", key.trim()), false),
         }
     }
@@ -1312,9 +1325,7 @@ impl AudioSubsystem {
             return;
         }
         if let Some(device) = &self.common_audio_device {
-            let mut device = device
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut device = lock_or_recover(device);
             self.direct_handles
                 .retain(|handle| device.contains_audio_handle(*handle));
             device.retire_audio_handles(&self.direct_handles);

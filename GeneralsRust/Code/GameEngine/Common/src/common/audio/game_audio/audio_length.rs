@@ -34,7 +34,6 @@ impl AudioManager {
         if let Some(length) = self
             .file_length_cache
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
             .get(normalized)
             .copied()
         {
@@ -45,7 +44,6 @@ impl AudioManager {
 
         self.file_length_cache
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
             .insert(normalized.to_string(), length);
 
         length

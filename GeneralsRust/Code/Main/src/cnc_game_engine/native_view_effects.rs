@@ -7,6 +7,9 @@ use crate::graphics::render_pipeline::native_pose_loan::NativeInstalledPoseLoan;
 use crate::presentation_frame::camera::build::SlaveCameraSample;
 
 #[cfg(feature = "game_client")]
+use crate::read_or_recover;
+
+#[cfg(feature = "game_client")]
 struct NativeMapRankUi<'a> {
     callback: &'a mut dyn FnMut(game_engine::common::message_stream::ReceivingRankScienceUi) -> Result<(), String>,
     text: std::sync::Arc<std::sync::RwLock<game_client::game_text::GameText>>,
@@ -355,7 +358,7 @@ impl<'a> NativeRendererViewEffects<'a> {
             terrain,
             |key| {
                 poses.validate_object_retirement(identity, key).ok()?;
-                Some(logic.read().unwrap_or_else(|poisoned| poisoned.into_inner()))
+                Some(read_or_recover(logic))
             },
             Vec3::new(position.x, position.z, position.y),
             generals_sim::pathfinding::PathfindLayerEnum::from_u32(u32::from(object.pathfind_layer)),

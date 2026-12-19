@@ -158,7 +158,10 @@ impl SkirmishPreferences {
 
     pub fn get_preferred_map(&self) -> String {
         let cache = get_map_cache_manager();
-        let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = match cache.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
         self.preferred_map_in(&mut cache)
     }
 

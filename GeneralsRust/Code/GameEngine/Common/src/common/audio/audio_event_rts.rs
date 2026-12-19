@@ -331,22 +331,15 @@ pub trait AudioEventOwnerResolver: Send + Sync {
 
 pub fn register_audio_event_owner_resolver(resolver: Arc<dyn AudioEventOwnerResolver>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .audio_event_owner_resolver
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let first = slot.is_none();
-    *slot = Some(resolver);
+    let mut hooks = services.system.audio_hooks.lock();
+    let first = hooks.event_owner_resolver.is_none();
+    hooks.event_owner_resolver = Some(resolver);
     first
 }
 
 pub fn set_audio_event_localization_language(language: &str) {
     let services = crate::common::common_services::common_services();
-    let mut guard = services
-        .audio_event_localization_language
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut guard = services.audio_event_localization_language.lock();
     guard.clear();
     guard.push_str(language.trim());
 }
@@ -357,9 +350,9 @@ where
 {
     let resolver = crate::common::common_services::common_services()
         .system
-        .audio_event_owner_resolver
+        .audio_hooks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .event_owner_resolver
         .clone();
     resolver.map(|resolver| f(resolver.as_ref()))
 }
@@ -373,10 +366,7 @@ fn current_localization_language() -> String {
     }
 
     let services = crate::common::common_services::common_services();
-    let guard = services
-        .audio_event_localization_language
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let guard = services.audio_event_localization_language.lock();
     if guard.trim().is_empty() {
         "English".to_string()
     } else {

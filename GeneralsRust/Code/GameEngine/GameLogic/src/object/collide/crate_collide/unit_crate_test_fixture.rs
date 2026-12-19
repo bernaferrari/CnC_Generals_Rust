@@ -236,9 +236,7 @@ impl Drop for UnitCrateFixture {
         let unwinding = std::thread::panicking();
         let result = catch_unwind(AssertUnwindSafe(|| self.retire()));
         if let Some(previous) = self.previous_players.take() {
-            *player_list()
-                .write()
-                .unwrap_or_else(|error| error.into_inner()) = previous;
+            *crate::write_or_recover(&player_list()) = previous;
         }
         crate::helpers::set_game_logic_random_seed(self.seed);
         match result {

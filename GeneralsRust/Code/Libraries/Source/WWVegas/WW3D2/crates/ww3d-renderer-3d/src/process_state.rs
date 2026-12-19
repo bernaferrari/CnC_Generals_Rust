@@ -1,6 +1,6 @@
 //! Owned renderer-3d session state (C++ WW3D2 file-scope / class-static data).
 //!
-//! Each display/renderer owns an [`Arc<Renderer3dRuntime>`] and passes `&` /
+//! Each display/renderer owns an [`Arc<Renderer3dState>`] and passes `&` /
 //! `Arc` into free-function bridges. There is no process-wide LazyLock bag and
 //! no thread-local active stack: two instances never share config, texture, or
 //! id counters.
@@ -53,7 +53,7 @@ impl Default for ShaderGlobalState {
 
 /// Per-session renderer-3d mutable state (formerly process RENDERER_3D / BOX /
 /// vertex-material id statics).
-pub struct Renderer3dRuntime {
+pub struct Renderer3dState {
     pub enable_per_polygon_culling: AtomicBool,
     pub next_logical_decal_id: AtomicU32,
     pub mesh_debug_id_count: AtomicU32,
@@ -71,13 +71,13 @@ pub struct Renderer3dRuntime {
     pub ring_mesh_array: Mutex<Option<crate::rendering::ring_render_obj::RingMeshArray>>,
 }
 
-impl Default for Renderer3dRuntime {
+impl Default for Renderer3dState {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Renderer3dRuntime {
+impl Renderer3dState {
     pub fn new() -> Self {
         Self {
             enable_per_polygon_culling: AtomicBool::new(true),
@@ -100,7 +100,7 @@ impl Renderer3dRuntime {
 }
 
 
-/// Free-function bridges take an explicit [`Renderer3dRuntime`] (or `&Arc`).
+/// Free-function bridges take an explicit [`Renderer3dState`] (or `&Arc`).
 /// There is no process-wide or thread-local active stack.
 
 
@@ -113,8 +113,8 @@ mod independence_tests {
 
     #[test]
     fn two_renderer_3d_runtimes_on_two_threads_are_independent() {
-        let a = Arc::new(Renderer3dRuntime::new());
-        let b = Arc::new(Renderer3dRuntime::new());
+        let a = Arc::new(Renderer3dState::new());
+        let b = Arc::new(Renderer3dState::new());
         let barrier = Arc::new(Barrier::new(2));
         let a2 = Arc::clone(&a);
         let b2 = Arc::clone(&b);
@@ -138,9 +138,9 @@ mod independence_tests {
 }
 
 
-impl std::fmt::Debug for Renderer3dRuntime {
+impl std::fmt::Debug for Renderer3dState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Renderer3dRuntime").finish_non_exhaustive()
+        f.debug_struct("Renderer3dState").finish_non_exhaustive()
     }
 }
 
@@ -149,7 +149,7 @@ impl std::fmt::Debug for Renderer3dRuntime {
 #[cfg(not(target_arch = "wasm32"))]
 const _: () = {
     const fn assert_send_sync<T: Send + Sync>() {}
-    assert_send_sync::<Renderer3dRuntime>();
+    assert_send_sync::<Renderer3dState>();
     assert_send_sync::<crate::Renderer>();
     assert_send_sync::<crate::rendering::mesh_system::MeshClass>();
     assert_send_sync::<TextureFileCache>();
@@ -172,8 +172,8 @@ const _: fn() = || {
     let _ = <crate::rendering::mesh_system::MeshClass as AmbiguousIfSync<_>>::check;
     let _ = <TextureFileCache as AmbiguousIfSend<_>>::check;
     let _ = <TextureFileCache as AmbiguousIfSync<_>>::check;
-    let _ = <Renderer3dRuntime as AmbiguousIfSend<_>>::check;
-    let _ = <Renderer3dRuntime as AmbiguousIfSync<_>>::check;
+    let _ = <Renderer3dState as AmbiguousIfSend<_>>::check;
+    let _ = <Renderer3dState as AmbiguousIfSync<_>>::check;
     let _ = <ww3d_core::ww3d::Ww3dContext as AmbiguousIfSend<_>>::check;
     let _ = <ww3d_core::ww3d::Ww3dContext as AmbiguousIfSync<_>>::check;
 };

@@ -4,6 +4,12 @@ use super::TriggerWorld;
 use game_engine::polygon_trigger::PolygonTrigger;
 use std::sync::{Arc, Mutex};
 
+fn lock_or_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Trigger history for the receiving simulation and its authored map polygons.
 pub type ScriptTriggerWorld = TriggerWorld<PolygonTrigger>;
 
@@ -26,7 +32,7 @@ impl<'a> ObjectTriggerEdges<'a> {
 
     pub fn moved(self, object: ObjectTriggerObservation<'_>) {
         let team = {
-            let mut world = self.world.lock().unwrap_or_else(|error| error.into_inner());
+            let mut world = lock_or_recover(self.world);
             let frame = world.current_frame();
             object.report(&mut world, frame)
         };
@@ -42,7 +48,7 @@ impl<'a> ObjectTriggerEdges<'a> {
         objects: impl IntoIterator<Item = ObjectTriggerObservation<'objects>>,
     ) {
         let teams: Vec<_> = {
-            let mut world = self.world.lock().unwrap_or_else(|error| error.into_inner());
+            let mut world = lock_or_recover(self.world);
             world.set_current_frame(frame);
             objects
                 .into_iter()
@@ -112,7 +118,7 @@ impl ScriptContext {
     /// view when the caller supplied only a frame.
     pub fn with_trigger_world<R>(&self, read: impl FnOnce(&ScriptTriggerWorld) -> R) -> R {
         match &self.trigger_world {
-            Some(world) => read(&world.lock().unwrap_or_else(|error| error.into_inner())),
+            Some(world) => read(&lock_or_recover(world)),
             None => read(&ScriptTriggerWorld::default()),
         }
     }

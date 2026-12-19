@@ -873,7 +873,7 @@ fn native_enter_terminal_sink_error_preserves_borrowed_machine_and_runtime() {
     let native = cached_ai.unit_ai_for_test().expect("actual cached UnitAI");
     let (machine_slot, runtime_data) = (&mut native.ai_state_machine, &mut native.runtime);
     let machine = machine_slot.as_mut().expect("factory owner machine");
-    let mut runtime = crate::object::unit::UnitAiStateRuntime::new(runtime_data, true);
+    let mut runtime = crate::object::unit::UnitAiStateLoan::new(runtime_data, true);
     let runtime_identity = std::ptr::from_ref(&runtime);
 
     let idle = AiCommandParams::new(AiCommandType::Idle, CommandSourceType::FromAI);

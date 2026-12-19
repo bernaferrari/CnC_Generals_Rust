@@ -4,6 +4,8 @@ use game_engine::common::audio::audio_event_rts::AudioType;
 use game_engine::common::audio::{AudioEventRts, AudioInstance, AudioManager, AudioSubmissionLocality};
 use std::sync::{Arc, Mutex};
 
+use crate::lock_or_recover;
+
 impl super::CnCGameEngine {
     pub(super) fn play_receiving_ui_cue(&mut self, name: &str, player: Option<u32>) {
         use crate::game_logic::NativeAudioEffects;
@@ -283,10 +285,7 @@ impl crate::game_logic::NativeAudioEffects for NativeAudioService<'_> {
         }
         let mut owned = self.receipts.clone();
         owned.extend_from_slice(additional_handles);
-        let mut device = self
-            .device
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut device = lock_or_recover(self.device);
         match request {
             Request::StopMusic { fade } => device.stop_music_for_handles(&owned, fade),
             Request::SetVolume { .. } => {
@@ -312,7 +311,7 @@ impl crate::game_logic::NativeAudioEffects for NativeAudioService<'_> {
         policy: &game_engine::common::audio::script_policy::ScriptAudioPolicy,
     ) -> Result<(), String> {
         let handle = {
-            let mut device = self.device.lock().expect("native audio device poisoned");
+            let mut device = lock_or_recover(self.device);
             let Some(mut prepared) = device.prepare_audio_event_for_instance(event, selection, self.instance)?
             else {
                 return Ok(());
@@ -328,10 +327,7 @@ impl crate::game_logic::NativeAudioEffects for NativeAudioService<'_> {
         event: &AudioEventRts,
         locality: &AudioSubmissionLocality,
     ) {
-        let handle = self
-            .device
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        let handle = lock_or_recover(self.device)
             .add_prepared_audio_event_for_instance(event, locality, self.instance);
         self.record(handle);
     }
@@ -347,10 +343,7 @@ impl crate::game_logic::NativeAudioEffects for NativeAudioService<'_> {
         policy: &game_engine::common::audio::script_policy::ScriptAudioPolicy,
     ) -> Result<(), String> {
         let handle = {
-            let mut audio = self
-                .device
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut audio = lock_or_recover(self.device);
             game_client::fx_list::submit_sound_fx_with_policy(
                 name, position, player, &mut audio, Some(self.instance), locality, selection, policy,
             )?
@@ -366,10 +359,7 @@ impl crate::game_logic::NativeAudioEffects for NativeAudioService<'_> {
         Some(self)
     }
     fn add_audio_event(&mut self, event: &AudioEventRts, locality: &AudioSubmissionLocality) {
-        let handle = self
-            .device
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        let handle = lock_or_recover(self.device)
             .add_audio_event_for_instance(event, locality, self.instance);
         self.record(handle);
     }
@@ -511,7 +501,7 @@ impl crate::game_logic::NativeAudioEffects for PendingNativeAudio {
         let Some(device) = &self.fx_device else {
             return Ok(());
         };
-        let device = device.lock().expect("candidate audio device poisoned");
+        let device = lock_or_recover(device);
         if let Some(mut event) = device.prepare_audio_event_with_selection(event, selection)? {
             event.admit_script_policy(policy);
             self.events
@@ -565,9 +555,7 @@ impl crate::game_logic::NativeAudioEffects for PendingNativeAudio {
         if let Some(player) = player {
             event.set_player_index(player);
         }
-        let audio = service
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let audio = lock_or_recover(service);
         if let Some(mut event) = audio.prepare_audio_event_with_selection(&event, selection)? {
             event.admit_script_policy(policy);
             self.events
@@ -595,10 +583,7 @@ impl game_client::drawable::drawable::NativeAmbientAudio for NativeAudioService<
     ) -> Result<(), String> {
         // Only local stop/select/admit touches the mixer; native model-condition
         // callback traversal has completed before this loan is acquired.
-        let mut audio = self
-            .device
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut audio = lock_or_recover(self.device);
         drawable.start_ambient_sound_for_state_with_audio_policy(
             state,
             time_of_day,

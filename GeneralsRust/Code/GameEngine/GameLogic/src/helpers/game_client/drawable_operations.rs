@@ -131,7 +131,7 @@ impl TheGameClient {
         position: &Coord3D,
     ) {
         let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.position = *position;
             if let Some(drawable) = state.drawable.as_ref() {
@@ -152,7 +152,7 @@ impl TheGameClient {
     ) {
         let visuals = stores.client_visuals();
         {
-            let mut map = visuals.drawables.lock().unwrap();
+            let mut map = visuals.drawables.lock();
             if let Some(state) = map.get_mut(&id) {
                 state.beam_start = Some(*start);
                 state.beam_end = Some(*end);
@@ -300,7 +300,7 @@ impl TheGameClient {
                 }
             }
         }
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         map.insert(
             id,
             DrawableState {
@@ -381,7 +381,7 @@ impl TheGameClient {
     ) {
         let visuals = stores.client_visuals();
         let removed = {
-            let mut map = visuals.drawables.lock().unwrap();
+            let mut map = visuals.drawables.lock();
             if expected.is_some_and(|expected| {
                 !map.get(&id)
                     .and_then(|state| state.drawable.as_ref())
@@ -397,20 +397,16 @@ impl TheGameClient {
 
         if let Some(object_id) = removed_drawable {
             if object_id != INVALID_ID {
-                visuals.model_draw_frames.lock().unwrap().remove(&object_id);
+                visuals.model_draw_frames.lock().remove(&object_id);
             }
         }
 
-        let mut tree_map = visuals.terrain_trees.lock().unwrap();
+        let mut tree_map = visuals.terrain_trees.lock();
         let removed = tree_map.remove(&id).is_some();
         drop(tree_map);
 
         if removed {
-            let hook = stores
-                .terrain_tree_hook()
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .clone();
+            let hook = stores.terrain_tree_hook().lock().clone();
             if let Some(hook) = hook {
                 hook(TerrainTreeEvent::Remove(id));
             }
@@ -420,7 +416,7 @@ impl TheGameClient {
     pub fn set_drawable_indicator_color(&self, id: u32, color: Color) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.indicator_color = color;
             if let Some(drawable) = state.drawable.as_ref() {
@@ -434,7 +430,7 @@ impl TheGameClient {
     pub fn set_drawable_position(&self, id: u32, position: &Coord3D) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.position = *position;
             if let Some(drawable) = state.drawable.as_ref() {
@@ -448,7 +444,7 @@ impl TheGameClient {
     pub fn set_drawable_orientation(&self, id: u32, orientation: Real) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.orientation = orientation;
             if let Some(drawable) = state.drawable.as_ref() {
@@ -469,7 +465,7 @@ impl TheGameClient {
     pub fn set_drawable_hidden(&self, id: u32, hidden: bool) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             if let Some(drawable) = state.drawable.as_ref() {
                 if let Ok(mut guard) = drawable.write() {
@@ -482,7 +478,7 @@ impl TheGameClient {
     pub fn set_drawable_shroud_status_object_id(&self, id: u32, object_id: ObjectID) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.shroud_status_object_id = object_id;
         }
@@ -491,7 +487,7 @@ impl TheGameClient {
     pub fn set_drawable_beam(&self, id: u32, start: &Coord3D, end: &Coord3D) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.beam_start = Some(*start);
             state.beam_end = Some(*end);
@@ -503,7 +499,7 @@ impl TheGameClient {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
         {
-            let mut map = visuals.drawables.lock().unwrap();
+            let mut map = visuals.drawables.lock();
             if let Some(state) = map.get_mut(&id) {
                 state.beam_start = Some(*start);
                 state.beam_end = Some(*end);
@@ -558,7 +554,7 @@ impl TheGameClient {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
         let (template_width, growth_frames, growth_start) = {
-            let map = visuals.drawables.lock().ok()?;
+            let map = visuals.drawables.lock();
             let state = map.get(&id)?;
             (
                 state.beam_width.unwrap_or(1.0),
@@ -600,7 +596,7 @@ impl TheGameClient {
     ) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.projectile_stream = Some(ProjectileStreamState {
                 lines,
@@ -615,7 +611,7 @@ impl TheGameClient {
     pub fn get_drawable_projectile_stream(&self, id: u32) -> Option<ProjectileStreamState> {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let map = visuals.drawables.lock().ok()?;
+        let map = visuals.drawables.lock();
         map.get(&id)
             .and_then(|state| state.projectile_stream.clone())
     }
@@ -632,7 +628,7 @@ impl TheGameClient {
             return;
         }
 
-        let mut frames = visuals.model_draw_frames.lock().unwrap();
+        let mut frames = visuals.model_draw_frames.lock();
         let frame = frames.entry(object_id).or_default();
         frame.active_source = None;
         frame.active = None;
@@ -654,7 +650,7 @@ impl TheGameClient {
             return;
         }
 
-        let mut frames = visuals.model_draw_frames.lock().unwrap();
+        let mut frames = visuals.model_draw_frames.lock();
         let frame = frames.entry(object_id).or_default();
         frame.active_source = Some(source);
         frame.active = None;
@@ -670,7 +666,7 @@ impl TheGameClient {
             return;
         }
 
-        let mut frames = visuals.model_draw_frames.lock().unwrap();
+        let mut frames = visuals.model_draw_frames.lock();
         let Some(frame) = frames.get_mut(&object_id) else {
             return;
         };
@@ -693,7 +689,7 @@ impl TheGameClient {
             return None;
         }
 
-        let mut frames = visuals.model_draw_frames.lock().ok()?;
+        let mut frames = visuals.model_draw_frames.lock();
         let frame = frames.get_mut(&object_id)?;
         frame.active.as_mut().map(func)
     }
@@ -704,9 +700,7 @@ impl TheGameClient {
         if object_id == INVALID_ID {
             return;
         }
-        if let Ok(mut map) = visuals.wheel_info.lock() {
-            map.insert(object_id, info);
-        }
+        visuals.wheel_info.lock().insert(object_id, info);
     }
 
     pub fn get_object_wheel_info(&self, object_id: ObjectID) -> Option<DrawWheelInfo> {
@@ -715,11 +709,7 @@ impl TheGameClient {
         if object_id == INVALID_ID {
             return None;
         }
-        visuals
-            .wheel_info
-            .lock()
-            .ok()
-            .and_then(|map| map.get(&object_id).copied())
+        visuals.wheel_info.lock().get(&object_id).copied()
     }
 
     /// Commit the active output after its enclosing draw module completes.
@@ -730,7 +720,7 @@ impl TheGameClient {
             return;
         }
 
-        let mut frames = visuals.model_draw_frames.lock().unwrap();
+        let mut frames = visuals.model_draw_frames.lock();
         let Some(frame) = frames.get_mut(&object_id) else {
             return;
         };
@@ -755,8 +745,8 @@ impl TheGameClient {
         visuals
             .model_draw_frames
             .lock()
-            .ok()
-            .and_then(|frames| frames.get(&object_id).map(|frame| frame.committed.clone()))
+            .get(&object_id)
+            .map(|frame| frame.committed.clone())
             .unwrap_or_default()
     }
 
@@ -830,14 +820,14 @@ impl TheGameClient {
     ) {
         let visuals = stores.client_visuals();
         if object_id != INVALID_ID {
-            visuals.model_draw_frames.lock().unwrap().remove(&object_id);
+            visuals.model_draw_frames.lock().remove(&object_id);
         }
     }
 
     pub fn find_drawable_by_id(&self, id: u32) -> Option<DrawableState> {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let map = visuals.drawables.lock().ok()?;
+        let map = visuals.drawables.lock();
         map.get(&id).cloned()
     }
 
@@ -845,16 +835,14 @@ impl TheGameClient {
     pub fn drawable_count(&self) -> usize {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        visuals.drawables.lock().ok().map(|m| m.len()).unwrap_or(0)
+        visuals.drawables.lock().len()
     }
 
     /// Client-only drawables (RallyPointMarker) keyed by leftover drawable state.
     pub fn leftover_drawables_named(&self, template: &str) -> Vec<(u32, DrawableState)> {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let Ok(map) = visuals.drawables.lock() else {
-            return Vec::new();
-        };
+        let map = visuals.drawables.lock();
         map.iter()
             .filter(|(_, state)| state.template_name.eq_ignore_ascii_case(template))
             .map(|(id, state)| (*id, state.clone()))
@@ -870,9 +858,7 @@ impl TheGameClient {
         if from == to || to == 0 {
             return;
         }
-        let Ok(mut map) = visuals.drawables.lock() else {
-            return;
-        };
+        let mut map = visuals.drawables.lock();
         let Some(mut state) = map.remove(&from) else {
             return;
         };
@@ -893,12 +879,7 @@ impl TheGameClient {
         if saved_id == 0 || state.template_name.trim().is_empty() {
             return;
         }
-        let exists = stores
-            .client_visuals()
-            .drawables
-            .lock()
-            .ok()
-            .is_some_and(|map| map.contains_key(&saved_id));
+        let exists = stores.client_visuals().drawables.lock().contains_key(&saved_id);
         if !exists {
             let Some(template) = TheThingFactory::find_template(state.template_name.as_str())
             else {
@@ -915,9 +896,7 @@ impl TheGameClient {
 
         // Keep the C++ xfer restoration sequence: position transform first,
         // then orientation transform, followed by shroud/beam/lifetime fields.
-        let Ok(mut map) = stores.client_visuals().drawables.lock() else {
-            return;
-        };
+        let mut map = stores.client_visuals().drawables.lock();
         let Some(restored) = map.get_mut(&saved_id) else {
             return;
         };
@@ -952,7 +931,7 @@ impl TheGameClient {
     pub fn get_drawable_beam_width(&self, id: u32) -> Option<Real> {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let map = visuals.drawables.lock().ok()?;
+        let map = visuals.drawables.lock();
         map.get(&id).and_then(|state| state.beam_width)
     }
 
@@ -965,7 +944,7 @@ impl TheGameClient {
         id: u32,
     ) -> Option<Arc<RwLock<Drawable>>> {
         let visuals = stores.client_visuals();
-        let map = visuals.drawables.lock().ok()?;
+        let map = visuals.drawables.lock();
         map.get(&id)
             .and_then(|state| state.drawable.as_ref().cloned())
     }
@@ -982,11 +961,7 @@ impl TheGameClient {
         if saved == provisional {
             return Ok(());
         }
-        let mut drawables = stores
-            .client_visuals()
-            .drawables
-            .lock()
-            .map_err(|_| "Drawable index poisoned")?;
+        let mut drawables = stores.client_visuals().drawables.lock();
         let provisional_is_registered = drawables
             .get(&provisional)
             .and_then(|state| state.drawable.as_ref())
@@ -1021,7 +996,7 @@ impl TheGameClient {
             .ok()
             .map(|guard| guard.get_position())
             .unwrap_or(Coord3D::ZERO);
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         map.insert(
             id,
             DrawableState {
@@ -1052,7 +1027,7 @@ impl TheGameClient {
         if id == INVALID_ID {
             return None;
         }
-        let map = visuals.drawables.lock().ok()?;
+        let map = visuals.drawables.lock();
         let state = map.get(&id)?;
         if let Some(drawable) = state.drawable.as_ref() {
             if let Ok(guard) = drawable.try_read() {
@@ -1076,7 +1051,7 @@ impl TheGameClient {
     ) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.position = position;
             state.orientation = orientation;
@@ -1105,7 +1080,7 @@ impl TheGameClient {
     pub fn set_drawable_expiration_date(&self, id: u32, frame: UnsignedInt) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.expiration_frame = Some(frame);
         }
@@ -1117,7 +1092,7 @@ impl TheGameClient {
         frame: UnsignedInt,
     ) {
         let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock().unwrap();
+        let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.expiration_frame = Some(frame);
         }
@@ -1127,7 +1102,7 @@ impl TheGameClient {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
         let (expired, removed_states): (Vec<u32>, Vec<DrawableState>) = {
-            let mut map = visuals.drawables.lock().unwrap();
+            let mut map = visuals.drawables.lock();
             let expired: Vec<u32> = map
                 .iter()
                 .filter_map(|(id, state)| {
@@ -1153,7 +1128,7 @@ impl TheGameClient {
         }
 
         let (removed_tree_ids, removed_trees): (Vec<u32>, Vec<TerrainTreeRegistration>) = {
-            let mut tree_map = visuals.terrain_trees.lock().unwrap();
+            let mut tree_map = visuals.terrain_trees.lock();
             let mut ids = Vec::new();
             let mut trees = Vec::new();
             for id in expired {
@@ -1213,7 +1188,7 @@ impl TheGameClient {
             module_data: module_data.clone(),
         };
 
-        let mut tree_map = visuals.terrain_trees.lock().unwrap();
+        let mut tree_map = visuals.terrain_trees.lock();
         tree_map.insert(drawable_id, registration.clone());
         drop(tree_map);
 
@@ -1229,9 +1204,7 @@ impl TheGameClient {
             return;
         }
 
-        if let Ok(mut tree_map) = visuals.terrain_trees.lock() {
-            tree_map.remove(&drawable_id);
-        }
+        visuals.terrain_trees.lock().remove(&drawable_id);
 
         if let Some(hook) = get_terrain_tree_hook() {
             hook(TerrainTreeEvent::Remove(drawable_id));
@@ -1241,7 +1214,7 @@ impl TheGameClient {
     pub fn get_registered_tree(&self, drawable_id: u32) -> Option<TerrainTreeRegistration> {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
-        let tree_map = visuals.terrain_trees.lock().ok()?;
+        let tree_map = visuals.terrain_trees.lock();
         tree_map.get(&drawable_id).cloned()
     }
 }

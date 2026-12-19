@@ -61,6 +61,16 @@ pub struct SurfaceClass {
     inner: Arc<SurfaceStorage>,
 }
 
+fn read_or_recover<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    lock.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn write_or_recover<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
+    lock.write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Read-only lock over a surface.
 pub struct SurfaceLock<'a> {
     row_pitch: usize,
@@ -156,7 +166,7 @@ impl SurfaceClass {
     pub fn lock(&self) -> SurfaceLock<'_> {
         SurfaceLock {
             row_pitch: self.inner.row_pitch,
-            guard: self.inner.pixels.read().expect("surface lock poisoned"),
+            guard: read_or_recover(&self.inner.pixels),
         }
     }
 
@@ -164,7 +174,7 @@ impl SurfaceClass {
     pub fn lock_mut(&self) -> SurfaceLockMut<'_> {
         SurfaceLockMut {
             row_pitch: self.inner.row_pitch,
-            guard: self.inner.pixels.write().expect("surface lock poisoned"),
+            guard: write_or_recover(&self.inner.pixels),
         }
     }
 

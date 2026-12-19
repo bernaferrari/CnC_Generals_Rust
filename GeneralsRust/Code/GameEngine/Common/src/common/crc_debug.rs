@@ -317,7 +317,7 @@ fn ordered_crc_lines(lines: &[String], next: usize, written: usize) -> impl Iter
 #[cfg(feature = "debug_crc")]
 fn with_crc_state<R>(f: impl FnOnce(&CrcDebugState) -> R) -> Option<R> {
     let services = crate::common::common_services::try_common_services()?;
-    let guard = services.crc_debug.lock().unwrap_or_else(|p| p.into_inner());
+    let guard = services.crc_debug.lock();
     Some(f(&guard))
 }
 
@@ -1097,7 +1097,7 @@ mod tests {
     use std::sync::Arc;
 
     fn recorded_lines(services: &Arc<CommonServices>) -> Vec<String> {
-        let guard = services.crc_debug.lock().unwrap_or_else(|p| p.into_inner());
+        let guard = services.crc_debug.lock();
         let buffer = guard.buffer().borrow();
         ordered_crc_lines(
             &buffer.debug_strings,

@@ -9,9 +9,7 @@ impl GameLogic {
     /// Set current frame number (for snapshot restoration)
     pub fn set_current_frame(&mut self, frame: u64) {
         self.frame = frame as u32;
-        self.host_trigger_world
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::lock_or_recover(&self.host_trigger_world)
             .set_current_frame(self.frame);
     }
 

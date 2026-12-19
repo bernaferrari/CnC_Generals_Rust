@@ -128,7 +128,7 @@ fn dispatch(
 ) {
     use game_client::fx_list::{FxSource, GameClientFxRuntime};
     let mut effects = crate::game_logic::ScriptPresentationEffects::default();
-    let source = crate::game_logic::host_fx_list_dispatch::HostFxRuntime {
+    let source = crate::game_logic::host_fx_list_dispatch::HostFxBorrow {
         world: logic,
         effects: &mut effects,
     }

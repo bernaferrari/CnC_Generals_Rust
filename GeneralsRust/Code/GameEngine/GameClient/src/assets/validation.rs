@@ -17,8 +17,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Cursor, Read, Seek, SeekFrom};
+use parking_lot::RwLock;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
 use std::time::{Duration, Instant, SystemTime};
 use thiserror::Error;
 
@@ -424,7 +424,7 @@ impl AssetValidator {
 
         // Update statistics
         {
-            let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
+            let mut stats = self.stats.write();
             stats.total_validations += 1;
             if is_valid {
                 stats.passed_validations += 1;
@@ -712,10 +712,7 @@ impl AssetValidator {
     ) -> Result<Vec<u8>, ValidationError> {
         // Check cache first
         {
-            let cache = self
-                .fallback_cache
-                .read()
-                .unwrap_or_else(|e| e.into_inner());
+            let cache = self.fallback_cache.read();
             if let Some(cached_data) = cache.get(&asset_type) {
                 return Ok(cached_data.clone());
             }
@@ -750,14 +747,13 @@ impl AssetValidator {
             if config.cache_fallbacks {
                 self.fallback_cache
                     .write()
-                    .unwrap()
                     .insert(asset_type, fallback_data.clone());
             }
         }
 
         // Update statistics
         {
-            let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
+            let mut stats = self.stats.write();
             stats.fallbacks_used += 1;
         }
 
@@ -854,12 +850,7 @@ impl AssetValidator {
 
     /// Get last known good version of asset
     async fn get_last_known_good(&self, asset_type: AssetType) -> Result<Vec<u8>, ValidationError> {
-        if let Some(data) = self
-            .last_known_good
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&asset_type)
-        {
+        if let Some(data) = self.last_known_good.read().get(&asset_type) {
             return Ok(data.clone());
         }
 
@@ -945,11 +936,7 @@ impl AssetValidator {
 
     /// Get known checksum for asset
     fn get_known_checksum(&self, path: &Path) -> Option<String> {
-        self.known_checksums
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(path)
-            .cloned()
+        self.known_checksums.read().get(path).cloned()
     }
 
     /// Update integrity database record
@@ -959,7 +946,7 @@ impl AssetValidator {
         result: &ValidationResult,
         asset_type: AssetType,
     ) {
-        let mut db = self.integrity_db.write().unwrap_or_else(|e| e.into_inner());
+        let mut db = self.integrity_db.write();
 
         let record = db
             .entry(path.to_path_buf())
@@ -990,30 +977,22 @@ impl AssetValidator {
 
     /// Get validation statistics
     pub fn get_stats(&self) -> ValidationStats {
-        self.stats.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.stats.read().clone()
     }
 
     /// Get integrity record for asset
     pub fn get_integrity_record(&self, path: &Path) -> Option<IntegrityRecord> {
-        self.integrity_db
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(path)
-            .cloned()
+        self.integrity_db.read().get(path).cloned()
     }
 
     /// Add known good checksum
     pub fn add_known_checksum(&self, path: PathBuf, checksum: String) {
-        self.known_checksums
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(path, checksum);
+        self.known_checksums.write().insert(path, checksum);
     }
 
     fn store_last_known_good(&self, asset_type: AssetType, data: &[u8]) {
         self.last_known_good
             .write()
-            .unwrap()
             .insert(asset_type, data.to_vec());
     }
 }

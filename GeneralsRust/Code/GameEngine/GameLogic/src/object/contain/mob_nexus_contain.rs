@@ -237,10 +237,8 @@ fn with_physics_mut<R>(
     physics: &crate::object::PhysicsInterfaceHandle,
     f: impl FnOnce(&mut dyn PhysicsBehavior) -> R,
 ) -> R {
-    match physics.access() {
-        Ok(mut guard) => f(&mut *guard),
-        Err(poisoned) => f(&mut *poisoned.into_inner()),
-    }
+    let mut guard = crate::unwrap_lock_result(physics.access());
+    f(&mut *guard)
 }
 
 /// C++ `child->getCenterOfMassOffset() * exitPitchRate`, then `setPitchRate`.
@@ -449,10 +447,7 @@ impl MobNexusContain {
             }
         }
 
-        let mut rider = match obj.write() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let mut rider = crate::write_or_recover(&obj);
         let scatter_ai = if self.module_data.read().scatter_nearby_on_exit {
             self.base.scatter_to_nearby_position(&mut rider)?
         } else {
@@ -1056,7 +1051,7 @@ mod tests {
         vel: Coord3D,
         mass: f32,
         com: f32,
-        record: Arc<Mutex<ExitRecord>>,
+        record: Arc<parking_lot::Mutex<ExitRecord>>,
         object: Weak<RwLock<Object>>,
     }
 
@@ -1080,10 +1075,7 @@ mod tests {
             self.com
         }
         fn set_pitch_rate(&mut self, rate: f32) {
-            self.record
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .pitch = rate;
+            self.record.lock().pitch = rate;
         }
         fn apply_motive_force(&mut self, force: &Coord3D) {
             let writable = self
@@ -1091,10 +1083,7 @@ mod tests {
                 .upgrade()
                 .map(|arc| arc.try_write().is_ok())
                 .unwrap_or(false);
-            let mut record = self
-                .record
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut record = self.record.lock();
             record.force = *force;
             record.applied = true;
             record.object_writable_during_force = writable;
@@ -1134,8 +1123,8 @@ mod tests {
         mass: f32,
         com: f32,
         pitch: f32,
-    ) -> (Arc<Mutex<dyn PhysicsBehavior>>, Arc<Mutex<ExitRecord>>) {
-        let record = Arc::new(Mutex::new(ExitRecord {
+    ) -> (Arc<Mutex<dyn PhysicsBehavior>>, Arc<parking_lot::Mutex<ExitRecord>>) {
+        let record = Arc::new(parking_lot::Mutex::new(ExitRecord {
             pitch,
             force: Coord3D::new(0.0, 0.0, 0.0),
             applied: false,
@@ -1226,9 +1215,7 @@ mod tests {
         let (_child, record) = attach_physics(&rider, Coord3D::new(0.0, 0.0, 0.0), 4.0, 2.5, 9.0);
         let mut nexus = nexus_for(&owner, 0.4);
         nexus.on_removing(rider_id).expect("on_removing");
-        let record = record
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let record = record.lock();
         assert!(record.applied);
         assert!(
             record.object_writable_during_force,
@@ -1257,9 +1244,7 @@ mod tests {
         owner.write().expect("owner").set_physics(Some(physics));
         let mut nexus = nexus_for(&owner, 0.4);
         nexus.on_removing(rider_id).expect("on_removing");
-        let record = record
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let record = record.lock();
         assert!(record.applied);
         assert!(record.object_writable_during_force);
         assert!(
@@ -1285,9 +1270,7 @@ mod tests {
         let (_child, record) = attach_physics(&rider, Coord3D::new(1.0, 0.0, 0.0), 4.0, 2.5, 9.0);
         let mut nexus = nexus_for(&owner, 0.4);
         nexus.on_removing(rider_id).expect("on_removing");
-        let record = record
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let record = record.lock();
         assert!(!record.applied);
         assert!((record.pitch - 9.0).abs() < 1.0e-5);
     }

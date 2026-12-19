@@ -559,12 +559,12 @@ use std::sync::atomic::Ordering;
 
 impl ParticleEmitter {
     /// Get default remove on complete setting
-    pub fn default_remove_on_complete(runtime: &crate::process_state::ParticlesRuntime) -> bool {
+    pub fn default_remove_on_complete(runtime: &crate::process_state::ParticlesState) -> bool {
         runtime.default_remove_on_complete.load(Ordering::Relaxed)
     }
 
     /// Set default remove on complete setting
-    pub fn set_default_remove_on_complete(runtime: &crate::process_state::ParticlesRuntime, onoff: bool) {
+    pub fn set_default_remove_on_complete(runtime: &crate::process_state::ParticlesState, onoff: bool) {
         runtime.default_remove_on_complete.store(onoff, Ordering::Relaxed);
     }
 }

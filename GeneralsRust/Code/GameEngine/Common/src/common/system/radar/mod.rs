@@ -71,24 +71,20 @@ pub trait RadarEventOwner {
 
 pub fn register_radar_event_feedback(hook: Arc<dyn RadarEventFeedback>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .radar_feedback
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    if slot.is_some() {
+    let mut hooks = services.system.radar_hooks.lock();
+    if hooks.feedback.is_some() {
         return false;
     }
-    *slot = Some(hook);
+    hooks.feedback = Some(hook);
     true
 }
 
 fn radar_feedback() -> Option<Arc<dyn RadarEventFeedback>> {
     crate::common::common_services::common_services()
         .system
-        .radar_feedback
+        .radar_hooks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .feedback
         .clone()
 }
 
@@ -2673,16 +2669,19 @@ pub fn get_radar_system() -> Arc<RwLock<RadarSystem>> {
     radar_system_for(&services)
 }
 
+#[inline]
+fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Resolve the standalone radar from the receiving world's explicit services.
 pub fn radar_system_for(
     services: &crate::common::common_services::CommonServices,
 ) -> Arc<RwLock<RadarSystem>> {
     Arc::clone(
-        services
-            .system
-            .radar_system
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        lock_or_recover(&services.system.radar_system)
             .get_or_insert_with(|| Arc::new(RwLock::new(RadarSystem::new()))),
     )
 }

@@ -5,6 +5,8 @@ use game_client::map_util::{DiskMapCacheIo, MapCacheIo};
 use game_engine::common::system::file_system::FileInfo;
 use std::collections::BTreeMap;
 
+use crate::{lock_or_recover, write_or_recover};
+
 pub(crate) struct ReceivingMapCacheIo {
     assets: Arc<Mutex<crate::assets::manager::AssetManager>>,
 }
@@ -104,7 +106,7 @@ impl MapCacheIo for ReceivingMapCacheIo {
         if Self::direct_file(path).is_some() {
             return true;
         }
-        let mut assets = self.assets.lock().unwrap_or_else(|e| e.into_inner());
+        let mut assets = lock_or_recover(&self.assets);
         let archive = assets.archive_file_system_mut();
         archive.resolve_local_file(path).is_some() || archive.does_file_exist(path)
     }
@@ -115,7 +117,7 @@ impl MapCacheIo for ReceivingMapCacheIo {
                 .ok()
                 .map(|metadata| Self::metadata_info(&metadata));
         }
-        let mut assets = self.assets.lock().unwrap_or_else(|e| e.into_inner());
+        let mut assets = lock_or_recover(&self.assets);
         let archive = assets.archive_file_system_mut();
         if let Some(local) = archive.resolve_local_file(path) {
             return std::fs::metadata(local)
@@ -140,7 +142,7 @@ impl MapCacheIo for ReceivingMapCacheIo {
         let direct_root = Self::host_path(directory);
         Self::scan_local_root(&direct_root, &normalized, &mut files);
 
-        let mut assets = self.assets.lock().unwrap_or_else(|e| e.into_inner());
+        let mut assets = lock_or_recover(&self.assets);
         let archive = assets.archive_file_system_mut();
         if !Path::new(&normalized).is_absolute() {
             let roots = archive.local_search_roots().to_vec();
@@ -163,7 +165,7 @@ impl MapCacheIo for ReceivingMapCacheIo {
         if let Some(path) = Self::direct_file(path) {
             return std::fs::read(path).ok();
         }
-        let mut assets = self.assets.lock().unwrap_or_else(|e| e.into_inner());
+        let mut assets = lock_or_recover(&self.assets);
         assets.archive_file_system_mut().open_file_sync(path).ok()
     }
 
@@ -196,12 +198,7 @@ impl CnCGameEngine {
             .into_owned();
         let text_store = self.game_client.ensure_game_text_store();
         let text_lookup: game_client::map_util::MapCacheTextLookup =
-            std::sync::Arc::new(move |tag| {
-                text_store
-                    .write()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .fetch_csf_owned(tag)
-            });
+            std::sync::Arc::new(move |tag| write_or_recover(&text_store).fetch_csf_owned(tag));
         let build_map_cache = self.command_line.options.contains_key("buildmapcache")
             || self.command_line.options.contains_key("buildcache");
         let application_assets = std::sync::Arc::clone(&self.application_assets);

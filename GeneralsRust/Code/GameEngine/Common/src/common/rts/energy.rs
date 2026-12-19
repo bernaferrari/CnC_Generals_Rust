@@ -357,10 +357,7 @@ pub fn set_energy_object_lookup(
     lookup: Arc<dyn EnergyObjectLookup>,
 ) -> Result<(), Arc<dyn EnergyObjectLookup>> {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .energy_object_lookup
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = services.energy_object_lookup.lock();
     *slot = Some(lookup);
     Ok(())
 }
@@ -376,10 +373,7 @@ pub fn set_energy_object_lookup(
 /// - Zero: Building is power-neutral
 fn get_object_energy_production(obj: ObjectHandle) -> i32 {
     let services = crate::common::common_services::common_services();
-    let slot = services
-        .energy_object_lookup
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let slot = services.energy_object_lookup.lock();
     let lookup = slot
         .as_ref()
         .expect("EnergyObjectLookup must be registered before energy queries");
@@ -395,10 +389,7 @@ fn get_object_energy_production(obj: ObjectHandle) -> i32 {
 /// to the Cold Fusion Reactor, which grants +3 bonus energy production.
 fn get_object_energy_bonus(obj: ObjectHandle) -> i32 {
     let services = crate::common::common_services::common_services();
-    let slot = services
-        .energy_object_lookup
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let slot = services.energy_object_lookup.lock();
     let lookup = slot
         .as_ref()
         .expect("EnergyObjectLookup must be registered before energy queries");
@@ -418,10 +409,7 @@ pub fn set_energy_owner_callbacks(
     callbacks: Arc<dyn EnergyOwnerCallbacks>,
 ) -> Result<(), Arc<dyn EnergyOwnerCallbacks>> {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .energy_owner_callbacks
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = services.energy_owner_callbacks.lock();
     *slot = Some(callbacks);
     Ok(())
 }
@@ -442,10 +430,7 @@ pub fn set_energy_owner_callbacks(
 #[allow(dead_code)] // C++ parity: awaiting Player callback system integration
 fn notify_player_brownout_change(_player: PlayerHandle, _brown_out: bool) {
     let services = crate::common::common_services::common_services();
-    let slot = services
-        .energy_owner_callbacks
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let slot = services.energy_owner_callbacks.lock();
     if let Some(callbacks) = slot.as_ref() {
         callbacks.on_power_brown_out_change(_player, _brown_out);
     }

@@ -90,20 +90,13 @@ pub fn register_game_pause_hooks(hooks: Arc<dyn GamePauseHooks>) -> bool {
     let Some(services) = crate::system::engine_stores::try_active_services() else {
         return false;
     };
-    *services
-        .game_pause_hooks()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(hooks);
+    *services.game_pause_hooks().lock() = Some(hooks);
     true
 }
 
 fn game_pause_hooks() -> Option<Arc<dyn GamePauseHooks>> {
     let services = crate::system::engine_stores::try_active_services()?;
-    services
-        .game_pause_hooks()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    services.game_pause_hooks().lock().clone()
 }
 
 /// Install observer-locality hooks into exactly the receiving world.
@@ -111,10 +104,7 @@ pub fn register_observer_audio_locality_hooks_in(
     services: &crate::system::engine_stores::WorldServices,
     hooks: Arc<dyn ObserverAudioLocalityHooks>,
 ) -> bool {
-    *services
-        .observer_audio_locality_hooks()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(hooks);
+    *services.observer_audio_locality_hooks().lock() = Some(hooks);
     true
 }
 
@@ -128,11 +118,7 @@ pub fn register_observer_audio_locality_hooks(hooks: Arc<dyn ObserverAudioLocali
 
 fn observer_audio_locality_hooks() -> Option<Arc<dyn ObserverAudioLocalityHooks>> {
     let services = crate::system::engine_stores::try_active_services()?;
-    services
-        .observer_audio_locality_hooks()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    services.observer_audio_locality_hooks().lock().clone()
 }
 
 /// Install observer tactical-view hooks into exactly the receiving world.
@@ -140,10 +126,7 @@ pub fn register_observer_audio_view_hooks_in(
     services: &crate::system::engine_stores::WorldServices,
     hooks: Arc<dyn ObserverAudioViewHooks>,
 ) -> bool {
-    *services
-        .observer_audio_view_hooks()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(hooks);
+    *services.observer_audio_view_hooks().lock() = Some(hooks);
     true
 }
 
@@ -163,20 +146,13 @@ pub fn register_scene_submission(impl_: Arc<dyn SceneSubmission>) -> bool {
     let Some(services) = crate::system::engine_stores::try_active_services() else {
         return false;
     };
-    *services
-        .scene_submission()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(impl_);
+    *lock_or_recover(services.scene_submission()) = Some(impl_);
     true
 }
 
 pub(crate) fn active_scene_submission() -> Option<Arc<dyn SceneSubmission>> {
     let services = crate::system::engine_stores::try_active_services()?;
-    services
-        .scene_submission()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    lock_or_recover(services.scene_submission()).clone()
 }
 
 pub fn submit_scene_line(drawable_id: u32, desc: &SceneLineDesc) -> Option<SceneLineId> {

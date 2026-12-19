@@ -104,7 +104,10 @@ pub fn begin(snapshot: &ScoreScreenAcademySnapshot, effects: &mut WindowEventEff
             (local.filter(|p| !p.is_observer), snapshot.skirmish_outcome)
         {
             let setup = get_skirmish_setup(effects.window_manager_owner);
-            let setup = setup.lock().unwrap_or_else(|e| e.into_inner());
+            let setup = match setup.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
             persist_snapshot_skirmish_honors(
                 setup.lobby(),
                 player,

@@ -5,6 +5,8 @@ use super::super::*;
 mod locomotor;
 mod orders;
 
+use crate::read_or_recover;
+
 fn stun_surface_at(
     height_map: &generals_sim::terrain::TerrainHeightMap,
     regions: &generals_sim::terrain::TerrainRegions,
@@ -531,9 +533,7 @@ impl GameLogic {
                     let mut dest = a.get_position();
                     ({
                         let ground_owner = self.world_services.terrain();
-                        let ground_loan = ground_owner
-                            .read()
-                            .unwrap_or_else(|error| error.into_inner());
+                        let ground_loan = read_or_recover(ground_owner);
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
@@ -559,9 +559,7 @@ impl GameLogic {
                     let mut dest = b.get_position();
                     ({
                         let ground_owner = self.world_services.terrain();
-                        let ground_loan = ground_owner
-                            .read()
-                            .unwrap_or_else(|error| error.into_inner());
+                        let ground_loan = read_or_recover(ground_owner);
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),

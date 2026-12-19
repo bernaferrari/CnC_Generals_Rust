@@ -250,7 +250,7 @@ impl AIUpdateInterface for UnitAIUpdate {
                 "exit phase requires synchronous handle driver and ordinary exit state".into(),
             );
         }
-        let mut runtime = super::UnitAiStateRuntime {
+        let mut runtime = super::UnitAiStateLoan {
             runtime: &mut self.runtime,
             parent_exists: true,
             parent_state_id: None,
@@ -279,7 +279,7 @@ impl AIUpdateInterface for UnitAIUpdate {
             .ai_state_machine
             .as_mut()
             .ok_or("exit machine absent")?;
-        let mut runtime = super::UnitAiStateRuntime {
+        let mut runtime = super::UnitAiStateLoan {
             runtime: &mut self.runtime,
             parent_exists: true,
             parent_state_id: None,
@@ -557,7 +557,7 @@ impl AIUpdateInterface for UnitAIUpdate {
         {
             return Err("supplied phase requires an ordinary or quick exit path".into());
         }
-        let mut runtime = super::UnitAiStateRuntime {
+        let mut runtime = super::UnitAiStateLoan {
             runtime: &mut self.runtime,
             parent_exists: true,
             parent_state_id: None,
@@ -928,7 +928,7 @@ impl AIUpdateInterface for UnitAIUpdate {
     ) -> Result<(), String> {
         self.validate_world_owner(world)
             .map_err(|error| error.to_string())?;
-        let mut runtime = super::UnitAiStateRuntime {
+        let mut runtime = super::UnitAiStateLoan {
             runtime: &mut self.runtime,
             parent_exists: self.ai_state_machine.is_some(),
             parent_state_id: None,

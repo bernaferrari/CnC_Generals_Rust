@@ -689,7 +689,7 @@ impl crate::game_logic::GameLogic {
     /// Lift both ends just clear of their supports for same-floor transfers.
     pub(crate) fn separated_by_floor(&self, from: Vec3, to: Vec3) -> bool {
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
+        let terrain = crate::read_or_recover(owner);
         let lift = Vec3::Y * 0.05;
         self.pathfinding_system.grid.crosses_solid_span(terrain.geometry(), from + lift, to + lift)
     }

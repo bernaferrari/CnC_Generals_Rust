@@ -16,8 +16,7 @@ pub(super) trait GameTextLookup: std::fmt::Debug + Send + Sync {
 #[cfg(feature = "game_client")]
 impl GameTextLookup for std::sync::RwLock<game_client::game_text::GameText> {
     fn lookup(&self, key: &str) -> (String, bool) {
-        self.write()
-            .unwrap_or_else(|error| error.into_inner())
+        crate::write_or_recover(self)
             .fetch_with_exists_owned(key)
     }
 }

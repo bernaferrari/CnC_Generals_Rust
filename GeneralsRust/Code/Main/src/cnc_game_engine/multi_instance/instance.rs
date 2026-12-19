@@ -5,9 +5,11 @@ use super::super::types::register_real_game_client_bootstrap;
 use super::super::{CnCGameEngine, GameState, StartupLoadState};
 use super::scenario::InstanceScenario;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
+
+use crate::lock_or_recover;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use winit::window::Window;
@@ -146,8 +148,8 @@ impl InstanceStatus {
 
 /// Limits how many instances run their (I/O and memory heavy) boot at once.
 pub struct BootGate {
-    free: Mutex<usize>,
-    released: Condvar,
+    free: parking_lot::Mutex<usize>,
+    released: parking_lot::Condvar,
 }
 
 pub struct BootPermit<'a>(&'a BootGate);
@@ -155,13 +157,13 @@ pub struct BootPermit<'a>(&'a BootGate);
 impl BootGate {
     pub fn new(permits: usize) -> Self {
         Self {
-            free: Mutex::new(permits),
-            released: Condvar::new(),
+            free: parking_lot::Mutex::new(permits),
+            released: parking_lot::Condvar::new(),
         }
     }
 
     fn acquire(&self, stop: &AtomicBool) -> Option<BootPermit<'_>> {
-        let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
+        let mut free = self.free.lock();
         loop {
             if stop.load(Ordering::Relaxed) {
                 return None;
@@ -170,18 +172,14 @@ impl BootGate {
                 *free -= 1;
                 return Some(BootPermit(self));
             }
-            free = self
-                .released
-                .wait_timeout(free, Duration::from_millis(100))
-                .unwrap_or_else(|e| e.into_inner())
-                .0;
+            self.released.wait_for(&mut free, Duration::from_millis(100));
         }
     }
 }
 
 impl Drop for BootPermit<'_> {
     fn drop(&mut self) {
-        *self.0.free.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        *self.0.free.lock() += 1;
         self.0.released.notify_one();
     }
 }
@@ -216,8 +214,8 @@ pub struct InstanceBridgePaths {
     pub control: PathBuf,
     pub status: PathBuf,
     pub frame: PathBuf,
-    /// Frame-loop outcome for attached drivers: 0 clean, 1 failed.
-    pub exit: Arc<Mutex<Option<i32>>>,
+    /// Frame-loop outcome for attached drivers: 0 clean, 1 failed, `i64::MIN` pending.
+    pub exit: Arc<AtomicI64>,
 }
 
 impl InstanceBridgePaths {
@@ -226,19 +224,19 @@ impl InstanceBridgePaths {
             control: dir.join("control.txt"),
             status: dir.join("status.txt"),
             frame: dir.join("frame.png"),
-            exit: Arc::new(Mutex::new(None)),
+            exit: Arc::new(AtomicI64::new(i64::MIN)),
         }
     }
 }
 
 struct Shared {
-    status: Mutex<InstanceStatus>,
+    status: parking_lot::Mutex<InstanceStatus>,
     stop: AtomicBool,
 }
 
 impl Shared {
     fn update(&self, f: impl FnOnce(&mut InstanceStatus)) {
-        f(&mut self.status.lock().unwrap_or_else(|e| e.into_inner()));
+        f(&mut self.status.lock());
     }
 }
 
@@ -258,7 +256,7 @@ impl InstanceHandle {
         let index = spawn.index;
         let scenario = spawn.scenario.clone();
         let shared = Arc::new(Shared {
-            status: Mutex::new(InstanceStatus::new(index, &scenario)),
+            status: parking_lot::Mutex::new(InstanceStatus::new(index, &scenario)),
             stop: AtomicBool::new(false),
         });
         let thread_shared = Arc::clone(&shared);
@@ -287,8 +285,8 @@ impl InstanceHandle {
                     log::error!("instance {index} failed: {reason}");
                 }
                 if let Some(cell) = exit_cell {
-                    let code = if matches!(phase, InstancePhase::Finished) { 0 } else { 1 };
-                    *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(code);
+                    let code: i64 = if matches!(phase, InstancePhase::Finished) { 0 } else { 1 };
+                    cell.store(code, Ordering::Release);
                 }
                 thread_shared.update(|s| s.phase = phase);
             })?;
@@ -349,11 +347,7 @@ impl InstanceHandle {
     }
 
     pub fn status(&self) -> InstanceStatus {
-        self.shared
-            .status
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.shared.status.lock().clone()
     }
 
     pub fn request_stop(&self) {
@@ -437,10 +431,7 @@ fn run_instance(
         .map_err(|e| format!("command line: {e}"))?;
     // The grid drives the native WND shell on each receiving engine.
     args.enable_runtime_host_wnd();
-    *crate::main_services::main_services()
-        .command_line_args
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Some(args.clone());
+    *lock_or_recover(&crate::main_services::main_services().command_line_args) = Some(args.clone());
     let mut bridge = RuntimeHostBridge::from_command_line(&args);
     if let Some(bridge) = bridge.as_mut() {
         bridge.publish_booting();
@@ -681,7 +672,7 @@ mod tests {
         let mut instance = InstanceHandle {
             index: 0,
             shared: Arc::new(Shared {
-                status: Mutex::new(InstanceStatus::new(0, &scenario)),
+                status: parking_lot::Mutex::new(InstanceStatus::new(0, &scenario)),
                 stop: AtomicBool::new(false),
             }),
             scenario,

@@ -1220,7 +1220,7 @@ impl crate::system::engine_stores::WorldServices {
         if csf != lookup && csf != key {
             return csf;
         }
-        let overlay = self.map_string_overlay().read().unwrap_or_else(|e| e.into_inner());
+        let overlay = read_or_recover(self.map_string_overlay());
         overlay
             .get(key)
             .or_else(|| overlay.get(lookup))
@@ -1247,7 +1247,7 @@ impl crate::system::engine_stores::WorldServices {
             .map(|raw| String::from_utf8_lossy(&raw).into_owned())
             .map_err(|err| format!("Failed reading map string file '{}': {err}", path))?;
 
-        let mut overlay = self.map_string_overlay().write().unwrap_or_else(|e| e.into_inner());
+        let mut overlay = write_or_recover(self.map_string_overlay());
         overlay.clear();
         parse_map_string_file(&contents, &mut overlay);
         Ok(())
@@ -1255,7 +1255,7 @@ impl crate::system::engine_stores::WorldServices {
 
     /// C++ `GameTextManager::reset` (GameText.cpp:395) of the map-string table for this world.
     pub fn clear_map_string_file(&self) {
-        self.map_string_overlay().write().unwrap_or_else(|e| e.into_inner()).clear();
+        write_or_recover(self.map_string_overlay()).clear();
     }
 }
 

@@ -16,15 +16,12 @@ pub(super) fn depart_supplied_group_owned(
     };
     let index = groups
         .iter()
-        .position(|group| group.read().expect("admitted group poisoned").get_id() == group_id)
+        .position(|group| crate::read_or_recover(group).get_id() == group_id)
         .expect("admitted supplied group retired");
     if clear_before_remove {
         owner.leave_group();
     }
-    let empty = groups[index]
-        .write()
-        .expect("admitted group poisoned")
-        .remove_owned_member(owner);
+    let empty = crate::write_or_recover(&groups[index]).remove_owned_member(owner);
     if empty {
         groups.remove(index);
     }

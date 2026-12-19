@@ -884,18 +884,9 @@ impl NamedObjectTracker {
     /// Move tracker contents out for the legacy construction-callback fixture.
     #[cfg(test)]
     pub(crate) fn take_state_for_world_boundary(&self) -> NamedObjectTrackerState {
-        let mut name_to_id = self
-            .name_to_id
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut id_to_name = self
-            .id_to_name
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut name_history = self
-            .name_history
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut name_to_id = crate::write_or_recover(&self.name_to_id);
+        let mut id_to_name = crate::write_or_recover(&self.id_to_name);
+        let mut name_history = crate::write_or_recover(&self.name_history);
 
         NamedObjectTrackerState {
             name_to_id: std::mem::take(&mut *name_to_id),
@@ -910,18 +901,9 @@ impl NamedObjectTracker {
         &self,
         state: NamedObjectTrackerState,
     ) -> NamedObjectTrackerState {
-        let mut name_to_id = self
-            .name_to_id
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut id_to_name = self
-            .id_to_name
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut name_history = self
-            .name_history
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut name_to_id = crate::write_or_recover(&self.name_to_id);
+        let mut id_to_name = crate::write_or_recover(&self.id_to_name);
+        let mut name_history = crate::write_or_recover(&self.name_history);
 
         NamedObjectTrackerState {
             name_to_id: std::mem::replace(&mut *name_to_id, state.name_to_id),

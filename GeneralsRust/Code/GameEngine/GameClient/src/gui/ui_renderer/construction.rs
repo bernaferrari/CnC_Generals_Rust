@@ -94,7 +94,6 @@ impl UIRenderer {
         let raster = self
             .font_runtime
             .get_mut()
-            .expect("UIRenderer font runtime poisoned")
             .raster_text(
                 text,
                 &attrs,

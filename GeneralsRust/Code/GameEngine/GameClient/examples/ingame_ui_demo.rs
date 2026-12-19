@@ -120,6 +120,7 @@ mod internal {
         let mut last_update = Instant::now();
         let mut frame_count = 0u64;
         let mut fps_timer = Instant::now();
+        let mut resources_timer = 0.0f32;
 
         log::info!("UI System initialized, entering main loop");
 
@@ -235,7 +236,7 @@ mod internal {
                             }
 
                             // Update demo state (simulate game state changes)
-                            update_demo_state(&mut ui_system, delta_time);
+                            update_demo_state(&mut ui_system, delta_time, &mut resources_timer);
 
                             // Render
                             let frame = surface.get_current_texture().unwrap();
@@ -293,21 +294,21 @@ fn setup_demo_state(ui_system: &mut IntegratedUISystem) {
 }
 
 /// Update demo state to simulate game changes
-fn update_demo_state(ui_system: &mut IntegratedUISystem, delta_time: Duration) {
+fn update_demo_state(
+    ui_system: &mut IntegratedUISystem,
+    delta_time: Duration,
+    resources_timer: &mut f32,
+) {
     // Simulate resource accumulation
-    static RESOURCES_TIMER: std::sync::Mutex<f32> = std::sync::Mutex::new(0.0);
     static CURRENT_CREDITS: AtomicI32 = AtomicI32::new(10000);
 
-    {
-        let mut timer = RESOURCES_TIMER.lock().unwrap();
-        *timer += delta_time.as_secs_f32();
+    *resources_timer += delta_time.as_secs_f32();
 
-        if *timer >= 1.0 {
-            *timer = 0.0;
+    if *resources_timer >= 1.0 {
+        *resources_timer = 0.0;
 
-            // Add some credits periodically
-            let credits = CURRENT_CREDITS.fetch_add(100, Ordering::Relaxed) + 100;
-            ui_system.update_resources(credits, 100, 50);
-        }
+        // Add some credits periodically
+        let credits = CURRENT_CREDITS.fetch_add(100, Ordering::Relaxed) + 100;
+        ui_system.update_resources(credits, 100, 50);
     }
 }

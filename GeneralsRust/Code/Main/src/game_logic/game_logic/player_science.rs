@@ -13,10 +13,7 @@ impl GameLogic {
         let common = self.world_services.common();
         let ini = common.ini.science.read();
         let rts = common.ini.rts_science.read();
-        let names = common
-            .name_key_namespace
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let names = crate::lock_or_recover(&common.name_key_namespace);
         read(FallbackScienceCatalog::new(&ini, &rts, &names))
     }
 
@@ -27,11 +24,7 @@ impl GameLogic {
     pub(super) fn fallback_science_id(&self, name: &str) -> Option<ScienceType> {
         self.with_fallback_science_catalog(|catalog| catalog.science_id(name))
             .or_else(|| {
-                self.world_services
-                    .common()
-                    .name_key_namespace
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
+                crate::lock_or_recover(&self.world_services.common().name_key_namespace)
                     .key_for_name(name)
                     .map(|key| key as ScienceType)
             })
@@ -64,11 +57,7 @@ impl GameLogic {
             Some((cost, catalog.science_id(name)))
         })?;
         let id = science.or_else(|| {
-            self.world_services
-                .common()
-                .name_key_namespace
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
+            crate::lock_or_recover(&self.world_services.common().name_key_namespace)
                 .key_for_name(name)
                 .map(|key| key as ScienceType)
         });
@@ -123,11 +112,7 @@ impl GameLogic {
         points: i32,
     ) {
         let science = science.unwrap_or_else(|| {
-            self.world_services
-                .common()
-                .name_key_namespace
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
+            crate::lock_or_recover(&self.world_services.common().name_key_namespace)
                 .name_to_key(name) as ScienceType
         });
         let (legacy, local) = {

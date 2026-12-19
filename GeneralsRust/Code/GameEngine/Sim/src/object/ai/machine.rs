@@ -248,7 +248,7 @@ pub struct FollowPathLeg {
     pub extra_distance: Option<f32>,
 }
 
-impl UnitAiRuntime {
+impl UnitAiState {
     pub fn start_follow_path(&mut self, goals: Vec<Vec3>) -> FollowPathLeg {
         self.machine.goals.path = goals;
         self.follow_path_index = Some(0);
@@ -511,7 +511,7 @@ impl UnitAiRuntime {
     }
 }
 
-impl UnitAiRuntime {
+impl UnitAiState {
     pub fn set_attack_substate(&mut self, state: AttackSubState) {
         self.machine.attack_substate = state;
     }
@@ -543,7 +543,7 @@ impl UnitAiRuntime {
     }
 }
 
-impl UnitAiRuntime {
+impl UnitAiState {
     pub fn with_auto_acquire(value: bool) -> Self {
         let mut owner = Self::default();
         owner.machine.auto_acquire_when_idle = value;
@@ -551,7 +551,7 @@ impl UnitAiRuntime {
     }
 }
 
-impl UnitAiRuntime {
+impl UnitAiState {
     pub fn set_approach_timestamp(&mut self, value: u32) {
         self.machine.approach_timestamp = value;
     }
@@ -645,7 +645,7 @@ impl BaseAiContinuation {
     }
 }
 
-impl UnitAiRuntime {
+impl UnitAiState {
     pub fn record_idle_entry_body(&mut self, frame: u32, offset: u16) {
         self.machine.idle_entry_frame = frame;
         self.machine.idle_initial_sleep_offset = offset;
@@ -679,7 +679,7 @@ impl UnitAiRuntime {
     }
 }
 
-impl UnitAiRuntime {
+impl UnitAiState {
     pub fn enter_normal_move_body(&mut self, goal: Vec3) {
         self.machine.normal_move_goal = Some(goal);
     }

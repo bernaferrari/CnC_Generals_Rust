@@ -2,6 +2,7 @@
 //! travel through the authoritative command bridge used by the control bar.
 use super::native_commands::HudTip;
 use super::*;
+use crate::gpui_menu::console;
 use gpui::{FontWeight, ObjectFit, img, linear_color_stop, linear_gradient, relative};
 use gpui_kit::component::Icon;
 
@@ -325,23 +326,27 @@ impl GeneralsGpuiHostView {
                             .gap(px(10.))
                             .items_center()
                             .pr(px(8.))
-                            .rounded_md()
+                            .rounded(px(2.))
                             .overflow_hidden()
                             .border_1()
+                            // Console glass keys: teal edge once owned, gold
+                            // when it can be bought, a black edge otherwise.
                             .border_color(rgba(if acquired {
-                                0x377967ff
+                                console::TEAL_EDGE
                             } else if enabled {
-                                0x887044ff
+                                0xc9a24aff
                             } else {
-                                0x233a50ff
+                                0x000000e0
                             }))
-                            .bg(rgba(if acquired {
-                                0x10332fff
-                            } else if enabled {
-                                0x1a324aff
+                            .bg(if acquired {
+                                linear_gradient(
+                                    180.,
+                                    linear_color_stop(rgba(0x0f3a30ff), 0.),
+                                    linear_color_stop(rgba(0x04130eff), 1.),
+                                )
                             } else {
-                                0x0e2032ff
-                            }))
+                                console::glass(enabled)
+                            })
                             .children(artwork.map(|image| {
                                 img(image)
                                     .w(px((card_h - 2.) * 1.25))
@@ -404,7 +409,7 @@ impl GeneralsGpuiHostView {
                             let name = button.command_name;
                             card = card
                                 .cursor_pointer()
-                                .hover(|s| s.bg(rgba(0x1e3c58ff)).border_color(rgba(0xffce78ff)))
+                                .hover(|s| s.border_color(rgba(console::CYAN_EDGE)))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     if let Some(engine) = view.engine.as_mut() {
                                         let player = engine.local_player_id_for_ui();
@@ -447,7 +452,7 @@ impl GeneralsGpuiHostView {
                     .flex_none()
                     .items_start()
                     .when(narrow, |d| d.flex_col().gap(px(8.)))
-                    .when(tier > 0, |d| d.border_t_1().border_color(rgba(0x25394aff)))
+                    .when(tier > 0, |d| d.border_t_1().border_color(rgba(0x3fb9d626)))
                     .py(px(if compact { 12. } else { 16. }))
                     .child(badge)
                     .child(cards.when(narrow, |d| d.flex_none().w_full())),
@@ -460,21 +465,8 @@ impl GeneralsGpuiHostView {
                     .child("No promotions available in this mission."),
             );
         }
-        let close = div()
-            .id("close-promotions")
-            .cursor_pointer()
-            .px_3()
-            .h(px(32.))
-            .flex()
-            .items_center()
-            .border_1()
-            .border_color(rgba(0x48647aff))
-            .rounded_sm()
-            .text_sm()
-            .bg(rgba(0x203950ff))
-            .hover(|s| s.bg(rgba(0x335471ff)))
-            .child("Close")
-            .on_click(cx.listener(|view, _, _, cx| {
+        let close =
+            console::action("close-promotions", "Close").on_click(cx.listener(|view, _, _, cx| {
                 if let Some(engine) = view.engine.as_mut() {
                     engine
                         .game_client
@@ -485,36 +477,7 @@ impl GeneralsGpuiHostView {
                 }
                 cx.notify();
             }));
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .flex_none()
-            .p(px(pad))
-            .bg(linear_gradient(
-                90.,
-                linear_color_stop(rgba(0x18344dff), 0.),
-                linear_color_stop(rgba(0x102338ff), 1.),
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .text_size(px(if narrow { 17. } else { 22. }))
-                            .font_weight(FontWeight::BOLD)
-                            .child("Promotions"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(rgba(0xb6ccddff))
-                            .child(format!("Rank {rank}")),
-                    ),
-            )
+        let header = console::header("Promotions", Some(format!("Rank {rank}")))
             .child(
                 div()
                     .flex()
@@ -543,28 +506,21 @@ impl GeneralsGpuiHostView {
                 .justify_center()
                 .bg(rgba(0x02091088))
                 .child(
-                    div()
-                        .id("promotions")
-                        .occlude()
-                        .w(px(width))
-                        .max_h(px(height))
-                        .flex()
-                        .flex_col()
-                        .overflow_hidden()
-                        .rounded_lg()
-                        .bg(rgba(0x081725ff))
-                        .border_1()
-                        .border_color(rgba(0x405e76ff))
-                        .text_color(rgba(0xe4f0fcff))
-                        .child(header)
-                        .child(
-                            div()
-                                .h(px(2.))
-                                .flex_none()
-                                .bg(rgba(0x284052ff))
-                                .child(div().h_full().w(relative(progress)).bg(rgba(0xe8b361ff))),
-                        )
-                        .child(body),
+                    console::panel(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_h_0()
+                            .child(header)
+                            .child(div().h(px(2.)).flex_none().bg(rgba(0x0b1a22ff)).child(
+                                div().h_full().w(relative(progress)).bg(rgba(console::GOLD)),
+                            ))
+                            .child(body),
+                    )
+                    .id("promotions")
+                    .occlude()
+                    .w(px(width))
+                    .max_h(px(height)),
                 )
                 .into_any_element(),
         )

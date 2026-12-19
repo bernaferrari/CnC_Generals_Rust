@@ -3,6 +3,8 @@
 use super::*;
 use generals_game_domain::command_options::SpecialPowerCommandOption;
 
+use crate::{lock_factory, lock_or_recover, read_or_recover, write_or_recover};
+
 impl GameLogic {
     /// C++ `Object::getSpecialPowerModule(TheSpecialPowerStore->find…)`.
     pub(super) fn host_script_special_power_type_for(
@@ -512,11 +514,7 @@ impl GameLogic {
     ) -> Option<glam::Vec3> {
         let enemy_mask = self.host_script_enemy_player_mask(attacker_pid);
         let source = glam::Vec3::new(origin.x, origin.z, 0.0);
-        let location = self
-            .world_services
-            .shroud()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        let location = lock_or_recover(self.world_services.shroud())
             .nearest_host_scalar_group(
                 &source,
                 enemy_mask,
@@ -782,36 +780,23 @@ impl GameLogic {
             return;
         }
         // C++510 creates one inactive instance before any transport/member.
-        let created = self
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .create_inactive_team_with_owned_effects(team_name);
+        let created =
+            lock_factory(&self.team_factory).create_inactive_team_with_owned_effects(team_name);
         let Some((team, effects)) = created else {
             return;
         };
-        let identity = team
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .get_id();
+        let identity = read_or_recover(&team).get_id();
         if let Err(error) = self.run_owned_team_creation_actions(&team, effects, interpreter, ui) {
             log::error!("reinforcement creation callback failed: {error}");
             return;
         }
-        let current = self
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        let current = lock_factory(&self.team_factory)
             .instances()
             .find_by_id(identity);
         if current.is_none_or(|current| !std::sync::Arc::ptr_eq(&current, &team)) {
             return;
         }
-        let Some(controller) = team
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .get_controlling_player_id()
-        else {
+        let Some(controller) = read_or_recover(&team).get_controlling_player_id() else {
             return;
         };
 
@@ -914,11 +899,7 @@ impl GameLogic {
                 BinPartitionSolver, EntriesVec, SolutionType, SpacesVec,
             };
 
-            let member_ids = team
-                .read()
-                .unwrap_or_else(|error| error.into_inner())
-                .get_members()
-                .to_vec();
+            let member_ids = read_or_recover(&team).get_members().to_vec();
             let mut unit_entries = EntriesVec::new();
             let mut transport_spaces = SpacesVec::new();
             for member in member_ids {
@@ -963,11 +944,7 @@ impl GameLogic {
         // and loaded.
         if let Some(mut current_transport) = primary_transport {
             let mut transport_count = 1i32;
-            let member_ids = team
-                .read()
-                .unwrap_or_else(|error| error.into_inner())
-                .get_members()
-                .to_vec();
+            let member_ids = read_or_recover(&team).get_members().to_vec();
             for member in member_ids {
                 let id = ObjectId(member);
                 let Some(object) = self.host_object(id) else {
@@ -1044,10 +1021,7 @@ impl GameLogic {
         // receiving team before issuing orders.  C++ activates a transported
         // reinforcement team only when its transport evacuates; a team with
         // no transport is activated here, immediately before the group move.
-        let team_is_current = self
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        let team_is_current = lock_factory(&self.team_factory)
             .instances()
             .find_by_id(identity)
             .is_some_and(|current| std::sync::Arc::ptr_eq(&current, &team));
@@ -1055,11 +1029,7 @@ impl GameLogic {
             return;
         }
 
-        let member_ids = team
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .get_members()
-            .to_vec();
+        let member_ids = read_or_recover(&team).get_members().to_vec();
         if primary_transport.is_some() {
             for member in member_ids {
                 let id = ObjectId(member);
@@ -1102,9 +1072,7 @@ impl GameLogic {
                 }
             }
         } else {
-            team.write()
-                .unwrap_or_else(|error| error.into_inner())
-                .set_active();
+            write_or_recover(&team).set_active();
             if need_to_move_to_destination {
                 let group = self.create_team_ai_group(&member_ids);
                 let ordered_members = self.ai_group_members(group);

@@ -476,12 +476,16 @@ mod tests {
     }
 
     #[test]
-    fn parse_duration_frames_real_accepts_duration_suffixes() {
+    fn parse_duration_frames_real_matches_cpp_scan_real() {
         assert_eq!(
             parse_duration_frames_real("1500ms").expect("duration"),
             45.0
         );
-        assert_eq!(parse_duration_frames_real("1.5s").expect("duration"), 45.0);
+        // C++ INI::parseDurationReal uses scanReal ("%f"): "1.5s" scans 1.5 ms, not seconds.
+        assert_eq!(
+            parse_duration_frames_real("1.5s").expect("duration"),
+            INI::convert_duration_msecs_to_frames(1.5)
+        );
     }
 }
 

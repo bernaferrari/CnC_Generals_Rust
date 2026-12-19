@@ -234,13 +234,17 @@ fn dock_bone_start_indices_match_cpp() {
 }
 
 #[test]
-fn parse_time_for_full_heal_accepts_duration_suffixes() {
+fn parse_time_for_full_heal_matches_cpp_scan_real() {
     let mut data = RepairDockUpdateData::default();
     let mut ini = INI::new();
 
     parse_time_for_full_heal(&mut ini, &mut data, &["1500ms"]).expect("duration");
     assert!((data.frames_for_full_heal - 45.0).abs() < f32::EPSILON);
 
+    // C++ INI::parseDurationReal uses scanReal ("%f"): "1.5s" scans 1.5 ms, not seconds.
     parse_time_for_full_heal(&mut ini, &mut data, &["1.5s"]).expect("duration");
-    assert!((data.frames_for_full_heal - 45.0).abs() < f32::EPSILON);
+    assert!(
+        (data.frames_for_full_heal - INI::convert_duration_msecs_to_frames(1.5)).abs()
+            < f32::EPSILON
+    );
 }

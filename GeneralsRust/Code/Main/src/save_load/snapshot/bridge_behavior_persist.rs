@@ -123,6 +123,8 @@ impl PreparedBridgeBehavior {
     }
 }
 
+use crate::read_or_recover;
+
 /// Validate the saved associations against the receiving map and snapshot
 /// before the live objects, bridge registry or pathfinder can be changed.
 pub(super) fn prepare(
@@ -132,11 +134,7 @@ pub(super) fn prepare(
 ) -> SaveLoadResult<Option<PreparedBridgeBehavior>> {
     let mut decks = HashMap::new();
     let mut duplicate_deck = None;
-    game_logic
-        .world_services
-        .terrain()
-        .read()
-        .unwrap_or_else(|error| error.into_inner())
+    read_or_recover(game_logic.world_services.terrain())
         .for_each_bridge(|bridge| {
             let info = bridge.get_bridge_info();
             if let Some(source) = MapBridgeSource::of(info) {
@@ -232,11 +230,7 @@ pub(super) fn prepare(
 fn capture(game_logic: &GameLogic) -> BridgeBehaviorRecordSnapshot {
     let mut registry = game_logic.bridge_behavior.clone();
     let mut map_bridges = Vec::new();
-    game_logic
-        .world_services
-        .terrain()
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
+    read_or_recover(game_logic.world_services.terrain())
         .for_each_bridge(|bridge| {
             let info = bridge.get_bridge_info();
             if MapBridgeSource::of(info).is_none() {

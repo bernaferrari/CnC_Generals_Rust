@@ -285,7 +285,10 @@ pub fn w3d_draw_map_preview(
 
     pub(super) const SUPPLY_TECH_SIZE: i32 = 15;
     let supply_and_tech = get_supply_and_tech_image_locations();
-    let overlay = supply_and_tech.lock().unwrap_or_else(|e| e.into_inner());
+    let overlay = match supply_and_tech.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
     crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
         if let Some(image) = manager.win_find_image("TecBuilding") {
             for pos in &overlay.tech_positions {

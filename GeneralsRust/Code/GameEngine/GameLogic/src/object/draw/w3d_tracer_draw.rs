@@ -342,11 +342,7 @@ impl DrawModule for W3DTracerDraw {
     ) {
         self.draw_geometry_at_frame(transform_mtx, time.logic_frame());
         let submission = match driver.and_then(|driver| driver.visual_world_services()) {
-            Some(services) => services
-                .scene_submission()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone(),
+            Some(services) => crate::lock_or_recover(services.scene_submission()).clone(),
             None => crate::helpers::active_scene_submission(),
         };
         self.submit_or_update_line_with(submission);
@@ -549,15 +545,12 @@ mod tests {
     }
 
     struct CaptureSceneLines {
-        submissions: std::sync::Mutex<Vec<SceneLineDesc>>,
+        submissions: parking_lot::Mutex<Vec<SceneLineDesc>>,
     }
 
     impl SceneSubmission for CaptureSceneLines {
         fn submit_line(&self, _drawable_id: u32, desc: &SceneLineDesc) -> Option<SceneLineId> {
-            self.submissions
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .push(desc.clone());
+            self.submissions.lock().push(desc.clone());
             Some(1)
         }
         fn update_line(&self, _id: SceneLineId, _desc: &SceneLineDesc) {}
@@ -574,10 +567,7 @@ mod tests {
 
     impl CaptureSceneLines {
         fn submission_count(&self) -> usize {
-            self.submissions
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .len()
+            self.submissions.lock().len()
         }
     }
 
@@ -585,23 +575,17 @@ mod tests {
     fn owner_aware_draw_submits_line_to_bound_visual_world_not_active_world() {
         let foreign_engine = crate::system::engine_stores::new_for_world();
         let foreign_scene = std::sync::Arc::new(CaptureSceneLines {
-            submissions: std::sync::Mutex::new(Vec::new()),
+            submissions: parking_lot::Mutex::new(Vec::new()),
         });
-        *foreign_engine
-            .services()
-            .scene_submission()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(foreign_scene.clone());
+        *crate::lock_or_recover(foreign_engine.services().scene_submission()) =
+            Some(foreign_scene.clone());
         crate::system::engine_stores::install_active(foreign_engine);
 
         let owner_world = crate::system::engine_stores::new_world_services();
         let owner_scene = std::sync::Arc::new(CaptureSceneLines {
-            submissions: std::sync::Mutex::new(Vec::new()),
+            submissions: parking_lot::Mutex::new(Vec::new()),
         });
-        *owner_world
-            .scene_submission()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(owner_scene.clone());
+        *crate::lock_or_recover(owner_world.scene_submission()) = Some(owner_scene.clone());
 
         let mut drawable = crate::object::drawable::Drawable::new(
             0x7A_CE_02,

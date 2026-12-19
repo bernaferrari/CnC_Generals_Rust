@@ -3,9 +3,7 @@
 use generals_sim::object::locomotor::FinalPosition;
 use super::*;
 
-fn read_or_recover<T>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
-    lock.read().unwrap_or_else(|error| error.into_inner())
-}
+use crate::read_or_recover;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PathRequestKind {

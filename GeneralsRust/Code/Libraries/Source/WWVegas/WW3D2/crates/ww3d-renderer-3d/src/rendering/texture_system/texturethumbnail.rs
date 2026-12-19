@@ -1,3 +1,4 @@
+use crate::lock_or_recover;
 use crate::rendering::texture_system::texture_base::TextureClass;
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -367,8 +368,8 @@ impl Clone for ThumbnailManagerClass {
 
 /// Initialise the global thumbnail manager. Subsequent calls refresh the internal state instead of
 /// allocating an additional singleton, keeping legacy entry points working with safe Rust semantics.
-pub fn init_global_thumbnail_manager(r3d: &crate::process_state::Renderer3dRuntime) {
-    let mut manager = r3d.thumbnail_manager.lock().unwrap_or_else(|p| p.into_inner());
+pub fn init_global_thumbnail_manager(r3d: &crate::process_state::Renderer3dState) {
+    let mut manager = lock_or_recover(&r3d.thumbnail_manager);
     let refreshed = ThumbnailManagerClass {
         thumbnails: manager.thumbnails.clone(),
         create_thumbnail_if_not_found: manager.create_thumbnail_if_not_found,
@@ -378,18 +379,18 @@ pub fn init_global_thumbnail_manager(r3d: &crate::process_state::Renderer3dRunti
 
 /// Run `f` with mutable access to the global thumbnail manager.
 pub fn with_global_thumbnail_manager<R>(
-    r3d: &crate::process_state::Renderer3dRuntime,
+    r3d: &crate::process_state::Renderer3dState,
     f: impl FnOnce(&mut ThumbnailManagerClass) -> R,
 ) -> R {
-    let mut manager = r3d.thumbnail_manager.lock().unwrap_or_else(|p| p.into_inner());
+    let mut manager = lock_or_recover(&r3d.thumbnail_manager);
     f(&mut manager)
 }
 
 /// Clear the global thumbnail manager’s contents without tearing down the singleton. This avoids
 /// `static mut` lifetime issues while still providing the semantic “shutdown” hook expected by the
 /// legacy API.
-pub fn shutdown_global_thumbnail_manager(r3d: &crate::process_state::Renderer3dRuntime) {
-    r3d.thumbnail_manager.lock().unwrap_or_else(|p| p.into_inner()).clear();
+pub fn shutdown_global_thumbnail_manager(r3d: &crate::process_state::Renderer3dState) {
+    lock_or_recover(&r3d.thumbnail_manager).clear();
 }
 
 /// Create hash name from thumbnail name

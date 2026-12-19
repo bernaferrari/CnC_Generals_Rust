@@ -12,6 +12,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use dashmap::DashMap;
+use parking_lot::{Mutex, RwLock};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -19,7 +20,7 @@ use std::fs::{File, OpenOptions, metadata};
 use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 use thiserror::Error;
 use async_lock::Semaphore;
@@ -283,7 +284,7 @@ pub struct AssetManager {
     // Specialized loaders
     w3d_loader: Arc<W3DLoader>,
     audio_loader: worker::AssetService<Arc<AudioLoader>>,
-    texture_manager: Option<Arc<RwLock<TextureManager>>>,
+    texture_manager: Option<Arc<std::sync::RwLock<TextureManager>>>,
     /// Exact Display pipeline owned by this GameClient, bound after display init.
     drawable_pipeline: Mutex<DrawablePipelineOwner>,
 
@@ -321,11 +322,7 @@ impl Drop for ModelDependencies<'_> {
         if self.handles.is_empty() {
             return;
         }
-        let mut cache = self
-            .manager
-            .cache
-            .write()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut cache = self.manager.cache.write();
         for &handle in &self.handles {
             cache.release(handle);
         }
@@ -362,7 +359,7 @@ impl AssetCache {
 
     fn record_load(&mut self, size: u64, replaced_size: u64, elapsed: Duration) {
         let stats = &mut self.stats;
-        stats.memory_used = stats.memory_used - replaced_size + size;
+        stats.memory_used = stats.memory_used.saturating_sub(replaced_size).saturating_add(size);
         stats.peak_memory_usage = stats.peak_memory_usage.max(stats.memory_used);
         let total = stats.average_load_time_ms * stats.loads_completed as f32;
         stats.loads_completed += 1;
@@ -390,7 +387,10 @@ impl AssetCache {
         if self.by_path.get(path) == Some(&handle) {
             self.by_path.remove(path);
         }
-        self.stats.memory_used -= asset.payload.descriptor.size_bytes;
+        self.stats.memory_used = self
+            .stats
+            .memory_used
+            .saturating_sub(asset.payload.descriptor.size_bytes);
         Some(asset.payload.descriptor.size_bytes)
     }
 }
@@ -408,9 +408,15 @@ enum DrawablePipelineRegistration {
     },
 }
 
+fn lock_drawable_pipeline(
+    pipeline: &std::sync::Mutex<DrawableDrawPipeline>,
+) -> std::sync::MutexGuard<'_, DrawableDrawPipeline> {
+    pipeline.lock().unwrap_or_else(|error| error.into_inner())
+}
+
 #[derive(Default)]
 struct DrawablePipelineOwner {
-    pipeline: Option<Weak<Mutex<DrawableDrawPipeline>>>,
+    pipeline: Option<Weak<std::sync::Mutex<DrawableDrawPipeline>>>,
     /// CPU-side registrations survive Display replacement and are replayed
     /// into the next receiving pipeline when it binds.
     registrations: Vec<(AssetHandle, Vec<DrawablePipelineRegistration>)>,
@@ -523,12 +529,9 @@ impl AssetManager {
     }
 
     /// Bind this client's model/texture post-processing to its owning Display.
-    pub fn bind_drawable_pipeline(&self, pipeline: Arc<Mutex<DrawableDrawPipeline>>) {
-        let mut owner = self
-            .drawable_pipeline
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let mut guard = pipeline.lock().unwrap_or_else(|error| error.into_inner());
+    pub fn bind_drawable_pipeline(&self, pipeline: Arc<std::sync::Mutex<DrawableDrawPipeline>>) {
+        let mut owner = self.drawable_pipeline.lock();
+        let mut guard = lock_drawable_pipeline(&pipeline);
         for (_, registrations) in &owner.registrations {
             for registration in registrations {
                 registration.apply(&mut guard, None);
@@ -545,15 +548,12 @@ impl AssetManager {
         if registrations.is_empty() {
             return;
         }
-        let mut owner = self
-            .drawable_pipeline
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut owner = self.drawable_pipeline.lock();
         owner
             .registrations
             .retain(|(registered, _)| *registered != handle);
         if let Some(pipeline) = owner.pipeline.as_ref().and_then(Weak::upgrade) {
-            let mut pipeline = pipeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut pipeline = lock_drawable_pipeline(&pipeline);
             for registration in &registrations {
                 registration.apply(&mut pipeline, None);
             }
@@ -566,7 +566,7 @@ impl AssetManager {
             return;
         }
         let handles: HashSet<_> = handles.iter().copied().collect();
-        let mut owner = self.drawable_pipeline.lock().unwrap_or_else(|e| e.into_inner());
+        let mut owner = self.drawable_pipeline.lock();
         let mut removed = HashSet::new();
         owner.registrations.retain(|(handle, registrations)| {
             if !handles.contains(handle) {
@@ -583,7 +583,7 @@ impl AssetManager {
         if !removed.is_empty()
             && let Some(pipeline) = owner.pipeline.as_ref().and_then(Weak::upgrade)
         {
-            let mut pipeline = pipeline.lock().unwrap_or_else(|e| e.into_inner());
+            let mut pipeline = lock_drawable_pipeline(&pipeline);
             for (is_texture, key) in &removed {
                 if *is_texture {
                     pipeline.remove_cached_texture(key);
@@ -630,7 +630,7 @@ impl AssetManager {
     ) -> Result<AssetHandle, AudioError> {
         // Hold the generation in place until the decoder has published its
         // path entry. Reload and eviction invalidate it under the write lock.
-        let cache = self.cache.read().unwrap_or_else(|error| error.into_inner());
+        let cache = self.cache.read();
         let asset = cache.assets.get(&handle)
             .map(|entry| &entry.payload)
             .filter(|asset| asset.descriptor.asset_type == AssetType::Audio)
@@ -691,7 +691,7 @@ impl AssetManager {
     /// Initialize asset manager with texture system integration
     pub async fn initialize(
         &mut self,
-        texture_manager: Arc<RwLock<TextureManager>>,
+        texture_manager: Arc<std::sync::RwLock<TextureManager>>,
     ) -> Result<(), AssetError> {
         log::info!("Initializing Asset Manager...");
 
@@ -740,8 +740,8 @@ impl AssetManager {
             }
         }
         let count = mounted.len() as _;
-        *self.big_archives.write().unwrap_or_else(|e| e.into_inner()) = mounted;
-        self.cache.write().unwrap_or_else(|e| e.into_inner()).stats.archives_loaded = count;
+        *self.big_archives.write() = mounted;
+        self.cache.write().stats.archives_loaded = count;
         Ok(())
     }
 
@@ -772,7 +772,7 @@ impl AssetManager {
         let mut matching_assets = Vec::new();
 
         // Search in BIG archives
-        let archives = self.big_archives.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let archives = self.big_archives.read().clone();
         for archive in archives {
             let archive_matches = archive.find_matching_entries(pattern)?;
             matching_assets.extend(archive_matches);
@@ -813,12 +813,7 @@ impl AssetManager {
         priority: AssetPriority,
         allow_fallback: bool,
     ) -> Result<AssetHandle, AssetError> {
-        if let Some(handle) = self
-            .cache
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .acquire(path, allow_fallback)
-        {
+        if let Some(handle) = self.cache.write().acquire(path, allow_fallback) {
             return Ok(handle);
         }
 
@@ -875,7 +870,7 @@ impl AssetManager {
         let checksum = self.calculate_checksum(&data);
         let load_time = load_start.elapsed();
         let (handle, asset_data) = {
-            let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+            let mut cache = self.cache.write();
             // Another request may have published the same path during I/O.
             if let Some(handle) = cache.acquire(&path, used_fallback) {
                 drop(cache);
@@ -997,7 +992,7 @@ impl AssetManager {
         let asset_data = Arc::new(asset_data);
 
         {
-            let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+            let mut cache = self.cache.write();
             let Some(entry) = cache
                 .assets
                 .get_mut(&handle)
@@ -1340,10 +1335,7 @@ impl AssetManager {
             let Some(asset_manager) = asset_manager.upgrade() else {
                 return MemorySnapshotData::default();
             };
-            let cache = asset_manager
-                .cache
-                .read()
-                .unwrap_or_else(|e| e.into_inner());
+            let cache = asset_manager.cache.read();
             let assets = &cache.assets;
             let stats = &cache.stats;
             let mut texture_memory = 0u64;
@@ -1441,7 +1433,7 @@ impl AssetManager {
         let mut paths: Vec<PathBuf> = Vec::new();
 
         let archives: Vec<_> = {
-            let guard = self.big_archives.read().unwrap_or_else(|e| e.into_inner());
+            let guard = self.big_archives.read();
             guard.clone()
         };
 
@@ -1527,7 +1519,7 @@ impl AssetManager {
                 }),
             }
 
-            let archives = self.big_archives.read().unwrap_or_else(|e| e.into_inner()).clone();
+            let archives = self.big_archives.read().clone();
             for archive in &archives {
                 if let Some(info) = archive.get_file_info(&current)
                     && let Ok(data) = archive.extract_file(&current)
@@ -1556,7 +1548,7 @@ impl AssetManager {
                 }
 
                 {
-                    let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+                    let mut cache = self.cache.write();
                     cache.stats.fallback_uses += 1;
                 }
 
@@ -1574,7 +1566,6 @@ impl AssetManager {
     pub fn get_asset(&self, handle: AssetHandle) -> Option<Arc<AssetData>> {
         self.cache
             .read()
-            .unwrap_or_else(|e| e.into_inner())
             .assets
             .get(&handle)
             .map(|asset| Arc::clone(&asset.payload))
@@ -1582,10 +1573,7 @@ impl AssetManager {
 
     /// Release asset reference
     pub fn release_asset(&self, handle: AssetHandle) {
-        self.cache
-            .write()
-            .unwrap_or_else(|error| error.into_inner())
-            .release(handle);
+        self.cache.write().release(handle);
     }
 
     /// Check memory pressure and perform cleanup
@@ -1608,7 +1596,7 @@ impl AssetManager {
     }
 
     fn collect_unused_before(&self, cutoff: Instant) {
-        let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self.cache.write();
         let expired: Vec<_> = cache
             .assets
             .iter()
@@ -1634,11 +1622,7 @@ impl AssetManager {
 
     /// Get asset statistics
     pub fn get_stats(&self) -> AssetStats {
-        self.cache
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .stats
-            .clone()
+        self.cache.read().stats.clone()
     }
 
     /// Calculate checksum for data validation
@@ -1669,7 +1653,7 @@ impl AssetManager {
 
     /// Evict an asset from memory if it is no longer referenced
     pub async fn evict_asset(&self, handle: AssetHandle) -> Result<u64, AssetError> {
-        let mut cache = self.cache.write().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self.cache.write();
         if let Some(asset) = cache.assets.get(&handle) {
             if asset.references != 0 {
                 return Err(AssetError::LoadingFailed {
@@ -1710,7 +1694,7 @@ impl SubsystemInterface for AssetManager {
     fn reset(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         log::info!("Resetting AssetManager subsystem");
 
-        let cache = self.cache.get_mut().unwrap_or_else(|e| e.into_inner());
+        let cache = self.cache.get_mut();
         if let Some(hot_reload) = &self.hot_reload {
             let handles: Vec<_> = cache.assets.keys().copied().collect();
             hot_reload.unregister_asset_paths(&handles);
@@ -1722,7 +1706,6 @@ impl SubsystemInterface for AssetManager {
         };
         self.drawable_pipeline
             .get_mut()
-            .unwrap_or_else(|e| e.into_inner())
             .registrations
             .clear();
 
@@ -1809,7 +1792,6 @@ mod audio_tests {
             manager
                 .drawable_pipeline
                 .lock()
-                .unwrap()
                 .registrations
                 .len(),
             1
@@ -1830,7 +1812,6 @@ mod audio_tests {
             manager
                 .drawable_pipeline
                 .lock()
-                .unwrap()
                 .registrations
                 .is_empty()
         );
@@ -1893,12 +1874,12 @@ mod audio_tests {
                     path,
                     AssetPriority::Normal,
                     Some(Box::new(move |result| {
-                        records.lock().unwrap().push(result.unwrap());
+                        records.lock().push(result.unwrap());
                     })),
                 )
                 .await
                 .unwrap();
-            let calls = calls.lock().unwrap();
+            let calls = calls.lock();
             assert_eq!(calls.len(), 1);
             let handle = calls[0];
             let asset = manager.get_asset(handle).unwrap();
@@ -2037,7 +2018,7 @@ mod audio_tests {
             let device = Arc::new(device);
             let queue = Arc::new(queue);
             let pipeline = || {
-                Arc::new(Mutex::new(
+                Arc::new(std::sync::Mutex::new(
                     DrawableDrawPipeline::new(
                         Arc::clone(&device),
                         Arc::clone(&queue),
@@ -2088,7 +2069,7 @@ mod audio_tests {
                 PathBuf::from("Art/Textures/skin.png"),
             ]);
             {
-                let owner = manager.drawable_pipeline.lock().unwrap();
+                let owner = manager.drawable_pipeline.lock();
                 let (_, registrations) = owner.registrations.iter()
                     .find(|(registered, _)| *registered == handle)
                     .unwrap();
@@ -2101,29 +2082,29 @@ mod audio_tests {
                 assert_eq!(draws[1].texture.as_deref(), Some("detail.png"));
             }
             assert_eq!(
-                first.lock().unwrap().textured_mesh_index_count("unit"),
+                lock_drawable_pipeline(&first).textured_mesh_index_count("unit"),
                 Some(9)
             );
 
             std::fs::write(&full_path, model(2, b"skin.png\0")).unwrap();
             manager.reload_asset(handle, path).await.unwrap();
             assert_eq!(
-                first.lock().unwrap().textured_mesh_index_count("unit"),
+                lock_drawable_pipeline(&first).textured_mesh_index_count("unit"),
                 Some(6)
             );
             let rebound = pipeline();
             manager.bind_drawable_pipeline(Arc::clone(&rebound));
             assert_eq!(
-                rebound.lock().unwrap().textured_mesh_index_count("unit"),
+                lock_drawable_pipeline(&rebound).textured_mesh_index_count("unit"),
                 Some(6)
             );
 
             manager.release_asset(handle);
             assert!(manager.evict_asset(handle).await.unwrap() > 0);
-            assert!(!rebound.lock().unwrap().has_mesh("unit"));
+            assert!(!lock_drawable_pipeline(&rebound).has_mesh("unit"));
             let after_eviction = pipeline();
             manager.bind_drawable_pipeline(Arc::clone(&after_eviction));
-            assert!(!after_eviction.lock().unwrap().has_mesh("unit"));
+            assert!(!lock_drawable_pipeline(&after_eviction).has_mesh("unit"));
         });
     }
 

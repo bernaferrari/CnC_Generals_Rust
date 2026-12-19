@@ -844,9 +844,7 @@ impl GameLogic {
         self.validate_reset_owners()?;
         self.intro_movie_playing = false;
         self.campaign_session_kind = super::host::CampaignSessionKind::None;
-        self.host_trigger_world
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::lock_or_recover(&self.host_trigger_world)
             .admit_campaign_context(false);
         assert!(
             !self.has_unregistered_host_objects(),
@@ -928,19 +926,14 @@ impl GameLogic {
         // this world's own bundle. Constructors already create fresh state.
         self.objects
             .retire_owned_scalar_stamps(&mut self.partition_manager);
-        self.world_services
-            .shroud()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::lock_or_recover(self.world_services.shroud())
             .reset_for_new_game();
         self.world_services
             .terrain()
             .write()
             .expect("owned terrain reset")
             .begin_host_bridge_frame();
-        self.team_factory
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        crate::lock_factory(&self.team_factory)
             .reset();
         #[cfg(feature = "game_client")]
         {
@@ -1011,10 +1004,7 @@ impl GameLogic {
         self.host_guard_area_occupancy.get_mut().clear();
         // Constructor/restore order is per world. A reset clears this
         // world's trigger slots and never touches another GameLogic.
-        let mut trigger_world = self
-            .host_trigger_world
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut trigger_world = crate::lock_or_recover(&self.host_trigger_world);
         trigger_world.clear();
         trigger_world.set_current_frame(0);
         drop(trigger_world);

@@ -234,9 +234,7 @@ impl GameClient {
         instance: game_engine::common::audio::AudioInstance,
     ) {
         if let Some(audio) = self.subsystem_manager.audio.as_ref() {
-            audio
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+            lock_or_recover(audio)
                 .bind_common_audio_instance(std::sync::Arc::clone(&device), instance.clone());
         }
         if let Some(slot) = self.video_player_slot.as_ref() {
@@ -350,7 +348,7 @@ impl GameClient {
             return;
         }
         let text = self.ensure_game_text_store();
-        let (notice, found) = text.write().unwrap_or_else(|e| e.into_inner())
+        let (notice, found) = write_or_recover(&text)
             .fetch_with_exists_owned("GUI:EACopyright");
         if found && !notice.trim().is_empty() {
             self.host_startup_notice = Some((notice, Instant::now()));
@@ -534,10 +532,7 @@ impl GameClient {
         self.render_bridge.reset_world_after_drawable_retirement();
         self.drawable_manager.clear_drawables();
         if let Some(display) = self.subsystem_manager.display.as_ref() {
-            display
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .clear_owned_draw_state();
+            lock_or_recover(display).clear_owned_draw_state();
         }
         // Particle/native retirement has succeeded; clear both playback and
         // transport now, before another world can be installed or rendered.
@@ -560,10 +555,7 @@ impl GameClient {
 
     pub fn retire_native_direct_audio(&mut self) {
         if let Some(audio) = self.subsystem_manager.audio.as_ref() {
-            audio
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .retire_direct_audio();
+            lock_or_recover(audio).retire_direct_audio();
         }
     }
 
@@ -759,10 +751,8 @@ impl GameClient {
             game_engine::common::ini::ini_draw_group_info::get_draw_group_info()
         {
             let draw_group_info = draw_group_info.read();
-            self.ensure_draw_group_info()
-                .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .apply_common(&draw_group_info);
+            let owned_draw_group_info = self.ensure_draw_group_info();
+            write_or_recover(&owned_draw_group_info).apply_common(&draw_group_info);
         }
 
         Ok(())
@@ -839,7 +829,7 @@ impl GameClient {
     fn init_localized_ui_resources(&mut self) -> GameClientResult<()> {
         log::info!("init_localized_ui_resources: loading GameText strings");
         let loaded_strings = {
-            let mut text = self.game_text_store().write().unwrap_or_else(|e| e.into_inner());
+            let mut text = write_or_recover(self.game_text_store());
             let count = text.load_runtime_strings().map_err(|err| {
                 GameClientError::SubsystemError(format!("GameText init failed: {err}"))
             })?;
@@ -873,10 +863,7 @@ impl GameClient {
         provider: Option<crate::drawable::drawable_draw_pipeline::DrawableTextureProvider>,
     ) {
         if let Some(display) = self.subsystem_manager.display.as_ref() {
-            display
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .set_drawable_texture_provider(provider);
+            lock_or_recover(display).set_drawable_texture_provider(provider);
         }
     }
 
@@ -982,10 +969,7 @@ impl GameClient {
             self.subsystem_manager.display.as_ref(),
             self.subsystem_manager.asset_manager.as_ref(),
         ) {
-            let pipeline = display
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .drawable_pipeline_handle();
+            let pipeline = lock_or_recover(display).drawable_pipeline_handle();
             if let Some(pipeline) = pipeline {
                 asset_manager.bind_drawable_pipeline(Arc::clone(&pipeline));
                 self.render_bridge.bind_drawable_pipeline(pipeline);
@@ -999,14 +983,15 @@ impl GameClient {
             log::info!("init_display_subsystems: initializing FontLibrary");
             let mut font_library = FontLibrarySubsystem::new();
             font_library.init()?;
-            self.subsystem_manager.font_library = Some(Arc::new(Mutex::new(font_library)));
+            self.subsystem_manager.font_library = Some(Arc::new(parking_lot::Mutex::new(font_library)));
         }
 
         if self.subsystem_manager.header_templates.is_none() {
             log::info!("init_display_subsystems: initializing HeaderTemplates");
             let mut header_templates = HeaderTemplateManagerSubsystem::new();
             header_templates.init()?;
-            self.subsystem_manager.header_templates = Some(Arc::new(Mutex::new(header_templates)));
+            self.subsystem_manager.header_templates =
+                Some(Arc::new(parking_lot::Mutex::new(header_templates)));
         }
 
         if !self.subsystem_manager.window_manager_initialized {
@@ -1319,7 +1304,7 @@ impl GameClient {
 
     pub fn post_process_display_strings(&mut self) -> GameClientResult<()> {
         let draw_group_info = self.ensure_draw_group_info();
-        let draw_group_info = draw_group_info.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let draw_group_info = read_or_recover(&draw_group_info);
         if let Some(display_strings) = self.subsystem_manager.display_strings.as_ref() {
             let mut display_strings = display_strings.lock().map_err(|_| {
                 GameClientError::SubsystemError(
@@ -1336,7 +1321,7 @@ impl GameClient {
     /// Prime group strings on this client's receiving display-string manager.
     pub fn prime_group_display_strings(&mut self) {
         let info = self.ensure_draw_group_info();
-        let info = info.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let info = read_or_recover(&info);
         self.window_manager_owner.with_display_string_manager_mut(|manager| {
             let _ = manager.get_group_numeral_string(0, &info);
             let _ = manager.get_formation_letter_string(&info);

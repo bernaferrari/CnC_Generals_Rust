@@ -1,9 +1,10 @@
 //! The environmental effects bus for non-spatial sound assets.
 use super::{AudioAssetType, AudioEnvironment};
 use game_engine::common::audio::{AudioEffect, SimpleReverb};
+use parking_lot::Mutex;
 use rodio::mixer::{self, Mixer, MixerSource};
 use rodio::{ChannelCount, SampleRate, Source};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 const STEREO: ChannelCount = ChannelCount::new(2).unwrap();
@@ -63,7 +64,6 @@ impl EffectsBus {
         let coefficients = self
             .settings
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .map(|environment| Coefficients {
                 low: (environment.low_pass_cutoff < 19_950.0)
@@ -162,7 +162,7 @@ mod tests {
         assert!(tail.iter().step_by(2).any(|value| *value > 0.0));
         assert!(tail.iter().skip(1).step_by(2).all(|value| *value == 0.0));
 
-        *settings.lock().unwrap() = None;
+        *settings.lock() = None;
         let _ = callback.by_ref().take(1_024).last();
         effects.add(SamplesBuffer::new(STEREO, rate, vec![0.5, 0.25]));
         assert_eq!(callback.by_ref().take(2).collect::<Vec<_>>(), [0.5, 0.25]);

@@ -169,9 +169,7 @@ impl GameLogic {
     ) {
         let owner = self.world_services.terrain().clone();
         let mut removed = Vec::new();
-        owner
-            .write()
-            .unwrap_or_else(|error| error.into_inner())
+        crate::write_or_recover(&owner)
             .for_each_bridge_mut(|bridge| {
                 let layer = bridge.get_layer() as u8;
                 let info = bridge.get_bridge_info();
@@ -211,7 +209,7 @@ impl GameLogic {
 
         for (layer, source, previous_id) in removed {
             {
-                let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+                let terrain = crate::read_or_recover(&owner);
                 let ground_source = PathfindingGround::for_terrain(
                     terrain.geometry(),
                     self.map_loaded,
@@ -225,7 +223,7 @@ impl GameLogic {
                 );
             }
             self.pathfinding_system.grid.deactivate_bridge_layer(layer);
-            let mut terrain = owner.write().unwrap_or_else(|error| error.into_inner());
+            let mut terrain = crate::write_or_recover(&owner);
             match source {
                 Some(MapBridgeSource::Drawable(index)) => terrain.detach_bridge_by_index(index),
                 Some(MapBridgeSource::Landmark(index)) => {
@@ -250,7 +248,7 @@ impl GameLogic {
             return;
         }
         let owner = self.world_services.terrain();
-        let loan = owner.read().unwrap_or_else(|error| error.into_inner());
+        let loan = crate::read_or_recover(owner);
         let ground = PathfindingGround::for_terrain(
             loan.geometry(),
             self.map_loaded,
@@ -308,7 +306,7 @@ impl GameLogic {
         state: generals_sim::object::BodyDamageType,
     ) {
         let owner = self.world_services.terrain().clone();
-        let mut terrain = owner.write().unwrap_or_else(|e| e.into_inner());
+        let mut terrain = crate::write_or_recover(&owner);
         terrain.set_bridge_damage_state_for_object(id.0, state);
     }
 
@@ -324,9 +322,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         let owner = self.world_services.terrain().clone();
-        let removed = owner
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
+        let removed = crate::write_or_recover(&owner)
             .detach_bridge_at(&glam::Vec3::new(pos.x, pos.z, pos.y));
         let Some(bridge) = removed else {
             return false;
@@ -334,9 +330,7 @@ impl GameLogic {
         let id = ObjectId(bridge.get_bridge_info().bridge_object_id);
         ({
             let ground_owner = self.world_services.terrain();
-            let ground_loan = ground_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let ground_loan = crate::read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
                 self.map_loaded,

@@ -156,7 +156,10 @@ pub(crate) fn with_arc_write<T, R>(
     lock: &Arc<std::sync::RwLock<T>>,
     f: impl FnOnce(&mut T) -> R,
 ) -> R {
-    let mut guard = lock.write().unwrap_or_else(|e| e.into_inner());
+    let mut guard = match lock.write() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
     f(&mut *guard)
 }
 
@@ -343,10 +346,13 @@ impl WindowManager {
     /// no client has no strings (GameText.cpp missing-label text).
     pub fn fetch_game_text(&self, key: &str) -> String {
         match self.game_text.as_deref() {
-            Some(store) => store
-                .write()
-                .unwrap_or_else(|error| error.into_inner())
-                .fetch_owned(key),
+            Some(store) => {
+                let mut guard = match store.write() {
+                    Ok(guard) => guard,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                guard.fetch_owned(key)
+            }
             None => format!("MISSING: '{}'", key.trim()),
         }
     }

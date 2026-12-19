@@ -188,82 +188,123 @@ impl ScenePointLightState {
     }
 }
 
+fn into_inner_or_recover<T>(result: std::sync::LockResult<T>) -> T {
+    result.unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_or_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    into_inner_or_recover(mutex.lock())
+}
+
+fn read_or_recover<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    into_inner_or_recover(lock.read())
+}
+
+fn write_or_recover<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    into_inner_or_recover(lock.write())
+}
+
+const NO_OBSERVER_LOOK_AT: i64 = i64::MIN;
+
+/// Function-pointer visual bridge hooks registered for one world.
+/// Callers copy the desired `fn` pointer out and drop the guard before calling it.
+#[derive(Default)]
+pub(crate) struct DrawHooks {
+    pub(crate) terrain_visual_raw_height: Option<fn(i32, i32, i32)>,
+    pub(crate) terrain_visual_lighting_changed: Option<fn()>,
+    pub(crate) terrain_visual_add_prop: Option<fn(u32, [f32; 3], f32, f32, &str)>,
+    pub(crate) texture_aspect_hook: Option<fn(&str) -> Option<Real>>,
+    pub(crate) preload_asset_hook: Option<fn(&str)>,
+    pub(crate) receives_dynamic_lights_hook: Option<fn(ObjectID, bool)>,
+}
+
 /// Presentation data associated with one GameLogic world. C++ stores its
 /// Drawable list on GameClient and W3D lights in draw modules. These bridge
 /// maps belong to the world bundle so a staged restore cannot mutate the
 /// still-playable world or leak records into the next match.
 pub(crate) struct ClientVisualState {
-    pub(crate) drawables: Mutex<HashMap<u32, DrawableState>>,
-    pub(crate) model_draw_frames: Mutex<HashMap<ObjectID, ObjectModelDrawFrameState>>,
-    pub(crate) wheel_info: Mutex<HashMap<ObjectID, DrawWheelInfo>>,
-    pub(crate) point_lights: Mutex<HashMap<u64, ScenePointLightState>>,
+    pub(crate) drawables: parking_lot::Mutex<HashMap<u32, DrawableState>>,
+    pub(crate) model_draw_frames: parking_lot::Mutex<HashMap<ObjectID, ObjectModelDrawFrameState>>,
+    pub(crate) wheel_info: parking_lot::Mutex<HashMap<ObjectID, DrawWheelInfo>>,
+    pub(crate) point_lights: parking_lot::Mutex<HashMap<u64, ScenePointLightState>>,
     pub(crate) next_point_light: std::sync::atomic::AtomicU64,
-    pub(crate) terrain_trees: Mutex<HashMap<u32, TerrainTreeRegistration>>,
-    pub(crate) weapon_recoils: Mutex<Vec<(ObjectID, f32, f32)>>,
+    pub(crate) terrain_trees: parking_lot::Mutex<HashMap<u32, TerrainTreeRegistration>>,
+    pub(crate) weapon_recoils: parking_lot::Mutex<Vec<(ObjectID, f32, f32)>>,
     /// Latest logic-authored `Drawable::setReceivesDynamicLights` state by
     /// object for this world/session only. Unlike recoil impulses this is a
     /// backing-store state: it must remain available when presentation
     /// admission happens after the draw-module bind that published it.
-    pub(crate) receives_dynamic_light_states: Mutex<HashMap<ObjectID, bool>>,
+    pub(crate) receives_dynamic_light_states: parking_lot::Mutex<HashMap<ObjectID, bool>>,
     /// Latest observer look-at target published by the receiving UI for this
-    /// world/session only. `None` is the C++ no-target state.
-    pub(crate) observer_look_at: Mutex<Option<i32>>,
+    /// world/session only. `i64::MIN` encodes the C++ no-target state (`None`).
+    pub(crate) observer_look_at: std::sync::atomic::AtomicI64,
     /// Script cameo-flash requests owned by this world until its bound ControlBar
     /// consumes them (C++ ScriptActions::doCameoFlash → ControlBar).
-    pub(crate) cameo_flash_requests: Mutex<Vec<(String, i32)>>,
+    pub(crate) cameo_flash_requests: parking_lot::Mutex<Vec<(String, i32)>>,
     /// Latest tactical-view audio pose published by the receiving client for
     /// this world/session only. `None` means no owning client has bound yet.
-    pub(crate) observer_audio_view: Mutex<Option<ObserverAudioViewState>>,
+    pub(crate) observer_audio_view: parking_lot::Mutex<Option<ObserverAudioViewState>>,
     /// Presentation FX object poses for this world/session only.
-    pub(crate) host_fx_poses: Mutex<HostFxPoseMap>,
-    pub(crate) terrain_water_receiver: Mutex<Option<Arc<TerrainWaterReceiver>>>,
-    pub(crate) terrain_visual_raw_height: parking_lot::Mutex<Option<fn(i32, i32, i32)>>,
-    pub(crate) terrain_visual_lighting_changed: parking_lot::Mutex<Option<fn()>>,
+    pub(crate) host_fx_poses: parking_lot::Mutex<HostFxPoseMap>,
+    pub(crate) terrain_water_receiver: parking_lot::Mutex<Option<Arc<TerrainWaterReceiver>>>,
     pub(crate) recalc_camera_constraints: std::sync::OnceLock<fn()>,
-    pub(crate) terrain_visual_add_prop:
-        parking_lot::Mutex<Option<fn(u32, [f32; 3], f32, f32, &str)>>,
-    pub(crate) terrain_visual_pending_props: Mutex<Vec<(u32, [f32; 3], f32, f32, String)>>,
+    pub(crate) hooks: parking_lot::Mutex<DrawHooks>,
+    pub(crate) terrain_visual_pending_props:
+        parking_lot::Mutex<Vec<(u32, [f32; 3], f32, f32, String)>>,
     /// Leftover `addWaterVelocity` impulses queued for this world only.
-    pub(crate) water_velocity_impulses: Mutex<Vec<(Real, Real, Real, Real, UnsignedInt)>>,
-    pub(crate) texture_aspect_hook: parking_lot::Mutex<Option<fn(&str) -> Option<Real>>>,
-    pub(crate) preload_asset_hook: parking_lot::Mutex<Option<fn(&str)>>,
-    pub(crate) receives_dynamic_lights_hook: parking_lot::Mutex<Option<fn(ObjectID, bool)>>,
+    pub(crate) water_velocity_impulses:
+        parking_lot::Mutex<Vec<(Real, Real, Real, Real, UnsignedInt)>>,
     /// Type-erased receiving-client legacy tracer/ray owner. GameLogic cannot
     /// name the GameClient concrete type; installation and downcasting both
     /// happen in GameClient, scoped to this world rather than the process.
-    pub(crate) legacy_tracer_ray_owner: Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
+    pub(crate) legacy_tracer_ray_owner:
+        parking_lot::Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
     /// Type-erased per-world bridge FX pending queue (light pulses and particle
     /// system spawns emitted through `FXListManagerInterface`).
-    pub(crate) bridge_fx_pending: Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
+    pub(crate) bridge_fx_pending:
+        parking_lot::Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
+}
+
+impl ClientVisualState {
+    pub(crate) fn observer_look_at(&self) -> Option<i32> {
+        match self
+            .observer_look_at
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            NO_OBSERVER_LOOK_AT => None,
+            value => i32::try_from(value).ok(),
+        }
+    }
+
+    pub(crate) fn set_observer_look_at(&self, target: Option<i32>) {
+        let encoded = target.map_or(NO_OBSERVER_LOOK_AT, i64::from);
+        self.observer_look_at
+            .store(encoded, std::sync::atomic::Ordering::Release);
+    }
 }
 
 impl Default for ClientVisualState {
     fn default() -> Self {
         Self {
-            drawables: Mutex::new(HashMap::new()),
-            model_draw_frames: Mutex::new(HashMap::new()),
-            wheel_info: Mutex::new(HashMap::new()),
-            point_lights: Mutex::new(HashMap::new()),
+            drawables: parking_lot::Mutex::new(HashMap::new()),
+            model_draw_frames: parking_lot::Mutex::new(HashMap::new()),
+            wheel_info: parking_lot::Mutex::new(HashMap::new()),
+            point_lights: parking_lot::Mutex::new(HashMap::new()),
             next_point_light: std::sync::atomic::AtomicU64::new(1),
-            terrain_trees: Mutex::new(HashMap::new()),
-            weapon_recoils: Mutex::new(Vec::new()),
-            receives_dynamic_light_states: Mutex::new(HashMap::new()),
-            observer_look_at: Mutex::new(None),
-            cameo_flash_requests: Mutex::new(Vec::new()),
-            observer_audio_view: Mutex::new(None),
-            host_fx_poses: Mutex::new(HostFxPoseMap::default()),
-            terrain_water_receiver: Mutex::new(None),
-            terrain_visual_raw_height: parking_lot::Mutex::new(None),
-            terrain_visual_lighting_changed: parking_lot::Mutex::new(None),
+            terrain_trees: parking_lot::Mutex::new(HashMap::new()),
+            weapon_recoils: parking_lot::Mutex::new(Vec::new()),
+            receives_dynamic_light_states: parking_lot::Mutex::new(HashMap::new()),
+            observer_look_at: std::sync::atomic::AtomicI64::new(NO_OBSERVER_LOOK_AT),
+            cameo_flash_requests: parking_lot::Mutex::new(Vec::new()),
+            observer_audio_view: parking_lot::Mutex::new(None),
+            host_fx_poses: parking_lot::Mutex::new(HostFxPoseMap::default()),
+            terrain_water_receiver: parking_lot::Mutex::new(None),
             recalc_camera_constraints: std::sync::OnceLock::new(),
-            terrain_visual_add_prop: parking_lot::Mutex::new(None),
-            terrain_visual_pending_props: Mutex::new(Vec::new()),
-            water_velocity_impulses: Mutex::new(Vec::new()),
-            texture_aspect_hook: parking_lot::Mutex::new(None),
-            preload_asset_hook: parking_lot::Mutex::new(None),
-            receives_dynamic_lights_hook: parking_lot::Mutex::new(None),
-            legacy_tracer_ray_owner: Mutex::new(None),
-            bridge_fx_pending: Mutex::new(None),
+            hooks: parking_lot::Mutex::new(DrawHooks::default()),
+            terrain_visual_pending_props: parking_lot::Mutex::new(Vec::new()),
+            water_velocity_impulses: parking_lot::Mutex::new(Vec::new()),
+            legacy_tracer_ray_owner: parking_lot::Mutex::new(None),
+            bridge_fx_pending: parking_lot::Mutex::new(None),
         }
     }
 }
@@ -271,22 +312,13 @@ impl Default for ClientVisualState {
 pub fn bridge_fx_pending_in(
     world: &Arc<crate::system::engine_stores::WorldServices>,
 ) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
-    world
-        .client_visuals()
-        .bridge_fx_pending
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    world.client_visuals().bridge_fx_pending.lock().clone()
 }
 
 pub fn get_or_init_bridge_fx_pending_in<T: Default + Send + Sync + 'static>(
     world: &Arc<crate::system::engine_stores::WorldServices>,
 ) -> Arc<T> {
-    let mut slot = world
-        .client_visuals()
-        .bridge_fx_pending
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = world.client_visuals().bridge_fx_pending.lock();
     if let Some(existing) = slot.as_ref().and_then(|v| v.clone().downcast::<T>().ok()) {
         return existing;
     }
@@ -299,11 +331,7 @@ pub fn install_legacy_tracer_ray_owner_in(
     world: &Arc<crate::system::engine_stores::WorldServices>,
     owner: Arc<dyn std::any::Any + Send + Sync>,
 ) {
-    *world
-        .client_visuals()
-        .legacy_tracer_ray_owner
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(owner);
+    *world.client_visuals().legacy_tracer_ray_owner.lock() = Some(owner);
 }
 
 pub fn legacy_tracer_ray_owner_in(
@@ -313,6 +341,5 @@ pub fn legacy_tracer_ray_owner_in(
         .client_visuals()
         .legacy_tracer_ray_owner
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
         .clone()
 }

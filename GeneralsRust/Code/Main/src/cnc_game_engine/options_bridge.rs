@@ -92,6 +92,9 @@ pub(super) fn clamp_move_rmb_scroll_anchor(
 }
 
 #[cfg(feature = "game_client")]
+use crate::lock_or_recover;
+
+#[cfg(feature = "game_client")]
 impl CnCGameEngine {
     /// Apply OptionsMenu updates without routing them through legacy GameLogic.
     ///
@@ -107,7 +110,7 @@ impl CnCGameEngine {
                         .get::<AudioManagerSubsystem>()
                         .and_then(AudioManagerSubsystem::receiving_audio_device)
                     {
-                        let mut audio = device.lock().expect("receiving options audio device poisoned");
+                        let mut audio = lock_or_recover(&device);
                         for (affect, volume) in volumes.settings() {
                             audio.set_volume(volume, affect);
                         }

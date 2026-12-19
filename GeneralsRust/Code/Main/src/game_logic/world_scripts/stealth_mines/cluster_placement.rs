@@ -255,11 +255,7 @@ mod tests {
             true,
         ));
         {
-            let mut shroud = world
-                .world_services
-                .shroud()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut shroud = crate::lock_or_recover(world.world_services.shroud());
             shroud.init_shroud_grid(256.0, 256.0);
             shroud.reveal_map_for_player_permanently(1).unwrap();
         }
@@ -395,11 +391,7 @@ mod tests {
         world.clear_all_players();
         world.add_player(crate::game_logic::Player::new(1, Team::China, "receiver", true));
         {
-            let mut shroud = world
-                .world_services
-                .shroud()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut shroud = crate::lock_or_recover(world.world_services.shroud());
             shroud.init_shroud_grid(500., 500.);
             shroud.reveal_map_for_player_permanently(1).unwrap();
         }
@@ -443,11 +435,7 @@ mod tests {
             true,
         ));
         {
-            let mut shroud = world
-                .world_services
-                .shroud()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut shroud = crate::lock_or_recover(world.world_services.shroud());
             shroud.init_shroud_grid(256.0, 256.0);
             shroud.reveal_map_for_player_permanently(1).unwrap();
         }

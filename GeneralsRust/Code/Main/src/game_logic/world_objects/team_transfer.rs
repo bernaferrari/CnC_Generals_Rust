@@ -2,6 +2,8 @@
 //! release the roster borrow before running capture and containment callbacks.
 use super::super::*;
 
+use crate::{lock_factory, read_or_recover, write_or_recover};
+
 /// Owned continuation data: no Team guard survives into callbacks.
 pub(super) struct HostNeutralTeam {
     pub(super) team: Team,
@@ -46,16 +48,11 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
     }
 
     fn team_controller(&mut self, team: u32) -> Option<u32> {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        factory.instances().find_by_id(team).and_then(|team| {
-            team.read()
-                .unwrap_or_else(|e| e.into_inner())
-                .get_controlling_player_id()
-        })
+        let factory = lock_factory(&self.world.team_factory);
+        factory
+            .instances()
+            .find_by_id(team)
+            .and_then(|team| read_or_recover(&team).get_controlling_player_id())
     }
 
     fn inactive_controller_resolution(
@@ -77,13 +74,9 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
         &mut self,
         team: u32,
     ) -> Option<generals_sim::team_membership::TeamMembershipDestination> {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let factory = lock_factory(&self.world.team_factory);
         let team_handle = factory.instances().find_by_id(team)?;
-        let selected = team_handle.read().unwrap_or_else(|e| e.into_inner());
+        let selected = read_or_recover(&team_handle);
         let name = selected.get_name().as_str().to_owned();
         let owner = selected.get_controlling_player_id()?;
         let player = self.world.players.get(&owner)?;
@@ -108,41 +101,29 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
     }
 
     fn team_instance_exists(&mut self, team: u32) -> bool {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let factory = lock_factory(&self.world.team_factory);
         factory.instances().find_by_id(team).is_some()
     }
 
     fn unbound_cleanup_teams(&mut self, _object_id: u32, destination: u32) -> Vec<u32> {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let factory = lock_factory(&self.world.team_factory);
         factory
             .instances()
             .snapshot()
             .into_iter()
             .filter_map(|team| {
-                let id = team.read().unwrap_or_else(|e| e.into_inner()).get_id();
+                let id = read_or_recover(&team).get_id();
                 (id != destination).then_some(id)
             })
             .collect()
     }
 
     fn remove_roster_member(&mut self, object_id: u32, team: u32) -> bool {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let factory = lock_factory(&self.world.team_factory);
         let Some(team) = factory.instances().find_by_id(team) else {
             return false;
         };
-        let mut team = team.write().unwrap_or_else(|e| e.into_inner());
+        let mut team = write_or_recover(&team);
         let present = team.has_member(object_id);
         team.remove_member(object_id);
         present
@@ -181,15 +162,11 @@ impl generals_sim::team_membership::TeamMembershipHost for OwnedTeamMembershipHo
     }
 
     fn prepend_roster_member(&mut self, object_id: u32, team: u32) -> bool {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let factory = lock_factory(&self.world.team_factory);
         let Some(team) = factory.instances().find_by_id(team) else {
             return false;
         };
-        let mut team = team.write().unwrap_or_else(|e| e.into_inner());
+        let mut team = write_or_recover(&team);
         let joined = !team.has_member(object_id);
         team.add_member(object_id);
         joined
@@ -593,9 +570,9 @@ impl GameLogic {
         let identity = player.default_team_id?;
         let expected_name = self.default_host_team_instance_name(Some(player_id), player.team);
         let expected_owner = player.script_identity()?;
-        let factory = self.team_factory.lock().unwrap_or_else(|e| e.into_inner());
+        let factory = lock_factory(&self.team_factory);
         let instance = factory.instances().find_by_id(identity)?;
-        let instance = instance.read().unwrap_or_else(|e| e.into_inner());
+        let instance = read_or_recover(&instance);
         if instance.get_name().as_str() != expected_name
             || instance.get_controlling_player_id() != Some(player_id)
         {
@@ -614,18 +591,18 @@ impl GameLogic {
         source: u32,
         target: u32,
     ) -> Option<game_engine::common::game_common::Relationship> {
-        let factory = self.team_factory.lock().unwrap_or_else(|e| e.into_inner());
+        let factory = lock_factory(&self.team_factory);
         let source_team = factory.instances().find_by_id(source)?;
         let target_team = factory.instances().find_by_id(target)?;
         drop(factory);
-        let source_team = source_team.read().unwrap_or_else(|e| e.into_inner());
+        let source_team = read_or_recover(&source_team);
         let (relation, target_owner) = if source == target {
             (
                 source_team.override_relationship_with_team(&source_team),
                 source_team.get_controlling_player_id()?,
             )
         } else {
-            let target_team = target_team.read().unwrap_or_else(|e| e.into_inner());
+            let target_team = read_or_recover(&target_team);
             (
                 source_team.override_relationship_with_team(&target_team),
                 target_team.get_controlling_player_id()?,

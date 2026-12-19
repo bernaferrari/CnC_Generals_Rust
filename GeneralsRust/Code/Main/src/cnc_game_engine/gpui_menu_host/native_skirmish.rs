@@ -766,12 +766,14 @@ impl Setup {
     }
 }
 
+use crate::lock_or_recover;
+
 impl CnCGameEngine {
     pub(super) fn open_native_skirmish(&mut self) -> Result<(), String> {
         let cache = self.ensure_receiving_map_cache();
         native_skirmish::open(self.game_client.window_manager_owner_ref(), &cache);
         let catalogs = {
-            let cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+            let cache = lock_or_recover(&cache);
             [false, true].map(|system| {
                 native_skirmish::maps(&cache, system)
                     .into_iter()
@@ -789,7 +791,7 @@ impl CnCGameEngine {
         };
         let handle = self.game_client.skirmish_setup();
         let (active, starting_cash, old_factions_only) = {
-            let lobby = handle.lock().unwrap_or_else(|e| e.into_inner());
+            let lobby = lock_or_recover(&handle);
             let active = [lobby.use_system_maps(), !lobby.use_system_maps()]
                 .into_iter()
                 .find_map(|system| {
@@ -843,7 +845,7 @@ impl CnCGameEngine {
             map.path.clone(),
         );
         let handle = self.game_client.skirmish_setup();
-        let mut setup = handle.lock().unwrap_or_else(|e| e.into_inner());
+        let mut setup = lock_or_recover(&handle);
         setup.set_use_system_maps(system);
         let lobby = setup.lobby_mut();
         lobby.set_map_crc(map.meta.crc);
@@ -861,7 +863,7 @@ impl CnCGameEngine {
     pub(super) fn native_skirmish_screen(&self) -> Option<MenuScreen> {
         let setup = self.gpui_menu.as_ref()?.skirmish.as_ref()?;
         let handle = self.game_client.skirmish_setup();
-        let state = handle.lock().unwrap_or_else(|e| e.into_inner());
+        let state = lock_or_recover(&handle);
         Some(setup.screen(state.lobby()))
     }
 
@@ -931,7 +933,7 @@ impl CnCGameEngine {
             return Ok(false);
         }
         let handle = self.game_client.skirmish_setup();
-        let mut game = handle.lock().unwrap_or_else(|e| e.into_inner());
+        let mut game = lock_or_recover(&handle);
         let lobby = game.lobby_mut();
         for edit in edits {
             if edit.name == NAME
@@ -1006,10 +1008,7 @@ impl CnCGameEngine {
                         );
                         return Ok(false);
                     }
-                    if self
-                        .ensure_receiving_map_cache()
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
+                    if lock_or_recover(&self.ensure_receiving_map_cache())
                         .find_map(&map.path)
                         .is_none()
                     {

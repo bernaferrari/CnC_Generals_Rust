@@ -20,9 +20,7 @@ fn weapon_range_test_guard() -> std::sync::MutexGuard<'static, ()> {
     // Share isolation with other registry-mutating weapon tests (e.g.
     // weapon_template collision checks) so parallel suites cannot clear
     // objects mid-assertion.
-    crate::object::registry::test_isolation_lock()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+    crate::lock_or_recover(crate::object::registry::test_isolation_lock())
 }
 
 // Historic bonuses need the retention window supplied by GameData. Keep the
@@ -61,9 +59,7 @@ impl HistoricWeaponFixture {
 
 impl Drop for HistoricWeaponFixture {
     fn drop(&mut self) {
-        crate::system::game_logic::get_game_logic()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        crate::lock_or_recover(crate::system::game_logic::get_game_logic())
             .set_current_frame(self.previous_frame);
         game_engine::common::global_data::write().historic_damage_limit = self.previous_limit;
     }

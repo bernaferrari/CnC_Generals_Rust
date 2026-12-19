@@ -20,7 +20,7 @@ impl PartitionManager {
         let Some(owner) = &self.scalar_owner else {
             return false;
         };
-        let mut shroud = owner.0.lock().unwrap_or_else(|error| error.into_inner());
+        let mut shroud = crate::lock_or_recover(&owner.0);
         let retain = has_ghost && (0..game_engine::common::game_common::MAX_PLAYER_COUNT)
             .any(|player| shroud.host_object_ever_seen(player as u32, id)
                 && shroud.get_host_object_shroud_status(player as u32, id)
@@ -41,25 +41,27 @@ impl PartitionManager {
     pub(crate) fn capture_scalar_grid(
         &self,
     ) -> Result<Option<generals_sim::shroud::HostScalarGridSnapshot>, String> {
-        self.scalar_owner
-            .as_ref()
-            .expect("receiving snapshot scalar owner")
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .capture_host_scalar_grid()
+        crate::lock_or_recover(
+            &self
+                .scalar_owner
+                .as_ref()
+                .expect("receiving snapshot scalar owner")
+                .0,
+        )
+        .capture_host_scalar_grid()
     }
     pub(crate) fn restore_scalar_grid(
         &mut self,
         snapshot: &generals_sim::shroud::HostScalarGridSnapshot,
     ) -> Result<(), String> {
-        self.scalar_owner
-            .as_ref()
-            .expect("receiving snapshot scalar owner")
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .restore_host_scalar_grid(snapshot)
+        crate::lock_or_recover(
+            &self
+                .scalar_owner
+                .as_ref()
+                .expect("receiving snapshot scalar owner")
+                .0,
+        )
+        .restore_host_scalar_grid(snapshot)
     }
 
     pub(crate) fn apply_scalar_stamp(
@@ -71,7 +73,7 @@ impl PartitionManager {
             .scalar_owner
             .as_ref()
             .expect("receiving scalar operation requires its driving World's shroud service");
-        let mut grid = owner.0.lock().unwrap_or_else(|error| error.into_inner());
+        let mut grid = crate::lock_or_recover(&owner.0);
         if !grid.has_shroud_grid() {
             return false;
         }

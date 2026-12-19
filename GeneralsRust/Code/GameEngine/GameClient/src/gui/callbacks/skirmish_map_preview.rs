@@ -48,7 +48,10 @@ pub fn position_additional_images(
     _force: bool,
 ) {
     let locations = get_supply_and_tech_image_locations();
-    let mut overlay = locations.lock().unwrap_or_else(|e| e.into_inner());
+    let mut overlay = match locations.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
     overlay.supply_positions.clear();
     overlay.tech_positions.clear();
 
@@ -105,7 +108,10 @@ pub fn map_selector_tooltip(
     let (pixel_x, pixel_y) = window.get_screen_position();
 
     let locations = get_supply_and_tech_image_locations();
-    let overlay = locations.lock().unwrap_or_else(|e| e.into_inner());
+    let overlay = match locations.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
 
     if mapped_image_exists("TecBuilding") {
         for pos in &overlay.tech_positions {

@@ -40,11 +40,7 @@ impl Object {
         let geometry = crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(
             &self.geometry_info.shape,
         );
-        let replaced = world
-            .logic_managers()
-            .partition
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        let replaced = crate::write_or_recover(&world.logic_managers().partition)
             .replace_object_geometry(self.id, *self.get_position(), geometry, self.get_orientation());
         if !replaced {
             // A geometry write during creation must not admit the Object.
@@ -59,13 +55,10 @@ impl Object {
         // The old registration can survive as a fog-memory ghost. Reuse the
         // normal host ghost retirement and new registration for this world.
         let partition = world.object_registry().owning_partition();
-        let mut ghosts = world
-            .w3d_ghost_objects()
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut partition = partition.as_ref().unwrap_or(&world.logic_managers().partition)
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut ghosts = crate::write_or_recover(world.w3d_ghost_objects());
+        let mut partition = crate::write_or_recover(
+            partition.as_ref().unwrap_or(&world.logic_managers().partition),
+        );
         if partition.detach_object_ghost(self.id, &mut ghosts) {
             partition.attach_object_ghost(self.id, true, &mut ghosts);
         }

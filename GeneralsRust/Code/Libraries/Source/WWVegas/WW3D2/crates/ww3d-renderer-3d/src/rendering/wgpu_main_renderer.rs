@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use crate::Instant;
+use crate::lock_or_recover;
 
 /// Attempt an optional loading-screen frame. The returned boolean records
 /// whether a frame was actually finished, rather than just attempted.
@@ -40,7 +41,7 @@ use wgpu::{Device, Queue};
 use ww3d_assets::AssetManager;
 use ww3d_core::errors::{W3DError, W3DResult};
 use ww3d_core::ww3d::{FrameStats, RendererBackend, Ww3dContext};
-use crate::process_state::Renderer3dRuntime;
+use crate::process_state::Renderer3dState;
 use ww3d_engine::{self, EngineError, SharedEngine};
 use ww3d_gpu::device::GpuDevice;
 
@@ -111,7 +112,7 @@ pub struct WgpuMainRenderer {
     /// Owned WW3D façade (C++ W3DDisplay owns WW3D session state).
     pub ww3d: Arc<Ww3dContext>,
     /// Owned renderer-3d session bag (config / texture / id counters).
-    pub renderer_3d: Arc<Renderer3dRuntime>,
+    pub renderer_3d: Arc<Renderer3dState>,
     /// Host-owned WW3D engine (explicit; no process singleton).
     pub engine: SharedEngine,
     pending_frame: Option<ww3d_engine::RenderFrame>,
@@ -192,7 +193,7 @@ impl WgpuMainRenderer {
         let frame_stats_bridge = Arc::new(Mutex::new(FrameStats::default()));
         let ready_flag = Arc::new(AtomicBool::new(true));
         let ww3d = Arc::new(Ww3dContext::new());
-        let renderer_3d = Arc::new(Renderer3dRuntime::new());
+        let renderer_3d = Arc::new(Renderer3dState::new());
         if let Ok(mut guard) = renderer.lock() {
             guard.set_ww3d(Arc::clone(&ww3d));
             guard.set_renderer_3d(Arc::clone(&renderer_3d));
@@ -534,7 +535,7 @@ impl WgpuMainRenderer {
         self.stats.shader_switches = frame_mesh_stats.shader_switches;
         self.stats.vertex_color_passes = frame_mesh_stats.vertex_color_passes;
 
-        *self.frame_stats_bridge.lock().unwrap_or_else(|p| p.into_inner()) = FrameStats::from(&self.stats);
+        *lock_or_recover(&self.frame_stats_bridge) = FrameStats::from(&self.stats);
 
         let elapsed = self.frame_start.elapsed();
         self.frame_accumulator += elapsed;
@@ -660,7 +661,7 @@ impl WgpuMainRenderer {
             self.stats.shader_switches = mesh_stats.shader_switches;
             self.stats.vertex_color_passes = mesh_stats.vertex_color_passes;
         }
-        *self.frame_stats_bridge.lock().unwrap_or_else(|p| p.into_inner()) = FrameStats::from(&self.stats);
+        *lock_or_recover(&self.frame_stats_bridge) = FrameStats::from(&self.stats);
         FrameStats::from(&self.stats)
     }
 
@@ -727,7 +728,7 @@ pub(crate) struct WgpuCoreBridge {
     /// the host frame pump reaches the renderer through the registered backend
     /// via this handle, so game thread and host meet here.
     _renderer: SharedRendererHandle,
-    renderer_3d: Arc<Renderer3dRuntime>,
+    renderer_3d: Arc<Renderer3dState>,
 }
 
 impl WgpuCoreBridge {
@@ -735,7 +736,7 @@ impl WgpuCoreBridge {
         stats: Arc<Mutex<FrameStats>>,
         ready: Arc<AtomicBool>,
         renderer: SharedRendererHandle,
-        renderer_3d: Arc<Renderer3dRuntime>,
+        renderer_3d: Arc<Renderer3dState>,
     ) -> Self {
         Self {
             stats,
@@ -768,7 +769,7 @@ impl RendererBackend for WgpuCoreBridge {
     }
 
     fn frame_stats(&self) -> FrameStats {
-        self.stats.lock().unwrap_or_else(|p| p.into_inner()).clone()
+        lock_or_recover(&self.stats).clone()
     }
 
     fn set_sorting_enabled(&mut self, enabled: bool) -> W3DResult<()> {

@@ -136,7 +136,7 @@ pub fn get_current_language() -> LanguageId {
         .system
         .language_current
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .expect("language_current mutex poisoned")
 }
 
 /// Set the current language
@@ -146,7 +146,7 @@ pub fn set_current_language(language: LanguageId) {
         .system
         .language_current
         .lock()
-        .unwrap_or_else(|p| p.into_inner()) = language;
+        .expect("language_current mutex poisoned") = language;
 }
 
 /// Language utility functions
@@ -218,7 +218,7 @@ impl Language {
             .system
             .language_strings
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .expect("language_strings mutex poisoned")
             .insert(key.into(), value.into());
     }
 
@@ -229,7 +229,7 @@ impl Language {
             .system
             .language_strings
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .expect("language_strings mutex poisoned")
             .clear();
     }
 
@@ -254,7 +254,7 @@ impl Language {
             .system
             .language_strings
             .lock()
-            .unwrap_or_else(|p| p.into_inner());
+            .expect("language_strings mutex poisoned");
         if let Some(value) = table.get(lookup) {
             return value.clone();
         }

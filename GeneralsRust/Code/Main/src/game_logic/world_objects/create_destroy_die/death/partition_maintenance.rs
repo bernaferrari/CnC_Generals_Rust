@@ -4,6 +4,8 @@ use super::*;
 use generals_sim::shroud::{Sighting, SightingLayer};
 use generals_sim::shroud::ShroudManager;
 use std::sync::Mutex;
+
+use crate::lock_or_recover;
 use generals_sim::object_death::{
     ObjectDeathPartitionEffect, ObjectDeathPartitionFacts, ObjectDeathPartitionMaintenanceHost,
     ObjectDeathPartitionMaintenanceOutcome, ObjectDeathPartitionPlayer,
@@ -76,7 +78,7 @@ impl OwnedObjectDeathPartitionHost<'_> {
             let persist =
                 crate::game_logic::host_gamedata_lobby_residual::UNLOOK_PERSIST_DURATION_FRAMES_RESIDUAL
                     .max(0) as u32;
-            let mut shroud = shroud.lock().unwrap_or_else(|error| error.into_inner());
+            let mut shroud = lock_or_recover(shroud);
             shroud.queue_object_unlook(
                 &prev.center,
                 prev.range,
@@ -98,7 +100,7 @@ impl OwnedObjectDeathPartitionHost<'_> {
     ) {
         Self::unlook(shroud, frame, receipts, id);
         let center = Self::shroud_center(position);
-        let mut shroud = shroud.lock().unwrap_or_else(|error| error.into_inner());
+        let mut shroud = lock_or_recover(shroud);
         shroud.object_look(&center, range, mask);
         receipts.record(id, Sighting { center, range, mask });
     }
@@ -106,7 +108,7 @@ impl OwnedObjectDeathPartitionHost<'_> {
     fn unshroud(world: &mut GameLogic, id: ObjectId) {
         if let Some(prev) = world.sightings.cover.remove(&id) {
             let shroud = std::sync::Arc::clone(world.world_services.shroud());
-            let mut shroud = shroud.lock().unwrap_or_else(|error| error.into_inner());
+            let mut shroud = lock_or_recover(&shroud);
             shroud.undo_shroud_cover(&prev.center, prev.range, prev.mask);
         }
     }
@@ -209,7 +211,7 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
                 Self::unshroud(self.world, id);
                 let center = Self::shroud_center(position);
                 let shroud = std::sync::Arc::clone(self.world.world_services.shroud());
-                let mut shroud = shroud.lock().unwrap_or_else(|error| error.into_inner());
+                let mut shroud = lock_or_recover(&shroud);
                 shroud.do_shroud_cover(&center, range, mask);
                 drop(shroud);
                 self.world

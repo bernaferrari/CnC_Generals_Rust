@@ -126,11 +126,7 @@ type CommandListInitFn = dyn Fn() + Send + Sync + 'static;
 /// `game_client::message_stream::command_list::THE_COMMAND_LIST`.
 pub fn register_command_list_init(init_fn: impl Fn() + Send + Sync + 'static) {
     let services = crate::common::common_services::common_services();
-    *services
-        .system
-        .command_list_init
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(Box::new(init_fn));
+    services.system.client_callbacks.lock().command_list_init = Some(Arc::new(init_fn));
 }
 
 /// Invoked by `GameEngine::init()` right after `NameKeyGenerator::init()`.
@@ -139,12 +135,13 @@ pub fn register_command_list_init(init_fn: impl Fn() + Send + Sync + 'static) {
 /// this is a silent no-op — the lazy_static will auto-init on first access.
 pub fn init_command_list() {
     let services = crate::common::common_services::common_services();
-    let slot = services
+    let init_fn = services
         .system
-        .command_list_init
+        .client_callbacks
         .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    if let Some(init_fn) = slot.as_ref() {
+        .command_list_init
+        .clone();
+    if let Some(init_fn) = init_fn {
         init_fn();
     } else {
         debug!("No CommandList init callback registered — skipping explicit init");
@@ -159,40 +156,33 @@ pub fn register_blank_window_overlay(
     hide: impl Fn() + Send + Sync + 'static,
 ) {
     let services = crate::common::common_services::common_services();
-    *services
-        .system
-        .show_blank_window
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(Box::new(show));
-    *services
-        .system
-        .hide_blank_window
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(Box::new(hide));
+    let mut callbacks = services.system.client_callbacks.lock();
+    callbacks.show_blank_window = Some(Arc::new(show));
+    callbacks.hide_blank_window = Some(Arc::new(hide));
 }
 
 fn show_blank_window_overlay() {
     let services = crate::common::common_services::common_services();
-    if let Some(show) = services
+    let show = services
         .system
-        .show_blank_window
+        .client_callbacks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .as_ref()
-    {
+        .show_blank_window
+        .clone();
+    if let Some(show) = show {
         show();
     }
 }
 
 fn hide_blank_window_overlay() {
     let services = crate::common::common_services::common_services();
-    if let Some(hide) = services
+    let hide = services
         .system
-        .hide_blank_window
+        .client_callbacks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .as_ref()
-    {
+        .hide_blank_window
+        .clone();
+    if let Some(hide) = hide {
         hide();
     }
 }
@@ -691,7 +681,7 @@ impl GameEngine {
         }
 
         if let Some(cd_manager) = get_cd_manager() {
-            cd_manager.lock().unwrap_or_else(|e| e.into_inner()).update();
+            cd_manager.lock().expect("CDManager mutex poisoned").update();
         }
 
         // C++ GameEngine.cpp:749 — network-present gates on isFrameDataReady only;

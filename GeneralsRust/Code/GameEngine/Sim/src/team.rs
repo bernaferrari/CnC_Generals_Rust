@@ -12,6 +12,12 @@ use generals_game_domain::primitives::{Bool, Coord3D, Int, Real, UnsignedInt};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+fn lock_or_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Team identifier type (matching C++ TeamID).
 pub type TeamID = UnsignedInt;
 pub const TEAM_ID_INVALID: TeamID = 0;
@@ -166,10 +172,7 @@ impl Drop for GenericScriptRuntimeLease {
         let Some(script) = self.script.take() else {
             return;
         };
-        let mut runtime = self
-            .runtime
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut runtime = lock_or_recover(&self.runtime);
         if let Some(slot @ GenericScriptRuntimeSlot::InFlight) = runtime.get_mut(self.index) {
             *slot = GenericScriptRuntimeSlot::Ready(script);
         }
@@ -641,10 +644,7 @@ impl TeamPrototype {
         index: usize,
         load: impl FnOnce() -> Option<Script>,
     ) -> Result<Option<GenericScriptRuntimeLease>, GenericScriptRuntimeBusy> {
-        let mut runtime = self
-            .generic_script_runtime
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut runtime = lock_or_recover(&self.generic_script_runtime);
         let Some(slot) = runtime.get_mut(index) else {
             return Ok(None);
         };

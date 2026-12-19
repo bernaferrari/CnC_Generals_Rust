@@ -1262,7 +1262,7 @@ impl GameLogic {
     ) -> Option<Vec3> {
         let mover = self.objects.get(&unit)?;
         let owner = self.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+        let terrain = crate::read_or_recover(owner);
         let grid = &self.pathfinding_system.grid;
         let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             terrain.geometry(),

@@ -1,6 +1,8 @@
 //! Artillery's single visible payload per DeliverPayload carrier.
 
 use super::*;
+
+use crate::read_or_recover;
 use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 use crate::game_logic::PhysicsTurningType;
 use crate::game_logic::combat::DamageType;
@@ -109,11 +111,7 @@ impl GameLogic {
 
         let original_axes = |p: Vec3| Vec3::new(p.x, p.z, p.y);
         let edge = {
-            let terrain = self
-                .world_services
-                .terrain()
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(self.world_services.terrain());
             (authored && terrain.has_height_map()).then(|| {
                 let point = terrain.find_farthest_edge_point(&glam::Vec3::new(
                     target.x, target.z, target.y,
@@ -302,11 +300,7 @@ impl GameLogic {
         let map = if carriers.is_empty() {
             None
         } else {
-            let terrain = self
-                .world_services
-                .terrain()
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(self.world_services.terrain());
             terrain.has_height_map().then(|| ArtilleryMapExtents {
                 playable: terrain.get_extent(),
                 with_border: terrain.get_extent_including_border(),
@@ -698,11 +692,7 @@ impl GameLogic {
         let object = &self.objects[&id];
         let position = object.get_position();
         let entry = {
-            let terrain = self
-                .world_services
-                .terrain()
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(self.world_services.terrain());
             if !terrain.has_height_map() {
                 return Err(generals_sim::GameLogicError::Configuration(
                     "artillery recovery requires the receiving terrain".into(),

@@ -6,6 +6,7 @@
 //! format decisions taken whenever a texture is ingested.
 
 use crate::core::ww3dformat::{FormatDecision, WW3DFormat};
+use crate::lock_or_recover;
 
 /// Recorded texture format decision.
 #[cfg_attr(
@@ -25,7 +26,7 @@ pub struct TextureDecisionRecord {
 
 /// Record a texture format decision for later analysis.
 pub fn record_decision(
-    r3d: &crate::process_state::Renderer3dRuntime,
+    r3d: &crate::process_state::Renderer3dState,
     name: impl Into<String>,
     decision: &FormatDecision,
     mip_levels: u32,
@@ -39,17 +40,17 @@ pub fn record_decision(
         mip_levels,
     };
 
-    r3d.texture_decisions.lock().unwrap_or_else(|p| p.into_inner()).push(record);
+    lock_or_recover(&r3d.texture_decisions).push(record);
 }
 
 /// Snapshot the recorded decisions and clear the buffer.
-pub fn drain_decisions(r3d: &crate::process_state::Renderer3dRuntime) -> Vec<TextureDecisionRecord> {
-    std::mem::take(&mut *r3d.texture_decisions.lock().unwrap_or_else(|p| p.into_inner()))
+pub fn drain_decisions(r3d: &crate::process_state::Renderer3dState) -> Vec<TextureDecisionRecord> {
+    std::mem::take(&mut *lock_or_recover(&r3d.texture_decisions))
 }
 
 /// Borrow a copy of the current decision log without clearing it.
-pub fn snapshot_decisions(r3d: &crate::process_state::Renderer3dRuntime) -> Vec<TextureDecisionRecord> {
-    r3d.texture_decisions.lock().unwrap_or_else(|p| p.into_inner()).clone()
+pub fn snapshot_decisions(r3d: &crate::process_state::Renderer3dState) -> Vec<TextureDecisionRecord> {
+    lock_or_recover(&r3d.texture_decisions).clone()
 }
 
 /// Summary information derived from recorded decisions.
@@ -66,9 +67,9 @@ pub struct TextureMetricsSummary {
 }
 
 /// Build a summary of the current decision log without clearing it.
-pub fn summarize(r3d: &crate::process_state::Renderer3dRuntime) -> TextureMetricsSummary {
+pub fn summarize(r3d: &crate::process_state::Renderer3dState) -> TextureMetricsSummary {
     let empty = Vec::new();
-    let guard = r3d.texture_decisions.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let guard = lock_or_recover(&r3d.texture_decisions).clone();
     let guard: &Vec<TextureDecisionRecord> = if guard.is_empty() { &empty } else { &guard };
 
     if guard.is_empty() {

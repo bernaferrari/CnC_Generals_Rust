@@ -53,9 +53,7 @@ mod tests {
                 }
             }));
             if let Some(previous) = self.previous_players.take() {
-                *player_list()
-                    .write()
-                    .unwrap_or_else(|error| error.into_inner()) = previous;
+                *crate::write_or_recover(&player_list()) = previous;
             }
             if let Err(error) = retirement {
                 if unwinding {

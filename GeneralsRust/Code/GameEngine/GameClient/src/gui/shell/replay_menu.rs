@@ -760,7 +760,10 @@ impl ReplayMenu {
         self.selected_index = -1;
 
         // C++ ReplayMenu.cpp:87-88 / :116 — TheMapCache->updateCache() once before the scan.
-        let mut cache_guard = self.map_cache.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache_guard = match self.map_cache.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
         cache_guard.update_cache();
 
         // Scan replay directory for files

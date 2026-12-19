@@ -1944,9 +1944,11 @@ mod tests {
 
 
     #[test]
-    fn parse_duration_frames_accepts_duration_suffixes() {
+    fn parse_duration_frames_matches_cpp_scan_unsigned_int() {
         assert_eq!(parse_duration_frames(&["1500ms"]).expect("duration"), 45);
-        assert_eq!(parse_duration_frames(&["1.5s"]).expect("duration"), 45);
+        // C++ INI::parseDurationUnsignedInt (INI.cpp:1693-1697) uses scanUnsignedInt ("%u"):
+        // "1.5s" scans 1 ms -> ceil(1 * 30 / 1000) == 1 frame.
+        assert_eq!(parse_duration_frames(&["1.5s"]).expect("duration"), 1);
     }
 
     // C++ SpawnBehavior::update (SpawnBehavior.cpp:196-204):

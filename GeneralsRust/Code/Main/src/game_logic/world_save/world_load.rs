@@ -399,10 +399,7 @@ impl GameLogic {
             );
         self.partition_manager
             .set_map_extent(self.world_min, self.world_max);
-        self.world_services
-            .shroud()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        crate::lock_or_recover(self.world_services.shroud())
             .reset_for_new_game();
         self.session_view.camera.movement_policy.clear_map_rules();
         self.beacon_client.clear();
@@ -489,7 +486,7 @@ impl GameLogic {
         let chunky_result = if let Some(preloaded) = preloaded_chunky {
             preloaded
         } else if let Some(assets) = application_assets.as_ref() {
-            let mut assets = assets.lock().unwrap_or_else(|error| error.into_inner());
+            let mut assets = crate::lock_or_recover(assets);
             super::script_loader::load_owned_chunky_map(assets.archive_file_system_mut(), map_name)
         } else {
             super::script_loader::load_chunky_map(map_name)
@@ -516,7 +513,7 @@ impl GameLogic {
                 );
                 self.map_definition_source = Some(definition_source.clone());
                 let companion_sources = if let Some(assets) = application_assets.as_ref() {
-                    let mut assets = assets.lock().unwrap_or_else(|error| error.into_inner());
+                    let mut assets = crate::lock_or_recover(assets);
                     match super::script_loader::read_owned_definition_companions(
                         assets.archive_file_system_mut(),
                         &definition_source,
@@ -637,9 +634,9 @@ impl GameLogic {
                     "Reading map settings",
                 )?;
                 let mut ai_draft = self.ai_definitions.map_override_draft();
-                let mut asset_guard = application_assets.as_ref().map(|assets| {
-                    assets.lock().unwrap_or_else(|error| error.into_inner())
-                });
+                let mut asset_guard = application_assets
+                    .as_ref()
+                    .map(|assets| crate::lock_or_recover(assets));
                 let parsed =
                     super::script_loader::parse_map_settings_from_chunky_with_owned_definition_catalogs(
                         &chunky,
@@ -800,7 +797,7 @@ impl GameLogic {
                 )?;
                 let terrain_owner = Arc::clone(self.world_services.terrain());
                 let heightmap_dimensions = authored_terrain.has_height_map.then(|| {
-                    let terrain = terrain_owner.read().unwrap_or_else(|error| error.into_inner());
+                    let terrain = crate::read_or_recover(&terrain_owner);
                     let heights = terrain.height_map();
                     let (width, height) = heights.extents();
                     (width, height, heights.border_size())
@@ -878,7 +875,7 @@ impl GameLogic {
                 }
                 if self.terrain.is_some() {
                     let terrain_owner = self.world_services.terrain().clone();
-                    let terrain = terrain_owner.read().unwrap_or_else(|error| error.into_inner());
+                    let terrain = crate::read_or_recover(&terrain_owner);
                     self.reclassify_pathfinding_from_terrain(terrain.geometry(), terrain.regions());
                 }
                 self.pathfinding_system.map_ready = true;
@@ -1250,7 +1247,7 @@ impl GameLogic {
                         return Ok(false);
                     }
                     let terrain_owner = self.world_services.terrain().clone();
-                    let terrain = terrain_owner.read().unwrap_or_else(|error| error.into_inner());
+                    let terrain = crate::read_or_recover(&terrain_owner);
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::receiving(terrain.geometry());
                     let mut has_bridges = false;
@@ -1349,9 +1346,8 @@ impl GameLogic {
                             let wall_height = self.pathfind_ai_rules().wall_height;
                             ({
                                 let ground_owner = self.world_services.terrain();
-                                let ground_loan = ground_owner
-                                    .read()
-                                    .unwrap_or_else(|error| error.into_inner());
+                                let ground_loan =
+                                    crate::read_or_recover(ground_owner);
                                 let ground_source = if self.map_loaded
                                     || ground_loan.has_height_map()
                                 {
@@ -1757,10 +1753,7 @@ pub(in super::super) fn load_multiplayer_scripts_scb(world: &GameLogic) -> Optio
     // Both the script opcode table and the decoded names belong to the
     // interpreter receiving the scenario.
     let templates = world.script_interpreter()?.template_lookup();
-    let mut names = common
-        .name_key_namespace
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let mut names = crate::lock_or_recover(&common.name_key_namespace);
     let mut input = DataChunkInput::with_namespace(data, &mut names);
     let services = world.world_services.clone();
     let mut read_info =

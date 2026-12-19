@@ -329,7 +329,7 @@ pub struct FrameGraphNode {
     context: Option<FrameGraphPassContext>,
     submissions: Vec<FrameGraphSubmission>,
     queues: NodeQueues,
-    renderer_3d: Option<std::sync::Arc<crate::process_state::Renderer3dRuntime>>,
+    renderer_3d: Option<std::sync::Arc<crate::process_state::Renderer3dState>>,
 }
 
 impl FrameGraphNode {
@@ -593,7 +593,7 @@ fn compare_transparent(
 #[derive(Default)]
 pub struct FrameGraph {
     nodes: HashMap<FrameGraphPass, FrameGraphNode>,
-    pub renderer_3d: Option<std::sync::Arc<crate::process_state::Renderer3dRuntime>>,
+    pub renderer_3d: Option<std::sync::Arc<crate::process_state::Renderer3dState>>,
 }
 
 impl FrameGraph {
@@ -689,7 +689,7 @@ mod static_order_tests {
 
     #[test]
     fn authored_bins_override_blend_depth_distance_and_keep_fifo() {
-        let runtime = Arc::new(crate::process_state::Renderer3dRuntime::new());
+        let runtime = Arc::new(crate::process_state::Renderer3dState::new());
         let mut graph = FrameGraph::new();
         graph.renderer_3d = Some(Arc::clone(&runtime));
         let make_mesh = |name, level, shader, distance| {

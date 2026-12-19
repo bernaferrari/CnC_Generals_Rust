@@ -2,6 +2,8 @@
 //! C++ AIPlayer.cpp:1024-1120; ProductionUpdate.cpp:815 precedes Create callbacks.
 use super::*;
 
+use crate::{lock_factory, read_or_recover, write_or_recover};
+
 /// Owned continuation for the one matching work order. No world/store borrow
 /// survives into unit commands, and the AI remains discoverable during callbacks.
 struct Delivery {
@@ -31,19 +33,11 @@ impl AIPlayer {
                     continue;
                 }
                 let (team_name, home) = {
-                    let factory = self
-                        .team_factory
-                        .lock()
-                        .unwrap_or_else(|poison| poison.into_inner());
+                    let factory = lock_factory(&self.team_factory);
                     let destination = team.team_id.and_then(|id| factory.instances().find_by_id(id));
                     let name = destination
                         .as_ref()
-                        .map(|team| {
-                            team.read()
-                                .unwrap_or_else(|poison| poison.into_inner())
-                                .get_name()
-                                .to_string()
-                        })
+                        .map(|team| read_or_recover(team).get_name().to_string())
                         .unwrap_or_else(|| team.name.clone());
                     let home = destination
                         .and_then(|_| factory.find_team_prototype(&name))
@@ -325,11 +319,9 @@ impl GameLogic {
                         .get(&owner)
                         .expect("owned AI remains installed during production callback")
                         .team_factory;
-                    let factory = team_factory
-                        .lock()
-                        .unwrap_or_else(|poison| poison.into_inner());
+                    let factory = lock_factory(team_factory);
                     for team in factory.instances().snapshot() {
-                        let mut team = team.write().unwrap_or_else(|poison| poison.into_inner());
+                        let mut team = write_or_recover(&team);
                         if team.get_id() == team_id {
                             team.add_member(unit_id.0);
                         } else {

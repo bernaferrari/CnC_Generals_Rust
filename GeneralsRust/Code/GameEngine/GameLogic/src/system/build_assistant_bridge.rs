@@ -254,7 +254,7 @@ mod tests {
 
         with_active_stores(world, || {
             assert!(ensure_thing_factory_exists());
-            world.services().terrain().write().unwrap().height_map_mut().admit(40, 40, 0, vec![100; 1600]).unwrap();
+            crate::write_or_recover(world.services().terrain()).height_map_mut().admit(40, 40, 0, vec![100; 1600]).unwrap();
             let definitions = "
                 Object FootprintScaffold
                     KindOf = STRUCTURE IMMOBILE
@@ -273,10 +273,10 @@ mod tests {
             assert_eq!(get_thing_factory().unwrap().as_mut().unwrap().load_ini_text(definitions), 2);
 
             let team = Arc::new(RwLock::new(Team::new("PlacementTeam".into(), 71)));
-            team.write().unwrap().set_controlling_player_id(Some(0));
+            crate::write_or_recover(&team).set_controlling_player_id(Some(0));
             let mut player = crate::player::Player::new(0);
             player.set_default_team(Some(Arc::clone(&team)));
-            world.services().players().write().unwrap().add_player(Arc::new(RwLock::new(player)));
+            crate::write_or_recover(world.services().players()).add_player(Arc::new(RwLock::new(player)));
 
             let builder = Arc::new(RwLock::new(Object::new_test(700, 100.)));
             let foreign = Arc::new(RwLock::new(Object::new_test_from_template(
@@ -284,18 +284,18 @@ mod tests {
                 100.,
                 TheThingFactory::find_template("ForeignFootprint").unwrap(),
             )));
-            foreign.write().unwrap().set_position(&(center + LogicCoord3D::new(10., 0., 0.))).unwrap();
+            crate::write_or_recover(&foreign).set_position(&(center + LogicCoord3D::new(10., 0., 0.))).unwrap();
             {
-                let mut logic = world.game_logic_mutex().lock().unwrap();
+                let mut logic = crate::lock_or_recover(world.game_logic_mutex());
                 logic.register_object(Arc::clone(&builder)).unwrap();
                 logic.register_object(Arc::clone(&foreign)).unwrap();
             }
-            builder.write().unwrap().set_team(Some(team)).unwrap();
+            crate::write_or_recover(&builder).set_team(Some(team)).unwrap();
             {
-                let pathfinder = world.ai().read().unwrap().pathfinder().unwrap();
-                let mut pathfinder = pathfinder.write().unwrap();
+                let pathfinder = crate::read_or_recover(world.ai()).pathfinder().unwrap();
+                let mut pathfinder = crate::write_or_recover(&pathfinder);
                 pathfinder.reset_with_size(40, 40);
-                pathfinder.add_object_to_pathfind_map(&foreign.read().unwrap()).unwrap();
+                pathfinder.add_object_to_pathfind_map(&crate::read_or_recover(&foreign)).unwrap();
             }
 
             GameLogicBuildAssistantBackend
@@ -321,33 +321,33 @@ mod tests {
             return;
         }
 
-        let _isolation = crate::object::registry::test_isolation_lock().lock().unwrap();
+        let _isolation = crate::lock_or_recover(crate::object::registry::test_isolation_lock());
         let owning = new_for_world();
         let peer = new_for_world();
         let placed = LogicCoord3D::new(105., 105., 0.);
         let peer_placed = LogicCoord3D::new(205., 205., 0.);
         let peer_angle = std::f32::consts::FRAC_PI_2;
         let peer_id = place(&peer, peer_placed, peer_angle);
-        let peer_pathfinder = peer.ai().read().unwrap().pathfinder().unwrap();
+        let peer_pathfinder = crate::read_or_recover(peer.ai()).pathfinder().unwrap();
         let owned_cells = |path: &Pathfinder, position: LogicCoord3D, id: ObjectID| {
             (
                 path.get_cell_type_at(&position),
                 path.valid_movement_position_for_surfaces(SURFACE_GROUND, false, &position, Some(id)),
             )
         };
-        let before_peer = owned_cells(&peer_pathfinder.read().unwrap(), peer_placed, peer_id);
+        let before_peer = owned_cells(&crate::read_or_recover(&peer_pathfinder), peer_placed, peer_id);
         let id = place(&owning, placed, 0.);
         assert_eq!(id, peer_id);
-        let ground_z = owning.services().terrain().read().unwrap().get_ground_height(placed.x, placed.y, None);
+        let ground_z = crate::read_or_recover(owning.services().terrain()).get_ground_height(placed.x, placed.y, None);
         assert!(ground_z > 10.);
         {
-            let logic = owning.game_logic_mutex().lock().unwrap();
+            let logic = crate::lock_or_recover(owning.game_logic_mutex());
             let ordinary = logic.find_object_by_id(700).unwrap();
-            let ordinary = ordinary.read().unwrap();
+            let ordinary = crate::read_or_recover(&ordinary);
             assert!(ordinary.owning_pathfinding_runtime().is_some());
             assert!(ordinary.classified_pathfinding_owner().is_none());
             let structure = logic.find_object_by_id(id).unwrap();
-            let structure = structure.read().unwrap();
+            let structure = crate::read_or_recover(&structure);
             assert_eq!(*structure.get_position(), LogicCoord3D::new(placed.x, placed.y, ground_z));
             assert_eq!(structure.get_orientation(), 0.);
             assert_eq!(structure.get_height_above_terrain(), 0.);
@@ -356,13 +356,13 @@ mod tests {
             assert!(Arc::ptr_eq(&structure.owning_pathfinding_runtime().unwrap(), &owning));
         }
         {
-            let logic = peer.game_logic_mutex().lock().unwrap();
+            let logic = crate::lock_or_recover(peer.game_logic_mutex());
             let structure = logic.find_object_by_id(peer_id).unwrap();
-            assert_eq!(structure.read().unwrap().get_orientation(), peer_angle);
+            assert_eq!(crate::read_or_recover(&structure).get_orientation(), peer_angle);
         }
-        assert_eq!(owned_cells(&peer_pathfinder.read().unwrap(), peer_placed, peer_id), before_peer);
-        let receiving = owning.ai().read().unwrap().pathfinder().unwrap();
-        let receiving = receiving.read().unwrap();
+        assert_eq!(owned_cells(&crate::read_or_recover(&peer_pathfinder), peer_placed, peer_id), before_peer);
+        let receiving = crate::read_or_recover(owning.ai()).pathfinder().unwrap();
+        let receiving = crate::read_or_recover(&receiving);
         let origin = LogicCoord3D::new(5., 5., 0.);
         let foreign = LogicCoord3D::new(115., 105., 0.);
         let observed = [
@@ -381,7 +381,7 @@ mod tests {
         ]);
         assert_eq!(before_peer, (Some(PathfindCellType::Obstacle), true));
         {
-            let peer_pathfinder = peer_pathfinder.read().unwrap();
+            let peer_pathfinder = crate::read_or_recover(&peer_pathfinder);
             assert_eq!(owned_cells(&peer_pathfinder, placed, id), (Some(PathfindCellType::Clear), true));
             assert_eq!(owned_cells(&peer_pathfinder, peer_placed + LogicCoord3D::Y * 10., id), (Some(PathfindCellType::Obstacle), true));
             assert_eq!(owned_cells(&peer_pathfinder, peer_placed - LogicCoord3D::X * 10., id), (Some(PathfindCellType::Clear), true));
@@ -390,21 +390,21 @@ mod tests {
 
         with_active_stores(&owning, || {
             let (builder, structure) = {
-                let logic = owning.game_logic_mutex().lock().unwrap();
+                let logic = crate::lock_or_recover(owning.game_logic_mutex());
                 (logic.find_object_by_id(700).unwrap(), logic.find_object_by_id(id).unwrap())
             };
             crate::object::update::ai_update::dozer_ai_update::construction_callback_tests::complete_dozer_for_test(
                 &builder, &structure, false,
             );
-            assert!(!structure.read().unwrap().is_under_construction());
-            let mut logic = owning.game_logic_mutex().lock().unwrap();
+            assert!(!crate::read_or_recover(&structure).is_under_construction());
+            let mut logic = crate::lock_or_recover(owning.game_logic_mutex());
             logic.destroy_object(id);
             logic.cleanup_dead_objects().unwrap();
         });
-        let receiving = owning.ai().read().unwrap().pathfinder().unwrap();
-        let receiving = receiving.read().unwrap();
+        let receiving = crate::read_or_recover(owning.ai()).pathfinder().unwrap();
+        let receiving = crate::read_or_recover(&receiving);
         assert_eq!(owned_cells(&receiving, placed, id), (Some(PathfindCellType::Clear), true));
         assert_eq!(owned_cells(&receiving, foreign, 701), (Some(PathfindCellType::Obstacle), true));
-        assert_eq!(owned_cells(&peer_pathfinder.read().unwrap(), peer_placed, peer_id), before_peer);
+        assert_eq!(owned_cells(&crate::read_or_recover(&peer_pathfinder), peer_placed, peer_id), before_peer);
     }
 }

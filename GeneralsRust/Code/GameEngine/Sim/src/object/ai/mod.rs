@@ -8,7 +8,7 @@ use generals_game_domain::ObjectId;
 use glam::Vec3;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct UnitAiRuntime {
+pub struct UnitAiState {
     machine: BaseAiContinuation,
     #[serde(default)]
     panic: Option<PanicRuntime>,
@@ -29,7 +29,7 @@ const fn initial_follow_path_retries() -> u8 {
     10
 }
 
-impl Default for UnitAiRuntime {
+impl Default for UnitAiState {
     fn default() -> Self {
         Self {
             machine: BaseAiContinuation::default(),
@@ -96,7 +96,7 @@ pub enum WanderState {
     Path(WanderPath),
 }
 
-impl UnitAiRuntime {
+impl UnitAiState {
     pub fn guard_retaliate_victim(&self) -> Option<ObjectId> {
         self.machine.retaliate.victim
     }
@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn guard_idle_entry_replaces_return_continuation_without_revisiting_frame() {
-        let mut state = UnitAiRuntime::default();
+        let mut state = UnitAiState::default();
         state.enter_guard_return(Vec3::ONE, 7);
         state.set_guard_anchor(Some(Vec3::ZERO));
         state.set_hunt_scan_deadline(Some(99));
@@ -351,7 +351,7 @@ mod tests {
     #[test]
     fn scan_deadlines_keep_first_entry_rng_and_exact_frame_consumption() {
         let draws = Cell::new(0);
-        let mut state = UnitAiRuntime::default();
+        let mut state = UnitAiState::default();
         let jitter = |rate| {
             assert_eq!(rate, 30);
             draws.set(draws.get() + 1);
@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn guard_anchor_changes_only_beyond_cpp_axis_threshold() {
-        let mut state = UnitAiRuntime::default();
+        let mut state = UnitAiState::default();
         let cell = PATHFIND_CELL_SIZE_F;
         assert!(!state.observe_guard_anchor(Vec3::ZERO));
         assert!(!state.observe_guard_anchor(Vec3::new(2.0 * cell, 500.0, 2.0 * cell)));

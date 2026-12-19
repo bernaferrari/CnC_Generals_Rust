@@ -850,12 +850,7 @@ fn parse_polygon_triggers_chunk(
     };
     ctx.triggers.read_polygon_triggers_data_chunk(input, info.version, || {
         let common = ctx.common.clone().unwrap_or_else(common_services);
-        let data = common
-            .system
-            .global_data
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone();
+        let data = crate::lock_or_recover(&common.system.global_data).clone();
         data.map_or([0.0; 2], |data| {
             let data = data.read();
             [data.water_extent_x, data.water_extent_y]

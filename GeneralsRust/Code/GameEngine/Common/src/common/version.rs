@@ -259,11 +259,7 @@ impl Version {
 
 fn version_lock() -> std::sync::Arc<RwLock<Version>> {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .version
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = services.system.version.lock();
     std::sync::Arc::clone(
         slot.get_or_insert_with(|| std::sync::Arc::new(RwLock::new(Version::new()))),
     )
@@ -315,7 +311,6 @@ pub fn is_version_initialized() -> bool {
         .system
         .version
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
         .is_some()
 }
 

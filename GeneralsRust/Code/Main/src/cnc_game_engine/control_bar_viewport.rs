@@ -2,6 +2,9 @@
 use super::*;
 
 #[cfg(feature = "game_client")]
+use crate::write_or_recover;
+
+#[cfg(feature = "game_client")]
 impl CnCGameEngine {
     /// Recorder multiplayer flag the observer roster is built with
     /// (C++ `Recorder::isMultiplayer` for this match's game mode).
@@ -462,7 +465,7 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
                 "script text requires receiving client text".into(),
             )
         })?;
-        Ok(text.write().unwrap_or_else(|error| error.into_inner()).fetch_owned(key))
+        Ok(write_or_recover(text).fetch_owned(key))
     }
 
     fn rank_science_event(
@@ -711,7 +714,7 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
                 "native popup requires receiving client text".into(),
             )
         })?;
-        let mut text = text.write().unwrap_or_else(|e| e.into_inner());
+        let mut text = write_or_recover(text);
         game_client::gui::callbacks::in_game_popup_message::show_receiving_popup_message_owned(
             &mut text,
             &popup.message,

@@ -61,10 +61,7 @@ fn bind_prototype_in_list(
     let player = players.read().ok().and_then(|players| {
         owning_player_in_list(&players, prototype.get_owner_name().as_str())
     })?;
-    let owner_id = match player.read() {
-        Ok(player) => player.get_player_index() as u32,
-        Err(error) => error.into_inner().get_player_index() as u32,
-    };
+    let owner_id = crate::read_or_recover(&player).get_player_index() as u32;
     if let Ok(mut player_guard) = player.write() {
         player_guard.add_team_to_list(Arc::clone(prototype));
     }

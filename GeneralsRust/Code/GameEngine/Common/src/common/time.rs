@@ -51,7 +51,7 @@ impl Default for SimulationClock {
 
 fn with_clock<R>(f: impl FnOnce(&mut SimulationClock) -> R) -> R {
     let services = crate::common::common_services::common_services();
-    f(&mut services.sim_clock.lock().unwrap_or_else(|p| p.into_inner()))
+    f(&mut services.sim_clock.lock())
 }
 
 fn fps_to_delta(target_fps: u32) -> Duration {

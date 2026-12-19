@@ -21,6 +21,12 @@
 #![allow(ambiguous_glob_reexports)]
 
 pub mod animation_evaluator;
+
+pub(crate) fn lock_or_recover<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 pub mod animation_synchronization;
 pub mod asset_integration;
 pub mod core;
@@ -49,7 +55,7 @@ pub mod math_utilities {
 // DX8 re-exports removed; WGPU is the renderer path
 pub mod config;
 pub mod process_state;
-pub use process_state::Renderer3dRuntime;
+pub use process_state::Renderer3dState;
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
@@ -247,7 +253,7 @@ pub struct Renderer {
     /// Session WW3D context (owned by display/WgpuMainRenderer).
     ww3d: Option<std::sync::Arc<Ww3dContext>>,
     /// Session renderer-3d runtime (config/sort/texture/id state).
-    renderer_3d: Option<std::sync::Arc<crate::process_state::Renderer3dRuntime>>,
+    renderer_3d: Option<std::sync::Arc<crate::process_state::Renderer3dState>>,
 }
 
 
@@ -258,14 +264,14 @@ impl Renderer {
 
     pub fn set_renderer_3d(
         &mut self,
-        r3d: std::sync::Arc<crate::process_state::Renderer3dRuntime>,
+        r3d: std::sync::Arc<crate::process_state::Renderer3dState>,
     ) {
         self.frame_graph.renderer_3d = Some(std::sync::Arc::clone(&r3d));
         self.mesh_render_manager.renderer_3d = Some(std::sync::Arc::clone(&r3d));
         self.renderer_3d = Some(r3d);
     }
 
-    pub fn renderer_3d(&self) -> Option<&crate::process_state::Renderer3dRuntime> {
+    pub fn renderer_3d(&self) -> Option<&crate::process_state::Renderer3dState> {
         self.renderer_3d.as_deref()
     }
 
@@ -318,7 +324,7 @@ impl Renderer {
         let renderer = ww3d.get_current_renderer()
             .ok_or_else(|| Error::NotInitialized("renderer not active".to_string()))?;
         let binding = renderer.handle();
-        let mut backend_guard = binding.lock().unwrap_or_else(|p| p.into_inner());
+        let mut backend_guard = lock_or_recover(&binding);
 
         let handle = backend_guard
             .as_any_mut()

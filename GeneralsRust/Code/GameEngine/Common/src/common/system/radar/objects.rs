@@ -33,30 +33,22 @@ pub trait RadarDataSink: Send + Sync {
 
 pub fn register_radar_object_provider(provider: Arc<dyn RadarObjectProvider>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .radar_object_provider
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    if slot.is_some() {
+    let mut hooks = services.system.radar_hooks.lock();
+    if hooks.object_provider.is_some() {
         return false;
     }
-    *slot = Some(provider);
+    hooks.object_provider = Some(provider);
     true
 }
 
 pub fn register_radar_data_sink(sink: Arc<dyn RadarDataSink>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .radar_data_sink
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    if slot.is_some() {
+    let mut hooks = services.system.radar_hooks.lock();
+    if hooks.data_sink.is_some() {
         return false;
     }
-    *slot = Some(sink);
-    crate::common::common_services::common_services()
+    hooks.data_sink = Some(sink);
+    services
         .system
         .has_radar_data_sink
         .store(true, std::sync::atomic::Ordering::Release);
@@ -79,18 +71,15 @@ fn data_sink() -> Option<Arc<dyn RadarDataSink>> {
     {
         return None;
     }
-    sys.radar_data_sink
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    sys.radar_hooks.lock().data_sink.clone()
 }
 
 fn object_provider() -> Option<Arc<dyn RadarObjectProvider>> {
     crate::common::common_services::common_services()
         .system
-        .radar_object_provider
+        .radar_hooks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .object_provider
         .clone()
 }
 

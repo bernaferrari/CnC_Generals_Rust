@@ -1,6 +1,3 @@
-#![allow(clippy::pedantic)]
-#![allow(clippy::nursery)]
-#![allow(clippy::cargo)]
 #![allow(dead_code)]
 #![allow(unused_imports)]
 #![allow(unused_variables)]
@@ -11,10 +8,8 @@
 #![allow(mismatched_lifetime_syntaxes)]
 #![allow(unexpected_cfgs)]
 #![allow(private_interfaces)]
-#![allow(missing_docs)]
 #![allow(unused_parens)]
 #![allow(unreachable_patterns)]
-#![allow(rust_2018_idioms)]
 
 //! # Game Client Rust
 //!

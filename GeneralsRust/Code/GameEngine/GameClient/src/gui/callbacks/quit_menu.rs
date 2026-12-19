@@ -127,7 +127,10 @@ fn session_is_sandbox(owner: Option<&crate::gui::window_manager::WindowManagerOw
         GAME_LAN => {
             let setup_handle = get_lan_setup(owner);
 
-            let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+            let setup = match setup_handle.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
             setup.game_info().is_sandbox()
         }
         GAME_INTERNET => internet_session_is_sandbox(),

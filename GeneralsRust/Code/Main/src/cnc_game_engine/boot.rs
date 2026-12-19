@@ -5,6 +5,8 @@ use game_engine::common::ini::ini_game_lod::{GameLODManager, StaticGameLODLevel}
 
 type StartupAssets = Mutex<crate::assets::manager::AssetManager>;
 
+use crate::lock_or_recover;
+
 /// Millisecond timer for the otherwise silent constructor path before the
 /// loading-state bootstage transitions exist.  Drop logging is intentional:
 /// a failed `?` still leaves one ordered timing line at the abandonment point.
@@ -635,7 +637,7 @@ impl CnCGameEngine {
             crate::assets::archive::init_archive_file_system_with_images(archive_images)?;
             let archive = crate::assets::archive::get_archive_file_system()
                 .ok_or_else(|| anyhow::anyhow!("Startup archive unavailable for selected mod"))?;
-            let mounted = archive.lock().unwrap_or_else(|err| err.into_inner()).mount_selected_mod(path);
+            let mounted = lock_or_recover(&archive).mount_selected_mod(path);
             match mounted {
                 Ok(()) => {
                     application_channels.file_system.lock()
@@ -1593,6 +1595,7 @@ impl CnCGameEngine {
             show_move_lines: false,
             show_attack_lines: false,
             frame_counter: 0,
+            render_call_count: 0,
             fps: 0.0,
             average_fps_tracker: super::run_loop::AverageFpsTracker::new(),
             native_display: super::native_display::NativeDisplayState::new(),
@@ -1758,11 +1761,7 @@ impl CnCGameEngine {
             // and before shell-map startup checks. Display initialization has
             // loaded this client's localized catalog at that point.
             let map_cache_timer = BootStageTimer::start("boot.map_cache_update");
-            engine
-                .ensure_receiving_map_cache()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .update_cache();
+            lock_or_recover(&engine.ensure_receiving_map_cache()).update_cache();
             map_cache_timer.finish();
             engine.game_client.set_drawable_texture_provider(Some(
                 crate::graphics::render_pipeline::drawable_pipeline_texture_provider(Arc::clone(

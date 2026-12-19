@@ -3,6 +3,8 @@
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
 
+use crate::read_or_recover;
+
 mod container_evacuation_and_rappel;
 mod strike_missile_flights;
 mod artillery_delivery;
@@ -455,7 +457,7 @@ impl crate::game_logic::GameLogic {
         let terrain = self.world_services.terrain();
         let grid = &self.pathfinding_system.grid;
         let ground = |position: glam::Vec3| {
-            let terrain = terrain.read().unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(terrain);
             Some(grid.particle_surface(&terrain, position))
         };
         let particles = &mut self.combat_particles;
@@ -481,7 +483,7 @@ impl crate::game_logic::GameLogic {
             terrain: game_client::effects::particle_manager::ParticleTerrain {
                 surface: &ground,
                 crossing: &|from, to| {
-                    let terrain = terrain.read().unwrap_or_else(|error| error.into_inner());
+                    let terrain = read_or_recover(terrain);
                     grid.particle_deck_crossing(&terrain, from, to)
                 },
             },

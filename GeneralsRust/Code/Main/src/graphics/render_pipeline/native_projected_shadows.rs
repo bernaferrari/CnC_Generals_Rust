@@ -194,7 +194,7 @@ impl RenderPipeline {
         let mut visible = FxHashMap::default();
         let mut visible_modules = FxHashSet::default();
         for item in &self.render_items {
-            if item.sea_mirror_only {
+            if item.sea_mirror_only || item.presentation_opacity <= 0.0 {
                 continue;
             }
             if let RenderItemOwner::Object(id) = item.owner {

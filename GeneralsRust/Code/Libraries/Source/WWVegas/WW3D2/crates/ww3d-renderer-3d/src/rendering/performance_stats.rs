@@ -11,6 +11,7 @@
 
 use crate::core::error::Result;
 use crate::core::wwstring::StringClass;
+use crate::lock_or_recover;
 use crate::rendering::texture_system::texture_base::TextureClass;
 use std::collections::HashMap;
 use std::cell::RefCell;
@@ -630,21 +631,22 @@ impl PerformanceSummary {
 
 /// Run `f` with mutable access to the global statistics, if initialized.
 pub fn with_statistics<R>(f: impl FnOnce(&mut DebugStatistics) -> R) -> Option<R> {
-    { let mut stats = STATISTICS_TLS_BAG.statistics.lock().unwrap_or_else(|p| p.into_inner()); 
-        let stats = stats.as_mut()?;
-        Some(f(stats))
-     }
+    let mut stats = lock_or_recover(&STATISTICS_TLS_BAG.statistics);
+    let stats = stats.as_mut()?;
+    Some(f(stats))
 }
 
 /// Initialize global statistics
 pub fn init_statistics() -> Result<()> {
-    { let mut slot = STATISTICS_TLS_BAG.statistics.lock().unwrap_or_else(|p| p.into_inner()); *slot = Some(DebugStatistics::new()) };
+    let mut slot = lock_or_recover(&STATISTICS_TLS_BAG.statistics);
+    *slot = Some(DebugStatistics::new());
     Ok(())
 }
 
 /// Shutdown global statistics
 pub fn shutdown_statistics() {
-    { let mut slot = STATISTICS_TLS_BAG.statistics.lock().unwrap_or_else(|p| p.into_inner()); *slot = None };
+    let mut slot = lock_or_recover(&STATISTICS_TLS_BAG.statistics);
+    *slot = None;
 }
 
 /// Quick statistics functions

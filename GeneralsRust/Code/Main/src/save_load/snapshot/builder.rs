@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
+use crate::lock_or_recover;
+
 /// Snapshot builder for creating world snapshots from current game state
 pub struct SnapshotBuilder {
     // Access to game systems for snapshot creation
@@ -27,11 +29,9 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<BTreeMap<ObjectId, ObjectSnapshot>> {
         let mut objects = BTreeMap::new();
         let mut generated_mines = std::collections::HashSet::new();
-        let trigger_map: HashMap<u32, ObjectTriggerSnapshot> = game_logic
-            .host_trigger_world
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .capture()
+        let trigger_map: HashMap<u32, ObjectTriggerSnapshot> =
+            lock_or_recover(&game_logic.host_trigger_world)
+                .capture()
             .into_iter()
             .map(|entry| {
                 (
@@ -657,11 +657,7 @@ impl SnapshotBuilder {
                 })
             })
             .collect();
-        game_logic
-            .host_trigger_world
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .restore(&entries);
+        lock_or_recover(&game_logic.host_trigger_world).restore(&entries);
     }
 
     fn restore_object_continuations(
@@ -965,11 +961,7 @@ impl SnapshotBuilder {
 
     fn snapshot_terrain(&self, game_logic: &GameLogic) -> SaveLoadResult<TerrainSnapshot> {
         let (width, height, passability_map) = game_logic.snapshot_pathfinding_passability();
-        let raw = game_logic
-            .world_services
-            .terrain()
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
+        let raw = crate::read_or_recover(game_logic.world_services.terrain())
             .height_map()
             .capture_snapshot()
             .map_err(SaveLoadError::Serialization)?;

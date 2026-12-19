@@ -77,7 +77,7 @@ const BOX_VERTEX_NORMALS: [Vec3; NUM_BOX_VERTS] = [
 ];
 
 /// Display mask for controlling which boxes are rendered
-/// Box display mask / init flag live on [`crate::process_state::Renderer3dRuntime`].
+/// Box display mask / init flag live on [`crate::process_state::Renderer3dState`].
 
 /// Base class for box rendering objects
 pub struct BoxRenderObjClass {
@@ -113,7 +113,7 @@ impl BoxRenderObjClass {
 
     /// Initialize the box render object system
     /// C++ Reference: boxrobj.cpp lines 347-366
-    pub fn init(r3d: &crate::process_state::Renderer3dRuntime) {
+    pub fn init(r3d: &crate::process_state::Renderer3dState) {
         r3d.box_is_initted.store(true, Ordering::Relaxed);
         r3d.box_display_mask.store(0, Ordering::Relaxed);
         // In C++, this also initializes materials and shaders
@@ -122,7 +122,7 @@ impl BoxRenderObjClass {
 
     /// Shutdown the box render object system
     /// C++ Reference: boxrobj.cpp lines 384-390
-    pub fn shutdown(r3d: &crate::process_state::Renderer3dRuntime) {
+    pub fn shutdown(r3d: &crate::process_state::Renderer3dState) {
         r3d.box_is_initted.store(false, Ordering::Relaxed);
         // In C++, this releases materials
         // In Rust, RAII handles cleanup automatically
@@ -130,13 +130,13 @@ impl BoxRenderObjClass {
 
     /// Set the display mask (controls which boxes render)
     /// Thread-safe mask update for collision box visualization control
-    pub fn set_box_display_mask(r3d: &crate::process_state::Renderer3dRuntime, mask: i32) {
+    pub fn set_box_display_mask(r3d: &crate::process_state::Renderer3dState, mask: i32) {
         r3d.box_display_mask.store(mask, Ordering::Relaxed);
     }
 
     /// Get the display mask
     /// Thread-safe read of collision box visualization mask
-    pub fn get_box_display_mask(r3d: &crate::process_state::Renderer3dRuntime) -> i32 {
+    pub fn get_box_display_mask(r3d: &crate::process_state::Renderer3dState) -> i32 {
         r3d.box_display_mask.load(Ordering::Relaxed)
     }
 
@@ -213,7 +213,7 @@ impl BoxRenderObjClass {
     }
 
     /// Check if box should be rendered based on display mask
-    pub fn should_render(&self, r3d: &crate::process_state::Renderer3dRuntime) -> bool {
+    pub fn should_render(&self, r3d: &crate::process_state::Renderer3dState) -> bool {
         let display_mask = Self::get_box_display_mask(r3d);
         (display_mask & self.collision_bits) != 0
     }
@@ -225,7 +225,7 @@ impl BoxRenderObjClass {
     /// active renderer backend.
     pub fn render_box(
         &self,
-        r3d: &crate::process_state::Renderer3dRuntime,
+        r3d: &crate::process_state::Renderer3dState,
         _rinfo: &RenderInfoClass,
         center: Vec3,
         extent: Vec3,
@@ -264,7 +264,7 @@ impl BoxRenderObjClass {
     /// This is used by the editor and debugging tools.
     pub fn vis_render_box(
         &self,
-        r3d: &crate::process_state::Renderer3dRuntime,
+        r3d: &crate::process_state::Renderer3dState,
         _rinfo: &SpecialRenderInfoClass,
         center: Vec3,
         extent: Vec3,
@@ -617,7 +617,7 @@ mod tests {
 
     #[test]
     fn test_display_mask() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         BoxRenderObjClass::set_box_display_mask(&r3d, 0xFF);
         assert_eq!(BoxRenderObjClass::get_box_display_mask(&r3d), 0xFF);
 

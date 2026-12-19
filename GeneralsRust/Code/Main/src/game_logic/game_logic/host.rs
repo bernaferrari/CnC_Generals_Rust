@@ -1360,9 +1360,7 @@ impl GameLogic {
 
     pub(crate) fn bind_application_assets(&mut self, assets: std::sync::Arc<std::sync::Mutex<crate::assets::AssetManager>>) {
         // These assets' authored sounds play in this engine's TheAudio.
-        assets
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::lock_or_recover(&assets)
             .bind_engine_audio(gamelogic::helpers::TheAudio::of(&self.world_services));
         // C++ W3DProjectedShadow.cpp:1638-1649, :1828-1841 & W3DModelDraw.cpp:2825-2839:
         // wire live receiving AssetManager into W3DModelDraw's model-bounds and
@@ -1418,7 +1416,7 @@ impl GameLogic {
         }
         // Existing standalone and Win32 callbacks still use this world's
         // published adapter. Both paths share the same manager.
-        *self.main_services.asset_manager.lock().unwrap_or_else(|e| e.into_inner()) =
+        *crate::lock_or_recover(&self.main_services.asset_manager) =
             Some(std::sync::Arc::clone(&assets));
         self.application_assets = Some(assets);
     }
@@ -1591,10 +1589,7 @@ impl Drop for GameLogic {
     fn drop(&mut self) {
         // Logical owner teardown clears this exact grid, including literal
         // direct-delete residuals. Drop never needs an Object operation loan.
-        self.world_services
-            .shroud()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        crate::lock_or_recover(self.world_services.shroud())
             .clear_host_scalar_grid();
         // C++ TheUpgradeCenter/TheAI live and die with the owning world.
         // Pop this world's bundle only while it still heads the active

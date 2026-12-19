@@ -760,6 +760,8 @@ impl CommandLineArgs {
     }
 }
 
+use crate::lock_or_recover;
+
 /// Initialize command line parsing system
 pub fn initialize_command_line() -> Result<CommandLineArgs> {
     let args = CommandLineArgs::parse()?;
@@ -767,10 +769,7 @@ pub fn initialize_command_line() -> Result<CommandLineArgs> {
     // Store on MainServices for access by other systems
     {
         let services = crate::main_services::main_services();
-        let mut global_args = services
-            .command_line_args
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut global_args = lock_or_recover(&services.command_line_args);
         *global_args = Some(args.clone());
     }
 
@@ -780,11 +779,7 @@ pub fn initialize_command_line() -> Result<CommandLineArgs> {
 
 /// Get the global command line arguments
 pub fn get_command_line_args() -> Option<CommandLineArgs> {
-    crate::main_services::main_services()
-        .command_line_args
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+    lock_or_recover(&crate::main_services::main_services().command_line_args).clone()
 }
 
 /// Check if a specific command line option was provided

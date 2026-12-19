@@ -6,6 +6,8 @@ use generals_sim::team_production::{
     TeamProductionChoiceSet, TeamRecruitmentCandidate,
 };
 
+use crate::lock_factory;
+
 pub(super) enum OwnedTeamSelection {
     None,
     Reinforced,
@@ -457,10 +459,7 @@ impl AIPlayer {
             }
             return;
         };
-        let default_arc = self
-            .team_factory
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        let default_arc = lock_factory(&self.team_factory)
             .instances()
             .first_for_prototype(&default_name);
         let default_id = default_arc
@@ -1620,9 +1619,7 @@ impl AIPlayer {
     }
 
     pub(super) fn player_team_prototype_candidates(&self) -> Vec<(String, i32)> {
-        self.team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        lock_factory(&self.team_factory)
             .owned_team_prototypes_for_controller(self.player_id)
             .into_iter()
             .map(|prototype| {
@@ -1835,9 +1832,7 @@ impl AIPlayer {
     }
 
     pub(super) fn collect_auto_reinforce_candidates(&self) -> Vec<ReinforceCandidate> {
-        self.team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        lock_factory(&self.team_factory)
             .owned_team_prototypes_for_controller(self.player_id)
             .into_iter()
             .filter(|prototype| prototype.automatically_reinforce())

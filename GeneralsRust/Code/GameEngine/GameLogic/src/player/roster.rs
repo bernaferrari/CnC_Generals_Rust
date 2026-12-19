@@ -75,10 +75,7 @@ impl ExactWorldPlayerRoster {
                 let mut ids = Vec::new();
                 for prototype_name in prototype_names {
                     for team in factory.instances().snapshot_for_prototype(&prototype_name) {
-                        let team = match team.read() {
-                            Ok(team) => team,
-                            Err(poisoned) => poisoned.into_inner(),
-                        };
+                        let team = crate::read_or_recover(&team);
                         ids.extend(team.get_members().iter().copied());
                     }
                 }

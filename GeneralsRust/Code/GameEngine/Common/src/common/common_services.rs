@@ -252,7 +252,7 @@ pub struct CommonServices {
     pub crc_flags: CrcRuntimeFlags,
     /// Debug CRC trace ring + options (was process `CRC_DEBUG_BAG`; debug_crc only).
     #[cfg(feature = "debug_crc")]
-    pub crc_debug: Mutex<crate::common::crc_debug::CrcDebugState>,
+    pub crc_debug: ParkingMutex<crate::common::crc_debug::CrcDebugState>,
     /// ThingFactory slot for this instance (C++ `TheThingFactory`).
     pub thing_factory: Arc<ParkingMutex<Option<ThingFactory>>>,
     /// ModuleFactory slot for this instance (C++ `TheModuleFactory`).
@@ -262,27 +262,27 @@ pub struct CommonServices {
     /// Session logic RNG publish slot for this instance.
     logic_rng_owner: ParkingMutex<Option<SessionRandom>>,
     /// Simulation clock for this instance (was process SimClockBag).
-    pub sim_clock: Mutex<SimulationClock>,
+    pub sim_clock: ParkingMutex<SimulationClock>,
     /// Players with pending C++ recordIncome marks (was PendingIncomeBag).
-    pub pending_income: Mutex<HashSet<i32>>,
+    pub pending_income: ParkingMutex<HashSet<i32>>,
     /// Optional PlayerObjectWorld bridge (was process PLAYER_OBJECT_WORLD bag).
-    pub player_object_world: Mutex<Option<Arc<dyn PlayerObjectWorld>>>,
+    pub player_object_world: ParkingMutex<Option<Arc<dyn PlayerObjectWorld>>>,
     /// Academy template context provider (was process ACADEMY_TEMPLATE_CONTEXT bag).
-    pub academy_template_context: Mutex<Option<AcademyTemplateContextProvider>>,
+    pub academy_template_context: ParkingMutex<Option<AcademyTemplateContextProvider>>,
     /// ActionManager object data bridge (was process OBJECT_DATA_PROVIDER bag).
-    pub object_data_provider: Mutex<Option<Arc<dyn ObjectDataProvider + Send + Sync>>>,
+    pub object_data_provider: ParkingMutex<Option<Arc<dyn ObjectDataProvider + Send + Sync>>>,
     /// BuildAssistant backend bridge (was process BUILD_ASSISTANT_BACKEND).
-    pub build_assistant_backend: Mutex<Option<Arc<dyn BuildAssistantBackend>>>,
+    pub build_assistant_backend: ParkingMutex<Option<Arc<dyn BuildAssistantBackend>>>,
     /// Energy template lookup (was process ENERGY_OBJECT_LOOKUP).
-    pub energy_object_lookup: Mutex<Option<Arc<dyn EnergyObjectLookup>>>,
+    pub energy_object_lookup: ParkingMutex<Option<Arc<dyn EnergyObjectLookup>>>,
     /// Energy brownout callbacks (was process ENERGY_OWNER_CALLBACKS).
-    pub energy_owner_callbacks: Mutex<Option<Arc<dyn EnergyOwnerCallbacks>>>,
+    pub energy_owner_callbacks: ParkingMutex<Option<Arc<dyn EnergyOwnerCallbacks>>>,
     /// MessageStream → CommandList append sink (was process COMMAND_LIST_APPEND_FN).
-    pub command_list_append: Mutex<Option<Box<CommandListAppendFn>>>,
+    pub command_list_append: ParkingMutex<Option<Box<CommandListAppendFn>>>,
     /// AudioEventRTS localization language (was process AUDIO_EVENT_LOCALIZATION_LANGUAGE).
-    pub audio_event_localization_language: Mutex<String>,
+    pub audio_event_localization_language: ParkingMutex<String>,
     /// Damage FX definition store (was process DAMAGE_FX_STORE).
-    pub damage_fx_store: Mutex<DamageFXStore>,
+    pub damage_fx_store: ParkingMutex<DamageFXStore>,
     /// Resource manager (was process RESOURCE_MANAGER).
     pub resource_manager: Arc<Mutex<ResourceManager>>,
     /// Online chat colors (was process ONLINE_CHAT_COLORS).
@@ -304,22 +304,22 @@ impl Default for CommonServices {
             random: RandomServices::default(),
             crc_flags: CrcRuntimeFlags::default(),
             #[cfg(feature = "debug_crc")]
-            crc_debug: Mutex::new(crate::common::crc_debug::CrcDebugState::new()),
+            crc_debug: ParkingMutex::new(crate::common::crc_debug::CrcDebugState::new()),
             thing_factory: Arc::new(ParkingMutex::new(None)),
             module_factory: Arc::new(ParkingMutex::new(None)),
             name_key_namespace: Mutex::new(NameKeyNamespace::new()),
             logic_rng_owner: ParkingMutex::new(None),
-            sim_clock: Mutex::new(SimulationClock::default()),
-            pending_income: Mutex::new(HashSet::new()),
-            player_object_world: Mutex::new(None),
-            academy_template_context: Mutex::new(None),
-            object_data_provider: Mutex::new(None),
-            build_assistant_backend: Mutex::new(None),
-            energy_object_lookup: Mutex::new(None),
-            energy_owner_callbacks: Mutex::new(None),
-            command_list_append: Mutex::new(None),
-            audio_event_localization_language: Mutex::new(String::from("English")),
-            damage_fx_store: Mutex::new(DamageFXStore::new()),
+            sim_clock: ParkingMutex::new(SimulationClock::default()),
+            pending_income: ParkingMutex::new(HashSet::new()),
+            player_object_world: ParkingMutex::new(None),
+            academy_template_context: ParkingMutex::new(None),
+            object_data_provider: ParkingMutex::new(None),
+            build_assistant_backend: ParkingMutex::new(None),
+            energy_object_lookup: ParkingMutex::new(None),
+            energy_owner_callbacks: ParkingMutex::new(None),
+            command_list_append: ParkingMutex::new(None),
+            audio_event_localization_language: ParkingMutex::new(String::from("English")),
+            damage_fx_store: ParkingMutex::new(DamageFXStore::new()),
             resource_manager: Arc::new(Mutex::new(ResourceManager::new())),
             online_chat_colors: Arc::new(ParkingRwLock::new(OnlineChatColors::new())),
             web_browser: Arc::new(ParkingRwLock::new(WebBrowser::new())),
@@ -351,7 +351,7 @@ impl CommonServices {
             .system
             .upgrade_center_lifetime
             .write()
-            .unwrap_or_else(|error| error.into_inner());
+            .expect("UpgradeCenter RwLock poisoned");
         self.seed_upgrade_center(&mut upgrade);
     }
 
@@ -362,7 +362,7 @@ impl CommonServices {
             // An already initialized center never needs the NameKey lock.
             namespace
                 .get_or_insert_with(|| {
-                    self.name_key_namespace.lock().unwrap_or_else(|error| error.into_inner())
+                    self.name_key_namespace.lock().expect("NameKeyNamespace mutex poisoned")
                 })
                 .name_to_key(name);
         });
@@ -636,7 +636,7 @@ mod independence_tests {
         let t1 = thread::spawn(move || {
             with_common_services(&a2, || {
                 // Give each scoped owner a different audio-event locale.
-                *common_services().audio_event_localization_language.lock().expect("audio locale lock") = "fr".into();
+                *common_services().audio_event_localization_language.lock() = "fr".into();
                 *common_services().ini.damage_fx.write() =
                     crate::common::ini::ini_damage_fx::DamageFXStore::new();
                 common_services()
@@ -646,25 +646,25 @@ mod independence_tests {
                     .init();
                 bar1.wait();
                 assert_eq!(
-                    common_services().audio_event_localization_language.lock().expect("audio locale lock").as_str(),
+                    common_services().audio_event_localization_language.lock().as_str(),
                     "fr"
                 );
             });
         });
         let t2 = thread::spawn(move || {
             with_common_services(&b2, || {
-                *common_services().audio_event_localization_language.lock().expect("audio locale lock") = "de".into();
+                *common_services().audio_event_localization_language.lock() = "de".into();
                 bar2.wait();
                 assert_eq!(
-                    common_services().audio_event_localization_language.lock().expect("audio locale lock").as_str(),
+                    common_services().audio_event_localization_language.lock().as_str(),
                     "de"
                 );
             });
         });
         t1.join().unwrap();
         t2.join().unwrap();
-        assert_eq!(a.audio_event_localization_language.lock().expect("audio locale lock").as_str(), "fr");
-        assert_eq!(b.audio_event_localization_language.lock().expect("audio locale lock").as_str(), "de");
+        assert_eq!(a.audio_event_localization_language.lock().as_str(), "fr");
+        assert_eq!(b.audio_event_localization_language.lock().as_str(), "de");
         assert!(!Arc::ptr_eq(&a.ini.weapon, &b.ini.weapon));
         assert!(!Arc::ptr_eq(&a.ini.damage_fx, &b.ini.damage_fx));
         assert!(!Arc::ptr_eq(&a.credits_manager, &b.credits_manager));

@@ -194,10 +194,10 @@ impl PhysicsInterfaceHandle {
             PhysicsInterfaceKind::Module(module) => {
                 module.with_module(|module| f(module_physics_mut(module)))
             }
-            PhysicsInterfaceKind::Shared(physics) => match physics.lock() {
-                Ok(mut physics) => f(&mut *physics),
-                Err(poisoned) => f(&mut *poisoned.into_inner()),
-            },
+            PhysicsInterfaceKind::Shared(physics) => {
+                let mut physics = crate::lock_or_recover(physics);
+                f(&mut *physics)
+            }
         }
     }
 

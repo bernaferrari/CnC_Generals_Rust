@@ -65,9 +65,7 @@ impl GameLogic {
         slot: i32,
         command_button_name: Option<&str>,
     ) {
-        self.control_bar_overrides
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::write_or_recover(&self.control_bar_overrides)
             .set_button(command_set_name, slot, command_button_name);
     }
 
@@ -77,9 +75,7 @@ impl GameLogic {
         command_set_name: &str,
         slot: i32,
     ) -> Option<Option<String>> {
-        self.control_bar_overrides
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::read_or_recover(&self.control_bar_overrides)
             .button(command_set_name, slot)
             .map(|value| value.map(str::to_owned))
     }

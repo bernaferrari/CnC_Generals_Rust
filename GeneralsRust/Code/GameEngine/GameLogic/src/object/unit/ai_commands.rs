@@ -83,7 +83,7 @@ impl UnitAIUpdate {
                     .zip(target.object.owning_world_services())
                     .is_some_and(|(owner, target)| Arc::ptr_eq(&owner, &target))
             });
-            let mut runtime = super::UnitAiStateRuntime::new(&mut self.runtime, true);
+            let mut runtime = super::UnitAiStateLoan::new(&mut self.runtime, true);
             runtime.command_target = target;
             return runtime.execute_command_native(command, &mut machine.driver());
         }
@@ -251,7 +251,7 @@ impl UnitAIUpdate {
             .ai_state_machine
             .as_mut()
             .ok_or("installed AI has no state machine")?;
-        let mut runtime = super::UnitAiStateRuntime {
+        let mut runtime = super::UnitAiStateLoan {
             runtime: &mut self.runtime,
             parent_exists: true,
             parent_state_id: None,

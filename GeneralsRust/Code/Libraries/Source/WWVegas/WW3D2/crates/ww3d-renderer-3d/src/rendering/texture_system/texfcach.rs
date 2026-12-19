@@ -7,6 +7,7 @@
 
 use crate::core::error::{Error, RendererResult};
 use crate::core::ww3dformat::WW3DFormat;
+use crate::lock_or_recover;
 use crate::rendering::texture_decode::{
     TextureData, TextureDataKind, TextureMipLevel, decode_texture_file,
 };
@@ -18,7 +19,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::cell::RefCell;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ww3d_core::ww3d::WW3D;
 
@@ -1339,24 +1340,23 @@ fn file_time_seconds(path: &Path) -> Option<u64> {
 
 /// Run `f` with mutable access to the global texture file cache, if initialised.
 pub fn with_global_texture_cache<R>(
-    r3d: &crate::process_state::Renderer3dRuntime,
+    r3d: &crate::process_state::Renderer3dState,
     f: impl FnOnce(&mut TextureFileCache) -> R,
 ) -> Option<R> {
-    let mut cache = r3d.texture_cache.lock().unwrap_or_else(|p| p.into_inner());
+    let mut cache = lock_or_recover(&r3d.texture_cache);
     let cache = cache.as_mut()?;
     Some(f(cache))
 }
 
 /// Initialise the global texture cache.
 pub fn init_global_texture_cache(
-    r3d: &crate::process_state::Renderer3dRuntime,
+    r3d: &crate::process_state::Renderer3dState,
     file_prefix: &str,
 ) {
-    *r3d.texture_cache.lock().unwrap_or_else(|p| p.into_inner()) =
-        Some(TextureFileCache::new(file_prefix));
+    *lock_or_recover(&r3d.texture_cache) = Some(TextureFileCache::new(file_prefix));
 }
 
 /// Tear down the global cache.
-pub fn shutdown_global_texture_cache(r3d: &crate::process_state::Renderer3dRuntime) {
-    *r3d.texture_cache.lock().unwrap_or_else(|p| p.into_inner()) = None;
+pub fn shutdown_global_texture_cache(r3d: &crate::process_state::Renderer3dState) {
+    *lock_or_recover(&r3d.texture_cache) = None;
 }

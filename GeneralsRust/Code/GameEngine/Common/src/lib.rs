@@ -1,6 +1,3 @@
-#![allow(clippy::pedantic)]
-#![allow(clippy::nursery)]
-#![allow(clippy::cargo)]
 #![allow(dead_code)]
 #![allow(unused_imports)]
 #![allow(unused_variables)]
@@ -11,7 +8,6 @@
 #![allow(mismatched_lifetime_syntaxes)]
 #![allow(unexpected_cfgs)]
 #![allow(private_interfaces)]
-#![allow(missing_docs)]
 #![cfg_attr(test, cfg(feature = "internal"))]
 
 #[cfg(test)]

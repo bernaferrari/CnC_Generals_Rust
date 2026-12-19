@@ -359,9 +359,15 @@ impl WindowManager {
                 data.font = Some(default_font);
             }
             if !data.header_template.is_empty() {
-                if let Some(font) =
-                    get_header_template_manager().lock().unwrap_or_else(|e| e.into_inner()).get_font_from_template(&data.header_template)
-                {
+                let font = {
+                    let header_templates = get_header_template_manager();
+                    let guard = match header_templates.lock() {
+                        Ok(guard) => guard,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    guard.get_font_from_template(&data.header_template)
+                };
+                if let Some(font) = font {
                     data.font = Some(font);
                 }
             }

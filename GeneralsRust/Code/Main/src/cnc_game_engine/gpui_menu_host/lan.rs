@@ -6,6 +6,9 @@ use crate::gpui_menu::{
     lan::{LanAction, LanPhase, LanScreen},
 };
 
+#[cfg(feature = "network")]
+use crate::lock_or_recover;
+
 #[derive(Default)]
 pub(super) struct LanLobby {
     pub(super) screen: Option<LanScreen>,
@@ -52,7 +55,7 @@ impl CnCGameEngine {
         {
             let cache = self.ensure_receiving_map_cache();
             let maps = {
-                let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+                let mut cache = lock_or_recover(&cache);
                 cache.update_cache();
                 cache.iter_maps()
             };
@@ -353,12 +356,9 @@ impl CnCGameEngine {
             });
         }
         let shared = self.game_client.lan_setup();
-        let previous = std::mem::replace(
-            &mut *shared.lock().unwrap_or_else(|e| e.into_inner()),
-            setup,
-        );
+        let previous = std::mem::replace(&mut *lock_or_recover(&shared), setup);
         if let Err(error) = self.host_start_game_from_ui(request) {
-            *shared.lock().unwrap_or_else(|e| e.into_inner()) = previous;
+            *lock_or_recover(&shared) = previous;
             return Err(error);
         }
         Ok(())

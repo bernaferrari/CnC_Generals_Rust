@@ -617,10 +617,11 @@ impl ClientSelectionPort {
             })?;
         let team = retained.or_else(|| {
             team_id.and_then(|team_id| {
-                self.stores
-                    .team_factory()
-                    .with_read_without_flushing(|factory| factory.instances().find_by_id(team_id))
-                    .unwrap_or_else(|error| error.into_inner())
+                into_inner_or_recover(
+                    self.stores
+                        .team_factory()
+                        .with_read_without_flushing(|factory| factory.instances().find_by_id(team_id)),
+                )
             })
         })?;
         let player = self

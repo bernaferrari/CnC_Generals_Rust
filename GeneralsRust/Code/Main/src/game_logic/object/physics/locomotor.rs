@@ -1140,10 +1140,7 @@ impl crate::game_logic::GameLogic {
     ) -> Option<(PhysicsTurningType, f32)> {
         let plan = self.objects.get(&id)?.plan_loco_pivot(goal, max_turn);
         if let Some(transform) = plan.transform {
-            let trigger_position = self
-                .host_trigger_world
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
+            let trigger_position = crate::lock_or_recover(&self.host_trigger_world)
                 .object_integer_position(id.0);
             let reaction = self
                 .objects

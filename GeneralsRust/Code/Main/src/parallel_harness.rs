@@ -948,8 +948,8 @@ pub fn run_parallel_skirmishes(
 ) -> Vec<Result<SkirmishTrace, String>> {
     // Hold workers until all spawn attempts have completed. Unlike a barrier,
     // this also releases existing workers if spawning another thread fails.
-    let start = std::sync::RwLock::new(());
-    let gate = start.write().expect("new start gate");
+    let start = parking_lot::RwLock::new(());
+    let gate = start.write();
     std::thread::scope(|scope| {
         let handles: Vec<_> = specs
             .iter()
@@ -960,7 +960,7 @@ pub fn run_parallel_skirmishes(
                     .name(format!("skirmish-{index}"))
                     .stack_size(HARNESS_THREAD_STACK)
                     .spawn_scoped(scope, move || {
-                        drop(start.read().expect("start gate poisoned"));
+                        drop(start.read());
                         run_headless_skirmish(assets, spec)
                     })
             })

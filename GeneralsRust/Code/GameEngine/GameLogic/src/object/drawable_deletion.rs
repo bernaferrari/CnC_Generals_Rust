@@ -35,13 +35,9 @@ pub(crate) fn retire_object_drawable(
         let Some(particles) = particles else {
             continue;
         };
-        let manager = world.as_ref().and_then(|world| {
-            world
-                .particle_system_manager()
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .clone()
-        });
+        let manager = world
+            .as_ref()
+            .and_then(|world| crate::lock_or_recover(world.particle_system_manager()).clone());
         if let Some(manager) = manager {
             for id in particles {
                 manager.destroy_particle_system(id);
@@ -51,25 +47,17 @@ pub(crate) fn retire_object_drawable(
         // particle callbacks; shadow state changes after its release callback.
         let track = with_deleting_model(&entry, |model| model.take_terrain_track_for_deletion());
         if let Some(handle) = track {
-            let client = world.as_ref().and_then(|world| {
-                world
-                    .terrain_track_client()
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .clone()
-            });
+            let client = world
+                .as_ref()
+                .and_then(|world| world.terrain_track_client().lock().clone());
             if let Some(client) = client {
                 client.unbind_track(handle);
             }
         }
         let decal_client = || {
-            world.as_ref().and_then(|world| {
-                world
-                    .terrain_decal_client()
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .clone()
-            })
+            world
+                .as_ref()
+                .and_then(|world| world.terrain_decal_client().lock().clone())
         };
         let owner_id = with_deleting_model(&entry, |model| model.owner_id());
         if let Some(id) = owner_id {

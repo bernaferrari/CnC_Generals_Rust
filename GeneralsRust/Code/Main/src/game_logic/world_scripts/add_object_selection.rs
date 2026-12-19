@@ -4,6 +4,8 @@
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
 
+use crate::lock_or_recover;
+
 fn validate_object_turrets(object: &Object) -> generals_sim::GameLogicResult<()> {
     if let Some(source) = &object.thing().template.receiving_client_template {
         source.validate_turret_slots().map_err(|error| {
@@ -228,10 +230,7 @@ impl GameLogic {
         // C++ allocates fresh PartitionData for every admitted Object. The
         // retired lifetime's ghost keeps its own captured cells and snapshots,
         // but the new Object must not inherit its ID-keyed visibility history.
-        self.world_services
-            .shroud()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        lock_or_recover(self.world_services.shroud())
             .forget_host_object(object.id.0);
         // Observation copies retain scalar history, not a receipt authorizing
         // subtraction from another receiving grid. New admission starts clean.
@@ -1780,12 +1779,7 @@ impl GameLogic {
             )
         })?;
         let templates = interpreter.template_lookup();
-        let mut names = self
-            .world_services
-            .common()
-            .name_key_namespace
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut names = lock_or_recover(&self.world_services.common().name_key_namespace);
         let services = self.world_services.clone();
         let new_group = move || services.allocate_script_group();
         match decoded_map {

@@ -510,9 +510,7 @@ pub fn set_command_set_slot_override_in(
     };
     let canonical_button = bridge.validate_command_set_slot_override(slot, button_name)?;
     if let Some(overrides) = bridge.overrides.as_ref() {
-        overrides
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::write_or_recover(overrides)
             .set_button(command_set_name, slot as i32, canonical_button.as_deref());
     }
     Ok(())
@@ -522,7 +520,7 @@ pub fn set_command_set_slot_override_in(
 pub fn mark_ui_dirty_in(
     hooks: &std::sync::Mutex<Option<Arc<dyn ControlBarUiHooks>>>,
 ) {
-    let hooks = hooks.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let hooks = crate::lock_or_recover(hooks).clone();
     if let Some(hooks) = hooks {
         hooks.mark_ui_dirty();
     }
@@ -539,10 +537,7 @@ pub fn register_control_bar_ui_hooks_in(
     world: &crate::system::engine_stores::WorldServices,
     hooks: Arc<dyn ControlBarUiHooks>,
 ) {
-    let mut slot = world
-        .control_bar_ui_hooks()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut slot = crate::lock_or_recover(world.control_bar_ui_hooks());
     *slot = Some(hooks);
 }
 

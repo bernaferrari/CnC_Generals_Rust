@@ -1733,8 +1733,8 @@ mod receiving_terrain_lod_tests {
         let mut observed_b = Vec::new();
         let mut receiver_a = game_client::core::game_client::GameClient::new().unwrap();
         let mut receiver_b = game_client::core::game_client::GameClient::new().unwrap();
-        let r3d_a = ww3d_renderer_3d::Renderer3dRuntime::new();
-        let r3d_b = ww3d_renderer_3d::Renderer3dRuntime::new();
+        let r3d_a = ww3d_renderer_3d::Renderer3dState::new();
+        let r3d_b = ww3d_renderer_3d::Renderer3dState::new();
         assert!(
             game_client::terrain::terrain_visual::get_terrain_visual().is_err(),
             "constructing receiving clients leaves the compatibility terrain unpublished"

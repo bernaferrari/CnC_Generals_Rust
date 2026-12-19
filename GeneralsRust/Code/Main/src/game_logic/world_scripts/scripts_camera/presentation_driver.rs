@@ -15,6 +15,8 @@ use generals_sim::scripting::world::{
 use generals_sim::{GameLogicError, GameLogicResult};
 use glam::Vec3;
 
+use crate::lock_or_recover;
+
 impl HostScriptExecutionDriver<'_> {
     pub(super) fn play_script_speech(
         &mut self,
@@ -320,14 +322,7 @@ impl ScriptMapWorld for HostScriptExecutionDriver<'_> {
     }
 
     fn border_shroud(&mut self, enabled: bool) -> GameLogicResult<()> {
-        let data = self
-            .world
-            .world_services
-            .common()
-            .system
-            .global_data
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        let data = lock_or_recover(&self.world.world_services.common().system.global_data)
             .clone();
         let level = data.map_or(if enabled { 0 } else { 255 }, |data| {
             let data = data.read();

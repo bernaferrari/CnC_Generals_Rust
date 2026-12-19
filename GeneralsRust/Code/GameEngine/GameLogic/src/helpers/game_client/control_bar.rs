@@ -260,12 +260,7 @@ impl ClientControlBarRosterPort {
     /// runtime is consulted.
     pub fn take_cameo_flash_requests(&self) -> Vec<(String, i32)> {
         std::mem::take(
-            &mut *self
-                .stores
-                .client_visuals()
-                .cameo_flash_requests
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            &mut *self.stores.client_visuals().cameo_flash_requests.lock(),
         )
     }
 

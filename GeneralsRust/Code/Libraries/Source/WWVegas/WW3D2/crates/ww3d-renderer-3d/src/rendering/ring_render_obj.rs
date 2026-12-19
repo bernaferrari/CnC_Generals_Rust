@@ -326,18 +326,17 @@ impl RingMeshArray {
     }
 }
 
+use crate::lock_or_recover;
+
 fn with_ring_mesh_array<R>(
-    r3d: &crate::process_state::Renderer3dRuntime,
+    r3d: &crate::process_state::Renderer3dState,
     f: impl FnOnce(&mut Option<RingMeshArray>) -> R,
 ) -> R {
-    f(&mut r3d
-        .ring_mesh_array
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()))
+    f(&mut lock_or_recover(&r3d.ring_mesh_array))
 }
 
 /// Initialize shared ring mesh arrays
-fn ensure_mesh_array_initialized(r3d: &crate::process_state::Renderer3dRuntime) {
+fn ensure_mesh_array_initialized(r3d: &crate::process_state::Renderer3dState) {
     with_ring_mesh_array(r3d, |array| {
         if array.is_none() {
             *array = Some(RingMeshArray::new());
@@ -420,7 +419,7 @@ pub struct RingRenderSubmission {
 impl RingRenderObj {
     /// Create a new ring with default parameters
     /// C++ Reference: ringobj.cpp lines 168-197 (Constructor)
-    pub fn new(r3d: &crate::process_state::Renderer3dRuntime) -> Self {
+    pub fn new(r3d: &crate::process_state::Renderer3dState) -> Self {
         ensure_mesh_array_initialized(r3d);
 
         let mut ring = Self {
@@ -882,7 +881,7 @@ impl RingRenderObj {
 
     /// Get rendering cost (polygon count)
     /// C++ Reference: ringobj.cpp lines 985-988 (Get_Cost)
-    pub fn get_cost(&self, r3d: &crate::process_state::Renderer3dRuntime) -> f32 {
+    pub fn get_cost(&self, r3d: &crate::process_state::Renderer3dState) -> f32 {
         self.get_num_polys(r3d) as f32
     }
 
@@ -900,7 +899,7 @@ impl RingRenderObj {
 
     /// Calculate LOD value array for a given screen area
     /// C++ Reference: ringobj.cpp lines 394-403 (calculate_value_array)
-    fn calculate_value_array(&mut self, r3d: &crate::process_state::Renderer3dRuntime, screen_area: f32) {
+    fn calculate_value_array(&mut self, r3d: &crate::process_state::Renderer3dState, screen_area: f32) {
         const AT_MIN_LOD: f32 = -1e30f32;
         const AT_MAX_LOD: f32 = 1e30f32;
 
@@ -921,7 +920,7 @@ impl RingRenderObj {
 
     /// Get polygon count at current LOD
     /// C++ Reference: ringobj.cpp lines 449-452 (Get_Num_Polys)
-    pub fn get_num_polys(&self, r3d: &crate::process_state::Renderer3dRuntime) -> usize {
+    pub fn get_num_polys(&self, r3d: &crate::process_state::Renderer3dState) -> usize {
         with_ring_mesh_array(r3d, |array| {
             if let Some(ref array) = *array {
                 array.get_cost(self.current_lod) as usize
@@ -1051,7 +1050,7 @@ impl RingRenderObj {
     // === Rendering ===
 
     /// Prepare immutable draw submission data for backend renderers.
-    pub fn prepare_render_submission(&self, r3d: &crate::process_state::Renderer3dRuntime) -> Option<RingRenderSubmission> {
+    pub fn prepare_render_submission(&self, r3d: &crate::process_state::Renderer3dState) -> Option<RingRenderSubmission> {
         if self.current_lod == 0 {
             return None;
         }
@@ -1071,7 +1070,7 @@ impl RingRenderObj {
 
     /// Render the ring
     /// C++ Reference: ringobj.cpp lines 671-737 (Render)
-    pub fn render(&mut self, r3d: &crate::process_state::Renderer3dRuntime, frame_time_ms: f32) {
+    pub fn render(&mut self, r3d: &crate::process_state::Renderer3dState, frame_time_ms: f32) {
         // Skip NULL LOD
         if self.current_lod == 0 {
             return;
@@ -1105,7 +1104,7 @@ impl RingRenderObj {
     }
 
     /// Get vertex data for current LOD (for custom rendering)
-    pub fn get_vertex_data(&self, r3d: &crate::process_state::Renderer3dRuntime) -> Option<(Vec<Vec3>, Vec<Vec3>, Vec<Vec2>, Vec<TriIndex>)> {
+    pub fn get_vertex_data(&self, r3d: &crate::process_state::Renderer3dState) -> Option<(Vec<Vec3>, Vec<Vec3>, Vec<Vec2>, Vec<TriIndex>)> {
         with_ring_mesh_array(r3d, |array| {
             if let Some(ref array) = *array {
                 if let Some(mesh) = array.get_mesh(self.current_lod) {
@@ -1125,7 +1124,7 @@ impl RingRenderObj {
 impl Default for RingRenderObj {
     fn default() -> Self {
         // Tests/Default construct without a session; call `new(&r3d)` for LOD meshes.
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         Self::new(&r3d)
     }
 }
@@ -1136,7 +1135,7 @@ mod tests {
 
     #[test]
     fn test_ring_creation() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let ring = RingRenderObj::new(&r3d);
         assert_eq!(ring.get_name(), "");
         assert_eq!(ring.get_color(), Vec3::new(0.75, 0.75, 0.75));
@@ -1149,7 +1148,7 @@ mod tests {
 
     #[test]
     fn test_ring_properties() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut ring = RingRenderObj::new(&r3d);
 
         ring.set_name("TestRing");
@@ -1170,7 +1169,7 @@ mod tests {
 
     #[test]
     fn test_ring_extents() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut ring = RingRenderObj::new(&r3d);
 
         ring.set_inner_extent(Vec2::new(0.25, 0.25));
@@ -1182,7 +1181,7 @@ mod tests {
 
     #[test]
     fn test_ring_flags() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut ring = RingRenderObj::new(&r3d);
 
         assert_eq!(ring.get_flags(), 0);
@@ -1202,7 +1201,7 @@ mod tests {
 
     #[test]
     fn test_ring_animation_control() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut ring = RingRenderObj::new(&r3d);
 
         assert!(!ring.is_animating());
@@ -1219,7 +1218,7 @@ mod tests {
 
     #[test]
     fn test_ring_lod_system() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut ring = RingRenderObj::new(&r3d);
 
         assert_eq!(ring.get_lod_level(), RING_NUM_LOD);
@@ -1246,7 +1245,7 @@ mod tests {
 
     #[test]
     fn test_ring_transform() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut ring = RingRenderObj::new(&r3d);
 
         let pos = Vec3::new(10.0, 20.0, 30.0);
@@ -1260,7 +1259,7 @@ mod tests {
 
     #[test]
     fn test_ring_bounding_volumes() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let ring = RingRenderObj::new(&r3d);
 
         let sphere = ring.get_obj_space_bounding_sphere();
@@ -1274,7 +1273,7 @@ mod tests {
 
     #[test]
     fn test_ring_scaling() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut ring = RingRenderObj::new(&r3d);
 
         ring.set_inner_scale(Vec2::ONE);
@@ -1294,7 +1293,7 @@ mod tests {
 
     #[test]
     fn test_ring_animation_channels() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut ring = RingRenderObj::new(&r3d);
 
         // Add color keyframes
@@ -1316,7 +1315,7 @@ mod tests {
 
     #[test]
     fn test_ring_mesh_generation() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mesh = RingMesh::new(1.0, 10);
         assert_eq!(mesh.slices, 10);
         assert_eq!(mesh.vertex_count, 22); // 10 * 2 + 2
@@ -1327,7 +1326,7 @@ mod tests {
 
     #[test]
     fn test_ring_mesh_scaling() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut mesh = RingMesh::new(1.0, 10);
 
         let inner_scale = Vec2::new(0.5, 0.5);
@@ -1344,7 +1343,7 @@ mod tests {
 
     #[test]
     fn test_ring_mesh_tiling() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut mesh = RingMesh::new(1.0, 10);
 
         mesh.set_tiling(10);
@@ -1359,7 +1358,7 @@ mod tests {
 
     #[test]
     fn test_ring_mesh_array_generation() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let array = RingMeshArray::new();
         assert_eq!(array.meshes.len(), RING_NUM_LOD);
         assert_eq!(array.costs.len(), RING_NUM_LOD + 1);
@@ -1372,7 +1371,7 @@ mod tests {
 
     #[test]
     fn test_ring_clone() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut ring1 = RingRenderObj::new(&r3d);
         ring1.set_name("Original");
         ring1.set_color(Vec3::new(1.0, 0.0, 0.0));
@@ -1386,7 +1385,7 @@ mod tests {
 
     #[test]
     fn test_ring_texture_tiling() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut ring = RingRenderObj::new(&r3d);
 
         ring.set_texture_tiling(10);
@@ -1398,7 +1397,7 @@ mod tests {
 
     #[test]
     fn test_ring_animation_update() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut ring = RingRenderObj::new(&r3d);
 
         // Set up color animation
@@ -1422,7 +1421,7 @@ mod tests {
 
     #[test]
     fn test_ring_lod_costs() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let _ring = RingRenderObj::new(&r3d);
 
         // Test that higher LODs have higher costs
@@ -1440,7 +1439,7 @@ mod tests {
 
     #[test]
     fn test_ring_geometry_validation() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let ring = RingRenderObj::new(&r3d);
 
         // Set a specific LOD and get vertex data
@@ -1481,7 +1480,7 @@ mod tests {
 
     #[test]
     fn test_prepare_render_submission_returns_geometry_for_valid_lod() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut ring = RingRenderObj::new(&r3d);
         ring.set_lod_level(1);
         let submission = ring.prepare_render_submission(&r3d).expect("submission");

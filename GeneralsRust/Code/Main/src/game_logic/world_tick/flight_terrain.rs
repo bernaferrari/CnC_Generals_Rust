@@ -2,6 +2,8 @@
 use crate::game_logic::{Object, PathfindingGrid, terrain::TerrainData};
 use glam::Vec3;
 
+use crate::read_or_recover;
+
 pub(crate) struct FlightTerrainView<'a> {
     pub(crate) grid: &'a PathfindingGrid,
     pub(crate) logical: Option<&'a std::sync::RwLock<gamelogic::terrain::TerrainLogic>>,
@@ -14,7 +16,7 @@ impl FlightTerrainView<'_> {
     }
 
     pub(crate) fn support_below(&self, pos: Vec3, ground: f32, only_healthy: bool) -> (u8, f32) {
-        let terrain = self.logical.map(|owner| owner.read().unwrap_or_else(|e| e.into_inner()));
+        let terrain = self.logical.map(read_or_recover);
         let geometry = terrain.as_ref().map(|t| t.geometry()).filter(|g| g.height_map.has_height_map());
         let support = self.grid.support_below(geometry, pos, ground, only_healthy);
         (support.layer, support.height.max(ground))
@@ -22,7 +24,7 @@ impl FlightTerrainView<'_> {
 
     pub(crate) fn terrain_height_if_present(&self, x: f32, z: f32) -> Option<f32> {
         if let Some(owner) = self.logical {
-            let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(owner);
             let height_map = &terrain.geometry().height_map;
             if height_map.extents() != (0, 0) || !height_map.samples().is_empty() {
                 return Some(height_map.get_ground_height(x, z, None));
@@ -75,7 +77,7 @@ impl FlightTerrainView<'_> {
         }
 
         if let Some(owner) = self.logical {
-            let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(owner);
             let height_map = &terrain.geometry().height_map;
             if height_map.extents() != (0, 0) || !height_map.samples().is_empty() {
                 return scan_segment(start, seg, steps, launch_origin, target_position, |x, z| {
@@ -95,7 +97,7 @@ impl FlightTerrainView<'_> {
         if let Some(owner) = self.logical {
             // One bounded observation: callbacks may change the same terrain
             // between queries, so no read guard crosses an object operation.
-            let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(owner);
             let height_map = &terrain.geometry().height_map;
             if height_map.extents() != (0, 0) || !height_map.samples().is_empty() {
                 return height_map.get_ground_height(pos.x, pos.z, None);
@@ -114,7 +116,7 @@ impl FlightTerrainView<'_> {
     pub(super) fn surface_at(&self, pos: Vec3, fallback: f32) -> f32 {
         let ground = self.raw_ground(pos, fallback);
         if let Some(owner) = self.logical {
-            let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(owner);
             let height_map = terrain.height_map();
             if let Some(column) = terrain.regions().water_column_at(pos.x, pos.z, height_map) {
                 return column.submerged_height().unwrap_or(ground);

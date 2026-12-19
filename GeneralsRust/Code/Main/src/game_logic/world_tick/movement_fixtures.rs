@@ -88,9 +88,7 @@ pub(super) fn admitted_cell_position(logic: &GameLogic, unit: &Object, point: Ve
     // the goal in the wall, where C++ destination adjustment may succeed.
     let position = ({
         let ground_owner = logic.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             logic.map_loaded,

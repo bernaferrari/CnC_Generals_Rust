@@ -1,7 +1,8 @@
 //! GameClient admission for retail Westwood chunk files.
 
+use parking_lot::Mutex;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use ww3d_assets::W3DModel;
@@ -40,15 +41,14 @@ impl W3DLoader {
                 error: "W3D contains no supported model data".into(),
             });
         }
-        let mut stats = self.stats.lock().unwrap_or_else(|error| error.into_inner());
+        let mut stats = self.stats.lock();
         stats.0 += 1;
         stats.1 += started.elapsed();
         Ok(Arc::new(model))
     }
 
     pub fn get_stats(&self) -> W3DLoaderStats {
-        let (models_loaded, total_parse_time) =
-            *self.stats.lock().unwrap_or_else(|error| error.into_inner());
+        let (models_loaded, total_parse_time) = *self.stats.lock();
         W3DLoaderStats {
             models_loaded,
             total_parse_time_ms: total_parse_time.as_millis() as u64,

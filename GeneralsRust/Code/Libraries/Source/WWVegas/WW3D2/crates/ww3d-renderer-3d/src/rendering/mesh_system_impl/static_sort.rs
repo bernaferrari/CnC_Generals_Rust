@@ -8,6 +8,7 @@
     clippy::all
 )]
 use super::*;
+use crate::lock_or_recover;
 use std::sync::Arc;
 
 /// Static sort list for transparent object sorting
@@ -35,13 +36,10 @@ pub(crate) fn default_static_sort_state() -> StaticSortState {
 }
 
 pub(super) fn with_sort_state<R>(
-    r3d: &crate::process_state::Renderer3dRuntime,
+    r3d: &crate::process_state::Renderer3dState,
     f: impl FnOnce(&mut StaticSortState) -> R,
 ) -> R {
-    f(&mut r3d
-        .static_sort_state
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()))
+    f(&mut lock_or_recover(&r3d.static_sort_state))
 }
 
 #[derive(Clone)]
@@ -65,7 +63,7 @@ impl StaticSortEntry {
 }
 
 pub struct StaticSortFlushGuard {
-    r3d: Arc<crate::process_state::Renderer3dRuntime>,
+    r3d: Arc<crate::process_state::Renderer3dState>,
 }
 
 impl Drop for StaticSortFlushGuard {
@@ -86,7 +84,7 @@ impl Drop for StaticSortFlushGuard {
 pub struct StaticSortManager;
 
 impl StaticSortManager {
-    pub fn set_static_sort_lists_enabled(r3d: &crate::process_state::Renderer3dRuntime, enabled: bool) {
+    pub fn set_static_sort_lists_enabled(r3d: &crate::process_state::Renderer3dState, enabled: bool) {
         with_sort_state(r3d, |state| {
             state.enabled = enabled;
             if !enabled {
@@ -97,30 +95,30 @@ impl StaticSortManager {
         });
     }
 
-    pub fn set_decals_enabled(r3d: &crate::process_state::Renderer3dRuntime, enabled: bool) {
+    pub fn set_decals_enabled(r3d: &crate::process_state::Renderer3dState, enabled: bool) {
         with_sort_state(r3d, |state| state.decals_enabled = enabled);
     }
 
-    pub fn set_sorting_enabled(r3d: &crate::process_state::Renderer3dRuntime, enabled: bool) {
+    pub fn set_sorting_enabled(r3d: &crate::process_state::Renderer3dState, enabled: bool) {
         with_sort_state(r3d, |state| state.sorting_enabled = enabled);
     }
 
-    pub fn are_static_sort_lists_enabled(r3d: &crate::process_state::Renderer3dRuntime) -> bool {
+    pub fn are_static_sort_lists_enabled(r3d: &crate::process_state::Renderer3dState) -> bool {
         with_sort_state(r3d, |state| state.enabled && state.flush_depth == 0)
     }
 
-    pub fn are_decals_enabled(r3d: &crate::process_state::Renderer3dRuntime) -> bool {
+    pub fn are_decals_enabled(r3d: &crate::process_state::Renderer3dState) -> bool {
         with_sort_state(r3d, |state| state.decals_enabled)
     }
 
-    pub fn is_sorting_enabled(r3d: &crate::process_state::Renderer3dRuntime) -> bool {
+    pub fn is_sorting_enabled(r3d: &crate::process_state::Renderer3dState) -> bool {
         with_sort_state(r3d, |state| state.sorting_enabled)
     }
 
     /// Admit the original mesh handle to the receiving renderer, never a cloned mesh.
     /// C++ mesh.cpp:579-592; ww3d.cpp:1906-1913 disables admission during flush.
     pub fn try_add_mesh(
-        r3d: &crate::process_state::Renderer3dRuntime,
+        r3d: &crate::process_state::Renderer3dState,
         mesh: &Arc<MeshClass>,
     ) -> bool {
         let sort_level = mesh.get_sort_level();
@@ -138,12 +136,12 @@ impl StaticSortManager {
         })
     }
 
-    pub fn add_to_static_sort_list(r3d: &crate::process_state::Renderer3dRuntime, handle: Arc<StaticSortRenderObject>, sort_level: u32) {
+    pub fn add_to_static_sort_list(r3d: &crate::process_state::Renderer3dState, handle: Arc<StaticSortRenderObject>, sort_level: u32) {
         Self::add_to_static_sort_list_with_mesh(r3d, handle, sort_level, None);
     }
 
     pub fn add_to_static_sort_list_with_mesh(
-        r3d: &crate::process_state::Renderer3dRuntime,
+        r3d: &crate::process_state::Renderer3dState,
         handle: Arc<StaticSortRenderObject>,
         sort_level: u32,
         mesh: Option<Arc<MeshClass>>,
@@ -158,7 +156,7 @@ impl StaticSortManager {
         });
     }
 
-    pub fn snapshot_static_sort_list(r3d: &crate::process_state::Renderer3dRuntime) -> Option<(Vec<StaticSortEntry>, Vec<u32>)> {
+    pub fn snapshot_static_sort_list(r3d: &crate::process_state::Renderer3dState) -> Option<(Vec<StaticSortEntry>, Vec<u32>)> {
         with_sort_state(r3d, |state| {
             if state.entries.is_empty() {
                 return None;
@@ -176,7 +174,7 @@ impl StaticSortManager {
 
     /// Consume pending entries once; a second flush cannot replay their admission.
     pub fn take_static_sort_list(
-        r3d: &crate::process_state::Renderer3dRuntime,
+        r3d: &crate::process_state::Renderer3dState,
     ) -> Vec<(StaticSortEntry, u32)> {
         with_sort_state(r3d, |state| {
             state.entries.drain(..)
@@ -187,12 +185,12 @@ impl StaticSortManager {
         })
     }
 
-    pub fn begin_flush(r3d: Arc<crate::process_state::Renderer3dRuntime>) -> StaticSortFlushGuard {
+    pub fn begin_flush(r3d: Arc<crate::process_state::Renderer3dState>) -> StaticSortFlushGuard {
         with_sort_state(&r3d, |state| state.flush_depth = state.flush_depth.saturating_add(1));
         StaticSortFlushGuard { r3d }
     }
 
-    pub fn flush_static_sort_list(r3d: &crate::process_state::Renderer3dRuntime) {
+    pub fn flush_static_sort_list(r3d: &crate::process_state::Renderer3dState) {
         with_sort_state(r3d, |state| {
             state.entries.clear();
             state.meshes.clear();
@@ -207,8 +205,8 @@ mod admission_tests {
 
     #[test]
     fn static_admission_preserves_identity_and_nested_flush_is_owner_local() {
-        let first = Arc::new(crate::process_state::Renderer3dRuntime::new());
-        let second = Arc::new(crate::process_state::Renderer3dRuntime::new());
+        let first = Arc::new(crate::process_state::Renderer3dState::new());
+        let second = Arc::new(crate::process_state::Renderer3dState::new());
         let mut model = MeshModelClass::new("authored-sort");
         model.sort_level = SORT_LEVEL_BIN2;
         let mut mesh = MeshClass::new();

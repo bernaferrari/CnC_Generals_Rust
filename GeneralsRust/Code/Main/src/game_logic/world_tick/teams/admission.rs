@@ -5,6 +5,8 @@ use generals_sim::object_death::{
     ObjectDeathNotificationFacts, ObjectDeathNotificationHost, TeamObjectDeathScript,
 };
 
+use crate::{lock_factory, read_factory_without_flushing, read_or_recover, write_or_recover};
+
 /// Owning-world host effects for the sim-owned Object::onDie team notification
 /// decision chain. Factory locking, interpreter loans, and script mutation stay here.
 struct OwnedObjectDeathNotificationHost<'w, 'e, 'fx, 'x> {
@@ -36,13 +38,9 @@ impl ObjectDeathNotificationHost for OwnedObjectDeathNotificationHost<'_, '_, '_
     }
 
     fn team_object_death_script(&mut self, team_id: u32) -> Option<TeamObjectDeathScript> {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let factory = lock_factory(&self.world.team_factory);
         let team = factory.instances().find_by_id(team_id)?;
-        let team = team.read().unwrap_or_else(|error| error.into_inner());
+        let team = read_or_recover(&team);
         Some(TeamObjectDeathScript {
             name: team.object_death_script().unwrap_or("").to_owned(),
             controlling_player: team.get_controlling_player_id(),
@@ -192,13 +190,10 @@ impl GameLogic {
         id: ObjectId,
         identity: Option<u32>,
     ) -> Option<u32> {
-        let team = self
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        let team = lock_factory(&self.team_factory)
             .instances()
             .find_by_id(identity?)?;
-        let mut guard = team.write().unwrap_or_else(|error| error.into_inner());
+        let mut guard = write_or_recover(&team);
         if !guard.has_member(id.0) {
             return None;
         }
@@ -253,9 +248,7 @@ impl GameLogic {
         let source_selection = self
             .resolve_owned_script_team(source, calling, condition)?
             .and_then(|(id, _)| {
-                self.team_factory
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
+                lock_factory(&self.team_factory)
                     .instances()
                     .find_by_id(id)
                     .map(|identity| (id, identity))
@@ -267,23 +260,14 @@ impl GameLogic {
                     // Only the destination fallback calls TeamFactory::findTeam;
                     // singleton absence stays absent. Callback runs while inactive.
                     self.require_owned_team_creation_interpreter(destination, false, interpreter)?;
-                    let found = self
-                        .team_factory
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner())
+                    let found = lock_factory(&self.team_factory)
                         .find_team_with_owned_effects(destination);
                     let Some((team, effects)) = found else {
                         return Ok(());
                     };
-                    let id = team
-                        .read()
-                        .unwrap_or_else(|error| error.into_inner())
-                        .get_id();
+                    let id = read_or_recover(&team).get_id();
                     self.run_owned_team_creation_actions(&team, effects, interpreter, ui)?;
-                    let current = self
-                        .team_factory
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner())
+                    let current = lock_factory(&self.team_factory)
                         .instances()
                         .find_by_id(id);
                     if current.is_none_or(|current| !std::sync::Arc::ptr_eq(&current, &team)) {
@@ -300,10 +284,7 @@ impl GameLogic {
         }
         // Create callbacks may alter either roster; re-read exact identities.
         let (source, destination) = {
-            let factory = self
-                .team_factory
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
+            let factory = lock_factory(&self.team_factory);
             (
                 factory.instances().find_by_id(source_id),
                 factory.instances().find_by_id(destination_id),
@@ -315,9 +296,7 @@ impl GameLogic {
         if !std::sync::Arc::ptr_eq(&source_identity, &source) {
             return Ok(());
         }
-        let members = source
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
+        let members = read_or_recover(&source)
             .get_members()
             .iter()
             .filter_map(|raw_id| {
@@ -335,19 +314,16 @@ impl GameLogic {
         let visits = members.first().cloned().into_iter().chain(members);
         let mut first_was_visited = false;
         for (index, (raw_id, birth)) in visits.enumerate() {
-            let identities_match = self
-                .team_factory
-                .with_read_without_flushing(|factory| {
-                    factory
+            let identities_match = read_factory_without_flushing(&self.team_factory, |factory| {
+                factory
+                    .instances()
+                    .find_by_id(source_id)
+                    .is_some_and(|team| std::sync::Arc::ptr_eq(&team, &source))
+                    && factory
                         .instances()
-                        .find_by_id(source_id)
-                        .is_some_and(|team| std::sync::Arc::ptr_eq(&team, &source))
-                        && factory
-                            .instances()
-                            .find_by_id(destination_id)
-                            .is_some_and(|team| std::sync::Arc::ptr_eq(&team, &destination))
-                })
-                .unwrap_or_else(|error| error.into_inner());
+                        .find_by_id(destination_id)
+                        .is_some_and(|team| std::sync::Arc::ptr_eq(&team, &destination))
+            });
             if !identities_match {
                 return Ok(());
             }
@@ -386,15 +362,12 @@ impl GameLogic {
                 );
             }
         }
-        let source_is_same = self
-            .team_factory
-            .with_read_without_flushing(|factory| {
-                factory
-                    .instances()
-                    .find_by_id(source_id)
-                    .is_some_and(|team| std::sync::Arc::ptr_eq(&team, &source))
-            })
-            .unwrap_or_else(|error| error.into_inner());
+        let source_is_same = read_factory_without_flushing(&self.team_factory, |factory| {
+            factory
+                .instances()
+                .find_by_id(source_id)
+                .is_some_and(|team| std::sync::Arc::ptr_eq(&team, &source))
+        });
         if !source_is_same {
             return Ok(());
         }
@@ -405,17 +378,12 @@ impl GameLogic {
         } else {
             self.delete_canonical_ai_team(source_id);
         }
-        if let Some(team) = self
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        if let Some(team) = lock_factory(&self.team_factory)
             .instances()
             .find_by_id(destination_id)
         {
             if std::sync::Arc::ptr_eq(&team, &destination) {
-                team.write()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .set_active();
+                write_or_recover(&team).set_active();
             }
         }
         Ok(())

@@ -3,6 +3,8 @@ use super::super::*;
 use crate::game_logic::object::{ScriptDisable, TimedDisable};
 use generals_sim::scripting::object_actions::ObjectPanelFlag;
 
+use crate::{lock_factory, read_or_recover};
+
 #[derive(Clone, Copy)]
 struct DisableUntil {
     effect: TimedDisable,
@@ -607,14 +609,11 @@ impl GameLogic {
         // Canonical Player prototype admission -> Team instance -> member
         // prepend order. Release each existing owner loan before callbacks;
         // recursive Energy signals observe the current canonical membership.
-        let teams = self
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        let teams = lock_factory(&self.team_factory)
             .owned_team_instances_for_controller(owner);
         for team in teams {
             let (team_id, ids) = {
-                let team = team.read().unwrap_or_else(|error| error.into_inner());
+                let team = read_or_recover(&team);
                 (team.get_id(), team.get_members().to_vec())
             };
             for id in ids {

@@ -165,11 +165,7 @@ impl CommandSet {
         let Some(overrides) = self.overrides.as_ref() else {
             return SlotOverride::None;
         };
-        match overrides
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .button(&self.name, slot)
-        {
+        match crate::read_or_recover(overrides).button(&self.name, slot) {
             None => SlotOverride::None,
             Some(None) => SlotOverride::Removed,
             Some(Some(name)) => SlotOverride::Replaced(name.to_owned()),

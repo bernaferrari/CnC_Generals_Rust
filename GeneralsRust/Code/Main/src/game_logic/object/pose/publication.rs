@@ -1,6 +1,8 @@
 //! Publish registered poses, then resume effects against the same live actor.
 use super::*;
 
+use crate::lock_or_recover;
+
 impl crate::game_logic::GameLogic {
     /// Direct world-owned pose write for registered Objects. The Object loan
     /// ends before synchronous receiving-world callbacks are continued.
@@ -28,10 +30,7 @@ impl crate::game_logic::GameLogic {
         frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        let trigger_position = self
-            .host_trigger_world
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        let trigger_position = lock_or_recover(&self.host_trigger_world)
             .object_integer_position(id.0);
         let reaction = {
             let Some(object) = self.objects.get_mut(&id) else {
@@ -242,10 +241,7 @@ impl crate::game_logic::GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         mode: TreeReaction,
     ) -> bool {
-        let trigger_position = self
-            .host_trigger_world
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        let trigger_position = lock_or_recover(&self.host_trigger_world)
             .object_integer_position(id.0);
         let reaction = {
             let Some(object) = self.objects.get_mut(&id) else {

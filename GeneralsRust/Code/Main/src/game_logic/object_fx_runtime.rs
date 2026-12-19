@@ -314,7 +314,7 @@ impl ObjectFxServices<'_, '_> {
         source: FxSource,
     ) -> bool {
         match game_client::fx_list::execute_fx_with_runtime(
-            &mut ObjectFxRuntime {
+            &mut ObjectFxBorrow {
                 services: self,
                 primary,
                 secondary,
@@ -387,12 +387,12 @@ impl BorrowedFxPrimary<'_> {
         }
     }
 }
-struct ObjectFxRuntime<'a, 'b, 's, 'o> {
+struct ObjectFxBorrow<'a, 'b, 's, 'o> {
     services: &'a mut ObjectFxServices<'b, 's>,
     primary: Option<BorrowedFxPrimary<'o>>,
     secondary: Option<HostFxObjectPose>,
 }
-impl GameClientFxRuntime for ObjectFxRuntime<'_, '_, '_, '_> {
+impl GameClientFxRuntime for ObjectFxBorrow<'_, '_, '_, '_> {
     fn find_list(&mut self, name: &str) -> Option<std::sync::Arc<game_client::fx_list::FXList>> {
         self.services
             .session
@@ -495,11 +495,7 @@ impl GameClientFxRuntime for ObjectFxRuntime<'_, '_, '_, '_> {
             .player
             .zip(input.primary)
             .map(|(local_player, position)| {
-                let shroud = self
-                    .services
-                    .shroud
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let shroud = crate::lock_or_recover(self.services.shroud);
                 matches!(
                     shroud.get_shroud_state(local_player, &position),
                     generals_sim::shroud::ShroudState::Visible
@@ -551,7 +547,7 @@ impl GameClientFxRuntime for ObjectFxRuntime<'_, '_, '_, '_> {
             manager,
             &mut |lo, hi| random.next_real(lo, hi),
             &mut |position| {
-                let terrain = terrain.read().unwrap_or_else(|error| error.into_inner());
+                let terrain = crate::read_or_recover(terrain);
                 // Particle positions use C++ Z-up. Main pathfinding is Y-up.
                 let point = glam::Vec3::new(position.x, position.z, position.y);
                 Some(grid.destination_surface(&terrain, point).1)

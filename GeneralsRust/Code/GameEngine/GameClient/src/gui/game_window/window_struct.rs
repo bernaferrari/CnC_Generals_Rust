@@ -1230,13 +1230,21 @@ impl<'effects> WindowEventEffects<'effects> {
             .main_menu
             .take()
             .expect("menu callback requires its receiving GameClient");
-        let result = operation(menu, self);
-        self.pending_main_menu_actions.extend(
-            menu.take_pending_actions()
-                .into_iter()
-                .map(|action| (action, None)),
-        );
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            operation(menu, self)
+        }));
         self.main_menu = Some(menu);
+        let result = match result {
+            Ok(value) => value,
+            Err(payload) => std::panic::resume_unwind(payload),
+        };
+        if let Some(menu) = self.main_menu.as_mut() {
+            self.pending_main_menu_actions.extend(
+                menu.take_pending_actions()
+                    .into_iter()
+                    .map(|action| (action, None)),
+            );
+        }
         let actions = std::mem::take(&mut self.pending_main_menu_actions);
         for (action, camera_input) in actions {
             crate::gui::shell::main_menu::MainMenu::execute_action(
@@ -1262,13 +1270,21 @@ impl<'effects> WindowEventEffects<'effects> {
             .main_menu
             .take()
             .expect("menu callback requires receiving client");
-        let result = operation(menu, self, window);
-        self.pending_main_menu_actions.extend(
-            menu.take_pending_actions()
-                .into_iter()
-                .map(|action| (action, None)),
-        );
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            operation(menu, self, window)
+        }));
         self.main_menu = Some(menu);
+        let result = match result {
+            Ok(value) => value,
+            Err(payload) => std::panic::resume_unwind(payload),
+        };
+        if let Some(menu) = self.main_menu.as_mut() {
+            self.pending_main_menu_actions.extend(
+                menu.take_pending_actions()
+                    .into_iter()
+                    .map(|action| (action, None)),
+            );
+        }
         let actions = std::mem::take(&mut self.pending_main_menu_actions);
         for (action, camera) in actions {
             crate::gui::shell::main_menu::MainMenu::execute_action(

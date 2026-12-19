@@ -206,14 +206,7 @@ impl GameLogic {
     /// C++ reference: GameLogic::getRankLevelLimit()
     pub fn get_rank_level_limit(&self) -> Int {
         match self.owning_world_services() {
-            Some(services) => {
-                let cap = services
-                    .players()
-                    .read()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .rank_level_limit();
-                cap
-            }
+            Some(services) => crate::read_or_recover(services.players()).rank_level_limit(),
             None => self.standalone_rank_level_limit,
         }
     }
@@ -239,11 +232,7 @@ impl GameLogic {
     pub fn set_rank_level_limit(&mut self, level: Int) {
         match self.owning_world_services() {
             Some(services) => {
-                services
-                    .players()
-                    .write()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .set_rank_level_limit(level);
+                crate::write_or_recover(services.players()).set_rank_level_limit(level);
             }
             None => self.standalone_rank_level_limit = level.max(1),
         }
@@ -374,10 +363,7 @@ impl GameLogic {
         }
 
         // C++ line 413: m_controlBarOverrides.clear()
-        self.control_bar_overrides
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+        crate::write_or_recover(&self.control_bar_overrides).clear();
 
         // C++ line 462: m_scriptHulkMaxLifetimeOverride = -1
         crate::helpers::TheGameLogic::set_hulk_max_lifetime_override(-1);

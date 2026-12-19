@@ -8,6 +8,9 @@
 use super::*;
 use std::sync::{Arc, RwLock, Weak};
 
+#[cfg(feature = "game_client")]
+use crate::read_or_recover;
+
 #[derive(Debug, Default)]
 pub(super) struct PresentationTerrainCache {
     revision: u64,
@@ -48,7 +51,7 @@ impl PresentationTerrainCache {
                 .terrain_owner
                 .as_ref()
                 .is_some_and(|previous| Weak::ptr_eq(previous, &identity));
-            let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(owner);
             let height_map = terrain.height_map();
             let revision = (
                 self.revision,

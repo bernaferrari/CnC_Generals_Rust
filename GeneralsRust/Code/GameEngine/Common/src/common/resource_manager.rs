@@ -369,6 +369,13 @@ impl Default for ResourceManager {
     }
 }
 
+#[inline]
+fn lock_or_recover<T: ?Sized>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Get the resource manager owned by the published CommonServices.
 pub fn get_resource_manager() -> Arc<Mutex<ResourceManager>> {
     crate::common::common_services::common_services()
@@ -379,14 +386,14 @@ pub fn get_resource_manager() -> Arc<Mutex<ResourceManager>> {
 /// Convenience function to load a resource using the global manager
 pub fn load_resource(resource_name: &str) -> ResourceResult<Arc<ResourceData>> {
     let manager = get_resource_manager();
-    let manager = manager.lock().unwrap();
+    let manager = lock_or_recover(&manager);
     manager.load_resource(resource_name)
 }
 
 /// Convenience function to check if a resource is loaded
 pub fn is_resource_loaded(resource_name: &str) -> bool {
     let manager = get_resource_manager();
-    let manager = manager.lock().unwrap();
+    let manager = lock_or_recover(&manager);
     manager.is_loaded(resource_name)
 }
 

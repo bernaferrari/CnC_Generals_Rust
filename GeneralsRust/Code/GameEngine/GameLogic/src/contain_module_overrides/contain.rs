@@ -263,10 +263,7 @@ pub(super) fn build_contain_module(
     // Every container assembled in a receiving world resolves that world's
     // objects (C++ TheGameLogic of the owning engine), not the published one.
     if let Some(world) = crate::object::supplied_module_world(thing.as_ref()) {
-        match contain.lock() {
-            Ok(mut contain) => contain.bind_owning_world(world.world()),
-            Err(poisoned) => poisoned.into_inner().bind_owning_world(world.world()),
-        }
+        crate::lock_or_recover(&contain).bind_owning_world(world.world());
     }
     Box::new(ContainBindingModule::new(
         module_name_key,

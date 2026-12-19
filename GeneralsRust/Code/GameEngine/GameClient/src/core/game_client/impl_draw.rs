@@ -107,10 +107,7 @@ impl GameClient {
             .as_ref()
             .map(|ground| ground as &crate::effects::particle_renderer::ParticleGroundHeight<'_>);
         if let Some(display) = &self.subsystem_manager.display {
-            display
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .draw_with_snow_owned(
+            lock_or_recover(display).draw_with_snow_owned(
                     &snow,
                     self.script_display.fx_mut(),
                     self.ui_renderer.as_mut(),

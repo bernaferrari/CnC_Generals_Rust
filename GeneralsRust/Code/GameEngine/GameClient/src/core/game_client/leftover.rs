@@ -497,7 +497,7 @@ impl GameClient {
     /// Flushes all text-bearing drawables
     pub fn flush_text_bearing_drawables(&mut self) -> GameClientResult<()> {
         let draw_group_info = self.ensure_draw_group_info();
-        let draw_group_info = draw_group_info.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let draw_group_info = read_or_recover(&draw_group_info);
         let facts = self.script_display.fx().draw_facts();
         let mut draw_context = crate::gui::window_draw_context::WindowDrawContext::new(
             self.ui_renderer.as_mut(),
@@ -629,10 +629,7 @@ impl GameClient {
 
         // Preload UI assets
         if let Some(ref display) = self.subsystem_manager.display {
-            display
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .preload_common_textures()?;
+            lock_or_recover(display).preload_common_textures()?;
         }
 
         // C++ `GameClient::preloadAssets` finishes the client preloading pass

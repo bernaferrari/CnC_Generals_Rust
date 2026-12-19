@@ -53,7 +53,6 @@ mod model_draw_bridge_tests {
             visuals
                 .drawables
                 .lock()
-                .expect("drawable state")
                 .get(&unrelated_client_drawable_id)
                 .is_none(),
             "object-keyed W3D output must not manufacture a client-DrawableID entry"

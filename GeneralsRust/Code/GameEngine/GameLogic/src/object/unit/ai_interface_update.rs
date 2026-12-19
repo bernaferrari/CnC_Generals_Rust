@@ -145,7 +145,7 @@ impl UnitAIUpdate {
         {
             return Err("supplied operation admits only ordinary Idle".into());
         }
-        let mut runtime = super::UnitAiStateRuntime {
+        let mut runtime = super::UnitAiStateLoan {
             runtime: &mut self.runtime,
             parent_exists: true,
             parent_state_id: None,
@@ -193,7 +193,7 @@ impl UnitAIUpdate {
             self.runtime.get_last_command_source(),
         )?;
         drop(owner);
-        let mut runtime = super::UnitAiStateRuntime {
+        let mut runtime = super::UnitAiStateLoan {
             runtime: &mut self.runtime,
             parent_exists: true,
             parent_state_id: None,
@@ -259,7 +259,7 @@ impl UnitAIUpdate {
             return Err("owned waypoint phase has no pathfinder".into());
         }
         let staged_goal = machine.stage_loaded_goal_waypoint(&*world)?;
-        let mut runtime = super::UnitAiStateRuntime {
+        let mut runtime = super::UnitAiStateLoan {
             runtime: &mut self.runtime,
             parent_exists: true,
             parent_state_id: None,
@@ -612,7 +612,7 @@ impl UnitAIUpdate {
             let is_moving = self.is_moving();
             let mut jet_ai = self.runtime.components.jet_ai.take().expect("installed Jet");
             if let Some(machine) = self.ai_state_machine.as_mut() {
-                let mut runtime = super::UnitAiStateRuntime {
+                let mut runtime = super::UnitAiStateLoan {
                     runtime: &mut self.runtime,
                     parent_exists: true,
                     parent_state_id: None,
@@ -768,7 +768,7 @@ impl UnitAIUpdate {
             });
         }
         if let Some(machine) = self.ai_state_machine.as_mut() {
-            let mut runtime = super::UnitAiStateRuntime {
+            let mut runtime = super::UnitAiStateLoan {
                 runtime: &mut self.runtime,
                 parent_exists: true,
                 parent_state_id: None,
@@ -794,7 +794,7 @@ impl UnitAIUpdate {
                 self.with_owned_object_mut(owner_id, |owner| owner.ai_pending_state_id.take());
             if let Some(Some(state_id)) = pending_state {
                 if let Some(machine) = self.ai_state_machine.as_mut() {
-                    let mut runtime = super::UnitAiStateRuntime {
+                    let mut runtime = super::UnitAiStateLoan {
                         runtime: &mut self.runtime,
                         parent_exists: true,
                         parent_state_id: None,
@@ -1607,7 +1607,7 @@ impl UnitAIUpdate {
         if let Some(goal) = goal {
             self.runtime.data.pathfind_goal_cell = ICoord2D::new(-1, -1);
             if !immobile {
-                let new_cell = super::ai_core::UnitAiRuntime::compute_goal_cell(&goal, goal_center);
+                let new_cell = super::ai_core::UnitAiState::compute_goal_cell(&goal, goal_center);
                 if ground {
                     self.runtime.update_ground_goal_cells(
                         pathfinder,
@@ -1633,7 +1633,7 @@ impl UnitAIUpdate {
             self.runtime.data.pathfind_cur_cell = ICoord2D::new(-1, -1);
             if !immobile && ground {
                 let cell =
-                    super::ai_core::UnitAiRuntime::compute_goal_cell(&position, center_in_cell);
+                    super::ai_core::UnitAiState::compute_goal_cell(&position, center_in_cell);
                 pathfinder.update_pos_cells(
                     generals_sim::pathfinding::GridCoord::new(cell.x, cell.y),
                     id,

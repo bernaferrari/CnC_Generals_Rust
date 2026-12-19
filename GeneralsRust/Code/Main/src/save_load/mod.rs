@@ -457,16 +457,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// Initialize the global save/load system
 pub fn init_save_load_system() -> SaveLoadResult<()> {
     let services = crate::main_services::main_services();
-    let mut slot = services
-        .save_load_manager
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = services.save_load_manager.lock();
     if slot.is_none() {
         *slot = Some(Arc::new(Mutex::new(SaveLoadManager::new())));
     }
     let manager_arc = slot.as_ref().expect("save_load").clone();
     drop(slot);
-    let mut manager = manager_arc.lock().unwrap_or_else(|e| e.into_inner());
+    let mut manager = crate::lock_or_recover(&manager_arc);
     manager.init()
 }
 
@@ -475,7 +472,6 @@ pub fn get_save_load_manager() -> Option<Arc<Mutex<SaveLoadManager>>> {
     crate::main_services::main_services()
         .save_load_manager
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
         .clone()
 }
 

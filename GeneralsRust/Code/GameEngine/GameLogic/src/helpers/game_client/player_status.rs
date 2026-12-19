@@ -122,21 +122,11 @@ impl ClientObserverTargetPort {
     }
 
     pub fn observer_look_at(&self) -> Option<i32> {
-        *self
-            .stores
-            .client_visuals()
-            .observer_look_at
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.stores.client_visuals().observer_look_at()
     }
 
     pub fn set_observer_look_at(&self, target: Option<i32>) {
-        *self
-            .stores
-            .client_visuals()
-            .observer_look_at
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = target;
+        self.stores.client_visuals().set_observer_look_at(target);
     }
 }
 
@@ -156,20 +146,10 @@ impl ClientObserverAudioViewPort {
     }
 
     pub fn observer_audio_view(&self) -> Option<ObserverAudioViewState> {
-        *self
-            .stores
-            .client_visuals()
-            .observer_audio_view
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        *self.stores.client_visuals().observer_audio_view.lock()
     }
 
     pub fn set_observer_audio_view(&self, state: ObserverAudioViewState) {
-        *self
-            .stores
-            .client_visuals()
-            .observer_audio_view
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(state);
+        *self.stores.client_visuals().observer_audio_view.lock() = Some(state);
     }
 }

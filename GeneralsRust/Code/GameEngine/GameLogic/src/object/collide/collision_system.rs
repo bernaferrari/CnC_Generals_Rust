@@ -127,15 +127,11 @@ impl CollisionSystem {
     }
 
     fn pm(&self) -> std::sync::RwLockReadGuard<'_, PartitionManager> {
-        self.partition
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        crate::read_or_recover(&self.partition)
     }
 
     fn pm_mut(&self) -> std::sync::RwLockWriteGuard<'_, PartitionManager> {
-        self.partition
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        crate::write_or_recover(&self.partition)
     }
 
     /// Register an object with the collision system

@@ -35,24 +35,16 @@ pub trait GameplayAudioDispatch: Send + Sync {
 /// Returns `false` if a backend was already registered.
 pub fn register_gameplay_audio_dispatch(dispatch: Arc<dyn GameplayAudioDispatch>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .gameplay_audio_dispatch
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let first = slot.is_none();
-    *slot = Some(dispatch);
+    let mut hooks = services.system.audio_hooks.lock();
+    let first = hooks.gameplay_dispatch.is_none();
+    hooks.gameplay_dispatch = Some(dispatch);
     first
 }
 
 /// Replace the current dispatch backend (used during tests or hot-swap).
 pub fn set_gameplay_audio_dispatch(dispatch: Arc<dyn GameplayAudioDispatch>) {
     let services = crate::common::common_services::common_services();
-    *services
-        .system
-        .gameplay_audio_dispatch
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(dispatch);
+    services.system.audio_hooks.lock().gameplay_dispatch = Some(dispatch);
 }
 
 fn with_dispatch<F, R>(f: F) -> Option<R>
@@ -61,9 +53,9 @@ where
 {
     let d = crate::common::common_services::common_services()
         .system
-        .gameplay_audio_dispatch
+        .audio_hooks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .gameplay_dispatch
         .clone();
     d.map(|d| f(d.as_ref()))
 }

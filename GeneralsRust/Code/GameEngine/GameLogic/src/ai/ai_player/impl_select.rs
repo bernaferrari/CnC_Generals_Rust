@@ -882,8 +882,7 @@ impl AIPlayer {
                     } else if obj_guard.is_kind_of(KindOf::Aircraft)
                         && crate::object::die::eject_pilot_die::is_significantly_above_terrain_height(
                             obj_guard.get_height_above_terrain(),
-                            world.common().system.global_data.lock()
-                                .unwrap_or_else(|error| error.into_inner())
+                            crate::lock_or_recover(&world.common().system.global_data)
                                 .as_ref().map(|data| data.read().gravity).unwrap_or(-1.0),
                         )
                     {

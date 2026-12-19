@@ -133,7 +133,7 @@ impl FxExecution<'_> {
                 radius: input.override_radius,
             },
         };
-        super::execute_fx_with_runtime(&mut BorrowedFxRuntime { owner: self, input }, name, source)
+        super::execute_fx_with_runtime(&mut BorrowedFxBorrow { owner: self, input }, name, source)
             .and_then(|found| {
                 if found {
                     Ok(())
@@ -147,11 +147,11 @@ impl FxExecution<'_> {
 }
 /// Explicit fixture/component loans use the same nugget algorithm as Main.
 /// There is no second validation/execution implementation or registry fallback.
-struct BorrowedFxRuntime<'a, 'b, 'c> {
+struct BorrowedFxBorrow<'a, 'b, 'c> {
     owner: &'a mut FxExecution<'b>,
     input: &'c FxInvocation,
 }
-impl super::GameClientFxRuntime for BorrowedFxRuntime<'_, '_, '_> {
+impl super::GameClientFxRuntime for BorrowedFxBorrow<'_, '_, '_> {
     fn find_list(&mut self, name: &str) -> Option<Arc<FXList>> {
         self.owner.catalog.find_fx_list(name)
     }

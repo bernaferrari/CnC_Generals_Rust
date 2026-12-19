@@ -843,28 +843,22 @@ mod tests {
     mod cache_transfer_contract_tests;
 
     struct CaptureVisualHooks {
-        events: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        events: std::sync::Arc<parking_lot::Mutex<Vec<String>>>,
     }
 
     impl CaptureVisualHooks {
         fn new() -> Self {
             Self {
-                events: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+                events: std::sync::Arc::new(parking_lot::Mutex::new(Vec::new())),
             }
         }
 
         fn events(&self) -> Vec<String> {
-            self.events
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone()
+            self.events.lock().clone()
         }
 
         fn record(&self, event: String) {
-            self.events
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .push(event);
+            self.events.lock().push(event);
         }
     }
 

@@ -1135,14 +1135,17 @@ impl GlobalData {
     }
 }
 
+#[inline]
+fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Ensure the instance GlobalData exists and return a handle to it.
 pub fn ensure_global_data() -> Arc<RwLock<GlobalData>> {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .global_data
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = lock_or_recover(&services.system.global_data);
     if slot.is_none() {
         let mut data = GlobalData::new();
         data.init();
@@ -1161,12 +1164,8 @@ pub fn init_global_data() {
 
 /// Get a handle to the instance GlobalData (read-only or mutable via locks).
 pub fn get_global_data() -> Option<Arc<RwLock<GlobalData>>> {
-    crate::common::common_services::common_services()
-        .system
-        .global_data
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    let services = crate::common::common_services::common_services();
+    lock_or_recover(&services.system.global_data).clone()
 }
 
 /// INI parsing function (matches C++ interface)

@@ -427,7 +427,7 @@ mod tests {
     #[test]
     fn test_pipeline_config_transparent() {
         let transparent = PipelineConfig::transparent();
-        assert_eq!(transparent.format, wgpu::TextureFormat::Bgra8UnormSrgb);
+        assert_eq!(transparent.format, wgpu::TextureFormat::Bgra8Unorm);
 
         if let Some(blend) = transparent.blend {
             assert_eq!(blend.color.src_factor, wgpu::BlendFactor::SrcAlpha);

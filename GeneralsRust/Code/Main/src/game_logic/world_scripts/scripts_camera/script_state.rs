@@ -2,6 +2,8 @@
 #![allow(unused_imports, non_snake_case)]
 use super::*;
 
+use crate::{lock_factory, lock_or_recover, read_or_recover};
+
 impl GameLogic {
     /// Queue an audio event to be processed by the audio system
     /// Mirrors C++ TheAudio->addAudioEvent() pattern
@@ -256,9 +258,7 @@ impl GameLogic {
             return false;
         };
         let owner = self.world_services.shroud();
-        let shroud = owner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let shroud = lock_or_recover(owner);
         let position = glam::Vec3::new(position.x, position.z, position.y);
         matches!(
             shroud.get_shroud_state(player, &position),
@@ -827,15 +827,9 @@ impl GameLogic {
         // prototype list, then each prototype's live instance list and member
         // order. Re-resolve both membership and object identity before every
         // status callback, since the callback may re-enter world mutation.
-        let teams = self
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .owned_team_instances_for_controller(player_id);
+        let teams = lock_factory(&self.team_factory).owned_team_instances_for_controller(player_id);
         for team in teams {
-            let members: Vec<_> = team
-                .read()
-                .unwrap_or_else(|error| error.into_inner())
+            let members: Vec<_> = read_or_recover(&team)
                 .get_members()
                 .iter()
                 .filter_map(|raw_id| {
@@ -850,20 +844,13 @@ impl GameLogic {
                 .collect();
             for (raw_id, object_birth) in members {
                 let still_owned = {
-                    let factory = self
-                        .team_factory
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
+                    let factory = lock_factory(&self.team_factory);
                     factory
                         .owned_team_instances_for_controller(player_id)
                         .iter()
                         .any(|current| std::sync::Arc::ptr_eq(current, &team))
                 };
-                let still_member = team
-                    .read()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .get_members()
-                    .contains(&raw_id);
+                let still_member = read_or_recover(&team).get_members().contains(&raw_id);
                 if !still_owned || !still_member {
                     continue;
                 }

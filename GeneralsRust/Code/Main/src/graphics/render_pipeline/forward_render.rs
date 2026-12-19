@@ -1370,7 +1370,7 @@ impl ForwardPass {
 
     pub(super) fn build_light_environment(
         lighting: Option<&CachedLighting>,
-        r3d: &ww3d_renderer_3d::Renderer3dRuntime,
+        r3d: &ww3d_renderer_3d::Renderer3dState,
     ) -> Option<LightEnvironmentClass> {
         let mut env = LightEnvironmentClass::new();
         let have_metadata = lighting
@@ -1490,7 +1490,7 @@ impl ForwardPass {
     /// GameLogic query is permitted here.
     pub(super) fn build_always_fogged_light_environment(
         lighting: Option<&CachedLighting>,
-        r3d: &ww3d_renderer_3d::Renderer3dRuntime,
+        r3d: &ww3d_renderer_3d::Renderer3dState,
     ) -> Option<LightEnvironmentClass> {
         let mut env = Self::build_light_environment(lighting, r3d)?;
         let fraction = lighting
@@ -2154,12 +2154,12 @@ mod tests {
 
         let ordinary = ForwardPass::build_light_environment(
             Some(&lighting),
-            &ww3d_renderer_3d::Renderer3dRuntime::new(),
+            &ww3d_renderer_3d::Renderer3dState::new(),
         )
         .expect("frozen lighting metadata builds an ordinary environment");
         let fogged = ForwardPass::build_always_fogged_light_environment(
             Some(&lighting),
-            &ww3d_renderer_3d::Renderer3dRuntime::new(),
+            &ww3d_renderer_3d::Renderer3dState::new(),
         )
         .expect("the same frozen metadata builds the dedicated ghost environment");
 

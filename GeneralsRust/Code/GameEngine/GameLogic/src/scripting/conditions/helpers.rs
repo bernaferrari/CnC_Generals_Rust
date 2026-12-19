@@ -76,10 +76,7 @@ impl HostScriptQuery {
     fn with_mut<R>(&self, f: impl FnOnce(&mut HostScriptQuerySnapshot) -> R) -> R {
         match self.world.as_deref() {
             Some(world) => {
-                let mut slot = world
-                    .host_script_query()
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let mut slot = crate::lock_or_recover(world.host_script_query());
                 f(&mut *slot)
             }
             None => f(&mut HostScriptQuerySnapshot::default()),

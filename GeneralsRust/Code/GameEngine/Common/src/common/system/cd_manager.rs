@@ -237,11 +237,7 @@ pub fn init_cd_manager() {
     let _ = manager.init();
     let wrapped: Arc<Mutex<Box<dyn CDManagerInterface + Send>>> = Arc::new(Mutex::new(manager));
     let services = crate::common::common_services::common_services();
-    *services
-        .system
-        .cd_manager
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Some(wrapped);
+    *services.system.cd_manager.lock() = Some(wrapped);
 }
 
 /// Get reference to the instance CD manager.
@@ -250,7 +246,6 @@ pub fn get_cd_manager() -> Option<Arc<Mutex<Box<dyn CDManagerInterface + Send>>>
         .system
         .cd_manager
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
         .clone()
 }
 

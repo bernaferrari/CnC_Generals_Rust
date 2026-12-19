@@ -63,7 +63,7 @@ fn queue_produced_exit(
     let Some(obj) = objects.get_object(obj_id) else {
         return;
     };
-    let mut owner = obj.write().unwrap_or_else(|err| err.into_inner());
+    let mut owner = crate::write_or_recover(&obj);
     owner.ai_pending_produced_exits.push(exit);
 }
 
@@ -71,21 +71,15 @@ fn queue_produced_exit(
 /// One canonical-state borrow reads and writes, then ends before AI callbacks.
 /// `WouldBlock` means physics is already borrowed; never reenter that state.
 fn pause_allow_to_fall(physics: &crate::object::PhysicsInterfaceHandle) -> Option<bool> {
-    let mut guard = match physics.try_access() {
-        Ok(guard) => guard,
-        Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-        Err(std::sync::TryLockError::WouldBlock) => return None,
-    };
+    let mut guard = crate::try_lock_result_or_recover(physics.try_access())?;
     let previous = guard.get_allow_to_fall();
     guard.set_allow_to_fall(false);
     Some(previous)
 }
 
 fn restore_allow_to_fall(physics: &crate::object::PhysicsInterfaceHandle, allow: bool) {
-    let mut guard = match physics.try_access() {
-        Ok(guard) => guard,
-        Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-        Err(std::sync::TryLockError::WouldBlock) => return,
+    let Some(mut guard) = crate::try_lock_result_or_recover(physics.try_access()) else {
+        return;
     };
     guard.set_allow_to_fall(allow);
 }

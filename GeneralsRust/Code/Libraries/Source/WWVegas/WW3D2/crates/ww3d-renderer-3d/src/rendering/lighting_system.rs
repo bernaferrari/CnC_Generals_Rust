@@ -14,17 +14,17 @@ const WWMATH_EPSILON: f32 = 1.0e-5;
 
 
 /// C++ `Set_Lighting_LOD_Cutoff`.
-pub fn set_lighting_lod_cutoff(r3d: &crate::process_state::Renderer3dRuntime, cutoff: f32) {
+pub fn set_lighting_lod_cutoff(r3d: &crate::process_state::Renderer3dState, cutoff: f32) {
     r3d.lighting_lod_cutoff
         .store(cutoff.to_bits(), Ordering::Relaxed);
 }
 
 /// C++ `Get_Lighting_LOD_Cutoff` (default 0.5, cutoff² = 0.25).
-pub fn get_lighting_lod_cutoff(r3d: &crate::process_state::Renderer3dRuntime) -> f32 {
+pub fn get_lighting_lod_cutoff(r3d: &crate::process_state::Renderer3dState) -> f32 {
     f32::from_bits(r3d.lighting_lod_cutoff.load(Ordering::Relaxed))
 }
 
-fn lighting_lod_cutoff2(r3d: &crate::process_state::Renderer3dRuntime) -> f32 {
+fn lighting_lod_cutoff2(r3d: &crate::process_state::Renderer3dState) -> f32 {
     let c = get_lighting_lod_cutoff(r3d);
     c * c
 }
@@ -111,7 +111,7 @@ impl LightEnvironmentClass {
     }
 
     /// Rebuild from previously added sources (scene Customized_Render).
-    pub fn rebuild(&mut self, r3d: &crate::process_state::Renderer3dRuntime, object_center: Vec3, scene_ambient: Vec3) {
+    pub fn rebuild(&mut self, r3d: &crate::process_state::Renderer3dState, object_center: Vec3, scene_ambient: Vec3) {
         let sources = self.sources.clone();
         self.reset(object_center, scene_ambient);
         for source in sources {
@@ -120,7 +120,7 @@ impl LightEnvironmentClass {
     }
 
     /// Add a light to the environment — C++ `Add_Light`.
-    pub fn add_light(&mut self, r3d: &crate::process_state::Renderer3dRuntime, light: LightClass) {
+    pub fn add_light(&mut self, r3d: &crate::process_state::Renderer3dState, light: LightClass) {
         self.sources.push(light.clone());
         if !light.enabled {
             return;
@@ -327,7 +327,7 @@ impl LightEnvironmentClass {
     }
 }
 
-fn init_input_light(r3d: &crate::process_state::Renderer3dRuntime, light: &LightClass, object_center: Vec3) -> InputLight {
+fn init_input_light(r3d: &crate::process_state::Renderer3dState, light: &LightClass, object_center: Vec3) -> InputLight {
     match light.light_type {
         LightType::Point | LightType::Spot => init_from_point_or_spot(r3d, light, object_center),
         LightType::Directional => init_from_directional(light),
@@ -350,7 +350,7 @@ fn far_attenuation(light: &LightClass, dist: f32) -> f32 {
     (1.0 - (dist - start) / (end - start)).clamp(0.0, 1.0)
 }
 
-fn init_from_point_or_spot(r3d: &crate::process_state::Renderer3dRuntime, light: &LightClass, object_center: Vec3) -> InputLight {
+fn init_from_point_or_spot(r3d: &crate::process_state::Renderer3dState, light: &LightClass, object_center: Vec3) -> InputLight {
     let mut direction = light.position - object_center;
     let dist = direction.length();
     if dist > 0.0 {
@@ -817,7 +817,7 @@ impl LightingManager {
     }
 
     /// Add a light to the scene
-    pub fn add_light(&mut self, r3d: &crate::process_state::Renderer3dRuntime, light: LightClass) {
+    pub fn add_light(&mut self, r3d: &crate::process_state::Renderer3dState, light: LightClass) {
         self.light_environment.add_light(r3d, light);
     }
 

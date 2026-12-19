@@ -63,8 +63,8 @@ fn retail_movie_pcm_drains_last_packet_and_cancels_only_receiving_player() {
     // The presenter releases the picture at a natural end. Only the queued
     // PCM tail stays on the receiving player.
     peer_stream.finish();
-    assert!(peer.active_streams[0].lock().unwrap().inner.is_none());
-    assert!(peer.active_streams[0].lock().unwrap().audio_tail.is_some());
+    assert!(peer.active_streams[0].lock().inner.is_none());
+    assert!(peer.active_streams[0].lock().audio_tail.is_some());
 
     let mut audible = false;
     for _ in 0..24_000 {

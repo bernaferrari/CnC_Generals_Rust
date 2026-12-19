@@ -424,9 +424,7 @@ fn bridge_deck_locomotor_ignores_the_water_underneath() {
         .set_cell_type(cell, PathfindCellType::Water);
     ({
         let ground_owner = logic.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             logic.map_loaded,
@@ -629,9 +627,7 @@ fn ignored_structure_keeps_its_stored_position() {
     let cell = logic.pathfinding_system.grid.world_to_grid(at);
     ({
         let ground_owner = logic.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             logic.map_loaded,
@@ -652,9 +648,7 @@ fn ignored_structure_keeps_its_stored_position() {
     );
     ({
         let ground_owner = logic.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             logic.map_loaded,

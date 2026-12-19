@@ -91,7 +91,9 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let handle = self.world_services.terrain().clone();
         let ids = {
-            let terrain = handle.read().expect("owned terrain read");
+            let terrain = handle.read().map_err(|_| {
+                generals_sim::GameLogicError::Threading("owned terrain lock poisoned".into())
+            })?;
             // Original forceMapRecalculation precedes every damage callback.
             if change.reclassify {
                 self.reclassify_pathfinding_from_terrain(terrain.geometry(), terrain.regions());
@@ -161,7 +163,9 @@ impl GameLogic {
             // Recheck at the original callback point; an earlier damage effect
             // may change a later object's position or water table.
             let submerged = {
-                let terrain = terrain.read().expect("owned terrain read");
+                let terrain = terrain.read().map_err(|_| {
+                    generals_sim::GameLogicError::Threading("owned terrain lock poisoned".into())
+                })?;
                 terrain
                     .regions()
                     .underwater_height_at(position.x, position.z, terrain.height_map())

@@ -5,15 +5,19 @@ pub use TerrainVisualImpl as TerrainVisualSystem;
 
 type PublishedTerrainVisual = std::sync::Arc<parking_lot::Mutex<Option<TerrainVisualImpl>>>;
 
+#[inline]
+fn lock_or_recover<T>(lock: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    match lock.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
 /// The live client's terrain visual (C++ `TheTerrainVisual`), published on
 /// this game instance's CommonServices rather than a process static.
 pub(crate) fn publish_terrain_visual(visual: PublishedTerrainVisual) {
     if let Some(services) = game_engine::common::common_services::try_common_services() {
-        *services
-            .system
-            .terrain_visual_any
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(visual);
+        *lock_or_recover(&services.system.terrain_visual_any) = Some(visual);
     }
 }
 
@@ -21,11 +25,7 @@ pub(crate) fn unpublish_terrain_visual(visual: &PublishedTerrainVisual) {
     let Some(services) = game_engine::common::common_services::try_common_services() else {
         return;
     };
-    let mut slot = services
-        .system
-        .terrain_visual_any
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut slot = lock_or_recover(&services.system.terrain_visual_any);
     let same = slot.as_ref().is_some_and(|published| {
         std::sync::Arc::as_ptr(published) as *const () == std::sync::Arc::as_ptr(visual) as *const ()
     });
@@ -42,12 +42,7 @@ fn published_terrain_visual() -> Option<PublishedTerrainVisual> {
 fn terrain_visual_in(
     services: &game_engine::common::common_services::CommonServices,
 ) -> Option<PublishedTerrainVisual> {
-    let any = services
-        .system
-        .terrain_visual_any
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()?;
+    let any = lock_or_recover(&services.system.terrain_visual_any).clone()?;
     any.downcast::<parking_lot::Mutex<Option<TerrainVisualImpl>>>().ok()
 }
 

@@ -21,7 +21,7 @@ fn host_slot_script_name(player: &Player) -> String {
 impl GameLogic {
     pub(crate) fn read_receiving_map_text(&self, source: &str) -> Option<String> {
         let contents = if let Some(assets) = self.application_assets() {
-            let mut assets = assets.lock().unwrap_or_else(|error| error.into_inner());
+            let mut assets = crate::lock_or_recover(&assets);
             super::script_loader::read_map_text_companion(
                 source,
                 Some(assets.archive_file_system_mut()),
@@ -317,15 +317,11 @@ impl GameLogic {
             };
         // Trigger membership uses each GameLogic world's authored geometry,
         // so later map loads cannot change another world's enter/exit edges.
-        self.host_trigger_world
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::lock_or_recover(&self.host_trigger_world)
             .set_trigger_areas(&polygon_triggers);
         {
             let terrain_owner = self.world_services.terrain();
-            let mut terrain = terrain_owner
-                .write()
-                .unwrap_or_else(|error| error.into_inner());
+            let mut terrain = crate::write_or_recover(terrain_owner);
             terrain.regions_mut().replace_triggers(polygon_triggers.iter().cloned());
         } // Release before progress can dispatch authored load-screen callbacks.
         log::info!(
@@ -448,7 +444,7 @@ impl GameLogic {
 
             let terrain_owner = self.world_services.terrain().clone();
             {
-                let mut terrain = terrain_owner.write().unwrap_or_else(|e| e.into_inner());
+                let mut terrain = crate::write_or_recover(&terrain_owner);
                 bridge_spans = match self.stage_authored_map_bridge_geometry(terrain.map_state_mut(), map_data) {
                     Ok(spans) => spans,
                     Err(error) => {

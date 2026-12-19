@@ -1,5 +1,10 @@
 use super::*;
 
+use crate::lock_or_recover;
+
+#[cfg(feature = "game_client")]
+use crate::read_or_recover;
+
 impl CnCGameEngine {
     /// Admission is the sole native map-definition handoff. Candidates never
     /// reroll or reset the receiving Client's physical snow during parsing.
@@ -326,25 +331,13 @@ impl CnCGameEngine {
             let common = logic.world_services.common();
             *common.ini.control_bar_scheme.write() = control_bar_scheme;
             if let Some(images) = self.control_bar.fresh_ui_image_collection() {
-                let mut slot = logic.world_services.client_image_collection()
-                    .lock().unwrap_or_else(|p| p.into_inner());
+                let mut slot = lock_or_recover(logic.world_services.client_image_collection());
                 *slot = Some(std::sync::Arc::new(parking_lot::RwLock::new(images)));
             }
-            let language = *receiving_ui
-                .system
-                .language_current
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner());
-            *common
-                .system
-                .language_current
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner()) = language;
+            let language = *lock_or_recover(&receiving_ui.system.language_current);
+            *lock_or_recover(&common.system.language_current) = language;
             // GameText::reset clears map strings, leaving the client CSF intact.
-            self.game_client
-                .game_text_store()
-                .read()
-                .unwrap_or_else(|poison| poison.into_inner())
+            read_or_recover(self.game_client.game_text_store())
                 .publish_legacy_language_strings_in(common);
         }
         runtime_world.publish_services();
@@ -1369,7 +1362,7 @@ impl CnCGameEngine {
         // snapshot look playable while its map-specific terrain/scripts differ.
         let application_assets = template_catalog.source_world.application_assets();
         let resolved_map = if let Some(assets) = application_assets.as_ref() {
-            let mut assets = assets.lock().unwrap_or_else(|error| error.into_inner());
+            let mut assets = lock_or_recover(assets);
             crate::game_logic::script_loader::find_owned_map_file(
                 assets.archive_file_system_mut(),
                 saved_map,
@@ -1398,21 +1391,10 @@ impl CnCGameEngine {
             HostRuntimeWorldStage::begin(&staged.world_services);
         // TerrainLogic::enableWaterGrid reads the receiving application's
         // authored GameData. Keep the candidate's copy detached until commit.
-        let receiving_game_data = live_services
-            .common()
-            .system
-            .global_data
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
+        let receiving_game_data = lock_or_recover(&live_services.common().system.global_data)
             .as_ref()
             .map(|data| Arc::new(parking_lot::RwLock::new(data.read().clone())));
-        *staged
-            .world_services
-            .common()
-            .system
-            .global_data
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner()) = receiving_game_data;
+        *lock_or_recover(&staged.world_services.common().system.global_data) = receiving_game_data;
         // C++ client/audio random streams outlive a map reload. The detached
         // candidate starts at the receiving world's current position; only a
         // successful candidate commits the draws made while rebuilding it.

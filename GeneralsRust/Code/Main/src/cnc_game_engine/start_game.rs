@@ -8,6 +8,8 @@ use super::*;
 use crate::graphics::render_pipeline::CachedLighting;
 use crate::presentation_frame::PresentationWorldEnv;
 
+use crate::lock_or_recover;
+
 type SpawnedChunkyMapPreload = (
     u64,
     Vec<std::path::PathBuf>,
@@ -44,9 +46,7 @@ fn spawn_owned_chunky_map_preload(
     map_name: &str,
 ) -> Option<SpawnedChunkyMapPreload> {
     let snapshot = {
-        let mut assets = application_assets
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut assets = lock_or_recover(application_assets);
         assets.archive_file_system_mut().concurrent_read_snapshot()
     };
     let generation = snapshot.archive_generation();
@@ -70,9 +70,7 @@ fn archive_snapshot_selection_still_current(
     generation: u64,
     local_roots: &[std::path::PathBuf],
 ) -> bool {
-    let mut assets = application_assets
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut assets = lock_or_recover(application_assets);
     let files = assets.archive_file_system_mut();
     files.local_search_roots() == local_roots && files.archive_mount_generation() == generation
 }
@@ -598,7 +596,7 @@ impl CnCGameEngine {
         {
             let setup_handle = self.game_client.skirmish_setup();
 
-            let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+            let setup = lock_or_recover(&setup_handle);
             let selected = setup.selected_map().trim().to_string();
             if !Self::map_name_is_shell_residual(&selected) {
                 return selected;
@@ -634,7 +632,7 @@ impl CnCGameEngine {
     ) -> Result<crate::live_multiplayer::LiveMultiplayerConfig, String> {
         use crate::live_multiplayer::{DEFAULT_LAN_GAME_PORT, LiveMultiplayerSession};
         let shared = self.game_client.lan_setup();
-        let setup = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let setup = lock_or_recover(&shared);
         let info = setup.game_info();
         let (snapshot, local) = skirmish.and_then(|s| s.source_game_info.as_ref())
             .ok_or("Missing LAN match roster.")?;
@@ -1644,9 +1642,7 @@ impl CnCGameEngine {
         // without serializing positional archive extraction behind the asset
         // manager mutex. Mount/root mutation does not occur during this sync.
         let archive_snapshot = {
-            let mut assets = application_assets
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut assets = lock_or_recover(application_assets);
             assets.archive_file_system_mut().concurrent_read_snapshot()
         };
 
@@ -1721,10 +1717,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if let Some(visual) = render_pipeline.native_terrain_mut() {
             visual.hydrate_mounted_water_track_textures(|filename| {
-                application_assets
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .read_terrain_wake_texture(filename)
+                lock_or_recover(application_assets).read_terrain_wake_texture(filename)
             });
         }
 

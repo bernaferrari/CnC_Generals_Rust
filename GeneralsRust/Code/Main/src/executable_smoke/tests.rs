@@ -372,7 +372,7 @@ mod tests {
         let host = AttachedSmokeHost {
             control_path: dir.path().join("control.txt"),
             status_path: dir.path().join("status.txt"),
-            exit: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            exit: std::sync::Arc::new(std::sync::atomic::AtomicI64::new(i64::MIN)),
             map: None,
         };
         let exit = std::sync::Arc::clone(&host.exit);
@@ -380,7 +380,7 @@ mod tests {
         assert!(smoke_host.try_wait().unwrap().is_none());
         smoke_host.kill();
         assert_eq!(fs::read_to_string(&host.control_path).unwrap().trim(), "exit");
-        *exit.lock().unwrap() = Some(0);
+        exit.store(0, std::sync::atomic::Ordering::Release);
         let ended = smoke_host.try_wait().unwrap().expect("ended");
         assert!(ended.success());
         assert_eq!(ended.code(), Some(0));

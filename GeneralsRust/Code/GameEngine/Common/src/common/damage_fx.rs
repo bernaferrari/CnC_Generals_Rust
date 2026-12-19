@@ -253,26 +253,17 @@ impl DamageFXStore {
 /// Initialize the damage FX store on the published CommonServices.
 pub fn initialize_damage_fx_store() {
     let services = crate::common::common_services::common_services();
-    *services
-        .damage_fx_store
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = DamageFXStore::new();
+    *services.damage_fx_store.lock() = DamageFXStore::new();
 }
 
 pub fn with_damage_fx_store<R>(f: impl FnOnce(&DamageFXStore) -> R) -> R {
     let services = crate::common::common_services::common_services();
-    f(&services
-        .damage_fx_store
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()))
+    f(&services.damage_fx_store.lock())
 }
 
 pub fn with_damage_fx_store_mut<R>(f: impl FnOnce(&mut DamageFXStore) -> R) -> R {
     let services = crate::common::common_services::common_services();
-    f(&mut services
-        .damage_fx_store
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()))
+    f(&mut services.damage_fx_store.lock())
 }
 
 /// Damage type flags (placeholder - would be defined elsewhere)

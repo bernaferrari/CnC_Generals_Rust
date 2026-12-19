@@ -1,3 +1,4 @@
+use crate::lock_or_recover;
 use std::env;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,8 +28,8 @@ impl Default for RendererConfig {
 }
 
 
-pub fn init_from_env(r3d: &crate::process_state::Renderer3dRuntime) {
-    *r3d.config.lock().unwrap_or_else(|p| p.into_inner()) = RendererConfig::default();
+pub fn init_from_env(r3d: &crate::process_state::Renderer3dState) {
+    *lock_or_recover(&r3d.config) = RendererConfig::default();
     let prefer_16 =
         env::var("WW3D_PREFER_16BIT_TEXTURES").map(|v| v == "1" || v.eq_ignore_ascii_case("true"));
     let srgb =
@@ -39,7 +40,7 @@ pub fn init_from_env(r3d: &crate::process_state::Renderer3dRuntime) {
         .and_then(|v| v.parse::<u16>().ok())
         .filter(|&v| v >= 1);
 
-    let mut cfg = r3d.config.lock().unwrap_or_else(|p| p.into_inner());
+    let mut cfg = lock_or_recover(&r3d.config);
     if let Ok(v) = prefer_16 {
         cfg.prefer_16bit_textures = v;
     }
@@ -59,15 +60,12 @@ pub fn init_from_env(r3d: &crate::process_state::Renderer3dRuntime) {
     }
 }
 
-pub fn get(r3d: &crate::process_state::Renderer3dRuntime) -> RendererConfig {
-    r3d.config
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+pub fn get(r3d: &crate::process_state::Renderer3dState) -> RendererConfig {
+    lock_or_recover(&r3d.config).clone()
 }
 
-pub fn set(r3d: &crate::process_state::Renderer3dRuntime, cfg: RendererConfig) {
+pub fn set(r3d: &crate::process_state::Renderer3dState, cfg: RendererConfig) {
     let mut cfg = cfg;
     cfg.max_anisotropy = cfg.max_anisotropy.clamp(1, 16);
-    *r3d.config.lock().unwrap_or_else(|p| p.into_inner()) = cfg;
+    *lock_or_recover(&r3d.config) = cfg;
 }

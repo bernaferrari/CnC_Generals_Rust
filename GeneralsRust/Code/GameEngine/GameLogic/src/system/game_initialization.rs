@@ -428,11 +428,7 @@ impl GameInitializer {
         }
         Self::add_replay_observer_side(&mut sides);
         sides.validate_sides(|name| {
-            common
-                .name_key_namespace
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .name_to_key(name)
+            crate::lock_or_recover(&common.name_key_namespace).name_to_key(name)
         });
     }
 

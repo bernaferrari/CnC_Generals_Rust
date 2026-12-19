@@ -1,6 +1,3 @@
-#![allow(clippy::pedantic)]
-#![allow(clippy::nursery)]
-#![allow(clippy::cargo)]
 #![allow(unused_attributes)]
 #![allow(dead_code)]
 #![allow(unused_imports)]
@@ -12,10 +9,8 @@
 #![allow(mismatched_lifetime_syntaxes)]
 #![allow(unexpected_cfgs)]
 #![allow(private_interfaces)]
-#![allow(missing_docs)]
 #![allow(unused_parens)]
 #![allow(unreachable_patterns)]
-#![allow(rust_2018_idioms)]
 #![allow(ambiguous_glob_reexports)]
 #![allow(unused_doc_comments)]
 #![cfg_attr(test, deny(unnameable_test_items))]
@@ -184,6 +179,43 @@ pub use platform::*;
 pub use single_instance::*;
 pub use subsystem_manager::*;
 pub use version::*;
+
+/// Shared lock-poison recovery helpers for cross-crate `std::sync` locks so
+/// modules do not duplicate identical local `*_or_recover` definitions.
+#[inline]
+pub(crate) fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+#[inline]
+pub(crate) fn read_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(|error| error.into_inner())
+}
+
+#[inline]
+pub(crate) fn write_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write().unwrap_or_else(|error| error.into_inner())
+}
+
+#[inline]
+pub(crate) fn unwrap_lock_result<T>(result: std::sync::LockResult<T>) -> T {
+    result.unwrap_or_else(|error| error.into_inner())
+}
+
+#[inline]
+pub(crate) fn lock_factory(
+    factory: &gamelogic::team::TeamFactoryHandle,
+) -> gamelogic::team::TeamFactoryGuard<'_> {
+    unwrap_lock_result(factory.lock())
+}
+
+#[inline]
+pub(crate) fn read_factory_without_flushing<R>(
+    factory: &gamelogic::team::TeamFactoryHandle,
+    read: impl FnOnce(&gamelogic::team::TeamFactory) -> R,
+) -> R {
+    unwrap_lock_result(factory.with_read_without_flushing(read))
+}
 
 // Test modules (opt-in so `cargo test` can run lightweight unit tests without heavy UI harness)
 #[cfg(all(test, feature = "integration-tests"))]

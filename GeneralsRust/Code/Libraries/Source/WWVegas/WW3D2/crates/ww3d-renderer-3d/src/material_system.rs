@@ -255,11 +255,11 @@ impl MaterialPassClass {
         self.enable_on_translucent_meshes
     }
 
-    pub fn enable_per_polygon_culling(r3d: &crate::process_state::Renderer3dRuntime, onoff: bool) {
+    pub fn enable_per_polygon_culling(r3d: &crate::process_state::Renderer3dState, onoff: bool) {
         r3d.enable_per_polygon_culling.store(onoff, Ordering::Relaxed);
     }
 
-    pub fn is_per_polygon_culling_enabled(r3d: &crate::process_state::Renderer3dRuntime) -> bool {
+    pub fn is_per_polygon_culling_enabled(r3d: &crate::process_state::Renderer3dState) -> bool {
         r3d.enable_per_polygon_culling.load(Ordering::Relaxed)
     }
 

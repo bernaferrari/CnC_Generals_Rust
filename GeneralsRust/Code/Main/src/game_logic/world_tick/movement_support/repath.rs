@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::read_or_recover;
+
 impl GameLogic {
     // AIUpdate.cpp:1731-1748. Plan against the same pre-movement world
     // for the whole group, then apply retries and concessions in order.
@@ -55,9 +57,7 @@ impl GameLogic {
                         .unwrap_or(rep_pos);
                     if let Some(path) = ({
                         let ground_owner = self.world_services.terrain();
-                        let ground_loan = ground_owner
-                            .read()
-                            .unwrap_or_else(|error| error.into_inner());
+                        let ground_loan = read_or_recover(ground_owner);
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
@@ -121,9 +121,7 @@ impl GameLogic {
                         if aircraft && !projectile {
                             match ({
                                 let ground_owner = self.world_services.terrain();
-                                let ground_loan = ground_owner
-                                    .read()
-                                    .unwrap_or_else(|error| error.into_inner());
+                                let ground_loan = read_or_recover(ground_owner);
                                 let ground_source = if self.map_loaded
                                     || ground_loan.has_height_map()
                                 {
@@ -168,9 +166,7 @@ impl GameLogic {
                     }
                 } else if ({
                     let ground_owner = self.world_services.terrain();
-                    let ground_loan = ground_owner
-                        .read()
-                        .unwrap_or_else(|error| error.into_inner());
+                    let ground_loan = read_or_recover(ground_owner);
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
@@ -212,9 +208,7 @@ impl GameLogic {
                         self.pathfinding_system.grid.world_to_grid(goal),
                         ({
                             let ground_owner = self.world_services.terrain();
-                            let ground_loan = ground_owner
-                                .read()
-                                .unwrap_or_else(|error| error.into_inner());
+                            let ground_loan = read_or_recover(ground_owner);
                             let ground_source =
                                 crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                     ground_loan.geometry(),
@@ -239,9 +233,7 @@ impl GameLogic {
                             .unwrap_or(true);
                         if let Some(path) = ({
                             let ground_owner = self.world_services.terrain();
-                            let ground_loan = ground_owner
-                                .read()
-                                .unwrap_or_else(|error| error.into_inner());
+                            let ground_loan = read_or_recover(ground_owner);
                             let ground_source =
                                 crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                     ground_loan.geometry(),
@@ -275,9 +267,7 @@ impl GameLogic {
                 } else if stuck {
                     match ({
                         let ground_owner = self.world_services.terrain();
-                        let ground_loan = ground_owner
-                            .read()
-                            .unwrap_or_else(|error| error.into_inner());
+                        let ground_loan = read_or_recover(ground_owner);
                         let ground_source =
                             crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                 ground_loan.geometry(),
@@ -307,9 +297,7 @@ impl GameLogic {
                                 .unwrap_or(true);
                             if let Some(path) = ({
                                 let ground_owner = self.world_services.terrain();
-                                let ground_loan = ground_owner
-                                    .read()
-                                    .unwrap_or_else(|error| error.into_inner());
+                                let ground_loan = read_or_recover(ground_owner);
                                 let ground_source = if self.map_loaded
                                     || ground_loan.has_height_map()
                                 {
@@ -354,9 +342,7 @@ impl GameLogic {
                         cell,
                         ({
                             let ground_owner = self.world_services.terrain();
-                            let ground_loan = ground_owner
-                                .read()
-                                .unwrap_or_else(|error| error.into_inner());
+                            let ground_loan = read_or_recover(ground_owner);
                             let ground_source =
                                 crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                     ground_loan.geometry(),
@@ -375,9 +361,7 @@ impl GameLogic {
                     let found = if dest_ok {
                         ({
                             let ground_owner = self.world_services.terrain();
-                            let ground_loan = ground_owner
-                                .read()
-                                .unwrap_or_else(|error| error.into_inner());
+                            let ground_loan = read_or_recover(ground_owner);
                             let ground_source =
                                 crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                     ground_loan.geometry(),
@@ -414,9 +398,7 @@ impl GameLogic {
                                 .unwrap_or(true);
                             if let Some(path) = ({
                                 let ground_owner = self.world_services.terrain();
-                                let ground_loan = ground_owner
-                                    .read()
-                                    .unwrap_or_else(|error| error.into_inner());
+                                let ground_loan = read_or_recover(ground_owner);
                                 let ground_source = if self.map_loaded
                                     || ground_loan.has_height_map()
                                 {
@@ -598,9 +580,7 @@ impl GameLogic {
                 .unwrap_or((Vec3::ZERO, true));
             let goal_pos = ({
                 let ground_owner = self.world_services.terrain();
-                let ground_loan = ground_owner
-                    .read()
-                    .unwrap_or_else(|error| error.into_inner());
+                let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
                     self.map_loaded,

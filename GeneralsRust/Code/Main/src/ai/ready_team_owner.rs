@@ -1,6 +1,8 @@
 //! CPP AIPlayer::checkReadyTeams (2729-2803), using canonical session teams.
 use super::*;
 
+use crate::{lock_factory, read_or_recover, write_or_recover};
+
 impl GameLogic {
     fn ready_object_is_idle(&self, id: ObjectId) -> bool {
         self.host_object(id).is_some_and(|object| {
@@ -29,9 +31,7 @@ impl GameLogic {
                 return;
             };
             let team = node.team_id.and_then(|id| {
-                self.team_factory
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
+                lock_factory(&self.team_factory)
                     .instances()
                     .find_by_id(id)
             });
@@ -41,9 +41,7 @@ impl GameLogic {
                 index += 1;
                 continue;
             };
-            let members: Vec<ObjectId> = team
-                .read()
-                .unwrap_or_else(|error| error.into_inner())
+            let members: Vec<ObjectId> = read_or_recover(&team)
                 .get_members()
                 .iter()
                 .copied()
@@ -74,11 +72,7 @@ impl GameLogic {
                     members.iter().any(|id| self.ready_object_is_idle(*id)),
                 )
             };
-            let prototype = self
-                .team_factory
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .find_team_prototype(&node.name);
+            let prototype = lock_factory(&self.team_factory).find_team_prototype(&node.name);
             if any_idle
                 && prototype
                     .as_ref()
@@ -120,9 +114,7 @@ impl GameLogic {
                     AIPlayer::join_team_reinforcement_host(self, id, &members);
                 }
             } else {
-                team.write()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .set_active();
+                write_or_recover(&team).set_active();
                 if !ordinary && skirmish {
                     if let Some(engine) = self.script_interpreter() {
                         engine

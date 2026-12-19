@@ -274,7 +274,10 @@ mod tests {
 
         parse_radar_extend_time(&mut ini, &mut data, &["1.5s"]).expect("duration real");
 
-        assert!((data.radar_extend_time - 45.0).abs() < 0.001);
+        // C++ INI::parseDurationReal uses scanReal ("%f"): "1.5s" scans 1.5 ms, not seconds.
+        assert!(
+            (data.radar_extend_time - INI::convert_duration_msecs_to_frames(1.5)).abs() < 0.001
+        );
     }
 
     #[test]

@@ -1031,8 +1031,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_duration_real_accepts_suffixes() {
-        assert!((parse_duration_real(&["1.5s"]).expect("duration") - 45.0).abs() < 0.001);
+    fn parse_duration_real_matches_cpp_scan_real() {
+        // C++ INI::parseDurationReal uses scanReal ("%f"): "1.5s" scans 1.5 ms, not seconds.
+        assert!(
+            (parse_duration_real(&["1.5s"]).expect("duration")
+                - INI::convert_duration_msecs_to_frames(1.5))
+            .abs()
+                < 0.001
+        );
         assert!((parse_duration_real(&["500ms"]).expect("duration") - 15.0).abs() < 0.001);
     }
 

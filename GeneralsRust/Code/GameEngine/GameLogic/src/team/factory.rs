@@ -740,10 +740,7 @@ impl TeamFactory {
         controller: u32,
     ) -> Option<TeamPrototypeControllerTransfer> {
         let team = self.teams.get(&team_id)?.clone();
-        let name = match team.read() {
-            Ok(team) => team.get_name().to_string(),
-            Err(error) => error.into_inner().get_name().to_string(),
-        };
+        let name = crate::read_or_recover(&team).get_name().to_string();
         if !self.teams.ordered_ids().contains(&team_id) {
             return None;
         }
@@ -757,10 +754,7 @@ impl TeamFactory {
             let Some(instance) = self.teams.get(&id) else {
                 continue;
             };
-            let mut instance = match instance.write() {
-                Ok(instance) => instance,
-                Err(error) => error.into_inner(),
-            };
+            let mut instance = crate::write_or_recover(instance);
             if instance.get_name().as_str() != name {
                 continue;
             }
@@ -915,14 +909,11 @@ impl TeamFactory {
     pub fn prepare_host_team_deletion(&mut self, team_id: TeamID) -> Option<HostTeamDeletion> {
         let identity = self.teams.get(&team_id)?.clone();
         let (name, members) = {
-            let team = identity.read().unwrap_or_else(|e| e.into_inner());
+            let team = crate::read_or_recover(&identity);
             (team.get_name().to_string(), team.get_members().to_vec())
         };
         for other in self.teams.values() {
-            other
-                .write()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove_override_team_relationship(team_id);
+            crate::write_or_recover(other).remove_override_team_relationship(team_id);
         }
         Some(HostTeamDeletion {
             id: team_id,

@@ -11,9 +11,7 @@ pub use game_engine::common::system::upgrade::UpgradeMask;
 /// treat a NULL `findUpgrade` result.
 pub fn upgrade_mask_for_name(name: &str) -> UpgradeMask {
     let center = super::center::get_upgrade_center();
-    let center = center
-        .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let center = crate::read_or_recover(&center);
     match center.mask_for_name(name) {
         Some(mask) => mask,
         None => {

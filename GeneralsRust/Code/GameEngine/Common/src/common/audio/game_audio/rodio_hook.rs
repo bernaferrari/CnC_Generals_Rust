@@ -27,11 +27,7 @@ pub fn install_prewarmed_rodio_sink(sink: Option<Arc<MixerDeviceSink>>) {
     };
     type Payload = Option<Arc<MixerDeviceSink>>;
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .rodio_stream_slot
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = services.system.rodio_stream_slot.lock();
     if slot.is_none() {
         *slot = Some(Box::new(Some(sink) as Payload));
         return;
@@ -50,11 +46,7 @@ pub fn install_prewarmed_rodio_sink(sink: Option<Arc<MixerDeviceSink>>) {
 pub(super) fn get_rodio_stream_handle() -> Option<Arc<MixerDeviceSink>> {
     type Payload = Option<Arc<MixerDeviceSink>>;
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .rodio_stream_slot
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = services.system.rodio_stream_slot.lock();
     if slot.is_none() {
         *slot = Some(Box::new(None as Payload));
     }

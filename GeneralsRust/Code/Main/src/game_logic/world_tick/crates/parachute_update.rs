@@ -58,12 +58,15 @@ impl GameLogic {
         if !original(self) {
             return Ok(true);
         }
-        if self.objects.get(&id).unwrap().is_held_disabled() {
+        let Some(object) = self.objects.get(&id) else {
+            return Ok(true);
+        };
+        if object.is_held_disabled() {
             return Ok(true);
         }
         // Source captures the first rider once for opening/collision/layer tail;
         // positionContainedObjects below resolves the current roster again.
-        let rider = self.objects.get(&id).unwrap().occupants.first().copied();
+        let rider = object.occupants.first().copied();
         let rider_birth = rider
             .and_then(|rider| self.objects.get(&rider))
             .map(|rider| std::sync::Arc::downgrade(&rider.visual_draw_identity_token));
@@ -79,8 +82,10 @@ impl GameLogic {
                 })
                 .map(|(id, _)| id)
         };
-        if self.objects.get(&id).unwrap().status.parachute_start_height == 1e10 {
-            let object = self.objects.get(&id).unwrap();
+        let Some(object) = self.objects.get(&id) else {
+            return Ok(true);
+        };
+        if object.status.parachute_start_height == 1e10 {
             let position = object.get_position();
             let ground = self.parachute_raw_ground(position, object.ground_height);
             let start = if position.y - ground < 2. * data.open_distance {
@@ -88,25 +93,26 @@ impl GameLogic {
             } else {
                 position.y
             };
-            self.objects
-                .get_mut(&id)
-                .unwrap()
-                .status
-                .parachute_start_height = start;
+            let Some(object) = self.objects.get_mut(&id) else {
+                return Ok(true);
+            };
+            object.status.parachute_start_height = start;
         }
-        let object = self.objects.get(&id).unwrap();
+        let Some(object) = self.objects.get(&id) else {
+            return Ok(true);
+        };
         if !object.status.parachute_open {
             if (object.status.parachute_start_height - object.get_position().y).abs()
                 >= data.open_distance
             {
-                self.objects
-                    .get_mut(&id)
-                    .unwrap()
-                    .set_status_parachute_open(true);
+                let Some(object) = self.objects.get_mut(&id) else {
+                    return Ok(true);
+                };
+                object.set_status_parachute_open(true);
                 self.set_parachute_condition_owned(id, true);
                 self.objects
                     .get_mut(&id)
-                    .unwrap()
+                    .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?
                     .parachute_attachments
                     .as_mut()
                     .ok_or_else(|| {
@@ -119,10 +125,14 @@ impl GameLogic {
                     self.set_parachute_condition_owned(rider, true);
                     self.objects
                         .get_mut(&id)
-                        .unwrap()
+                        .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?
                         .parachute_attachments
                         .as_mut()
-                        .unwrap()
+                        .ok_or_else(|| {
+                            generals_sim::GameLogicError::Configuration(
+                                "ParachuteContain cache missing".into(),
+                            )
+                        })?
                         .need_rider_bones = true;
                     if !data.open_sound.is_empty() {
                         let mut event = game_engine::common::audio::AudioEventRts::new();
@@ -130,17 +140,24 @@ impl GameLogic {
                         self.admit_containment_audio(rider, event, effects);
                     }
                 }
-                if self.objects.get(&id).unwrap().has_ai_update_interface() {
-                    let object = self.objects.get(&id).unwrap();
-                    let target = if let Some(target) = object.parachute_landing_override() {
+                let Some(object) = self.objects.get(&id) else {
+                    return Ok(true);
+                };
+                if object.has_ai_update_interface() {
+                    let landing_override = object.parachute_landing_override();
+                    let has_locomotor = object.selected_locomotor_definition.is_some();
+                    let position = object.get_position();
+                    let target = if let Some(target) = landing_override {
                         // Source modifies the currently selected FreeFall locomotor,
                         // then NORMAL is selected later in this same update.
-                        if object.selected_locomotor_definition.is_some() {
-                            self.objects.get_mut(&id).unwrap().set_ultra_accurate(true);
+                        if has_locomotor {
+                            if let Some(object) = self.objects.get_mut(&id) {
+                                object.set_ultra_accurate(true);
+                            }
                         }
                         target
                     } else {
-                        self.find_owned_parachute_landing_position(object.get_position())?
+                        self.find_owned_parachute_landing_position(position)?
                     };
                     self.unit_command_ai_move_to(id, target);
                 }
@@ -151,23 +168,23 @@ impl GameLogic {
         if !original(self) {
             return Ok(true);
         }
-        let opened = self.objects.get(&id).unwrap().status.parachute_open;
-        let no_collisions = !opened || self.objects.get(&id).unwrap().occupants.is_empty();
-        self.objects
-            .get_mut(&id)
-            .unwrap()
-            .set_drawable_hidden(!opened);
-        self.objects
-            .get_mut(&id)
-            .unwrap()
-            .set_status_no_collisions(no_collisions);
-        if let Some(rider) = original_rider(self) {
-            self.objects
-                .get_mut(&rider)
-                .unwrap()
-                .set_status_no_collisions(no_collisions);
+        let Some(object) = self.objects.get(&id) else {
+            return Ok(true);
+        };
+        let opened = object.status.parachute_open;
+        let no_collisions = !opened || object.occupants.is_empty();
+        if let Some(object) = self.objects.get_mut(&id) {
+            object.set_drawable_hidden(!opened);
+            object.set_status_no_collisions(no_collisions);
         }
-        let object = self.objects.get(&id).unwrap();
+        if let Some(rider) = original_rider(self) {
+            if let Some(rider_obj) = self.objects.get_mut(&rider) {
+                rider_obj.set_status_no_collisions(no_collisions);
+            }
+        }
+        let Some(object) = self.objects.get(&id) else {
+            return Ok(true);
+        };
         if object.has_ai_update_interface() && object.is_alive() {
             use crate::game_logic::host_upgrade_module_residuals::{
                 HostLocomotorSetKind, apply_locomotor_set_kind_for_surfaces_in,
@@ -177,7 +194,6 @@ impl GameLogic {
             } else {
                 HostLocomotorSetKind::Freefall
             };
-            let object = self.objects.get(&id).unwrap();
             let requested_kind = if kind == HostLocomotorSetKind::Normal && object.locomotor_upgrade
             {
                 HostLocomotorSetKind::NormalUpgraded
@@ -193,8 +209,11 @@ impl GameLogic {
             // AIUpdate.cpp813: an absent vector returns FALSE and leaves the
             // current locomotor intact. ParachuteContain ignores that Bool.
             // A present vector that cannot resolve is failed content admission.
+            let Some(object_mut) = self.objects.get_mut(&id) else {
+                return Ok(true);
+            };
             if !apply_locomotor_set_kind_for_surfaces_in(
-                self.objects.get_mut(&id).unwrap(),
+                object_mut,
                 kind,
                 0,
                 self.locomotor_definitions.receiving(),
@@ -204,8 +223,11 @@ impl GameLogic {
                     "ParachuteContain selected locomotor set unavailable".into(),
                 ));
             }
-            if let Some(definition) = self.objects.get(&id).unwrap().selected_locomotor_definition {
-                let current_rider = self.objects.get(&id).unwrap().occupants.first().copied();
+            let Some(object) = self.objects.get(&id) else {
+                return Ok(true);
+            };
+            if let Some(definition) = object.selected_locomotor_definition {
+                let current_rider = object.occupants.first().copied();
                 let altitude_damping = current_rider
                     .and_then(|rider| self.objects.get(&rider))
                     .map(|rider| {
@@ -220,50 +242,61 @@ impl GameLogic {
                     })
                     .unwrap_or(0.);
                 if opened {
-                    let object = self.objects.get_mut(&id).unwrap();
-                    let visual = definition.visual_physics;
-                    let state = &mut object.status;
-                    state.parachute_pitch_rate += -visual.pitch_stiffness * state.parachute_pitch
-                        - (visual.pitch_damping + altitude_damping) * state.parachute_pitch_rate;
-                    state.parachute_roll_rate += -visual.roll_stiffness * state.parachute_roll
-                        - (visual.roll_damping + altitude_damping) * state.parachute_roll_rate;
-                    state.parachute_pitch += state.parachute_pitch_rate;
-                    state.parachute_roll += state.parachute_roll_rate;
-                    if object.has_parachute_landing_override() {
-                        object.close_enough_dist = Some(10.);
-                        object.close_enough_dist_3d = false;
+                    if let Some(object) = self.objects.get_mut(&id) {
+                        let visual = definition.visual_physics;
+                        let state = &mut object.status;
+                        state.parachute_pitch_rate += -visual.pitch_stiffness * state.parachute_pitch
+                            - (visual.pitch_damping + altitude_damping) * state.parachute_pitch_rate;
+                        state.parachute_roll_rate += -visual.roll_stiffness * state.parachute_roll
+                            - (visual.roll_damping + altitude_damping) * state.parachute_roll_rate;
+                        state.parachute_pitch += state.parachute_pitch_rate;
+                        state.parachute_roll += state.parachute_roll_rate;
+                        if object.has_parachute_landing_override() {
+                            object.close_enough_dist = Some(10.);
+                            object.close_enough_dist_3d = false;
+                        }
                     }
                 }
                 if effects.view.is_some() {
                     self.ensure_parachute_attachment_bones(id, current_rider, effects)?;
                     self.update_parachute_attachment_offsets(id, current_rider);
-                    let object = self.objects.get(&id).unwrap();
+                    let object = self
+                        .objects
+                        .get(&id)
+                        .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?;
                     let pivot = object
                         .parachute_attachments
                         .as_ref()
-                        .unwrap()
+                        .ok_or_else(|| {
+                            generals_sim::GameLogicError::Configuration(
+                                "ParachuteContain cache missing".into(),
+                            )
+                        })?
                         .para_sway_offset;
                     let matrix = crate::game_logic::object::parachute_contain::sway_matrix(
                         pivot,
                         object.status.parachute_pitch,
                         object.status.parachute_roll,
                     );
-                    let source = self
-                        .current_native_slave_source(
-                            id,
-                            effects.view.as_ref().unwrap().local_player_id(),
-                        )
-                        .map_err(|error| {
-                            generals_sim::GameLogicError::Configuration(error.to_owned())
-                        })?;
-                    effects
-                        .view
-                        .as_deref_mut()
-                        .unwrap()
-                        .set_drawable_instance_transform(&source, Some(matrix))
-                        .map_err(generals_sim::GameLogicError::Configuration)?;
+                    if let Some(local_player_id) =
+                        effects.view.as_ref().map(|view| view.local_player_id())
+                    {
+                        let source = self
+                            .current_native_slave_source(id, local_player_id)
+                            .map_err(|error| {
+                                generals_sim::GameLogicError::Configuration(error.to_owned())
+                            })?;
+                        if let Some(view) = effects.view.as_deref_mut() {
+                            view.set_drawable_instance_transform(&source, Some(matrix))
+                                .map_err(generals_sim::GameLogicError::Configuration)?;
+                        }
+                    }
                 }
-                if let Some(rider) = self.objects.get(&id).unwrap().occupants.first().copied() {
+                if let Some(rider) = self
+                    .objects
+                    .get(&id)
+                    .and_then(|object| object.occupants.first().copied())
+                {
                     if !self.position_parachute_rider_owned(id, rider, effects)? || !original(self)
                     {
                         return Ok(true);
@@ -274,7 +307,9 @@ impl GameLogic {
         if !original(self) {
             return Ok(true);
         }
-        let object = self.objects.get(&id).unwrap();
+        let Some(object) = self.objects.get(&id) else {
+            return Ok(true);
+        };
         let position = object.get_position();
         let ground = self.parachute_raw_ground(position, object.ground_height);
         let layer = super::super::super::FlightTerrainView {
@@ -286,7 +321,11 @@ impl GameLogic {
         if let Some(rider) = original_rider(self) {
             self.set_parachute_pathfind_layer_owned(rider, layer)
         }
-        if self.objects.get(&id).unwrap().occupants.is_empty() {
+        if self
+            .objects
+            .get(&id)
+            .is_some_and(|object| object.occupants.is_empty())
+        {
             let _ = self.apply_owned_kill_with_effects(
                 id,
                 combat::DamageType::Unresistable,
@@ -297,7 +336,9 @@ impl GameLogic {
         if !original(self) {
             return Ok(true);
         }
-        let object = self.objects.get(&id).unwrap();
+        let Some(object) = self.objects.get(&id) else {
+            return Ok(true);
+        };
         let position = object.get_position();
         if object.is_alive()
             && object.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
@@ -350,21 +391,28 @@ impl GameLogic {
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         // OpenContain::update clears the entrant before monitoring its art.
-        self.objects.get_mut(&id).unwrap().player_who_entered = None;
-        let bits = if let Some(view) = effects.view.as_ref() {
+        let Some(object) = self.objects.get_mut(&id) else {
+            return Ok(());
+        };
+        object.player_who_entered = None;
+        let bits = if let Some(local_player_id) =
+            effects.view.as_ref().map(|view| view.local_player_id())
+        {
             let source = self
-                .current_native_slave_source(id, view.local_player_id())
+                .current_native_slave_source(id, local_player_id)
                 .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_owned()))?;
-            effects
-                .view
-                .as_deref_mut()
-                .unwrap()
-                .drawable_model_condition_bits(&source)
-                .map_err(generals_sim::GameLogicError::Configuration)?
+            if let Some(view) = effects.view.as_deref_mut() {
+                view.drawable_model_condition_bits(&source)
+                    .map_err(generals_sim::GameLogicError::Configuration)?
+            } else {
+                None
+            }
         } else {
             None
         };
-        let object = self.objects.get(&id).unwrap();
+        let Some(object) = self.objects.get(&id) else {
+            return Ok(());
+        };
         let previous = object
             .parachute_attachments
             .as_ref()
@@ -384,24 +432,27 @@ impl GameLogic {
                 let complete = if let Some(firepoint) =
                     self.parachute_bone_matrix(id, "FIREPOINT", 1, effects)?
                 {
-                    let transform =
-                        self.objects.get(&id).unwrap().get_transform_matrix() * firepoint;
-                    let trigger_position = self.host_trigger_world.lock()
-                        .unwrap_or_else(|error| error.into_inner())
+                    let Some(parent) = self.objects.get(&id) else {
+                        return Ok(());
+                    };
+                    let transform = parent.get_transform_matrix() * firepoint;
+                    let trigger_position = crate::lock_or_recover(&self.host_trigger_world)
                         .object_integer_position(rider.0);
-                    let reaction = self
-                        .objects
-                        .get_mut(&rider)
-                        .unwrap()
-                        .prepare_owned_transform_tree_reaction(
-                            transform,
-                            self.frame,
-                            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                            trigger_position,
-                        );
+                    let Some(rider_obj) = self.objects.get_mut(&rider) else {
+                        continue;
+                    };
+                    let reaction = rider_obj.prepare_owned_transform_tree_reaction(
+                        transform,
+                        self.frame,
+                        &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
+                        trigger_position,
+                    );
                     self.complete_owned_position_reaction(rider, reaction, effects)
                 } else {
-                    let position = self.objects.get(&id).unwrap().get_position();
+                    let Some(parent) = self.objects.get(&id) else {
+                        return Ok(());
+                    };
+                    let position = parent.get_position();
                     self.set_owned_object_position_with_effects(
                         rider, position, self.frame, effects,
                     )
@@ -425,13 +476,19 @@ impl GameLogic {
             }
             self.objects
                 .get_mut(&id)
-                .unwrap()
+                .ok_or(generals_sim::GameLogicError::InvalidObject(id.0))?
                 .parachute_attachments
                 .as_mut()
-                .unwrap()
+                .ok_or_else(|| {
+                    generals_sim::GameLogicError::Configuration(
+                        "ParachuteContain source cache missing".into(),
+                    )
+                })?
                 .observed_condition_bits = bits;
         }
-        self.objects.get_mut(&id).unwrap().tick_containment_door();
+        if let Some(object) = self.objects.get_mut(&id) {
+            object.tick_containment_door();
+        }
         Ok(())
     }
 }

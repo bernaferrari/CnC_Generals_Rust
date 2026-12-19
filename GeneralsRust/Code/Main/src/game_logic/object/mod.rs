@@ -890,7 +890,7 @@ pub struct Object {
     #[serde(skip)]
     pub(crate) dock_cancel_epoch: u64,
     /// Canonical retained AI state belongs to this admitted Object.
-    pub(crate) unit_ai_runtime: generals_sim::object::ai::UnitAiRuntime,
+    pub(crate) unit_ai_runtime: generals_sim::object::ai::UnitAiState,
     /// Player completion admits power even when instant construction retains UC.
     #[serde(skip)]
     pub(crate) construction_power_admitted: bool,

@@ -188,7 +188,7 @@ impl DX8FVFCategoryContainer {
 
     /// `dx8renderer.cpp` Register_Mesh_Type: SORT, sorting enabled, and sort level none.
     pub fn sorting_for_mesh(
-        r3d: &crate::process_state::Renderer3dRuntime,
+        r3d: &crate::process_state::Renderer3dState,
         flags: u32,
         sort_level: u32,
     ) -> bool {

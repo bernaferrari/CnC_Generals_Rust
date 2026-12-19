@@ -1206,6 +1206,8 @@ pub struct ArchiveStatistics {
     pub unique_files: usize,
 }
 
+use crate::lock_or_recover;
+
 /// Get or initialize this application's shared archive handle for ordered
 /// startup INI reads.
 ///
@@ -1228,10 +1230,7 @@ pub(crate) fn application_archive_or_init_for_startup(
     let Some(services) = crate::main_services::try_main_services() else {
         return Ok(None);
     };
-    let mut slot = services
-        .archive_system
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut slot = lock_or_recover(&services.archive_system);
     if let Some(existing) = slot.as_ref() {
         // Reuse is exact only when the existing construction is byte-
         // identical to what a fresh local reader would produce right now:
@@ -1242,7 +1241,7 @@ pub(crate) fn application_archive_or_init_for_startup(
         // startup used before — in that case the caller must fall back to a
         // local reader exactly as it always has.
         let reusable = {
-            let system = existing.lock().unwrap_or_else(|e| e.into_inner());
+            let system = lock_or_recover(existing);
             system.construction_is_reusable(images)
         };
         if reusable {
@@ -1275,12 +1274,9 @@ pub(crate) fn application_archive_or_init_for_startup(
 /// per-application service bag is published on this thread.
 pub(crate) fn shared_fresh_scan_probe() -> Option<Vec<PathBuf>> {
     let services = crate::main_services::try_main_services()?;
-    let slot = services
-        .archive_system
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let slot = lock_or_recover(&services.archive_system);
     let existing = slot.as_ref()?;
-    let system = existing.lock().unwrap_or_else(|e| e.into_inner());
+    let system = lock_or_recover(existing);
     if !system.scan_is_fresh() {
         return None;
     }
@@ -1298,10 +1294,7 @@ pub fn init_archive_file_system() -> Result<()> {
 
 pub(crate) fn init_archive_file_system_with_images(images: &[ArchiveImage]) -> Result<()> {
     let services = crate::main_services::main_services();
-    let mut slot = services
-        .archive_system
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut slot = lock_or_recover(&services.archive_system);
 
     if let Some(existing) = slot.as_ref() {
         // The slot is normally pre-populated by the startup INI reads above,
@@ -1312,17 +1305,13 @@ pub(crate) fn init_archive_file_system_with_images(images: &[ArchiveImage]) -> R
         // here, so a scan that mounted the since-deleted archive is stale
         // and must be rebuilt exactly as before.
         let reusable = {
-            let system = existing.lock().unwrap_or_else(|e| e.into_inner());
+            let system = lock_or_recover(existing);
             system.construction_is_reusable(images)
         };
         if reusable {
             info!(
                 "📦 BIG archive file system: adopting the startup scan ({} archives already mounted)",
-                existing
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .get_statistics()
-                    .total_archives
+                lock_or_recover(existing).get_statistics().total_archives
             );
             return Ok(());
         }
@@ -1334,10 +1323,10 @@ pub(crate) fn init_archive_file_system_with_images(images: &[ArchiveImage]) -> R
     let archive_system = Arc::new(Mutex::new(ArchiveFileSystem::new()));
 
     {
-        let mut system = archive_system.lock().unwrap_or_else(|e| e.into_inner());
+        let mut system = lock_or_recover(&archive_system);
         system.init_with_images(images)?;
         if let Some(previous) = slot.as_ref()
-            && let Some(path) = previous.lock().unwrap_or_else(|e| e.into_inner()).selected_mod()
+            && let Some(path) = lock_or_recover(previous).selected_mod()
         {
             system.mount_selected_mod(path)?;
         }
@@ -1349,11 +1338,7 @@ pub(crate) fn init_archive_file_system_with_images(images: &[ArchiveImage]) -> R
 
 /// Get reference to global archive file system
 pub fn get_archive_file_system() -> Option<Arc<Mutex<ArchiveFileSystem>>> {
-    crate::main_services::main_services()
-        .archive_system
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+    lock_or_recover(&crate::main_services::main_services().archive_system).clone()
 }
 
 pub struct BigArchiveFileReader {
@@ -1384,10 +1369,7 @@ pub fn init_big_archive_file_reader() -> Result<()> {
         get_archive_file_system().ok_or_else(|| anyhow!("Archive file system not initialized"))?;
     let reader = Arc::new(BigArchiveFileReader::new(archive_system));
     let services = crate::main_services::main_services();
-    let mut slot = services
-        .big_archive_reader
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut slot = lock_or_recover(&services.big_archive_reader);
     if slot.is_some() {
         return Err(anyhow!("Big archive reader already initialized"));
     }
@@ -1396,11 +1378,7 @@ pub fn init_big_archive_file_reader() -> Result<()> {
 }
 
 pub fn get_big_archive_file_reader() -> Option<Arc<BigArchiveFileReader>> {
-    crate::main_services::main_services()
-        .big_archive_reader
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+    lock_or_recover(&crate::main_services::main_services().big_archive_reader).clone()
 }
 
 #[cfg(test)]

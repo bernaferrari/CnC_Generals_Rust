@@ -297,11 +297,7 @@ impl DrawModule for W3DRopeDraw {
         _time: &crate::helpers::DrawTimeObservation,
     ) {
         let submission = match driver.and_then(|driver| driver.visual_world_services()) {
-            Some(services) => services
-                .scene_submission()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone(),
+            Some(services) => crate::lock_or_recover(services.scene_submission()).clone(),
             None => crate::helpers::active_scene_submission(),
         };
         draw_rope_with_scene_submission(self, transform_mtx, submission);
@@ -469,15 +465,12 @@ mod owner_tests {
     use std::sync::Arc;
 
     struct CaptureSceneLines {
-        submissions: std::sync::Mutex<Vec<SceneLineDesc>>,
+        submissions: parking_lot::Mutex<Vec<SceneLineDesc>>,
     }
 
     impl SceneSubmission for CaptureSceneLines {
         fn submit_line(&self, _drawable_id: u32, desc: &SceneLineDesc) -> Option<SceneLineId> {
-            self.submissions
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .push(desc.clone());
+            self.submissions.lock().push(desc.clone());
             Some(1)
         }
         fn update_line(&self, _id: SceneLineId, _desc: &SceneLineDesc) {}
@@ -501,23 +494,17 @@ mod owner_tests {
         let _serial = crate::test_sync::lock();
         let foreign_engine = crate::system::engine_stores::new_for_world();
         let foreign_scene = Arc::new(CaptureSceneLines {
-            submissions: std::sync::Mutex::new(Vec::new()),
+            submissions: parking_lot::Mutex::new(Vec::new()),
         });
-        *foreign_engine
-            .services()
-            .scene_submission()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(foreign_scene.clone());
+        *crate::lock_or_recover(foreign_engine.services().scene_submission()) =
+            Some(foreign_scene.clone());
         crate::system::engine_stores::install_active(foreign_engine);
 
         let owner_world = crate::system::engine_stores::new_world_services();
         let owner_scene = Arc::new(CaptureSceneLines {
-            submissions: std::sync::Mutex::new(Vec::new()),
+            submissions: parking_lot::Mutex::new(Vec::new()),
         });
-        *owner_world
-            .scene_submission()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(owner_scene.clone());
+        *crate::lock_or_recover(owner_world.scene_submission()) = Some(owner_scene.clone());
 
         let mut owner = Drawable::new(93_800, INVALID_ID, "Rope".into(), DrawableType::Static);
         owner.bind_visual_owner(
@@ -540,16 +527,8 @@ mod owner_tests {
             &crate::helpers::DrawTimeObservation::new(None, false, false, true),
         );
 
-        assert!(!owner_scene
-            .submissions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .is_empty());
-        assert!(foreign_scene
-            .submissions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .is_empty());
+        assert!(!owner_scene.submissions.lock().is_empty());
+        assert!(foreign_scene.submissions.lock().is_empty());
         owner.clear_modules();
     }
 }

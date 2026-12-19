@@ -1,8 +1,9 @@
 //! Asset work scheduled by the receiving manager.
 
+use parking_lot::Mutex;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use event_listener::EventListener;
@@ -36,10 +37,7 @@ impl<T> AssetService<T> {
         if let Some(value) = self.value.get() {
             return Ok(value);
         }
-        let _guard = self
-            .initialization
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = self.initialization.lock();
         if let Some(value) = self.value.get() {
             return Ok(value);
         }

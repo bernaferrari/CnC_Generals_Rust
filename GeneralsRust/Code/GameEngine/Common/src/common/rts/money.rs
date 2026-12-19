@@ -46,21 +46,13 @@ fn play_money_sound(player_index: i32, withdraw: bool) {
 
 fn notify_income(player_index: i32) {
     let services = crate::common::common_services::common_services();
-    services
-        .pending_income
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .insert(player_index);
+    services.pending_income.lock().insert(player_index);
 }
 
 /// Consume a pending C++ `recordIncome` mark for this player.
 pub fn take_pending_income(player_index: i32) -> bool {
     let services = crate::common::common_services::common_services();
-    services
-        .pending_income
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .remove(&player_index)
+    services.pending_income.lock().remove(&player_index)
 }
 
 ///

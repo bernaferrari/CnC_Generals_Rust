@@ -8,6 +8,8 @@ use generals_sim::team_destruction::{
     TeamDepartureFacts, TeamDepartureHost, TeamInstanceDestructionHost,
 };
 
+use crate::{lock_factory, read_or_recover, write_or_recover};
+
 pub(super) type TeamDestroyObserver<'a> = dyn FnMut(&mut AIPlayer, &mut GameLogic, u32, &str) + 'a;
 
 /// Direct AIPlayer callers notify the installed peers and the borrowed actor.
@@ -51,15 +53,11 @@ impl<N> TeamDepartureHost for OwnedTeamDestructionHost<'_, '_, N> {
     }
 
     fn remove_departing_roster_member(&mut self, object_id: u32, team: u32) -> bool {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let factory = lock_factory(&self.world.team_factory);
         let Some(team) = factory.instances().find_by_id(team) else {
             return false;
         };
-        let mut team = team.write().unwrap_or_else(|error| error.into_inner());
+        let mut team = write_or_recover(&team);
         let present = team.has_member(object_id);
         team.remove_member(object_id);
         present
@@ -92,12 +90,7 @@ where
     N: FnOnce(&mut GameLogic, &str),
 {
     fn prepare_team_instance_destruction(&mut self, team: u32) -> bool {
-        let deletion = self
-            .world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .prepare_host_team_deletion(team);
+        let deletion = lock_factory(&self.world.team_factory).prepare_host_team_deletion(team);
         let Some(deletion) = deletion else {
             return false;
         };
@@ -138,29 +131,18 @@ where
     }
 
     fn first_team_member(&mut self, team: u32) -> Option<u32> {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        factory.instances().find_by_id(team).and_then(|team| {
-            team.read()
-                .unwrap_or_else(|error| error.into_inner())
-                .get_members()
-                .first()
-                .copied()
-        })
+        let factory = lock_factory(&self.world.team_factory);
+        factory
+            .instances()
+            .find_by_id(team)
+            .and_then(|team| read_or_recover(&team).get_members().first().copied())
     }
 
     fn finalize_team_instance_destruction(&mut self, _team: u32) -> bool {
         let Some(deletion) = self.deletion.take() else {
             return false;
         };
-        self.world
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .finalize_host_team_deletion(deletion)
+        lock_factory(&self.world.team_factory).finalize_host_team_deletion(deletion)
     }
 }
 

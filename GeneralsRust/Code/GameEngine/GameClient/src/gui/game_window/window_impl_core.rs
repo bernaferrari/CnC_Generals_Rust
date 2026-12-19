@@ -197,8 +197,13 @@ impl GameWindow {
                     .font
                     .as_ref()
                     .map(|font| {
-                        crate::gui::font::get_font_library().lock().unwrap_or_else(|e| e.into_inner())
-                            .get_font(&font.to_font_desc())
+                        let font_library = crate::gui::font::get_font_library();
+                        let font_ref = match font_library.lock() {
+                            Ok(guard) => guard,
+                            Err(poisoned) => poisoned.into_inner(),
+                        }
+                        .get_font(&font.to_font_desc());
+                        font_ref
                             .map(|resolved| resolved.height)
                             .unwrap_or_else(|_| crate::gui::font::font_pixel_size(font.size))
                     })
@@ -558,7 +563,15 @@ impl GameWindow {
         let font_for_children = font.clone();
         self.inst_data.font = Some(font);
         if let Some(font_desc) = self.inst_data.font.as_ref().map(GameFont::to_font_desc) {
-            if let Ok(font_ref) = get_font_library().lock().unwrap_or_else(|e| e.into_inner()).get_font(&font_desc) {
+            let font_ref = {
+                let font_library = get_font_library();
+                let mut guard = match font_library.lock() {
+                    Ok(guard) => guard,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                guard.get_font(&font_desc).ok()
+            };
+            if let Some(font_ref) = font_ref {
                 if let Some(display) = self.inst_data.display_text.as_ref() {
                     display.borrow_mut().set_font(font_ref.clone());
                 }
@@ -1234,7 +1247,15 @@ impl GameWindow {
                 manager.new_display_string()
             };
             if let Some(font_desc) = self.inst_data.font.as_ref().map(GameFont::to_font_desc) {
-                if let Ok(font_ref) = get_font_library().lock().unwrap_or_else(|e| e.into_inner()).get_font(&font_desc) {
+                let font_ref = {
+                    let font_library = get_font_library();
+                    let mut guard = match font_library.lock() {
+                        Ok(guard) => guard,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    guard.get_font(&font_desc).ok()
+                };
+                if let Some(font_ref) = font_ref {
                     handle.borrow_mut().set_font(font_ref);
                 }
             }
@@ -1250,7 +1271,15 @@ impl GameWindow {
                 manager.new_display_string()
             };
             if let Some(font_desc) = self.inst_data.font.as_ref().map(GameFont::to_font_desc) {
-                if let Ok(font_ref) = get_font_library().lock().unwrap_or_else(|e| e.into_inner()).get_font(&font_desc) {
+                let font_ref = {
+                    let font_library = get_font_library();
+                    let mut guard = match font_library.lock() {
+                        Ok(guard) => guard,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    guard.get_font(&font_desc).ok()
+                };
+                if let Some(font_ref) = font_ref {
                     handle.borrow_mut().set_font(font_ref);
                 }
             }
@@ -1346,11 +1375,15 @@ impl GameWindow {
             |font| {
                 // C++ computeTotalHeight uses the glyph cell height and
                 // DisplayString wrapping. The WND value is in points.
-                let height = crate::gui::font::get_font_library()
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .get_font(&font.to_font_desc())
-                    .map(|resolved| resolved.height)
+                let height = {
+                    let font_library = crate::gui::font::get_font_library();
+                    let mut guard = match font_library.lock() {
+                        Ok(guard) => guard,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    guard.get_font(&font.to_font_desc())
+                }
+                .map(|resolved| resolved.height)
                     .unwrap_or_else(|_| crate::gui::font::font_pixel_size(font.size));
                 let average_width = ((font.size as f32 * 0.6).round() as i32).max(1) as u32;
                 (height.max(1) as u32, average_width)

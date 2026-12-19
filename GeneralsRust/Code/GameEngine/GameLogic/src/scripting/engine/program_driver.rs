@@ -371,10 +371,7 @@ impl ScriptEngine {
             .map(|side| {
                 roster.get_player(side as i32).and_then(|player| {
                     let player = player.read().ok()?;
-                    self.common
-                        .name_key_namespace
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    crate::lock_or_recover(&self.common.name_key_namespace)
                         .key_to_name(player.get_player_name_key())
                 })
             })
@@ -382,12 +379,7 @@ impl ScriptEngine {
     }
 
     fn standalone_player_difficulty(&self, name: &str) -> Option<crate::player::GameDifficulty> {
-        let key = self
-            .common
-            .name_key_namespace
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .name_to_key(name);
+        let key = crate::lock_or_recover(&self.common.name_key_namespace).name_to_key(name);
         self.players
             .read()
             .ok()

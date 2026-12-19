@@ -5,7 +5,7 @@ mod tests {
     use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
     pub(super) struct TestStateGuard {
-        _lock: std::sync::MutexGuard<'static, ()>,
+        _lock: parking_lot::MutexGuard<'static, ()>,
     }
 
     fn clear_test_adapters() {
@@ -13,17 +13,11 @@ mod tests {
         // lookup/partition adapters. Never abandon a strong global fixture.
         // Runs from Drop, possibly while unwinding from a failed assertion:
         // tolerate poisoned locks so one failure never aborts the process.
-        get_game_logic()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear_all_objects();
+        crate::lock_or_recover(get_game_logic()).clear_all_objects();
         OBJECT_REGISTRY.clear();
         let _ = with_collision_system_mut(|system| system.clear());
         let _ = crate::ai::integration::initialize_ai_integration();
-        player_list()
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+        crate::write_or_recover(&player_list()).clear();
         crate::helpers::TheGameLogic::clear_start_new_game_request();
     }
 
@@ -34,12 +28,8 @@ mod tests {
     }
 
     pub(super) fn test_state_lock() -> TestStateGuard {
-        static TEST_STATE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        let lock = TEST_STATE_LOCK
-            .get_or_init(|| Mutex::new(()))
-            .lock()
-            // This mutex owns only a serialization token, not game state.
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        static TEST_STATE_LOCK: parking_lot::Mutex<()> = parking_lot::const_mutex(());
+        let lock = TEST_STATE_LOCK.lock();
         clear_test_adapters();
         TestStateGuard { _lock: lock }
     }
@@ -352,7 +342,7 @@ mod tests {
         OBJECT_REGISTRY.clear();
         let obj = Arc::new(RwLock::new(Object::new_test(4242, 10.0)));
         {
-            let mut logic = get_game_logic().lock().unwrap_or_else(|e| e.into_inner());
+            let mut logic = crate::lock_or_recover(get_game_logic());
             logic.objects.insert(4242, Arc::clone(&obj));
             logic.all_objects.push(4242);
         }
@@ -364,7 +354,7 @@ mod tests {
         assert!(ids.contains(&4242), "get_all_object_ids={ids:?}");
         assert!(OBJECT_REGISTRY.get_object(4242).is_some());
         {
-            let mut logic = get_game_logic().lock().unwrap_or_else(|e| e.into_inner());
+            let mut logic = crate::lock_or_recover(get_game_logic());
             logic.objects.remove(&4242);
             logic.all_objects.retain(|id| *id != 4242);
         }
@@ -509,9 +499,7 @@ mod tests {
         struct RestoreScriptEngine(Option<crate::scripting::engine::ScriptEngine>);
         impl Drop for RestoreScriptEngine {
             fn drop(&mut self) {
-                *crate::scripting::engine::get_script_engine()
-                    .write()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = self.0.take();
+                *crate::unwrap_lock_result(crate::scripting::engine::get_script_engine().write()) = self.0.take();
             }
         }
         let script_store = crate::scripting::engine::get_script_engine();

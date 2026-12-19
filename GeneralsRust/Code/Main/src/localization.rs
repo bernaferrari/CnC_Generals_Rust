@@ -149,10 +149,7 @@ fn manager() -> Arc<RwLock<LocalizationManager>> {
 }
 
 pub(crate) fn manager_in(services: &crate::main_services::MainServices) -> Arc<RwLock<LocalizationManager>> {
-    let mut slot = services
-        .localization
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = services.localization.lock();
     if slot.is_none() {
         *slot = Some(Arc::new(RwLock::new(LocalizationManager::new("English"))));
     }

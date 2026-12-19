@@ -137,9 +137,7 @@ impl BorrowedAiWorld<'_> {
                 .map_err(|error| error.to_string())?
         };
         if outcome.transition.effectively_dead {
-            owner
-                .write()
-                .expect("pre-admitted damaged owner")
+            crate::write_or_recover(owner)
                 .set_effectively_dead_with_radar(true, self.services.radar)
                 .expect("pre-admitted effectively-dead radar edge");
         }
@@ -203,7 +201,7 @@ impl BorrowedAiWorld<'_> {
                 let mut fear = sounds.2;
                 if !fear.get_event_name().is_empty() {
                     fear.set_object_id(id);
-                    let position = *owner.read().expect("admitted fear owner").get_position();
+                    let position = *crate::read_or_recover(owner).get_position();
                     fear.set_position(&(position.x, position.y, position.z));
                     let _ = self.add_audio_event(&fear);
                 }

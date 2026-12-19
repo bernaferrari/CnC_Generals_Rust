@@ -426,17 +426,17 @@ mod tests {
     use crate::player::Player;
     use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
-    static TEST_PLAYER_LIST_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    static TEST_PLAYER_LIST_LOCK: parking_lot::Mutex<()> = parking_lot::const_mutex(());
 
     struct PlayerListTestGuard {
-        _guard: std::sync::MutexGuard<'static, ()>,
+        _guard: parking_lot::MutexGuard<'static, ()>,
     }
 
     impl PlayerListTestGuard {
         fn lock() -> Self {
-            let lock = TEST_PLAYER_LIST_LOCK.get_or_init(|| Mutex::new(()));
-            let _guard = lock.lock().unwrap_or_else(|err| err.into_inner());
-            Self { _guard }
+            Self {
+                _guard: TEST_PLAYER_LIST_LOCK.lock(),
+            }
         }
     }
 

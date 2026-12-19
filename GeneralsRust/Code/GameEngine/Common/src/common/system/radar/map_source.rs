@@ -36,24 +36,20 @@ pub fn sample_radar_map_grid(
 
 pub fn register_radar_map_source(source: Arc<dyn RadarMapSource>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .radar_map_source
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    if slot.is_some() {
+    let mut hooks = services.system.radar_hooks.lock();
+    if hooks.map_source.is_some() {
         return false;
     }
-    *slot = Some(source);
+    hooks.map_source = Some(source);
     true
 }
 
 pub fn radar_map_source() -> Option<Arc<dyn RadarMapSource>> {
     crate::common::common_services::common_services()
         .system
-        .radar_map_source
+        .radar_hooks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .map_source
         .clone()
 }
 

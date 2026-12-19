@@ -22,6 +22,8 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+
+use crate::lock_or_recover;
 use std::time::Duration;
 
 use super::graphics_system::GraphicsSystem;
@@ -90,7 +92,7 @@ fn resolve_archive_pass_texture(
     if requested.is_empty() || requested.eq_ignore_ascii_case("none") {
         return None;
     }
-    let mut manager = asset_manager.lock().unwrap_or_else(|e| e.into_inner());
+    let mut manager = lock_or_recover(asset_manager);
     manager.prime_texture_raw_blocking(requested);
     let raw = manager.get_raw_texture(requested)?;
     if raw.dds_compression.is_some() {
@@ -121,7 +123,7 @@ fn archive_texture_rgba8(
     if requested.is_empty() || requested.eq_ignore_ascii_case("none") {
         return None;
     }
-    let mut manager = asset_manager.lock().unwrap_or_else(|e| e.into_inner());
+    let mut manager = lock_or_recover(asset_manager);
     manager.prime_texture_raw_blocking(requested);
     let raw = manager.get_raw_texture(requested)?;
 

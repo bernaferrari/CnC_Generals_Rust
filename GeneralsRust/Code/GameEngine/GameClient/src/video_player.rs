@@ -187,7 +187,7 @@ impl VideoIniCatalogSources {
 pub struct VideoPlayer {
     videos_available_for_play: Vec<Video>,
     first_stream: Option<Box<VideoStream>>,
-    active_streams: Vec<Arc<Mutex<ManagedVideoStreamState>>>,
+    active_streams: Vec<Arc<parking_lot::Mutex<ManagedVideoStreamState>>>,
     movie_audio_device: Option<Weak<Mutex<AudioManager>>>,
     provider: Option<Box<dyn VideoStreamProvider>>,
     provider_is_valid: Bool,
@@ -282,24 +282,23 @@ impl VideoPlayer {
         inner: Box<dyn VideoStreamInterface>,
     ) -> Box<dyn VideoStreamInterface> {
         self.active_streams
-            .retain(|stream| stream.lock().is_ok_and(|state| !state.is_closed()));
-        let state = Arc::new(Mutex::new(ManagedVideoStreamState::new(inner)));
+            .retain(|stream| !stream.lock().is_closed());
+        let state = Arc::new(parking_lot::Mutex::new(ManagedVideoStreamState::new(inner)));
         self.active_streams.push(Arc::clone(&state));
         Box::new(ManagedVideoStreamHandle::new(state))
     }
 
     fn update_tracked_streams(&mut self) {
         self.active_streams.retain(|stream| {
-            stream.lock().is_ok_and(|mut state| {
-                state.update();
-                !state.is_closed()
-            })
+            let mut state = stream.lock();
+            state.update();
+            !state.is_closed()
         });
     }
 
     fn close_tracked_streams(&mut self) {
         for stream in self.active_streams.drain(..) {
-            let mut state = stream.lock().unwrap_or_else(|error| error.into_inner());
+            let mut state = stream.lock();
             state.cancel();
         }
     }
@@ -538,7 +537,10 @@ pub fn get_video_player() -> Option<Arc<Mutex<Option<VideoPlayer>>>> {
 
 pub fn shutdown_video_player() {
     if let Some(player) = get_video_player() {
-        let mut guard = player.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = match player.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
         if let Some(player) = guard.as_mut() {
             player.deinit();
         }
@@ -596,20 +598,18 @@ impl ManagedVideoStreamState {
 }
 
 struct ManagedVideoStreamHandle {
-    state: Arc<Mutex<ManagedVideoStreamState>>,
+    state: Arc<parking_lot::Mutex<ManagedVideoStreamState>>,
 }
 
 impl ManagedVideoStreamHandle {
-    fn new(state: Arc<Mutex<ManagedVideoStreamState>>) -> Self {
+    fn new(state: Arc<parking_lot::Mutex<ManagedVideoStreamState>>) -> Self {
         Self { state }
     }
 }
 
 impl Drop for ManagedVideoStreamHandle {
     fn drop(&mut self) {
-        if let Ok(mut state) = self.state.lock() {
-            state.close_inner();
-        }
+        self.state.lock().close_inner();
     }
 }
 
@@ -623,147 +623,125 @@ impl VideoStreamInterface for ManagedVideoStreamHandle {
     }
 
     fn update(&mut self) {
-        if let Ok(mut state) = self.state.lock() {
-            state.update();
-        }
+        self.state.lock().update();
     }
 
     fn close(self: Box<Self>) {
-        if let Ok(mut state) = self.state.lock() {
-            state.cancel();
-        }
+        self.state.lock().cancel();
     }
 
     fn finish(self: Box<Self>) {
-        if let Ok(mut state) = self.state.lock() {
-            state.finish_picture();
-        }
+        self.state.lock().finish_picture();
     }
 
     fn cancel_audio(&mut self) {
-        if let Ok(mut state) = self.state.lock() {
-            if let Some(inner) = state.inner.as_mut() {
-                inner.cancel_audio();
-            }
+        if let Some(inner) = self.state.lock().inner.as_mut() {
+            inner.cancel_audio();
         }
     }
 
     fn is_frame_ready(&self) -> Bool {
         self.state
             .lock()
-            .ok()
-            .and_then(|state| state.inner.as_ref().map(|inner| inner.is_frame_ready()))
-            .unwrap_or(false)
+            .inner
+            .as_ref()
+            .is_some_and(|inner| inner.is_frame_ready())
     }
 
     fn has_decode_failed(&self) -> bool {
-        self.state.lock().ok().is_some_and(|state| {
-            state.inner.as_ref().is_some_and(|inner| inner.has_decode_failed())
-        })
+        self.state
+            .lock()
+            .inner
+            .as_ref()
+            .is_some_and(|inner| inner.has_decode_failed())
     }
 
     fn frame_decompress(&mut self) {
-        if let Ok(mut state) = self.state.lock() {
-            if let Some(inner) = state.inner.as_mut() {
-                inner.frame_decompress();
-            }
+        if let Some(inner) = self.state.lock().inner.as_mut() {
+            inner.frame_decompress();
         }
     }
 
     fn frame_render(&mut self, buffer: &mut dyn crate::video_buffer::VideoBuffer) {
-        if let Ok(mut state) = self.state.lock() {
-            if let Some(inner) = state.inner.as_mut() {
-                inner.frame_render(buffer);
-            }
+        if let Some(inner) = self.state.lock().inner.as_mut() {
+            inner.frame_render(buffer);
         }
     }
 
     fn frame_next(&mut self) {
-        if let Ok(mut state) = self.state.lock() {
-            if let Some(inner) = state.inner.as_mut() {
-                inner.frame_next();
-            }
+        if let Some(inner) = self.state.lock().inner.as_mut() {
+            inner.frame_next();
         }
     }
 
     fn frame_index(&self) -> Int {
         self.state
             .lock()
-            .ok()
-            .and_then(|state| state.inner.as_ref().map(|inner| inner.frame_index()))
-            .unwrap_or(0)
+            .inner
+            .as_ref()
+            .map_or(0, |inner| inner.frame_index())
     }
 
     fn frame_count(&self) -> Int {
         self.state
             .lock()
-            .ok()
-            .and_then(|state| state.inner.as_ref().map(|inner| inner.frame_count()))
-            .unwrap_or(1)
+            .inner
+            .as_ref()
+            .map_or(1, |inner| inner.frame_count())
     }
 
     fn frame_goto(&mut self, index: Int) {
-        if let Ok(mut state) = self.state.lock() {
-            if let Some(inner) = state.inner.as_mut() {
-                inner.frame_goto(index);
-            }
+        if let Some(inner) = self.state.lock().inner.as_mut() {
+            inner.frame_goto(index);
         }
     }
 
     fn height(&self) -> Int {
         self.state
             .lock()
-            .ok()
-            .and_then(|state| state.inner.as_ref().map(|inner| inner.height()))
-            .unwrap_or(0)
+            .inner
+            .as_ref()
+            .map_or(0, |inner| inner.height())
     }
 
     fn width(&self) -> Int {
         self.state
             .lock()
-            .ok()
-            .and_then(|state| state.inner.as_ref().map(|inner| inner.width()))
-            .unwrap_or(0)
+            .inner
+            .as_ref()
+            .map_or(0, |inner| inner.width())
     }
 
     fn play(&mut self) {
-        if let Ok(mut state) = self.state.lock() {
-            if let Some(inner) = state.inner.as_mut() {
-                inner.play();
-            }
+        if let Some(inner) = self.state.lock().inner.as_mut() {
+            inner.play();
         }
     }
 
     fn pause(&mut self) {
-        if let Ok(mut state) = self.state.lock() {
-            if let Some(inner) = state.inner.as_mut() {
-                inner.pause();
-            }
+        if let Some(inner) = self.state.lock().inner.as_mut() {
+            inner.pause();
         }
     }
 
     fn stop(&mut self) {
-        if let Ok(mut state) = self.state.lock() {
-            if let Some(inner) = state.inner.as_mut() {
-                inner.stop();
-            }
+        if let Some(inner) = self.state.lock().inner.as_mut() {
+            inner.stop();
         }
     }
 
     fn set_volume(&mut self, volume: f32) {
-        if let Ok(mut state) = self.state.lock() {
-            if let Some(inner) = state.inner.as_mut() {
-                inner.set_volume(volume);
-            }
+        if let Some(inner) = self.state.lock().inner.as_mut() {
+            inner.set_volume(volume);
         }
     }
 
     fn playback_state(&self) -> PlaybackState {
         self.state
             .lock()
-            .ok()
-            .and_then(|state| state.inner.as_ref().map(|inner| inner.playback_state()))
-            .unwrap_or(PlaybackState::Stopped)
+            .inner
+            .as_ref()
+            .map_or(PlaybackState::Stopped, |inner| inner.playback_state())
     }
 }
 

@@ -1,6 +1,6 @@
 //! Machine-independent native UnitAI operations and the short-lived callback view.
-use super::UnitAiStateRuntime;
-use super::ai_core::{UnitAiRuntime, play_combat_drop_kill_fx};
+use super::UnitAiStateLoan;
+use super::ai_core::{UnitAiState, play_combat_drop_kill_fx};
 use super::ai_helpers::*;
 use super::identity::Unit;
 use super::imports::*;
@@ -13,7 +13,7 @@ use crate::object::update::ai_update_interface::{
     AUTO_ACQUIRE_IDLE_STEALTHED,
 };
 
-impl UnitAiRuntime {
+impl UnitAiState {
     /// C++ `AIUpdateInterface::isPathAvailable` (AIUpdate.cpp:2063-2072):
     /// `TheAI->pathfinder()->clientSafeQuickDoesPathExist(m_locomotorSet, myPos, dest)`.
     pub(super) fn is_path_available_from(&self, from: &Coord3D, destination: &Coord3D) -> bool {
@@ -2122,11 +2122,11 @@ pub(super) fn is_attacking_for_runtime(
         || guard.movement_state == MovementState::Attacking
 }
 
-impl<'runtime, 'world> UnitAiStateRuntime<'runtime, 'world> {
+impl<'runtime, 'world> UnitAiStateLoan<'runtime, 'world> {
     pub(crate) fn owner(&self) -> Option<Arc<RwLock<Object>>> {
         self.runtime.owner.as_ref().and_then(Weak::upgrade)
     }
-    pub(crate) fn new(runtime: &'runtime mut UnitAiRuntime, parent_exists: bool) -> Self {
+    pub(crate) fn new(runtime: &'runtime mut UnitAiState, parent_exists: bool) -> Self {
         Self {
             runtime,
             parent_exists,
@@ -2136,7 +2136,7 @@ impl<'runtime, 'world> UnitAiStateRuntime<'runtime, 'world> {
         }
     }
 }
-impl AiStateRuntime for UnitAiStateRuntime<'_, '_> {
+impl AiStateRuntime for UnitAiStateLoan<'_, '_> {
     fn borrowed_command_target(&self) -> Option<crate::modules::AiCommandTarget<'_>> {
         self.command_target
     }
@@ -2370,7 +2370,7 @@ impl AiStateRuntime for UnitAiStateRuntime<'_, '_> {
             return;
         };
         let id = owner.get_id();
-        let (radius, centered) = UnitAiRuntime::compute_pathfind_radius_and_center_from_radius(
+        let (radius, centered) = UnitAiState::compute_pathfind_radius_and_center_from_radius(
             owner.get_geometry_info().get_bounding_circle_radius(),
         );
         drop(owner);
@@ -2853,7 +2853,7 @@ impl AiStateRuntime for UnitAiStateRuntime<'_, '_> {
     }
 }
 
-impl UnitAiRuntime {
+impl UnitAiState {
     pub(super) fn append_current_path_snapshot_goal(&mut self, goal: &Coord3D) {
         match self.data.current_path_snapshot.as_mut() {
             Some(path) => {

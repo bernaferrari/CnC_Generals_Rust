@@ -272,15 +272,18 @@ pub fn process_lifetime_ai_data_store() -> Arc<RwLock<AIDataStore>> {
     )
 }
 
+#[inline]
+fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// The active AIData store: the installed world bundle's store, or the
 /// engine-lifetime store when no world is active (C++ `TheAI` data).
 pub fn get_ai_data_store() -> Arc<RwLock<AIDataStore>> {
     let services = crate::common::common_services::common_services();
-    let active = services
-        .system
-        .ai_data_active
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let active = lock_or_recover(&services.system.ai_data_active);
     active
         .as_ref()
         .map(Arc::clone)
@@ -290,22 +293,14 @@ pub fn get_ai_data_store() -> Arc<RwLock<AIDataStore>> {
 /// Install a world bundle's AIData store and return the store it replaced.
 pub fn install_ai_data_store(store: Arc<RwLock<AIDataStore>>) -> Option<Arc<RwLock<AIDataStore>>> {
     let services = crate::common::common_services::common_services();
-    let mut active = services
-        .system
-        .ai_data_active
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut active = lock_or_recover(&services.system.ai_data_active);
     active.replace(store)
 }
 
 /// Uninstall the active AIData store only if it is still `store`.
 pub fn uninstall_ai_data_store_if_current(store: &Arc<RwLock<AIDataStore>>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut active = services
-        .system
-        .ai_data_active
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut active = lock_or_recover(&services.system.ai_data_active);
     match active.as_ref() {
         Some(current) if Arc::ptr_eq(current, store) => {
             *active = None;

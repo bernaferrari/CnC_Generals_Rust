@@ -317,15 +317,17 @@ pub fn initialize_upgrade_center() {
     let _ = process_lifetime_upgrade_center();
 }
 
+#[inline]
+fn read_or_recover<T: ?Sized>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// The active UpgradeCenter (C++ `TheUpgradeCenter`): the installed world
 /// bundle's center, or the engine-lifetime center when no world is active.
 pub fn get_upgrade_center() -> Arc<RwLock<UpgradeCenter>> {
     let services = crate::common::common_services::common_services();
-    let active = services
-        .system
-        .upgrade_center_active
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let active = services.system.upgrade_center_active.lock();
     active
         .as_ref()
         .map(Arc::clone)
@@ -337,22 +339,14 @@ pub fn install_upgrade_center(
     center: Arc<RwLock<UpgradeCenter>>,
 ) -> Option<Arc<RwLock<UpgradeCenter>>> {
     let services = crate::common::common_services::common_services();
-    let mut active = services
-        .system
-        .upgrade_center_active
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut active = services.system.upgrade_center_active.lock();
     active.replace(center)
 }
 
 /// Uninstall the active UpgradeCenter only if it is still `center`.
 pub fn uninstall_upgrade_center_if_current(center: &Arc<RwLock<UpgradeCenter>>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut active = services
-        .system
-        .upgrade_center_active
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut active = services.system.upgrade_center_active.lock();
     match active.as_ref() {
         Some(current) if Arc::ptr_eq(current, center) => {
             *active = None;
@@ -365,9 +359,7 @@ pub fn uninstall_upgrade_center_if_current(center: &Arc<RwLock<UpgradeCenter>>) 
 /// Read-only access to the active center.
 pub fn with_upgrade_center<R>(f: impl FnOnce(&UpgradeCenter) -> R) -> R {
     let center = get_upgrade_center();
-    let center = center
-        .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let center = read_or_recover(&center);
     f(&center)
 }
 

@@ -96,9 +96,13 @@ fn arithmetic_fix_keeps_existing_token_validation() {
     }
     assert_eq!(INI::parse_real("1f"), Ok(1.0));
     assert_eq!(INI::parse_percent_to_real("25%"), Ok(0.25));
-    assert_eq!(INI::parse_duration_unsigned_int("1s"), Ok(30));
-    assert_eq!(INI::parse_duration_real("1s"), Ok(30.0));
-    assert_eq!(INI::parse_duration_real("-1"), Err(INIError::InvalidData));
+    // C++ INI::parseDurationUnsignedInt (INI.cpp:1693-1697) uses scanUnsignedInt ("%u"):
+    // "1s" scans 1 ms -> ceil(1 * 30 / 1000) == 1 frame.
+    assert_eq!(INI::parse_duration_unsigned_int("1s"), Ok(1));
+    // C++ INI::parseDurationReal (INI.cpp:1685-1689) uses scanReal ("%f"):
+    // "1s" scans 1 ms -> 0.03 frames, and negative values are allowed.
+    assert_eq!(INI::parse_duration_real("1s"), Ok(0.03));
+    assert_eq!(INI::parse_duration_real("-1"), Ok(-0.03));
 }
 
 #[test]

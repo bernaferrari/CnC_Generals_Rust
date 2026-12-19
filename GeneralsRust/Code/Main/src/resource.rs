@@ -11,6 +11,7 @@ use log::{debug, info, warn};
 use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -114,7 +115,7 @@ pub struct AssetManager {
     /// Maximum cache size in bytes
     max_cache_size: u64,
     /// Current cache size
-    current_cache_size: RwLock<u64>,
+    current_cache_size: AtomicU64,
 }
 
 impl AssetManager {
@@ -125,7 +126,7 @@ impl AssetManager {
             search_paths: Vec::new(),
             stats: RwLock::new(AssetStats::default()),
             max_cache_size: 512 * 1024 * 1024, // 512MB default
-            current_cache_size: RwLock::new(0),
+            current_cache_size: AtomicU64::new(0),
         }
     }
 
@@ -136,7 +137,7 @@ impl AssetManager {
             search_paths: Vec::new(),
             stats: RwLock::new(AssetStats::default()),
             max_cache_size,
-            current_cache_size: RwLock::new(0),
+            current_cache_size: AtomicU64::new(0),
         }
     }
 
@@ -231,15 +232,9 @@ impl AssetManager {
     pub fn clear_cache(&self) {
         info!("Clearing asset cache");
 
-        {
-            let mut cache = self.cache.write();
-            cache.clear();
-        }
-
-        {
-            let mut cache_size = self.current_cache_size.write();
-            *cache_size = 0;
-        }
+        let mut cache = self.cache.write();
+        cache.clear();
+        self.current_cache_size.store(0, Ordering::Release);
     }
 
     /// Get asset loading statistics
@@ -249,12 +244,12 @@ impl AssetManager {
 
     /// Get current cache size
     pub fn get_cache_size(&self) -> u64 {
-        *self.current_cache_size.read()
+        self.current_cache_size.load(Ordering::Acquire)
     }
 
     /// Get cache utilization (0.0 to 1.0)
     pub fn get_cache_utilization(&self) -> f64 {
-        let current = *self.current_cache_size.read();
+        let current = self.current_cache_size.load(Ordering::Acquire);
         current as f64 / self.max_cache_size as f64
     }
 
@@ -318,24 +313,30 @@ impl AssetManager {
         let asset_size = asset.data.len() as u64;
 
         // Check if we need to evict assets
+        if self
+            .current_cache_size
+            .load(Ordering::Acquire)
+            .saturating_add(asset_size)
+            > self.max_cache_size
         {
-            let current_size = self.current_cache_size.write();
-            if *current_size + asset_size > self.max_cache_size {
-                drop(current_size);
-                self.evict_assets(asset_size)?;
-            }
+            self.evict_assets(asset_size)?;
         }
 
-        // Add to cache
+        // Add to cache and update size while holding the map write lock so
+        // concurrent clears/evictions cannot desynchronize the total.
         {
             let mut cache = self.cache.write();
-            cache.insert(key, asset);
-        }
-
-        // Update cache size
-        {
-            let mut current_size = self.current_cache_size.write();
-            *current_size += asset_size;
+            let replaced_size = cache
+                .insert(key, asset)
+                .map(|prev| prev.data.len() as u64)
+                .unwrap_or(0);
+            if asset_size >= replaced_size {
+                self.current_cache_size
+                    .fetch_add(asset_size - replaced_size, Ordering::AcqRel);
+            } else {
+                self.current_cache_size
+                    .fetch_sub(replaced_size - asset_size, Ordering::AcqRel);
+            }
         }
 
         Ok(())
@@ -363,15 +364,14 @@ impl AssetManager {
             }
         }
 
-        // Evict selected assets
+        // Evict selected assets while holding the map write lock.
         {
             let mut cache = self.cache.write();
-            let mut current_size = self.current_cache_size.write();
-
             for (key, size) in to_evict {
-                cache.remove(&key);
-                *current_size -= size;
-                debug!("Evicted asset: {} ({} bytes)", key, size);
+                if cache.remove(&key).is_some() {
+                    self.current_cache_size.fetch_sub(size, Ordering::AcqRel);
+                    debug!("Evicted asset: {} ({} bytes)", key, size);
+                }
             }
         }
 

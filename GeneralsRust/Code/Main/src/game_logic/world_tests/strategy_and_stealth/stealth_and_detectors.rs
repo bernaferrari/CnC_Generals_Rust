@@ -1873,9 +1873,7 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     // dealt=80 instead of 90/170. Sanitize the viewer slot the gate reads
     // before the strike. Native shroud discovery remains a separate ownership
     // dependency; the combat fixture itself mutates its owned objects directly.
-    gamelogic::system::shroud_manager::get_shroud_manager()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+    crate::lock_or_recover(&gamelogic::system::shroud_manager::get_shroud_manager())
         .clear_host_object_visibility(0);
 
     {
@@ -1911,7 +1909,7 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     {
         let center = glam::Vec3::new(target.x, target.z, target.y);
         let shroud = gamelogic::system::shroud_manager::get_shroud_manager();
-        let mut mgr = shroud.lock().unwrap_or_else(|e| e.into_inner());
+        let mut mgr = crate::lock_or_recover(&shroud);
         if !mgr.has_shroud_grid() {
             mgr.init_shroud_grid(
                 game_logic.world_width.max(1.0),
@@ -2165,7 +2163,7 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
     {
         let center = glam::Vec3::new(enemy_pos.x, enemy_pos.z, enemy_pos.y);
         let shroud = gamelogic::system::shroud_manager::get_shroud_manager();
-        let mut mgr = shroud.lock().unwrap_or_else(|e| e.into_inner());
+        let mut mgr = crate::lock_or_recover(&shroud);
         if !mgr.has_shroud_grid() {
             mgr.init_shroud_grid(logic.world_width.max(1.0), logic.world_height.max(1.0));
         }

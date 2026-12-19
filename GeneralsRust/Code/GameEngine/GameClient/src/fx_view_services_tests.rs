@@ -309,8 +309,8 @@ fn world_bound_positional_sound_uses_receiving_dispatch_without_publishing_commo
     });
     let owner_dispatch = dispatch();
     let peer_dispatch = dispatch();
-    *owner.common().system.gameplay_audio_dispatch.lock().unwrap() = Some(owner_dispatch.clone());
-    *peer.system.gameplay_audio_dispatch.lock().unwrap() = Some(peer_dispatch.clone());
+    owner.common().system.audio_hooks.lock().gameplay_dispatch = Some(owner_dispatch.clone());
+    peer.system.audio_hooks.lock().gameplay_dispatch = Some(peer_dispatch.clone());
 
     let mut definition =
         game_engine::common::ini::ini_fx_list::FXList::new("FX_ReceivingTacticalSound".into());
@@ -348,7 +348,7 @@ fn world_bound_positional_sound_uses_receiving_dispatch_without_publishing_commo
             ("OwnerSound".into(), None),
         ]
     );
-    *owner.common().system.gameplay_audio_dispatch.lock().unwrap() = None;
+    owner.common().system.audio_hooks.lock().gameplay_dispatch = None;
     with_common_services(&peer, || {
         with_world_tactical_fx_view_services(Some(&owner), |view| {
             fx.do_fx_pos_visible_with_view(None, None, 0., None, 0., view);

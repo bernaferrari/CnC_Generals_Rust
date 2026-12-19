@@ -504,9 +504,7 @@ impl GameLogic {
     /// Install Challenge classification from the validated launch or restore
     /// payload before new-map relationship setup observes the session.
     pub(crate) fn admit_challenge_session(&mut self, is_challenge: bool) {
-        self.host_trigger_world
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::lock_or_recover(&self.host_trigger_world)
             .admit_campaign_context(is_challenge);
         self.campaign_session_kind = if is_challenge {
             super::host::CampaignSessionKind::Challenge
@@ -516,9 +514,7 @@ impl GameLogic {
     }
 
     pub(crate) fn admit_campaign_session(&mut self, is_campaign: bool, is_challenge: bool) {
-        self.host_trigger_world
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::lock_or_recover(&self.host_trigger_world)
             .admit_campaign_context(is_challenge);
         self.campaign_session_kind = if is_challenge {
             super::host::CampaignSessionKind::Challenge

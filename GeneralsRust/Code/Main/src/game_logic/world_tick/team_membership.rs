@@ -2,6 +2,8 @@
 //! missing singleton definition; Player.cpp:761–770 activates its instance.
 use super::super::*;
 
+use crate::{lock_factory, read_or_recover, write_or_recover};
+
 pub(super) fn ensure_default_team_definition(
     factory: &mut gamelogic::team::TeamFactory,
     name: &str,
@@ -29,10 +31,7 @@ impl GameLogic {
             .expect("Player script identity must precede default Team admission")
             .to_owned();
         let existing_id = player.default_team_id;
-        let mut factory = self
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut factory = lock_factory(&self.team_factory);
         ensure_default_team_definition(&mut factory, &name, &owner_name, player_id);
         let team = if let Some(identity) = existing_id {
             let Some(team) = factory.instances().find_by_id(identity) else {
@@ -76,13 +75,8 @@ impl GameLogic {
         }) {
             return;
         }
-        let identity = team
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .get_id();
-        team.write()
-            .unwrap_or_else(|error| error.into_inner())
-            .set_active();
+        let identity = read_or_recover(&team).get_id();
+        write_or_recover(&team).set_active();
         if let Some(player) = self.players.get_mut(&player_id) {
             player.default_team_id = Some(identity);
         }

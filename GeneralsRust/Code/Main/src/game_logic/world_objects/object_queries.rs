@@ -3,6 +3,8 @@
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
 
+use crate::{read_factory_without_flushing, read_or_recover};
+
 impl GameLogic {
     /// Resolve a missing transitional name through this world's TeamFactory.
     /// An existing identity always wins, even when its Team has since gone.
@@ -15,18 +17,12 @@ impl GameLogic {
             if name.is_empty() {
                 return None;
             }
-            factory
-                .with_read_without_flushing(|factory| {
-                    factory
-                        .instances()
-                        .first_for_prototype(name)
-                        .map(|team| {
-                            team.read()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                .get_id()
-                        })
-                })
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+            read_factory_without_flushing(factory, |factory| {
+                factory
+                    .instances()
+                    .first_for_prototype(name)
+                    .map(|team| read_or_recover(&team).get_id())
+            })
         })
     }
 
@@ -150,28 +146,24 @@ fn owned_source_team_override(
     }
     // Live objects carry their exact Team IDs. Only older callers without an
     // identity may resolve by name; a missing ID must not select a peer Team.
-    let (source, target) = team_factory
-        .with_read_without_flushing(|factory| {
-            let resolve = |id: Option<u32>, name: &str| match id {
-                Some(id) => factory.instances().find_by_id(id),
-                None if !name.trim().is_empty() => {
-                    factory.instances().first_for_prototype(name)
-                }
-                None => None,
-            };
-            (
-                resolve(source_team_id, source_team_name),
-                resolve(target_team_id, target_team_name),
-            )
-        })
-        .unwrap_or_else(|error| error.into_inner());
+    let (source, target) = read_factory_without_flushing(team_factory, |factory| {
+        let resolve = |id: Option<u32>, name: &str| match id {
+            Some(id) => factory.instances().find_by_id(id),
+            None if !name.trim().is_empty() => factory.instances().first_for_prototype(name),
+            None => None,
+        };
+        (
+            resolve(source_team_id, source_team_name),
+            resolve(target_team_id, target_team_name),
+        )
+    });
     let source = source?;
-    let source_guard = source.read().unwrap_or_else(|error| error.into_inner());
+    let source_guard = read_or_recover(&source);
     if let Some(target_arc) = target {
         let relationship = if std::sync::Arc::ptr_eq(&source, &target_arc) {
             source_guard.override_relationship_with_team(&source_guard)
         } else {
-            let target_guard = target_arc.read().unwrap_or_else(|error| error.into_inner());
+            let target_guard = read_or_recover(&target_arc);
             source_guard.override_relationship_with_team(&target_guard)
         };
         if let Some(rel) = relationship {

@@ -203,27 +203,17 @@ pub struct SellObjectSnapshot {
 
 pub fn set_build_assistant_backend(backend: Arc<dyn BuildAssistantBackend>) {
     let services = crate::common::common_services::common_services();
-    *services
-        .build_assistant_backend
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(backend);
+    *services.build_assistant_backend.lock() = Some(backend);
 }
 
 pub fn clear_build_assistant_backend() {
     let services = crate::common::common_services::common_services();
-    *services
-        .build_assistant_backend
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = None;
+    *services.build_assistant_backend.lock() = None;
 }
 
 fn get_build_assistant_backend() -> Option<Arc<dyn BuildAssistantBackend>> {
     let services = crate::common::common_services::common_services();
-    services
-        .build_assistant_backend
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    services.build_assistant_backend.lock().clone()
 }
 
 /// Object ID type

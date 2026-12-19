@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::read_or_recover;
+
 impl GameLogic {
     /// Wave 231: force-attack ground location.
     pub fn unit_command_attack_ground(&mut self, id: ObjectId, location: glam::Vec3) -> bool {
@@ -1003,9 +1005,7 @@ impl GameLogic {
         let crusher_level = obj.crusher_level;
         let adjusted = ({
             let ground_owner = self.world_services.terrain();
-            let ground_loan = ground_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
                 self.map_loaded,

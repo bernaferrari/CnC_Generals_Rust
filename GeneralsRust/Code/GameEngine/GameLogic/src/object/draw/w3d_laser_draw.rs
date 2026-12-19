@@ -739,21 +739,18 @@ impl W3DLaserDraw {
     ) {
         let visual_world = driver.and_then(|driver| driver.visual_world_services());
         let submission = match visual_world.as_ref() {
-            Some(services) => services
-                .scene_submission()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone(),
+            Some(services) => crate::lock_or_recover(services.scene_submission()).clone(),
             None => crate::helpers::active_scene_submission(),
         };
         let aspect = {
             let texture_name = self.texture_name();
             match visual_world.as_ref() {
                 Some(services) => {
-                    let hook = *services
+                    let hook = services
                         .client_visuals()
-                        .texture_aspect_hook
-                        .lock();
+                        .hooks
+                        .lock()
+                        .texture_aspect_hook;
                     hook.and_then(|hook| hook(&*texture_name)).unwrap_or(1.0)
                 }
                 None => crate::object::draw::texture_aspect_ratio(&*texture_name).unwrap_or(1.0),
@@ -989,8 +986,10 @@ mod tests {
     }
 
     #[test]
-    fn parse_duration_frames_accepts_seconds_suffix() {
-        assert_eq!(parse_duration_frames("1.5s").expect("duration"), 45);
+    fn parse_duration_frames_matches_cpp_scan_unsigned_int() {
+        // C++ INI::parseDurationUnsignedInt (INI.cpp:1693-1697) uses scanUnsignedInt ("%u"):
+        // "1.5s" scans 1 ms -> ceil(1 * 30 / 1000) == 1 frame.
+        assert_eq!(parse_duration_frames("1.5s").expect("duration"), 1);
     }
 
     #[test]

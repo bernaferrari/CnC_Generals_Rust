@@ -275,7 +275,7 @@ fn adjust_destination_uses_canonical_pathfinder_gate_cpp_surface() {
     ));
     let start = src
         .find("pub(super) fn adjust_destination(")
-        .expect("UnitAiRuntime::adjust_destination");
+        .expect("UnitAiState::adjust_destination");
     let end = start
         + src[start..]
             .find("pub(super) fn set_adjusts_destination")

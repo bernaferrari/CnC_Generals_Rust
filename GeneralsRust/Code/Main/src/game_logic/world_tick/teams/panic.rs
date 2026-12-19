@@ -1,6 +1,8 @@
 //! Native host `AI_PANIC` waypoint-path state.
 use super::*;
 
+use crate::read_or_recover;
+
 /// Preserve getNextWaypoint's GameLogicRandomValue call even for zero links,
 /// using the receiving simulation's random stream explicitly.
 fn panic_waypoint_link_index(
@@ -82,9 +84,7 @@ impl GameLogic {
     ) -> Option<(u32, glam::Vec3, bool, f32)> {
         let from_terrain = glam::Vec3::new(from.x, from.z, from.y);
         let terrain_owner_handle = self.world_services.terrain();
-        let terrain = terrain_owner_handle
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let terrain = read_or_recover(terrain_owner_handle);
         let start = terrain.waypoints().closest_on_path(&from_terrain, path_label)?;
         let waypoint_id = start.get_id();
         let mut current_id = waypoint_id;
@@ -204,10 +204,7 @@ impl GameLogic {
             goal.y = height;
         }
         let terrain_owner_handle = self.world_services.terrain();
-        let extent = terrain_owner_handle
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get_maximum_pathfind_extent();
+        let extent = read_or_recover(terrain_owner_handle).get_maximum_pathfind_extent();
         let to_terrain =
             |point: glam::Vec3| glam::Vec3::new(point.x, point.z, point.y);
         if extent.is_in_region_no_z(&to_terrain(waypoint_goal))
@@ -367,9 +364,7 @@ impl GameLogic {
 
             let next = (|| -> Option<Option<(u32, glam::Vec3, f32, bool)>> {
                 let terrain_owner_handle = self.world_services.terrain();
-                let terrain = terrain_owner_handle
-                    .read()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let terrain = read_or_recover(terrain_owner_handle);
                 let Some(current) = terrain.waypoints().by_id(panic.current_waypoint_id) else {
                     return None;
                 };
@@ -399,9 +394,7 @@ impl GameLogic {
                 panic.prior_waypoint_id = Some(panic.current_waypoint_id);
                 let terrain_owner_handle = self.world_services.terrain();
                 let labels = {
-                    let terrain = terrain_owner_handle
-                        .read()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    let terrain = read_or_recover(terrain_owner_handle);
                     terrain
                         .waypoints()
                         .by_id(panic.current_waypoint_id)

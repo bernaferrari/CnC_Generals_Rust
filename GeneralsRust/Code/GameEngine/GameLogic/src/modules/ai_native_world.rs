@@ -328,7 +328,7 @@ impl<'a> BorrowedAiWorld<'a> {
         let controller = self.controller(object);
         let controller_guard = controller
             .as_ref()
-            .map(|player| player.read().expect("admitted native player poisoned"));
+            .map(|player| crate::read_or_recover(player));
         let mut partition = self.services.collision.partition_manager_mut();
         let mut services = ObjectPartitionServices::new(
             &mut partition,
@@ -633,11 +633,7 @@ impl AiWorld for BorrowedAiWorld<'_> {
         let is_human = self
             .controller(object)
             .map(|player| {
-                player
-                    .read()
-                    .expect("admitted controller poisoned")
-                    .get_player_type()
-                    != PlayerType::Computer
+                crate::read_or_recover(&player).get_player_type() != PlayerType::Computer
             })
             .unwrap_or(true);
         Ok(self
@@ -893,7 +889,7 @@ impl AiWorld for BorrowedAiWorld<'_> {
                 let Some(player) = self.controller(source_object) else {
                     return false;
                 };
-                let player = player.read().expect("admitted native player poisoned");
+                let player = crate::read_or_recover(&player);
                 let human = player.get_player_type() == PlayerType::Human;
                 let index = player.get_player_index();
                 drop(player);
@@ -967,7 +963,7 @@ impl AiWorld for BorrowedAiWorld<'_> {
         result
     }
     fn scatter_removed(&mut self, passenger: &Arc<RwLock<Object>>, owner: &Arc<RwLock<Object>>) {
-        let owner = owner.read().expect("admitted scatter owner poisoned");
+        let owner = crate::read_or_recover(owner);
         let radius = owner.get_geometry_info().get_bounding_circle_radius();
         let center = *owner.get_position();
         let layer = owner.get_layer();
@@ -986,15 +982,11 @@ impl AiWorld for BorrowedAiWorld<'_> {
         goal.z = self.terrain_layer_height(goal.x, goal.y, layer);
         self.set_object_orientation_handle(passenger, angle)
             .expect("admitted scatter orientation");
-        let ai = passenger
-            .read()
-            .expect("admitted scatter passenger poisoned")
-            .get_ai_update_interface();
+        let ai = crate::read_or_recover(passenger).get_ai_update_interface();
         self.set_object_position_handle(passenger, if ai.is_some() { &center } else { &goal })
             .expect("admitted scatter position");
         if let Some(ai) = ai {
-            ai.lock()
-                .expect("admitted scatter AI poisoned")
+            crate::lock_or_recover(&ai)
                 .move_removed_with_world(goal, ignored, self)
                 .expect("admitted immediate scatter movement");
         }
@@ -1119,9 +1111,7 @@ impl AiWorld for BorrowedAiWorld<'_> {
             .spatial_objects
             .update_object_position(passenger.get_id(), *position);
         if let Some(drawable) = passenger.get_drawable() {
-            drawable
-                .write()
-                .expect("admitted native removed drawable poisoned")
+            crate::write_or_recover(&drawable)
                 .set_drawable_hidden(false)
                 .expect("native drawable show");
         }
@@ -1140,48 +1130,35 @@ impl AiWorld for BorrowedAiWorld<'_> {
             .add_object_to_map_at_positions(&footprint);
     }
     fn expose_removed(&mut self, passenger: &Arc<RwLock<Object>>) {
-        let stealth = passenger
-            .read()
-            .expect("admitted reveal owner poisoned")
-            .get_stealth();
+        let stealth = crate::read_or_recover(passenger).get_stealth();
         let Some(stealth) = stealth else {
             return;
         };
-        let orders = stealth
-            .lock()
-            .expect("admitted stealth poisoned")
-            .detection_orders_idle_enemies();
+        let orders = crate::lock_or_recover(&stealth).detection_orders_idle_enemies();
         let enemies = if orders {
             self.revealed_enemy_ais(passenger)
                 .expect("admitted enemy wake roster")
         } else {
             Vec::new()
         };
-        let disguise = stealth
-            .lock()
-            .expect("admitted stealth poisoned")
-            .mark_as_detected_at_owned(self.frame(), 0);
+        let disguise = crate::lock_or_recover(&stealth).mark_as_detected_at_owned(self.frame(), 0);
         if disguise {
-            let object = passenger.read().expect("admitted disguise owner poisoned");
+            let object = crate::read_or_recover(passenger);
             if object.get_drawable().is_some_and(|drawable| {
-                drawable
-                    .read()
-                    .expect("admitted reveal drawable poisoned")
-                    .is_selected()
+                crate::read_or_recover(&drawable).is_selected()
             }) {
                 self.services.dirty_ui_objects.push(object.get_id());
             }
         }
         for (object, ai) in enemies {
             let current = self
-                .object(object.read().expect("admitted enemy poisoned").get_id())
+                .object(crate::read_or_recover(&object).get_id())
                 .expect("admitted enemy retired");
             assert!(
                 Arc::ptr_eq(&current, &object),
                 "admitted enemy replaced during synchronous wake"
             );
-            ai.lock()
-                .expect("admitted enemy AI poisoned")
+            crate::lock_or_recover(&ai)
                 .wake_up_and_attempt_to_target_at(self.frame())
                 .expect("admitted idle wake");
         }
@@ -1210,9 +1187,7 @@ impl AiWorld for BorrowedAiWorld<'_> {
     fn remove_from_world(&mut self, passenger: &mut Object) {
         self.leave_group_owned(passenger);
         if let Some(drawable) = passenger.get_drawable() {
-            drawable
-                .write()
-                .expect("admitted native drawable poisoned")
+            crate::write_or_recover(&drawable)
                 .set_drawable_hidden(true)
                 .expect("native drawable hide");
         }
@@ -1309,10 +1284,7 @@ impl AiWorld for BorrowedAiWorld<'_> {
         enclosing: bool,
     ) {
         let target = if enclosing {
-            let mut target = passenger
-                .read()
-                .expect("admitted contained object poisoned")
-                .get_transform_matrix();
+            let mut target = crate::read_or_recover(passenger).get_transform_matrix();
             target.w_axis = matrix.w_axis;
             target
         } else {

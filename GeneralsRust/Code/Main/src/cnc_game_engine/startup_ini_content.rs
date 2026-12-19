@@ -1,6 +1,8 @@
 //! Ordered application startup content admission, before UI and map workers.
 use super::*;
 
+use crate::lock_or_recover;
+
 const MULTIPLAYER_PATHS: &[&str] = &[
     "Data/INI/Default/Multiplayer.ini",
     "Data/INI/Multiplayer.ini",
@@ -30,10 +32,9 @@ impl CnCGameEngine {
         // Eva and the gameplay baseline. Respect its INIs even when the base
         // install also exposes a loose extraction of the same virtual path.
         if let Some(services) = crate::main_services::try_main_services() {
-            let handle = services.archive_system.lock()
-                .unwrap_or_else(|err| err.into_inner()).clone();
+            let handle = lock_or_recover(&services.archive_system).clone();
             if let Some(handle) = handle {
-                let mut archive = handle.lock().unwrap_or_else(|err| err.into_inner());
+                let mut archive = lock_or_recover(&handle);
                 if archive.selected_mod().is_some() && archive.construction_is_reusable(archive_images) {
                     return archive.read_ordered_ini_sources(paths, Self::read_startup_ini_from_disk);
                 }
@@ -75,11 +76,11 @@ impl CnCGameEngine {
                     startup_archive = Some(handle);
                 }
                 let bytes = {
-                    let mut archive = startup_archive
-                        .as_ref()
-                        .expect("startup archive initialized")
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
+                    let mut archive = lock_or_recover(
+                        startup_archive
+                            .as_ref()
+                            .expect("startup archive initialized"),
+                    );
                     archive.open_file_sync(path)
                 };
                 match bytes {

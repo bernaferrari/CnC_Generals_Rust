@@ -186,7 +186,7 @@ pub fn store_lod_texture_reduction(target_factor: i32) -> Option<i32> {
 /// `TheTerrainRenderObject->setTextureLOD`). The caller lends its own
 /// renderer runtime; no process or service slot is consulted.
 pub fn apply_lod_texture_reduction_to_session(
-    r3d: &ww3d_renderer_3d::Renderer3dRuntime,
+    r3d: &ww3d_renderer_3d::Renderer3dState,
     target_factor: i32,
     terrain: &mut dyn FnMut(i32),
 ) -> Option<i32> {
@@ -210,7 +210,7 @@ pub fn apply_lod_texture_reduction_to_session(
 
 /// Delta-based texture reduction adjustment (C++ `adjustLOD(adj)` semantics).
 pub fn adjust_lod_texture_reduction(
-    r3d: &ww3d_renderer_3d::Renderer3dRuntime,
+    r3d: &ww3d_renderer_3d::Renderer3dState,
     delta: i32,
     terrain: &mut dyn FnMut(i32),
 ) -> Option<i32> {
@@ -463,7 +463,7 @@ mod receiving_lod_tests {
         let definitions = game_engine::common::ini::ini_game_data::ensure_global_data();
         definitions.write().texture_reduction_factor = 0;
         // The receiving renderer is lent to every apply; nothing is published.
-        let r3d = ww3d_renderer_3d::Renderer3dRuntime::new();
+        let r3d = ww3d_renderer_3d::Renderer3dState::new();
         ww3d_renderer_3d::rendering::texture_quality::set_texture_reduction(&r3d, 0, 32);
         // Publish a client's terrain visual the way standalone init does.
         let _live = crate::test_support::park_live_game_client();

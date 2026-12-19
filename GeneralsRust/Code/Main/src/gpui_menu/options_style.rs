@@ -28,7 +28,12 @@ impl OptionsArea {
             Self::Controls => "GUI:ControlOptions",
             Self::Network => "GUI:NetworkOptions",
             Self::Advanced => "GUI:AdvanceDisplayOptions",
-            Self::Mods | Self::Footer | Self::Shortcuts | Self::Play | Self::Keys | Self::Access => "",
+            Self::Mods
+            | Self::Footer
+            | Self::Shortcuts
+            | Self::Play
+            | Self::Keys
+            | Self::Access => "",
         }
     }
 }
@@ -104,12 +109,15 @@ pub(crate) fn binding_caption(key: char) -> String {
 fn grid_chord(controls: &[super::MenuControl]) -> &str {
     // Original G is entry six in the zero-based letter map. The grid and
     // WASD layouts omit these controls and leave G in its default position.
-    controls.iter().find_map(|item| match item {
-        super::MenuControl::Choices(c) if c.name == "GPUI:Play:Letter6" => {
-            Some(c.current_text.as_str())
-        }
-        _ => None,
-    }).unwrap_or("G")
+    controls
+        .iter()
+        .find_map(|item| match item {
+            super::MenuControl::Choices(c) if c.name == "GPUI:Play:Letter6" => {
+                Some(c.current_text.as_str())
+            }
+            _ => None,
+        })
+        .unwrap_or("G")
 }
 
 impl OptionsLayout {
@@ -117,7 +125,9 @@ impl OptionsLayout {
     pub(super) fn filtered(&self, query: &str, controls: &[super::MenuControl]) -> Option<Self> {
         use super::MenuControl;
         let query = query.trim().to_lowercase();
-        if query.is_empty() { return None; }
+        if query.is_empty() {
+            return None;
+        }
         let single_key = query.len() == 1
             && query.as_bytes()[0].is_ascii_alphabetic()
             && self.sections.iter().any(|s| s.area == OptionsArea::Keys);
@@ -127,11 +137,19 @@ impl OptionsLayout {
                 continue;
             }
             for row in &section.rows {
-                let mut text = format!("{} {} {}", section.heading,
-                    row.caption.as_deref().unwrap_or_default(), row.hint.as_deref().unwrap_or_default());
+                let mut text = format!(
+                    "{} {} {}",
+                    section.heading,
+                    row.caption.as_deref().unwrap_or_default(),
+                    row.hint.as_deref().unwrap_or_default()
+                );
                 match controls.get(row.index) {
-                    Some(MenuControl::Action { text: name, .. }) => text.push_str(&format!(" {name}")),
-                    Some(MenuControl::Slider(slider)) => text.push_str(&format!(" {}", slider.text)),
+                    Some(MenuControl::Action { text: name, .. }) => {
+                        text.push_str(&format!(" {name}"))
+                    }
+                    Some(MenuControl::Slider(slider)) => {
+                        text.push_str(&format!(" {}", slider.text))
+                    }
                     Some(MenuControl::Text(field)) => text.push_str(&format!(" {}", field.label)),
                     Some(MenuControl::Choices(choices)) if section.area == OptionsArea::Keys => {
                         // All 26 letters are offered in every picker. Only index
@@ -144,7 +162,10 @@ impl OptionsLayout {
                         text.push_str(&assigned);
                     }
                     Some(MenuControl::Choices(choices)) => {
-                        for item in &choices.items { text.push(' '); text.push_str(&item.text); }
+                        for item in &choices.items {
+                            text.push(' ');
+                            text.push_str(&item.text);
+                        }
                     }
                     _ => {}
                 }
@@ -161,7 +182,11 @@ impl OptionsLayout {
         };
         Some(Self {
             title: self.title.clone(),
-            sections: vec![OptionsSection { area: OptionsArea::Play, heading, rows }],
+            sections: vec![OptionsSection {
+                area: OptionsArea::Play,
+                heading,
+                rows,
+            }],
             version: self.version.clone(),
             footer: self.footer.clone(),
             build_shortcuts: None,
@@ -189,7 +214,9 @@ impl OptionsLayout {
             let selected = area == active;
             let previous = index.checked_sub(1).map(|i| self.sections[i].area);
             let next = self.sections.get(index + 1).map(|s| s.area);
-            let label = section.heading.strip_suffix(" OPTIONS")
+            let label = section
+                .heading
+                .strip_suffix(" OPTIONS")
                 .or_else(|| section.heading.strip_suffix(" Options"))
                 .unwrap_or(&section.heading);
             let label = match label {
@@ -202,7 +229,9 @@ impl OptionsLayout {
                 OptionsArea::Audio => "icons/volume-2.svg",
                 OptionsArea::Controls => "icons/mouse.svg",
                 OptionsArea::Access => "icons/monitor.svg",
-                OptionsArea::Play | OptionsArea::Keys | OptionsArea::Shortcuts => "icons/keyboard.svg",
+                OptionsArea::Play | OptionsArea::Keys | OptionsArea::Shortcuts => {
+                    "icons/keyboard.svg"
+                }
                 OptionsArea::Network | OptionsArea::Mods => "icons/globe.svg",
                 OptionsArea::Footer => "icons/ellipsis.svg",
             };
@@ -253,26 +282,28 @@ impl OptionsLayout {
                 )
                 // Scope arrows to the focused category, leaving sliders,
                 // combo boxes and text editing in the panel untouched.
-                .on_key_down(cx.listener(move |view, event: &gpui_kit::KeyDownEvent, window, cx| {
-                    let area = match event.keystroke.key.as_str() {
-                        "up" => previous,
-                        "down" => next,
-                        _ => return,
-                    };
-                    if let Some(area) = area {
-                        if event.keystroke.key == "up" {
-                            window.focus_prev(cx);
-                        } else {
-                            window.focus_next(cx);
+                .on_key_down(cx.listener(
+                    move |view, event: &gpui_kit::KeyDownEvent, window, cx| {
+                        let area = match event.keystroke.key.as_str() {
+                            "up" => previous,
+                            "down" => next,
+                            _ => return,
+                        };
+                        if let Some(area) = area {
+                            if event.keystroke.key == "up" {
+                                window.focus_prev(cx);
+                            } else {
+                                window.focus_next(cx);
+                            }
+                            view.options_area = area;
+                            view.open_picker = None;
+                            view.dragging_slider = None;
+                            cx.notify();
                         }
-                        view.options_area = area;
-                        view.open_picker = None;
-                        view.dragging_slider = None;
-                        cx.notify();
-                    }
-                    window.prevent_default();
-                    cx.stop_propagation();
-                }))
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    },
+                ))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if view.options_area != area {
                         view.options_area = area;
@@ -481,11 +512,22 @@ impl GuidePage {
                     ("Shift + drag".into(), "Queue a row and skip blocked sites"),
                     ("Ctrl + Alt + 1–4".into(), "Pin a building and its facing"),
                     ("Alt + Shift + 1–4".into(), "Place a favorite"),
-                    ("Ctrl + Alt + C / V".into(), "Copy a layout or plan it at the pointer"),
-                    ("Ctrl + Alt + [ / ]".into(), "Browse copied layouts"),
-                    ("Ctrl + Alt + S / L".into(), "Save a plan or open the library"),
                     (
-                        if cfg!(target_os = "macos") { "⌘ + C / V" } else { "Ctrl + C / V" }.into(),
+                        "Ctrl + Alt + C / V".into(),
+                        "Copy a layout or plan it at the pointer",
+                    ),
+                    ("Ctrl + Alt + [ / ]".into(), "Browse copied layouts"),
+                    (
+                        "Ctrl + Alt + S / L".into(),
+                        "Save a plan or open the library",
+                    ),
+                    (
+                        if cfg!(target_os = "macos") {
+                            "⌘ + C / V"
+                        } else {
+                            "Ctrl + C / V"
+                        }
+                        .into(),
                         "Copy or paste a blueprint code",
                     ),
                     ("R / F".into(), "Rotate or mirror a plan"),
@@ -502,7 +544,10 @@ impl GuidePage {
                 rows.extend([
                     ("Ctrl + ↑ / ↓".into(), "Cycle builders"),
                     ("Ctrl + ← / →".into(), "Cycle units"),
-                    ("Ctrl + Alt + arrows".into(), "Damaged units ↑ ↓ or buildings ← →"),
+                    (
+                        "Ctrl + Alt + arrows".into(),
+                        "Damaged units ↑ ↓ or buildings ← →",
+                    ),
                     ("Ctrl + F1–F8".into(), "Save this camera view"),
                     ("F1–F8".into(), "Recall a saved camera view"),
                 ]);
@@ -782,12 +827,14 @@ pub(super) fn render(
         .tab_stop(false)
         .gap_5()
         .p_5()
-        .when(section.is_some_and(|s| s.area == OptionsArea::Controls), |panel| {
-            panel.gap_3().py_3()
-        })
-        .when(section.is_some_and(|s| s.area == OptionsArea::Audio), |panel| {
-            panel.gap_4().py_4()
-        })
+        .when(
+            section.is_some_and(|s| s.area == OptionsArea::Controls),
+            |panel| panel.gap_3().py_3(),
+        )
+        .when(
+            section.is_some_and(|s| s.area == OptionsArea::Audio),
+            |panel| panel.gap_4().py_4(),
+        )
         .overflow_y_scrollbar()
         .id((
             "options-sections",
@@ -870,84 +917,68 @@ pub(super) fn render(
             .px(px(24.))
             .py(px(20.))
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .w(px(800.))
-                    .h(px(548.))
-                    .max_w_full()
-                    .max_h_full()
-                    .bg(rgba(0x07101ef2))
-                    .border_1()
-                    .border_t_2()
-                    .border_color(border)
-                    .shadow_lg()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_shrink_0()
-                            .items_center()
-                            .justify_between()
-                            .px_5()
-                            .py_3()
-                            .bg(rgba(0x0d1b31e8))
-                            .border_b_1()
-                            .border_color(border)
-                            .child(
-                                div()
-                                    .text_xl()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(colors.foreground)
-                                    .child(SharedString::from(layout.title.clone())),
-                            )
-                            .children(search.map(|input| div().w(px(240.)).min_w(px(0.)).child(input))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_h(px(0.))
-                            .children(navigation)
-                            .child(content),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_shrink_0()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .flex_wrap()
-                            .p(px(12.))
-                            .bg(rgba(0x0b1628ea))
-                            .border_t_1()
-                            .border_color(border)
-                            .tab_group()
-                            .tab_index(2)
-                            .tab_stop(false)
-                            .children(back)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_xs()
-                                    .text_color(colors.muted_foreground)
-                                    .children(
-                                        layout
-                                            .version
-                                            .as_ref()
-                                            .map(|version| SharedString::from(version.clone())),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .flex_wrap()
-                                    .justify_end()
-                                    .gap_2()
-                                    .children(footer),
-                            ),
-                    ),
+                // The console's panel: gunmetal rim, teal header band with
+                // the search field, glass body.
+                super::console::panel(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .size_full()
+                        .min_h(px(0.))
+                        .child(super::console::header(layout.title.clone(), None).children(
+                            search.map(|input| div().w(px(240.)).min_w(px(0.)).child(input)),
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_1()
+                                .min_h(px(0.))
+                                .children(navigation)
+                                .child(content),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_shrink_0()
+                                .items_center()
+                                .justify_between()
+                                .gap_3()
+                                .flex_wrap()
+                                .p(px(12.))
+                                .bg(rgba(0x040b10ff))
+                                .border_t_1()
+                                .border_color(rgba(0x000000ff))
+                                .tab_group()
+                                .tab_index(2)
+                                .tab_stop(false)
+                                .children(back)
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .text_xs()
+                                        .text_color(colors.muted_foreground)
+                                        .children(
+                                            layout
+                                                .version
+                                                .as_ref()
+                                                .map(|version| SharedString::from(version.clone())),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .flex_wrap()
+                                        .justify_end()
+                                        .gap_2()
+                                        .children(footer),
+                                ),
+                        ),
+                )
+                .w(px(800.))
+                .h(px(548.))
+                .max_w_full()
+                .max_h_full(),
             ),
     )
 }
@@ -1001,8 +1032,11 @@ mod tests {
             }));
         }
         let hits = |q: &str| {
-            original.filtered(q, &controls).unwrap().sections[0].rows
-                .iter().map(|row| row.index).collect::<Vec<_>>()
+            original.filtered(q, &controls).unwrap().sections[0]
+                .rows
+                .iter()
+                .map(|row| row.index)
+                .collect::<Vec<_>>()
         };
         assert_eq!(hits("q"), vec![0]);
         assert_eq!(hits("G"), vec![1]);
@@ -1017,13 +1051,20 @@ mod tests {
         let mut original = layout(&[OptionsArea::Display, OptionsArea::Audio]);
         original.footer = vec![9, 10];
         original.sections[1].rows.push(OptionsRow {
-            index: 7, caption: Some("Unit chatter".into()), compact: false, hint: Some("Quiet".into()),
+            index: 7,
+            caption: Some("Unit chatter".into()),
+            compact: false,
+            hint: Some("Quiet".into()),
         });
         assert!(original.filtered("  ", &[]).is_none());
         let found = original.filtered(" QUIET audio UNIT ", &[]).unwrap();
         assert_eq!(found.sections[0].rows[0].index, 7);
         assert_eq!(found.footer, original.footer);
-        assert!(original.filtered("xyz", &[]).unwrap().sections[0].rows.is_empty());
+        assert!(
+            original.filtered("xyz", &[]).unwrap().sections[0]
+                .rows
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1112,14 +1153,23 @@ mod tests {
 
     #[test]
     fn camera_reference_follows_pending_modern_choice_only() {
-        let choice = |name: &str, selected| super::super::MenuControl::Choices(super::super::MenuChoices {
-            name: name.into(), selected, enabled: true, items: Vec::new(),
-            caption: None, current_text: String::new(),
-        });
+        let choice = |name: &str, selected| {
+            super::super::MenuControl::Choices(super::super::MenuChoices {
+                name: name.into(),
+                selected,
+                enabled: true,
+                items: Vec::new(),
+                caption: None,
+                current_text: String::new(),
+            })
+        };
         assert!(shows_camera_reference(&choice(CAMERA_STYLE, Some(0))));
         assert!(!shows_camera_reference(&choice(CAMERA_STYLE, Some(1))));
         assert!(!shows_camera_reference(&choice(CAMERA_STYLE, None)));
-        assert!(!shows_camera_reference(&choice("GPUI:RenderLimit", Some(0))));
+        assert!(!shows_camera_reference(&choice(
+            "GPUI:RenderLimit",
+            Some(0)
+        )));
     }
 
     #[test]

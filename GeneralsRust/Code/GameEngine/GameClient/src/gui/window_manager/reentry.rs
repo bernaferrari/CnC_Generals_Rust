@@ -686,11 +686,10 @@ impl WindowManagerOwner {
         cache: &std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>>,
     ) {
         self.state.skirmish_game_options.borrow_mut().map_cache = Some(cache.clone());
-        self.state
-            .skirmish_map_select_state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .map_cache = Some(cache.clone());
+        match self.state.skirmish_map_select_state.lock() {
+            Ok(mut guard) => guard.map_cache = Some(cache.clone()),
+            Err(poisoned) => poisoned.into_inner().map_cache = Some(cache.clone()),
+        }
     }
 
     pub(crate) fn with_skirmish_game_options_mut<R>(

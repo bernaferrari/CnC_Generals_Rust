@@ -78,23 +78,22 @@ pub const FX_LIST_AT_BONE_POS_MAX_BONE_POINTS: usize = 40;
 pub type FxBonePosQuery =
     fn(object_id: u32, bone_name: &str, start: i32, max_bones: usize) -> Vec<([f32; 3], [f32; 16])>;
 
+#[inline]
+fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Register the live client bone-point query (C++ FXList.cpp:711-728).
 pub fn register_fx_bone_pos_runtime(query: FxBonePosQuery) {
     let services = crate::common::common_services::common_services();
-    *services
-        .system
-        .fx_bone_pos_runtime
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(query);
+    *lock_or_recover(&services.system.fx_bone_pos_runtime) = Some(query);
 }
 
 pub fn clear_fx_bone_pos_runtime() {
     let services = crate::common::common_services::common_services();
-    *services
-        .system
-        .fx_bone_pos_runtime
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = None;
+    *lock_or_recover(&services.system.fx_bone_pos_runtime) = None;
 }
 
 pub fn fx_bone_pos_runtime() -> Option<FxBonePosQuery> {
@@ -102,12 +101,7 @@ pub fn fx_bone_pos_runtime() -> Option<FxBonePosQuery> {
 }
 
 fn fx_bone_pos_runtime_on(services: &CommonServices) -> Option<FxBonePosQuery> {
-    *services
-        .system
-        .fx_bone_pos_runtime
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-
+    *lock_or_recover(&services.system.fx_bone_pos_runtime)
 }
 
 pub const DAMAGE_NUM_TYPES: usize = 38;

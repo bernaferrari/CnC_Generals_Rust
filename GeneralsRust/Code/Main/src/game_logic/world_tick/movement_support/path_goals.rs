@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::read_or_recover;
+
 impl GameLogic {
     /// Move an object to a target position using pathfinding.
     ///
@@ -74,9 +76,7 @@ impl GameLogic {
         }
         let mut path = ({
             let ground_owner = self.world_services.terrain();
-            let ground_loan = ground_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
                 self.map_loaded,
@@ -217,9 +217,7 @@ impl GameLogic {
     ) -> Option<crate::game_logic::pathfinding::PathRoute> {
         let already_allowed = self.objects.get(&mover)?.can_path_through_units;
         let ground_owner = self.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             self.map_loaded,
@@ -407,7 +405,7 @@ impl GameLogic {
         }
         let layer = unit.movement.last_path_layer().unwrap_or_else(|| {
             let terrain = self.world_services.terrain();
-            let terrain = terrain.read().unwrap_or_else(|error| error.into_inner());
+            let terrain = read_or_recover(terrain);
             let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 terrain.geometry(),
                 self.map_loaded,
@@ -550,9 +548,7 @@ impl GameLogic {
         let goal_cell = crate::game_logic::pathfinding::GridPos::new(stored.0, stored.1);
         let adjusted = ({
             let ground_owner = self.world_services.terrain();
-            let ground_loan = ground_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
                 self.map_loaded,
@@ -571,9 +567,7 @@ impl GameLogic {
         let final_pos = if beyond_one_cell {
             ({
                 let ground_owner = self.world_services.terrain();
-                let ground_loan = ground_owner
-                    .read()
-                    .unwrap_or_else(|error| error.into_inner());
+                let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
                     self.map_loaded,

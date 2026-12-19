@@ -1,0 +1,563 @@
+impl W3DTreeBuffer {
+    pub fn apply_toppling_force(
+        &mut self,
+        drawable_id: u32,
+        topple_direction: Vec3,
+        topple_speed: f32,
+        options: u32,
+    ) -> bool {
+        let Some(index) = self
+            .trees
+            .iter()
+            .position(|tree| tree.drawable_id == drawable_id)
+        else {
+            return false;
+        };
+        self.apply_toppling_force_by_index(index, topple_direction, topple_speed, options)
+    }
+
+    /// Enhanced gameplay owns the fall clock, even off camera. Only emit
+    /// the first downward sweep. The saved options word keeps bounces inert.
+    pub fn step_falling_trees(
+        &mut self,
+        frame: u32,
+        mut sweep: impl FnMut(&TreeEntry) -> Option<f32>,
+    ) {
+        const LANDED: u32 = 1 << 31;
+        let first = self.simulation_frame.is_none();
+        if self.simulation_frame.replace(frame) == Some(frame) {
+            return;
+        }
+        let mut active = std::mem::take(&mut self.active_falls);
+        active.retain(|&index| {
+            let tree = &mut self.trees[index];
+            if tree.tree_type < 0 || tree.topple_state == W3DToppleState::Down {
+                return false;
+            }
+            // Enhanced saves carry the hinge pose but no accumulated angle.
+            if first && tree.angular_accumulation == 0. {
+                tree.angular_accumulation = tree.matrix.z_axis.z.clamp(-1., 1.).acos();
+            }
+            if tree.topple_state == W3DToppleState::Fogged {
+                tree.topple_state = W3DToppleState::Falling;
+            }
+            let braced = tree.options & TREE_BRACED != 0;
+            if braced {
+                if (frame ^ index as u32) & 7 != 0 { return true; }
+                tree.angular_velocity = tree.angular_acceleration.max(0.002);
+            }
+            if tree.options & LANDED == 0 && tree.angular_velocity > 0. {
+                if let Some(angle) = sweep(tree) {
+                    let delta = angle - tree.angular_accumulation;
+                    if !braced || delta.abs() > 1e-5 {
+                        pre_rotate_topple_matrix(tree, delta, true);
+                        tree.angular_accumulation = angle;
+                        self.any_push_changed = true;
+                        self.pending_landings.push(index);
+                    }
+                    tree.options |= TREE_BRACED;
+                    tree.angular_velocity = 0.;
+                    return true;
+                }
+                tree.options &= !TREE_BRACED;
+                if tree.angular_accumulation + tree.angular_velocity >= ANGULAR_LIMIT {
+                    tree.options |= LANDED;
+                }
+            }
+            self.any_push_changed = true;
+            self.update_toppling_tree(index, TreeShroudStatus::Clear);
+            if self.trees[index].topple_state == W3DToppleState::Down {
+                self.pending_landings.push(index);
+            }
+            self.trees[index].topple_state == W3DToppleState::Falling
+        });
+        self.active_falls = active;
+    }
+
+    pub fn update_toppling_tree(&mut self, index: usize, shroud: TreeShroudStatus) {
+        if let Some(event) = self.prepare_toppling_tree(index, shroud) {
+            self.pending_fx_events.push(event);
+        }
+    }
+    fn prepare_toppling_tree(
+        &mut self,
+        index: usize,
+        shroud: TreeShroudStatus,
+    ) -> Option<TreeFxEvent> {
+        if index >= self.trees.len()
+            || self.trees[index].topple_state == W3DToppleState::Upright
+            || self.trees[index].topple_state == W3DToppleState::Down
+        {
+            return None;
+        }
+
+        let data = self.tree_types[self.trees[index].tree_type as usize]
+            .data
+            .clone();
+        if shroud == TreeShroudStatus::Fogged {
+            self.trees[index].topple_state = W3DToppleState::Fogged;
+            return None;
+        }
+        // A fall already observed by the player keeps its last visible pose
+        // under fog. Resume it on reveal without a snap or premature deletion.
+        if self.last_motion_frame.is_some()
+            && self.trees[index].topple_state == W3DToppleState::Fogged
+            && self.trees[index].angular_accumulation > 0.0
+        {
+            self.trees[index].topple_state = W3DToppleState::Falling;
+        }
+        if self.trees[index].topple_state == W3DToppleState::Fogged {
+            self.trees[index].angular_velocity = 0.0;
+            self.trees[index].topple_state = W3DToppleState::Down;
+            let remaining = ANGULAR_LIMIT - self.trees[index].angular_accumulation;
+            pre_rotate_topple_matrix(&mut self.trees[index], remaining, self.last_motion_frame.is_some());
+            self.trees[index].angular_accumulation = ANGULAR_LIMIT;
+            if data.kill_when_toppled {
+                self.trees[index].sink_frames_left = 0;
+            }
+            return None;
+        }
+
+        const VELOCITY_BOUNCE_LIMIT: f32 = 0.01;
+        const VELOCITY_BOUNCE_SOUND_LIMIT: f32 = 0.03;
+        let mut cur_vel_to_use = self.trees[index].angular_velocity;
+        if self.trees[index].angular_accumulation + cur_vel_to_use > ANGULAR_LIMIT {
+            cur_vel_to_use = ANGULAR_LIMIT - self.trees[index].angular_accumulation;
+        }
+        let enhanced = self.simulation_frame.is_some() || self.last_motion_frame.is_some();
+        if enhanced {
+            cur_vel_to_use = cur_vel_to_use.max(-self.trees[index].angular_accumulation);
+        }
+        pre_rotate_topple_matrix(&mut self.trees[index], cur_vel_to_use, enhanced);
+        self.trees[index].angular_accumulation += cur_vel_to_use;
+        if self.trees[index].angular_accumulation >= ANGULAR_LIMIT
+            && self.trees[index].angular_velocity > 0.0
+        {
+            self.trees[index].angular_velocity *= -data.bounce_velocity_percent;
+            if enhanced {
+                // Limit spring-back to roughly six degrees, including the
+                // first discrete tick. Without acceleration there is no return.
+                let tree = &mut self.trees[index];
+                let a = tree.angular_acceleration.max(0.);
+                let rebound = ((2. * a * 0.10).sqrt() - 0.5 * a).clamp(0., 0.045);
+                // Discrete integration can gain up to two velocity
+                // increments crossing the contact plane on a round trip.
+                tree.angular_velocity = (tree.angular_velocity + 2. * a).clamp(-rebound, 0.);
+            }
+            if self.trees[index].options & W3D_TOPPLE_OPTIONS_NO_BOUNCE != 0
+                || self.trees[index].angular_velocity.abs() < VELOCITY_BOUNCE_LIMIT
+            {
+                self.trees[index].angular_velocity = 0.0;
+                self.trees[index].topple_state = W3DToppleState::Down;
+                if data.kill_when_toppled {
+                    // Count the rest in the saved countdown so a reload cannot
+                    // restart it. Enhanced keeps offscreen falls in sync.
+                    let rest = if enhanced { FALLEN_REST_TICKS } else { 0 };
+                    self.trees[index].sink_frames_left = data.sink_frames.saturating_add(rest);
+                }
+            } else if self.trees[index].angular_velocity.abs() >= VELOCITY_BOUNCE_SOUND_LIMIT
+                && self.trees[index].options & W3D_TOPPLE_OPTIONS_NO_FX == 0
+            {
+                if let Some(fx_name) = data.bounce_fx {
+                    let position = self.trees[index].matrix.transform_point3(Vec3::new(
+                        0.0,
+                        0.0,
+                        3.0 * TREE_RADIUS_APPROX,
+                    ));
+                    return Some(TreeFxEvent {
+                        kind: TreeFxKind::Bounce,
+                        fx_name,
+                        position,
+                    });
+                }
+            }
+        } else {
+            self.trees[index].angular_velocity += self.trees[index].angular_acceleration;
+        }
+        None
+    }
+
+    /// Match the logic clock in enhanced views. Bound catch-up after discontinuities.
+    /// A repeat still needs a valid draw receipt, but must not advance a fall twice.
+    pub(super) fn begin_timed_cpu_draw(&mut self, frame: u32, pause: bool) -> TreeCpuDrawCursor {
+        let elapsed = self.last_motion_frame.replace(frame)
+            .and_then(|old| frame.checked_sub(old)).unwrap_or(1).min(generals_sim::time::LOGIC_HZ);
+        self.begin_motion_passes(if pause { 0 } else { elapsed })
+    }
+
+    pub fn begin_cpu_draw(&mut self, pause: bool) -> TreeCpuDrawCursor {
+        self.last_motion_frame = None;
+        self.simulation_frame = None;
+        self.begin_motion_passes(u32::from(!pause))
+    }
+
+    fn begin_motion_passes(&mut self, passes: u32) -> TreeCpuDrawCursor {
+        let pause = passes == 0;
+        self.is_terrain_pass = false;
+        self.cpu_draw_generation = self.cpu_draw_generation.wrapping_add(1);
+        // A fresh cursor supersedes any abandoned callback walk; keep the
+        // allocation while dropping its stale pending ranges.
+        self.pending_vertex_update_trees.clear();
+        if pause && self.any_push_changed {
+            self.pending_vertex_update_trees.extend(
+                self.trees
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, tree)| tree.visible && tree.buffer_ndx >= 0)
+                    .map(|(index, _)| index),
+            );
+            self.pending_landings.clear();
+        } else {
+            // Resting trees skip motion uploads. Publish their final pose once.
+            self.pending_vertex_update_trees.append(&mut self.pending_landings);
+        }
+        TreeCpuDrawCursor {
+            next: 0,
+            remaining_passes: passes.saturating_sub(1),
+            first_pass: true,
+            paused: pause,
+            owner_address: self as *const Self as usize,
+            generation: self.cpu_draw_generation,
+            complete: pause,
+            birth: std::sync::Arc::downgrade(&self.birth.0),
+        }
+    }
+    pub fn finish_cpu_draw(
+        &self,
+        cursor: TreeCpuDrawCursor,
+    ) -> Result<TreeCpuDrawReceipt, &'static str> {
+        if !cursor
+            .birth
+            .ptr_eq(&std::sync::Arc::downgrade(&self.birth.0))
+            || cursor.owner_address != self as *const Self as usize
+            || cursor.generation != self.cpu_draw_generation
+            || !cursor.complete
+        {
+            return Err("CPU tree draw completion is absent, stale or belongs to another buffer");
+        }
+        Ok(TreeCpuDrawReceipt {
+            owner_address: cursor.owner_address,
+            generation: cursor.generation,
+            birth: cursor.birth,
+        })
+    }
+    pub fn validate_cpu_draw_receipt(
+        &self,
+        receipt: &TreeCpuDrawReceipt,
+    ) -> Result<(), &'static str> {
+        if !receipt
+            .birth
+            .ptr_eq(&std::sync::Arc::downgrade(&self.birth.0))
+            || receipt.owner_address != self as *const Self as usize
+            || receipt.generation != self.cpu_draw_generation
+        {
+            return Err("CPU tree draw receipt belongs to another buffer or draw");
+        }
+        Ok(())
+    }
+    pub fn advance_cpu_draw(
+        &mut self,
+        cursor: &mut TreeCpuDrawCursor,
+        shroud: impl Fn(&TreeEntry) -> TreeShroudStatus,
+    ) -> Option<TreeFxEvent> {
+        match self.try_advance_cpu_draw(cursor, |tree| {
+            Ok::<_, std::convert::Infallible>(shroud(tree))
+        }) {
+            Ok(value) => value,
+            Err(never) => match never {},
+        }
+    }
+    pub fn try_advance_cpu_draw<E>(
+        &mut self,
+        cursor: &mut TreeCpuDrawCursor,
+        shroud: impl Fn(&TreeEntry) -> Result<TreeShroudStatus, E>,
+    ) -> Result<Option<TreeFxEvent>, E> {
+        assert!(
+            cursor
+                .birth
+                .ptr_eq(&std::sync::Arc::downgrade(&self.birth.0)),
+            "tree draw requires the same receiving buffer birth"
+        );
+        assert_eq!(
+            cursor.owner_address, self as *const Self as usize,
+            "tree draw requires its receiving buffer"
+        );
+        assert_eq!(
+            cursor.generation, self.cpu_draw_generation,
+            "tree draw was reset or superseded during callback"
+        );
+        if cursor.paused {
+            return Ok(None);
+        }
+        loop {
+            if cursor.next >= self.trees.len() {
+                if cursor.remaining_passes == 0 {
+                    break;
+                }
+                cursor.remaining_passes -= 1;
+                cursor.first_pass = false;
+                cursor.next = 0;
+                continue;
+            }
+            let index = cursor.next;
+            cursor.next += 1;
+            let tree_type = self.trees[index].tree_type;
+            if tree_type < 0 {
+                continue;
+            }
+            // A fallen trunk at rest has no new vertices to upload. On a
+            // catch-up draw include it if sinking starts within this batch.
+            let enhanced = self.simulation_frame.is_some() || self.last_motion_frame.is_some();
+            if self.trees[index].topple_state == W3DToppleState::Down {
+                let data = &self.tree_types[tree_type as usize].data;
+                if !data.kill_when_toppled {
+                    continue;
+                }
+                if enhanced
+                    && self.trees[index].sink_frames_left
+                        > data.sink_frames.saturating_add(cursor.remaining_passes)
+                {
+                    self.trees[index].sink_frames_left -= 1;
+                    continue;
+                }
+            }
+            if self.simulation_frame.is_some()
+                && self.trees[index].topple_state == W3DToppleState::Falling
+                && self.trees[index].options & TREE_BRACED != 0
+            {
+                continue;
+            }
+            let tree_is_vertex_moving = self.trees[index].topple_state != W3DToppleState::Upright
+                || self.trees[index].push_aside_delta != 0.0;
+            if tree_is_vertex_moving {
+                self.any_push_changed = true;
+                if cursor.first_pass && self.trees[index].visible && self.trees[index].buffer_ndx >= 0 {
+                    self.queue_tree_vertex_update(index);
+                }
+            }
+            match self.trees[index].topple_state {
+                W3DToppleState::Falling | W3DToppleState::Fogged => {
+                    if self.simulation_frame.is_some() {
+                        continue;
+                    }
+                    let status = shroud(&self.trees[index])?;
+                    if let Some(event) = self.prepare_toppling_tree(index, status) {
+                        return Ok(Some(event));
+                    }
+                }
+                W3DToppleState::Down => {
+                    let data = &self.tree_types[tree_type as usize].data;
+                    if data.kill_when_toppled {
+                        if self.trees[index].sink_frames_left == 0 {
+                            self.trees[index].tree_type = DELETED_TREE_TYPE;
+                            self.anything_changed = true;
+                            if enhanced {
+                                continue;
+                            }
+                        }
+                        if enhanced && self.trees[index].sink_frames_left > data.sink_frames {
+                            self.trees[index].sink_frames_left -= 1;
+                            continue;
+                        }
+                        self.trees[index].sink_frames_left =
+                            self.trees[index].sink_frames_left.wrapping_sub(1);
+                        self.trees[index].location.z -=
+                            data.sink_distance / data.sink_frames.max(1) as f32;
+                        set_matrix_translation(&mut self.trees[index]);
+                    }
+                }
+                _ if self.trees[index].push_aside_delta != 0.0 => {
+                    self.trees[index].push_aside += self.trees[index].push_aside_delta;
+                    let data = &self.tree_types[tree_type as usize].data;
+                    if self.trees[index].push_aside >= 1.0 {
+                        self.trees[index].push_aside_delta =
+                            -1.0 / data.frames_to_move_inward.max(1) as f32;
+                    } else if self.trees[index].push_aside <= 0.0 {
+                        self.trees[index].push_aside_delta = 0.0;
+                        self.trees[index].push_aside = 0.0;
+                    }
+                }
+                _ => {}
+            }
+        }
+        cursor.complete = true;
+        Ok(None)
+    }
+    pub fn tick_cpu(&mut self, pause: bool, shroud: impl Fn(&TreeEntry) -> TreeShroudStatus) {
+        let mut cursor = self.begin_cpu_draw(pause);
+        while let Some(event) = self.advance_cpu_draw(&mut cursor, &shroud) {
+            self.pending_fx_events.push(event);
+        }
+    }
+
+    pub fn update_sway(&mut self, info: BreezeInfo, rng: &mut impl TreeRandom) {
+        for i in 0..NUM_SWAY_ENTRIES {
+            let factor =
+                (i as f32 * 2.0 * std::f32::consts::PI / (NUM_SWAY_ENTRIES as f32 + 1.0)).cos();
+            let angle = info.lean + info.intensity * factor;
+            let s = angle.sin();
+            let c = angle.cos();
+            self.sway_offsets[i] =
+                Vec3::new(info.direction_vec.x * s, info.direction_vec.y * s, c - 1.0);
+        }
+
+        let delta = info.randomness * 0.5;
+        for tree in &mut self.trees {
+            tree.sway_type = 1 + rng.int_range(0, MAX_SWAY_TYPES as i32 - 1);
+        }
+        for i in 0..MAX_SWAY_TYPES {
+            self.cur_sway_step[i] = NUM_SWAY_ENTRIES as f32 / info.breeze_period.max(1) as f32;
+            self.cur_sway_step[i] *= rng.real_range(1.0 - delta, 1.0 + delta);
+            if self.cur_sway_step[i] < 0.0 {
+                self.cur_sway_step[i] = 0.0;
+            }
+            self.cur_sway_offset[i] = 0.0;
+            self.cur_sway_factor[i] = rng.real_range(1.0 - delta, 1.0 + delta);
+        }
+        self.cur_sway_version = info.breeze_version;
+        self.last_sway_frame = None;
+    }
+
+    /// Enhanced views share one logic clock across repeated draws. An
+    /// observation after a rewind starts a new interval, never a huge jump.
+    pub(super) fn sway_at_frame(&mut self, frame: u32, paused: bool) -> Option<TreeSwayGpuUniform> {
+        let previous = self.last_sway_frame.replace(frame);
+        if paused || previous == Some(frame) {
+            return None;
+        }
+        let elapsed = previous.and_then(|last| frame.checked_sub(last)).unwrap_or(1);
+        let period = (NUM_SWAY_ENTRIES - 1) as f32;
+        for (offset, step) in self.cur_sway_offset.iter_mut().zip(self.cur_sway_step) {
+            *offset = (*offset + elapsed as f32 * step).rem_euclid(period);
+        }
+        Some(self.sway_uniform())
+    }
+
+    /// Advance the C++ `drawTrees` phase once and return its ten interpolated
+    /// sway vectors for the receiving tree shader's compact uniform.
+    pub(super) fn advance_classic_sway(&mut self) -> TreeSwayGpuUniform {
+        self.last_sway_frame = None;
+        let period = (NUM_SWAY_ENTRIES - 1) as f32;
+        for (offset, step) in self.cur_sway_offset.iter_mut().zip(self.cur_sway_step) {
+            *offset += step;
+            if *offset > period {
+                *offset -= period;
+            }
+        }
+        self.sway_uniform()
+    }
+
+    pub(super) fn sway_uniform(&self) -> TreeSwayGpuUniform {
+        let mut factors = [[0.0; 4]; MAX_SWAY_TYPES];
+        for (index, factor) in factors.iter_mut().enumerate() {
+            let base = self.cur_sway_offset[index].floor();
+            if !(0.0..(NUM_SWAY_ENTRIES - 1) as f32).contains(&base) {
+                continue;
+            }
+            let fraction = self.cur_sway_offset[index] - base;
+            let base = base as usize;
+            let wave = (self.sway_offsets[base] * (1.0 - fraction)
+                + self.sway_offsets[base + 1] * fraction)
+                * self.cur_sway_factor[index];
+            *factor = [wave.x, wave.y, wave.z, 0.0];
+        }
+        TreeSwayGpuUniform { factors }
+    }
+
+    pub fn save_records(&self) -> Vec<TreeSaveRecord> {
+        self.trees
+            .iter()
+            .map(|tree| {
+                let (model_name, model_texture) = if tree.tree_type != DELETED_TREE_TYPE {
+                    let tree_type = &self.tree_types[tree.tree_type as usize];
+                    (
+                        tree_type.data.model_name.clone(),
+                        tree_type.data.texture_name.clone(),
+                    )
+                } else {
+                    (String::new(), String::new())
+                };
+                TreeSaveRecord {
+                    model_name,
+                    model_texture,
+                    location: tree.location,
+                    scale: tree.scale,
+                    sin: tree.sin,
+                    cos: tree.cos,
+                    drawable_id: tree.drawable_id,
+                    angular_velocity: tree.angular_velocity,
+                    angular_acceleration: tree.angular_acceleration,
+                    topple_direction: tree.topple_direction,
+                    topple_state: tree.topple_state,
+                    angular_accumulation: tree.angular_accumulation,
+                    options: tree.options,
+                    matrix: tree.matrix,
+                    sink_frames_left: tree.sink_frames_left,
+                }
+            })
+            .collect()
+    }
+
+    pub fn load_records(&mut self, records: &[TreeSaveRecord]) {
+        self.load_records_with_rng(records, &mut DeterministicTreeRandom);
+    }
+
+    /// Restore the source records over the receiving map's authored tree types.
+    pub fn load_records_with_rng(&mut self, records: &[TreeSaveRecord], rng: &mut impl TreeRandom) {
+        self.do_full_update();
+        self.cpu_draw_generation = self.cpu_draw_generation.wrapping_add(1);
+        self.last_motion_frame = None;
+        self.simulation_frame = None;
+        self.active_falls.clear();
+        self.pending_landings.clear();
+        self.trees.clear();
+        self.area_partition.fill(END_OF_PARTITION);
+        self.cur_num_tree_vertices = [0; MAX_BUFFERS];
+        self.cur_num_tree_indices = [0; MAX_BUFFERS];
+
+        for record in records {
+            if !self.initialized || self.trees.len() >= MAX_TREES {
+                break;
+            }
+            let Some(tree_type) = self.tree_types.iter().position(|existing| {
+                existing
+                    .data
+                    .model_name
+                    .eq_ignore_ascii_case(&record.model_name)
+                    && existing
+                        .data
+                        .texture_name
+                        .eq_ignore_ascii_case(&record.model_texture)
+            }) else {
+                continue;
+            };
+            let data = self.tree_types[tree_type].data.clone();
+            // C++ xfer reads the saved sine/cosine but calls addTree with
+            // yaw and random scale fixed at zero. Both client RNG calls remain.
+            let Some(index) = self.add_tree_instance(
+                record.drawable_id,
+                record.location,
+                record.scale,
+                0.0,
+                0.0,
+                tree_type,
+                &data,
+                rng,
+            ) else {
+                continue;
+            };
+            let tree = &mut self.trees[index];
+            tree.angular_acceleration = record.angular_acceleration;
+            tree.angular_velocity = record.angular_velocity;
+            tree.topple_direction = record.topple_direction;
+            tree.topple_state = record.topple_state;
+            tree.options = record.options;
+            tree.matrix = record.matrix;
+            if matches!(tree.topple_state, W3DToppleState::Falling | W3DToppleState::Fogged) {
+                self.active_falls.push(index);
+            }
+            tree.sink_frames_left = record.sink_frames_left;
+        }
+        self.anything_changed = true;
+    }
+}

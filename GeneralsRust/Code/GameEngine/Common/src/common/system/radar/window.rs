@@ -22,24 +22,20 @@ pub trait RadarWindowSource: Send + Sync {
 
 pub fn register_radar_window_source(source: Arc<dyn RadarWindowSource>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .radar_window_source
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    if slot.is_some() {
+    let mut hooks = services.system.radar_hooks.lock();
+    if hooks.window_source.is_some() {
         return false;
     }
-    *slot = Some(source);
+    hooks.window_source = Some(source);
     true
 }
 
 fn window_source() -> Option<Arc<dyn RadarWindowSource>> {
     crate::common::common_services::common_services()
         .system
-        .radar_window_source
+        .radar_hooks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .window_source
         .clone()
 }
 

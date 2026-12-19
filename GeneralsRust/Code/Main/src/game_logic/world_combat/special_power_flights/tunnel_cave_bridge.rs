@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::read_or_recover;
+
 impl GameLogic {
     /// C++ `BridgeBehavior::getRandomSurfacePosition` for a live span: the
     /// `TransitionEffectsHeight` comes from the span's admitted road template
@@ -12,7 +14,7 @@ impl GameLogic {
         let mut template_name = None;
         {
             let owner = self.world_services.terrain();
-            let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
+            let terrain = read_or_recover(owner);
             terrain.for_each_bridge(|bridge| {
                 if bridge.get_bridge_info().bridge_object_id == span_id.0 {
                     template_name = Some(bridge.get_bridge_template_name().as_str().to_owned());
@@ -454,9 +456,7 @@ impl GameLogic {
         if let Some(layer) = self.pathfinding_system.grid.bridge_layer_for_object(span_id.0) {
             ({
                 let ground_owner = self.world_services.terrain();
-                let ground_loan = ground_owner
-                    .read()
-                    .unwrap_or_else(|error| error.into_inner());
+                let ground_loan = read_or_recover(ground_owner);
                 let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                     ground_loan.geometry(),
                     self.map_loaded,
@@ -484,9 +484,7 @@ impl GameLogic {
             if let Some(layer) = self.pathfinding_system.grid.bridge_layer_for_object(span_id.0) {
                 ({
                     let ground_owner = self.world_services.terrain();
-                    let ground_loan = ground_owner
-                        .read()
-                        .unwrap_or_else(|error| error.into_inner());
+                    let ground_loan = read_or_recover(ground_owner);
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
@@ -839,9 +837,7 @@ impl GameLogic {
                     {
                         ({
                             let ground_owner = self.world_services.terrain();
-                            let ground_loan = ground_owner
-                                .read()
-                                .unwrap_or_else(|error| error.into_inner());
+                            let ground_loan = read_or_recover(ground_owner);
                             let ground_source =
                                 crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                     ground_loan.geometry(),
@@ -890,9 +886,7 @@ impl GameLogic {
                     {
                         ({
                             let ground_owner = self.world_services.terrain();
-                            let ground_loan = ground_owner
-                                .read()
-                                .unwrap_or_else(|error| error.into_inner());
+                            let ground_loan = read_or_recover(ground_owner);
                             let ground_source =
                                 crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                                     ground_loan.geometry(),

@@ -625,9 +625,7 @@ impl ObjectFactory {
                 .write()
                 .map_err(|e| format!("object write lock poisoned: {}", e))?
                 .run_on_create();
-            let mut logic = crate::system::game_logic::get_game_logic()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut logic = crate::lock_or_recover(crate::system::game_logic::get_game_logic());
             if flags.contains(ObjectCreationFlags::DEFER_CONSTRUCTION_FOOTPRINT) {
                 logic.register_scaffold_with_partition(object_id, &base_object)?;
             } else {

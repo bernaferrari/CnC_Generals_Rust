@@ -113,7 +113,7 @@ pub struct WorldServices {
     common: Arc<CommonServices>,
     /// This world's client-visual random stream (C++ GameClientRandomValue for
     /// logic-side draws); isolated per world, not Common's shared stream.
-    client_random: Mutex<game_engine::common::random_value::RandomState>,
+    client_random: parking_lot::Mutex<game_engine::common::random_value::RandomState>,
     logic_managers: WorldLogicManagers,
     players: Arc<RwLock<crate::player::PlayerList>>,
     objects: Arc<RwLock<crate::object_manager::ObjectManager>>,
@@ -122,21 +122,21 @@ pub struct WorldServices {
     control_bar_ui_hooks: Arc<Mutex<Option<std::sync::Arc<dyn crate::control_bar::ControlBarUiHooks>>>>,
     /// C++ GameLogic::m_controlBarOverrides of this world (shared with its ControlBar).
     control_bar_overrides: crate::control_bar::ControlBarOverrides,
-    game_pause_hooks: Mutex<Option<std::sync::Arc<dyn crate::helpers::GamePauseHooks>>>,
-    observer_audio_locality_hooks: Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioLocalityHooks>>>,
-    observer_audio_view_hooks: Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioViewHooks>>>,
+    game_pause_hooks: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::GamePauseHooks>>>,
+    observer_audio_locality_hooks: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioLocalityHooks>>>,
+    observer_audio_view_hooks: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioViewHooks>>>,
     /// Validated replay-camera pose published by the logic-side command
     /// dispatch, drained by the receiving client (C++ GameLogicDispatch.cpp:1801-1825).
-    pending_replay_camera: Mutex<Option<PendingReplayCamera>>,
+    pending_replay_camera: parking_lot::Mutex<Option<PendingReplayCamera>>,
     scene_submission: Mutex<Option<std::sync::Arc<dyn game_engine::common::system::scene_submission::SceneSubmission>>>,
-    fx_list_manager: Mutex<Option<std::sync::Arc<dyn crate::common::types::FXListManagerInterface>>>,
+    fx_list_manager: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::common::types::FXListManagerInterface>>>,
     particle_system_manager: Mutex<Option<std::sync::Arc<dyn crate::common::types::ParticleSystemManagerInterface>>>,
-    scorch_hook: Mutex<Option<crate::helpers::ScorchHook>>,
-    terrain_unit_moved_hook: Mutex<Option<crate::helpers::TerrainUnitMovedHook>>,
-    terrain_tree_hook: Mutex<Option<crate::helpers::TerrainTreeHook>>,
-    animation_metadata_hook: Mutex<Option<crate::helpers::AnimationMetadataHook>>,
-    terrain_decal_client: Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainDecalClient>>>,
-    terrain_track_client: Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainTrackClient>>>,
+    scorch_hook: parking_lot::Mutex<Option<crate::helpers::ScorchHook>>,
+    terrain_unit_moved_hook: parking_lot::Mutex<Option<crate::helpers::TerrainUnitMovedHook>>,
+    terrain_tree_hook: parking_lot::Mutex<Option<crate::helpers::TerrainTreeHook>>,
+    animation_metadata_hook: parking_lot::Mutex<Option<crate::helpers::AnimationMetadataHook>>,
+    terrain_decal_client: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainDecalClient>>>,
+    terrain_track_client: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainTrackClient>>>,
     object_registry: std::sync::Arc<crate::object::registry::ObjectRegistry>,
     unit_registry: std::sync::Arc<std::sync::RwLock<crate::object::unit::UnitRegistry>>,
     legacy_object_registry: std::sync::Arc<crate::ai::object_registry::LegacyObjectRegistryFacade>,
@@ -192,7 +192,7 @@ pub struct WorldServices {
     scripts: crate::scripting::engine::WorldScriptState,
     /// Snapshot of the locomotor set whose owner is mid-chain in this world,
     /// used when `findPositionAround` reenters while the source AI mutex is held.
-    reentrant_locomotor_snapshot: Mutex<Option<crate::locomotor::LocomotorSet>>,
+    reentrant_locomotor_snapshot: parking_lot::Mutex<Option<crate::locomotor::LocomotorSet>>,
 }
 #[cfg(any(test, feature = "test-ambient-services"))]
 thread_local! {
@@ -262,7 +262,7 @@ impl WorldServices {
             session_flags: SessionLogicFlags::default(),
             locomotor_store: crate::locomotor::new_locomotor_store(Arc::clone(&common.ini.locomotor)),
             common,
-            client_random: Mutex::new(Default::default()),
+            client_random: parking_lot::Mutex::new(Default::default()),
             logic_managers,
             players,
             objects,
@@ -270,19 +270,19 @@ impl WorldServices {
             eva: Arc::new(Mutex::new(EvaState::new_enabled())),
             control_bar_ui_hooks: Arc::new(Mutex::new(None)),
             control_bar_overrides: Default::default(),
-            game_pause_hooks: Mutex::new(None),
-            observer_audio_locality_hooks: Mutex::new(None),
-            observer_audio_view_hooks: Mutex::new(None),
-            pending_replay_camera: Mutex::new(None),
+            game_pause_hooks: parking_lot::Mutex::new(None),
+            observer_audio_locality_hooks: parking_lot::Mutex::new(None),
+            observer_audio_view_hooks: parking_lot::Mutex::new(None),
+            pending_replay_camera: parking_lot::Mutex::new(None),
             scene_submission: Mutex::new(None),
-            fx_list_manager: Mutex::new(None),
+            fx_list_manager: parking_lot::Mutex::new(None),
             particle_system_manager: Mutex::new(None),
-            scorch_hook: Mutex::new(None),
-            terrain_unit_moved_hook: Mutex::new(None),
-            terrain_tree_hook: Mutex::new(None),
-            animation_metadata_hook: Mutex::new(None),
-            terrain_decal_client: Mutex::new(None),
-            terrain_track_client: Mutex::new(None),
+            scorch_hook: parking_lot::Mutex::new(None),
+            terrain_unit_moved_hook: parking_lot::Mutex::new(None),
+            terrain_tree_hook: parking_lot::Mutex::new(None),
+            animation_metadata_hook: parking_lot::Mutex::new(None),
+            terrain_decal_client: parking_lot::Mutex::new(None),
+            terrain_track_client: parking_lot::Mutex::new(None),
             object_registry,
             unit_registry: crate::object::unit::new_unit_registry(),
             legacy_object_registry: crate::ai::object_registry::new_legacy_object_registry(),
@@ -329,7 +329,7 @@ impl WorldServices {
             w3d_ghost_snapshot_capture_hook: RwLock::new(None),
             w3d_ghost_snapshot_capture_source_hook: RwLock::new(None),
             scripts: crate::scripting::engine::WorldScriptState::default(),
-            reentrant_locomotor_snapshot: Mutex::new(None),
+            reentrant_locomotor_snapshot: parking_lot::Mutex::new(None),
         };
         // The registry's script-side cleanup belongs to this world's engine.
         services.object_registry.bind_owning_scripts(services.scripts.engine());
@@ -339,16 +339,10 @@ impl WorldServices {
         &self,
         snapshot: Option<crate::locomotor::LocomotorSet>,
     ) {
-        *self
-            .reentrant_locomotor_snapshot
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot;
+        *self.reentrant_locomotor_snapshot.lock() = snapshot;
     }
     pub fn reentrant_locomotor_snapshot(&self) -> Option<crate::locomotor::LocomotorSet> {
-        self.reentrant_locomotor_snapshot
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.reentrant_locomotor_snapshot.lock().clone()
     }
     pub fn terrain(&self) -> &Arc<RwLock<crate::terrain::TerrainLogic>> {
         &self.terrain
@@ -362,11 +356,7 @@ impl WorldServices {
     pub fn snapshot_partition_pending_undo_reveals(
         &self,
     ) -> Vec<crate::object::collide::partition_shroud::PendingUndoShroudReveal> {
-        self.logic_managers
-            .partition
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .snapshot_pending_undo_shroud_reveals()
+        read_or_recover(&self.logic_managers.partition).snapshot_pending_undo_shroud_reveals()
     }
     /// Install the xfer'd queue into the compatibility partition mirror on
     /// load; malformed entries are rejected before any state is replaced.
@@ -374,10 +364,7 @@ impl WorldServices {
         &self,
         entries: &[crate::object::collide::partition_shroud::PendingUndoShroudReveal],
     ) -> Result<(), String> {
-        self.logic_managers
-            .partition
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        write_or_recover(&self.logic_managers.partition)
             .restore_pending_undo_shroud_reveals(entries)
     }
     /// Read-only visibility port pinned to this world's shroud state.
@@ -396,7 +383,6 @@ impl WorldServices {
             .client_visuals
             .terrain_water_receiver
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
         if let Some(receiver) = receiver {
             receiver(update);
@@ -404,25 +390,25 @@ impl WorldServices {
     }
     /// Seed this world's client random stream.
     pub fn seed_client_random(&self, seed: u32) {
-        self.client_random.lock().unwrap_or_else(|e| e.into_inner()).seed_random(seed);
+        self.client_random.lock().seed_random(seed);
     }
     /// Client-side random integer (visual only). C++ RandomValue.cpp:189-196:
     /// only a wrapping delta == 0 (hi == lo - 1) skips the draw; wider inverted
     /// ranges still consume one, reproduced inside `next_int`.
     pub fn client_random_value(&self, lo: i32, hi: i32) -> i32 {
-        self.client_random.lock().unwrap_or_else(|e| e.into_inner()).next_int(lo, hi)
+        self.client_random.lock().next_int(lo, hi)
     }
     /// Client-side random real (visual only); `hi <= lo` returns `hi` without a draw.
     pub fn client_random_value_real(&self, lo: f32, hi: f32) -> f32 {
-        self.client_random.lock().unwrap_or_else(|e| e.into_inner()).next_real(lo, hi)
+        self.client_random.lock().next_real(lo, hi)
     }
     /// Snapshot this world's client random stream for a synchronous client FX pass.
     pub fn snapshot_client_random(&self) -> game_engine::common::random_value::RandomState {
-        self.client_random.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.client_random.lock().clone()
     }
     /// Store the updated client random stream after a synchronous client FX pass.
     pub fn store_client_random(&self, state: game_engine::common::random_value::RandomState) {
-        *self.client_random.lock().unwrap_or_else(|e| e.into_inner()) = state;
+        *self.client_random.lock() = state;
     }
     pub(crate) fn radar_updates(&self) -> &Mutex<VecDeque<RadarUpdate>> {
         &self.radar_updates
@@ -500,32 +486,26 @@ impl WorldServices {
     }
     pub(crate) fn game_pause_hooks(
         &self,
-    ) -> &Mutex<Option<std::sync::Arc<dyn crate::helpers::GamePauseHooks>>> {
+    ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::GamePauseHooks>>> {
         &self.game_pause_hooks
     }
     pub(crate) fn observer_audio_locality_hooks(
         &self,
-    ) -> &Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioLocalityHooks>>> {
+    ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioLocalityHooks>>> {
         &self.observer_audio_locality_hooks
     }
     pub(crate) fn observer_audio_view_hooks(
         &self,
-    ) -> &Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioViewHooks>>> {
+    ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioViewHooks>>> {
         &self.observer_audio_view_hooks
     }
     /// Publish the validated replay-camera pose for the receiving client.
     pub fn publish_replay_camera(&self, pose: PendingReplayCamera) {
-        *self
-            .pending_replay_camera
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(pose);
+        *self.pending_replay_camera.lock() = Some(pose);
     }
     /// Drain the pending replay-camera pose (receiving client applies once).
     pub fn take_pending_replay_camera(&self) -> Option<PendingReplayCamera> {
-        self.pending_replay_camera
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take()
+        self.pending_replay_camera.lock().take()
     }
     pub(crate) fn scene_submission(
         &self,
@@ -534,7 +514,7 @@ impl WorldServices {
     }
     pub(crate) fn fx_list_manager(
         &self,
-    ) -> &Mutex<Option<std::sync::Arc<dyn crate::common::types::FXListManagerInterface>>> {
+    ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::common::types::FXListManagerInterface>>> {
         &self.fx_list_manager
     }
     pub(crate) fn particle_system_manager(
@@ -542,30 +522,32 @@ impl WorldServices {
     ) -> &Mutex<Option<std::sync::Arc<dyn crate::common::types::ParticleSystemManagerInterface>>> {
         &self.particle_system_manager
     }
-    pub(crate) fn scorch_hook(&self) -> &Mutex<Option<crate::helpers::ScorchHook>> {
+    pub(crate) fn scorch_hook(&self) -> &parking_lot::Mutex<Option<crate::helpers::ScorchHook>> {
         &self.scorch_hook
     }
     pub(crate) fn terrain_unit_moved_hook(
         &self,
-    ) -> &Mutex<Option<crate::helpers::TerrainUnitMovedHook>> {
+    ) -> &parking_lot::Mutex<Option<crate::helpers::TerrainUnitMovedHook>> {
         &self.terrain_unit_moved_hook
     }
-    pub(crate) fn terrain_tree_hook(&self) -> &Mutex<Option<crate::helpers::TerrainTreeHook>> {
+    pub(crate) fn terrain_tree_hook(
+        &self,
+    ) -> &parking_lot::Mutex<Option<crate::helpers::TerrainTreeHook>> {
         &self.terrain_tree_hook
     }
     pub(crate) fn animation_metadata_hook(
         &self,
-    ) -> &Mutex<Option<crate::helpers::AnimationMetadataHook>> {
+    ) -> &parking_lot::Mutex<Option<crate::helpers::AnimationMetadataHook>> {
         &self.animation_metadata_hook
     }
     pub(crate) fn terrain_decal_client(
         &self,
-    ) -> &Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainDecalClient>>> {
+    ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainDecalClient>>> {
         &self.terrain_decal_client
     }
     pub(crate) fn terrain_track_client(
         &self,
-    ) -> &Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainTrackClient>>> {
+    ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainTrackClient>>> {
         &self.terrain_track_client
     }
     pub(crate) fn object_registry(
@@ -790,18 +772,25 @@ pub struct EngineStores {
     /// Core `GameLogic` singleton for this runtime (was process OnceLock).
     core_game_logic: OnceLock<&'static Mutex<crate::system::game_logic::GameLogic>>,
 }
+#[cfg(test)]
+fn lock_or_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn read_or_recover<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn write_or_recover<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 impl EngineStores {
     pub fn new_for_world() -> Self {
-        let snapshot = ini_ai_data::process_lifetime_ai_data_store()
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let snapshot = read_or_recover(&ini_ai_data::process_lifetime_ai_data_store()).clone();
         Self {
             upgrade_center: Arc::new(RwLock::new(
-                common_upgrade::process_lifetime_upgrade_center()
-                    .read()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .clone(),
+                read_or_recover(&common_upgrade::process_lifetime_upgrade_center()).clone(),
             )),
             services: new_world_services(),
             ai: Arc::new(RwLock::new(AI::new())),
@@ -1220,20 +1209,14 @@ pub fn the_ai() -> Arc<RwLock<AI>> {
 /// Swap AI contents for the scoped-bundle restoration fixture.
 #[cfg(test)]
 pub(crate) fn take_ai_for_world_boundary(bundle: &Arc<EngineStores>) -> AI {
-    let mut ai = bundle
-        .ai()
-        .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut ai = write_or_recover(bundle.ai());
     std::mem::replace(&mut *ai, AI::new())
 }
 
 /// Restore the fixture's captured AI contents to its original bundle.
 #[cfg(test)]
 pub(crate) fn replace_ai_for_world_boundary(bundle: &Arc<EngineStores>, next: AI) -> AI {
-    let mut ai = bundle
-        .ai()
-        .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut ai = write_or_recover(bundle.ai());
     std::mem::replace(&mut *ai, next)
 }
 
@@ -1329,14 +1312,10 @@ mod tests {
             vec![(object_id, 2.0, 0.5)]
         );
         assert_eq!(
-            live.client_visuals()
-                .model_draw_frames
-                .lock()
-                .unwrap()
-                .len(),
+            live.client_visuals().model_draw_frames.lock().len(),
             1
         );
-        assert_eq!(live.client_visuals().terrain_trees.lock().unwrap().len(), 1);
+        assert_eq!(live.client_visuals().terrain_trees.lock().len(), 1);
 
         // Failed candidate: dropping it leaves the installed live world and
         // its visual state intact. Successful candidate: the candidate's
@@ -1423,7 +1402,6 @@ mod tests {
             .client_visuals()
             .drawables
             .lock()
-            .unwrap()
             .get(&id)
             .and_then(|state| state.drawable.clone())
             .expect("created drawable");
@@ -1431,7 +1409,6 @@ mod tests {
             .client_visuals()
             .drawables
             .lock()
-            .unwrap()
             .get(&id)
             .cloned()
             .expect("saved drawable");
@@ -1454,7 +1431,6 @@ mod tests {
             .client_visuals()
             .drawables
             .lock()
-            .unwrap()
             .get(&id)
             .cloned()
             .unwrap();
@@ -1465,19 +1441,17 @@ mod tests {
             b.client_visuals()
                 .drawables
                 .lock()
-                .unwrap()
                 .get(&b_id)
                 .unwrap()
                 .position,
             crate::common::Coord3D::ZERO
         );
         a_visuals.clear_objectless_drawables();
-        assert!(a.client_visuals().drawables.lock().unwrap().is_empty());
+        assert!(a.client_visuals().drawables.lock().is_empty());
         assert!(
             b.client_visuals()
                 .drawables
                 .lock()
-                .unwrap()
                 .contains_key(&b_id)
         );
         assert!(uninstall_active_if_current(&b));
@@ -1538,11 +1512,7 @@ mod tests {
         // Live world A with content worth protecting.
         let a = new_for_world();
         install_active(Arc::clone(&a));
-        let shroud_before = a
-            .shroud()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .snapshot_state();
+        let shroud_before = lock_or_recover(a.shroud()).snapshot_state();
         // Capture the live bundle explicitly and take the live AI/shroud
         // contents out (fresh defaults stay behind as staging scratch).
         let live_bundle = active();
@@ -1550,9 +1520,7 @@ mod tests {
         let live_ai = take_ai_for_world_boundary(&live_bundle);
         let live_shroud = with_active_stores(&live_bundle, || {
             let manager = shroud_manager();
-            let mut guard = manager
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut guard = lock_or_recover(&manager);
             std::mem::replace(&mut *guard, ShroudManager::new())
         });
 
@@ -1578,9 +1546,7 @@ mod tests {
             drop(replaced);
             // Shroud rides the same pinned ambient funnel.
             let manager = shroud_manager();
-            let mut guard = manager
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut guard = lock_or_recover(&manager);
             let scratch_shroud = std::mem::replace(&mut *guard, live_shroud);
             drop(scratch_shroud);
         });
@@ -1588,11 +1554,7 @@ mod tests {
         // A serves its own bundle and contents again...
         assert!(Arc::ptr_eq(&the_ai(), a.ai()));
         assert!(Arc::ptr_eq(&shroud_manager(), a.shroud()));
-        let shroud_after = a
-            .shroud()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .snapshot_state();
+        let shroud_after = lock_or_recover(a.shroud()).snapshot_state();
         assert_eq!(shroud_before, shroud_after);
         // No process-lifetime bag remains to pollute; A alone is authoritative.
 

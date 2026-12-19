@@ -145,14 +145,11 @@ impl BorrowedAiWorld<'_> {
         }
         // All actor AI loans ended before this original virtual callback point.
         self.remove_contained(id, goal, false)?;
-        let contain = step
-            .owner
-            .read()
-            .expect("admitted exit owner poisoned")
+        let contain = crate::read_or_recover(&step.owner)
             .get_contain()
             .expect("admitted exit container retired");
         let path = {
-            let mut contain = contain.lock().expect("admitted exit container poisoned");
+            let mut contain = crate::lock_or_recover(&contain);
             if contain.supports_owned_numbered_exit() {
                 Some(contain.finish_owned_numbered_exit(self))
             } else {
@@ -166,10 +163,7 @@ impl BorrowedAiWorld<'_> {
             self.set_object_orientation_handle(&step.passenger, path.orientation)
                 .expect("admitted numbered exit orientation");
             {
-                let mut passenger = step
-                    .passenger
-                    .write()
-                    .expect("admitted exit passenger poisoned");
+                let mut passenger = crate::write_or_recover(&step.passenger);
                 self.set_object_layer(&mut passenger, path.layer);
                 self.services
                     .pathfinder
@@ -177,13 +171,10 @@ impl BorrowedAiWorld<'_> {
             }
             // Original owner occupancy refresh precedes the rider AI adjustment.
             self.refresh_idle_vehicle_exit_map(&step.owner)?;
-            let ai = step
-                .passenger
-                .read()
-                .expect("admitted exit actor poisoned")
+            let ai = crate::read_or_recover(&step.passenger)
                 .get_ai_update_interface()
                 .expect("admitted exit AI retired");
-            let mut ai = ai.lock().expect("admitted exit AI poisoned");
+            let mut ai = crate::lock_or_recover(&ai);
             if step.hurry {
                 ai.quick_contain_exit_with_world(path.end, path.rally, self)?;
             } else {
@@ -191,14 +182,10 @@ impl BorrowedAiWorld<'_> {
             }
         }
         if !step.instant {
-            let ai = step
-                .passenger
-                .read()
-                .expect("admitted exit source poisoned")
+            let ai = crate::read_or_recover(&step.passenger)
                 .get_ai_update_interface()
                 .expect("admitted exit AI retired");
-            ai.lock()
-                .expect("admitted exit AI poisoned")
+            crate::lock_or_recover(&ai)
                 .complete_exit_body_with_world(crate::ai::states::AIStateType::Exit as u32, self)?;
         }
         Ok(())

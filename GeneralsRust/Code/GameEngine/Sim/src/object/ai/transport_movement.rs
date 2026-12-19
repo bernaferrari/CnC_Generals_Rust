@@ -1,6 +1,6 @@
 //! Scripted move-and-evacuate and move-and-delete continuations.
 
-use super::UnitAiRuntime;
+use super::UnitAiState;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -82,7 +82,7 @@ pub struct TransportMovement {
     pub activate_team_on_evacuate: bool,
 }
 
-impl UnitAiRuntime {
+impl UnitAiState {
     pub fn transport_movement(&self) -> TransportMovement {
         self.transport_movement
             .as_deref()
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn transport_movement_is_sparse_and_retained_when_base_control_restarts() {
-        let mut ai = UnitAiRuntime::default();
+        let mut ai = UnitAiState::default();
         assert!(ai.saved_transport_movement().is_none());
         let state = TransportReturnState::MoveAndDelete {
             origin: Vec3::X,

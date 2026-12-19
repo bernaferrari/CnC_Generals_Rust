@@ -101,7 +101,6 @@ impl ClientObjectFxPort {
             .client_visuals()
             .host_fx_poses
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&id)
             .copied()
     }
@@ -279,7 +278,6 @@ impl ClientScriptActionPort {
             .client_visuals()
             .cameo_flash_requests
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push((command_button_name.to_string(), flash_count.max(0)));
     }
 
@@ -386,12 +384,7 @@ impl ClientScriptActionPort {
     /// C++ `FXList::doFXPos` dispatch for the script spawn-effect
     /// compatibility path, using only the FX manager installed on this world.
     pub fn do_fx_at_position(&self, fx_template: &str, pos: &Coord3D) -> bool {
-        let manager = self
-            .stores
-            .fx_list_manager()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
+        let manager = self.stores.fx_list_manager().lock().clone();
         let Some(manager) = manager else {
             return false;
         };

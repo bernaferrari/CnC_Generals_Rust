@@ -1,6 +1,3 @@
-#![allow(clippy::pedantic)]
-#![allow(clippy::nursery)]
-#![allow(clippy::cargo)]
 #![allow(clippy::too_many_arguments)]
 #![allow(clippy::type_complexity)]
 #![allow(clippy::module_inception)]
@@ -14,10 +11,8 @@
 #![allow(mismatched_lifetime_syntaxes)]
 #![allow(unexpected_cfgs)]
 #![allow(private_interfaces)]
-#![allow(missing_docs)]
 #![allow(unused_parens)]
 #![allow(unreachable_patterns)]
-#![allow(rust_2018_idioms)]
 
 //! Game Logic System - Rust Implementation
 //!
@@ -104,6 +99,39 @@ mod stress_tests;
 #[cfg(all(test, feature = "legacy_perf_tests"))]
 mod stability_tests;
 
+#[inline]
+pub(crate) fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[inline]
+pub(crate) fn read_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[inline]
+pub(crate) fn write_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[inline]
+pub(crate) fn unwrap_lock_result<T>(result: std::sync::LockResult<T>) -> T {
+    result.unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[inline]
+pub(crate) fn try_lock_result_or_recover<T>(result: std::sync::TryLockResult<T>) -> Option<T> {
+    match result {
+        Ok(guard) => Some(guard),
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
+}
+
 #[cfg(test)]
 pub mod test_sync {
     use std::sync::{Mutex, MutexGuard};
@@ -111,10 +139,7 @@ pub mod test_sync {
     static GLOBAL_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     pub fn lock() -> MutexGuard<'static, ()> {
-        match GLOBAL_TEST_LOCK.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        }
+        crate::lock_or_recover(&GLOBAL_TEST_LOCK)
     }
 }
 

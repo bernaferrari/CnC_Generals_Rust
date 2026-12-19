@@ -60,9 +60,7 @@ fn possible_destination_uses_each_borrowed_receiver_on_every_footprint_check() {
 fn dozer_hack_steps_non_enemy_obstacle_not_enemy() {
     // C++ AIPathfind.cpp:6207-6226 examineNeighboringCells dozerHack:
     // KINDOF_DOZER + CELL_OBSTACLE + obstacle exists && !ENEMIES.
-    let _lock = crate::object::registry::test_isolation_lock()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let _lock = crate::lock_or_recover(crate::object::registry::test_isolation_lock());
 
     const DOZER_ID: ObjectID = 0x00D0_7E01;
     const ALLY_OBS_ID: ObjectID = 0x00D0_7E02;
@@ -174,9 +172,7 @@ fn dozer_hack_steps_non_enemy_obstacle_not_enemy() {
 /// PathRequest snapshotted when the object was queued.
 #[test]
 fn process_queue_skips_snapshot_after_do_pathfind() {
-    let _lock = crate::object::registry::test_isolation_lock()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let _lock = crate::lock_or_recover(crate::object::registry::test_isolation_lock());
 
     const ID: ObjectID = 0x00F1_A701;
     const LIVE_SENTINEL_ID: ObjectID = 0x00F1_A702;

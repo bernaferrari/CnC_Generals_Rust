@@ -174,9 +174,7 @@ fn defeat_message_routes_localized_to_hud_and_local_defeat_forces_radar_and_chat
 
     // Local-defeat UX: radar forced on.
     assert!(
-        game_engine::common::system::radar::get_radar_system()
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
+        crate::write_or_recover(&game_engine::common::system::radar::get_radar_system())
             .is_radar_forced(),
         "local defeat must force the radar on (TheRadar->forceOn(TRUE))"
     );
@@ -187,9 +185,7 @@ fn defeat_message_routes_localized_to_hud_and_local_defeat_forces_radar_and_chat
     );
 
     // Cleanup global latches.
-    game_engine::common::system::radar::get_radar_system()
-        .write()
-        .unwrap_or_else(|e| e.into_inner())
+    crate::write_or_recover(&game_engine::common::system::radar::get_radar_system())
         .force_on(false);
     gamelogic::helpers::TheVictoryConditions::set_local_player_defeated(false);
 }

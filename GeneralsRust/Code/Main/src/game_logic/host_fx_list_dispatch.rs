@@ -1,6 +1,6 @@
 //! Authored FXList execution at explicit receiving operation boundaries.
 //!
-//! Native Main uses `HostFxRuntime` for world operations and `ObjectFxServices`
+//! Native Main uses `HostFxBorrow` for world operations and `ObjectFxServices`
 //! while an Object is borrowed. Both execute the same C++ nugget-order kernel.
 //! The standalone Core helpers below retain their separate component API;
 //! native callers must not discover a receiver through those global bridges.
@@ -14,7 +14,7 @@ use glam::Vec3;
 #[path = "host_fx_runtime.rs"]
 mod receiving;
 #[cfg(feature = "game_client")]
-pub(crate) use receiving::{HostFxRuntime, HostFxState};
+pub(crate) use receiving::{HostFxBorrow, HostFxState};
 #[cfg(feature = "game_client")]
 #[path = "object_fx_runtime.rs"]
 mod object_receiving;
@@ -398,7 +398,7 @@ impl crate::game_logic::GameLogic {
                 radius,
             };
             match game_client::fx_list::execute_fx_with_runtime(
-                &mut receiving::HostFxRuntime {
+                &mut receiving::HostFxBorrow {
                     world: self,
                     effects,
                 },
@@ -603,7 +603,7 @@ impl crate::game_logic::GameLogic {
                 );
             };
         // Same receiving-session catalog the production runtimes read
-        // (HostFxRuntime/ObjectFxRuntime::find_list), never a process store.
+        // (HostFxBorrow/ObjectFxBorrow::find_list), never a process store.
         let catalog = &session_view.fx.catalog;
         let mut find_list =
             |name: &str| catalog.as_ref().and_then(|catalog| catalog.find_fx_list(name));
@@ -699,7 +699,7 @@ impl crate::game_logic::GameLogic {
                 secondary: secondary_id.map(|id| id.0),
             };
             return match game_client::fx_list::execute_fx_with_runtime(
-                &mut receiving::HostFxRuntime {
+                &mut receiving::HostFxBorrow {
                     world: self,
                     effects,
                 },

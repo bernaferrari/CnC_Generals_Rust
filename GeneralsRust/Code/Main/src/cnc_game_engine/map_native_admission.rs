@@ -2,6 +2,9 @@
 use super::*;
 
 #[cfg(feature = "game_client")]
+use crate::lock_or_recover;
+
+#[cfg(feature = "game_client")]
 use game_engine::common::audio::{AudioInstance, AudioManager};
 
 #[cfg(feature = "game_client")]
@@ -717,7 +720,7 @@ fn admit_native_map_water_tracks(
     // with a .wak suffix. Admission binds records before the first draw tick.
     let path = std::path::PathBuf::from(source.replace('\\', "/")).with_extension("wak");
     let bytes = if let Some(assets) = world.application_assets() {
-        let mut assets = assets.lock().unwrap_or_else(|error| error.into_inner());
+        let mut assets = lock_or_recover(&assets);
         assets
             .archive_file_system_mut()
             .read_optional_definition_source(&path.to_string_lossy())

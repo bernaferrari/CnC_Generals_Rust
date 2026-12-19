@@ -40,7 +40,7 @@ pub(super) fn observe_contents(map: &str, in_cache: bool) -> i32 {
         return 0;
     }
     let fs = get_file_system();
-    let mut fs = fs.lock().unwrap_or_else(|e| e.into_inner());
+    let mut fs = crate::lock_or_recover(&fs);
     contents_from_file_system(map, true, &mut fs)
 }
 fn contents_from_file_system(

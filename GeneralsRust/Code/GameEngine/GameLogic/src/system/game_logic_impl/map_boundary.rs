@@ -9,6 +9,18 @@ use game_engine::common::system::radar::{
     sample_radar_map_grid,
 };
 
+fn lock_or_recover<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn read_or_recover<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn write_or_recover<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 impl GameLogic {
     /// TerrainLogic.cpp:2545–2615. The largest pathfinder grid stays resident.
     pub(super) fn switch_active_map_boundary(&mut self, boundary: Int) -> Result<(), String> {
@@ -85,16 +97,11 @@ impl GameLogic {
         let paint = world
             .common()
             .system
-            .radar_paint_source
+            .radar_hooks
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .paint_source
             .clone();
-        let local_player = world
-            .players()
-            .read()
-            .unwrap_or_else(|error| error.into_inner())
-            .get_local_player()
-            .cloned();
+        let local_player = read_or_recover(world.players()).get_local_player().cloned();
 
         let mut saved = {
             let mut shroud = world.shroud().lock().map_err(|e| e.to_string())?;
@@ -113,10 +120,7 @@ impl GameLogic {
         // borrows self for the rest of this pass, so clone the shared handle
         // rather than borrowing partition_manager_mut.
         let partition_arc = self.partition.clone();
-        partition_arc
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .process_entire_pending_undo_shroud_reveal_queue();
+        write_or_recover(&partition_arc).process_entire_pending_undo_shroud_reveal_queue();
         let fogged = self.partition_manager().capture_boundary_shroud(
             old_width,
             old_height,
@@ -128,60 +132,30 @@ impl GameLogic {
             .map_err(|e| e.to_string())?
             .restore_active_boundary_from_snapshot(boundary);
 
-        let mut ghosts = world
-            .ghost_objects()
-            .write()
-            .unwrap_or_else(|error| error.into_inner());
-        let mut w3d_ghosts = world
-            .w3d_ghost_objects()
-            .write()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut ghosts = write_or_recover(world.ghost_objects());
+        let mut w3d_ghosts = write_or_recover(world.w3d_ghost_objects());
         ghosts.release_partition_data();
         w3d_ghosts.release_partition_data();
         for id in ids {
-            self.objects[id]
-                .write()
-                .unwrap_or_else(|error| error.into_inner())
-                .detach_map_boundary_observations();
+            write_or_recover(&self.objects[id]).detach_map_boundary_observations();
         }
 
         if let Some(saved) = &mut saved {
-            world
-                .shroud()
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .store_boundary_permanently_revealed_cells(saved)?;
+            lock_or_recover(world.shroud()).store_boundary_permanently_revealed_cells(saved)?;
         }
         let revealed = {
-            let mut partition = self
-                .partition
-                .write()
-                .unwrap_or_else(|error| error.into_inner());
+            let mut partition = write_or_recover(&self.partition);
             let revealed =
                 partition.capture_boundary_shroud(old_width, old_height, CellShroudStatus::Clear);
             partition.reset_host_boundary_index();
             revealed
         };
-        world
-            .shroud()
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .install_prepared_shroud_grid(replacement);
-        radar
-            .write()
-            .unwrap_or_else(|error| error.into_inner())
-            .new_map_owned_with_paint(min, max, &heights, paint.as_deref());
+        lock_or_recover(world.shroud()).install_prepared_shroud_grid(replacement);
+        write_or_recover(&radar).new_map_owned_with_paint(min, max, &heights, paint.as_deref());
         if let Some(saved) = &saved {
-            world
-                .shroud()
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .restore_boundary_permanently_revealed_cells(saved)?;
+            lock_or_recover(world.shroud()).restore_boundary_permanently_revealed_cells(saved)?;
         }
-        self.partition
-            .write()
-            .unwrap_or_else(|error| error.into_inner())
-            .restore_boundary_shroud(revealed, width, height, false);
+        write_or_recover(&self.partition).restore_boundary_shroud(revealed, width, height, false);
 
         ghosts.lock_ghost_objects(true);
         w3d_ghosts.set_lock_ghost_objects(true);
@@ -200,16 +174,11 @@ impl GameLogic {
         };
         let mut notification = Ok(());
         for id in ids {
-            let mut object = self.objects[id]
-                .write()
-                .unwrap_or_else(|error| error.into_inner());
+            let mut object = write_or_recover(&self.objects[id]);
             let pos = *object.get_position();
-            self.partition
-                .write()
-                .unwrap_or_else(|error| error.into_inner())
-                .add_object(*id, (pos.x, pos.y, pos.z));
+            write_or_recover(&self.partition).add_object(*id, (pos.x, pos.y, pos.z));
             object.restore_map_boundary_radar(
-                &mut radar.write().unwrap_or_else(|error| error.into_inner()),
+                &mut write_or_recover(&radar),
                 local_player.as_ref(),
             );
             if let Some(pathfinder) = pathfinder.as_deref_mut() {
@@ -222,11 +191,7 @@ impl GameLogic {
         drop(pathfinder);
 
         let restored_fog = if let Some(saved) = &saved {
-            world
-                .shroud()
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .restore_boundary_fogged_cells(saved)
+            lock_or_recover(world.shroud()).restore_boundary_fogged_cells(saved)
         } else {
             Ok(())
         };
@@ -254,28 +219,20 @@ impl GameLogic {
             crate::GameLogicError::Configuration("boundary script requires a world".into())
         })?;
         let (observer, local) = {
-            let players = world
-                .players()
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
-            let observer = players.find_player_by_name("ReplayObserver").map(|player| {
-                player
-                    .read()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .get_player_index()
-            });
+            let players = read_or_recover(world.players());
+            let observer = players
+                .find_player_by_name("ReplayObserver")
+                .map(|player| read_or_recover(&player).get_player_index());
             (observer, players.get_local_player_index())
         };
         let shroud = world.shroud();
         if let Some(observer) = observer {
-            shroud
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
+            lock_or_recover(shroud)
                 .undo_reveal_map_for_player_permanently(observer as u32)
                 .map_err(crate::GameLogicError::Configuration)?;
         }
         let change = self.switch_active_map_boundary(boundary);
-        let mut shroud = shroud.lock().unwrap_or_else(|error| error.into_inner());
+        let mut shroud = lock_or_recover(shroud);
         if let Some(observer) = observer {
             shroud
                 .reveal_map_for_player_permanently(observer as u32)
@@ -283,7 +240,7 @@ impl GameLogic {
         }
         if local != crate::player::PLAYER_INDEX_INVALID {
             let radar = boundary_radar(&world);
-            let mut radar = radar.write().unwrap_or_else(|error| error.into_inner());
+            let mut radar = write_or_recover(&radar);
             shroud.refresh_radar_shroud_for_player_into(local as u32, self.frame, &mut radar);
         }
         change.map_err(crate::GameLogicError::Configuration)
@@ -291,12 +248,7 @@ impl GameLogic {
 }
 
 fn boundary_radar(world: &WorldServices) -> Arc<RwLock<RadarSystem>> {
-    let mut slot = world
-        .common()
-        .system
-        .radar_system
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let mut slot = lock_or_recover(&world.common().system.radar_system);
     Arc::clone(slot.get_or_insert_with(|| Arc::new(RwLock::new(RadarSystem::new()))))
 }
 

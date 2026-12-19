@@ -91,15 +91,18 @@ pub enum GameMessageDisposition {
 /// Append sink for survivors of `propagateMessages` (was process COMMAND_LIST_APPEND_FN).
 pub type CommandListAppendFn = dyn Fn(Vec<GameMessage>) + Send + Sync + 'static;
 
+#[inline]
+fn read_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Register the live `TheCommandList::appendMessageList` sink.
 /// C++ `MessageStream::propagateMessages` (MessageStream.cpp:1086) transfers
 /// survivors to `TheCommandList` after every translator pass.
 pub fn register_command_list_append(append_fn: impl Fn(Vec<GameMessage>) + Send + Sync + 'static) {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .command_list_append
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = services.command_list_append.lock();
     *slot = Some(Box::new(append_fn));
 }
 
@@ -108,10 +111,7 @@ fn deliver_surviving_messages_to_command_list(messages: &[GameMessage]) {
         return;
     }
     let services = crate::common::common_services::common_services();
-    let slot = services
-        .command_list_append
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let slot = services.command_list_append.lock();
     if let Some(append_fn) = slot.as_ref() {
         append_fn(messages.to_vec());
     }
@@ -579,7 +579,7 @@ impl MessageStream {
     /// Query translator-owned group membership without publishing another registry.
     pub fn control_group_for_object(&self, object_id: u32) -> Option<Option<u8>> {
         self.translators.iter().find_map(|entry| {
-            entry.translator.read().unwrap_or_else(|poisoned| poisoned.into_inner())
+            read_or_recover(&entry.translator)
                 .control_group_for_object(object_id)
         })
     }

@@ -180,7 +180,15 @@ fn update_description_window(
     let display = display_manager.new_display_string();
     if let Some(font) = font.as_ref() {
         let font_desc = font.to_font_desc();
-        if let Ok(font_ref) = crate::gui::get_font_library().lock().unwrap_or_else(|e| e.into_inner()).get_font(&font_desc) {
+        let font_ref = {
+            let font_library = crate::gui::get_font_library();
+            let mut guard = match font_library.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            guard.get_font(&font_desc).ok()
+        };
+        if let Some(font_ref) = font_ref {
             display.borrow_mut().set_font(font_ref);
         }
     }

@@ -119,7 +119,7 @@ pub fn try_sample_wander_in_place_offset<E>(
     Ok(Vec2::new(x, y))
 }
 
-impl super::UnitAiRuntime {
+impl super::UnitAiState {
     pub fn panic(&self) -> Option<&PanicRuntime> {
         self.panic.as_ref()
     }

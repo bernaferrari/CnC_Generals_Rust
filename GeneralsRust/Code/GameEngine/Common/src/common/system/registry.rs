@@ -244,13 +244,7 @@ const DEFAULT_REGISTRY_VERSION: u32 = 65536;
 /// Run `body` with the instance ZH config store (JSON-backed, C++ key names).
 fn with_zh_registry<R>(body: impl FnOnce(&Registry) -> R) -> R {
     let services = crate::common::common_services::common_services();
-    body(
-        &services
-            .system
-            .zh_registry
-            .lock()
-            .unwrap_or_else(|p| p.into_inner()),
-    )
+    body(&services.system.zh_registry.lock())
 }
 
 fn registry_lookup_keys(path: &str, key: &str) -> Vec<String> {

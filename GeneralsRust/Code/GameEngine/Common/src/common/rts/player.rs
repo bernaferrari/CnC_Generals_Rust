@@ -223,22 +223,19 @@ pub trait PlayerObjectWorld: Send + Sync + std::fmt::Debug {
 pub fn set_player_object_world(world: Arc<dyn PlayerObjectWorld>) {
     *crate::common::common_services::common_services()
         .player_object_world
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(world);
+        .lock() = Some(world);
 }
 
 pub fn clear_player_object_world() {
     *crate::common::common_services::common_services()
         .player_object_world
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = None;
+        .lock() = None;
 }
 
 pub fn get_player_object_world() -> Option<Arc<dyn PlayerObjectWorld>> {
     crate::common::common_services::common_services()
         .player_object_world
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
         .clone()
 }
 

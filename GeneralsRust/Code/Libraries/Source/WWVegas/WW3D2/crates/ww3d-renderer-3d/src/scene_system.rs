@@ -75,7 +75,7 @@ pub struct SceneManagerClass {
     /// C++ `Visibility_Checked`.
     visibility_checked: bool,
     /// Session renderer-3d runtime for lighting LOD / shared state.
-    renderer_3d: Option<std::sync::Arc<crate::process_state::Renderer3dRuntime>>,
+    renderer_3d: Option<std::sync::Arc<crate::process_state::Renderer3dState>>,
 }
 
 impl SceneManagerClass {
@@ -190,7 +190,7 @@ impl SceneManagerClass {
             }
         }
 
-        let r3d_tmp = crate::process_state::Renderer3dRuntime::new();
+        let r3d_tmp = crate::process_state::Renderer3dState::new();
         let r3d = self.renderer_3d.as_deref().unwrap_or(&r3d_tmp);
         self.light_environment
             .rebuild(r3d, glam::Vec3::ZERO, self.ambient_light);

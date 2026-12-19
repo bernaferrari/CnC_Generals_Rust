@@ -333,7 +333,7 @@ struct ResolvedSkirmishColor {
     rgb: (u8, u8, u8),
     night_rgb: (u8, u8, u8),
 }
-struct ResolvedSkirmishSlot<'a> {
+struct ResolvedSkirmishEntry<'a> {
     slot: &'a SkirmishSlotConfig,
     player_template: PlayerTemplateIdentity,
     team: Team,
@@ -743,7 +743,7 @@ fn resolve_skirmish_slots<'a>(
     definitions: &game_engine::common::rts::player_template::PlayerTemplateStore,
     random: &mut game_engine::common::random_value::RandomState,
     multiplayer: Option<&game_engine::common::ini::ini_multiplayer::MultiplayerSettings>,
-) -> Result<Vec<ResolvedSkirmishSlot<'a>>, String> {
+) -> Result<Vec<ResolvedSkirmishEntry<'a>>, String> {
     let mut active_slots: Vec<&SkirmishSlotConfig> =
         config.slots.iter().filter(|slot| slot.is_active).collect();
     if active_slots.is_empty() {
@@ -890,7 +890,7 @@ fn resolve_skirmish_slots<'a>(
             } else {
                 None
             };
-            Ok(ResolvedSkirmishSlot {
+            Ok(ResolvedSkirmishEntry {
                 slot,
                 player_template,
                 team,
@@ -904,7 +904,7 @@ fn resolve_skirmish_slots_for_owner<'a>(
     config: &'a SkirmishMatchConfig,
     definitions: Option<&game_engine::common::rts::player_template::PlayerTemplateStore>,
     random: &mut game_engine::common::random_value::RandomState,
-) -> Result<Vec<ResolvedSkirmishSlot<'a>>, String> {
+) -> Result<Vec<ResolvedSkirmishEntry<'a>>, String> {
     resolve_skirmish_slots_for_owner_with_settings(config, definitions, random, None)
 }
 
@@ -913,7 +913,7 @@ fn resolve_skirmish_slots_for_owner_with_settings<'a>(
     definitions: Option<&game_engine::common::rts::player_template::PlayerTemplateStore>,
     random: &mut game_engine::common::random_value::RandomState,
     multiplayer: Option<&game_engine::common::ini::ini_multiplayer::MultiplayerSettings>,
-) -> Result<Vec<ResolvedSkirmishSlot<'a>>, String> {
+) -> Result<Vec<ResolvedSkirmishEntry<'a>>, String> {
     match definitions {
         Some(definitions) => resolve_skirmish_slots(config, definitions, random, multiplayer),
         None => {
@@ -1058,7 +1058,7 @@ fn admit_resolved_slots(
     logic: &mut GameLogic,
     config: &SkirmishMatchConfig,
     assigned: &[SkirmishSlotConfig],
-    resolved_slots: Vec<ResolvedSkirmishSlot<'_>>,
+    resolved_slots: Vec<ResolvedSkirmishEntry<'_>>,
     multiplayer: Option<&game_engine::common::ini::ini_multiplayer::MultiplayerSettings>,
 ) -> Result<(), String> {
     // GameInfo stores unsigned Money; the UI snapshot's Int is its bit

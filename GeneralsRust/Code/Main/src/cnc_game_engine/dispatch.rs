@@ -1,6 +1,9 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
+#[cfg(feature = "game_client")]
+use crate::lock_or_recover;
+
 /// Last campaign/Challenge NewGame identity so Restart Mission can re-post
 /// PlayerTemplate + difficulty + rank (QuitMenu.cpp:197-216).
 #[derive(Clone, Debug)]
@@ -790,11 +793,7 @@ impl CnCGameEngine {
             #[cfg(feature = "game_client")]
             {
                 crate::skirmish_config::config_from_client_skirmish_setup_with_definitions(
-                    &self
-                        .game_client
-                        .skirmish_setup()
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()),
+                    &lock_or_recover(&self.game_client.skirmish_setup()),
                     Some(map.as_str()),
                     self.game_logic.player_template_definitions.as_ref(),
                     self.game_logic.multiplayer_definitions.as_deref()?,
@@ -812,11 +811,7 @@ impl CnCGameEngine {
                     .as_deref()
                     .and_then(|mp| {
                         crate::skirmish_config::config_from_client_lan_setup_with_definitions(
-                            &self
-                                .game_client
-                                .lan_setup()
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner()),
+                            &lock_or_recover(&self.game_client.lan_setup()),
                             Some(map.as_str()),
                             self.game_logic.player_template_definitions.as_ref(),
                             mp,
@@ -1326,53 +1321,6 @@ impl CnCGameEngine {
             let (d, k) = self.host_game_logic().health_events.cumulative_totals();
             self.match_damage_applied = d;
             self.match_kills = k;
-        }
-        // SLUIROSTER (documented diagnostic, env-gated GENERALS_SLUI_PROBE=1):
-        // local-player roster line per status publish for the mid-match
-        // save/load windowed-drive verification (positions/health/selection
-        // compared pre-save vs post-load). Temp probe for the SaveLoadUiHunt;
-        // removed after the drive. Never writes evidence keys.
-        struct SluiRosterTicksSlot(std::sync::atomic::AtomicU32);
-        static SLUI_ROSTER_TICKS: SluiRosterTicksSlot =
-            SluiRosterTicksSlot(std::sync::atomic::AtomicU32::new(0));
-        if std::env::var("GENERALS_SLUI_PROBE").as_deref() == Ok("1")
-            && SLUI_ROSTER_TICKS.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < u32::MAX
-        {
-            if let Some(frame) = self.last_presentation_frame.as_ref() {
-                let team = frame.local_team();
-                let roster: Vec<String> = frame
-                    .objects
-                    .iter()
-                    .filter(|o| o.team == team && !o.destroyed && !o.sold)
-                    .take(14)
-                    .map(|o| {
-                        format!(
-                            "id={} {} @({:.1},{:.1},{:.1}) hp={:.0}/{:.0} sel={} dest={}",
-                            o.id.0,
-                            o.template_name,
-                            o.position.x,
-                            o.position.y,
-                            o.position.z,
-                            o.health_current,
-                            o.health_max,
-                            o.selected,
-                            o.move_destination
-                                .map(|d| format!("({:.1},{:.1})", d.x, d.y))
-                                .unwrap_or_else(|| "-".to_string())
-                        )
-                    })
-                    .collect();
-                if !roster.is_empty() {
-                    log::warn!(
-                        "SLUI f={} lf={} st={:?} paused={} | {}",
-                        self.frame_counter,
-                        self.presentation_or_boot_logic_frame(),
-                        self.current_state,
-                        self.game_paused,
-                        roster.join(" | ")
-                    );
-                }
-            }
         }
 
         let (render_size, render_frame_stats) = {

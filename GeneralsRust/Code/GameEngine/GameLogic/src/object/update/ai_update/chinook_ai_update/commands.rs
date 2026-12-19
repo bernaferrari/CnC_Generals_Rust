@@ -10,7 +10,7 @@ use crate::common::{Coord3D, INVALID_ID, KindOf, ObjectID};
 use crate::helpers::{TheGameLogic, ThePartitionManager};
 use crate::modules::ai_state_runtime::{AiStateRuntime, AiUpdateRuntimeAdapter};
 use crate::modules::{AIUpdateInterface, AIUpdateInterfaceExt, ContainModuleInterfaceExt};
-use crate::object::unit::UnitAiStateRuntime;
+use crate::object::unit::UnitAiStateLoan;
 
 impl ChinookAIUpdate {
     pub fn private_get_repaired_for_owner(
@@ -121,7 +121,7 @@ impl ChinookAIUpdate {
     pub fn handle_command_with_runtime(
         &mut self,
         params: &AiCommandParams,
-        runtime: &mut UnitAiStateRuntime<'_, '_>,
+        runtime: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut crate::ai::states::AIStateMachineDriver<'_>,
     ) -> bool {
         // Wave 349: empty dual-world → false.

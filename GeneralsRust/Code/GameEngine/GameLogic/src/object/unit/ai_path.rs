@@ -2,7 +2,7 @@
 
 #![allow(unused_imports)]
 
-use super::ai_core::{UnitAIUpdate, UnitAiRuntime};
+use super::ai_core::{UnitAIUpdate, UnitAiState};
 use super::ai_helpers::*;
 use super::identity::Unit;
 use super::imports::*;
@@ -1244,10 +1244,10 @@ impl UnitAIUpdate {
         pos
     }
     pub(super) fn compute_pathfind_radius_and_center(unit: &Unit) -> (i32, bool) {
-        UnitAiRuntime::compute_pathfind_radius_and_center(unit)
+        UnitAiState::compute_pathfind_radius_and_center(unit)
     }
     pub(super) fn compute_goal_cell(pos: &Coord3D, center_in_cell: bool) -> ICoord2D {
-        UnitAiRuntime::compute_goal_cell(pos, center_in_cell)
+        UnitAiState::compute_goal_cell(pos, center_in_cell)
     }
     pub(super) fn remove_goal_cells(
         &mut self,

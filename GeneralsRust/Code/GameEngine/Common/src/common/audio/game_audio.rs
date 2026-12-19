@@ -284,50 +284,38 @@ pub trait AudioViewResolver: Send + Sync {
 
 include!("game_audio_view.rs");
 
-// AUDIO_VIEW_RESOLVER → SystemStores.audio_view_resolver
+// AUDIO_VIEW_RESOLVER → SystemStores.audio_hooks.view_resolver
 
 pub fn register_audio_view_resolver(resolver: Arc<dyn AudioViewResolver>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .audio_view_resolver
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let first = slot.is_none();
-    *slot = Some(resolver);
+    let mut hooks = services.system.audio_hooks.lock();
+    let first = hooks.view_resolver.is_none();
+    hooks.view_resolver = Some(resolver);
     first
 }
 
 pub fn register_sound_playback_hook(hook: Arc<dyn SoundPlaybackHook>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .sound_playback_hook
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let first = slot.is_none();
-    *slot = Some(hook);
+    let mut hooks = services.system.audio_hooks.lock();
+    let first = hooks.sound_playback_hook.is_none();
+    hooks.sound_playback_hook = Some(hook);
     first
 }
 
 pub fn sound_playback_hook_registered() -> bool {
     crate::common::common_services::common_services()
         .system
-        .sound_playback_hook
+        .audio_hooks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .sound_playback_hook
         .is_some()
 }
 
 pub fn register_audio_locality_resolver(resolver: Arc<dyn AudioLocalityResolver>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .audio_locality_resolver
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let first = slot.is_none();
-    *slot = Some(resolver);
+    let mut hooks = services.system.audio_hooks.lock();
+    let first = hooks.locality_resolver.is_none();
+    hooks.locality_resolver = Some(resolver);
     first
 }
 
@@ -337,9 +325,9 @@ where
 {
     let hook = crate::common::common_services::common_services()
         .system
-        .sound_playback_hook
+        .audio_hooks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .sound_playback_hook
         .clone();
     hook.map(|hook| f(hook.as_ref()))
 }
@@ -368,11 +356,7 @@ fn report_play_failure_once_in(
     event_name: &str,
     reason: &str,
 ) -> Bool {
-    let mut reports = services
-        .system
-        .play_failure_reports
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut reports = services.system.play_failure_reports.lock();
     if reports.contains_key(event_name) {
         return false;
     }
@@ -387,7 +371,6 @@ fn reset_play_failure_reports_for_tests() {
         .system
         .play_failure_reports
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
         .clear();
 }
 
@@ -397,7 +380,6 @@ fn play_failure_report_reason_for_tests(event_name: &str) -> Option<AsciiString>
         .system
         .play_failure_reports
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
         .get(event_name)
         .cloned()
 }
@@ -405,9 +387,9 @@ fn play_failure_report_reason_for_tests(event_name: &str) -> Option<AsciiString>
 fn audio_view_resolver() -> Option<Arc<dyn AudioViewResolver>> {
     crate::common::common_services::common_services()
         .system
-        .audio_view_resolver
+        .audio_hooks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .view_resolver
         .clone()
 }
 
@@ -712,7 +694,7 @@ pub struct AudioManager {
     // Audio event registry
     all_audio_event_info: HashMap<AsciiString, Arc<AudioEventInfo>>,
     /// Per-manager audio file duration cache (was process FILE_LENGTH_CACHE).
-    file_length_cache: Mutex<HashMap<AsciiString, Real>>,
+    file_length_cache: parking_lot::Mutex<HashMap<AsciiString, Real>>,
     audio_handle_pool: AudioHandle,
     adjusted_volumes: Vec<(AsciiString, Real)>,
     /// C++ `MilesAudioManager::m_audioForcePlayed` (briefing HAUDIO list).
@@ -804,7 +786,7 @@ impl AudioManager {
             music_tracks: Vec::new(),
             current_music_track: String::new(),
             all_audio_event_info: HashMap::new(),
-            file_length_cache: Mutex::new(HashMap::new()),
+            file_length_cache: parking_lot::Mutex::new(HashMap::new()),
             audio_handle_pool: 1000, // Start at some reasonable value
             adjusted_volumes: Vec::new(),
             audio_force_played: Vec::new(),
@@ -1326,9 +1308,7 @@ impl AudioManager {
                 };
                 let mut receiving_shroud = |pos: &Coord3D| {
                     let resolver = common.and_then(|common| {
-                        common.system.audio_shroud_resolver.lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .clone()
+                        common.system.audio_hooks.lock().shroud_resolver.clone()
                     });
                     resolver.is_none_or(|resolver| resolver.is_position_visible_to_local_player(pos))
                 };

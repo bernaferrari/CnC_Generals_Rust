@@ -6,6 +6,8 @@
 //! before.
 
 
+use crate::lock_or_recover;
+
 /// Texture quality knobs shared across the renderer.
 #[derive(Clone, Copy, Debug)]
 pub struct TextureQualitySettings {
@@ -26,24 +28,24 @@ impl Default for TextureQualitySettings {
 
 
 /// Fetch a snapshot of the current texture quality settings.
-pub fn settings(r3d: &crate::process_state::Renderer3dRuntime) -> TextureQualitySettings {
-    r3d.texture_quality.lock().unwrap_or_else(|p| p.into_inner()).clone()
+pub fn settings(r3d: &crate::process_state::Renderer3dState) -> TextureQualitySettings {
+    lock_or_recover(&r3d.texture_quality).clone()
 }
 
 /// Replace the active texture quality settings.
-pub fn set(r3d: &crate::process_state::Renderer3dRuntime, settings: TextureQualitySettings) {
+pub fn set(r3d: &crate::process_state::Renderer3dState, settings: TextureQualitySettings) {
     let mut cfg = settings;
     cfg.min_dimension = cfg.min_dimension.max(1);
-    *r3d.texture_quality.lock().unwrap_or_else(|p| p.into_inner()) = cfg;
+    *lock_or_recover(&r3d.texture_quality) = cfg;
 }
 
 /// Set the global reduction and minimum dimension as per the legacy `WW3D::Set_Texture_Reduction`.
 pub fn set_texture_reduction(
-    r3d: &crate::process_state::Renderer3dRuntime,
+    r3d: &crate::process_state::Renderer3dState,
     reduction: u32,
     min_dimension: u32,
 ) {
-    let mut cell = r3d.texture_quality.lock().unwrap_or_else(|p| p.into_inner());
+    let mut cell = lock_or_recover(&r3d.texture_quality);
     let extra = cell.large_texture_extra_reduction;
     *cell = TextureQualitySettings {
         reduction,
@@ -53,21 +55,21 @@ pub fn set_texture_reduction(
 }
 
 /// Retrieve the currently requested global reduction level.
-pub fn texture_reduction(r3d: &crate::process_state::Renderer3dRuntime) -> u32 {
+pub fn texture_reduction(r3d: &crate::process_state::Renderer3dState) -> u32 {
     settings(r3d).reduction
 }
 
 /// Retrieve the minimum dimension clamp used when applying reductions.
-pub fn texture_min_dimension(r3d: &crate::process_state::Renderer3dRuntime) -> u32 {
+pub fn texture_min_dimension(r3d: &crate::process_state::Renderer3dState) -> u32 {
     settings(r3d).min_dimension
 }
 
 /// Toggle the "large texture extra reduction" flag from the legacy renderer.
 pub fn enable_large_texture_extra_reduction(
-    r3d: &crate::process_state::Renderer3dRuntime,
+    r3d: &crate::process_state::Renderer3dState,
     enabled: bool,
 ) {
-    let mut cell = r3d.texture_quality.lock().unwrap_or_else(|p| p.into_inner());
+    let mut cell = lock_or_recover(&r3d.texture_quality);
     let mut cfg = *cell;
     cfg.large_texture_extra_reduction = enabled;
     *cell = cfg;
@@ -75,14 +77,14 @@ pub fn enable_large_texture_extra_reduction(
 
 /// Query whether the extra large texture reduction is active.
 pub fn is_large_texture_extra_reduction_enabled(
-    r3d: &crate::process_state::Renderer3dRuntime,
+    r3d: &crate::process_state::Renderer3dState,
 ) -> bool {
     settings(r3d).large_texture_extra_reduction
 }
 
 /// Compute how many mip levels should be skipped for the given texture.
 pub fn compute_effective_reduction(
-    r3d: &crate::process_state::Renderer3dRuntime,
+    r3d: &crate::process_state::Renderer3dState,
     width: u32,
     height: u32,
     mip_levels: u32,
@@ -124,7 +126,7 @@ mod tests {
     use super::*;
     #[test]
     fn respects_min_dimension() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         set(&r3d, TextureQualitySettings::default());
         set_texture_reduction(&r3d, 3, 64);
         assert_eq!(compute_effective_reduction(&r3d, 128, 128, 5), 2);
@@ -133,7 +135,7 @@ mod tests {
 
     #[test]
     fn honours_large_texture_extra_reduction() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         set(&r3d, TextureQualitySettings::default());
         set_texture_reduction(&r3d, 1, 1);
         enable_large_texture_extra_reduction(&r3d, true);
@@ -143,7 +145,7 @@ mod tests {
 
     #[test]
     fn never_drops_all_mips() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         set(&r3d, TextureQualitySettings::default());
         set_texture_reduction(&r3d, 10, 1);
         assert_eq!(compute_effective_reduction(&r3d, 1024, 1024, 3), 2);

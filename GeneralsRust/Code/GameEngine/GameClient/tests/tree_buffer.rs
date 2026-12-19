@@ -362,7 +362,8 @@ fn toppling_update_pre_rotates_matrix_like_cpp() {
     buffer.apply_toppling_force(5, Vec3::X, 0.0, 0);
     buffer.update_toppling_tree(id, TreeShroudStatus::Clear);
 
-    let expected = Mat4::from_rotation_y(0.1) * Mat4::from_translation(location);
+    // WWMath Matrix3D::In_Place_Pre_Rotate_X/Y only rotates columns 0..=2 and leaves translation intact.
+    let expected = Mat4::from_translation(location) * Mat4::from_rotation_y(0.1);
     approx_mat4_eq(buffer.trees()[id].matrix, expected);
 }
 
@@ -706,6 +707,7 @@ fn visible_tree_decal_casters_match_cpp_before_topple_update() {
         drawable_id,
         position: Vec3::new(x, 18., 3.),
         signed_size: Vec2::new(12., -12.),
+        height: 22.774_624,
     };
     assert_eq!(
         buffer.visible_decal_casters().collect::<Vec<_>>(),

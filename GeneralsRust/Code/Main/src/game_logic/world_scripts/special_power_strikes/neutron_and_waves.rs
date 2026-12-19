@@ -1,0 +1,553 @@
+//! NeutronMissileSlowDeath multi-blast and WaveGuide flood-wave updates.
+#![allow(unused_imports, non_snake_case)]
+use super::*;
+
+impl GameLogic {
+    /// C++ NeutronMissileSlowDeathBehavior multi-blast residual.
+    pub(in super::super::super) fn update_neutron_slow_death_fields(
+        &mut self,
+    ) -> generals_sim::GameLogicResult<()> {
+        self.update_neutron_slow_death_fields_with_effects(&mut Default::default())
+    }
+
+    pub(in super::super::super) fn update_neutron_slow_death_fields_with_effects(
+        &mut self,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        use crate::game_logic::host_neutron_missile_slow_death::{
+            MC_BIT_BURNED, neutron_blast_can_topple, plan_neutron_frame,
+        };
+
+        let n = self.special_power_strikes.neutron_slow_death_field_count();
+        if n == 0 {
+            return Ok(());
+        }
+
+        // Snapshot object xyz + ids for 3D falloff planning.
+        let objects: Vec<(ObjectId, f32, f32, f32, bool)> = self
+            .objects
+            .registered()
+            .map(|(id, o)| {
+                let p = o.get_position();
+                (*id, p.x, p.y, p.z, o.is_alive())
+            })
+            .collect();
+
+        // Access fields via temporary steal pattern.
+        let fields = self
+            .special_power_strikes
+            .neutron_slow_death_fields_mut_for_tick();
+        let metas = self
+            .special_power_strikes
+            .neutron_slow_death_meta()
+            .to_vec();
+
+        let frame = self.frame;
+        let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
+        let mut keep_fields = Vec::new();
+        let mut keep_metas = Vec::new();
+
+        let xyz: Vec<_> = objects.iter().map(|(_, x, y, z, _)| (*x, *y, *z)).collect();
+        // The same falloff that inflicts damage defines the flash core.
+        let peak = crate::game_logic::host_neutron_missile_slow_death::retail_neutron_blasts()
+            .iter().map(|b| b.max_damage).fold(0.0_f32, f32::max);
+        for (mut state, meta) in fields.into_iter().zip(metas.into_iter()) {
+            let epicenter = (meta.position.x, meta.position.y, meta.position.z);
+            let (hits, place_scorch, done) = plan_neutron_frame(&mut state, frame, epicenter, &xyz);
+
+            // C++ SlowDeath MIDPOINT OCL_NukeRadiationField residual.
+            if state.take_radiation_ocl_request(frame) {
+                self.special_power_strikes.spawn_radiation_field(
+                    meta.source_object,
+                    meta.source_team,
+                    meta.position,
+                    frame,
+                    meta.parent_strike_id,
+                );
+                // The field's ambient cue starts with the field (the strike-
+                // registry cue only fires on the fallback blob path).
+                use crate::game_logic::special_power_strikes::NUKE_RADIATION_AUDIO;
+                self.queue_audio_event(
+                    AudioEventRequest::new(NUKE_RADIATION_AUDIO)
+                        .with_object(meta.source_object)
+                        .with_position(meta.position)
+                        .with_priority(150),
+                );
+            }
+
+            if place_scorch {
+                // Presentation residual: combat particle at epicenter.
+                let _ = self.combat_particles.spawn(
+                    crate::game_logic::combat_particles::CombatParticleKind::DeathExplosion,
+                    meta.position,
+                    frame,
+                    Some(meta.source_object),
+                    None,
+                );
+            }
+
+            #[cfg(feature = "game_client")]
+            let fx_player = self.local_player_id();
+            for hit in hits {
+                let Some((id, _, _, _, alive)) = objects.get(hit.target_index).copied() else {
+                    continue;
+                };
+                if id == meta.source_object {
+                    continue;
+                }
+                #[cfg(feature = "game_client")]
+                let fx_operation_environment = (hit.topple_speed > 0.0
+                    && self.objects.get(&id).is_some_and(|o| o.topple_data.is_some()))
+                    .then(|| self.observe_object_fx_environment_for(id));
+                let Some(obj) = self.objects.get_mut(&id) else {
+                    continue;
+                };
+                if hit.set_burned {
+                    obj.model_condition_bits |= 1u128 << MC_BIT_BURNED;
+                }
+                if hit.topple_speed > 0.0 {
+                    // C++ Object::topple: any ToppleUpdate that isAbleToBeToppled.
+                    let has = obj.topple_data.is_some();
+                    let able = obj
+                        .topple_data
+                        .as_ref()
+                        .map(|t| t.is_able_to_be_toppled())
+                        .unwrap_or(false);
+                    if neutron_blast_can_topple(has, able) {
+                        #[cfg(feature = "game_client")]
+                        Self::with_object_fx_services(
+                            &mut self.session_view,
+                            &mut self.queued_audio_events,
+                            fx_player,
+                            self.world_services.shroud(),
+                            effects,
+                            fx_operation_environment.as_ref().expect("topple owner"),
+                            self.world_services.terrain(),
+                            &self.pathfinding_system.grid,
+                            &self.logic_random,
+                            |view| {
+                                obj.apply_topple_with_fx(
+                                    hit.topple_dx,
+                                    hit.topple_dz,
+                                    hit.topple_speed,
+                                    crate::game_logic::host_topple::TOPPLE_OPTIONS_NO_BOUNCE
+                                        | crate::game_logic::host_topple::TOPPLE_OPTIONS_NO_FX,
+                                    &mut |name, object, at_object| {
+                                        Self::dispatch_object_phase_fx_with_view(
+                                            name,
+                                            object,
+                                            at_object,
+                                            fx_player,
+                                            self.world_services.shroud(),
+                                            view,
+                                        )
+                                    },
+                                )
+                            },
+                        );
+                        #[cfg(not(feature = "game_client"))]
+                        let _ = obj.apply_topple(
+                            hit.topple_dx,
+                            hit.topple_dz,
+                            hit.topple_speed,
+                            crate::game_logic::host_topple::TOPPLE_OPTIONS_NO_BOUNCE
+                                | crate::game_logic::host_topple::TOPPLE_OPTIONS_NO_FX,
+                        );
+                    }
+                }
+                if hit.damage > 0.0 && alive {
+                    // C++ NeutronMissileSlowDeathUpdate.cpp:284-286 DAMAGE_EXPLOSION / DEATH_EXPLODED.
+                    let flash = self.motion_rules.enhanced()
+                        && hit.damage >= peak * 0.8
+                        && obj.is_alive()
+                        && obj.is_kind_of(KindOf::Infantry)
+                        && obj.contained_by.is_none();
+                    let at = obj.get_position();
+                    let grounded = (at.y - obj.ground_height).abs() <= 0.5
+                        && obj.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+                    let destroyed = {
+                        let owned_victim_id = obj.id;
+                        let owned_damage_type = crate::game_logic::combat::DamageType::Explosive;
+                        self.apply_residual_damage_owned_with_effects(
+                            owned_victim_id,
+                            hit.damage,
+                            Some(meta.source_object),
+                            owned_damage_type,
+                            crate::game_logic::host_usa_pilot::HostDeathType::Exploded,
+                            None,
+                            effects,
+                        )?
+                    };
+
+                    if destroyed {
+                        if flash && let Some(body) = self.objects.get_mut(&id) {
+                            // Render the thermal imprint only on the ground that
+                            // received the flash. Death and kill credit still run.
+                            body.start_drawable_fade_out(18, self.frame);
+                            if grounded && let Some(terrain) = effects.terrain.as_deref_mut() {
+                                terrain.add_scorch(at.to_array(), 3.5, (id.0 % 4) as i32);
+                            }
+                        }
+                        destroy_ids.push((id, meta.source_team));
+                    }
+                }
+            }
+
+            if !done {
+                keep_fields.push(state);
+                keep_metas.push(meta);
+            }
+        }
+
+        self.special_power_strikes
+            .restore_neutron_slow_death_fields(keep_fields, keep_metas);
+
+        for (id, team) in destroy_ids {
+            self.mark_object_for_destruction_with_effects(id, Some(team), effects)?;
+        }
+        Ok(())
+    }
+
+    /// C++ WaveGuideUpdate residual — flood wave motion + damage after DamDie.
+    pub(in super::super::super) fn update_wave_guides(&mut self) -> generals_sim::GameLogicResult<()> {
+        self.update_wave_guides_with_effects(&mut Default::default())
+    }
+
+    pub(in super::super::super) fn update_wave_guides_with_effects(
+        &mut self,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let tree_move_frame = self.frame;
+        use generals_sim::bridge_behavior::is_bridge_span_template;
+        use crate::game_logic::host_topple::{
+            HostToppleData, TOPPLE_OPTIONS_NO_BOUNCE, TOPPLE_OPTIONS_NO_FX,
+        };
+        use crate::game_logic::host_usa_pilot::HostDeathType;
+        use crate::game_logic::host_wave_guide::{
+            MC_BIT_FLOODED, WAVE_DAMAGE_RADIUS, WAVE_TOPPLE_FORCE, is_wave_guide_template,
+            wave_damage_at_distance,
+        };
+
+        let frame = self.frame;
+        let is_wave_guide = |object: &Object| {
+            object.is_kind_of(crate::game_logic::KindOf::WaveGuide)
+                || object.get_template()
+                    .legacy_traits_for_name(&object.template_name)
+                    .map_or_else(|| is_wave_guide_template(&object.template_name), |traits| traits.wave_guide)
+        };
+        let mut guides = Vec::new();
+        let mut waiting = Vec::new();
+        let mut uninitialized = Vec::new();
+        for (&id, object) in self.objects.registered() {
+            if !is_wave_guide(object) {
+                continue;
+            }
+            let Some(guide) = &object.wave_guide_data else {
+                uninitialized.push((id, object.get_orientation()));
+                continue;
+            };
+            if object.status.disabled_default {
+                continue;
+            }
+            if guide.is_moving(frame) {
+                guides.push((id, object.get_position(), object.get_orientation()));
+            } else {
+                waiting.push(id);
+            }
+        }
+
+        // C++ WaveGuideUpdate.cpp:93-101, 739-743 disables newly driven
+        // guides before movement or audio. Only those guides need a write.
+        for (id, facing) in uninitialized {
+            let object = &mut self.objects[&id];
+            let guide = crate::game_logic::host_wave_guide::HostWaveGuideData {
+                facing,
+                ..Default::default()
+            };
+            object.wave_guide_data = Some(guide);
+            object.status.disabled_default = true;
+        }
+
+        if guides.is_empty() {
+            // Preserve the waiting-clock update only when no guide is moving.
+            for id in waiting {
+                if let Some(guide) = self.objects.get_mut(&id)
+                    .and_then(|object| object.wave_guide_data.as_mut())
+                {
+                    guide.ensure_active(frame.max(1));
+                }
+            }
+            return Ok(());
+        }
+
+        // C++ startMoving + splash roll, delivered by this world's audio queue.
+        let mut audio_jobs: Vec<(ObjectId, String, bool, glam::Vec3)> = Vec::new();
+        for (gid, gpos, _) in &guides {
+            let Some(obj) = self.objects.get_mut(gid) else {
+                continue;
+            };
+            let (looping, splash) = obj.tick_wave_guide_audio(&self.logic_random, frame);
+            if let Some(name) = looping {
+                audio_jobs.push((*gid, name, true, *gpos));
+            }
+            if let Some(name) = splash {
+                audio_jobs.push((*gid, name, false, *gpos));
+            }
+        }
+        for (id, name, looping, pos) in audio_jobs {
+            let mut req = AudioEventRequest::new(&name)
+                .with_object(id)
+                .with_position(pos);
+            if looping {
+                req = req.looping();
+            }
+            self.queue_audio_event(req);
+        }
+
+        let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
+
+        for (gid, gpos, gori) in guides {
+            // C++ startMoving: bind WaveGuide1, snap, face the first link.
+            let mut apply_ori: Option<f32> = None;
+            let mut apply_pos: Option<glam::Vec3> = None;
+            // Resolve the complete authored chain at the original startMoving point.
+            // The receiving loan ends before object motion, water, damage or callbacks.
+            let binding = self
+                .objects
+                .get(&gid)
+                .and_then(|obj| obj.wave_guide_data.as_ref())
+                .filter(|wg| !wg.initialized)
+                .map(|_| {
+                    let owner = self.world_services.terrain();
+                    let terrain = read_or_recover(owner);
+                    terrain.waypoints().bind_wave_guide1()
+                });
+            if let Some(obj) = self.objects.get_mut(&gid) {
+                let cur = obj.get_position();
+                if let Some(wg) = obj.wave_guide_data.as_mut() {
+                    if !wg.initialized {
+                        match binding {
+                            Some(generals_sim::terrain::WaveGuide1Bind::Follow {
+                                first,
+                                last,
+                                angle,
+                            }) => {
+                                wg.final_destination = Some((last.x, last.y));
+                                wg.facing = angle;
+                                apply_ori = Some(angle);
+                                apply_pos = Some(glam::Vec3::new(first.x, first.z, first.y));
+                            }
+                            Some(generals_sim::terrain::WaveGuide1Bind::InvalidPath) => {
+                                wg.mark_done();
+                            }
+                            Some(generals_sim::terrain::WaveGuide1Bind::MissingWaypoint) | None => {
+                                // C++ WaveGuideUpdate.cpp:795-822 compares the wave
+                                // against the LAST WaveGuide1 waypoint. With no
+                                // authored path there is no destination to reach —
+                                // binding the spawn corner (0,0) here let a fresh
+                                // flood wave hit "reached destination" on its first
+                                // moving tick and die before motion/damage/water.
+                                // Leave final_destination unset; the wave keeps
+                                // moving along its authored facing.
+                                wg.facing = gori;
+                            }
+                        }
+                    } else {
+                        wg.facing = gori;
+                    }
+                    if let Some((dx, dz)) = wg.motion_delta(frame) {
+                        let mut p = apply_pos.unwrap_or(cur);
+                        p.x += dx;
+                        p.z += dz;
+                        apply_pos = Some(p);
+                    }
+                }
+            }
+            if let Some(obj) = self.objects.get_mut(&gid) {
+                if let Some(angle) = apply_ori {
+                    obj.set_orientation_with_partition_owner(angle, &mut self.partition_manager);
+                }
+                let _ = obj;
+                if let Some(p) = apply_pos {
+                    if !self.set_owned_object_position_with_effects(gid, p, tree_move_frame, effects) {
+                        continue;
+                    }
+                }
+                let Some(obj) = self.objects.get_mut(&gid) else { continue };
+                let p = obj.get_position();
+                let team = obj.team;
+                if let Some(wg) = obj.wave_guide_data.as_mut() {
+                    if wg.reached_destination(p.x, p.z) {
+                        wg.mark_done();
+                        destroy_ids.push((gid, team));
+                        continue;
+                    }
+                    if wg.done {
+                        destroy_ids.push((gid, team));
+                        continue;
+                    }
+                }
+            }
+            let gpos = self
+                .objects
+                .get(&gid)
+                .map(|o| o.get_position())
+                .unwrap_or(gpos);
+
+            let preferred = self
+                .objects
+                .get(&gid)
+                .and_then(|o| o.wave_guide_data.as_ref())
+                .map(|w| w.preferred_height)
+                .unwrap_or(crate::game_logic::host_wave_guide::WAVE_PREFERRED_HEIGHT);
+
+            // C++ WaveGuideUpdate.cpp:411-415 `doWaterMotion` → addWaterVelocity.
+            if let Some(tv) = effects.terrain.as_mut() {
+                let facing = self
+                    .objects
+                    .get(&gid)
+                    .map(|o| o.get_orientation())
+                    .unwrap_or(gori);
+                let vel = crate::game_logic::host_wave_guide::WAVE_WATER_VELOCITY;
+                for (wx, wy) in crate::game_logic::host_wave_guide::wave_shape_world_points(
+                    gpos.x, gpos.z, facing,
+                ) {
+                    tv.add_water_velocity(wx, wy, vel, preferred);
+                }
+            }
+
+            let victims: Vec<ObjectId> = self
+                .objects
+                .registered()
+                .filter_map(|(id, o)| {
+                    if *id == gid {
+                        return None;
+                    }
+                    if is_wave_guide(o) {
+                        return None;
+                    }
+                    if o.is_kind_of(crate::game_logic::KindOf::BridgeTower)
+                        || o.template_name.to_ascii_lowercase().contains("bridgetower")
+                    {
+                        return None;
+                    }
+                    if o.status.wet {
+                        return None;
+                    }
+                    if !o.is_alive() {
+                        return None;
+                    }
+                    if o.is_kind_of(crate::game_logic::KindOf::Aircraft)
+                        || o.is_kind_of(crate::game_logic::KindOf::Projectile)
+                    {
+                        return None;
+                    }
+                    let p = o.get_position();
+                    let is_bridge = o.is_kind_of(crate::game_logic::KindOf::Bridge)
+                        || is_bridge_span_template(&o.template_name);
+                    if p.y > preferred && !is_bridge {
+                        return None;
+                    }
+                    let dx = p.x - gpos.x;
+                    let dz = p.z - gpos.z;
+                    let dist = (dx * dx + dz * dz).sqrt();
+                    if dist <= WAVE_DAMAGE_RADIUS {
+                        Some(*id)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+
+            for vid in victims {
+                let Some(obj) = self.objects.get_mut(&vid) else {
+                    continue;
+                };
+                if obj.status.wet {
+                    continue;
+                }
+                obj.status.wet = true;
+                let p = obj.get_position();
+                let dx = p.x - gpos.x;
+                let dz = p.z - gpos.z;
+                let dist = (dx * dx + dz * dz).sqrt();
+                let dmg = wave_damage_at_distance(dist);
+                obj.model_condition_bits |= 1u128 << MC_BIT_FLOODED;
+                let name = obj.template_name.to_ascii_lowercase();
+                if obj.topple_data.is_none()
+                    && (name.contains("tree")
+                        || name.contains("shrub")
+                        || crate::game_logic::host_topple::is_topple_capable_template(
+                            &obj.template_name,
+                        ))
+                {
+                    let mut td = HostToppleData::default();
+                    let len = dist.max(0.001);
+                    if td.apply_toppling_force(
+                        dx / len,
+                        dz / len,
+                        WAVE_TOPPLE_FORCE,
+                        TOPPLE_OPTIONS_NO_BOUNCE | TOPPLE_OPTIONS_NO_FX,
+                    ) {
+                        obj.topple_data = Some(td);
+                    }
+                }
+                let is_bridge = obj.is_kind_of(crate::game_logic::KindOf::Bridge)
+                    || is_bridge_span_template(&obj.template_name);
+                if dmg > 0.0 {
+                    if let Some(wg) = self
+                        .objects
+                        .get_mut(&gid)
+                        .and_then(|o| o.wave_guide_data.as_mut())
+                    {
+                        wg.damage_applications = wg.damage_applications.saturating_add(1);
+                    }
+                    let team = self
+                        .objects
+                        .get(&gid)
+                        .map(|o| o.team)
+                        .unwrap_or(Team::Neutral);
+                    if let Some(obj) = self.objects.get_mut(&vid) {
+                        let destroyed = {
+                            let owned_victim_id = obj.id;
+                            let owned_damage_type = crate::game_logic::combat::DamageType::Water;
+                            self.apply_residual_damage_owned_with_effects(
+                                owned_victim_id,
+                                dmg,
+                                Some(gid),
+                                owned_damage_type,
+                                HostDeathType::Flooded,
+                                None,
+                                effects,
+                            )?
+                        };
+                        if destroyed {
+                            destroy_ids.push((vid, team));
+                        }
+                    }
+                    // C++ WaveGuideUpdate.cpp:639-649: apply FLOODED after damage
+                    // so the post-damage model state retains FLOODED (and shadows off).
+                    if let Some(obj) = self.objects.get_mut(&vid) {
+                        obj.model_condition_bits |= 1u128 << MC_BIT_FLOODED;
+                    }
+                    if is_bridge {
+                        self.ensure_named_bridge_template("WaterWaveBridge", 1.0);
+                        let _ = self.create_object_with_script_effects(
+                            "WaterWaveBridge",
+                            Team::Neutral,
+                            p,
+                            None,
+                            effects,
+                        );
+                        self.delete_owned_bridge_at_with_effects(p, effects);
+                    }
+                }
+            }
+        }
+
+        for (id, team) in destroy_ids {
+            self.mark_object_for_destruction_with_effects(id, Some(team), effects)?;
+        }
+        Ok(())
+    }
+}

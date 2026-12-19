@@ -103,7 +103,7 @@ impl ScriptExecutionDriver for ReceivingClientScriptDriver<'_, '_> {
         if pause {
             self.world.set_game_paused(true, pause_music);
         }
-        let mut text = self.text.write().unwrap_or_else(|e| e.into_inner());
+        let mut text = write_or_recover(self.text);
         crate::gui::callbacks::in_game_popup_message::show_receiving_popup_message_owned(
             &mut text,
             message,

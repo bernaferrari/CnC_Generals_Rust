@@ -460,11 +460,11 @@ pub(super) fn render(
         .flex_shrink_0()
         .items_center()
         .gap_3()
-        .bg(rgba(0x0a1527eb))
+        .bg(rgba(0x040b10ff))
         .justify_between()
         .p(px(if compact { 8. } else { 12. }))
         .border_t_1()
-        .border_color(border)
+        .border_color(rgba(0x000000ff))
         .children(footer)
         .children(primary);
     // Keep the three game settings together, independent of roster scrolling.
@@ -485,9 +485,9 @@ pub(super) fn render(
             .gap(px(if narrow { 14. } else { 28. }))
             .px_4()
             .py(px(if compact { 10. } else { 16. }))
-            .bg(rgba(0x0d1d30ed))
+            .bg(rgba(0x0a1822ff))
             .border_t_1()
-            .border_color(rgba(0x48688388))
+            .border_color(rgba(0x3fb9d633))
             .children((!speed.is_empty()).then(|| column(1.0).children(speed)))
             .children((!funds.is_empty()).then(|| column(1.0).children(funds)))
             .children((!limits.is_empty()).then(|| column(1.03).children(limits)))
@@ -523,36 +523,18 @@ pub(super) fn render(
                 .px(px(if compact { 14. } else { 36. }))
                 .py(px(if compact { 14. } else { 32. }))
                 .child(
+                    // The console's panel: gunmetal rim, teal header band,
+                    // dark glass body.
+                    super::console::panel(
                     div()
                         .flex()
                         .flex_1()
                         .w_full()
                         .min_h(px(0.))
-                        .max_w(px(1240.))
                         .flex_col()
-                        .border_1()
-                        .border_t_2()
-                        .border_color(border)
-                        .bg(rgba(0x060d18f0))
-                        .shadow_lg()
                         .children(title.map(|title| {
-                            div()
-                                .flex()
-                                .flex_shrink_0()
-                                .items_center()
-                                .justify_between()
-                                .px_4()
-                                .py(px(if compact { 6. } else { 12. }))
-                                .bg(rgba(0x0d1b31ea))
-                                .border_b_1()
-                                .border_color(border)
-                                .child(
-                                    div()
-                                        .text_xl()
-                                        .text_color(colors.foreground)
-                                        .font_weight(FontWeight::BOLD)
-                                        .child(title),
-                                )
+                            super::console::header(title, None)
+                                .when(compact, |d| d.py(px(6.)))
                                 .children(screen.capacity_warning.as_ref().map(|warning| {
                                     div()
                                         .min_w_0()
@@ -625,10 +607,10 @@ pub(super) fn render(
                                         .flex()
                                         .flex_col()
                                         .overflow_hidden()
-                                        .rounded_sm()
+                                        .rounded(px(2.))
                                         .border_1()
-                                        .border_color(rgba(0x6287a75e))
-                                        .bg(rgba(0x081222cc))
+                                        .border_color(rgba(0x000000ff))
+                                        .bg(rgba(0x03090dff))
                                         .child(
                                             div()
                                                 .flex()
@@ -651,6 +633,11 @@ pub(super) fn render(
                         )
                         .children(rules)
                         .child(actions),
+                    )
+                    .flex_1()
+                    .w_full()
+                    .min_h(px(0.))
+                    .max_w(px(1240.)),
                 ),
         )
 }

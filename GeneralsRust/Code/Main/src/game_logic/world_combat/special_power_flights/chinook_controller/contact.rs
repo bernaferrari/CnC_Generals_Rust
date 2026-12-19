@@ -131,9 +131,7 @@ impl GameLogic {
         };
         let selected = if let Some(found) = found.or(enhanced.then_some(seed)) {
             let ground_owner = self.world_services.terrain();
-            let ground = ground_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let ground = crate::read_or_recover(ground_owner);
             let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground.geometry(),
                 self.map_loaded,

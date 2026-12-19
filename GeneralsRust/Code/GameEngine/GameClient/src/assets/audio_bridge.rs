@@ -7,9 +7,10 @@ use game_engine::common::audio::{
     AudioEventRts, AudioHandle, AudioType, SoundPlaybackHook, register_sound_playback_hook,
 };
 use glam::Vec3;
+use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 pub fn register_audio_playback_bridge(asset_manager: Arc<AssetManager>) {
     // The native host owns its playback hook. This bridge is the asset fallback.
@@ -37,12 +38,7 @@ struct AssetAudioPlaybackHook {
 
 impl Drop for AssetAudioPlaybackHook {
     fn drop(&mut self) {
-        let requests = std::mem::take(
-            &mut *self
-                .handle_map
-                .lock()
-                .unwrap_or_else(|err| err.into_inner()),
-        );
+        let requests = std::mem::take(&mut *self.handle_map.lock());
         for instance in requests
             .into_values()
             .filter_map(|request| request.instance)
@@ -162,7 +158,6 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
         let previous = self
             .handle_map
             .lock()
-            .map_err(|error| error.to_string())?
             .insert(
                 handle,
                 PlaybackRequest {
@@ -193,7 +188,6 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
             for path in paths {
                 if !handle_map
                     .lock()
-                    .unwrap_or_else(|error| error.into_inner())
                     .get(&handle)
                     .is_some_and(|request| Arc::ptr_eq(&request.token, &token))
                 {
@@ -209,7 +203,6 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
                     };
                 if !handle_map
                     .lock()
-                    .unwrap_or_else(|error| error.into_inner())
                     .get(&handle)
                     .is_some_and(|request| Arc::ptr_eq(&request.token, &token))
                 {
@@ -228,7 +221,7 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
 
                 // The synchronous mixer start and publication are ordered with
                 // stop on the same request. A stopped or superseded load is discarded.
-                let mut requests = handle_map.lock().unwrap_or_else(|error| error.into_inner());
+                let mut requests = handle_map.lock();
                 let Some(request) = requests
                     .get_mut(&handle)
                     .filter(|request| Arc::ptr_eq(&request.token, &token))
@@ -246,7 +239,7 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
                 }
             }
 
-            let mut requests = handle_map.lock().unwrap_or_else(|error| error.into_inner());
+            let mut requests = handle_map.lock();
             if requests
                 .get(&handle)
                 .is_some_and(|request| Arc::ptr_eq(&request.token, &token))
@@ -255,7 +248,7 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
             }
         });
         if started.is_err() {
-            let mut requests = self.handle_map.lock().unwrap_or_else(|e| e.into_inner());
+            let mut requests = self.handle_map.lock();
             if requests
                 .get(&handle)
                 .is_some_and(|request| Arc::ptr_eq(&request.token, &request_token))
@@ -267,24 +260,22 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
     }
 
     fn stop(&self, handle: AudioHandle) {
-        let instance_id = {
-            let Ok(mut map) = self.handle_map.lock() else {
-                return;
-            };
-            map.remove(&handle).and_then(|request| request.instance)
-        };
+        let instance_id = self
+            .handle_map
+            .lock()
+            .remove(&handle)
+            .and_then(|request| request.instance);
         if let Some(instance_id) = instance_id {
             let _ = self.asset_manager.stop_audio_instance(instance_id);
         }
     }
 
     fn pause(&self, handle: AudioHandle) {
-        let instance_id = {
-            let Ok(map) = self.handle_map.lock() else {
-                return;
-            };
-            map.get(&handle).and_then(|request| request.instance)
-        };
+        let instance_id = self
+            .handle_map
+            .lock()
+            .get(&handle)
+            .and_then(|request| request.instance);
 
         let Some(instance_id) = instance_id else {
             return;
@@ -296,12 +287,11 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
     }
 
     fn resume(&self, handle: AudioHandle) {
-        let instance_id = {
-            let Ok(map) = self.handle_map.lock() else {
-                return;
-            };
-            map.get(&handle).and_then(|request| request.instance)
-        };
+        let instance_id = self
+            .handle_map
+            .lock()
+            .get(&handle)
+            .and_then(|request| request.instance);
 
         let Some(instance_id) = instance_id else {
             return;
@@ -313,9 +303,7 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
     }
 
     fn is_playing(&self, handle: AudioHandle) -> bool {
-        let Ok(mut requests) = self.handle_map.lock() else {
-            return false;
-        };
+        let mut requests = self.handle_map.lock();
         let Some(request) = requests.get(&handle) else {
             return false;
         };
@@ -330,13 +318,11 @@ impl SoundPlaybackHook for AssetAudioPlaybackHook {
     }
 
     fn set_event_volume(&self, event: &AudioEventRts) {
-        let instance_id = {
-            let Ok(map) = self.handle_map.lock() else {
-                return;
-            };
-            map.get(&event.get_playing_handle())
-                .and_then(|request| request.instance)
-        };
+        let instance_id = self
+            .handle_map
+            .lock()
+            .get(&event.get_playing_handle())
+            .and_then(|request| request.instance);
 
         let Some(instance_id) = instance_id else {
             return;

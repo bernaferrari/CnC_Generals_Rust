@@ -153,9 +153,7 @@ fn host_attack_los_gates_fire_through_building() {
             assert!(
                 ({
                     let ground_owner = logic.world_services.terrain();
-                    let ground_loan = ground_owner
-                        .read()
-                        .unwrap_or_else(|error| error.into_inner());
+                    let ground_loan = crate::read_or_recover(ground_owner);
                     let ground_source =
                         crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                             ground_loan.geometry(),
@@ -489,9 +487,7 @@ fn find_attack_path_picks_los_cell_not_target_footprint() {
     assert!(
         !({
             let ground_owner = logic.world_services.terrain();
-            let ground_loan = ground_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let ground_loan = crate::read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
                 logic.map_loaded,

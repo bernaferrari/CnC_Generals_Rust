@@ -11,11 +11,7 @@ struct CurUpdateModuleGuard {
 
 impl Drop for CurUpdateModuleGuard {
     fn drop(&mut self) {
-        let mut slot = self
-            .services
-            .cur_update_module()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut slot = crate::lock_or_recover(self.services.cur_update_module());
         *slot = self.previous.take();
     }
 }
@@ -23,10 +19,7 @@ impl Drop for CurUpdateModuleGuard {
 fn enter_cur_update_module(module: &UpdateModulePtr) -> CurUpdateModuleGuard {
     let services = crate::system::engine_stores::active_services();
     let previous = {
-        let mut slot = services
-            .cur_update_module()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut slot = crate::lock_or_recover(services.cur_update_module());
         slot.replace(Arc::clone(module))
     };
     CurUpdateModuleGuard { services, previous }
@@ -34,10 +27,7 @@ fn enter_cur_update_module(module: &UpdateModulePtr) -> CurUpdateModuleGuard {
 
 pub(crate) fn is_cur_update_module(module: &UpdateModulePtr) -> bool {
     let services = crate::system::engine_stores::active_services();
-    let slot = services
-        .cur_update_module()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let slot = crate::lock_or_recover(services.cur_update_module());
     slot.as_ref().is_some_and(|cur| Arc::ptr_eq(cur, module))
 }
 

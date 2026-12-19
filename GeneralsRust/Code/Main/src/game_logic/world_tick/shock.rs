@@ -2,6 +2,8 @@
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
 
+use crate::read_or_recover;
+
 // C++ Weapon.cpp uses source->getRelationship(victim) only for
 // DOESNT_AFFECT_SIMILAR, then reverses the query for the radius mask.
 fn receiving_shock_splash_source_to_victim_relationship(
@@ -105,9 +107,7 @@ impl GameLogic {
             // Hold one terrain read guard across the entire snapshot pass
             // rather than re-acquiring the RwLock once per mobile unit.
             let terrain_owner = self.world_services.terrain();
-            let terrain_guard = terrain_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let terrain_guard = read_or_recover(terrain_owner);
             let geometry = terrain_guard.geometry();
             let terrain_gen = self.pathfinding_system.grid.terrain_gen;
             if self.physics_ground_cache_terrain_gen != terrain_gen {
@@ -1311,9 +1311,7 @@ impl GameLogic {
             generals_sim::pathfinding::SURFACE_GROUND
         };
         let ground_owner = self.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             self.map_loaded,

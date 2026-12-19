@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use crate::lock_or_recover;
+
 /// Parsed `SoundEffects.ini` lookup table (`AudioEvent` -> concrete sound variants).
 #[derive(Debug, Clone, Default)]
 pub struct SoundEffectsTable {
@@ -63,15 +65,10 @@ impl SoundEffectsTable {
             None
         }
         // Standalone probes can load definitions before an app installs its archive.
-        let mounted_archive = crate::main_services::try_main_services().and_then(|services| {
-            services
-                .archive_system
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .clone()
-        });
+        let mounted_archive = crate::main_services::try_main_services()
+            .and_then(|services| lock_or_recover(&services.archive_system).clone());
         if let Some(archive) = mounted_archive {
-            let mut files = archive.lock().unwrap_or_else(|error| error.into_inner());
+            let mut files = lock_or_recover(&archive);
             if let Some(table) = read_archived(&mut files) {
                 return Some(table);
             }
@@ -184,7 +181,7 @@ impl SoundEffectsTable {
     pub(crate) fn from_file_system(
         files: &std::sync::Mutex<game_engine::common::system::file_system::FileSystem>,
     ) -> Option<Self> {
-        let mut files = files.lock().unwrap_or_else(|error| error.into_inner());
+        let mut files = lock_or_recover(files);
         let mut combined = Self::default();
         for name in [
             "Data/INI/Default/SoundEffects.ini",

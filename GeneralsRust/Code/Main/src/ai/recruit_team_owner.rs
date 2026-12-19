@@ -2,6 +2,8 @@
 use super::*;
 use gamelogic::scripting::engine::ScriptEngine;
 
+use crate::{lock_factory, read_or_recover, unwrap_lock_result as recover_lock, write_or_recover};
+
 impl GameLogic {
     pub(crate) fn recruit_owned_specific_ai_team_with_effects(
         &mut self,
@@ -15,27 +17,21 @@ impl GameLogic {
             return false;
         };
         let factory = ai.team_factory.clone();
-        let admitted = factory
-            .with_read_without_flushing(|definitions| {
-                let Some(prototype) = definitions.find_team_prototype(name) else {
-                    return false;
-                };
-                if prototype.is_singleton()
-                    && definitions
-                        .instances()
-                        .snapshot_for_prototype(name)
-                        .first()
-                        .is_some_and(|team| {
-                            team.read()
-                                .unwrap_or_else(|e| e.into_inner())
-                                .has_any_objects()
-                        })
-                {
-                    return false;
-                }
-                definitions.admitted_prototype_controller(name) == Some(Some(player))
-            })
-            .unwrap_or_else(|error| error.into_inner());
+        let admitted = recover_lock(factory.with_read_without_flushing(|definitions| {
+            let Some(prototype) = definitions.find_team_prototype(name) else {
+                return false;
+            };
+            if prototype.is_singleton()
+                && definitions
+                    .instances()
+                    .snapshot_for_prototype(name)
+                    .first()
+                    .is_some_and(|team| read_or_recover(team).has_any_objects())
+            {
+                return false;
+            }
+            definitions.admitted_prototype_controller(name) == Some(Some(player))
+        }));
         if !admitted {
             return false;
         }
@@ -45,44 +41,36 @@ impl GameLogic {
             log::error!("AI recruit Team creation failed: {error}");
             return false;
         }
-        let Some((created, effects)) = factory
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .create_inactive_team_with_owned_effects(name)
+        let Some((created, effects)) =
+            lock_factory(&factory).create_inactive_team_with_owned_effects(name)
         else {
             return false;
         };
-        let identity = created.read().unwrap_or_else(|e| e.into_inner()).get_id();
+        let identity = read_or_recover(&created).get_id();
         if let Err(error) = self.run_owned_team_creation_actions(&created, effects, interpreter, ui)
         {
             log::error!("AI recruit Team creation failed: {error}");
             return false;
         }
-        let prototype = factory
-            .with_read_without_flushing(|definitions| {
-                definitions
-                    .instances()
-                    .find_by_id(identity)
-                    .filter(|current| std::sync::Arc::ptr_eq(current, &created))?;
-                definitions.find_team_prototype(name)
-            })
-            .unwrap_or_else(|error| error.into_inner());
+        let prototype = recover_lock(factory.with_read_without_flushing(|definitions| {
+            definitions
+                .instances()
+                .find_by_id(identity)
+                .filter(|current| std::sync::Arc::ptr_eq(current, &created))?;
+            definitions.find_team_prototype(name)
+        }));
         let Some(prototype) = prototype else {
             return false;
         };
         let Some(ai) = self.ai_manager.ai_players.get(&player) else {
             return false;
         };
-        if !ai
-            .team_factory
-            .with_read_without_flushing(|definitions| {
-                definitions
-                    .instances()
-                    .find_by_id(identity)
-                    .is_some_and(|current| std::sync::Arc::ptr_eq(&current, &created))
-            })
-            .unwrap_or_else(|error| error.into_inner())
-        {
+        if !recover_lock(ai.team_factory.with_read_without_flushing(|definitions| {
+            definitions
+                .instances()
+                .find_by_id(identity)
+                .is_some_and(|current| std::sync::Arc::ptr_eq(&current, &created))
+        })) {
             return false;
         }
         // CPP warns for an unauthored home but still uses the raw prototype
@@ -109,16 +97,8 @@ impl GameLogic {
                     .host_object(id)
                     .and_then(|object| object.team_instance_id);
                 if let Some(previous) = previous {
-                    if let Some(source) = factory
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .instances()
-                        .find_by_id(previous)
-                    {
-                        source
-                            .write()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .remove_member(id.0);
+                    if let Some(source) = lock_factory(&factory).instances().find_by_id(previous) {
+                        write_or_recover(&source).remove_member(id.0);
                     }
                 }
                 let Some(object) = self.host_object_mut(id) else {
@@ -127,10 +107,7 @@ impl GameLogic {
                 object.team_instance_name = name.to_owned();
                 object.apply_named_team_ai_profile(&factory, true);
                 object.team_instance_id = Some(identity);
-                created
-                    .write()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .add_member(id.0);
+                write_or_recover(&created).add_member(id.0);
                 recruited += 1;
                 let _ = self.unit_command_ai_move_to(id, home);
             }

@@ -25,7 +25,6 @@ fn ordinary_priority_build_row(
     entry.mark_priority_build();
     crate::ai::AIBuildingInfo::from_campaign_build_list(&entry)
 }
-
 impl GameLogic {
     pub(super) fn apply_owned_script_team_build_with_effects(
         &mut self,
@@ -36,11 +35,11 @@ impl GameLogic {
     ) {
         // C++ requires the prototype controller; neither a live team nor the
         // script caller substitutes for a missing prototype/controller.
-        let controller = self
-            .team_factory
-            .with_read_without_flushing(|factory| factory.admitted_prototype_controller(team))
-            .unwrap_or_else(|error| error.into_inner())
-            .flatten();
+        let controller = crate::unwrap_lock_result(
+            self.team_factory
+                .with_read_without_flushing(|factory| factory.admitted_prototype_controller(team)),
+        )
+        .flatten();
         let Some(controller) = controller else {
             return;
         };

@@ -1,6 +1,9 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
+#[cfg(feature = "game_client")]
+use crate::lock_or_recover;
+
 /// Apply an explicitly requested host faction to the actual receiving lobby
 /// before Start snapshots GameInfo. Without this the UI's Random selection
 /// silently overrides `faction=USA`.
@@ -193,7 +196,7 @@ impl CnCGameEngine {
                 {
                     let setup_handle = self.game_client.skirmish_setup();
 
-                    let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut setup = lock_or_recover(&setup_handle);
                     setup.set_selected_map(map.clone());
                     let info = setup.lobby_mut();
                     info.set_map(map.clone());
@@ -265,7 +268,7 @@ impl CnCGameEngine {
                     {
                         let setup_handle = self.game_client.skirmish_setup();
 
-                        let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut setup = lock_or_recover(&setup_handle);
                         setup.set_selected_map(map.clone());
                         let info = setup.lobby_mut();
                         info.set_map(map.clone());
@@ -275,7 +278,7 @@ impl CnCGameEngine {
                     map.clone(),
                 );
                     if map_select_wnd_ok
-                        || !self.game_client.skirmish_setup().lock().unwrap_or_else(|e| e.into_inner())
+                        || !lock_or_recover(&self.game_client.skirmish_setup())
                             .lobby()
                             .get_map()
                             .is_empty()
@@ -318,7 +321,7 @@ impl CnCGameEngine {
                     let definitions = self.game_logic.player_template_definitions.as_ref()
                         .ok_or("receiving world has no player template definitions")?;
                     let setup_handle = self.game_client.skirmish_setup();
-                    let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut setup = lock_or_recover(&setup_handle);
                     set_host_skirmish_faction(&mut setup, definitions, faction)?;
                 }
                 wnd_start_ok = self.with_receiving_menu_effects(|effects| {
@@ -647,7 +650,7 @@ impl CnCGameEngine {
                 let definitions = self.game_logic.player_template_definitions.as_ref()
                     .ok_or("receiving world has no player template definitions")?;
                 let setup_handle = self.game_client.skirmish_setup();
-                let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                let mut setup = lock_or_recover(&setup_handle);
                 if (0..game_engine::System::CHALLENGE_MAX_SLOTS).any(|slot| {
                     setup.lobby().get_slot(slot).is_some_and(|entry| entry.is_human())
                 }) {
@@ -660,11 +663,7 @@ impl CnCGameEngine {
             #[cfg(feature = "game_client")]
             {
                 crate::skirmish_config::config_from_client_skirmish_setup_with_definitions(
-                    &self
-                        .game_client
-                        .skirmish_setup()
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()),
+                    &lock_or_recover(&self.game_client.skirmish_setup()),
                     Some(map.as_str()),
                     self.game_logic.player_template_definitions.as_ref(),
                     self.game_logic.multiplayer_definitions.as_deref()
@@ -723,7 +722,7 @@ impl CnCGameEngine {
             // Seed client setup map so config_from_client can resolve.
             let setup_handle = self.game_client.skirmish_setup();
 
-            let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+            let mut setup = lock_or_recover(&setup_handle);
             setup.set_selected_map(map.clone());
             setup.lobby_mut().set_map(map.clone());
             if setup

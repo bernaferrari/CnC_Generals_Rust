@@ -852,7 +852,7 @@ impl SpatialPartition {
     }
 
     /// Rebuild the entire partition from the supplied object map.
-    pub fn rebuild(&mut self, objects: &HashMap<ObjectID, ObjectSlot>) {
+    pub fn rebuild(&mut self, objects: &HashMap<ObjectID, ObjectEntry>) {
         self.grid.clear();
         self.object_cells.clear();
         self.object_positions.clear();
@@ -866,16 +866,16 @@ impl SpatialPartition {
     }
 }
 
-/// Per-object slot: owned instance with interior mutability (no Arc sharing).
+/// Per-object entry: owned instance with interior mutability (no Arc sharing).
 #[derive(Debug)]
-pub struct ObjectSlot {
+pub struct ObjectEntry {
     /// THREAD: slots are reachable as `&self` through the global
     /// `THE_OBJECT_MANAGER` Arc, whose clones escape to GameClient and script
     /// callers; the Mutex is what keeps the shared manager `Sync`.
     inner: Mutex<GameObjectInstance>,
 }
 
-impl ObjectSlot {
+impl ObjectEntry {
     pub fn new(object: GameObjectInstance) -> Self {
         Self {
             inner: Mutex::new(object),
@@ -891,7 +891,7 @@ impl ObjectSlot {
     }
 
     pub fn into_inner(self) -> GameObjectInstance {
-        self.inner.into_inner().unwrap_or_else(|p| p.into_inner())
+        crate::unwrap_lock_result(self.inner.into_inner())
     }
 }
 
@@ -904,7 +904,7 @@ pub struct ObjectManager {
     factory: Arc<RwLock<crate::object::object_factory::ObjectFactory>>,
 
     /// All active objects
-    objects: HashMap<ObjectID, ObjectSlot>,
+    objects: HashMap<ObjectID, ObjectEntry>,
 
     /// Objects pending destruction
     destroy_queue: Vec<ObjectID>,
@@ -936,7 +936,7 @@ impl ObjectManager {
         };
         let instance = GameObjectInstance::from_existing(actor, Some(template));
         self.spatial_partition.add_object(id, position);
-        self.objects.insert(id, ObjectSlot::new(instance));
+        self.objects.insert(id, ObjectEntry::new(instance));
         self.update_order.push(id);
         Ok(())
     }
@@ -993,10 +993,7 @@ impl ObjectManager {
             [5000.0, 5000.0, 1000.0].into(),
         );
         self.update_order.clear();
-        self.factory
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .reset_runtime();
+        crate::write_or_recover(&self.factory).reset_runtime();
         self.enabled = true;
     }
 
@@ -1013,7 +1010,7 @@ impl ObjectManager {
 
         if self
             .objects
-            .insert(object_id, ObjectSlot::new(object))
+            .insert(object_id, ObjectEntry::new(object))
             .is_some()
         {
             OBJECT_REGISTRY.unregister_object(object_id);
@@ -1107,7 +1104,7 @@ impl ObjectManager {
         // Add to object list
         if self
             .objects
-            .insert(object_id, ObjectSlot::new(object))
+            .insert(object_id, ObjectEntry::new(object))
             .is_some()
         {
             OBJECT_REGISTRY.unregister_object(object_id);
@@ -1215,12 +1212,12 @@ impl ObjectManager {
 
     /// Get object by ID
     /// Lock slot by ID (prefer `with_object` / `with_object_mut`).
-    pub fn get_object(&self, object_id: ObjectID) -> Option<&ObjectSlot> {
+    pub fn get_object(&self, object_id: ObjectID) -> Option<&ObjectEntry> {
         self.objects.get(&object_id)
     }
 
     /// Alias for transitional call sites.
-    pub fn get_object_ref(&self, object_id: ObjectID) -> Option<&ObjectSlot> {
+    pub fn get_object_ref(&self, object_id: ObjectID) -> Option<&ObjectEntry> {
         self.get_object(object_id)
     }
 
@@ -1414,7 +1411,7 @@ impl ObjectManager {
     ///
     /// # Arguments
     ///
-    /// * `f` - Closure to call for each object: `|id: ObjectID, obj: &ObjectSlot|`
+    /// * `f` - Closure to call for each object: `|id: ObjectID, obj: &ObjectEntry|`
     ///
     /// # Example
     ///
@@ -1431,7 +1428,7 @@ impl ObjectManager {
     /// ```
     pub fn for_each_object<F>(&self, mut f: F)
     where
-        F: FnMut(ObjectID, &ObjectSlot),
+        F: FnMut(ObjectID, &ObjectEntry),
     {
         for &id in &self.update_order {
             if let Some(slot) = self.objects.get(&id) {
@@ -1803,11 +1800,11 @@ mod tests {
         assert!(ids.is_empty(), "New manager should have no objects");
 
         // Create a few objects
-        let obj1 = ObjectSlot::new(
+        let obj1 = ObjectEntry::new(
             GameObjectInstance::new(1, None, None, ObjectCreationFlags::new())
                 .expect("failed to create object instance"),
         );
-        let obj2 = ObjectSlot::new(
+        let obj2 = ObjectEntry::new(
             GameObjectInstance::new(2, None, None, ObjectCreationFlags::new())
                 .expect("failed to create object instance"),
         );
@@ -1826,11 +1823,11 @@ mod tests {
         let mut manager = ObjectManager::new();
 
         // Create test objects
-        let obj1 = ObjectSlot::new(
+        let obj1 = ObjectEntry::new(
             GameObjectInstance::new(1, None, None, ObjectCreationFlags::new())
                 .expect("failed to create object instance"),
         );
-        let obj2 = ObjectSlot::new(
+        let obj2 = ObjectEntry::new(
             GameObjectInstance::new(2, None, None, ObjectCreationFlags::new())
                 .expect("failed to create object instance"),
         );
@@ -1855,7 +1852,7 @@ mod tests {
         let mut manager = ObjectManager::new();
 
         // Create object with no team
-        let obj = ObjectSlot::new(
+        let obj = ObjectEntry::new(
             GameObjectInstance::new(1, None, None, ObjectCreationFlags::new())
                 .expect("failed to create object instance"),
         );
@@ -1874,7 +1871,7 @@ mod tests {
         let mut manager = ObjectManager::new();
 
         // Create object with no team
-        let obj = ObjectSlot::new(
+        let obj = ObjectEntry::new(
             GameObjectInstance::new(1, None, None, ObjectCreationFlags::new())
                 .expect("failed to create object instance"),
         );
@@ -1895,7 +1892,7 @@ mod tests {
 
         // Create multiple objects
         for i in 1..=5 {
-            let obj = ObjectSlot::new(
+            let obj = ObjectEntry::new(
                 GameObjectInstance::new(i, None, None, ObjectCreationFlags::new())
                     .expect("failed to create object instance"),
             );

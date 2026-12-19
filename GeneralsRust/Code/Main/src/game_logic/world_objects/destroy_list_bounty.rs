@@ -7,6 +7,8 @@ use super::super::*;
 #[path = "transport_movement_owner_tests.rs"]
 mod transport_movement_owner_tests;
 
+use crate::read_or_recover;
+
 impl GameLogic {
     /// Wave 912: true when destroy queue or destroy-ready residual has work.
     #[inline]
@@ -331,9 +333,7 @@ impl GameLogic {
             // only each retired structure's own footprint cells (O(footprint))
             // rather than re-sampling every terrain/water cell on the map.
             let ground_owner = self.world_services.terrain();
-            let ground_loan = ground_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
+            let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
                 ground_loan.geometry(),
                 self.map_loaded,
@@ -1506,7 +1506,7 @@ impl GameLogic {
             at.z += z * obj.selection_radius * 0.5;
         }
         let ground_owner = self.world_services.terrain();
-        let ground_loan = ground_owner.read().unwrap_or_else(|error| error.into_inner());
+        let ground_loan = read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             self.map_loaded,

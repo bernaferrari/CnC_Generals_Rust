@@ -739,12 +739,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_duration_real_frames_accepts_duration_suffixes() {
+    fn parse_duration_real_frames_matches_cpp_scan_real() {
         assert_eq!(
             parse_duration_real_frames(&["1500ms"]).expect("duration"),
             45
         );
-        assert_eq!(parse_duration_real_frames(&["1.5s"]).expect("duration"), 45);
+        // C++ INI::parseDurationReal uses scanReal ("%f"): "1.5s" scans 1.5 ms -> 0.045 frames.
+        assert_eq!(parse_duration_real_frames(&["1.5s"]).expect("duration"), 0);
     }
 
     #[test]
@@ -794,9 +795,7 @@ mod destructor_phase_tests {
 
     #[test]
     fn worker_stays_live_until_parent_finalization_then_drains_same_pass() {
-        let _lock = test_isolation_lock()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _lock = crate::lock_or_recover(test_isolation_lock());
         let common = Arc::new(game_engine::common::common_services::CommonServices::new());
         game_engine::common::common_services::with_common_services(&common, || {
             let stores = Arc::new(crate::system::engine_stores::EngineStores::new_for_world());

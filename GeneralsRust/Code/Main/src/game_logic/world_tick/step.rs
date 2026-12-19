@@ -108,9 +108,7 @@ impl FixedStepWorld for GameLogic {
                 surface.moisture.advance_tick(rain);
             }
         }
-        self.host_trigger_world
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        crate::lock_or_recover(&self.host_trigger_world)
             .set_current_frame(frame);
     }
 

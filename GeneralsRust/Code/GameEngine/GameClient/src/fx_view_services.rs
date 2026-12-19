@@ -37,10 +37,18 @@ pub(super) struct BridgeFxPendingQueue {
     pub particle_spawns: Vec<BridgeFxParticleSpawn>,
 }
 
+#[inline]
+fn read_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub(super) fn bridge_fx_pending_queue(
     world: &Arc<WorldServices>,
-) -> Arc<Mutex<BridgeFxPendingQueue>> {
-    gamelogic::helpers::get_or_init_bridge_fx_pending_in::<Mutex<BridgeFxPendingQueue>>(world)
+) -> Arc<parking_lot::Mutex<BridgeFxPendingQueue>> {
+    gamelogic::helpers::get_or_init_bridge_fx_pending_in::<parking_lot::Mutex<BridgeFxPendingQueue>>(
+        world,
+    )
 }
 
 pub(super) fn enqueue_bridge_particle_spawn(
@@ -54,11 +62,7 @@ pub(super) fn enqueue_bridge_particle_spawn(
         return false;
     };
     let queue = bridge_fx_pending_queue(&target_world);
-    queue
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
-        .particle_spawns
-        .push(spawn);
+    queue.lock().particle_spawns.push(spawn);
     true
 }
 
@@ -74,11 +78,11 @@ pub fn flush_bridge_fx_effects_for_world(
     let Some(raw) = gamelogic::helpers::bridge_fx_pending_in(world) else {
         return (0, 0);
     };
-    let Ok(queue) = raw.downcast::<Mutex<BridgeFxPendingQueue>>() else {
+    let Ok(queue) = raw.downcast::<parking_lot::Mutex<BridgeFxPendingQueue>>() else {
         return (0, 0);
     };
     let (light_pulses, particle_spawns) = {
-        let mut guard = queue.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut guard = queue.lock();
         (
             std::mem::take(&mut guard.light_pulses),
             std::mem::take(&mut guard.particle_spawns),
@@ -104,7 +108,7 @@ pub fn flush_bridge_fx_effects_for_world(
                     manager,
                     &mut |low, high| client_random.next_real(low, high),
                     &mut |position| {
-                        let terrain = terrain.read().unwrap_or_else(|error| error.into_inner());
+                        let terrain = read_or_recover(terrain);
                         let point = glam::Vec3::new(position.x, position.y, position.z);
                         let layer = terrain.get_layer_for_destination(&point);
                         Some(terrain.get_layer_height(point.x, point.y, layer, None, true))
@@ -177,11 +181,7 @@ pub(super) fn with_world_tactical_fx_view_services<R>(
         let mut ephemeral = DisplayLightScene::default();
         let mut create_light_pulse = |pulse: DisplayLightPulse| {
             if let Some(queue) = pending_queue.as_ref() {
-                queue
-                    .lock()
-                    .unwrap_or_else(|poison| poison.into_inner())
-                    .light_pulses
-                    .push(pulse);
+                queue.lock().light_pulses.push(pulse);
                 true
             } else {
                 ephemeral.create_pulse(pulse)
@@ -193,9 +193,9 @@ pub(super) fn with_world_tactical_fx_view_services<R>(
                 let dispatch = world
                     .common()
                     .system
-                    .gameplay_audio_dispatch
+                    .audio_hooks
                     .lock()
-                    .unwrap_or_else(|poison| poison.into_inner())
+                    .gameplay_dispatch
                     .clone();
                 if let Some(dispatch) = dispatch {
                     if let Some(p) = position {

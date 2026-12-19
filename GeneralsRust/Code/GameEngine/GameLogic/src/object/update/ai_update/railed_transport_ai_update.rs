@@ -10,7 +10,7 @@ use crate::common::{AsciiString, Bool, Coord3D, Int, ObjectID, Real, UnsignedInt
 use crate::helpers::TheGameLogic;
 use crate::modules::AIUpdateInterface;
 use crate::modules::ai_state_runtime::AiStateRuntime;
-use crate::object::unit::UnitAiStateRuntime;
+use crate::object::unit::UnitAiStateLoan;
 use crate::object::update::ai_update_interface::AIUpdateModuleData;
 use crate::terrain::get_terrain_logic;
 use game_engine::common::ini::{FieldParse, INI, INIError};
@@ -383,7 +383,7 @@ impl RailedTransportAIUpdate {
         &mut self,
         _cmd_source: CommandSourceType,
         owner: &Arc<std::sync::RwLock<crate::object::Object>>,
-        runtime: &mut UnitAiStateRuntime<'_, '_>,
+        runtime: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut crate::ai::states::AIStateMachineDriver<'_>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if dual_world_registry_unavailable() {

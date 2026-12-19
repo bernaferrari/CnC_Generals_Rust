@@ -2,6 +2,8 @@
 
 pub use generals_sim::combat::DamageEvent;
 
+use crate::read_or_recover;
+
 #[derive(Debug, Clone)]
 pub(in crate::game_logic) enum ProjectileDetonationSource {
     VirtualProjectile(VirtualProjectileImpact),
@@ -434,9 +436,7 @@ pub fn nearer_live_bridge_attack_point_with_terrain(
     terrain: Option<&std::sync::Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>>,
 ) -> glam::Vec3 {
     if let Some(terrain_arc) = terrain {
-        let guard = terrain_arc
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let guard = read_or_recover(terrain_arc);
         let mut matched: Option<(glam::Vec3, glam::Vec3)> = None;
         guard.for_each_bridge(|bridge| {
             if matched.is_none() && bridge.get_bridge_info().bridge_object_id == victim.id.0 {
@@ -555,7 +555,7 @@ fn scatter_terrain_height(
     layer: generals_sim::pathfinding::PathfindLayerEnum,
 ) -> Option<f32> {
     let owner = terrain?;
-    let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+    let terrain = read_or_recover(owner);
     if !terrain.has_height_map() {
         return None;
     }

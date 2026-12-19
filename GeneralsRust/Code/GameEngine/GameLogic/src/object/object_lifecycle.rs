@@ -2067,11 +2067,10 @@ mod team_membership_borrow_tests {
         }
     }
 
-    impl Drop for RestorePlayers {
+        impl Drop for RestorePlayers {
         fn drop(&mut self) {
             let __player_list_arc = player_list();
-                let mut list = __player_list_arc.write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut list = crate::write_or_recover(&__player_list_arc);
             list.clear();
             for player in self.players.drain(..) {
                 list.add_player(player);
@@ -2101,14 +2100,9 @@ mod team_membership_borrow_tests {
 
     #[test]
     fn registered_object_team_reassignment_keeps_owned_ids_and_power_balanced() {
-        static TEST_STATE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        let _state_guard = TEST_STATE_LOCK
-            .get_or_init(|| Mutex::new(()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let _registry_guard = test_isolation_lock()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        static TEST_STATE_LOCK: parking_lot::Mutex<()> = parking_lot::const_mutex(());
+        let _state_guard = TEST_STATE_LOCK.lock();
+        let _registry_guard = crate::lock_or_recover(test_isolation_lock());
         OBJECT_REGISTRY.clear();
 
         let first = make_playable_player(0, "OwnershipFirst");

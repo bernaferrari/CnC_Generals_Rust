@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
+use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use thiserror::Error;
 
 use super::{AssetError, CompressionType};
@@ -302,7 +302,7 @@ impl BigArchive {
         }
         let size = usize::try_from(size)
             .map_err(|_| BigError::InvalidStructure("File data too large".to_string()))?;
-        let mut file = file_handle.lock().unwrap_or_else(|e| e.into_inner());
+        let mut file = file_handle.lock();
         file.seek(SeekFrom::Start(file_info.offset))?;
 
         let mut raw_data = vec![0u8; size];

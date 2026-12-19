@@ -246,7 +246,7 @@ impl GameLogic {
     fn receiving_partition_extent(&self) -> (Vec3, Vec3) {
         let extent = {
             let terrain = self.world_services.terrain();
-            let terrain = terrain.read().unwrap_or_else(|error| error.into_inner());
+            let terrain = crate::read_or_recover(terrain);
             terrain.has_height_map().then(|| terrain.get_extent())
         };
         extent.map_or((self.world_min, self.world_max), |extent| {
@@ -263,7 +263,7 @@ impl GameLogic {
     }
 
     pub(crate) fn rebuild_receiving_partition_terrain(&mut self) {
-        let terrain = self.world_services.terrain().read().unwrap_or_else(|error| error.into_inner());
+        let terrain = crate::read_or_recover(self.world_services.terrain());
         self.partition_manager.rebuild_terrain_high(terrain.height_map());
     }
 
@@ -303,8 +303,8 @@ impl GameLogic {
                 GameMode::Skirmish | GameMode::SinglePlayer | GameMode::Replay
             )
         {
-            let terrain = self.world_services.terrain().read().unwrap_or_else(|e| e.into_inner());
-            let map = terrain.height_map();
+        let terrain = crate::read_or_recover(self.world_services.terrain());
+        let map = terrain.height_map();
             if map.has_height_map() {
                 shroud.sample_sight_terrain(|x, z| {
                     (map.get_ground_height(x, z, None), map.is_cliff_cell(x, z))
@@ -330,7 +330,7 @@ impl GameLogic {
         self.partition_manager.configure_grid_from_shroud(&shroud);
         drop(shroud);
         {
-            let terrain = self.world_services.terrain().read().unwrap_or_else(|error| error.into_inner());
+            let terrain = crate::read_or_recover(self.world_services.terrain());
             self.partition_manager.rebuild_terrain_high(terrain.height_map());
         }
         // These receipts describe counters in the retired grid, not object
@@ -390,7 +390,7 @@ impl GameLogic {
             .restore_partition_pending_undo_reveals(&mirror_entries)?;
         drop(shroud);
         {
-            let terrain = self.world_services.terrain().read().unwrap_or_else(|error| error.into_inner());
+            let terrain = crate::read_or_recover(self.world_services.terrain());
             self.partition_manager.rebuild_terrain_high(terrain.height_map());
         }
         self.sync_receiving_map_extent();

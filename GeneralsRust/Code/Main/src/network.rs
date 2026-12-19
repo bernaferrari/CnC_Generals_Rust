@@ -225,25 +225,18 @@ pub struct NetworkInterface {
 
 fn set_active_network_interface(interface: Arc<StdRwLock<NetworkInterface>>) {
     let services = crate::main_services::main_services();
-    *services
-        .network
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(interface);
+    *services.network.lock() = Some(interface);
 }
 
 pub fn clear_active_network_interface() {
     let services = crate::main_services::main_services();
-    *services
-        .network
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = None;
+    *services.network.lock() = None;
 }
 
 pub fn has_active_network_interface() -> bool {
     crate::main_services::main_services()
         .network
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
         .is_some()
 }
 
@@ -251,11 +244,10 @@ pub fn active_session_frame_data_ready() -> Option<bool> {
     let interface = crate::main_services::main_services()
         .network
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
         .clone()?;
     let handle = Handle::try_current().ok()?;
     Some(handle.block_on(async {
-        let net_guard = interface.read().unwrap_or_else(|p| p.into_inner());
+        let net_guard = crate::read_or_recover(&interface);
         net_guard.is_ready_for_commands().await
     }))
 }

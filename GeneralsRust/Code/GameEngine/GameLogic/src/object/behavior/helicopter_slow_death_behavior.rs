@@ -1082,11 +1082,12 @@ mod tests {
         assert!((data.spiral_orbit_forward_speed_damping - 0.8).abs() < f32::EPSILON);
         assert!((data.min_self_spin - (0.02_f32.to_radians() / 30.0)).abs() < f32::EPSILON);
         assert!((data.max_self_spin - (0.4_f32.to_radians() / 30.0)).abs() < f32::EPSILON);
-        assert!((data.self_spin_update_delay - 30.0).abs() < 0.001);
+        // C++ INI::parseDurationReal uses scanReal ("%f"): "1s"/"2s" scan 1/2 ms, not seconds.
+        assert!((data.self_spin_update_delay - 0.03).abs() < 0.001);
         assert!((data.self_spin_update_amount - 0.15_f32.to_radians()).abs() < f32::EPSILON);
         assert!((data.fall_how_fast - 0.8).abs() < f32::EPSILON);
         assert!((data.min_blade_fly_off_delay - 15.0).abs() < 0.001);
-        assert!((data.max_blade_fly_off_delay - 60.0).abs() < 0.001);
+        assert!((data.max_blade_fly_off_delay - 0.06).abs() < 0.001);
         assert_eq!(data.attach_particle_system.as_deref(), Some("SmokeTrail"));
         assert_eq!(data.attach_particle_bone, "Rotor");
         assert_eq!(data.attach_particle_loc, Coord3D::new(1.0, 2.0, 3.0));

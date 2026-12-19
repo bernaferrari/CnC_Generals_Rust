@@ -112,7 +112,7 @@ impl WorldEnvironment {
             return;
         }
         let owner = world.world_services.terrain();
-        let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
+        let terrain = crate::read_or_recover(owner);
         let map = terrain.geometry();
         let live = map.height_map.has_height_map().then_some(map);
         self.field.reconcile_floors(|id| world.pathfinding_system.grid.floor_stamp(live, id));

@@ -222,10 +222,7 @@ fn write_provider(
     provider: Option<Arc<dyn ObjectDataProvider + Send + Sync>>,
 ) -> Option<Arc<dyn ObjectDataProvider + Send + Sync>> {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .object_data_provider
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = services.object_data_provider.lock();
     std::mem::replace(&mut *slot, provider)
 }
 
@@ -249,11 +246,7 @@ pub fn object_data_provider_is_set() -> bool {
 /// Clone the installed provider, if any. Borrow is not held across queries.
 fn get_provider() -> Option<Arc<dyn ObjectDataProvider + Send + Sync>> {
     let services = crate::common::common_services::common_services();
-    services
-        .object_data_provider
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    services.object_data_provider.lock().clone()
 }
 
 // ================================================================================================

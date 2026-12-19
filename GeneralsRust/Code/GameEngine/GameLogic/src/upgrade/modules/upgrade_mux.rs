@@ -13,9 +13,7 @@ fn resolve_named_upgrade_mask(name: &str) -> UpgradeMask {
         return UpgradeMask::none();
     }
     let center = super::super::center::get_upgrade_center();
-    let center = center
-        .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let center = crate::read_or_recover(&center);
     match center.mask_for_name(name) {
         Some(mask) => mask,
         None => panic!(

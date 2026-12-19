@@ -1,5 +1,7 @@
 //! Source InGameUI.cpp2256-2459 observations from this exact Main world.
 use super::*;
+
+use crate::write_or_recover;
 impl CnCGameEngine {
     pub(super) fn receiving_mouseover_facts(
         &self,
@@ -131,10 +133,7 @@ impl CnCGameEngine {
             };
             let raw = &template.display_name;
             let name = crate::assets::ini_parser::display_label_text(raw, |label| {
-                game_text
-                    .write()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .fetch_owned(label)
+                write_or_recover(game_text).fetch_owned(label)
             });
             names.insert(template.name.clone(), name);
             let projected = ui

@@ -3,6 +3,8 @@ use super::*;
 #[cfg(test)]
 use gamelogic::scripting::engine::ScriptEngine;
 
+use crate::{lock_factory, write_or_recover};
+
 impl GameLogic {
     /// AISkirmishPlayer::adjustBuildList (957–959). Release the footprint
     /// before building the replacement. Cells accept only one owner, and
@@ -596,9 +598,7 @@ impl GameLogic {
             // legacy ambient TeamFactory path. A reentrant callback may have
             // removed/replaced the Team or its queue node; only bind when both
             // original identities still exist.
-            let still_admitted = factory
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
+            let still_admitted = lock_factory(&factory)
                 .instances()
                 .find_by_id(team_id)
                 .filter(|current| std::sync::Arc::ptr_eq(current, &created));
@@ -846,9 +846,7 @@ impl GameLogic {
         let singleton = ai.leftover_prototype_is_singleton(&team.name);
         let factory = ai.team_factory.clone();
         if let Some(source) = team.team_id {
-            let destination = factory
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
+            let destination = lock_factory(&factory)
                 .instances()
                 .first_for_prototype(&default);
             if destination
@@ -862,11 +860,7 @@ impl GameLogic {
                 return;
             };
             let destination_id = destination.read().ok().map(|t| t.get_id());
-            let source_team = factory
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .instances()
-                .find_by_id(source);
+            let source_team = lock_factory(&factory).instances().find_by_id(source);
             let Some(source_team) = source_team else {
                 return;
             };
@@ -879,19 +873,10 @@ impl GameLogic {
                 object.team_instance_id = destination_id;
                 object.apply_named_team_ai_profile(&factory, true);
 
-                source_team
-                    .write()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .remove_member(id);
-                destination
-                    .write()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .add_member(id);
+                write_or_recover(&source_team).remove_member(id);
+                write_or_recover(&destination).add_member(id);
             }
-            destination
-                .write()
-                .unwrap_or_else(|e| e.into_inner())
-                .set_active();
+            write_or_recover(&destination).set_active();
             if !singleton {
                 self.delete_canonical_ai_team(source);
             }

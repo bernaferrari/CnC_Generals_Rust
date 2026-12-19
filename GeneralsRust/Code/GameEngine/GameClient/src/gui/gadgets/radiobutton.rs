@@ -3,7 +3,8 @@
 //! Mutually exclusive radio button controls in groups.
 
 use super::*;
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 
 /// Radio button group ID
 pub type RadioGroupId = u32;
@@ -68,7 +69,7 @@ impl RadioButtonGroup {
     pub(crate) fn capture_layout_beforeimage(&self) -> RadioButtonGroupBefore {
         RadioButtonGroupBefore {
             id: self.id,
-            state: self.state.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            state: self.state.lock().clone(),
         }
     }
 
@@ -76,12 +77,12 @@ impl RadioButtonGroup {
     /// Their Drop removes by ID, including a reused original member ID.
     pub(crate) fn restore_layout_beforeimage(&self, before: RadioButtonGroupBefore) {
         assert_eq!(self.id, before.id, "radio beforeimage belongs to its group");
-        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = before.state;
+        *self.state.lock() = before.state;
     }
 
     /// Add a button once, preserving first-registration order.
     fn add_button(&self, button_id: GadgetId) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock();
         if !state.buttons.contains(&button_id) {
             state.buttons.push(button_id);
         }
@@ -89,7 +90,7 @@ impl RadioButtonGroup {
 
     /// Remove membership and its selection in the same group operation.
     fn remove_button(&self, button_id: GadgetId) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock();
         state.buttons.retain(|&id| id != button_id);
         if state.selected == Some(button_id) {
             state.selected = None;
@@ -98,44 +99,27 @@ impl RadioButtonGroup {
 
     /// Set selected button. Retain the existing API's ID acceptance semantics.
     fn set_selected(&self, button_id: GadgetId) {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .selected = Some(button_id);
+        self.state.lock().selected = Some(button_id);
     }
 
     /// Get selected button.
     pub fn get_selected(&self) -> Option<GadgetId> {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .selected
+        self.state.lock().selected
     }
 
     /// Get all buttons in original registration order.
     pub fn get_buttons(&self) -> Vec<GadgetId> {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .buttons
-            .clone()
+        self.state.lock().buttons.clone()
     }
 
     /// Check if a button is selected.
     pub fn is_selected(&self, button_id: GadgetId) -> bool {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .selected
-            == Some(button_id)
+        self.state.lock().selected == Some(button_id)
     }
 
     /// Clear selection without changing membership.
     pub fn clear_selection(&self) {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .selected = None;
+        self.state.lock().selected = None;
     }
 }
 

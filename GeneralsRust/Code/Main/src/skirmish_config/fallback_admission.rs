@@ -51,7 +51,7 @@ pub(super) fn observe_start(
     let mut owner = FallbackGameInfo::enter(config);
     let metadata = {
         let cache = game_client::map_util::get_map_cache_manager();
-        let cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = crate::lock_or_recover(&cache);
         cache.find_map(&config.map)
     };
     if let Some(metadata) = metadata.as_ref() {

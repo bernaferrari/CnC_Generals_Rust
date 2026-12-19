@@ -137,9 +137,7 @@ fn assert_member_heights(world: &mut GameLogic, id: ObjectId, raw: f32, deck: f3
         assert_eq!(
             ({
                 let ground_owner = world.world_services.terrain();
-                let ground_loan = ground_owner
-                    .read()
-                    .unwrap_or_else(|error| error.into_inner());
+                let ground_loan = crate::read_or_recover(ground_owner);
                 let ground_source =
                     crate::game_logic::pathfinding::PathfindingGround::receiving(ground_loan.geometry());
                 world

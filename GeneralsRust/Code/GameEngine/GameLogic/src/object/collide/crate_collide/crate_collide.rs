@@ -650,14 +650,10 @@ mod tests {
     use game_engine::common::ini::ini_animation::ensure_anim2d_collection;
     use std::sync::OnceLock;
 
-    static CRATE_COLLIDE_TEST_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    static CRATE_COLLIDE_TEST_LOCK: parking_lot::Mutex<()> = parking_lot::const_mutex(());
 
-    fn crate_collide_test_guard() -> std::sync::MutexGuard<'static, ()> {
-        let lock = CRATE_COLLIDE_TEST_LOCK.get_or_init(|| Mutex::new(()));
-        match lock.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        }
+    fn crate_collide_test_guard() -> parking_lot::MutexGuard<'static, ()> {
+        CRATE_COLLIDE_TEST_LOCK.lock()
     }
 
     fn set_logic_frame(frame: u64) {

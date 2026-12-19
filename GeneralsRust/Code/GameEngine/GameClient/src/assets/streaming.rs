@@ -10,6 +10,7 @@
 //! - Multi-threaded processing
 //! - Cache-aware optimization
 
+use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, VecDeque};
@@ -17,7 +18,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{
-    Arc, Mutex, RwLock,
+    Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use glam::Vec3;
@@ -395,7 +396,7 @@ impl StreamingManager {
             + Sync
             + 'static,
     {
-        *self.load_handler.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(handler));
+        *self.load_handler.write() = Some(Arc::new(handler));
     }
 
     /// Register the handler that evicts assets from memory
@@ -408,8 +409,7 @@ impl StreamingManager {
     {
         *self
             .evict_handler
-            .write()
-            .unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(handler));
+            .write() = Some(Arc::new(handler));
     }
 
     /// Start streaming system
@@ -422,8 +422,7 @@ impl StreamingManager {
         // Start worker tasks
         let mut handles = self
             .worker_handles
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .lock();
         for worker_id in 0..self.max_workers {
             let handle = self.spawn_worker(worker_id).await?;
             handles.push(handle);
@@ -493,7 +492,7 @@ impl StreamingManager {
 
                     // Update statistics
                     {
-                        let mut stats = stats.write().unwrap_or_else(|e| e.into_inner());
+                        let mut stats = stats.write();
                         stats.completed_requests += 1;
                         if result.is_err() {
                             stats.failed_requests += 1;
@@ -581,7 +580,7 @@ impl StreamingManager {
                 }
 
                 // Update LOD levels based on the newest viewer snapshot
-                let context = viewer.read().unwrap_or_else(|error| error.into_inner()).clone();
+                let context = viewer.read().clone();
                 Self::update_lod_levels(
                     &streaming_assets,
                     &context,
@@ -592,7 +591,7 @@ impl StreamingManager {
 
                 // Update memory stats
                 {
-                    let mut stats_guard = stats.write().unwrap_or_else(|e| e.into_inner());
+                    let mut stats_guard = stats.write();
                     stats_guard.memory_used_mb =
                         memory_used.load(Ordering::Relaxed) as f32 / (1024.0 * 1024.0);
                 }
@@ -628,7 +627,6 @@ impl StreamingManager {
 
         let handler = request_handler
             .read()
-            .unwrap_or_else(|e| e.into_inner())
             .clone();
 
         let result = if let Some(handler) = handler {
@@ -746,7 +744,7 @@ impl StreamingManager {
 
         // Update statistics
         {
-            let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
+            let mut stats = self.stats.write();
             stats.total_requests += 1;
         }
 
@@ -787,13 +785,13 @@ impl StreamingManager {
     /// `peak_queue_size` accounting in `request_asset`.
     fn note_queue_depth(&self, tx: &Sender<StreamingRequest>) {
         let depth = Self::channel_depth(tx);
-        let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
+        let mut stats = self.stats.write();
         stats.peak_queue_size = stats.peak_queue_size.max(depth);
     }
 
     /// Update viewer context for LOD calculations
     pub fn update_viewer_context(&self, context: ViewerContext) {
-        *self.viewer.write().unwrap_or_else(|error| error.into_inner()) = context;
+        *self.viewer.write() = context;
     }
 
     /// Record asset access for pattern analysis
@@ -885,7 +883,6 @@ impl StreamingManager {
                 let evicted = {
                     let handler = evict_handler
                         .read()
-                        .unwrap_or_else(|e| e.into_inner())
                         .clone();
                     if let Some(handler) = handler {
                         match handler(handle).await {
@@ -1097,7 +1094,7 @@ impl StreamingManager {
     pub async fn update(&self) -> Result<(), StreamingError> {
         // Update statistics
         {
-            let mut stats = self.stats.write().unwrap_or_else(|e| e.into_inner());
+            let mut stats = self.stats.write();
             stats.active_streams = self.active_workers.load(Ordering::Relaxed) as u32;
 
             // Calculate queue sizes
@@ -1110,7 +1107,7 @@ impl StreamingManager {
 
     /// Get streaming statistics
     pub fn get_stats(&self) -> StreamingStats {
-        self.stats.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.stats.read().clone()
     }
 
     /// Shutdown streaming system
@@ -1125,8 +1122,7 @@ impl StreamingManager {
         let handles = {
             let mut handles_guard = self
                 .worker_handles
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            .lock();
             std::mem::take(&mut *handles_guard)
         };
 

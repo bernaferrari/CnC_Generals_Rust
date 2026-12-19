@@ -27,10 +27,14 @@ impl MainMenu {
             global.x_resolution = new_disp_settings.x_res;
             global.y_resolution = new_disp_settings.y_res;
         }
-        get_header_template_manager()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .header_notify_resolution_change();
+        {
+            let header_templates = get_header_template_manager();
+            let mut guard = match header_templates.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            guard.header_notify_resolution_change();
+        }
 
         let mut prefs = UserPreferences::new();
         let _ = prefs.load("Options.ini");

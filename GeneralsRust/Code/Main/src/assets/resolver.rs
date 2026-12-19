@@ -122,6 +122,9 @@ impl LiveAssetResolver {
 #[cfg(any(test, not(target_os = "macos")))]
 type DirectoryIndex = std::sync::Mutex<HashMap<String, HashMap<String, PathBuf>>>;
 
+#[cfg(any(test, not(target_os = "macos")))]
+use crate::lock_or_recover;
+
 /// Preserve each reader's cache lifetime. Clone only the requested entry,
 /// since a texture directory can contain thousands of unrelated names.
 #[cfg(any(test, not(target_os = "macos")))]
@@ -133,7 +136,7 @@ pub(super) fn indexed_component(
     let key = dir.to_string_lossy().into_owned();
     let name = part.to_ascii_lowercase();
     {
-        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = lock_or_recover(cache);
         if let Some(index) = guard.get(&key) {
             return index.get(&name).cloned();
         }
@@ -145,7 +148,7 @@ pub(super) fn indexed_component(
         index.entry(folded).or_insert_with(|| entry.path());
     }
     let found = index.get(&name).cloned();
-    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = lock_or_recover(cache);
     if guard.len() > 4096 {
         guard.clear();
     }

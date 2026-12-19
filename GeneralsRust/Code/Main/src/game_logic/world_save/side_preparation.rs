@@ -70,9 +70,7 @@ impl GameLogic {
         // ordinal to a different name.
         let common = self.world_services.common();
         let mut key = |name: &str| {
-            common.name_key_namespace
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+            crate::lock_or_recover(&common.name_key_namespace)
                 .name_to_key(name)
         };
         sides.validate_sides(&mut key);
@@ -227,12 +225,12 @@ impl GameLogic {
             // Remove references to retired Player IDs before those IDs can be
             // reused by the next map's authored owners.
             if !retired.is_empty() {
-                let teams = self
-                    .team_factory
-                    .with_read_without_flushing(|factory| factory.instances().snapshot())
-                    .unwrap_or_else(|error| error.into_inner());
+                let teams = crate::unwrap_lock_result(
+                    self.team_factory
+                        .with_read_without_flushing(|factory| factory.instances().snapshot()),
+                );
                 for team in teams {
-                    let mut team = team.write().unwrap_or_else(|error| error.into_inner());
+                    let mut team = crate::write_or_recover(&team);
                     for id in &retired {
                         team.remove_override_player_relationship(*id as i32);
                     }
@@ -284,11 +282,7 @@ fn key_team_generic_script_hook_keys(
     services: &gamelogic::system::engine_stores::WorldServices,
 ) -> Vec<game_engine::common::name_key_generator::NameKeyType> {
     let base_key = game_engine::common::well_known_keys::key_team_generic_script_hook();
-    let mut names = services
-        .common()
-        .name_key_namespace
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut names = crate::lock_or_recover(&services.common().name_key_namespace);
     let base = names.key_to_name(base_key).unwrap_or_default();
     (0..generals_sim::team::MAX_GENERIC_SCRIPTS)
         .map(|hook| names.name_to_key(&format!("{base}{hook}")))

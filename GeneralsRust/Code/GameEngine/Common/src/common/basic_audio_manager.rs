@@ -68,6 +68,13 @@ pub struct BasicAudioManager {
     state: SubsystemState,
 }
 
+#[inline]
+fn lock_or_recover<T: ?Sized>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 impl BasicAudioManager {
     fn estimate_audio_duration(
         resource_name: &str,
@@ -191,7 +198,7 @@ impl BasicAudioManager {
         self.next_handle_id += 1;
 
         // Try to load the resource
-        let resource_manager = self.resource_manager.lock().unwrap();
+        let resource_manager = lock_or_recover(&self.resource_manager);
         match resource_manager.load_resource(resource_name) {
             Ok(resource_data) => {
                 if resource_data.info.resource_type != ResourceType::Audio {

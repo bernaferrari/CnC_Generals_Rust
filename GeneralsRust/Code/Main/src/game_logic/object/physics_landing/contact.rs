@@ -1047,8 +1047,7 @@ impl crate::game_logic::GameLogic {
                 return Ok(None);
             }
             let frame = self.frame;
-            let trigger_position = self.host_trigger_world.lock()
-                .unwrap_or_else(|error| error.into_inner())
+            let trigger_position = crate::lock_or_recover(&self.host_trigger_world)
                 .object_integer_position(id.0);
             let next = step(
                 self.objects

@@ -1581,9 +1581,9 @@ mod receiving_control_bar_events_tests {
         let resolver = owner
             .common()
             .system
-            .audio_locality_resolver
+            .audio_hooks
             .lock()
-            .unwrap()
+            .locality_resolver
             .clone()
             .expect("owner audio locality resolver");
 
@@ -1650,9 +1650,9 @@ mod receiving_control_bar_events_tests {
         let resolver = owner
             .common()
             .system
-            .audio_view_resolver
+            .audio_hooks
             .lock()
-            .unwrap()
+            .view_resolver
             .clone()
             .expect("owner audio view resolver");
 

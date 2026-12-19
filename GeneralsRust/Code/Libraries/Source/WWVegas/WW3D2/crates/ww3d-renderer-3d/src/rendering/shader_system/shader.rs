@@ -113,18 +113,16 @@ pub const MASK_CULLMODE: u32 = ((1 << 1) - 1) << SHIFT_CULLMODE;
 pub const MASK_POSTDETAILCOLORFUNC: u32 = ((1 << 4) - 1) << SHIFT_POSTDETAILCOLORFUNC;
 pub const MASK_POSTDETAILALPHAFUNC: u32 = ((1 << 2) - 1) << SHIFT_POSTDETAILALPHAFUNC;
 
-/// Session shader state lives on [`crate::process_state::Renderer3dRuntime::shader_state`].
+/// Session shader state lives on [`crate::process_state::Renderer3dState::shader_state`].
+use crate::lock_or_recover;
 use crate::process_state::ShaderGlobalState;
 
 /// Run `f` with mutable access to the session shader state.
 fn with_shader_state<R>(
-    r3d: &crate::process_state::Renderer3dRuntime,
+    r3d: &crate::process_state::Renderer3dState,
     f: impl FnOnce(&mut ShaderGlobalState) -> R,
 ) -> R {
-    f(&mut r3d
-        .shader_state
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()))
+    f(&mut lock_or_recover(&r3d.shader_state))
 }
 
 // Shader construction macro - converted to function
@@ -1734,7 +1732,7 @@ impl ShaderClass {
 
     /// Check if shader cache is dirty (needs full state update)
     /// Matches C++ ShaderClass::ShaderDirty (shader.cpp line 50)
-    pub fn shader_dirty(r3d: &crate::process_state::Renderer3dRuntime) -> bool {
+    pub fn shader_dirty(r3d: &crate::process_state::Renderer3dState) -> bool {
         with_shader_state(r3d, |state| state.dirty)
     }
 
@@ -1744,7 +1742,7 @@ impl ShaderClass {
     /// - Switching render targets
     /// - After device reset
     /// - When external render state changes occur
-    pub fn invalidate(r3d: &crate::process_state::Renderer3dRuntime) {
+    pub fn invalidate(r3d: &crate::process_state::Renderer3dState) {
         with_shader_state(r3d, |state| state.dirty = true);
     }
 
@@ -1758,7 +1756,7 @@ impl ShaderClass {
     ///     diff = CurrentShader ^ ShaderBits;  // Apply only changes
     /// }
     /// ```
-    pub fn calculate_diff(&self, r3d: &crate::process_state::Renderer3dRuntime) -> u32 {
+    pub fn calculate_diff(&self, r3d: &crate::process_state::Renderer3dState) -> u32 {
         with_shader_state(r3d, |state| {
             if state.dirty {
                 0xffffffff // Apply all states when dirty
@@ -1774,7 +1772,7 @@ impl ShaderClass {
     ///
     /// This matches the C++ ShaderClass::Apply() optimization (shader.cpp lines 409-1044)
     /// Performance benefit: Reduces redundant GPU state changes by 60-90% in typical scenes
-    pub fn apply_differential(&self, r3d: &crate::process_state::Renderer3dRuntime) -> bool {
+    pub fn apply_differential(&self, r3d: &crate::process_state::Renderer3dState) -> bool {
         let mut diff = self.calculate_diff(r3d);
 
         // Early exit if nothing changed
@@ -1865,7 +1863,7 @@ impl ShaderClass {
     }
 
     /// Apply blend state category
-    fn apply_blend_state(&self, r3d: &crate::process_state::Renderer3dRuntime) {
+    fn apply_blend_state(&self, r3d: &crate::process_state::Renderer3dState) {
         with_shader_state(r3d, |state| {
             state.applied_blend_bits =
                 self.bits & (MASK_COLORMASK | MASK_SRCBLEND | MASK_DSTBLEND | MASK_ALPHATEST);
@@ -1873,14 +1871,14 @@ impl ShaderClass {
     }
 
     /// Apply fog state category
-    fn apply_fog_state(&self, r3d: &crate::process_state::Renderer3dRuntime) {
+    fn apply_fog_state(&self, r3d: &crate::process_state::Renderer3dState) {
         with_shader_state(r3d, |state| {
             state.applied_fog_bits = self.bits & MASK_FOG;
         });
     }
 
     /// Apply texture stage state category
-    fn apply_texture_stage_state(&self, r3d: &crate::process_state::Renderer3dRuntime) {
+    fn apply_texture_stage_state(&self, r3d: &crate::process_state::Renderer3dState) {
         with_shader_state(r3d, |state| {
             state.applied_texture_stage_bits = self.bits
                 & (MASK_PRIGRADIENT
@@ -1891,34 +1889,34 @@ impl ShaderClass {
     }
 
     /// Apply depth state category
-    fn apply_depth_state(&self, r3d: &crate::process_state::Renderer3dRuntime) {
+    fn apply_depth_state(&self, r3d: &crate::process_state::Renderer3dState) {
         with_shader_state(r3d, |state| {
             state.applied_depth_bits = self.bits & (MASK_DEPTHCOMPARE | MASK_DEPTHMASK);
         });
     }
 
     /// Apply cull state category
-    fn apply_cull_state(&self, r3d: &crate::process_state::Renderer3dRuntime) {
+    fn apply_cull_state(&self, r3d: &crate::process_state::Renderer3dState) {
         with_shader_state(r3d, |state| {
             state.applied_cull_bits = self.bits & MASK_CULLMODE;
         });
     }
 
-    fn apply_npatch_state(&self, r3d: &crate::process_state::Renderer3dRuntime) {
+    fn apply_npatch_state(&self, r3d: &crate::process_state::Renderer3dState) {
         with_shader_state(r3d, |state| {
             state.applied_npatch_bits = self.bits & MASK_NPATCHENABLE;
         });
     }
 
     /// Apply secondary gradient (specular) state
-    fn apply_secondary_gradient(&self, r3d: &crate::process_state::Renderer3dRuntime) {
+    fn apply_secondary_gradient(&self, r3d: &crate::process_state::Renderer3dState) {
         with_shader_state(r3d, |state| {
             state.applied_sec_gradient_bits = self.bits & MASK_SECGRADIENT;
         });
     }
 
     #[cfg(test)]
-    fn debug_applied_state_snapshot(r3d: &crate::process_state::Renderer3dRuntime) -> (u32, u32, u32, u32, u32, u32, u32) {
+    fn debug_applied_state_snapshot(r3d: &crate::process_state::Renderer3dState) -> (u32, u32, u32, u32, u32, u32, u32) {
         with_shader_state(r3d, |state| {
             (
                 state.applied_blend_bits,
@@ -2218,7 +2216,7 @@ mod tests {
 
     #[test]
     fn test_shader_invalidate() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // Reset state for clean test
         ShaderClass::invalidate(&r3d);
 
@@ -2239,7 +2237,7 @@ mod tests {
 
     #[test]
     fn test_differential_same_shader() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // Reset state
         ShaderClass::invalidate(&r3d);
 
@@ -2257,7 +2255,7 @@ mod tests {
 
     #[test]
     fn test_differential_different_shaders() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // Reset state
         ShaderClass::invalidate(&r3d);
 
@@ -2276,7 +2274,7 @@ mod tests {
 
     #[test]
     fn test_calculate_diff_when_dirty() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // Reset and set dirty
         ShaderClass::invalidate(&r3d);
 
@@ -2289,7 +2287,7 @@ mod tests {
 
     #[test]
     fn test_calculate_diff_no_change() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // Reset state
         ShaderClass::invalidate(&r3d);
 
@@ -2305,7 +2303,7 @@ mod tests {
 
     #[test]
     fn test_calculate_diff_blend_change() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // Reset state
         ShaderClass::invalidate(&r3d);
 
@@ -2336,7 +2334,7 @@ mod tests {
 
     #[test]
     fn test_calculate_diff_depth_change() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // Reset state
         ShaderClass::invalidate(&r3d);
 
@@ -2355,7 +2353,7 @@ mod tests {
 
     #[test]
     fn test_calculate_diff_multiple_changes() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // Reset state
         ShaderClass::invalidate(&r3d);
 
@@ -2378,7 +2376,7 @@ mod tests {
 
     #[test]
     fn test_bit_masks_no_overlap() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // Verify bit masks don't overlap (each controls distinct bits)
         let masks = [
             MASK_DEPTHCOMPARE,
@@ -2409,7 +2407,7 @@ mod tests {
 
     #[test]
     fn test_early_exit_optimization() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // This test verifies the early exit optimization works
         // Reset state
         ShaderClass::invalidate(&r3d);
@@ -2427,7 +2425,7 @@ mod tests {
 
     #[test]
     fn test_state_persistence_across_applications() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // Test that state persists correctly across multiple shader applications
         ShaderClass::invalidate(&r3d);
 
@@ -2446,7 +2444,7 @@ mod tests {
 
     #[test]
     fn test_xor_diff_calculation() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // Test that XOR correctly identifies changed bits
         let bits1: u32 = 0b1010;
         let bits2: u32 = 0b1100;
@@ -2470,7 +2468,7 @@ mod tests {
 
     #[test]
     fn test_performance_skip_unchanged_categories() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // This test demonstrates the performance optimization
         // When only one category changes, we should skip processing other categories
         ShaderClass::invalidate(&r3d);
@@ -2494,7 +2492,7 @@ mod tests {
 
     #[test]
     fn test_concurrent_invalidation() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         // Test that invalidation works correctly even with interleaved operations
         ShaderClass::invalidate(&r3d);
 
@@ -2511,7 +2509,7 @@ mod tests {
 
     #[test]
     fn test_npatch_enable_marks_shader_as_skinned() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut shader = ShaderClass::new();
         assert!(!shader.is_skinned());
         assert_ne!(shader.determine_shader_type(), ShaderType::Skinned);
@@ -2524,7 +2522,7 @@ mod tests {
 
     #[test]
     fn test_set_grayscale_enable_updates_post_detail_color_func() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let mut shader = ShaderClass::new();
         shader.set_grayscale_enable(true);
         assert_eq!(
@@ -2541,7 +2539,7 @@ mod tests {
 
     #[test]
     fn test_apply_differential_tracks_applied_category_masks() {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         ShaderClass::invalidate(&r3d);
 
         let mut shader = ShaderClass::new();

@@ -190,7 +190,7 @@ use crate::state_machine::{StateReturnType, cpp_state::CppStateAdapter};
 fn step(ai: &mut dyn AIUpdateInterface) -> StateReturnType {
     let native = ai.unit_ai_for_test().unwrap();
     let machine = native.ai_state_machine.as_mut().unwrap();
-    let mut runtime = crate::object::unit::UnitAiStateRuntime::new(&mut native.runtime, true);
+    let mut runtime = crate::object::unit::UnitAiStateLoan::new(&mut native.runtime, true);
     machine.update_state_machine(&mut runtime, |_, _, _| {})
 }
 fn local_goal(ai: &mut dyn AIUpdateInterface) -> Coord3D {
@@ -793,7 +793,7 @@ fn native_projectile_distance_uses_live_goal_when_path_has_no_tail() {
         let native = ai.unit_ai_for_test().expect("actual cached UnitAI");
         native.runtime.data.current_path_snapshot = Some(crate::ai::pathfind::Path::new());
         native.runtime.data.locomotor_goal_type = 1;
-        let mut runtime = crate::object::unit::UnitAiStateRuntime::new(&mut native.runtime, true);
+        let mut runtime = crate::object::unit::UnitAiStateLoan::new(&mut native.runtime, true);
         let distance =
             crate::modules::ai_state_runtime::AiStateRuntime::get_locomotor_distance_to_goal(
                 &mut runtime,

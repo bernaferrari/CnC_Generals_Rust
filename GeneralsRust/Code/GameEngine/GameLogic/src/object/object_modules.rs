@@ -219,10 +219,7 @@ impl Object {
     }
 
     pub fn set_stealth_module(&mut self, controller: StealthUpdateHandle) {
-        let disguise_identity = controller
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .disguise_identity_handle();
+        let disguise_identity = crate::lock_or_recover(&controller).disguise_identity_handle();
         self.stealth = Some(InstalledStealth {
             controller,
             disguise_identity,

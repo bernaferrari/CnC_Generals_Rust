@@ -638,7 +638,7 @@ pub struct RailroadBehavior {
     clickety_clack_sound: AudioEventRts,
     whistle_sound: AudioEventRts,
     physics_handle: Arc<Mutex<RailroadPhysicsHandle>>,
-    track: Option<Arc<Mutex<TrainTrack>>>,
+    track: Option<Arc<parking_lot::Mutex<TrainTrack>>>,
     /// C++ TheAudio of the engine this train was born into.
     audio: Option<TheAudio>,
 }
@@ -768,10 +768,7 @@ impl RailroadBehavior {
         let mut has_bounce_sound = false;
 
         if let Some(physics) = victim.get_physics() {
-            let phys_guard = match physics.access() {
-                Ok(guard) => guard,
-                Err(poisoned) => poisoned.into_inner(),
-            };
+            let phys_guard = crate::unwrap_lock_result(physics.access());
             if let Some(sound) = phys_guard.get_bounce_sound() {
                 impact = sound.clone();
                 has_bounce_sound = true;
@@ -802,10 +799,7 @@ impl RailroadBehavior {
         impact.set_position(&(impact_position.x, impact_position.y, impact_position.z));
 
         if let Some(physics) = victim.get_physics() {
-            let phys_guard = match physics.access() {
-                Ok(guard) => guard,
-                Err(poisoned) => poisoned.into_inner(),
-            };
+            let phys_guard = crate::unwrap_lock_result(physics.access());
             vel += phys_guard.get_velocity().length().abs();
             mass += phys_guard.get_mass().abs();
             vel *= 0.5;
@@ -938,7 +932,7 @@ impl RailroadBehavior {
 
         track.length = track_length;
 
-        self.track = Some(Arc::new(Mutex::new(track)));
+        self.track = Some(Arc::new(parking_lot::Mutex::new(track)));
     }
 
     fn make_a_wall_out_of_this_train(&mut self, on: Bool) {
@@ -1132,7 +1126,7 @@ impl RailroadBehavior {
         &mut self,
         loco_id: ObjectID,
         list: Vec<AsciiString>,
-        track: Option<Arc<Mutex<TrainTrack>>>,
+        track: Option<Arc<parking_lot::Mutex<TrainTrack>>>,
     ) {
         // Wave 357: empty dual-world → no-op.
         if dual_world_registry_unavailable() {
@@ -1152,10 +1146,7 @@ impl RailroadBehavior {
 
         self.track = track.clone();
         if let Some(track) = &self.track {
-            match track.lock() {
-                Ok(mut guard) => guard.inc_reference(),
-                Err(poisoned) => poisoned.into_inner().inc_reference(),
-            }
+            track.lock().inc_reference();
         }
         self.has_ever_been_hitched = true;
 
@@ -1207,7 +1198,7 @@ impl RailroadBehavior {
     fn hitch_new_carriage_by_proximity(
         &mut self,
         loco_id: ObjectID,
-        track: Option<Arc<Mutex<TrainTrack>>>,
+        track: Option<Arc<parking_lot::Mutex<TrainTrack>>>,
     ) {
         // Wave 357: empty dual-world → no-op.
         if dual_world_registry_unavailable() {
@@ -1227,10 +1218,7 @@ impl RailroadBehavior {
 
         self.track = track.clone();
         if let Some(track) = &self.track {
-            match track.lock() {
-                Ok(mut guard) => guard.inc_reference(),
-                Err(poisoned) => poisoned.into_inner().inc_reference(),
-            }
+            track.lock().inc_reference();
         }
         self.has_ever_been_hitched = true;
 
@@ -1364,10 +1352,7 @@ impl RailroadBehavior {
         my_info.speed = puller_info.speed;
         my_info.direction = puller_info.direction;
 
-        let track_length = match track.lock() {
-            Ok(track_guard) => track_guard.length,
-            Err(poisoned) => poisoned.into_inner().length,
-        };
+        let track_length = track.lock().length;
         self.find_pos_by_path_distance(
             &mut my_info.tow_hitch_position,
             my_info.track_distance,
@@ -1488,9 +1473,7 @@ impl RailroadBehavior {
         self.waiting_in_wings = false;
 
         let mut actual_distance = dist;
-        let track_guard = track
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let track_guard = track.lock();
         {
             if track_guard.is_looping {
                 while actual_distance < 0.0 {
@@ -1671,10 +1654,7 @@ impl RailroadBehavior {
             && self.pull_info.speed < self.module_data.read().downcast_ref::<RailroadBehaviorModuleData>().expect("RailroadBehavior data type").running_garrison_speed_max
         {
             if let Some(ai) = other.get_ai_update_interface() {
-                let enter_target = match ai.lock() {
-                    Ok(ai_guard) => ai_guard.get_enter_target(),
-                    Err(poisoned) => poisoned.into_inner().get_enter_target(),
-                };
+                let enter_target = crate::lock_or_recover(&ai).get_enter_target();
                 if enter_target == Some(my_id) {
                     return;
                 }
@@ -1728,25 +1708,13 @@ impl RailroadBehavior {
             let scaled = delta * (self.pull_info.speed * 0.66).min(1.4);
             if self.pull_info.speed >= self.module_data.read().downcast_ref::<RailroadBehaviorModuleData>().expect("RailroadBehavior data type").kill_speed_min {
                 other.kill(None, None);
-                match physics.access() {
-                    Ok(mut phys_guard) => {
-                        phys_guard.set_pitch_rate(
-                            crate::helpers::get_game_logic_random_value_real(-0.03, 0.03),
-                        );
-                        phys_guard.set_roll_rate(crate::helpers::get_game_logic_random_value_real(
-                            -0.03, 0.03,
-                        ));
-                    }
-                    Err(poisoned) => {
-                        let mut phys_guard = poisoned.into_inner();
-                        phys_guard.set_pitch_rate(
-                            crate::helpers::get_game_logic_random_value_real(-0.03, 0.03),
-                        );
-                        phys_guard.set_roll_rate(crate::helpers::get_game_logic_random_value_real(
-                            -0.03, 0.03,
-                        ));
-                    }
-                }
+                let mut phys_guard = crate::unwrap_lock_result(physics.access());
+                phys_guard.set_pitch_rate(
+                    crate::helpers::get_game_logic_random_value_real(-0.03, 0.03),
+                );
+                phys_guard.set_roll_rate(crate::helpers::get_game_logic_random_value_real(
+                    -0.03, 0.03,
+                ));
             } else {
                 self.play_impact_sound(other, loc);
                 let mut damage_info = DamageInfo::new();
@@ -1772,43 +1740,24 @@ impl RailroadBehavior {
         delta_vel *= dot;
 
         let already_fast_infantry = victim_is_infantry
-            && match physics.access() {
-                Ok(phys_guard) => phys_guard.get_velocity().length() > 5.0,
-                Err(poisoned) => poisoned.into_inner().get_velocity().length() > 5.0,
-            };
+            && crate::unwrap_lock_result(physics.access())
+                .get_velocity()
+                .length()
+                > 5.0;
         if !already_fast_infantry {
-            match physics.access() {
-                Ok(mut phys_guard) => phys_guard.add_velocity_to(&delta_vel),
-                Err(poisoned) => poisoned.into_inner().add_velocity_to(&delta_vel),
-            }
+            crate::unwrap_lock_result(physics.access()).add_velocity_to(&delta_vel);
         }
 
-        match physics.access() {
-            Ok(mut phys_guard) => {
-                phys_guard.set_allow_to_fall(true);
-                phys_guard.set_allow_bouncing(true);
-                phys_guard.set_allow_airborne_friction(true);
-                let cross = my_dir.cross(Coord3D::new(0.0, 0.0, 1.0));
-                let delta_norm = delta_vel.normalize();
-                let deviation_cog =
-                    cross.x * delta_norm.x + cross.y * delta_norm.y + cross.z * delta_norm.z;
-                if dot > 0.0 {
-                    phys_guard.set_yaw_rate(deviation_cog * -0.06 * self.pull_info.speed);
-                }
-            }
-            Err(poisoned) => {
-                let mut phys_guard = poisoned.into_inner();
-                phys_guard.set_allow_to_fall(true);
-                phys_guard.set_allow_bouncing(true);
-                phys_guard.set_allow_airborne_friction(true);
-                let cross = my_dir.cross(Coord3D::new(0.0, 0.0, 1.0));
-                let delta_norm = delta_vel.normalize();
-                let deviation_cog =
-                    cross.x * delta_norm.x + cross.y * delta_norm.y + cross.z * delta_norm.z;
-                if dot > 0.0 {
-                    phys_guard.set_yaw_rate(deviation_cog * -0.06 * self.pull_info.speed);
-                }
-            }
+        let mut phys_guard = crate::unwrap_lock_result(physics.access());
+        phys_guard.set_allow_to_fall(true);
+        phys_guard.set_allow_bouncing(true);
+        phys_guard.set_allow_airborne_friction(true);
+        let cross = my_dir.cross(Coord3D::new(0.0, 0.0, 1.0));
+        let delta_norm = delta_vel.normalize();
+        let deviation_cog =
+            cross.x * delta_norm.x + cross.y * delta_norm.y + cross.z * delta_norm.z;
+        if dot > 0.0 {
+            phys_guard.set_yaw_rate(deviation_cog * -0.06 * self.pull_info.speed);
         }
     }
 }
@@ -1818,14 +1767,7 @@ impl Drop for RailroadBehavior {
             audio.remove_audio_event(self.running_sound.get_playing_handle());
         }
         if let Some(track) = self.track.take() {
-            match track.lock() {
-                Ok(mut guard) => {
-                    let _ = guard.release_reference();
-                }
-                Err(poisoned) => {
-                    let _ = poisoned.into_inner().release_reference();
-                }
-            }
+            let _ = track.lock().release_reference();
         }
     }
 }
@@ -1918,12 +1860,9 @@ impl UpdateModuleInterface for RailroadBehavior {
             }
 
             if let Some(track_arc) = self.track.clone() {
-                let (is_looping, length) = match track_arc.lock() {
-                    Ok(track_guard) => (track_guard.is_looping, track_guard.length),
-                    Err(poisoned) => {
-                        let track_guard = poisoned.into_inner();
-                        (track_guard.is_looping, track_guard.length)
-                    }
+                let (is_looping, length) = {
+                    let track_guard = track_arc.lock();
+                    (track_guard.is_looping, track_guard.length)
                 };
                 self.conductor_pull_info.track_distance += self.conductor_pull_info.speed;
                 if is_looping {
@@ -1976,13 +1915,7 @@ impl UpdateModuleInterface for RailroadBehavior {
         }
 
         let waiting = self.waiting_in_wings || self.end_of_line;
-        let hide_non_looping = self.track.as_ref().is_some_and(|track| {
-            let looping = match track.lock() {
-                Ok(track_guard) => track_guard.is_looping,
-                Err(poisoned) => poisoned.into_inner().is_looping,
-            };
-            !looping
-        });
+        let hide_non_looping = self.track.as_ref().is_some_and(|track| !track.lock().is_looping);
         let _ = self.with_object_mut(|obj_guard| {
             if let Some(drawable) = obj_guard.get_drawable() {
                 if let Ok(mut draw_guard) = drawable.write() {

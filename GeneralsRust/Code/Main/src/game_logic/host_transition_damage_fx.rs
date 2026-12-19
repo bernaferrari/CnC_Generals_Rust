@@ -998,9 +998,11 @@ fn finish_armor_damage_fx(
     }
     #[cfg(test)]
     {
-        TRANSITION_DAMAGE_FX_STATE.dispatched_armor_damage_fx.lock().unwrap_or_else(|p| p.into_inner()).push(dfx_name.clone());
+        crate::lock_or_recover(&TRANSITION_DAMAGE_FX_STATE.dispatched_armor_damage_fx)
+            .push(dfx_name.clone());
         if let Some(list) = &list_name {
-            TRANSITION_DAMAGE_FX_STATE.dispatched_armor_damage_fx.lock().unwrap_or_else(|p| p.into_inner()).push(list.clone());
+            crate::lock_or_recover(&TRANSITION_DAMAGE_FX_STATE.dispatched_armor_damage_fx)
+                .push(list.clone());
         }
     }
     list_name.or(Some(dfx_name))
@@ -1008,7 +1010,9 @@ fn finish_armor_damage_fx(
 
 #[cfg(test)]
 pub fn take_dispatched_armor_damage_fx() -> Vec<String> {
-    std::mem::take(&mut *TRANSITION_DAMAGE_FX_STATE.dispatched_armor_damage_fx.lock().unwrap_or_else(|p| p.into_inner()))
+    std::mem::take(&mut *crate::lock_or_recover(
+        &TRANSITION_DAMAGE_FX_STATE.dispatched_armor_damage_fx,
+    ))
 }
 
 #[cfg(test)]

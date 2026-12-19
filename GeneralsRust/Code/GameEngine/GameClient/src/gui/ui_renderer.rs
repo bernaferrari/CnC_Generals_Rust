@@ -19,7 +19,8 @@ use cosmic_text::{
 };
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 use thiserror::Error;
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
@@ -2043,7 +2044,6 @@ impl UIRenderer {
         let raster = self
             .font_runtime
             .get_mut()
-            .expect("UIRenderer font runtime poisoned")
             .raster_text(
                 &text,
                 &attrs,
@@ -2422,10 +2422,7 @@ impl UIRenderer {
 
     /// Load a font from file
     pub fn load_font(&mut self, name: &str, font_data: &[u8]) -> Result<()> {
-        self.font_runtime
-            .get_mut()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .load_font(name, font_data)?;
+        self.font_runtime.get_mut().load_font(name, font_data)?;
         // A cached label may have the same authored name/size but new bytes.
         self.text_atlas.clear();
         Ok(())
@@ -2436,10 +2433,7 @@ impl UIRenderer {
         &mut self,
         desc: &super::font::FontDesc,
     ) -> Option<Arc<super::font::GameFont>> {
-        self.font_runtime
-            .get_mut()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .registered_font(desc)
+        self.font_runtime.get_mut().registered_font(desc)
     }
 
     /// Get rendering statistics from the last frame

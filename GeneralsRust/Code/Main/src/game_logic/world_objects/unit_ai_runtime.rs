@@ -1,12 +1,12 @@
 use super::super::*;
-use generals_sim::object::ai::UnitAiRuntime;
+use generals_sim::object::ai::UnitAiState;
 
 impl GameLogic {
-    pub(crate) fn unit_ai_runtime(&self, id: ObjectId) -> Option<&UnitAiRuntime> {
+    pub(crate) fn unit_ai_runtime(&self, id: ObjectId) -> Option<&UnitAiState> {
         self.objects.get(&id).map(|object| &object.unit_ai_runtime)
     }
 
-    pub(crate) fn unit_ai_runtime_mut(&mut self, id: ObjectId) -> Option<&mut UnitAiRuntime> {
+    pub(crate) fn unit_ai_runtime_mut(&mut self, id: ObjectId) -> Option<&mut UnitAiState> {
         self.objects
             .get_mut(&id)
             .map(|object| &mut object.unit_ai_runtime)

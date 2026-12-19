@@ -673,13 +673,16 @@ pub fn quoted_printable_to_unicode_string(input: &str) -> UnicodeString {
 
 type GameTextProvider = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
+#[inline]
+fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub fn set_game_text_provider(provider: GameTextProvider) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .ini
-        .game_text_provider
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut slot = lock_or_recover(&services.ini.game_text_provider);
     if slot.is_some() {
         return false;
     }
@@ -689,11 +692,7 @@ pub fn set_game_text_provider(provider: GameTextProvider) -> bool {
 
 pub(crate) fn lookup_game_text(tag: &str) -> Option<String> {
     let services = crate::common::common_services::common_services();
-    let slot = services
-        .ini
-        .game_text_provider
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let slot = lock_or_recover(&services.ini.game_text_provider);
     slot.as_ref().and_then(|provider| (provider)(tag))
 }
 

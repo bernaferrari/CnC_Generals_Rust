@@ -15,7 +15,8 @@ use crate::assets::ini_parser::{
 use anyhow::Result;
 use log::{debug, info, warn};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
@@ -139,10 +140,7 @@ impl SharedRetailContent {
         fingerprint: u64,
         build: impl FnOnce() -> Result<crate::assets::ReceivingObjectDefinitions, String>,
     ) -> Result<crate::assets::ReceivingObjectDefinitions, String> {
-        let mut slot = self
-            .object_projections
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut slot = self.object_projections.lock();
         if let Some((key, projections)) = slot.as_ref() {
             if *key == fingerprint {
                 info!("✅ Receiving Object projections adopted from the host's shared content");
@@ -167,7 +165,7 @@ impl SharedRetailContent {
         &self,
         key: &str,
     ) -> Option<Arc<crate::assets::textures::RawTexture>> {
-        let textures = self.retail_textures.lock().unwrap_or_else(|e| e.into_inner());
+        let textures = self.retail_textures.lock();
         textures.get(key).map(|texture| Arc::clone(&texture.raw))
     }
 
@@ -178,7 +176,7 @@ impl SharedRetailContent {
         key: &str,
         raw: Arc<crate::assets::textures::RawTexture>,
     ) -> Arc<crate::assets::textures::RawTexture> {
-        let mut textures = self.retail_textures.lock().unwrap_or_else(|e| e.into_inner());
+        let mut textures = self.retail_textures.lock();
         Arc::clone(
             &textures
                 .entry(key.to_string())
@@ -198,7 +196,7 @@ impl SharedRetailContent {
         key: &str,
         device: &wgpu::Device,
     ) -> Option<crate::assets::textures::GPUTexture> {
-        let textures = self.retail_textures.lock().unwrap_or_else(|e| e.into_inner());
+        let textures = self.retail_textures.lock();
         textures
             .get(key)
             .and_then(|texture| texture.gpu.as_ref())
@@ -214,7 +212,7 @@ impl SharedRetailContent {
         device: &wgpu::Device,
         gpu: &crate::assets::textures::GPUTexture,
     ) {
-        let mut textures = self.retail_textures.lock().unwrap_or_else(|e| e.into_inner());
+        let mut textures = self.retail_textures.lock();
         if let Some(texture) = textures.get_mut(key) {
             if texture.gpu.is_none() {
                 texture.gpu = Some((device.clone(), gpu.clone()));
@@ -231,7 +229,7 @@ impl SharedRetailContent {
         build: impl FnOnce() -> std::result::Result<Arc<ww3d_renderer_3d::texture_system::TextureClass>, E>,
     ) -> std::result::Result<Arc<ww3d_renderer_3d::texture_system::TextureClass>, E> {
         {
-            let classes = self.retail_texture_classes.lock().unwrap_or_else(|e| e.into_inner());
+            let classes = self.retail_texture_classes.lock();
             if let Some((owner, class)) = classes.get(key) {
                 if Arc::ptr_eq(owner, raw) {
                     return Ok(Arc::clone(class));
@@ -239,7 +237,7 @@ impl SharedRetailContent {
             }
         }
         let class = build()?;
-        let mut classes = self.retail_texture_classes.lock().unwrap_or_else(|e| e.into_inner());
+        let mut classes = self.retail_texture_classes.lock();
         match classes.get(key) {
             Some((owner, existing)) if Arc::ptr_eq(owner, raw) => Ok(Arc::clone(existing)),
             Some(_) => Ok(class),
@@ -283,19 +281,19 @@ impl SharedRetailContent {
         build()
     }
 
-    fn begin_catalog_build(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.catalog_build.lock().unwrap_or_else(|e| e.into_inner())
+    fn begin_catalog_build(&self) -> parking_lot::MutexGuard<'_, ()> {
+        self.catalog_build.lock()
     }
 
     fn catalog_for(&self, fingerprint: u64) -> Option<Arc<ObjectCatalog>> {
-        let slot = self.object_catalog.lock().unwrap_or_else(|e| e.into_inner());
+        let slot = self.object_catalog.lock();
         slot.as_ref()
             .filter(|(key, _)| *key == fingerprint)
             .map(|(_, catalog)| Arc::clone(catalog))
     }
 
     fn publish_catalog(&self, fingerprint: u64, catalog: &Arc<ObjectCatalog>) {
-        let mut slot = self.object_catalog.lock().unwrap_or_else(|e| e.into_inner());
+        let mut slot = self.object_catalog.lock();
         if slot.is_none() {
             *slot = Some((fingerprint, Arc::clone(catalog)));
         }

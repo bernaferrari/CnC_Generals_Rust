@@ -2,7 +2,7 @@
 
 #![allow(unused_imports)]
 
-use super::UnitAiStateRuntime;
+use super::UnitAiStateLoan;
 use super::ai_data::UnitAiData;
 use super::ai_helpers::*;
 use super::identity::Unit;
@@ -35,14 +35,14 @@ pub struct UnitAIUpdate {
     /// Parent FSM remains separate so a driver can borrow it alongside runtime data.
     pub(super) ai_state_machine: Option<AIStateMachine>,
     /// Simulation data/controllers that do not own parent-FSM control.
-    pub(super) runtime: UnitAiRuntime,
+    pub(super) runtime: UnitAiState,
 }
 
 /// The exact non-parent state owned by one AIUpdate instance.
 ///
 /// Field declaration order here is Rust ownership only; `UnitAIUpdate::xfer` keeps
 /// its explicit historical serialization order. Identity stays with this runtime.
-pub(super) struct UnitAiRuntime {
+pub(super) struct UnitAiState {
     pub(super) unit_id: ObjectID,
     pub(super) owner: Option<Weak<RwLock<Object>>>,
     pub(super) ambient_lifecycle_admitted: bool,
@@ -153,7 +153,7 @@ impl UnitAIUpdate {
             .unwrap_or(true);
         Self {
             ai_state_machine,
-            runtime: UnitAiRuntime {
+            runtime: UnitAiState {
                 unit_id,
                 owner,
                 ambient_lifecycle_admitted,
@@ -176,7 +176,7 @@ impl UnitAIUpdate {
         let Some(machine) = self.ai_state_machine.as_mut() else {
             return;
         };
-        let mut runtime = super::UnitAiStateRuntime::new(&mut self.runtime, true);
+        let mut runtime = super::UnitAiStateLoan::new(&mut self.runtime, true);
         let _ = machine
             .base
             .init_default_state_with_ai_and_owner(&mut runtime, &mut ());
@@ -187,7 +187,7 @@ impl UnitAIUpdate {
         let Some(machine) = self.ai_state_machine.as_mut() else {
             return;
         };
-        let mut runtime = super::UnitAiStateRuntime::new(&mut self.runtime, true);
+        let mut runtime = super::UnitAiStateLoan::new(&mut self.runtime, true);
         let _ = machine.driver().set_state_with_ai(state_id, &mut runtime);
     }
     pub(super) fn push_guard_target_type(&mut self, target_type: GuardTargetType) {
@@ -277,7 +277,7 @@ impl UnitAIUpdate {
             }
         }
         if let Some(mut jet_ai) = self.runtime.components.jet_ai.take() {
-            let mut runtime = UnitAiStateRuntime::new(&mut self.runtime, true);
+            let mut runtime = UnitAiStateLoan::new(&mut self.runtime, true);
             jet_ai.on_object_created(&mut runtime);
             self.runtime.components.jet_ai = Some(jet_ai);
         }

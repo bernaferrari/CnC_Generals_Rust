@@ -221,9 +221,10 @@ fn initialize_multiplayer_map_preview(
 
 fn multiplayer_map_metadata(map_name: &str) -> Option<MapMetaData> {
     let cache = get_map_cache_manager();
-    let mut cache = cache
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut cache = match cache.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
     cache.update_cache();
     cache.find_map(map_name)
 }

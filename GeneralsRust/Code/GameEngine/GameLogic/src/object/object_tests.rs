@@ -12,12 +12,9 @@ mod tests {
     };
     use std::sync::{Mutex, OnceLock};
 
-    fn test_state_lock() -> std::sync::MutexGuard<'static, ()> {
-        static TEST_STATE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        TEST_STATE_LOCK
-            .get_or_init(|| Mutex::new(()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    fn test_state_lock() -> parking_lot::MutexGuard<'static, ()> {
+        static TEST_STATE_LOCK: parking_lot::Mutex<()> = parking_lot::const_mutex(());
+        TEST_STATE_LOCK.lock()
     }
     use crate::object::body::active_body::{ActiveBody, ActiveBodyModuleData};
 

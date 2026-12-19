@@ -13,7 +13,7 @@
 //!   * Break ties by picking the candidate with the fewest extraneous "yes"
 //!     bits (bits set in the candidate but not in the query).
 
-use std::sync::Mutex;
+use parking_lot::Mutex;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -105,10 +105,7 @@ where
     /// Drop any cached matches. Call this whenever the backing vector
     /// is mutated (items added/removed).
     pub fn clear(&self) {
-        self.cache
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clear();
+        self.cache.lock().clear();
     }
 
     /// Find the best-matching candidate for `bits` within `candidates`.
@@ -119,7 +116,6 @@ where
         let cached_index = self
             .cache
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&key)
             .copied()
             .filter(|index| candidates.get(*index).is_some());
@@ -149,10 +145,7 @@ where
         }
 
         if let Some(index) = best_index {
-            self.cache
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .insert(key, index);
+            self.cache.lock().insert(key, index);
             candidates.get(index)
         } else {
             None

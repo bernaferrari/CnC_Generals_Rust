@@ -76,22 +76,19 @@ where
 {
     *crate::common::common_services::common_services()
         .academy_template_context
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(provider));
+        .lock() = Some(Arc::new(provider));
 }
 
 pub fn clear_academy_template_context_provider() {
     *crate::common::common_services::common_services()
         .academy_template_context
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = None;
+        .lock() = None;
 }
 
 fn query_academy_template_context(player: PlayerHandle) -> Option<AcademyTemplateContext> {
     let provider = crate::common::common_services::common_services()
         .academy_template_context
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
         .clone()?;
     provider(player)
 }

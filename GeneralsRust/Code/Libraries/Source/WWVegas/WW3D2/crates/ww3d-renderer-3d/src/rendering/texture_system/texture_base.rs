@@ -397,7 +397,7 @@ impl TextureBaseClass {
     /// - Honors sRGB and precision preferences
     /// - Downgrades gracefully when BC compression is unavailable on the adapter
     pub fn get_valid_texture_format(
-        r3d: &crate::process_state::Renderer3dRuntime,
+        r3d: &crate::process_state::Renderer3dState,
         desired: wgpu::TextureFormat,
         srgb: bool,
     ) -> wgpu::TextureFormat {
@@ -687,7 +687,7 @@ impl TextureBaseClass {
                 "<unnamed texture>".to_string()
             };
             {
-                let r3d = crate::process_state::Renderer3dRuntime::new();
+                let r3d = crate::process_state::Renderer3dState::new();
                 texture_metrics::record_decision(&r3d, identifier, decision, self.mip_level_count);
             }
         }
@@ -914,7 +914,7 @@ impl TextureBaseClass {
 
     /// Get texture reduction factor
     pub fn get_reduction_factor(&self) -> f32 {
-        let r3d = crate::process_state::Renderer3dRuntime::new();
+        let r3d = crate::process_state::Renderer3dState::new();
         let reduction = texture_quality::compute_effective_reduction(
             &r3d,
             self.width.max(1),

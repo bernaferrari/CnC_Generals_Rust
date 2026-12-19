@@ -34,13 +34,14 @@
 
 use notify::event::{CreateKind, ModifyKind, RemoveKind};
 use notify::{Event, EventKind, RecursiveMode, Watcher};
+use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{
-    Arc, Mutex, RwLock,
+    Arc,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant, SystemTime};
@@ -426,7 +427,6 @@ impl HotReloadManager {
         let events_rx = self
             .runtime
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
             .as_mut()
             .and_then(|runtime| runtime.events_rx.take())
             .unwrap_or_else(|| {
@@ -449,7 +449,6 @@ impl HotReloadManager {
         if let Some(runtime) = self
             .runtime
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
             .as_mut()
         {
             runtime.watcher = Some(Box::new(watcher));
@@ -499,7 +498,7 @@ impl HotReloadManager {
 
         // Update stats
         {
-            let mut stats = self.shared.stats.lock().unwrap_or_else(|e| e.into_inner());
+            let mut stats = self.shared.stats.lock();
             stats.files_watched = self.count_watched_files();
         }
 
@@ -658,7 +657,7 @@ impl HotReloadManager {
     ) {
         // Find affected asset handles
         {
-            let handle_map = shared.paths.read().unwrap_or_else(|e| e.into_inner());
+            let handle_map = shared.paths.read();
             if let Some(handle) = handle_map.path_to_handle.get(&change.path) {
                 change.affected_handles.push(*handle);
             }
@@ -696,8 +695,8 @@ impl HotReloadManager {
         shared: &SharedState,
         reload_queue: &mut VecDeque<PathBuf>,
     ) {
-        let handle_map = shared.paths.read().unwrap_or_else(|e| e.into_inner());
-        let dependencies = shared.dependencies.read().unwrap_or_else(|e| e.into_inner());
+        let handle_map = shared.paths.read();
+        let dependencies = shared.dependencies.read();
         let mut queued = HashSet::new();
         for handle in &change.affected_handles {
             if let Some(dependency) = dependencies.get(handle) {
@@ -716,7 +715,7 @@ impl HotReloadManager {
     /// Perform actual asset reload
     async fn perform_asset_reload(path: &Path, shared: &SharedState, config: &HotReloadConfig) {
         let registered_handle = || {
-            shared.paths.read().unwrap_or_else(|e| e.into_inner())
+            shared.paths.read()
                 .path_to_handle.get(path).copied()
         };
         let Some(handle) = registered_handle() else {
@@ -728,8 +727,7 @@ impl HotReloadManager {
         let handlers = {
             let callbacks = shared
                 .reload_callbacks
-                .read()
-                .unwrap_or_else(|e| e.into_inner());
+                .read();
             callbacks
                 .get(&asset_type)
                 .or_else(|| callbacks.get(&AssetType::Unknown))
@@ -761,9 +759,9 @@ impl HotReloadManager {
 
             // The watcher can retire this handle during the callback. Keep the
             // history only for the current registration and the current event.
-            let paths = shared.paths.read().unwrap_or_else(|e| e.into_inner());
+            let paths = shared.paths.read();
             if paths.path_to_handle.get(path) == Some(&handle) {
-                let mut attempts = shared.reload_attempts.write().unwrap_or_else(|e| e.into_inner());
+                let mut attempts = shared.reload_attempts.write();
                 let history = attempts.entry(path.to_path_buf()).or_default();
                 if attempt_number == 1 {
                     history.clear();
@@ -779,7 +777,7 @@ impl HotReloadManager {
             }
             drop(paths);
 
-            let mut stats = shared.stats.lock().unwrap_or_else(|e| e.into_inner());
+            let mut stats = shared.stats.lock();
             stats.total_reloads += 1;
             if success {
                 let total_time = stats.average_reload_time_ms * stats.successful_reloads as f32;
@@ -815,11 +813,8 @@ impl HotReloadManager {
                 // Take memory snapshot
                 if now.duration_since(last_memory_snapshot) >= memory_snapshot_interval {
                     let snapshot_data = {
-                        let provider = shared
-                            .memory_snapshot_provider
-                            .read()
-                            .unwrap_or_else(|e| e.into_inner());
-                        provider.as_ref().map(|provider| provider())
+                        let provider = shared.memory_snapshot_provider.read().clone();
+                        provider.map(|provider| provider())
                     };
 
                     let snapshot = MemorySnapshot {
@@ -853,7 +848,6 @@ impl HotReloadManager {
                     shared
                         .profiler_data
                         .write()
-                        .unwrap_or_else(|e| e.into_inner())
                         .memory_usage
                         .push(snapshot);
                     last_memory_snapshot = now;
@@ -863,8 +857,7 @@ impl HotReloadManager {
                 {
                     let mut data = shared
                         .profiler_data
-                        .write()
-                        .unwrap_or_else(|e| e.into_inner());
+                        .write();
                     if data.memory_usage.len() > 1000 {
                         data.memory_usage.drain(0..100); // Remove oldest 100 entries
                     }
@@ -882,8 +875,7 @@ impl HotReloadManager {
         let mut deps = self
             .shared
             .dependencies
-            .write()
-            .unwrap_or_else(|e| e.into_inner());
+            .write();
 
         // Update dependent's dependencies
         let dependency_info = deps.entry(dependent).or_insert_with(|| AssetDependency {
@@ -910,13 +902,13 @@ impl HotReloadManager {
             }
         }
 
-        let mut stats = self.shared.stats.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stats = self.shared.stats.lock();
         stats.dependency_updates += 1;
     }
 
     /// Register asset path mapping
     pub fn register_asset_path(&self, handle: AssetHandle, path: PathBuf) {
-        let mut maps = self.shared.paths.write().unwrap_or_else(|e| e.into_inner());
+        let mut maps = self.shared.paths.write();
         maps.path_to_handle.insert(path.clone(), handle);
         maps.handle_to_path.insert(handle, path);
     }
@@ -926,8 +918,8 @@ impl HotReloadManager {
             return;
         }
         let handles: HashSet<_> = handles.iter().copied().collect();
-        let mut maps = self.shared.paths.write().unwrap_or_else(|e| e.into_inner());
-        let mut attempts = self.shared.reload_attempts.write().unwrap_or_else(|e| e.into_inner());
+        let mut maps = self.shared.paths.write();
+        let mut attempts = self.shared.reload_attempts.write();
         maps.path_to_handle.retain(|path, handle| {
             let keep = !handles.contains(handle);
             if !keep {
@@ -949,7 +941,6 @@ impl HotReloadManager {
         self.shared
             .reload_callbacks
             .write()
-            .unwrap_or_else(|e| e.into_inner())
             .entry(asset_type)
             .or_default()
             .push(Arc::new(callback));
@@ -963,8 +954,7 @@ impl HotReloadManager {
         *self
             .shared
             .memory_snapshot_provider
-            .write()
-            .unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(provider));
+            .write() = Some(Arc::new(provider));
     }
 
     /// Record asset load for profiling
@@ -973,7 +963,6 @@ impl HotReloadManager {
             self.shared
                 .profiler_data
                 .write()
-                .unwrap_or_else(|e| e.into_inner())
                 .asset_loads
                 .push(profile);
         }
@@ -984,7 +973,6 @@ impl HotReloadManager {
         self.shared
             .stats
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
 
@@ -993,7 +981,6 @@ impl HotReloadManager {
         self.shared
             .profiler_data
             .read()
-            .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
 
@@ -1002,18 +989,15 @@ impl HotReloadManager {
         let dependencies = self
             .shared
             .dependencies
-            .read()
-            .unwrap_or_else(|e| e.into_inner());
+            .read();
         let reload_attempts = self
             .shared
             .reload_attempts
-            .read()
-            .unwrap_or_else(|e| e.into_inner());
+            .read();
         let profiler = self
             .shared
             .profiler_data
-            .read()
-            .unwrap_or_else(|e| e.into_inner());
+            .read();
         let mut dependency_graph = Vec::new();
         let mut memory_breakdown = HashMap::new();
         let mut load_timeline = Vec::new();
@@ -1147,7 +1131,6 @@ impl HotReloadManager {
         let runtime = self
             .runtime
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
             .take();
 
         if let Some(runtime) = runtime {
@@ -1242,7 +1225,7 @@ mod tests {
             let (finished, result) = futures::channel::oneshot::channel();
             let finished = Mutex::new(Some(finished));
             manager.register_reload_callback(AssetType::Texture, move |handle, _| {
-                if let Some(finished) = finished.lock().unwrap().take() {
+                if let Some(finished) = finished.lock().take() {
                     let _ = finished.send(handle);
                 }
                 Box::pin(async { Ok(()) })
@@ -1303,19 +1286,19 @@ mod tests {
             assert_eq!(calls.load(Ordering::Relaxed), 6);
             assert_eq!(manager.get_stats().successful_reloads, 4);
             assert_eq!(manager.get_stats().failed_reloads, 2);
-            assert_eq!(manager.shared.reload_attempts.read().unwrap()[&absolute].len(), 1);
+            assert_eq!(manager.shared.reload_attempts.read()[&absolute].len(), 1);
 
             let replacement = AssetHandle(2);
             manager.register_asset_path(replacement, absolute.clone());
             manager.unregister_asset_paths(&[handle]);
             {
-                let maps = manager.shared.paths.read().unwrap();
+                let maps = manager.shared.paths.read();
                 assert!(!maps.path_to_handle.contains_key(&relative));
                 assert!(!maps.handle_to_path.contains_key(&handle));
                 assert_eq!(maps.path_to_handle.get(&absolute), Some(&replacement));
             }
             manager.unregister_asset_paths(&[replacement]);
-            assert!(manager.shared.reload_attempts.read().unwrap().is_empty());
+            assert!(manager.shared.reload_attempts.read().is_empty());
             HotReloadManager::perform_asset_reload(&absolute, &manager.shared, &config).await;
             assert_eq!(calls.load(Ordering::Relaxed), 6);
         });

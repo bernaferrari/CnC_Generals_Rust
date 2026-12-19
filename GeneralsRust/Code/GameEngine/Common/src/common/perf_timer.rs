@@ -323,20 +323,12 @@ impl PerfGatherRegistry {
 }
 
 #[cfg(feature = "perf_timers")]
-struct PerfGatherRegistryBag {
-    value: std::sync::Mutex<PerfGatherRegistry>,
-}
-
-#[cfg(feature = "perf_timers")]
-static PERF_GATHER_REGISTRY: std::sync::LazyLock<PerfGatherRegistryBag> =
-    std::sync::LazyLock::new(|| PerfGatherRegistryBag {
-        value: std::sync::Mutex::new(PerfGatherRegistry::default()),
-    });
-
+static PERF_GATHER_REGISTRY: std::sync::LazyLock<std::sync::Mutex<PerfGatherRegistry>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(PerfGatherRegistry::default()));
 
 #[cfg(feature = "perf_timers")]
 fn with_perf_registry<R>(f: impl FnOnce(&PerfGatherRegistry) -> R) -> R {
-    f(&PERF_GATHER_REGISTRY.value.lock().unwrap_or_else(|p| p.into_inner()))
+    f(&PERF_GATHER_REGISTRY.lock().unwrap_or_else(|p| p.into_inner()))
 }
 
 #[cfg(feature = "perf_timers")]

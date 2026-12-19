@@ -58,7 +58,7 @@ impl MeshClass {
         }
     }
 
-    pub fn new_in(r3d: &crate::process_state::Renderer3dRuntime) -> Self {
+    pub fn new_in(r3d: &crate::process_state::Renderer3dState) -> Self {
         let mut mesh = Self::new();
         mesh.mesh_debug_id = r3d.mesh_debug_id_count.fetch_add(1, Ordering::SeqCst);
         mesh

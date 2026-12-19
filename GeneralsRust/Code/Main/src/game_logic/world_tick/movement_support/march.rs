@@ -489,11 +489,7 @@ impl GameLogic {
             // C++ moveTowardsPositionHover checks water after the
             // 2D step (Locomotor.cpp:1869), not the pre-move cell.
             let p = obj.get_position();
-            let terrain = self
-                .world_services
-                .terrain()
-                .read()
-                .unwrap_or_else(|e| e.into_inner());
+            let terrain = crate::read_or_recover(self.world_services.terrain());
             let height_map = terrain.height_map();
             let under = match terrain.regions().water_column_at(p.x, p.z, height_map) {
                 Some(column) => column.submerged_height().is_some(),

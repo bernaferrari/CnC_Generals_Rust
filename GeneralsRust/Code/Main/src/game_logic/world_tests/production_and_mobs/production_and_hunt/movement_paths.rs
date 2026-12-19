@@ -799,9 +799,7 @@ fn full_vehicle_leaves_the_repair_pad_for_its_rally() {
     let rally_cell = logic.pathfinding_system.grid.world_to_grid(rally);
     let cpp_adjusted_rally = ({
         let ground_owner = logic.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             logic.map_loaded,
@@ -929,9 +927,7 @@ fn contact_attack_ignores_the_victim() {
     }
     ({
         let ground_owner = logic.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             logic.map_loaded,
@@ -946,9 +942,7 @@ fn contact_attack_ignores_the_victim() {
     });
     ({
         let ground_owner = logic.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             logic.map_loaded,
@@ -1177,9 +1171,7 @@ fn non_final_hop_keeps_the_obstacle_corner() {
     let corner_cell = grid.world_to_grid(Vec3::new(80.0, 0.0, 0.0));
     let corner = ({
         let ground_owner = logic.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             logic.map_loaded,
@@ -1793,9 +1785,7 @@ fn close_arrival_plants_the_goal_cell_not_the_raw_point() {
     let registered_goal = GridPos::new(unit.pathfind_goal_cell.0, unit.pathfind_goal_cell.1);
     let expected = ({
         let ground_owner = logic.world_services.terrain();
-        let ground_loan = ground_owner
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
+        let ground_loan = crate::read_or_recover(ground_owner);
         let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
             ground_loan.geometry(),
             logic.map_loaded,

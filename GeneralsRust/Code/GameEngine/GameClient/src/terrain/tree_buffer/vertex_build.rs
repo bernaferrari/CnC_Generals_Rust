@@ -1,0 +1,412 @@
+impl W3DTreeBuffer {
+    /// C++ `W3DTreeBuffer::loadTreesInVertexAndIndexBuffers`.
+    ///
+    /// Fills the CPU VB/IB with `doLighting` on every vertex when `doVertexLighting`
+    /// is true (live C++ path; POINT dynamic lights stay `#if 0`).
+    pub fn load_trees_in_vertex_and_index_buffers(&mut self, object_lighting: &[TreeObjectLight]) {
+        if !self.initialized {
+            return;
+        }
+        if !self.anything_changed {
+            return;
+        }
+        self.anything_changed = false;
+
+        self.cpu_vertices.clear();
+        self.cpu_indices.clear();
+        self.cur_num_tree_vertices = [0; MAX_BUFFERS];
+        self.cur_num_tree_indices = [0; MAX_BUFFERS];
+
+        let tex_w = self.texture_width.max(1) as f32;
+        let tex_h = self.texture_height.max(1) as f32;
+        let mut cur_tree = 0usize;
+        let num_trees = self.trees.len();
+
+        for b_ndx in 0..MAX_BUFFERS {
+            self.cur_num_tree_vertices[b_ndx] = 0;
+            self.cur_num_tree_indices[b_ndx] = 0;
+            if cur_tree >= num_trees {
+                break;
+            }
+
+            while cur_tree < num_trees {
+                let type_idx = self.trees[cur_tree].tree_type;
+                if type_idx < 0 {
+                    cur_tree += 1;
+                    continue;
+                }
+                if !self.trees[cur_tree].visible {
+                    cur_tree += 1;
+                    continue;
+                }
+                let type_idx = type_idx as usize;
+                let Some(tree_type) = self.tree_types.get(type_idx) else {
+                    cur_tree += 1;
+                    continue;
+                };
+                let Some(mesh) = tree_type.mesh.as_ref() else {
+                    cur_tree += 1;
+                    continue;
+                };
+
+                let the_sin = self.trees[cur_tree].sin;
+                let the_cos = self.trees[cur_tree].cos;
+                let tile_width = tree_type.tile_width;
+                let half_tile = tree_type.half_tile;
+                let texture_origin = tree_type.texture_origin;
+                let darkening = tree_type.data.darkening;
+                let emissive = mesh.emissive;
+                let num_vertex = mesh.positions.len();
+                let num_index = mesh.polygons.len();
+
+                if self.cur_num_tree_vertices[b_ndx] as usize + num_vertex + 2 >= MAX_TREE_VERTEX {
+                    break;
+                }
+                if self.cur_num_tree_indices[b_ndx] as usize + 3 * num_index + 6 >= MAX_TREE_INDEX {
+                    break;
+                }
+
+                let mut do_vertex_lighting = true;
+                let mut shared_diffuse = 0u32;
+                let enhanced = self.last_motion_frame.is_some();
+                let root = self.trees[cur_tree].location;
+                let tint = if enhanced {
+                    // Stable per stand and per tree. Never consume simulation RNG.
+                    (root.x * 0.071 + root.y * 0.053).sin() * 0.045
+                        + (root.x * 1.731 - root.y * 2.173).sin() * 0.032
+                } else { 0. };
+                if mesh.normals.is_none() && !enhanced {
+                    do_vertex_lighting = false;
+                    shared_diffuse =
+                        do_lighting([0.0, 0.0, 1.0], object_lighting, emissive, 0xFFFF_FFFF, 1.0);
+                }
+
+                let start_vertex = self.cur_num_tree_vertices[b_ndx];
+                self.trees[cur_tree].first_index = start_vertex;
+                self.trees[cur_tree].buffer_ndx = b_ndx as i32;
+
+                let mut u_scale = tile_width as f32 * TILE_PIXEL_EXTENT as f32 / tex_w;
+                let mut v_scale = tile_width as f32 * TILE_PIXEL_EXTENT as f32 / tex_h;
+                let u_offset = texture_origin.0 as f32 / tex_w;
+                let mut v_offset = texture_origin.1 as f32 / tex_h;
+                if half_tile {
+                    u_scale *= 0.5;
+                    v_scale *= 0.5;
+                    v_offset += (TILE_PIXEL_EXTENT as f32 / 2.0) / tex_h;
+                }
+
+                let push_aside = self.trees[cur_tree].push_aside;
+                let sway_type = self.trees[cur_tree].sway_type as f32;
+
+                for i in 0..num_vertex {
+                    if self.cur_num_tree_vertices[b_ndx] as usize >= MAX_TREE_VERTEX {
+                        break;
+                    }
+                    let uv = mesh.uvs.get(i).copied().unwrap_or([0.0, 0.0]);
+                    let mut u = uv[0];
+                    let mut v = uv[1];
+                    if u > 1.0 {
+                        u = 1.0;
+                    }
+                    if u < 0.0 {
+                        u = 0.0;
+                    }
+                    if v > 1.0 {
+                        v = 1.0;
+                    }
+                    if v < 0.0 {
+                        v = 0.0;
+                    }
+
+                    let p = mesh.positions[i];
+                    let (v_loc, fall) = tree_vertex_pose(
+                        &self.trees[cur_tree], tree_type, p, self.last_motion_frame.is_some(),
+                    );
+
+                    let diffuse = if do_vertex_lighting {
+                        let mut normal = [0.0, 0.0, 1.0];
+                        if let Some(normals) = mesh.normals.as_ref() {
+                            if let Some(n) = normals.get(i) {
+                                normal = [
+                                    n[0] * the_cos - n[1] * the_sin,
+                                    n[1] * the_cos + n[0] * the_sin,
+                                    n[2],
+                                ];
+                            }
+                        }
+                        if enhanced {
+                            // Light the crown as a volume. Flat crossed leaf cards
+                            // otherwise alternate between dark and bright planes.
+                            let extent = tree_type.bounds.radius.max(0.01);
+                            let offset = (Vec3::from_array(p) - tree_type.bounds.center) / extent;
+                            let outward = Vec3::new(
+                                offset.x * the_cos - offset.y * the_sin,
+                                offset.y * the_cos + offset.x * the_sin,
+                                0.45 + offset.z * 0.75,
+                            ).normalize_or_zero();
+                            let weight = ((fall[1] - 0.12) * 3.0).clamp(0., 1.) * 0.81;
+                            normal = Vec3::from_array(normal).lerp(outward, weight)
+                                .normalize_or_zero().to_array();
+                        }
+                        let vertex_diffuse = mesh
+                            .colors
+                            .as_ref()
+                            .and_then(|colors| colors.get(i).copied())
+                            .unwrap_or(0xFFFF_FFFF);
+                        let color = do_lighting(normal, object_lighting, emissive, vertex_diffuse, 1.0);
+                        if enhanced {
+                            let [b, g, r, a] = color.to_le_bytes();
+                            let warmth = tint * fall[1];
+                            u32::from_le_bytes([
+                                (b as f32 * (1. - warmth)) as u8, g,
+                                (r as f32 * (1. + warmth)) as u8, a,
+                            ])
+                        } else { color }
+                    } else {
+                        shared_diffuse
+                    };
+
+                    self.cpu_vertices.push(TreeVertexXyznduv1 {
+                        fall,
+                        x: v_loc.x,
+                        y: v_loc.y,
+                        z: v_loc.z,
+                        nx: sway_type,
+                        ny: 1.0 - darkening * push_aside,
+                        nz: self.trees[cur_tree].location.z,
+                        diffuse,
+                        u1: u * u_scale + u_offset,
+                        v1: v * v_scale + v_offset,
+                    });
+                    self.cur_num_tree_vertices[b_ndx] += 1;
+                }
+
+                for poly in &mesh.polygons {
+                    if self.cur_num_tree_indices[b_ndx] + 4 > MAX_TREE_INDEX as i32 {
+                        break;
+                    }
+                    self.cpu_indices.push(start_vertex as u16 + poly[0]);
+                    self.cpu_indices.push(start_vertex as u16 + poly[1]);
+                    self.cpu_indices.push(start_vertex as u16 + poly[2]);
+                    self.cur_num_tree_indices[b_ndx] += 3;
+                }
+
+                cur_tree += 1;
+            }
+        }
+    }
+
+    fn refresh_tree_texture_sources(
+        &mut self,
+        read_virtual_file: &mut impl FnMut(&str) -> Option<Vec<u8>>,
+    ) {
+        let mut textures = HashMap::new();
+        let mut images = Vec::new();
+        for tree in &self.tree_types {
+            let name = tree.data.texture_name.as_str();
+            if name.is_empty() {
+                continue;
+            }
+            // An absent texture is shared by all tree types using its name
+            // just like a successfully decoded texture.
+            if let std::collections::hash_map::Entry::Vacant(entry) =
+                textures.entry(name.to_ascii_lowercase())
+            {
+                let source = load_tree_texture_source(name, read_virtual_file);
+                if let Some((header, _)) = &source {
+                    images.push(TreeTileImageSpec {
+                        texture_name: name.to_owned(),
+                        header: *header,
+                    });
+                } else {
+                    log::warn!("Tree texture '{name}' is missing or invalid");
+                }
+                entry.insert(source);
+            }
+        }
+        self.update_texture(&images);
+        for tree in &self.tree_types {
+            if tree.num_tiles == 0 {
+                continue;
+            }
+            let Some(Some((_, tiles))) = textures.remove(&tree.data.texture_name.to_ascii_lowercase())
+            else {
+                continue;
+            };
+            let start = tree.first_tile as usize;
+            let end = start + tree.num_tiles as usize;
+            for (destination, tile) in self.source_tiles[start..end].iter_mut().zip(tiles) {
+                *destination = tile;
+            }
+        }
+    }
+
+    /// Update the admitted mover ranges using C++ `updateVertexBuffer`.
+    pub(super) fn update_moving_tree_vertex_ranges(&mut self) -> Vec<TreeVertexRangeUpdate> {
+        let mut updates = Vec::with_capacity(self.pending_vertex_update_trees.len());
+        for pending_index in 0..self.pending_vertex_update_trees.len() {
+            let tree_index = self.pending_vertex_update_trees[pending_index];
+            let Some(tree) = self.trees.get(tree_index) else {
+                continue;
+            };
+            if tree.tree_type < 0 || !tree.visible || tree.buffer_ndx < 0 {
+                continue;
+            }
+            let Some(tree_type) = self.tree_types.get(tree.tree_type as usize) else {
+                continue;
+            };
+            let Some(mesh) = tree_type.mesh.as_ref() else {
+                continue;
+            };
+            let first_vertex = tree.first_index as usize;
+            let Some(end_vertex) = first_vertex.checked_add(mesh.positions.len()) else {
+                continue;
+            };
+            if end_vertex > self.cpu_vertices.len() {
+                continue;
+            }
+            // A queued branch can reach rest during the last pass. Enhanced
+            // must upload that last pose or it snaps back on the next recull.
+            if self.last_motion_frame.is_none()
+                && tree.topple_state == W3DToppleState::Upright && tree.push_aside_delta == 0.0
+            {
+                continue;
+            }
+            self.any_push_changed = true;
+            let darkening = 1.0 - tree_type.data.darkening * tree.push_aside;
+            let dynamic_vertices = self.cpu_vertices[first_vertex..end_vertex]
+                .iter_mut()
+                .zip(&mesh.positions)
+                .map(|(vertex, &position)| {
+                    let (position, fall) = tree_vertex_pose(
+                        tree, tree_type, position, self.last_motion_frame.is_some(),
+                    );
+                    vertex.fall = fall;
+                    vertex.x = position.x;
+                    vertex.y = position.y;
+                    vertex.z = position.z;
+                    vertex.ny = darkening;
+                    TreeGpuVertexDynamic {
+                        fall,
+                        position: [position.x, position.z, position.y],
+                        darkening,
+                    }
+                })
+                .collect();
+            updates.push(TreeVertexRangeUpdate { first_vertex, dynamic_vertices });
+        }
+        self.pending_vertex_update_trees.clear();
+        updates
+    }
+
+    /// C++ `drawTrees` VB fill: cull then `loadTreesInVertexAndIndexBuffers`.
+    /// Called on every TerrainVisual draw/update so the wgpu upload sees lit verts.
+    pub fn draw_trees_fill_vertex_buffer(
+        &mut self,
+        object_lighting: &[TreeObjectLight],
+        camera_look_at: Vec3,
+        is_visible: impl FnMut(&TreeSphere) -> bool,
+    ) -> (&[TreeVertexXyznduv1], &[u16]) {
+        self.cull_trees(camera_look_at, is_visible);
+        if self.cpu_vertices.is_empty() && self.trees.iter().any(|tree| tree.tree_type >= 0) {
+            self.anything_changed = true;
+        }
+        self.load_trees_in_vertex_and_index_buffers(object_lighting);
+        (&self.cpu_vertices, &self.cpu_indices)
+    }
+
+    fn scaled_bounds(&self, tree_type: usize, location: Vec3, scale: f32) -> TreeSphere {
+        let base = self.tree_types[tree_type].bounds;
+        TreeSphere {
+            center: base.center * scale + location,
+            radius: base.radius * scale,
+        }
+    }
+
+    fn apply_toppling_force_by_index(
+        &mut self,
+        index: usize,
+        direction: Vec3,
+        speed: f32,
+        options: u32,
+    ) -> bool {
+        if self.trees[index].topple_state != W3DToppleState::Upright {
+            return false;
+        }
+        if let Some(event) = self.prepare_toppling_force_by_index(index, direction, speed, options)
+        {
+            self.pending_fx_events.push(event);
+            self.any_push_changed = true;
+            self.trees[index].matrix = Mat4::from_translation(self.trees[index].location);
+        }
+        true
+    }
+    fn prepare_toppling_force_by_index(
+        &mut self,
+        index: usize,
+        topple_direction: Vec3,
+        mut topple_speed: f32,
+        options: u32,
+    ) -> Option<TreeFxEvent> {
+        if self.trees[index].topple_state != W3DToppleState::Upright {
+            return None;
+        }
+        let tree_type = self.trees[index].tree_type as usize;
+        let data = &self.tree_types[tree_type].data;
+        if topple_speed < data.minimum_topple_speed {
+            topple_speed = data.minimum_topple_speed;
+        }
+        let direction = topple_direction.normalize_or_zero();
+        self.trees[index].topple_direction = direction;
+        self.trees[index].angular_accumulation = 0.0;
+        self.trees[index].angular_velocity = topple_speed * data.initial_velocity_percent;
+        self.trees[index].angular_acceleration = topple_speed * data.initial_accel_percent;
+        self.trees[index].topple_state = W3DToppleState::Falling;
+        self.active_falls.push(index);
+        self.trees[index].options = options;
+        if let Some(fx_name) = data.topple_fx.clone() {
+            return Some(TreeFxEvent {
+                kind: TreeFxKind::Topple,
+                fx_name,
+                position: self.trees[index].location,
+            });
+        }
+        self.any_push_changed = true;
+        self.trees[index].matrix = Mat4::from_translation(self.trees[index].location);
+        None
+    }
+
+    fn partition_min_indices(&self, pos: Vec3, radius: f32) -> (i32, i32) {
+        let mut x = (pos.x - radius).clamp(self.bounds.lo.x, self.bounds.hi.x);
+        let mut y = (pos.y - radius).clamp(self.bounds.lo.y, self.bounds.hi.y);
+        if x.is_nan() {
+            x = self.bounds.lo.x;
+        }
+        if y.is_nan() {
+            y = self.bounds.lo.y;
+        }
+        (
+            ((x / (self.bounds.hi.x - self.bounds.lo.x)) * (PARTITION_WIDTH_HEIGHT as f32 - 0.1))
+                .floor() as i32,
+            ((y / (self.bounds.hi.y - self.bounds.lo.y)) * (PARTITION_WIDTH_HEIGHT as f32 - 0.1))
+                .floor() as i32,
+        )
+    }
+
+    fn partition_max_indices(&self, pos: Vec3, radius: f32) -> (i32, i32) {
+        let mut x = (pos.x + radius).clamp(self.bounds.lo.x, self.bounds.hi.x);
+        let mut y = (pos.y + radius).clamp(self.bounds.lo.y, self.bounds.hi.y);
+        if x.is_nan() {
+            x = self.bounds.hi.x;
+        }
+        if y.is_nan() {
+            y = self.bounds.hi.y;
+        }
+        (
+            ((x / (self.bounds.hi.x - self.bounds.lo.x)) * (PARTITION_WIDTH_HEIGHT as f32 - 0.1))
+                .ceil() as i32,
+            ((y / (self.bounds.hi.y - self.bounds.lo.y)) * (PARTITION_WIDTH_HEIGHT as f32 - 0.1))
+                .ceil() as i32,
+        )
+    }
+}

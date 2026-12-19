@@ -137,7 +137,7 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
             .system
             .the_audio
             .lock()
-            .unwrap_or_else(|p| p.into_inner());
+            .expect("the_audio mutex poisoned");
         if let Some(existing) = slot.as_ref() {
             return existing
                 .clone()
@@ -163,7 +163,7 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
             .system
             .the_audio
             .lock()
-            .unwrap_or_else(|p| p.into_inner());
+            .expect("the_audio mutex poisoned");
         if let Some(existing) = slot.as_ref() {
             return existing
                 .clone()
@@ -199,7 +199,7 @@ pub fn get_audio_manager_in(
         .system
         .the_audio
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .expect("the_audio mutex poisoned")
         .clone()
         .map(|erased| {
             erased

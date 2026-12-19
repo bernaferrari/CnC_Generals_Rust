@@ -59,13 +59,9 @@ pub trait AudioShroudResolver: Send + Sync {
 
 pub fn register_audio_shroud_resolver(resolver: Arc<dyn AudioShroudResolver>) -> bool {
     let services = crate::common::common_services::common_services();
-    let mut slot = services
-        .system
-        .audio_shroud_resolver
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    let first = slot.is_none();
-    *slot = Some(resolver);
+    let mut hooks = services.system.audio_hooks.lock();
+    let first = hooks.shroud_resolver.is_none();
+    hooks.shroud_resolver = Some(resolver);
     first
 }
 
@@ -75,9 +71,9 @@ where
 {
     let resolver = crate::common::common_services::common_services()
         .system
-        .audio_shroud_resolver
+        .audio_hooks
         .lock()
-        .unwrap_or_else(|p| p.into_inner())
+        .shroud_resolver
         .clone();
     resolver.map(|resolver| f(resolver.as_ref()))
 }

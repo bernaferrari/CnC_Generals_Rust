@@ -424,7 +424,7 @@ impl GameClient {
         store: &std::sync::RwLock<crate::game_text::GameText>,
         map_path: &std::path::Path,
     ) {
-        let mut text = store.write().unwrap_or_else(|e| e.into_inner());
+        let mut text = write_or_recover(store);
         text.reset_owned();
         if let Some(directory) = map_path.parent() {
             for name in ["map.str", "Map.str"] {
@@ -444,7 +444,7 @@ impl GameClient {
         store: &std::sync::RwLock<crate::game_text::GameText>,
         contents: Option<&str>,
     ) {
-        let mut text = store.write().unwrap_or_else(|error| error.into_inner());
+        let mut text = write_or_recover(store);
         text.reset_owned();
         if let Some(contents) = contents {
             text.replace_map_strings(contents);
@@ -510,7 +510,7 @@ impl GameClient {
     ) -> Option<(game_engine::common::recorder::ReplayGameInfo, i32)> {
         if !is_internet {
             let setup_handle = self.lan_setup();
-            let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+            let setup = lock_or_recover(&setup_handle);
             let lobby = setup.game_info();
             if lobby.get_num_players() == 0 {
                 return None;

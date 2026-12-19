@@ -267,7 +267,6 @@ impl AudioEventOwnerResolver for GameLogicAudioResolver {
             .client_visuals()
             .drawables
             .lock()
-            .ok()?
             .get(&drawable_id)?
             .position;
         Some(EngineCoord3D {
@@ -289,7 +288,7 @@ impl AudioEventOwnerResolver for GameLogicAudioResolver {
     fn resolve_drawable_player_index(&self, drawable_id: u32) -> Option<Int> {
         let world = self.world.upgrade()?;
         let (shroud_status_object_id, drawable) = {
-            let drawables = world.client_visuals().drawables.lock().ok()?;
+            let drawables = world.client_visuals().drawables.lock();
             let state = drawables.get(&drawable_id)?;
             (state.shroud_status_object_id, state.drawable.clone())
         };
@@ -389,7 +388,7 @@ impl AudioLocalityResolver for GameLogicAudioResolver {
 
     fn get_observer_look_at_player_index(&self) -> Option<Int> {
         let world = self.world.upgrade()?;
-        let hooks = world.observer_audio_locality_hooks().lock().ok()?.clone()?;
+        let hooks = world.observer_audio_locality_hooks().lock().clone()?;
         hooks.get_observer_look_at_player_index()
     }
 
@@ -528,7 +527,7 @@ enum LogicAudioSubmission<'a> {
 impl GameLogicAudioResolver {
     fn observer_hooks(&self) -> Option<Arc<dyn crate::helpers::ObserverAudioViewHooks>> {
         let world = self.world.upgrade()?;
-        world.observer_audio_view_hooks().lock().ok()?.clone()
+        world.observer_audio_view_hooks().lock().clone()
     }
 }
 
@@ -1024,9 +1023,9 @@ mod leftover_the_audio_tests {
                 .unwrap();
         }
         drop(shroud);
-        *world.observer_audio_locality_hooks().lock().unwrap() =
+        *world.observer_audio_locality_hooks().lock() =
             Some(Arc::new(TestObserver(index)));
-        *world.observer_audio_view_hooks().lock().unwrap() = Some(Arc::new(TestObserver(index)));
+        *world.observer_audio_view_hooks().lock() = Some(Arc::new(TestObserver(index)));
         TheAudio::of(&world).install_resolvers();
     }
 
@@ -1035,9 +1034,9 @@ mod leftover_the_audio_tests {
         let services = world.common();
         let owner = services
             .system
-            .audio_event_owner_resolver
+            .audio_hooks
             .lock()
-            .unwrap()
+            .event_owner_resolver
             .clone()
             .unwrap();
         let position = owner.resolve_object_position(77).unwrap();
@@ -1047,18 +1046,18 @@ mod leftover_the_audio_tests {
         );
         let locality = services
             .system
-            .audio_locality_resolver
+            .audio_hooks
             .lock()
-            .unwrap()
+            .locality_resolver
             .clone()
             .unwrap();
         assert_eq!(locality.get_observer_look_at_player_index(), Some(index));
         assert_eq!(locality.get_local_player_index(), Some(index));
         let view = services
             .system
-            .audio_view_resolver
+            .audio_hooks
             .lock()
-            .unwrap()
+            .view_resolver
             .clone()
             .unwrap();
         assert_eq!(view.get_tactical_view_position().x, index as f32);
@@ -1066,9 +1065,9 @@ mod leftover_the_audio_tests {
         assert_eq!(view.get_3d_camera_position().y, index as f32);
         let shroud = services
             .system
-            .audio_shroud_resolver
+            .audio_hooks
             .lock()
-            .unwrap()
+            .shroud_resolver
             .clone()
             .unwrap();
         assert_eq!(
@@ -1112,9 +1111,8 @@ mod leftover_the_audio_tests {
             *world
                 .services()
                 .observer_audio_locality_hooks()
-                .lock()
-                .unwrap() = Some(Arc::new(TestObserver(observer)));
-            *world.services().observer_audio_view_hooks().lock().unwrap() =
+                .lock() = Some(Arc::new(TestObserver(observer)));
+            *world.services().observer_audio_view_hooks().lock() =
                 Some(Arc::new(TestObserver(observer)));
             crate::scripting::HostScriptQuery::of(world.services()).set_host_script_query_snapshot(
                 crate::scripting::HostScriptQuerySnapshot {
@@ -1149,18 +1147,18 @@ mod leftover_the_audio_tests {
                 .services()
                 .common()
                 .system
-                .audio_locality_resolver
+                .audio_hooks
                 .lock()
-                .unwrap()
+                .locality_resolver
                 .clone()
                 .unwrap();
             let owner = first
                 .services()
                 .common()
                 .system
-                .audio_event_owner_resolver
+                .audio_hooks
                 .lock()
-                .unwrap()
+                .event_owner_resolver
                 .clone()
                 .unwrap();
             let position = owner.resolve_object_position(77).unwrap();
@@ -1175,9 +1173,9 @@ mod leftover_the_audio_tests {
                 .services()
                 .common()
                 .system
-                .audio_view_resolver
+                .audio_hooks
                 .lock()
-                .unwrap()
+                .view_resolver
                 .clone()
                 .unwrap();
             assert_eq!(view.get_tactical_view_position().x, 71.0);
@@ -1186,9 +1184,9 @@ mod leftover_the_audio_tests {
                 .services()
                 .common()
                 .system
-                .audio_shroud_resolver
+                .audio_hooks
                 .lock()
-                .unwrap()
+                .shroud_resolver
                 .clone()
                 .unwrap();
             assert!(shroud.is_position_visible_to_local_player(&position));
@@ -1224,7 +1222,13 @@ mod leftover_the_audio_tests {
             assert!(!register_audio_view_resolver(Arc::clone(&replacement)));
             TheAudio::of(world.services()).install_resolvers();
             let services = game_engine::common::common_services::common_services();
-            let installed = services.system.audio_view_resolver.lock().unwrap().clone().unwrap();
+            let installed = services
+                .system
+                .audio_hooks
+                .lock()
+                .view_resolver
+                .clone()
+                .unwrap();
             assert!(Arc::ptr_eq(&replacement, &installed));
         });
     }
@@ -1342,12 +1346,7 @@ mod leftover_the_audio_tests {
     fn two_worlds_on_one_thread_play_in_their_own_audio_manager() {
         use crate::system::engine_stores::{new_world_services, with_world_services};
         let manager_of = |world: &Arc<crate::system::engine_stores::WorldServices>| {
-            world
-                .common()
-                .system
-                .the_audio
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
+            lock_or_recover(&world.common().system.the_audio)
                 .clone()
                 .and_then(|erased| {
                     erased

@@ -124,8 +124,8 @@ impl BorrowedAiWorld<'_> {
         source: &Arc<RwLock<Object>>,
         victim: &Arc<RwLock<Object>>,
     ) {
-        let source_owner = source.read().expect("admitted kill source");
-        let victim_owner = victim.read().expect("admitted kill victim");
+        let source_owner = crate::read_or_recover(source);
+        let victim_owner = crate::read_or_recover(victim);
         if victim_owner.test_status(ObjectStatusTypes::UnderConstruction) {
             return;
         }
@@ -151,7 +151,7 @@ impl BorrowedAiWorld<'_> {
         let cost = victim_player
             .as_ref()
             .map(|p| {
-                let p = p.read().expect("admitted victim controller");
+                let p = crate::read_or_recover(p);
                 victim_owner
                     .get_template()
                     .calc_cost_to_build(Some(&*p as &dyn std::any::Any))
@@ -166,15 +166,12 @@ impl BorrowedAiWorld<'_> {
             // Freeze receiving-roster facts before its mutable player loan.
             // The supplied locality resolver may read this exact player; audio
             // submission itself still occurs synchronously before money credit.
-            let index = player
-                .read()
-                .expect("admitted award player")
-                .get_player_index();
+            let index = crate::read_or_recover(&player).get_player_index();
             let locality = game_engine::common::audio::AudioSubmissionLocality::from_resolver(
                 index,
                 self.services.audio_locality,
             );
-            let mut player = player.write().expect("admitted award player");
+            let mut player = crate::write_or_recover(&player);
             let old_rank = player.get_rank_level();
             let award = player
                 .prepare_owned_kill_skill_award(
@@ -220,7 +217,7 @@ impl BorrowedAiWorld<'_> {
             }
         }
         if let Some(xp) = xp {
-            let mut receiver = xp.receiver.write().expect("admitted experience receiver");
+            let mut receiver = crate::write_or_recover(&xp.receiver);
             let changed = receiver
                 .with_experience_tracker_mut(|t| {
                     t.add_experience_points_after_trainable_check(xp.gain, true, &xp.required)

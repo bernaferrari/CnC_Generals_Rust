@@ -13,10 +13,20 @@ struct ClassRecord {
     type_id: Option<TypeId>,
 }
 
+struct ClassRegistryTables {
+    by_id: HashMap<u32, ClassRecord>,
+    by_type: HashMap<TypeId, u32>,
+}
+
 /// Owned WW3D class-id registry (per Ww3dContext / host).
 pub struct ClassRegistry {
-    registry_by_id: std::sync::Mutex<HashMap<u32, ClassRecord>>,
-    registry_by_type: std::sync::Mutex<HashMap<TypeId, u32>>,
+    tables: std::sync::Mutex<ClassRegistryTables>,
+}
+
+fn lock_or_recover<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl Default for ClassRegistry {
@@ -28,8 +38,10 @@ impl Default for ClassRegistry {
 impl ClassRegistry {
     pub fn new() -> Self {
         Self {
-            registry_by_id: std::sync::Mutex::new(HashMap::new()),
-            registry_by_type: std::sync::Mutex::new(HashMap::new()),
+            tables: std::sync::Mutex::new(ClassRegistryTables {
+                by_id: HashMap::new(),
+                by_type: HashMap::new(),
+            }),
         }
     }
 }
@@ -170,61 +182,60 @@ impl std::error::Error for ClassRegistryError {}
 impl ClassRegistry {
 /// Registers a class identifier with an associated Rust type and legacy name.
 pub fn register_class<T: 'static>(&self, id: u32, name: &'static str) -> Result<(), ClassRegistryError> {
-    self.register_class_name(id, name)?;
-
     let type_id = TypeId::of::<T>();
-    let duplicated = { let mut by_type = self.registry_by_type.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(existing_id) = by_type.get(&type_id) {
-            let existing = { let by_id = self.registry_by_id.lock().unwrap_or_else(|p| p.into_inner()); 
-                let record = by_id
-                    .get(existing_id)
-                    .expect("type map and id map out of sync");
-                (record.id, record.name)
-             };
-            Some(existing)
-        } else {
-            by_type.insert(type_id, id);
-            None
-        }
-     };
-
-    if let Some((existing_id, existing_name)) = duplicated {
-        return Err(ClassRegistryError::TypeAlreadyRegistered {
-            id: existing_id,
-            name: existing_name,
-        });
-    }
-
-    { let mut by_id = self.registry_by_id.lock().unwrap_or_else(|p| p.into_inner()); 
-        if let Some(record) = by_id.get_mut(&id) {
-            record.type_id = Some(type_id);
-        }
-     };
-    Ok(())
-}
-
-/// Registers a class identifier without binding it to a Rust type.
-pub fn register_class_name(&self, id: u32, name: &'static str) -> Result<(), ClassRegistryError> {
-    { let mut by_id = self.registry_by_id.lock().unwrap_or_else(|p| p.into_inner()); 
-        if let Some(existing) = by_id.get(&id) {
-            if existing.name == name {
-                return Ok(());
-            }
+    let mut tables = lock_or_recover(&self.tables);
+    if let Some(existing) = tables.by_id.get(&id) {
+        if existing.name != name {
             return Err(ClassRegistryError::IdAlreadyRegistered {
                 id,
                 existing_name: existing.name,
             });
         }
-        by_id.insert(
+    }
+    if let Some(existing_id) = tables.by_type.get(&type_id) {
+        let record = tables
+            .by_id
+            .get(existing_id)
+            .expect("type map and id map out of sync");
+        return Err(ClassRegistryError::TypeAlreadyRegistered {
+            id: record.id,
+            name: record.name,
+        });
+    }
+    tables.by_type.insert(type_id, id);
+    tables
+        .by_id
+        .entry(id)
+        .and_modify(|record| record.type_id = Some(type_id))
+        .or_insert(ClassRecord {
             id,
-            ClassRecord {
-                id,
-                name,
-                type_id: None,
-            },
-        );
-        Ok(())
-     }
+            name,
+            type_id: Some(type_id),
+        });
+    Ok(())
+}
+
+/// Registers a class identifier without binding it to a Rust type.
+pub fn register_class_name(&self, id: u32, name: &'static str) -> Result<(), ClassRegistryError> {
+    let mut tables = lock_or_recover(&self.tables);
+    if let Some(existing) = tables.by_id.get(&id) {
+        if existing.name == name {
+            return Ok(());
+        }
+        return Err(ClassRegistryError::IdAlreadyRegistered {
+            id,
+            existing_name: existing.name,
+        });
+    }
+    tables.by_id.insert(
+        id,
+        ClassRecord {
+            id,
+            name,
+            type_id: None,
+        },
+    );
+    Ok(())
 }
 
 /// Registers all builtin WW3D class names so lookups succeed even before Rust
@@ -240,23 +251,27 @@ pub fn register_builtin_class_names(&self) {
 
 /// Looks up the human-readable name for a class identifier.
 pub fn class_name_from_id(&self, id: u32) -> Option<&'static str> {
-    { let map = self.registry_by_id.lock().unwrap_or_else(|p| p.into_inner()); map.get(&id).map(|record| record.name) }
+    let tables = lock_or_recover(&self.tables);
+    tables.by_id.get(&id).map(|record| record.name)
 }
 
 /// Returns the class identifier that was registered for the supplied type.
 pub fn class_id_for_type<T: 'static>(&self) -> Option<u32> {
     let type_id = TypeId::of::<T>();
-    { let map = self.registry_by_type.lock().unwrap_or_else(|p| p.into_inner()); map.get(&type_id).copied() }
+    let tables = lock_or_recover(&self.tables);
+    tables.by_type.get(&type_id).copied()
 }
 
 /// Returns the `TypeId` associated with a class identifier, if one is known.
 pub fn type_id_from_class(&self, id: u32) -> Option<TypeId> {
-    { let map = self.registry_by_id.lock().unwrap_or_else(|p| p.into_inner()); map.get(&id).and_then(|record| record.type_id) }
+    let tables = lock_or_recover(&self.tables);
+    tables.by_id.get(&id).and_then(|record| record.type_id)
 }
 
 /// Convenience helper to check whether a class identifier has been registered.
 pub fn is_class_registered(&self, id: u32) -> bool {
-    { let map = self.registry_by_id.lock().unwrap_or_else(|p| p.into_inner()); map.contains_key(&id) }
+    let tables = lock_or_recover(&self.tables);
+    tables.by_id.contains_key(&id)
 }
 
 }

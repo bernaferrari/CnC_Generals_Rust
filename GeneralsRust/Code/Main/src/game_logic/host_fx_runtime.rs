@@ -18,7 +18,7 @@ impl std::fmt::Debug for HostFxState {
             .finish_non_exhaustive()
     }
 }
-pub(crate) struct HostFxRuntime<'a, 's> {
+pub(crate) struct HostFxBorrow<'a, 's> {
     pub(crate) world: &'a mut crate::game_logic::GameLogic,
     pub(crate) effects: &'a mut crate::game_logic::ScriptPresentationEffects<'s>,
 }
@@ -33,7 +33,7 @@ impl crate::game_logic::GameLogic {
     pub(crate) fn admit_fx_catalog(&mut self, catalog: game_client::fx_list::FXListStore) {
         self.session_view.fx.catalog = Some(catalog);
     }
-    /// Receiving-session FX catalog admission (ObjectFxRuntime reads only
+    /// Receiving-session FX catalog admission (ObjectFxBorrow reads only
     /// `session_view.fx.catalog`). Like weapon snapshots, admission precedes
     /// object creation so live objects never straddle two catalogs.
     pub fn admit_receiving_fx_catalog(
@@ -96,7 +96,7 @@ impl crate::game_logic::GameLogic {
         self.session_view.fx.catalog = self.session_view.fx.baseline.clone();
     }
 }
-impl HostFxRuntime<'_, '_> {
+impl HostFxBorrow<'_, '_> {
     fn view(&mut self) -> Result<&mut (dyn crate::game_logic::NativeViewEffects + '_), String> {
         match self.effects.view.as_deref_mut() {
             Some(view) => Ok(view),
@@ -116,7 +116,7 @@ impl HostFxRuntime<'_, '_> {
             .ok_or_else(|| format!("receiving FX Drawable template '{name}' unavailable"))
     }
 }
-impl GameClientFxRuntime for HostFxRuntime<'_, '_> {
+impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
     fn find_list(&mut self, name: &str) -> Option<std::sync::Arc<game_client::fx_list::FXList>> {
         self.world
             .session_view
@@ -281,7 +281,7 @@ impl GameClientFxRuntime for HostFxRuntime<'_, '_> {
             manager,
             &mut |low, high| random.next_real(low, high),
             &mut |position| {
-                let terrain = terrain.read().unwrap_or_else(|error| error.into_inner());
+                let terrain = crate::read_or_recover(terrain);
                 // Particle positions use C++ Z-up. Main pathfinding is Y-up.
                 let point = glam::Vec3::new(position.x, position.z, position.y);
                 Some(grid.destination_surface(&terrain, point).1)

@@ -1,5 +1,8 @@
 use super::*;
 
+#[cfg(all(any(test, feature = "internal"), feature = "game_client"))]
+use crate::lock_or_recover;
+
 impl CnCGameEngine {
     #[cfg(feature = "game_client")]
     pub(super) fn admit_pending_native_terrain_trees(&mut self) {
@@ -507,7 +510,7 @@ impl CnCGameEngine {
         {
             let setup_handle = self.game_client.skirmish_setup();
 
-            let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+            let mut setup = lock_or_recover(&setup_handle);
             setup.set_selected_map("Lone Eagle".into());
             let gi = setup.lobby_mut();
             gi.reset();
@@ -532,7 +535,7 @@ impl CnCGameEngine {
             assert_eq!(gi.get_local_slot_num(), 1);
         }
         let config = crate::skirmish_config::config_from_client_skirmish_setup_with_definitions(
-            &self.game_client.skirmish_setup().lock().unwrap_or_else(|e| e.into_inner()),
+            &lock_or_recover(&self.game_client.skirmish_setup()),
             None,
             self.game_logic.player_template_definitions.as_ref(),
             self.game_logic.multiplayer_definitions.as_deref().ok_or("receiving world has no multiplayer settings")?,

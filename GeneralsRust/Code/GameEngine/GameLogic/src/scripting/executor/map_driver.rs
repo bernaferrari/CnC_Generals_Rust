@@ -60,10 +60,7 @@ impl MapWorld<'_, '_> {
             return None;
         }
         let common = self.engine().common_services();
-        let mut names = common
-            .name_key_namespace
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let mut names = crate::lock_or_recover(&common.name_key_namespace);
         Some(names.name_to_key(name))
     }
 }
@@ -278,13 +275,7 @@ impl ScriptMapWorld for MapWorld<'_, '_> {
     }
 
     fn border_shroud(&mut self, enabled: bool) -> GameLogicResult<()> {
-        let data = self
-            .engine()
-            .common_services()
-            .system
-            .global_data
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
+        let data = crate::lock_or_recover(&self.engine().common_services().system.global_data)
             .clone();
         let level = if let Some(data) = data {
             let data = data.read();

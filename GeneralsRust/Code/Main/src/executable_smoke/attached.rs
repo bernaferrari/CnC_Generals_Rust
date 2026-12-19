@@ -12,15 +12,18 @@ pub struct AttachedSmokeHost {
     pub control_path: PathBuf,
     /// `-gpui_status` of the host.
     pub status_path: PathBuf,
-    /// Set once the host's frame loop has ended (0 = clean exit).
-    pub exit: std::sync::Arc<std::sync::Mutex<Option<i32>>>,
+    /// Set once the host's frame loop has ended (0 = clean exit; `i64::MIN` = pending).
+    pub exit: std::sync::Arc<std::sync::atomic::AtomicI64>,
     /// Map the skirmish drivers start; `None` = the gates' Lone Eagle.
     pub map: Option<String>,
 }
 
 impl AttachedSmokeHost {
     fn exit_code(&self) -> Option<i32> {
-        *self.exit.lock().unwrap_or_else(|e| e.into_inner())
+        match self.exit.load(std::sync::atomic::Ordering::Acquire) {
+            i64::MIN => None,
+            code => Some(code as i32),
+        }
     }
 }
 

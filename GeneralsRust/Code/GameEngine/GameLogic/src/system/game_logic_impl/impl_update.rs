@@ -6,7 +6,7 @@
 /// boundary (Main step.rs:18-28 mirrors this helper for the host tick).
 fn stream_contains_clear_game_data() -> bool {
     let stream = game_engine::common::message_stream::get_message_stream();
-    let stream = stream.read().unwrap_or_else(|e| e.into_inner());
+    let stream = crate::read_or_recover(&stream);
     stream.contains_message_of_type(
         &game_engine::common::message_stream::GameMessageType::ClearGameData,
     )
@@ -1329,14 +1329,9 @@ impl GameLogic {
                 .unwrap_or(false);
                 let use_camera = game_engine::common::global_data::read().use_camera_in_replay;
                 if playback && use_camera {
-                    let observer_look_at = self.owning_world_services().and_then(|services| {
-                        services
-                            .client_visuals()
-                            .observer_look_at
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                            .clone()
-                    });
+                    let observer_look_at = self
+                        .owning_world_services()
+                        .and_then(|services| services.client_visuals().observer_look_at());
                     // C++ `TheControlBar->getObserverLookAtPlayer() == thisPlayer`.
                     if observer_look_at == Some(msg.player_id) {
                         let position = msg.arguments.first().and_then(|a| match a {
@@ -1427,14 +1422,9 @@ impl GameLogic {
             })
             .unwrap_or(false);
             let use_camera = game_engine::common::global_data::read().use_camera_in_replay;
-            let observer_look_at = self.owning_world_services().and_then(|services| {
-                services
-                    .client_visuals()
-                    .observer_look_at
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .clone()
-            });
+            let observer_look_at = self
+                .owning_world_services()
+                .and_then(|services| services.client_visuals().observer_look_at());
             if playback && use_camera && observer_look_at == Some(msg.player_id) {
                 self.mirror_replay_selection(&selected_ids);
             }
@@ -1593,10 +1583,7 @@ impl GameLogic {
         trace!("GameLogic::update_partition_manager()");
         // Explicit initial/map and restore updates also prepare the receiving
         // COIs. The ordinary frame does this before dispatching contacts.
-        let mut partition = self
-            .partition
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut partition = crate::write_or_recover(&self.partition);
         // C++ PartitionManager::update tail: fire queued undo-shroud-reveals
         // whose unlook-persist timestamp has expired.
         partition.process_pending_undo_shroud_reveals(self.frame);
@@ -1607,10 +1594,7 @@ impl GameLogic {
     }
 
     fn refresh_center_partition(&self) -> Result<(), GameLogicError> {
-        let mut partition = self
-            .partition
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut partition = crate::write_or_recover(&self.partition);
         self.refresh_center_positions(&mut partition)
     }
 
@@ -1629,11 +1613,11 @@ impl GameLogic {
     /// C++ `ThePartitionManager`: this world's single partition manager
     /// (shared with `WorldLogicManagers::partition` when the logic has an owner).
     pub fn partition_manager(&self) -> std::sync::RwLockReadGuard<'_, PartitionManager> {
-        self.partition.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::read_or_recover(&self.partition)
     }
 
     pub fn partition_manager_mut(&mut self) -> std::sync::RwLockWriteGuard<'_, PartitionManager> {
-        self.partition.write().unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::write_or_recover(&self.partition)
     }
 
     /// Phase 7: Update vision and shroud (fog of war)
@@ -2209,22 +2193,21 @@ mod clear_game_data_freeze_escape_tests {
     use crate::object::registry::OBJECT_REGISTRY;
     use crate::scripting::engine::{get_script_engine, initialize_script_engine};
     use game_engine::common::message_stream::{GameMessageType, get_message_stream};
-    use std::sync::Mutex;
 
     /// The clear-game check reads the process-global message stream and the
     /// process-global script engine, so these tests serialize against each
     /// other (other suites already mutate both mid-run).
-    static STREAM_LOCK: Mutex<()> = Mutex::new(());
+    static STREAM_LOCK: parking_lot::Mutex<()> = parking_lot::const_mutex(());
 
     fn drop_pending_clear_game_data() {
         let stream = get_message_stream();
-        let mut stream = stream.write().unwrap_or_else(|e| e.into_inner());
+        let mut stream = crate::write_or_recover(&stream);
         stream.clear_messages();
     }
 
     fn post_clear_game_data() {
         let stream = get_message_stream();
-        let mut stream = stream.write().unwrap_or_else(|e| e.into_inner());
+        let mut stream = crate::write_or_recover(&stream);
         stream.append_message(GameMessageType::ClearGameData);
     }
 
@@ -2233,7 +2216,7 @@ mod clear_game_data_freeze_escape_tests {
     fn freeze_global_script_time() {
         let _ = initialize_script_engine();
         let engine = get_script_engine();
-        let mut guard = engine.write().unwrap_or_else(|e| e.into_inner());
+        let mut guard = crate::unwrap_lock_result(engine.write());
         if let Some(engine) = guard.as_mut() {
             engine.do_freeze_time();
         }
@@ -2241,7 +2224,7 @@ mod clear_game_data_freeze_escape_tests {
 
     fn global_script_time_frozen() -> bool {
         let engine = get_script_engine();
-        let guard = engine.read().unwrap_or_else(|e| e.into_inner());
+        let guard = crate::unwrap_lock_result(engine.read());
         guard
             .as_ref()
             .map(|engine| engine.is_time_frozen())
@@ -2250,7 +2233,7 @@ mod clear_game_data_freeze_escape_tests {
 
     fn unfreeze_global_script_time() {
         let engine = get_script_engine();
-        let mut guard = engine.write().unwrap_or_else(|e| e.into_inner());
+        let mut guard = crate::unwrap_lock_result(engine.write());
         if let Some(engine) = guard.as_mut() {
             engine.do_unfreeze_time();
         }
@@ -2261,7 +2244,7 @@ mod clear_game_data_freeze_escape_tests {
     /// never do.
     #[test]
     fn frozen_without_clear_game_data_returns_early() {
-        let _guard = STREAM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = STREAM_LOCK.lock();
         drop_pending_clear_game_data();
         freeze_global_script_time();
 
@@ -2291,7 +2274,7 @@ mod clear_game_data_freeze_escape_tests {
     /// host_consume_clear_game_data dispatch.
     #[test]
     fn frozen_with_pending_clear_game_data_falls_through() {
-        let _guard = STREAM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = STREAM_LOCK.lock();
         drop_pending_clear_game_data();
         post_clear_game_data();
         freeze_global_script_time();
@@ -2312,7 +2295,7 @@ mod clear_game_data_freeze_escape_tests {
             "force-unfreeze must persist (C++ ScriptEngine::forceUnfreezeTime; Main step.rs:255-259)"
         );
         let stream = get_message_stream();
-        let stream = stream.read().unwrap_or_else(|e| e.into_inner());
+        let stream = crate::read_or_recover(&stream);
         assert!(
             stream.contains_message_of_type(&GameMessageType::ClearGameData),
             "containsMessageOfType peeks; Main's dispatch consumes the message"
@@ -2323,7 +2306,7 @@ mod clear_game_data_freeze_escape_tests {
     }
     #[test]
     fn script_phase_error_does_not_block_a_later_tick() {
-        let _guard = STREAM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = STREAM_LOCK.lock();
         drop_pending_clear_game_data();
         let scripts = crate::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
         let mut logic = GameLogic::new();
@@ -2342,7 +2325,7 @@ mod clear_game_data_freeze_escape_tests {
 
     #[test]
     fn borrowed_script_phase_uses_receiving_engine_freeze() {
-        let _guard = STREAM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = STREAM_LOCK.lock();
         drop_pending_clear_game_data();
         unfreeze_global_script_time();
         let frozen = crate::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
@@ -2374,7 +2357,7 @@ mod clear_game_data_freeze_escape_tests {
     #[test]
     fn receiving_camera_update_observations_are_sampled_once_and_keep_clear_game_escape() {
         use crate::helpers::CameraTimeObservation;
-        let _serial = STREAM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = STREAM_LOCK.lock();
         drop_pending_clear_game_data();
         unfreeze_global_script_time();
         let frozen = CameraTimeObservation {

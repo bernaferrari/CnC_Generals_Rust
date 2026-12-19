@@ -2,6 +2,8 @@
 #![allow(unused_imports, non_snake_case)]
 use super::*;
 
+use crate::{lock_factory, read_or_recover};
+
 impl GameLogic {
     /// C++ Player::setUnitsShouldHunt for the already resolved player.
     pub(super) fn apply_script_player_hunt(&mut self, player_id: u32) {
@@ -11,17 +13,9 @@ impl GameLogic {
             return;
         };
         player.units_should_hunt = true;
-        let teams = self
-            .team_factory
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .owned_team_instances_for_controller(player_id);
+        let teams = lock_factory(&self.team_factory).owned_team_instances_for_controller(player_id);
         for team in teams {
-            let members = team
-                .read()
-                .unwrap_or_else(|error| error.into_inner())
-                .get_members()
-                .to_vec();
+            let members = read_or_recover(&team).get_members().to_vec();
             for id in members.into_iter().map(ObjectId) {
                 let Some(object) = self.host_object(id) else {
                     continue;
@@ -54,18 +48,13 @@ impl GameLogic {
             .collect();
         humans.sort_unstable();
         for player in humans {
-            let teams = self
-                .team_factory
-                .with_read_without_flushing(|factory| {
+            let teams = crate::unwrap_lock_result(
+                self.team_factory.with_read_without_flushing(|factory| {
                     factory.owned_team_instances_for_controller(player)
-                })
-                .unwrap_or_else(|error| error.into_inner());
+                }),
+            );
             for team in teams {
-                let members = team
-                    .read()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .get_members()
-                    .to_vec();
+                let members = read_or_recover(&team).get_members().to_vec();
                 for id in members.into_iter().map(ObjectId) {
                     let Some(object) = self.host_object(id).filter(|object| {
                         object.owner_player_id == Some(player)

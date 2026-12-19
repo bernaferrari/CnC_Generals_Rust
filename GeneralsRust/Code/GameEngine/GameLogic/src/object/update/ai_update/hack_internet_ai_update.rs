@@ -16,7 +16,7 @@ use crate::helpers::{
     TheAudio, TheGameLogic, TheGameText, TheInGameUI, };
 use crate::modules::ai_state_runtime::AiStateRuntime;
 use crate::modules::{AIUpdateInterface, HackInternetAIUpdateInterface};
-use crate::object::unit::UnitAiStateRuntime;
+use crate::object::unit::UnitAiStateLoan;
 use crate::object::update::ai_update_interface::AIUpdateModuleData;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
@@ -363,7 +363,7 @@ impl HackInternetAIUpdate {
     pub fn handle_command_with_runtime(
         &mut self,
         params: &AiCommandParams,
-        runtime: &mut UnitAiStateRuntime<'_, '_>,
+        runtime: &mut UnitAiStateLoan<'_, '_>,
         _driver: &mut AIStateMachineDriver<'_>,
     ) -> bool {
         if matches!(

@@ -385,9 +385,7 @@ impl Object {
         unlook_persist_frames: u32,
     ) {
         let controller = self.get_controlling_player();
-        let controller_guard = controller
-            .as_ref()
-            .map(|player| player.read().unwrap_or_else(|e| e.into_inner()));
+        let controller_guard = controller.as_ref().map(|player| crate::read_or_recover(player));
         let admitted_controller = match (&controller, &controller_guard) {
             (Some(identity), Some(guard)) => Some((identity, &**guard)),
             _ => None,

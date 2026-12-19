@@ -210,11 +210,7 @@ impl GameLogic {
         self.railroad.restore_car(car);
     }
     pub(crate) fn owned_railroad_waypoints(&self) -> Vec<HostWaypointSnap> {
-        let terrain = self
-            .world_services
-            .terrain()
-            .read()
-            .expect("owned railroad terrain");
+        let terrain = crate::read_or_recover(self.world_services.terrain());
         terrain
             .waypoints()
             .iter()

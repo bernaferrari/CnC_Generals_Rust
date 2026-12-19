@@ -1,0 +1,731 @@
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn authored_tree_model_fits_the_ordered_sphere_then_applies_mesh_offset() {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        let data = TreeModuleData {
+            model_name: "FixtureOak".into(),
+            ..TreeModuleData::default()
+        };
+        let offset = Vec3::new(7.0, -3.0, 4.0);
+        let mesh = TreeTypeMesh {
+            positions: vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [2.0, 3.0, 0.0]],
+            ..TreeTypeMesh::default()
+        };
+        let index = buffer
+            .add_tree_from_model(
+                1,
+                Vec3::ZERO,
+                1.0,
+                0.0,
+                data,
+                |_| Some((mesh, offset, None)),
+                &mut DeterministicTreeRandom,
+            )
+            .expect("admit authored tree mesh");
+        assert_eq!(index, 0);
+        assert_eq!(
+            buffer.tree_types[0].bounds,
+            TreeSphere {
+                center: Vec3::new(9.0, -2.5, 4.0),
+                radius: 2.5,
+            }
+        );
+    }
+
+    #[test]
+    fn tree_gpu_upload_preserves_native_sway_and_darken_registers() {
+        let cpu = [TreeVertexXyznduv1 {
+            fall: [0.; 2],
+            x: 2.0,
+            y: 4.0,
+            z: 3.0,
+            nx: 7.0,
+            ny: 0.7,
+            nz: 3.0,
+            diffuse: 0xFF12_3456,
+            u1: 0.25,
+            v1: 0.75,
+        }];
+        let [gpu] = fill_tree_gpu_upload_vertices(&cpu).try_into().unwrap();
+        assert_eq!(gpu.position, [2.0, 3.0, 4.0]);
+        assert_eq!(gpu.tree_effects, [7.0, 0.7, 3.0]);
+    }
+
+    #[test]
+    fn enhanced_culling_keeps_nearby_offscreen_casters_and_rejects_distant_ones() {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::splat(10.)));
+        for (id, x) in [(1, 1.5), (2, 5.)] {
+            buffer.add_tree(id, Vec3::new(x, 0.5, 0.), 1., 0., 0.,
+                TreeModuleData { model_name: "Fir".into(), texture_name: "FirT".into(),
+                    ..Default::default() },
+                TreeSphere { center: Vec3::ZERO, radius: 0.25 }).unwrap();
+        }
+        buffer.observe_native_view(Mat4::IDENTITY, Mat4::IDENTITY, false);
+        buffer.cull_pending_native_view();
+        assert!(!buffer.trees[0].visible);
+        buffer.observe_native_view(Mat4::IDENTITY, Mat4::IDENTITY, true);
+        buffer.cull_pending_native_view();
+        assert!(buffer.trees[0].visible);
+        assert!(!buffer.trees[1].visible);
+    }
+
+    #[test]
+    fn hard_diagonal_impact_cannot_spring_the_tree_upright() {
+        crate::test_support::ensure_ambient_host();
+        let root = Vec3::new(1400., 850., 33.);
+        let mut buffer = W3DTreeBuffer::new();
+        buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::splat(2000.)));
+        let data = TreeModuleData {
+            model_name: "Oak".into(),
+            texture_name: "OakT".into(),
+            do_topple: true,
+            bounce_velocity_percent: 0.85,
+            ..Default::default()
+        };
+        buffer.add_tree(7, root, 1., 0., 0., data,
+            TreeSphere { center: Vec3::ZERO, radius: 2. }).unwrap();
+        let tree = &mut buffer.trees[0];
+        tree.topple_state = W3DToppleState::Falling;
+        tree.topple_direction = Vec3::ONE.normalize();
+        tree.angular_velocity = 2.;
+        tree.angular_acceleration = 0.008;
+        tree.matrix = Mat4::from_translation(root);
+        for frame in 1..=60 {
+            let mut cursor = buffer.begin_timed_cpu_draw(frame, false);
+            while buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_some() {}
+            buffer.finish_cpu_draw(cursor).unwrap();
+            let tree = &buffer.trees[0];
+            assert_eq!(tree.matrix.transform_point3(Vec3::ZERO), root);
+            assert!(tree.matrix.z_axis.z.abs() < 0.16);
+        }
+        assert_eq!(buffer.trees[0].topple_state, W3DToppleState::Down);
+        assert!(buffer.update_tree_position(7, root + Vec3::Z * 5., 1.));
+        assert_eq!(buffer.trees[0].location, root);
+    }
+
+    #[test]
+    fn tree_fall_keeps_the_root_fixed_and_uses_elapsed_ticks() {
+        crate::test_support::ensure_ambient_host();
+        let root = Vec3::new(1400., 850., 33.);
+        let run = |frames: &[u32]| {
+            let mut buffer = W3DTreeBuffer::new();
+            buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::splat(2000.)));
+            let data = TreeModuleData {
+                model_name: "Oak".into(),
+                texture_name: "OakT".into(),
+                do_topple: true,
+                ..Default::default()
+            };
+            buffer.add_tree(7, root, 1., 0., 0., data,
+                TreeSphere { center: Vec3::ZERO, radius: 2. }).unwrap();
+            let tree = &mut buffer.trees[0];
+            tree.topple_state = W3DToppleState::Falling;
+            tree.topple_direction = Vec3::X;
+            tree.angular_velocity = 0.1;
+            tree.angular_acceleration = 0.;
+            tree.matrix = Mat4::from_translation(root);
+            for &frame in frames {
+                let mut cursor = buffer.begin_timed_cpu_draw(frame, false);
+                while buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_some() {}
+                buffer.finish_cpu_draw(cursor).unwrap();
+                assert_eq!(buffer.trees[0].matrix.transform_point3(Vec3::ZERO), root);
+            }
+            let tree = &buffer.trees[0];
+            assert!((tree.angular_accumulation - 0.4).abs() < 1e-5);
+            let tip = tree.matrix.transform_point3(Vec3::Z * 16.);
+            assert!(tip.x > root.x && tip.z < root.z + 16.);
+            assert!((tip.distance(root) - 16.).abs() < 0.001);
+            tip
+        };
+        assert_eq!(run(&[1, 2, 3, 4]), run(&[1, 1, 1, 2, 4, 4]));
+    }
+
+    #[test]
+    fn simulation_fall_sweeps_once_even_when_hidden_or_drawn_repeatedly() {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::splat(100.)));
+        let data = TreeModuleData {
+            model_name: "Oak".into(),
+            texture_name: "OakT".into(),
+            do_topple: true,
+            bounce_velocity_percent: 0.,
+            ..Default::default()
+        };
+        let root = Vec3::splat(10.);
+        buffer.add_tree(7, root, 1., 0., 0., data,
+            TreeSphere { center: Vec3::ZERO, radius: 2. }).unwrap();
+        let tree = &mut buffer.trees[0];
+        tree.topple_state = W3DToppleState::Falling;
+        tree.topple_direction = Vec3::Y;
+        tree.angular_velocity = ANGULAR_LIMIT * 0.6;
+        tree.matrix = Mat4::from_translation(root);
+        buffer.active_falls.push(0);
+        let mut contacts = 0;
+        buffer.step_falling_trees(1, |_| { contacts += 1; None });
+        let pose = buffer.trees[0].matrix;
+        for _ in 0..3 {
+            let mut cursor = buffer.begin_timed_cpu_draw(1, false);
+            while buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Fogged).is_some() {}
+            buffer.finish_cpu_draw(cursor).unwrap();
+            buffer.step_falling_trees(1, |_| { contacts += 1; None });
+        }
+        assert_eq!(buffer.trees[0].matrix, pose);
+        buffer.step_falling_trees(2, |_| { contacts += 1; None });
+        assert_eq!(contacts, 2);
+        assert_eq!(buffer.trees[0].topple_state, W3DToppleState::Down);
+        assert_eq!(buffer.pending_landings, [0]);
+    }
+
+    #[test]
+    fn tree_rests_after_contact_before_sinking_and_survives_repeated_draws() {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        let root = Vec3::new(32., 44., 8.);
+        buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::splat(100.)));
+        let data = TreeModuleData {
+            model_name: "Oak".into(),
+            texture_name: "OakT".into(),
+            do_shadow: true,
+            do_topple: true,
+            kill_when_toppled: true,
+            bounce_velocity_percent: 0.,
+            sink_frames: 10,
+            sink_distance: 5.,
+            ..Default::default()
+        };
+        buffer.add_tree(7, root, 1., 0., 0., data,
+            TreeSphere { center: Vec3::ZERO, radius: 2. }).unwrap();
+        let tree = &mut buffer.trees[0];
+        tree.topple_state = W3DToppleState::Falling;
+        tree.topple_direction = Vec3::Y;
+        tree.visible = true;
+        tree.angular_velocity = ANGULAR_LIMIT;
+        tree.matrix = Mat4::from_translation(root);
+        let landed = 1 + FALLEN_REST_TICKS;
+        assert!(FALLEN_REST_TICKS >= 900);
+        for frame in 1..=landed + 11 {
+            for _ in 0..4 {
+                let mut cursor = buffer.begin_timed_cpu_draw(frame, false);
+                while buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_some() {}
+                buffer.finish_cpu_draw(cursor).unwrap();
+            }
+            if frame == landed {
+                assert!(buffer.visible_decal_casters().next().is_none());
+                let (caster, axis) = buffer.posed_decal_casters(true).next().unwrap();
+                assert_eq!(caster.position, root);
+                assert!(axis.y > 0.99 && axis.z.abs() < 0.06);
+            }
+            let updated = buffer.take_any_push_changed();
+            if frame > 1 && frame <= landed {
+                assert!(!updated, "resting trunk uploaded at frame {frame}");
+            }
+            let tree = &buffer.trees[0];
+            assert_eq!(tree.topple_state, W3DToppleState::Down);
+            assert_eq!(tree.location.z, root.z - (frame.saturating_sub(landed).min(10) as f32 * 0.5));
+            assert_eq!(tree.tree_type == DELETED_TREE_TYPE, frame == landed + 11);
+        }
+    }
+
+    #[test]
+    fn tree_sway_follows_elapsed_ticks_instead_of_draw_count() {
+        let mut buffer = W3DTreeBuffer::new();
+        buffer.cur_sway_step[0] = 0.5;
+        buffer.sway_at_frame(10, false).unwrap();
+        assert!(buffer.sway_at_frame(10, false).is_none());
+        buffer.sway_at_frame(13, false).unwrap();
+        assert_eq!(buffer.cur_sway_offset[0], 2.);
+        assert!(buffer.sway_at_frame(25, true).is_none());
+        buffer.sway_at_frame(26, false).unwrap();
+        assert_eq!(buffer.cur_sway_offset[0], 2.5);
+        buffer.sway_at_frame(0, false).unwrap();
+        assert_eq!(buffer.cur_sway_offset[0], 3.);
+        buffer.sway_at_frame(192, false).unwrap();
+        assert_eq!(buffer.cur_sway_offset[0], 0.);
+    }
+
+    #[test]
+    fn tree_sway_uniform_advances_once_and_retains_phase_while_paused() {
+        let mut buffer = W3DTreeBuffer::new();
+        buffer.sway_offsets[0] = Vec3::new(0.0, 0.0, 0.0);
+        buffer.sway_offsets[1] = Vec3::new(4.0, -2.0, 1.0);
+        buffer.cur_sway_offset[0] = 0.0;
+        buffer.cur_sway_step[0] = 0.25;
+        buffer.cur_sway_factor[0] = 1.0;
+        let sample = buffer.advance_classic_sway();
+        assert_eq!(sample.factors[0], [1.0, -0.5, 0.25, 0.0]);
+        assert_eq!(buffer.cur_sway_offset[0], 0.25);
+        let paused = buffer.sway_uniform();
+        assert_eq!(buffer.cur_sway_offset[0], 0.25);
+        assert_eq!(paused.factors[0], sample.factors[0]);
+    }
+
+    #[test]
+    fn moving_tree_updates_only_cached_xyz_and_ny_through_final_step() {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::new(100.0, 100.0)));
+        let data = TreeModuleData {
+            model_name: "MovingOak".into(),
+            texture_name: "MovingOakT".into(),
+            darkening: 0.8,
+            max_outward_movement: 1.0,
+            ..TreeModuleData::default()
+        };
+        let type_idx = buffer
+            .add_tree_type(data.clone(), TreeSphere { center: Vec3::ZERO, radius: 2.0 })
+            .unwrap();
+        buffer.tree_type_mut(type_idx).unwrap().tile_width = 1;
+        buffer.set_tree_type_mesh(type_idx, TreeTypeMesh {
+            positions: vec![[0.0, 0.0, 0.0], [0.0, 0.0, 2.0]],
+            normals: None,
+            uvs: vec![[0.25, 0.5], [0.75, 0.5]],
+            colors: None,
+            polygons: vec![[0, 1, 1]],
+            emissive: [0.0; 3],
+        });
+        buffer.add_tree(
+            7,
+            Vec3::new(10.0, 20.0, 3.0),
+            1.0,
+            0.0,
+            0.0,
+            data,
+            TreeSphere { center: Vec3::ZERO, radius: 2.0 },
+        ).unwrap();
+        buffer.draw_trees_fill_vertex_buffer(&[], Vec3::Z, |_| true);
+        let original = buffer.cpu_vertices().to_vec();
+        let indices = buffer.cpu_indices().to_vec();
+        {
+            let tree = &mut buffer.trees[0];
+            tree.push_aside = 0.5;
+            tree.push_aside_delta = 0.1;
+            tree.push_aside_sin = 1.0;
+            tree.push_aside_cos = 0.0;
+        }
+
+        let mut cursor = buffer.begin_cpu_draw(false);
+        assert!(buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_none());
+        assert!(!buffer.anything_changed(), "motion must not request a full mesh rebuild");
+        assert!(buffer.take_any_push_changed());
+        let [range] = buffer.update_moving_tree_vertex_ranges().try_into().unwrap();
+        assert_eq!(range.first_vertex, 0);
+        assert_eq!(range.dynamic_vertices.len(), 2);
+        assert_eq!(range.dynamic_vertices[0].position, [10.0, 3.0, 20.0]);
+        assert_eq!(range.dynamic_vertices[1].position, [10.0, 5.0, 21.2]);
+        assert!((range.dynamic_vertices[0].darkening - 0.52).abs() < 1e-6);
+        assert_eq!(buffer.cpu_indices(), indices);
+        for (before, after) in original.iter().zip(buffer.cpu_vertices()) {
+            assert_eq!((before.u1, before.v1, before.diffuse, before.nx, before.nz),
+                (after.u1, after.v1, after.diffuse, after.nx, after.nz));
+        }
+
+        buffer.trees[0].push_aside = 0.2;
+        buffer.trees[0].push_aside_delta = -0.3;
+        let mut enhanced = buffer.clone();
+        let mut timed = enhanced.begin_timed_cpu_draw(1, false);
+        assert!(enhanced.advance_cpu_draw(&mut timed, |_| TreeShroudStatus::Clear).is_none());
+        enhanced.finish_cpu_draw(timed).unwrap();
+        let [rest] = enhanced.update_moving_tree_vertex_ranges().try_into().unwrap();
+        assert_eq!(rest.dynamic_vertices[1].position, [10., 5., 20.]);
+        assert_eq!(rest.dynamic_vertices[1].darkening, 1.);
+
+        let mut cursor = buffer.begin_cpu_draw(false);
+        assert!(buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_none());
+        assert!(buffer.take_any_push_changed());
+        assert_eq!(buffer.trees[0].push_aside, 0.0);
+        assert_eq!(buffer.trees[0].push_aside_delta, 0.0);
+        assert!(buffer.update_moving_tree_vertex_ranges().is_empty(),
+            "the C++ updater skips a now-upright tree after its final push step");
+        assert_eq!(buffer.cpu_vertices()[1].y, 21.2);
+        assert_eq!(buffer.cpu_vertices()[1].ny, 0.52);
+        let mut cursor = buffer.begin_cpu_draw(false);
+        assert!(buffer.advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear).is_none());
+        assert!(!buffer.take_any_push_changed());
+        assert!(buffer.update_moving_tree_vertex_ranges().is_empty());
+    }
+
+    #[test]
+    fn do_lighting_matches_cpp_w3d_tree_buffer() {
+        crate::test_support::ensure_ambient_host();
+        let lights = [TreeObjectLight {
+            ambient: [0.2, 0.1, 0.0],
+            diffuse: [0.8, 0.4, 0.0],
+            light_pos: [0.0, 0.0, -1.0],
+        }];
+        // lightRay = (0,0,1), normal (0,0,1) → shade=1
+        let lit = do_lighting([0.0, 0.0, 1.0], &lights, [0.0, 0.0, 0.0], 0xFFFF_FFFF, 1.0);
+        let expect_r = ((0.2_f32 + 0.8).clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+        let expect_g = ((0.1_f32 + 0.4).clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+        assert_eq!((lit >> 16) & 0xFF, expect_r);
+        assert_eq!((lit >> 8) & 0xFF, expect_g);
+        assert_eq!(lit & 0xFF, 0);
+        assert_eq!(lit >> 24, 0xFF);
+
+        let back = do_lighting(
+            [0.0, 0.0, -1.0],
+            &lights,
+            [0.05, 0.0, 0.0],
+            0xFFFF_FFFF,
+            1.0,
+        );
+        let back_r = ((0.2_f32 + 0.05).clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+        assert_eq!((back >> 16) & 0xFF, back_r);
+        assert_eq!((back >> 8) & 0xFF, (0.1 * 255.0 + 0.5) as u32);
+
+        let tinted = do_lighting([0.0, 0.0, 1.0], &lights, [0.0, 0.0, 0.0], 0xFF80_0000, 1.0);
+        // red * 128/255 after clamp-to-1
+        let tint_r = (((0.2 + 0.8) * (0x80 as f32 / 255.0)) * 255.0 + 0.5) as u32;
+        assert_eq!((tinted >> 16) & 0xFF, tint_r);
+        assert_eq!(tinted & 0xFF, 0);
+    }
+
+    #[test]
+    fn load_trees_vb_calls_do_lighting_every_vertex() {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::new(100.0, 100.0)));
+        let type_idx = buffer
+            .add_tree_type(
+                TreeModuleData {
+                    model_name: "Oak".into(),
+                    texture_name: "OakT".into(),
+                    ..TreeModuleData::default()
+                },
+                TreeSphere {
+                    center: Vec3::ZERO,
+                    radius: 2.0,
+                },
+            )
+            .unwrap();
+        {
+            let info = buffer.tree_type_mut(type_idx).unwrap();
+            info.tile_width = 1;
+            info.offset = Vec3::ZERO;
+        }
+        buffer.set_tree_type_mesh(
+            type_idx,
+            TreeTypeMesh {
+                positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                normals: Some(vec![[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]),
+                uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+                colors: Some(vec![0xFFFF_FFFF, 0xFF80_0000, 0xFFFF_FFFF]),
+                polygons: vec![[0, 1, 2]],
+                emissive: [0.0, 0.0, 0.0],
+            },
+        );
+        buffer
+            .add_tree(
+                1,
+                Vec3::new(10.0, 20.0, 3.0),
+                2.0,
+                0.0,
+                0.0,
+                TreeModuleData {
+                    model_name: "Oak".into(),
+                    texture_name: "OakT".into(),
+                    ..TreeModuleData::default()
+                },
+                TreeSphere {
+                    center: Vec3::ZERO,
+                    radius: 2.0,
+                },
+            )
+            .unwrap();
+
+        let lights = [TreeObjectLight {
+            ambient: [0.2, 0.1, 0.0],
+            diffuse: [0.8, 0.4, 0.0],
+            light_pos: [0.0, 0.0, -1.0],
+        }];
+        buffer.draw_trees_fill_vertex_buffer(&lights, Vec3::Z, |_| true);
+
+        assert_eq!(buffer.cpu_vertices().len(), 3);
+        assert_eq!(buffer.cpu_indices(), &[0, 1, 2]);
+
+        let up = do_lighting([0.0, 0.0, 1.0], &lights, [0.0, 0.0, 0.0], 0xFFFF_FFFF, 1.0);
+        let tinted = do_lighting([0.0, 0.0, 1.0], &lights, [0.0, 0.0, 0.0], 0xFF80_0000, 1.0);
+        let side = do_lighting([1.0, 0.0, 0.0], &lights, [0.0, 0.0, 0.0], 0xFFFF_FFFF, 1.0);
+        assert_eq!(buffer.cpu_vertices()[0].diffuse, up);
+        assert_eq!(buffer.cpu_vertices()[1].diffuse, tinted);
+        assert_eq!(buffer.cpu_vertices()[2].diffuse, side);
+        assert_eq!(buffer.cpu_vertices()[0].x, 10.0);
+        assert_eq!(buffer.cpu_vertices()[0].y, 20.0);
+        assert_eq!(buffer.cpu_vertices()[0].z, 3.0);
+        assert_eq!(buffer.cpu_vertices()[1].x, 12.0);
+        assert_eq!(buffer.cpu_vertices()[1].y, 20.0);
+
+        let gpu = fill_tree_gpu_upload_vertices(buffer.cpu_vertices());
+        assert_eq!(gpu.len(), 3);
+        assert_eq!(gpu[0].diffuse, up);
+        assert_eq!(gpu[1].diffuse, tinted);
+        assert_eq!(gpu[2].diffuse, side);
+        assert_eq!(gpu[0].position, [10.0, 3.0, 20.0]);
+        assert!((gpu[0].color[0] - (((up >> 16) & 0xFF) as f32 / 255.0)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn count_tree_tiles_matches_cpp_world_height_map() {
+        crate::test_support::ensure_ambient_host();
+        assert_eq!(
+            count_tree_tiles(TreeTgaHeader::truecolor(64, 64)),
+            (1, false)
+        );
+        assert_eq!(
+            count_tree_tiles(TreeTgaHeader::truecolor(128, 128)),
+            (4, false)
+        );
+        assert_eq!(
+            count_tree_tiles(TreeTgaHeader::truecolor(192, 192)),
+            (9, false)
+        );
+        assert_eq!(
+            count_tree_tiles(TreeTgaHeader::truecolor(640, 640)),
+            (100, false)
+        );
+        assert_eq!(
+            count_tree_tiles(TreeTgaHeader::truecolor(704, 704)),
+            (0, false)
+        );
+        assert_eq!(
+            count_tree_tiles(TreeTgaHeader::truecolor(32, 32)),
+            (1, true)
+        );
+        let mut indexed = TreeTgaHeader::truecolor(64, 64);
+        indexed.color_map_type = 1;
+        assert_eq!(count_tree_tiles(indexed), (0, false));
+        let mut bad_type = TreeTgaHeader::truecolor(64, 64);
+        bad_type.image_type = 1;
+        assert_eq!(count_tree_tiles(bad_type), (0, false));
+        assert_eq!(square_width_from_tile_count(9), 3);
+        assert_eq!(square_width_from_tile_count(5), 2);
+        assert_eq!(square_width_from_tile_count(4), 2);
+        assert_eq!(square_width_from_tile_count(1), 1);
+        assert_eq!(tree_atlas_pixel_size(2), (512, 512, false));
+        assert_eq!(tree_atlas_pixel_size(64), (512, 512, false));
+        assert_eq!(tree_atlas_pixel_size(65), (1024, 1024, false));
+        assert_eq!(tree_atlas_pixel_size(1025), (64, 64, true));
+        assert_eq!(MAX_TEX_WIDTH, 2048);
+        assert_eq!(MAX_TILES, 512);
+    }
+
+    #[test]
+    fn update_texture_packs_atlas_like_cpp_w3d_tree_buffer() {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        buffer
+            .add_tree_type(
+                TreeModuleData {
+                    model_name: "Oak".into(),
+                    texture_name: "Oak.tga".into(),
+                    ..TreeModuleData::default()
+                },
+                TreeSphere::default(),
+            )
+            .unwrap();
+        buffer
+            .add_tree_type(
+                TreeModuleData {
+                    model_name: "Pine".into(),
+                    texture_name: "Pine.tga".into(),
+                    ..TreeModuleData::default()
+                },
+                TreeSphere::default(),
+            )
+            .unwrap();
+        // Duplicate texture name copies origin and does not consume tiles.
+        buffer
+            .add_tree_type(
+                TreeModuleData {
+                    model_name: "OakB".into(),
+                    texture_name: "oak.tga".into(),
+                    ..TreeModuleData::default()
+                },
+                TreeSphere::default(),
+            )
+            .unwrap();
+
+        buffer.update_texture(&[
+            TreeTileImageSpec {
+                texture_name: "Oak.tga".into(),
+                header: TreeTgaHeader::truecolor(64, 64),
+            },
+            TreeTileImageSpec {
+                texture_name: "Pine.tga".into(),
+                header: TreeTgaHeader::truecolor(64, 64),
+            },
+        ]);
+
+        assert_eq!(buffer.num_tiles(), 2);
+        assert_eq!(buffer.texture_size(), (512, 512));
+        assert!(!buffer.need_to_update_texture());
+        let oak = &buffer.tree_types()[0];
+        let pine = &buffer.tree_types()[1];
+        let oak_b = &buffer.tree_types()[2];
+        assert_eq!(oak.tile_width, 1);
+        assert_eq!(oak.num_tiles, 1);
+        assert_eq!(oak.texture_origin, (0, 0));
+        assert_eq!(pine.tile_width, 1);
+        assert_eq!(pine.num_tiles, 1);
+        assert_eq!(pine.texture_origin, (64, 0));
+        assert_eq!(oak_b.tile_width, 1);
+        assert_eq!(oak_b.num_tiles, 0);
+        assert_eq!(oak_b.texture_origin, oak.texture_origin);
+        assert_eq!(buffer.tile_location_in_texture(0), Some((0, 0)));
+        assert_eq!(buffer.tile_location_in_texture(1), Some((64, 0)));
+
+        // 2x2 tile class: origin (0,0), tiles flipped in V like C++ ((width-j)-1).
+        let mut two_by_two = W3DTreeBuffer::new();
+        two_by_two
+            .add_tree_type(
+                TreeModuleData {
+                    model_name: "Bush".into(),
+                    texture_name: "Bush.tga".into(),
+                    ..TreeModuleData::default()
+                },
+                TreeSphere::default(),
+            )
+            .unwrap();
+        two_by_two.update_texture(&[TreeTileImageSpec {
+            texture_name: "Bush.tga".into(),
+            header: TreeTgaHeader::truecolor(128, 128),
+        }]);
+        assert_eq!(two_by_two.num_tiles(), 4);
+        assert_eq!(two_by_two.tree_types()[0].tile_width, 2);
+        assert_eq!(two_by_two.tree_types()[0].texture_origin, (0, 0));
+        // i=0,j=0 → y = ((2-0)-1)*64 = 64; i=0,j=1 → y = 0
+        assert_eq!(two_by_two.tile_location_in_texture(0), Some((0, 64)));
+        assert_eq!(two_by_two.tile_location_in_texture(2), Some((0, 0)));
+        assert_eq!(two_by_two.tile_location_in_texture(1), Some((64, 64)));
+        assert_eq!(two_by_two.tile_location_in_texture(3), Some((64, 0)));
+    }
+
+    #[test]
+    fn tree_atlas_blit_inverts_rows_and_box_mip_matches_tiledata() {
+        crate::test_support::ensure_ambient_host();
+        let mut tile = vec![0u8; TREE_TILE_DATA_LEN];
+        // Source row 0, col 0 = unique (1,2,3,4); row 63 col 0 = (9,8,7,6)
+        tile[0..4].copy_from_slice(&[1, 2, 3, 4]);
+        let last_row = 63 * 64 * 4;
+        tile[last_row..last_row + 4].copy_from_slice(&[9, 8, 7, 6]);
+
+        let mut atlas = vec![0u8; 64 * 64 * 4];
+        blit_tree_tile_into_atlas(&mut atlas, 64, &tile, 0, 0);
+        // j=0 dest row 0 comes from src row 63
+        assert_eq!(&atlas[0..4], &[9, 8, 7, 6]);
+        // j=63 dest row 63 comes from src row 0
+        let dest_last = 63 * 64 * 4;
+        assert_eq!(&atlas[dest_last..dest_last + 4], &[1, 2, 3, 4]);
+
+        let mut hi = vec![0u8; 2 * 2 * 4];
+        hi[0] = 10;
+        hi[4] = 20;
+        hi[8] = 30;
+        hi[12] = 40;
+        let lo = do_tree_atlas_mip(&hi, 2);
+        assert_eq!(lo.len(), 4);
+        assert_eq!(lo[0], ((10 + 20 + 30 + 40 + 2) / 4) as u8);
+
+        let mips = generate_box_mip_chain(&atlas, 64, 64);
+        assert_eq!(mips.len(), 7);
+        assert_eq!(mips[0].len(), 64 * 64 * 4);
+        assert_eq!(mips[1].len(), 32 * 32 * 4);
+        assert_eq!(mips[6].len(), 1 * 1 * 4);
+    }
+
+    #[test]
+    fn update_tree_texture_class_uploads_lod_skipped_mips() {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        buffer
+            .add_tree_type(
+                TreeModuleData {
+                    model_name: "Oak".into(),
+                    texture_name: "Oak.tga".into(),
+                    ..TreeModuleData::default()
+                },
+                TreeSphere::default(),
+            )
+            .unwrap();
+        buffer.update_texture(&[TreeTileImageSpec {
+            texture_name: "Oak.tga".into(),
+            header: TreeTgaHeader::truecolor(64, 64),
+        }]);
+        let mut tile = vec![0u8; TREE_TILE_DATA_LEN];
+        tile[0..4].copy_from_slice(&[10, 20, 30, 40]);
+        assert!(buffer.set_source_tile_bgra(0, &tile));
+        let height = buffer.update_tree_texture_class(1);
+        assert_eq!(height, 512);
+        assert_eq!(buffer.atlas_lod(), 1);
+        assert_eq!(buffer.atlas_upload_mip_index(), 1);
+        let full = buffer.atlas_mips();
+        let upload = buffer.atlas_upload_levels();
+        assert_eq!(full.len(), 10); // 512..1
+        assert_eq!(upload.len(), full.len() - 1);
+        assert_eq!(upload[0].len(), full[1].len());
+        // Blit invert: src (0,0) lands at dest (0,63) of the 64x64 tile at origin (0,0)
+        let mip0 = &full[0];
+        let dest = (63 * 512 + 0) * 4;
+        assert_eq!(&mip0[dest..dest + 4], &[10, 20, 30, 40]);
+    }
+
+    #[test]
+    fn update_tree_texture_live_draw_tree_atlas_matches_cpp_blit_mip_lod() {
+        crate::test_support::ensure_ambient_host();
+        let mut buffer = W3DTreeBuffer::new();
+        buffer
+            .add_tree_type(
+                TreeModuleData {
+                    model_name: "Oak".into(),
+                    texture_name: "Oak.tga".into(),
+                    ..TreeModuleData::default()
+                },
+                TreeSphere::default(),
+            )
+            .unwrap();
+        let mut tile = vec![0u8; TREE_TILE_DATA_LEN];
+        tile[0..4].copy_from_slice(&[11, 22, 33, 44]);
+        assert!(buffer.set_source_tile_bgra(0, &tile));
+        buffer.update_texture(&[TreeTileImageSpec {
+            texture_name: "Oak.tga".into(),
+            header: TreeTgaHeader::truecolor(64, 64),
+        }]);
+        assert_eq!(
+            &buffer.source_tile_bgra(0).unwrap()[0..4],
+            &[11, 22, 33, 44]
+        );
+        assert!(buffer.atlas_mips().is_empty());
+
+        let height = buffer.sync_tree_atlas_for_draw(1);
+        assert_eq!(height, 512);
+        assert_eq!(buffer.atlas_lod(), 1);
+        assert_eq!(buffer.atlas_upload_mip_index(), 1);
+
+        let (width, height_px) = buffer.texture_size();
+        let mut level0 = vec![0u8; (width as usize) * (height_px as usize) * TILE_BYTES_PER_PIXEL];
+        let loc = buffer.tile_location_in_texture(0).unwrap();
+        blit_tree_tile_into_atlas(&mut level0, width, &tile, loc.0, loc.1);
+        let expected = generate_box_mip_chain(&level0, width, height_px);
+        let upload = buffer.atlas_upload_levels();
+        assert_eq!(upload[0].len(), expected[1].len());
+        assert_eq!(upload[0], expected[1]);
+        assert_eq!(do_tree_atlas_mip(&expected[0], width), expected[1]);
+        // Invert-row blit: src (0,0) lands at dest (0,63) of the 64x64 tile at origin (0,0)
+        let dest = (63 * 512 + 0) * 4;
+        assert_eq!(&expected[0][dest..dest + 4], &[11, 22, 33, 44]);
+        assert_eq!(&buffer.atlas_mips()[0][dest..dest + 4], &[11, 22, 33, 44]);
+
+        // Live SetLOD after mips exist (no rebuild) — C++ D3D SetLOD each draw.
+        let height_again = buffer.sync_tree_atlas_for_draw(2);
+        assert_eq!(height_again, 512);
+        assert_eq!(buffer.atlas_lod(), 2);
+        assert_eq!(buffer.atlas_upload_mip_index(), 2);
+        assert_eq!(buffer.atlas_upload_levels()[0], expected[2]);
+    }
+}

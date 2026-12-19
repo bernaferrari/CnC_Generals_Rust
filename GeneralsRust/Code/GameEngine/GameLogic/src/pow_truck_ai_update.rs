@@ -13,7 +13,7 @@ use crate::helpers::{TheGameLogic, TheGameText, TheGlobalData, TheInGameUI, TheP
 use crate::modules::ai_state_runtime::AiStateRuntime;
 use crate::modules::{AIUpdateInterface, POWTruckAIUpdateInterface};
 use crate::object::Object;
-use crate::object::unit::UnitAiStateRuntime;
+use crate::object::unit::UnitAiStateLoan;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
 
@@ -484,7 +484,7 @@ impl POWTruckAIUpdate {
         owner_id: ObjectID,
         prisoner_id: ObjectID,
         cmd_source: CommandSourceType,
-        runtime: &mut UnitAiStateRuntime<'_, '_>,
+        runtime: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut crate::ai::states::AIStateMachineDriver<'_>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if dual_world_registry_unavailable() {
@@ -516,7 +516,7 @@ impl POWTruckAIUpdate {
         owner_id: ObjectID,
         prison_id: Option<ObjectID>,
         cmd_source: CommandSourceType,
-        runtime: &mut UnitAiStateRuntime<'_, '_>,
+        runtime: &mut UnitAiStateLoan<'_, '_>,
         driver: &mut crate::ai::states::AIStateMachineDriver<'_>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if matches!(cmd_source, CommandSourceType::FromPlayer) {
