@@ -144,6 +144,7 @@ pub trait ScriptActionHandler: Send + Sync {
     }
 
     /// Mirrors `TheTacticalView->moveCameraTo(dest, ms, shutter, orient, easeIn, easeOut)`.
+    #[allow(clippy::too_many_arguments)]
     fn move_camera_to(
         &self,
         x: f32,
@@ -283,6 +284,7 @@ pub trait ScriptActionHandler: Send + Sync {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn setup_camera(
         &self,
         x: f32,
@@ -319,6 +321,7 @@ pub trait ScriptActionHandler: Send + Sync {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn camera_look_toward_waypoint(
         &self,
         _x: f32,

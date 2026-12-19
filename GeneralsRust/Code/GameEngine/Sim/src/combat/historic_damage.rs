@@ -53,10 +53,13 @@ pub struct HistoricDamageHistory {
     pending: Vec<PendingHistoricFirestorm>,
 }
 
+type HistoricSampleSnapshot = (u32, [u32; 3]);
+type HistoricTemplateSamplesSnapshot = (String, Vec<HistoricSampleSnapshot>);
+
 /// Template order is canonical. Sample and effect order follow impact admission.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoricDamageSnapshot {
-    samples: Vec<(String, Vec<(u32, [u32; 3])>)>,
+    samples: Vec<HistoricTemplateSamplesSnapshot>,
     pending: Vec<HistoricFirestormSnapshot>,
 }
 

@@ -78,15 +78,14 @@ impl ScriptVariables {
     }
 
     pub fn allocate_counter(&mut self, name: &str) -> GameLogicResult<usize> {
-        if let Some(&index) = self.counter_index.get(name) {
-            if self
+        if let Some(&index) = self.counter_index.get(name)
+            && self
                 .counters
                 .get(index)
                 .and_then(|slot| slot.as_ref())
                 .is_some_and(|counter| counter.name == name)
-            {
-                return Ok(index);
-            }
+        {
+            return Ok(index);
         }
         let scan_len = self.counter_count.min(self.counters.len());
         if let Some(index) = self.counters[..scan_len]
@@ -114,15 +113,14 @@ impl ScriptVariables {
     }
 
     pub fn allocate_flag(&mut self, name: &str) -> GameLogicResult<usize> {
-        if let Some(&index) = self.flag_index.get(name) {
-            if self
+        if let Some(&index) = self.flag_index.get(name)
+            && self
                 .flags
                 .get(index)
                 .and_then(|slot| slot.as_ref())
                 .is_some_and(|flag| flag.name == name)
-            {
-                return Ok(index);
-            }
+        {
+            return Ok(index);
         }
         let scan_len = self.flag_count.min(self.flags.len());
         if let Some(index) = self.flags[..scan_len]
@@ -150,12 +148,11 @@ impl ScriptVariables {
     }
 
     pub fn counter(&self, name: &str) -> Option<&Counter> {
-        if let Some(&index) = self.counter_index.get(name) {
-            if let Some(counter) = self.counters.get(index).and_then(|slot| slot.as_ref()) {
-                if counter.name == name {
-                    return Some(counter);
-                }
-            }
+        if let Some(&index) = self.counter_index.get(name)
+            && let Some(counter) = self.counters.get(index).and_then(|slot| slot.as_ref())
+            && counter.name == name
+        {
+            return Some(counter);
         }
         self.counters
             .iter()
@@ -164,12 +161,11 @@ impl ScriptVariables {
     }
 
     pub fn flag(&self, name: &str) -> Option<&Flag> {
-        if let Some(&index) = self.flag_index.get(name) {
-            if let Some(flag) = self.flags.get(index).and_then(|slot| slot.as_ref()) {
-                if flag.name == name {
-                    return Some(flag);
-                }
-            }
+        if let Some(&index) = self.flag_index.get(name)
+            && let Some(flag) = self.flags.get(index).and_then(|slot| slot.as_ref())
+            && flag.name == name
+        {
+            return Some(flag);
         }
         self.flags.iter().flatten().find(|flag| flag.name == name)
     }

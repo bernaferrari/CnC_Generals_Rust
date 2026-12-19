@@ -219,6 +219,57 @@ impl MeshRenderManager {
         self.gpu_anim_library_mut().register_clip(desc)
     }
 
+    /// Assign disjoint `bone_output_offset` slots in-place, dispatch
+    /// `gpu_skin_sample.wgsl` into `encoder` with instance headers enabled, and
+    /// return a [`GpuAnimDrawBatch`] ready for [`Self::render_gpu_anim_batch`].
+    ///
+    /// Call before opening the scene [`wgpu::RenderPass`] on `encoder`. Performs
+    /// zero heap allocations.
+    pub fn dispatch_gpu_anim_soldiers(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        instances: &mut [AnimInstanceParams],
+        bone_count: u32,
+    ) -> W3dResult<Option<GpuAnimDrawBatch>> {
+        if instances.is_empty() || bone_count == 0 {
+            return Ok(None);
+        }
+        let instance_count = u32::try_from(instances.len()).map_err(|_| {
+            ww3d_core::errors::W3DError::InvalidParameter(
+                "GPU anim soldier instance count exceeds u32".into(),
+            )
+        })?;
+        let header_slots = instance_count.checked_mul(2).ok_or_else(|| {
+            ww3d_core::errors::W3DError::InvalidParameter(
+                "GPU anim soldier header slot count overflow".into(),
+            )
+        })?;
+        let bone_slots = instance_count.checked_mul(bone_count).ok_or_else(|| {
+            ww3d_core::errors::W3DError::InvalidParameter(
+                "GPU anim soldier bone slot count overflow".into(),
+            )
+        })?;
+        let total_output_bones = header_slots.checked_add(bone_slots).ok_or_else(|| {
+            ww3d_core::errors::W3DError::InvalidParameter(
+                "GPU anim soldier output slot count overflow".into(),
+            )
+        })?;
+        for (i, inst) in instances.iter_mut().enumerate() {
+            inst.bone_output_offset = header_slots + (i as u32) * bone_count;
+        }
+        let Some(output) =
+            self.dispatch_gpu_animations(encoder, instances, total_output_bones, true)?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(GpuAnimDrawBatch {
+            bones_buffer: output.bones_buffer,
+            header_base: output.header_base,
+            instance_count: output.instance_count,
+            bone_count,
+        }))
+    }
+
     /// Record the `gpu_skin_sample.wgsl` compute pass into `encoder` before the
     /// opaque mesh render pass begins.
     pub fn dispatch_gpu_animations(

@@ -1329,9 +1329,10 @@ pub trait ParticleUplinkEffects {
     ) -> bool;
     fn outer_flares(&mut self, _source: ObjectId, _position: Vec3, _intensity: ParticleIntensity) {}
 }
-pub struct DispatchOnlyUplinkEffects<'a>(
-    pub &'a mut dyn FnMut(&str, Vec3, Option<Vec3>, f32, f32, Option<glam::Mat4>) -> bool,
-);
+pub(super) type UplinkFxDispatch<'a> =
+    dyn FnMut(&str, Vec3, Option<Vec3>, f32, f32, Option<glam::Mat4>) -> bool + 'a;
+
+pub struct DispatchOnlyUplinkEffects<'a>(pub &'a mut UplinkFxDispatch<'a>);
 impl ParticleUplinkEffects for DispatchOnlyUplinkEffects<'_> {
     fn dispatch(
         &mut self,

@@ -580,14 +580,14 @@ impl SequentialScripts {
                 continue;
             };
             let Some(action) = action else {
-                if times_to_loop != 0 {
-                    if let Some(mut sequence) = self.with_head_mut(token, |head| head.clone()) {
-                        if sequence.times_to_loop != -1 {
-                            sequence.times_to_loop -= 1;
-                        }
-                        sequence.frames_to_wait = -1;
-                        self.append(sequence);
+                if times_to_loop != 0
+                    && let Some(mut sequence) = self.with_head_mut(token, |head| head.clone())
+                {
+                    if sequence.times_to_loop != -1 {
+                        sequence.times_to_loop -= 1;
                     }
+                    sequence.frames_to_wait = -1;
+                    self.append(sequence);
                 }
                 self.cleanup(token, false);
                 continue;

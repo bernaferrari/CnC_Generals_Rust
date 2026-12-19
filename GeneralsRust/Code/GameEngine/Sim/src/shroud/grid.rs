@@ -7,20 +7,15 @@ use std::sync::Arc;
 
 /// Shroud visibility state for grid cells
 /// Matches C++ CellShroudStatus enum from PartitionManager.h
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ShroudState {
     /// Never seen - completely black (CELLSHROUD_SHROUDED)
+    #[default]
     Hidden = 0,
     /// Explored but not currently visible - darkened/fogged (CELLSHROUD_FOGGED)
     Explored = 1,
     /// Currently visible - bright/clear (CELLSHROUD_CLEAR)
     Visible = 2,
-}
-
-impl Default for ShroudState {
-    fn default() -> Self {
-        ShroudState::Hidden
-    }
 }
 
 /// Per-player shroud level information for a cell
@@ -31,6 +26,7 @@ pub(super) struct CellShroudLevel {
     /// - Negative values (-N): N units are looking at this cell (CLEAR)
     /// - 0: No active lookers, but explored (FOGGED)
     /// - 1: Never explored (SHROUDED)
+    ///
     /// Matches C++ m_currentShroud
     pub(super) current_shroud: i32,
 
@@ -869,6 +865,7 @@ impl ShroudGrid {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn add_threat_horizontal_line(
         &mut self,
         x_start: i32,
@@ -904,6 +901,7 @@ impl ShroudGrid {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn remove_threat_horizontal_line(
         &mut self,
         x_start: i32,
@@ -939,6 +937,7 @@ impl ShroudGrid {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn add_value_horizontal_line(
         &mut self,
         x_start: i32,
@@ -968,6 +967,7 @@ impl ShroudGrid {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn remove_value_horizontal_line(
         &mut self,
         x_start: i32,

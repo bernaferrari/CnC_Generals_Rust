@@ -77,12 +77,11 @@ impl<'a> ScratchGuard<'a> {
 
 impl Drop for ScratchGuard<'_> {
     fn drop(&mut self) {
-        if self.return_to_slot {
-            if let Some(scratch) = self.scratch.take() {
-                if let Ok(mut guard) = self.slot.lock() {
-                    *guard = Some(scratch);
-                }
-            }
+        if self.return_to_slot
+            && let Some(scratch) = self.scratch.take()
+            && let Ok(mut guard) = self.slot.lock()
+        {
+            *guard = Some(scratch);
         }
     }
 }
@@ -177,9 +176,7 @@ impl AStarPathfinder {
                 *cell = PathfindCell::new();
             }
         }
-        for slot in &mut self.layer_grids {
-            *slot = None;
-        }
+        self.layer_grids.fill(None);
         self.obstacle_owners.clear();
         self.obstacle_fence.clear();
         self.obstacle_transparent.clear();
@@ -229,16 +226,14 @@ impl AStarPathfinder {
         if x >= self.width || y >= self.height {
             return None;
         }
-        if let Some(lg) = layer_grid {
-            if let Some(cell) = lg
+        if let Some(lg) = layer_grid
+            && let Some(cell) = lg
                 .get(x)
                 .and_then(|col| col.get(y))
                 .and_then(Option::as_ref)
-            {
-                if cell.get_type() != PathfindCellType::Impassable {
-                    return Some(cell);
-                }
-            }
+            && cell.get_type() != PathfindCellType::Impassable
+        {
+            return Some(cell);
         }
         self.grid.get(x).and_then(|col| col.get(y))
     }
@@ -351,6 +346,7 @@ impl AStarPathfinder {
 
     /// Find path using A* algorithm
     /// Matches C++ Pathfinder::internalFindPath() at AIPathfind.cpp:6438-6694
+    #[allow(clippy::too_many_arguments)]
     pub fn find_path(
         &self,
         start: GridCoord,
@@ -378,6 +374,7 @@ impl AStarPathfinder {
     /// `extra_cost`: C++ allyFixedCount / allyMoving penalties.
     /// `downhill_only`: C++ locomotorSet.isDownhillOnly() — reject uphill steps.
     /// `ground_height`: world ground Z at cell center (for downhill + cliff |dz|).
+    #[allow(clippy::too_many_arguments)]
     pub fn find_path_ex(
         &self,
         start: GridCoord,
@@ -405,6 +402,7 @@ impl AStarPathfinder {
     /// A* with explicit terrain heights for downhill and cliff cost decisions.
     ///
     /// The callback is evaluated at each cell center in pathfinding-cell coordinates.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn find_path_ex_with_ground_height(
         &self,
         start: GridCoord,
@@ -448,6 +446,7 @@ impl AStarPathfinder {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn find_path_ex2(
         &self,
         start: GridCoord,
@@ -478,6 +477,7 @@ impl AStarPathfinder {
 
     /// Like find_path_ex2 plus optional neighbor override for tunneling/dozer.
     /// `force_passable(cell)` → treat as passable even if map says not (tunneling/dozer).
+    #[allow(clippy::too_many_arguments)]
     pub fn find_path_ex3(
         &self,
         start: GridCoord,
@@ -515,6 +515,7 @@ impl AStarPathfinder {
     /// parent walks Bresenham cells toward the goal and inserts clear cells at
     /// `costSoFar + 0.5*COST_ORTHOGONAL` (AIPathfind.cpp:5996-6093, 6120).
     /// `line_cell_ok(cell, from_layer)` returns false to abort the line (enemyFixed/allyFixed/etc).
+    #[allow(clippy::too_many_arguments)]
     pub fn find_path_ex4(
         &self,
         start: GridCoord,
@@ -551,6 +552,7 @@ impl AStarPathfinder {
     }
 
     /// Like find_path_ex4 plus C++ m_isTunneling start flag and expand-time clear.
+    #[allow(clippy::too_many_arguments)]
     pub fn find_path_ex5(
         &self,
         start: GridCoord,
@@ -594,6 +596,7 @@ impl AStarPathfinder {
     /// `dozer_obstacle_ok(cell)` is true when the unit is a dozer and the cell's
     /// obstacle is a non-enemy (KINDOF_DOZER + !ENEMIES). That cell is treated as
     /// passable for this step but does **not** set neighborFlags (no diagonal squeeze).
+    #[allow(clippy::too_many_arguments)]
     pub fn find_path_ex6(
         &self,
         start: GridCoord,
@@ -731,6 +734,7 @@ impl AStarPathfinder {
     }
 
     /// A* starting on `start_layer` (C++ `obj->getLayer()` / `getClippedCell(layer, from)`).
+    #[allow(clippy::too_many_arguments)]
     pub fn find_path_on_layer(
         &self,
         start: GridCoord,
@@ -764,6 +768,7 @@ impl AStarPathfinder {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn find_path_with_start_layer(
         &self,
         start: GridCoord,
@@ -858,6 +863,7 @@ impl AStarPathfinder {
 
     /// Failed exact searches still consume the path queue's cell budget.
     /// Err carries the number of expansions before exhaustion.
+    #[allow(clippy::too_many_arguments)]
     pub fn find_path_with_start_layer_and_layers_counted(
         &self,
         start: GridCoord,
@@ -903,6 +909,7 @@ impl AStarPathfinder {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn find_path_with_start_layer_and_layers_policy(
         &self,
         start: GridCoord,
@@ -953,8 +960,8 @@ impl AStarPathfinder {
 
         // C++ getClippedCell(obj->getLayer(), from) / getCell(destinationLayer, to).
         let pass_resolved = |c: GridCoord, cell: Option<&PathfindCell>| -> bool {
-            if let Some(cell) = cell {
-                if self.is_passable_resolved(
+            if let Some(cell) = cell
+                && self.is_passable_resolved(
                     c,
                     cell.get_type(),
                     cell.get_layer(),
@@ -963,9 +970,9 @@ impl AStarPathfinder {
                     ignore,
                     has_ignore,
                     can_crush_fence,
-                ) {
-                    return true;
-                }
+                )
+            {
+                return true;
             }
             force_passable.is_some_and(|f| f(c))
         };
@@ -1290,10 +1297,10 @@ impl AStarPathfinder {
                 }
 
                 // C++ isHuman logical extent clamp (examineNeighboringCells).
-                if let Some(ok) = cell_allowed {
-                    if !ok(neighbor_coord) {
-                        continue;
-                    }
+                if let Some(ok) = cell_allowed
+                    && !ok(neighbor_coord)
+                {
+                    continue;
                 }
 
                 // C++ examineNeighboringCells ~6181-6185:
@@ -1338,14 +1345,14 @@ impl AStarPathfinder {
 
                 // C++ locomotorSet.isDownhillOnly(): reject if from.z < to.z
                 let mut neighbor_height: Option<f32> = None;
-                if downhill_only {
-                    if let Some(h) = ground_height {
-                        let fz = *current_height.get_or_insert_with(|| h(current.coord));
-                        let tz = h(neighbor_coord);
-                        neighbor_height = Some(tz);
-                        if fz < tz {
-                            continue;
-                        }
+                if downhill_only
+                    && let Some(h) = ground_height
+                {
+                    let fz = *current_height.get_or_insert_with(|| h(current.coord));
+                    let tz = h(neighbor_coord);
+                    neighbor_height = Some(tz);
+                    if fz < tz {
+                        continue;
                     }
                 }
 
@@ -1440,15 +1447,16 @@ impl AStarPathfinder {
                 // C++ cliff: if !pinched && |dz| < PATHFIND_CELL_SIZE_F → already has
                 // base cliff cost in movement_cost; when |dz| >= cell size, remove the
                 // flat-cliff surcharge (movement_cost always adds 7*DIAG for cliffs).
-                if let Some(h) = ground_height {
-                    if cell_type == PathfindCellType::Cliff && !neighbor_pinched {
-                        let fz = *current_height.get_or_insert_with(|| h(current.coord));
-                        let tz = neighbor_height.unwrap_or_else(|| h(neighbor_coord));
-                        let dz = (fz - tz).abs();
-                        if dz >= PATHFIND_CELL_SIZE_F {
-                            // Steep cliff step: undo flat surcharge (keep base ortho/diag).
-                            movement_cost = movement_cost.saturating_sub(7 * COST_DIAGONAL);
-                        }
+                if let Some(h) = ground_height
+                    && cell_type == PathfindCellType::Cliff
+                    && !neighbor_pinched
+                {
+                    let fz = *current_height.get_or_insert_with(|| h(current.coord));
+                    let tz = neighbor_height.unwrap_or_else(|| h(neighbor_coord));
+                    let dz = (fz - tz).abs();
+                    if dz >= PATHFIND_CELL_SIZE_F {
+                        // Steep cliff step: undo flat surcharge (keep base ortho/diag).
+                        movement_cost = movement_cost.saturating_sub(7 * COST_DIAGONAL);
                     }
                 }
 

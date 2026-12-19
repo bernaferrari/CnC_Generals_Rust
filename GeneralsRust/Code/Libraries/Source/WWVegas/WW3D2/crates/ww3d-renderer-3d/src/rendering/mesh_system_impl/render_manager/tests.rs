@@ -1359,3 +1359,359 @@ mod indirect_draw_and_shadow_cache_tests {
         assert_eq!(second.shadow_cache_stats().unwrap().static_rebuilds, 1);
     }
 }
+
+mod gpu_anim_batch_tests {
+    use super::*;
+    use crate::rendering::wgpu_renderer::gpu_anim_library::{
+        ANIM_FLAG_INDEPENDENT_BLEND_TIME, AnimClipDesc, AnimInstanceParams, GpuAnimDrawBatch,
+        GpuBonePose, LOOP_MODE_LOOP, LOOP_MODE_PING_PONG, NO_INDEX, pack_team_and_reaction,
+    };
+    use glam::Quat;
+
+    fn make_soldier_mesh(name: &str, bone_count: usize, color: Vec4) -> Arc<MeshModelClass> {
+        let mut model = MeshModelClass::new(name);
+        // One small triangle attached rigidly to each bone so every skeleton
+        // level contributes visible pixels when posed by GPU compute or CPU.
+        for bone in 0..bone_count {
+            let y_off = bone as f32 * 0.25 - 0.6;
+            let base = model.vertices.len() as u32;
+            for (dx, dy) in [(-0.45, -0.35), (0.45, -0.35), (0.0, 0.45)] {
+                model.vertices.push(W3dVectorStruct {
+                    x: dx,
+                    y: y_off + dy,
+                    z: 0.0,
+                });
+                model.vertex_influences.push(W3dVertInfStruct {
+                    bone_idx: bone as u16,
+                    pad: [0; 6],
+                });
+            }
+            model
+                .triangles
+                .push(make_tri([base, base + 1, base + 2], 0.0, 1.0));
+        }
+        model.set_flag(MeshGeometryClass::SKIN, true);
+        model.vertex_count = model.vertices.len() as u32;
+        model.index_count = (model.triangles.len() * 3) as u32;
+
+        let mut material = VertexMaterialClass::new(&format!("{name}-mat"));
+        material.use_lighting = false;
+        material.diffuse = Vec3::ONE;
+        material.specular = Vec3::ZERO;
+        let mut pass = MaterialPassClass::new();
+        pass.vertex_material = Some(Arc::new(material));
+        pass.diffuse_vertex_colors = Some(vec![color; model.vertices.len()]);
+        model.material_passes.push(pass);
+        Arc::new(model)
+    }
+
+    fn build_clip_poses(
+        parents: &[i32],
+        frame_count: u32,
+        angle_scale: f32,
+    ) -> Vec<GpuBonePose> {
+        let bone_count = parents.len();
+        let mut poses = Vec::with_capacity(frame_count as usize * bone_count);
+        for f in 0..frame_count {
+            let t = f as f32 / frame_count.max(1) as f32;
+            for b in 0..bone_count {
+                let phase = t * std::f32::consts::TAU + b as f32 * 0.4;
+                let tr = if b == 0 {
+                    Vec3::new(0.0, phase.sin() * 0.15, 0.0)
+                } else {
+                    Vec3::new(0.12, 0.18, 0.0)
+                };
+                let rot = Quat::from_rotation_z(phase.sin() * angle_scale);
+                poses.push(GpuBonePose::from_trs(tr, rot, 1.0));
+            }
+        }
+        poses
+    }
+
+    fn count_color_pixels(
+        data: &[u8],
+        width: usize,
+        height: usize,
+        bytes_per_row: usize,
+        pred: impl Fn(u8, u8, u8) -> bool,
+    ) -> usize {
+        let mut count = 0usize;
+        for y in 0..height {
+            for x in 0..width {
+                let off = y * bytes_per_row + x * 4;
+                if pred(data[off], data[off + 1], data[off + 2]) {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    #[test]
+    fn gpu_anim_soldier_batch_rasterizes_reuses_buffers_and_coexists_with_cpu_skin() {
+        let Some(gpu) = request_test_gpu(Some("gpu-anim-soldier-batch-test"), false, false) else {
+            return;
+        };
+        let mut manager = new_test_manager(Arc::clone(&gpu), wgpu::TextureFormat::Depth32Float);
+
+        const SOLDIERS: usize = 64;
+        const BONES: usize = 6;
+        const FRAMES: u32 = 8;
+        let parents = [-1, 0, 1, 2, 1, 4];
+        let walk_poses = build_clip_poses(&parents, FRAMES, 0.35);
+        let aim_poses = build_clip_poses(&parents, FRAMES, 0.85);
+
+        let walk_clip = manager
+            .register_gpu_anim_clip(&AnimClipDesc {
+                parents: &parents,
+                poses: &walk_poses,
+                bone_count: BONES as u32,
+                frame_count: FRAMES,
+                fps: 30.0,
+                loop_mode: LOOP_MODE_LOOP,
+                aim_bone_index: 2,
+                recoil_bone_index: 3,
+            })
+            .expect("register walk clip");
+        let walk_dup = manager
+            .register_gpu_anim_clip(&AnimClipDesc {
+                parents: &parents,
+                poses: &walk_poses,
+                bone_count: BONES as u32,
+                frame_count: FRAMES,
+                fps: 30.0,
+                loop_mode: LOOP_MODE_LOOP,
+                aim_bone_index: 2,
+                recoil_bone_index: 3,
+            })
+            .expect("deduplicate walk clip");
+        assert_eq!(walk_clip, walk_dup);
+        let aim_clip = manager
+            .register_gpu_anim_clip(&AnimClipDesc {
+                parents: &parents,
+                poses: &aim_poses,
+                bone_count: BONES as u32,
+                frame_count: FRAMES,
+                fps: 24.0,
+                loop_mode: LOOP_MODE_PING_PONG,
+                aim_bone_index: 2,
+                recoil_bone_index: 3,
+            })
+            .expect("register aim clip");
+
+        let gpu_model = make_soldier_mesh("gpu-soldier", BONES, Vec4::new(0.1, 0.95, 0.15, 1.0));
+        let mut gpu_template = MeshClass::new();
+        gpu_template.model = Some(gpu_model);
+        let gpu_template = Arc::new(gpu_template);
+
+        // Coexisting CPU bone_palette soldier drawn in the same render pass in blue.
+        let cpu_model = make_soldier_mesh("cpu-soldier", BONES, Vec4::new(0.1, 0.2, 0.95, 1.0));
+        let cpu_soldiers: Vec<Arc<MeshClass>> = (0..2)
+            .map(|i| {
+                let mut mesh = MeshClass::new();
+                mesh.model = Some(Arc::clone(&cpu_model));
+                mesh.transform = Mat4::from_translation(Vec3::new(if i == 0 { -11.5 } else { 11.5 }, 0.0, 0.0));
+                mesh.set_bone_palette(
+                    (0..BONES)
+                        .map(|b| Mat4::from_translation(Vec3::new(0.0, b as f32 * 0.1, 0.0)))
+                        .collect(),
+                );
+                Arc::new(mesh)
+            })
+            .collect();
+
+        let header_slots = (SOLDIERS * 2) as u32;
+        let total_output_bones = header_slots + (SOLDIERS * BONES) as u32;
+        let mut instances: Vec<AnimInstanceParams> = (0..SOLDIERS)
+            .map(|i| {
+                let col = (i % 8) as f32;
+                let row = (i / 8) as f32;
+                let pos = Vec3::new((col - 3.5) * 2.5, (row - 3.5) * 2.5, 0.0);
+                let has_blend = i % 3 == 0;
+                AnimInstanceParams {
+                    world: Mat4::from_translation(pos).to_cols_array_2d(),
+                    normal_row_opacity: [0.0, 0.0, 0.0, 1.0],
+                    clip_id: if i % 2 == 0 { walk_clip } else { aim_clip },
+                    phase: i as f32 * 0.04,
+                    speed: 1.0,
+                    blend_clip_id: if has_blend { aim_clip } else { NO_INDEX },
+                    blend_weight: if has_blend { 0.35 } else { 0.0 },
+                    team_and_reaction: pack_team_and_reaction(
+                        (i % 4) as u16,
+                        if i % 5 == 0 { 0.8 } else { 0.0 },
+                        (i % 3) as u8,
+                    ),
+                    aim_yaw_pitch: [(i as f32 * 0.1).sin() * 0.4, 0.0],
+                    bone_output_offset: header_slots + (i * BONES) as u32,
+                    blend_phase: i as f32 * 0.02,
+                    blend_speed: 1.25,
+                    flags: if i % 4 == 0 {
+                        ANIM_FLAG_INDEPENDENT_BLEND_TIME
+                    } else {
+                        0
+                    },
+                }
+            })
+            .collect();
+
+        let mut camera = CameraClass::new();
+        camera.set_clip_planes(0.1, 100.0);
+        camera.set_view_matrix(Mat4::look_at_rh(
+            Vec3::new(0.0, 0.0, 20.0),
+            Vec3::ZERO,
+            Vec3::Y,
+        ));
+        camera.set_projection_matrix(Mat4::orthographic_rh(-14.0, 14.0, -12.0, 12.0, 0.1, 100.0));
+        let mut info = RenderInfoClass::new(Arc::new(camera));
+        info.override_flags = RenderInfoOverrideFlags::FORCE_TWO_SIDED;
+
+        let (width, height) = (128u32, 128u32);
+        let bytes_per_row = (width * 4).div_ceil(256) * 256;
+        let target = OffscreenTarget::new(
+            gpu.wgpu_device(),
+            "gpu-anim-soldier-batch",
+            width,
+            height,
+            wgpu::TextureFormat::Depth32Float,
+            true,
+            false,
+        );
+        let mut arena = FrameUniformArena::new(&gpu, 1 << 20);
+
+        let mut images = Vec::new();
+        let mut first_buf = None;
+        let mut first_gen = 0u64;
+        let mut reallocs_after_frame1 = 0u64;
+
+        for frame in 0..3 {
+            arena.reset();
+            manager.begin_frame_caches();
+            manager.reset_stats();
+
+            if frame == 2 {
+                // Advance animation time and zero offsets to verify the helper repacks them in-place.
+                for inst in &mut instances {
+                    inst.phase += 0.25;
+                    inst.bone_output_offset = 0;
+                }
+            }
+
+            let mut encoder =
+                gpu.wgpu_device()
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("gpu-anim-soldier-encoder"),
+                    });
+
+            let batch = if frame == 2 {
+                manager
+                    .dispatch_gpu_anim_soldiers(&mut encoder, &mut instances, BONES as u32)
+                    .expect("dispatch_gpu_anim_soldiers")
+                    .expect("soldier batch")
+            } else {
+                let out = manager
+                    .dispatch_gpu_animations(&mut encoder, &instances, total_output_bones, true)
+                    .expect("dispatch_gpu_animations")
+                    .expect("anim output");
+                if frame == 0 {
+                    first_buf = Some(Arc::clone(&out.bones_buffer));
+                    first_gen = out.buffer_generation;
+                    reallocs_after_frame1 = manager
+                        .gpu_anim_library()
+                        .expect("gpu anim lib")
+                        .buffer_reallocations();
+                } else {
+                    assert_eq!(out.buffer_generation, first_gen);
+                    assert!(Arc::ptr_eq(first_buf.as_ref().unwrap(), &out.bones_buffer));
+                    assert_eq!(
+                        manager
+                            .gpu_anim_library()
+                            .expect("gpu anim lib")
+                            .buffer_reallocations(),
+                        reallocs_after_frame1,
+                        "frame 2 steady-state dispatch must perform zero buffer reallocations"
+                    );
+                }
+                GpuAnimDrawBatch {
+                    bones_buffer: out.bones_buffer,
+                    header_base: out.header_base,
+                    instance_count: out.instance_count,
+                    bone_count: BONES as u32,
+                }
+            };
+
+            if frame == 2 {
+                assert_eq!(
+                    manager
+                        .gpu_anim_library()
+                        .expect("gpu anim lib")
+                        .buffer_reallocations(),
+                    reallocs_after_frame1,
+                    "dispatch_gpu_anim_soldiers must reuse persistent buffers"
+                );
+                assert!(Arc::ptr_eq(first_buf.as_ref().unwrap(), &batch.bones_buffer));
+            }
+
+            {
+                let mut pass = target.begin_pass(&mut encoder, "gpu-anim-soldier-pass");
+                manager
+                    .render_gpu_anim_batch(&mut pass, &gpu_template, &batch, &info, &mut arena)
+                    .expect("render_gpu_anim_batch");
+                assert_eq!(manager.stats.draw_calls, 1);
+                assert_eq!(manager.stats.meshes_rendered, SOLDIERS as u32);
+                assert_eq!(
+                    manager.stats.triangles_rendered,
+                    (SOLDIERS * BONES) as u32
+                );
+
+                // Coexist cleanly with CPU bone_palette instanced draws in the same pass.
+                manager
+                    .render_pass(&mut pass, &cpu_soldiers, &[], &info, &mut arena)
+                    .expect("coexisting CPU bone_palette draw");
+                assert_eq!(manager.stats.draw_calls, 2);
+                assert_eq!(manager.stats.meshes_rendered, (SOLDIERS + 2) as u32);
+            }
+
+            images.push(read_back_texture(
+                &gpu,
+                encoder,
+                &target.color,
+                bytes_per_row,
+                height,
+                "gpu-anim-soldier-readback",
+            ));
+        }
+
+        let green_count = |img: &[u8]| {
+            count_color_pixels(img, width as usize, height as usize, bytes_per_row as usize, |r, g, b| {
+                g > 100 && g > r.saturating_add(40) && g > b.saturating_add(40)
+            })
+        };
+        let blue_count = |img: &[u8]| {
+            count_color_pixels(img, width as usize, height as usize, bytes_per_row as usize, |r, g, b| {
+                b > 100 && b > r.saturating_add(40) && b > g.saturating_add(40)
+            })
+        };
+
+        for (frame, img) in images.iter().enumerate() {
+            let green = green_count(img);
+            let blue = blue_count(img);
+            eprintln!("gpu_anim_soldier_batch frame {frame}: green={green}, blue={blue}");
+            assert!(
+                green > 256,
+                "expected 64 GPU-animated soldiers to rasterize green pixels on frame {frame}, got {green}"
+            );
+            assert!(
+                blue > 16,
+                "expected coexisting CPU bone_palette soldiers to rasterize blue pixels on frame {frame}, got {blue}"
+            );
+        }
+        assert_eq!(
+            images[0], images[1],
+            "identical frame 2 must produce identical pixels with reused buffers"
+        );
+        assert_ne!(
+            images[0], images[2],
+            "advancing animation phase in dispatch_gpu_anim_soldiers must change rasterized poses"
+        );
+    }
+}

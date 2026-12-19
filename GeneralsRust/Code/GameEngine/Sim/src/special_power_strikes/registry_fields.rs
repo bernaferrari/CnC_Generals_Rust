@@ -32,7 +32,7 @@ impl HostSpecialPowerStrikeRegistry {
         position: Vec3,
         spawn_frame: u32,
         parent_strike_id: u32,
-        dispatch_fx: &mut dyn FnMut(&str, Vec3, Option<Vec3>, f32, f32, Option<glam::Mat4>) -> bool,
+        dispatch_fx: &mut super::particle_uplink::UplinkFxDispatch<'_>,
     ) -> u32 {
         use super::neutron_slow_death::{
             HostNeutronMissileSlowDeathData, NEUTRON_FX_LIST, NEUTRON_SCORCH_MARK_SIZE,
@@ -660,9 +660,10 @@ impl HostSpecialPowerStrikeRegistry {
     /// Build Spectre orbit damage plans for all fields whose tick frame has arrived.
     ///
     /// Wave 13 dual residual, split by C++ stream:
+    ///
     /// - Howitzer (`SpectreHowitzerGun`): the shell's PrimaryDamage **80**
     ///   EXPLOSION blast in PrimaryDamageRadius **25** around the gattling aim
-    ///   + deterministic RandomOffsetForHowitzer residual. C++ detonation
+    ///   \+ deterministic RandomOffsetForHowitzer residual. C++ detonation
     ///   follows RadiusDamageAffects **ALLIES ENEMIES NEUTRALS** (Weapon.ini)
     ///   — friendlies and neutrals at the impact take damage too; aircraft are
     ///   exempt (AntiAirborne*=No). `blast_positions` is the UNFILTERED
@@ -674,6 +675,7 @@ impl HostSpecialPowerStrikeRegistry {
     ///   **200** auto-acquire is AI-only (SpectreGunshipUpdate.cpp:530-556);
     ///   a wide (non-reticle) acquire steers `m_positionToShootAt` onto the
     ///   acquired position so both streams track it.
+    ///
     /// Both exclude the source launcher. Continuous-fire ROF residual advances
     /// on record_orbit_tick_complete. SpectreHowitzerShell projectile residual
     /// honesty is recorded on each howitzer tick (not full DumbProjectileBehavior
@@ -1450,7 +1452,7 @@ impl HostSpecialPowerStrikeRegistry {
     pub fn bind_beam_source_axes_with_dispatch(
         &mut self,
         object_positions: &[(ObjectId, Vec3, Team, bool)],
-        dispatch_fx: &mut dyn FnMut(&str, Vec3, Option<Vec3>, f32, f32, Option<glam::Mat4>) -> bool,
+        dispatch_fx: &mut super::particle_uplink::UplinkFxDispatch<'_>,
     ) {
         self.bind_beam_source_axes_with_effects(
             object_positions,

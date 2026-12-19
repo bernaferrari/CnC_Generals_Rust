@@ -336,8 +336,8 @@ impl SideScripts {
         require_subroutine: bool,
         copy_script: fn(&Script) -> Script,
     ) -> Option<Script> {
-        self.with_script_suffix(name, require_subroutine, |suffix| {
-            copy_script(&Self::clone_linked_suffix(suffix))
+        self.with_script_suffix(name, require_subroutine, |head, tail| {
+            copy_script(&Self::clone_linked_suffix(head, tail))
         })
     }
 
@@ -345,9 +345,9 @@ impl SideScripts {
         self.with_script_suffix(name, false, Self::clone_linked_suffix)
     }
 
-    fn clone_linked_suffix(suffix: &[ScriptSlot]) -> Script {
-        let mut head = suffix[0].stored().expect("matched resident script").clone();
-        head.next_script = suffix[1..]
+    fn clone_linked_suffix(head: &Script, tail: &[ScriptSlot]) -> Script {
+        let mut head = head.clone();
+        head.next_script = tail
             .iter()
             .filter_map(ScriptSlot::stored)
             .rev()
@@ -360,29 +360,24 @@ impl SideScripts {
     }
 
     pub(super) fn find_definition(&self, name: &str) -> Option<Script> {
-        self.with_script_suffix(name, false, |suffix| {
-            suffix[0]
-                .stored()
-                .expect("matched resident script")
-                .duplicate_definition()
-        })
+        self.with_script_suffix(name, false, |head, _| head.duplicate_definition())
     }
 
     fn with_script_suffix<R>(
         &self,
         name: &str,
         require_subroutine: bool,
-        read: impl FnOnce(&[ScriptSlot]) -> R,
+        read: impl FnOnce(&Script, &[ScriptSlot]) -> R,
     ) -> Option<R> {
         let state = self.state.borrow();
         for list in state.lists.iter().flatten() {
             for chain in list.chains() {
-                if let Some(index) = chain.iter().position(|slot| {
-                    slot.stored().is_some_and(|script| {
-                        script.script_name == name && (!require_subroutine || script.is_subroutine)
-                    })
+                if let Some((index, head)) = chain.iter().enumerate().find_map(|(i, slot)| {
+                    let script = slot.stored()?;
+                    (script.script_name == name && (!require_subroutine || script.is_subroutine))
+                        .then_some((i, script))
                 }) {
-                    return Some(read(&chain[index..]));
+                    return Some(read(head, &chain[index + 1..]));
                 }
             }
         }
@@ -683,10 +678,10 @@ impl SideScripts {
                     if script.is_subroutine {
                         continue;
                     }
-                    if let Some(frame) = frame_filter {
-                        if !script.is_active || frame < script.frame_to_evaluate_at {
-                            continue;
-                        }
+                    if let Some(frame) = frame_filter
+                        && (!script.is_active || frame < script.frame_to_evaluate_at)
+                    {
+                        continue;
                     }
                     if let Some(mask) = difficulty_mask {
                         let matches = ((mask & 1) != 0 && script.easy)

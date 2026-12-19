@@ -332,6 +332,12 @@ pub struct OrCondition {
     pub first_and: Option<Box<Condition>>,
 }
 
+impl Default for OrCondition {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl OrCondition {
     pub fn new() -> Self {
         Self {
@@ -546,6 +552,12 @@ pub struct Script {
 }
 
 include!("script_duplicate.rs");
+
+impl Default for Script {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl Script {
     pub fn new() -> Self {
@@ -798,6 +810,12 @@ pub struct ScriptList {
     pub first_script: Option<Box<Script>>,
 }
 
+impl Default for ScriptList {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ScriptList {
     pub fn new() -> Self {
         Self {
@@ -827,21 +845,16 @@ impl ScriptList {
     }
 
     /// C++ `ScriptList::addScript(pScr, ndx)` — insert at `ndx` (0 prepends).
-    pub fn add_script(&mut self, mut script: Box<Script>, mut ndx: i32) {
-        script.next_script = None;
-        if ndx <= 0 || self.first_script.is_none() {
-            script.next_script = self.first_script.take();
-            self.first_script = Some(script);
-            return;
+    pub fn add_script(&mut self, mut script: Box<Script>, ndx: i32) {
+        let mut cur = &mut self.first_script;
+        for _ in 0..ndx.max(0) {
+            match cur {
+                Some(node) => cur = &mut node.next_script,
+                None => break,
+            }
         }
-        let mut cur = self.first_script.as_mut().expect("first_script checked");
-        ndx -= 1;
-        while ndx > 0 && cur.next_script.is_some() {
-            cur = cur.next_script.as_mut().expect("next_script checked");
-            ndx -= 1;
-        }
-        script.next_script = cur.next_script.take();
-        cur.next_script = Some(script);
+        script.next_script = cur.take();
+        *cur = Some(script);
     }
 
     pub fn append_group(&mut self, group: Box<ScriptGroup>) {

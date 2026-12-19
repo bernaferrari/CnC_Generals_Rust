@@ -104,11 +104,6 @@ impl GameClient {
         if !phase.draw_drawables && !phase.update_particles {
             return Ok(());
         }
-        let public_bones: Vec<_> = game_engine::common::global_data::read()
-            .standard_public_bones
-            .iter()
-            .map(|bone| bone.as_str().to_owned())
-            .collect();
         let assets = self.render_bridge.asset_manager();
         self.drawables
             .particles
@@ -121,7 +116,7 @@ impl GameClient {
             &mut self.drawables.state,
             self.drawables.particles.as_mut().expect("particle manager"),
         );
-        NativeRenderReceiver::new(
+        let mut receiver = NativeRenderReceiver::new(
             state,
             &mut self.native_particle_capability_gaps,
             self.native_audio_device.as_ref(),
@@ -129,18 +124,30 @@ impl GameClient {
             self.frame,
             local_player_id,
             self.input_authority,
-        )
-        .run_native_views_with_keys(
+        );
+        if phase.draw_drawables {
+            let global_data = game_engine::common::global_data::read();
+            receiver.draw_native_views_drawables(
+                manager,
+                Some(assets),
+                &global_data.standard_public_bones,
+                frames,
+                materials,
+                views,
+                keys,
+                physics,
+            )?;
+        }
+        // The receiving particle owner advances once, after ALL view work.
+        // Drop the GlobalData read guard first because particle LOD reads it.
+        receiver.run_native_draw_particle_phase_with_object_lifecycle(
             manager,
             Some(assets),
-            &public_bones,
+            &[],
             frames,
-            materials,
-            views,
-            phase,
+            false,
+            phase.update_particles,
             lifecycle,
-            keys,
-            physics,
         )?;
         // FX retirement can reenter drawable teardown and its particle owner.
         // Preserve the prior boundary: no service guard crosses those callbacks.

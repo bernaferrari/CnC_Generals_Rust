@@ -320,10 +320,11 @@ impl<A: TriggerArea> TriggerWorld<A> {
         let new_y = z as i32;
         // Fast read-only probe: 95%+ of objects are stationary on any frame
         // and already present with matching integer XY.
-        if let Some(state) = self.objects.get(&object_id) {
-            if state.i_x == new_x && state.i_y == new_y {
-                return false;
-            }
+        if let Some(state) = self.objects.get(&object_id)
+            && state.i_x == new_x
+            && state.i_y == new_y
+        {
+            return false;
         }
         let triggers = &self.triggers;
         let state = self
@@ -398,10 +399,10 @@ impl<A: TriggerArea> TriggerWorld<A> {
             state.entered_or_exited_frame = frame;
             trigger_event = true;
         }
-        if trigger_event {
-            if let Some(name) = team_name.filter(|name| !name.is_empty()) {
-                self.team_entered_or_exited.insert(name.to_string(), frame);
-            }
+        if trigger_event
+            && let Some(name) = team_name.filter(|name| !name.is_empty())
+        {
+            self.team_entered_or_exited.insert(name.to_string(), frame);
         }
         trigger_event
     }

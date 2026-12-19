@@ -12,6 +12,9 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+type FxDispatch<'a> =
+    dyn FnMut(&str, Vec3, Option<Vec3>, f32, f32, Option<glam::Mat4>) -> bool + 'a;
+
 /// Host-supplied receipt operations for particles mirrored into a client
 /// namespace. Implementations do not own registry state; they only perform
 /// the client-facing operations interleaved with registry mutation.
@@ -667,7 +670,7 @@ impl CombatParticleRegistry {
         primary_speed: f32,
         override_radius: f32,
         drawable_matrix: Option<glam::Mat4>,
-        dispatch_fx: &mut dyn FnMut(&str, Vec3, Option<Vec3>, f32, f32, Option<glam::Mat4>) -> bool,
+        dispatch_fx: &mut FxDispatch<'_>,
     ) -> Vec<u32> {
         self.note_muzzle_flash_unhide(shooter, frame);
         let mut ids = Vec::new();

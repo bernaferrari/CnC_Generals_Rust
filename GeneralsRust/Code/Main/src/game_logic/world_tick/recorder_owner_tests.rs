@@ -59,6 +59,18 @@ fn actual_tick_records_receiving_crc_cadence_without_touching_global_command_lis
             assert!(reader.playback_file_owned(filename, false).unwrap());
             reader.drain_pending_commands();
             assert_eq!(reader.get_game_info().get_crc_interval(), 7);
+            // Frame 0 writes the initial LogicCRC (GameLogic.cpp:3629), and
+            // update_playback() advances only on exact frame matches.
+            reader.update_owned(0, &[]);
+            assert_eq!(
+                reader
+                    .drain_pending_commands()
+                    .iter()
+                    .filter(|m| matches!(m.get_type(), GameMessageType::LogicCRC(_)))
+                    .count(),
+                1,
+                "initial frame-zero CRC must be written exactly once"
+            );
             reader.update_owned(1, &[]);
             assert!(
                 reader.drain_pending_commands().is_empty(),

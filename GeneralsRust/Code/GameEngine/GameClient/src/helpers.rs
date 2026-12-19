@@ -3,10 +3,6 @@
 //! InGameUI state belongs to its receiving GameClient. The inherent operations
 //! below use that owned subsystem directly; no active UI backend is published.
 
-use crate::display::view::{IPoint2, Point3, with_tactical_view, with_tactical_view_ref};
-
-use crate::game_text::GameText;
-use crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text;
 use crate::gui::control_bar::{CommandOption, HostControlBarInputProvenance};
 
 use crate::gui::load_screen::{
@@ -16,11 +12,9 @@ use crate::gui::load_screen::{
 };
 use crate::gui::{
     HintData, HintType, MouseCursor, MouseMode, WindowLayout, WindowStatus, hide_control_bar,
-    queue_shell_hide, queue_shell_operation, show_shell_map_if_available,
 };
 use crate::message_stream::game_message::{Coord3D, ICoord2D};
-use game_engine::common::recorder::with_recorder;
-use gamelogic::helpers::{ClientVisualHandle, TheGameLogic, TheScriptEngine};
+use gamelogic::helpers::ClientVisualHandle;
 
 use log::info;
 use std::cell::RefCell;
@@ -212,7 +206,7 @@ mod live_control_bar_click_provenance_tests {
 }
 
 struct GameClientObserverAudioLocalityHooks {
-    world: Option<Weak<gamelogic::system::engine_stores::WorldServices>>,
+    world: Weak<gamelogic::system::engine_stores::WorldServices>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -429,6 +423,7 @@ impl generals_presentation::hooks::LoadScreenHooks for GameClientLoadScreenHooks
                 }
                 owner.with_manager(|wm| wm.update(&mut runtime.effects));
                 let result = presentation_pump.pump(&mut runtime);
+                // C++ parity call site for FPUControl.h `setFPMode()` (no-op in Rust IEEE-754 builds).
                 gamelogic::system::game_logic::set_fp_mode();
                 result?;
             }
@@ -541,11 +536,7 @@ fn load_screen_init_context_from_globals() -> LoadScreenInitContext {
 
 impl generals_presentation::hooks::ObserverAudioLocalityHooks for GameClientObserverAudioLocalityHooks {
     fn get_observer_look_at_player_index(&self) -> Option<i32> {
-        let Some(weak) = self.world.as_ref() else {
-            // Ownerless harness compatibility: no receiving world was captured.
-            return TheControlBar::get_observer_look_at_player_index();
-        };
-        let world = weak.upgrade()?;
+        let world = self.world.upgrade()?;
         ClientVisualHandle::new(world)
             .observer_target_port()
             .observer_look_at()
@@ -559,20 +550,13 @@ pub fn register_observer_audio_locality_hooks_in(
     gamelogic::helpers::register_observer_audio_locality_hooks_in(
         world,
         Arc::new(GameClientObserverAudioLocalityHooks {
-            world: Some(Arc::downgrade(world)),
+            world: Arc::downgrade(world),
         }),
     )
 }
 
-/// Ownerless compatibility registration for harnesses without a receiving world.
-pub fn register_observer_audio_locality_hooks() {
-    let _ = gamelogic::helpers::register_observer_audio_locality_hooks(Arc::new(
-        GameClientObserverAudioLocalityHooks { world: None },
-    ));
-}
-
 struct GameClientObserverAudioViewHooks {
-    world: Option<Weak<gamelogic::system::engine_stores::WorldServices>>,
+    world: Weak<gamelogic::system::engine_stores::WorldServices>,
 }
 
 /// Freeze exactly the values C++ `AudioManager::update` reads from
@@ -591,11 +575,7 @@ pub(crate) fn observer_audio_view_state(
 
 impl GameClientObserverAudioViewHooks {
     fn state(&self) -> Option<gamelogic::helpers::ObserverAudioViewState> {
-        let Some(weak) = self.world.as_ref() else {
-            // Ownerless harness compatibility: no receiving world was captured.
-            return Some(with_tactical_view_ref(observer_audio_view_state));
-        };
-        let world = weak.upgrade()?;
+        let world = self.world.upgrade()?;
         ClientVisualHandle::new(world)
             .observer_audio_view_port()
             .observer_audio_view()
@@ -630,16 +610,9 @@ pub fn register_observer_audio_view_hooks_in(
     gamelogic::helpers::register_observer_audio_view_hooks_in(
         world,
         Arc::new(GameClientObserverAudioViewHooks {
-            world: Some(Arc::downgrade(world)),
+            world: Arc::downgrade(world),
         }),
     )
-}
-
-/// Ownerless compatibility registration for harnesses without a receiving world.
-pub fn register_observer_audio_view_hooks() {
-    let _ = gamelogic::helpers::register_observer_audio_view_hooks(Arc::new(
-        GameClientObserverAudioViewHooks { world: None },
-    ));
 }
 
 #[derive(Debug, Clone)]
@@ -1497,6 +1470,7 @@ mod in_game_ui_input_and_guard_hint_tests {
 #[cfg(test)]
 mod receiving_control_bar_events_tests {
     use super::*;
+    use crate::display::view::Point3;
     #[test]
     fn actual_ui_events_do_not_cross_peer_reset_or_drop() {
         crate::test_support::ensure_ambient_host();

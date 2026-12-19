@@ -292,7 +292,7 @@ impl HostSpecialPowerStrikeRegistry {
         total_damage: f32,
         objects_hit: u32,
         objects_destroyed: u32,
-        dispatch_fx: &mut dyn FnMut(&str, Vec3, Option<Vec3>, f32, f32, Option<glam::Mat4>) -> bool,
+        dispatch_fx: &mut super::particle_uplink::UplinkFxDispatch<'_>,
     ) {
         // Default: treat as final single wave (legacy callers).
         self.record_impact_wave_with_dispatch(
@@ -317,7 +317,7 @@ impl HostSpecialPowerStrikeRegistry {
         wave_shell_count: u32,
         is_final_wave: bool,
         epicenters: &[Vec3],
-        dispatch_fx: &mut dyn FnMut(&str, Vec3, Option<Vec3>, f32, f32, Option<glam::Mat4>) -> bool,
+        dispatch_fx: &mut super::particle_uplink::UplinkFxDispatch<'_>,
     ) {
         let mut spawn_radiation: Option<(ObjectId, Team, Vec3, u32)> = None;
         let mut spawn_toxin: Option<(ObjectId, Team, Vec3, u32)> = None;
@@ -702,7 +702,7 @@ impl HostSpecialPowerStrikeRegistry {
         wave_shell_count: u32,
         is_final_wave: bool,
         epicenter: Vec3,
-        dispatch_fx: &mut dyn FnMut(&str, Vec3, Option<Vec3>, f32, f32, Option<glam::Mat4>) -> bool,
+        dispatch_fx: &mut super::particle_uplink::UplinkFxDispatch<'_>,
     ) -> Option<u32> {
         let strike_id = self
             .strikes
@@ -769,7 +769,7 @@ impl HostSpecialPowerStrikeRegistry {
         objects_destroyed: u32,
         is_final_wave: bool,
         epicenter: Vec3,
-        dispatch_fx: &mut dyn FnMut(&str, Vec3, Option<Vec3>, f32, f32, Option<glam::Mat4>) -> bool,
+        dispatch_fx: &mut super::particle_uplink::UplinkFxDispatch<'_>,
     ) -> bool {
         let Some(strike) = self.strikes.get(&strike_id) else {
             return false;

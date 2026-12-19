@@ -146,7 +146,7 @@ pub fn spy_drone_duration_ms_to_frames(msec: u32) -> u32 {
     if msec == 0 {
         return 0;
     }
-    ((msec as u64 * 30 + 999) / 1000) as u32
+    (msec as u64 * 30).div_ceil(1000) as u32
 }
 
 /// One SpyDrone activation residual record.

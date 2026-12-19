@@ -694,7 +694,7 @@ fn z_collide_test_sphere_nonsphere(
                 .sqrt()
                 .max(0.0),
         );
-        return xyproc(&amod, b, cinfo.as_deref_mut());
+        return xyproc(&amod, b, cinfo);
     }
 
     false
@@ -804,9 +804,9 @@ pub fn collide_test3d_cylinder_sphere(
 pub fn collide_test3d_cylinder_cylinder(
     a: &CollideInfo,
     b: &CollideInfo,
-    mut cinfo: Option<&mut CollideLocAndNormal>,
+    cinfo: Option<&mut CollideLocAndNormal>,
 ) -> bool {
-    z_collide_test_nonsphere_nonsphere(xy_collide_test_ci_circle_circle, a, b, cinfo.as_deref_mut())
+    z_collide_test_nonsphere_nonsphere(xy_collide_test_ci_circle_circle, a, b, cinfo)
 }
 
 /// Matches C++ collideTest_Cylinder_Box (PartitionManager.cpp:711)

@@ -83,25 +83,22 @@ impl ShroudManager {
     }
 }
 
+type ScalarGridCell = (u32, [u32; MAX_PLAYER_COUNT], [u32; MAX_PLAYER_COUNT]);
+
 /// Native save DTO of the single receiving grid; not a mutable runtime store.
 #[derive(Debug)]
 pub struct HostScalarGridSnapshot {
     width: u32,
     height: u32,
-    cells: Vec<(u32, [u32; MAX_PLAYER_COUNT], [u32; MAX_PLAYER_COUNT])>,
+    cells: Vec<ScalarGridCell>,
 }
 impl HostScalarGridSnapshot {
-    pub fn from_parts(
-        [width, height]: [u32; 2],
-        cells: Vec<(u32, [u32; MAX_PLAYER_COUNT], [u32; MAX_PLAYER_COUNT])>,
-    ) -> Self {
+    pub fn from_parts([width, height]: [u32; 2], cells: Vec<ScalarGridCell>) -> Self {
         Self { width, height, cells }
     }
 
     /// Transfer the sparse cells and their dimensions to the archive owner.
-    pub fn into_parts(
-        self,
-    ) -> ([u32; 2], Vec<(u32, [u32; MAX_PLAYER_COUNT], [u32; MAX_PLAYER_COUNT])>) {
+    pub fn into_parts(self) -> ([u32; 2], Vec<ScalarGridCell>) {
         ([self.width, self.height], self.cells)
     }
 

@@ -82,7 +82,7 @@ impl HostSpecialPowerStrikeRegistry {
     pub fn advance_particle_intensity_schedule_with_dispatch(
         &mut self,
         current_frame: u32,
-        dispatch_fx: &mut dyn FnMut(&str, Vec3, Option<Vec3>, f32, f32, Option<glam::Mat4>) -> bool,
+        dispatch_fx: &mut super::particle_uplink::UplinkFxDispatch<'_>,
     ) {
         self.advance_particle_intensity_schedule_with_effects(
             current_frame,

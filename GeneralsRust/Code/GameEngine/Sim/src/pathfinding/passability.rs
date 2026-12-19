@@ -159,6 +159,7 @@ impl AStarPathfinder {
     }
 
     #[inline]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn is_passable_resolved(
         &self,
         coord: GridCoord,

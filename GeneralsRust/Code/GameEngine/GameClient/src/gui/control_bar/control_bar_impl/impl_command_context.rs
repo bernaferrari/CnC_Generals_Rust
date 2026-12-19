@@ -20,39 +20,39 @@ impl ControlBar {
         };
 
         let receiving_frame = self.presentation_selected_context.is_some();
+        let roster_port = self.control_bar_roster_port();
         if !receiving_frame {
             // Exact owner-world contain scan. C++ updateContextCommand watches
             // the selected object's contain count (ControlBarCommand.cpp:678-891);
             // the bound world evaluates that object without touching a foreign
             // process-active registry. Ownerless harnesses keep the legacy scan.
-            let exact_contain = self
-                .control_bar_roster_port()
-                .and_then(|port| port.control_bar_object_scan(obj_id))
-                .and_then(|scan| scan.contain);
-            if let Some(contain) = exact_contain {
-                if contain.max_capacity > 0 {
-                    let count = contain.contain_count;
-                    let last = self.context.last_recorded_inventory_count;
-                    if last != count {
-                        self.context.last_recorded_inventory_count = count;
-                        self.evaluate_context_ui(receiving_manager, effects)?;
+            if let Some(port) = roster_port.as_ref() {
+                if let Some(contain) = port
+                    .control_bar_object_scan(obj_id)
+                    .and_then(|scan| scan.contain)
+                {
+                    if contain.max_capacity > 0 {
+                        let count = contain.contain_count;
+                        let last = self.context.last_recorded_inventory_count;
+                        if last != count {
+                            self.context.last_recorded_inventory_count = count;
+                            self.evaluate_context_ui(receiving_manager, effects)?;
+                        }
                     }
                 }
-            } else if self.control_bar_roster_port().is_none() {
-                if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
-                    if let Ok(obj) = obj_arc.read() {
-                        if let Some(contain) = obj.get_contain() {
-                            if let Ok(contain_guard) = contain.lock() {
-                                if contain_guard.get_max_capacity() > 0 {
-                                    let count = contain_guard.get_contain_count();
-                                    let last = self.context.last_recorded_inventory_count;
-                                    if last != count {
-                                        {
-                                            let mut ctx = &mut self.context;
-                                            ctx.last_recorded_inventory_count = count;
-                                        }
-                                        self.evaluate_context_ui(receiving_manager, effects)?;
+            } else if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
+                if let Ok(obj) = obj_arc.read() {
+                    if let Some(contain) = obj.get_contain() {
+                        if let Ok(contain_guard) = contain.lock() {
+                            if contain_guard.get_max_capacity() > 0 {
+                                let count = contain_guard.get_contain_count();
+                                let last = self.context.last_recorded_inventory_count;
+                                if last != count {
+                                    {
+                                        let mut ctx = &mut self.context;
+                                        ctx.last_recorded_inventory_count = count;
                                     }
+                                    self.evaluate_context_ui(receiving_manager, effects)?;
                                 }
                             }
                         }
@@ -135,29 +135,35 @@ impl ControlBar {
         let context = &self.context;
         let player_id = context.player_id;
         let buttons_snapshot: Vec<CommandButton> = context.available_commands.clone();
+        // Refresh after potential evaluate_context_ui / populate_build_queue calls,
+        // then reuse this single upgraded handle across the entire button loop.
+        let roster_port = self.control_bar_roster_port();
 
         // C++ ControlBarCommand.cpp:788-881: evaluate each shown ButtonCommand
         // window, then winHide / winEnable / WIN_STATUS_NOT_READY / ALWAYS_COLOR.
         let mut availability_by_name: HashMap<String, (CommandAvailability, Option<u8>)> =
             HashMap::new();
         for button in &buttons_snapshot {
-            let availability = self.get_command_availability(button, obj_id, player_id)?;
-            let clock = if availability == CommandAvailability::NotReady {
-                self.command_not_ready_clock(button, obj_id)
-            } else {
-                None
-            };
+            let (availability, clock) = self.command_availability_and_clock_with_port(
+                roster_port.as_ref(),
+                button,
+                obj_id,
+                player_id,
+                true,
+            )?;
             if !button.special_power.is_empty() {
                 log::trace!(
                     "HUD clock source={obj_id} command={} power={} state={availability:?} progress={clock:?}",
                     button.command_name, button.special_power,
                 );
             }
-            let name = button.command_name.clone();
-            let bs = self
-                .button_states
-                .entry(name.clone())
-                .or_insert_with(ButtonState::default);
+            if !self.button_states.contains_key(&button.command_name) {
+                self.button_states
+                    .insert(button.command_name.clone(), ButtonState::default());
+            }
+            let Some(bs) = self.button_states.get_mut(&button.command_name) else {
+                unreachable!("button state inserted immediately above");
+            };
             match availability {
                 CommandAvailability::Hidden => {
                     bs.visible = false;
@@ -202,7 +208,7 @@ impl ControlBar {
                     }
                 }
             }
-            availability_by_name.insert(name, (availability, clock));
+            availability_by_name.insert(button.command_name.clone(), (availability, clock));
         }
 
         self.apply_command_availability_to_windows(
@@ -256,13 +262,13 @@ impl ControlBar {
         }
     }
 
-    fn exact_control_bar_command_result(
+    fn exact_control_bar_command_result_with_port(
         &self,
+        port: &gamelogic::helpers::ClientControlBarRosterPort,
         command: &CommandButton,
         obj_id: u32,
         player_id: u32,
     ) -> Option<gamelogic::helpers::ClientControlBarCommandAvailabilityResult> {
-        let port = self.control_bar_roster_port()?;
         let input = self.exact_control_bar_command_input(command);
         port.control_bar_command_availability(
             obj_id,
@@ -270,6 +276,16 @@ impl ControlBar {
             &self.context.selected_objects,
             &input,
         )
+    }
+
+    fn exact_control_bar_command_result(
+        &self,
+        command: &CommandButton,
+        obj_id: u32,
+        player_id: u32,
+    ) -> Option<gamelogic::helpers::ClientControlBarCommandAvailabilityResult> {
+        let port = self.control_bar_roster_port()?;
+        self.exact_control_bar_command_result_with_port(&port, command, obj_id, player_id)
     }
 
     fn exact_control_bar_availability(
@@ -292,25 +308,50 @@ impl ControlBar {
         obj_id: u32,
         player_id: u32,
     ) -> Result<CommandAvailability, Box<dyn std::error::Error>> {
+        let roster_port = self.control_bar_roster_port();
+        self.command_availability_and_clock_with_port(
+            roster_port.as_ref(),
+            command,
+            obj_id,
+            player_id,
+            false,
+        )
+        .map(|(availability, _)| availability)
+    }
+
+    fn command_availability_and_clock_with_port(
+        &self,
+        roster_port: Option<&gamelogic::helpers::ClientControlBarRosterPort>,
+        command: &CommandButton,
+        obj_id: u32,
+        player_id: u32,
+        want_clock: bool,
+    ) -> Result<(CommandAvailability, Option<u8>), Box<dyn std::error::Error>> {
         // Exact owner-world evaluation. In a dual-world process the ambient
         // OBJECT_REGISTRY below can belong to a foreign world, so a bound port
         // answer always wins. `None` means this owner has no such object (or
         // no controlling player) and preserves the documented ownerless/host
         // fallbacks.
-        if let Some(result) = self.exact_control_bar_command_result(command, obj_id, player_id) {
+        if let Some(port) = roster_port
+            && let Some(result) =
+                self.exact_control_bar_command_result_with_port(port, command, obj_id, player_id)
+        {
             if !command.special_power.is_empty() {
                 log::trace!(
                     "HUD clock source={obj_id} power={} logic frame={} status={result:?}",
                     command.special_power, self.control_bar_logic_frame(),
                 );
             }
-            return Ok(Self::exact_control_bar_availability(result.availability));
+            let availability = Self::exact_control_bar_availability(result.availability);
+            let clock = (want_clock && availability == CommandAvailability::NotReady)
+                .then_some(result.inverse_clock_percent)
+                .flatten();
+            return Ok((availability, clock));
         }
         if let Some(facts) = self.presentation_selected_context {
-            if command.button_hidden || leftover_presentation_command_set_hidden(self) {
-                return Ok(CommandAvailability::Hidden);
-            }
-            if matches!(
+            let availability = if command.button_hidden || leftover_presentation_command_set_hidden(self) {
+                CommandAvailability::Hidden
+            } else if matches!(
                 command.command_type,
                 CommandType::DozerConstruct | CommandType::QueueUnitCreate
             ) && self
@@ -318,41 +359,36 @@ impl ControlBar {
                 .iter()
                 .any(|name| name.eq_ignore_ascii_case(&command.object))
             {
-                return Ok(CommandAvailability::Hidden);
-            }
-            if let Some(avail) = leftover_presentation_sell_or_subdued(self, command) {
-                return Ok(avail);
-            }
-            let ignores_underpowered = facts.disabled_only_underpowered
-                && command.options & CommandOption::IgnoresUnderpowered as u32 != 0;
-            if facts.disabled
-                && !ignores_underpowered
+                CommandAvailability::Hidden
+            } else if let Some(avail) = leftover_presentation_sell_or_subdued(self, command) {
+                avail
+            } else if facts.disabled
+                && !(facts.disabled_only_underpowered
+                    && command.options & CommandOption::IgnoresUnderpowered as u32 != 0)
                 && !command_evaluable_when_disabled(command.command_type)
             {
-                return Ok(CommandAvailability::Restricted);
-            }
-            if leftover_presentation_common_restricted(self, command, None)
+                CommandAvailability::Restricted
+            } else if leftover_presentation_common_restricted(self, command, None)
                 || leftover_presentation_queue_or_drop_restricted(self, command, None)
             {
-                return Ok(CommandAvailability::Restricted);
-            }
-            if let Some(avail) = leftover_presentation_queue_upgrade_availability(self, command) {
-                return Ok(avail);
-            }
-            if leftover_presentation_can_make_restricted(self, command) {
-                return Ok(CommandAvailability::Restricted);
-            }
-            if let Some(avail) = leftover_presentation_stop_or_rail(self, command) {
-                return Ok(avail);
-            }
-            if let Some(state) = self.selected_power_module(obj_id, command) {
-                return Ok(self.power_module_availability(command, state));
-            }
-            return Ok(if Self::command_uses_ready_clock(command) {
+                CommandAvailability::Restricted
+            } else if let Some(avail) = leftover_presentation_queue_upgrade_availability(self, command) {
+                avail
+            } else if leftover_presentation_can_make_restricted(self, command) {
+                CommandAvailability::Restricted
+            } else if let Some(avail) = leftover_presentation_stop_or_rail(self, command) {
+                avail
+            } else if let Some(state) = self.selected_power_module(obj_id, command) {
+                self.power_module_availability(command, state)
+            } else if Self::command_uses_ready_clock(command) {
                 self.presentation_typed_availability(command, None)
             } else {
                 CommandAvailability::Available
-            });
+            };
+            let clock = (want_clock && availability == CommandAvailability::NotReady)
+                .then(|| self.command_not_ready_clock_without_exact(command, obj_id, false))
+                .flatten();
+            return Ok((availability, clock));
         }
         let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) else {
             // Host/presentation path: Main already filtered unit_command_buttons.
@@ -360,109 +396,117 @@ impl ControlBar {
             // freeze is not yet visible for this selection frame.
             // Wave 1025/1026/1052: catalog/command-set residual; disabled => Restricted.
             // Wave 1052: destroyed/sold/unselectable fail-closed (no command UI).
-            if let Some(entry) =
-                crate::presentation_translator_residual::translator_catalog_entry(obj_id)
-            {
-                if entry.destroyed || entry.sold || entry.unselectable {
-                    return Ok(CommandAvailability::Hidden);
-                }
-                if leftover_presentation_command_set_hidden(self) {
-                    return Ok(CommandAvailability::Hidden);
-                }
-                if command.command_type == CommandType::Sell && entry.script_unsellable {
-                    return Ok(CommandAvailability::Hidden);
-                }
-                if let Some(avail) = leftover_presentation_sell_or_subdued(self, command) {
-                    return Ok(avail);
-                }
-                if entry.disabled && !self.force_disabled_evaluation(command) {
-                    if !command_evaluable_when_disabled(command.command_type) {
-                        return Ok(CommandAvailability::Restricted);
+            let availability = 'fallback: {
+                if let Some(entry) =
+                    crate::presentation_translator_residual::translator_catalog_entry(obj_id)
+                {
+                    if entry.destroyed || entry.sold || entry.unselectable {
+                        break 'fallback CommandAvailability::Hidden;
+                    }
+                    if leftover_presentation_command_set_hidden(self) {
+                        break 'fallback CommandAvailability::Hidden;
+                    }
+                    if command.command_type == CommandType::Sell && entry.script_unsellable {
+                        break 'fallback CommandAvailability::Hidden;
+                    }
+                    if let Some(avail) = leftover_presentation_sell_or_subdued(self, command) {
+                        break 'fallback avail;
+                    }
+                    if entry.disabled && !self.force_disabled_evaluation(command) {
+                        if !command_evaluable_when_disabled(command.command_type) {
+                            break 'fallback CommandAvailability::Restricted;
+                        }
+                    }
+                    if let Some(hidden) = leftover_buildable_hidden(command, player_id) {
+                        break 'fallback hidden;
+                    }
+                    if leftover_presentation_common_restricted(self, command, Some(&entry)) {
+                        break 'fallback CommandAvailability::Restricted;
+                    }
+                    if leftover_presentation_queue_or_drop_restricted(self, command, Some(&entry)) {
+                        break 'fallback CommandAvailability::Restricted;
+                    }
+                    if let Some(avail) =
+                        leftover_presentation_queue_upgrade_availability(self, command)
+                    {
+                        break 'fallback avail;
+                    }
+                    if leftover_presentation_can_make_restricted(self, command) {
+                        break 'fallback CommandAvailability::Restricted;
+                    }
+                    if let Some(avail) = leftover_presentation_stop_or_rail(self, command) {
+                        break 'fallback avail;
+                    }
+                    if Self::command_uses_ready_clock(command) {
+                        break 'fallback self.presentation_typed_availability(command, Some(&entry));
+                    }
+                    if !entry.command_set_name.is_empty() || entry.selectable {
+                        break 'fallback CommandAvailability::Available;
                     }
                 }
-                if let Some(hidden) = leftover_buildable_hidden(command, player_id) {
-                    return Ok(hidden);
-                }
-                if leftover_presentation_common_restricted(self, command, Some(&entry)) {
-                    return Ok(CommandAvailability::Restricted);
-                }
-                if leftover_presentation_queue_or_drop_restricted(self, command, Some(&entry)) {
-                    return Ok(CommandAvailability::Restricted);
-                }
-                if let Some(avail) = leftover_presentation_queue_upgrade_availability(self, command)
+                if self.portrait_state.is_visible
+                    || !self.presentation_primary_command_set.is_empty()
+                    || !self.presentation_command_set_names.is_empty()
                 {
-                    return Ok(avail);
+                    if leftover_presentation_command_set_hidden(self) {
+                        break 'fallback CommandAvailability::Hidden;
+                    }
+                    if let Some(avail) = leftover_presentation_sell_or_subdued(self, command) {
+                        break 'fallback avail;
+                    }
+                    if let Some(hidden) = leftover_buildable_hidden(command, player_id) {
+                        break 'fallback hidden;
+                    }
+                    if leftover_presentation_common_restricted(self, command, None) {
+                        break 'fallback CommandAvailability::Restricted;
+                    }
+                    if leftover_presentation_queue_or_drop_restricted(self, command, None) {
+                        break 'fallback CommandAvailability::Restricted;
+                    }
+                    if let Some(avail) =
+                        leftover_presentation_queue_upgrade_availability(self, command)
+                    {
+                        break 'fallback avail;
+                    }
+                    if leftover_presentation_can_make_restricted(self, command) {
+                        break 'fallback CommandAvailability::Restricted;
+                    }
+                    if let Some(avail) = leftover_presentation_stop_or_rail(self, command) {
+                        break 'fallback avail;
+                    }
+                    if Self::command_uses_ready_clock(command) {
+                        break 'fallback self.presentation_typed_availability(command, None);
+                    }
+                    break 'fallback CommandAvailability::Available;
                 }
-                if leftover_presentation_can_make_restricted(self, command) {
-                    return Ok(CommandAvailability::Restricted);
-                }
-                if let Some(avail) = leftover_presentation_stop_or_rail(self, command) {
-                    return Ok(avail);
-                }
-                if Self::command_uses_ready_clock(command) {
-                    return Ok(self.presentation_typed_availability(command, Some(&entry)));
-                }
-                if !entry.command_set_name.is_empty() || entry.selectable {
-                    return Ok(CommandAvailability::Available);
-                }
-            }
-            if self.portrait_state.is_visible
-                || !self.presentation_primary_command_set.is_empty()
-                || !self.presentation_command_set_names.is_empty()
-            {
-                if leftover_presentation_command_set_hidden(self) {
-                    return Ok(CommandAvailability::Hidden);
-                }
-                if let Some(avail) = leftover_presentation_sell_or_subdued(self, command) {
-                    return Ok(avail);
-                }
-                if let Some(hidden) = leftover_buildable_hidden(command, player_id) {
-                    return Ok(hidden);
-                }
-                if leftover_presentation_common_restricted(self, command, None) {
-                    return Ok(CommandAvailability::Restricted);
-                }
-                if leftover_presentation_queue_or_drop_restricted(self, command, None) {
-                    return Ok(CommandAvailability::Restricted);
-                }
-                if let Some(avail) = leftover_presentation_queue_upgrade_availability(self, command)
-                {
-                    return Ok(avail);
-                }
-                if leftover_presentation_can_make_restricted(self, command) {
-                    return Ok(CommandAvailability::Restricted);
-                }
-                if let Some(avail) = leftover_presentation_stop_or_rail(self, command) {
-                    return Ok(avail);
-                }
-                if Self::command_uses_ready_clock(command) {
-                    return Ok(self.presentation_typed_availability(command, None));
-                }
-                return Ok(CommandAvailability::Available);
-            }
-            return Ok(CommandAvailability::Hidden);
+                CommandAvailability::Hidden
+            };
+            let clock = (want_clock && availability == CommandAvailability::NotReady)
+                .then(|| self.command_not_ready_clock_without_exact(command, obj_id, true))
+                .flatten();
+            return Ok((availability, clock));
         };
         let Ok(obj) = obj_arc.read() else {
             if self.portrait_state.is_visible {
-                return Ok(CommandAvailability::Available);
+                return Ok((CommandAvailability::Available, None));
             }
-            return Ok(CommandAvailability::Hidden);
+            return Ok((CommandAvailability::Hidden, None));
         };
         if obj.test_script_status_bit(generals_game_domain::primitives::ObjectScriptStatusBit::ScriptDisabled)
             || obj.test_script_status_bit(
                 generals_game_domain::primitives::ObjectScriptStatusBit::ScriptUnderpowered,
             )
         {
-            return Ok(CommandAvailability::Hidden);
+            return Ok((CommandAvailability::Hidden, None));
         }
         if obj.is_disabled_by_type(game_engine::common::thing::update_module::DisabledType::DisabledUnmanned) {
-            return Ok(CommandAvailability::Hidden);
+            return Ok((CommandAvailability::Hidden, None));
         }
         if obj.has_single_use_command_been_used() {
-            return Ok(CommandAvailability::Restricted);
+            return Ok((CommandAvailability::Restricted, None));
         }
         if (command.options & CommandOption::MustBeStopped as u32) != 0 && obj.is_moving() {
-            return Ok(CommandAvailability::Restricted);
+            return Ok((CommandAvailability::Restricted, None));
         }
 
         let mut disabled = obj.is_disabled();
@@ -479,19 +523,20 @@ impl ControlBar {
                 if self.get_command_availability_forced(command, obj_id, player_id)
                     == CommandAvailability::Hidden
                 {
-                    return Ok(CommandAvailability::Hidden);
+                    return Ok((CommandAvailability::Hidden, None));
                 }
-                return Ok(CommandAvailability::Restricted);
+                return Ok((CommandAvailability::Restricted, None));
             }
         }
 
+        // Cache the ownerless player Arc across NeedUpgrade / buildable / affordability / upgrade checks.
+        let mut cached_player: CachedLogicPlayer = None;
         if (command.options & CommandOption::NeedUpgrade as u32) != 0 && !command.upgrade.is_empty()
         {
-            let player_arc = logic_player_list()
-                .read()
-                .ok()
-                .and_then(|list| list.get_player(player_id as PlayerIndex).cloned());
-            if let Some(player_arc) = player_arc {
+            if let Some(player_arc) = cached_player
+                .get_or_insert_with(|| leftover_logic_player_arc(player_id))
+                .as_ref()
+            {
                 if let Ok(player) = player_arc.read() {
                     let upgrade = self
                         .receiving_upgrade_catalog
@@ -505,7 +550,7 @@ impl ControlBar {
                             UpgradeType::Object => obj.has_upgrade(&template),
                         };
                         if !has_upgrade {
-                            return Ok(CommandAvailability::Restricted);
+                            return Ok((CommandAvailability::Restricted, None));
                         }
                     }
                 }
@@ -514,7 +559,7 @@ impl ControlBar {
 
         let has_production = obj.has_production_in_queue();
         if has_production && (command.options & CommandOption::NotQueueable as u32) != 0 {
-            return Ok(CommandAvailability::Restricted);
+            return Ok((CommandAvailability::Restricted, None));
         }
 
         let queue_count = leftover_production_count(&obj).unwrap_or(self.build_queue_data.len());
@@ -522,120 +567,112 @@ impl ControlBar {
 
         match command.command_type {
             CommandType::DozerConstruct => {
-                if leftover_buildable_hidden(command, player_id)
+                if leftover_buildable_hidden_cached(command, player_id, &mut cached_player)
                     == Some(CommandAvailability::Hidden)
                 {
-                    return Ok(CommandAvailability::Hidden);
+                    return Ok((CommandAvailability::Hidden, None));
                 }
                 if !obj.is_kind_of(KindOf::Dozer) {
-                    return Ok(CommandAvailability::Restricted);
+                    return Ok((CommandAvailability::Restricted, None));
                 }
                 if obj.is_dozer_task_pending() {
-                    return Ok(CommandAvailability::Restricted);
+                    return Ok((CommandAvailability::Restricted, None));
                 }
-                let player_arc = logic_player_list()
-                    .read()
-                    .ok()
-                    .and_then(|list| list.get_player(player_id as PlayerIndex).cloned());
-                if let Some(player_arc) = player_arc {
-                    if let Ok(player) = player_arc.read() {
-                        if !command.purchase_cost.is_empty() {
-                            for (resource, cost) in &command.purchase_cost {
-                                if *cost > 0
-                                    && (resource.eq_ignore_ascii_case("cash")
-                                        || resource.eq_ignore_ascii_case("money"))
-                                    && !player.get_money().can_afford(*cost)
-                                {
-                                    return Ok(CommandAvailability::Restricted);
-                                }
-                            }
-                        }
-                    }
+                if !leftover_can_afford_purchase_cost_cached(command, player_id, &mut cached_player)
+                {
+                    return Ok((CommandAvailability::Restricted, None));
                 }
-                Ok(CommandAvailability::Available)
+                Ok((CommandAvailability::Available, None))
             }
             CommandType::QueueUnitCreate => {
-                if leftover_buildable_hidden(command, player_id)
+                if leftover_buildable_hidden_cached(command, player_id, &mut cached_player)
                     == Some(CommandAvailability::Hidden)
                 {
-                    return Ok(CommandAvailability::Hidden);
+                    return Ok((CommandAvailability::Hidden, None));
                 }
                 if queue_maxed {
-                    return Ok(CommandAvailability::Restricted);
+                    return Ok((CommandAvailability::Restricted, None));
                 }
-                let player_arc = logic_player_list()
-                    .read()
-                    .ok()
-                    .and_then(|list| list.get_player(player_id as PlayerIndex).cloned());
-                if let Some(player_arc) = player_arc {
-                    if let Ok(player) = player_arc.read() {
-                        if !command.purchase_cost.is_empty() {
-                            for (resource, cost) in &command.purchase_cost {
-                                if *cost > 0
-                                    && (resource.eq_ignore_ascii_case("cash")
-                                        || resource.eq_ignore_ascii_case("money"))
-                                    && !player.get_money().can_afford(*cost)
-                                {
-                                    return Ok(CommandAvailability::Restricted);
-                                }
-                            }
-                        }
-                    }
+                if !leftover_can_afford_purchase_cost_cached(command, player_id, &mut cached_player)
+                {
+                    return Ok((CommandAvailability::Restricted, None));
                 }
-                Ok(CommandAvailability::Available)
+                Ok((CommandAvailability::Available, None))
             }
             CommandType::QueueUpgrade => {
-                leftover_queue_upgrade_availability(self, command, &obj, player_id, queue_maxed)
+                leftover_queue_upgrade_availability(
+                    self,
+                    command,
+                    &obj,
+                    player_id,
+                    queue_maxed,
+                    &mut cached_player,
+                )
+                .map(|availability| (availability, None))
             }
-            CommandType::DoStop => Ok(CommandAvailability::Available),
+            CommandType::DoStop => Ok((CommandAvailability::Available, None)),
             CommandType::DoGuardPosition | CommandType::DoGuardObject => {
-                Ok(CommandAvailability::Available)
+                Ok((CommandAvailability::Available, None))
             }
             CommandType::Sell => {
                 if obj.is_script_unsellable() {
-                    return Ok(CommandAvailability::Hidden);
+                    return Ok((CommandAvailability::Hidden, None));
                 }
                 if obj.is_disabled_by_type(game_engine::common::thing::update_module::DisabledType::DisabledSubdued)
                 {
-                    return Ok(CommandAvailability::Restricted);
+                    return Ok((CommandAvailability::Restricted, None));
                 }
-                Ok(CommandAvailability::Available)
+                Ok((CommandAvailability::Available, None))
             }
             CommandType::Evacuate => {
                 if !obj.has_contained_objects() {
-                    return Ok(CommandAvailability::Restricted);
+                    return Ok((CommandAvailability::Restricted, None));
                 }
                 if obj.is_disabled_by_type(game_engine::common::thing::update_module::DisabledType::DisabledSubdued)
                 {
-                    return Ok(CommandAvailability::Restricted);
+                    return Ok((CommandAvailability::Restricted, None));
                 }
-                Ok(CommandAvailability::Available)
+                Ok((CommandAvailability::Available, None))
             }
             CommandType::Exit => {
                 if obj.is_disabled_by_type(game_engine::common::thing::update_module::DisabledType::DisabledSubdued)
                 {
-                    return Ok(CommandAvailability::Restricted);
+                    return Ok((CommandAvailability::Restricted, None));
                 }
-                Ok(CommandAvailability::Available)
+                Ok((CommandAvailability::Available, None))
             }
-            CommandType::FireWeapon => Ok(self.fire_weapon_availability(&obj, command).0),
-            CommandType::DoSpecialPower => Ok(self.special_power_availability(&obj, command).0),
-            CommandType::ToggleOvercharge => Ok(self.toggle_overcharge_availability(&obj)),
-            CommandType::SwitchWeapons => Ok(self.switch_weapon_availability(&obj, command)),
+            CommandType::FireWeapon => {
+                let (avail, clock) = self.fire_weapon_availability(&obj, command);
+                let clock = (want_clock && avail == CommandAvailability::NotReady)
+                    .then_some(clock)
+                    .flatten();
+                Ok((avail, clock))
+            }
+            CommandType::DoSpecialPower => {
+                let (avail, clock) = self.special_power_availability(&obj, command);
+                let clock = (want_clock && avail == CommandAvailability::NotReady)
+                    .then_some(clock)
+                    .flatten();
+                Ok((avail, clock))
+            }
+            CommandType::ToggleOvercharge => Ok((self.toggle_overcharge_availability(&obj), None)),
+            CommandType::SwitchWeapons => {
+                Ok((self.switch_weapon_availability(&obj, command), None))
+            }
             CommandType::InternetHack => {
                 if leftover_is_hacking_packing_or_unpacking(&obj) {
-                    return Ok(CommandAvailability::Restricted);
+                    return Ok((CommandAvailability::Restricted, None));
                 }
-                Ok(CommandAvailability::Available)
+                Ok((CommandAvailability::Available, None))
             }
             CommandType::CombatDropAtLocation | CommandType::CombatDropAtObject => {
                 if leftover_rappeller_count(&obj) == 0 {
-                    return Ok(CommandAvailability::Restricted);
+                    return Ok((CommandAvailability::Restricted, None));
                 }
-                Ok(CommandAvailability::Available)
+                Ok((CommandAvailability::Available, None))
             }
-            CommandType::MetaSelectMatchingUnits => Ok(CommandAvailability::Available),
-            CommandType::PurchaseScience => Ok(CommandAvailability::Available),
+            CommandType::MetaSelectMatchingUnits => Ok((CommandAvailability::Available, None)),
+            CommandType::PurchaseScience => Ok((CommandAvailability::Available, None)),
             CommandType::ExecuteRailedTransport => {
                 // C++ ControlBarCommand.cpp:1375-1383 GUI_COMMAND_EXECUTE_RAILED_TRANSPORT:
                 // no dock update interface or dock closed => COMMAND_RESTRICTED.
@@ -643,12 +680,12 @@ impl ControlBar {
                     .with_dock_update_interface(|dock| dock.is_dock_open().unwrap_or(false))
                     .unwrap_or(false);
                 if dock_open {
-                    Ok(CommandAvailability::Available)
+                    Ok((CommandAvailability::Available, None))
                 } else {
-                    Ok(CommandAvailability::Restricted)
+                    Ok((CommandAvailability::Restricted, None))
                 }
             }
-            _ => Ok(CommandAvailability::Available),
+            _ => Ok((CommandAvailability::Available, None)),
         }
     }
 
@@ -834,11 +871,7 @@ impl ControlBar {
         if obj.get_weapon_in_weapon_slot(slot).is_none() {
             return CommandAvailability::Restricted;
         }
-        let selected = {
-            let context = &self.context;
-            context.selected_objects.clone()
-        };
-        for selected_id in selected {
+        for &selected_id in &self.context.selected_objects {
             let Some(selected_arc) = OBJECT_REGISTRY.get_object(selected_id) else {
                 continue;
             };
@@ -865,22 +898,30 @@ impl ControlBar {
         ) {
             return result.inverse_clock_percent;
         }
+        self.command_not_ready_clock_without_exact(command, obj_id, false)
+    }
+
+    fn command_not_ready_clock_without_exact(
+        &self,
+        command: &CommandButton,
+        obj_id: u32,
+        skip_registry: bool,
+    ) -> Option<u8> {
         if self.presentation_selected_context.is_some() {
             if let Some(state) = self.selected_power_module(obj_id, command) {
                 return (!state.ready)
                     .then(|| (state.percent_ready * 100.0).clamp(0.0, 100.0) as u8);
             }
         } else {
-            if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
-                if let Ok(obj) = obj_arc.read() {
-                    return match command.command_type {
-                        CommandType::FireWeapon => self.fire_weapon_availability(&obj, command).1,
-                        CommandType::DoSpecialPower => {
-                            self.special_power_availability(&obj, command).1
-                        }
-                        _ => None,
-                    };
-                }
+            if !skip_registry
+                && let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id)
+                && let Ok(obj) = obj_arc.read()
+            {
+                return match command.command_type {
+                    CommandType::FireWeapon => self.fire_weapon_availability(&obj, command).1,
+                    CommandType::DoSpecialPower => self.special_power_availability(&obj, command).1,
+                    _ => None,
+                };
             }
             if matches!(command.command_type, CommandType::DoSpecialPower)
                 && let Some(entry) =
@@ -1226,11 +1267,15 @@ impl ControlBar {
                     });
                 cmd.purchase_cost
                     .insert("production_id".to_string(), entry.production_id as i32);
-                cmd.button_image = leftover_queue_slot_image(self, context, i);
-                if entry.production_type != QueueProductionType::Upgrade {
-                    cmd.overlay_image = leftover_calculate_veterancy_overlay_for_thing(
-                        &leftover_queue_slot_template(self, context, i),
-                    );
+                let slot_template = if entry.production_type != QueueProductionType::Upgrade {
+                    Some(leftover_queue_slot_template(self, context, i))
+                } else {
+                    None
+                };
+                cmd.button_image =
+                    leftover_queue_slot_image(self, context, i, slot_template.as_deref());
+                if let Some(template) = slot_template.as_deref() {
+                    cmd.overlay_image = leftover_calculate_veterancy_overlay_for_thing(template);
                 }
                 let mapped_image = if cmd.button_image.is_empty() {
                     None
@@ -1583,6 +1628,51 @@ fn leftover_upgrade_in_queue(obj: &gamelogic::object::Object, upgrade_name: &str
     pu.is_upgrade_in_queue(upgrade_name)
 }
 
+type LogicPlayerArc = Arc<std::sync::RwLock<gamelogic::player::Player>>;
+type CachedLogicPlayer = Option<Option<LogicPlayerArc>>;
+
+/// Compatibility lookup for the active player's `Arc` on ownerless paths.
+/// Always drops the player-list read guard before callers lock the player.
+fn leftover_logic_player_arc(player_id: u32) -> Option<LogicPlayerArc> {
+    logic_player_list()
+        .read()
+        .ok()
+        .and_then(|list| list.get_player(player_id as PlayerIndex).cloned())
+}
+
+/// Compatibility lookup for the active local player's `Arc` on ownerless paths.
+/// Always drops the player-list read guard before callers lock the player.
+fn leftover_local_player_arc() -> Option<LogicPlayerArc> {
+    logic_player_list()
+        .read()
+        .ok()
+        .and_then(|list| list.get_local_player().cloned())
+}
+
+fn leftover_can_afford_purchase_cost_cached(
+    command: &CommandButton,
+    player_id: u32,
+    cached_player: &mut CachedLogicPlayer,
+) -> bool {
+    if command.purchase_cost.is_empty() {
+        return true;
+    }
+    let Some(player_arc) = cached_player
+        .get_or_insert_with(|| leftover_logic_player_arc(player_id))
+        .as_ref()
+    else {
+        return true;
+    };
+    let Ok(player) = player_arc.read() else {
+        return true;
+    };
+    !command.purchase_cost.iter().any(|(resource, cost)| {
+        *cost > 0
+            && (resource.eq_ignore_ascii_case("cash") || resource.eq_ignore_ascii_case("money"))
+            && !player.get_money().can_afford(*cost)
+    })
+}
+
 /// C++ ControlBarCommand.cpp:1204-1264.
 fn leftover_queue_upgrade_availability(
     bar: &ControlBar,
@@ -1590,6 +1680,7 @@ fn leftover_queue_upgrade_availability(
     obj: &gamelogic::object::Object,
     player_id: u32,
     queue_maxed: bool,
+    cached_player: &mut CachedLogicPlayer,
 ) -> Result<CommandAvailability, Box<dyn std::error::Error>> {
     if queue_maxed {
         return Ok(CommandAvailability::Restricted);
@@ -1598,11 +1689,10 @@ fn leftover_queue_upgrade_availability(
     if is_object && !leftover_production_update_present(obj) {
         return Ok(CommandAvailability::Restricted);
     }
-    let player_arc = logic_player_list()
-        .read()
-        .ok()
-        .and_then(|list| list.get_player(player_id as PlayerIndex).cloned());
-    let Some(player_arc) = player_arc else {
+    let Some(player_arc) = cached_player
+        .get_or_insert_with(|| leftover_logic_player_arc(player_id))
+        .as_ref()
+    else {
         return Ok(CommandAvailability::Available);
     };
     let Ok(player) = player_arc.read() else {
@@ -1641,6 +1731,7 @@ fn leftover_queue_slot_image(
     bar: &ControlBar,
     context: &ControlBarContext,
     index: usize,
+    precomputed_template: Option<&str>,
 ) -> String {
     let Some(entry) = bar.build_queue_data.get(index) else {
         return String::new();
@@ -1654,14 +1745,22 @@ fn leftover_queue_slot_image(
             bar.command_definitions.as_ref(),
         );
     }
-    let template = leftover_queue_slot_template(bar, context, index);
+    let owned_template;
+    let template = match precomputed_template {
+        Some(template) => template,
+        None => {
+            owned_template = leftover_queue_slot_template(bar, context, index);
+            owned_template.as_str()
+        }
+    };
     if bar.presentation_selected_context.is_some() {
-        return bar.presentation_production_images
-            .get(&template)
+        return bar
+            .presentation_production_images
+            .get(template)
             .cloned()
             .unwrap_or_default();
     }
-    leftover_thing_button_image(&template)
+    leftover_thing_button_image(template)
 }
 
 fn leftover_thing_button_image(template_name: &str) -> String {
@@ -1716,14 +1815,14 @@ fn leftover_calculate_veterancy_overlay_for_thing(template_name: &str) -> Option
     let factory = factory.as_ref()?;
     let tmpl = factory.find_template(template_name, false)?;
     let mut level = generals_sim::object::VeterancyLevel::Regular;
-    let player_has_science = |science: ScienceType| -> bool {
+    let mut local_player: CachedLogicPlayer = None;
+    let mut player_has_science = |science: ScienceType| -> bool {
         if science == SCIENCE_INVALID {
             return true;
         }
-        logic_player_list()
-            .read()
-            .ok()
-            .and_then(|list| list.get_local_player().cloned())
+        local_player
+            .get_or_insert_with(leftover_local_player_arc)
+            .as_ref()
             .and_then(|arc| arc.read().ok().map(|player| player.has_science(science)))
             .unwrap_or(false)
     };
@@ -1817,9 +1916,10 @@ fn leftover_is_hacking_packing_or_unpacking(obj: &gamelogic::object::Object) -> 
 }
 
 /// C++ ControlBarCommand.cpp:1112-1122 / 1170-1178 — BSTATUS_NO / ONLY_BY_AI hide.
-fn leftover_buildable_hidden(
+fn leftover_buildable_hidden_cached(
     command: &CommandButton,
     player_id: u32,
+    cached_player: &mut CachedLogicPlayer,
 ) -> Option<CommandAvailability> {
     if !matches!(
         command.command_type,
@@ -1830,31 +1930,34 @@ fn leftover_buildable_hidden(
     if command.object.is_empty() {
         return None;
     }
-    let template = TheThingFactory::find_template(command.object.as_str())?;
-    let status = template.get_buildable_status()?;
-    let hide = match status {
+    let template = game_engine::common::thing::template_lookup::find_template_or_initialize(
+        command.object.as_str(),
+    )?;
+    let hide = match template.get_buildable() {
         game_engine::common::thing::BuildableStatus::No => true,
         game_engine::common::thing::BuildableStatus::OnlyByAi => {
-            !leftover_player_is_computer(player_id)
+            let player_arc = cached_player
+                .get_or_insert_with(|| leftover_logic_player_arc(player_id))
+                .as_ref();
+            !leftover_player_arc_is_computer(player_arc)
         }
         _ => false,
     };
     hide.then_some(CommandAvailability::Hidden)
 }
 
-fn leftover_player_is_computer(player_id: u32) -> bool {
-    let list_arc = logic_player_list();
-    let Some(list) = list_arc.read().ok() else {
-        return false;
-    };
-    let Some(arc) = list.get_player(player_id as PlayerIndex).cloned() else {
-        return false;
-    };
-    drop(list);
-    let Ok(player) = arc.read() else {
-        return false;
-    };
-    player.get_player_type() == gamelogic::player::PlayerType::Computer
+fn leftover_buildable_hidden(
+    command: &CommandButton,
+    player_id: u32,
+) -> Option<CommandAvailability> {
+    let mut cached_player: CachedLogicPlayer = None;
+    leftover_buildable_hidden_cached(command, player_id, &mut cached_player)
+}
+
+fn leftover_player_arc_is_computer(player_arc: Option<&LogicPlayerArc>) -> bool {
+    player_arc
+        .and_then(|arc| arc.read().ok())
+        .is_some_and(|player| player.get_player_type() == gamelogic::player::PlayerType::Computer)
 }
 
 fn leftover_presentation_command_set_hidden(bar: &ControlBar) -> bool {
@@ -1921,6 +2024,7 @@ fn leftover_presentation_queue_upgrade_availability(
     {
         return Some(CommandAvailability::CantAfford);
     }
+    let mut local_player: CachedLogicPlayer = None;
     for science in &command.sciences_ids {
         if *science == SCIENCE_INVALID {
             continue;
@@ -1928,10 +2032,9 @@ fn leftover_presentation_queue_upgrade_availability(
         let leftover_has = if bar.presentation_science_ids.is_some() {
             None
         } else {
-            logic_player_list()
-                .read()
-                .ok()
-                .and_then(|list| list.get_local_player().cloned())
+            local_player
+                .get_or_insert_with(leftover_local_player_arc)
+                .as_ref()
                 .and_then(|arc| arc.read().ok().map(|player| player.has_science(*science)))
         };
         let has =
@@ -2031,7 +2134,9 @@ fn leftover_presentation_money_restricted(bar: &ControlBar, command: &CommandBut
         && command.purchase_cost.is_empty()
         && !command.object.is_empty()
     {
-        if let Some(template) = TheThingFactory::find_template(command.object.as_str()) {
+        if let Some(template) = game_engine::common::thing::template_lookup::find_template_or_initialize(
+            command.object.as_str(),
+        ) {
             let cost = template.get_build_cost() as i32;
             if cost > 0 && money < cost {
                 return true;

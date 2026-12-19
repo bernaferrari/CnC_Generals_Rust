@@ -592,9 +592,7 @@ impl AStarPathfinder {
         let height_i32 = self.height as i32;
         let block_extent = (self.zone_blocks_wide as i32, self.zone_blocks_high as i32);
         let grid = &self.grid;
-        let Some((_, ref zones)) = self.hier_zone_cache else {
-            return None;
-        };
+        let (_, zones) = self.hier_zone_cache.as_ref()?;
         let zones: &ZoneData = zones;
         // C++ zone1/zone2 gate uses crusher=false unconditionally, including
         // when closestOK is true (AIPathfind.cpp:7489-7496). Returning None

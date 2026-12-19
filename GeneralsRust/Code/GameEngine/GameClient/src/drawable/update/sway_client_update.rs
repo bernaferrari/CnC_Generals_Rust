@@ -1,11 +1,13 @@
 // SwayClientUpdate - client-side sway for trees/props.
 // Ported from C++ SwayClientUpdate.cpp/.h.
 
-use gamelogic::common::{ObjectID, ObjectStatusTypes};
 use gamelogic::drawable::Drawable;
 use gamelogic::helpers::{TheGameLogic};
 use gamelogic::object::drawable::DrawableArcExt;
-use gamelogic::scripting::engine::{BreezeInfo, get_script_engine};
+use gamelogic::scripting::engine::get_script_engine;
+use generals_game_domain::primitives::ObjectID;
+use generals_sim::object::ObjectStatusTypes;
+use generals_sim::scripting::frame::BreezeInfo;
 use game_engine::common::thing::module::{ClientUpdateInterface, Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
 use glam::Mat4;
 use std::any::Any;

@@ -812,4 +812,408 @@ mod tests {
         assert!(index_a.get(1).is_none());
         assert!(index_b.get(1).is_some());
     }
+
+    fn brute_vertical_overlap(
+        a_min: f32,
+        a_max: f32,
+        a_vy: f32,
+        b_min: f32,
+        b_max: f32,
+        b_vy: f32,
+        dt: f32,
+    ) -> Option<(f64, f64)> {
+        let mut enter = 0.0_f64;
+        let mut exit = dt as f64;
+        let d = a_vy as f64 - b_vy as f64;
+        let lo = b_min as f64 - a_max as f64;
+        let hi = b_max as f64 - a_min as f64;
+        if d.abs() <= 1e-12 {
+            if 0.0 < lo || 0.0 > hi {
+                return None;
+            }
+            return Some((enter, exit));
+        }
+        let inv = 1.0 / d;
+        let (t0, t1) = if d > 0.0 {
+            (lo * inv, hi * inv)
+        } else {
+            (hi * inv, lo * inv)
+        };
+        enter = enter.max(t0);
+        exit = exit.min(t1);
+        (enter <= exit).then_some((enter, exit))
+    }
+
+    fn brute_sweep_circle_vs_body(
+        mover: &SpatialBody,
+        target: &SpatialBody,
+        dt: f32,
+    ) -> Option<SweepHit> {
+        use generals_sim::spatial_index::{sweep_circle_circle, sweep_circle_obb};
+
+        let CollisionShape::Circle { radius: ar, .. } = mover.shape else {
+            panic!("brute_sweep_circle_vs_body expects a circle mover");
+        };
+        match target.shape {
+            CollisionShape::Circle { radius: br, .. } => {
+                sweep_circle_circle(mover.center, mover.velocity, ar, target.center, target.velocity, br, dt)
+            }
+            CollisionShape::Obb { half_extents, yaw } => {
+                let mut hit = sweep_circle_obb(
+                    mover.center,
+                    mover.velocity - target.velocity,
+                    ar,
+                    target.center,
+                    half_extents,
+                    yaw,
+                    dt,
+                )?;
+                hit.point += target.velocity * hit.time;
+                Some(hit)
+            }
+            CollisionShape::Capsule { .. } => {
+                panic!("host objects only construct Circle or Obb shapes");
+            }
+        }
+    }
+
+    fn brute_first_swept_hit(
+        world: &GameLogic,
+        mover: &SpatialBody,
+        dt: f32,
+        category_mask: u32,
+    ) -> Option<SweepHit> {
+        if !dt.is_finite()
+            || dt < 0.0
+            || category_mask == 0
+            || !mover.center.is_finite()
+            || !mover.velocity.is_finite()
+        {
+            return None;
+        }
+        let (a_min_y, a_max_y) = mover.vertical_span();
+        let mut best: Option<SweepHit> = None;
+        for obj in world.objects.registered_values() {
+            if !object_is_spatially_live(obj) {
+                continue;
+            }
+            let target = object_spatial_body(obj);
+            if target.id == mover.id
+                || target.layer != mover.layer
+                || !target.solid
+                || (target.category_mask & category_mask) == 0
+            {
+                continue;
+            }
+            let (b_min_y, b_max_y) = target.vertical_span();
+            let Some((vy_enter, vy_exit)) = brute_vertical_overlap(
+                a_min_y,
+                a_max_y,
+                mover.velocity.y,
+                b_min_y,
+                b_max_y,
+                target.velocity.y,
+                dt,
+            ) else {
+                continue;
+            };
+            let Some(mut hit) = brute_sweep_circle_vs_body(mover, &target, dt) else {
+                continue;
+            };
+            if (hit.time as f64) > vy_exit + 1e-6 {
+                continue;
+            }
+            if (hit.time as f64) < vy_enter {
+                let te = vy_enter as f32;
+                let mut a_at = *mover;
+                let mut b_at = target;
+                a_at.center += a_at.velocity * te;
+                b_at.center += b_at.velocity * te;
+                if brute_sweep_circle_vs_body(&a_at, &b_at, 0.0).is_none() {
+                    continue;
+                }
+                let a_mid_y = 0.5 * (a_min_y + a_max_y) + mover.velocity.y * te;
+                let b_mid_y = 0.5 * (b_min_y + b_max_y) + target.velocity.y * te;
+                let ny = if a_mid_y >= b_mid_y { 1.0 } else { -1.0 };
+                let contact_y = if ny > 0.0 {
+                    b_max_y + target.velocity.y * te
+                } else {
+                    b_min_y + target.velocity.y * te
+                };
+                hit.time = te;
+                hit.normal = Vec3::new(0.0, ny, 0.0);
+                hit.point = Vec3::new(a_at.center.x, contact_y, a_at.center.z);
+                hit.initial_overlap = false;
+            }
+            hit.target_id = target.id;
+            let is_better = best.is_none_or(|prev| {
+                hit.time
+                    .total_cmp(&prev.time)
+                    .then_with(|| hit.target_id.cmp(&prev.target_id))
+                    .is_lt()
+            });
+            if is_better {
+                best = Some(hit);
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn hot_sync_and_sweeps_1024_mixed_objects_parity_and_timing() {
+        use std::time::Instant;
+
+        const TOTAL: usize = 1024;
+        const QUERIES: usize = 64;
+        let teams = [Team::USA, Team::China, Team::GLA, Team::Neutral];
+        let mut world = GameLogic::new();
+
+        for i in 0..TOTAL {
+            let id = (i + 1) as u32;
+            let col = (i % 32) as f32;
+            let row = (i / 32) as f32;
+            let jitter_x = ((i * 37) % 11) as f32 * 0.45 - 2.2;
+            let jitter_z = ((i * 53) % 13) as f32 * 0.4 - 2.4;
+            let x = (col - 15.5) * 16.0 + jitter_x;
+            let z = (row - 15.5) * 16.0 + jitter_z;
+            let team = teams[i % teams.len()];
+
+            let mut obj = if i < 512 {
+                let mut u = make_unit(
+                    id,
+                    team,
+                    ObjectType::Infantry,
+                    &[KindOf::Infantry],
+                    Vec3::new(x, 0.0, z),
+                    1.5 + (i % 3) as f32 * 0.5,
+                    2.0,
+                );
+                u.movement.velocity = Vec3::new(((i % 7) as f32 - 3.0) * 1.2, 0.0, ((i % 5) as f32 - 2.0) * 1.1);
+                if i % 16 == 0 {
+                    u.pathfind_layer = 1;
+                }
+                if i % 13 == 0 {
+                    u.set_status_stealthed(true);
+                }
+                if i % 19 == 0 {
+                    u.set_drawable_hidden(true);
+                }
+                u
+            } else if i < 768 {
+                let mut v = make_unit(
+                    id,
+                    team,
+                    ObjectType::Vehicle,
+                    &[KindOf::Vehicle],
+                    Vec3::new(x, 0.0, z),
+                    3.0 + (i % 4) as f32 * 0.5,
+                    3.5,
+                );
+                v.movement.velocity = Vec3::new(((i % 9) as f32 - 4.0) * 2.0, 0.0, ((i % 7) as f32 - 3.0) * 1.8);
+                if i % 11 == 0 {
+                    v.set_status_disabled_emp(true);
+                }
+                v
+            } else if i < 960 {
+                let yaw = (i as f32 * 0.37) % std::f32::consts::TAU;
+                make_box_building(
+                    id,
+                    team,
+                    Vec3::new(x, 0.0, z),
+                    6.0 + (i % 5) as f32,
+                    4.0 + (i % 3) as f32,
+                    8.0 + (i % 4) as f32,
+                    yaw,
+                )
+            } else if i < 992 {
+                let mut jet = make_unit(
+                    id,
+                    team,
+                    ObjectType::Aircraft,
+                    &[KindOf::Aircraft],
+                    Vec3::new(x, 35.0 + (i % 5) as f32 * 4.0, z),
+                    4.5,
+                    3.0,
+                );
+                jet.movement.velocity = Vec3::new(20.0, 0.0, -12.0);
+                jet
+            } else {
+                let mut proj = make_unit(
+                    id,
+                    team,
+                    ObjectType::Projectile,
+                    &[KindOf::Projectile],
+                    Vec3::new(x, 2.0 + (i % 4) as f32, z),
+                    0.75,
+                    0.75,
+                );
+                proj.movement.velocity = Vec3::new(80.0, 0.0, 40.0);
+                proj
+            };
+            if i % 29 == 0 {
+                obj.health.current = 60.0;
+            }
+            world.objects.insert(obj.id, obj);
+        }
+
+        let mut index = UnifiedSpatialIndex::new(Vec2::new(-320.0, -320.0), 64, 64, 10.0);
+
+        let t0 = Instant::now();
+        let hot_synced = world.sync_hot_objects();
+        let hot_sync_cold = t0.elapsed();
+        assert_eq!(hot_synced, TOTAL);
+        assert_eq!(world.hot_objects().active_count(), TOTAL);
+
+        let t0 = Instant::now();
+        let hot_synced_warm = world.sync_hot_objects();
+        let hot_sync_warm = t0.elapsed();
+        assert_eq!(hot_synced_warm, TOTAL);
+
+        let t0 = Instant::now();
+        let idx_synced_cold = world.sync_spatial_index(&mut index);
+        let spatial_sync_cold = t0.elapsed();
+        assert_eq!(idx_synced_cold, TOTAL);
+        assert_eq!(index.len(), TOTAL);
+
+        let t0 = Instant::now();
+        let idx_synced_warm = world.sync_spatial_index(&mut index);
+        let spatial_sync_warm = t0.elapsed();
+        assert_eq!(idx_synced_warm, TOTAL);
+
+        let alive = ObjectHotFlags::ALIVE.bits();
+        let stealth_or_hidden = (ObjectHotFlags::STEALTHED | ObjectHotFlags::HIDDEN).bits();
+        let sphere_queries: Vec<(Vec3, f32, Option<u8>, u32, u32)> = (0..QUERIES)
+            .map(|q| {
+                let qf = q as f32;
+                let cx = ((q * 59) % 440) as f32 - 220.0;
+                let cz = ((q * 97) % 440) as f32 - 220.0;
+                let radius = 8.0 + (q % 7) as f32 * 6.0;
+                let layer = match q % 4 {
+                    0 => Some(0),
+                    1 => Some(1),
+                    _ => None,
+                };
+                let required = match q % 5 {
+                    0 => alive,
+                    1 => ObjectHotFlags::BUILDING.bits(),
+                    2 => ObjectHotFlags::AIRBORNE.bits(),
+                    3 => ObjectHotFlags::PROJECTILE.bits(),
+                    _ => 0,
+                };
+                let excluded = if q % 3 == 0 {
+                    stealth_or_hidden
+                } else if q % 3 == 1 {
+                    ObjectHotFlags::DISABLED.bits()
+                } else {
+                    0
+                };
+                (Vec3::new(cx, qf * 0.0, cz), radius, layer, required, excluded)
+            })
+            .collect();
+
+        let mut hot_out = Vec::new();
+        let mut hot_results = Vec::with_capacity(QUERIES);
+        let t0 = Instant::now();
+        for &(center, radius, layer, required, excluded) in &sphere_queries {
+            world.query_hot_sphere_xz(center, radius, layer, required, excluded, &mut hot_out);
+            hot_results.push(hot_out.clone());
+        }
+        let hot_sphere_elapsed = t0.elapsed();
+
+        let mut brute_sphere_results = Vec::with_capacity(QUERIES);
+        let t0 = Instant::now();
+        for &(center, radius, layer, required, excluded) in &sphere_queries {
+            brute_sphere_results.push(brute_sphere_xz(&world, center, radius, layer, required, excluded));
+        }
+        let brute_sphere_elapsed = t0.elapsed();
+
+        let mut total_sphere_hits = 0usize;
+        for (q, (got, expected)) in hot_results.iter().zip(brute_sphere_results.iter()).enumerate() {
+            assert_eq!(got, expected, "sphere query {q} diverged from brute force");
+            total_sphere_hits += got.len();
+        }
+
+        let sweep_queries: Vec<(SpatialBody, f32, u32)> = (0..QUERIES)
+            .map(|q| {
+                let start_x = ((q * 73) % 420) as f32 - 210.0;
+                let start_z = ((q * 113) % 420) as f32 - 210.0;
+                let angle = q as f32 * 0.43;
+                let speed = 180.0 + (q % 5) as f32 * 75.0;
+                let mover = SpatialBody {
+                    id: 100_000 + q as u32,
+                    center: Vec3::new(start_x, if q % 8 == 0 { 38.0 } else { 1.5 }, start_z),
+                    velocity: Vec3::new(angle.cos() * speed, 0.0, angle.sin() * speed),
+                    shape: CollisionShape::Circle {
+                        radius: 0.75 + (q % 3) as f32 * 0.5,
+                        half_height: 1.0,
+                    },
+                    layer: if q % 7 == 0 { 1 } else { 0 },
+                    category_mask: ObjectHotFlags::PROJECTILE.bits(),
+                    solid: false,
+                };
+                let mask = match q % 3 {
+                    0 => alive,
+                    1 => ObjectHotFlags::BUILDING.bits(),
+                    _ => alive & !ObjectHotFlags::PROJECTILE.bits(),
+                };
+                (mover, 0.5, mask)
+            })
+            .collect();
+
+        let mut scratch = Vec::new();
+        let mut idx_hits = Vec::with_capacity(QUERIES);
+        let t0 = Instant::now();
+        for &(mover, dt, mask) in &sweep_queries {
+            idx_hits.push(world.query_first_swept_hit(&mut index, &mover, dt, mask, &mut scratch));
+        }
+        let idx_sweep_elapsed = t0.elapsed();
+
+        let mut brute_hits = Vec::with_capacity(QUERIES);
+        let t0 = Instant::now();
+        for &(mover, dt, mask) in &sweep_queries {
+            brute_hits.push(brute_first_swept_hit(&world, &mover, dt, mask));
+        }
+        let brute_sweep_elapsed = t0.elapsed();
+
+        let mut sweep_hit_count = 0usize;
+        for (q, (got, expected)) in idx_hits.iter().zip(brute_hits.iter()).enumerate() {
+            match (got, expected) {
+                (None, None) => {}
+                (Some(a), Some(b)) => {
+                    sweep_hit_count += 1;
+                    assert_eq!(a.target_id, b.target_id, "sweep {q} target mismatch");
+                    assert_eq!(a.initial_overlap, b.initial_overlap, "sweep {q} overlap mismatch");
+                    assert!(
+                        (a.time - b.time).abs() <= 1e-5,
+                        "sweep {q} time mismatch: index={} brute={}",
+                        a.time,
+                        b.time
+                    );
+                    assert!(
+                        (a.point - b.point).length() <= 1e-4,
+                        "sweep {q} point mismatch: index={:?} brute={:?}",
+                        a.point,
+                        b.point
+                    );
+                    assert!(
+                        (a.normal - b.normal).length() <= 1e-4,
+                        "sweep {q} normal mismatch: index={:?} brute={:?}",
+                        a.normal,
+                        b.normal
+                    );
+                }
+                _ => panic!("sweep {q} parity mismatch: index={got:?} brute={expected:?}"),
+            }
+        }
+        assert!(sweep_hit_count > 0, "expected mixed sweep queries to hit live objects");
+
+        let sphere_ratio = brute_sphere_elapsed.as_secs_f64() / hot_sphere_elapsed.as_secs_f64().max(1e-9);
+        let sweep_ratio = brute_sweep_elapsed.as_secs_f64() / idx_sweep_elapsed.as_secs_f64().max(1e-9);
+        eprintln!(
+            "world_hot_sync 1024x{QUERIES}: sync_hot cold={hot_sync_cold:?} warm={hot_sync_warm:?}; \
+             sync_spatial cold={spatial_sync_cold:?} warm={spatial_sync_warm:?}; \
+             sphere_xz hot={hot_sphere_elapsed:?} brute={brute_sphere_elapsed:?} ({sphere_ratio:.2}x, hits={total_sphere_hits}); \
+             swept_hit index={idx_sweep_elapsed:?} brute={brute_sweep_elapsed:?} ({sweep_ratio:.2}x, hits={sweep_hit_count})"
+        );
+    }
 }

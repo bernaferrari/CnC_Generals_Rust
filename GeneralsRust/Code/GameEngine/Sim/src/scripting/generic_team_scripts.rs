@@ -7,6 +7,8 @@ use crate::GameLogicResult;
 use crate::team::MAX_GENERIC_SCRIPTS;
 use std::ops::DerefMut;
 
+type LivePrototypesBatch<P> = (u64, Vec<(usize, P)>);
+
 /// Exact identities and runtime loans supplied by the receiving team factory.
 /// The interpreter runs callbacks only after the factory and team guards end.
 pub trait GenericTeamScripts {
@@ -22,7 +24,7 @@ pub trait GenericTeamScripts {
         &self,
         _controller: u32,
         _after_ordinal: Option<usize>,
-    ) -> Option<(u64, Vec<(usize, Self::Prototype)>)> {
+    ) -> Option<LivePrototypesBatch<Self::Prototype>> {
         None
     }
     fn admission_epoch(&self) -> Option<u64> {

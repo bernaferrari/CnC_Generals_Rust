@@ -242,6 +242,7 @@ impl SearchVisits {
     }
 }
 
+#[cfg(test)]
 impl std::ops::Index<&SearchKey> for SearchVisits {
     type Output = SearchVisit;
 
@@ -324,14 +325,13 @@ impl OpenSet {
     /// Rebase before counter overflow while preserving the chronological order
     /// of every queued generation, including stale entries not yet drained.
     fn rebase_enqueue_order(&mut self) {
+        const _: () = assert!(usize::BITS <= u64::BITS);
         let mut nodes = self.nodes.drain().collect::<Vec<_>>();
         nodes.sort_by_key(|node| node.enqueue_order);
         for (order, node) in nodes.iter_mut().enumerate() {
-            node.enqueue_order = u64::try_from(order)
-                .expect("resident A* open set must fit the enqueue-order counter");
+            node.enqueue_order = order as u64;
         }
-        self.next_enqueue_order = u64::try_from(nodes.len())
-            .expect("resident A* open set must fit the enqueue-order counter");
+        self.next_enqueue_order = nodes.len() as u64;
         self.nodes = BinaryHeap::from(nodes);
     }
 

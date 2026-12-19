@@ -629,25 +629,28 @@ impl CnCGameEngine {
                 self.game_logic.is_paused(),
                 &world_anims,
             );
-            let sw_timers: Vec<(String, String, bool)> = if !pres.superweapon_display_enabled {
-                Vec::new()
-            } else {
-                let mut text = write_or_recover(self.game_client.game_text_store());
-                pres.superweapon_timers
-                    .iter()
-                    .filter(|t| t.unlocked)
-                    .map(|t| {
-                        let key = format!("GUI:{}", t.template_name);
-                        let localized = text.fetch_owned(&key);
-                        let decorated = superweapon_timer_strip_name(pres, t);
-                        (
-                            decorated.replacen(&key, &localized, 1),
-                            superweapon_countdown_text(t.remaining),
-                            t.ready,
-                        )
-                    })
-                    .collect()
-            };
+            let sw_timers: Vec<(String, String, bool)> =
+                if !pres.superweapon_display_enabled
+                    || !pres.superweapon_timers.iter().any(|t| t.unlocked)
+                {
+                    Vec::new()
+                } else {
+                    let mut text = write_or_recover(self.game_client.game_text_store());
+                    pres.superweapon_timers
+                        .iter()
+                        .filter(|t| t.unlocked)
+                        .map(|t| {
+                            let key = format!("GUI:{}", t.template_name);
+                            let localized = text.fetch_owned(&key);
+                            let decorated = superweapon_timer_strip_name(pres, t);
+                            (
+                                decorated.replacen(&key, &localized, 1),
+                                superweapon_countdown_text(t.remaining),
+                                t.ready,
+                            )
+                        })
+                        .collect()
+                };
             self.game_client
                 .apply_presentation_superweapon_timers(&sw_timers);
 
@@ -658,178 +661,193 @@ impl CnCGameEngine {
                 pres.cinematic_font.as_deref(),
             );
             // Wave 964: selection residual for InGameUI host empty dual-world path.
-            let sel_units: Vec<game_client::gui::ingame_ui::PresentationSelectedUnitResidual> = {
-                let selected: std::collections::HashSet<_> =
-                    pres.selected.iter().copied().collect();
-                pres.objects
-                    .iter()
-                    .filter(|o| selected.contains(&o.id) && !o.destroyed)
-                    .map(|o| {
-                        let health_pct = if o.health_max > 0.0 {
-                            (o.health_current / o.health_max).clamp(0.0, 1.0)
-                        } else {
-                            0.0
-                        };
-                        game_client::gui::ingame_ui::PresentationSelectedUnitResidual {
-                            object_id: o.id.0,
-                            template_name: o.template_name.clone(),
-                            position: [o.position.x, o.position.y, o.position.z],
-                            health_pct,
-                            kind_names: Self::presentation_kind_names(
-                                &self.kind_name_cache,
-                                &o.kind_of,
-                            ),
-                            // Wave 1040: selection HUD legality residual.
-                            destroyed: o.destroyed,
-                            sold: o.sold,
-                            unselectable: o.unselectable,
-                            masked: o.masked,
-                            effectively_stealthed: o.effectively_stealthed,
-                            team_name: format!("{:?}", o.team),
-                        }
-                    })
-                    .collect()
+            let selected = if pres.selected.len() <= 8 {
+                SelectedLookup::Slice(&pres.selected)
+            } else {
+                let mut set =
+                    game_engine::common::fast_hash::FxHashSet::with_capacity_and_hasher(
+                        pres.selected.len(),
+                        Default::default(),
+                    );
+                set.extend(pres.selected.iter().copied());
+                SelectedLookup::Set(set)
             };
-            self.game_client
-                .apply_presentation_selection_residual(sel_units);
+            let selection_unchanged = self
+                .game_client
+                .in_game_ui_subsystem()
+                .is_some_and(|ui| {
+                    presentation_selection_matches(
+                        ui.presentation_selection_residual(),
+                        pres,
+                        &selected,
+                    )
+                });
+            if !selection_unchanged {
+                let sel_units: Vec<game_client::gui::ingame_ui::PresentationSelectedUnitResidual> =
+                    if pres.selected.is_empty() {
+                        Vec::new()
+                    } else {
+                        pres.objects
+                            .iter()
+                            .filter(|o| !o.destroyed && selected.contains(o.id))
+                            .map(|o| {
+                                let health_pct = if o.health_max > 0.0 {
+                                    (o.health_current / o.health_max).clamp(0.0, 1.0)
+                                } else {
+                                    0.0
+                                };
+                                game_client::gui::ingame_ui::PresentationSelectedUnitResidual {
+                                    object_id: o.id.0,
+                                    template_name: o.template_name.clone(),
+                                    position: [o.position.x, o.position.y, o.position.z],
+                                    health_pct,
+                                    kind_names: Self::presentation_kind_names(
+                                        &self.kind_name_cache,
+                                        &o.kind_of,
+                                    ),
+                                    // Wave 1040: selection HUD legality residual.
+                                    destroyed: o.destroyed,
+                                    sold: o.sold,
+                                    unselectable: o.unselectable,
+                                    masked: o.masked,
+                                    effectively_stealthed: o.effectively_stealthed,
+                                    team_name: o.team.get_name().to_owned(),
+                                }
+                            })
+                            .collect()
+                    };
+                self.game_client
+                    .apply_presentation_selection_residual(sel_units);
+            }
 
             // Wave 966: full unit catalog residual for host select-similar.
             // Wave 1055: reverse map object_id → control group (lowest group wins).
-            let mut object_hotkey_group: std::collections::HashMap<u32, i8> =
-                std::collections::HashMap::new();
-            for (group, ids) in self
+            let mut object_hotkey_group: game_engine::common::fast_hash::FxHashMap<u32, i8> =
+                game_engine::common::fast_hash::FxHashMap::default();
+            if let Some(hotkey_squads) = self
                 .game_logic
-                .player_hotkey_squads(self.current_player_id)
-                .iter()
-                .enumerate()
+                .get_player(self.current_player_id)
+                .map(|player| &player.hotkey_squads)
             {
-                let g = i8::try_from(group).unwrap_or(-1);
-                if g < 0 {
-                    continue;
-                }
-                for id in ids {
-                    object_hotkey_group.entry(id.0).or_insert(g);
+                for (group, ids) in hotkey_squads.iter().enumerate() {
+                    let g = i8::try_from(group).unwrap_or(-1);
+                    if g < 0 {
+                        continue;
+                    }
+                    for id in ids {
+                        object_hotkey_group.entry(id.0).or_insert(g);
+                    }
                 }
             }
             let supply_box_value = self.game_logic.supply_box_value();
-            let catalog: Vec<game_client::gui::ingame_ui::PresentationUnitCatalogEntry> = {
-                use crate::unit_control::UnitControlSystem;
-                pres.objects
-                    .iter()
-                    .filter(|o| !o.destroyed)
-                    .map(
-                        |o| game_client::gui::ingame_ui::PresentationUnitCatalogEntry {
-                            object_id: o.id.0,
-                            template_name: o.template_name.clone(),
-                            team_name: format!("{:?}", o.team),
-                            selectable: UnitControlSystem::presentation_is_selectable(o),
-                            position: [o.position.x, o.position.y, o.position.z],
-                            // Wave 1024: orientation residual for dual-world pose peel.
-                            orientation: o.orientation,
-                            // Wave 1026: disabled residual for dual-world command availability.
-                            disabled: o.disabled,
-                            // Wave 1028: under-construction residual for dual-world ControlBar.
-                            under_construction: o.under_construction,
-                            construction_percent: o.construction_percent.clamp(0.0, 1.0),
-                            // Wave 1030: garrison residual for dual-world structure inventory.
-                            max_garrison: (o.max_garrison as u32).min(u16::MAX as u32) as u16,
-                            occupant_count: (o.occupant_count as u32).min(u16::MAX as u32) as u16,
-                            rappeller_count: o.rappeller_count,
-                            // Wave 1031: OCL timer residual for dual-world ControlBar OclTimer.
-                            ocl_timer_seconds: o.ocl_timer_seconds,
-                            // Wave 1033: sold residual for dual-world ControlBar clear.
-                            sold: o.sold,
-                            script_unsellable: o.script_unsellable,
-                            // Wave 1034: unselectable residual for dual-world selection.
-                            unselectable: o.unselectable,
-                            // Wave 1035: destroyed/masked residual for dual-world selection.
-                            destroyed: o.destroyed,
-                            masked: o.masked,
-                            // Wave 1036: effectively stealthed residual for dual-world selection.
-                            effectively_stealthed: o.effectively_stealthed,
-                            // Wave 1041: disguise residual for dual portrait/template peel.
-                            disguised: o.disguised,
-                            disguise_as_template: o.disguise_as_template.clone(),
-                            disguise_as_team: o.disguise_as_team.map(|t| format!("{t:?}")),
-                            kind_names: Self::presentation_kind_names(
-                                &self.kind_name_cache,
-                                &o.kind_of,
-                            ),
-                            // Wave 979: airborne catalog.
-                            // Wave 971: special-power ready residual for host SP targeting.
-                            special_power_ready: o.special_power_ready,
-                            special_power_module_states: o.special_power_module_states.clone(),
-                            airborne_target: o.airborne_target
-                                || o.kind_of.iter().any(|k| k.name() == "Aircraft"),
-                            // Wave 981: FOW → command-hint shroud residual.
-                            shroud_status: {
-                                use crate::fow_rendering::ObjectVisibility;
-                                use generals_sim::object::ObjectShroudStatus;
-                                let v = o.fow_visibility;
-                                if v.visibility_alpha >= 0.95 {
-                                    ObjectShroudStatus::Clear
-                                } else if v.is_explored >= 0.5 || v.visibility_alpha > 0.05 {
-                                    if v.visibility_alpha >= 0.5 {
-                                        ObjectShroudStatus::PartialClear
-                                    } else {
-                                        ObjectShroudStatus::Fogged
-                                    }
-                                } else {
-                                    ObjectShroudStatus::Shrouded
-                                }
-                            },
-                            // Wave 982: producer/slaver residual for IgnoredInGui mouseover.
-                            slaver_object_id: o.producer_id.map(|id| id.0),
-                            // Wave 1011: health residual for dual-world portrait.
-                            health_current: o.health_current,
-                            health_maximum: if o.health_max > 0.0 {
-                                o.health_max
-                            } else {
-                                1.0
-                            },
-                            // Wave 1012: veterancy chevron residual.
-                            veterancy_overlay: {
-                                use crate::presentation_frame::PresentationVeterancy as PV;
-                                match o.veterancy {
-                                    PV::Veteran => Some("SSChevron1L".to_string()),
-                                    PV::Elite => Some("SSChevron2L".to_string()),
-                                    PV::Heroic => Some("SSChevron3L".to_string()),
-                                    PV::Rookie => None,
-                                }
-                            },
-                            // Wave 1013: production queue head residual.
-                            production_progress: o
-                                .production_queue
-                                .first()
-                                .map(|p| p.progress_ratio),
-                            production_template: o
-                                .production_queue
-                                .first()
-                                .map(|p| p.template_name.clone()),
-                            production_paused: o.production_paused,
-                            // Wave 1015: command-set residual for dual-world ControlBar.
-                            command_set_name: if !o.command_set_name.is_empty() {
-                                o.command_set_name.clone()
-                            } else {
-                                o.command_set_override.clone()
-                            },
-                            // Wave 1055: host control-group residual for dual group numerals.
-                            hotkey_group: object_hotkey_group.get(&o.id.0).copied().unwrap_or(-1),
-                            caption: crate::command_executor::host_beacon_caption(
-                                &self.game_logic,
-                                crate::game_logic::ObjectId(o.id.0),
-                            )
-                            .unwrap_or_default(),
-                            warehouse_cash_value: (o.dock_kind
-                                == crate::game_logic::DockKind::SupplyWarehouse)
-                                .then(|| o.authored_warehouse_boxes.wrapping_mul(supply_box_value)),
-                        },
+            let catalog_unchanged = self
+                .game_client
+                .in_game_ui_subsystem()
+                .is_some_and(|ui| {
+                    presentation_unit_catalog_matches(
+                        ui.presentation_unit_catalog(),
+                        pres,
+                        &object_hotkey_group,
+                        supply_box_value,
+                        &self.game_logic,
                     )
-                    .collect()
-            };
-            self.game_client.apply_presentation_unit_catalog(catalog);
+                });
+            if !catalog_unchanged {
+                use crate::unit_control::UnitControlSystem;
+                let mut catalog = Vec::with_capacity(pres.objects.len());
+                for o in pres.objects.iter().filter(|o| !o.destroyed) {
+                    catalog.push(game_client::gui::ingame_ui::PresentationUnitCatalogEntry {
+                        object_id: o.id.0,
+                        template_name: o.template_name.clone(),
+                        team_name: o.team.get_name().to_owned(),
+                        selectable: UnitControlSystem::presentation_is_selectable(o),
+                        position: [o.position.x, o.position.y, o.position.z],
+                        // Wave 1024: orientation residual for dual-world pose peel.
+                        orientation: o.orientation,
+                        // Wave 1026: disabled residual for dual-world command availability.
+                        disabled: o.disabled,
+                        // Wave 1028: under-construction residual for dual-world ControlBar.
+                        under_construction: o.under_construction,
+                        construction_percent: o.construction_percent.clamp(0.0, 1.0),
+                        // Wave 1030: garrison residual for dual-world structure inventory.
+                        max_garrison: (o.max_garrison as u32).min(u16::MAX as u32) as u16,
+                        occupant_count: (o.occupant_count as u32).min(u16::MAX as u32) as u16,
+                        rappeller_count: o.rappeller_count,
+                        // Wave 1031: OCL timer residual for dual-world ControlBar OclTimer.
+                        ocl_timer_seconds: o.ocl_timer_seconds,
+                        // Wave 1033: sold residual for dual-world ControlBar clear.
+                        sold: o.sold,
+                        script_unsellable: o.script_unsellable,
+                        // Wave 1034: unselectable residual for dual-world selection.
+                        unselectable: o.unselectable,
+                        // Wave 1035: destroyed/masked residual for dual-world selection.
+                        destroyed: o.destroyed,
+                        masked: o.masked,
+                        // Wave 1036: effectively stealthed residual for dual-world selection.
+                        effectively_stealthed: o.effectively_stealthed,
+                        // Wave 1041: disguise residual for dual portrait/template peel.
+                        disguised: o.disguised,
+                        disguise_as_template: o.disguise_as_template.clone(),
+                        disguise_as_team: o.disguise_as_team.map(|t| t.get_name().to_owned()),
+                        kind_names: Self::presentation_kind_names(
+                            &self.kind_name_cache,
+                            &o.kind_of,
+                        ),
+                        // Wave 979: airborne catalog.
+                        // Wave 971: special-power ready residual for host SP targeting.
+                        special_power_ready: o.special_power_ready,
+                        special_power_module_states: o.special_power_module_states.clone(),
+                        airborne_target: o.airborne_target
+                            || o.kind_of.iter().any(|k| k.name() == "Aircraft"),
+                        // Wave 981: FOW → command-hint shroud residual.
+                        shroud_status: presentation_shroud_status(o.fow_visibility),
+                        // Wave 982: producer/slaver residual for IgnoredInGui mouseover.
+                        slaver_object_id: o.producer_id.map(|id| id.0),
+                        // Wave 1011: health residual for dual-world portrait.
+                        health_current: o.health_current,
+                        health_maximum: if o.health_max > 0.0 {
+                            o.health_max
+                        } else {
+                            1.0
+                        },
+                        // Wave 1012: veterancy chevron residual.
+                        veterancy_overlay: presentation_veterancy_overlay(o.veterancy)
+                            .map(str::to_owned),
+                        // Wave 1013: production queue head residual.
+                        production_progress: o.production_queue.first().map(|p| p.progress_ratio),
+                        production_template: o
+                            .production_queue
+                            .first()
+                            .map(|p| p.template_name.clone()),
+                        production_paused: o.production_paused,
+                        // Wave 1015: command-set residual for dual-world ControlBar.
+                        command_set_name: if !o.command_set_name.is_empty() {
+                            o.command_set_name.clone()
+                        } else {
+                            o.command_set_override.clone()
+                        },
+                        // Wave 1055: host control-group residual for dual group numerals.
+                        hotkey_group: object_hotkey_group.get(&o.id.0).copied().unwrap_or(-1),
+                        caption: self
+                            .game_logic
+                            .beacon_client
+                            .caption(crate::game_logic::ObjectId(o.id.0))
+                            .map(str::to_owned)
+                            .unwrap_or_default(),
+                        warehouse_cash_value: (o.dock_kind
+                            == crate::game_logic::DockKind::SupplyWarehouse)
+                            .then(|| o.authored_warehouse_boxes.wrapping_mul(supply_box_value)),
+                    });
+                }
+                self.game_client.apply_presentation_unit_catalog(catalog);
+            }
             // Wave 968: local team residual for host mouseover/ownership path.
-            if let Some(local_team) = self.ui_local_player_team_name() {
+            let local_team = self.presentation_or_boot_local_team().get_name();
+            let local_team_unchanged = self
+                .game_client
+                .in_game_ui_subsystem()
+                .is_some_and(|ui| ui.presentation_local_team_name() == local_team);
+            if !local_team_unchanged {
                 self.game_client
                     .apply_presentation_local_team_name(local_team);
             }
@@ -871,4 +889,205 @@ impl CnCGameEngine {
                 .fail_shell(format!("Client prefix failed: {error}")),
         }
     }
+}
+
+#[cfg(feature = "game_client")]
+enum SelectedLookup<'a> {
+    Slice(&'a [crate::game_logic::ObjectId]),
+    Set(game_engine::common::fast_hash::FxHashSet<crate::game_logic::ObjectId>),
+}
+
+#[cfg(feature = "game_client")]
+impl SelectedLookup<'_> {
+    fn contains(&self, id: crate::game_logic::ObjectId) -> bool {
+        match self {
+            Self::Slice(slice) => slice.contains(&id),
+            Self::Set(set) => set.contains(&id),
+        }
+    }
+}
+
+#[cfg(feature = "game_client")]
+fn presentation_shroud_status(
+    v: crate::fow_rendering::ObjectVisibility,
+) -> generals_sim::object::ObjectShroudStatus {
+    use generals_sim::object::ObjectShroudStatus;
+    if v.visibility_alpha >= 0.95 {
+        ObjectShroudStatus::Clear
+    } else if v.is_explored >= 0.5 || v.visibility_alpha > 0.05 {
+        if v.visibility_alpha >= 0.5 {
+            ObjectShroudStatus::PartialClear
+        } else {
+            ObjectShroudStatus::Fogged
+        }
+    } else {
+        ObjectShroudStatus::Shrouded
+    }
+}
+
+#[cfg(feature = "game_client")]
+fn presentation_veterancy_overlay(
+    veterancy: crate::presentation_frame::PresentationVeterancy,
+) -> Option<&'static str> {
+    use crate::presentation_frame::PresentationVeterancy as PV;
+    match veterancy {
+        PV::Veteran => Some("SSChevron1L"),
+        PV::Elite => Some("SSChevron2L"),
+        PV::Heroic => Some("SSChevron3L"),
+        PV::Rookie => None,
+    }
+}
+
+#[cfg(feature = "game_client")]
+fn special_power_states_match(
+    a: &[generals_presentation::SpecialPowerModulePresentationState],
+    b: &[generals_presentation::SpecialPowerModulePresentationState],
+) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b.iter()).all(|(lhs, rhs)| {
+            lhs.template_name == rhs.template_name
+                && lhs.ready == rhs.ready
+                && lhs.percent_ready.to_bits() == rhs.percent_ready.to_bits()
+                && lhs.in_use == rhs.in_use
+                && lhs.detonate_without_charges == rhs.detonate_without_charges
+        })
+}
+
+#[cfg(feature = "game_client")]
+fn presentation_selection_matches(
+    existing: &[game_client::gui::ingame_ui::PresentationSelectedUnitResidual],
+    pres: &crate::presentation_frame::PresentationFrame,
+    selected: &SelectedLookup<'_>,
+) -> bool {
+    if pres.selected.is_empty() {
+        return existing.is_empty();
+    }
+    let mut existing_iter = existing.iter();
+    for o in pres
+        .objects
+        .iter()
+        .filter(|o| !o.destroyed && selected.contains(o.id))
+    {
+        let Some(entry) = existing_iter.next() else {
+            return false;
+        };
+        let health_pct = if o.health_max > 0.0 {
+            (o.health_current / o.health_max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let matches = entry.object_id == o.id.0
+            && entry.template_name == o.template_name
+            && entry.position[0].to_bits() == o.position.x.to_bits()
+            && entry.position[1].to_bits() == o.position.y.to_bits()
+            && entry.position[2].to_bits() == o.position.z.to_bits()
+            && entry.health_pct.to_bits() == health_pct.to_bits()
+            && entry.kind_names.len() == o.kind_of.len()
+            && entry
+                .kind_names
+                .iter()
+                .map(String::as_str)
+                .eq(o.kind_of.iter().map(|k| k.name()))
+            && entry.destroyed == o.destroyed
+            && entry.sold == o.sold
+            && entry.unselectable == o.unselectable
+            && entry.masked == o.masked
+            && entry.effectively_stealthed == o.effectively_stealthed
+            && entry.team_name == o.team.get_name();
+        if !matches {
+            return false;
+        }
+    }
+    existing_iter.next().is_none()
+}
+
+#[cfg(feature = "game_client")]
+fn presentation_unit_catalog_matches(
+    existing: &[game_client::gui::ingame_ui::PresentationUnitCatalogEntry],
+    pres: &crate::presentation_frame::PresentationFrame,
+    object_hotkey_group: &game_engine::common::fast_hash::FxHashMap<u32, i8>,
+    supply_box_value: i32,
+    logic: &crate::game_logic::GameLogic,
+) -> bool {
+    use crate::unit_control::UnitControlSystem;
+    let mut existing_iter = existing.iter();
+    for o in pres.objects.iter().filter(|o| !o.destroyed) {
+        let Some(entry) = existing_iter.next() else {
+            return false;
+        };
+        let command_set_name = if !o.command_set_name.is_empty() {
+            o.command_set_name.as_str()
+        } else {
+            o.command_set_override.as_str()
+        };
+        let health_maximum = if o.health_max > 0.0 {
+            o.health_max
+        } else {
+            1.0
+        };
+        let warehouse_cash_value = (o.dock_kind == crate::game_logic::DockKind::SupplyWarehouse)
+            .then(|| o.authored_warehouse_boxes.wrapping_mul(supply_box_value));
+        let production_head = o.production_queue.first();
+        let caption = logic
+            .beacon_client
+            .caption(crate::game_logic::ObjectId(o.id.0))
+            .unwrap_or("");
+        let matches = entry.object_id == o.id.0
+            && entry.template_name == o.template_name
+            && entry.team_name == o.team.get_name()
+            && entry.selectable == UnitControlSystem::presentation_is_selectable(o)
+            && entry.position[0].to_bits() == o.position.x.to_bits()
+            && entry.position[1].to_bits() == o.position.y.to_bits()
+            && entry.position[2].to_bits() == o.position.z.to_bits()
+            && entry.orientation.to_bits() == o.orientation.to_bits()
+            && entry.disabled == o.disabled
+            && entry.under_construction == o.under_construction
+            && entry.construction_percent.to_bits()
+                == o.construction_percent.clamp(0.0, 1.0).to_bits()
+            && entry.max_garrison == (o.max_garrison as u32).min(u16::MAX as u32) as u16
+            && entry.occupant_count == (o.occupant_count as u32).min(u16::MAX as u32) as u16
+            && entry.rappeller_count == o.rappeller_count
+            && entry.ocl_timer_seconds == o.ocl_timer_seconds
+            && entry.sold == o.sold
+            && entry.script_unsellable == o.script_unsellable
+            && entry.unselectable == o.unselectable
+            && entry.destroyed == o.destroyed
+            && entry.masked == o.masked
+            && entry.effectively_stealthed == o.effectively_stealthed
+            && entry.disguised == o.disguised
+            && entry.disguise_as_template == o.disguise_as_template
+            && entry.disguise_as_team.as_deref()
+                == o.disguise_as_team.map(|t| t.get_name())
+            && entry.kind_names.len() == o.kind_of.len()
+            && entry
+                .kind_names
+                .iter()
+                .map(String::as_str)
+                .eq(o.kind_of.iter().map(|k| k.name()))
+            && entry.special_power_ready == o.special_power_ready
+            && special_power_states_match(
+                &entry.special_power_module_states,
+                &o.special_power_module_states,
+            )
+            && entry.airborne_target
+                == (o.airborne_target || o.kind_of.iter().any(|k| k.name() == "Aircraft"))
+            && entry.shroud_status == presentation_shroud_status(o.fow_visibility)
+            && entry.slaver_object_id == o.producer_id.map(|id| id.0)
+            && entry.health_current.to_bits() == o.health_current.to_bits()
+            && entry.health_maximum.to_bits() == health_maximum.to_bits()
+            && entry.veterancy_overlay.as_deref() == presentation_veterancy_overlay(o.veterancy)
+            && entry.production_progress.map(f32::to_bits)
+                == production_head.map(|p| p.progress_ratio.to_bits())
+            && entry.production_template.as_deref()
+                == production_head.map(|p| p.template_name.as_str())
+            && entry.production_paused == o.production_paused
+            && entry.command_set_name == command_set_name
+            && entry.hotkey_group == object_hotkey_group.get(&o.id.0).copied().unwrap_or(-1)
+            && entry.caption == caption
+            && entry.warehouse_cash_value == warehouse_cash_value;
+        if !matches {
+            return false;
+        }
+    }
+    existing_iter.next().is_none()
 }

@@ -401,7 +401,10 @@ impl PathRoute {
             node.next_optimized = node.next_optimized.map(|i| index[i]);
         }
         for pair in index.windows(2).filter(|p| p[1] - p[0] == 6) {
-            for j in pair[0]..pair[0] + 4 { nodes[j].next_optimized = Some(j + 1); }
+            let start = pair[0];
+            for (offset, node) in nodes[start..start + 4].iter_mut().enumerate() {
+                node.next_optimized = Some(start + offset + 1);
+            }
         }
         self.nodes = nodes;
     }

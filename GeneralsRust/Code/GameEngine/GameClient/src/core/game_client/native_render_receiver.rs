@@ -63,6 +63,49 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
         receiver.ambient_update = Some((ambient_update, audio_instance));
         receiver
     }
+    fn draw_native_views_drawables(
+        &mut self,
+        particles: &mut crate::effects::particle_manager::ParticleSystemManager,
+        assets: Option<&ww3d_assets::AssetManager>,
+        public_bones: &[String],
+        frames: NativeParticleFrames,
+        materials: &[NativeMaterialObservation],
+        views: &[NativeDrawView],
+        mut keys: Option<&mut game_engine::common::name_key_generator::NameKeyNamespace>,
+        mut physics: Option<&mut NativeDrawPhysics<'_>>,
+    ) -> GameClientResult<()> {
+        if frames.client_frame != self.frame {
+            return Err(GameClientError::InvalidOperation(
+                "native view Client frame mismatch".into(),
+            ));
+        }
+        for view in views {
+            view.validate()?;
+        }
+        let facts = self.drawables.resolve_material_draw_facts(materials)?;
+        self.native_particle_capability_gaps.clear();
+        let mut roster = Vec::new();
+        for view in views {
+            // Preserve view order and repeated eligibility across views.
+            // Each receiver completes material -> installed Draw before
+            // visiting the next receiver; this is not a union or GPU cull.
+            self.drawables.collect_native_roster_for_view(view, &mut roster)?;
+            for &id in &roster {
+                self.drawables.advance_material_drawable(id, &facts)?;
+                self.prepare_native_drawable_for_view(
+                    id,
+                    particles,
+                    assets,
+                    public_bones,
+                    frames.client_frame,
+                    keys.as_deref_mut(),
+                    &mut physics,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     fn run_native_views_with_keys(
         &mut self,
         particles: &mut crate::effects::particle_manager::ParticleSystemManager,
@@ -73,8 +116,8 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
         views: &[NativeDrawView],
         phase: NativeDrawPhase,
         lifecycle: Option<&mut crate::effects::particle_manager::NativeParticleObjectLifecycle<'_>>,
-        mut keys: Option<&mut game_engine::common::name_key_generator::NameKeyNamespace>,
-        mut physics: Option<&mut NativeDrawPhysics<'_>>,
+        keys: Option<&mut game_engine::common::name_key_generator::NameKeyNamespace>,
+        physics: Option<&mut NativeDrawPhysics<'_>>,
     ) -> GameClientResult<()> {
         if frames.client_frame != self.frame {
             return Err(GameClientError::InvalidOperation(
@@ -82,28 +125,16 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
             ));
         }
         if phase.draw_drawables {
-            for view in views {
-                view.validate()?;
-            }
-            let facts = self.drawables.resolve_material_draw_facts(materials)?;
-            self.native_particle_capability_gaps.clear();
-            for view in views {
-                // Preserve view order and repeated eligibility across views.
-                // Each receiver completes material -> installed Draw before
-                // visiting the next receiver; this is not a union or GPU cull.
-                for id in self.drawables.native_roster_for_view(view)? {
-                    self.drawables.advance_material_drawable(id, &facts)?;
-                    self.prepare_native_drawable_for_view(
-                        id,
-                        particles,
-                        assets,
-                        public_bones,
-                        frames.client_frame,
-                        keys.as_deref_mut(),
-                        &mut physics,
-                    )?;
-                }
-            }
+            self.draw_native_views_drawables(
+                particles,
+                assets,
+                public_bones,
+                frames,
+                materials,
+                views,
+                keys,
+                physics,
+            )?;
         }
         // The receiving particle owner advances once, after ALL view work.
         self.run_native_draw_particle_phase_with_object_lifecycle(
@@ -235,7 +266,10 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
         frame: u32,
     ) -> GameClientResult<()> {
         self.native_particle_capability_gaps.clear();
-        for id in self.drawables.native_drawable_order.clone() {
+        // `prepare_native_drawable_particles_with_assets` does not mutate
+        // `native_drawable_order`; index to avoid cloning the full roster.
+        let mut index = 0;
+        while let Some(&id) = self.drawables.native_drawable_order.get(index) {
             self.prepare_native_drawable_particles_with_assets(
                 id,
                 particles,
@@ -243,6 +277,7 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
                 public_bones,
                 frame,
             )?;
+            index += 1;
         }
         Ok(())
     }
@@ -502,7 +537,10 @@ impl drawable_world::DrawableState {
         &self,
         facts: &[NativeMaterialObservation],
     ) -> GameClientResult<()> {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = game_engine::common::fast_hash::FxHashSet::with_capacity_and_hasher(
+            facts.len(),
+            Default::default(),
+        );
         for fact in facts {
             let key = fact.binding_key;
             if !seen.insert(key)
@@ -529,19 +567,26 @@ impl drawable_world::DrawableState {
     {
         // CU may retire an owner before Draw; live reused IDs still undergo
         // the complete key check. No registry or guessed-alive fallback.
-        let live: Vec<_> = facts
-            .iter()
-            .copied()
-            .filter(|fact| {
-                self.drawable_map
-                    .contains_key(&fact.binding_key.drawable_id)
-            })
-            .collect();
-        self.validate_material_observations(&live)?;
-        let by_key: game_engine::common::fast_hash::FxHashMap<_, _> = live
-            .into_iter()
-            .map(|fact| (fact.binding_key, fact))
-            .collect();
+        let mut by_key = game_engine::common::fast_hash::FxHashMap::with_capacity_and_hasher(
+            facts.len(),
+            Default::default(),
+        );
+        for &fact in facts {
+            let key = fact.binding_key;
+            let Some(drawable) = self.drawable_map.get(&key.drawable_id) else {
+                continue;
+            };
+            if by_key.insert(key, fact).is_some()
+                || self
+                    .presentation_direct_drawable_state(key.host_epoch, key.object_id)
+                    .is_none_or(|state| state.binding_key != key)
+                || !drawable.as_any().is::<BasicDrawable>()
+            {
+                return Err(GameClientError::InvalidOperation(
+                    "stale or duplicate native material observation".into(),
+                ));
+            }
+        }
         for id in &self.native_drawable_order {
             if let Some(binding) = self.presentation_direct_drawable_bindings.get(id) {
                 // A semantic-lifetime binding outlives its host object (C++
@@ -587,12 +632,13 @@ impl drawable_world::DrawableState {
         Ok(())
     }
 
-    pub(crate) fn native_roster_for_view(
+    fn collect_native_roster_for_view(
         &self,
         view: &NativeDrawView,
-    ) -> GameClientResult<Vec<DrawableId>> {
+        selected: &mut Vec<DrawableId>,
+    ) -> GameClientResult<()> {
         view.validate()?;
-        let mut selected = Vec::new();
+        selected.clear();
         for &id in &self.native_drawable_order {
             let drawable = self.drawable_map.get(&id).ok_or_else(|| {
                 GameClientError::InvalidOperation("native view roster receiver absent".into())
@@ -626,6 +672,15 @@ impl drawable_world::DrawableState {
                 selected.push(id);
             }
         }
+        Ok(())
+    }
+
+    pub(crate) fn native_roster_for_view(
+        &self,
+        view: &NativeDrawView,
+    ) -> GameClientResult<Vec<DrawableId>> {
+        let mut selected = Vec::new();
+        self.collect_native_roster_for_view(view, &mut selected)?;
         Ok(selected)
     }
 }

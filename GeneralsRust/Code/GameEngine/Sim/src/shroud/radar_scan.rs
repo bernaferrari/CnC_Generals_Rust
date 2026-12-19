@@ -62,7 +62,7 @@ pub fn radar_scan_duration_ms_to_frames(msec: u32) -> u32 {
     if msec == 0 {
         return 0;
     }
-    ((msec as u64 * 30 + 999) / 1000) as u32
+    (msec as u64 * 30).div_ceil(1000) as u32
 }
 
 /// GrowTime frames residual (0 → instant full range).

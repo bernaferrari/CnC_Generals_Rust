@@ -6,7 +6,6 @@ use crate::display::view::{IPoint2, with_tactical_view_ref};
 use crate::helpers::PendingSpecialPower;
 use game_engine::common::system::build_assistant::CanMakeType as BuildCanMakeType;
 use gamelogic::helpers::{TheGameLogic, TheThingFactory};
-use gamelogic::modules::{BehaviorModuleInterface, ProductionUpdateInterface};
 use gamelogic::object::Object;
 use gamelogic::object::production::construction::FoundationValidator;
 use generals_sim::kind_of::classic::KindOf;

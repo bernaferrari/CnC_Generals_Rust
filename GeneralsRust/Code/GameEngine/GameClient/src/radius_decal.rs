@@ -652,7 +652,7 @@ impl RadiusDecalTemplate {
         pos: &Coord3D,
         radius: Real,
         owner_facts: Option<PlayerOwnershipFacts>,
-        local_index: Option<gamelogic::player::PlayerIndex>,
+        local_index: Option<generals_game_domain::primitives::PlayerIndex>,
         result: &mut RadiusDecal,
     ) {
         result.clear();
