@@ -43,13 +43,6 @@ impl<R, D> DozerTaskOwner<R, D> {
             action.state = ActionState::MoveToPosition;
         }
     }
-    /// StateMachine.cpp395 updates one state; DoAction.onEnter only records
-    /// enterFrame. Its effect body belongs to a later regular update.
-    pub fn action_is_ready(&self, task: DozerTask, frame: u32) -> bool {
-        self.action_is_running(task)
-            && matches!(self.primary.actions[task as usize].state,
-            ActionState::DoAction {enter_frame} if enter_frame!=frame)
-    }
     pub fn action_is_running(&self, task: DozerTask) -> bool {
         task != DozerTask::Invalid
             && self.current == task

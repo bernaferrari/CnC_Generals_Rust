@@ -3,7 +3,6 @@
 //! paradrop / ambush / leaflet / sneak attack / unit queries
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
-use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
 impl GameLogic {
     /// Queue a host residual America Paradrop / Airborne mission from DoSpecialPower.
@@ -1338,12 +1337,6 @@ impl GameLogic {
     #[inline]
     pub fn get_object_mut(&mut self, id: ObjectId) -> Option<&mut Object> {
         self.host_object_mut(id)
-    }
-
-    /// Wave 227: alive probe without exposing `&Object` to engine dual-read paths.
-    #[inline]
-    pub fn object_is_alive(&self, id: ObjectId) -> bool {
-        self.objects.get(&id).is_some_and(|o| o.is_alive())
     }
 
     /// Wave 230: command-system unit mutation APIs (authority owned by GameLogic).

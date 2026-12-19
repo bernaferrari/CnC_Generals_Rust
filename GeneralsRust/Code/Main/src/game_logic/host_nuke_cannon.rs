@@ -66,16 +66,12 @@ pub const NUKE_CANNON_DEATH_TYPE: &str = "EXPLODED";
 pub const NUKE_CANNON_WEAPON_SPEED: f32 = 200.0;
 /// Retail ProjectileObject residual.
 pub const NUKE_CANNON_PROJECTILE: &str = "NukeCannonShell";
-/// Retail NukeCannonShell MaxHealth residual.
-pub const NUKE_SHELL_MAX_HEALTH: f32 = 100.0;
 /// DumbProjectileBehavior FirstHeight residual (matches NeutronCannonShell).
 pub const NUKE_SHELL_FIRST_HEIGHT: f32 = 50.0;
 /// DumbProjectileBehavior SecondHeight residual.
 pub const NUKE_SHELL_SECOND_HEIGHT: f32 = 150.0;
 /// FirstPercentIndent residual (30%).
 pub const NUKE_SHELL_FIRST_PERCENT_INDENT: f32 = 0.30;
-/// SecondPercentIndent residual (70%).
-pub const NUKE_SHELL_SECOND_PERCENT_INDENT: f32 = 0.70;
 /// Retail FireFX residual.
 pub const NUKE_CANNON_FIRE_FX: &str = "WeaponFX_NukeCannonMuzzleFlash";
 /// Retail ProjectileDetonationFX residual.
@@ -167,16 +163,6 @@ pub fn nuke_cannon_primary_damage_at(distance: f32) -> f32 {
 /// Max splash radius residual.
 pub fn nuke_cannon_splash_radius() -> f32 {
     NUKE_CANNON_SECONDARY_RADIUS
-}
-
-/// Legal residual shell splash target.
-pub fn is_legal_nuke_cannon_splash_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
 }
 
 /// One active residual MediumRadiationField from Nuke Cannon primary impact.
@@ -427,9 +413,6 @@ impl HostNukeCannonRegistry {
             .saturating_add((before.saturating_sub(self.active.len())) as u32);
     }
 }
-
-
-
 
 /// Apply NukeCannonGun ScatterRadiusVsInfantry residual to aim point.
 pub fn nuke_cannon_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {

@@ -500,12 +500,6 @@ impl W3DGhostObject {
         }
     }
 
-    pub fn clear_player_snapshots(&mut self, player_index: usize) {
-        if let Some(slot) = self.parent_snapshots.get_mut(player_index) {
-            slot.clear();
-        }
-    }
-
     /// C++ `W3DGhostObject.cpp:740-743` + `addToScene` after load.
     pub fn emit_xfer_load_scene_events(&mut self, local_player: usize) {
         if self.parent_object_id.is_some() && self.has_snapshot(local_player) {
@@ -756,12 +750,6 @@ impl W3DGhostObjectManager {
 
     pub fn is_save_locked(&self) -> bool {
         self.save_lock_ghost_objects
-    }
-
-    pub fn prepare_empty_used_list_for_xfer_load(&mut self) {
-        while !self.used_modules.is_empty() {
-            self.remove_ghost_object(0);
-        }
     }
 }
 

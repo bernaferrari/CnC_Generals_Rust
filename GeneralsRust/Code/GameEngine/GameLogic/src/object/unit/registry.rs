@@ -79,35 +79,3 @@ pub fn unit_attack_target(id: ObjectID) -> Option<ObjectID> {
     guard.attack_target.filter(|target| *target != INVALID_ID)
 }
 
-/// Borrow unit by id: factory-owned first, then test/registry Arc.
-pub(super) fn with_unit_ref<R>(id: ObjectID, f: impl FnOnce(&Unit) -> R) -> Option<R> {
-    if id == INVALID_ID {
-        return None;
-    }
-    if let Ok(factory) = crate::object::object_factory::get_object_factory().read() {
-        if let Some(crate::object::object_factory::GameObjectInstance::Unit(unit)) =
-            factory.get_object(id)
-        {
-            return Some(f(unit));
-        }
-    }
-    let arc = get_unit_arc(id)?;
-    let guard = arc.read().ok()?;
-    Some(f(&guard))
-}
-
-pub(super) fn with_unit_mut<R>(id: ObjectID, f: impl FnOnce(&mut Unit) -> R) -> Option<R> {
-    if id == INVALID_ID {
-        return None;
-    }
-    if let Ok(mut factory) = crate::object::object_factory::get_object_factory().write() {
-        if let Some(crate::object::object_factory::GameObjectInstance::Unit(unit)) =
-            factory.get_object_mut(id)
-        {
-            return Some(f(unit));
-        }
-    }
-    let arc = get_unit_arc(id)?;
-    let mut guard = arc.write().ok()?;
-    Some(f(&mut guard))
-}

@@ -275,15 +275,6 @@ impl HostBridgeSpan {
         pos.y += next_real(0.0, transition_effects_height);
         pos
     }
-
-    fn members(&self) -> impl Iterator<Item = ObjectId> + '_ {
-        std::iter::once(self.object_id).chain(
-            self.tower_ids
-                .iter()
-                .copied()
-                .filter(|id| id.0 != 0 && *id != self.object_id),
-        )
-    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -391,20 +382,6 @@ impl HostBridgeBehaviorRegistry {
             return Some(id);
         }
         self.tower_to_span.get(&id.0).copied()
-    }
-
-    pub fn is_linked_member(&self, id: ObjectId) -> bool {
-        self.span_id_for(id).is_some()
-    }
-
-    pub fn linked_members(&self, id: ObjectId) -> Vec<ObjectId> {
-        let Some(span_id) = self.span_id_for(id) else {
-            return Vec::new();
-        };
-        self.spans
-            .get(&span_id.0)
-            .map(|s| s.members().collect())
-            .unwrap_or_default()
     }
 
     /// One synchronous callback slot. `span_id` is captured at callback entry;

@@ -9,7 +9,6 @@
 //! - AutoDepositUpdate.cpp
 //! - Player.cpp (money management)
 
-use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::action_manager::ActionManager;
@@ -26,18 +25,12 @@ use crate::modules::{
 };
 use crate::object::Object;
 use crate::object::drawable::DrawableExt;
-use crate::player::player_list;
 use crate::resource;
 use crate::state_machine::StateReturnType;
 
 pub use generals_sim::resource_gathering::{
     DEFAULT_WAREHOUSE_MAX_DISTANCE_SQUARED, ResourceGatheringManager,
 };
-
-// Retained solely to satisfy unused imports in `crate::economy`.
-pub struct AutoDepositUpdate;
-pub struct SupplyCenterDockUpdate;
-pub struct SupplyWarehouseDockUpdate;
 
 include!("types.rs");
 include!("money.rs");

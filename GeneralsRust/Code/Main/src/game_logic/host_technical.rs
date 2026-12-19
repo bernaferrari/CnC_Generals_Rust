@@ -44,35 +44,15 @@ pub const TECHNICAL_CANNON: &str = "TechnicalCannonWeapon";
 pub const TECHNICAL_RPG: &str = "TechnicalRPGWeapon";
 /// Retail Upgrade_GLAAPBullets.
 pub const UPGRADE_GLA_AP_BULLETS: &str = "Upgrade_GLAAPBullets";
-/// Retail TechnicalMachineGunWeapon DamageType residual.
-pub const TECH_MG_DAMAGE_TYPE: &str = "SMALL_ARMS";
-/// Retail TechnicalMachineGunWeapon DeathType residual.
-pub const TECH_MG_DEATH_TYPE: &str = "NORMAL";
-/// Retail TechnicalCannonWeapon DamageType residual.
-pub const TECH_CANNON_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail TechnicalCannonWeapon DeathType residual.
-pub const TECH_CANNON_DEATH_TYPE: &str = "NORMAL";
-/// Retail TechnicalRPGWeapon DamageType residual.
-pub const TECH_RPG_DAMAGE_TYPE: &str = "INFANTRY_MISSILE";
-/// Retail TechnicalRPGWeapon DeathType residual.
-pub const TECH_RPG_DEATH_TYPE: &str = "EXPLODED";
 
 /// C++ TransportContain Slots = 5.
 pub const TECHNICAL_TRANSPORT_SLOTS: usize = 5;
-/// Retail AllowInsideKindOf = INFANTRY residual.
-pub const TECHNICAL_ALLOW_INFANTRY_ONLY: bool = true;
 /// Retail DamagePercentToUnits residual (percent).
 pub const TECHNICAL_DAMAGE_PERCENT_TO_UNITS: f32 = 10.0;
-/// Retail GoAggressiveOnExit residual.
-pub const TECHNICAL_GO_AGGRESSIVE_ON_EXIT: bool = true;
-/// Retail PassengersAllowedToFire residual (Technical riders do not fire).
-pub const TECHNICAL_PASSENGERS_ALLOWED_TO_FIRE: bool = false;
 
 /// Tier 0 PrimaryDamage / AttackRange / DelayBetweenShots.
 pub const TECH_MG_DAMAGE: f32 = 10.0;
 pub const TECH_MG_RANGE: f32 = 150.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const TECH_MG_DELAY_MS: u32 = 200;
 /// 200ms → 6 frames @ 30 FPS.
 pub const TECH_MG_DELAY_FRAMES: u32 = 6;
 
@@ -82,88 +62,19 @@ pub const TECH_CANNON_RADIUS: f32 = 25.0;
 pub const TECH_CANNON_RANGE: f32 = 150.0;
 /// Retail ScatterRadiusVsInfantry residual (cannon).
 pub const TECH_CANNON_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const TECH_CANNON_DELAY_MS: u32 = 1000;
 /// 1000ms → 30 frames @ 30 FPS.
 pub const TECH_CANNON_DELAY_FRAMES: u32 = 30;
-/// Retail cannon FireSound residual.
-pub const TECH_CANNON_FIRE_AUDIO: &str = "ScorpionTankWeapon";
-/// Retail TechnicalCannonWeapon ProjectileObject residual.
-pub const TECH_CANNON_SHELL_PROJECTILE: &str = "GenericTankShell";
-/// Retail TechnicalCannonWeapon WeaponSpeed residual (dist/sec).
-pub const TECH_CANNON_WEAPON_SPEED: f32 = 300.0;
-/// GenericTankShell MaxHealth residual.
-pub const TECH_CANNON_SHELL_MAX_HEALTH: f32 = 100.0;
-/// DumbProjectile First/SecondHeight residual.
-pub const TECH_CANNON_SHELL_FIRST_HEIGHT: f32 = 10.0;
-pub const TECH_CANNON_SHELL_SECOND_HEIGHT: f32 = 10.0;
-/// First/SecondPercentIndent residual (50% / 90%).
-pub const TECH_CANNON_SHELL_FIRST_PERCENT_INDENT: f32 = 0.50;
-pub const TECH_CANNON_SHELL_SECOND_PERCENT_INDENT: f32 = 0.90;
 
 /// Tier 2 PrimaryDamage / radius / range / min range / delay.
 pub const TECH_RPG_DAMAGE: f32 = 50.0;
 pub const TECH_RPG_RADIUS: f32 = 5.0;
 pub const TECH_RPG_RANGE: f32 = 150.0;
 pub const TECH_RPG_MIN_RANGE: f32 = 5.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const TECH_RPG_DELAY_MS: u32 = 1000;
 /// 1000ms → 30 frames @ 30 FPS.
 pub const TECH_RPG_DELAY_FRAMES: u32 = 30;
-/// Retail RPG FireSound residual.
-pub const TECH_RPG_FIRE_AUDIO: &str = "TunnelRocketWeapon";
-/// Retail ProjectileObject residual (Tier Two RPG).
-pub const TECHNICAL_RPG_MISSILE: &str = "TechnicalRPGMissile";
-/// MissileAI MaxHealth residual.
-pub const TECH_RPG_MISSILE_MAX_HEALTH: f32 = 100.0;
-/// MissileAI FuelLifetime 1000ms residual.
-pub const TECH_RPG_MISSILE_FUEL_MS: u32 = 1_000;
-/// Fuel 1000ms → 30 frames @ 30 FPS.
-pub const TECH_RPG_MISSILE_FUEL_FRAMES: u32 = 30;
-/// MissileAI InitialVelocity residual (dist/sec).
-pub const TECH_RPG_MISSILE_INITIAL_VELOCITY: f32 = 150.0;
-/// DistanceToTravelBeforeTurning residual.
-pub const TECH_RPG_MISSILE_TURN_DISTANCE: f32 = 20.0;
-/// TryToFollowTarget residual.
-pub const TECH_RPG_MISSILE_SEEK: bool = true;
-/// IgnitionDelay residual frames.
-pub const TECH_RPG_MISSILE_IGNITION_DELAY_FRAMES: u32 = 0;
-/// Cruise WeaponSpeed residual (projectile weapons list ignored; host cruise 600).
-pub const TECH_RPG_MISSILE_CRUISE_SPEED: f32 = 600.0;
 
-/// AP bullets WeaponBonus DAMAGE 125%.
-pub const TECH_AP_DAMAGE_MULT: f32 = 1.25;
-
-/// Residual fire audio.
-pub const TECH_FIRE_AUDIO: &str = "TechnicalWeapon";
-
-/// Retail ActiveBody MaxHealth residual.
-pub const TECHNICAL_MAX_HEALTH: f32 = 180.0;
-/// Retail VisionRange residual.
-pub const TECHNICAL_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const TECHNICAL_SHROUD_CLEARING_RANGE: f32 = 300.0;
-/// Retail BuildCost residual (parent GLAVehicleTechnical).
-pub const TECHNICAL_BUILD_COST: u32 = 500;
-/// Retail BuildTime residual (seconds).
-pub const TECHNICAL_BUILD_TIME_SEC: f32 = 5.0;
 /// BuildTime 5s → 150 frames @ 30 FPS.
 pub const TECHNICAL_BUILD_TIME_FRAMES: u32 = 150;
-/// Retail TurretTurnRate residual (deg/sec).
-pub const TECHNICAL_TURRET_TURN_RATE: f32 = 240.0;
-/// Retail TechnicalLocomotor Speed residual.
-pub const TECHNICAL_LOCOMOTOR_SPEED: f32 = 90.0;
-/// Retail TechnicalLocomotor SpeedDamaged residual.
-pub const TECHNICAL_LOCOMOTOR_SPEED_DAMAGED: f32 = 80.0;
-
-/// Retail VeterancyGainCreate StartingLevel residual token.
-pub const TECHNICAL_STARTING_LEVEL: &str = "VETERAN";
-/// Retail SCIENCE_TechnicalTraining residual.
-pub const TECHNICAL_TRAINING_SCIENCE: &str = "SCIENCE_TechnicalTraining";
-/// Retail ExperienceRequired residual (levels 0→1→2→3).
-pub const TECHNICAL_EXPERIENCE_REQUIRED: [u32; 4] = [0, 50, 75, 150];
-/// Retail ExperienceValue residual.
-pub const TECHNICAL_EXPERIENCE_VALUE: [u32; 4] = [25, 25, 50, 100];
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
 pub fn technical_ms_to_frames(ms: u32) -> u32 {
@@ -272,38 +183,6 @@ pub fn technical_weapon_stats(tier: TechnicalWeaponTier) -> (f32, f32, f32, u32,
 /// Reload time seconds residual for delay frames @ 30 FPS.
 pub fn delay_frames_to_reload_secs(delay_frames: u32) -> f32 {
     (delay_frames.max(1) as f32) / 30.0
-}
-
-/// Build residual Weapon for a salvage tier (no AP mult applied yet).
-pub fn technical_weapon_for_tier(tier: TechnicalWeaponTier) -> Weapon {
-    let (damage, range, min_range, delay, _splash) = technical_weapon_stats(tier);
-    Weapon {
-        damage,
-        range,
-        min_range,
-        reload_time: delay_frames_to_reload_secs(delay),
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
-        ammo: None,
-        clip_size: 0,
-        clip_reload_time: 0.0,
-        can_target_air: false,
-        can_target_ground: true,
-        projectile_speed: if matches!(tier, TechnicalWeaponTier::Two) {
-            200.0
-        } else {
-            999_999.0
-        },
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        suspend_fx_frame: 0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
-    }
 }
 
 /// 2D distance residual.

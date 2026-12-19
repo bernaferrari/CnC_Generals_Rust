@@ -99,14 +99,11 @@ pub enum HostJetPendingResume {
 }
 
 /// Retail AmericaJetStealthFighter `LockonTime` 1500ms → 45 frames.
-pub const STEALTH_FIGHTER_LOCKON_TIME_MS: u32 = 1500;
 pub const STEALTH_FIGHTER_LOCKON_TIME_FRAMES: u32 = 45;
 pub const STEALTH_FIGHTER_LOCKON_INITIAL_DIST: f32 = 300.0;
 pub const STEALTH_FIGHTER_LOCKON_FREQ: f32 = 0.5;
 pub const STEALTH_FIGHTER_LOCKON_ANGLE_SPIN: f32 = 1440.0_f32.to_radians();
-pub const STEALTH_FIGHTER_LOCKON_BLINKY: bool = true;
 /// Retail `TakeoffPause` 500ms → 15 frames for runway jets.
-pub const JET_TAKEOFF_PAUSE_MS: u32 = 500;
 pub const JET_TAKEOFF_PAUSE_FRAMES: u32 = 15;
 /// MiscAudio.ini slot; queue `resolve_misc_audio_event` playable name, not this token.
 pub const JET_LOCKON_TICK_SOUND: &str = "LockonTickSound";

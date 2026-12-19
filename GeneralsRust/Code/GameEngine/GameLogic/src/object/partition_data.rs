@@ -267,27 +267,7 @@ fn viewer_relationship_to_object(player_index: i32, object: &Object) -> Option<R
     Some(player.get_relationship_with_team(&team))
 }
 
-/// Stamp looker circles onto the world's 40wu partition grid.
-pub fn stamp_partition_cell_lookers(center: &Coord3D, radius: f32, player_mask: u32, add: bool) {
-    if let Ok(mut pm) = world_partition_manager().write() {
-        if add {
-            pm.do_shroud_reveal_cells(center, radius, player_mask);
-        } else {
-            pm.undo_shroud_reveal_cells(center, radius, player_mask);
-        }
-    }
-}
 
-/// Stamp shroud-cover circles onto the world's 40wu partition grid.
-pub fn stamp_partition_cell_covers(center: &Coord3D, radius: f32, player_mask: u32, add: bool) {
-    if let Ok(mut pm) = world_partition_manager().write() {
-        if add {
-            pm.do_shroud_cover_cells(center, radius, player_mask);
-        } else {
-            pm.undo_shroud_cover_cells(center, radius, player_mask);
-        }
-    }
-}
 
 #[cfg(test)]
 #[path = "partition_data_tests.rs"]

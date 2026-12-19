@@ -615,9 +615,7 @@ pub const SOUND_STEALTH_ON: &str = "StealthOn";
 /// C++ `ThingTemplate::getSoundStealthOff` residual default.
 pub const SOUND_STEALTH_OFF: &str = "StealthOff";
 
-/// C++ `Drawable` fade mode residual: none.
-pub const DRAWABLE_FADE_NONE: u8 = 0;
-/// C++ `FADING_IN`.
+/// C++ `Drawable` fade mode: `FADING_IN`.
 pub const DRAWABLE_FADE_IN: u8 = 1;
 /// C++ `FADING_OUT`.
 pub const DRAWABLE_FADE_OUT: u8 = 2;
@@ -651,11 +649,6 @@ pub fn stealth_update_pulse_opacity(phase: f32, floor: f32) -> (f32, f32) {
     (opacity, phase + STEALTH_UPDATE_PULSE_PHASE_RATE)
 }
 
-/// C++ `VERY_TRANSPARENT_MATERIAL_PASS_OPACITY` (`Drawable.cpp:67`).
-pub const VERY_TRANSPARENT_MATERIAL_PASS_OPACITY: f32 = 0.001;
-/// C++ `MATERIAL_PASS_OPACITY_FADE_SCALAR` (`Drawable.cpp:68`).
-pub const MATERIAL_PASS_OPACITY_FADE_SCALAR: f32 = 0.8;
-
 /// C++ `Drawable::setStealthLook` second-material *arm* value for the local viewer.
 ///
 /// Detected stealth (enemy or friendly) is 1.0 except mines. Destalth HintDetectable
@@ -680,28 +673,6 @@ pub fn stealth_second_material_pass_opacity(
         return 1.0;
     }
     0.0
-}
-
-/// C++ `Drawable::updateDrawable` tint-status colors (signed additive).
-pub fn drawable_status_tint_rgb(
-    disabled_dark: bool,
-    subdual: bool,
-    frenzy: bool,
-    infantry: bool,
-) -> [f32; 3] {
-    if disabled_dark {
-        [-0.5, -0.5, -0.5]
-    } else if subdual {
-        [-0.2, -0.2, 0.8]
-    } else if frenzy {
-        if infantry {
-            [0.0, -0.7, -0.7]
-        } else {
-            [0.2, -0.2, -0.2]
-        }
-    } else {
-        [0.0, 0.0, 0.0]
-    }
 }
 
 /// C++ `DARK_GRAY_DISABLED_COLOR`.

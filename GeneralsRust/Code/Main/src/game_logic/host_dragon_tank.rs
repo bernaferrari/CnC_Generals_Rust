@@ -72,14 +72,10 @@ pub const DRAGON_FLAME_MISSILE_FUEL_MS: u32 = 350;
 pub const DRAGON_FLAME_MISSILE_FUEL_FRAMES: u32 = 11;
 /// DistanceToTravelBeforeTurning residual.
 pub const DRAGON_FLAME_MISSILE_TURN_DISTANCE: f32 = 2.0;
-/// MaxHealth residual.
-pub const DRAGON_FLAME_MISSILE_MAX_HEALTH: f32 = 100.0;
 /// DetonateOnNoFuel residual.
 pub const DRAGON_FLAME_MISSILE_DETONATE_ON_NO_FUEL: bool = true;
 /// TryToFollowTarget residual.
 pub const DRAGON_FLAME_MISSILE_SEEK: bool = false;
-/// IgnitionDelay residual frames.
-pub const DRAGON_FLAME_MISSILE_IGNITION_DELAY_FRAMES: u32 = 0;
 
 /// Retail FireSoundLoopTime residual (msec).
 pub const DRAGON_FIRE_SOUND_LOOP_MS: u32 = 80;
@@ -190,15 +186,6 @@ pub fn dragon_flame_stats(upgraded: bool) -> (f32, f32, f32, f32, u32) {
     }
 }
 
-/// Weapon template name for upgrade state.
-pub fn dragon_flame_weapon_name(upgraded: bool) -> &'static str {
-    if upgraded {
-        DRAGON_TANK_FLAME_WEAPON_UPGRADED
-    } else {
-        DRAGON_TANK_FLAME_WEAPON
-    }
-}
-
 /// Reload time seconds residual for delay frames @ 30 FPS.
 pub fn delay_frames_to_reload_secs(delay_frames: u32) -> f32 {
     (delay_frames.max(1) as f32) / 30.0
@@ -254,16 +241,6 @@ pub fn dragon_flame_damage_at(
     } else {
         0.0
     }
-}
-
-/// Legal residual flame splash target.
-pub fn is_legal_dragon_flame_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
 }
 
 /// Whether residual flame attack range is legal.

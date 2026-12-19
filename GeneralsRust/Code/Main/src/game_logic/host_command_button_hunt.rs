@@ -13,8 +13,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Logic FPS residual.
-pub const COMMAND_BUTTON_HUNT_LOGIC_FPS: f32 = 30.0;
 /// Retail ScanRate default = 1 second → 30 frames.
 pub const COMMAND_BUTTON_HUNT_SCAN_FRAMES: u32 = 30;
 /// Retail ScanRange default.

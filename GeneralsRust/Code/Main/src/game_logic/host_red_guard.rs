@@ -42,51 +42,26 @@ use crate::game_logic::host_battlemaster::{UPGRADE_NATIONALISM, has_nationalism_
 pub use crate::game_logic::host_battlemaster::UPGRADE_NATIONALISM as RED_GUARD_UPGRADE_NATIONALISM;
 pub use crate::game_logic::host_battlemaster::has_nationalism_upgrade as red_guard_has_nationalism;
 
-/// Logic frames per second (host fixed step).
-pub const RED_GUARD_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary weapon.
 pub const REDGUARD_MACHINE_GUN: &str = "RedguardMachineGun";
-/// Residual bayonet weapon name.
-pub const REDGUARD_BAYONET: &str = "RedguardBayonet";
-/// Retail capture special ability residual.
-pub const SPECIAL_ABILITY_RED_GUARD_CAPTURE: &str = "SpecialAbilityRedGuardCaptureBuilding";
 /// Retail Upgrade_InfantryCaptureBuilding residual.
 pub const UPGRADE_INFANTRY_CAPTURE_BUILDING: &str = "Upgrade_InfantryCaptureBuilding";
 
 /// Retail PrimaryDamage base.
 pub const REDGUARD_DAMAGE: f32 = 15.0;
-/// Retail PrimaryDamageRadius residual (0 = intended only).
-pub const REDGUARD_PRIMARY_RADIUS: f32 = 0.0;
 /// Retail AttackRange.
 pub const REDGUARD_RANGE: f32 = 100.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const REDGUARD_BASE_DELAY_MS: u32 = 1_000;
 /// Retail DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 pub const REDGUARD_BASE_DELAY_FRAMES: u32 = 30;
-/// Retail DamageType residual.
-pub const REDGUARD_DAMAGE_TYPE: &str = "SMALL_ARMS";
-/// Retail DeathType residual.
-pub const REDGUARD_DEATH_TYPE: &str = "NORMAL";
-/// Retail FireFX residual.
-pub const REDGUARD_FIRE_FX: &str = "WeaponFX_GenericMachineGunFire";
-/// Retail ClipSize residual (0 == infinite).
-pub const REDGUARD_CLIP_SIZE: u32 = 0;
 
 /// Bayonet PrimaryDamage residual (one-shot kill).
 pub const BAYONET_DAMAGE: f32 = 10_000.0;
 /// Bayonet AttackRange residual.
 pub const BAYONET_RANGE: f32 = 2.0;
-/// Bayonet DelayBetweenShots residual (msec).
-pub const BAYONET_DELAY_MS: u32 = 1_900;
 /// Bayonet DelayBetweenShots 1900ms → 57 frames @ 30 FPS.
 pub const BAYONET_DELAY_FRAMES: u32 = 57;
-/// Bayonet PreAttackDelay residual (msec).
-pub const BAYONET_PRE_ATTACK_MS: u32 = 1_400;
 /// Bayonet PreAttackDelay 1400ms residual (fail-closed vs full pre-attack lock).
 pub const BAYONET_PRE_ATTACK_FRAMES: u32 = 42;
-/// Bayonet DamageType residual.
-pub const BAYONET_DAMAGE_TYPE: &str = "MELEE";
 
 /// HORDE WeaponBonus RATE_OF_FIRE 150%.
 pub const INFANTRY_HORDE_ROF_MULT: f32 = 1.5;
@@ -95,52 +70,7 @@ pub const INFANTRY_NATIONALISM_ROF_MULT: f32 = 1.25;
 /// FANATICISM WeaponBonus RATE_OF_FIRE 125% (stacks with nationalism; Infantry General).
 pub const INFANTRY_FANATICISM_ROF_MULT: f32 = 1.25;
 
-/// Residual fire audio.
-pub const REDGUARD_FIRE_AUDIO: &str = "RedGuardWeapon";
-/// Residual bayonet audio.
-pub const BAYONET_FIRE_AUDIO: &str = "HeroUSAKnifeAttack";
-
 // --- Body residual (ChinaInfantryRedguard) ---
-
-/// Retail MaxHealth residual.
-pub const REDGUARD_MAX_HEALTH: f32 = 120.0;
-/// Retail VisionRange residual.
-pub const REDGUARD_VISION_RANGE: f32 = 100.0;
-/// Retail ShroudClearingRange residual.
-pub const REDGUARD_SHROUD_CLEARING_RANGE: f32 = 200.0;
-/// Retail BuildCost residual.
-pub const REDGUARD_BUILD_COST: u32 = 300;
-/// Retail BuildTime residual (seconds).
-pub const REDGUARD_BUILD_TIME_SEC: f32 = 10.0;
-/// BuildTime 10s → 300 frames @ 30 FPS.
-pub const REDGUARD_BUILD_TIME_FRAMES: u32 = 300;
-/// Retail TransportSlotCount residual.
-pub const REDGUARD_TRANSPORT_SLOT_COUNT: u32 = 1;
-/// Retail RedguardLocomotor Speed residual.
-pub const REDGUARD_LOCOMOTOR_SPEED: f32 = 25.0;
-/// Retail RedguardLocomotor SpeedDamaged residual.
-pub const REDGUARD_LOCOMOTOR_SPEED_DAMAGED: f32 = 15.0;
-/// Retail Geometry CYLINDER MajorRadius residual.
-pub const REDGUARD_GEOMETRY_RADIUS: f32 = 7.0;
-/// Retail GeometryHeight residual.
-pub const REDGUARD_GEOMETRY_HEIGHT: f32 = 12.0;
-/// Retail ExperienceValue residual.
-pub const REDGUARD_EXPERIENCE_VALUE: [u32; 4] = [5, 5, 10, 20];
-/// Retail ExperienceRequired residual.
-pub const REDGUARD_EXPERIENCE_REQUIRED: [u32; 4] = [0, 20, 40, 80];
-
-/// Capture residual: StartAbilityRange.
-pub const REDGUARD_CAPTURE_START_RANGE: f32 = 5.0;
-/// Capture residual: UnpackTime (msec).
-pub const REDGUARD_CAPTURE_UNPACK_MS: u32 = 3_000;
-/// Capture residual: PreparationTime (msec).
-pub const REDGUARD_CAPTURE_PREP_MS: u32 = 20_000;
-/// Capture residual: PackTime (msec).
-pub const REDGUARD_CAPTURE_PACK_MS: u32 = 2_000;
-/// Capture residual frames.
-pub const REDGUARD_CAPTURE_UNPACK_FRAMES: u32 = 90;
-pub const REDGUARD_CAPTURE_PREP_FRAMES: u32 = 600;
-pub const REDGUARD_CAPTURE_PACK_FRAMES: u32 = 60;
 
 /// Whether template is a residual Red Guard infantry.
 ///

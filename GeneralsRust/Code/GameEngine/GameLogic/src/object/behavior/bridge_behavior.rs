@@ -1468,12 +1468,6 @@ impl BridgeBehavior {
     fn get_current_frame(&self) -> Result<UnsignedInt, Box<dyn std::error::Error + Send + Sync>> {
         Ok(TheGameLogic::get_frame())
     }
-
-
-
-    pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
 }
 
 // Implement DamageModuleInterface
@@ -1912,38 +1906,6 @@ impl BridgeBehaviorModule {
     }
 }
 
-impl GameObject {
-    /// BridgeBehavior.cpp:1372–1401 binds the transferred actor and towers
-    /// to the already admitted terrain span. The Object is already borrowed.
-    pub(crate) fn bind_restored_bridge(
-        &self,
-        terrain: &mut crate::terrain::TerrainLogic,
-    ) -> Result<Option<crate::path::PathfindLayerEnum>, String> {
-        let Some(entry) = self.find_module_by_name("BridgeBehavior") else {
-            return Ok(None);
-        };
-        let id = self.get_id();
-        let towers = entry
-            .with_module(|module| {
-                let module = module.as_any_mut().downcast_mut::<BridgeBehaviorModule>()?;
-                module.behavior.object_id = id;
-                Some(module.behavior.tower_id)
-            })
-            .ok_or("restored BridgeBehavior is missing its installed type")?;
-        let bridge = terrain
-            .find_bridge_at_mut(self.get_position())
-            .ok_or("restored bridge actor is outside its admitted span")?;
-        bridge.set_bridge_object_id(id);
-        for (index, tower) in towers.into_iter().enumerate() {
-            if let Some(tower_type) = terrain_bridge_tower_type_from_index(index) {
-                bridge.set_tower_object_id(tower, tower_type);
-            }
-        }
-        Ok(Some(bridge.get_layer()))
-    }
-}
-
-
 impl EngineModule for BridgeBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {
         self.module_name_key
@@ -2052,12 +2014,6 @@ fn damage_type_to_index(damage_type: BodyDamageType) -> usize {
         BodyDamageType::Rubble => 3,
         _ => BODY_PRISTINE,
     }
-}
-
-fn terrain_bridge_tower_type_from_index(index: usize) -> Option<crate::common::BridgeTowerType> {
-    // C++ xfer: bridge->setTowerObjectID(m_towerID[i], (BridgeTowerType)i)
-    // 0 FROM_LEFT, 1 FROM_RIGHT, 2 TO_LEFT, 3 TO_RIGHT
-    crate::common::BridgeTowerType::from_index(index)
 }
 
 #[cfg(test)]

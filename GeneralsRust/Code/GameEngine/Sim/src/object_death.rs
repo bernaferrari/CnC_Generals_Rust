@@ -639,8 +639,6 @@ mod booby_trap_tests {
 
 /// All veterancy levels enabled (`VETERANCY_LEVEL_FLAGS_ALL`).
 pub const OBJECT_DEATH_VETERANCY_LEVEL_FLAGS_ALL: u32 = 0xffff_ffff;
-/// No veterancy levels enabled (`VETERANCY_LEVEL_FLAGS_NONE`).
-pub const OBJECT_DEATH_VETERANCY_LEVEL_FLAGS_NONE: u32 = 0;
 
 /// C++ `getVeterancyLevelFlag`: one bit per ordinal veterancy level.
 pub fn object_death_veterancy_level_flag(flags: u32, level: crate::object::VeterancyLevel) -> bool {

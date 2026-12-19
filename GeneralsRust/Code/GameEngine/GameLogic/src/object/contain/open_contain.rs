@@ -36,8 +36,7 @@ mod traits;
 pub(super) use module_data::OPEN_CONTAIN_FIELDS;
 use module_data::leftover_contain_sound_name_is_playable;
 pub use module_data::{
-    OpenContainModuleData, leftover_contain_module_enter_sound, leftover_contain_module_exit_sound,
-    leftover_do_load_sound, leftover_do_unload_sound,
+    OpenContainModuleData, leftover_do_load_sound, leftover_do_unload_sound,
 };
 
 type ObjectId = ObjectID;

@@ -6,9 +6,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Logic frames per second (host fixed step).
-pub const SNEAK_ATTACK_LOGIC_FPS: f32 = 30.0;
-
 /// Retail SuperweaponSneakAttack RadiusCursorRadius residual (= 50).
 pub const HOST_SNEAK_ATTACK_RADIUS: f32 = 50.0;
 
@@ -36,29 +33,9 @@ pub const SNEAK_ATTACK_SPAWN_AUDIO: &str = "SneakAttackTunnelSpawn";
 
 /// Retail SuperweaponSneakAttack ReloadTime (ms).
 pub const SNEAK_ATTACK_RELOAD_TIME_MS: u32 = 150_000;
-/// ReloadTime → frames @ 30 FPS (150000 / (1000/30) = 4500).
-pub const SNEAK_ATTACK_RELOAD_TIME_FRAMES: u32 = 4500;
-/// Retail RequiredScience residual.
-pub const SNEAK_ATTACK_REQUIRED_SCIENCE: &str = "SCIENCE_SneakAttack";
-/// Retail SpecialPower template name.
-pub const SNEAK_ATTACK_SPECIAL_POWER_TEMPLATE: &str = "SuperweaponSneakAttack";
-/// Retail SharedSyncedTimer residual.
-pub const SNEAK_ATTACK_SHARED_SYNCED_TIMER: bool = true;
-/// Retail ShortcutPower residual.
-pub const SNEAK_ATTACK_SHORTCUT_POWER: bool = true;
-/// Retail PublicTimer residual.
-pub const SNEAK_ATTACK_PUBLIC_TIMER: bool = false;
 
-/// Retail GLASneakAttackTunnelNetwork MaxHealth residual.
-pub const SNEAK_ATTACK_TUNNEL_MAX_HEALTH: f32 = 1000.0;
-/// Retail tunnel VisionRange / ShroudClearingRange residual.
-pub const SNEAK_ATTACK_TUNNEL_VISION_RANGE: f32 = 200.0;
 /// Retail OCL Start object residual name.
 pub const SNEAK_ATTACK_TUNNEL_START_TEMPLATE: &str = "GLASneakAttackTunnelNetworkStart";
-/// Retail OCL_CreateSneakAttackTunnelStart residual.
-pub const SNEAK_ATTACK_OCL_START: &str = "OCL_CreateSneakAttackTunnelStart";
-/// Retail OCL_CreateSneakAttackTunnel residual.
-pub const SNEAK_ATTACK_OCL_TUNNEL: &str = "OCL_CreateSneakAttackTunnel";
 
 /// Multi-shockwave residual entry (FireWeaponUpdate InitialDelay matrix).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -82,8 +59,6 @@ pub const SNEAK_SHOCKWAVE_BIG_DELAY_1_MS: u32 = 1000;
 pub const SNEAK_SHOCKWAVE_BIG_DELAY_1_FRAMES: u32 = 30;
 pub const SNEAK_SHOCKWAVE_BIG_DELAY_2_MS: u32 = 2500;
 pub const SNEAK_SHOCKWAVE_BIG_DELAY_2_FRAMES: u32 = 75;
-pub const SNEAK_SHOCKWAVE_MEDIUM_DAMAGE: f32 = 30.0;
-pub const SNEAK_SHOCKWAVE_MEDIUM_RADIUS: f32 = 50.0;
 
 /// Retail multi-shockwave residual matrix (Start object FireWeaponUpdate).
 pub fn sneak_attack_shockwave_pulses() -> [SneakShockwavePulse; 3] {
@@ -110,11 +85,6 @@ pub fn sneak_attack_shockwave_pulses() -> [SneakShockwavePulse; 3] {
             initial_delay_frames: SNEAK_SHOCKWAVE_BIG_DELAY_2_FRAMES,
         },
     ]
-}
-
-/// Absolute frame for a shockwave pulse after Start spawn at `activate_frame`.
-pub fn sneak_shockwave_pulse_frame(activate_frame: u32, pulse: &SneakShockwavePulse) -> u32 {
-    activate_frame.saturating_add(pulse.initial_delay_frames)
 }
 
 /// Host residual sneak-attack kind.

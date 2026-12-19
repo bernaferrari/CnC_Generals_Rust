@@ -38,38 +38,7 @@ pub const WORKER_SHOES_SPEED: f32 = 30.0;
 /// Retail WorkerAIUpdate UpgradedSupplyBoost residual (standard GLA worker = 8).
 pub const WORKER_SHOES_SUPPLY_BOOST: u32 = 8;
 
-/// Residual audio when WorkerShoes unlock applies.
-pub const WORKER_SHOES_AUDIO: &str = "WorkerVoiceUpgradeShoes";
-
-/// Retail FastHumanLocomotor name residual.
-pub const WORKER_BASE_LOCOMOTOR: &str = "FastHumanLocomotor";
-/// Retail WorkerShoesLocomotor name residual.
-pub const WORKER_SHOES_LOCOMOTOR: &str = "WorkerShoesLocomotor";
-/// Retail mine-disarm weapon residual name.
-pub const WORKER_MINE_DISARM_WEAPON: &str = "WorkerMineDisarmingWeapon";
-
 // --- Body residual (GLAInfantryWorker) ---
-
-/// Retail MaxHealth residual.
-pub const WORKER_MAX_HEALTH: f32 = 100.0;
-/// Retail VisionRange residual.
-pub const WORKER_VISION_RANGE: f32 = 100.0;
-/// Retail ShroudClearingRange residual.
-pub const WORKER_SHROUD_CLEARING_RANGE: f32 = 200.0;
-/// Retail BuildCost residual.
-pub const WORKER_BUILD_COST: u32 = 200;
-/// Retail BuildTime residual (seconds).
-pub const WORKER_BUILD_TIME_SEC: f32 = 3.0;
-/// Retail BuildTime → frames @ 30 FPS.
-pub const WORKER_BUILD_TIME_FRAMES: u32 = 90;
-/// Retail TransportSlotCount residual.
-pub const WORKER_TRANSPORT_SLOT_COUNT: u32 = 1;
-/// Retail WorkerAIUpdate MaxBoxes residual.
-pub const WORKER_MAX_BOXES: u32 = 1;
-/// Retail SupplyCenterActionDelay residual (msec).
-pub const WORKER_SUPPLY_CENTER_ACTION_DELAY_MS: u32 = 150;
-/// Retail SupplyCenterActionDelay → frames @ 30 FPS.
-pub const WORKER_SUPPLY_CENTER_ACTION_DELAY_FRAMES: u32 = 5;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn worker_ms_to_frames(ms: u32) -> u32 {

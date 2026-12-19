@@ -263,10 +263,6 @@ pub trait SpecialAbilityUpdate: Send + Sync {
 
 /// Countermeasures Behavior interface
 pub trait CountermeasuresBehaviorInterface: Send + Sync {
-    /// Deploy countermeasures
-    fn deploy_countermeasures(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
     /// Check if countermeasures are available
     fn has_countermeasures(&self) -> bool {
         false

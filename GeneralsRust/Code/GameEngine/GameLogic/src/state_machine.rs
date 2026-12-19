@@ -6,7 +6,6 @@
 //! Author: Converted from C++ by Claude, original by Michael S. Booth, January 2002
 
 use crate::ai::squad::Squad;
-use crate::common::CoordOrigin;
 use crate::common::types::AsAny;
 use crate::common::*;
 use crate::object::Object;
@@ -1806,10 +1805,6 @@ impl StateMachine {
 
     pub fn get_owner_id(&self) -> crate::common::ObjectID {
         self.control.get_owner_id()
-    }
-
-    pub fn set_owner_id(&mut self, owner_id: crate::common::ObjectID) {
-        self.control.set_owner_id(owner_id)
     }
 
     /// Set goal object

@@ -422,10 +422,6 @@ impl FireWeaponWhenDeadBehaviorModule {
             module_data,
         }
     }
-
-    pub fn behavior_mut(&mut self) -> &mut FireWeaponWhenDeadBehavior {
-        &mut self.behavior
-    }
 }
 
 

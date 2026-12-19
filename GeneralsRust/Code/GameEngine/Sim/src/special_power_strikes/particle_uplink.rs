@@ -11,11 +11,6 @@ pub const PARTICLE_BEAM_TOTAL_PULSES: u32 = 40;
 /// damagePerPulse = (TotalFiringFrames/FPS * DamagePerSecond) / TotalDamagePulses
 ///                 = (105/30 * 400) / 40 = 35.
 pub const PARTICLE_BEAM_DAMAGE_PER_PULSE: f32 = 35.0;
-/// Retail FactionBuilding.ini `ParticleUplinkCannonUpdate` DamageType residual.
-/// C++ ctor defaults to DAMAGE_LASER; authored INI is PARTICLE_BEAM.
-pub const PARTICLE_BEAM_DAMAGE_TYPE: &str = "PARTICLE_BEAM";
-/// Retail `ParticleUplinkCannonUpdate` DeathType residual (DEATH_LASERED).
-pub const PARTICLE_BEAM_DEATH_TYPE: &str = "LASERED";
 
 /// Residual pulse interval floor: TotalFiringTime / TotalDamagePulses → 105/40
 /// ≈ 2.625 frames. Host residual prefers fractional nextFactor scheduling
@@ -99,24 +94,12 @@ pub const PARTICLE_CONNECTOR_MEDIUM_INNER_BEAM_WIDTH: f32 = 0.4;
 pub const PARTICLE_CONNECTOR_INNER_COLOR: (f32, f32, f32, f32) = (1.0, 1.0, 1.0, 250.0 / 255.0);
 /// Retail connector OuterColor residual (R:0 G:0 B:255 A:150).
 pub const PARTICLE_CONNECTOR_OUTER_COLOR: (f32, f32, f32, f32) = (0.0, 0.0, 1.0, 150.0 / 255.0);
-/// Retail SupW (superweapon general) connector/orbital OuterColor residual
-/// (R:255 G:0 B:255 A:150 magenta vs normal blue).
-pub const PARTICLE_SUPW_CONNECTOR_OUTER_COLOR: (f32, f32, f32, f32) =
-    (1.0, 0.0, 1.0, 150.0 / 255.0);
-/// Retail SupW_ParticleUplinkCannon_OrbitalLaser OuterColor residual (magenta).
-pub const PARTICLE_SUPW_ORBITAL_OUTER_COLOR: (f32, f32, f32, f32) = (1.0, 0.0, 1.0, 150.0 / 255.0);
-/// Retail SupW medium/intense/orbital object name residual prefixes.
-pub const PARTICLE_SUPW_MEDIUM_CONNECTOR: &str = "SupW_ParticleUplinkCannon_MediumConnectorLaser";
-pub const PARTICLE_SUPW_INTENSE_CONNECTOR: &str = "SupW_ParticleUplinkCannon_IntenseConnectorLaser";
-pub const PARTICLE_SUPW_ORBITAL_LASER: &str = "SupW_ParticleUplinkCannon_OrbitalLaser";
 /// Retail connector KindOf residual (Medium/Intense both IMMOBILE).
 pub const PARTICLE_CONNECTOR_KIND_OF: &str = "IMMOBILE";
 /// Retail W3DLaserDraw Segments residual default (connectors omit Segments → 1).
 pub const PARTICLE_CONNECTOR_SEGMENTS: u32 = 1;
 /// Retail W3DLaserDraw ArcHeight residual default (connectors omit ArcHeight → 0).
 pub const PARTICLE_CONNECTOR_ARC_HEIGHT: f32 = 0.0;
-/// Retail W3DLaserDraw SegmentOverlapRatio residual default (connectors omit → 0).
-pub const PARTICLE_CONNECTOR_SEGMENT_OVERLAP: f32 = 0.0;
 /// Retail W3DLaserDraw MaxIntensityLifetime residual default (connectors omit → 0).
 pub const PARTICLE_CONNECTOR_MAX_INTENSITY_FRAMES: u32 = 0;
 /// Retail W3DLaserDraw FadeLifetime residual default (connectors omit → 0).
@@ -349,17 +332,6 @@ pub const POINT_DEFENSE_LASER_LIFETIME_FRAMES: u32 = (95_u32 * 30).div_ceil(1000
 
 // --- AmericaParticleUplinkCannon FlammableUpdate residual ---
 // Retail FactionBuilding.ini ModuleTag_14 on Particle Uplink building.
-
-/// Retail FlammableUpdate AflameDuration residual (msec).
-pub const PARTICLE_UPLINK_AFLAME_DURATION_MS: u32 = 5000;
-/// AflameDuration 5000 ms → 150 frames @ 30 FPS.
-pub const PARTICLE_UPLINK_AFLAME_DURATION_FRAMES: u32 = (5000 * 30) / 1000;
-/// Retail FlammableUpdate AflameDamageAmount residual.
-pub const PARTICLE_UPLINK_AFLAME_DAMAGE_AMOUNT: f32 = 5.0;
-/// Retail FlammableUpdate AflameDamageDelay residual (msec).
-pub const PARTICLE_UPLINK_AFLAME_DAMAGE_DELAY_MS: u32 = 500;
-/// AflameDamageDelay 500 ms → 15 frames @ 30 FPS.
-pub const PARTICLE_UPLINK_AFLAME_DAMAGE_DELAY_FRAMES: u32 = (500 * 30) / 1000;
 
 // --- AmericaParticleUplinkCannon SlowDeath / InstantDeath residual ---
 // Retail FactionBuilding.ini ModuleTag_18 / ModuleTag_19 on complete vs
@@ -1204,19 +1176,6 @@ pub fn particle_next_scorch_frame(spawn_frame: u32, scorch_marks_made: u32, deat
     next.max(spawn_frame.saturating_add(1))
 }
 
-/// Map scorch mark index onto the SwathOfDeath pulse factor residual.
-///
-/// Host residual: scorch mark N uses pulse-equivalent index
-/// `N * TotalDamagePulses / TotalScorchMarks` so scorches walk the same S-curve.
-pub fn particle_scorch_pulse_index(scorch_marks_made_before: u32) -> u32 {
-    if PARTICLE_TOTAL_SCORCH_MARKS == 0 {
-        return 0;
-    }
-    ((scorch_marks_made_before as f32) * (PARTICLE_BEAM_TOTAL_PULSES as f32)
-        / (PARTICLE_TOTAL_SCORCH_MARKS as f32))
-        .floor() as u32
-}
-
 // --- Particle Uplink DamagePulseRemnant trail residual ---
 // Retail DamagePulseRemnantObjectName = ParticleUplinkCannonTrailRemnant
 // (FireWeaponUpdate ParticleUplinkCannonBeamTrailRemnantWeapon + DeletionUpdate).
@@ -1239,12 +1198,6 @@ pub const PARTICLE_REMNANT_OBJECT_NAME: &str = "ParticleUplinkCannonTrailRemnant
 pub const PARTICLE_REMNANT_WEAPON_NAME: &str = "ParticleUplinkCannonBeamTrailRemnantWeapon";
 /// Retail TrailRemnant KindOf residual.
 pub const PARTICLE_REMNANT_KIND_OF: &str = "NO_COLLIDE UNATTACKABLE IMMOBILE";
-/// Retail TrailRemnant KindOf NO_COLLIDE residual bit honesty.
-pub const PARTICLE_REMNANT_KIND_OF_NO_COLLIDE: bool = true;
-/// Retail TrailRemnant KindOf UNATTACKABLE residual bit honesty.
-pub const PARTICLE_REMNANT_KIND_OF_UNATTACKABLE: bool = true;
-/// Retail TrailRemnant KindOf IMMOBILE residual bit honesty.
-pub const PARTICLE_REMNANT_KIND_OF_IMMOBILE: bool = true;
 /// Retail TrailRemnant ImmortalBody MaxHealth residual.
 pub const PARTICLE_REMNANT_MAX_HEALTH: f32 = 50.0;
 /// Retail TrailRemnant ImmortalBody InitialHealth residual.
@@ -1261,10 +1214,6 @@ pub const PARTICLE_REMNANT_DEATH_TYPE: &str = "BURNED";
 pub const PARTICLE_REMNANT_FIRE_WEAPON_UPDATE: bool = true;
 /// Retail TrailRemnant DeletionUpdate module residual present.
 pub const PARTICLE_REMNANT_DELETION_UPDATE: bool = true;
-/// Retail remnant weapon RadiusDamageAffects residual.
-pub const PARTICLE_REMNANT_RADIUS_DAMAGE_AFFECTS: &str = "ALLIES ENEMIES NEUTRALS";
-/// Retail remnant weapon WeaponSpeed residual (dist/sec).
-pub const PARTICLE_REMNANT_WEAPON_SPEED: f32 = 250.0;
 /// Retail DeletionUpdate MinLifetime residual frames (4000 ms → 120 @ 30 FPS).
 pub const PARTICLE_REMNANT_DELETION_MIN_FRAMES: u32 =
     (PARTICLE_REMNANT_MIN_LIFETIME_MS * 30) / 1000;

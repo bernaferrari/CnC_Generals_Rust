@@ -36,9 +36,6 @@ use super::Weapon;
 use glam::Vec3;
 use std::collections::HashSet;
 
-/// Logic frames per second (host fixed step).
-pub const RAPTOR_LOGIC_FPS: f32 = 30.0;
-
 /// Retail standard Raptor primary weapon.
 pub const RAPTOR_JET_MISSILE_WEAPON: &str = "RaptorJetMissileWeapon";
 /// Retail Airforce General King Raptor primary weapon.
@@ -54,46 +51,16 @@ pub const RAPTOR_PRIMARY_RADIUS: f32 = 5.0;
 pub const RAPTOR_RANGE: f32 = 320.0;
 /// Standard MinimumAttackRange.
 pub const RAPTOR_MIN_RANGE: f32 = 100.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const RAPTOR_DELAY_MS: u32 = 150;
 /// Standard DelayBetweenShots 150ms → 5 frames @ 30 FPS.
 pub const RAPTOR_DELAY_FRAMES: u32 = 5;
 /// Standard ClipSize honesty (full RETURN_TO_BASE rearm fail-closed).
 pub const RAPTOR_CLIP_SIZE: u32 = 4;
-/// Retail ClipReloadTime residual (msec).
-pub const RAPTOR_CLIP_RELOAD_MS: u32 = 8_000;
 /// Standard ClipReloadTime 8000ms → 240 frames honesty residual.
 pub const RAPTOR_CLIP_RELOAD_FRAMES: u32 = 240;
 /// Laser Missiles PLAYER_UPGRADE damage multiplier (WeaponBonus DAMAGE 125%).
 pub const RAPTOR_LASER_MISSILES_MULT: f32 = 1.25;
 /// Retail ScatterRadiusVsInfantry residual.
 pub const RAPTOR_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail DamageType residual.
-pub const RAPTOR_DAMAGE_TYPE: &str = "JET_MISSILES";
-/// Retail DeathType residual.
-pub const RAPTOR_DEATH_TYPE: &str = "EXPLODED";
-/// Retail ProjectileObject residual.
-pub const RAPTOR_PROJECTILE: &str = "RaptorJetMissile";
-/// Retail RaptorJetMissile MaxHealth residual.
-pub const RAPTOR_MISSILE_MAX_HEALTH: f32 = 100.0;
-/// MissileAI FuelLifetime 10000ms → 300 frames @ 30 FPS.
-pub const RAPTOR_MISSILE_FUEL_MS: u32 = 10_000;
-pub const RAPTOR_MISSILE_FUEL_FRAMES: u32 = 300;
-/// MissileAI InitialVelocity residual (dist/sec).
-pub const RAPTOR_MISSILE_INITIAL_VELOCITY: f32 = 75.0;
-/// MissileAI IgnitionDelay 30ms → 1 frame @ 30 FPS.
-pub const RAPTOR_MISSILE_IGNITION_DELAY_MS: u32 = 30;
-pub const RAPTOR_MISSILE_IGNITION_DELAY_FRAMES: u32 = 1;
-/// Retail ProjectileDetonationFX residual.
-pub const RAPTOR_DETONATION_FX: &str = "WeaponFX_JetMissileDetonation";
-/// Retail AutoReloadsClip residual.
-pub const RAPTOR_AUTO_RELOADS_CLIP: &str = "RETURN_TO_BASE";
-/// Retail AntiAirborneVehicle residual.
-pub const RAPTOR_ANTI_AIRBORNE_VEHICLE: bool = true;
-/// Retail AntiAirborneInfantry residual.
-pub const RAPTOR_ANTI_AIRBORNE_INFANTRY: bool = false;
-/// Retail ShowsAmmoPips residual.
-pub const RAPTOR_SHOWS_AMMO_PIPS: bool = true;
 
 /// King Raptor (AirF) PrimaryDamage.
 pub const KING_RAPTOR_DAMAGE: f32 = 125.0;
@@ -101,14 +68,10 @@ pub const KING_RAPTOR_DAMAGE: f32 = 125.0;
 pub const KING_RAPTOR_RANGE: f32 = 350.0;
 /// King Raptor MinimumAttackRange (same as standard).
 pub const KING_RAPTOR_MIN_RANGE: f32 = 100.0;
-/// Retail King DelayBetweenShots residual (msec).
-pub const KING_RAPTOR_DELAY_MS: u32 = 75;
 /// King Raptor DelayBetweenShots 75ms → 3 frames @ 30 FPS.
 pub const KING_RAPTOR_DELAY_FRAMES: u32 = 3;
 /// King Raptor ClipSize honesty.
 pub const KING_RAPTOR_CLIP_SIZE: u32 = 6;
-/// Retail King ClipReloadTime residual (msec).
-pub const KING_RAPTOR_CLIP_RELOAD_MS: u32 = 2_000;
 /// King Raptor ClipReloadTime 2000ms → 60 frames honesty residual.
 pub const KING_RAPTOR_CLIP_RELOAD_FRAMES: u32 = 60;
 /// King Raptor Laser Missiles PLAYER_UPGRADE mult (WeaponBonus DAMAGE 112%).
@@ -116,41 +79,7 @@ pub const KING_RAPTOR_LASER_MISSILES_MULT: f32 = 1.12;
 /// Residual projectile speed.
 pub const RAPTOR_PROJECTILE_SPEED: f32 = 1000.0;
 
-/// Residual fire audio.
-pub const RAPTOR_FIRE_AUDIO: &str = "RaptorJetMissileWeapon";
-
 // --- Body residual (AmericaJetRaptor) ---
-
-/// Retail MaxHealth residual.
-pub const RAPTOR_MAX_HEALTH: f32 = 160.0;
-/// Retail VisionRange residual.
-pub const RAPTOR_VISION_RANGE: f32 = 200.0;
-/// Retail ShroudClearingRange residual.
-pub const RAPTOR_SHROUD_CLEARING_RANGE: f32 = 400.0;
-/// Retail BuildCost residual.
-pub const RAPTOR_BUILD_COST: u32 = 1_400;
-/// Retail BuildTime residual (seconds).
-pub const RAPTOR_BUILD_TIME_SEC: f32 = 20.0;
-/// BuildTime 20s → 600 frames @ 30 FPS.
-pub const RAPTOR_BUILD_TIME_FRAMES: u32 = 600;
-/// Retail TransportSlotCount residual (jets not transportable).
-pub const RAPTOR_TRANSPORT_SLOT_COUNT: u32 = 0;
-/// Retail Geometry BOX MajorRadius residual.
-pub const RAPTOR_GEOMETRY_MAJOR: f32 = 14.0;
-/// Retail Geometry BOX MinorRadius residual.
-pub const RAPTOR_GEOMETRY_MINOR: f32 = 7.0;
-/// Retail GeometryHeight residual.
-pub const RAPTOR_GEOMETRY_HEIGHT: f32 = 5.0;
-/// Retail RaptorJetLocomotor Speed residual.
-pub const RAPTOR_LOCOMOTOR_SPEED: f32 = 175.0;
-/// Retail RaptorJetLocomotor SpeedDamaged residual.
-pub const RAPTOR_LOCOMOTOR_SPEED_DAMAGED: f32 = 120.0;
-/// Retail RaptorJetLocomotor MinSpeed residual.
-pub const RAPTOR_LOCOMOTOR_MIN_SPEED: f32 = 60.0;
-/// Retail ExperienceValue residual.
-pub const RAPTOR_EXPERIENCE_VALUE: [u32; 4] = [50, 50, 100, 150];
-/// Retail ExperienceRequired residual.
-pub const RAPTOR_EXPERIENCE_REQUIRED: [u32; 4] = [0, 100, 200, 400];
 
 fn alnum_lower(s: &str) -> String {
     s.chars()

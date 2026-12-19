@@ -319,18 +319,6 @@ impl CollideModule for MoneyCrateCollide {
 pub struct MoneyCrateCollideFactory;
 
 impl MoneyCrateCollideFactory {
-    pub fn create(object_id: ObjectId, money_amount: u32) -> MoneyCrateCollide {
-        let data = MoneyCrateCollideModuleData::new().with_money_amount(money_amount);
-        MoneyCrateCollide::new(object_id, ModuleDataHandle::new(CrateCollideDataAdapter::new(data)))
-    }
-
-    pub fn create_with_config(
-        object_id: ObjectId,
-        config: MoneyCrateCollideModuleData,
-    ) -> MoneyCrateCollide {
-        MoneyCrateCollide::new(object_id, ModuleDataHandle::new(CrateCollideDataAdapter::new(config)))
-    }
-
     pub fn create_with_upgrades(
         object_id: ObjectId,
         base_amount: u32,

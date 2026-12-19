@@ -638,55 +638,6 @@ impl AStarPathfinder {
         )
     }
 
-    /// Layer-preserving `findPathEx6`. The C++ path nodes retain both the cell
-    /// pointer and its layer; callers building PathNodes must not infer layers
-    /// later from bridge bounds.
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_path_ex6_with_layers(
-        &self,
-        start: GridCoord,
-        goal: GridCoord,
-        surfaces: u32,
-        is_crusher: bool,
-        max_iterations: usize,
-        allow_partial: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-        extra_cost: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> u32>,
-        downhill_only: bool,
-        ground_height: Option<&dyn Fn(GridCoord) -> f32>,
-        force_passable: Option<&dyn Fn(GridCoord) -> bool>,
-        line_cell_ok: Option<&dyn Fn(GridCoord, PathfindLayerEnum) -> bool>,
-        seed_line_to_goal: bool,
-        starts_tunneling: bool,
-        cell_allowed: Option<&dyn Fn(GridCoord) -> bool>,
-        dozer_obstacle_ok: Option<&dyn Fn(GridCoord) -> bool>,
-    ) -> Option<(Vec<(GridCoord, PathfindLayerEnum)>, usize)> {
-        self.find_path_with_start_layer_and_layers(
-            start,
-            goal,
-            PathfindLayerEnum::Ground,
-            PathfindLayerEnum::Ground,
-            surfaces,
-            is_crusher,
-            max_iterations,
-            allow_partial,
-            ignore_cells,
-            extra_cost,
-            downhill_only,
-            ground_height,
-            force_passable,
-            line_cell_ok,
-            seed_line_to_goal,
-            starts_tunneling,
-            cell_allowed,
-            dozer_obstacle_ok,
-            None,
-        )
-        .map(|(path, examined)| {
-            (path.into_iter().map(|node| (node.coord, node.layer)).collect(), examined)
-        })
-    }
-
     /// Search using the obstacle ID stored in each selected world cell.
     #[allow(clippy::too_many_arguments)]
     pub fn find_path_ex6_with_obstacle_owner(

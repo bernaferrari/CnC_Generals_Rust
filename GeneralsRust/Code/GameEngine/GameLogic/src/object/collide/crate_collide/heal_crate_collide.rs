@@ -21,24 +21,16 @@ pub struct HealCrateCollideModuleData {
 }
 
 impl HealCrateCollideModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: CrateCollideModuleData::new(),
-        }
-    }
-
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         ini.init_from_ini_with_fields(self, HEAL_CRATE_COLLIDE_FIELDS)
-    }
-
-    pub fn build_field_parse() -> Vec<FieldParse> {
-        super::crate_collide::crate_fields()
     }
 }
 
 impl Default for HealCrateCollideModuleData {
     fn default() -> Self {
-        Self::new()
+        Self {
+            base: CrateCollideModuleData::new(),
+        }
     }
 }
 
@@ -305,23 +297,6 @@ impl CollideModule for HealCrateCollide {
 
     fn would_like_to_collide_with(&self, other: &dyn GameObject) -> bool {
         CrateCollideBehavior::is_valid_to_execute(self, other)
-    }
-}
-
-/// Factory for creating HealCrateCollide modules.
-pub struct HealCrateCollideFactory;
-
-impl HealCrateCollideFactory {
-    pub fn create(object_id: ObjectId) -> HealCrateCollide {
-        let data = HealCrateCollideModuleData::new();
-        HealCrateCollide::new(object_id, ModuleDataHandle::new(CrateCollideDataAdapter::new(data)))
-    }
-
-    pub fn create_with_config(
-        object_id: ObjectId,
-        config: HealCrateCollideModuleData,
-    ) -> HealCrateCollide {
-        HealCrateCollide::new(object_id, ModuleDataHandle::new(CrateCollideDataAdapter::new(config)))
     }
 }
 

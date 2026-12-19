@@ -126,31 +126,6 @@ fn parse_chunk_dict_typed(
     })
 }
 
-fn dict_to_string_map(dict: &Dict) -> HashMap<String, String> {
-    let mut out = HashMap::with_capacity(dict.get_pair_count());
-    for i in 0..dict.get_pair_count() {
-        let Some(key) = dict.get_nth_key(i) else {
-            continue;
-        };
-        let Some(name) = NameKeyGenerator::key_to_name(key) else {
-            continue;
-        };
-        if name.is_empty() {
-            continue;
-        }
-        let value = match dict.get_type(key) {
-            Some(DictType::Bool) => dict.get_bool(key).to_string(),
-            Some(DictType::Int) => dict.get_int(key).to_string(),
-            Some(DictType::Real) => dict.get_real(key).to_string(),
-            Some(DictType::AsciiString) => dict.get_ascii_string(key),
-            Some(DictType::UnicodeString) => dict.get_unicode_string(key),
-            None => continue,
-        };
-        out.insert(name, value);
-    }
-    out
-}
-
 fn dict_lookup_ci(dict: &HashMap<String, String>, keys: &[&str]) -> Option<String> {
     for key in keys {
         if let Some(value) = dict.get(*key) {

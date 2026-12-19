@@ -41,113 +41,25 @@ pub use generals_sim::inferno_fire::{
     InfernoFireZone as HostInfernoFireZone, InfernoFireZoneRegistry as HostInfernoFireZoneRegistry,
 };
 
-/// Logic frames per second (host fixed step).
-pub const INFERNO_LOGIC_FPS: f32 = 30.0;
-
-
-/// Retail InfernoCannonGun AttackRange residual.
-pub const INFERNO_CANNON_ATTACK_RANGE: f32 = 300.0;
-
-/// Retail InfernoCannonGun MinimumAttackRange residual.
-pub const INFERNO_CANNON_MIN_RANGE: f32 = 50.0;
-
-/// Retail InfernoCannonGun DelayBetweenShots residual (msec).
-pub const INFERNO_CANNON_DELAY_MS: u32 = 4_000;
-/// Retail InfernoCannonGun DelayBetweenShots 4000 ms → 120 frames @ 30 FPS.
-pub const INFERNO_CANNON_DELAY_FRAMES: u32 = 120;
 /// Retail InfernoCannonGun ScatterRadiusVsInfantry residual.
 pub const INFERNO_CANNON_SCATTER_VS_INFANTRY: f32 = 30.0;
-/// Retail InfernoCannonGun DamageType residual.
-pub const INFERNO_CANNON_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail InfernoCannonGun DeathType residual.
-pub const INFERNO_CANNON_DEATH_TYPE: &str = "EXPLODED";
 /// Retail InfernoCannonGun ProjectileObject residual.
 pub const INFERNO_CANNON_GUN: &str = "InfernoCannonGun";
-pub const INFERNO_CANNON_GUN_UPGRADED: &str = "InfernoCannonGunUpgraded";
-pub const INFERNO_CANNON_PROJECTILE: &str = "InfernoTankShell";
-/// Retail InfernoTankShell MaxHealth residual.
-pub const INFERNO_SHELL_MAX_HEALTH: f32 = 100.0;
-/// DumbProjectileBehavior FirstHeight residual.
-pub const INFERNO_SHELL_FIRST_HEIGHT: f32 = 50.0;
-/// DumbProjectileBehavior SecondHeight residual.
-pub const INFERNO_SHELL_SECOND_HEIGHT: f32 = 150.0;
-/// FirstPercentIndent residual (20%).
-pub const INFERNO_SHELL_FIRST_PERCENT_INDENT: f32 = 0.20;
-/// SecondPercentIndent residual (90%).
-pub const INFERNO_SHELL_SECOND_PERCENT_INDENT: f32 = 0.90;
-/// Retail InfernoCannonGun WeaponSpeed residual (dist/sec).
-pub const INFERNO_CANNON_WEAPON_SPEED: f32 = 250.0;
-/// Retail InfernoCannonGunUpgraded ProjectileObject residual.
-pub const INFERNO_CANNON_PROJECTILE_UPGRADED: &str = "InfernoTankShellUpgraded";
-/// Retail InfernoCannonGun FireFX residual.
-pub const INFERNO_CANNON_FIRE_FX: &str = "WeaponFX_GenericTankGunNoTracer";
-/// Retail InfernoCannonGun ProjectileDetonationFX residual.
-pub const INFERNO_CANNON_DETONATION_FX: &str = "WeaponFX_InfernoTankShellDetonation";
-/// Retail SmallFireFieldWeapon DamageType residual.
-pub const INFERNO_FIRE_DAMAGE_TYPE: &str = "FLAME";
-/// Retail SmallFireFieldWeapon DeathType residual.
-pub const INFERNO_FIRE_DEATH_TYPE: &str = "BURNED";
-/// Retail SmallFireFieldWeapon DelayBetweenShots residual (msec).
-pub const INFERNO_FIRE_TICK_MS: u32 = 250;
-/// Retail FireFieldSmall DeletionUpdate Min/MaxLifetime residual (msec).
-pub const INFERNO_FIRE_DURATION_MS: u32 = 2_500;
-/// Retail FireFieldSmall / OCL residual name.
-pub const INFERNO_FIRE_FIELD_OCL: &str = "OCL_FireFieldSmall";
 /// Retail FireFieldSmall object residual.
 pub const INFERNO_FIRE_FIELD_TEMPLATE: &str = "FireFieldSmall";
-/// Retail OCL_FireFieldUpgradedSmall residual.
-pub const INFERNO_FIRE_FIELD_OCL_UPGRADED: &str = "OCL_FireFieldUpgradedSmall";
 /// Retail FireFieldUpgradedSmall object residual.
 pub const INFERNO_FIRE_FIELD_TEMPLATE_UPGRADED: &str = "FireFieldUpgradedSmall";
 /// Retail FireFieldSmall InactiveBody residual MaxHealth honesty.
 pub const INFERNO_FIRE_FIELD_MAX_HEALTH: f32 = 50.0;
 
-/// Retail SmallFireFieldWeapon template name.
-pub const INFERNO_SMALL_FIRE_FIELD_WEAPON: &str = "SmallFireFieldWeapon";
-/// Retail SmallFireFieldWeaponUpgraded template name.
-pub const INFERNO_SMALL_FIRE_FIELD_WEAPON_UPGRADED: &str = "SmallFireFieldWeaponUpgraded";
-/// Retail ChinaVehicleInfernoCannon MaxHealth residual.
-pub const INFERNO_MAX_HEALTH: f32 = 120.0;
-/// Retail VisionRange residual.
-pub const INFERNO_VISION_RANGE: f32 = 180.0;
-/// Retail ShroudClearingRange residual.
-pub const INFERNO_SHROUD_CLEARING_RANGE: f32 = 300.0;
-/// Retail BuildCost residual.
-pub const INFERNO_BUILD_COST: u32 = 900;
-/// Retail BuildTime residual (seconds).
-pub const INFERNO_BUILD_TIME_SEC: f32 = 15.0;
-/// BuildTime 15s → 450 frames @ 30 FPS.
-pub const INFERNO_BUILD_TIME_FRAMES: u32 = 450;
-/// Retail TransportSlotCount residual.
-pub const INFERNO_TRANSPORT_SLOT_COUNT: u32 = 3;
-/// Retail Geometry BOX MajorRadius residual.
-pub const INFERNO_GEOMETRY_MAJOR: f32 = 15.0;
-/// Retail Geometry BOX MinorRadius residual.
-pub const INFERNO_GEOMETRY_MINOR: f32 = 10.0;
-/// Retail GeometryHeight residual.
-pub const INFERNO_GEOMETRY_HEIGHT: f32 = 15.0;
-/// Retail InfernoLocomotor Speed residual.
-pub const INFERNO_LOCOMOTOR_SPEED: f32 = 30.0;
-/// Retail InfernoLocomotor SpeedDamaged residual.
-pub const INFERNO_LOCOMOTOR_SPEED_DAMAGED: f32 = 20.0;
-/// Retail ExperienceValue residual.
-pub const INFERNO_EXPERIENCE_VALUE: [u32; 4] = [50, 50, 100, 150];
-/// Retail ExperienceRequired residual.
-pub const INFERNO_EXPERIENCE_REQUIRED: [u32; 4] = [0, 100, 200, 400];
 /// Retail Upgrade_ChinaBlackNapalm tag residual.
 pub const UPGRADE_CHINA_BLACK_NAPALM: &str = "Upgrade_ChinaBlackNapalm";
 
 /// Retail InfernoCannonGun PrimaryDamage (shell impact residual).
 pub const INFERNO_CANNON_SHELL_DAMAGE: f32 = 30.0;
 
-/// Retail InfernoCannonGun PrimaryDamageRadius.
-pub const INFERNO_CANNON_SHELL_RADIUS: f32 = 15.0;
-
 /// Retail primary weapon template name.
 pub const INFERNO_CANNON_PRIMARY_WEAPON: &str = "InfernoCannonGun";
-
-/// Retail upgraded primary (BlackNapalm WeaponSet PLAYER_UPGRADE).
-pub const INFERNO_CANNON_UPGRADED_WEAPON: &str = "InfernoCannonGunUpgraded";
 
 /// Fire / detonation audio residual.
 pub const INFERNO_CANNON_FIRE_AUDIO: &str = "InfernoCannonWeapon";
@@ -159,15 +71,6 @@ pub const INFERNO_FIRE_BURN_AUDIO: &str = "InfernoCannonFire";
 ///
 /// Fail-closed: name residual (not full INI WeaponSet / Artillery style matrix).
 /// Excludes projectile shells (`InfernoTankShell`).
-
-/// Shell primary splash residual at distance.
-pub fn inferno_shell_damage_at(distance: f32) -> f32 {
-    if distance <= INFERNO_CANNON_SHELL_RADIUS {
-        INFERNO_CANNON_SHELL_DAMAGE
-    } else {
-        0.0
-    }
-}
 
 pub fn is_inferno_cannon_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
@@ -223,8 +126,6 @@ pub fn inferno_cannon_scatter_misses_infantry(
     }
     scatter_misses_intended_target(INFERNO_CANNON_SCATTER_VS_INFANTRY, seed, target_hit_radius)
 }
-
-
 
 #[cfg(test)]
 mod tests {

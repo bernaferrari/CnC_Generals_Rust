@@ -834,23 +834,6 @@ impl GameLogic {
         }
     }
 
-    /// C++ GameLogic.cpp:2881: parent first, then child, with strict priorities.
-    pub fn rebalance_sleepy_update(&mut self, index: usize) {
-        self.sleepy_updates.rebalance(index);
-    }
-
-    pub fn rebalance_parent_sleepy_update(&mut self, index: usize) -> usize {
-        self.sleepy_updates.rebalance_parent(index)
-    }
-
-    pub fn rebalance_child_sleepy_update(&mut self, index: usize) -> usize {
-        self.sleepy_updates.rebalance_child(index)
-    }
-
-    pub fn validate_sleepy_update(&self) {
-        self.sleepy_updates.validate();
-    }
-
     /// Process normal (every-frame) update modules
     fn process_normal_updates(&mut self) {
         self.process_normal_updates_with_upgrade_services(None, None);
@@ -1234,14 +1217,6 @@ impl GameLogic {
         self.remake_sleepy_update();
     }
 
-    /// PARITY_NOTE: GameLogic::pushSleepyUpdate(UpdateModulePtr) C++ line 2907.
-    /// Adds a module to the sleepy heap. Wake 0 is current frame (min 1).
-    pub fn push_sleepy_update(&mut self, object_id: ObjectID, module: UpdateModulePtr) {
-        // C++ pushSleepyUpdate uses the module's next-call frame; wake 0 is "now".
-        let wake_frame = self.frame.max(1);
-        self.register_sleepy_update_module(object_id, module, wake_frame);
-    }
-
     /// PARITY_NOTE: GameLogic::popSleepyUpdate() C++ line 2930.
     pub fn pop_sleepy_update(&mut self) -> Option<SleepyUpdateEntry> {
         let entry = self.sleepy_updates.pop()?;
@@ -1251,22 +1226,6 @@ impl GameLogic {
             ModuleIdentity::of(&entry.module),
         );
         Some(entry)
-    }
-
-    /// PARITY_NOTE: GameLogic::peekSleepyUpdate() C++ line 2920.
-    pub fn peek_sleepy_update(&self) -> Option<&SleepyUpdateEntry> {
-        self.sleepy_updates.peek()
-    }
-
-    /// PARITY_NOTE: GameLogic::eraseSleepyUpdate(Int i) C++ line 2737.
-    pub fn erase_sleepy_update(&mut self, target_module: &UpdateModulePtr) {
-        if let Some(entry) = self.sleepy_updates.erase(target_module) {
-            remove_registration_identity(
-                &mut self.module_lookup,
-                entry.object_id,
-                ModuleIdentity::of(target_module),
-            );
-        }
     }
 
     /// C++ GameLogic.cpp:2890: bottom-up child rebalancing, including equal ties.

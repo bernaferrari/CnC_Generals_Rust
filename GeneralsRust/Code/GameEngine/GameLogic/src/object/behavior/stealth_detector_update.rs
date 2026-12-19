@@ -146,11 +146,6 @@ fn emit_first_detection_feedback(
     }
 }
 
-#[allow(dead_code)]
-const UPDATE_SLEEP_NONE: UpdateSleepTime = UpdateSleepTime::None;
-#[allow(dead_code)]
-const UPDATE_SLEEP_FOREVER: UpdateSleepTime = UpdateSleepTime::Forever;
-
 /// StealthDetectorUpdate behavior module
 pub struct StealthDetectorUpdate {
     object_id: ObjectID,

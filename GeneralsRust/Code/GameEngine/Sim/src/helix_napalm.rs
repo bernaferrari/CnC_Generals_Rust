@@ -58,34 +58,16 @@ pub const HELIX_NAPALM_LOGIC_FPS: f32 = 30.0;
 
 /// Retail SpecialAbilityHelixNapalmBomb ReloadTime = 10000 ms → 300 frames.
 pub const HELIX_NAPALM_RELOAD_MS: u32 = 10_000;
-/// Retail SpecialAbilityHelixNapalmBomb ReloadTime = 10000 ms → 300 frames.
-pub const HELIX_NAPALM_RELOAD_FRAMES: u32 = 300;
-/// Retail SpecialAbilityHelixNapalmBomb RadiusCursorRadius residual.
-pub const HELIX_NAPALM_RADIUS_CURSOR: f32 = 100.0;
 /// Retail SpecialAbilityUpdate StartAbilityRange residual.
 pub const HELIX_NAPALM_START_ABILITY_RANGE: f32 = 3.0;
-/// Retail MaxSpecialObjects residual.
-pub const HELIX_NAPALM_MAX_SPECIAL_OBJECTS: u32 = 1;
 /// Retail NapalmBombWeapon DamageType residual.
 pub const HELIX_NAPALM_DAMAGE_TYPE: &str = "EXPLOSION";
 /// Retail NapalmBombWeapon DeathType residual.
 pub const HELIX_NAPALM_DEATH_TYPE: &str = "EXPLODED";
 /// Retail NapalmBombWeapon FireOCL residual.
 pub const HELIX_NAPALM_FIRE_OCL: &str = "OCL_FirestormSmall";
-/// Retail BlackNapalmBombWeapon FireOCL residual.
-pub const HELIX_NAPALM_BLACK_FIRE_OCL: &str = "OCL_BlackNapalmFirestormSmall";
-/// Retail FirestormSmall DelayBetweenDamageFrames residual (msec).
-pub const HELIX_FIRESTORM_TICK_MS: u32 = 500;
-/// Retail FirestormSmall LifetimeUpdate residual (msec).
-pub const HELIX_FIRESTORM_DURATION_MS: u32 = 6_000;
-/// Retail Upgrade_HelixNapalmBomb BuildCost residual.
-pub const HELIX_NAPALM_UPGRADE_BUILD_COST: u32 = 800;
-/// Retail Upgrade_HelixNapalmBomb BuildTime residual (seconds).
-pub const HELIX_NAPALM_UPGRADE_BUILD_TIME_SEC: f32 = 20.0;
 /// BuildTime 20s → 600 frames @ 30 FPS.
 pub const HELIX_NAPALM_UPGRADE_BUILD_TIME_FRAMES: u32 = 600;
-/// Retail SpecialAbilityHelixNapalmBomb Enum residual.
-pub const HELIX_NAPALM_SPECIAL_POWER: &str = "SpecialAbilityHelixNapalmBomb";
 
 /// Retail NapalmBombWeapon PrimaryDamage / PrimaryDamageRadius.
 pub const HELIX_NAPALM_PRIMARY_DAMAGE: f32 = 75.0;
@@ -99,8 +81,6 @@ pub const HELIX_NAPALM_SECONDARY_RADIUS: f32 = 30.0;
 pub const HELIX_FIRESTORM_RADIUS: f32 = 90.0;
 /// Retail FirestormSmall InitialMajorRadius (GeometryMajorRadius start).
 pub const HELIX_FIRESTORM_INITIAL_RADIUS: f32 = 1.0;
-/// Retail FirestormSmall TransitionTime = 3000 ms → 90 frames @ 30 FPS.
-pub const HELIX_FIRESTORM_TRANSITION_MS: u32 = 3_000;
 /// TransitionTime 3000 ms @ 30 FPS. Grow then ReverseAtTransitionTime shrink.
 pub const HELIX_FIRESTORM_TRANSITION_FRAMES: u32 = 90;
 /// Retail ReverseAtTransitionTime = Yes.
@@ -127,14 +107,10 @@ pub const HELIX_FIRESTORM_MAX_HEIGHT_FOR_DAMAGE: f32 = 20.0;
 pub const UPGRADE_HELIX_NAPALM_BOMB: &str = "Upgrade_HelixNapalmBomb";
 /// Retail Nuke_Upgrade_HelixNukeBomb residual unlock name.
 pub const UPGRADE_HELIX_NUKE_BOMB: &str = "Nuke_Upgrade_HelixNukeBomb";
-/// Retail Nuke_SpecialAbilityHelixNukeBomb name residual.
-pub const HELIX_NUKE_BOMB_SPECIAL_POWER: &str = "Nuke_SpecialAbilityHelixNukeBomb";
 
 /// Retail BlackNapalm player upgrade (swaps NapalmBomb → BlackNapalmBomb weapon).
 pub const UPGRADE_CHINA_BLACK_NAPALM: &str = "Upgrade_ChinaBlackNapalm";
 
-/// Residual weapon names.
-pub const NAPALM_BOMB_WEAPON: &str = "NapalmBombWeapon";
 /// Retail SpecialObject projectile residual dropped by Helix NapalmBomb ability.
 pub const NAPALM_BOMB_PROJECTILE: &str = "NapalmBomb";
 /// Retail NapalmBomb MaxHealth residual.
@@ -143,7 +119,6 @@ pub const NAPALM_BOMB_MAX_HEALTH: f32 = 100.0;
 pub const NAPALM_BOMB_HEIGHT_DIE_TARGET: f32 = 1.0;
 /// Residual fall speed (world units / frame) — Host Y-up freefall peel.
 pub const NAPALM_BOMB_FALL_SPEED_PER_FRAME: f32 = 4.0;
-pub const BLACK_NAPALM_BOMB_WEAPON: &str = "BlackNapalmBombWeapon";
 
 /// Drop / impact audio residual.
 pub const HELIX_NAPALM_DROP_AUDIO: &str = "HelixVoiceModeNapalmBomb";
@@ -275,11 +250,6 @@ impl HostHelixFirestormZone {
 
     pub fn is_due_tick(&self, current_frame: u32) -> bool {
         !self.is_expired(current_frame) && current_frame >= self.next_tick_frame
-    }
-
-    /// Current expand/reverse major radius at `current_frame`.
-    pub fn current_radius(&self, current_frame: u32) -> f32 {
-        firestorm_major_radius_at(current_frame.saturating_sub(self.activate_frame))
     }
 }
 
@@ -506,16 +476,6 @@ impl HostHelixNapalmRegistry {
             let dx = pos.x - z.position.x;
             let dz = pos.z - z.position.z;
             dx * dx + dz * dz <= z.radius * z.radius
-        })
-    }
-
-    /// Position-in-fire using the expand/reverse radius at `current_frame`.
-    pub fn is_position_in_active_fire_at(&self, pos: Vec3, current_frame: u32) -> bool {
-        self.active.iter().any(|z| {
-            let r = z.current_radius(current_frame);
-            let dx = pos.x - z.position.x;
-            let dz = pos.z - z.position.z;
-            dx * dx + dz * dz <= r * r
         })
     }
 }

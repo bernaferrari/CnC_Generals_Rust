@@ -34,85 +34,25 @@ pub const BUGGY_LOGIC_FPS: f32 = 30.0;
 pub const BUGGY_ROCKET_WEAPON: &str = "BuggyRocketWeapon";
 /// Retail upgraded ammo weapon (clip 12).
 pub const BUGGY_ROCKET_WEAPON_UPGRADED: &str = "BuggyRocketWeaponUpgraded";
-/// Retail Upgrade_GLABuggyAmmo name.
-pub const UPGRADE_GLA_BUGGY_AMMO: &str = "Upgrade_GLABuggyAmmo";
 /// Retail Upgrade_GLAAPRockets name (WeaponBonus PLAYER_UPGRADE).
 pub const UPGRADE_GLA_AP_ROCKETS: &str = "Upgrade_GLAAPRockets";
 
 /// Retail BuggyRocketWeapon PrimaryDamage.
 pub const BUGGY_PRIMARY_DAMAGE: f32 = 20.0;
-/// Retail PrimaryDamageRadius 0 → hits intended victim only for primary.
-pub const BUGGY_PRIMARY_RADIUS: f32 = 0.0;
 /// Retail SecondaryDamage.
 pub const BUGGY_SECONDARY_DAMAGE: f32 = 5.0;
 /// Retail SecondaryDamageRadius.
 pub const BUGGY_SECONDARY_RADIUS: f32 = 10.0;
-/// Retail AttackRange.
-pub const BUGGY_ATTACK_RANGE: f32 = 300.0;
-/// Retail MinimumAttackRange.
-pub const BUGGY_MIN_RANGE: f32 = 50.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const BUGGY_DELAY_MS: u32 = 200;
-/// Retail DelayBetweenShots 200ms → 6 frames @ 30 FPS.
-pub const BUGGY_DELAY_FRAMES: u32 = 6;
 /// Retail ClipSize base.
 pub const BUGGY_CLIP_SIZE: u32 = 6;
 /// Retail ClipSize after Upgrade_GLABuggyAmmo.
 pub const BUGGY_CLIP_SIZE_UPGRADED: u32 = 12;
-/// Retail ClipReloadTime residual (msec).
-pub const BUGGY_CLIP_RELOAD_MS: u32 = 6_000;
-/// Retail ClipReloadTime 6000ms → 180 frames @ 30 FPS.
-pub const BUGGY_CLIP_RELOAD_FRAMES: u32 = 180;
-/// Retail AutoReloadsClip residual.
-pub const BUGGY_AUTO_RELOADS_CLIP: bool = true;
-/// Retail AutoReloadWhenIdle residual (msec).
-pub const BUGGY_AUTO_RELOAD_WHEN_IDLE_MS: u32 = 6_100;
-/// Retail AutoReloadWhenIdle → frames @ 30 FPS.
-pub const BUGGY_AUTO_RELOAD_WHEN_IDLE_FRAMES: u32 = 183;
-/// Retail WeaponSpeed residual.
-pub const BUGGY_PROJECTILE_SPEED: f32 = 600.0;
 /// Retail ScatterRadiusVsInfantry.
 pub const BUGGY_SCATTER_VS_INFANTRY: f32 = 20.0;
-/// Retail ProjectileObject residual.
-pub const BUGGY_MISSILE_PROJECTILE: &str = "RocketBuggyMissile";
-/// Retail RocketBuggyMissile MaxHealth residual.
-pub const BUGGY_MISSILE_MAX_HEALTH: f32 = 100.0;
-/// Retail MissileAIUpdate FuelLifetime 1800ms → 54 frames @ 30 FPS.
-pub const BUGGY_MISSILE_FUEL_MS: u32 = 1_800;
-pub const BUGGY_MISSILE_FUEL_FRAMES: u32 = 54;
-/// Retail MissileAIUpdate InitialVelocity residual (dist/sec).
-pub const BUGGY_MISSILE_INITIAL_VELOCITY: f32 = 150.0;
-/// Retail DistanceToTravelBeforeTurning residual.
-pub const BUGGY_MISSILE_TURN_DISTANCE: f32 = 3.0;
-/// Retail FireFX residual.
-pub const BUGGY_FIRE_FX: &str = "FX_BuggyMissileIgnition";
-/// Retail ProjectileDetonationFX residual.
-pub const BUGGY_DETONATION_FX: &str = "WeaponFX_RocketBuggyMissileDetonation";
-/// Retail DamageType residual.
-pub const BUGGY_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail DeathType residual.
-pub const BUGGY_DEATH_TYPE: &str = "EXPLODED";
 /// AP Rockets WeaponBonus DAMAGE 125%.
 pub const BUGGY_AP_DAMAGE_MULT: f32 = 1.25;
-/// Residual fire audio.
-pub const BUGGY_FIRE_AUDIO: &str = "RocketBuggyWeapon";
 
 // --- Body residual (GLAVehicleRocketBuggy) ---
-
-/// Retail MaxHealth residual.
-pub const BUGGY_MAX_HEALTH: f32 = 120.0;
-/// Retail VisionRange residual.
-pub const BUGGY_VISION_RANGE: f32 = 180.0;
-/// Retail ShroudClearingRange residual.
-pub const BUGGY_SHROUD_CLEARING_RANGE: f32 = 300.0;
-/// Retail BuildCost residual.
-pub const BUGGY_BUILD_COST: u32 = 900;
-/// Retail BuildTime residual (seconds).
-pub const BUGGY_BUILD_TIME_SEC: f32 = 10.0;
-/// Retail BuildTime → frames @ 30 FPS.
-pub const BUGGY_BUILD_TIME_FRAMES: u32 = 300;
-/// Retail TransportSlotCount residual.
-pub const BUGGY_TRANSPORT_SLOT_COUNT: u32 = 3;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn buggy_ms_to_frames(ms: u32) -> u32 {

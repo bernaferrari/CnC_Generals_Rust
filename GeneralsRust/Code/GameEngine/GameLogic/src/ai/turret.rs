@@ -386,10 +386,6 @@ impl TurretAI {
         self.weapon_slot = slot;
     }
 
-    pub fn get_weapon_slot(&self) -> WeaponSlotType {
-        self.weapon_slot
-    }
-
     /// C++ `TurretAI::friend_getWhichTurret` — slot assigned at machine build.
     pub fn friend_get_which_turret(&self) -> TurretType {
         match self.weapon_slot {
@@ -397,14 +393,6 @@ impl TurretAI {
             WeaponSlotType::Secondary => TurretType::Secondary,
             WeaponSlotType::Tertiary => TurretType::Invalid,
         }
-    }
-
-    pub fn target_was_set_by_idle_mood(&self) -> bool {
-        self.target_was_set_by_idle_mood
-    }
-
-    pub fn is_force_attacking(&self) -> bool {
-        self.is_force_attacking
     }
 
     pub fn set_current_target_with_force(
@@ -965,42 +953,6 @@ impl TurretAI {
             .unwrap_or(false)
     }
 
-    /// Find best target from available targets
-    pub fn find_best_target(&self, targets: &[SharedObjectHandle]) -> Option<SharedObjectHandle> {
-        // Wave 276: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        if targets.is_empty() {
-            return None;
-        }
-
-        // Simple targeting: closest enemy
-        let mut best_target: Option<SharedObjectHandle> = None;
-        let mut best_distance_sqr = f32::MAX;
-
-        if self.owner_id != crate::common::INVALID_ID {
-            if let Some(owner_pos) = crate::object::registry::OBJECT_REGISTRY
-                .with_object(self.owner_id, |owner_ref| *owner_ref.get_position())
-            {
-                for target in targets {
-                    if let Ok(target_ref) = target.try_read() {
-                        let target_pos = target_ref.get_position();
-                        let dist_sqr = owner_pos.distance_sqr(target_pos);
-
-                        if dist_sqr < best_distance_sqr {
-                            best_distance_sqr = dist_sqr;
-                            best_target = Some(target.clone());
-                        }
-                    }
-                }
-            }
-        }
-
-        best_target
-    }
-
     /// Normalize angle to -PI to PI range
     fn normalize_angle(angle: f32) -> f32 {
         let mut normalized = angle;
@@ -1011,11 +963,6 @@ impl TurretAI {
             normalized += 2.0 * std::f32::consts::PI;
         }
         normalized
-    }
-
-    /// Called when state machine changes
-    pub fn friend_notify_state_machine_changed(&mut self) {
-        self.sleep_until = TheGameLogic::get_frame();
     }
 
     /// C++ `TurretAI::updateTurretAI` (TurretAI.cpp:664-736): sleep gate, sound

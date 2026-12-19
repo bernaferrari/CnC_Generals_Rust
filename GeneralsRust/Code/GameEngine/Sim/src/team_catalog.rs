@@ -100,10 +100,6 @@ impl TeamIdAllocator {
         self.next_team_id = next_team_id;
     }
 
-    pub fn set_next_at_least_one(&mut self, next_team_id: TeamID) {
-        self.next_team_id = next_team_id.max(1);
-    }
-
     /// Account for an explicitly admitted identity when computing future IDs.
     pub fn observe_in_use(&mut self, team_id: TeamID) {
         if team_id >= self.next_team_id {
@@ -480,10 +476,6 @@ impl TeamPrototypeCatalog {
 
     pub fn set_next_prototype_id(&mut self, next_prototype_id: TeamPrototypeID) {
         self.next_prototype_id = next_prototype_id;
-    }
-
-    pub fn set_next_prototype_id_at_least_one(&mut self, next_prototype_id: TeamPrototypeID) {
-        self.next_prototype_id = next_prototype_id.max(1);
     }
 
     /// C++ load-postprocess scan for prototype IDs. Instance IDs are scanned

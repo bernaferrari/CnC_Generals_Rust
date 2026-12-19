@@ -974,11 +974,6 @@ impl AutoHealBehavior {
         OBJECT_REGISTRY.get_object(id)
     }
 
-    /// Get current game frame
-    fn get_current_frame(&self) -> Result<UnsignedInt, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(TheGameLogic::get_frame())
-    }
-
     /// Set wake frame for update scheduling
     fn set_wake_frame(&mut self, sleep_time: UpdateSleepTime) {
         self.last_wake_sleep = Some(sleep_time);

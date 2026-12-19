@@ -1,11 +1,6 @@
 //! Shared leftover helpers extracted from weapon/mod.rs.
 
-use crate::effects::FXList;
-use crate::modules::CountermeasuresBehaviorInterface;
-use crate::object::collide::GameObject;
-use crate::object::drawable::DrawableArcExt;
-
-use super::masks_enums::{WeaponBonusConditionFlags, WeaponBonusConditionType, WeaponSlotType, WeaponStatus};
+use super::masks_enums::{WeaponBonusConditionFlags, WeaponBonusConditionType, WeaponSlotType};
 
 /// Wave 265: host-only path has no dual-world factory objects.
 #[inline]
@@ -28,46 +23,8 @@ pub(crate) fn ammo_count_for_clip_size(clip_size: i32) -> u32 {
     }
 }
 
-pub(crate) fn weapon_slot_to_u32(slot: WeaponSlotType) -> u32 {
-    match slot {
-        WeaponSlotType::Primary => 0,
-        WeaponSlotType::Secondary => 1,
-        WeaponSlotType::Tertiary => 2,
-    }
-}
-
 pub(crate) fn map_weapon_slot_to_common(slot: WeaponSlotType) -> crate::common::WeaponSlotType {
     slot.into()
-}
-
-pub(crate) fn weapon_slot_from_u32(value: u32) -> WeaponSlotType {
-    match value {
-        0 => WeaponSlotType::Primary,
-        1 => WeaponSlotType::Secondary,
-        2 => WeaponSlotType::Tertiary,
-        _ => WeaponSlotType::Primary,
-    }
-}
-
-pub(crate) fn weapon_status_to_u32(status: WeaponStatus) -> u32 {
-    match status {
-        WeaponStatus::ReadyToFire => 0,
-        WeaponStatus::OutOfAmmo => 1,
-        WeaponStatus::BetweenFiringShots => 2,
-        WeaponStatus::ReloadingClip => 3,
-        WeaponStatus::PreAttack => 4,
-    }
-}
-
-pub(crate) fn weapon_status_from_u32(value: u32) -> WeaponStatus {
-    match value {
-        0 => WeaponStatus::ReadyToFire,
-        1 => WeaponStatus::OutOfAmmo,
-        2 => WeaponStatus::BetweenFiringShots,
-        3 => WeaponStatus::ReloadingClip,
-        4 => WeaponStatus::PreAttack,
-        _ => WeaponStatus::OutOfAmmo,
-    }
 }
 
 pub(crate) fn map_common_bonus_flags(

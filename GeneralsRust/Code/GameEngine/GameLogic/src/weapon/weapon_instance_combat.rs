@@ -7,7 +7,7 @@ use crate::common::Relationship;
 use crate::common::{Coord3D, INVALID_ID};
 use crate::common::{KindOf, LocomotorSetType, PathfindLayerEnum};
 use crate::common::ObjectStatusTypes;
-use crate::damage::{DamageType, DeathType, HUGE_DAMAGE_AMOUNT};
+use crate::damage::HUGE_DAMAGE_AMOUNT;
 use crate::effects::{FXList, ObjectCreationList};
 use crate::helpers::{TheGameLogic, TheTerrainLogic, TheThingFactory, get_game_logic_random_value, get_game_logic_random_value_real};
 use crate::modules::CountermeasuresBehaviorInterface;
@@ -840,56 +840,6 @@ impl Weapon {
         } else {
             0.0
         }
-    }
-
-    /// Apply damage to a target object.
-    /// Matches C++ `Object::attemptDamage(&DamageInfo)`. Armor/FX/death handled by body module.
-    /// Returns actual damage dealt after armor, or 0.0 on failure.
-    pub fn deal_damage(
-        &self,
-        target_id: ObjectId,
-        amount: f32,
-        damage_type: crate::damage::DamageType,
-        source_id: Option<ObjectId>,
-    ) -> f32 {
-        // Wave 265: empty dual-world → zero.
-        if dual_world_registry_unavailable() {
-            return 0.0;
-        }
-
-        let mut damage_info = crate::damage::DamageInfo::with_simple(
-            amount,
-            source_id.unwrap_or(INVALID_OBJECT_ID),
-            damage_type,
-            crate::damage::DeathType::Normal,
-        );
-
-        if let Some(src_id) = source_id {
-            if let Some(mask) =
-                crate::object::registry::OBJECT_REGISTRY.with_object(src_id, |src_guard| {
-                    src_guard
-                        .get_controlling_player()
-                        .and_then(|player| player.read().ok().map(|p| p.get_player_mask()))
-                })
-            {
-                if let Some(mask) = mask {
-                    damage_info.input.source_player_mask = mask;
-                }
-            }
-        }
-        damage_info.sync_from_input();
-
-        crate::object::registry::OBJECT_REGISTRY
-            .with_object_mut(target_id, |target_guard| {
-                if target_guard.is_destroyed() {
-                    return 0.0;
-                }
-                match target_guard.attempt_damage_with_return(&mut damage_info) {
-                    Ok(actual) => actual,
-                    Err(_) => 0.0,
-                }
-            })
-            .unwrap_or(0.0)
     }
 
     /// Enable or disable a weapon bonus condition on the owning object.

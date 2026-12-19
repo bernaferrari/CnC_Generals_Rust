@@ -8,7 +8,7 @@ use super::presentation::{ScriptActionHandler, ScriptPresentation};
 use super::program::{Script, ScriptList, ScriptTemplateLookup};
 use super::program_execution::{self, ScriptProgramDriver};
 use super::program_install::initialize_script_list;
-use super::sequential_scripts::{SequentialProgramDriver, SequentialScript, SequentialScripts};
+use super::sequential_scripts::{SequentialProgramDriver, SequentialScripts};
 use super::side_scripts::SideScripts;
 use crate::GameLogicResult;
 use game_engine::common::name_key_generator::NameKeyNamespace;
@@ -371,10 +371,6 @@ impl ScriptInterpreter {
             self.named_reveals.get_mut(),
             self.topple_directions.get_mut(),
         )
-    }
-
-    pub fn legacy_sequence_heads(&mut self) -> &mut [SequentialScript] {
-        self.sequential.legacy_heads_mut()
     }
 
     pub fn current_player(&self) -> Option<String> {

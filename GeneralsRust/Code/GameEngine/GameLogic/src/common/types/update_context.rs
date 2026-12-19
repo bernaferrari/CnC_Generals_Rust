@@ -82,35 +82,6 @@ impl Default for TerrainType {
 // Use crate::damage::DamageTypeFlags or crate::common::DamageTypeFlags
 // Helper functions for coordinate types (replaces removed impl blocks)
 
-/// Coordinate helper functions
-pub mod coord_helpers {
-    use super::*;
-
-    pub fn coord3d_zero() -> Coord3D {
-        Coord3D::origin()
-    }
-
-    pub fn coord2d_zero() -> Coord2D {
-        Coord2D::origin()
-    }
-
-    pub fn icoord2d_zero() -> ICoord2D {
-        ICoord2D::origin()
-    }
-
-    pub fn icoord2d_new(x: i32, y: i32) -> ICoord2D {
-        ICoord2D::new(x, y)
-    }
-
-    pub fn icoord3d_zero() -> ICoord3D {
-        ICoord3D::origin()
-    }
-
-    pub fn icoord3d_new(x: i32, y: i32, z: i32) -> ICoord3D {
-        ICoord3D::new(x, y, z)
-    }
-}
-
 /// Update context for object update modules
 ///
 /// This context provides access to game subsystems needed by update modules.
@@ -280,9 +251,6 @@ pub enum PartitionFilter {
     /// Filter for objects with specific kindof
     KindOf(KindOf),
 }
-
-/// Constant for 3D center distance (uses PartitionDistanceType enum)
-pub const PARTITION_FROM_CENTER_3D: PartitionDistanceType = PartitionDistanceType::Center3D;
 
 /// C++ `TheProjectedShadowManager->addDecal` bridge.
 /// GameClient registers this so leftover GameLogic create can draw rings.
@@ -913,27 +881,6 @@ impl<'a> UpdateContext<'a> {
         }
     }
 
-    /// Add particle system manager to the context (builder pattern)
-    pub fn with_particle_system_manager(
-        mut self,
-        particle_system_manager: &'a dyn ParticleSystemManagerInterface,
-    ) -> Self {
-        self.particle_system_manager = Some(particle_system_manager);
-        self
-    }
-
-    /// Add control bar to the context (builder pattern)
-    pub fn with_control_bar(mut self, control_bar: &'a dyn ControlBarInterface) -> Self {
-        self.control_bar = Some(control_bar);
-        self
-    }
-
-    /// Add thing factory to the context (builder pattern)
-    pub fn with_thing_factory(mut self, thing_factory: &'a dyn ThingFactoryInterface) -> Self {
-        self.thing_factory = Some(thing_factory);
-        self
-    }
-
     /// Add upgrade center to the context (builder pattern)
     pub fn with_upgrade_center(mut self, upgrade_center: &'a dyn UpgradeCenterInterface) -> Self {
         self.upgrade_center = Some(upgrade_center);
@@ -943,33 +890,6 @@ impl<'a> UpdateContext<'a> {
     /// Add weapon store to the context (builder pattern)
     pub fn with_weapon_store(mut self, weapon_store: &'a mut dyn WeaponStoreInterface) -> Self {
         self.weapon_store = Some(weapon_store);
-        self
-    }
-
-    /// Add game client to the context (builder pattern)
-    pub fn with_game_client(mut self, game_client: &'a dyn GameClientInterface) -> Self {
-        self.game_client = Some(game_client);
-        self
-    }
-
-    /// Add FX list manager to the context (builder pattern)
-    pub fn with_fx_list(mut self, fx_list: &'a dyn FXListManagerInterface) -> Self {
-        self.fx_list = Some(fx_list);
-        self
-    }
-
-    /// Add object creation list manager to the context (builder pattern)
-    pub fn with_object_creation_list_manager(
-        mut self,
-        object_creation_list_manager: &'a mut dyn ObjectCreationListInterface,
-    ) -> Self {
-        self.object_creation_list_manager = Some(object_creation_list_manager);
-        self
-    }
-
-    /// Add FX list manager to the context (builder pattern)
-    pub fn with_fx_list_manager(mut self, fx_list_manager: &'a dyn FXListManagerInterface) -> Self {
-        self.fx_list_manager = Some(fx_list_manager);
         self
     }
 

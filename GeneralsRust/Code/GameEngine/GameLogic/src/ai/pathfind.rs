@@ -734,11 +734,6 @@ impl PathfindCell {
         self.cell_type
     }
 
-    /// Set cell type
-    pub fn set_type(&mut self, cell_type: CellType) {
-        self.cell_type = cell_type;
-    }
-
     /// Get cell flags
     pub fn get_flags(&self) -> CellFlags {
         self.flags

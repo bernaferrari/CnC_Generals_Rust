@@ -32,30 +32,13 @@ use serde::{Deserialize, Serialize};
 /// Logic frames per second (host fixed step).
 pub const CIA_INTELLIGENCE_LOGIC_FPS: f32 = 30.0;
 
-/// Retail SuperweaponCIAIntelligence template residual.
-pub const CIA_INTELLIGENCE_SPECIAL_POWER: &str = "SuperweaponCIAIntelligence";
-/// Retail SpecialPower enum residual.
-pub const CIA_INTELLIGENCE_ENUM: &str = "SPECIAL_CIA_INTELLIGENCE";
-/// Retail AcademyClassify residual.
-pub const CIA_INTELLIGENCE_ACADEMY_CLASSIFY: &str = "ACT_SUPERPOWER";
-/// Retail ShortcutPower residual.
-pub const CIA_INTELLIGENCE_SHORTCUT_POWER: bool = true;
-
 /// Retail SuperweaponCIAIntelligence ReloadTime residual (msec).
 pub const CIA_INTELLIGENCE_RELOAD_MS: u32 = 300_000;
-/// ReloadTime 300000ms → 9000 frames @ 30 FPS.
-pub const CIA_INTELLIGENCE_RELOAD_FRAMES: u32 = 9000;
 
-/// Retail SpyVisionSpecialPower BaseDuration residual (msec).
-pub const CIA_INTELLIGENCE_BASE_DURATION_MS: u32 = 30_000;
 /// Retail SpyVisionSpecialPower BaseDuration = 30000 ms @ 30 FPS → 900 frames.
 pub const CIA_INTELLIGENCE_DURATION_FRAMES: u32 = 900;
-/// Retail BonusDurationPerCaptured residual (msec).
-pub const CIA_INTELLIGENCE_BONUS_DURATION_PER_CAPTURED_MS: u32 = 10_000;
 /// BonusDurationPerCaptured 10000ms → 300 frames @ 30 FPS.
 pub const CIA_INTELLIGENCE_BONUS_DURATION_PER_CAPTURED_FRAMES: u32 = 300;
-/// Retail MaxDuration residual (msec).
-pub const CIA_INTELLIGENCE_MAX_DURATION_MS: u32 = 240_000;
 /// MaxDuration 240000ms → 7200 frames @ 30 FPS.
 pub const CIA_INTELLIGENCE_MAX_DURATION_FRAMES: u32 = 7200;
 
@@ -65,14 +48,10 @@ pub const CIA_INTELLIGENCE_DEFAULT_VISION_RADIUS: f32 = 150.0;
 
 /// Activate audio residual (SpecialPower.ini InitiateSound).
 pub const CIA_INTELLIGENCE_ACTIVATE_AUDIO: &str = "CIAIntelligenceActivate";
-/// Retail SpecialPowerCommunicationsDownload name residual.
-pub const COMMUNICATIONS_DOWNLOAD_SPECIAL_POWER: &str = "SpecialPowerCommunicationsDownload";
 /// Retail Enum residual.
 pub const COMMUNICATIONS_DOWNLOAD_SPECIAL_ENUM: &str = "SPECIAL_COMMUNICATIONS_DOWNLOAD";
 /// Retail CommunicationsDownload ReloadTime residual (msec).
 pub const COMMUNICATIONS_DOWNLOAD_RELOAD_MS: u32 = 10_000;
-/// ReloadTime 10000ms → 300 frames @ 30 FPS.
-pub const COMMUNICATIONS_DOWNLOAD_RELOAD_FRAMES: u32 = 300;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS (round half-up).
 pub fn cia_intelligence_ms_to_frames(ms: u32) -> u32 {

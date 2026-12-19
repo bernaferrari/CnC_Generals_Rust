@@ -64,12 +64,7 @@ pub const HELI_GRAVITY_MAG: f32 = 0.5;
 pub const HELI_CRASH_GRAVITY: f32 = -HELI_GRAVITY_MAG * HELI_FALL_HOW_FAST;
 /// Retail blade fly-off delay 1500ms.
 pub const HELI_BLADE_FLY_OFF_FRAMES: u32 = 45;
-/// Retail Comanche `DelayFromGroundToFinalDeath` 1500ms → 45 frames.
-pub const HELI_DELAY_FROM_GROUND_TO_FINAL_DEATH_MS: u32 = 1500;
 pub const HELI_DELAY_FROM_GROUND_TO_FINAL_DEATH_FRAMES: u32 = 45;
-/// Alias for dual-tick peel; value is C++ DelayFromGroundToFinalDeath, not the
-/// invented 30-frame silent settle.
-pub const HELI_GROUND_SETTLE_FRAMES: u32 = HELI_DELAY_FROM_GROUND_TO_FINAL_DEATH_FRAMES;
 /// Retail SoundDeathLoop peel.
 pub const HELI_SOUND_DEATH_LOOP: &str = "ComancheDamagedLoop";
 /// Retail AttachParticle peel.
@@ -402,9 +397,6 @@ impl HostHelicopterSlowDeathData {
         (0.0, 0.0, 0.0, 0.0, false, blade_event)
     }
 }
-
-/// Alias: C++ source file name residual for port matrix matching.
-pub type HelicopterSlowDeathUpdateData = HostHelicopterSlowDeathData;
 
 pub fn is_helicopter_slow_death_template(name: &str) -> bool {
     let n = name.to_ascii_lowercase();

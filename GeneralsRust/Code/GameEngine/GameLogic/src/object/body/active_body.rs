@@ -190,9 +190,6 @@ impl ActiveBodyModuleData {
 
 crate::impl_legacy_module_data_via_base!(ActiveBodyModuleData, base);
 
-pub(crate) type DamageTemplateLookup<'a> =
-    dyn FnMut(&str) -> Result<Option<Arc<dyn ThingTemplate>>, String> + 'a;
-
 /// Body particle system for managing visual effects
 #[derive(Debug)]
 struct BodyParticleSystem {

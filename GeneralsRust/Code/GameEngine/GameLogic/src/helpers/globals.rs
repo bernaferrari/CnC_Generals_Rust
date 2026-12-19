@@ -86,14 +86,6 @@ pub use generals_presentation::hooks::{
     LoadScreenHooks, ObserverAudioLocalityHooks, ObserverAudioViewHooks,
 };
 
-pub fn register_game_pause_hooks(hooks: Arc<dyn GamePauseHooks>) -> bool {
-    let Some(services) = crate::system::engine_stores::try_active_services() else {
-        return false;
-    };
-    *services.game_pause_hooks().lock() = Some(hooks);
-    true
-}
-
 fn game_pause_hooks() -> Option<Arc<dyn GamePauseHooks>> {
     let services = crate::system::engine_stores::try_active_services()?;
     services.game_pause_hooks().lock().clone()
@@ -106,14 +98,6 @@ pub fn register_observer_audio_locality_hooks_in(
 ) -> bool {
     *services.observer_audio_locality_hooks().lock() = Some(hooks);
     true
-}
-
-/// Ownerless compatibility registration through the currently published world.
-pub fn register_observer_audio_locality_hooks(hooks: Arc<dyn ObserverAudioLocalityHooks>) -> bool {
-    let Some(services) = crate::system::engine_stores::try_active_services() else {
-        return false;
-    };
-    register_observer_audio_locality_hooks_in(&services, hooks)
 }
 
 fn observer_audio_locality_hooks() -> Option<Arc<dyn ObserverAudioLocalityHooks>> {
@@ -130,17 +114,7 @@ pub fn register_observer_audio_view_hooks_in(
     true
 }
 
-/// Ownerless compatibility registration through the currently published world.
-pub fn register_observer_audio_view_hooks(hooks: Arc<dyn ObserverAudioViewHooks>) -> bool {
-    let Some(services) = crate::system::engine_stores::try_active_services() else {
-        return false;
-    };
-    register_observer_audio_view_hooks_in(&services, hooks)
-}
-
-use game_engine::common::system::scene_submission::{
-    SceneLineDesc, SceneLineId, SceneModelDesc, SceneProjectileStreamDesc, SceneSubmission,
-};
+use game_engine::common::system::scene_submission::{SceneModelDesc, SceneSubmission};
 
 pub fn register_scene_submission(impl_: Arc<dyn SceneSubmission>) -> bool {
     let Some(services) = crate::system::engine_stores::try_active_services() else {
@@ -155,43 +129,9 @@ pub(crate) fn active_scene_submission() -> Option<Arc<dyn SceneSubmission>> {
     lock_or_recover(services.scene_submission()).clone()
 }
 
-pub fn submit_scene_line(drawable_id: u32, desc: &SceneLineDesc) -> Option<SceneLineId> {
-    active_scene_submission().and_then(|s| s.submit_line(drawable_id, desc))
-}
-
-pub fn update_scene_line(id: SceneLineId, desc: &SceneLineDesc) {
-    if let Some(s) = active_scene_submission() {
-        s.update_line(id, desc);
-    }
-}
-
-pub fn remove_scene_line(id: SceneLineId) {
-    if let Some(s) = active_scene_submission() {
-        s.remove_line(id);
-    }
-}
-
 pub fn submit_scene_model(desc: SceneModelDesc) {
     if let Some(s) = active_scene_submission() {
         s.submit_model(desc);
-    }
-}
-
-pub fn submit_scene_projectile_stream(desc: SceneProjectileStreamDesc) {
-    if let Some(s) = active_scene_submission() {
-        s.submit_projectile_stream(desc);
-    }
-}
-
-pub fn begin_scene_logic_frame() {
-    if let Some(s) = active_scene_submission() {
-        s.begin_logic_frame();
-    }
-}
-
-pub fn end_scene_logic_frame() {
-    if let Some(s) = active_scene_submission() {
-        s.end_logic_frame();
     }
 }
 
@@ -203,12 +143,6 @@ impl TheGlobalData {
         let _ = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
         static GLOBAL: TheGlobalData = TheGlobalData;
         Some(&GLOBAL)
-    }
-
-    pub fn get_max_tunnel_capacity(&self) -> i32 {
-        let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
-        let guard = data.read();
-        guard.max_tunnel_capacity
     }
 
     pub fn get_base_regen_health_percent_per_second(&self) -> Real {
@@ -258,12 +192,6 @@ impl TheGlobalData {
         )
     }
 
-    pub fn get_shroud_alpha(&self) -> u8 {
-        get_engine_global_data()
-            .map(|data| data.read().shroud_alpha)
-            .unwrap_or(0)
-    }
-
     pub fn solo_player_health_bonus(&self, player_type: usize, difficulty: usize) -> f32 {
         let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
         let guard = data.read();
@@ -273,12 +201,6 @@ impl TheGlobalData {
             .and_then(|row| row.get(difficulty))
             .copied()
             .unwrap_or(1.0)
-    }
-
-    pub fn get_clear_alpha(&self) -> u8 {
-        get_engine_global_data()
-            .map(|data| data.read().clear_alpha)
-            .unwrap_or(255)
     }
 
     pub fn get_time_of_day(&self) -> TimeOfDay {

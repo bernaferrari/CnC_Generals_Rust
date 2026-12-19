@@ -13,8 +13,6 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_usa_pilot::HostDeathType;
-
         let (metadata, veterancy, death_type, status_bits) = {
             let Some(obj) = self.objects.get(&id) else {
                 return Ok(());

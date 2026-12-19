@@ -58,17 +58,6 @@ pub enum AIModulePriority {
     Low = 3,      // Optional behaviors (exploration, patrol)
 }
 
-/// AI module state for tracking behavior state machines
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AIModuleState {
-    Idle,     // Not doing anything
-    Active,   // Currently executing
-    Waiting,  // Waiting for conditions
-    Blocked,  // Blocked by obstacles or conditions
-    Complete, // Task complete
-    Failed,   // Task failed
-}
-
 /// Common AI update context shared by all modules
 #[derive(Debug, Clone)]
 pub struct AIUpdateContext {

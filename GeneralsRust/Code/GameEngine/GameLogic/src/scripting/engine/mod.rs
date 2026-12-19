@@ -16,9 +16,8 @@ use crate::common::LOGICFRAMES_PER_SECOND;
 use crate::helpers::{TheAudio, TheGameLogic, TheThingFactory};
 use crate::object::object_types::ObjectTypes;
 use crate::object::registry::OBJECT_REGISTRY;
-use crate::team::{TEAM_ID_INVALID, TeamID, get_team_factory};
+use crate::team::{TeamID, get_team_factory};
 use crate::{GameLogicError, GameLogicResult};
-use futures::executor::block_on;
 #[cfg(test)]
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::ScienceType;
@@ -28,16 +27,13 @@ use generals_sim::scripting::attack_priorities::AttackPriorityTable;
 pub use generals_sim::scripting::attack_priorities::{AttackPriorityInfo, MAX_ATTACK_PRIORITIES};
 use generals_sim::scripting::context::ScriptContext;
 pub use generals_sim::scripting::continuation::ScriptContinuation as ScriptEngineXferTail;
-use generals_sim::scripting::continuation::{difficulty_from_wire, difficulty_to_wire};
-use generals_sim::scripting::frame::{ScriptFade, ScriptFrame};
+use generals_sim::scripting::frame::ScriptFade;
 pub use generals_sim::scripting::frame::{BreezeInfo, ScriptStats};
 use generals_sim::scripting::events::{PlayerEventKind, ScriptEvents, TimedMediaKind};
 pub use generals_sim::scripting::frame::TFade;
 use generals_sim::scripting::presentation::ScriptActionHandler;
 pub use generals_sim::scripting::map_reveals::{NamedReveal, NamedRevealOperation};
-use generals_sim::scripting::program_execution::{
-    self, ScriptDifficulty, ScriptProgramDriver,
-};
+use generals_sim::scripting::program_execution::{ScriptDifficulty, ScriptProgramDriver};
 use generals_sim::scripting::sequential_scripts::StandaloneSequentialActors;
 #[cfg(test)]
 use generals_sim::scripting::sequential_scripts::is_sequential_only_action;
@@ -49,7 +45,6 @@ pub use generals_sim::scripting::variables::{
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
 
 /// Wave 348: host-only path has no dual-world factory objects.
 #[inline]
@@ -57,7 +52,6 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-mod attack_priorities;
 mod condition_queries;
 mod template_labels;
 
@@ -68,7 +62,6 @@ include!("program_driver.rs");
 include!("sequential_driver.rs");
 include!("named_trackers.rs");
 include!("event_queries.rs");
-include!("leftover.rs");
 
 pub use generals_sim::scripting::side_scripts::SideScriptContinuation;
 

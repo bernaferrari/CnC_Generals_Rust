@@ -56,12 +56,6 @@ impl<T: 'static> DamageModule<T> {
         }
     }
 
-    pub fn new_by_id(object_id: ObjectID, module_data: ModuleDataView<T>) -> Self {
-        Self {
-            module_data,
-            object_id,
-        }
-    }
 
     pub fn get_module_data(&self) -> &ModuleDataView<T> {
         &self.module_data

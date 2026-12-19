@@ -152,19 +152,12 @@ impl StatusDamageHelper {
         }
     }
 
-    /// Get the current status being tracked
-    pub fn get_status_to_heal(&self) -> ObjectStatusTypes {
-        self.status_to_heal
-    }
 
     /// Get the frame when healing should occur
     pub fn get_frame_to_heal(&self) -> u32 {
         self.frame_to_heal
     }
 
-    pub fn set_frame_to_heal_for_test(&mut self, frame: u32) {
-        self.frame_to_heal = frame;
-    }
 
     #[cfg(test)]
     pub fn set_status_to_heal_for_test(&mut self, status: ObjectStatusTypes) {

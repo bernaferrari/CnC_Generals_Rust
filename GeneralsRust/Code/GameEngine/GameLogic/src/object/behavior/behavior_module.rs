@@ -246,23 +246,6 @@ impl BehaviorModule {
         crate::helpers::TheGameLogic::find_object_by_id(id)
             .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(id))
     }
-
-    pub fn get_interface_mask() -> Int {
-        0
-    }
-
-    pub fn get_module_type() -> ModuleType {
-        ModuleType::Behavior
-    }
-
-    // CRC for network synchronization
-
-    // Transfer for serialization/deserialization
-
-    // Load post process
-    pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
 }
 
 pub use crate::common::{ObjectTemplate, Team};

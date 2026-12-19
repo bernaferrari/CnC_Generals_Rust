@@ -545,28 +545,6 @@ impl LegacyCollideAdapter for ConvertToHijackedVehicleCrateCollide {
     }
 }
 
-impl CrateCollideModule for ConvertToHijackedVehicleCrateCollide {
-    fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = self.base.resolve_owned_object(other_id) else {
-            return Ok(false);
-        };
-
-        ConvertToHijackedVehicleCrateCollide::is_valid_to_execute(self, other_id)
-    }
-
-    fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = self.base.resolve_owned_object(other_id) else {
-            return Ok(false);
-        };
-
-        ConvertToHijackedVehicleCrateCollide::execute_crate_behavior(self, other_id)
-    }
-
-    fn is_hijacked_vehicle_crate_collide(&self) -> bool {
-        true
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -24,9 +24,6 @@ fn dual_world_registry_unavailable() -> bool {
     false
 }
 
-/// Close enough distance constant
-const CLOSE_ENOUGH: f32 = 25.0;
-
 fn clear_attack_state_on_exit(owner: &Arc<RwLock<Object>>) {
     let Ok(mut owner_guard) = owner.write() else {
         return;

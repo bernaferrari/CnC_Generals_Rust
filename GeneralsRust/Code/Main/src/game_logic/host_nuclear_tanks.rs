@@ -21,12 +21,8 @@ use std::collections::HashSet;
 /// Retail Upgrade_ChinaNuclearTanks.
 pub const UPGRADE_CHINA_NUCLEAR_TANKS: &str = "Upgrade_ChinaNuclearTanks";
 
-/// Retail BattleMasterLocomotor Speed.
-pub const BATTLEMASTER_BASE_SPEED: f32 = 25.0;
 /// Retail NuclearBattleMasterLocomotor Speed (33% faster).
 pub const BATTLEMASTER_NUCLEAR_SPEED: f32 = 35.0;
-/// Retail OverlordLocomotor Speed.
-pub const OVERLORD_BASE_SPEED: f32 = 20.0;
 /// Retail NuclearOverlordLocomotor Speed (50% faster residual).
 pub const OVERLORD_NUCLEAR_SPEED: f32 = 30.0;
 

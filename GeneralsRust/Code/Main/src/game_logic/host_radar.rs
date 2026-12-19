@@ -97,47 +97,17 @@ impl RadarUpgradeRules {
     }
 }
 
-/// Logic frames per second (host fixed step).
-pub const RADAR_LOGIC_FPS: f32 = 30.0;
-
 /// Retail GrantUpgradeCreate / RadarUpgrade trigger residual.
 pub const UPGRADE_GLA_RADAR: &str = "Upgrade_GLARadar";
 /// Retail Radar Van Scan unlock residual.
 pub const UPGRADE_GLA_RADAR_VAN_SCAN: &str = "Upgrade_GLARadarVanScan";
-/// Retail SpecialPower residual name.
-pub const SPECIAL_POWER_RADAR_VAN_SCAN: &str = "SpecialPowerRadarVanScan";
-/// Retail OCL residual for scan.
-pub const OCL_RADAR_VAN_SCAN: &str = "SUPERWEAPON_RadarVanScan";
-/// Retail RadarUpgrade DisableProof residual.
-pub const RADAR_VAN_DISABLE_PROOF: bool = true;
 
 // --- Radar Van body residual (GLAVehicleRadarVan) ---
-
-/// Retail MaxHealth residual.
-pub const RADAR_VAN_MAX_HEALTH: f32 = 200.0;
-/// Retail VisionRange residual.
-pub const RADAR_VAN_VISION_RANGE: f32 = 200.0;
-/// Retail ShroudClearingRange residual.
-pub const RADAR_VAN_SHROUD_CLEARING_RANGE: f32 = 500.0;
-/// Retail BuildCost residual.
-pub const RADAR_VAN_BUILD_COST: u32 = 500;
-/// Retail BuildTime residual (seconds).
-pub const RADAR_VAN_BUILD_TIME_SEC: f32 = 10.0;
-/// Retail BuildTime → frames @ 30 FPS.
-pub const RADAR_VAN_BUILD_TIME_FRAMES: u32 = 300;
-/// Retail TransportSlotCount residual.
-pub const RADAR_VAN_TRANSPORT_SLOT_COUNT: u32 = 3;
 
 // --- Scan special power residual ---
 
 /// Retail SpecialPowerRadarVanScan ReloadTime residual (msec).
 pub const RADAR_VAN_SCAN_RELOAD_MS: u32 = 30_000;
-/// Retail ReloadTime → frames @ 30 FPS.
-pub const RADAR_VAN_SCAN_RELOAD_FRAMES: u32 = 900;
-/// Retail RadiusCursorRadius residual (aligns with RadarVanPing shroud).
-pub const RADAR_VAN_SCAN_RADIUS_CURSOR: f32 = 150.0;
-/// Retail InitiateAtLocationSound residual.
-pub const RADAR_VAN_SCAN_AUDIO: &str = "RadarVanScan";
 
 /// C++ `Radar::createEvent` default live time (Radar.cpp color table / 4s).
 pub const RADAR_EVENT_SECONDS_TO_LIVE: f32 = 4.0;

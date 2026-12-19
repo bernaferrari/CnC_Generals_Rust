@@ -54,8 +54,6 @@ pub const TUNNEL_NETWORK_LOGIC_FPS: f32 = 30.0;
 /// (C++ TunnelTracker.cpp:81-84 reads `TheGlobalData->m_maxTunnelCapacity`).
 const UNADMITTED_GAMEDATA_CAPACITY: i32 = 10;
 
-/// Residual of TunnelContain `TimeForFullHeal = 5000` ms.
-pub const TUNNEL_FULL_HEAL_MS: u32 = 5000;
 /// Residual of TunnelContain `TimeForFullHeal = 5000` ms → frames @ 30 FPS.
 /// C++ TunnelTracker::healObjects uses this duration for sliver + snap-to-max.
 pub const TUNNEL_FULL_HEAL_FRAMES: u32 = 150;
@@ -66,71 +64,23 @@ pub const TUNNEL_NETWORK_GUN: &str = "TunnelNetworkGun";
 pub const TUNNEL_NETWORK_GUN_DAMAGE: f32 = 15.0;
 /// Retail TunnelNetworkGun AttackRange.
 pub const TUNNEL_NETWORK_GUN_RANGE: f32 = 175.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const TUNNEL_NETWORK_GUN_DELAY_MS: u32 = 250;
 /// Retail DelayBetweenShots 250ms → 8 frames @ 30 FPS.
 pub const TUNNEL_NETWORK_GUN_DELAY_FRAMES: u32 = 8;
 /// Retail WeaponSpeed residual (dist/sec).
 pub const TUNNEL_NETWORK_GUN_WEAPON_SPEED: f32 = 600.0;
 /// Residual fire audio (retail FireSound = HumveeWeapon).
 pub const TUNNEL_NETWORK_GUN_AUDIO: &str = "HumveeWeapon";
-/// Retail FireFX residual.
-pub const TUNNEL_NETWORK_GUN_FIRE_FX: &str = "WeaponFX_TechnicalGunFire";
 /// Retail sneak-attack PRIMARY `TunnelNetworkGunDUMMY`.
 pub const TUNNEL_NETWORK_GUN_DUMMY: &str = "TunnelNetworkGunDUMMY";
 /// Retail TunnelNetworkGunDUMMY PrimaryDamage (AI Guard acquire only).
 pub const TUNNEL_NETWORK_GUN_DUMMY_DAMAGE: f32 = 0.01;
 /// Retail TunnelNetworkGunDUMMY AttackRange.
 pub const TUNNEL_NETWORK_GUN_DUMMY_RANGE: f32 = 175.0;
-/// Retail TunnelNetworkGunDUMMY DelayBetweenShots residual (msec).
-pub const TUNNEL_NETWORK_GUN_DUMMY_DELAY_MS: u32 = 1000;
 /// Retail DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 pub const TUNNEL_NETWORK_GUN_DUMMY_DELAY_FRAMES: u32 = 30;
 
-/// Retail StructureBody MaxHealth residual.
-pub const TUNNEL_NETWORK_MAX_HEALTH: f32 = 1000.0;
-/// Retail BuildCost residual.
-pub const TUNNEL_NETWORK_BUILD_COST: u32 = 800;
-/// Retail BuildTime residual (seconds).
-pub const TUNNEL_NETWORK_BUILD_TIME_SEC: f32 = 15.0;
-/// BuildTime 15s → 450 frames @ 30 FPS.
-pub const TUNNEL_NETWORK_BUILD_TIME_FRAMES: u32 = 450;
-/// Retail EnergyProduction residual.
-pub const TUNNEL_NETWORK_ENERGY_PRODUCTION: i32 = 0;
-/// Retail VisionRange residual.
-pub const TUNNEL_NETWORK_VISION_RANGE: f32 = 200.0;
-/// Retail ShroudClearingRange residual.
-pub const TUNNEL_NETWORK_SHROUD_CLEARING_RANGE: f32 = 200.0;
-/// Retail AIUpdateInterface TurretTurnRate residual (deg/sec).
-pub const TUNNEL_NETWORK_TURRET_TURN_RATE: f32 = 180.0;
-
-/// Retail StealthDetectorUpdate DetectionRate residual (msec).
-pub const TUNNEL_NETWORK_DETECTION_RATE_MS: u32 = 500;
-/// DetectionRate 500ms → 15 frames @ 30 FPS.
-pub const TUNNEL_NETWORK_DETECTION_RATE_FRAMES: u32 = 15;
-/// Retail StealthDetectorUpdate DetectionRange residual.
-pub const TUNNEL_NETWORK_DETECTION_RANGE: f32 = 150.0;
-
-/// Retail SpawnBehavior SpawnNumber residual.
-pub const TUNNEL_NETWORK_SPAWN_NUMBER: u32 = 2;
 /// Retail SpawnTemplateName residual.
 pub const TUNNEL_NETWORK_SPAWN_TEMPLATE: &str = "GLAInfantryTunnelDefender";
-/// Retail SpawnBehavior OneShot residual.
-pub const TUNNEL_NETWORK_SPAWN_ONE_SHOT: bool = true;
-
-/// Retail StealthUpgrade TriggeredBy residual.
-pub const TUNNEL_NETWORK_CAMO_NETTING_UPGRADE: &str = "Upgrade_GLACamoNetting";
-/// Retail StealthUpdate StealthDelay residual (msec).
-pub const TUNNEL_NETWORK_STEALTH_DELAY_MS: u32 = 2500;
-/// StealthDelay 2500ms → 75 frames @ 30 FPS.
-pub const TUNNEL_NETWORK_STEALTH_DELAY_FRAMES: u32 = 75;
-/// Retail StealthForbiddenConditions residual tokens.
-pub const TUNNEL_NETWORK_STEALTH_FORBIDDEN: &str = "ATTACKING USING_ABILITY TAKING_DAMAGE";
-
-/// Retail RebuildHoleExposeDie HoleName residual.
-pub const TUNNEL_NETWORK_HOLE_NAME: &str = "GLAHoleTunnelNetwork";
-/// Retail RebuildHoleExposeDie HoleMaxHealth residual.
-pub const TUNNEL_NETWORK_HOLE_MAX_HEALTH: f32 = 500.0;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
 pub fn tunnel_network_ms_to_frames(ms: u32) -> u32 {
@@ -509,7 +459,6 @@ impl HostTunnelNetworkRegistry {
         }
     }
 
-
     /// C++ `Object::setContainedBy` stamps `m_containedByFrame`.
     pub fn stamp_contained_by_frame(&mut self, unit_id: ObjectId, frame: u32) {
         self.contained_by_frame.insert(unit_id.0, frame);
@@ -538,7 +487,6 @@ impl HostTunnelNetworkRegistry {
     pub fn record_heal_auto_exit(&mut self) {
         self.heal_auto_exits = self.heal_auto_exits.saturating_add(1);
     }
-
 
     /// C++ `TunnelTracker::getCurNemesis` timeout duration (`4 * LOGICFRAMES_PER_SECOND`).
     pub const NEMESIS_TIMEOUT_FRAMES: u32 = 4 * 30;
@@ -638,7 +586,6 @@ impl HostTunnelNetworkRegistry {
             net.cur_nemesis = None;
         }
     }
-
 
     /// Record residual TunnelNetworkGun auto-fire shot.
     pub fn record_gun_fire(&mut self, hit: bool) {

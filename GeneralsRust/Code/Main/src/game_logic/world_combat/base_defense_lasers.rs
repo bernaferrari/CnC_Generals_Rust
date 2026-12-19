@@ -4,78 +4,14 @@
 use super::super::*;
 
 impl GameLogic {
-    pub fn technical_residual_weapon_upgrades(&self) -> u32 {
-        self.technical_residual_weapon_upgrades
-    }
-
-    pub fn technical_residual_loads(&self) -> u32 {
-        self.technical_residual_loads
-    }
-
-    pub fn technical_residual_unloads(&self) -> u32 {
-        self.technical_residual_unloads
-    }
-
     pub fn toxin_tractor_registry(
         &self,
     ) -> &crate::game_logic::host_toxin_tractor::HostToxinTractorRegistry {
         &self.toxin_tractor
     }
 
-    pub fn marauder_residual_fires(&self) -> u32 {
-        self.marauder_residual_fires
-    }
-
-    pub fn marauder_residual_units_hit(&self) -> u32 {
-        self.marauder_residual_units_hit
-    }
-
-    pub fn marauder_residual_weapon_upgrades(&self) -> u32 {
-        self.marauder_residual_weapon_upgrades
-    }
-
-    pub fn scorpion_residual_fires(&self) -> u32 {
-        self.scorpion_residual_fires
-    }
-
-    pub fn scorpion_residual_units_hit(&self) -> u32 {
-        self.scorpion_residual_units_hit
-    }
-
     pub fn raptor_residual_fires(&self) -> u32 {
         self.raptor_residual_fires
-    }
-
-    pub fn raptor_residual_units_hit(&self) -> u32 {
-        self.raptor_residual_units_hit
-    }
-
-    pub fn raptor_residual_laser_missiles_upgrades(&self) -> u32 {
-        self.raptor_residual_laser_missiles_upgrades
-    }
-
-    pub fn mig_residual_fires(&self) -> u32 {
-        self.mig_residual_fires
-    }
-
-    pub fn mig_residual_units_hit(&self) -> u32 {
-        self.mig_residual_units_hit
-    }
-
-    pub fn mig_residual_fire_fields(&self) -> u32 {
-        self.mig_residual_fire_fields
-    }
-
-    pub fn mig_residual_radiation_fields(&self) -> u32 {
-        self.mig_residual_radiation_fields
-    }
-
-    pub fn stealth_fighter_residual_fires(&self) -> u32 {
-        self.stealth_fighter_residual_fires
-    }
-
-    pub fn stealth_fighter_residual_units_hit(&self) -> u32 {
-        self.stealth_fighter_residual_units_hit
     }
 
     pub fn helix_minigun_residual_fires(&self) -> u32 {
@@ -86,40 +22,12 @@ impl GameLogic {
         self.helix_minigun_residual_units_hit
     }
 
-    pub fn inferno_black_napalm_residual_upgrades(&self) -> u32 {
-        self.inferno_black_napalm_residual_upgrades
-    }
-
-    pub fn inferno_black_napalm_residual_zones(&self) -> u32 {
-        self.inferno_black_napalm_residual_zones
-    }
-
-    pub fn comanche_cannon_residual_fires(&self) -> u32 {
-        self.comanche_cannon_residual_fires
-    }
-
-    pub fn comanche_cannon_residual_units_hit(&self) -> u32 {
-        self.comanche_cannon_residual_units_hit
-    }
-
-    pub fn comanche_antitank_residual_fires(&self) -> u32 {
-        self.comanche_antitank_residual_fires
-    }
-
-    pub fn comanche_antitank_residual_units_hit(&self) -> u32 {
-        self.comanche_antitank_residual_units_hit
-    }
-
     pub fn battle_drone_residual_attaches(&self) -> u32 {
         self.battle_drone_residual_attaches
     }
 
     pub fn battle_drone_residual_fires(&self) -> u32 {
         self.battle_drone_residual_fires
-    }
-
-    pub fn battle_drone_residual_units_hit(&self) -> u32 {
-        self.battle_drone_residual_units_hit
     }
 
     pub fn battle_drone_residual_repairs(&self) -> u32 {
@@ -134,76 +42,24 @@ impl GameLogic {
         self.overlord_gun_residual_fires
     }
 
-    pub fn overlord_gun_residual_units_hit(&self) -> u32 {
-        self.overlord_gun_residual_units_hit
-    }
-
     pub fn jarmen_kell_residual_fires(&self) -> u32 {
         self.jarmen_kell_residual_fires
-    }
-
-    pub fn jarmen_kell_residual_units_hit(&self) -> u32 {
-        self.jarmen_kell_residual_units_hit
-    }
-
-    pub fn battlemaster_residual_fires(&self) -> u32 {
-        self.battlemaster_residual_fires
-    }
-
-    pub fn battlemaster_residual_units_hit(&self) -> u32 {
-        self.battlemaster_residual_units_hit
-    }
-
-    pub fn battlemaster_residual_uranium_upgrades(&self) -> u32 {
-        self.battlemaster_residual_uranium_upgrades
-    }
-
-    pub fn battlemaster_residual_horde_grants(&self) -> u32 {
-        self.battlemaster_residual_horde_grants
     }
 
     pub fn red_guard_residual_fires(&self) -> u32 {
         self.red_guard_residual_fires
     }
 
-    pub fn red_guard_residual_bayonet_kills(&self) -> u32 {
-        self.red_guard_residual_bayonet_kills
-    }
-
     pub fn tank_hunter_residual_fires(&self) -> u32 {
         self.tank_hunter_residual_fires
-    }
-
-    pub fn tank_hunter_residual_units_hit(&self) -> u32 {
-        self.tank_hunter_residual_units_hit
     }
 
     pub fn tank_hunter_residual_tnt_plants(&self) -> u32 {
         self.tank_hunter_residual_tnt_plants
     }
 
-    pub fn ranger_residual_rifle_fires(&self) -> u32 {
-        self.ranger_residual_rifle_fires
-    }
-
-    pub fn ranger_residual_flashbang_fires(&self) -> u32 {
-        self.ranger_residual_flashbang_fires
-    }
-
-    pub fn ranger_residual_units_hit(&self) -> u32 {
-        self.ranger_residual_units_hit
-    }
-
     pub fn hacker_disable_building_count(&self) -> u32 {
         self.hacker_disable_building_count
-    }
-
-    pub fn rebel_residual_fires(&self) -> u32 {
-        self.rebel_residual_fires
-    }
-
-    pub fn rebel_residual_ap_upgrades(&self) -> u32 {
-        self.rebel_residual_ap_upgrades
     }
 
     pub fn minigunner_residual_ground_fires(&self) -> u32 {
@@ -212,10 +68,6 @@ impl GameLogic {
 
     pub fn minigunner_residual_aa_fires(&self) -> u32 {
         self.minigunner_residual_aa_fires
-    }
-
-    pub fn minigunner_residual_ramp_fast(&self) -> u32 {
-        self.minigunner_residual_ramp_fast
     }
 
     pub fn burton_residual_sniper_fires(&self) -> u32 {
@@ -230,80 +82,8 @@ impl GameLogic {
         self.rpg_trooper_residual_fires
     }
 
-    pub fn rpg_trooper_residual_units_hit(&self) -> u32 {
-        self.rpg_trooper_residual_units_hit
-    }
-
-    pub fn rpg_trooper_residual_ap_upgrades(&self) -> u32 {
-        self.rpg_trooper_residual_ap_upgrades
-    }
-
     pub fn terrorist_residual_detonations(&self) -> u32 {
         self.terrorist_residual_detonations
-    }
-
-    pub fn terrorist_residual_units_hit(&self) -> u32 {
-        self.terrorist_residual_units_hit
-    }
-
-    pub fn terrorist_residual_damage_dealt(&self) -> f32 {
-        self.terrorist_residual_damage_dealt
-    }
-
-    pub fn missile_defender_residual_fires(&self) -> u32 {
-        self.missile_defender_residual_fires
-    }
-
-    pub fn missile_defender_residual_units_hit(&self) -> u32 {
-        self.missile_defender_residual_units_hit
-    }
-
-    pub fn missile_defender_residual_laser_specials(&self) -> u32 {
-        self.missile_defender_residual_laser_specials
-    }
-
-    pub fn missile_defender_residual_laser_fires(&self) -> u32 {
-        self.missile_defender_residual_laser_fires
-    }
-
-    pub fn combat_cycle_residual_fires(&self) -> u32 {
-        self.combat_cycle_residual_fires
-    }
-
-    pub fn combat_cycle_residual_units_hit(&self) -> u32 {
-        self.combat_cycle_residual_units_hit
-    }
-
-    pub fn combat_cycle_residual_rider_switches(&self) -> u32 {
-        self.combat_cycle_residual_rider_switches
-    }
-
-    pub fn combat_cycle_residual_loads(&self) -> u32 {
-        self.combat_cycle_residual_loads
-    }
-
-    pub fn combat_cycle_residual_suicides(&self) -> u32 {
-        self.combat_cycle_residual_suicides
-    }
-
-    pub fn dragon_tank_residual_fires(&self) -> u32 {
-        self.dragon_tank_residual_fires
-    }
-
-    pub fn dragon_tank_residual_units_hit(&self) -> u32 {
-        self.dragon_tank_residual_units_hit
-    }
-
-    pub fn gattling_tank_residual_ground_fires(&self) -> u32 {
-        self.gattling_tank_residual_ground_fires
-    }
-
-    pub fn gattling_tank_residual_aa_fires(&self) -> u32 {
-        self.gattling_tank_residual_aa_fires
-    }
-
-    pub fn gattling_tank_residual_ramp_fast(&self) -> u32 {
-        self.gattling_tank_residual_ramp_fast
     }
 
     pub fn gattling_building_residual_ground_fires(&self) -> u32 {
@@ -318,56 +98,12 @@ impl GameLogic {
         self.gattling_building_residual_ramp_fast
     }
 
-    pub fn stinger_site_residual_ground_fires(&self) -> u32 {
-        self.stinger_site_residual_ground_fires
-    }
-
-    pub fn stinger_site_residual_aa_fires(&self) -> u32 {
-        self.stinger_site_residual_aa_fires
-    }
-
-    pub fn stinger_site_residual_ap_rockets_upgrades(&self) -> u32 {
-        self.stinger_site_residual_ap_rockets_upgrades
-    }
-
-    pub fn stinger_hive_residual_slave_hits(&self) -> u32 {
-        self.stinger_hive_residual_slave_hits
-    }
-
-    pub fn stinger_hive_residual_slave_kills(&self) -> u32 {
-        self.stinger_hive_residual_slave_kills
-    }
-
-    pub fn stinger_hive_residual_swallows(&self) -> u32 {
-        self.stinger_hive_residual_swallows
-    }
-
-    pub fn stinger_hive_residual_respawns(&self) -> u32 {
-        self.stinger_hive_residual_respawns
-    }
-
-    pub fn stinger_hive_residual_closest_slave_hits(&self) -> u32 {
-        self.stinger_hive_residual_closest_slave_hits
-    }
-
-    pub fn stinger_slave_order_attack_count(&self) -> u32 {
-        self.stinger_slave_order_attack_count
-    }
-
     pub fn patriot_residual_ground_fires(&self) -> u32 {
         self.patriot_residual_ground_fires
     }
 
     pub fn patriot_residual_aa_fires(&self) -> u32 {
         self.patriot_residual_aa_fires
-    }
-
-    pub fn supw_patriot_emp_residual_grants(&self) -> u32 {
-        self.supw_patriot_emp_residual_grants
-    }
-
-    pub fn supw_patriot_emp_spheroids_spawned(&self) -> u32 {
-        self.supw_patriot_emp_spheroids_spawned
     }
 
     pub fn supw_patriot_emp_sparks_spawned(&self) -> u32 {

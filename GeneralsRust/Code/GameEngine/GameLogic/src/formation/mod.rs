@@ -33,9 +33,7 @@ pub use formation_manager::{FormationCommand, FormationGroup, FormationManager, 
 
 pub use formation_calculator::{FormationCalculator, FormationLayout, PositionCalculator};
 
-pub use leader_follower::{
-    FollowerRole, LeaderFollowerSystem, LeaderSelection, LeadershipTransfer,
-};
+pub use leader_follower::{FollowerRole, LeaderFollowerSystem, LeaderSelection};
 
 pub use movement_coordinator::{
     FormationPathfinder, MovementCoordinator, MovementOrder, SpeedMatcher,
@@ -43,7 +41,7 @@ pub use movement_coordinator::{
 
 pub use combat_integration::{CombatBehavior, FormationCombat, FormationTactics};
 
-use crate::common::{Coord3D, ObjectID, Real};
+use crate::common::Real;
 
 /// Formation system error types
 #[derive(Debug, Clone)]

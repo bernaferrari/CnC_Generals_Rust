@@ -617,20 +617,6 @@ impl GameLogicDispatch {
         Ok(())
     }
 
-    /// Queue a system-level command (player independent)
-    ///
-    /// ## C++ Reference: GameLogicDispatch::queueSystemCommand()
-    pub fn queue_system_command(&mut self, mut command: Command) -> Result<(), AsciiString> {
-        command.set_player_index(-1);
-        command.set_execution_frame(self.current_frame);
-
-        let queued = QueuedCommand::new(command, CommandPriority::High);
-        self.queue.push_back(queued);
-
-        trace!("Queued system command");
-        Ok(())
-    }
-
     /// Cancel all commands queued for a player
     ///
     /// ## C++ Reference: GameLogicDispatch::cancelPlayerCommands()

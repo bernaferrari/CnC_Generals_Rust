@@ -468,33 +468,6 @@ impl Formation {
         }
     }
 
-    /// Get desired position for an object in the formation
-    pub fn get_desired_position(&self, object_id: ObjectID) -> Option<Coord3D> {
-        for position in &self.template.positions {
-            if position.assigned_object == Some(object_id) {
-                return Some(self.transform_relative_position(position.relative_position));
-            }
-        }
-        None
-    }
-
-    /// Transform relative position to world position
-    fn transform_relative_position(&self, relative_pos: Coord3D) -> Coord3D {
-        let cos_theta = self.orientation.cos();
-        let sin_theta = self.orientation.sin();
-
-        // Rotate relative position by formation orientation
-        let rotated_x = relative_pos.x * cos_theta - relative_pos.y * sin_theta;
-        let rotated_y = relative_pos.x * sin_theta + relative_pos.y * cos_theta;
-
-        // Add to formation center
-        Coord3D::new(
-            self.center_position.x + rotated_x,
-            self.center_position.y + rotated_y,
-            self.center_position.z + relative_pos.z,
-        )
-    }
-
     /// Update formation center based on object positions
     pub fn update_center(&mut self, object_lookup: &dyn FormationObjectLookup) {
         let mut total_pos = Coord3D::new(0.0, 0.0, 0.0);
@@ -566,55 +539,6 @@ impl Formation {
     /// Check if formation is still viable
     pub fn is_viable(&self) -> bool {
         !self.objects.is_empty() && self.objects.len() >= self.template.min_units
-    }
-
-    /// Get formation movement orders for each object
-    pub fn get_movement_orders(
-        &self,
-        object_lookup: &dyn FormationObjectLookup,
-    ) -> Vec<FormationMovementOrder> {
-        let mut orders = Vec::new();
-
-        for position in &self.template.positions {
-            if let Some(object_id) = position.assigned_object {
-                if let Some(current_pos) = object_lookup.get_object_position(object_id) {
-                    let desired_pos = self.transform_relative_position(position.relative_position);
-                    let distance_from_position = self.distance_3d(current_pos, desired_pos);
-
-                    // Only issue movement order if object is far from desired position
-                    if distance_from_position > self.settings.max_deviation {
-                        let desired_facing = self.orientation + position.facing_offset;
-
-                        orders.push(FormationMovementOrder {
-                            object_id,
-                            target_position: desired_pos,
-                            target_facing: desired_facing,
-                            priority: position.priority,
-                            formation_speed: self.calculate_formation_speed(object_lookup),
-                        });
-                    }
-                }
-            }
-        }
-
-        orders
-    }
-
-    /// Calculate appropriate speed for formation movement
-    fn calculate_formation_speed(&self, object_lookup: &dyn FormationObjectLookup) -> Real {
-        let mut slowest = None;
-        for position in &self.template.positions {
-            let Some(object_id) = position.assigned_object else {
-                continue;
-            };
-            if !object_lookup.can_object_move(object_id) {
-                continue;
-            }
-            if let Some(speed) = object_lookup.get_object_speed(object_id) {
-                slowest = Some(slowest.map_or(speed, |cur: Real| cur.min(speed)));
-            }
-        }
-        slowest.unwrap_or(1.0)
     }
 
     /// Calculate 3D distance between two points
@@ -742,11 +666,6 @@ impl FormationManager {
         }
     }
 
-    /// Disband formation
-    pub fn disband_formation(&mut self, formation_id: UnsignedInt) -> bool {
-        self.formations.remove(&formation_id).is_some()
-    }
-
     /// Update all formations
     pub fn update(&mut self, frame: UnsignedInt) {
         self.current_frame = frame;
@@ -797,47 +716,9 @@ impl FormationManager {
         }
     }
 
-    /// Move formation to target
-    pub fn move_formation(&mut self, formation_id: UnsignedInt, target: Coord3D) -> bool {
-        if let Some(formation) = self.formations.get_mut(&formation_id) {
-            formation.set_movement_target(target);
-            return true;
-        }
-        false
-    }
-
-    /// Get formation movement orders
-    pub fn get_formation_movement_orders(
-        &self,
-        formation_id: UnsignedInt,
-    ) -> Vec<FormationMovementOrder> {
-        if let Some(formation) = self.formations.get(&formation_id) {
-            if let Some(lookup) = &self.object_lookup {
-                if let Ok(lookup_guard) = lookup.read() {
-                    return formation.get_movement_orders(&*lookup_guard);
-                }
-            }
-        }
-        Vec::new()
-    }
-
-    /// Get formation by ID
-    pub fn get_formation(&self, formation_id: UnsignedInt) -> Option<&Formation> {
-        self.formations.get(&formation_id)
-    }
-
     /// Get formation by ID (mutable)
     pub fn get_formation_mut(&mut self, formation_id: UnsignedInt) -> Option<&mut Formation> {
         self.formations.get_mut(&formation_id)
-    }
-
-    /// Find formations containing object
-    pub fn find_formations_with_object(&self, object_id: ObjectID) -> Vec<UnsignedInt> {
-        self.formations
-            .iter()
-            .filter(|(_, formation)| formation.objects.contains(&object_id))
-            .map(|(&id, _)| id)
-            .collect()
     }
 
     /// Register custom formation template
@@ -850,10 +731,6 @@ impl FormationManager {
         self.templates.keys().map(|s| s.as_str()).collect()
     }
 
-    /// Get formation count
-    pub fn get_formation_count(&self) -> usize {
-        self.formations.len()
-    }
 }
 
 impl Default for FormationManager {

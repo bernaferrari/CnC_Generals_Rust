@@ -478,11 +478,6 @@ impl GameLogic {
         }
     }
 
-    /// Command selected units to attack-move to a position (with pathfinding)
-    pub fn command_attack_move(&mut self, player_id: u32, target_position: Vec3) {
-        self.command_attack_move_with_effects(player_id, target_position, &mut Default::default())
-    }
-
     pub(crate) fn command_attack_move_with_effects(
         &mut self,
         player_id: u32,

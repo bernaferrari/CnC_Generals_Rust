@@ -170,10 +170,6 @@ fn ensure_default_templates_loaded_in(
     });
 }
 
-pub fn ensure_default_templates_loaded() {
-    let services = crate::system::engine_stores::active_services();
-    ensure_receiving_armor_defaults(&services);
-}
 
 fn ensure_receiving_armor_defaults(services: &WorldServices) {
     if services.armor_defaults_initialized().get().is_none() {
@@ -215,13 +211,7 @@ impl TheArmorStore {
             .shared_template(name.as_str())
     }
 
-    pub fn make_armor(template: Arc<ArmorTemplate>) -> Armor {
-        Armor::from_template(template)
-    }
 
-    pub fn make_armor_by_name(name: &AsciiString) -> Option<Armor> {
-        Self::find_template(name).map(Armor::from_template)
-    }
 
     pub fn template_count() -> usize {
         crate::system::engine_stores::active_services()

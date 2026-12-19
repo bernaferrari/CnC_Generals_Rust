@@ -20,7 +20,6 @@
 use serde::{Deserialize, Serialize};
 
 pub const UPGRADE_HELIX_BATTLE_BUNKER: &str = "Upgrade_ChinaHelixBattleBunker";
-pub const UPGRADE_INFA_HELIX_BATTLE_BUNKER: &str = "Upgrade_Infa_ChinaHelixBattleBunker";
 pub const UPGRADE_OVERLORD_BATTLE_BUNKER: &str = "Upgrade_ChinaOverlordBattleBunker";
 
 /// Whether this upgrade triggers PassengersFireUpgrade residual

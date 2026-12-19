@@ -31,9 +31,6 @@
 //! collision_system
 //!     .update_object_position(1, Coord3D::new(103.0, 100.0, 0.0))
 //!     .unwrap();
-//!
-//! // Detect and respond to collisions
-//! collision_system.process_collisions().unwrap();
 //! ```
 
 use super::collision_geometry::{
@@ -229,23 +226,6 @@ impl CollisionSystem {
                 from_birth: true,
             },
         );
-    }
-
-    /// Process all collisions for this frame
-    ///
-    /// This is the main entry point called each game update:
-    /// 1. Build contact list from spatial partition
-    /// 2. Test each contact pair for collision
-    /// 3. Apply collision responses
-    pub fn process_collisions(&mut self) -> Result<usize, CollisionError> {
-        let world = crate::system::engine_stores::try_active_services();
-        self.process_collisions_with(
-            world
-                .as_deref()
-                .map(|world| world.logic_managers().collision_manager.as_ref()),
-            None,
-            |id| world.as_deref()?.object_registry().get_object(id),
-        )
     }
 
     pub(crate) fn process_collisions_with(

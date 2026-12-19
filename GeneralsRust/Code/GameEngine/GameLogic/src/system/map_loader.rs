@@ -44,7 +44,6 @@ pub const MAX_SLOTS: usize = 8;
 
 /// Height map data version identifiers (from C++ MapUtil.cpp)
 pub const K_HEIGHT_MAP_VERSION_1: u32 = 1;
-pub const K_HEIGHT_MAP_VERSION_2: u32 = 2;
 pub const K_HEIGHT_MAP_VERSION_3: u32 = 3;
 pub const K_HEIGHT_MAP_VERSION_4: u32 = 4;
 

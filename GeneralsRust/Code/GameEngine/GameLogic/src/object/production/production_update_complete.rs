@@ -72,22 +72,6 @@ fn i32_to_exit_door(door: i32) -> ExitDoorType {
     }
 }
 
-fn production_type_to_cpp(production_type: ProductionType) -> i32 {
-    match production_type {
-        ProductionType::Unit => 1,
-        ProductionType::Upgrade => 2,
-        ProductionType::SpecialPower => 0,
-    }
-}
-
-fn production_type_from_cpp(value: i32) -> ProductionType {
-    match value {
-        2 => ProductionType::Upgrade,
-        1 => ProductionType::Unit,
-        _ => ProductionType::SpecialPower,
-    }
-}
-
 /// Quantity modifier for multi-unit production
 /// Matches C++ QuantityModifier struct from ProductionUpdate.h line 94
 #[derive(Debug, Clone)]
@@ -1477,13 +1461,6 @@ impl ProductionUpdateComplete {
             .unwrap_or(0.0)
     }
 
-    /// Get current production template name
-    pub fn current_production_name(&self) -> Option<&str> {
-        self.current_production
-            .as_ref()
-            .map(|p| p.entry.template_name.as_str())
-    }
-
     /// Enable/disable prerequisite checking (cheat mode)
     pub fn set_ignore_prerequisites(&mut self, ignore: bool) {
         self.prerequisite_checker.set_ignore_prerequisites(ignore);
@@ -2003,10 +1980,6 @@ impl ProductionControlInterface for ProductionUpdateComplete {
     }
 }
 
-
-
-
-
 #[derive(Debug)]
 pub struct ProductionUpdateCompleteModule {
     behavior: ProductionUpdateComplete,
@@ -2088,7 +2061,6 @@ impl Module for ProductionUpdateCompleteModule {
         Some(self.behavior_mut())
     }
 }
-
 
 #[cfg(test)]
 mod tests {

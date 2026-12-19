@@ -555,14 +555,6 @@ impl SpawnBehavior {
         }
     }
 
-    pub fn set_object(&mut self, object_id: ObjectID) {
-        self.object_id = object_id;
-    }
-
-    pub fn set_object_id(&mut self, object_id: ObjectID) {
-        self.object_id = object_id;
-    }
-
     fn get_object_id(&self) -> ObjectID {
         self.object_id
     }

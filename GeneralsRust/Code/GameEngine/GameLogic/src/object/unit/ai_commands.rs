@@ -7,9 +7,7 @@ use super::ai_core::UnitAIUpdate;
 use super::ai_helpers::*;
 use super::identity::Unit;
 use super::imports::*;
-use super::registry::{
-    dual_world_registry_unavailable, get_unit_arc, with_unit_mut, with_unit_ref,
-};
+use super::registry::{dual_world_registry_unavailable, get_unit_arc};
 use super::types::*;
 use crate::ai::states::AIStateMachineDriver;
 

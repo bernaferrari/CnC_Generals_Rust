@@ -6,9 +6,6 @@ use std::fmt;
 /// Special power identifier type
 pub type SpecialPowerID = UnsignedInt;
 
-/// Invalid special power ID constant
-pub const INVALID_SPECIAL_POWER_ID: SpecialPowerID = 0;
-
 /// Special power types - all supported superweapons
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpecialPowerKind {

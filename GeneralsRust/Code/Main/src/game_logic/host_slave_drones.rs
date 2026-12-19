@@ -68,107 +68,40 @@ pub const OCL_AMERICAN_HELLFIRE_DRONE: &str = "OCL_AmericanHellfireDrone";
 pub const HELLFIRE_MISSILE_WEAPON: &str = "HellfireMissileWeapon";
 /// Retail BattleDroneMachineGun primary name.
 pub const BATTLE_DRONE_MACHINE_GUN: &str = "BattleDroneMachineGun";
-/// Retail Hellfire projectile residual.
-pub const HELLFIRE_PROJECTILE: &str = "MissileDefenderMissile";
 
 /// Scout VisionRange residual (DetectionRange unset → vision).
 pub const SCOUT_DETECTION_RANGE: f32 = 150.0;
-/// Scout ShroudClearingRange residual.
-pub const SCOUT_SHROUD_CLEARING_RANGE: f32 = 500.0;
-/// Scout DetectionRate residual (msec).
-pub const SCOUT_DETECTION_RATE_MS: u32 = 500;
-/// DetectionRate 500ms → 15 frames @ 30 FPS.
-pub const SCOUT_DETECTION_RATE_FRAMES: u32 = 15;
 
-/// Hellfire PrimaryDamage / AttackRange / cycle.
-pub const HELLFIRE_DAMAGE: f32 = 40.0;
-pub const HELLFIRE_PRIMARY_RADIUS: f32 = 5.0;
 pub const HELLFIRE_SCATTER_VS_INFANTRY: f32 = 10.0;
-pub const HELLFIRE_RANGE: f32 = 150.0;
-/// DelayBetweenShots 1000ms residual.
-pub const HELLFIRE_DELAY_MS: u32 = 1000;
-/// ClipReloadTime 2000ms residual.
-pub const HELLFIRE_CLIP_RELOAD_MS: u32 = 2000;
-/// ClipSize residual.
-pub const HELLFIRE_CLIP_SIZE: u32 = 1;
-/// DelayBetweenShots 1000ms + ClipReload 2000ms (ClipSize 1) ≈ 3s → 90 frames.
-pub const HELLFIRE_CYCLE_FRAMES: u32 = 90;
-/// Hellfire VisionRange residual.
-pub const HELLFIRE_VISION_RANGE: f32 = 100.0;
-/// Hellfire ShroudClearingRange residual.
-pub const HELLFIRE_SHROUD_CLEARING_RANGE: f32 = 500.0;
 
 /// Battle Drone MachineGun PrimaryDamage residual.
 pub const BATTLE_DRONE_GUN_DAMAGE: f32 = 1.0;
-/// Retail Battle Drone MachineGun DamageType residual.
-pub const BATTLE_DRONE_GUN_DAMAGE_TYPE: &str = "SMALL_ARMS";
-/// Retail Battle Drone MachineGun DeathType residual.
-pub const BATTLE_DRONE_GUN_DEATH_TYPE: &str = "NORMAL";
 /// Battle Drone MachineGun AttackRange residual.
 pub const BATTLE_DRONE_GUN_RANGE: f32 = 110.0;
-/// Battle Drone DelayBetweenShots 100ms residual.
-pub const BATTLE_DRONE_GUN_DELAY_MS: u32 = 100;
 /// Battle Drone DelayBetweenShots 100ms → 3 frames @ 30 FPS.
 pub const BATTLE_DRONE_GUN_DELAY_FRAMES: u32 = 3;
-/// Battle Drone VisionRange residual.
-pub const BATTLE_DRONE_VISION_RANGE: f32 = 150.0;
-/// Battle Drone ShroudClearingRange residual.
-pub const BATTLE_DRONE_SHROUD_CLEARING_RANGE: f32 = 150.0;
-/// Battle Drone PLAYER_UPGRADE DAMAGE residual mult.
-pub const BATTLE_DRONE_AP_DAMAGE_MULT: f32 = 1.25;
 
 /// Retail SlavedUpdate RepairRatePerSecond residual.
 pub const BATTLE_DRONE_REPAIR_RATE_PER_SEC: f32 = 10.0;
 /// Retail RepairWhenBelowHealth% residual.
 pub const BATTLE_DRONE_REPAIR_BELOW_HEALTH_PCT: f32 = 60.0;
-/// Retail RepairRange residual (wander offset in `moveToNewRepairSpot`).
-pub const BATTLE_DRONE_REPAIR_RANGE: f32 = 8.0;
-/// C++ `SlavedUpdate::doRepairLogic` (`SlavedUpdate.cpp:426`) heal/weld band.
-/// `distSqr < 12.0f * 12.0f` — not INI RepairRange (8) and not the old 48 pad.
-pub const BATTLE_DRONE_WELD_CLOSE_ENOUGH: f32 = 12.0;
 /// C++ `setRepairState(UNPACKING/PACKING)` arm frames.
 pub const BATTLE_DRONE_WELD_UNPACK_FRAMES: i32 = 15;
 /// C++ `setRepairState` EXTENDING / RETRACTING arm frames.
 pub const BATTLE_DRONE_WELD_ARM_FRAMES: i32 = 5;
-/// Retail RepairMinAltitude residual.
-pub const BATTLE_DRONE_REPAIR_MIN_ALTITUDE: f32 = 18.0;
-/// Retail RepairMaxAltitude residual.
-pub const BATTLE_DRONE_REPAIR_MAX_ALTITUDE: f32 = 24.0;
 /// Retail RepairMinReadyTime residual (msec).
 pub const BATTLE_DRONE_REPAIR_MIN_READY_MS: u32 = 300;
-/// Retail RepairMaxReadyTime residual (msec).
-pub const BATTLE_DRONE_REPAIR_MAX_READY_MS: u32 = 750;
 /// Retail RepairMinWeldTime residual (msec).
 pub const BATTLE_DRONE_REPAIR_MIN_WELD_MS: u32 = 250;
-/// Retail RepairMaxWeldTime residual (msec).
-pub const BATTLE_DRONE_REPAIR_MAX_WELD_MS: u32 = 500;
 /// Retail RepairWeldingSys residual.
 pub const BATTLE_DRONE_REPAIR_WELDING_SYS: &str = "BlueSparks";
-/// Retail RepairWeldingFXBone residual.
-pub const BATTLE_DRONE_REPAIR_WELDING_FX_BONE: &str = "Muzzle02";
-/// MiscAudio.ini slot; queue `resolve_misc_audio_event` playable name, not this token.
-pub const BATTLE_DRONE_REPAIR_SPARKS_AUDIO: &str = "RepairSparks";
 
 // --- Wave 61 SlavedUpdate wander residual (shared Scout/Hellfire/Battle) ---
 
-/// Retail GuardMaxRange residual.
-pub const SLAVE_GUARD_MAX_RANGE: f32 = 35.0;
-/// Retail GuardWanderRange residual.
-pub const SLAVE_GUARD_WANDER_RANGE: f32 = 35.0;
-/// Retail AttackRange (from master while master attacks) residual.
-pub const SLAVE_ATTACK_RANGE: f32 = 75.0;
-/// Retail AttackWanderRange residual.
-pub const SLAVE_ATTACK_WANDER_RANGE: f32 = 10.0;
-/// Retail ScoutRange residual.
-pub const SLAVE_SCOUT_RANGE: f32 = 75.0;
-/// Retail ScoutWanderRange residual.
-pub const SLAVE_SCOUT_WANDER_RANGE: f32 = 10.0;
 /// Retail StayOnSameLayerAsMaster residual.
 pub const SLAVE_STAY_ON_SAME_LAYER: bool = true;
 /// Scout DistToTargetToGrantRangeBonus residual.
 pub const SCOUT_DIST_TO_TARGET_RANGE_BONUS: f32 = 20.0;
-/// Retail GameData.ini WeaponBonus DRONE_SPOTTING RANGE **150%** (Scout range-extend).
-pub const DRONE_SPOTTING_RANGE_MULT: f32 = 1.50;
 
 /// C++ `SpawnBehavior::computeAggregateStates` (SpawnBehavior.cpp:888-897):
 /// whoever has the higher veterancy, set the other to that level.
@@ -190,8 +123,6 @@ pub fn synced_spawn_veterancy(
 
 // --- Wave 61 body / spawn / upgrade residual ---
 
-/// Retail MaxHealth residual (all three drones).
-pub const SLAVE_DRONE_MAX_HEALTH: f32 = 100.0;
 /// Scout/Hellfire DroneArmor AddMaxHealth residual.
 pub const SCOUT_HELLFIRE_DRONE_ARMOR_ADD: f32 = 25.0;
 /// Battle DroneArmor AddMaxHealth residual.
@@ -202,26 +133,12 @@ pub const SCOUT_UPGRADE_BUILD_COST: u32 = 100;
 pub const BATTLE_UPGRADE_BUILD_COST: u32 = 300;
 /// Hellfire object-upgrade BuildCost residual.
 pub const HELLFIRE_UPGRADE_BUILD_COST: u32 = 500;
-/// Object-upgrade BuildTime residual (seconds).
-pub const DRONE_UPGRADE_BUILD_TIME: f32 = 5.0;
-/// DroneArmor upgrade BuildCost residual.
-pub const DRONE_ARMOR_BUILD_COST: u32 = 500;
-/// DroneArmor upgrade BuildTime residual (seconds).
-pub const DRONE_ARMOR_BUILD_TIME: f32 = 40.0;
 /// OCL spawn Z residual (all three).
 pub const DRONE_SPAWN_OFFSET_Z: f32 = 10.0;
 /// Scout OCL spawn X residual.
 pub const SCOUT_SPAWN_OFFSET_X: f32 = -8.0;
 /// Battle/Hellfire OCL spawn X residual.
 pub const BATTLE_HELLFIRE_SPAWN_OFFSET_X: f32 = 0.0;
-/// OCL Count residual.
-pub const DRONE_SPAWN_COUNT: u32 = 1;
-/// OCL Disposition residual.
-pub const DRONE_SPAWN_DISPOSITION: &str = "LIKE_EXISTING";
-
-/// Residual audio.
-pub const HELLFIRE_FIRE_AUDIO: &str = "MissileDefenderWeapon";
-pub const BATTLE_DRONE_FIRE_AUDIO: &str = "BattleDroneWeapon";
 
 /// Convert msec residual → logic frames @ 30 FPS.
 pub fn slave_drone_ms_to_frames(ms: u32) -> u32 {
@@ -417,10 +334,6 @@ pub fn is_slave_drone_master_template(template_name: &str) -> bool {
         || n.contains("tomahawk")
         || n.contains("ambulance")
         || n.contains("vehiclemedic")
-}
-
-pub fn scout_spawn_is_detector(template_name: &str) -> bool {
-    is_scout_drone_template(template_name)
 }
 
 pub fn scout_detection_range(template_name: &str) -> Option<f32> {

@@ -7,10 +7,8 @@ use generals_sim::object_creation_list::{GenericObjectCreationNugget, ObjectCrea
 #[cfg(test)]
 mod receiving_debris_ocl_owner_tests;
 mod generic_objects;
-mod nuke_cannon_overlord;
 use generic_objects::{OclActor, OclObjectSource};
 mod technical_gattling_dragon;
-mod marauder_scorpion_shells;
 #[cfg(test)]
 mod tests;
 

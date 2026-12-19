@@ -40,20 +40,6 @@ pub const MARAUDER_TANK_GUN: &str = "MarauderTankGun";
 pub const MARAUDER_TANK_GUN_UPGRADE_ONE: &str = "MarauderTankGunUpgradeOne";
 /// Retail CRATEUPGRADE_TWO weapon (fastest dual residual).
 pub const MARAUDER_TANK_GUN_UPGRADE_TWO: &str = "MarauderTankGunUpgradeTwo";
-/// Retail projectile shell residual.
-pub const MARAUDER_TANK_SHELL: &str = "MarauderTankShell";
-/// Retail MarauderTankShell MaxHealth residual.
-pub const MARAUDER_SHELL_MAX_HEALTH: f32 = 100.0;
-/// DumbProjectileBehavior FirstHeight residual.
-pub const MARAUDER_SHELL_FIRST_HEIGHT: f32 = 10.0;
-/// DumbProjectileBehavior SecondHeight residual.
-pub const MARAUDER_SHELL_SECOND_HEIGHT: f32 = 10.0;
-/// FirstPercentIndent residual (50%).
-pub const MARAUDER_SHELL_FIRST_PERCENT_INDENT: f32 = 0.50;
-/// SecondPercentIndent residual (90%).
-pub const MARAUDER_SHELL_SECOND_PERCENT_INDENT: f32 = 0.90;
-/// Retail science gate residual.
-pub const SCIENCE_MARAUDER_TANK: &str = "SCIENCE_MarauderTank";
 
 /// Retail PrimaryDamage (all tiers).
 pub const MARAUDER_DAMAGE: f32 = 60.0;
@@ -63,63 +49,20 @@ pub const MARAUDER_SPLASH_RADIUS: f32 = 5.0;
 pub const MARAUDER_RANGE: f32 = 170.0;
 /// Retail ScatterRadiusVsInfantry residual.
 pub const MARAUDER_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail DamageType residual.
-pub const MARAUDER_DAMAGE_TYPE: &str = "ARMOR_PIERCING";
-/// Retail DeathType residual.
-pub const MARAUDER_DEATH_TYPE: &str = "NORMAL";
-/// Retail FireFX residual.
-pub const MARAUDER_FIRE_FX: &str = "WeaponFX_GenericTankGunNoTracer";
 
-/// Tier 0 DelayBetweenShots residual (msec).
-pub const MARAUDER_DELAY_MS_TIER0: u32 = 2000;
 /// Tier 0 DelayBetweenShots 2000ms → 60 frames @ 30 FPS.
 pub const MARAUDER_DELAY_FRAMES_TIER0: u32 = 60;
-/// Tier 1 DelayBetweenShots residual (msec).
-pub const MARAUDER_DELAY_MS_TIER1: u32 = 1500;
 /// Tier 1 DelayBetweenShots 1500ms → 45 frames @ 30 FPS.
 pub const MARAUDER_DELAY_FRAMES_TIER1: u32 = 45;
-/// Tier 2 DelayBetweenShots residual (msec).
-pub const MARAUDER_DELAY_MS_TIER2: u32 = 750;
 /// Tier 2 DelayBetweenShots 750ms → 23 frames @ 30 FPS (ceil 22.5).
 pub const MARAUDER_DELAY_FRAMES_TIER2: u32 = 23;
-
-/// Tier 0/1 ClipSize residual (0 == infinite).
-pub const MARAUDER_CLIP_SIZE_BASE: u32 = 0;
-/// Tier 2 ClipSize residual (dual-shot clip).
-pub const MARAUDER_CLIP_SIZE_TIER2: u32 = 2;
-/// Tier 2 ClipReloadTime residual (msec).
-pub const MARAUDER_CLIP_RELOAD_MS_TIER2: u32 = 100;
-/// Tier 2 ClipReloadTime 100ms → 3 frames @ 30 FPS.
-pub const MARAUDER_CLIP_RELOAD_FRAMES_TIER2: u32 = 3;
 
 /// WeaponSpeed residual (shell flight residual; host hits are still residual-instant).
 pub const MARAUDER_SPEED_TIER0: f32 = 300.0;
 pub const MARAUDER_SPEED_TIER1: f32 = 400.0;
 pub const MARAUDER_SPEED_TIER2: f32 = 500.0;
 
-/// Residual fire audio.
-pub const MARAUDER_FIRE_AUDIO: &str = "MarauderTankWeapon";
-
 // --- Body residual (GLATankMarauder) ---
-
-/// Retail ActiveBody MaxHealth residual.
-pub const MARAUDER_MAX_HEALTH: f32 = 500.0;
-/// Retail VisionRange residual.
-pub const MARAUDER_VISION_RANGE: f32 = 125.0;
-/// Retail ShroudClearingRange residual.
-pub const MARAUDER_SHROUD_CLEARING_RANGE: f32 = 300.0;
-/// Retail BuildCost residual.
-pub const MARAUDER_BUILD_COST: u32 = 800;
-/// Retail BuildTime residual (seconds).
-pub const MARAUDER_BUILD_TIME_SEC: f32 = 10.0;
-/// BuildTime 10s → 300 frames @ 30 FPS.
-pub const MARAUDER_BUILD_TIME_FRAMES: u32 = 300;
-/// Retail TransportSlotCount residual.
-pub const MARAUDER_TRANSPORT_SLOT_COUNT: u32 = 3;
-/// Retail MarauderLocomotor Speed residual.
-pub const MARAUDER_LOCOMOTOR_SPEED: f32 = 40.0;
-/// Retail MarauderLocomotor SpeedDamaged residual.
-pub const MARAUDER_LOCOMOTOR_SPEED_DAMAGED: f32 = 30.0;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS (round half-up).
 pub fn marauder_ms_to_frames(ms: u32) -> u32 {
@@ -154,18 +97,6 @@ impl MarauderWeaponTier {
             Self::Two => 2,
         }
     }
-}
-
-/// Whether template is a residual Marauder tank vehicle.
-///
-/// Fail-closed: name residual (not full Salvage / W3D turret matrix).
-/// Excludes weapons / projectiles / science tokens.
-/// Whether an authored WeaponSet weapon name is a Marauder salvage-tier gun
-/// (Weapon::fireWeapon keys behavior on the WeaponTemplate, not the chassis).
-pub fn is_marauder_weapon_name(weapon_name: &str) -> bool {
-    weapon_name == MARAUDER_TANK_GUN
-        || weapon_name == MARAUDER_TANK_GUN_UPGRADE_ONE
-        || weapon_name == MARAUDER_TANK_GUN_UPGRADE_TWO
 }
 
 pub fn is_marauder_template(template_name: &str) -> bool {

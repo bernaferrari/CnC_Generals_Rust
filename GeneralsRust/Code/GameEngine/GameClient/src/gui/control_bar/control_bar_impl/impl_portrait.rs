@@ -699,9 +699,11 @@ impl ControlBar {
                 // the selected object's authored command set from its template.
                 if let Some(command_set) = primary_template_name
                     .and_then(|name| {
-                        gamelogic::helpers::TheThingFactory::find_template_initialized(name)
+                        let factory_guard = game_engine::common::thing::get_thing_factory().ok()?;
+                        let factory = factory_guard.as_ref()?;
+                        let template = factory.find_effective_template(name)?;
+                        Some(template.get_command_set_string().as_str().to_string())
                     })
-                    .map(|template| template.get_command_set_string().to_string())
                     .filter(|command_set| !command_set.is_empty())
                 {
                     self.presentation_primary_command_set = command_set.clone();

@@ -120,14 +120,6 @@ pub const PARADROP_DROP_DELAY_L2_FRAMES: u32 = 2;
 pub const PARADROP_PRE_OPEN_DISTANCE: f32 = 300.0;
 /// Retail DeliveryDecal Texture residual.
 pub const PARADROP_DECAL_TEXTURE: &str = "SCCParadrop_USA";
-/// Retail DeliveryDecal Style residual.
-pub const PARADROP_DECAL_STYLE: &str = "SHADOW_ALPHA_DECAL";
-/// Retail DeliveryDecal OpacityMin residual (percent).
-pub const PARADROP_DECAL_OPACITY_MIN_PCT: u32 = 25;
-/// Retail DeliveryDecal OpacityMax residual (percent).
-pub const PARADROP_DECAL_OPACITY_MAX_PCT: u32 = 50;
-/// Retail DeliveryDecal OpacityThrobTime residual (msec).
-pub const PARADROP_DECAL_THROB_MS: u32 = 500;
 /// Retail DeliveryDecal Color residual (R:227 G:229 B:22 A:255).
 pub const PARADROP_DECAL_COLOR: (u8, u8, u8, u8) = (227, 229, 22, 255);
 /// Retail DeliveryDecalRadius residual.

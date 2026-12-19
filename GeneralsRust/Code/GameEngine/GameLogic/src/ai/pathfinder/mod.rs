@@ -225,15 +225,6 @@ impl Pathfinder {
         self.inner.set_bridge_destroyed(layer_id, !repaired);
     }
 
-    pub(crate) fn bind_restored_bridge(
-        &mut self,
-        layer: crate::path::PathfindLayerEnum,
-        id: ObjectID,
-    ) -> bool {
-        Self::pathfinder_id_from_bridge_layer(layer)
-            .is_some_and(|layer_id| self.inner.bind_restored_bridge(layer_id, id))
-    }
-
     /// Inspect whether a registered bridge is currently destroyed.
     pub fn bridge_is_destroyed(&self, layer: crate::path::PathfindLayerEnum) -> Option<bool> {
         let layer_id = Self::pathfinder_id_from_bridge_layer(layer)?;

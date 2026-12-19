@@ -55,11 +55,6 @@ pub fn register_w3d_ghost_snapshot_capture_source_hook(
     services.set_w3d_ghost_snapshot_capture_source_hook(hook);
 }
 
-pub fn capture_w3d_ghost_snapshot_source(object_id: u32) -> Option<W3DGhostSnapshotCaptureSource> {
-    let services = crate::system::engine_stores::active_services();
-    let hook = services.w3d_ghost_snapshot_capture_source_hook()?;
-    hook(object_id)
-}
 
 /// Active non-network W3D ghost scene owner used by the runtime hooks and Main
 /// render ingress. Keeping its scene queue separate from the generic

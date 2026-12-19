@@ -53,13 +53,9 @@ pub const MICROWAVE_BUILDING_CLEARER_WEAPON: &str = "MicrowaveTankBuildingCleare
 /// Fail-closed: not full armor / STEALTHJET_MISSILES damage-FX matrix.
 pub const BUNKER_BUSTER_STRUCTURE_DAMAGE_MULT: f32 = 1.5;
 
-/// Residual occupant INI PrimaryDamage (BunkerBusterAntiTunnel 400). Not the live harm amount.
-pub const BUNKER_BUSTER_OCCUPANT_DAMAGE: f32 = 400.0;
 /// C++ `bustTheBunker` hardcoded 100. Leftover already matches; live host wires that amount.
 pub const BUNKER_BUSTER_HARM_AMOUNT: f32 =
     gamelogic::object::behavior::bunker_buster_behavior::BUNKER_BUSTER_HARM_AND_FORCE_EXIT_AMOUNT;
-/// Retail BunkerBusterAntiTunnel PrimaryDamageRadius residual.
-pub const BUNKER_BUSTER_OCCUPANT_RADIUS: f32 = 10.0;
 
 /// Residual shockwave-style structure bonus when bunker is occupied (host playability).
 pub const BUNKER_BUSTER_OCCUPIED_BONUS_DAMAGE: f32 = 10.0;
@@ -67,29 +63,13 @@ pub const BUNKER_BUSTER_OCCUPIED_BONUS_DAMAGE: f32 = 10.0;
 pub const BUNKER_BUSTER_SHOCKWAVE_DAMAGE: f32 = 10.0;
 /// Retail BunkerBusterShockwaveWeaponSmall PrimaryDamageRadius residual.
 pub const BUNKER_BUSTER_SHOCKWAVE_RADIUS: f32 = 50.0;
-/// Retail BunkerBusterBehavior SeismicEffectRadius residual.
-pub const BUNKER_BUSTER_SEISMIC_RADIUS: f32 = 200.0;
-/// Retail BunkerBusterBehavior SeismicEffectMagnitude residual.
-pub const BUNKER_BUSTER_SEISMIC_MAGNITUDE: f32 = 5.0;
 /// Retail CrashThroughBunkerFXFrequency residual (msec).
 pub const BUNKER_BUSTER_CRASH_FX_FREQUENCY_MS: u32 = 571;
 
-/// Retail StealthJetMissileWeapon PrimaryDamage residual.
-pub const STEALTH_JET_MISSILE_DAMAGE: f32 = 100.0;
-/// Retail StealthJetMissileWeapon PrimaryDamageRadius residual.
-pub const STEALTH_JET_MISSILE_RADIUS: f32 = 5.0;
-/// Retail StealthJetMissileWeapon AttackRange residual.
-pub const STEALTH_JET_MISSILE_RANGE: f32 = 220.0;
-/// Retail StealthJetMissileWeapon MinimumAttackRange residual.
-pub const STEALTH_JET_MISSILE_MIN_RANGE: f32 = 60.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const STEALTH_JET_MISSILE_DELAY_MS: u32 = 200;
 /// Delay 200ms → 6 frames @ 30 FPS.
 pub const STEALTH_JET_MISSILE_DELAY_FRAMES: u32 = 6;
 /// Retail ClipSize residual.
 pub const STEALTH_JET_MISSILE_CLIP_SIZE: u32 = 2;
-/// Retail ClipReloadTime residual (msec).
-pub const STEALTH_JET_MISSILE_CLIP_RELOAD_MS: u32 = 8000;
 /// ClipReload 8000ms → 240 frames @ 30 FPS.
 pub const STEALTH_JET_MISSILE_CLIP_RELOAD_FRAMES: u32 = 240;
 /// Retail DamageType residual.
@@ -99,16 +79,8 @@ pub const STEALTH_JET_MISSILE_DEATH_TYPE: &str = "EXPLODED";
 
 // --- Stealth Fighter body residual ---
 
-/// Retail ActiveBody MaxHealth residual.
-pub const STEALTH_FIGHTER_MAX_HEALTH: f32 = 120.0;
-/// Retail VisionRange residual.
-pub const STEALTH_FIGHTER_VISION_RANGE: f32 = 180.0;
-/// Retail ShroudClearingRange residual.
-pub const STEALTH_FIGHTER_SHROUD_CLEARING_RANGE: f32 = 300.0;
 /// Retail BuildCost residual.
 pub const STEALTH_FIGHTER_BUILD_COST: u32 = 1600;
-/// Retail BuildTime residual (seconds).
-pub const STEALTH_FIGHTER_BUILD_TIME_SEC: f32 = 25.0;
 /// BuildTime 25s → 750 frames @ 30 FPS.
 pub const STEALTH_FIGHTER_BUILD_TIME_FRAMES: u32 = 750;
 
@@ -117,9 +89,6 @@ pub const BUNKER_BUSTER_AUDIO: &str = "StealthJetMissileWeapon";
 /// Retail leftover `BunkerBusterBehavior` DetonationFX (doFXObj on the bunker).
 pub const BUNKER_BUSTER_DETONATION_FX: &str =
     gamelogic::object::behavior::bunker_buster_behavior::BUNKER_BUSTER_DETONATION_FX_NAME;
-/// Retail leftover `CrashThroughBunkerFX` (doFXObj on the missile while killing self).
-pub const BUNKER_BUSTER_CRASH_THROUGH_FX: &str =
-    gamelogic::object::behavior::bunker_buster_behavior::BUNKER_BUSTER_CRASH_THROUGH_FX_NAME;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS (round half-up).
 pub fn bunker_buster_ms_to_frames(ms: u32) -> u32 {
@@ -167,22 +136,6 @@ pub fn is_kill_garrisoned_clearer(template_name: &str) -> bool {
 /// Weapon-name residual for leftover DamageType=KILL_GARRISONED clearers.
 pub fn is_kill_garrisoned_clearer_weapon(weapon_name: &str) -> bool {
     crate::game_logic::weapon_bootstrap::host_weapon_is_kill_garrisoned_damage(weapon_name)
-}
-
-/// Slot-aware residual: bunker-buster full bust (kill occupants + bunker mult damage).
-///
-/// C++ BunkerBusterBehavior requires Upgrade_AmericaBunkerBusters on controlling player.
-pub fn should_apply_bunker_buster(
-    has_upgrade: bool,
-    is_carrier: bool,
-    target_is_structure: bool,
-) -> bool {
-    has_upgrade && is_carrier && target_is_structure
-}
-
-/// KILL_GARRISONED residual: microwave-style occupant kill without upgrade.
-pub fn should_apply_kill_garrisoned(is_clearer: bool, target_is_structure: bool) -> bool {
-    is_clearer && target_is_structure
 }
 
 /// Structure HP damage residual for bunker buster hit.

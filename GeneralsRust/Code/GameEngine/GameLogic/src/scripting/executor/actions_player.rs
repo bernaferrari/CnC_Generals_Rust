@@ -4,7 +4,7 @@
 //! Observable script behavior is unchanged.
 
 use super::*;
-use crate::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
+use crate::scripting::engine::ScriptExecutionDriver;
 use generals_sim::science::ScienceAvailabilityType;
 use generals_sim::scripting::world::{ScriptPlayerConstructionRequest, ScriptPlayerRankRequest};
 

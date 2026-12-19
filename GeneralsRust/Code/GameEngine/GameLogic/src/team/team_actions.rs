@@ -232,60 +232,6 @@ impl Team {
         matches!(self.get_relationship(that_team), Relationship::Enemies)
     }
 
-    /// Check if this team is neutral with another team
-    pub fn is_neutral_with(&self, that_team: &Team) -> Bool {
-        matches!(self.get_relationship(that_team), Relationship::Neutral)
-    }
-
-    /// Get all team members (for iteration/AI)
-    pub fn iterate_members<F>(&self, mut func: F)
-    where
-        F: FnMut(ObjectID),
-    {
-        for &member_id in &self.members {
-            func(member_id);
-        }
-    }
-
-    /// Check if team can target another team (enemy relationship)
-    pub fn can_target_team(&self, that_team: &Team) -> Bool {
-        self.is_enemy_with(that_team)
-    }
-
-    /// Get vision shared teams (all allied teams)
-    pub fn get_vision_shared_teams(&self) -> Vec<TeamID> {
-        let published_team_factory = get_team_factory();
-        let Ok(factory) = published_team_factory.lock() else {
-            return Vec::new();
-        };
-
-        let mut shared = Vec::new();
-        for team_arc in factory.instances().snapshot() {
-            let Ok(team_guard) = team_arc.read() else {
-                continue;
-            };
-            if team_guard.get_id() == self.id {
-                continue;
-            }
-            if self.is_allied_with(&team_guard) {
-                shared.push(team_guard.get_id());
-            }
-        }
-        shared
-    }
-
-    /// Check if this team shares vision with another team
-    pub fn shares_vision_with(&self, that_team: &Team) -> Bool {
-        self.is_allied_with(that_team)
-    }
-
-    /// Check if this team shares radar with another team
-    pub fn shares_radar_with(&self, that_team: &Team) -> Bool {
-        // Teams share radar if they are allied
-        // Full implementation would also check if controlling players have radar
-        self.is_allied_with(that_team)
-    }
-
     /// Check if this team is a singleton (only one instance allowed)
     /// Reference: C++ Team::GetIsSingleton()
     pub fn is_singleton(&self) -> Bool {

@@ -38,105 +38,33 @@ use glam::Vec3;
 /// Logic frames per second (host fixed step).
 pub const BURTON_LOGIC_FPS: f32 = 30.0;
 
-/// Retail primary sniper weapon.
-pub const BURTON_SNIPER_WEAPON: &str = "ColonelBurtonSniperRifleWeapon";
-/// Retail secondary knife weapon.
-pub const BURTON_KNIFE_WEAPON: &str = "ColonelBurtonKnifeWeapon";
-
 /// Retail PrimaryDamage base (sniper).
 pub const BURTON_SNIPER_DAMAGE: f32 = 40.0;
 /// Retail AttackRange (sniper).
 pub const BURTON_SNIPER_RANGE: f32 = 125.0;
-/// Retail DelayBetweenShots 100ms → 3 frames @ 30 FPS.
-pub const BURTON_SNIPER_BASE_DELAY_MS: u32 = 100;
 pub const BURTON_SNIPER_BASE_DELAY_FRAMES: u32 = 3;
 /// Retail ClipSize residual honesty (fail-closed volley matrix).
 pub const BURTON_CLIP_SIZE: u32 = 3;
-/// Retail ClipReloadTime 500ms → 15 frames @ 30 FPS (honesty only).
-pub const BURTON_CLIP_RELOAD_MS: u32 = 500;
 pub const BURTON_CLIP_RELOAD_FRAMES: u32 = 15;
-/// Retail sniper DamageType residual.
-pub const BURTON_SNIPER_DAMAGE_TYPE: &str = "SMALL_ARMS";
-/// Retail sniper DeathType residual.
-pub const BURTON_SNIPER_DEATH_TYPE: &str = "NORMAL";
-/// Retail sniper PrimaryDamageRadius residual (intended-only).
-pub const BURTON_SNIPER_DAMAGE_RADIUS: f32 = 0.0;
-/// Retail sniper FireSound residual.
-pub const BURTON_SNIPER_FIRE_SOUND: &str = "SentryDroneWeapon";
-/// Retail sniper FireFX residual.
-pub const BURTON_SNIPER_FIRE_FX: &str = "WeaponFX_GenericMachineGunFire";
 
 /// Knife PrimaryDamage residual (one-shot kill).
 pub const BURTON_KNIFE_DAMAGE: f32 = 10_000.0;
 /// Knife AttackRange residual.
 pub const BURTON_KNIFE_RANGE: f32 = 3.0;
-/// Knife ClipReloadTime 1367ms → 41 frames @ 30 FPS.
-pub const BURTON_KNIFE_CLIP_RELOAD_MS: u32 = 1_367;
 pub const BURTON_KNIFE_DELAY_FRAMES: u32 = 41;
-/// Knife DelayBetweenShots residual (0 = clip-gated).
-pub const BURTON_KNIFE_DELAY_BETWEEN_SHOTS_MS: u32 = 0;
 /// Knife ClipSize residual.
 pub const BURTON_KNIFE_CLIP_SIZE: u32 = 1;
-/// Knife PreAttackDelay 833ms residual (fail-closed vs full pre-attack lock).
-pub const BURTON_KNIFE_PRE_ATTACK_MS: u32 = 833;
 pub const BURTON_KNIFE_PRE_ATTACK_FRAMES: u32 = 25;
-/// Knife PreAttackType residual.
-pub const BURTON_KNIFE_PRE_ATTACK_TYPE: &str = "PER_ATTACK";
-/// Knife DamageType residual.
-pub const BURTON_KNIFE_DAMAGE_TYPE: &str = "MELEE";
-/// Knife DeathType residual.
-pub const BURTON_KNIFE_DEATH_TYPE: &str = "NORMAL";
-/// Knife LeechRangeWeapon residual.
-pub const BURTON_KNIFE_LEECH_RANGE_WEAPON: bool = true;
-/// Knife PrimaryDamageRadius residual (intended-only).
-pub const BURTON_KNIFE_DAMAGE_RADIUS: f32 = 0.0;
-
-/// Residual sniper fire audio.
-pub const BURTON_SNIPER_FIRE_AUDIO: &str = "SentryDroneWeapon";
-/// Residual knife fire audio.
-pub const BURTON_KNIFE_FIRE_AUDIO: &str = "HeroUSAKnifeAttack";
 
 // --- Body / vision residual ---
 
-/// Retail MaxHealth residual.
-pub const BURTON_MAX_HEALTH: f32 = 200.0;
-/// Retail VisionRange residual.
-pub const BURTON_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const BURTON_SHROUD_CLEARING_RANGE: f32 = 500.0;
-/// Retail BuildCost residual.
-pub const BURTON_BUILD_COST: u32 = 1_500;
-
 // --- StealthUpdate residual ---
 
-/// Retail StealthUpdate StealthDelay residual (msec).
-pub const BURTON_STEALTH_DELAY_MS: u32 = 2_000;
 /// StealthDelay 2000ms → 60 frames @ 30 FPS.
 pub const BURTON_STEALTH_DELAY_FRAMES: u32 = 60;
-/// Retail InnateStealth residual.
-pub const BURTON_INNATE_STEALTH: bool = true;
-/// Retail StealthForbiddenConditions = FIRING_PRIMARY residual.
-pub const BURTON_STEALTH_BREAKS_ON_PRIMARY_FIRE: bool = true;
-/// Retail: does not break stealth solely for secondary knife (FIRING_PRIMARY only).
-pub const BURTON_STEALTH_BREAKS_ON_KNIFE: bool = false;
-/// Retail FriendlyOpacityMin residual (percent).
-pub const BURTON_FRIENDLY_OPACITY_MIN_PCT: f32 = 50.0;
-/// Retail FriendlyOpacityMax residual (percent).
-pub const BURTON_FRIENDLY_OPACITY_MAX_PCT: f32 = 100.0;
-/// Retail EnemyDetectionEvaEvent residual.
-pub const BURTON_ENEMY_DETECTION_EVA: &str = "EnemyColonelBurtonDetected";
-/// Retail OwnDetectionEvaEvent residual.
-pub const BURTON_OWN_DETECTION_EVA: &str = "OwnColonelBurtonDetected";
-/// Residual stealth on/off audio.
-pub const BURTON_STEALTH_ON_AUDIO: &str = "StealthOn";
-pub const BURTON_STEALTH_OFF_AUDIO: &str = "StealthOff";
 
 // --- Remote / timed charge residual (Burton-specific peel; host_mines owns live plant) ---
 
-/// Retail SpecialAbilityColonelBurtonRemoteCharges residual.
-pub const BURTON_SPECIAL_REMOTE_CHARGES: &str = "SpecialAbilityColonelBurtonRemoteCharges";
-/// Retail SpecialAbilityColonelBurtonTimedCharges residual.
-pub const BURTON_SPECIAL_TIMED_CHARGES: &str = "SpecialAbilityColonelBurtonTimedCharges";
 /// Retail RemoteC4Charge SpecialObject residual.
 pub const BURTON_REMOTE_CHARGE_OBJECT: &str = "RemoteC4Charge";
 /// Retail TimedC4Charge SpecialObject residual.
@@ -153,24 +81,8 @@ pub const BURTON_CHARGE_UNPACK_TIME_MS: u32 = 5_500;
 pub const BURTON_CHARGE_UNPACK_TIME_FRAMES: u32 = 165;
 /// Retail FleeRangeAfterCompletion residual.
 pub const BURTON_FLEE_RANGE_AFTER_CHARGE: f32 = 100.0;
-/// Retail LoseStealthOnTrigger residual.
-pub const BURTON_LOSE_STEALTH_ON_CHARGE_TRIGGER: bool = true;
-/// Retail PreTriggerUnstealthTime residual (msec).
-pub const BURTON_PRE_TRIGGER_UNSTEALTH_MS: u32 = 5_000;
-/// PreTriggerUnstealthTime 5000ms → 150 frames @ 30 FPS.
-pub const BURTON_PRE_TRIGGER_UNSTEALTH_FRAMES: u32 = 150;
-/// Retail SpecialObjectsPersistWhenOwnerDies remote residual (No).
-pub const BURTON_REMOTE_PERSIST_WHEN_OWNER_DIES: bool = false;
 /// Retail SpecialObjectsPersistWhenOwnerDies timed residual (Yes).
 pub const BURTON_TIMED_PERSIST_WHEN_OWNER_DIES: bool = true;
-/// Retail UnpackSound residual.
-pub const BURTON_PLANT_CHARGE_AUDIO: &str = "ColonelBurtonPlantCharge";
-/// Retail InitiateSound residual for remote plant.
-pub const BURTON_VOICE_PLANT_REMOTE: &str = "ColonelBurtonVoicePlantRemoteCharge";
-/// Retail InitiateSound residual for timed plant.
-pub const BURTON_VOICE_PLANT_TIMED: &str = "ColonelBurtonVoicePlantTimedCharge";
-/// Retail ViewObjectRange residual on timed special power.
-pub const BURTON_TIMED_CHARGE_VIEW_OBJECT_RANGE: f32 = 100.0;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn burton_ms_to_frames(ms: u32) -> u32 {

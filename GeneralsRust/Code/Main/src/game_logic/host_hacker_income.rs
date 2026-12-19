@@ -52,12 +52,6 @@ pub const HACKER_CASH_ELITE: u32 = 8;
 /// Retail HeroicCashAmount.
 pub const HACKER_CASH_HEROIC: u32 = 10;
 
-/// Retail XpPerCashUpdate.
-pub const HACKER_XP_PER_CASH_UPDATE: f32 = 1.0;
-
-/// C++ HackInternet → Money::deposit → MiscAudio MoneyDepositSound.
-pub const HACKER_CASH_PING_AUDIO: &str = "MoneyDepositSound";
-
 /// C++ HackInternet floating text Z lift (pos.z += 20.0f). Host Y-up → Y + 20.
 pub const HACKER_FLOATING_TEXT_Z_OFFSET: f32 = 20.0;
 
@@ -624,16 +618,9 @@ impl HostHackerIncomeRegistry {
 pub const HACKER_UNPACK_TIME_MS: u32 = 7_300;
 /// Retail pack residual (msec).
 pub const HACKER_PACK_TIME_MS: u32 = 5_133;
-/// Retail PackUnpackVariationFactor residual.
-pub const HACKER_PACK_UNPACK_VARIATION: f32 = 0.5;
 
-/// Retail ChinaInfantryHacker body residual.
-pub const HACKER_MAX_HEALTH: f32 = 100.0;
 pub const HACKER_BUILD_COST: u32 = 625;
-pub const HACKER_BUILD_TIME_SEC: f32 = 20.0;
 pub const HACKER_BUILD_TIME_FRAMES: u32 = 600;
-pub const HACKER_VISION_RANGE: f32 = 150.0;
-pub const HACKER_SHROUD_CLEARING_RANGE: f32 = 300.0;
 pub const HACKER_TRANSPORT_SLOT_COUNT: u32 = 1;
 
 #[cfg(test)]

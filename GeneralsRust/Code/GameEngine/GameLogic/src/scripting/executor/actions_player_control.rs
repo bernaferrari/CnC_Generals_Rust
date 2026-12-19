@@ -1,7 +1,7 @@
 //! Player economy and subroutine actions from ScriptActions.cpp.
 
 use super::*;
-use crate::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
+use crate::scripting::engine::ScriptExecutionDriver;
 use generals_sim::scripting::player_actions::PlayerAction;
 use generals_sim::scripting::world::HostScriptMoneyRequest;
 

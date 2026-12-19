@@ -9,9 +9,7 @@ pub use glam::Vec3 as Coord3D;
 
 pub const MAX_PARMS: usize = 12;
 pub const THIS_TEAM: &str = "<This Team>";
-pub const ANY_TEAM: &str = "<Any Team>";
 pub const THIS_OBJECT: &str = "<This Object>";
-pub const ANY_OBJECT: &str = "<Any Object>";
 pub const THIS_PLAYER: &str = "<This Player>";
 pub const LOCAL_PLAYER: &str = "<Local Player>";
 pub const THE_PLAYER: &str = "ThePlayer";
@@ -82,15 +80,6 @@ mod comparison_type_tests {
         assert_eq!(ComparisonType::from_i32(-1), None);
         assert_eq!(ComparisonType::from_i32(6), None);
     }
-}
-
-/// Relation types matching C++ Parameter relation types
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[repr(u32)]
-pub enum RelationType {
-    Enemy = 0,   // ENEMIES
-    Neutral = 1, // NEUTRAL
-    Friend = 2,  // ALLIES
 }
 
 /// Parameter class matching C++ Parameter
@@ -510,18 +499,6 @@ impl Script {
         }
         self.action_false = Some(action);
     }
-
-    pub fn append_or_condition(&mut self, condition: Box<OrCondition>) {
-        let mut current = self.condition.as_mut();
-        while let Some(node) = current {
-            if node.next_or.is_none() {
-                node.next_or = Some(condition);
-                return;
-            }
-            current = node.next_or.as_mut();
-        }
-        self.condition = Some(condition);
-    }
 }
 
 /// Script class matching C++ Script
@@ -610,10 +587,6 @@ impl Script {
         self.action.as_ref().map(|a| a.as_ref())
     }
 
-    pub fn get_false_action(&self) -> Option<&ScriptAction> {
-        self.action_false.as_ref().map(|a| a.as_ref())
-    }
-
     pub fn get_next(&self) -> Option<&Script> {
         self.next_script.as_ref().map(|s| s.as_ref())
     }
@@ -640,22 +613,6 @@ impl Script {
 
     pub fn set_action(&mut self, action: Option<Box<ScriptAction>>) {
         self.action = action;
-    }
-
-    pub fn set_false_action(&mut self, action: Option<Box<ScriptAction>>) {
-        self.action_false = action;
-    }
-
-    pub fn set_next_script(&mut self, script: Option<Box<Script>>) {
-        self.next_script = script;
-    }
-
-    pub fn increment_condition_count(&mut self) {
-        self.condition_executed_count += 1;
-    }
-
-    pub fn add_to_condition_time(&mut self, time: f32) {
-        self.condition_time += time;
     }
 
     pub fn duplicate_and_qualify(

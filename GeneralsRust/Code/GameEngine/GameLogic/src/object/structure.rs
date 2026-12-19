@@ -477,22 +477,6 @@ impl Structure {
         Ok(true)
     }
 
-    /// Cancel production item
-    pub fn cancel_production_item(
-        &mut self,
-        index: usize,
-    ) -> Result<Option<ProductionItem>, Box<dyn std::error::Error + Send + Sync>> {
-        if index < self.production_queue.len() {
-            let item = self.production_queue.remove(index).unwrap();
-
-            // Refund partial resources if production was in progress
-            self.refund_production_cost(&item);
-
-            Ok(Some(item))
-        } else {
-            Ok(None)
-        }
-    }
 
     /// Garrison a unit in the structure
     pub fn garrison_unit(
@@ -523,12 +507,6 @@ impl Structure {
         }
     }
 
-    /// Ungarrison all units
-    pub fn ungarrison_all(&mut self) -> Vec<ObjectID> {
-        let units = self.garrisoned_units.clone();
-        self.garrisoned_units.clear();
-        units
-    }
 
     /// Set rally point for produced units
     pub fn set_rally_point(
@@ -903,23 +881,6 @@ impl Structure {
         Ok(())
     }
 
-    /// Mark capture activity for this structure by a player (C++ capture progress tick).
-    pub fn mark_capture_activity(
-        &mut self,
-        player_id: PlayerId,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        if !self.can_be_captured {
-            return Ok(false);
-        }
-
-        if self.capturing_player != Some(player_id) {
-            self.capturing_player = Some(player_id);
-            self.capture_progress = 0.0;
-        }
-
-        self.last_capture_frame = current_frame();
-        Ok(true)
-    }
 
     fn complete_capture(
         &mut self,

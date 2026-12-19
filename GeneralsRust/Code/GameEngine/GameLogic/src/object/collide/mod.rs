@@ -68,10 +68,6 @@ impl ObjectStatusMask {
         Self(ObjectStatusMaskType::from_status(status).bits())
     }
 
-    pub const fn from_mask(mask: ObjectStatusMaskType) -> Self {
-        Self(mask.bits())
-    }
-
     pub const fn bits(self) -> u64 {
         self.0
     }
@@ -209,12 +205,6 @@ fn resolve_object_id(other: &dyn GameObject) -> Result<ObjectId, CollisionError>
         ));
     }
     Ok(id)
-}
-
-fn resolve_object_handle(other: &dyn GameObject) -> Result<Arc<RwLock<Object>>, CollisionError> {
-    other.as_object_handle().ok_or_else(|| {
-        CollisionError::InvalidObject("GameObject did not expose an Object handle".into())
-    })
 }
 
 impl<T: LegacyCollideAdapter> CollideModule for T {

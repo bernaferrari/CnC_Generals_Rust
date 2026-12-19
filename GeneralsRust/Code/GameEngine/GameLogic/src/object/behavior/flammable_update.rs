@@ -364,9 +364,6 @@ impl FlammableUpdate {
     }
 
     /// Calculate sleep time until next important event - C++ calcSleepTime()
-    fn calc_sleep_time(&self) -> UpdateSleepTime {
-        self.calc_sleep_time_at(crate::helpers::TheGameLogic::get_frame())
-    }
     fn calc_sleep_time_at(&self, current_frame: UnsignedInt) -> UpdateSleepTime {
         if self.status != FlammabilityStatus::Aflame || self.aflame_end_frame == 0 {
             return UpdateSleepTime::Forever;

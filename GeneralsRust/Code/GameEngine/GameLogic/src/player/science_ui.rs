@@ -28,41 +28,6 @@ pub struct LevelUpNotification {
     pub rank_name: String,
 }
 
-impl LevelUpNotification {
-    /// Create a level-up notification from rank info
-    pub fn from_rank_level_change(
-        ranks: &crate::system::rank_info::RankCatalog,
-        player_index: Int,
-        old_level: Int,
-        new_level: Int,
-    ) -> Option<Self> {
-        let rank_arc = ranks.store();
-        let rank_store = rank_arc.read();
-        if let Some(rank_info) = rank_store.get_rank_info(new_level as usize) {
-            return Some(Self {
-                player_index,
-                old_level,
-                new_level,
-                science_points_granted: rank_info.science_purchase_points_granted,
-                sciences_granted: rank_info.sciences_granted.clone(),
-                rank_name: rank_info.rank_name.to_string(),
-            });
-        }
-
-        None
-    }
-
-    /// Check if this level-up grants any sciences
-    pub fn grants_sciences(&self) -> bool {
-        !self.sciences_granted.is_empty()
-    }
-
-    /// Check if this level-up grants science purchase points
-    pub fn grants_points(&self) -> bool {
-        self.science_points_granted > 0
-    }
-}
-
 /// Information about a purchasable science for UI display
 #[derive(Debug, Clone)]
 pub struct PurchasableScienceInfo {
@@ -184,16 +149,6 @@ impl RankProgressInfo {
         })
     }
 
-    /// Check if player is at max rank
-    pub fn is_at_max_rank(&self) -> bool {
-        self.next_level_threshold.is_none()
-    }
-
-    /// Get skill points needed to reach next level (None if at max)
-    pub fn skill_points_to_next_level(&self) -> Option<Int> {
-        self.next_level_threshold
-            .map(|threshold| threshold - self.current_skill_points)
-    }
 }
 
 /// Science tree UI data structure
@@ -244,39 +199,9 @@ impl ScienceTreeUIData {
         })
     }
 
-    /// Get count of purchasable sciences
-    pub fn purchasable_count(&self) -> usize {
-        self.purchasable_sciences.len()
-    }
-
-    /// Check if any sciences are available to purchase
-    pub fn has_purchasable_sciences(&self) -> bool {
-        !self.purchasable_sciences.is_empty()
-    }
-
-    /// Get sciences that can be afforded right now
-    pub fn affordable_sciences(&self) -> Vec<&PurchasableScienceInfo> {
-        self.purchasable_sciences
-            .iter()
-            .filter(|info| info.can_afford)
-            .collect()
-    }
 }
 
 impl Player {
-    /// Get level-up notification for display
-    ///
-    /// This would be called by the UI system when a level-up occurs
-    /// to display appropriate feedback to the player.
-    pub fn get_level_up_notification(&self, old_level: Int) -> Option<LevelUpNotification> {
-        LevelUpNotification::from_rank_level_change(
-            self.rank_catalog(),
-            self.get_player_index(),
-            old_level,
-            self.get_rank_level(),
-        )
-    }
-
     /// Get science tree UI data for this player
     ///
     /// This provides all information needed to render the science tree UI.
@@ -291,12 +216,6 @@ impl Player {
         RankProgressInfo::from_player(self)
     }
 
-    /// Get detailed info about a specific science
-    ///
-    /// Used for tooltips and detailed views in the UI.
-    pub fn get_science_info_for_ui(&self, science: ScienceType) -> Option<PurchasableScienceInfo> {
-        PurchasableScienceInfo::from_science(self, science)
-    }
 }
 
 #[cfg(test)]

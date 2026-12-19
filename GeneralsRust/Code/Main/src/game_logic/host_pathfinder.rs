@@ -32,125 +32,21 @@ pub const PATHFINDER_LOGIC_FPS: f32 = 30.0;
 /// Retail primary weapon template name.
 pub const PATHFINDER_SNIPER_WEAPON: &str = "USAPathfinderSniperRifle";
 
-/// Retail VisionRange (used as DetectionRange when unset).
-pub const PATHFINDER_DETECTION_RANGE: f32 = 200.0;
-/// Retail VisionRange residual (alias).
-pub const PATHFINDER_VISION_RANGE: f32 = 200.0;
-/// Retail ShroudClearingRange residual.
-pub const PATHFINDER_SHROUD_CLEARING_RANGE: f32 = 400.0;
-
 /// Retail sniper PrimaryDamage.
 pub const PATHFINDER_SNIPER_DAMAGE: f32 = 100.0;
-/// Retail sniper AttackRange.
-pub const PATHFINDER_SNIPER_RANGE: f32 = 300.0;
-/// Retail DelayBetweenShots 2000 ms → 60 frames @ 30 FPS.
-pub const PATHFINDER_SNIPER_DELAY_MS: u32 = 2_000;
-pub const PATHFINDER_SNIPER_DELAY_FRAMES: u32 = 60;
 /// Retail WeaponBonus PLAYER_UPGRADE DAMAGE 125% residual multiplier.
 pub const PATHFINDER_AP_DAMAGE_MULT: f32 = 1.25;
 
-/// Residual audio event name.
-pub const PATHFINDER_WEAPON_AUDIO: &str = "PathfinderWeapon";
-
-/// Retail SCIENCE_Pathfinder residual name.
-pub const SCIENCE_PATHFINDER: &str = "SCIENCE_Pathfinder";
-/// Retail prereq sciences residual markers.
-pub const PATHFINDER_PREREQ_SCIENCES: &[&str] = &["SCIENCE_AMERICA", "SCIENCE_Rank3"];
-/// Retail SciencePurchasePointCost residual.
-pub const PATHFINDER_SCIENCE_POINT_COST: u32 = 1;
-
-/// Retail BuildCost residual.
-pub const PATHFINDER_BUILD_COST: u32 = 600;
-/// Retail MaxHealth residual.
-pub const PATHFINDER_MAX_HEALTH: f32 = 120.0;
-
 // --- StealthUpdate residual ---
 
-/// Retail StealthUpdate StealthDelay residual (msec) — 0 = re-cloak immediately.
-pub const PATHFINDER_STEALTH_DELAY_MS: u32 = 0;
-pub const PATHFINDER_STEALTH_DELAY_FRAMES: u32 = 0;
-/// Retail InnateStealth residual.
-pub const PATHFINDER_INNATE_STEALTH: bool = true;
-/// Retail StealthForbiddenConditions = MOVING residual (breaks on move, not attack).
-pub const PATHFINDER_STEALTH_BREAKS_ON_MOVE: bool = true;
-/// Retail: does NOT break stealth while attacking.
-pub const PATHFINDER_STEALTH_BREAKS_ON_ATTACK: bool = false;
-/// Retail FriendlyOpacityMin residual (percent).
-pub const PATHFINDER_FRIENDLY_OPACITY_MIN_PCT: f32 = 30.0;
-/// Retail FriendlyOpacityMax residual (percent).
-pub const PATHFINDER_FRIENDLY_OPACITY_MAX_PCT: f32 = 80.0;
-/// Retail PulseFrequency residual (msec).
-pub const PATHFINDER_PULSE_FREQUENCY_MS: u32 = 500;
-/// PulseFrequency 500ms → 15 frames @ 30 FPS.
-pub const PATHFINDER_PULSE_FREQUENCY_FRAMES: u32 = 15;
-
 // --- StealthDetectorUpdate residual ---
-
-/// Retail StealthDetectorUpdate DetectionRate residual (msec).
-pub const PATHFINDER_DETECTION_RATE_MS: u32 = 500;
-/// DetectionRate 500ms → 15 frames @ 30 FPS.
-pub const PATHFINDER_DETECTION_RATE_FRAMES: u32 = 15;
-/// Retail CanDetectWhileGarrisoned residual.
-pub const PATHFINDER_CAN_DETECT_WHILE_GARRISONED: bool = false;
-/// Retail CanDetectWhileContained residual.
-pub const PATHFINDER_CAN_DETECT_WHILE_CONTAINED: bool = false;
 
 /// Residual: Pathfinder has no SpecialAbility pack/unpack residual.
 pub const PATHFINDER_HAS_PACK_UNPACK: bool = false;
 
 // --- Wave 81 residual deepen (AmericaInfantry.ini Pathfinder body / locomotor) ---
 
-/// Retail SET_NORMAL locomotor residual (shared with Colonel Burton ground).
-pub const PATHFINDER_LOCOMOTOR: &str = "ColonelBurtonGroundLocomotor";
-/// Retail ColonelBurtonGroundLocomotor Speed residual (dist/sec).
-pub const PATHFINDER_LOCOMOTOR_SPEED: f32 = 30.0;
-/// Retail SpeedDamaged residual.
-pub const PATHFINDER_LOCOMOTOR_SPEED_DAMAGED: f32 = 20.0;
-/// Retail TurnRate residual (degrees/sec).
-pub const PATHFINDER_LOCOMOTOR_TURN_RATE_DEG: f32 = 500.0;
-/// Retail Acceleration residual (dist/sec²).
-pub const PATHFINDER_LOCOMOTOR_ACCEL: f32 = 100.0;
-/// Retail AccelerationDamaged residual.
-pub const PATHFINDER_LOCOMOTOR_ACCEL_DAMAGED: f32 = 50.0;
-
-/// Retail ArmorSet Conditions=None residual.
-pub const PATHFINDER_ARMOR: &str = "HumanArmor";
-/// Retail ArmorSet PLAYER_UPGRADE residual.
-pub const PATHFINDER_ARMOR_CHEM_SUIT: &str = "ChemSuitHumanArmor";
-/// Retail DamageFX residual.
-pub const PATHFINDER_DAMAGE_FX: &str = "InfantryDamageFX";
-
-/// Retail BuildTime residual (seconds).
-pub const PATHFINDER_BUILD_TIME_SEC: f32 = 10.0;
-/// Retail ExperienceValue residual (Vet0..Heroic).
-pub const PATHFINDER_EXPERIENCE_VALUE: [u32; 4] = [40, 40, 60, 80];
-/// Retail ExperienceRequired residual (levels 0..3).
-pub const PATHFINDER_EXPERIENCE_REQUIRED: [u32; 4] = [0, 50, 100, 200];
-/// Retail IsTrainable residual.
-pub const PATHFINDER_IS_TRAINABLE: bool = true;
-/// Retail CrushableLevel residual (infantry = 0).
-pub const PATHFINDER_CRUSHABLE_LEVEL: u32 = 0;
-/// Retail TransportSlotCount residual.
-pub const PATHFINDER_TRANSPORT_SLOT_COUNT: u32 = 1;
-
 // AutoFindHealingUpdate residual (ModuleTag_04)
-/// Retail AutoFindHealingUpdate ScanRate residual (msec).
-pub const PATHFINDER_HEAL_SCAN_RATE_MS: u32 = 1_000;
-/// ScanRate 1000 ms → 30 frames @ 30 FPS.
-pub const PATHFINDER_HEAL_SCAN_RATE_FRAMES: u32 = 30;
-/// Retail ScanRange residual.
-pub const PATHFINDER_HEAL_SCAN_RANGE: f32 = 300.0;
-/// Retail NeverHeal residual (skip heal above this health fraction).
-pub const PATHFINDER_HEAL_NEVER_FRACTION: f32 = 0.85;
-/// Retail AlwaysHeal residual (force heal below this health fraction).
-pub const PATHFINDER_HEAL_ALWAYS_FRACTION: f32 = 0.25;
-
-/// Retail AIUpdate MoodAttackCheckRate residual (msec).
-pub const PATHFINDER_MOOD_ATTACK_CHECK_RATE_MS: u32 = 250;
-/// MoodAttackCheckRate 250 ms → 8 frames (round half-up: 7.5 → 8).
-pub const PATHFINDER_MOOD_ATTACK_CHECK_RATE_FRAMES: u32 = 8;
-/// Retail PhysicsBehavior Mass residual.
-pub const PATHFINDER_PHYSICS_MASS: f32 = 5.0;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn pathfinder_ms_to_frames(ms: u32) -> u32 {

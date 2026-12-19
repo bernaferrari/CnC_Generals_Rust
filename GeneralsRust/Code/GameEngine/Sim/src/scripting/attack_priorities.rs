@@ -126,11 +126,6 @@ impl AttackPriorityTable {
         &self.rows
     }
 
-    /// The legacy codec keeps its wire format while the row data lives here.
-    pub fn legacy_rows_mut(&mut self) -> &mut [Arc<AttackPriorityInfo>] {
-        &mut self.rows
-    }
-
     pub fn restore(&mut self, rows: Vec<AttackPriorityInfo>) {
         self.rows = rows.into_iter().map(Arc::new).collect();
         self.ensure_default();

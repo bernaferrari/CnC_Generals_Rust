@@ -155,11 +155,6 @@ impl PlayerBuildState {
         self.in_progress.insert(unit);
     }
 
-    /// Remove from in progress
-    pub fn remove_in_progress(&mut self, unit: &str) {
-        self.in_progress.remove(unit);
-    }
-
     /// Check if building this unit
     pub fn is_in_progress(&self, unit: &str) -> bool {
         self.in_progress.contains(unit)
@@ -170,24 +165,9 @@ impl PlayerBuildState {
         self.forbidden.insert(unit);
     }
 
-    /// Allow a previously forbidden unit
-    pub fn allow_unit(&mut self, unit: &str) {
-        self.forbidden.remove(unit);
-    }
-
     /// Check if unit is forbidden
     pub fn is_forbidden(&self, unit: &str) -> bool {
         self.forbidden.contains(unit)
-    }
-
-    /// Increment unit count
-    pub fn increment_unit_count(&mut self) {
-        self.unit_count += 1;
-    }
-
-    /// Decrement unit count
-    pub fn decrement_unit_count(&mut self) {
-        self.unit_count = self.unit_count.saturating_sub(1);
     }
 
     /// Check if at unit limit

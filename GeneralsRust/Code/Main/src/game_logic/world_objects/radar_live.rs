@@ -12,7 +12,7 @@ use game_engine::common::system::radar::{RadarBridgeSample, RadarTerrainPaintSou
 
 use game_engine::common::system::radar::{
     Coord3D, RADAR_CELL_HEIGHT, RADAR_CELL_WIDTH, RadarMapSource, RadarObject, RadarObjectInsert,
-    RadarObjectProvider, RadarPriorityType,
+    RadarPriorityType,
 };
 
 pub(crate) struct HostRadarMapState {

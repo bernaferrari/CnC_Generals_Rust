@@ -71,18 +71,6 @@ impl OpenContain {
         path.bone_names()
     }
 
-    fn next_exit_positions(&mut self, owner: &Object) -> (Coord3D, Coord3D) {
-        if self.module_data.read().number_of_exit_paths <= 0 {
-            let pos = *owner.get_position();
-            return (pos, pos);
-        }
-
-        let (start_bone, end_bone) = self.exit_bone_names_for_next_path();
-        let (_, start_pos, _) = owner.get_single_logical_bone_position(&start_bone);
-        let (_, end_pos, _) = owner.get_single_logical_bone_position(&end_bone);
-        (start_pos, end_pos)
-    }
-
     fn next_exit_snapshot(
         &mut self,
     ) -> Option<(Coord3D, Coord3D, f32, PathfindLayerEnum, ObjectID)> {

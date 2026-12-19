@@ -877,15 +877,4 @@ impl GarrisonContain {
         dx * dx + dy * dy + dz * dz
     }
 
-    /// Get garrison point index for object (public accessor for other modules)
-    pub fn get_garrison_point_index_for_object(&self, obj: &Object) -> Option<usize> {
-        self.get_object_garrison_point_index(obj)
-    }
-
-    /// Check if unit can fire from current garrison point at target
-    pub fn can_fire_at_target_from_garrison(&self, obj: &Object, _target_pos: &Coord3D) -> bool {
-        self.get_object_garrison_point_index(obj)
-            .map(|garrison_index| garrison_index < MAX_GARRISON_POINTS)
-            .unwrap_or(false)
-    }
 }

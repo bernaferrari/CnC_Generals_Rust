@@ -209,9 +209,6 @@ impl Object {
         self.formation_offset
     }
 
-    pub fn set_formation_offset(&mut self, offset: Coord2D) {
-        self.formation_offset = offset;
-    }
 
     /// Update this object instance with properties from a map object dict.
     /// Mirrors C++ Object::updateObjValuesFromMapProperties.
@@ -570,27 +567,8 @@ impl Object {
         }
     }
 
-    /// Get the owning player (the player who originally built/owns this object).
-    /// C++ Reference: Object.h line 229 (getOwningPlayer)
-    /// In C++, this is the team the object belongs to. Returns controlling player as fallback.
-    pub fn get_owning_player(&self) -> Option<Arc<RwLock<Player>>> {
-        self.get_controlling_player()
-    }
 
-    /// Calculate the natural rally point for this object (where produced units should gather).
-    /// C++ Reference: Object.cpp line 2819 (Object::calcNaturalRallyPoint)
-    /// The C++ version transforms a model-space point through the object's transform matrix.
-    /// This simplified version uses the object's current position as the rally point.
-    pub fn calc_natural_rally_point(&self) -> Coord2D {
-        let pos = self.get_position();
-        Coord2D { x: pos.x, y: pos.y }
-    }
 
-    /// Get the experience points this object has accumulated.
-    /// C++ Reference: Object.h line 325 (getExperiencePoints)
-    pub fn get_experience_points(&self) -> Real {
-        self.experience_points
-    }
 
     pub fn is_locally_controlled(&self) -> bool {
         self.with_controlling_player(|guard| guard.is_local_player())
@@ -644,11 +622,6 @@ impl Object {
         self.contained_by_frame
     }
 
-    /// Set the frame when this object was contained by another object
-    /// Used for healing timers and containment tracking
-    pub fn set_contained_by_frame(&mut self, frame: UnsignedInt) {
-        self.contained_by_frame = frame;
-    }
 
     /// Get the object ID of the container this object is inside, if any
     /// Returns None if the object is not contained
@@ -716,52 +689,7 @@ impl Object {
         ((pos1.x - pos2.x).powi(2) + (pos1.y - pos2.y).powi(2) + (pos1.z - pos2.z).powi(2)).sqrt()
     }
 
-    /// Find live enemy objects within 2D radius using the global partition registry.
-    pub fn find_enemy_ids_in_radius(&self, radius: f32) -> Result<Vec<ObjectID>, String> {
-        // Wave 264: empty dual-world → Ok(empty).
-        if dual_world_registry_unavailable() {
-            return Ok(Vec::new());
-        }
 
-        let Some(partition) = ThePartitionManager::get() else {
-            return Ok(Vec::new());
-        };
-
-        let mut enemies = Vec::new();
-        for object_id in partition.get_objects_in_range(self.get_position(), radius.max(0.0)) {
-            if object_id == self.get_id() {
-                continue;
-            }
-
-            let is_enemy = registry::OBJECT_REGISTRY.with_object(object_id, |candidate| {
-                if candidate.is_effectively_dead() {
-                    return false;
-                }
-                self.relationship_to(candidate) == Relationship::Enemies
-            });
-            if is_enemy.unwrap_or(false) {
-                enemies.push(object_id);
-            }
-        }
-
-        Ok(enemies)
-    }
-
-    /// Compatibility wrapper: resolves enemy IDs to handles at the call boundary.
-    pub fn find_enemies_in_radius(&self, radius: f32) -> Result<Vec<Arc<RwLock<Object>>>, String> {
-        // Wave 264: empty dual-world → Ok(empty).
-        if dual_world_registry_unavailable() {
-            return Ok(Vec::new());
-        }
-
-        let mut enemies = Vec::new();
-        for object_id in self.find_enemy_ids_in_radius(radius)? {
-            if let Some(object) = registry::OBJECT_REGISTRY.get_object(object_id) {
-                enemies.push(object);
-            }
-        }
-        Ok(enemies)
-    }
 
     /// Check if the controlling player's power grid can cover an additional demand.
     ///
@@ -810,26 +738,6 @@ impl Object {
         }
     }
 
-    /// Set stealth visibility level
-    pub fn set_stealth_visibility(&mut self, visibility: f32) -> Result<(), String> {
-        let visibility = visibility.clamp(0.0, 1.0);
-
-        if let Some(drawable) = self.get_drawable() {
-            if let Ok(mut drawable_guard) = drawable.write() {
-                drawable_guard.set_effective_opacity(visibility, Some(visibility));
-            }
-        }
-
-        if visibility <= 0.001 {
-            self.set_status(ObjectStatusMaskType::STEALTHED, true);
-            self.set_status(ObjectStatusMaskType::DETECTED, false);
-        } else if visibility >= 0.999 {
-            self.set_status(ObjectStatusMaskType::STEALTHED, false);
-            self.set_status(ObjectStatusMaskType::DETECTED, false);
-        }
-
-        Ok(())
-    }
 
     /// Set radar visibility
     pub fn set_radar_visibility(&mut self, visible: bool) -> Result<(), String> {
@@ -857,17 +765,7 @@ impl Object {
         Ok(())
     }
 
-    /// Check if wants to stealth (for stealth behavior)
-    pub fn wants_to_stealth(&self) -> bool {
-        self.status.test(ObjectStatusTypes::CanStealth)
-            && !self.status.test(ObjectStatusTypes::Detected)
-            && !self.is_disabled()
-    }
 
-    /// Get terrain type at object position
-    pub fn get_terrain_type(&self) -> String {
-        "Ground".to_string() // Simplified
-    }
 
     /// Check if can detect stealth
     pub fn can_detect_stealth(&self) -> bool {
@@ -1168,12 +1066,6 @@ impl Object {
         }
     }
 
-    pub fn clear_custom_indicator_color(&mut self) {
-        if self.indicator_color != Color::default() {
-            self.indicator_color = Color::default();
-            self.update_drawable_team_visuals();
-        }
-    }
 
     pub(super) fn update_drawable_team_visuals(&self) {
         let Some(drawable) = &self.drawable else {

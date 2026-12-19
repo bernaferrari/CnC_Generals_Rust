@@ -38,10 +38,6 @@ pub const FIREWALL_START_OFFSET: f32 = 20.0;
 pub const FIREWALL_INCH_SPEED: f32 = 25.0;
 /// InchForward crawl per logic frame @ 30 FPS (25/30).
 pub const FIREWALL_INCH_PER_FRAME: f32 = FIREWALL_INCH_SPEED / FIREWALL_LOGIC_FPS;
-/// Retail InchForwardLocomotor MinSpeed residual.
-pub const FIREWALL_INCH_MIN_SPEED: f32 = 25.0;
-/// Retail InchForwardLocomotor TurnRate residual (deg/sec).
-pub const FIREWALL_INCH_TURN_RATE: f32 = 1.0;
 /// Retail InchForwardLocomotor PreferredHeight residual.
 pub const FIREWALL_INCH_PREFERRED_HEIGHT: f32 = 1.0;
 
@@ -403,44 +399,12 @@ impl HostFireWallRegistry {
 
 // --- Wave 69 residual honesty peels (retail FireWallSegment weapon / ability) ---
 
-/// Retail FireWallSegmentWeapon name residual.
-pub const FIREWALL_SEGMENT_WEAPON: &str = "FireWallSegmentWeapon";
-/// Retail DragonTankFireWallWeapon name residual.
-pub const FIREWALL_DRAGON_WEAPON: &str = "DragonTankFireWallWeapon";
-/// Retail FireWallSegment DeletionUpdate lifetime residual (msec).
-pub const FIREWALL_DURATION_MS: u32 = 4_000;
-/// Retail FireWallSegmentWeapon DelayBetweenShots residual (msec).
-pub const FIREWALL_TICK_MS: u32 = 250;
-/// Retail DamageType residual.
-pub const FIREWALL_DAMAGE_TYPE: &str = "FLAME";
-/// Retail DeathType residual.
-pub const FIREWALL_DEATH_TYPE: &str = "BURNED";
-/// Retail DragonTankFireWallWeapon AttackRange residual.
-pub const FIREWALL_DRAGON_ATTACK_RANGE: f32 = 25.0;
-/// Retail DragonTankFireWallWeapon PrimaryDamage residual.
-pub const FIREWALL_DRAGON_PRIMARY_DAMAGE: f32 = 10.0;
-/// Retail ProjectileDetonationOCL residual.
-pub const FIREWALL_OCL_SEGMENT: &str = "OCL_FireWallSegment";
 /// Retail OCL_FireWallSegment CreateObject residual.
 pub const FIREWALL_SEGMENT_TEMPLATE: &str = "FireWallSegment";
 /// Retail BlackNapalm upgraded segment object.
 pub const FIREWALL_SEGMENT_TEMPLATE_UPGRADED: &str = "FireWallSegmentUpgraded";
-/// Retail BlackNapalm OCL CreateObject residual.
-pub const FIREWALL_OCL_UPGRADED: &str = "OCL_FireWallSegmentUpgraded";
-/// Retail upgraded segment weapon residual.
-pub const FIREWALL_SEGMENT_WEAPON_UPGRADED: &str = "FireWallSegmentUpgradedWeapon";
 /// Retail segment MaxHealth residual (ImmortalBody).
 pub const FIREWALL_SEGMENT_MAX_HEALTH: f32 = 50.0;
-/// Retail FireWallSegmentWeapon AttackRange residual.
-pub const FIREWALL_SEGMENT_ATTACK_RANGE: f32 = 15.0;
-
-/// Convert residual msec → logic frames @ 30 FPS.
-pub fn firewall_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * FIREWALL_LOGIC_FPS / 1000.0).round() as u32
-}
 
 impl HostFireWallRegistry {
     pub fn snapshot(&self) -> FireWallRecordSnapshot {

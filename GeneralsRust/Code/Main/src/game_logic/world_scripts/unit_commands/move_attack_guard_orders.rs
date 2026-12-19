@@ -1121,21 +1121,6 @@ impl GameLogic {
         self.unit_command_attack_move_to_ex_with_effects(id, destination, -1, effects)
     }
 
-    /// Wave 232: attack-move with max-shots + attack-path flags (executor residual).
-    pub fn unit_command_attack_move_to_ex(
-        &mut self,
-        id: ObjectId,
-        destination: glam::Vec3,
-        max_shots: i32,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.unit_command_attack_move_to_ex_with_effects(
-            id,
-            destination,
-            max_shots,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn unit_command_attack_move_to_ex_with_effects(
         &mut self,
         id: ObjectId,

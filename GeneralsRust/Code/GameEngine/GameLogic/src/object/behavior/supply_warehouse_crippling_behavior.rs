@@ -386,10 +386,6 @@ impl SupplyWarehouseCripplingBehaviorModule {
             module_data,
         }
     }
-
-    pub fn behavior_mut(&mut self) -> &mut SupplyWarehouseCripplingBehavior {
-        &mut self.behavior
-    }
 }
 
 

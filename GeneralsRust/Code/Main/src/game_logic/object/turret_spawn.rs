@@ -12,8 +12,6 @@ use crate::assets::BehaviorModuleDefinition;
 const TURRET_LOGIC_FPS: f32 = 30.0;
 /// C++ `TurretAIData` default Min/MaxIdleScanInterval.
 const DEFAULT_IDLE_SCAN_INTERVAL: u32 = 9_999_999;
-/// Retail Gattling / QuadCannon `TurretFireAngleSweep` residual (deg).
-const GATTLING_FIRE_ANGLE_SWEEP_DEG: f32 = 3.0;
 
 /// Resolved TurretAI spawn pose + INI rates for one object.
 #[derive(Debug, Clone)]

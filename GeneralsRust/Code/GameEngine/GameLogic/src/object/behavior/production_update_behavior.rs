@@ -152,11 +152,6 @@ impl ProductionEntry {
         self.production_type
     }
 
-    /// Get percent complete
-    pub fn get_percent_complete(&self) -> f32 {
-        self.percent_complete
-    }
-
     /// Get production ID
     pub fn get_production_id(&self) -> ProductionID {
         self.production_id
@@ -505,11 +500,6 @@ impl ProductionUpdateBehavior {
     /// Get first production entry
     pub fn first_production(&self) -> Option<&ProductionEntry> {
         self.production_queue.front()
-    }
-
-    /// Get production queue
-    pub fn get_queue(&self) -> &VecDeque<ProductionEntry> {
-        &self.production_queue
     }
 
     /// Set hold door open

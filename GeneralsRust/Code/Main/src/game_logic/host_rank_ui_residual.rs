@@ -26,10 +26,6 @@
 // 1. Rank residual deepen — skill-points application residual
 // ---------------------------------------------------------------------------
 
-/// C++ `Player::m_skillPointsModifier` default residual.
-pub const SKILL_POINTS_MODIFIER_DEFAULT_RESIDUAL: f32 = 1.0;
-/// Intrinsic science purchase points residual when no PlayerTemplate (resetRank).
-pub const INTRINSIC_SCIENCE_PURCHASE_POINTS_DEFAULT_RESIDUAL: i32 = 0;
 /// ControlBar rank progress residual: full bar is 100.
 pub const RANK_PROGRESS_FULL_PERCENT_RESIDUAL: i32 = 100;
 
@@ -72,8 +68,6 @@ fn rank_progress_resets_at_final_promotion() {
     state.level_up = i32::MAX;
     assert_eq!(rank_progress_percent_residual(&state), 0);
 }
-
-
 
 // ---------------------------------------------------------------------------
 // 2. Experience residual tables
@@ -486,7 +480,6 @@ pub fn options_default_sound_volume_residual() -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn experience_awards_and_rank_thresholds() {

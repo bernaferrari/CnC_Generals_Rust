@@ -577,10 +577,6 @@ impl SlowDeathBehavior {
         })
     }
 
-    pub fn set_object(&mut self, object: Arc<RwLock<Object>>) {
-        self.object_id = object.read().ok().map(|g| g.get_id()).unwrap_or(INVALID_ID);
-    }
-
     pub fn set_object_id(&mut self, object_id: ObjectID) {
         self.object_id = object_id;
     }
@@ -648,21 +644,6 @@ impl SlowDeathBehavior {
         }
         crate::object::registry::OBJECT_REGISTRY
             .with_object_mut(id, f)
-            .ok_or_else(|| "Object not found".into())
-    }
-
-    fn get_object(&self) -> Result<Arc<RwLock<Object>>, Box<dyn std::error::Error + Send + Sync>> {
-        // Wave 413: empty dual-world → Err.
-        if dual_world_registry_unavailable() {
-            return Err("Object not found".into());
-        }
-
-        let id = self.get_object_id();
-        if id == INVALID_ID {
-            return Err("Object not set".into());
-        }
-        crate::helpers::TheGameLogic::find_object_by_id(id)
-            .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(id))
             .ok_or_else(|| "Object not found".into())
     }
 

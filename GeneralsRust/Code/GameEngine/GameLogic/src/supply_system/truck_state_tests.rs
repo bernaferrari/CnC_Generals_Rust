@@ -1,7 +1,6 @@
 //! Borrowed family dispatch and the pre-migration generic Xfer envelope.
 use super::*;
 use crate::common::Coord3D;
-use std::io::Cursor;
 
 #[derive(Debug)]
 pub(super) struct DrivingAi {

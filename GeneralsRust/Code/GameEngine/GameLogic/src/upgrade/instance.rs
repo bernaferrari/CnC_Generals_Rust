@@ -67,11 +67,6 @@ impl Upgrade {
         self.progress = progress.clamp(0.0, 1.0);
     }
 
-    /// Set start frame
-    pub fn set_start_frame(&mut self, frame: u32) {
-        self.start_frame = frame;
-    }
-
     /// Check if upgrade is complete
     pub fn is_complete(&self) -> bool {
         self.status == UpgradeStatus::Complete

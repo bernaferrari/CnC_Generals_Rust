@@ -23,7 +23,6 @@
 //! - Not full Helix gattling addon dual-stream simultaneous fire matrix
 //! - Not network Helix minigun replication (network deferred)
 
-
 /// Logic frames per second (host fixed step).
 pub const HELIX_LOGIC_FPS: f32 = 30.0;
 
@@ -32,45 +31,10 @@ pub const HELIX_MINIGUN_WEAPON: &str = "HelixMinigunWeapon";
 
 /// Retail HelixMinigunWeapon PrimaryDamage.
 pub const HELIX_MINIGUN_DAMAGE: f32 = 6.0;
-/// Retail PrimaryDamageRadius residual (0 = intended-only).
-pub const HELIX_MINIGUN_PRIMARY_RADIUS: f32 = 0.0;
 /// Retail AttackRange.
 pub const HELIX_MINIGUN_RANGE: f32 = 115.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const HELIX_MINIGUN_DELAY_MS: u32 = 100;
-/// Retail DelayBetweenShots 100ms → 3 frames @ 30 FPS.
-pub const HELIX_MINIGUN_DELAY_FRAMES: u32 = 3;
-/// Retail DamageType residual.
-pub const HELIX_MINIGUN_DAMAGE_TYPE: &str = "COMANCHE_VULCAN";
-/// Retail DeathType residual.
-pub const HELIX_MINIGUN_DEATH_TYPE: &str = "NORMAL";
-/// Retail ClipSize residual (0 == infinite).
-pub const HELIX_MINIGUN_CLIP_SIZE: u32 = 0;
-/// Retail ClipReloadTime residual (msec).
-pub const HELIX_MINIGUN_CLIP_RELOAD_MS: u32 = 0;
-/// Retail FireFX residual.
-pub const HELIX_MINIGUN_FIRE_FX: &str = "WeaponFX_Comanche20mmCannonFire";
-/// Retail AntiAirborneVehicle residual.
-pub const HELIX_MINIGUN_ANTI_AIRBORNE_VEHICLE: bool = false;
-/// Retail AntiAirborneInfantry residual.
-pub const HELIX_MINIGUN_ANTI_AIRBORNE_INFANTRY: bool = true;
-/// Residual fire audio.
-pub const HELIX_MINIGUN_FIRE_AUDIO: &str = "HelixWeaponMachineGun";
 
 // --- Body residual (ChinaVehicleHelix) ---
-
-/// Retail MaxHealth residual.
-pub const HELIX_MAX_HEALTH: f32 = 300.0;
-/// Retail VisionRange residual.
-pub const HELIX_VISION_RANGE: f32 = 200.0;
-/// Retail ShroudClearingRange residual.
-pub const HELIX_SHROUD_CLEARING_RANGE: f32 = 600.0;
-/// Retail BuildCost residual.
-pub const HELIX_BUILD_COST: u32 = 1_500;
-/// Retail BuildTime residual (seconds).
-pub const HELIX_BUILD_TIME_SEC: f32 = 20.0;
-/// Retail BuildTime → frames @ 30 FPS.
-pub const HELIX_BUILD_TIME_FRAMES: u32 = 600;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn helix_ms_to_frames(ms: u32) -> u32 {

@@ -499,37 +499,6 @@ impl Player {
         None
     }
 
-    /// Prefer [`Self::find_drone_id_by_producer_id`].
-    pub fn find_drone_by_producer_id(
-        &self,
-        producer_id: ObjectID,
-    ) -> Result<Option<Arc<RwLock<Object>>>, String> {
-        // Wave 268: empty dual-world → Ok(None).
-        if dual_world_registry_unavailable() {
-            return Ok(None);
-        }
-
-        Ok(self
-            .find_drone_id_by_producer_id(producer_id)
-            .and_then(|id| crate::object::registry::OBJECT_REGISTRY.get_object(id)))
-    }
-
-    /// Remove an object from this player's ownership
-    /// Matches C++ Player::removeObject
-    pub fn remove_owned_object(&mut self, object_id: ObjectID) {
-        // Wave 268: empty dual-world → no factory object walks.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        let found = crate::object::registry::OBJECT_REGISTRY.with_object(object_id, |object| {
-            self.remove_owned_object_for_object_inner(object_id, object);
-        });
-        if found.is_none() {
-            self.remove_owned_object_id(object_id);
-        }
-    }
-
     /// Remove an object whose caller already owns or borrowed its Object value.
     pub(crate) fn remove_owned_object_for_object(&mut self, object: &Object) {
         // The driving operation already supplies this object. An unrelated
@@ -590,11 +559,6 @@ impl Player {
         }
         self.energy.adjust_power(power, adding);
         Some(!self.energy.has_sufficient_power_at(frame()))
-    }
-
-    /// Get the number of objects owned by this player
-    pub fn get_owned_object_count(&self) -> usize {
-        self.owned_objects.len()
     }
 
     /// Get the upgrade manager for this player

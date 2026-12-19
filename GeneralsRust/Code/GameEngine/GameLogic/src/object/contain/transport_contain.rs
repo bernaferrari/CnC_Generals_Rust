@@ -1036,10 +1036,6 @@ impl TransportContain {
     pub fn get_extra_slots_in_use(&self) -> i32 {
         self.extra_slots_in_use
     }
-    pub fn release_extra_slots(&mut self, transport_slot_count: u32) {
-        let extra = (transport_slot_count as i32 - 1).max(0);
-        self.extra_slots_in_use = (self.extra_slots_in_use - extra).max(0);
-    }
 
     /// Undo the slot delta recorded by the last `on_containing`, without reading the rider.
     pub fn release_last_extra_slots(&mut self) {
@@ -1686,7 +1682,6 @@ impl TransportContain {
     }
 }
 
-
 impl ContainModuleInterface for TransportContain {
     fn bind_owning_world(&mut self, world: &std::sync::Weak<crate::system::engine_stores::WorldServices>) {
         self.base.bind_owning_world(world);
@@ -1819,8 +1814,6 @@ impl ContainModuleInterface for TransportContain {
         let (total, full) = self.get_container_pips_info();
         (total, full, true)
     }
-
-
 
     fn snapshot_load_post_process_with_world(
         &mut self,

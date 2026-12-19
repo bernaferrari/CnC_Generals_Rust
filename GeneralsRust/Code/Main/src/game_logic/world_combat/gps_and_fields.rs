@@ -36,8 +36,7 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         use crate::game_logic::host_gps_scrambler::{
-            GPS_SCRAMBLER_ACTIVATE_AUDIO, GPS_SCRAMBLER_INVISIBLE_MARKER,
-            GPS_SCRAMBLER_START_RADIUS, HOST_GPS_SCRAMBLER_RADIUS, HostGpsScrambler,
+            GPS_SCRAMBLER_ACTIVATE_AUDIO, GPS_SCRAMBLER_START_RADIUS, HostGpsScrambler,
             in_gps_scrambler_radius_2d, is_legal_gps_scrambler_target,
         };
 

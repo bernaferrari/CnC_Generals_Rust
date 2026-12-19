@@ -2,7 +2,6 @@ use super::*;
 use crate::game_logic::{HostObjectRead, HostObjectStore};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use generals_sim::pathfinding::{
@@ -43,16 +42,6 @@ impl GridPos {
         Self { x, y }
     }
 
-    pub fn from_world_pos(world_pos: Vec3, grid_size: f32) -> Self {
-        // C++ Pathfinder::worldToGrid: REAL_TO_INT(pos/PATHFIND_CELL_SIZE)
-        // (AIPathfind.h:856-858). REAL_TO_INT truncates toward zero
-        // (BaseType.h:213), not round and not floor-toward--inf.
-        Self {
-            x: (world_pos.x / grid_size) as i32,
-            y: (world_pos.z / grid_size) as i32,
-        }
-    }
-
     pub fn distance(&self, other: GridPos) -> f32 {
         let dx = (self.x - other.x) as f32;
         let dy = (self.y - other.y) as f32;
@@ -75,54 +64,6 @@ impl GridPos {
             GridPos::new(self.x - 1, self.y + 1),
             GridPos::new(self.x - 1, self.y - 1),
         ]
-    }
-}
-
-/// A* pathfinding node
-#[derive(Debug, Clone)]
-struct PathNode {
-    pos: GridPos,
-    g_cost: f32, // Cost from start
-    h_cost: f32, // Heuristic cost to goal
-    parent: Option<GridPos>,
-}
-
-impl PathNode {
-    fn new(pos: GridPos, g_cost: f32, h_cost: f32, parent: Option<GridPos>) -> Self {
-        Self {
-            pos,
-            g_cost,
-            h_cost,
-            parent,
-        }
-    }
-
-    fn f_cost(&self) -> f32 {
-        self.g_cost + self.h_cost
-    }
-}
-
-impl PartialEq for PathNode {
-    fn eq(&self, other: &Self) -> bool {
-        self.pos == other.pos
-    }
-}
-
-impl Eq for PathNode {}
-
-impl PartialOrd for PathNode {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for PathNode {
-    fn cmp(&self, other: &Self) -> Ordering {
-        // Reverse ordering for min-heap behavior
-        other
-            .f_cost()
-            .partial_cmp(&self.f_cost())
-            .unwrap_or(Ordering::Equal)
     }
 }
 

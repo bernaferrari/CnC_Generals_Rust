@@ -161,8 +161,6 @@ pub const STRATEGY_CENTER_GUN_MIN_RANGE: f32 = 100.0;
 pub const STRATEGY_CENTER_GUN_DELAY_FRAMES: u32 = 210;
 /// Residual projectile speed (WeaponSpeed 150 residual honesty).
 pub const STRATEGY_CENTER_GUN_PROJECTILE_SPEED: f32 = 150.0;
-/// Residual fire audio (retail FireSound).
-pub const STRATEGY_CENTER_GUN_FIRE_AUDIO: &str = "StrategyCenter_ArtilleryRound";
 
 // --- StealthDetectorUpdate residual (Strategy Center ModuleTag_16) ---
 
@@ -333,37 +331,11 @@ pub const BATTLE_PLAN_SEARCH_AND_DESTROY_IDLE_AUDIO: &str =
 
 // --- Wave 62 Strategy Center body + battle-plan residual pack constants ---
 
-/// Retail AmericaStrategyCenter BuildCost.
-pub const STRATEGY_CENTER_BUILD_COST: u32 = 2500;
-/// Retail AmericaStrategyCenter BuildTime (seconds).
-pub const STRATEGY_CENTER_BUILD_TIME_SECS: f32 = 60.0;
-/// BuildTime → frames @ 30 FPS (60 * 30 = 1800).
-pub const STRATEGY_CENTER_BUILD_TIME_FRAMES: u32 = 1800;
-/// Retail AmericaStrategyCenter MaxHealth / InitialHealth.
-pub const STRATEGY_CENTER_MAX_HEALTH: f32 = 1500.0;
-/// Retail AmericaStrategyCenter EnergyProduction.
-pub const STRATEGY_CENTER_ENERGY_PRODUCTION: i32 = -2;
-/// Retail StrategyCenterHoldTheLineMaxHealthChangeType residual token.
-pub const STRATEGY_CENTER_HOLD_THE_LINE_MAX_HEALTH_CHANGE_TYPE: &str = "PRESERVE_RATIO";
-
 /// Retail BattlePlanUpdate message labels.
 pub const BATTLE_PLAN_BOMBARDMENT_MESSAGE: &str = "MESSAGE:BattlePlanBombardmentInitiated";
 pub const BATTLE_PLAN_HOLD_THE_LINE_MESSAGE: &str = "MESSAGE:BattlePlanHoldTheLineInitiated";
 pub const BATTLE_PLAN_SEARCH_AND_DESTROY_MESSAGE: &str =
     "MESSAGE:BattlePlanSearchAndDestroyInitiated";
-
-/// Retail ValidMemberKindOf residual tokens.
-pub const BATTLE_PLAN_VALID_MEMBER_KINDOF: &str = "INFANTRY CAN_ATTACK VEHICLE";
-/// Retail InvalidMemberKindOf residual tokens.
-pub const BATTLE_PLAN_INVALID_MEMBER_KINDOF: &str = "DOZER STRUCTURE AIRCRAFT DRONE";
-
-/// Retail SpecialAbilityChangeBattlePlans special-power template name.
-pub const BATTLE_PLAN_SPECIAL_POWER_TEMPLATE: &str = "SpecialAbilityChangeBattlePlans";
-
-/// Retail StrategyCenterGun SecondaryDamage residual (Weapon.ini).
-pub const STRATEGY_CENTER_GUN_SECONDARY_DAMAGE: f32 = 50.0;
-/// Retail StrategyCenterGun SecondaryDamageRadius residual.
-pub const STRATEGY_CENTER_GUN_SECONDARY_RADIUS: f32 = 50.0;
 
 /// C++ TransitionStatus residual for BattlePlanUpdate door matrix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]

@@ -101,11 +101,6 @@ impl GameLogic {
         self.propaganda_residual_buffs = self.propaganda_residual_buffs.saturating_add(1);
     }
 
-    /// Host ECM tank residual jam honesty ticks (DISABLED_SUBDUED grants).
-    pub fn ecm_residual_jams(&self) -> u32 {
-        self.ecm_residual_jams
-    }
-
     /// Host Microwave Tank residual registry.
     pub fn microwave_residual(&self) -> &crate::game_logic::host_microwave::HostMicrowaveRegistry {
         &self.microwaves

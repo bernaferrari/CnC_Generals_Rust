@@ -61,28 +61,16 @@ pub const ADVANCED_TRAINING_ADD_XP_SCALAR: f32 = 1.0;
 pub const UPGRADE_VETERANCY_VETERAN: &str = "Upgrade_Veterancy_VETERAN";
 pub const UPGRADE_VETERANCY_ELITE: &str = "Upgrade_Veterancy_ELITE";
 pub const UPGRADE_VETERANCY_HEROIC: &str = "Upgrade_Veterancy_HEROIC";
-/// C++ MiscAudio::m_unitPromoted.
-pub const UNIT_PROMOTED_AUDIO: &str = "UnitPromoted";
-/// C++ Animation2D.ini LevelGainedAnimation + GameData LevelGainAnimation*.
-pub const LEVEL_GAIN_ANIM_TEMPLATE: &str = "LevelGainedAnimation";
-pub const LEVEL_GAIN_ANIM_DISPLAY_TIME_SECONDS: f32 = 2.0;
-pub const LEVEL_GAIN_ANIM_Z_RISE_PER_SECOND: f32 = 15.0;
 
 /// Free always-Veteran residual template label (USA Pilot — no ScienceRequired).
 pub const FREE_VETERAN_PILOT_TEMPLATE: &str = "AmericaInfantryPilot";
 
 // --- Training BuildTime residual (seconds + frames @ 30 FPS) ---
-pub const RED_GUARD_BUILD_TIME_SECS: f32 = 10.0;
 pub const RED_GUARD_BUILD_TIME_FRAMES: u32 = 300;
-pub const BATTLEMASTER_BUILD_TIME_SECS: f32 = 10.0;
 pub const BATTLEMASTER_BUILD_TIME_FRAMES: u32 = 300;
-pub const INFERNO_CANNON_BUILD_TIME_SECS: f32 = 15.0;
 pub const INFERNO_CANNON_BUILD_TIME_FRAMES: u32 = 450;
-pub const TECHNICAL_BUILD_TIME_SECS: f32 = 5.0;
 pub const TECHNICAL_BUILD_TIME_FRAMES: u32 = 150;
-pub const MINIGUNNER_BUILD_TIME_SECS: f32 = 10.0;
 pub const MINIGUNNER_BUILD_TIME_FRAMES: u32 = 300;
-pub const GATTLING_TANK_BUILD_TIME_SECS: f32 = 10.0;
 pub const GATTLING_TANK_BUILD_TIME_FRAMES: u32 = 300;
 
 /// Normalize science / template identity (alphanumeric lower).
@@ -235,7 +223,6 @@ pub fn unit_training_level_for_template(
     use crate::game_logic::host_neutron_shell::is_nuke_cannon_template;
     use crate::game_logic::host_red_guard::is_red_guard_template;
 
-
     if is_red_guard_template(template_name) {
         let kind = UnitTrainingScience::RedGuard;
         if player_has_unit_training_science(unlocked_sciences, kind) {
@@ -259,7 +246,6 @@ pub fn unit_training_level_for_template(
         }
         return None;
     }
-
 
     // SCIENCE_GattlingTankTraining residual (StartingLevel VETERAN).
     // Stock ChinaTankGattling omits the module; host residual still grants when

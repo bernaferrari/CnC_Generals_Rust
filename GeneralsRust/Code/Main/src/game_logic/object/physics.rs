@@ -106,11 +106,6 @@ impl Object {
     /// (C++ Object.cpp:1808 isAirborneTarget / KINDOF_PROJECTILE). Parked
     /// aircraft are *not* immune.
 
-    /// C++ PhysicsBehavior defaults for shock random rotation residual.
-    pub const SHOCK_MAX_YAW: f32 = generals_sim::shock::DEFAULT_SHOCK_MAX_YAW;
-    pub const SHOCK_MAX_PITCH: f32 = generals_sim::shock::DEFAULT_SHOCK_MAX_PITCH;
-    pub const SHOCK_MAX_ROLL: f32 = generals_sim::shock::DEFAULT_SHOCK_MAX_ROLL;
-
     /// PhysicsUpdate.cpp:355–372 only accumulates rates. The physics tick
     /// applies them to the existing transform once, after friction and with
     /// PitchRollYawFactor (PhysicsUpdate.cpp:711–735). A yaw-only rebuild at
@@ -182,18 +177,12 @@ impl Object {
         true
     }
 
-    /// Retail GameData.ini GroundStiffness (C++ ctor 0.5 is unused after parse).
-    pub const GROUND_STIFFNESS: f32 = 0.8;
-    /// Retail GameData.ini StructureStiffness.
-    pub const STRUCTURE_STIFFNESS: f32 = 0.3;
     /// Retail GameData.ini Gravity -64 dist/sec² → parseAccelerationReal / 900.
     pub const SHOCK_GRAVITY: f32 = -64.0 / 900.0;
     /// C++ handleBounce YPR damping residual.
     pub const BOUNCE_YPR_DAMPING: f32 = generals_sim::shock::BOUNCE_YPR_DAMPING;
     /// C++ PhysicsBehavior mass default residual.
     pub const SHOCK_MASS: f32 = 1.0;
-    /// C++ FallHeightDamageFactor default residual.
-    pub const FALL_HEIGHT_DAMAGE_FACTOR: f32 = 1.0;
     /// C++ min fall angle tan residual (~71 degrees).
     pub const FALL_MIN_ANGLE_TAN: f32 = 3.0;
     pub const FALL_TINY_DELTA: f32 = 0.01;

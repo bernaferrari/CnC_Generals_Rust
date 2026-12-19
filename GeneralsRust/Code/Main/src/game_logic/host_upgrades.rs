@@ -23,8 +23,6 @@ use std::collections::HashMap;
 /// Retail / host upgrade name constants used by residual effects.
 pub const UPGRADE_INFANTRY_CAPTURE: &str = "Upgrade_InfantryCaptureBuilding";
 pub const UPGRADE_AMERICA_RANGER_CAPTURE: &str = "Upgrade_AmericaRangerCaptureBuilding";
-pub const UPGRADE_CHINA_REDGUARD_CAPTURE: &str = "Upgrade_ChinaRedguardCaptureBuilding";
-pub const UPGRADE_GLA_REBEL_CAPTURE: &str = "Upgrade_GLARebelCaptureBuilding";
 pub const UPGRADE_AMERICA_FLASHBANG: &str = "Upgrade_AmericaRangerFlashBangGrenade";
 pub const UPGRADE_AMERICA_TOW: &str = "Upgrade_AmericaTOWMissile";
 pub const UPGRADE_AMERICA_SUPPLY_LINES: &str = "Upgrade_AmericaSupplyLines";
@@ -36,8 +34,6 @@ pub const UPGRADE_AMERICA_COMPOSITE_ARMOR: &str = "Upgrade_AmericaCompositeArmor
 pub const UPGRADE_GLA_WORKER_SHOES: &str = "Upgrade_GLAWorkerShoes";
 pub const UPGRADE_CHINA_NUCLEAR_TANKS: &str = "Upgrade_ChinaNuclearTanks";
 pub const UPGRADE_GLA_REBEL_BOOBY_TRAP: &str = "Upgrade_GLAInfantryRebelBoobyTrapAttack";
-/// Demo General SuicideBomb death-weapon residual.
-pub const UPGRADE_DEMO_SUICIDE_BOMB: &str = "Demo_Upgrade_SuicideBomb";
 /// America Advanced Control Rods residual (PowerPlantUpgrade EnergyBonus).
 pub const UPGRADE_AMERICA_ADVANCED_CONTROL_RODS: &str = "Upgrade_AmericaAdvancedControlRods";
 /// China Subliminal Messaging residual (propaganda tower upgrade).
@@ -48,8 +44,6 @@ pub const UPGRADE_GLA_SCORPION_ROCKET: &str = "Upgrade_GLAScorpionRocket";
 pub const UPGRADE_GLA_AP_ROCKETS: &str = "Upgrade_GLAAPRockets";
 /// America Laser Missiles residual.
 pub const UPGRADE_AMERICA_LASER_MISSILES: &str = "Upgrade_AmericaLaserMissiles";
-/// China Nationalism residual.
-pub const UPGRADE_CHINA_NATIONALISM: &str = "Upgrade_ChinaNationalism";
 /// China Chain Guns residual.
 pub const UPGRADE_CHINA_CHAIN_GUNS: &str = "Upgrade_ChinaChainGuns";
 /// China Uranium Shells residual.
@@ -60,8 +54,6 @@ pub const UPGRADE_CHINA_BLACK_NAPALM: &str = "Upgrade_ChinaBlackNapalm";
 pub const UPGRADE_GLA_AP_BULLETS: &str = "Upgrade_GLAAPBullets";
 /// GLA Anthrax Beta residual.
 pub const UPGRADE_GLA_ANTHRAX_BETA: &str = "Upgrade_GLAAnthraxBeta";
-/// GLA Toxin Shells residual.
-pub const UPGRADE_GLA_TOXIN_SHELLS: &str = "Upgrade_GLAToxinShells";
 /// America Advanced Training residual.
 pub const UPGRADE_AMERICA_ADVANCED_TRAINING: &str = "Upgrade_AmericaAdvancedTraining";
 /// China Tactical Nuke MiG residual.
@@ -74,8 +66,6 @@ pub const UPGRADE_CHINA_AIRCRAFT_ARMOR: &str = "Upgrade_ChinaAircraftArmor";
 pub const UPGRADE_CHINA_MINES: &str = "Upgrade_ChinaMines";
 /// China EMP Mines residual.
 pub const UPGRADE_CHINA_EMP_MINES: &str = "Upgrade_ChinaEMPMines";
-/// GLA Fortified Structure residual.
-pub const UPGRADE_GLA_FORTIFIED_STRUCTURE: &str = "Upgrade_GLAFortifiedStructure";
 /// America Radar residual.
 pub const UPGRADE_AMERICA_RADAR: &str = "Upgrade_AmericaRadar";
 /// China Radar residual.

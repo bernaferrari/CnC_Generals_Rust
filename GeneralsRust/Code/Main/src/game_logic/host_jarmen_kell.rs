@@ -41,10 +41,6 @@ pub const JARMEN_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary sniper weapon.
 pub const JARMEN_KELL_RIFLE: &str = "GLAJarmenKellRifle";
-/// Retail secondary pilot-snipe weapon (special residual; not host primary combat).
-pub const JARMEN_KELL_PILOT_SNIPER: &str = "GLAJarmenKellVehiclePilotSniperRifle";
-/// Retail biker sniper weapon residual (combat-cycle rider path; fail-closed here).
-pub const JARMEN_KELL_BIKER_RIFLE: &str = "GLABikerKellSniperRifle";
 /// Retail Upgrade_GLAAPBullets (WeaponBonus PLAYER_UPGRADE DAMAGE 125%).
 pub const UPGRADE_GLA_AP_BULLETS: &str = "Upgrade_GLAAPBullets";
 
@@ -52,25 +48,10 @@ pub const UPGRADE_GLA_AP_BULLETS: &str = "Upgrade_GLAAPBullets";
 pub const JARMEN_KELL_DAMAGE: f32 = 180.0;
 /// Retail AttackRange.
 pub const JARMEN_KELL_RANGE: f32 = 225.0;
-/// Retail DelayBetweenShots 1000ms.
-pub const JARMEN_KELL_DELAY_MS: u32 = 1_000;
 /// Retail DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 pub const JARMEN_KELL_DELAY_FRAMES: u32 = 30;
 /// AP Bullets WeaponBonus DAMAGE 125%.
 pub const JARMEN_KELL_AP_DAMAGE_MULT: f32 = 1.25;
-/// Retail DamageType residual.
-pub const JARMEN_KELL_DAMAGE_TYPE: &str = "SNIPER";
-/// Retail DeathType residual.
-pub const JARMEN_KELL_DEATH_TYPE: &str = "NORMAL";
-/// Retail PrimaryDamageRadius residual (intended-only).
-pub const JARMEN_KELL_DAMAGE_RADIUS: f32 = 0.0;
-/// Retail ClipSize residual (0 == infinite).
-pub const JARMEN_KELL_CLIP_SIZE: u32 = 0;
-/// Retail FireFX residual.
-pub const JARMEN_KELL_FIRE_FX: &str = "WeaponFX_GenericMachineGunFire";
-
-/// Residual sniper fire audio.
-pub const JARMEN_KELL_FIRE_AUDIO: &str = "JarmenKellWeapon";
 
 // --- Vehicle pilot-snipe residual ---
 
@@ -78,58 +59,16 @@ pub const JARMEN_KELL_FIRE_AUDIO: &str = "JarmenKellWeapon";
 pub const JARMEN_PILOT_SNIPE_DAMAGE: f32 = 1.0;
 /// Retail pilot-snipe AttackRange residual.
 pub const JARMEN_PILOT_SNIPE_RANGE: f32 = 225.0;
-/// Retail pilot-snipe DamageType residual.
-pub const JARMEN_PILOT_SNIPE_DAMAGE_TYPE: &str = "KILL_PILOT";
-/// Retail pilot-snipe DelayBetweenShots residual.
-pub const JARMEN_PILOT_SNIPE_DELAY_MS: u32 = 0;
 /// Retail pilot-snipe ClipSize residual.
 pub const JARMEN_PILOT_SNIPE_CLIP_SIZE: u32 = 1;
-/// Retail pilot-snipe ClipReloadTime residual (msec).
-pub const JARMEN_PILOT_SNIPE_CLIP_RELOAD_MS: u32 = 30_000;
 /// ClipReloadTime 30000ms → 900 frames @ 30 FPS.
 pub const JARMEN_PILOT_SNIPE_CLIP_RELOAD_FRAMES: u32 = 900;
-/// Retail AutoReloadsClip residual.
-pub const JARMEN_PILOT_SNIPE_AUTO_RELOADS_CLIP: bool = true;
-/// Retail pilot-snipe FireSound residual.
-pub const JARMEN_PILOT_SNIPE_FIRE_AUDIO: &str = "JarmenKellWeaponSnipe";
-/// Retail VoiceSnipePilot residual.
-pub const JARMEN_VOICE_SNIPE_PILOT: &str = "JarmenKellVoiceSnipe";
 
 // --- Biker sniper residual honesty (fail-closed; not applied on foot) ---
 
-/// Retail GLABikerKellSniperRifle DelayBetweenShots residual (msec).
-pub const JARMEN_BIKER_DELAY_MS: u32 = 750;
-/// Biker Delay 750ms → 23 frames @ 30 FPS.
-pub const JARMEN_BIKER_DELAY_FRAMES: u32 = 23;
-
 // --- Body / vision residual ---
 
-/// Retail MaxHealth residual.
-pub const JARMEN_MAX_HEALTH: f32 = 200.0;
-/// Retail VisionRange residual.
-pub const JARMEN_VISION_RANGE: f32 = 200.0;
-/// Retail ShroudClearingRange residual.
-pub const JARMEN_SHROUD_CLEARING_RANGE: f32 = 400.0;
-/// Retail BuildCost residual.
-pub const JARMEN_BUILD_COST: u32 = 1_500;
-
 // --- StealthUpdate residual ---
-
-/// Retail StealthUpdate StealthDelay residual (msec).
-pub const JARMEN_STEALTH_DELAY_MS: u32 = 2_000;
-/// StealthDelay 2000ms → 60 frames @ 30 FPS.
-pub const JARMEN_STEALTH_DELAY_FRAMES: u32 = 60;
-/// Retail InnateStealth residual.
-pub const JARMEN_INNATE_STEALTH: bool = true;
-/// Retail StealthForbiddenConditions = ATTACKING residual.
-pub const JARMEN_STEALTH_BREAKS_ON_ATTACK: bool = true;
-/// Retail EnemyDetectionEvaEvent residual.
-pub const JARMEN_ENEMY_DETECTION_EVA: &str = "EnemyJarmenKellDetected";
-/// Retail OwnDetectionEvaEvent residual.
-pub const JARMEN_OWN_DETECTION_EVA: &str = "OwnJarmenKellDetected";
-/// Residual stealth on/off audio.
-pub const JARMEN_STEALTH_ON_AUDIO: &str = "StealthOn";
-pub const JARMEN_STEALTH_OFF_AUDIO: &str = "StealthOff";
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn jarmen_ms_to_frames(ms: u32) -> u32 {

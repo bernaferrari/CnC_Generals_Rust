@@ -329,10 +329,6 @@ macro_rules! impl_special_power_subclass {
 
 pub(crate) use impl_special_power_subclass;
 
-/// Default reference-template hook used by subclasses that have none.
-pub(crate) fn no_reference_thing_template() -> Option<String> {
-    None
-}
 
 macro_rules! make_shared_base_module {
     ($owner:expr, $data:expr, $ty:ty) => {
@@ -347,13 +343,3 @@ macro_rules! make_shared_base_module {
 }
 pub(crate) use make_shared_base_module;
 
-pub(crate) fn _unused_trait_tokens(
-    _m: &SpecialPowerModule,
-    _t: Option<Arc<SpecialPowerTemplate>>,
-    _a: Option<&AudioEventRts>,
-    _w: Option<&Waypoint>,
-    _c: Option<&Coord3D>,
-    _o: SpecialPowerCommandOptions,
-    _e: Option<&dyn EngineSpecialPowerModuleInterface>,
-) {
-}

@@ -30,16 +30,6 @@ pub enum CrcMode {
     Recalc,
 }
 
-/// C++ `GameLogic::sendObjectCreated` — compatibility entry point by Object ID.
-pub fn send_object_created(object_id: ObjectID) {
-    let Some(world) = crate::system::engine_stores::try_active_services() else {
-        return;
-    };
-    if let Some(object) = world.object_registry().get_object(object_id) {
-        send_object_created_in(&world, &object);
-    }
-}
-
 fn send_object_created_in(
     world: &Arc<crate::system::engine_stores::WorldServices>,
     object: &Arc<RwLock<Object>>,
@@ -128,9 +118,6 @@ pub trait SubsystemInterface: Send + Sync {
 pub const MAX_SLOTS: usize = 32;
 
 #[derive(Debug, Default)]
-pub struct PartitionManagerFactory;
-
-#[derive(Debug, Default)]
 pub struct TheObjectFactory;
 
 impl TheObjectFactory {
@@ -167,8 +154,6 @@ impl TheObjectFactory {
     }
 }
 
-/// Fixed simulation frame rate (30 FPS for C&C Generals)
-pub const DEFAULT_TICK_FPS: u32 = 30;
 /// Fixed time step per frame in seconds
 pub const FIXED_DELTA_TIME: f32 = 1.0 / 30.0;
 
@@ -225,16 +210,6 @@ impl std::fmt::Display for GameLogicError {
 }
 
 impl std::error::Error for GameLogicError {}
-
-/// Player configuration for game setup
-#[derive(Debug, Clone)]
-pub struct PlayerConfig {
-    pub name: String,
-    pub faction: String,
-    pub color: Color,
-    pub is_human: bool,
-    pub team_id: Int,
-}
 
 /// Main GameLogic singleton - orchestrates all game systems
 ///

@@ -39,28 +39,6 @@ use super::*;
 pub use super::{CollisionError, Coord3D, GameObject};
 use std::sync::{Arc, RwLock};
 
-/// Marker trait for crate collide modules (mirrors C++ interface hierarchy).
-pub trait CrateCollideModule: CollideModule {
-    fn is_valid_to_execute(&self, other_id: crate::common::ObjectID) -> Result<bool, GameError>;
-
-    fn execute_crate_behavior(
-        &mut self,
-        other_id: crate::common::ObjectID,
-    ) -> Result<bool, GameError>;
-
-    fn is_sabotage_building_crate_collide(&self) -> bool {
-        false
-    }
-
-    fn is_salvage_crate_collide(&self) -> bool {
-        false
-    }
-
-    fn is_hijacked_vehicle_crate_collide(&self) -> bool {
-        false
-    }
-}
-
 /// Audio event for crate pickup sounds.
 #[derive(Debug, Clone)]
 pub struct AudioEvent {

@@ -54,32 +54,11 @@ pub const SCUD_POISON_UPGRADED_OBJECT_NAME: &str = "PoisonFieldUpgradedLarge";
 pub const SCUD_POISON_UPGRADED_FIELD_MAX_HEALTH: f32 = 120.0;
 /// Residual ambient cue for ScudStorm poison pools.
 pub const SCUD_STORM_POISON_AUDIO: &str = "ToxicPoolAmbientLoop";
-/// Retail player upgrade selecting ScudStormDamageWeaponUpgraded / UpgradedLarge poison.
-pub const UPGRADE_GLA_ANTHRAX_BETA_SCUD: &str = "Upgrade_GLAAnthraxBeta";
 
-/// Secondary damage for ScudStorm residual (base 150 / Anthrax Beta 200).
-pub fn scud_storm_secondary_damage(anthrax_beta: bool) -> f32 {
-    if anthrax_beta {
-        SCUD_STORM_SECONDARY_DAMAGE_UPGRADED
-    } else {
-        SCUD_STORM_SECONDARY_DAMAGE
-    }
-}
-
-/// Poison tick damage for ScudStorm residual (base 15 / Anthrax Beta 25).
-pub fn scud_storm_poison_damage_per_tick(anthrax_beta: bool) -> f32 {
-    if anthrax_beta {
-        SCUD_STORM_POISON_DAMAGE_PER_TICK_UPGRADED
-    } else {
-        SCUD_STORM_POISON_DAMAGE_PER_TICK
-    }
-}
 /// Alias for LargePoisonFieldWeaponUpgraded PrimaryDamage residual.
 pub const SCUD_STORM_POISON_DAMAGE_UPGRADED: f32 = SCUD_STORM_POISON_DAMAGE_PER_TICK_UPGRADED;
 /// Retail `Chem_ScudStormDamageWeaponGamma` PrimaryDamage.
 pub const SCUD_STORM_PRIMARY_DAMAGE_GAMMA: f32 = 550.0;
-/// Residual ambient cue for upgraded anthrax poison pools.
-pub const SCUD_STORM_POISON_AUDIO_UPGRADED: &str = "AnthraxPoolAmbientLoop";
 /// Retail ScudStorm FireFX residual (per-missile launch).
 pub const SCUD_STORM_FIRE_FX: &str = "WeaponFX_ScudStormMissile";
 /// Retail ScudStorm ProjectileDetonationFX residual.
@@ -90,8 +69,6 @@ pub const SCUD_STORM_LAUNCH_BONE: &str = "WeaponA";
 pub const SCUD_STORM_CHEM_FX_PARTICLE: &str = "ScudStormBuildingGoo";
 /// Retail Chem FXBone count (FXBone01..FXBone03).
 pub const SCUD_STORM_CHEM_FX_BONE_COUNT: u32 = 3;
-/// Retail Chem FXBone base name residual.
-pub const SCUD_STORM_CHEM_FX_BONE_NAME: &str = "FXBone";
 
 // --- ScudStormMissile loft residual (MissileAIUpdate / HeightDie / Locomotor) ---
 /// Retail ProjectileObject residual name.
@@ -222,12 +199,6 @@ pub const SCUD_STORM_MISSILE_DEATH_WEAPON_SPEED: f32 = 600.0;
 pub const SCUD_STORM_MISSILE_DEATH_ATTACK_RANGE: f32 = 200.0;
 /// Retail ScudStormDamageWeapon FireFX residual (detonation FX name).
 pub const SCUD_STORM_MISSILE_DEATH_FIRE_FX: &str = "ScudStormMissileDetonation";
-/// Retail ScudStormDamageWeapon RadiusDamageAffects residual.
-pub const SCUD_STORM_MISSILE_DEATH_RADIUS_DAMAGE_AFFECTS: &str = "ALLIES ENEMIES NEUTRALS";
-/// Retail ScudStormDamageWeapon DelayBetweenShots residual (msec; 0 instant).
-pub const SCUD_STORM_MISSILE_DEATH_DELAY_BETWEEN_SHOTS_MS: u32 = 0;
-/// Retail ScudStormDamageWeapon ClipSize residual (0 == infinite).
-pub const SCUD_STORM_MISSILE_DEATH_CLIP_SIZE: u32 = 0;
 /// Retail ScudStormDamageWeapon ClipReloadTime residual (msec).
 pub const SCUD_STORM_MISSILE_DEATH_CLIP_RELOAD_TIME_MS: u32 = 0;
 /// Retail ScudStormWeapon ClipSize residual (alias of missile count).
@@ -522,15 +493,6 @@ impl ScudStormAnthraxTier {
             SCUD_POISON_UPGRADED_OBJECT_NAME
         } else {
             SCUD_POISON_OBJECT_NAME
-        }
-    }
-
-    /// MaxHealth residual for the poison field object of this tier.
-    pub fn poison_field_max_health(self) -> f32 {
-        if self.is_upgraded() {
-            SCUD_POISON_UPGRADED_FIELD_MAX_HEALTH
-        } else {
-            SCUD_POISON_FIELD_MAX_HEALTH
         }
     }
 

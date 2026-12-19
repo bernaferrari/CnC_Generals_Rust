@@ -6,7 +6,7 @@
 use super::combat_integration::{CombatBehavior, FormationCombat, FormationTactics};
 use super::formation_calculator::{FormationCalculator, FormationLayout};
 use super::formation_types::*;
-use super::leader_follower::{FollowerRole, LeaderFollowerSystem, LeaderSelection};
+use super::leader_follower::{LeaderFollowerSystem, LeaderSelection};
 use super::movement_coordinator::MovementCoordinator;
 use super::{FormationError, FormationResult, MAX_FORMATION_SIZE, MIN_FORMATION_SIZE};
 use crate::common::{Coord3D, ObjectID, Real};
@@ -381,28 +381,6 @@ impl FormationGroup {
             .collect()
     }
 
-    /// Update unit status
-    pub fn update_unit_status(
-        &mut self,
-        unit_id: ObjectID,
-        position: Coord3D,
-        health: Real,
-        in_combat: bool,
-    ) -> FormationResult<()> {
-        if let Some(member) = self.members.get_mut(&unit_id) {
-            member.position = position;
-            member.health = health;
-            member.in_combat = in_combat;
-
-            // Update combat system
-            self.combat
-                .update_unit_combat(unit_id, in_combat, health, None);
-
-            Ok(())
-        } else {
-            Err(FormationError::UnitNotInFormation)
-        }
-    }
 }
 
 /// Formation Manager - manages all active formations

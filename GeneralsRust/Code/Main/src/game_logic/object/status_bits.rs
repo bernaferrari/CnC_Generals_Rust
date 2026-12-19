@@ -408,11 +408,6 @@ impl Object {
         self.core.script_unsellable = v;
     }
 
-    /// C++ `Object::hasSingleUseCommandBeenUsed`.
-    pub fn has_single_use_command_been_used(&self) -> bool {
-        self.core.single_use_command_used
-    }
-
     /// C++ `Object::markSingleUseCommandUsed`.
     pub fn mark_single_use_command_used(&mut self) {
         self.core.single_use_command_used = true;

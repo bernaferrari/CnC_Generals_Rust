@@ -475,14 +475,6 @@ impl EngineModule for BridgeScaffoldBehaviorModule {
     }
 }
 
-impl BridgeScaffoldBehavior {
-
-
-    pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

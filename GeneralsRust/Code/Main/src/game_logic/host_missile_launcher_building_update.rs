@@ -20,16 +20,10 @@ pub enum HostMissileLauncherDoorState {
     Closing,
 }
 
-/// Retail MissileLauncherBuildingUpdate DoorOpenTime (msec).
-pub const MISSILE_LAUNCHER_DOOR_OPEN_TIME_MS: u32 = 8000;
 /// DoorOpenTime frames (8000 ms → 240).
 pub const MISSILE_LAUNCHER_DOOR_OPEN_TIME_FRAMES: u32 = 240;
-/// Retail DoorWaitOpenTime (msec).
-pub const MISSILE_LAUNCHER_DOOR_WAIT_OPEN_TIME_MS: u32 = 2000;
 /// DoorWaitOpenTime frames (2000 ms → 60).
 pub const MISSILE_LAUNCHER_DOOR_WAIT_OPEN_TIME_FRAMES: u32 = 60;
-/// Retail DoorCloseTime (msec) — same as DoorOpenTime on Scud / Nuke silos.
-pub const MISSILE_LAUNCHER_DOOR_CLOSE_TIME_MS: u32 = 8000;
 /// DoorCloseTime frames (8000 ms → 240).
 pub const MISSILE_LAUNCHER_DOOR_CLOSE_TIME_FRAMES: u32 = 240;
 

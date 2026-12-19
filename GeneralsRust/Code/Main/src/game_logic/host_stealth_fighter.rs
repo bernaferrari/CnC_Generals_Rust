@@ -58,83 +58,19 @@ pub const STEALTH_JET_MISSILE_PROJECTILE: &str = "StealthJetMissile";
 /// Retail BuildCost residual (AmericaAir.ini AmericaJetStealthFighter).
 pub const STEALTH_FIGHTER_BUILD_COST: u32 = 1600;
 
-/// Retail BuildTime residual seconds (AmericaAir.ini = 25.0).
-pub const STEALTH_FIGHTER_BUILD_TIME: f32 = 25.0;
-
 /// Retail StealthJetMissileWeapon PrimaryDamage.
 pub const STEALTH_FIGHTER_DAMAGE: f32 = 100.0;
 /// Retail PrimaryDamageRadius.
 pub const STEALTH_FIGHTER_PRIMARY_RADIUS: f32 = 5.0;
 /// Retail ScatterRadiusVsInfantry residual.
 pub const STEALTH_FIGHTER_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail AttackRange.
-pub const STEALTH_FIGHTER_RANGE: f32 = 220.0;
-/// Retail MinimumAttackRange.
-pub const STEALTH_FIGHTER_MIN_RANGE: f32 = 60.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const STEALTH_FIGHTER_DELAY_MS: u32 = 200;
 /// Retail DelayBetweenShots 200ms → 6 frames @ 30 FPS.
 pub const STEALTH_FIGHTER_DELAY_FRAMES: u32 = 6;
-/// Retail ClipSize honesty (full RETURN_TO_BASE rearm fail-closed).
-pub const STEALTH_FIGHTER_CLIP_SIZE: u32 = 2;
-/// Retail ClipReloadTime residual (msec).
-pub const STEALTH_FIGHTER_CLIP_RELOAD_MS: u32 = 8000;
 /// Retail ClipReloadTime 8000ms → 240 frames honesty residual.
 pub const STEALTH_FIGHTER_CLIP_RELOAD_FRAMES: u32 = 240;
-/// Residual projectile speed.
-pub const STEALTH_FIGHTER_PROJECTILE_SPEED: f32 = 1000.0;
-/// Retail DamageType residual.
-pub const STEALTH_FIGHTER_DAMAGE_TYPE: &str = "STEALTHJET_MISSILES";
-/// Retail DeathType residual.
-pub const STEALTH_FIGHTER_DEATH_TYPE: &str = "EXPLODED";
-/// Retail ProjectileDetonationFX residual.
-pub const STEALTH_FIGHTER_DETONATION_FX: &str = "WeaponFX_JetMissileDetonation";
-/// Retail RadiusDamageAffects residual tokens.
-pub const STEALTH_FIGHTER_RADIUS_AFFECTS: &str = "ALLIES ENEMIES NEUTRALS NOT_SIMILAR";
-/// Retail AutoReloadsClip residual.
-pub const STEALTH_FIGHTER_AUTO_RELOADS: &str = "RETURN_TO_BASE";
-/// Retail AntiAirborneVehicle residual.
-pub const STEALTH_FIGHTER_ANTI_AIRBORNE_VEHICLE: bool = false;
-/// Retail AntiAirborneInfantry residual.
-pub const STEALTH_FIGHTER_ANTI_AIRBORNE_INFANTRY: bool = false;
-/// Retail WeaponBonus PLAYER_UPGRADE DAMAGE residual (125% → 1.25x).
-pub const STEALTH_FIGHTER_PLAYER_UPGRADE_DAMAGE_MULT: f32 = 1.25;
 
-/// Retail MissileAIUpdate KillSelfDelay residual (msec) — bunker crash path.
-pub const STEALTH_JET_MISSILE_KILL_SELF_DELAY_MS: u32 = 2000;
 /// KillSelfDelay 2000ms → 60 frames @ 30 FPS.
 pub const STEALTH_JET_MISSILE_KILL_SELF_DELAY_FRAMES: u32 = 60;
-/// MissileAI FuelLifetime 10000ms → 300 frames @ 30 FPS.
-pub const STEALTH_MISSILE_FUEL_MS: u32 = 10_000;
-pub const STEALTH_MISSILE_FUEL_FRAMES: u32 = 300;
-/// MissileAI InitialVelocity residual (dist/sec).
-pub const STEALTH_MISSILE_INITIAL_VELOCITY: f32 = 75.0;
-/// MissileAI IgnitionDelay 30ms → 1 frame @ 30 FPS.
-pub const STEALTH_MISSILE_IGNITION_DELAY_MS: u32 = 30;
-pub const STEALTH_MISSILE_IGNITION_DELAY_FRAMES: u32 = 1;
-/// Retail DetonateCallsKill residual on StealthJetMissile.
-pub const STEALTH_JET_MISSILE_DETONATE_CALLS_KILL: bool = true;
-/// Retail projectile MaxHealth residual.
-pub const STEALTH_JET_MISSILE_MAX_HEALTH: f32 = 100.0;
-/// Retail PhysicsBehavior Mass residual.
-pub const STEALTH_JET_MISSILE_MASS: f32 = 1.0;
-
-/// Shared bunker-buster residual (BunkerBusterBehavior on StealthJetMissile).
-pub const STEALTH_BUNKER_BUSTER_UPGRADE: &str = "Upgrade_AmericaBunkerBusters";
-/// Retail SeismicEffectRadius residual.
-pub const STEALTH_BUNKER_BUSTER_SEISMIC_RADIUS: f32 = 200.0;
-/// Retail SeismicEffectMagnitude residual.
-pub const STEALTH_BUNKER_BUSTER_SEISMIC_MAGNITUDE: f32 = 5.0;
-/// Retail ShockwaveWeaponTemplate residual.
-pub const STEALTH_BUNKER_BUSTER_SHOCKWAVE_WEAPON: &str = "BunkerBusterShockwaveWeaponSmall";
-/// Retail CrashThroughBunkerFXFrequency residual (msec).
-pub const STEALTH_BUNKER_BUSTER_CRASH_FX_FREQ_MS: u32 = 571;
-/// Retail leftover CrashThroughBunkerFX (WeaponObjects.ini authored typo).
-pub const STEALTH_BUNKER_BUSTER_CRASH_THROUGH_FX: &str =
-    crate::game_logic::host_bunker_buster::BUNKER_BUSTER_CRASH_THROUGH_FX;
-
-/// Residual fire audio.
-pub const STEALTH_FIGHTER_FIRE_AUDIO: &str = "StealthJetMissileWeapon";
 
 /// Convert msec residual → logic frames @ 30 FPS.
 pub fn stealth_fighter_ms_to_frames(ms: u32) -> u32 {

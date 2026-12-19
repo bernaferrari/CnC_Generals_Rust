@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, RwLock};
 
 // Import types that would be defined in other modules
-use crate::ai::*;
 use crate::common::*;
 use crate::object::collide::Coord3D as CollideCoord3D;
 use crate::object::collide::LegacyCollideAdapter;
@@ -39,12 +38,6 @@ impl Default for SabotageSuperweaponCrateCollideModuleData {
 impl SabotageSuperweaponCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         ini.init_from_ini_with_fields(self, SABOTAGE_SUPERWEAPON_CRATE_COLLIDE_FIELDS)
-    }
-
-    /// Build field parser for INI configuration
-    pub fn build_field_parse() -> Vec<FieldParse> {
-        // This module doesn't have any additional fields
-        super::crate_collide::crate_fields()
     }
 }
 
@@ -371,28 +364,6 @@ impl LegacyCollideAdapter for SabotageSuperweaponCrateCollide {
     }
 
     fn legacy_is_sabotage_building_crate_collide(&self) -> bool {
-        true
-    }
-}
-
-impl CrateCollideModule for SabotageSuperweaponCrateCollide {
-    fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = self.base.resolve_owned_object(other_id) else {
-            return Ok(false);
-        };
-
-        SabotageSuperweaponCrateCollide::is_valid_to_execute(self, other_id)
-    }
-
-    fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = self.base.resolve_owned_object(other_id) else {
-            return Ok(false);
-        };
-
-        SabotageSuperweaponCrateCollide::execute_crate_behavior(self, other_id)
-    }
-
-    fn is_sabotage_building_crate_collide(&self) -> bool {
         true
     }
 }

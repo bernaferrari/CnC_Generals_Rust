@@ -369,10 +369,6 @@ impl CombatParticleRegistry {
         self.destroyed_this_frame.push((id, team));
     }
 
-    pub fn take_destroyed_this_frame(&mut self) -> Vec<(ObjectId, Team)> {
-        std::mem::take(&mut self.destroyed_this_frame)
-    }
-
     pub fn destroyed_this_frame(&self) -> &[(ObjectId, Team)] {
         &self.destroyed_this_frame
     }
@@ -1239,33 +1235,6 @@ impl CombatParticleRegistry {
                 // C++ `ParticleSystem::update`: parentXfrm * local. Do not write
                 // world into leftover `setPosition` (that field is local).
                 entry.position = rotate_yaw_host(position, yaw, entry.attach_offset);
-            }
-        }
-    }
-
-    /// C++ `ParticleSys.cpp:1851-1927`: compose attached body particle local offsets
-    /// through the object's full parent matrix (`yaw + pitch + roll`).
-    pub fn follow_attached_body_particles_with_transform(
-        &mut self,
-        owner: ObjectId,
-        transform: glam::Mat4,
-    ) {
-        let ids: Vec<_> = self
-            .active_systems
-            .values()
-            .filter(|entry| {
-                matches!(
-                    entry.kind,
-                    CombatParticleKind::BodyFire
-                        | CombatParticleKind::BodySmoke
-                        | CombatParticleKind::DisableFx
-                ) && entry.source_object == Some(owner)
-            })
-            .map(|entry| entry.id)
-            .collect();
-        for id in ids {
-            if let Some(entry) = self.active_systems.get_mut(&id) {
-                entry.position = transform.transform_point3(entry.attach_offset);
             }
         }
     }

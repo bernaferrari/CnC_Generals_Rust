@@ -483,11 +483,6 @@ impl ProductionUpdate {
         &self.rally_points
     }
 
-    /// Get mutable rally point manager
-    pub fn rally_points_mut(&mut self) -> &mut RallyPointManager {
-        &mut self.rally_points
-    }
-
     /// Pause production
     pub fn pause(&mut self) {
         self.queue.pause();
@@ -551,58 +546,6 @@ impl ProductionUpdate {
             template_name
         );
         (1000, 300)
-    }
-
-    /// Calculate actual build cost with player modifiers
-    /// Matches C++ ThingTemplate::calcCostToBuild
-    pub fn calculate_build_cost(
-        &self,
-        base_cost: i32,
-        player_modifiers: &PlayerBuildModifiers,
-    ) -> i32 {
-        self.cost_calculator
-            .calc_cost_to_build(base_cost, player_modifiers)
-    }
-
-    /// Calculate actual build time with player modifiers
-    /// Matches C++ ThingTemplate::calcTimeToBuild
-    pub fn calculate_build_time(
-        &self,
-        base_time_seconds: f32,
-        player_modifiers: &PlayerBuildModifiers,
-        facility_context: Option<&BuildFacilityContext>,
-    ) -> u32 {
-        self.cost_calculator.calc_time_to_build(
-            base_time_seconds,
-            player_modifiers,
-            facility_context,
-        )
-    }
-
-    /// Check if player can queue a unit (with prerequisites)
-    /// Matches C++ ProductionUpdate::canQueueCreateUnit and BuildAssistant::canMakeUnit
-    pub fn can_queue_unit(
-        &self,
-        template_name: &str,
-        player_state: &PlayerBuildState,
-        prerequisites: &[Prerequisite],
-    ) -> CanMakeType {
-        // Check queue full
-        if self.queue.is_full() {
-            return CanMakeType::QueueFull;
-        }
-
-        // Get cost
-        let (cost, _) = self.get_template_data(template_name);
-
-        // Check prerequisites and funds
-        self.prerequisite_checker.can_make_unit(
-            template_name,
-            cost,
-            prerequisites,
-            false, // is_unique
-            player_state,
-        )
     }
 
     /// C++ ProductionUpdate::queueUpgrade admission checks

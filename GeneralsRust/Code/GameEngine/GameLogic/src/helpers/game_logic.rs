@@ -233,11 +233,6 @@ impl TheGameLogic {
         session().session_flags().game_paused.load(Ordering::Relaxed)
     }
 
-    /// Return whether pause music is active.
-    pub fn is_pause_music_active() -> Bool {
-        session().session_flags().game_pause_music.load(Ordering::Relaxed)
-    }
-
     /// Set whether the intro movie is playing.
     pub fn set_intro_movie_playing(playing: Bool) {
         session().session_flags().intro_movie_playing.store(playing, Ordering::Relaxed);

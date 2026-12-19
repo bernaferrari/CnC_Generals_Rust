@@ -249,17 +249,6 @@ impl FireWeaponWhenDamagedWeaponRole {
             Self::ReactionRubble | Self::ContinuousRubble => FireWeaponBodyDamageState::Rubble,
         }
     }
-
-    #[inline]
-    pub const fn is_continuous(self) -> bool {
-        matches!(
-            self,
-            Self::ContinuousPristine
-                | Self::ContinuousDamaged
-                | Self::ContinuousReallyDamaged
-                | Self::ContinuousRubble
-        )
-    }
 }
 
 /// Stable identity of one C++ `FireWeaponWhenDamagedBehavior` owned Weapon.

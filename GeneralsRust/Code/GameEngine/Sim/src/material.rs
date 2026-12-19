@@ -400,11 +400,6 @@ impl PhysicalProfile {
         }
     }
 
-    /// Displaced by a chassis without an authored collision response.
-    pub fn shoveable(&self) -> bool {
-        self.mobility == Mobility::Loose
-    }
-
     /// Horizontal and vertical speed magnitude.
     pub fn speed(&self) -> f32 {
         let [x, y, z] = self.velocity;

@@ -39,28 +39,14 @@ pub const BATTLE_BUS_LOGIC_FPS: f32 = 30.0;
 
 /// C++ `GLAVehicleBattleBus` TransportContain `Slots = 8`.
 pub const BATTLE_BUS_TRANSPORT_SLOTS: usize = 8;
-/// Retail PassengersAllowedToFire residual.
-pub const BATTLE_BUS_PASSENGERS_ALLOWED_TO_FIRE: bool = true;
-/// Retail ArmedRidersUpgradeMyWeaponSet residual.
-pub const BATTLE_BUS_ARMED_RIDERS_UPGRADE_WEAPON_SET: bool = true;
-/// Retail AllowInsideKindOf = INFANTRY residual.
-pub const BATTLE_BUS_ALLOW_INFANTRY_ONLY: bool = true;
 /// Retail DamagePercentToUnits residual (percent).
 pub const BATTLE_BUS_DAMAGE_PERCENT_TO_UNITS: f32 = 100.0;
-/// Retail ExitDelay residual (msec).
-pub const BATTLE_BUS_EXIT_DELAY_MS: u32 = 250;
 /// ExitDelay 250ms → 8 frames @ 30 FPS.
 pub const BATTLE_BUS_EXIT_DELAY_FRAMES: u32 = 8;
 /// Retail NumberOfExitPaths residual.
 pub const BATTLE_BUS_NUMBER_OF_EXIT_PATHS: u32 = 5;
-/// Retail GoAggressiveOnExit residual.
-pub const BATTLE_BUS_GO_AGGRESSIVE_ON_EXIT: bool = true;
 /// Retail WeaponBonusPassedToPassengers residual.
 pub const BATTLE_BUS_WEAPON_BONUS_PASSED_TO_PASSENGERS: bool = true;
-/// Retail DelayExitInAir residual.
-pub const BATTLE_BUS_DELAY_EXIT_IN_AIR: bool = true;
-/// Retail TransportSlotCount residual (slots this vehicle takes when carried).
-pub const BATTLE_BUS_TRANSPORT_SLOT_COUNT: u32 = 8;
 
 /// Residual of Weapon.ini `BattleBusPassengerDummyWeapon` AttackRange.
 pub const BATTLE_BUS_PASSENGER_DUMMY_RANGE: f32 = 90.0;
@@ -68,27 +54,13 @@ pub const BATTLE_BUS_PASSENGER_DUMMY_RANGE: f32 = 90.0;
 pub const BATTLE_BUS_PASSENGER_DUMMY_DAMAGE: f32 = 0.001;
 /// Residual of Weapon.ini `BattleBusPassengerDummyWeapon` DelayBetweenShots (msec → sec).
 pub const BATTLE_BUS_PASSENGER_DUMMY_RELOAD_SEC: f32 = 10.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const BATTLE_BUS_PASSENGER_DUMMY_DELAY_MS: u32 = 10_000;
-/// Delay 10000ms → 300 frames @ 30 FPS.
-pub const BATTLE_BUS_PASSENGER_DUMMY_DELAY_FRAMES: u32 = 300;
-/// Retail passenger dummy weapon name residual.
-pub const BATTLE_BUS_PASSENGER_DUMMY_WEAPON: &str = "BattleBusPassengerDummyWeapon";
 
-/// Retail BattleBusDummyWeapon (SECONDARY AA residual) name.
-pub const BATTLE_BUS_DUMMY_WEAPON: &str = "BattleBusDummyWeapon";
 /// Retail BattleBusDummyWeapon PrimaryDamage residual.
 pub const BATTLE_BUS_DUMMY_DAMAGE: f32 = 0.0001;
 /// Retail BattleBusDummyWeapon AttackRange residual.
 pub const BATTLE_BUS_DUMMY_RANGE: f32 = 320.0;
-/// Retail BattleBusDummyWeapon DelayBetweenShots residual (msec).
-pub const BATTLE_BUS_DUMMY_DELAY_MS: u32 = 500;
 /// Delay 500ms → 15 frames @ 30 FPS.
 pub const BATTLE_BUS_DUMMY_DELAY_FRAMES: u32 = 15;
-/// Retail AntiAirborne residual on dummy.
-pub const BATTLE_BUS_DUMMY_ANTI_AIR: bool = true;
-/// Retail AntiGround residual on dummy.
-pub const BATTLE_BUS_DUMMY_ANTI_GROUND: bool = false;
 
 // --- BattleBusSlowDeathBehavior suicide/detonate residual ---
 
@@ -96,30 +68,12 @@ pub const BATTLE_BUS_DUMMY_ANTI_GROUND: bool = false;
 pub const BATTLE_BUS_THROW_FORCE: f32 = 100.0;
 /// Retail PercentDamageToPassengers residual (percent).
 pub const BATTLE_BUS_PERCENT_DAMAGE_TO_PASSENGERS: f32 = 50.0;
-/// Retail EmptyHulkDestructionDelay residual (msec).
-pub const BATTLE_BUS_EMPTY_HULK_DESTRUCTION_DELAY_MS: u32 = 1_000;
 /// EmptyHulkDestructionDelay 1000ms → 30 frames @ 30 FPS.
 pub const BATTLE_BUS_EMPTY_HULK_DESTRUCTION_DELAY_FRAMES: u32 = 30;
-/// Retail ProbabilityModifier residual.
-pub const BATTLE_BUS_PROBABILITY_MODIFIER: u32 = 5;
-/// Retail DestructionDelay residual (msec) — second-life final detonate.
-pub const BATTLE_BUS_DESTRUCTION_DELAY_MS: u32 = 0;
-/// Retail DestructionDelayVariance residual (msec).
-pub const BATTLE_BUS_DESTRUCTION_DELAY_VARIANCE_MS: u32 = 200;
-/// DestructionDelayVariance 200ms → 6 frames @ 30 FPS.
-pub const BATTLE_BUS_DESTRUCTION_DELAY_VARIANCE_FRAMES: u32 = 6;
 /// Retail FXStartUndeath residual.
 pub const BATTLE_BUS_FX_START_UNDEATH: &str = "FX_BattleBusStartUndeath";
-/// Retail OCLStartUndeath residual.
-pub const BATTLE_BUS_OCL_START_UNDEATH: &str = "OCL_BattleBusStartUndeath";
 /// Retail FXHitGround residual.
 pub const BATTLE_BUS_FX_HIT_GROUND: &str = "FX_BattleBusHitGround";
-/// Retail OCLHitGround residual.
-pub const BATTLE_BUS_OCL_HIT_GROUND: &str = "OCL_BattleBusHitGround";
-/// Retail final detonate FX residual.
-pub const BATTLE_BUS_FX_FINAL_DETONATE: &str = "FX_BuggyNewDeathExplosion";
-/// Retail final detonate OCL residual.
-pub const BATTLE_BUS_OCL_FINAL_DEATH: &str = "OCL_BattleBusDeath";
 
 /// Leftover ThingFactory `BattleBusSlowDeathBehavior` FX names, if loaded.
 pub fn leftover_battle_bus_fx(template_name: &str) -> (Option<String>, Option<String>) {
@@ -185,21 +139,9 @@ pub fn battle_bus_hit_ground_fx_name(template_name: &str) -> String {
 pub const BATTLE_BUS_MAX_HEALTH: f32 = 400.0;
 /// Retail SecondLifeMaxHealth residual (hulk / SECOND_LIFE).
 pub const BATTLE_BUS_SECOND_LIFE_MAX_HEALTH: f32 = 650.0;
-/// Retail VisionRange residual.
-pub const BATTLE_BUS_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const BATTLE_BUS_SHROUD_CLEARING_RANGE: f32 = 200.0;
-/// Retail BuildCost residual.
-pub const BATTLE_BUS_BUILD_COST: u32 = 1_000;
-/// Retail BuildTime residual (seconds).
-pub const BATTLE_BUS_BUILD_TIME_SEC: f32 = 15.0;
-/// Retail BattleBusLocomotor Speed residual.
-pub const BATTLE_BUS_LOCOMOTOR_SPEED: f32 = 70.0;
 
 /// C++ BattleBusSlowDeathBehavior.cpp GROUND_CHECK_DELAY residual (frames).
 pub const BATTLE_BUS_GROUND_CHECK_DELAY_FRAMES: u32 = 10;
-/// C++ BattleBusSlowDeathBehavior.cpp EMPTY_HULK_CHECK_DELAY residual (frames).
-pub const BATTLE_BUS_EMPTY_HULK_CHECK_DELAY_FRAMES: u32 = 15;
 /// C++ ModelConditionFlagType::SECOND_LIFE bit index (ALLOW_SURRENDER off layout).
 pub const BATTLE_BUS_MC_BIT_SECOND_LIFE: u32 = 110;
 

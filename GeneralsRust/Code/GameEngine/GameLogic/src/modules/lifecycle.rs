@@ -14,9 +14,7 @@ pub trait UpdateModule: Send + Sync + std::fmt::Debug {
 }
 
 /// Damage module interface
-pub trait DamageModule: Send + Sync {
-    fn process_damage(&mut self, object_id: ObjectID, damage: &DamageInfo) -> Real;
-}
+pub trait DamageModule: Send + Sync {}
 
 /// Upgrade module interface. Eligibility queries may initialize owned caches;
 /// callers lend the same mutable module used to apply an upgrade.
@@ -34,8 +32,6 @@ pub trait UpgradeModuleInterface: Send + Sync {
     fn remove_upgrade(&mut self, upgrade_mask: UpgradeMaskType) {
         let _ = upgrade_mask;
     }
-
-    fn force_refresh_upgrade(&mut self) {}
 
     /// Notify module that its owning object is being deleted.
     fn on_delete(&mut self, object: &mut Object) {

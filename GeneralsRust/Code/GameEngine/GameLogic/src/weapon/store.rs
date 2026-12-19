@@ -5,11 +5,7 @@ use std::sync::{Arc, RwLock};
 
 use crate::common::Coord3D;
 use crate::damage::{DamageType, DeathType};
-use crate::effects::FXList;
 use crate::helpers::TheGameLogic;
-use crate::modules::CountermeasuresBehaviorInterface;
-use crate::object::collide::GameObject;
-use crate::object::drawable::DrawableArcExt;
 use crate::{GameLogicError, GameLogicResult};
 
 use super::helpers::{INVALID_OBJECT_ID, ObjectId};

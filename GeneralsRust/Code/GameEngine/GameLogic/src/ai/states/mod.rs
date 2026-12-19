@@ -142,7 +142,7 @@ pub use dead::AIDeadState;
 pub use dock::AIDockState;
 pub use enter::{AIEnterState, AIExitInstantlyState, AIExitState};
 pub use face::{AIFaceObjectState, AIFacePositionState};
-pub use follow_path::{AIFollowExitProductionPathState, AIFollowPathState, AIFollowState};
+pub use follow_path::{AIFollowExitProductionPathState, AIFollowPathState};
 pub use guard::{AIGuardRetaliateState, AIGuardState, AITunnelNetworkGuardState};
 pub use hack::AIHackInternetState;
 pub use hunt::AIHuntState;

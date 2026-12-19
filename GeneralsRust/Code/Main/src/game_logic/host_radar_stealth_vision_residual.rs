@@ -66,120 +66,8 @@ pub fn residual_name_index(table: &[&str], name: &str) -> Option<usize> {
 // 1. Radar residual deepen (beyond Wave 63 provider / Wave 72 scan)
 // ---------------------------------------------------------------------------
 
-/// C++ `RADAR_CELL_WIDTH` residual (Radar.h).
-pub const RADAR_CELL_WIDTH_RESIDUAL: u32 = 128;
-/// C++ `RADAR_CELL_HEIGHT` residual (Radar.h).
-pub const RADAR_CELL_HEIGHT_RESIDUAL: u32 = 128;
-/// C++ `MAX_RADAR_EVENTS` residual (Radar.h).
-pub const MAX_RADAR_EVENTS_RESIDUAL: usize = 64;
 /// C++ `createEvent` default `secondsToLive` residual.
 pub const RADAR_EVENT_DEFAULT_SECONDS_TO_LIVE_RESIDUAL: f32 = 4.0;
-/// C++ `internalCreateEvent` fade residual (seconds before die to start fade).
-pub const RADAR_EVENT_FADE_SECONDS_BEFORE_DIE_RESIDUAL: f32 = 0.5;
-/// C++ `RADAR_QUEUE_TERRAIN_REFRESH_DELAY` residual (LOGICFRAMES_PER_SECOND * 3).
-pub const RADAR_TERRAIN_REFRESH_DELAY_FRAMES_RESIDUAL: u32 = 90;
-/// C++ player-event color darkScale residual.
-pub const RADAR_PLAYER_EVENT_DARK_SCALE_RESIDUAL: f32 = 0.75;
-/// Retail CommandCenter RadarExtendTime residual (msec).
-pub const RADAR_EXTEND_TIME_MS_RESIDUAL: u32 = 4000;
-/// RadarExtendTime frames residual (4000 ms → 120).
-pub const RADAR_EXTEND_TIME_FRAMES_RESIDUAL: u32 = 120;
-/// C++ RadarUpgrade DisableProof default residual.
-pub const RADAR_UPGRADE_DISABLE_PROOF_DEFAULT_RESIDUAL: bool = false;
-/// C++ RadarUpdate m_radarActive / m_extendComplete ctor residual.
-pub const RADAR_UPDATE_ACTIVE_CTOR_RESIDUAL: bool = false;
-
-/// C++ `RADAR_EVENT_NUM_EVENTS` residual (keep-last sentinel).
-pub const RADAR_EVENT_NUM_EVENTS_RESIDUAL: usize = 11;
-
-/// Ordered C++ `RadarEventType` residual names (index = discriminant).
-pub const RADAR_EVENT_TYPE_NAME_TABLE_RESIDUAL: &[&str] = &[
-    "RADAR_EVENT_INVALID",             // 0
-    "RADAR_EVENT_CONSTRUCTION",        // 1
-    "RADAR_EVENT_UPGRADE",             // 2
-    "RADAR_EVENT_UNDER_ATTACK",        // 3
-    "RADAR_EVENT_INFORMATION",         // 4
-    "RADAR_EVENT_BEACON_PULSE",        // 5
-    "RADAR_EVENT_INFILTRATION",        // 6
-    "RADAR_EVENT_BATTLE_PLAN",         // 7
-    "RADAR_EVENT_STEALTH_DISCOVERED",  // 8
-    "RADAR_EVENT_STEALTH_NEUTRALIZED", // 9
-    "RADAR_EVENT_FAKE",                // 10
-];
-
-/// C++ `RADAR_PRIORITY_NUM_PRIORITIES` residual (keep-last sentinel).
-pub const RADAR_PRIORITY_NUM_PRIORITIES_RESIDUAL: usize = 5;
-
-/// Ordered C++ `RadarPriorityNames` residual (Radar.h DEFINE_RADAR_PRIORITY_NAMES).
-pub const RADAR_PRIORITY_NAME_TABLE_RESIDUAL: &[&str] = &[
-    "INVALID",         // 0 RADAR_PRIORITY_INVALID
-    "NOT_ON_RADAR",    // 1
-    "STRUCTURE",       // 2
-    "UNIT",            // 3
-    "LOCAL_UNIT_ONLY", // 4
-];
-
-/// Radar event color residual (RGBA u8 pairs from Radar.cpp radarColorLookupTable).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RadarEventColorResidual {
-    pub event_index: u8,
-    pub color1: [u8; 4],
-    pub color2: [u8; 4],
-}
-
-/// Ordered residual color table (excludes INVALID terminator).
-pub const RADAR_EVENT_COLOR_TABLE_RESIDUAL: &[RadarEventColorResidual] = &[
-    RadarEventColorResidual {
-        event_index: 1, // CONSTRUCTION
-        color1: [128, 128, 255, 255],
-        color2: [128, 255, 255, 255],
-    },
-    RadarEventColorResidual {
-        event_index: 2, // UPGRADE
-        color1: [128, 0, 64, 255],
-        color2: [255, 185, 220, 255],
-    },
-    RadarEventColorResidual {
-        event_index: 3, // UNDER_ATTACK
-        color1: [255, 0, 0, 255],
-        color2: [255, 128, 128, 255],
-    },
-    RadarEventColorResidual {
-        event_index: 4, // INFORMATION
-        color1: [255, 255, 0, 255],
-        color2: [255, 255, 128, 255],
-    },
-    RadarEventColorResidual {
-        event_index: 5, // BEACON_PULSE
-        color1: [255, 255, 0, 255],
-        color2: [255, 255, 128, 255],
-    },
-    RadarEventColorResidual {
-        event_index: 6, // INFILTRATION
-        color1: [0, 255, 255, 255],
-        color2: [128, 255, 255, 255],
-    },
-    RadarEventColorResidual {
-        event_index: 7, // BATTLE_PLAN
-        color1: [255, 255, 255, 255],
-        color2: [255, 255, 255, 255],
-    },
-    RadarEventColorResidual {
-        event_index: 8, // STEALTH_DISCOVERED
-        color1: [0, 255, 0, 255],
-        color2: [0, 128, 0, 255],
-    },
-    RadarEventColorResidual {
-        event_index: 9, // STEALTH_NEUTRALIZED
-        color1: [0, 255, 0, 255],
-        color2: [0, 128, 0, 255],
-    },
-    RadarEventColorResidual {
-        event_index: 10, // FAKE
-        color1: [0, 0, 0, 0],
-        color2: [0, 0, 0, 0],
-    },
-];
 
 /// Wave 97 radar residual deepen honesty pack.
 
@@ -196,10 +84,6 @@ pub const SPOTTER_AUDIO_STEALTH_DISCOVERED: &str = "StealthDiscoveredSound";
 /// MiscAudio residual key for neutralize feedback.
 pub const SPOTTER_AUDIO_STEALTH_NEUTRALIZED: &str = "StealthNeutralizedSound";
 
-/// C++ `tryEvent` closeEnoughDistance residual (world units).
-pub const SPOTTER_TRY_EVENT_CLOSE_ENOUGH_DISTANCE_RESIDUAL: f32 = 250.0;
-/// C++ `tryEvent` closeEnoughDistanceSq residual.
-pub const SPOTTER_TRY_EVENT_CLOSE_ENOUGH_DISTANCE_SQ_RESIDUAL: f32 = 250.0 * 250.0;
 /// C++ `tryEvent` framesBetweenEvents residual (10 seconds @ 30 FPS).
 pub const SPOTTER_TRY_EVENT_FRAMES_BETWEEN_EVENTS_RESIDUAL: u32 = 300;
 
@@ -214,14 +98,6 @@ pub fn spotter_mark_detected_primary_frames_residual(update_rate_frames: u32) ->
 pub fn spotter_mark_detected_garrison_rider_frames_residual(update_rate_frames: u32) -> u32 {
     update_rate_frames.saturating_add(2)
 }
-
-/// Heat-vision second-pass opacity residual when spotted (non-mine).
-pub const SPOTTER_SECOND_MATERIAL_PASS_OPACITY_RESIDUAL: f32 = 1.0;
-
-/// RADAR_EVENT_STEALTH_DISCOVERED discriminant residual.
-pub const SPOTTER_RADAR_EVENT_STEALTH_DISCOVERED_INDEX: usize = 8;
-/// RADAR_EVENT_STEALTH_NEUTRALIZED discriminant residual.
-pub const SPOTTER_RADAR_EVENT_STEALTH_NEUTRALIZED_INDEX: usize = 9;
 
 /// Wave 97 spotter residual honesty pack.
 
@@ -243,126 +119,6 @@ pub fn is_mine_stealth_kind_residual(
 // ---------------------------------------------------------------------------
 // 3. Stealth residual deepen (StealthUpdate ctor + level bits + samples)
 // ---------------------------------------------------------------------------
-
-/// C++ `INVALID_OPACITY` residual (StealthUpdate.h).
-pub const STEALTH_INVALID_OPACITY_RESIDUAL: f32 = -1.0;
-
-/// StealthLevel bit residual flags (StealthUpdate.h).
-pub const STEALTH_NOT_WHILE_ATTACKING_RESIDUAL: u32 = 0x0000_0001;
-pub const STEALTH_NOT_WHILE_MOVING_RESIDUAL: u32 = 0x0000_0002;
-pub const STEALTH_NOT_WHILE_USING_ABILITY_RESIDUAL: u32 = 0x0000_0004;
-pub const STEALTH_NOT_WHILE_FIRING_PRIMARY_RESIDUAL: u32 = 0x0000_0008;
-pub const STEALTH_NOT_WHILE_FIRING_SECONDARY_RESIDUAL: u32 = 0x0000_0010;
-pub const STEALTH_NOT_WHILE_FIRING_TERTIARY_RESIDUAL: u32 = 0x0000_0020;
-pub const STEALTH_ONLY_WITH_BLACK_MARKET_RESIDUAL: u32 = 0x0000_0040;
-pub const STEALTH_NOT_WHILE_TAKING_DAMAGE_RESIDUAL: u32 = 0x0000_0080;
-pub const STEALTH_NOT_WHILE_FIRING_WEAPON_RESIDUAL: u32 = STEALTH_NOT_WHILE_FIRING_PRIMARY_RESIDUAL
-    | STEALTH_NOT_WHILE_FIRING_SECONDARY_RESIDUAL
-    | STEALTH_NOT_WHILE_FIRING_TERTIARY_RESIDUAL;
-pub const STEALTH_NOT_WHILE_RIDERS_ATTACKING_RESIDUAL: u32 = 0x0000_0100;
-
-/// C++ `TheStealthLevelNames` residual (DEFINE_STEALTHLEVEL_NAMES order).
-pub const STEALTH_LEVEL_NAME_TABLE_RESIDUAL: &[&str] = &[
-    "ATTACKING",
-    "MOVING",
-    "USING_ABILITY",
-    "FIRING_PRIMARY",
-    "FIRING_SECONDARY",
-    "FIRING_TERTIARY",
-    "NO_BLACK_MARKET",
-    "TAKING_DAMAGE",
-    "RIDERS_ATTACKING",
-];
-
-/// C++ StealthUpdateModuleData ctor residual defaults.
-pub const STEALTH_DELAY_CTOR_DEFAULT_RESIDUAL: u32 = u32::MAX;
-pub const STEALTH_LEVEL_CTOR_DEFAULT_RESIDUAL: u32 = 0;
-pub const STEALTH_SPEED_CTOR_DEFAULT_RESIDUAL: f32 = 0.0;
-pub const STEALTH_FRIENDLY_OPACITY_MIN_CTOR_RESIDUAL: f32 = 0.5;
-pub const STEALTH_FRIENDLY_OPACITY_MAX_CTOR_RESIDUAL: f32 = 1.0;
-pub const STEALTH_PULSE_FRAMES_CTOR_RESIDUAL: u32 = 30;
-pub const STEALTH_INNATE_CTOR_DEFAULT_RESIDUAL: bool = true;
-pub const STEALTH_TEAM_DISGUISED_CTOR_DEFAULT_RESIDUAL: bool = false;
-pub const STEALTH_PULSE_PHASE_RATE_CTOR_RESIDUAL: f32 = 0.2;
-/// GameData / GlobalData StealthFriendlyOpacity residual (50%).
-pub const STEALTH_FRIENDLY_OPACITY_GAMEDATA_RESIDUAL: f32 = 0.5;
-
-/// Sample unit residual rows (template, delay_ms, delay_frames, forbidden bits).
-#[derive(Debug, Clone, Copy)]
-pub struct StealthUnitSampleResidual {
-    pub template: &'static str,
-    pub delay_ms: u32,
-    pub delay_frames: u32,
-    pub forbidden_bits: u32,
-    pub innate: bool,
-    pub friendly_opacity_min: f32,
-    pub friendly_opacity_max: f32,
-}
-
-/// Representative retail StealthUpdate residual samples.
-pub const STEALTH_UNIT_SAMPLE_TABLE_RESIDUAL: &[StealthUnitSampleResidual] = &[
-    // AmericaInfantry Pathfinder
-    StealthUnitSampleResidual {
-        template: "AmericaInfantryPathfinder",
-        delay_ms: 0,
-        delay_frames: 0,
-        forbidden_bits: STEALTH_NOT_WHILE_MOVING_RESIDUAL,
-        innate: true,
-        friendly_opacity_min: 0.30,
-        friendly_opacity_max: 0.80,
-    },
-    // AmericaInfantry ColonelBurton
-    StealthUnitSampleResidual {
-        template: "AmericaInfantryColonelBurton",
-        delay_ms: 2000,
-        delay_frames: 60,
-        forbidden_bits: STEALTH_NOT_WHILE_FIRING_PRIMARY_RESIDUAL,
-        innate: true,
-        friendly_opacity_min: 0.5,
-        friendly_opacity_max: 1.0,
-    },
-    // GLAInfantry Rebel (ATTACKING | USING_ABILITY)
-    StealthUnitSampleResidual {
-        template: "GLAInfantryRebel",
-        delay_ms: 2500,
-        delay_frames: 75,
-        forbidden_bits: STEALTH_NOT_WHILE_ATTACKING_RESIDUAL
-            | STEALTH_NOT_WHILE_USING_ABILITY_RESIDUAL,
-        innate: true,
-        friendly_opacity_min: 0.5,
-        friendly_opacity_max: 1.0,
-    },
-    // ChinaInfantry BlackLotus
-    StealthUnitSampleResidual {
-        template: "ChinaInfantryBlackLotus",
-        delay_ms: 2500,
-        delay_frames: 75,
-        forbidden_bits: STEALTH_NOT_WHILE_USING_ABILITY_RESIDUAL,
-        innate: true,
-        friendly_opacity_min: 0.5,
-        friendly_opacity_max: 1.0,
-    },
-    // GLAVehicleRadarVan CamoNetting residual (StealthDelay 2500 when upgraded)
-    StealthUnitSampleResidual {
-        template: "GLACamoNetting",
-        delay_ms: 2500,
-        delay_frames: 75,
-        forbidden_bits: 0,
-        innate: true,
-        friendly_opacity_min: 0.5,
-        friendly_opacity_max: 1.0,
-    },
-];
-
-/// C++ StealthLookType residual names (Drawable.h order).
-pub const STEALTH_LOOK_NAME_TABLE_RESIDUAL: &[&str] = &[
-    "STEALTHLOOK_NONE",                      // 0
-    "STEALTHLOOK_VISIBLE_FRIENDLY",          // 1
-    "STEALTHLOOK_DISGUISED_ENEMY",           // 2
-    "STEALTHLOOK_VISIBLE_DETECTED",          // 3
-    "STEALTHLOOK_VISIBLE_FRIENDLY_DETECTED", // 4
-    "STEALTHLOOK_INVISIBLE",                 // 5
-];
 
 /// Wave 97 stealth residual deepen honesty pack.
 
@@ -603,61 +359,14 @@ pub fn kind_of_set_cpp_mask(kinds: &crate::game_logic::KindOfSet) -> u128 {
     mask
 }
 
-
 // ---------------------------------------------------------------------------
 // 5. Vision residual peels (VisionRange / AI vision factors / DSCRU)
 // ---------------------------------------------------------------------------
 
-/// C++ ThingTemplate ctor residual: VisionRange default **0**.
-pub const VISION_RANGE_TEMPLATE_DEFAULT_RESIDUAL: f32 = 0.0;
-/// C++ ThingTemplate ctor residual: ShroudClearingRange default **-1** (→ VisionRange).
-pub const SHROUD_CLEARING_RANGE_TEMPLATE_DEFAULT_RESIDUAL: f32 = -1.0;
-/// C++ ThingTemplate ctor residual: ShroudRevealToAllRange default **-1**.
-pub const SHROUD_REVEAL_TO_ALL_RANGE_TEMPLATE_DEFAULT_RESIDUAL: f32 = -1.0;
-
-/// C++ `AI_VISIONFACTOR_OWNERTYPE` residual.
-pub const AI_VISIONFACTOR_OWNERTYPE_RESIDUAL: u32 = 0x01;
-/// C++ `AI_VISIONFACTOR_MOOD` residual.
-pub const AI_VISIONFACTOR_MOOD_RESIDUAL: u32 = 0x02;
-/// C++ `AI_VISIONFACTOR_GUARDINNER` residual.
-pub const AI_VISIONFACTOR_GUARDINNER_RESIDUAL: u32 = 0x04;
-
-/// Retail AIData.ini GuardInnerModifierAI residual.
-pub const VISION_GUARD_INNER_MODIFIER_AI_RESIDUAL: f32 = 1.1;
 /// Retail AIData.ini GuardOuterModifierAI residual.
 pub const VISION_GUARD_OUTER_MODIFIER_AI_RESIDUAL: f32 = 1.333;
-/// Retail AIData.ini GuardInnerModifierHuman residual.
-pub const VISION_GUARD_INNER_MODIFIER_HUMAN_RESIDUAL: f32 = 1.8;
-/// Retail AIData.ini GuardOuterModifierHuman residual.
-pub const VISION_GUARD_OUTER_MODIFIER_HUMAN_RESIDUAL: f32 = 2.2;
-/// Retail AIData.ini AlertRangeModifier residual.
-pub const VISION_ALERT_RANGE_MODIFIER_RESIDUAL: f32 = 1.1;
-/// Retail AIData.ini AggressiveRangeModifier residual.
-pub const VISION_AGGRESSIVE_RANGE_MODIFIER_RESIDUAL: f32 = 1.5;
 /// Retail AIData.ini GuardChaseUnitsDuration residual (4s × 30 fps).
 pub const GUARD_CHASE_UNIT_FRAMES_RESIDUAL: u32 = 120;
-
-/// C++ DynamicShroudClearingRangeUpdate GRID_FX_DECAL_COUNT residual.
-pub const DYNAMIC_SHROUD_GRID_FX_DECAL_COUNT_RESIDUAL: u32 = 30;
-
-/// DSCRU state residual names (DynamicShroudClearingRangeUpdate.h DSCRU_STATE).
-pub const DYNAMIC_SHROUD_STATE_NAME_TABLE_RESIDUAL: &[&str] = &[
-    "DSCRU_NOT_STARTED_YET", // 0
-    "DSCRU_GROWING",         // 1
-    "DSCRU_SUSTAINING",      // 2
-    "DSCRU_SHRINKING",       // 3
-    "DSCRU_DONE_FOREVER",    // 4
-    "DSCRU_SLEEPING",        // 5
-];
-
-/// Sample VisionRange residual anchors (template, vision, shroud).
-pub const VISION_UNIT_SAMPLE_TABLE_RESIDUAL: &[(&str, f32, f32)] = &[
-    ("AmericaInfantryPathfinder", 200.0, 400.0),
-    ("AmericaInfantryRanger", 100.0, 400.0),
-    ("GLAVehicleRadarVan", 200.0, 500.0),
-    ("RadarVanPing", 150.0, 150.0),
-    ("AmericaCommandCenter", 300.0, 300.0),
-];
 
 /// Wave 97 vision residual honesty pack.
 

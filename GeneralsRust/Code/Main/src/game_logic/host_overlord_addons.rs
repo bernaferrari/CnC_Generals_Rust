@@ -18,12 +18,6 @@ pub const UPGRADE_HELIX_PROPAGANDA: &str = "Upgrade_ChinaHelixPropagandaTower";
 /// Retail Overlord / Helix battle bunker upgrade names (existing bunker residual).
 pub const UPGRADE_OVERLORD_BUNKER: &str = "Upgrade_ChinaOverlordBattleBunker";
 pub const UPGRADE_HELIX_BUNKER: &str = "Upgrade_ChinaHelixBattleBunker";
-/// Retail GattlingBuildingGun DamageType residual.
-pub const OVERLORD_GATTLING_GROUND_DAMAGE_TYPE: &str = "Gattling";
-/// Retail GattlingBuildingGunAir DamageType residual.
-pub const OVERLORD_GATTLING_AIR_DAMAGE_TYPE: &str = "SMALL_ARMS";
-/// Retail GattlingBuildingGun DeathType residual.
-pub const OVERLORD_GATTLING_DEATH_TYPE: &str = "NORMAL";
 
 /// Retail portable-structure object / OCL residual names (SpeakerTower = propaganda).
 pub const OCL_OVERLORD_GATTLING: &str = "OCL_OverlordGattlingCannon";
@@ -47,28 +41,16 @@ pub const OVERLORD_BUNKER_BUILD_TIME_SECS: f32 = 15.0;
 
 /// Retail GattlingBuildingGun (portable Overlord/Helix gattling ground).
 pub const GATTLING_BUILDING_GUN: &str = "GattlingBuildingGun";
-/// Retail GattlingBuildingGunAir (portable Overlord/Helix gattling AA).
-pub const GATTLING_BUILDING_GUN_AIR: &str = "GattlingBuildingGunAir";
 
 /// Retail GattlingBuildingGun PrimaryDamage.
 pub const OVERLORD_GATTLING_GROUND_DAMAGE: f32 = 10.0;
-/// Retail GattlingBuildingGun AttackRange.
-pub const OVERLORD_GATTLING_GROUND_RANGE: f32 = 225.0;
 /// Retail GattlingBuildingGunAir PrimaryDamage.
 pub const OVERLORD_GATTLING_AIR_DAMAGE: f32 = 5.0;
 /// Retail GattlingBuildingGunAir AttackRange.
 pub const OVERLORD_GATTLING_AIR_RANGE: f32 = 400.0;
 /// Retail DelayBetweenShots 250ms → 8 frames @ 30 FPS.
 pub const OVERLORD_GATTLING_BASE_DELAY_FRAMES: u32 = 8;
-/// ContinuousFireOne residual (building gattling).
-pub const OVERLORD_GATTLING_CONTINUOUS_FIRE_ONE: u32 = 1;
-/// ContinuousFireTwo residual.
-pub const OVERLORD_GATTLING_CONTINUOUS_FIRE_TWO: u32 = 5;
-/// ContinuousFireCoast 2000ms → 60 frames @ 30 FPS.
-pub const OVERLORD_GATTLING_COAST_FRAMES: u32 = 60;
 
-/// Retail OverlordPropagandaTower / HelixPropagandaTower Radius.
-pub const OVERLORD_PROPAGANDA_RADIUS: f32 = 150.0;
 /// Retail HealPercentEachSecond = 1% (addon / Emperor base).
 pub const OVERLORD_PROPAGANDA_HEAL_PERCENT_PER_SEC: f32 = 0.01;
 /// Retail UpgradedHealPercentEachSecond = 2%.
@@ -139,9 +121,6 @@ pub const OVERLORD_ADDON_SLOT_TABLE: &[OverlordAddonSlotResidual] = &[
         build_time_secs: OVERLORD_BUNKER_BUILD_TIME_SECS,
     },
 ];
-
-/// Residual fire audio for portable gattling.
-pub const OVERLORD_GATTLING_FIRE_AUDIO: &str = "GattlingCannonWeapon";
 
 /// Host residual honesty counters for Overlord/Helix/Emperor addons.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -231,7 +210,6 @@ pub fn is_overlord_tank_template(template_name: &str) -> bool {
         || (n.contains("overlord") && (n.contains("tank") || n.contains("vehicle")))
 }
 
-
 /// Whether template is residual Emperor tank (Tank General Overlord variant).
 pub fn is_emperor_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
@@ -243,7 +221,6 @@ pub fn is_emperor_template(template_name: &str) -> bool {
         || n.ends_with("emperor")
         || n == "testemperor"
 }
-
 
 /// Whether upgrade name installs residual portable gattling.
 pub fn is_gattling_addon_upgrade(name: &str) -> bool {
@@ -436,7 +413,6 @@ mod tests {
         ));
         assert!(!is_overlord_tank_template("ChinaTankOverlordBattleBunker"));
         assert!(!is_overlord_tank_template("Tank_ChinaTankEmperor"));
-
 
         assert!(is_emperor_template("Tank_ChinaTankEmperor"));
         assert!(is_emperor_template("TestEmperor"));

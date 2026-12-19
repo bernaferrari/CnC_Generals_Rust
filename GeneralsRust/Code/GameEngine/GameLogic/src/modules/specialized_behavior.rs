@@ -76,9 +76,7 @@ pub trait DeliverPayloadAIUpdateInterface: Send + Sync {
 }
 
 /// Module interface base trait
-pub trait ModuleInterface {
-    fn get_interface_type(&self) -> u32;
-}
+pub trait ModuleInterface {}
 
 /// Slaved update interface
 pub trait SlavedUpdateInterface {
@@ -223,15 +221,12 @@ pub use game_engine::common::thing::module::ExitDoorType;
 // Module constants - using enum variants
 pub const UPDATE_SLEEP_FOREVER: UpdateSleepTime = UpdateSleepTime::Forever;
 pub const UPDATE_SLEEP_NONE: UpdateSleepTime = UpdateSleepTime::None;
-pub const UPDATE_SLEEP_INVALID: UpdateSleepTime = UpdateSleepTime::None;
 pub const UPDATE_SLEEP: UpdateSleepTime = UpdateSleepTime::Frames(1);
 
 /// Module interface mask constants
 pub const MODULEINTERFACE_UPDATE: u32 = 1 << 0;
 pub const MODULEINTERFACE_DIE: u32 = 1 << 1;
 pub const MODULEINTERFACE_DAMAGE: u32 = 1 << 2;
-pub const MODULEINTERFACE_CREATE: u32 = 1 << 3;
-pub const MODULEINTERFACE_DESTROY: u32 = 1 << 4;
 
 // Disabled types
 pub const DISABLED_HELD: DisabledType = DisabledType::Held;

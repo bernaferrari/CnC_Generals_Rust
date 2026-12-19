@@ -68,11 +68,6 @@ impl Object {
         self.set_ultra_accurate(enable);
     }
 
-    /// C++ `moveTowardsPositionWheels` turnFactor = |actualSpeed|/minTurnSpeed.
-    pub fn wheeled_turn_factor(&self) -> f32 {
-        self.wheeled_turn_factor_for(MotionRules::Classic)
-    }
-
     /// A wheel rolls along its axle's forward axis. The legacy component
     /// magnitude undercounts diagonal travel and counts sideways slip.
     pub(in crate::game_logic) fn rolling_speed(&self, rules: MotionRules) -> f32 {

@@ -2484,24 +2484,6 @@ impl PathfindingGrid {
         }
     }
 
-    /// C++ `Path::optimize` / `optimizeGroundPath` LOS-shortcut + jig removal.
-    pub fn optimize_ground_path(
-        &self,
-        waypoints: &[Vec3],
-        surfaces: u32,
-        is_crusher: bool,
-        ground_source: &PathfindingGround<'_>,
-    ) -> Vec<Vec3> {
-        self.optimize_ground_path_ex(
-            waypoints,
-            surfaces,
-            is_crusher,
-            None,
-            if is_crusher { 1 } else { 0 },
-            ground_source,
-        )
-    }
-
     pub fn optimize_ground_path_ex(
         &self,
         waypoints: &[Vec3],

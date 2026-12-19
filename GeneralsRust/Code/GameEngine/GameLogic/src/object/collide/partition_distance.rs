@@ -6,9 +6,6 @@ use super::collision_geometry::GeometryInfo;
 /// C++ `HUGE_DIST` (`PartitionManager.h:45`).
 pub const HUGE_DIST: f32 = 1_000_000.0;
 
-/// C++ `HUGE_DIST_SQR`.
-pub const HUGE_DIST_SQR: f32 = HUGE_DIST * HUGE_DIST;
-
 /// C++ `DistanceCalculationType` (`PartitionManager.h:121-127`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u32)]

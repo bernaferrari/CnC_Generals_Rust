@@ -50,14 +50,6 @@ impl AttitudeType {
     }
 }
 
-/// Team behavior types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TeamBehavior {
-    Normal = 0,
-    IgnoreDistractions = 1,
-    DealAggressively = 2,
-}
-
 /// Maximum number of unit types in a team template.
 pub const MAX_UNIT_TYPES: usize = 7;
 
@@ -322,11 +314,6 @@ impl TeamPrototype {
     pub fn set_home_location(&mut self, loc: Coord3D) {
         self.home_location = loc;
         self.has_home_location = true;
-    }
-
-    pub fn clear_home_location(&mut self) {
-        self.has_home_location = false;
-        self.home_location = Coord3D::new(0.0, 0.0, 0.0);
     }
 
     /// Get prototype ID

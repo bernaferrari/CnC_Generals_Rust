@@ -116,19 +116,6 @@ impl FoundationValidator {
         }
     }
 
-    /// Create a validator for AI (relaxed rules)
-    pub fn new_ai() -> Self {
-        Self {
-            check_terrain: true,
-            check_clear_path: false, // AI can cheat
-            check_object_overlap: true,
-            overlap_enemy_only: false,
-            ignore_stealthed: false,
-            fail_stealthed_without_feedback: false,
-            check_shroud_revealed: false, // AI doesn't need vision
-        }
-    }
-
     /// Create a validator based on BuildAssistant option flags.
     pub fn from_build_options(
         options: game_engine::common::system::build_assistant::LocalLegalToBuildOptions,
@@ -1022,10 +1009,6 @@ impl ConstructionProgress {
         self.percent_complete >= 100.0
     }
 
-    /// Get completion ratio (0.0 to 1.0)
-    pub fn completion_ratio(&self) -> f32 {
-        (self.percent_complete / 100.0).min(1.0)
-    }
 }
 
 /// Dozer construction task
@@ -1078,12 +1061,6 @@ impl DozerConstructionTask {
 
     pub fn update_construction_frame(&mut self) -> bool {
         self.progress.update_frame(self.total_build_frames)
-    }
-
-    /// Set the dock point for the dozer
-    /// Matches C++ DozerAIUpdate::findGoodBuildOrRepairPosition lines 1855-1896
-    pub fn set_dock_point(&mut self, point: Coord3D) {
-        self.dock_point = Some(point);
     }
 
     /// Get the dock point

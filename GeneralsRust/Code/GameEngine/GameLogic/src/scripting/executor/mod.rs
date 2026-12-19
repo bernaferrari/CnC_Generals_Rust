@@ -23,9 +23,7 @@ use crate::ai::integration::{IntegratedAiPlayer, with_ai_integration_mut};
 use crate::ai::{
     AiCommandInterface, AiCommandParams, AiCommandType, AiGroup, AttitudeType, GuardMode,
 };
-use crate::commands::{
-    Command, CommandPriority, CommandType, QueuedCommand, get_command_queue_manager,
-};
+use crate::commands::CommandType;
 use crate::common::{
     AsciiString, Color, CommandSourceType, Coord3D, INVALID_ID, LOGICFRAMES_PER_SECOND, ObjectID,
     Relationship, WaypointID,
@@ -40,7 +38,6 @@ use crate::object::special_power_template::get_special_power_store;
 use crate::object::update::special_power_update::SpecialPowerCommandOption;
 use crate::object_creation_list::nuggets::INVALID_ANGLE;
 use crate::object_manager::get_object_manager;
-use crate::path::PATHFIND_CELL_SIZE_F;
 use crate::player::{PlayerType, player_list};
 use crate::system::game_logic::TheObjectFactory;
 use crate::team::get_team_factory;

@@ -151,26 +151,6 @@ impl DefaultThingTemplate {
         self.build_time = build_time.max(0.0);
     }
 
-    pub fn set_threat_value(&mut self, threat_value: UnsignedInt) {
-        self.threat_value = threat_value;
-    }
-
-    pub fn set_crusher_level(&mut self, crusher_level: u32) {
-        self.crusher_level = crusher_level.min(u8::MAX as u32);
-    }
-
-    pub fn set_crushable_level(&mut self, crushable_level: u32) {
-        self.crushable_level = crushable_level.min(u8::MAX as u32);
-    }
-
-    pub fn set_shroud_reveal_to_all_range(&mut self, range: Real) {
-        self.shroud_reveal_to_all_range = range.max(0.0);
-    }
-
-    pub fn set_occlusion_delay(&mut self, delay: u32) {
-        self.occlusion_delay = delay;
-    }
-
     pub fn set_energy_production(&mut self, energy: Int) {
         self.energy_production = energy;
     }
@@ -196,26 +176,6 @@ impl DefaultThingTemplate {
         sound: crate::common::audio::AudioEventRts,
     ) {
         self.per_unit_sounds.insert(name.into(), sound);
-    }
-
-    pub fn set_per_unit_fx(
-        &mut self,
-        name: impl Into<String>,
-        fx: crate::common::audio::AudioEventRts,
-    ) {
-        self.per_unit_fx.insert(name.into(), fx);
-    }
-
-    pub fn set_voice_attack(&mut self, sound: crate::common::audio::AudioEventRts) {
-        self.voice_attack = sound;
-    }
-
-    pub fn set_voice_attack_special(&mut self, sound: crate::common::audio::AudioEventRts) {
-        self.voice_attack_special = sound;
-    }
-
-    pub fn set_voice_attack_air(&mut self, sound: crate::common::audio::AudioEventRts) {
-        self.voice_attack_air = sound;
     }
 
     /// Helper: set a voice field from an INI string value.
@@ -267,10 +227,6 @@ impl DefaultThingTemplate {
             "SoundFallingFromPlane" => self.sound_falling = audio,
             _ => {}
         }
-    }
-
-    pub fn set_command_set_string(&mut self, command_set: AsciiString) {
-        self.command_set_string = command_set;
     }
 
     fn kind_of_mask(&self) -> KindOfMaskType {

@@ -7,6 +7,7 @@ mod tests {
     use super::*;
     use game_engine::common::ini::TimeOfDay as GlobalTimeOfDay;
     use gamelogic::player::Player;
+    use gamelogic::{commands::get_selection_manager, helpers::TheVictoryConditions, player::ThePlayerList, scripting::engine::get_script_engine};
     use generals_game_domain::primitives::{GAME_LAN, GAME_NONE, GAME_SINGLE_PLAYER};
     use gamelogic::system::game_logic::get_game_logic;
     use std::sync::{Arc, RwLock};

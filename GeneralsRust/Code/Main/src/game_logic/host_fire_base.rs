@@ -37,51 +37,16 @@ pub const FIRE_BASE_PRIMARY_RADIUS: f32 = 10.0;
 pub const FIRE_BASE_RANGE: f32 = 275.0;
 /// Retail MinimumAttackRange.
 pub const FIRE_BASE_MIN_RANGE: f32 = 50.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const FIRE_BASE_DELAY_MS: u32 = 2_000;
 /// Retail DelayBetweenShots 2000ms → 60 frames @ 30 FPS.
 pub const FIRE_BASE_DELAY_FRAMES: u32 = 60;
 /// Residual projectile speed (ScaleWeaponSpeed lob residual honesty).
 pub const FIRE_BASE_PROJECTILE_SPEED: f32 = 300.0;
 /// Retail MinWeaponSpeed residual.
 pub const FIRE_BASE_MIN_WEAPON_SPEED: f32 = 75.0;
-/// Retail ScaleWeaponSpeed residual honesty.
-pub const FIRE_BASE_SCALE_WEAPON_SPEED: bool = true;
 /// Retail ScatterRadiusVsInfantry residual (projectile aim offset + instant-apply impact).
 pub const FIRE_BASE_SCATTER_VS_INFANTRY: f32 = 15.0;
-/// Retail DamageType residual.
-pub const FIRE_BASE_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail DeathType residual.
-pub const FIRE_BASE_DEATH_TYPE: &str = "NORMAL";
-/// Retail ClipSize residual (0 == infinite).
-pub const FIRE_BASE_CLIP_SIZE: u32 = 0;
-/// Retail ProjectileObject residual.
-pub const FIRE_BASE_PROJECTILE: &str = "GenericTankShell";
-/// Retail GenericTankShell MaxHealth residual.
-pub const FIRE_BASE_SHELL_MAX_HEALTH: f32 = 100.0;
-/// Retail FireFX residual.
-pub const FIRE_BASE_FIRE_FX: &str = "WeaponFX_GenericTankGunNoTracer";
-/// Retail ProjectileDetonationFX residual.
-pub const FIRE_BASE_DETONATION_FX: &str = "FX_FireBaseHowitzerExplosion";
-/// Residual fire audio.
-pub const FIRE_BASE_FIRE_AUDIO: &str = "StrategyCenter_ArtilleryRound";
 
 // --- Body residual (AmericaFireBase) ---
-
-/// Retail MaxHealth residual.
-pub const FIRE_BASE_MAX_HEALTH: f32 = 1_000.0;
-/// Retail VisionRange residual.
-pub const FIRE_BASE_VISION_RANGE: f32 = 360.0;
-/// Retail ShroudClearingRange residual.
-pub const FIRE_BASE_SHROUD_CLEARING_RANGE: f32 = 360.0;
-/// Retail BuildCost residual.
-pub const FIRE_BASE_BUILD_COST: u32 = 1_000;
-/// Retail BuildTime residual (seconds).
-pub const FIRE_BASE_BUILD_TIME_SEC: f32 = 25.0;
-/// Retail BuildTime → frames @ 30 FPS.
-pub const FIRE_BASE_BUILD_TIME_FRAMES: u32 = 750;
-/// Retail EnergyProduction residual.
-pub const FIRE_BASE_ENERGY_PRODUCTION: i32 = 0;
 
 fn alnum_lower(s: &str) -> String {
     s.chars()

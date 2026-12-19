@@ -165,11 +165,6 @@ impl Command {
         self.execution_frame = frame;
     }
 
-    /// Get command as string for debugging - matches C++ getCommandAsAsciiString
-    pub fn get_command_as_ascii_string(&self) -> AsciiString {
-        self.command_type.as_ascii_string()
-    }
-
     // Argument methods - match C++ GameMessage methods exactly
 
     /// Append integer argument - matches C++ appendIntegerArgument
@@ -372,32 +367,6 @@ pub mod command_builder {
             command.append_object_id_argument(attacker_id);
         }
 
-        command
-    }
-
-    /// Create area selection command - matches C++ AreaSelection
-    pub fn create_area_selection(region: IRegion2D, player_id: Int) -> Command {
-        let mut command = Command::new(CommandType::AreaSelection);
-        command.set_player_index(player_id);
-        command.append_pixel_region_argument(region);
-        command
-    }
-
-    /// Create build structure command
-    pub fn create_build_structure(builder: ObjectID, position: Coord3D, player_id: Int) -> Command {
-        let mut command = Command::new(CommandType::DozerConstruct);
-        command.set_player_index(player_id);
-        command.append_object_id_argument(builder);
-        command.append_location_argument(position);
-        command
-    }
-
-    /// Create unit production command
-    pub fn create_produce_unit(factory: ObjectID, count: Int, player_id: Int) -> Command {
-        let mut command = Command::new(CommandType::QueueUnitCreate);
-        command.set_player_index(player_id);
-        command.append_object_id_argument(factory);
-        command.append_integer_argument(count);
         command
     }
 

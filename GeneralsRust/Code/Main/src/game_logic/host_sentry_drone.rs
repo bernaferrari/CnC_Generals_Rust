@@ -32,54 +32,27 @@ pub const SENTRY_DRONE_GUN_WEAPON: &str = "SentryDroneGun";
 /// Retail StealthDetectorUpdate DetectionRange residual.
 pub const SENTRY_DETECTION_RANGE: f32 = 225.0;
 
-/// Retail StealthDetectorUpdate DetectionRate residual (msec).
-pub const SENTRY_DETECTION_RATE_MS: u32 = 900;
 /// DetectionRate 900ms → 27 frames @ 30 FPS.
 pub const SENTRY_DETECTION_RATE_FRAMES: u32 = 27;
 
 /// Retail SentryDroneGun PrimaryDamage.
 pub const SENTRY_GUN_DAMAGE: f32 = 8.0;
-/// Retail SentryDroneGun PrimaryDamageRadius (intended-only).
-pub const SENTRY_GUN_PRIMARY_RADIUS: f32 = 0.0;
 /// Retail SentryDroneGun AttackRange.
 pub const SENTRY_GUN_RANGE: f32 = 150.0;
-/// Retail SentryDroneGun DelayBetweenShots residual (msec).
-pub const SENTRY_GUN_DELAY_MS: u32 = 200;
 /// Retail DelayBetweenShots 200ms → 6 frames @ 30 FPS.
 pub const SENTRY_GUN_DELAY_FRAMES: u32 = 6;
-/// Retail SentryDroneGun WeaponSpeed residual (dist/sec).
-pub const SENTRY_GUN_WEAPON_SPEED: f32 = 600.0;
-
-/// Residual audio event name.
-pub const SENTRY_GUN_AUDIO: &str = "SentryDroneWeapon";
 
 // --- DeployStyleAIUpdate residual (AmericaVehicleSentryDrone ModuleTag_04) ---
 
-/// Retail DeployStyleAIUpdate PackTime residual (msec).
-pub const SENTRY_PACK_TIME_MS: u32 = 1000;
 /// PackTime 1000ms → 30 frames @ 30 FPS.
 pub const SENTRY_PACK_TIME_FRAMES: u32 = 30;
-/// Retail DeployStyleAIUpdate UnpackTime residual (msec).
-pub const SENTRY_UNPACK_TIME_MS: u32 = 1000;
 /// UnpackTime 1000ms → 30 frames @ 30 FPS.
 pub const SENTRY_UNPACK_TIME_FRAMES: u32 = 30;
-/// Retail TurretsFunctionOnlyWhenDeployed residual.
-pub const SENTRY_TURRETS_ONLY_WHEN_DEPLOYED: bool = true;
-/// Retail TurretsMustCenterBeforePacking residual.
-pub const SENTRY_TURRETS_MUST_CENTER_BEFORE_PACK: bool = true;
-/// Retail AutoAcquireEnemiesWhenIdle residual.
-pub const SENTRY_AUTO_ACQUIRE_WHEN_IDLE: bool = true;
 
 // --- StealthUpdate residual (AmericaVehicleSentryDrone ModuleTag_06) ---
 
-/// Retail StealthUpdate StealthDelay residual (msec) — re-cloak delay.
-pub const SENTRY_STEALTH_DELAY_MS: u32 = 2000;
 /// StealthDelay 2000ms → 60 frames @ 30 FPS.
 pub const SENTRY_STEALTH_DELAY_FRAMES: u32 = 60;
-/// Retail StealthForbiddenConditions residual name list.
-pub const SENTRY_STEALTH_FORBIDDEN_CONDITIONS: &[&str] = &["FIRING_PRIMARY", "MOVING"];
-/// Retail InnateStealth residual.
-pub const SENTRY_INNATE_STEALTH: bool = true;
 
 /// Absolute frame when Sentry residual may re-cloak after a reveal.
 pub fn sentry_stealth_allowed_frame(current_frame: u32) -> u32 {

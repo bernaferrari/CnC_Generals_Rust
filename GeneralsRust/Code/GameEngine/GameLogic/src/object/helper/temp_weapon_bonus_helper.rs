@@ -231,10 +231,6 @@ impl TempWeaponBonusHelper {
         }
     }
 
-    /// Get current tint status
-    pub fn get_current_tint(&self) -> TintStatus {
-        self.current_tint
-    }
 
     /// Owner-explicit variant of [`ObjectHelperInterface::update`].
     ///

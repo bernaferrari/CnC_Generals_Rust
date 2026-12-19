@@ -443,14 +443,6 @@ impl UnitAiState {
         Ok(exact_destination.unwrap_or(last))
     }
 
-    pub(in crate::object::unit) fn set_path_from_coords_with_pathfinder(
-        &mut self,
-        path: &[Coord3D],
-        pathfinder: &mut PathfindingSystem,
-    ) -> Result<(), String> {
-        self.set_path_from_coords_with_pathfinder_at(path, &[], pathfinder, None)
-    }
-
     pub(in crate::object::unit) fn set_path_from_coords_with_pathfinder_at(
         &mut self,
         path: &[Coord3D],

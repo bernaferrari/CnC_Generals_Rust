@@ -66,16 +66,6 @@ impl ScienceRequirementStatus {
         self.hidden || !self.root_prereqs_met
     }
 
-    /// Returns true when the button should be disabled (greyed out) for the player.
-    pub fn should_be_disabled(&self) -> bool {
-        self.disabled
-            || self.should_be_hidden()
-            || self.owned
-            || !self.prereqs_met
-            || self.cost <= 0
-            || self.cost > self.purchase_points
-    }
-
     /// Returns true when the player is eligible to purchase this science right now.
     pub fn can_purchase(&self) -> bool {
         !self.should_be_hidden()
@@ -337,11 +327,6 @@ impl CommandButton {
         &self.gui_command
     }
 
-    /// C++ `GUI_COMMAND_OBJECT_UPGRADE`.
-    pub fn is_object_upgrade_command(&self) -> bool {
-        self.gui_command.eq_ignore_ascii_case("OBJECT_UPGRADE")
-    }
-
     /// Get the weapon slot.
     pub fn get_weapon_slot(&self) -> crate::weapon::WeaponSlotType {
         self.weapon_slot
@@ -385,48 +370,6 @@ impl CommandButton {
     pub fn is_context_command(&self) -> bool {
         SpecialPowerCommandOption::from_bits_truncate(self.options_bits)
             .contains(SpecialPowerCommandOption::CONTEXTMODE_COMMAND)
-    }
-
-    /// Check relationship gating bits against a relationship.
-    pub fn is_valid_relationship_target(&self, relationship: Relationship) -> bool {
-        let options = SpecialPowerCommandOption::from_bits_truncate(self.options_bits);
-        match relationship {
-            Relationship::Enemies => {
-                options.contains(SpecialPowerCommandOption::NEED_TARGET_ENEMY_OBJECT)
-            }
-            Relationship::Allies => {
-                options.contains(SpecialPowerCommandOption::NEED_TARGET_ALLY_OBJECT)
-            }
-            Relationship::Neutral => {
-                options.contains(SpecialPowerCommandOption::NEED_TARGET_NEUTRAL_OBJECT)
-            }
-        }
-    }
-
-    /// Validate target object using source player relationship.
-    pub fn is_valid_object_target_for_player(
-        &self,
-        source_player: &crate::player::Player,
-        target_obj: &crate::object::Object,
-    ) -> bool {
-        let Some(team) = target_obj.get_team() else {
-            return false;
-        };
-        let Ok(team_guard) = team.read() else {
-            return false;
-        };
-        let relationship = source_player.get_relationship_with_team(&team_guard);
-        self.is_valid_relationship_target(relationship)
-    }
-
-    /// Validate target object using source object relationship.
-    pub fn is_valid_object_target_for_object(
-        &self,
-        source_obj: &crate::object::Object,
-        target_obj: &crate::object::Object,
-    ) -> bool {
-        let relationship = source_obj.relationship_to(target_obj);
-        self.is_valid_relationship_target(relationship)
     }
 
     /// Validates whether the command can be used on a target object/location.
@@ -540,18 +483,6 @@ impl CommandButton {
         }
 
         false
-    }
-
-    /// Evaluates the user's science state using the global science store.
-    ///
-    /// Returns `None` when the button does not reference any sciences or when no global science
-    /// store has been initialised yet.
-    pub fn evaluate_science_requirement<P>(&self, player: &P) -> Option<ScienceRequirementStatus>
-    where
-        P: SciencePlayerAccess,
-    {
-        let store_guard = get_science_store()?;
-        self.evaluate_science_requirement_with_store(&store_guard, player)
     }
 
     /// Evaluates science gating with an explicit `ScienceStore` reference.  This is useful for

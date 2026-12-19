@@ -408,7 +408,6 @@ mod registration_tests;
 #[cfg(test)]
 mod body_definition_snapshot_tests;
 
-pub(crate) use body::install_body_for_module;
 #[cfg(test)]
 pub(crate) use body::validate_native_active_body_restore_particles;
 #[cfg(test)]

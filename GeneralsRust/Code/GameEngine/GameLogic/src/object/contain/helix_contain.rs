@@ -21,7 +21,6 @@ use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
-
 /// Configuration data for HelixContain module
 #[derive(Debug, Clone)]
 pub struct HelixContainModuleData {
@@ -159,11 +158,6 @@ impl HelixContain {
             return None;
         }
         self.base.objects().get_object(id)
-    }
-
-    /// Treat as open container
-    pub fn as_open_contain(&self) -> &TransportContain {
-        &self.base
     }
 
     /// Check if this is a heal container
@@ -807,7 +801,6 @@ impl HelixContain {
     }
 }
 
-
 impl ContainModuleInterface for HelixContain {
     fn bind_owning_world(&mut self, world: &std::sync::Weak<crate::system::engine_stores::WorldServices>) {
         self.base.bind_owning_world(world);
@@ -862,8 +855,6 @@ impl ContainModuleInterface for HelixContain {
         let (total, full) = self.base.get_container_pips_info();
         (total, full, true)
     }
-
-
 
     fn on_owner_created(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         HelixContain::on_object_created(self).map_err(|e| e.into())
@@ -1125,7 +1116,6 @@ mod tests {
         }
     }
 
-
     fn object_with_kind(name: &str, id: ObjectID, kind_of: &str) -> Arc<RwLock<Object>> {
         let mut template = DefaultThingTemplate::new(name.to_string());
         let mut fields = HashMap::new();
@@ -1219,7 +1209,6 @@ mod tests {
         }
         assert_eq!(ContainModuleInterface::get_container_pips_to_show(&contain), (0, 0, false));
     }
-
 
     #[test]
     fn helix_payload_created_uses_transport_state() {

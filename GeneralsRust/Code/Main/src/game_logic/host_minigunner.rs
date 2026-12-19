@@ -55,66 +55,12 @@ pub const MINIGUNNER_BASE_DELAY_FRAMES: u32 = 15;
 pub const MINIGUNNER_CONTINUOUS_FIRE_ONE: u32 = 6;
 /// ContinuousFireTwo residual threshold.
 pub const MINIGUNNER_CONTINUOUS_FIRE_TWO: u32 = 12;
-/// Retail ContinuousFireCoast residual (msec).
-pub const MINIGUNNER_COAST_MS: u32 = 1_000;
 /// ContinuousFireCoast 1000ms → 30 frames @ 30 FPS.
 pub const MINIGUNNER_COAST_FRAMES: u32 = 30;
-/// Retail DelayBetweenShots residual (msec).
-pub const MINIGUNNER_BASE_DELAY_MS: u32 = 500;
-/// Retail Infa_MiniGunnerGun DamageType residual.
-pub const MINIGUNNER_GROUND_DAMAGE_TYPE: &str = "Gattling";
-/// Retail Infa_MiniGunnerGun DeathType residual.
-pub const MINIGUNNER_GROUND_DEATH_TYPE: &str = "NORMAL";
-/// Retail Infa_MiniGunnerGunAir DamageType residual.
-pub const MINIGUNNER_AIR_DAMAGE_TYPE: &str = "SMALL_ARMS";
-/// Retail Infa_MiniGunnerGunAir DeathType residual.
-pub const MINIGUNNER_AIR_DEATH_TYPE: &str = "NORMAL";
-/// Retail FireFX residual.
-pub const MINIGUNNER_FIRE_FX: &str = "WeaponFX_GenericMachineGunFire";
-/// Retail PrimaryDamageRadius residual (0 = intended-only).
-pub const MINIGUNNER_PRIMARY_RADIUS: f32 = 0.0;
-/// Retail ClipSize residual (0 == infinite).
-pub const MINIGUNNER_CLIP_SIZE: u32 = 0;
-/// Retail AntiAirborneVehicle residual (ground gun).
-pub const MINIGUNNER_GROUND_ANTI_AIRBORNE_VEHICLE: bool = false;
-/// Retail AntiAirborneInfantry residual (ground gun).
-pub const MINIGUNNER_GROUND_ANTI_AIRBORNE_INFANTRY: bool = false;
-/// Retail AntiAirborneVehicle residual (air gun).
-pub const MINIGUNNER_AIR_ANTI_AIRBORNE_VEHICLE: bool = true;
-/// Retail AntiAirborneInfantry residual (air gun).
-pub const MINIGUNNER_AIR_ANTI_AIRBORNE_INFANTRY: bool = true;
 /// Logic frames per second (host fixed step).
 pub const MINIGUNNER_LOGIC_FPS: f32 = 30.0;
-/// Retail MaxHealth residual.
-pub const MINIGUNNER_MAX_HEALTH: f32 = 120.0;
-/// Retail VisionRange residual.
-pub const MINIGUNNER_VISION_RANGE: f32 = 100.0;
-/// Retail ShroudClearingRange residual.
-pub const MINIGUNNER_SHROUD_CLEARING_RANGE: f32 = 200.0;
-/// Retail BuildCost residual.
-pub const MINIGUNNER_BUILD_COST: u32 = 350;
-/// Retail BuildTime residual (seconds).
-pub const MINIGUNNER_BUILD_TIME_SEC: f32 = 10.0;
 /// BuildTime 10s → 300 frames @ 30 FPS.
 pub const MINIGUNNER_BUILD_TIME_FRAMES: u32 = 300;
-/// Retail TransportSlotCount residual.
-pub const MINIGUNNER_TRANSPORT_SLOT_COUNT: u32 = 1;
-/// Retail Geometry CYLINDER MajorRadius residual.
-pub const MINIGUNNER_GEOMETRY_RADIUS: f32 = 10.0;
-/// Retail GeometryHeight residual.
-pub const MINIGUNNER_GEOMETRY_HEIGHT: f32 = 12.0;
-/// Retail RedguardLocomotor Speed residual.
-pub const MINIGUNNER_LOCOMOTOR_SPEED: f32 = 25.0;
-/// Retail RedguardLocomotor SpeedDamaged residual.
-pub const MINIGUNNER_LOCOMOTOR_SPEED_DAMAGED: f32 = 15.0;
-/// Retail ExperienceValue residual.
-pub const MINIGUNNER_EXPERIENCE_VALUE: [u32; 4] = [5, 5, 10, 20];
-/// Retail ExperienceRequired residual.
-pub const MINIGUNNER_EXPERIENCE_REQUIRED: [u32; 4] = [0, 20, 40, 80];
-/// Retail HordeUpdate Radius residual.
-pub const MINIGUNNER_HORDE_RADIUS: f32 = 30.0;
-/// Retail HordeUpdate Count residual (matches Red Guard infantry horde).
-pub const MINIGUNNER_HORDE_COUNT: u32 = 5;
 
 /// RATE_OF_FIRE 200% → delay = base / 2.
 pub const MINIGUNNER_MEAN_ROF_MULT: f32 = 2.0;
@@ -123,10 +69,6 @@ pub const MINIGUNNER_FAST_ROF_MULT: f32 = 3.0;
 /// Chain Guns WeaponBonus DAMAGE 125%.
 pub const MINIGUNNER_CHAIN_GUN_DAMAGE_MULT: f32 = 1.25;
 
-/// Residual fire audio.
-pub const MINIGUNNER_FIRE_AUDIO: &str = "RedGuardMinigunnerWeapon";
-/// Residual AA fire audio.
-pub const MINIGUNNER_AA_FIRE_AUDIO: &str = "GattlingTankWeapon";
 /// C++ FiringTracker PerUnitSound slot `VoiceRapidFire` (MEAN→FAST).
 pub const MINIGUNNER_RAPID_FIRE_AUDIO: &str = "VoiceRapidFire";
 
@@ -403,16 +345,6 @@ pub fn minigunner_coast_until_after_shot(
     current_frame
         .saturating_add(delay)
         .saturating_add(MINIGUNNER_COAST_FRAMES)
-}
-
-/// Legal residual minigunner hit target.
-pub fn is_legal_minigunner_target(
-    is_alive: bool,
-    is_self: bool,
-    under_construction: bool,
-    is_combat_kind: bool,
-) -> bool {
-    is_alive && !is_self && !under_construction && is_combat_kind
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).

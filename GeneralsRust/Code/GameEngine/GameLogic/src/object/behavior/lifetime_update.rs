@@ -531,18 +531,6 @@ impl LifetimeUpdate {
         }
     }
 
-    /// Get remaining frames until death
-    pub fn get_remaining_frames(&self) -> UnsignedInt {
-        let current_frame = crate::helpers::TheGameLogic::get_frame();
-        self.deadline.frame().saturating_sub(current_frame)
-    }
-
-    /// Check if the object has expired
-    pub fn is_expired(&self) -> bool {
-        let current_frame = crate::helpers::TheGameLogic::get_frame();
-        self.deadline.is_due(current_frame)
-    }
-
     fn expire(owner: Option<Arc<RwLock<GameObject>>>) -> UpdateSleepTime {
         if let Some(object) = owner {
             if let Ok(mut guard) = object.write() {

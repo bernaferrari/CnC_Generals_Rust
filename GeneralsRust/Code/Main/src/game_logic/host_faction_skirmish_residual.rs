@@ -148,7 +148,6 @@ pub const FACTION_SIDE_RESIDUAL_TABLE: &[(&str, &str, &str, bool, bool)] = &[
 pub const AMERICA_PREFERRED_COLOR_RGB: (u8, u8, u8) = (0, 0, 255);
 pub const CHINA_PREFERRED_COLOR_RGB: (u8, u8, u8) = (255, 0, 0);
 pub const GLA_PREFERRED_COLOR_RGB: (u8, u8, u8) = (0, 255, 0);
-pub const CIVILIAN_PREFERRED_COLOR_RGB: (u8, u8, u8) = (255, 255, 255);
 
 /// Pack residual RGB as 0x00RRGGBB (host color residual).
 pub fn pack_preferred_color_rgb(r: u8, g: u8, b: u8) -> u32 {

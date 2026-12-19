@@ -191,34 +191,6 @@ impl FireWeaponUpdate {
         })
     }
 
-    fn ensure_weapon_for_xfer(&mut self) -> Result<(), String> {
-        if self.weapon.is_some() {
-            return Ok(());
-        }
-
-        let guard = self.module_data.read();
-        let data = guard.downcast_ref::<FireWeaponUpdateModuleData>()
-            .expect("Invalid module data for FireWeaponUpdate");
-        let template = if let Some(template) = self.weapon_template.clone() {
-            Some(template)
-        } else if !data.weapon_template_name.is_empty() {
-            crate::weapon::with_weapon_store(|store| {
-                store
-                    .find_weapon_template(data.weapon_template_name.as_str())
-                    .cloned()
-            })
-            .ok()
-            .flatten()
-        } else {
-            None
-        };
-
-        let template =
-            template.ok_or_else(|| "FireWeaponUpdate missing weapon template".to_string())?;
-        self.weapon = Some(Weapon::new(template, WeaponSlotType::Primary));
-        Ok(())
-    }
-
     /// Check if it's okay to fire the weapon
     /// Matches C++ FireWeaponUpdate::isOkayToFire()
     /// Checks in order (must ALL pass):

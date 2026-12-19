@@ -1235,24 +1235,9 @@ impl GameLogic {
         self.neutron_shell_residual_blasts
     }
 
-    /// Residual honesty counter: infantry killed by neutron residual.
-    pub fn neutron_shell_residual_infantry_kills(&self) -> u32 {
-        self.neutron_shell_residual_infantry_kills
-    }
-
-    /// Residual honesty counter: vehicles unmanned by neutron residual.
-    pub fn neutron_shell_residual_vehicles_unmanned(&self) -> u32 {
-        self.neutron_shell_residual_vehicles_unmanned
-    }
-
     /// Residual honesty counter: rocket-pod area attacks.
     pub fn comanche_rocket_pod_residual_area_attacks(&self) -> u32 {
         self.comanche_rocket_pod_residual_area_attacks
-    }
-
-    /// Residual honesty counter: units hit by rocket-pod splash.
-    pub fn comanche_rocket_pod_residual_units_hit(&self) -> u32 {
-        self.comanche_rocket_pod_residual_units_hit
     }
 
     /// Residual honesty counter: Sentry auto-fire residual shots.
@@ -1265,47 +1250,10 @@ impl GameLogic {
         self.sentry_drone_residual_detects
     }
 
-    /// Residual honesty counter: Pathfinder detector residual reveals.
-    pub fn pathfinder_residual_detects(&self) -> u32 {
-        self.pathfinder_residual_detects
-    }
-
-    pub fn rocket_buggy_residual_fires(&self) -> u32 {
-        self.rocket_buggy_residual_fires
-    }
-
-    pub fn rocket_buggy_residual_units_hit(&self) -> u32 {
-        self.rocket_buggy_residual_units_hit
-    }
-
-    pub fn rocket_buggy_residual_scatter_misses(&self) -> u32 {
-        self.rocket_buggy_residual_scatter_misses
-    }
-
-    pub fn quad_cannon_residual_ground_fires(&self) -> u32 {
-        self.quad_cannon_residual_ground_fires
-    }
-
-    pub fn quad_cannon_residual_aa_fires(&self) -> u32 {
-        self.quad_cannon_residual_aa_fires
-    }
-
-    pub fn quad_cannon_residual_barrel_upgrades(&self) -> u32 {
-        self.quad_cannon_residual_barrel_upgrades
-    }
-
     #[cfg(test)]
     pub fn scud_poison_zones(
         &self,
     ) -> &crate::game_logic::host_scud_launcher::HostScudPoisonRegistry {
         &self.scud_poison_zones
-    }
-
-    pub fn technical_residual_fires(&self) -> u32 {
-        self.technical_residual_fires
-    }
-
-    pub fn technical_residual_units_hit(&self) -> u32 {
-        self.technical_residual_units_hit
     }
 }

@@ -69,11 +69,6 @@ impl ObjectTypes {
         &self.list_name
     }
 
-    /// Set list name.
-    pub fn set_list_name(&mut self, list_name: AsciiString) {
-        self.list_name = list_name;
-    }
-
     /// Return `true` if given identifier is contained.
     pub fn is_in_set(&self, object_type: &AsciiString) -> bool {
         self.object_types.iter().any(|entry| entry == object_type)
@@ -82,19 +77,6 @@ impl ObjectTypes {
     /// Number of entries.
     pub fn list_size(&self) -> u32 {
         self.object_types.len() as u32
-    }
-
-    /// Retrieve the `index`th entry if it exists.
-    pub fn nth_in_list(&self, index: i32) -> Option<&AsciiString> {
-        if index < 0 {
-            return None;
-        }
-        self.object_types.get(index as usize)
-    }
-
-    /// Lend the ordered fields to the existing positional snapshot decoder.
-    pub fn snapshot_fields_mut(&mut self) -> (&mut AsciiString, &mut Vec<AsciiString>) {
-        (&mut self.list_name, &mut self.object_types)
     }
 
     /// Iterate over stored identifiers.

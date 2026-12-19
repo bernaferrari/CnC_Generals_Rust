@@ -43,9 +43,6 @@ impl Object {
         self.vision_spies.update(idx, on)
     }
 
-    pub fn set_vision_spied(&mut self, setting: Bool, by_whom: Int) {
-        self.set_vision_spied_by_player(by_whom, setting);
-    }
 
     /// Returns true if this object's vision is currently spied by `player_index`.
     pub fn is_vision_spied_by_player(&self, player_index: UnsignedInt) -> bool {
@@ -70,11 +67,6 @@ impl Object {
         self.visibility_alpha[player_id as usize]
     }
 
-    /// Get safe occlusion frame
-    /// Returns the frame number when this object can be safely occluded
-    pub fn get_safe_occlusion_frame(&self) -> UnsignedInt {
-        self.safe_occlusion_frame
-    }
 
     /// Set safe occlusion frame
     /// Sets the frame number when this object can be safely occluded
@@ -83,32 +75,9 @@ impl Object {
         self.safe_occlusion_frame = frame;
     }
 
-    pub(super) fn update_partition_object_position(&self) {
-        if crate::object_manager::is_resetting() {
-            return;
-        }
 
-        if let Ok(mut manager) = crate::object_manager::get_object_manager().try_write() {
-            manager.update_object_position(self.id, *self.get_position());
-        }
-    }
 
-    pub(super) fn handle_shroud(&mut self) {
-        self.unlook();
-        self.unshroud();
-        self.shroud();
-        self.look();
-    }
 
-    pub(super) fn handle_value_map(&mut self) {
-        self.remove_value();
-        self.add_value();
-    }
-
-    pub(super) fn handle_threat_map(&mut self) {
-        self.remove_threat();
-        self.add_threat();
-    }
 
     pub(super) fn look(&mut self) {
         if dual_world_registry_unavailable() {
@@ -135,11 +104,6 @@ impl Object {
         });
     }
 
-    pub(super) fn remove_value(&mut self) {
-        self.with_active_world_vision(|object, services| {
-            object.partition_remove_value(services)
-        });
-    }
 
     pub(super) fn add_threat(&mut self) {
         self.with_active_world_vision(|object, services| {
@@ -147,11 +111,6 @@ impl Object {
         });
     }
 
-    pub(super) fn remove_threat(&mut self) {
-        self.with_active_world_vision(|object, services| {
-            object.partition_remove_threat(services)
-        });
-    }
 
     /// Handle partition cell maintenance
     /// Called when object position/visibility changes to refresh shroud and influence maps.

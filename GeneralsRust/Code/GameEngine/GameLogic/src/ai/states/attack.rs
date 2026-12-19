@@ -1810,8 +1810,6 @@ impl CppState for AIAttackPositionState {
 
 pub(crate) const ENEMY_SCAN_RATE: u32 = LOGICFRAMES_PER_SECOND;
 
-pub(crate) const CRATE_PICKUP_RANGE_SQR: f32 = 100.0;
-
 #[derive(Debug)]
 pub struct AIAttackThenIdleStateMachine {
     pub(crate) base: StateMachine,

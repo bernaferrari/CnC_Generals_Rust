@@ -1029,10 +1029,6 @@ impl Object {
         self.refresh_model_condition_bits();
     }
 
-    /// Legacy 45f residual name. Live deadline uses INI ConstructionCompleteDuration
-    /// (C++ module default 0 → one-frame flash).
-    pub const CONSTRUCTION_COMPLETE_DURATION_FRAMES_RESIDUAL: u32 = 45;
-
     fn construction_complete_duration_frames(&self) -> u32 {
         use crate::game_logic::host_production_buildable_command_residual::producer_construction_complete_duration_frames;
         let authored = producer_construction_complete_duration_frames(&self.template_name);

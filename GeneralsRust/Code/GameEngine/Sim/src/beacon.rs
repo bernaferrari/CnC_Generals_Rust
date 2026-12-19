@@ -98,63 +98,6 @@ impl BeaconManager {
         }
     }
 
-    /// Remove the most recently created beacon for the player. This mirrors the
-    /// client-side "remove my beacon" command that does not supply an explicit
-    /// position.
-    pub fn remove_latest_beacon(&mut self, player_id: Int) -> bool {
-        if let Some((index, beacon)) = self
-            .beacons
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| entry.player_id == player_id)
-            .max_by_key(|(_, entry)| entry.created_frame)
-            .map(|(i, entry)| (i, entry.clone()))
-        {
-            self.beacons.remove(index);
-            info!(
-                "Player {} removed latest beacon at ({:.1}, {:.1}, {:.1})",
-                player_id, beacon.position.x, beacon.position.y, beacon.position.z
-            );
-            self.pending_updates.push(BeaconUpdate::Removed {
-                player_id,
-                position: beacon.position,
-            });
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Update the text for an existing beacon. Returns true when the beacon was
-    /// found and updated.
-    pub fn set_beacon_text(
-        &mut self,
-        player_id: Int,
-        position: &Coord3D,
-        text: AsciiString,
-    ) -> bool {
-        if let Some(index) = self.find_beacon_index(player_id, position) {
-            let empty = text.is_empty();
-            self.beacons[index].text = if empty { None } else { Some(text.clone()) };
-            info!(
-                "Player {} set beacon text near ({:.1}, {:.1}, {:.1}) to '{}'",
-                player_id, position.x, position.y, position.z, text
-            );
-            self.pending_updates.push(BeaconUpdate::TextUpdated {
-                player_id,
-                position: self.beacons[index].position,
-                text,
-            });
-            true
-        } else {
-            warn!(
-                "Player {} attempted to set text for missing beacon at ({:.1}, {:.1}, {:.1})",
-                player_id, position.x, position.y, position.z
-            );
-            false
-        }
-    }
-
     /// Drain accumulated updates since the last call. Consumers (UI/audio) call
     /// this each frame to react to beacon changes without scanning the entire
     /// list.

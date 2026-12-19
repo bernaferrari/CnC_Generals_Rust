@@ -132,16 +132,6 @@ impl TerrainLogic {
             .flatten_terrain_box_at_with_effects(x, y, angle, halfsize_x, halfsize_y, effect)
     }
 
-    /// Flatten a circular footprint at world XY (C++ ground plane).
-    /// Used by host dozer placement when the crate Object is not in the registry.
-    /// Matches TerrainLogic::flattenTerrain cylinder path (TerrainLogic.cpp:2620).
-    pub fn flatten_terrain_at(&mut self, x: f32, y: f32, radius: f32) {
-        if let Err(error) =
-            self.flatten_terrain_at_with_effects(x, y, radius, &mut compatibility_height_change)
-        {
-            log::error!("standalone terrain flatten: {error}");
-        }
-    }
     pub fn flatten_terrain_at_with_effects(
         &mut self,
         x: f32,
@@ -151,23 +141,6 @@ impl TerrainLogic {
     ) -> Result<(), String> {
         self.map.geometry.height_map
             .flatten_terrain_at_with_effects(x, y, radius, effect)
-    }
-
-    /// Dig a deep circular gorge into the terrain beneath an object.
-    /// Reference: C++ TerrainLogic::createCraterInTerrain() in TerrainLogic.cpp
-    ///
-    /// Creates a crater with radial displacement — deepest at center,
-    /// tapering to zero at the edge of the object's radius.
-    pub fn create_crater_in_terrain(&mut self, obj: &Arc<RwLock<Object>>) {
-        let obj_guard = obj.read().unwrap();
-        if obj_guard.get_geometry_info().get_is_small() {
-            return;
-        }
-
-        let pos = obj_guard.get_position();
-        let radius = obj_guard.get_geometry_info().get_major_radius();
-        self.map.geometry.height_map
-            .create_crater(pos.x, pos.y, radius, &mut compatibility_height_change);
     }
 
     /// Set raw map height at grid position — only lowers, never raises.

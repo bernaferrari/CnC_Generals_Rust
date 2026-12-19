@@ -108,13 +108,6 @@ where
 /// C++ Object.cpp:396-403 caches the body from the actual new module before
 /// onObjectCreated. Borrow the driving owner; never rediscover it by numeric ID.
 /// The same concrete body remains behind both Object's cache and module Xfer.
-pub(crate) fn install_body_for_module(
-    module: &dyn Module,
-    owner: &mut crate::object::Object,
-) -> Result<bool, String> {
-    install_body_for_module_with_definitions(module, owner, None)
-}
-
 pub(crate) fn install_body_for_module_with_definitions(
     module: &dyn Module,
     owner: &mut crate::object::Object,

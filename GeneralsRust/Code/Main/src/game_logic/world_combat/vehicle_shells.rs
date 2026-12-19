@@ -7,8 +7,7 @@ impl GameLogic {
     /// Apply Laser Missiles residual tag + rebind Raptor jet missile damage.
     pub fn apply_raptor_laser_missiles_upgrade(&mut self, object_id: ObjectId) -> bool {
         use crate::game_logic::host_raptor::{
-            UPGRADE_AMERICA_LASER_MISSILES, authors_raptor_missile, has_laser_missiles_upgrade,
-            raptor_weapon,
+            UPGRADE_AMERICA_LASER_MISSILES, has_laser_missiles_upgrade, raptor_weapon,
         };
         let Some(obj) = self.objects.get_mut(&object_id) else {
             return false;

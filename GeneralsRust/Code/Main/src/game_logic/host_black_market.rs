@@ -49,9 +49,6 @@ pub const BLACK_MARKET_DEPOSIT_TIMING_MS: u32 = 2000;
 /// Retail DepositTiming = 2000 ms → frames at 30 FPS (parseDurationUnsignedInt).
 pub const BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES: u32 = 60;
 
-/// C++ AutoDepositUpdate → Money::deposit → MiscAudio MoneyDepositSound.
-pub const BLACK_MARKET_DEPOSIT_AUDIO: &str = "MoneyDepositSound";
-
 /// C++ AutoDepositUpdate floating text Z lift (pos.z += 10.0f). Host Y-up → Y + 10.
 pub const BLACK_MARKET_FLOATING_TEXT_Z_OFFSET: f32 = 10.0;
 
@@ -77,51 +74,6 @@ pub(crate) fn legacy_black_market_auto_deposit_values(
         actual_money,
     }
 }
-
-/// Retail MaxHealth residual.
-pub const BLACK_MARKET_MAX_HEALTH: f32 = 1000.0;
-/// Retail BuildCost residual.
-pub const BLACK_MARKET_BUILD_COST: u32 = 2500;
-/// Retail BuildTime residual (seconds).
-pub const BLACK_MARKET_BUILD_TIME_SEC: f32 = 30.0;
-/// BuildTime 30s → 900 frames @ 30 FPS.
-pub const BLACK_MARKET_BUILD_TIME_FRAMES: u32 = 900;
-/// Retail VisionRange residual.
-pub const BLACK_MARKET_VISION_RANGE: f32 = 200.0;
-/// Retail ShroudClearingRange residual.
-pub const BLACK_MARKET_SHROUD_CLEARING_RANGE: f32 = 200.0;
-/// Retail EnergyProduction residual.
-pub const BLACK_MARKET_ENERGY_PRODUCTION: i32 = 0;
-/// Retail prerequisite residual.
-pub const BLACK_MARKET_PREREQUISITE: &str = "GLAPalace";
-/// Retail KindOf FS_BLACK_MARKET token residual.
-pub const BLACK_MARKET_KIND_OF_FS: &str = "FS_BLACK_MARKET";
-/// Retail Geometry major radius residual.
-pub const BLACK_MARKET_GEOMETRY_MAJOR_RADIUS: f32 = 35.0;
-/// Retail Geometry minor radius residual.
-pub const BLACK_MARKET_GEOMETRY_MINOR_RADIUS: f32 = 35.0;
-/// Retail Geometry height residual.
-pub const BLACK_MARKET_GEOMETRY_HEIGHT: f32 = 35.0;
-/// Retail RebuildHoleExposeDie HoleName residual.
-pub const BLACK_MARKET_HOLE_NAME: &str = "GLAHoleBlackMarket";
-/// Retail HoleMaxHealth residual.
-pub const BLACK_MARKET_HOLE_MAX_HEALTH: f32 = 500.0;
-/// Retail ArmorUpgrade trigger residual.
-pub const BLACK_MARKET_FORTIFIED_UPGRADE: &str = "Upgrade_GLAFortifiedStructure";
-/// Retail AflameDuration residual (msec).
-pub const BLACK_MARKET_AFLAME_DURATION_MS: u32 = 5000;
-/// AflameDuration 5000ms → 150 frames @ 30 FPS.
-pub const BLACK_MARKET_AFLAME_DURATION_FRAMES: u32 = 150;
-/// Retail AflameDamageAmount residual.
-pub const BLACK_MARKET_AFLAME_DAMAGE_AMOUNT: f32 = 5.0;
-/// Retail AflameDamageDelay residual (msec).
-pub const BLACK_MARKET_AFLAME_DAMAGE_DELAY_MS: u32 = 500;
-/// AflameDamageDelay 500ms → 15 frames @ 30 FPS.
-pub const BLACK_MARKET_AFLAME_DAMAGE_DELAY_FRAMES: u32 = 15;
-/// Retail FXListDie death FX residual.
-pub const BLACK_MARKET_DEATH_FX: &str = "FX_StructureSmallDeath";
-/// Retail CommandSet residual.
-pub const BLACK_MARKET_COMMAND_SET: &str = "GLABlackMarketCommandSet";
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
 /// Matches C++ `INI::parseDurationUnsignedInt` (`INI.cpp:1693-1697`): `ceilf(ConvertDurationFromMsecsToFrames(ms))`.

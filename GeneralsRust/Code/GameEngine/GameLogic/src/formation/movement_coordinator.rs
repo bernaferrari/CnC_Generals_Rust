@@ -4,8 +4,7 @@
 //! and integrates with pathfinding systems.
 
 use super::formation_calculator::FormationLayout;
-use super::formation_types::{FormationSettings, FormationShape};
-use super::{FormationError, FormationResult};
+use super::formation_types::FormationSettings;
 use crate::common::{Coord3D, ObjectID, Real};
 use std::collections::HashMap;
 

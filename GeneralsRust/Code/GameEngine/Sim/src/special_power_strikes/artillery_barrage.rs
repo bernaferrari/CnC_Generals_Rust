@@ -24,34 +24,10 @@ pub const ARTILLERY_OCL_TIER2: &str = "SUPERWEAPON_ArtilleryBarrage2";
 pub const ARTILLERY_OCL_TIER3: &str = "SUPERWEAPON_ArtilleryBarrage3";
 /// Retail SciencePurchasePointCost residual (all ArtilleryBarrage tiers).
 pub const ARTILLERY_SCIENCE_POINT_COST: u32 = 1;
-/// Retail SCIENCE_ArtilleryBarrage1 PrerequisiteSciences residual tokens.
-pub const ARTILLERY_SCIENCE1_PREREQ: [&str; 2] = ["SCIENCE_CHINA", "SCIENCE_Rank3"];
-/// Retail SCIENCE_ArtilleryBarrage2 PrerequisiteSciences residual tokens.
-pub const ARTILLERY_SCIENCE2_PREREQ: [&str; 2] = ["SCIENCE_ArtilleryBarrage1", "SCIENCE_Rank3"];
-/// Retail SCIENCE_ArtilleryBarrage3 PrerequisiteSciences residual tokens.
-pub const ARTILLERY_SCIENCE3_PREREQ: [&str; 2] = ["SCIENCE_ArtilleryBarrage2", "SCIENCE_Rank3"];
 /// Retail DeliveryDecal Texture residual (all Artillery OCL tiers).
 pub const ARTILLERY_DELIVERY_DECAL_TEXTURE: &str = "SCCArtilleryBarrage_China";
-/// Retail DeliveryDecal Style residual.
-pub const ARTILLERY_DELIVERY_DECAL_STYLE: &str = "SHADOW_ALPHA_DECAL";
-/// Retail DeliveryDecal OpacityMin residual (percent).
-pub const ARTILLERY_DELIVERY_DECAL_OPACITY_MIN_PCT: u32 = 25;
-/// Retail DeliveryDecal OpacityMax residual (percent).
-pub const ARTILLERY_DELIVERY_DECAL_OPACITY_MAX_PCT: u32 = 50;
-/// Retail DeliveryDecal OpacityThrobTime residual (msec).
-pub const ARTILLERY_DELIVERY_DECAL_THROB_MS: u32 = 500;
 /// Retail DeliveryDecal Color residual (R:255 G:156 B:0 A:255).
 pub const ARTILLERY_DELIVERY_DECAL_COLOR: (u8, u8, u8, u8) = (255, 156, 0, 255);
-/// Retail VisibleNumBones residual (all Artillery OCL tiers).
-pub const ARTILLERY_VISIBLE_NUM_BONES: u32 = 1;
-/// Retail VisibleItemsDroppedPerInterval residual.
-pub const ARTILLERY_VISIBLE_ITEMS_DROPPED_PER_INTERVAL: u32 = 1;
-/// Retail SuperweaponArtilleryBarrage ViewObjectDuration residual (msec).
-pub const ARTILLERY_VIEW_OBJECT_DURATION_MS: u32 = 30_000;
-/// ViewObjectDuration 30000ms → 900 frames @ 30 FPS.
-pub const ARTILLERY_VIEW_OBJECT_DURATION_FRAMES: u32 = 900;
-/// Retail SuperweaponArtilleryBarrage ViewObjectRange residual.
-pub const ARTILLERY_VIEW_OBJECT_RANGE: f32 = 250.0;
 
 /// Residual Artillery Barrage science tier (FormationSize 12/24/36).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -168,12 +144,6 @@ pub const ARTILLERY_BARRAGE_PRE_OPEN_DISTANCE: f32 = 0.0;
 pub const ARTILLERY_BARRAGE_DECAL_RADIUS: f32 = 125.0;
 /// Retail FormationSpacing residual.
 pub const ARTILLERY_BARRAGE_FORMATION_SPACING: f32 = 1.0;
-/// Retail ExitPitchRate residual.
-pub const ARTILLERY_BARRAGE_EXIT_PITCH_RATE: f32 = 30.0;
-/// Retail ChinaArtilleryBarrageCannonLocomotor template residual.
-pub const ARTILLERY_BARRAGE_LOCOMOTOR: &str = "ChinaArtilleryBarrageCannonLocomotor";
-/// Retail ChinaArtilleryBarrageCannonLocomotor Speed residual.
-pub const ARTILLERY_BARRAGE_LOCOMOTOR_SPEED: f32 = 150.0;
 /// Retail ProjectileDetonationFX residual.
 pub const ARTILLERY_BARRAGE_FIRE_FX: &str = "FX_ArtilleryBarrage";
 /// Retail SuperweaponArtilleryBarrage InitiateSound residual.
@@ -182,10 +152,6 @@ pub const ARTILLERY_BARRAGE_INITIATE_SOUND: &str = "FireArtilleryCannonSound";
 pub const ARTILLERY_BARRAGE_INITIATE_AT_LOCATION_SOUND: &str = "";
 /// Retail SuperweaponArtilleryBarrage ReloadTime residual (msec).
 pub const ARTILLERY_BARRAGE_RELOAD_MS: u32 = 300000;
-/// ReloadTime frames residual (300000 ms → 9000 @ 30 FPS).
-pub const ARTILLERY_BARRAGE_RELOAD_FRAMES: u32 = 9000;
-/// Retail SuperweaponArtilleryBarrage RadiusCursorRadius residual.
-pub const ARTILLERY_BARRAGE_RADIUS_CURSOR: f32 = 125.0;
 /// Retail ChinaArtilleryCannon MaxHealth residual.
 pub const ARTILLERY_BARRAGE_CANNON_MAX_HEALTH: f32 = 200.0;
 /// Retail ChinaArtilleryCannon KindOf residual (honesty substring).

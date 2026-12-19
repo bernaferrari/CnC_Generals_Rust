@@ -60,11 +60,6 @@ impl NamedReveals {
         self.entries.clear();
     }
 
-    /// Xfer admits each row in wire order, including duplicate names.
-    pub fn legacy_entries_mut(&mut self) -> &mut Vec<NamedReveal> {
-        &mut self.entries
-    }
-
     pub fn snapshot(&self) -> Vec<(String, String, f32, String)> {
         self.entries
             .iter()

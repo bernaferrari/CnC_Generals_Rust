@@ -44,8 +44,6 @@ pub const AVENGER_AIR_LASER_DUMMY: &str = "AvengerAirLaserDummy";
 
 /// Retail AvengerTargetDesignator AttackRange residual.
 pub const AVENGER_DESIGNATOR_RANGE: f32 = 200.0;
-/// Retail designator DelayBetweenShots residual (msec).
-pub const AVENGER_DESIGNATOR_DELAY_MS: u32 = 200;
 /// Retail AvengerTargetDesignator DelayBetweenShots 200ms → 6 frames @ 30 FPS.
 pub const AVENGER_DESIGNATOR_DELAY_FRAMES: u32 = 6;
 /// Retail PrimaryDamage is status duration in msec (ActiveBody DAMAGE_STATUS path).
@@ -53,70 +51,35 @@ pub const AVENGER_DESIGNATOR_DELAY_FRAMES: u32 = 6;
 pub const AVENGER_FAERIE_FIRE_DURATION_MS: u32 = 200;
 /// Duration in logic frames (ceil(ms * 30 / 1000)).
 pub const AVENGER_FAERIE_FIRE_DURATION_FRAMES: u32 = 6;
-/// Retail designator DamageType residual.
-pub const AVENGER_DESIGNATOR_DAMAGE_TYPE: &str = "STATUS";
 /// Retail designator DamageStatusType residual.
 pub const AVENGER_DAMAGE_STATUS_TYPE: &str = "FAERIE_FIRE";
-/// Retail designator FireFX residual.
-pub const AVENGER_DESIGNATOR_FIRE_FX: &str = "WeaponFX_AvengerTargetDesignator";
 
 /// Retail AvengerAirLaserOne PrimaryDamage residual.
 pub const AVENGER_AIR_LASER_DAMAGE: f32 = 10.0;
 /// Retail AvengerAirLaserOne AttackRange residual.
 pub const AVENGER_AIR_LASER_RANGE: f32 = 300.0;
-/// Retail air laser DelayBetweenShots residual (msec).
-pub const AVENGER_AIR_LASER_DELAY_MS: u32 = 200;
 /// Retail AvengerAirLaserOne DelayBetweenShots 200ms → 6 frames.
 pub const AVENGER_AIR_LASER_DELAY_FRAMES: u32 = 6;
-/// Retail air laser DamageType residual.
-pub const AVENGER_AIR_LASER_DAMAGE_TYPE: &str = "SMALL_ARMS";
 /// Retail air laser AntiGround residual.
 pub const AVENGER_AIR_LASER_ANTI_GROUND: bool = false;
 /// Retail air laser AntiAirborneVehicle residual.
 pub const AVENGER_AIR_LASER_ANTI_AIRBORNE_VEHICLE: bool = true;
-/// Retail air laser AntiAirborneInfantry residual.
-pub const AVENGER_AIR_LASER_ANTI_AIRBORNE_INFANTRY: bool = false;
 /// Retail LaserName residual.
 pub const AVENGER_LASER_NAME: &str = "AvengerLaserBeam";
 /// Retail AvengerLaserBeam LifetimeUpdate Min/MaxLifetime = 205 ms → 7f @ 30 FPS.
 pub const AVENGER_LASER_BEAM_LIFETIME_MS: u32 = 205;
 pub const AVENGER_LASER_BEAM_LIFETIME_FRAMES: u32 =
     (AVENGER_LASER_BEAM_LIFETIME_MS * 30 + 999) / 1000;
-/// Retail AvengerLaserBeam presentation body residual.
-pub const AVENGER_LASER_BEAM_MAX_HEALTH: f32 = 1.0;
-/// Retail LaserBoneName residual (AvengerAirLaserOne).
-pub const AVENGER_LASER_BONE_NAME: &str = "TurretFX01";
 
 /// Paint / designator audio residual.
 pub const AVENGER_PAINT_AUDIO: &str = "AvengerPaintWeaponLoop";
-/// Air laser fire audio residual.
-pub const AVENGER_AIR_LASER_AUDIO: &str = "AvengerAirLaserWeapon";
 
 // --- Body residual (AmericaTankAvenger) ---
 
-/// Retail ActiveBody MaxHealth residual.
-pub const AVENGER_MAX_HEALTH: f32 = 300.0;
-/// Retail VisionRange residual.
-pub const AVENGER_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const AVENGER_SHROUD_CLEARING_RANGE: f32 = 300.0;
-/// Retail BuildCost residual.
-pub const AVENGER_BUILD_COST: u32 = 2000;
-/// Retail BuildTime residual (seconds).
-pub const AVENGER_BUILD_TIME_SEC: f32 = 10.0;
 /// BuildTime 10s → 300 frames @ 30 FPS.
 pub const AVENGER_BUILD_TIME_FRAMES: u32 = 300;
-/// Retail TransportSlotCount residual.
-pub const AVENGER_TRANSPORT_SLOT_COUNT: u32 = 3;
-/// Retail AvengerLocomotor Speed residual.
-pub const AVENGER_LOCOMOTOR_SPEED: f32 = 30.0;
-/// Retail AvengerLocomotor SpeedDamaged residual.
-pub const AVENGER_LOCOMOTOR_SPEED_DAMAGED: f32 = 20.0;
 /// Retail PointDefenseLaser ScanRange residual.
 pub const AVENGER_PDL_SCAN_RANGE: f32 = 200.0;
-/// Retail PointDefenseLaser weapon residual names.
-pub const AVENGER_PDL_ONE: &str = "AvengerPointDefenseLaserOne";
-pub const AVENGER_PDL_TWO: &str = "AvengerPointDefenseLaserTwo";
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
 /// C++ ConvertDurationFromMsecsToFrames + REAL_TO_INT_CEIL (ActiveBody.cpp:463-464).
@@ -155,9 +118,6 @@ impl HostAvengerRegistry {
     pub fn record_rof_grant(&mut self) {
         self.rof_grants = self.rof_grants.saturating_add(1);
     }
-
-
-
 
 }
 

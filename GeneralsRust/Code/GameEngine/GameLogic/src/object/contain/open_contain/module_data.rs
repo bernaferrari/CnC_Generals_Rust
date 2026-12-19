@@ -16,22 +16,6 @@ use crate::object::die::{
 };
 use game_engine::common::ini::{FieldParse, INI, INIError};
 
-const LEFTOVER_CONTAIN_MODULE_NAMES: &[&str] = &[
-    "OpenContain",
-    "TransportContain",
-    "GarrisonContain",
-    "TunnelContain",
-    "OverlordContain",
-    "HelixContain",
-    "RailedTransportContain",
-    "RiderChangeContain",
-    "InternetHackContain",
-    "HealContain",
-    "CaveContain",
-    "ParachuteContain",
-    "MobNexusContain",
-];
-
 pub(super) fn leftover_contain_sound_name_is_playable(name: &str) -> bool {
     !name.is_empty() && !name.eq_ignore_ascii_case("NONE")
 }
@@ -84,58 +68,6 @@ pub fn leftover_do_unload_sound(
     last_unload_sound_frame: &mut UnsignedInt,
 ) {
     leftover_play_contain_module_sound(audio, exit_sound, object_id, now, last_unload_sound_frame);
-}
-
-fn leftover_contain_module_sound_name(template_name: &str, enter: bool) -> Option<String> {
-    if template_name.is_empty() {
-        return None;
-    }
-    let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
-    let factory = guard.as_ref()?;
-    let tmpl = factory.find_effective_template(template_name)?;
-    let key = if enter { "EnterSound" } else { "ExitSound" };
-    for entry in tmpl.get_behavior_module_info().iter() {
-        if !LEFTOVER_CONTAIN_MODULE_NAMES
-            .iter()
-            .any(|n| entry.name.as_str().eq_ignore_ascii_case(n))
-        {
-            continue;
-        }
-        let module_data = entry.data.read();
-        if let Some(kind) =
-            crate::contain_module_overrides::ContainModuleDataKind::from_module_data(&*module_data)
-        {
-            let data = kind.open_data();
-            let event = if enter {
-                data.enter_sound.as_ref()
-            } else {
-                data.exit_sound.as_ref()
-            };
-            if let Some(name) = event
-                .map(|e| e.get_event_name())
-                .filter(|n| leftover_contain_sound_name_is_playable(n))
-            {
-                return Some(name.to_string());
-            }
-        }
-        if let Some(raw) = module_data.get_ini_field(key) {
-            let name = raw.trim();
-            if leftover_contain_sound_name_is_playable(name) {
-                return Some(name.to_string());
-            }
-        }
-    }
-    None
-}
-
-/// Leftover ThingFactory contain-module EnterSound, if parsed.
-pub fn leftover_contain_module_enter_sound(template_name: &str) -> Option<String> {
-    leftover_contain_module_sound_name(template_name, true)
-}
-
-/// Leftover ThingFactory contain-module ExitSound, if parsed.
-pub fn leftover_contain_module_exit_sound(template_name: &str) -> Option<String> {
-    leftover_contain_module_sound_name(template_name, false)
 }
 
 /// Configuration data for OpenContain module

@@ -23,17 +23,12 @@ impl ObjectProximityUpdates {
     }
 }
 
-pub const CHECKPOINT_LOGIC_FPS: f32 = 30.0;
 /// C++ default ScanDelayTime = LOGICFRAMES_PER_SECOND.
 pub const CHECKPOINT_DEFAULT_SCAN_DELAY_FRAMES: u32 = 30;
 /// C++ minor radius step residual per frame.
 pub const CHECKPOINT_RADIUS_STEP: f32 = 0.333;
 /// Default max minor radius residual when geometry peel missing.
 pub const CHECKPOINT_DEFAULT_MAX_MINOR_RADIUS: f32 = 10.0;
-
-pub fn checkpoint_ms_to_frames(ms: u32) -> u32 {
-    ((ms as f32) * CHECKPOINT_LOGIC_FPS / 1000.0).round() as u32
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CheckpointDoorAnim {
@@ -150,15 +145,10 @@ impl CheckpointUpdateState {
     }
 }
 
-pub const ENEMY_NEAR_LOGIC_FPS: f32 = 30.0;
 /// C++ default `m_enemyScanDelayTime = LOGICFRAMES_PER_SECOND`.
 pub const ENEMY_NEAR_DEFAULT_SCAN_DELAY_FRAMES: u32 = 30;
 /// Model condition bit name residual.
 pub const ENEMY_NEAR_MODEL_CONDITION: &str = "ENEMYNEAR";
-
-pub fn enemy_near_ms_to_frames(ms: u32) -> u32 {
-    ((ms as f32) * ENEMY_NEAR_LOGIC_FPS / 1000.0).round() as u32
-}
 
 /// Per-object EnemyNearUpdate residual state.
 #[derive(Debug, Clone, Serialize, Deserialize)]

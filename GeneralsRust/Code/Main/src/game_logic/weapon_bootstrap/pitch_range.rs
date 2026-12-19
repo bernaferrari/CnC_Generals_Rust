@@ -30,8 +30,6 @@ impl HostTargetPitchLimits {
 /// controlled by the same player within this radius of the original victim pos.
 /// C++ PATHFIND_CELL_SIZE residual (world units; Sage default cell).
 pub const PATHFIND_CELL_SIZE: f32 = generals_sim::pathfinding::PATHFIND_CELL_SIZE_F;
-/// C++ approach standoff fudge for non-contact weapons.
-pub const ATTACK_RANGE_APPROACH_FUDGE: f32 = 0.9;
 
 /// Convert Main's XZ-ground/elevation-Y position into the axis-neutral point
 /// consumed by sim weapon approach arithmetic.

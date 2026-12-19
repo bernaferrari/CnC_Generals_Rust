@@ -655,9 +655,6 @@ impl GameLogic {
         slot: u8,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<(bool, f32)> {
-        use crate::game_logic::combat::{self, DamageType, PendingProjectile};
-        use crate::game_logic::host_usa_pilot::HostDeathType;
-
         // Passive fire observes the canonical target without entering a new
         // AI state. Garrisoned units and transport passengers remain contained
         // while their weapon fires (GarrisonContain.cpp / TransportContain.cpp).

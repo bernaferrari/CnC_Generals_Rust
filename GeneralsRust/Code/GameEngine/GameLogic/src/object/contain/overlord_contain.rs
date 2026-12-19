@@ -457,19 +457,6 @@ impl OverlordContain {
         Ok(())
     }
 
-    /// Get contained items list.
-    /// Matches C++ OverlordContain::getContainedItemsList
-    pub fn get_contained_items_list(&self) -> GameResult<Vec<ObjectID>> {
-        if let Some(redirected) = self.redirected_contain_for_mutation()? {
-            let Ok(guard) = redirected.try_lock() else {
-                return Ok(Vec::new());
-            };
-            return Ok(guard.get_contained_objects().into_owned());
-        }
-
-        self.base.base.get_contained_items_list()
-    }
-
     /// Add object to contain list.
     pub fn add_to_contain_list(&mut self, obj_id: ObjectID) -> GameResult<()> {
         if let Some(redirected) = self.redirected_contain_for_mutation()? {

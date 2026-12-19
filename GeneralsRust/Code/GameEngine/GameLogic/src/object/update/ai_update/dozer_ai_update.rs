@@ -7,7 +7,7 @@ use std::any::Any;
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::action_manager::ActionManager;
-use crate::ai::{CommandSourceType, the_ai};
+use crate::ai::CommandSourceType;
 use crate::common::audio::AudioEventRts;
 use crate::common::{
     AsciiString, Bool, Coord3D, INVALID_ID, Int, KindOf, MODELCONDITION_ACTIVELY_CONSTRUCTING,
@@ -20,7 +20,6 @@ use crate::object::behavior::behavior_module::{
     BridgeBehaviorInterface, BridgeTowerBehaviorInterface, BridgeTowerType,
 };
 use crate::path::PATHFIND_CELL_SIZE_F;
-use crate::player::player_list;
 use crate::state_machine::StateReturnType;
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
@@ -208,43 +207,6 @@ impl DozerAIUpdate {
 
     pub fn get_bored_time(&self) -> Real {
         self.data.read().downcast_ref::<DozerAIUpdateModuleData>().expect("DozerAIUpdate data type").bored_time
-    }
-
-    pub fn get_bored_range(&self) -> Real {
-        // Wave 351: empty dual-world → base bored range.
-        if dual_world_registry_unavailable() {
-            return self.data.read().downcast_ref::<DozerAIUpdateModuleData>().expect("DozerAIUpdate data type").bored_range;
-        }
-
-        let mut range = self.data.read().downcast_ref::<DozerAIUpdateModuleData>().expect("DozerAIUpdate data type").bored_range;
-        let player_id = TheGameLogic::find_object_by_id(self.object_id).and_then(|obj| {
-            let guard = obj.read().ok()?;
-            guard.get_controlling_player_id()
-        });
-        let is_ai = if let Some(player_id) = player_id {
-            let __player_list_arc = player_list();
-        if let Ok(list) = __player_list_arc.read() {
-                if let Some(player) = list.get_player(player_id as i32) {
-                    if let Ok(player_guard) = player.read() {
-                        player_guard.is_skirmish_ai()
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                }
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-        if is_ai {
-            if let Ok(ai) = the_ai().read() {
-                range *= ai.get_ai_data().ai_dozer_bored_radius_modifier;
-            }
-        }
-        range
     }
 
     fn active_build_target(&self) -> Option<ObjectID> {

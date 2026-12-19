@@ -69,7 +69,6 @@ const FLAG_CLOSE_ENOUGH_3D: u32 = 1 << 10;
 const FLAG_OFFSET_INCREASING: u32 = 1 << 11;
 /// Runtime-only (not in C++ LocoFlag / not in the saved word).
 const FLAG_SLIDING_INTO_PLACE: u32 = 1 << 12;
-const LOCO_FLAG_XFER_MASK: u32 = 0x0FFF;
 
 const TURN_FACTOR_ULTRA_ACCURATE: Real = 2.0;
 

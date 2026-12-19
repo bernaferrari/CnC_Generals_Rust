@@ -740,13 +740,6 @@ impl PathfindingSystem {
         }
         None
     }
-    pub(crate) fn bind_restored_bridge(&mut self, layer: u32, id: ObjectID) -> bool {
-        let Some(bridge) = self.bridges.iter_mut().find(|bridge| bridge.layer_id == layer) else {
-            return false;
-        };
-        bridge.bridge_object_id = id;
-        true
-    }
 
     /// Find a bridge layer by its assigned pathfinder layer id.
     pub fn bridge_by_layer_id(&self, layer_id: u32) -> Option<&BridgeLayer> {

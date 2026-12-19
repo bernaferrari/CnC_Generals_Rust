@@ -107,17 +107,6 @@ impl UpgradePrerequisites {
     pub fn add_science(&mut self, name: AsciiString, required: bool) {
         self.add(Prerequisite::science(name, required));
     }
-
-    /// Check if prerequisites are met
-    /// Matches C++ BuildListInfo::canBuild logic
-    pub fn are_met(&self, checker: &dyn PrerequisiteChecker) -> bool {
-        for prereq in &self.prerequisites {
-            if prereq.required && !checker.check(prereq) {
-                return false;
-            }
-        }
-        true
-    }
 }
 
 /// Trait for checking prerequisites
@@ -251,20 +240,6 @@ impl TechTree {
         Self {
             upgrade_prereqs: HashMap::new(),
             unlocks: HashMap::new(),
-        }
-    }
-
-    /// Check if upgrade can be researched
-    pub fn can_research(
-        &self,
-        upgrade_key: NameKeyType,
-        checker: &dyn PrerequisiteChecker,
-    ) -> bool {
-        if let Some(prereqs) = self.upgrade_prereqs.get(&upgrade_key) {
-            prereqs.are_met(checker)
-        } else {
-            // No prerequisites = always available
-            true
         }
     }
 }

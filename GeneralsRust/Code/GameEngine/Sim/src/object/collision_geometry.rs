@@ -549,42 +549,6 @@ pub fn collide_test_sphere_sphere(
     }
 }
 
-/// XY circle plus an explicit Z span. Not the C++ dispatcher path.
-/// C++ `collideTest_Cylinder_Cylinder` is `collide_test3d_cylinder_cylinder`.
-pub fn collide_test_cylinder_cylinder(
-    a: &CollideInfo,
-    b: &CollideInfo,
-    cinfo: Option<&mut CollideLocAndNormal>,
-) -> bool {
-    if !xy_collide_test_circle_circle(
-        &a.position,
-        &b.position,
-        a.geom.get_major_radius(),
-        b.geom.get_major_radius(),
-        None,
-    ) {
-        return false;
-    }
-    let a_bottom = a.position.z;
-    let a_top = a.position.z + a.geom.get_height();
-    let b_bottom = b.position.z;
-    let b_top = b.position.z + b.geom.get_height();
-    if a_top < b_bottom || b_top < a_bottom {
-        return false;
-    }
-    if let Some(info) = cinfo {
-        xy_collide_test_circle_circle(
-            &a.position,
-            &b.position,
-            a.geom.get_major_radius(),
-            b.geom.get_major_radius(),
-            Some(info),
-        );
-        info.loc.z = (a_top.min(b_top) + a_bottom.max(b_bottom)) * 0.5;
-    }
-    true
-}
-
 /// Master collision test dispatcher
 /// Matches C++ collision testing logic in PartitionManager.cpp
 pub fn collision_test(

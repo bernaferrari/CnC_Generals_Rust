@@ -382,26 +382,10 @@ impl PartitionManager {
         })
     }
 
-    pub fn has_known_shroud_cell(&self, x: i32, y: i32) -> bool {
-        self.shroud.has_known_cell(x, y)
-    }
-
     pub fn shutdown(&mut self) {
         self.clear();
     }
 
-    pub fn register_ghost_object(
-        &mut self,
-        id: ObjectId,
-        position: Coord3D,
-        geometry: GeometryInfo,
-    ) -> Result<(), CollisionError> {
-        self.register_object_oriented(id, position, geometry, 0.0)
-    }
-
-    pub fn unregister_ghost_object(&mut self, id: ObjectId) -> Result<(), CollisionError> {
-        self.unregister_object(id)
-    }
     pub fn register_object(
         &mut self,
         id: ObjectId,
@@ -751,27 +735,6 @@ impl PartitionManager {
         }
 
         results
-    }
-
-    /// Test collision between two objects
-    pub fn test_collision_between(
-        &self,
-        id_a: ObjectId,
-        id_b: ObjectId,
-    ) -> Result<bool, CollisionError> {
-        let obj_a = self.objects.get(&id_a).ok_or_else(|| {
-            CollisionError::PartitionManagerError(format!("Object {} not found", id_a))
-        })?;
-
-        let obj_b = self.objects.get(&id_b).ok_or_else(|| {
-            CollisionError::PartitionManagerError(format!("Object {} not found", id_b))
-        })?;
-        let info_a = CollideInfo::new(obj_a.position, obj_a.geometry, obj_a.angle);
-        let info_b = CollideInfo::new(obj_b.position, obj_b.geometry, obj_b.angle);
-
-        Ok(super::collision_geometry::collision_test(
-            &info_a, &info_b, None,
-        ))
     }
 
     pub fn get_object_info(&self, id: ObjectId) -> Option<(Coord3D, GeometryInfo)> {
@@ -1797,44 +1760,6 @@ impl PartitionManager {
     }
 
     // ------------------------------------------------------------------
-    // is_colliding
-    //     (C++ PartitionManager::isColliding)
-    // ------------------------------------------------------------------
-
-    /// Check if two registered objects are colliding.
-    /// Uses full AABB Z check.
-    /// Matches C++ PartitionManager::isColliding (PartitionManager.cpp:3629)
-    pub fn is_colliding(&self, id_a: ObjectId, id_b: ObjectId) -> bool {
-        let obj_a = match self.objects.get(&id_a) {
-            Some(o) => o,
-            None => return false,
-        };
-        let obj_b = match self.objects.get(&id_b) {
-            Some(o) => o,
-            None => return false,
-        };
-
-        let this_info = CollideInfo::new(obj_a.position, obj_a.geometry, 0.0);
-        let that_info = CollideInfo::new(obj_b.position, obj_b.geometry, 0.0);
-
-        let this_top = this_info.position.z + this_info.geom.get_max_height_above_position();
-        let this_bot = this_info.position.z - this_info.geom.get_max_height_below_position();
-        let that_top = that_info.position.z + that_info.geom.get_max_height_above_position();
-        let that_bot = that_info.position.z - that_info.geom.get_max_height_below_position();
-
-        if this_top >= that_bot && this_bot <= that_top {
-            return collide_test_dispatch(
-                this_info.geom.get_geom_type(),
-                that_info.geom.get_geom_type(),
-                &this_info,
-                &that_info,
-                None,
-            );
-        }
-
-        false
-    }
-
     // ------------------------------------------------------------------
     // get_ground_or_structure_height
     //     (C++ PartitionManager::getGroundOrStructureHeight)
@@ -1894,67 +1819,11 @@ impl PartitionManager {
         }
     }
 
-    pub fn calc_min_radius(&self, cur: CellCoord) -> i32 {
-        let half = PARTITION_CELL_SIZE * 0.5;
-        let centers = [(-half, -half), (half, -half), (-half, half), (half, half)];
-        let x = cur.x as f32 * PARTITION_CELL_SIZE;
-        let y = cur.y as f32 * PARTITION_CELL_SIZE;
-        let others = [
-            (x - half, y - half),
-            (x + half, y - half),
-            (x - half, y + half),
-            (x + half, y + half),
-        ];
-        let mut min_dist_sqr = f32::MAX;
-        for center in centers {
-            for other in others {
-                let dx = center.0 - other.0;
-                let dy = center.1 - other.1;
-                min_dist_sqr = min_dist_sqr.min(dx * dx + dy * dy);
-            }
-        }
-        (min_dist_sqr.sqrt() / PARTITION_CELL_SIZE).ceil() as i32
-    }
-
-    pub fn calc_radius_vec(&self) -> Vec<Vec<CellCoord>> {
-        let mut result = vec![Vec::new()];
-        for cell in self.cells.keys().copied() {
-            let radius = self.calc_min_radius(cell).max(0) as usize;
-            if radius >= result.len() {
-                result.resize(radius + 1, Vec::new());
-            }
-            result[radius].push(cell);
-        }
-        result
-    }
-
-    pub fn get_vector_to(&self, from: &Coord3D, to: &Coord3D) -> Coord3D {
-        Coord3D::new(to.x - from.x, to.y - from.y, to.z - from.z)
-    }
-
     pub fn get_distance_squared(&self, from: &Coord3D, to: &Coord3D) -> f32 {
         let dx = from.x - to.x;
         let dy = from.y - to.y;
         let dz = from.z - to.z;
         dx * dx + dy * dy + dz * dz
-    }
-
-    pub fn get_relative_angle_2d(&self, from: &Coord3D, forward: &Coord3D, to: &Coord3D) -> f32 {
-        let mut delta = self.get_vector_to(from, to);
-        delta.z = 0.0;
-        let len = (delta.x * delta.x + delta.y * delta.y).sqrt();
-        if len <= f32::EPSILON {
-            return 0.0;
-        }
-        delta.x /= len;
-        delta.y /= len;
-        let dot = (forward.x * delta.x + forward.y * delta.y).clamp(-1.0, 1.0);
-        let mut angle = dot.acos();
-        let perp_z = forward.x * delta.y - forward.y * delta.x;
-        if perp_z < 0.0 {
-            angle = -angle;
-        }
-        angle
     }
 
     pub fn do_shroud_cover(&self, center: &Coord3D, radius: f32, player_mask: PlayerMaskType) {
@@ -1969,14 +1838,6 @@ impl PartitionManager {
             let c = glam::Vec3::new(center.x, center.y, center.z);
             shroud.undo_shroud_cover(&c, radius, player_mask.bits());
         }
-    }
-
-    pub fn get_cell_center_pos(&self, x: i32, y: i32) -> Coord3D {
-        Coord3D::new(
-            x as f32 * PARTITION_CELL_SIZE + PARTITION_CELL_SIZE * 0.5,
-            y as f32 * PARTITION_CELL_SIZE + PARTITION_CELL_SIZE * 0.5,
-            0.0,
-        )
     }
 
     pub(crate) fn capture_boundary_shroud(

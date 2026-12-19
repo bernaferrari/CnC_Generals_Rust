@@ -55,11 +55,6 @@ impl TerrainLogic {
         self.map.terrain_texture_name_at(x, y)
     }
 
-    /// Get water height
-    pub fn get_water_height(&self, water: &WaterHandle) -> f32 {
-        water.get_current_height()
-    }
-
     fn apply_water_rise_damage(&self, affected_region: &Region3D, damage_amount: f32) {
         if damage_amount <= 0.0 {
             return;

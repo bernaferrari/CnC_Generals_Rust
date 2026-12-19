@@ -14,7 +14,7 @@ pub mod supply_center_create;
 pub mod supply_warehouse_create;
 pub mod veterancy_gain_create;
 
-pub use create_module::{CreateModule, CreateModuleData, SafeCreateModule, create_safe_module};
+pub use create_module::{CreateModule, CreateModuleData};
 pub use game_engine::common::thing::module::CreateInterface as CreateModuleInterface;
 
 pub use preorder_create::PreorderCreate;

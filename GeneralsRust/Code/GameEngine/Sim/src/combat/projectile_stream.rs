@@ -124,19 +124,6 @@ impl ProjectileStreamState {
             self.point_projectile_ids.drain(0..overflow);
         }
     }
-
-    /// C++ `ProjectileStreamUpdate::getAllPoints` vehicle-roof skim.
-    ///
-    /// Host Y-up: C++ raises Z to `maxHeightAbovePosition + pos.z + 0.5` when
-    /// the point is within 1.5× major radius of a KINDOF_VEHICLE owner.
-    pub fn skim_vehicle_roof(
-        &self,
-        owner_pos: Vec3,
-        max_height_above: f32,
-        major_radius: f32,
-    ) -> Vec<Vec3> {
-        skim_stream_points_for_vehicle(&self.points, owner_pos, max_height_above, major_radius)
-    }
 }
 
 /// True when a stream point is the C++ INVALID_ID hole.

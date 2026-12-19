@@ -233,7 +233,6 @@ impl UnitCommand {
 /// - If `is_queued` is true (Shift+click), the command is appended to the queue.
 /// - `process_command` returns the next command to execute (PENDING → ACTIVE).
 /// - `complete_current_command` marks the active command as COMPLETED and advances.
-/// - `fail_current_command` marks the active command as FAILED and advances.
 /// - `clear_commands` removes all commands (matches C++ aiIdle behavior).
 pub struct UnitCommandQueue {
     /// FIFO queue of commands.
@@ -314,30 +313,6 @@ impl UnitCommandQueue {
         }
     }
 
-    /// Mark the current active command as failed.
-    ///
-    /// PARITY_NOTE: In C++, when a command fails (e.g., target dead), the unit
-    /// typically goes to idle. We mark it failed and let the queue advance.
-    pub fn fail_current_command(&mut self) {
-        if let Some(idx) = self
-            .queue
-            .iter()
-            .position(|cmd| cmd.state == UnitCommandState::Active)
-        {
-            self.queue[idx].state = UnitCommandState::Failed;
-            while self
-                .front()
-                .map(|cmd| {
-                    cmd.state == UnitCommandState::Completed
-                        || cmd.state == UnitCommandState::Failed
-                })
-                .unwrap_or(false)
-            {
-                self.queue.pop_front();
-            }
-        }
-    }
-
     /// Clear all commands (matches C++ aiIdle behavior).
     ///
     /// Called when the player issues a Stop command or when the unit dies.
@@ -367,13 +342,6 @@ impl UnitCommandQueue {
     /// Get the number of commands in the queue.
     pub fn len(&self) -> usize {
         self.queue.len()
-    }
-
-    /// Get the type of the current active command.
-    ///
-    /// PARITY_NOTE: Matches C++ JetAIUpdate::friend_getPendingCommandType().
-    pub fn get_active_command_type(&self) -> Option<AiCommandType> {
-        self.get_active_command().map(|cmd| cmd.cmd)
     }
 
     /// Get the type of the first pending command.

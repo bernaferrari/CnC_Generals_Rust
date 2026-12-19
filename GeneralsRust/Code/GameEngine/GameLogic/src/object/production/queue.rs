@@ -215,15 +215,6 @@ impl BuildQueue {
         })
     }
 
-    pub fn cancel_by_template_and_type(
-        &mut self,
-        production_type: ProductionType,
-        name: &str,
-    ) -> Option<BuildQueueEntry> {
-        let index = self.find_by_template_and_type(production_type, name)?;
-        self.cancel(index)
-    }
-
     pub fn find_by_production_id(&self, production_id: u32) -> Option<usize> {
         self.queue
             .iter()
@@ -233,13 +224,6 @@ impl BuildQueue {
     pub fn cancel_by_production_id(&mut self, production_id: u32) -> Option<BuildQueueEntry> {
         let index = self.find_by_production_id(production_id)?;
         self.cancel(index)
-    }
-
-    /// Check if the queue contains any entries of the specified production type.
-    pub fn has_production_type(&self, production_type: ProductionType) -> bool {
-        self.queue
-            .iter()
-            .any(|entry| entry.production_type == production_type)
     }
 
     /// Check if the queue contains any entry of the given production type.
@@ -282,16 +266,6 @@ impl BuildQueue {
     /// Check if paused
     pub fn is_paused(&self) -> bool {
         self.paused
-    }
-
-    /// Toggle auto-start
-    pub fn set_auto_start(&mut self, auto_start: bool) {
-        self.auto_start = auto_start;
-    }
-
-    /// Check auto-start setting
-    pub fn is_auto_start(&self) -> bool {
-        self.auto_start
     }
 
     /// Update the current production entry with time spent
@@ -351,25 +325,6 @@ impl BuildQueue {
         self.queue.iter().map(|e| e.cost).sum()
     }
 
-    /// Calculate total build time remaining
-    pub fn total_build_time(&self) -> u32 {
-        self.queue.iter().map(|e| e.remaining_time()).sum()
-    }
-
-    /// Count entries by type
-    pub fn count_by_type(&self, production_type: ProductionType) -> usize {
-        self.queue
-            .iter()
-            .filter(|e| e.production_type == production_type)
-            .count()
-    }
-
-    /// Find first entry matching template name
-    pub fn find_by_template(&self, template_name: &str) -> Option<usize> {
-        self.queue
-            .iter()
-            .position(|e| e.template_name == template_name)
-    }
 }
 
 impl Default for BuildQueue {

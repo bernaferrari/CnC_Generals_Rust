@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use crate::common::{
     Bool, CommandSourceType, DisabledMaskType, KindOf, ObjectID, ObjectStatusMaskType,
-    ObjectStatusTypes, Real, Relationship, UnsignedInt, FROM_CENTER_2D,
+    Real, Relationship, UnsignedInt, FROM_CENTER_2D,
 };
 use crate::helpers::{
     game_logic_random_value, TheAudio, TheGameLogic,

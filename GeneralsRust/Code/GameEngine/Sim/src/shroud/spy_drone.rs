@@ -19,17 +19,10 @@ use generals_game_domain::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-pub const SPY_DRONE_LOGIC_FPS: f32 = 30.0;
-
 /// Retail OCL SUPERWEAPON_SpyDrone CreateObject residual.
 pub const SPY_DRONE_TEMPLATE: &str = "AmericaVehicleSpyDrone";
-/// Retail OCL name residual.
-pub const SPY_DRONE_OCL: &str = "SUPERWEAPON_SpyDrone";
 /// Retail SpecialPower template residual.
 pub const SPY_DRONE_SPECIAL_POWER: &str = "SpecialPowerSpyDrone";
-/// Retail Enum residual.
-pub const SPY_DRONE_SPECIAL_ENUM: &str = "SPECIAL_SPY_DRONE";
 
 /// Retail RequiredScience residual.
 pub const SPY_DRONE_REQUIRED_SCIENCE: &str = "SCIENCE_SpyDrone";
@@ -56,22 +49,7 @@ pub const SPY_DRONE_LOCOMOTOR_SPEED: f32 = 75.0;
 
 /// DynamicShroudClearingRangeUpdate FinalVision residual.
 pub const SPY_DRONE_FINAL_VISION: f32 = 250.0;
-/// GrowTime residual msec (instant grow residual).
-pub const SPY_DRONE_GROW_TIME_MS: u32 = 1_000;
-/// ShrinkDelay residual msec.
-pub const SPY_DRONE_SHRINK_DELAY_MS: u32 = 2_000;
-/// ShrinkTime residual msec.
-pub const SPY_DRONE_SHRINK_TIME_MS: u32 = 1_000;
 
-/// Historical grow+hold+shrink window residual (msec). Living scout vision
-/// does not expire on this timer — unit look follows the spawned object.
-pub const SPY_DRONE_FOW_DURATION_MS: u32 =
-    SPY_DRONE_GROW_TIME_MS + SPY_DRONE_SHRINK_DELAY_MS + SPY_DRONE_SHRINK_TIME_MS;
-/// Grow+hold+shrink window frames residual (4000 ms → 120).
-pub const SPY_DRONE_FOW_DURATION_FRAMES: u32 = 120;
-
-/// DynamicShroudClearingRangeUpdate StartRadius residual (ShroudClearingRange = 0).
-pub const SPY_DRONE_START_RADIUS: f32 = 0.0;
 /// GrowTime 1000 ms → 30 frames @ 30 FPS.
 pub const SPY_DRONE_GROW_TIME_FRAMES: u32 = 30;
 /// GrowInterval 10 ms → 1 frame residual step.
@@ -109,9 +87,6 @@ pub fn spy_drone_scan_radius_after_updates(update_index: u32) -> f32 {
 pub fn spy_drone_grow_is_final(update_index: u32) -> bool {
     spy_drone_scan_radius_after_updates(update_index) + 0.001 >= SPY_DRONE_VISION_RANGE
 }
-
-/// StealthDetectorUpdate DetectionRate residual msec.
-pub const SPY_DRONE_STEALTH_DETECTION_RATE_MS: u32 = 500;
 
 /// Activate audio residual (SpecialPower.ini InitiateAtLocationSound).
 pub const SPY_DRONE_ACTIVATE_AUDIO: &str = "SpyDroneCreate";

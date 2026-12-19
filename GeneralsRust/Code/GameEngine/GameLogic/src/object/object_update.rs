@@ -54,45 +54,7 @@ impl Object {
         }
     }
 
-    /// Set a special model condition state flag for a limited duration
-    /// Matches C++ Object::setSpecialModelConditionState behavior for temporary flags.
-    pub fn set_special_model_condition_state(
-        &mut self,
-        flag: ModelConditionFlags,
-        duration_frames: UnsignedInt,
-    ) {
-        if self.smc_helper.is_none() {
-            self.smc_helper = Some(ObjectSMCHelper::new(ObjectSMCHelperModuleData::default()));
-        }
 
-        self.clear_special_model_condition_states();
-
-        if flag != ModelConditionFlags::empty() {
-            self.set_model_condition_state(flag);
-            self.special_model_condition_flag = flag;
-            let current_frame = crate::helpers::TheGameLogic::get_frame();
-            let mut frames = duration_frames;
-            if frames == 0 {
-                frames = 1;
-            }
-            self.smc_until = current_frame.saturating_add(frames);
-            if let Some(helper) = &mut self.smc_helper {
-                helper.sleep_until(self.smc_until);
-            }
-        } else {
-            self.special_model_condition_flag = ModelConditionFlags::empty();
-            self.smc_until = NEVER;
-        }
-    }
-
-    /// Clear special model condition states (matches C++ Object::clearSpecialModelConditionStates)
-    pub fn clear_special_model_condition_states(&mut self) {
-        if self.special_model_condition_flag != ModelConditionFlags::empty() {
-            self.clear_model_condition_state(self.special_model_condition_flag);
-        }
-        self.special_model_condition_flag = ModelConditionFlags::empty();
-        self.smc_until = NEVER;
-    }
 
     /// Primary per-frame update hook (ports C++ Object::Update).
     ///
@@ -444,10 +406,6 @@ impl Object {
         !self.is_moving()
     }
 
-    /// Check if object is in combat
-    pub fn is_in_combat(&self) -> bool {
-        self.is_attacking() || self.status.test(ObjectStatusTypes::IsUsingAbility)
-    }
 
     /// Get object type string
     pub fn get_type(&self) -> String {
@@ -648,19 +606,6 @@ impl Object {
         (self.private_status & ObjectPrivateStatusBits::Captured as u8) != 0
     }
 
-    /// Apply movement force for physics
-    pub fn apply_movement_force(
-        &mut self,
-        force_x: f32,
-        force_y: f32,
-        force_z: f32,
-    ) -> Result<(), String> {
-        let mut bytes = [0u8; 12];
-        bytes[0..4].copy_from_slice(&force_x.to_le_bytes());
-        bytes[4..8].copy_from_slice(&force_y.to_le_bytes());
-        bytes[8..12].copy_from_slice(&force_z.to_le_bytes());
-        self.trigger_event("apply_force", &bytes)
-    }
 
     /// Trigger an event on this object
     pub fn trigger_event(&mut self, event: &str, _data: &[u8]) -> Result<(), String> {
@@ -731,28 +676,6 @@ impl Object {
         }
     }
 
-    /// Fire object created event
-    pub fn fire_created_event(&self, template_name: &str) {
-        let event = GameEvent::new(
-            GameEventType::UnitCreated,
-            format!("Object {} ({}) created", self.id, template_name),
-        )
-        .with_source_object(self.id)
-        .with_parameter(
-            "template_name".to_string(),
-            ScriptValue::String(template_name.to_string()),
-        )
-        .with_parameter(
-            "position".to_string(),
-            ScriptValue::Coord3D([
-                self.geometry_info.position.x,
-                self.geometry_info.position.y,
-                self.geometry_info.position.z,
-            ]),
-        );
-
-        self.fire_object_event(event);
-    }
 
     /// Fire object destroyed event
     pub fn fire_destroyed_event(&self, killer_id: Option<ObjectID>) {

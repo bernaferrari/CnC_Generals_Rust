@@ -104,11 +104,6 @@ impl AIManagerImpl {
         }
     }
 
-    /// Advance every unit queue owned by this manager. Called once per game frame.
-    pub fn update_unit_command_queues(&mut self, current_frame: u32) {
-        advance_owned_unit_queues(&mut self.queues, current_frame);
-    }
-
     /// Clear one unit's queue (destroyed or sold).
     pub fn clear_unit_command_queue(&mut self, object_id: ObjectID) {
         self.queues.remove_queue(object_id);
@@ -447,73 +442,6 @@ fn execute_ai_command_on_unit(
     }
 
     let _ = ai.execute_command(&params);
-}
-
-/// For each unit with an active command, advance when the AI state machine is idle.
-fn advance_owned_unit_queues(queues: &mut UnitCommandQueueManager, current_frame: u32) {
-    let object_ids: Vec<ObjectID> = queues.queues.keys().copied().collect();
-
-    for object_id in object_ids {
-        if should_advance_unit_queue(object_id) {
-            advance_unit_queue(queues, object_id, current_frame);
-        }
-    }
-}
-
-fn should_advance_unit_queue(object_id: ObjectID) -> bool {
-    // Wave 425: empty dual-world → false.
-    if dual_world_registry_unavailable() {
-        return false;
-    }
-
-    let Some(ai) = OBJECT_REGISTRY
-        .with_object(object_id, |obj_guard| obj_guard.get_ai_update_interface())
-        .flatten()
-    else {
-        return false;
-    };
-
-    ai.is_idle()
-}
-
-fn advance_unit_queue(
-    queues: &mut UnitCommandQueueManager,
-    object_id: ObjectID,
-    _current_frame: u32,
-) {
-    let next_cmd = {
-        let Some(queue) = queues.get_queue_mut(object_id) else {
-            return;
-        };
-
-        if queue.has_active_command() {
-            queue.complete_current_command();
-        }
-
-        if queue.has_pending_commands() {
-            queue
-                .process_next_command()
-                .map(|cmd| (cmd.cmd, cmd.cmd_source))
-        } else {
-            None
-        }
-    };
-
-    if let Some((cmd_type, cmd_source)) = next_cmd {
-        execute_ai_command_on_unit(queues, object_id, cmd_type, cmd_source);
-    }
-}
-
-/// Create a new `AIManagerImpl` wrapped in `Arc<RwLock<dyn AIManager>>` for
-/// use in `CommandExecutionContext`.
-pub fn create_ai_manager(
-    cmd_source: CommandSourceType,
-    current_frame: u32,
-) -> Arc<RwLock<dyn AIManager>> {
-    Arc::new(RwLock::new(AIManagerImpl::with_context(
-        cmd_source,
-        current_frame,
-    )))
 }
 
 #[cfg(test)]

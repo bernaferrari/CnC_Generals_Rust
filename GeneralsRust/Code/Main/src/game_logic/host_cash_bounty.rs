@@ -55,8 +55,6 @@ pub const SCIENCE_CASH_BOUNTY1: &str = "SCIENCE_CashBounty1";
 pub const SCIENCE_CASH_BOUNTY2: &str = "SCIENCE_CashBounty2";
 pub const SCIENCE_CASH_BOUNTY3: &str = "SCIENCE_CashBounty3";
 
-/// Retail SpecialPower enum residual (shared by all tiers).
-pub const CASH_BOUNTY_ENUM: &str = "SPECIAL_CASH_BOUNTY";
 /// Retail SciencePurchasePointCost residual (all tiers).
 pub const CASH_BOUNTY_SCIENCE_POINT_COST: u32 = 1;
 /// Retail SCIENCE_CashBounty1 PrerequisiteSciences residual tokens.
@@ -73,16 +71,12 @@ pub const CASH_BOUNTY1_DISPLAY_NAME: &str = "SCIENCE:GLACashBounty1";
 pub const CASH_BOUNTY2_DISPLAY_NAME: &str = "SCIENCE:GLACashBounty2";
 /// Retail SCIENCE_CashBounty3 DisplayName residual.
 pub const CASH_BOUNTY3_DISPLAY_NAME: &str = "SCIENCE:GLACashBounty3";
-/// Retail shared Description residual for CashBounty sciences.
-pub const CASH_BOUNTY_DESCRIPTION: &str = "CONTROLBAR:ToolTipGLAScienceCashBounty";
 /// Retail CashBountyPower ModuleTag residual names on GLA Palace (FactionBuilding.ini).
 pub const CASH_BOUNTY1_MODULE_TAG: &str = "ModuleTag_15";
 /// Retail CashBountyPower ModuleTag residual for tier 2.
 pub const CASH_BOUNTY2_MODULE_TAG: &str = "ModuleTag_16";
 /// Retail CashBountyPower ModuleTag residual for tier 3.
 pub const CASH_BOUNTY3_MODULE_TAG: &str = "ModuleTag_17";
-/// Retail IsGrantable residual (all CashBounty sciences).
-pub const CASH_BOUNTY_IS_GRANTABLE: bool = true;
 
 /// Residual Cash Bounty science tier (Bounty 5% / 10% / 20%).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]

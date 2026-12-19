@@ -26,11 +26,6 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-/// Close enough distance constant
-const CLOSE_ENOUGH: f32 = 25.0;
-/// Crate pickup range squared (matches AIPickUpCrateState)
-const CRATE_PICKUP_RANGE_SQR: f32 = 100.0;
-
 fn retaliate_attack_aggressor_condition(
     state: &dyn StateImplementation,
     _user_data: &StateTransitionUserData,

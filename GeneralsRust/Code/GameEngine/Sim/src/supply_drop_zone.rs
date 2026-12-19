@@ -64,35 +64,6 @@ pub const SUPPLY_DROP_ZONE_DROP_CASH_WITH_SUPPLY_LINES: u32 = SUPPLY_DROP_ZONE_C
 /// Audio residual when supply drop zone credits cash (fail-closed host cue).
 pub const SUPPLY_DROP_ZONE_DROP_AUDIO: &str = "SupplyDropZoneDrop";
 
-/// Retail OCLUpdate OCL name residual.
-pub const SUPPLY_DROP_ZONE_OCL: &str = "OCL_AmericaSupplyDropZoneCrateDrop";
-/// Retail OCLUpdate CreateAtEdge residual.
-pub const SUPPLY_DROP_ZONE_CREATE_AT_EDGE: bool = true;
-/// Retail ActiveBody MaxHealth residual.
-pub const SUPPLY_DROP_ZONE_MAX_HEALTH: f32 = 1000.0;
-/// Retail BuildCost residual.
-pub const SUPPLY_DROP_ZONE_BUILD_COST: u32 = 2500;
-/// Retail BuildTime residual (seconds).
-pub const SUPPLY_DROP_ZONE_BUILD_TIME_SEC: f32 = 45.0;
-/// BuildTime 45s → 1350 frames @ 30 FPS.
-pub const SUPPLY_DROP_ZONE_BUILD_TIME_FRAMES: u32 = 1350;
-/// Retail EnergyProduction residual.
-pub const SUPPLY_DROP_ZONE_ENERGY_PRODUCTION: i32 = -4;
-/// Retail ShroudClearingRange residual.
-pub const SUPPLY_DROP_ZONE_SHROUD_CLEARING_RANGE: f32 = 100.0;
-/// Retail GeometryMajorRadius residual.
-pub const SUPPLY_DROP_ZONE_GEOMETRY_MAJOR_RADIUS: f32 = 27.0;
-/// Retail GeometryMinorRadius residual.
-pub const SUPPLY_DROP_ZONE_GEOMETRY_MINOR_RADIUS: f32 = 27.0;
-/// Retail GeometryHeight residual.
-pub const SUPPLY_DROP_ZONE_GEOMETRY_HEIGHT: f32 = 9.0;
-/// Retail Prerequisites residual.
-pub const SUPPLY_DROP_ZONE_PREREQUISITE: &str = "AmericaStrategyCenter";
-/// Retail KindOf FS_SUPPLY_DROPZONE residual token honesty.
-pub const SUPPLY_DROP_ZONE_KIND_OF_FS_TOKEN: &str = "FS_SUPPLY_DROPZONE";
-/// Retail UpgradeCameo residual for SupplyLines.
-pub const SUPPLY_DROP_ZONE_SUPPLY_LINES_UPGRADE: &str = "Upgrade_AmericaSupplyLines";
-
 /// Convert delay milliseconds to logic frames (30 FPS residual).
 pub fn drop_interval_frames_from_ms(ms: u32) -> u32 {
     if ms == 0 {

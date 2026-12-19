@@ -171,11 +171,6 @@ impl RallyPointManager {
         &self.default_rally
     }
 
-    /// Get mutable default rally point
-    pub fn default_mut(&mut self) -> &mut RallyPoint {
-        &mut self.default_rally
-    }
-
     /// Set a rally point for a specific unit type
     pub fn set_type_rally(&mut self, unit_type: String, rally: RallyPoint) {
         self.type_rallies.insert(unit_type, rally);
@@ -192,18 +187,6 @@ impl RallyPointManager {
             }
         }
         &self.default_rally
-    }
-
-    /// Get mutable rally point for a specific unit type
-    pub fn get_rally_mut(&mut self, unit_type: Option<&str>) -> &mut RallyPoint {
-        if self.use_type_rallies {
-            if let Some(utype) = unit_type {
-                if let Some(rally) = self.type_rallies.get_mut(utype) {
-                    return rally;
-                }
-            }
-        }
-        &mut self.default_rally
     }
 
     /// Remove type-specific rally point
@@ -232,10 +215,6 @@ impl RallyPointManager {
         self.type_rallies.len()
     }
 
-    /// Toggle use of type-specific rallies
-    pub fn set_use_type_rallies(&mut self, enabled: bool) {
-        self.use_type_rallies = enabled;
-    }
 }
 
 impl Default for RallyPointManager {

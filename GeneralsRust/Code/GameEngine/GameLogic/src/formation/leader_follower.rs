@@ -45,21 +45,6 @@ pub enum FollowerRole {
     Scout,
 }
 
-/// Leadership transfer reason
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LeadershipTransfer {
-    /// Leader was killed
-    LeaderDeath,
-    /// Leader became incapacitated
-    LeaderDisabled,
-    /// Leader was explicitly changed
-    PlayerCommand,
-    /// Leader left formation
-    LeaderLeft,
-    /// Better candidate became available
-    BetterCandidate,
-}
-
 /// Leader information
 #[derive(Debug, Clone)]
 pub struct LeaderInfo {

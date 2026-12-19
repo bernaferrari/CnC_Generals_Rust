@@ -690,12 +690,6 @@ impl CountermeasuresBehavior {
     fn get_current_frame(&self) -> UnsignedInt {
         TheGameLogic::get_frame()
     }
-
-
-
-    pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
 }
 
 impl CountermeasuresBehaviorInterface for CountermeasuresBehavior {

@@ -343,11 +343,6 @@ impl StickyBombUpdate {
         TheGameLogic::find_object_by_id(self.target_id)
     }
 
-    /// Set the target object (mirrors C++ setTargetObject).
-    pub fn set_target_object(&mut self, obj: Option<&GameObject>) {
-        self.target_id = obj.map(|o| o.get_id()).unwrap_or(OBJECT_INVALID_ID);
-    }
-
     /// Returns true if the bomb uses a lifetime timer.
     pub fn is_timed_bomb(&self) -> bool {
         self.die_frame > 0

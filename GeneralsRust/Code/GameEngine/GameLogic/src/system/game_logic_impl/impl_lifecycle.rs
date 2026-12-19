@@ -542,15 +542,6 @@ impl GameLogic {
         self.destroy_object_with_optional_radar_services(object_id, None);
     }
 
-    pub fn destroy_object_with_radar_services(
-        &mut self,
-        object_id: ObjectID,
-        players: &crate::player::PlayerList,
-        radar: &mut dyn crate::player::RadarEdgeServices,
-    ) {
-        self.destroy_object_with_optional_radar_services(object_id, Some((players, radar)));
-    }
-
     fn destroy_object_with_optional_radar_services(
         &mut self,
         object_id: ObjectID,
@@ -743,11 +734,6 @@ impl GameLogic {
         self.all_objects.first().copied()
     }
 
-    pub fn get_first_object(&self) -> Option<Arc<RwLock<Object>>> {
-        self.get_first_object_id()
-            .and_then(|id| self.objects.get(&id).cloned())
-    }
-
     /// Stable object IDs in list order (no Arc retention).
     pub fn get_all_object_ids(&self) -> &[ObjectID] {
         &self.all_objects
@@ -772,10 +758,6 @@ impl GameLogic {
 
     pub fn get_game_time(&self) -> f32 {
         self.game_time
-    }
-
-    pub fn is_in_game_logic_update(&self) -> Bool {
-        self.is_in_update
     }
 
     pub fn set_dimensions(&mut self, width: Real, height: Real) {
@@ -1078,19 +1060,6 @@ impl GameLogic {
         self.objects.values().cloned()
     }
 
-    /// Iterate over all players in the game
-    /// Returns iterator yielding Arc<RwLock<Player>> for each player
-    pub fn iter_players(&self) -> Vec<Arc<RwLock<Player>>> {
-        let mut players = Vec::new();
-        let __player_list_arc = player_list();
-        if let Ok(player_list_guard) = __player_list_arc.read() {
-            for player_arc in player_list_guard.iter() {
-                players.push(Arc::clone(player_arc));
-            }
-        }
-        players
-    }
-
     pub fn clear_all_objects(&mut self) {
         self.destroy_all_objects_immediate();
         let world = self.lifecycle_world();
@@ -1123,64 +1092,11 @@ impl GameLogic {
         log::debug!("Cleared all objects from GameLogic");
     }
 
-    /// Rebuild spatial partition index after loading
-    /// Matches C++ GameLogic::rebuildPartitionManager
-    pub fn rebuild_spatial_index(&mut self) {
-        if self.pathfinding_owner.is_some() {
-            self.rebuild_spatial_index_from_live_objects();
-        } else {
-            self.partition_manager_mut().rebuild();
-        }
-        log::debug!("Rebuilt spatial index");
-    }
-
-    fn rebuild_spatial_index_from_live_objects(&self) {
-        crate::write_or_recover(&self.partition)
-            .rebuild_host_positions(self.live_object_positions());
-    }
-
     fn live_object_positions(&self) -> impl Iterator<Item = (ObjectID, Coord3D)> + '_ {
         self.all_objects.iter().filter_map(|id| {
             let object = self.objects.get(id)?.read().ok()?;
             Some((*id, *object.get_position()))
         })
-    }
-
-    /// Rebuild selection cache after loading
-    /// This ensures UI selection state is consistent
-    pub fn rebuild_selection_cache(&mut self) {
-        // Selection cache is managed by GameClient; GameLogic has no additional state to rebuild.
-        log::debug!("Selection cache rebuild requested");
-    }
-
-    /// Create an object from a template name for save/load restoration.
-    /// Mirrors C++ GameLogic::createObjectFromTemplate for save-load rehydration.
-    pub fn create_object_from_template(
-        &mut self,
-        template_name: &str,
-        object_id: ObjectID,
-    ) -> Result<Arc<RwLock<Object>>, GameLogicError> {
-        let template =
-            crate::helpers::TheThingFactory::find_template(template_name).ok_or_else(|| {
-                GameLogicError::InvalidState(format!("Template not found: {}", template_name))
-            })?;
-
-        let id = if object_id == INVALID_ID {
-            self.allocate_object_id()
-        } else {
-            if object_id >= self.get_object_id_counter() {
-                self.set_object_id_counter(object_id + 1);
-            }
-            object_id
-        };
-
-        let status_mask = ObjectStatusMaskType::none();
-        let object = Object::new_with_id(template, id, status_mask, None)
-            .map_err(|err| GameLogicError::Generic(err.to_string()))?;
-
-        self.register_object(object.clone())?;
-
-        Ok(object)
     }
 
     /// Add a restored object to the game world

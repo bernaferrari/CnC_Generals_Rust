@@ -34,8 +34,6 @@ pub const SCORPION_TANK_GUN: &str = "ScorpionTankGun";
 pub const SCORPION_TANK_GUN_PLUS_ONE: &str = "ScorpionTankGunPlusOne";
 /// Retail secondary rocket after Upgrade_GLAScorpionRocket.
 pub const SCORPION_MISSILE_WEAPON: &str = "ScorpionMissileWeapon";
-/// Retail dual-clip rocket at CRATEUPGRADE_TWO + PLAYER_UPGRADE.
-pub const SCORPION_MISSILE_WEAPON_PLUS_TWO: &str = "ScorpionMissileWeaponPlusTwo";
 /// Retail Upgrade_GLAScorpionRocket (WeaponSetUpgrade → PLAYER_UPGRADE secondary).
 pub const UPGRADE_GLA_SCORPION_ROCKET: &str = "Upgrade_GLAScorpionRocket";
 /// Retail Upgrade_GLAAPRockets (missile damage mult residual).
@@ -56,30 +54,6 @@ pub const SCORPION_GUN_PROJECTILE_SPEED: f32 = 400.0;
 /// Retail ScatterRadiusVsInfantry residual (ScorpionTankGun / PlusOne).
 pub const SCORPION_SCATTER_VS_INFANTRY: f32 = 10.0;
 
-/// Retail primary shell projectile object.
-pub const SCORPION_TANK_SHELL: &str = "ScorpionTankShell";
-/// Retail secondary rocket projectile object.
-pub const SCORPION_MISSILE: &str = "ScorpionMissile";
-/// Retail shell MaxHealth residual.
-pub const SCORPION_SHELL_MAX_HEALTH: f32 = 100.0;
-/// DumbProjectileBehavior FirstHeight residual.
-pub const SCORPION_SHELL_FIRST_HEIGHT: f32 = 10.0;
-/// DumbProjectileBehavior SecondHeight residual.
-pub const SCORPION_SHELL_SECOND_HEIGHT: f32 = 10.0;
-/// FirstPercentIndent residual (50%).
-pub const SCORPION_SHELL_FIRST_PERCENT_INDENT: f32 = 0.50;
-/// SecondPercentIndent residual (90%).
-pub const SCORPION_SHELL_SECOND_PERCENT_INDENT: f32 = 0.90;
-/// Retail missile MaxHealth residual.
-pub const SCORPION_MISSILE_MAX_HEALTH: f32 = 100.0;
-/// MissileAI FuelLifetime 4000ms → 120 frames @ 30 FPS.
-pub const SCORPION_MISSILE_FUEL_MS: u32 = 4_000;
-pub const SCORPION_MISSILE_FUEL_FRAMES: u32 = 120;
-/// MissileAI InitialVelocity residual.
-pub const SCORPION_MISSILE_INITIAL_VELOCITY: f32 = 150.0;
-/// DistanceToTravelBeforeTurning residual.
-pub const SCORPION_MISSILE_TURN_DISTANCE: f32 = 30.0;
-
 /// Retail ScorpionMissileWeapon PrimaryDamage.
 pub const SCORPION_MISSILE_PRIMARY_DAMAGE: f32 = 100.0;
 /// Retail PrimaryDamageRadius.
@@ -96,19 +70,6 @@ pub const SCORPION_MISSILE_RELOAD_FRAMES: u32 = 450;
 pub const SCORPION_MISSILE_PROJECTILE_SPEED: f32 = 600.0;
 /// AP Rockets WeaponBonus DAMAGE 125%.
 pub const SCORPION_AP_DAMAGE_MULT: f32 = 1.25;
-/// Retail ScorpionTankGun DamageType residual.
-pub const SCORPION_GUN_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail ScorpionTankGun DeathType residual.
-pub const SCORPION_GUN_DEATH_TYPE: &str = "NORMAL";
-/// Retail ScorpionMissileWeapon DamageType residual.
-pub const SCORPION_MISSILE_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail ScorpionMissileWeapon DeathType residual.
-pub const SCORPION_MISSILE_DEATH_TYPE: &str = "EXPLODED";
-
-/// Residual fire audio (gun).
-pub const SCORPION_GUN_FIRE_AUDIO: &str = "ScorpionTankWeapon";
-/// Residual fire audio (missile).
-pub const SCORPION_MISSILE_FIRE_AUDIO: &str = "ScorpionMissileWeapon";
 
 /// Multi-weapon salvage residual tier for primary gun damage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

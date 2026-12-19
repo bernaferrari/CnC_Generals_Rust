@@ -78,9 +78,6 @@ pub(super) mod host_create_object_die;
 #[path = "host_crush_die.rs"]
 pub(super) mod host_crush_die;
 
-#[path = "host_dam_die.rs"]
-pub(super) mod host_dam_die;
-
 #[path = "host_defection_helper.rs"]
 pub mod host_defection_helper;
 

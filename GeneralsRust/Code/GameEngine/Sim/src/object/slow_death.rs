@@ -193,11 +193,6 @@ impl Default for HostSlowDeathIni {
 }
 
 impl HostSlowDeathIni {
-    /// C++ DieMuxData::isDieApplicable death-type gate (DieModule.cpp).
-    pub fn death_type_applies(&self, death_type: crate::damage::DeathOutcome) -> bool {
-        crate::object_death::object_death_type_flag(self.death_types, death_type.ordinal())
-    }
-
     /// C++ DieMuxData::isDieApplicable (DieModule.cpp:47-67): death type,
     /// veterancy level, ExemptStatus (any), RequiredStatus (all).
     pub fn die_applies(
@@ -454,16 +449,6 @@ impl HostSlowDeathData {
         Self::from_ini(current_frame, &HostSlowDeathIni::infantry_retail())
     }
 
-    /// Infantry with FlingForce residual (e.g. exploded death type peel).
-    pub fn infantry_fling_residual(current_frame: u32, force: f32, angle: f32) -> Self {
-        let mut ini = HostSlowDeathIni::infantry_retail();
-        ini.fling_force = force;
-        ini.fling_pitch_deg = 30.0;
-        let mut s = Self::from_ini(current_frame, &ini);
-        s.apply_fling_angle(angle);
-        s
-    }
-
     pub fn vehicle_residual(current_frame: u32) -> Self {
         let ini = HostSlowDeathIni {
             destruction_delay_ms: VEHICLE_DESTRUCTION_DELAY_MS,
@@ -483,31 +468,6 @@ impl HostSlowDeathData {
         }
         self.fling_applied = true;
         Some((self.fling_vx, self.fling_vy, self.fling_vz))
-    }
-
-    /// Begin slow death. Returns false if already active/done.
-    pub fn begin_infantry(&mut self, current_frame: u32) -> bool {
-        if self.is_active() || self.is_done() {
-            return false;
-        }
-        *self = Self::infantry_residual(current_frame);
-        true
-    }
-
-    pub fn begin_vehicle(&mut self, current_frame: u32) -> bool {
-        if self.is_active() || self.is_done() {
-            return false;
-        }
-        *self = Self::vehicle_residual(current_frame);
-        true
-    }
-
-    pub fn begin_from_ini(&mut self, current_frame: u32, ini: &HostSlowDeathIni) -> bool {
-        if self.is_active() || self.is_done() {
-            return false;
-        }
-        *self = Self::from_ini(current_frame, ini);
-        true
     }
 
     /// C++ `doPhaseStuff` — first authored FXList for a phase (random idx fail-closed to 0).

@@ -53,7 +53,6 @@ impl Default for SupplyWarehouseDockUpdateData {
     }
 }
 
-
 crate::impl_legacy_module_data_via_base!(SupplyWarehouseDockUpdateData, base);
 
 fn parse_number_approach_positions_via_base(
@@ -169,12 +168,6 @@ impl SupplyWarehouseDockUpdate {
     /// Get number of boxes currently stored
     pub fn get_boxes_stored(&self) -> i32 {
         self.boxes_stored
-    }
-
-    /// Set the number of boxes stored (used by create modules).
-    pub fn set_boxes_stored(&mut self, boxes: i32) {
-        self.boxes_stored = boxes.max(0);
-        self.update_drawable_supply_status();
     }
 
     /// Set the cash value for this warehouse
@@ -582,7 +575,6 @@ impl SupplyWarehouseDockUpdateModule {
         &mut self.behavior
     }
 }
-
 
 impl Module for SupplyWarehouseDockUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

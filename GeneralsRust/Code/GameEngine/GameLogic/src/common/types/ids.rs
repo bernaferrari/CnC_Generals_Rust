@@ -81,15 +81,8 @@ impl GeometryInfo {
     pub fn get_geometry_type(&self) -> EngineGeometryType {
         self.shape.geometry_type
     }
-    pub fn set_geometry_type(&mut self, value: EngineGeometryType) {
-        self.shape.geometry_type = value;
-        self.shape.calc_bounding_stuff();
-    }
     pub fn get_is_small(&self) -> bool {
         self.shape.is_small
-    }
-    pub fn set_is_small(&mut self, value: bool) {
-        self.shape.is_small = value;
     }
     pub fn get_bounding_sphere_radius(&self) -> Real {
         self.shape.bounding_sphere_radius

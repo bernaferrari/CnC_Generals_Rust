@@ -61,65 +61,9 @@ pub fn residual_name_index(table: &[&str], name: &str) -> Option<usize> {
 // 1. Dock residual peels
 // ---------------------------------------------------------------------------
 
-/// C++ `DEFAULT_APPROACH_VECTOR_SIZE` residual (DockUpdate.h).
-pub const DEFAULT_APPROACH_VECTOR_SIZE_RESIDUAL: i32 = 10;
-
-/// C++ DockUpdateModuleData default NumberApproachPositions residual.
-pub const DOCK_DEFAULT_NUMBER_APPROACH_POSITIONS: i32 = 0;
 /// C++ DockUpdateModuleData default AllowsPassthrough residual (TRUE).
 pub const DOCK_DEFAULT_ALLOWS_PASSTHROUGH: bool = true;
-/// C++ DockUpdate ctor m_dockOpen residual (TRUE).
-pub const DOCK_CTOR_OPEN_RESIDUAL: bool = true;
-/// C++ DockUpdate ctor m_dockerInside residual (FALSE).
-pub const DOCK_CTOR_DOCKER_INSIDE_RESIDUAL: bool = false;
-/// C++ DockUpdate ctor m_dockCrippled residual (FALSE).
-pub const DOCK_CTOR_CRIPPLED_RESIDUAL: bool = false;
-/// C++ DockUpdate ctor m_positionsLoaded residual (FALSE).
-pub const DOCK_CTOR_POSITIONS_LOADED_RESIDUAL: bool = false;
-/// C++ DockUpdate ctor m_numberApproachPositionBones residual (**-1** until load).
-pub const DOCK_CTOR_APPROACH_BONES_UNLOADED: i32 = -1;
-/// C++ DockUpdate default isRallyPointAfterDockType residual (FALSE majority).
-pub const DOCK_DEFAULT_RALLY_AFTER_DOCK: bool = false;
 
-/// AI_DOCK state count residual (AIDock.h enum 0..7).
-pub const AI_DOCK_STATE_COUNT_RESIDUAL: usize = 8;
-
-/// Ordered C++ AI_DOCK_* residual names (index = discriminant).
-pub const AI_DOCK_STATE_NAME_TABLE_RESIDUAL: &[&str] = &[
-    "AI_DOCK_APPROACH",           // 0
-    "AI_DOCK_WAIT_FOR_CLEARANCE", // 1
-    "AI_DOCK_ADVANCE_POSITION",   // 2
-    "AI_DOCK_MOVE_TO_ENTRY",      // 3
-    "AI_DOCK_MOVE_TO_DOCK",       // 4
-    "AI_DOCK_PROCESS_DOCK",       // 5
-    "AI_DOCK_MOVE_TO_EXIT",       // 6
-    "AI_DOCK_MOVE_TO_RALLY",      // 7
-];
-
-/// C++ AIDockWaitForClearanceState timeout residual: 30 * LOGICFRAMES_PER_SECOND.
-pub const AI_DOCK_WAIT_CLEARANCE_TIMEOUT_FRAMES_RESIDUAL: u32 = 900;
-
-/// C++ RepairDockUpdateModuleData default framesForFullHeal residual (1.0 → instant).
-pub const REPAIR_DOCK_DEFAULT_FRAMES_FOR_FULL_HEAL: f32 = 1.0;
-/// Retail RepairDockUpdate TimeForFullHeal residual (msec) — WarFactory / TechRepairPad.
-pub const REPAIR_DOCK_TIME_FOR_FULL_HEAL_MS_RESIDUAL: u32 = 5000;
-/// TimeForFullHeal 5000ms → 150 frames @ 30 FPS.
-pub const REPAIR_DOCK_TIME_FOR_FULL_HEAL_FRAMES_RESIDUAL: u32 = 150;
-/// Retail RepairDockUpdate NumberApproachPositions residual.
-pub const REPAIR_DOCK_NUMBER_APPROACH_POSITIONS_RESIDUAL: i32 = 5;
-/// C++ RepairDockUpdate isRallyPointAfterDockType residual (TRUE minority).
-pub const REPAIR_DOCK_RALLY_AFTER_DOCK_RESIDUAL: bool = true;
-
-/// C++ SupplyCenterDockUpdateModuleData default GrantTemporaryStealth residual (frames).
-pub const SUPPLY_CENTER_DOCK_DEFAULT_GRANT_STEALTH_FRAMES: u32 = 0;
-/// Retail GLA SupplyCenterDock GrantTemporaryStealth residual (msec).
-pub const SUPPLY_CENTER_DOCK_GLA_GRANT_STEALTH_MS: u32 = 20000;
-/// GLA GrantTemporaryStealth 20000ms → 600 frames.
-pub const SUPPLY_CENTER_DOCK_GLA_GRANT_STEALTH_FRAMES: u32 = 600;
-/// Retail America SupplyCenter NumberApproachPositions residual (bone count).
-pub const SUPPLY_CENTER_DOCK_AMERICA_APPROACH_POSITIONS: i32 = 9;
-/// Retail China/GLA SupplyCenter NumberApproachPositions residual (boneless infinite).
-pub const SUPPLY_CENTER_DOCK_BONELESS_APPROACH_POSITIONS: i32 = -1;
 /// Retail China/GLA SupplyCenter AllowsPassthrough residual (No).
 pub const SUPPLY_CENTER_DOCK_CHINA_GLA_ALLOWS_PASSTHROUGH: bool = false;
 
@@ -135,94 +79,11 @@ pub fn dock_allows_passthrough(template_name: &str) -> bool {
     DOCK_DEFAULT_ALLOWS_PASSTHROUGH
 }
 
-/// C++ RailedTransportDockUpdateModuleData default ToleranceDistance residual.
-pub const RAILED_DOCK_DEFAULT_TOLERANCE_DISTANCE: f32 = 50.0;
-/// C++ RailedTransportDockUpdateModuleData default PullInsideDuration residual (frames).
-pub const RAILED_DOCK_DEFAULT_PULL_INSIDE_FRAMES: u32 = 0;
-/// C++ RailedTransportDockUpdateModuleData default PushOutsideDuration residual (frames).
-pub const RAILED_DOCK_DEFAULT_PUSH_OUTSIDE_FRAMES: u32 = 0;
-/// C++ RailedTransportDockUpdate UNLOAD_ALL residual sentinel.
-pub const RAILED_DOCK_UNLOAD_ALL_RESIDUAL: i32 = -1;
-/// Retail ferry RailedTransportDockUpdate PullInsideDuration residual (msec).
-pub const RAILED_DOCK_FERRY_PULL_INSIDE_MS: u32 = 4500;
-/// PullInside 4500ms → 135 frames.
-pub const RAILED_DOCK_FERRY_PULL_INSIDE_FRAMES: u32 = 135;
-/// Retail ferry PushOutsideDuration residual (msec).
-pub const RAILED_DOCK_FERRY_PUSH_OUTSIDE_MS: u32 = 4500;
-/// PushOutside 4500ms → 135 frames.
-pub const RAILED_DOCK_FERRY_PUSH_OUTSIDE_FRAMES: u32 = 135;
-/// Retail ferry ToleranceDistance residual.
-pub const RAILED_DOCK_FERRY_TOLERANCE_DISTANCE: f32 = 400.0;
-/// Retail ferry NumberApproachPositions residual.
-pub const RAILED_DOCK_FERRY_APPROACH_POSITIONS: i32 = 9;
-
 /// Wave 98 honesty: dock residual pack.
 
 // ---------------------------------------------------------------------------
 // 2. Contain residual deepen (beyond Wave 87 open/transport/garrison)
 // ---------------------------------------------------------------------------
-
-/// C++ OpenContain default BurnedDeathToUnits residual (TRUE).
-pub const OPEN_CONTAIN_DEFAULT_BURNED_DEATH_TO_UNITS: bool = true;
-/// C++ OpenContain default PassengersInTurret residual (FALSE).
-pub const OPEN_CONTAIN_DEFAULT_PASSENGERS_IN_TURRET: bool = false;
-/// C++ OpenContain default WeaponBonusPassedToPassengers residual (FALSE).
-pub const OPEN_CONTAIN_DEFAULT_WEAPON_BONUS_TO_PASSENGERS: bool = false;
-/// C++ OpenContain isKickOutOnCapture residual default (TRUE).
-pub const OPEN_CONTAIN_DEFAULT_KICK_OUT_ON_CAPTURE: bool = true;
-/// C++ OpenContain isImmuneToClearBuildingAttacks residual default (TRUE).
-pub const OPEN_CONTAIN_DEFAULT_IMMUNE_TO_CLEAR: bool = true;
-/// C++ OpenContain isHealContain residual default (FALSE).
-pub const OPEN_CONTAIN_DEFAULT_IS_HEAL_CONTAIN: bool = false;
-/// C++ OpenContain isGarrisonable residual default (FALSE).
-pub const OPEN_CONTAIN_DEFAULT_IS_GARRISONABLE: bool = false;
-/// C++ OpenContain isBustable residual default (FALSE).
-pub const OPEN_CONTAIN_DEFAULT_IS_BUSTABLE: bool = false;
-/// C++ OpenContain isTunnelContain residual default (FALSE).
-pub const OPEN_CONTAIN_DEFAULT_IS_TUNNEL: bool = false;
-/// C++ OpenContain isDisplayedOnControlBar residual default (FALSE; Transport TRUE).
-pub const OPEN_CONTAIN_DEFAULT_DISPLAYED_ON_CONTROL_BAR: bool = false;
-/// C++ TransportContain isDisplayedOnControlBar residual (TRUE).
-pub const TRANSPORT_CONTAIN_DISPLAYED_ON_CONTROL_BAR: bool = true;
-/// C++ OpenContain isEnclosingContainerFor residual typical TRUE (Firebase No already Wave 87).
-pub const OPEN_CONTAIN_DEFAULT_ENCLOSING: bool = true;
-
-/// C++ ObjectEnterExitType residual (ContainModule.h).
-pub const OBJECT_ENTER_EXIT_TYPE_COUNT_RESIDUAL: usize = 3;
-/// Ordered ObjectEnterExitType residual names.
-pub const OBJECT_ENTER_EXIT_TYPE_NAME_TABLE_RESIDUAL: &[&str] = &[
-    "WANTS_TO_ENTER", // 0
-    "WANTS_TO_EXIT",  // 1
-    "WANTS_NEITHER",  // 2
-];
-
-/// C++ EvacDisposition residual (ContainModule.h).
-pub const EVAC_DISPOSITION_COUNT_RESIDUAL: usize = 4;
-/// Ordered EvacDisposition residual names.
-pub const EVAC_DISPOSITION_NAME_TABLE_RESIDUAL: &[&str] = &[
-    "EVAC_INVALID",           // 0
-    "EVAC_TO_LEFT",           // 1
-    "EVAC_TO_RIGHT",          // 2
-    "EVAC_BURST_FROM_CENTER", // 3
-];
-
-/// C++ HealContain isHealContain residual (TRUE).
-pub const HEAL_CONTAIN_IS_HEAL_CONTAIN_RESIDUAL: bool = true;
-/// C++ HealContainModuleData default framesForFullHeal residual (0).
-pub const HEAL_CONTAIN_DEFAULT_FRAMES_FOR_FULL_HEAL: u32 = 0;
-/// Retail barracks/hospital HealContain TimeForFullHeal residual (msec).
-pub const HEAL_CONTAIN_BARRACKS_TIME_FOR_FULL_HEAL_MS: u32 = 2000;
-/// Barracks HealContain 2000ms → 60 frames.
-pub const HEAL_CONTAIN_BARRACKS_TIME_FOR_FULL_HEAL_FRAMES: u32 = 60;
-/// Retail HealContain ContainMax residual (barracks / hospital).
-pub const HEAL_CONTAIN_BARRACKS_CONTAIN_MAX: i32 = 10;
-/// Retail HealContain AllowInsideKindOf residual token.
-pub const HEAL_CONTAIN_BARRACKS_ALLOW_KIND_OF: &str = "INFANTRY";
-
-/// C++ GarrisonContainModuleData default HealObjects residual (FALSE).
-pub const GARRISON_DEFAULT_HEAL_OBJECTS_RESIDUAL: bool = false;
-/// C++ GarrisonContainModuleData default framesForFullHeal residual (1.0).
-pub const GARRISON_DEFAULT_FRAMES_FOR_FULL_HEAL_RESIDUAL: f32 = 1.0;
 
 /// Heal-contain residual sliver per frame (C++ HealContain::doHeal):
 /// `max_health / frames_for_full_heal` until contained duration ≥ frames.
@@ -239,47 +100,8 @@ pub fn heal_contain_sliver_amount(max_health: f32, frames_for_full_heal: u32) ->
 // 3. Exit residual peels
 // ---------------------------------------------------------------------------
 
-/// C++ ExitDoorType residual (UpdateModule.h).
-pub const EXIT_DOOR_1_RESIDUAL: i32 = 0;
-pub const EXIT_DOOR_2_RESIDUAL: i32 = 1;
-pub const EXIT_DOOR_3_RESIDUAL: i32 = 2;
-pub const EXIT_DOOR_4_RESIDUAL: i32 = 3;
-/// C++ DOOR_NONE_AVAILABLE residual.
-pub const EXIT_DOOR_NONE_AVAILABLE_RESIDUAL: i32 = -1;
-/// C++ DOOR_NONE_NEEDED residual.
-pub const EXIT_DOOR_NONE_NEEDED_RESIDUAL: i32 = -2;
-
 /// Ordered ExitDoorType residual names for doors 1..4.
 pub const EXIT_DOOR_NAME_TABLE_RESIDUAL: &[&str] = &["DOOR_1", "DOOR_2", "DOOR_3", "DOOR_4"];
-
-/// C++ OpenContain default NumberOfExitPaths residual.
-pub const EXIT_DEFAULT_NUMBER_OF_EXIT_PATHS: i32 = 1;
-/// C++ OpenContain default DoorOpenTime residual (frames).
-pub const EXIT_DEFAULT_DOOR_OPEN_TIME_FRAMES: u32 = 1;
-/// C++ OpenContain default reserveDoorForExit residual (DOOR_1).
-pub const EXIT_OPEN_CONTAIN_DEFAULT_RESERVE_DOOR: i32 = EXIT_DOOR_1_RESIDUAL;
-/// C++ OpenContain isExitBusy residual default (FALSE).
-pub const EXIT_OPEN_CONTAIN_DEFAULT_IS_BUSY: bool = false;
-
-/// C++ QueueProductionExitUpdateModuleData default ExitDelay residual (frames).
-pub const QUEUE_EXIT_DEFAULT_EXIT_DELAY_FRAMES: u32 = 0;
-/// C++ QueueProductionExitUpdateModuleData default AllowAirborneCreation residual.
-pub const QUEUE_EXIT_DEFAULT_ALLOW_AIRBORNE: bool = false;
-/// C++ QueueProductionExitUpdateModuleData default InitialBurst residual.
-pub const QUEUE_EXIT_DEFAULT_INITIAL_BURST: u32 = 0;
-/// Retail ChinaBarracks QueueProductionExitUpdate ExitDelay residual (msec).
-pub const QUEUE_EXIT_CHINA_BARRACKS_EXIT_DELAY_MS: u32 = 300;
-/// ChinaBarracks ExitDelay 300ms → 9 frames.
-pub const QUEUE_EXIT_CHINA_BARRACKS_EXIT_DELAY_FRAMES: u32 = 9;
-
-/// Transport residual ExitDelay samples deepen (beyond Wave 87 Humvee/Chinook):
-/// TroopCrawler-style **500**ms residual used on some GLA/China vehicles.
-pub const TRANSPORT_EXIT_DELAY_SAMPLE_MS: u32 = 500;
-/// 500ms → 15 frames.
-pub const TRANSPORT_EXIT_DELAY_SAMPLE_FRAMES: u32 = 15;
-
-/// NUM_MODELCONDITION_DOOR_STATES residual (ModelState.h) — 4 phases per door.
-pub const NUM_MODELCONDITION_DOOR_STATES_RESIDUAL: u32 = 4;
 
 /// Wave 98 honesty: exit residual pack.
 

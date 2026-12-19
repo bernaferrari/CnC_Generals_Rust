@@ -78,15 +78,6 @@ pub const SNIPE_VEHICLE_AUDIO: &str = "UnitSniped";
 
 // --- Special power template names residual ---
 
-pub const SPECIAL_ABILITY_BLACK_LOTUS_CAPTURE: &str = "SpecialAbilityBlackLotusCaptureBuilding";
-pub const SPECIAL_ABILITY_BLACK_LOTUS_DISABLE_VEHICLE: &str =
-    "SpecialAbilityBlackLotusDisableVehicleHack";
-pub const SPECIAL_ABILITY_BLACK_LOTUS_STEAL_CASH: &str = "SpecialAbilityBlackLotusStealCashHack";
-pub const SPECIAL_ABILITY_BURTON_REMOTE_CHARGES: &str = "SpecialAbilityColonelBurtonRemoteCharges";
-pub const SPECIAL_ABILITY_BURTON_TIMED_CHARGES: &str = "SpecialAbilityColonelBurtonTimedCharges";
-pub const SPECIAL_ABILITY_JARMEN_SNIPE_VEHICLE: &str =
-    "Command_GLAInfantryJarmenKellSnipeVehicleAttack";
-
 // --- SuperweaponCashHack science tier residual (Command Center; Wave 57) ---
 
 /// Retail SuperweaponCashHack special power name.
@@ -110,62 +101,36 @@ pub const CASH_HACK_ACTIVATE_AUDIO: &str = "CashHackActivate";
 
 // --- BlackMarket cash-generator residual (Wave 57 emergency cash path) ---
 
-/// Retail GLABlackMarket template residual marker.
-pub const BLACK_MARKET_TEMPLATE: &str = "GLABlackMarket";
-/// Retail KindOf FS_BLACK_MARKET residual marker.
-pub const BLACK_MARKET_KIND_MARKER: &str = "FS_BLACK_MARKET";
 /// Residual: steal cash from black market is legal emergency cash residual.
 pub const BLACK_MARKET_CASH_HACK_LEGAL: bool = true;
-/// Retail Black Market AutoDeposit amount residual honesty (host_black_market owns deposit).
-pub const BLACK_MARKET_DEPOSIT_AMOUNT_HONESTY: u32 = 20;
 
 // --- Black Lotus CaptureBuilding timers residual ---
 
-pub const LOTUS_CAPTURE_UNPACK_MS: u32 = 6_730;
-pub const LOTUS_CAPTURE_UNPACK_FRAMES: u32 = 202;
-pub const LOTUS_CAPTURE_PACK_MS: u32 = 2_800;
-pub const LOTUS_CAPTURE_PACK_FRAMES: u32 = 84;
-pub const LOTUS_CAPTURE_PREP_MS: u32 = 6_000;
-pub const LOTUS_CAPTURE_PREP_FRAMES: u32 = 180;
 pub const LOTUS_CAPTURE_AWARD_XP: u32 = 20;
 pub const LOTUS_CAPTURE_SPECIAL_OBJECT: &str = "BinaryDataStream";
 
 // --- Black Lotus DisableVehicleHack timers residual ---
 
 pub const LOTUS_DISABLE_UNPACK_MS: u32 = 2_000;
-pub const LOTUS_DISABLE_UNPACK_FRAMES: u32 = 60;
 pub const LOTUS_DISABLE_PACK_MS: u32 = 1_000;
-pub const LOTUS_DISABLE_PACK_FRAMES: u32 = 30;
 pub const LOTUS_DISABLE_PREP_MS: u32 = 2_000;
 pub const LOTUS_DISABLE_PREP_FRAMES: u32 = 60;
 pub const LOTUS_DISABLE_FX_PARTICLE: &str = "DisabledEffectBinaryShower0";
 pub const LOTUS_DISABLE_SPECIAL_OBJECT: &str = "BinaryDataStream";
-pub const LOTUS_DISABLE_AWARD_XP: u32 = 0;
 
 // --- Black Lotus StealCashHack timers residual ---
 
 pub const LOTUS_STEAL_UNPACK_MS: u32 = 6_730;
-pub const LOTUS_STEAL_UNPACK_FRAMES: u32 = 202;
 pub const LOTUS_STEAL_PACK_MS: u32 = 5_800;
-pub const LOTUS_STEAL_PACK_FRAMES: u32 = 174;
 pub const LOTUS_STEAL_PREP_MS: u32 = 6_000;
-pub const LOTUS_STEAL_PREP_FRAMES: u32 = 180;
-/// Retail SpecialAbilityBlackLotusStealCashHack ReloadTime residual (msec).
-pub const LOTUS_STEAL_RELOAD_MS: u32 = 2_000;
-pub const LOTUS_STEAL_RELOAD_FRAMES: u32 = 60;
 pub const LOTUS_STEAL_SPECIAL_OBJECT: &str = "BinaryDataStream";
 pub const LOTUS_STEAL_AWARD_XP: u32 = 20;
-/// Retail EffectValue residual (amount of cash stolen).
-pub const LOTUS_STEAL_EFFECT_VALUE: u32 = 1_000;
 
 // --- Burton charge ability timers residual ---
 
 pub const BURTON_CHARGE_UNPACK_MS: u32 = 5_500;
-pub const BURTON_CHARGE_UNPACK_FRAMES: u32 = 165;
 pub const BURTON_CHARGE_FLEE_RANGE: f32 = 100.0;
 pub const BURTON_CHARGE_PRE_TRIGGER_UNSTEALTH_MS: u32 = 5_000;
-pub const BURTON_CHARGE_PRE_TRIGGER_UNSTEALTH_FRAMES: u32 = 150;
-pub const BURTON_CHARGE_LOSE_STEALTH_ON_TRIGGER: bool = true;
 pub const BURTON_MAX_REMOTE_CHARGES: u32 = 8;
 pub const BURTON_MAX_TIMED_CHARGES: u32 = 10;
 pub const BURTON_REMOTE_CHARGE_OBJECT: &str = "RemoteC4Charge";
@@ -182,24 +147,10 @@ pub const LEFTOVER_LASER_PERSIST_MS: u32 = 500;
 
 // --- Black Lotus body / stealth residual ---
 
-pub const LOTUS_MAX_HEALTH: f32 = 200.0;
-pub const LOTUS_VISION_RANGE: f32 = 300.0;
-pub const LOTUS_SHROUD_CLEARING_RANGE: f32 = 400.0;
-pub const LOTUS_BUILD_COST: u32 = 1_500;
-pub const LOTUS_STEALTH_DELAY_MS: u32 = 2_500;
-pub const LOTUS_STEALTH_DELAY_FRAMES: u32 = 75;
-pub const LOTUS_INNATE_STEALTH: bool = true;
-pub const LOTUS_STEALTH_BREAKS_ON_ABILITY: bool = true;
-pub const LOTUS_ENEMY_DETECTION_EVA: &str = "EnemyBlackLotusDetected";
-pub const LOTUS_OWN_DETECTION_EVA: &str = "OwnBlackLotusDetected";
 pub const LOTUS_PACK_SOUND: &str = "BlackLotusPack";
 pub const LOTUS_UNPACK_SOUND: &str = "BlackLotusUnpack";
 pub const LOTUS_TRIGGER_SOUND: &str = "BlackLotusTrigger";
 pub const LOTUS_PREP_SOUND_LOOP: &str = "BlackLotusPrepLoop";
-pub const LOTUS_VOICE_HACK_CASH: &str = "BlackLotusVoiceHackCash";
-pub const LOTUS_VOICE_HACK_VEHICLE: &str = "BlackLotusVoiceHackVehicle";
-pub const LOTUS_VOICE_HACK_BUILDING: &str = "BlackLotusVoiceHackBuilding";
-pub const LOTUS_VOICE_CASH_COMPLETE: &str = "BlackLotusVoiceCashComplete";
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn hero_ms_to_frames(ms: u32) -> u32 {
@@ -822,14 +773,6 @@ impl LeftoverSaChannel {
             do_disable_fx_particles: true,
         }
     }
-}
-
-/// Bookkeeping id for residual plant (producer → charge object).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HeroAbilityPlant {
-    pub producer_id: ObjectId,
-    pub charge_id: ObjectId,
-    pub target_id: ObjectId,
 }
 
 /// Host residual honesty counters for hero special abilities.

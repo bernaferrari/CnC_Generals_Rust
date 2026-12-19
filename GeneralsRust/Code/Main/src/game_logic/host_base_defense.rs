@@ -141,45 +141,19 @@ pub const PATRIOT_AIR_RANGE: f32 = 350.0;
 pub const SUPW_PATRIOT_AIR_RANGE: f32 = 400.0;
 /// Retail Patriot DelayBetweenShots 250ms → 8 frames @ 30 FPS (in-clip).
 pub const PATRIOT_DELAY_FRAMES: u32 = 8;
-/// Retail PatriotMissileWeapon DelayBetweenShots residual (msec).
-pub const PATRIOT_DELAY_BETWEEN_SHOTS_MS: u32 = 250;
 /// Retail PatriotMissileWeapon ClipSize residual (in-clip volley size).
 pub const PATRIOT_CLIP_SIZE: u32 = 4;
 /// Retail Patriot ClipReloadTime 2000ms → 60 frames residual between clips.
 /// Fail-closed host residual: use clip-reload as effective shot cadence.
 pub const PATRIOT_CLIP_RELOAD_FRAMES: u32 = 60;
-/// Retail PatriotMissileWeapon ClipReloadTime residual (msec).
-pub const PATRIOT_CLIP_RELOAD_MS: u32 = 2_000;
-/// Retail PatriotMissileWeapon PrimaryDamageRadius residual.
-pub const PATRIOT_PRIMARY_DAMAGE_RADIUS: f32 = 5.0;
 /// Retail PatriotMissileWeapon ScatterRadiusVsInfantry residual.
 pub const PATRIOT_SCATTER_RADIUS_VS_INFANTRY: f32 = 10.0;
-/// Retail PatriotMissileWeapon AutoReloadsClip residual.
-pub const PATRIOT_AUTO_RELOADS_CLIP: bool = true;
-/// Retail PatriotMissileWeapon ProjectileObject residual.
-pub const PATRIOT_PROJECTILE_OBJECT: &str = "PatriotMissile";
 /// Residual fire audio for Patriot.
 pub const PATRIOT_FIRE_AUDIO: &str = "PatriotBatteryWeapon";
 /// Residual Laser General Patriot fire audio honesty.
 pub const LAZR_PATRIOT_FIRE_AUDIO: &str = "Lazr_WeaponFX_LaserCrusader";
 
 // --- AmericaPatriotBattery body residual (FactionBuilding.ini Wave 75) ---
-/// Retail AmericaPatriotBattery BuildCost residual.
-pub const PATRIOT_BUILD_COST: u32 = 1_000;
-/// Retail AmericaPatriotBattery BuildTime residual (seconds).
-pub const PATRIOT_BUILD_TIME_SECS: f32 = 25.0;
-/// BuildTime 25s → 750 frames @ 30 FPS residual honesty.
-pub const PATRIOT_BUILD_TIME_FRAMES: u32 = 750;
-/// Retail AmericaPatriotBattery EnergyProduction residual.
-pub const PATRIOT_ENERGY_PRODUCTION: i32 = -3;
-/// Retail AmericaPatriotBattery VisionRange residual.
-pub const PATRIOT_VISION_RANGE: f32 = 360.0;
-/// Retail AmericaPatriotBattery ShroudClearingRange residual.
-pub const PATRIOT_SHROUD_CLEARING_RANGE: f32 = 360.0;
-/// Retail AmericaPatriotBattery MaxHealth residual.
-pub const PATRIOT_MAX_HEALTH: f32 = 1_000.0;
-/// Retail AmericaPatriotBattery W3D model residual basename.
-pub const PATRIOT_MODEL_KEY: &str = "ABPatriot";
 
 // --- AssistedTargetingUpdate residual (Patriot ModuleTag_07) ---
 /// Retail PatriotMissileWeapon / Air `RequestAssistRange`.
@@ -563,10 +537,6 @@ pub const SUPW_EMP_SCATTER_VS_INFANTRY: f32 = 10.0;
 pub const SUPW_EMP_BLAST_WEAPON: &str = "SupW_EMPBlast";
 /// Retail EMPPatriotEffectSpheroid DisabledDuration 10000 ms → 300 frames @ 30 FPS.
 pub const SUPW_PATRIOT_EMP_DURATION_FRAMES: u32 = 300;
-/// Residual EMP impact audio honesty.
-pub const SUPW_PATRIOT_EMP_AUDIO: &str = "EMPPulseWhoosh";
-/// Retail ProjectileDetonationOCL CreateObject residual.
-pub const EMP_PATRIOT_EFFECT_SPHEROID: &str = "EMPPatriotEffectSpheroid";
 
 /// Retail Stinger soldier primary (structure residual abstraction).
 pub const STINGER_PRIMARY_WEAPON: &str = "StingerMissileWeapon";
@@ -591,36 +561,8 @@ pub const STINGER_SPAWN_NUMBER: u32 = 3;
 pub const STINGER_SOLDIER_MAX_HEALTH: f32 = 100.0;
 
 // --- GLAStingerSite body residual (FactionBuilding.ini Wave 75) ---
-/// Retail GLAStingerSite BuildCost residual.
-pub const STINGER_SITE_BUILD_COST: u32 = 900;
-/// Retail GLAStingerSite BuildTime residual (seconds).
-pub const STINGER_SITE_BUILD_TIME_SECS: f32 = 15.0;
-/// BuildTime 15s → 450 frames @ 30 FPS residual honesty.
-pub const STINGER_SITE_BUILD_TIME_FRAMES: u32 = 450;
-/// Retail GLAStingerSite EnergyProduction residual.
-pub const STINGER_SITE_ENERGY_PRODUCTION: i32 = 0;
-/// Retail GLAStingerSite VisionRange residual.
-pub const STINGER_SITE_VISION_RANGE: f32 = 600.0;
-/// Retail GLAStingerSite ShroudClearingRange residual.
-pub const STINGER_SITE_SHROUD_CLEARING_RANGE: f32 = 400.0;
-/// Retail GLAStingerSite MaxHealth residual.
-pub const STINGER_SITE_MAX_HEALTH: f32 = 1_000.0;
-/// Retail GLAStingerSite HoleMaxHealth residual (capture hole).
-pub const STINGER_SITE_HOLE_MAX_HEALTH: f32 = 500.0;
-/// Retail GLAStingerSite W3D model residual basename.
-pub const STINGER_SITE_MODEL_KEY: &str = "UBStingerS";
-/// Retail SpawnReplaceDelay 30000ms → 900 frames @ 30 FPS.
-pub const STINGER_SPAWN_REPLACE_DELAY_FRAMES: u32 = 900;
-/// Host residual SpawnPoint bone radius (W3D SpawnPoint layout residual).
-///
-/// Fail-closed: not full model bone matrix — three soldiers ring the site.
-pub const STINGER_SPAWN_POINT_RADIUS: f32 = 12.0;
-/// Residual SpawnTemplate honesty name (stock Stinger Site).
-pub const STINGER_SPAWN_TEMPLATE: &str = "GLAInfantryStingerSoldier";
 /// Residual fire audio for Stinger residual shots.
 pub const STINGER_FIRE_AUDIO: &str = "StingerMissileWeapon";
-/// Residual soldier death audio honesty (not full OCL / FXListDie).
-pub const STINGER_SOLDIER_DIE_AUDIO: &str = "StingerSoldierVoiceDie";
 /// Retail Upgrade_GLAAPRockets WeaponBonus DAMAGE 125%.
 pub const UPGRADE_GLA_AP_ROCKETS: &str = "Upgrade_GLAAPRockets";
 /// AP Rockets damage multiplier residual.

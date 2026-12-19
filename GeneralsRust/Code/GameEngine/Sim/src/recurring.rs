@@ -164,10 +164,6 @@ impl RecurringUpdates {
             .complete_root_update(token.kind, priority(token.kind, next))
     }
 
-    pub fn peek_wake_frame(&self) -> Option<u32> {
-        self.heap.peek().map(|entry| entry.priority >> 2)
-    }
-
     pub fn is_empty(&self) -> bool {
         self.heap.is_empty()
     }

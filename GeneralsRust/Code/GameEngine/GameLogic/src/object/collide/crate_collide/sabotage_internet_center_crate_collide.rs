@@ -16,7 +16,6 @@ fn dual_world_registry_unavailable() -> bool {
 }
 
 // Import types that would be defined in other modules
-use crate::ai::*;
 use crate::common::*;
 use crate::object::collide::Coord3D as CollideCoord3D;
 use crate::object::collide::LegacyCollideAdapter;
@@ -438,28 +437,6 @@ impl LegacyCollideAdapter for SabotageInternetCenterCrateCollide {
     }
 }
 
-impl CrateCollideModule for SabotageInternetCenterCrateCollide {
-    fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = self.base.resolve_owned_object(other_id) else {
-            return Ok(false);
-        };
-
-        SabotageInternetCenterCrateCollide::is_valid_to_execute(self, other_id)
-    }
-
-    fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = self.base.resolve_owned_object(other_id) else {
-            return Ok(false);
-        };
-
-        SabotageInternetCenterCrateCollide::execute_crate_behavior(self, other_id)
-    }
-
-    fn is_sabotage_building_crate_collide(&self) -> bool {
-        true
-    }
-}
-
 fn disable_hacker_id(object_id: ObjectID, frame: u32) -> Result<(), GameError> {
     // Wave 391: empty dual-world → Ok(()).
     if dual_world_registry_unavailable() {
@@ -502,11 +479,9 @@ fn disable_internet_center_spy_vision(
     Ok(())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn sabotage_duration_parse_from_ini_uses_cpp_duration_frames() {

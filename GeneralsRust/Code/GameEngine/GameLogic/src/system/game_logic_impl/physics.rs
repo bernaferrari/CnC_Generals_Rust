@@ -54,19 +54,6 @@ impl PhysicsWorld {
         });
     }
 
-    pub fn queue_collision(
-        &mut self,
-        object_a: ObjectID,
-        object_b: ObjectID,
-        collision_point: (f32, f32, f32),
-    ) {
-        self.pending_collisions.push(PendingCollision {
-            object_a,
-            object_b,
-            collision_point,
-        });
-    }
-
     pub fn resolve_all(&mut self, game_logic: &mut GameLogic) -> Result<(), GameLogicError> {
         // Process pending damage
         for damage in self.pending_damage.drain(..) {

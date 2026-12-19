@@ -205,18 +205,6 @@ impl Object {
         self.set_disabled_until(disabled_type, FOREVER);
     }
 
-    /// Whether the object is currently invulnerable.
-    pub fn is_invulnerable(&mut self) -> bool {
-        if self.invulnerable_until_frame == 0 {
-            return false;
-        }
-        let now = crate::helpers::TheGameLogic::get_frame();
-        if now >= self.invulnerable_until_frame {
-            self.invulnerable_until_frame = 0;
-            return false;
-        }
-        true
-    }
 
     pub fn clear_disabled(&mut self, disabled_type: DisabledType) -> bool {
         // C++ Object.cpp:2217-2221: reject DISABLED_ANY rather than clearing all bits.
@@ -598,50 +586,7 @@ impl Object {
         }
     }
 
-    /// Adjust power influence for the controlling player.
-    /// Mirrors C++ Object::friend_adjustPowerForPlayer.
-    pub fn adjust_power_for_player(&self, enable: bool) {
-        if self.get_template().get_energy_production() == 0 {
-            return;
-        }
-        let player = self.get_controlling_player();
-        self.adjust_power_for_supplied_player(enable, player.as_ref());
-    }
 
-    pub(super) fn adjust_power_for_supplied_player(
-        &self,
-        enable: bool,
-        player: Option<&Arc<RwLock<Player>>>,
-    ) {
-        let power = self.get_template().get_energy_production();
-        if power == 0 {
-            return;
-        }
-        let Some(player) = player else {
-            return;
-        };
-        let Ok(mut player_guard) = player.write() else {
-            return;
-        };
-
-        if power > 0 {
-            if self.is_disabled() {
-                return;
-            }
-            if enable {
-                player_guard.object_entering_influence(self);
-            } else {
-                player_guard.object_leaving_influence(self);
-            }
-        } else {
-            let delta = power.abs();
-            if enable {
-                player_guard.add_power_consumption(delta);
-            } else {
-                player_guard.add_power_consumption(-delta);
-            }
-        }
-    }
 
     pub fn check_disabled_status(&mut self) {
         // Check timers and clear expired disabled states
@@ -728,16 +673,6 @@ impl Object {
         self.update_upgrade_modules_from_player();
     }
 
-    /// Object.cpp:4474–4484,2410–2436 with an explicitly admitted player key
-    /// and synchronous owner effect services. The player key is sampled once.
-    pub fn give_upgrade_with_radar(
-        &mut self,
-        upgrade: &UpgradeTemplate,
-        completed_player_upgrades: UpgradeMaskType,
-        radar_grant: &mut dyn FnMut(&mut Object, bool),
-    ) {
-        self.give_upgrade_with_loading_state(upgrade, completed_player_upgrades, None, radar_grant);
-    }
 
     pub(crate) fn give_upgrade_with_loading_state(
         &mut self,
@@ -830,10 +765,6 @@ impl Object {
         self.apply_upgrade_modules_with_optional_radar_frame(mask, None);
     }
 
-    /// Explicit clock admission for owner-held upgrade grants.
-    pub fn apply_upgrade_modules_at(&mut self, mask: UpgradeMaskType, frame: UnsignedInt) {
-        self.apply_upgrade_modules_with_optional_radar_frame(mask, Some(frame));
-    }
 
     fn apply_upgrade_modules_with_optional_radar_frame(
         &mut self,
@@ -1245,47 +1176,6 @@ impl Object {
         false
     }
 
-    pub(super) fn cancel_unit_via_template(
-        &self,
-        template: &Arc<dyn crate::common::ThingTemplate>,
-    ) -> bool {
-        let template_name = template.get_name().to_string();
-
-        for entry in &self.modules {
-            let canceled = entry.with_module(|module| {
-                module.get_production_queue_behavior().and_then(|kind| {
-                    if kind.cancel_unit_by_template_name(&template_name) {
-                        Some(())
-                    } else {
-                        None
-                    }
-                })
-            });
-
-            if canceled.is_some() {
-                return true;
-            }
-        }
-
-        for behavior in &self.behaviors {
-            let mut behavior = behavior.clone();
-            let Ok(mut behavior_guard) = behavior.access() else {
-                continue;
-            };
-
-            if let Some(kind) = behavior_guard.as_production_queue_kind() {
-                return kind.cancel_unit_by_template_name(&template_name);
-            }
-
-            if let Some(prod) = behavior_guard.get_production_update_interface() {
-                if prod.cancel_production(0).is_ok() {
-                    return true;
-                }
-            }
-        }
-
-        false
-    }
 
     pub fn queue_upgrade(&self, upgrade: &Arc<UpgradeTemplate>) -> bool {
         self.queue_upgrade_via_production(upgrade)
@@ -1336,12 +1226,6 @@ impl Object {
         self.cancel_upgrade_via_production(upgrade)
     }
 
-    pub fn cancel_unit_by_template(
-        &self,
-        template: &Arc<dyn crate::common::ThingTemplate>,
-    ) -> bool {
-        self.cancel_unit_via_template(template)
-    }
 
     pub fn cancel_unit_by_production_id(&self, production_id: u32) -> bool {
         self.cancel_unit_via_production_id(production_id)
@@ -1446,24 +1330,4 @@ impl Object {
         }
     }
 
-    pub fn get_disabled_until(&self, disabled_type: DisabledType) -> UnsignedInt {
-        if disabled_type == DisabledType::DisabledAny {
-            let mut highest_frame: UnsignedInt = 0;
-            for i in 0..DISABLED_COUNT {
-                if let Some(dt) = disabled_type_from_index(i) {
-                    if self.disabled_mask.test(dt) && self.disabled_till_frame[i] > highest_frame {
-                        highest_frame = self.disabled_till_frame[i];
-                    }
-                }
-            }
-            highest_frame
-        } else if let Some(index) = self.get_disabled_type_index(disabled_type) {
-            if self.disabled_mask.test(disabled_type) {
-                return self.disabled_till_frame[index];
-            }
-            0
-        } else {
-            0
-        }
-    }
 }

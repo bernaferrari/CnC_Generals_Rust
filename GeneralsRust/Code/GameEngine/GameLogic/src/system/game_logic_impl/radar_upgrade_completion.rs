@@ -138,24 +138,6 @@ impl UpgradeCompletionServices for OwnedUpgradeCompletionServices<'_> {
 }
 
 impl GameLogic {
-    pub fn capture_object_with_radar_services(
-        &mut self,
-        object_id: ObjectID,
-        team: Option<Arc<RwLock<crate::team::Team>>>,
-        players: &crate::player::PlayerList,
-        radar: &mut dyn RadarEdgeServices,
-    ) -> Result<(), String> {
-        let owner = self
-            .objects
-            .get(&object_id)
-            .cloned()
-            .ok_or("missing capture owner")?;
-        owner
-            .write()
-            .map_err(|_| "capture owner poisoned")?
-            .set_team_with_player_list_and_radar(team, players, radar)
-            .map_err(|error| error.to_string())
-    }
 
     /// Actual installed ProductionUpdate admission, with no registry publication.
     pub fn queue_object_upgrade_owned(
@@ -175,26 +157,6 @@ impl GameLogic {
             .write()
             .map_err(|_| "production owner poisoned")?
             .queue_upgrade_on_installed_producer_owned(name, cost, frames, player_id)
-    }
-
-    /// Called at the production completion grant point, after script
-    /// notification and before academy/accounting/research sound effects.
-    /// Resolve only this instance's owner; the driving Player/services are
-    /// explicit and cannot be substituted through same-index global lookup.
-    pub fn complete_object_upgrade_owned(
-        &mut self,
-        object_id: ObjectID,
-        upgrade: &UpgradeTemplate,
-        player: &mut Player,
-        services: &mut dyn RadarEdgeServices,
-    ) -> bool {
-        self.grant_object_upgrade_from_player(
-            object_id,
-            upgrade,
-            player.get_player_index(),
-            player.get_completed_upgrade_mask(),
-            &mut |proof| player.add_radar_owned(proof, services),
-        )
     }
 
     fn grant_object_upgrade_from_player(

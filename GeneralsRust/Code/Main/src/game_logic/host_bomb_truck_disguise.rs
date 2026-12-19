@@ -58,8 +58,6 @@ pub const BOMB_TRUCK_DISGUISE_REVEAL_FX: &str = "FX_BombTruckDisguiseReveal";
 /// Audio residual when disguise is applied (Voice.ini BombTruckVoiceDisguise).
 pub const BOMB_TRUCK_DISGUISE_AUDIO: &str = "BombTruckVoiceDisguise";
 
-/// Audio residual when disguise is revealed (FX_BombTruckDisguiseReveal residual cue).
-pub const BOMB_TRUCK_DISGUISE_REVEAL_AUDIO: &str = "BombTruckVoiceModeDisguise";
 /// C++ per-unit sound at disguise halfpoint (`changeVisualDisguise`).
 pub const BOMB_TRUCK_DISGUISE_STARTED_AUDIO: &str = "DisguiseStarted";
 /// C++ reveal halfpoint when `getCurrentVictim` exists.
@@ -229,7 +227,6 @@ impl HostBombTruckDisguiseRegistry {
         self.disguise_copies = self.disguise_copies.saturating_add(1);
     }
 
-
     pub fn record_transition_start(&mut self) {
         self.transition_starts = self.transition_starts.saturating_add(1);
     }
@@ -242,12 +239,7 @@ impl HostBombTruckDisguiseRegistry {
         self.reveals = self.reveals.saturating_add(1);
     }
 
-
-
 }
-
-
-
 
 #[cfg(test)]
 mod tests {

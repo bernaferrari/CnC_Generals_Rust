@@ -38,10 +38,6 @@ pub const AMERICA_PARTICLE_CANNON_UPLINK: &str = "AmericaParticleCannonUplink";
 pub const GLA_SCUD_STORM: &str = "GLAScudStorm";
 pub const CHINA_NUCLEAR_MISSILE_LAUNCHER: &str = "ChinaNuclearMissileLauncher";
 
-/// DisplayName residual keys.
-pub const PARTICLE_CANNON_DISPLAY_NAME: &str = "OBJECT:ParticleCannon";
-pub const NUCLEAR_MISSILE_DISPLAY_NAME: &str = "OBJECT:NuclearMissile";
-
 /// CommandSet residual names.
 pub const PARTICLE_CANNON_COMMAND_SET: &str = "AmericaParticleUplinkCannonCommandSet";
 pub const SCUD_STORM_COMMAND_SET: &str = "GLAScudStormCommandSet";

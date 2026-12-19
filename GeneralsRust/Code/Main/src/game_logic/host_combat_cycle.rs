@@ -31,8 +31,6 @@ pub const TUNNEL_DEFENDER_BIKER_ROCKET: &str = "TunnelDefenderBikerRocketWeapon"
 pub const BIKER_KELL_SNIPER: &str = "GLABikerKellSniperRifle";
 /// Retail terrorist self-kill trigger residual name.
 pub const TERRORIST_SUICIDE_WEAPON: &str = "TerroristSuicideWeapon";
-/// Retail death weapon for terrorist bike residual area.
-pub const SUICIDE_BIKE_BOMB: &str = "SuicideBikeBomb";
 
 /// C++ RiderChangeContain Slots = 1.
 pub const COMBAT_CYCLE_TRANSPORT_SLOTS: usize = 1;
@@ -116,7 +114,6 @@ impl CombatCycleRider {
     }
 }
 
-
 /// Infer rider residual class from infantry template name.
 ///
 /// Fail-closed: name residual mapping (not full RiderChangeContain list parity
@@ -155,7 +152,6 @@ pub fn rider_from_template_name(template_name: &str) -> CombatCycleRider {
     // Unknown infantry residual: treat as no combat weapon (fail-closed).
     CombatCycleRider::None
 }
-
 
 /// Weapon template name for rider residual (None when no combat weapon).
 pub fn combat_cycle_weapon_name_for_rider(rider: CombatCycleRider) -> Option<&'static str> {
@@ -291,20 +287,11 @@ pub fn combat_cycle_weapon_for_rider(rider: CombatCycleRider) -> Option<Weapon> 
     }
 }
 
-/// Whether residual fire should apply Combat Cycle residual path.
-pub fn should_apply_combat_cycle_residual(is_combat_cycle: bool) -> bool {
-    is_combat_cycle
-}
-
 /// Whether residual fire is suicide detonation residual.
 pub fn is_terrorist_suicide_rider(rider: CombatCycleRider) -> bool {
     matches!(rider, CombatCycleRider::Terrorist)
 }
 
-/// Retail `GLAVehicleCombatBike` StealthUpdate `UseRiderStealth = Yes`.
-/// C++ `calcStealthOwner` uses the first rider for delay / level / CAN_STEALTH;
-/// stealth *effects* stay on the bike.
-pub const COMBAT_CYCLE_USE_RIDER_STEALTH: bool = true;
 /// RPG splash residual damage at distance from impact.
 pub fn rpg_splash_damage_at(is_intended_target: bool, distance_from_impact: f32) -> f32 {
     if is_intended_target {
@@ -339,44 +326,9 @@ pub fn combat_cycle_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) * COMBAT_CYCLE_LOGIC_FPS / 1000.0).round() as u32
 }
 
-/// Retail rebel biker MG DelayBetweenShots residual (msec).
-pub const REBEL_MG_DELAY_MS: u32 = 100;
-/// Retail rebel ClipReloadTime residual (msec).
-pub const REBEL_MG_CLIP_RELOAD_MS: u32 = 700;
-/// Retail rebel DamageType residual.
-pub const REBEL_MG_DAMAGE_TYPE: &str = "SMALL_ARMS";
-/// Retail rebel DeathType residual.
-pub const REBEL_MG_DEATH_TYPE: &str = "NORMAL";
-/// Retail RPG DelayBetweenShots residual (msec).
-pub const RPG_DELAY_MS: u32 = 1_000;
-/// Retail RPG DamageType residual.
-pub const RPG_DAMAGE_TYPE: &str = "INFANTRY_MISSILE";
-/// Retail RPG DeathType residual.
-pub const RPG_DEATH_TYPE: &str = "EXPLODED";
-/// Retail Kell DelayBetweenShots residual (msec).
-pub const KELL_DELAY_MS: u32 = 750;
-/// Retail Kell DamageType residual.
-pub const KELL_DAMAGE_TYPE: &str = "SNIPER";
-/// Retail Kell DeathType residual.
-pub const KELL_DEATH_TYPE: &str = "NORMAL";
-/// Retail SuicideBikeBomb DamageType residual.
-pub const SUICIDE_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail SuicideBikeBomb DeathType residual.
-pub const SUICIDE_DEATH_TYPE: &str = "SUICIDED";
-
-/// Retail Combat Bike body residual (GLAVehicleCombatBike).
-pub const COMBAT_CYCLE_MAX_HEALTH: f32 = 100.0;
-pub const COMBAT_CYCLE_BUILD_COST: u32 = 500;
-pub const COMBAT_CYCLE_BUILD_TIME_SEC: f32 = 4.0;
-pub const COMBAT_CYCLE_BUILD_TIME_FRAMES: u32 = 120;
-pub const COMBAT_CYCLE_VISION_RANGE: f32 = 180.0;
-pub const COMBAT_CYCLE_SHROUD_CLEARING_RANGE: f32 = 300.0;
-pub const COMBAT_CYCLE_LOCOMOTOR_SPEED: f32 = 120.0;
-pub const COMBAT_CYCLE_LOCOMOTOR_SPEED_DAMAGED: f32 = 90.0;
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn rider_template_mapping() {

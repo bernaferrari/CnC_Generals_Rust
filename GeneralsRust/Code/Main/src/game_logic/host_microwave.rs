@@ -43,68 +43,22 @@ pub const HOST_MICROWAVE_SUBDUAL_PULSE: f32 = 50.0;
 /// Retail MicrowaveTankBuildingClearer PrimaryDamage residual (= 1 occupant).
 pub const HOST_MICROWAVE_CLEAR_PER_SHOT: f32 = 1.0;
 
-/// Retail MicrowaveTankBuildingDisabler / Clearer DelayBetweenShots residual (msec).
-pub const HOST_MICROWAVE_DELAY_MS: u32 = 100;
 /// DelayBetweenShots 100ms → 3 frames @ 30 FPS.
 pub const HOST_MICROWAVE_DELAY_FRAMES: u32 = 3;
-
-/// Retail MicrowaveTankBuildingDisabler FireSoundLoopTime residual (msec).
-pub const HOST_MICROWAVE_FIRE_SOUND_LOOP_MS: u32 = 120;
-/// FireSoundLoopTime 120ms → 4 frames @ 30 FPS.
-pub const HOST_MICROWAVE_FIRE_SOUND_LOOP_FRAMES: u32 = 4;
 
 /// Retail LaserName residual on disabler/clearer.
 pub const HOST_MICROWAVE_LASER_NAME: &str = "MicrowaveDisableStream";
 /// Retail LaserBoneName residual.
 pub const HOST_MICROWAVE_LASER_BONE: &str = "WEAPON02";
 
-/// Retail DamageType residual (building cook).
-pub const HOST_MICROWAVE_DAMAGE_TYPE_SUBDUAL: &str = "SUBDUAL_BUILDING";
-/// Retail DamageType residual (garrison clear).
-pub const HOST_MICROWAVE_DAMAGE_TYPE_CLEAR: &str = "KILL_GARRISONED";
-/// Retail MicrowaveTankEmitterWeapon DamageType residual.
-pub const HOST_MICROWAVE_DAMAGE_TYPE_EMITTER: &str = "MICROWAVE";
-/// Retail emitter DeathType residual.
-pub const HOST_MICROWAVE_DEATH_TYPE_EMITTER: &str = "BURNED";
-
-/// Retail RadiusDamageAffects residual tokens (Weapon.ini).
-pub const HOST_MICROWAVE_RADIUS_AFFECTS: &str = "ALLIES ENEMIES NEUTRALS";
-/// Host residual ally-cook filter: disable ally structures (fail-closed No).
-pub const HOST_MICROWAVE_AFFECTS_ALLIES: bool = false;
-/// Host residual cooks enemies.
-pub const HOST_MICROWAVE_AFFECTS_ENEMIES: bool = true;
-/// Host residual cooks neutrals.
-pub const HOST_MICROWAVE_AFFECTS_NEUTRALS: bool = true;
-
 /// Retail MicrowaveTankEmitterWeapon PrimaryDamage residual.
 pub const HOST_MICROWAVE_EMITTER_DAMAGE: f32 = 8.0;
 /// Retail MicrowaveTankEmitterWeapon PrimaryDamageRadius residual (cook field).
 pub const HOST_MICROWAVE_EMITTER_RADIUS: f32 = 100.0;
-/// Retail MicrowaveTankEmitterWeapon AttackRange residual.
-pub const HOST_MICROWAVE_EMITTER_RANGE: f32 = 100.0;
-/// Retail MicrowaveTankEmitterWeapon DelayBetweenShots residual (msec).
-pub const HOST_MICROWAVE_EMITTER_DELAY_MS: u32 = 250;
 /// Delay 250ms → 8 frames @ 30 FPS (ceil).
 pub const HOST_MICROWAVE_EMITTER_DELAY_FRAMES: u32 = 8;
-/// Retail emitter RadiusDamageAffects residual (enemies, not airborne).
-pub const HOST_MICROWAVE_EMITTER_AFFECTS: &str = "ENEMIES NOT_AIRBORNE";
-/// Retail DamageDealtAtSelfPosition residual.
-pub const HOST_MICROWAVE_EMITTER_DAMAGE_AT_SELF: bool = true;
 /// Retail emitter FireFX residual.
 pub const HOST_MICROWAVE_EMITTER_FX: &str = "FX_MicrowaveTankEmitter";
-
-/// Retail weapon template residual names.
-pub const MICROWAVE_WEAPON_BUILDING_DISABLER: &str = "MicrowaveTankBuildingDisabler";
-pub const MICROWAVE_WEAPON_BUILDING_CLEARER: &str = "MicrowaveTankBuildingClearer";
-pub const MICROWAVE_WEAPON_EMITTER: &str = "MicrowaveTankEmitterWeapon";
-/// Retail VehicleDisabler exists but is commented out on WeaponSet residual.
-pub const MICROWAVE_WEAPON_VEHICLE_DISABLER: &str = "MicrowaveTankVehicleDisabler";
-pub const MICROWAVE_WEAPON_VEHICLE_DISABLER_ENABLED: bool = false;
-
-/// PrimaryDamageRadius 0 residual = hits only intended victim.
-pub const HOST_MICROWAVE_PRIMARY_RADIUS: f32 = 0.0;
-/// WeaponSpeed residual (effectively instant).
-pub const HOST_MICROWAVE_WEAPON_SPEED: f32 = 999_999.0;
 
 /// Activate / cook audio residual.
 pub const MICROWAVE_DISABLE_AUDIO: &str = "MicrowaveWeaponLoop";
@@ -319,7 +273,6 @@ impl HostMicrowaveRegistry {
     pub fn record_ally_filter_reject(&mut self) {
         self.ally_filter_rejects = self.ally_filter_rejects.saturating_add(1);
     }
-
 
 }
 

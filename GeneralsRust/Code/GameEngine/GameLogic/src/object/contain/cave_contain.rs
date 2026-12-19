@@ -611,15 +611,6 @@ impl CaveContain {
         Ok(Vec::new())
     }
 
-    pub fn get_contained_items_list(&self) -> GameResult<Vec<ObjectID>> {
-        let tracker = self.tracker()?;
-
-        if let Ok(tunnel) = tracker.read() {
-            return Ok(tunnel.get_contained_item_ids().to_vec());
-        }
-        Ok(Vec::new())
-    }
-
     /// Check if should kick out on capture (caves don't)
     pub fn is_kick_out_on_capture(&self) -> bool {
         false // Caves and Tunnels don't kick out on capture
@@ -662,19 +653,6 @@ impl CaveContain {
         }
 
         Ok(())
-    }
-
-    /// Death at a driving-GameLogic boundary. `unregisterCave` is retained for
-    /// C++ ordering even though the legacy operation intentionally preserves
-    /// tracker slots; the actual ordered roster mutation is tracker-local.
-    pub fn on_die_in(
-        &mut self,
-        owner: Option<&Object>,
-        damage_info: Option<&DamageInfo>,
-        system: &mut CaveSystem,
-    ) -> GameResult<()> {
-        self.unregister_in(system)?;
-        self.on_die_for_owner(owner, damage_info)
     }
 
     /// Handle creation event
@@ -1010,7 +988,6 @@ impl CaveContain {
     }
 }
 
-
 impl ContainModuleInterface for CaveContain {
     fn bind_owning_world(&mut self, world: &std::sync::Weak<crate::system::engine_stores::WorldServices>) {
         self.base.bind_owning_world(world);
@@ -1130,8 +1107,6 @@ impl ContainModuleInterface for CaveContain {
         // C++ getContainMax is TheGlobalData->m_maxTunnelCapacity; 0 admits nobody.
         if max < 0 { usize::MAX } else { max as usize }
     }
-
-
 
     fn try_to_set_cave_index(
         &mut self,

@@ -41,18 +41,13 @@ use crate::presentation_translator_residual::{
 };
 use crate::system::DebugDisplay;
 use game_engine::common::message_stream::CommandType;
-use gamelogic::commands::get_selection_manager;
 use generals_game_domain::primitives::GeometryExtentModType;
 use gamelogic::common::types::GeometryInfo;
 use generals_sim::kind_of::classic::KindOf;
-use gamelogic::helpers::{
-    ClientMetaEventPort, TheAudio, TheGameClient, TheGameLogic, TheThingFactory, TheVictoryConditions,
-};
+use gamelogic::helpers::{ClientMetaEventPort, TheGameClient, TheGameLogic};
 use gamelogic::object::drawable::Drawable;
-use gamelogic::object::registry::OBJECT_REGISTRY;
 use generals_game_domain::primitives::PLAYER_INDEX_INVALID;
-use gamelogic::player::{PlayerType, ThePlayerList};
-use gamelogic::scripting::engine::get_script_engine;
+use gamelogic::player::PlayerType;
 
 // Live `meta_event` module via `#[path = "meta_event_impl/mod.rs"]`.
 // `include!` keeps one logical module so field privacy and the public API

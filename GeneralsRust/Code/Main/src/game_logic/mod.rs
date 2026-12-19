@@ -130,7 +130,6 @@ pub(crate) use host_mods_combat::host_command_button_hunt::{
 };
 use host_mods_combat::host_create_object_die;
 use host_mods_combat::host_crush_die;
-use host_mods_combat::host_dam_die;
 use host_mods_combat::host_deploy_style;
 use host_mods_combat::host_fire_weapon_power;
 use host_mods_combat::host_fire_weapon_when_dead;

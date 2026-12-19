@@ -46,9 +46,7 @@ use crate::{
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::audio::{AudioInstance, AudioManager};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use gamelogic::helpers::{
-    TerrainTreeRegistration, TheFXList, TheGameLogic, TheScriptEngine,
-};
+use gamelogic::helpers::{TerrainTreeRegistration, TheFXList};
 #[cfg(test)]
 use gamelogic::object::draw::W3DTreeDrawModuleData;
 use glam::{Mat4, Vec3};
@@ -1703,6 +1701,7 @@ pub fn create_mouse() -> crate::input::Mouse {
 mod tests {
     use super::*;
     use game_engine::common::message_stream::CommandType;
+    use gamelogic::helpers::TheGameLogic;
 
     #[test]
     fn match_reset_preserves_startup_header_templates() {

@@ -57,15 +57,6 @@ pub struct AISkirmishPlayer {
     current_enemy: Option<Weak<RwLock<Player>>>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EconomyDecision {
-    #[default]
-    Maintain,
-    ConserveResources,
-    EmergencyEconomy,
-    InvestHeavily,
-}
-
 impl AISkirmishPlayer {
     pub fn new(player_id: u32) -> Self {
         let skirmish_player = Self {

@@ -24,10 +24,6 @@ impl HostHighlanderBodyRegistry {
         *self = Self::default();
     }
 
-    pub fn record_clamp(&mut self) {
-        self.clamps = self.clamps.saturating_add(1);
-    }
-
 }
 
 /// C++ HighlanderBody.cpp:33-34: clamp raw `DamageInfo.in.m_amount`

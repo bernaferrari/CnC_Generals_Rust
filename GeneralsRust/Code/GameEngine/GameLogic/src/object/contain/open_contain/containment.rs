@@ -162,14 +162,6 @@ impl OpenContain {
         Ok(true)
     }
 
-    /// Resolve contained members for the duration of a caller (owned Arcs, not stored).
-    fn resolve_contained_objects(&self) -> Vec<Arc<RwLock<Object>>> {
-        self.contained_object_ids
-            .iter()
-            .filter_map(|&id| self.objects().get_object(id))
-            .collect()
-    }
-
     /// Add object to contain list (can be overridden by inheritors)
     pub fn add_to_contain_list(&mut self, obj_id: ObjectID) -> GameResult<()> {
         let is_stealth_garrison = self

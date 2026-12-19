@@ -186,25 +186,6 @@ impl ObjectCreationList {
         Ok(())
     }
 
-    /// Create objects at a world-space position with an explicit orientation.
-    ///
-    /// Mirrors `ObjectCreationList::create(ocl, owner, target, NULL, orientation)` usage.
-    pub fn create_at_position_with_angle(
-        &self,
-        position: &Coord3D,
-        owner_id: ObjectID,
-        angle: Real,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let ctx = crate::object_creation_list::live_creation_context();
-
-        let owner = crate::helpers::TheGameLogic::find_object_by_id(owner_id);
-        let owner_guard = owner.as_ref().and_then(|h| h.read().ok());
-        let primary_obj = owner_guard.as_deref();
-        let primary = *position;
-        let secondary = *position;
-        let _ = self.create_with_angle(&ctx, primary_obj, &primary, &secondary, angle, 0);
-        Ok(())
-    }
 }
 
 #[cfg(test)]

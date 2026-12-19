@@ -390,17 +390,6 @@ impl UnitAiState {
         self.machine.ai_state = state;
         true
     }
-    pub fn resume_parent(&mut self) -> bool {
-        let Some(parent) = self.machine.parent.take() else {
-            return false;
-        };
-        if self.machine.ai_state == AIState::Attacking {
-            self.machine.attack_original_victim_pos = None;
-        }
-        self.machine.ai_state = parent.state;
-        self.machine.goals = parent.goals;
-        true
-    }
     pub fn machine_locked(&self) -> bool {
         self.machine.locked
     }
@@ -492,15 +481,6 @@ impl UnitAiState {
     }
     pub fn set_raw_guard_area(&mut self, name: Option<String>) {
         self.machine.guard_area_trigger = name;
-    }
-    pub fn raw_guard_position(&self) -> Option<Vec3> {
-        self.machine.guard_position
-    }
-    pub fn raw_guard_target(&self) -> Option<ObjectId> {
-        self.machine.guard_target
-    }
-    pub fn raw_guard_area(&self) -> Option<&str> {
-        self.machine.guard_area_trigger.as_deref()
     }
     pub fn temporary_move(&self) -> Option<&TemporaryAiMove> {
         self.machine.temporary_move()
@@ -687,8 +667,3 @@ impl UnitAiState {
     }
 }
 
-impl BaseAiContinuation {
-    pub fn deadline_projection(&self) -> (Option<u32>, Option<u32>, Option<u32>) {
-        (self.guard.scan, self.hunt_scan, self.quick_exit)
-    }
-}

@@ -409,22 +409,6 @@ impl ClientSelectionPort {
         )
     }
 
-    /// Remove an object from every player's selection in exactly this world.
-    /// Used when its drawable is disregarded; object destruction order is not
-    /// changed by this client-side visibility cleanup.
-    pub fn remove_object_for_all_players(&self, object_id: ObjectID) -> Option<()> {
-        let mut manager = self.stores.selection().write().ok()?;
-        for player_id in 0..crate::common::MAX_PLAYER_COUNT as Int {
-            if let Some(selection) = manager.get_player_selection(player_id) {
-                selection.select_objects(
-                    vec![object_id],
-                    crate::commands::selection::SelectionType::Remove,
-                );
-            }
-        }
-        Some(())
-    }
-
     /// C++ `InGameUI::selectNextIdleWorker` (`InGameUI.cpp:5481-5552`) cycles
     /// through the receiving client's idle-worker list order. The list itself is
     /// owned by the UI and crosses only as plain IDs; this port resolves the

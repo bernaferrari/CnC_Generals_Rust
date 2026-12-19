@@ -90,18 +90,9 @@ pub use command_queue::{
 
 pub use command_processor::{AIManager, GameObject, ObjectManager, PlayerManager};
 
-// Additional command system constants and types
-pub use command_queue::MAX_COMMAND_QUEUE_SIZE;
-
 // Command priorities
-pub const COMMAND_PRIORITY_IMMEDIATE: i32 = 0;
-pub const COMMAND_PRIORITY_HIGH: i32 = 1;
-pub const COMMAND_PRIORITY_NORMAL: i32 = 2;
-pub const COMMAND_PRIORITY_LOW: i32 = 3;
-pub const COMMAND_PRIORITY_DEFERRED: i32 = 4;
 
 // Command parameter and status types
-pub type CommandParams = command::CommandArgumentDataType;
 use std::sync::Arc;
 
 pub use selection::{
@@ -223,25 +214,6 @@ pub mod commands {
     ) -> Result<(), String> {
         let command = command_builder::create_attack_object(attackers, target, player_id);
         let queued_command = QueuedCommand::new(command, CommandPriority::High, current_frame);
-
-        let queue_manager = get_command_queue_manager();
-        let mut manager = queue_manager
-            .lock()
-            .map_err(|_| "Failed to lock command queue manager")?;
-
-        manager
-            .queue_player_command(player_id, queued_command)
-            .map_err(|e| e.to_string())
-    }
-
-    /// Create and queue a stop command
-    pub fn stop_objects(
-        objects: Vec<ObjectID>,
-        player_id: Int,
-        current_frame: u32,
-    ) -> Result<(), String> {
-        let command = command_builder::create_stop_command(objects, player_id);
-        let queued_command = QueuedCommand::new(command, CommandPriority::Critical, current_frame);
 
         let queue_manager = get_command_queue_manager();
         let mut manager = queue_manager

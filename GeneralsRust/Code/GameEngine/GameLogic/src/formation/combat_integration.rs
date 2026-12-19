@@ -3,7 +3,6 @@
 //! Handles formation behavior during combat, including breaking,
 //! maintaining, and reforming formations.
 
-use super::FormationError;
 use crate::common::{ObjectID, Real};
 use std::collections::HashMap;
 
@@ -120,25 +119,6 @@ impl FormationCombat {
     /// Remove unit from combat tracking
     pub fn remove_unit(&mut self, unit_id: ObjectID) {
         self.unit_status.remove(&unit_id);
-    }
-
-    /// Update unit in combat
-    pub fn update_unit_combat(
-        &mut self,
-        unit_id: ObjectID,
-        in_combat: bool,
-        health_percentage: Real,
-        target: Option<ObjectID>,
-    ) {
-        if let Some(status) = self.unit_status.get_mut(&unit_id) {
-            status.in_combat = in_combat;
-            status.health_percentage = health_percentage;
-            status.current_target = target;
-
-            if in_combat {
-                status.last_attacked_frame = self.current_frame;
-            }
-        }
     }
 
     /// Set tactics

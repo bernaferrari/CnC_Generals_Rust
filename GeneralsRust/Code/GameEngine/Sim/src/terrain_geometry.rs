@@ -63,17 +63,6 @@ impl<Name> TerrainGeometry<Name> {
             .then(|| bridge.get_bridge_height(&point, None))
     }
 
-    /// C++ TerrainLogic tests overlapping decks in bridge-list order.
-    pub fn for_each_bridge_surface(
-        &self,
-        point: Vec3,
-        mut visit: impl FnMut(PathfindLayerEnum, f32, bool),
-    ) {
-        self.for_each_bridge_plane(point, |layer, height, _, destroyed| {
-            visit(layer, height, destroyed);
-        });
-    }
-
     /// Return both parts of the plane from the same live span, in map axes.
     pub fn for_each_bridge_plane(
         &self,

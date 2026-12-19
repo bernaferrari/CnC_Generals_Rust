@@ -226,8 +226,6 @@ fn default_unset_pathfind_cell() -> (i32, i32) {
     (-1, -1)
 }
 
-/// Game Object - the main entity class for all game units, buildings, etc.
-
 /// Frozen post-fire ammo/timer commit for C++ Weapon::privateFireWeapon ordering.
 #[derive(Debug, Clone)]
 pub(crate) struct PendingWeaponFireCommit {
@@ -2315,12 +2313,12 @@ pub use jets::{
 };
 pub(crate) use stealth::DrawableTintEnvelopes;
 pub use stealth::{
-    DRAWABLE_FADE_IN, DRAWABLE_FADE_NONE, DRAWABLE_FADE_OUT, DrawableTintEnvelopePersist,
-    MATERIAL_PASS_OPACITY_FADE_SCALAR, SOUND_STEALTH_OFF, SOUND_STEALTH_ON,
+    DRAWABLE_FADE_IN, DRAWABLE_FADE_OUT, DrawableTintEnvelopePersist,
+    SOUND_STEALTH_OFF, SOUND_STEALTH_ON,
     STEALTH_UPDATE_PULSE_PHASE_RATE, TINT_DISABLED_ATTACK_FRAMES, TINT_DISABLED_COLOR,
     TINT_FRENZY_COLOR, TINT_FRENZY_COLOR_INFANTRY, TINT_SUBDUAL_ATTACK_FRAMES, TINT_SUBDUAL_COLOR,
-    VERY_TRANSPARENT_MATERIAL_PASS_OPACITY, drawable_disabled_dark_tint,
-    drawable_explicit_fade_opacity, drawable_status_tint_rgb,
+    drawable_disabled_dark_tint,
+    drawable_explicit_fade_opacity,
     stealth_second_material_pass_opacity, stealth_update_pulse_opacity,
 };
 pub(crate) use stealth_update::StealthWorldFacts;
@@ -2540,9 +2538,6 @@ impl Object {
     }
     pub(crate) fn set_adjust_destinations(&mut self, value: bool) {
         self.unit_ai_runtime.set_adjust_destinations(value);
-    }
-    pub(crate) fn set_wander_width(&mut self, value: f32) {
-        self.unit_ai_runtime.set_wander_width(value);
     }
 }
 

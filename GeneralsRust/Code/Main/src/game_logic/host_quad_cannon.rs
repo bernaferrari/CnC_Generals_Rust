@@ -25,9 +25,6 @@
 //! - Not full Heroic VeterancyFireFX / pitch-turret AI matrix
 //! - Not network salvage / weapon-set replication (network deferred)
 
-/// Logic frames per second (host fixed step).
-pub const QUAD_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary ground gun.
 pub const QUAD_CANNON_GUN: &str = "QuadCannonGun";
 /// Retail secondary anti-air gun.
@@ -43,63 +40,24 @@ pub const UPGRADE_GLA_AP_BULLETS: &str = "Upgrade_GLAAPBullets";
 
 /// Retail QuadCannonGun PrimaryDamage.
 pub const QUAD_GROUND_DAMAGE: f32 = 10.0;
-/// Retail PrimaryDamageRadius residual (0 = intended-only).
-pub const QUAD_PRIMARY_RADIUS: f32 = 0.0;
 /// Retail QuadCannonGun AttackRange.
 pub const QUAD_GROUND_RANGE: f32 = 150.0;
 /// Retail QuadCannonGunAir PrimaryDamage.
 pub const QUAD_AIR_DAMAGE: f32 = 5.0;
 /// Retail QuadCannonGunAir AttackRange.
 pub const QUAD_AIR_RANGE: f32 = 350.0;
-/// Retail DelayBetweenShots residual (msec) tier 0.
-pub const QUAD_DELAY_MS_TIER0: u32 = 100;
 /// Retail DelayBetweenShots 100ms → 3 frames @ 30 FPS.
 pub const QUAD_DELAY_FRAMES_TIER0: u32 = 3;
-/// Retail UpgradeOne Delay residual (msec).
-pub const QUAD_DELAY_MS_TIER1: u32 = 50;
 /// Retail UpgradeOne Delay 50ms → 2 frames @ 30 FPS (ceil/round).
 pub const QUAD_DELAY_FRAMES_TIER1: u32 = 2;
-/// Retail UpgradeTwo Delay residual (msec).
-pub const QUAD_DELAY_MS_TIER2: u32 = 25;
 /// Retail UpgradeTwo Delay 25ms → 1 frame @ 30 FPS.
 pub const QUAD_DELAY_FRAMES_TIER2: u32 = 1;
 /// UpgradeOne/Two ground PrimaryDamage residual.
 pub const QUAD_GROUND_DAMAGE_UPGRADED: f32 = 8.0;
 /// AP bullets WeaponBonus DAMAGE 125%.
 pub const QUAD_AP_DAMAGE_MULT: f32 = 1.25;
-/// Retail DamageType residual.
-pub const QUAD_DAMAGE_TYPE: &str = "SMALL_ARMS";
-/// Retail DeathType residual.
-pub const QUAD_DEATH_TYPE: &str = "NORMAL";
-/// Retail ClipSize residual (0 == infinite).
-pub const QUAD_CLIP_SIZE: u32 = 0;
-/// Retail FireFX residual.
-pub const QUAD_FIRE_FX: &str = "WeaponFX_QuadCannonGunFire";
-/// Retail air gun AntiGround residual.
-pub const QUAD_AIR_ANTI_GROUND: bool = false;
-/// Retail air gun AntiAirborneVehicle residual.
-pub const QUAD_AIR_ANTI_AIRBORNE_VEHICLE: bool = true;
-/// Retail air gun AntiAirborneInfantry residual.
-pub const QUAD_AIR_ANTI_AIRBORNE_INFANTRY: bool = true;
-/// Residual fire audio.
-pub const QUAD_FIRE_AUDIO: &str = "QuadCannonWeapon";
 
 // --- Body residual (GLAVehicleQuadCannon) ---
-
-/// Retail MaxHealth residual.
-pub const QUAD_MAX_HEALTH: f32 = 300.0;
-/// Retail VisionRange residual.
-pub const QUAD_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const QUAD_SHROUD_CLEARING_RANGE: f32 = 300.0;
-/// Retail BuildCost residual.
-pub const QUAD_BUILD_COST: u32 = 700;
-/// Retail BuildTime residual (seconds).
-pub const QUAD_BUILD_TIME_SEC: f32 = 6.0;
-/// Retail BuildTime → frames @ 30 FPS.
-pub const QUAD_BUILD_TIME_FRAMES: u32 = 180;
-/// Retail TransportSlotCount residual.
-pub const QUAD_TRANSPORT_SLOT_COUNT: u32 = 3;
 
 /// Multi-barrel salvage residual tier (WEAPONSET_CRATEUPGRADE).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

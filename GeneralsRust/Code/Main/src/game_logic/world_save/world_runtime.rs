@@ -87,10 +87,6 @@ impl GameLogic {
         self.isInMultiplayerGame() || self.isInInternetGame() || self.isInLanGame()
     }
 
-    pub fn isGamePaused(&self) -> bool {
-        self.is_paused
-    }
-
     pub fn clearGameData(&mut self) {
         log::debug!("GameLogic::clearGameData() - clearing all game data");
         // C++ routes this through the broader engine reset path, so keep the

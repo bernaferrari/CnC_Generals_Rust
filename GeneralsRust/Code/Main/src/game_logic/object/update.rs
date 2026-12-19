@@ -949,20 +949,6 @@ impl Object {
         self.gain_experience_inner(needed, health_bonus, audio, feedback, locomotors);
     }
 
-    /// C++ ExperienceTracker::gainExpForLevel residual.
-    ///
-    /// Grants just enough XP to gain `levels` veterancy ranks (clamped to Heroic).
-    /// `can_level_up` false skips (non-trainable residual).
-    pub fn gain_exp_for_level(
-        &mut self,
-        levels: u8,
-        can_level_up: bool,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        feedback: &mut crate::game_logic::VeterancyFeedback<'_>,
-    ) -> u8 {
-        self.gain_exp_for_level_in(levels, can_level_up, audio, feedback, None, None)
-    }
-
     pub(crate) fn gain_exp_for_level_in(
         &mut self,
         levels: u8,

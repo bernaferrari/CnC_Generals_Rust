@@ -44,42 +44,12 @@ pub const SABOTEUR_MILITARY_DURATION_FRAMES: u32 = 900;
 pub const SABOTEUR_INTERNET_DURATION_FRAMES: u32 = 450;
 /// Retail Supply Center StealCashAmount.
 pub const SABOTEUR_STEAL_CASH_AMOUNT: u32 = 1000;
-/// Retail SabotagePowerDuration residual (msec).
-pub const SABOTEUR_POWER_DURATION_MS: u32 = 30_000;
-/// Retail military factory SabotageDuration residual (msec).
-pub const SABOTEUR_MILITARY_DURATION_MS: u32 = 30_000;
-/// Retail Internet Center SabotageDuration residual (msec).
-pub const SABOTEUR_INTERNET_DURATION_MS: u32 = 15_000;
-/// Retail MaxHealth residual.
-pub const SABOTEUR_MAX_HEALTH: f32 = 120.0;
-/// Retail VisionRange residual.
-pub const SABOTEUR_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const SABOTEUR_SHROUD_CLEARING_RANGE: f32 = 300.0;
-/// Retail BuildCost residual.
-pub const SABOTEUR_BUILD_COST: u32 = 800;
-/// Retail BuildTime residual (seconds).
-pub const SABOTEUR_BUILD_TIME_SEC: f32 = 15.0;
 /// BuildTime 15s → 450 frames @ 30 FPS.
 pub const SABOTEUR_BUILD_TIME_FRAMES: u32 = 450;
 /// Retail TransportSlotCount residual.
 pub const SABOTEUR_TRANSPORT_SLOT_COUNT: u32 = 1;
-/// Retail Geometry CYLINDER MajorRadius residual.
-pub const SABOTEUR_GEOMETRY_RADIUS: f32 = 10.0;
-/// Retail GeometryHeight residual.
-pub const SABOTEUR_GEOMETRY_HEIGHT: f32 = 12.0;
-/// Retail SaboteurGroundLocomotor Speed residual.
-pub const SABOTEUR_LOCOMOTOR_SPEED: f32 = 30.0;
-/// Retail SaboteurGroundLocomotor SpeedDamaged residual.
-pub const SABOTEUR_LOCOMOTOR_SPEED_DAMAGED: f32 = 20.0;
-/// Retail ExperienceValue residual.
-pub const SABOTEUR_EXPERIENCE_VALUE: [u32; 4] = [15, 15, 30, 40];
 /// Retail IsTrainable residual (Saboteur cannot gain XP).
 pub const SABOTEUR_IS_TRAINABLE: bool = false;
-/// Retail StealthUpdate StealthDelay residual (msec) — innate stealth residual.
-pub const SABOTEUR_STEALTH_DELAY_MS: u32 = 2_500;
-/// StealthDelay 2500ms → 75 frames @ 30 FPS.
-pub const SABOTEUR_STEALTH_DELAY_FRAMES: u32 = 75;
 
 /// Residual audio when sabotage succeeds (building sabotaged cue).
 pub const SABOTEUR_SUCCESS_AUDIO: &str = "BuildingSabotaged";

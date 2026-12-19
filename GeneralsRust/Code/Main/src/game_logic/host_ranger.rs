@@ -43,26 +43,14 @@ pub const UPGRADE_AMERICA_FLASHBANG: &str = "Upgrade_AmericaRangerFlashBangGrena
 
 /// Retail PrimaryDamage base (rifle).
 pub const RANGER_RIFLE_DAMAGE: f32 = 5.0;
-/// Retail PrimaryDamageRadius residual (0 = intended-only).
-pub const RANGER_RIFLE_PRIMARY_RADIUS: f32 = 0.0;
 /// Retail AttackRange (rifle).
 pub const RANGER_RIFLE_RANGE: f32 = 100.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const RANGER_RIFLE_DELAY_MS: u32 = 100;
 /// Retail DelayBetweenShots 100ms → 3 frames @ 30 FPS.
 pub const RANGER_RIFLE_DELAY_FRAMES: u32 = 3;
 /// Retail ClipSize residual honesty (fail-closed volley matrix).
 pub const RANGER_RIFLE_CLIP_SIZE: u32 = 3;
-/// Retail ClipReloadTime residual (msec).
-pub const RANGER_RIFLE_CLIP_RELOAD_MS: u32 = 700;
 /// ClipReload 700ms → 21 frames @ 30 FPS.
 pub const RANGER_RIFLE_CLIP_RELOAD_FRAMES: u32 = 21;
-/// Retail DamageType residual (rifle).
-pub const RANGER_RIFLE_DAMAGE_TYPE: &str = "SMALL_ARMS";
-/// Retail DeathType residual (rifle).
-pub const RANGER_RIFLE_DEATH_TYPE: &str = "NORMAL";
-/// Retail FireFX residual (rifle).
-pub const RANGER_RIFLE_FIRE_FX: &str = "WeaponFX_GenericMachineGunFire";
 
 /// Retail FlashBang PrimaryDamage.
 pub const FLASHBANG_PRIMARY_DAMAGE: f32 = 35.0;
@@ -76,60 +64,16 @@ pub const FLASHBANG_SECONDARY_RADIUS: f32 = 40.0;
 pub const FLASHBANG_RANGE: f32 = 175.0;
 /// Retail FlashBang MinimumAttackRange.
 pub const FLASHBANG_MIN_RANGE: f32 = 20.0;
-/// Retail ClipReloadTime residual (msec).
-pub const FLASHBANG_RELOAD_MS: u32 = 2000;
 /// Retail ClipReloadTime 2000ms → 60 frames @ 30 FPS.
 pub const FLASHBANG_RELOAD_FRAMES: u32 = 60;
 /// Retail FlashBang ClipSize residual.
 pub const FLASHBANG_CLIP_SIZE: u32 = 1;
 /// Retail WeaponSpeed residual.
 pub const FLASHBANG_PROJECTILE_SPEED: f32 = 120.0;
-/// Retail ProjectileObject residual.
-pub const FLASHBANG_GRENADE_PROJECTILE: &str = "RangerFlashBangGrenade";
-/// Retail grenade MaxHealth residual.
-pub const FLASHBANG_GRENADE_MAX_HEALTH: f32 = 100.0;
-/// DumbProjectileBehavior FirstHeight residual.
-pub const FLASHBANG_SHELL_FIRST_HEIGHT: f32 = 50.0;
-/// DumbProjectileBehavior SecondHeight residual.
-pub const FLASHBANG_SHELL_SECOND_HEIGHT: f32 = 150.0;
-/// FirstPercentIndent residual (30%).
-pub const FLASHBANG_SHELL_FIRST_PERCENT_INDENT: f32 = 0.30;
-/// SecondPercentIndent residual (70%).
-pub const FLASHBANG_SHELL_SECOND_PERCENT_INDENT: f32 = 0.70;
 /// Retail ScatterRadius residual.
 pub const FLASHBANG_SCATTER_RADIUS: f32 = 4.0;
-/// Retail DamageType residual (flashbang).
-pub const FLASHBANG_DAMAGE_TYPE: &str = "SURRENDER";
-/// Retail DeathType residual (flashbang).
-pub const FLASHBANG_DEATH_TYPE: &str = "NORMAL";
-/// Retail AllowAttackGarrisonedBldgs residual.
-pub const FLASHBANG_ALLOW_ATTACK_GARRISONED: bool = true;
-
-/// Residual rifle fire audio.
-pub const RANGER_RIFLE_FIRE_AUDIO: &str = "RangerWeapon";
-/// Residual flashbang fire audio.
-pub const RANGER_FLASHBANG_FIRE_AUDIO: &str = "RangerFlashBangWeapon";
 
 // --- Body residual (AmericaInfantryRanger) ---
-
-/// Retail ActiveBody MaxHealth residual.
-pub const RANGER_MAX_HEALTH: f32 = 180.0;
-/// Retail VisionRange residual.
-pub const RANGER_VISION_RANGE: f32 = 100.0;
-/// Retail ShroudClearingRange residual.
-pub const RANGER_SHROUD_CLEARING_RANGE: f32 = 400.0;
-/// Retail BuildCost residual.
-pub const RANGER_BUILD_COST: u32 = 225;
-/// Retail BuildTime residual (seconds).
-pub const RANGER_BUILD_TIME_SEC: f32 = 5.0;
-/// BuildTime 5s → 150 frames @ 30 FPS.
-pub const RANGER_BUILD_TIME_FRAMES: u32 = 150;
-/// Retail TransportSlotCount residual.
-pub const RANGER_TRANSPORT_SLOT_COUNT: u32 = 1;
-/// Retail BasicHumanLocomotor Speed residual.
-pub const RANGER_LOCOMOTOR_SPEED: f32 = 20.0;
-/// Retail BasicHumanLocomotor SpeedDamaged residual.
-pub const RANGER_LOCOMOTOR_SPEED_DAMAGED: f32 = 10.0;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS (round half-up).
 pub fn ranger_ms_to_frames(ms: u32) -> u32 {

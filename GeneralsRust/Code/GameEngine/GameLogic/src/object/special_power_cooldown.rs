@@ -242,24 +242,7 @@ impl CooldownManager {
         }
     }
 
-    /// Reset all cooldowns (for testing or special events)
-    pub fn reset_all_cooldowns(&mut self) {
-        for cooldown in self.power_cooldowns.values_mut() {
-            cooldown.reset();
-        }
-        for cooldown in self.group_cooldowns.values_mut() {
-            cooldown.reset();
-        }
-    }
 
-    /// Get all powers in a cooldown group
-    pub fn get_powers_in_group(&self, group: CooldownGroup) -> Vec<SpecialPowerType> {
-        self.power_to_group
-            .iter()
-            .filter(|(_, g)| **g == group)
-            .map(|(power, _)| *power)
-            .collect()
-    }
 
     /// Update cooldowns (call each frame)
     /// This can clean up finished cooldowns to save memory
@@ -320,11 +303,6 @@ impl CooldownModifiers {
             .insert(power_type, reduction.clamp(0.0, 0.9));
     }
 
-    /// Set group-wide cooldown reduction
-    pub fn set_group_reduction(&mut self, group: CooldownGroup, reduction: f32) {
-        self.group_reductions
-            .insert(group, reduction.clamp(0.0, 0.9));
-    }
 
     /// Calculate effective cooldown duration after applying all reductions
     /// Returns modified duration in frames

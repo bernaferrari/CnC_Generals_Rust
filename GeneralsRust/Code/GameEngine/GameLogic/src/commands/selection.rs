@@ -480,11 +480,6 @@ impl PlayerSelection {
         self.selected_objects.keys().copied().collect()
     }
 
-    /// Get selected objects with metadata
-    pub fn get_selected_objects_info(&self) -> Vec<&SelectedObject> {
-        self.selected_objects.values().collect()
-    }
-
     /// Check if object is selected
     pub fn is_object_selected(&self, object_id: ObjectID) -> bool {
         self.selected_objects.contains_key(&object_id)
@@ -569,15 +564,6 @@ impl PlayerSelection {
         true
     }
 
-    /// Get control group object count
-    pub fn get_control_group_size(&self, group_index: usize) -> usize {
-        if group_index >= MAX_CONTROL_GROUPS {
-            return 0;
-        }
-
-        self.control_groups[group_index].objects.len()
-    }
-
     /// Get control group object IDs. Returns empty slice for invalid index.
     pub fn get_control_group_objects(&self, group_index: usize) -> &[ObjectID] {
         if group_index >= MAX_CONTROL_GROUPS {
@@ -593,49 +579,6 @@ impl PlayerSelection {
         }
         self.control_groups[group_index].objects = objects;
         self.control_groups[group_index].last_update_frame = self.current_frame;
-    }
-
-    /// Select matching units (double-click behavior)
-    pub fn select_matching_units(
-        &mut self,
-        template_object: ObjectID,
-        on_screen_only: bool,
-    ) -> bool {
-        if let Some(lookup_arc) = &self.object_lookup {
-            let lookup = Arc::clone(lookup_arc);
-            if let Some(template_info) = lookup.get_object_info(template_object) {
-                // Find all objects of the same kind owned by the player
-                let mut criteria = SelectionCriteria::default();
-                criteria.include_kinds.insert(template_info.kind);
-                criteria.allowed_players.insert(self.player_id);
-                let all_objects = if on_screen_only {
-                    lookup
-                        .get_objects_on_screen(self.player_id)
-                        .unwrap_or_else(|| lookup.get_all_objects())
-                } else {
-                    lookup.get_all_objects()
-                };
-
-                let matching_objects =
-                    self.filter_objects_by_criteria(&all_objects, &criteria, lookup.as_ref());
-
-                let matching_objects = if on_screen_only {
-                    matching_objects
-                        .into_iter()
-                        .filter(|id| lookup.is_object_visible_to_player(self.player_id, *id))
-                        .collect::<Vec<_>>()
-                } else {
-                    matching_objects
-                };
-
-                if !matching_objects.is_empty() {
-                    self.select_objects(matching_objects, SelectionType::Replace);
-                    return true;
-                }
-            };
-        }
-
-        false
     }
 
     /// Get selection info for UI display - matches C++ SelectionInfo
@@ -1107,18 +1050,6 @@ impl PlayerSelection {
         self.last_selection_change
     }
 
-    /// Undo last selection change
-    pub fn undo_selection(&mut self) -> bool {
-        if self.selection_history.len() > 1 {
-            self.selection_history.pop(); // Remove current
-            if let Some(previous_selection) = self.selection_history.last() {
-                let previous = previous_selection.clone();
-                self.select_objects(previous, SelectionType::Replace);
-                return true;
-            }
-        }
-        false
-    }
 }
 
 /// Global selection manager - manages selection for all players
@@ -1202,11 +1133,6 @@ impl SelectionManager {
             .unwrap_or(0)
     }
 
-    pub fn is_object_selected_by_any_player(&self, object_id: ObjectID) -> bool {
-        self.player_selections
-            .values()
-            .any(|selection| selection.is_object_selected(object_id))
-    }
 }
 
 impl Default for SelectionManager {

@@ -27,7 +27,6 @@ impl GameLogic {
     /// Apply BlackNapalm residual to a Dragon Tank (PLAYER_UPGRADE flame residual).
     pub fn apply_dragon_black_napalm_upgrade(&mut self, object_id: ObjectId) -> bool {
         use crate::game_logic::host_dragon_tank::{
-            DRAGON_TANK_FLAME_WEAPON, DRAGON_TANK_FLAME_WEAPON_UPGRADED,
             UPGRADE_CHINA_BLACK_NAPALM, dragon_flame_weapon,
         };
         let Some(obj) = self.objects.get_mut(&object_id) else {

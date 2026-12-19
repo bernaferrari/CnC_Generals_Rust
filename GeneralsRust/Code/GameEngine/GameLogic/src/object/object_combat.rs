@@ -910,13 +910,6 @@ impl Object {
         }
     }
 
-    pub fn fire_current_weapon_at_object(
-        &mut self,
-        target: &Object,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.fire_current_weapon_at_target(target)
-            .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send + Sync>)
-    }
 
     pub fn fire_current_weapon_at_position(
         &mut self,
@@ -1009,90 +1002,6 @@ impl Object {
         Ok(())
     }
 
-    pub fn fire_weapon_in_slot_at_position(
-        &mut self,
-        slot: WeaponSlotType,
-        pos: &Coord3D,
-    ) -> Result<(), ObjectError> {
-        // Wave 264: empty dual-world → Ok(()).
-        if dual_world_registry_unavailable() {
-            return Ok(());
-        }
-
-        let source_bonus_flags = self.weapon_bonus_condition;
-        let container_bonus_flags = self.get_container_id().and_then(|container_id| {
-            crate::object::registry::OBJECT_REGISTRY
-                .with_object(container_id, |container| {
-                    if let Some(contain_module) = &container.contain {
-                        if let Ok(contain) = contain_module.try_lock() {
-                            if contain.passes_weapon_bonus_to_passengers() {
-                                return Some(container.weapon_bonus_condition);
-                            }
-                        }
-                    }
-                    None
-                })
-                .flatten()
-        });
-
-        let mut weapon_set = std::mem::take(&mut self.weapon_set);
-        let weapon_result = (|| {
-            let weapon = weapon_set
-                .get_weapon_in_slot_mut(slot)
-                .ok_or(ObjectError::NoWeapon)?;
-
-            if weapon.observe_status() != WeaponStatus::ReadyToFire {
-                return Err(ObjectError::WeaponNotReady);
-            }
-
-            weapon.set_caller_held_source(
-                self,
-                crate::weapon::helpers::map_common_bonus_flags(
-                    source_bonus_flags | container_bonus_flags.unwrap_or_default(),
-                ),
-            );
-            weapon.set_caller_veterancy(self.get_veterancy_level());
-            weapon.set_caller_team(self.get_team());
-            if let Some(player) = self.get_controlling_player() {
-                weapon.set_caller_player(Some(std::sync::Arc::clone(&player)));
-                if let Ok(guard) = player.try_read() {
-                    weapon.set_caller_player_mask(guard.get_player_mask());
-                }
-            }
-            if let Some(drawable) = self.get_drawable() {
-                if let Ok(draw) = drawable.try_read() {
-                    weapon.set_caller_barrel_count(draw.get_barrel_count(weapon.get_weapon_slot()));
-                }
-            }
-            let reloaded = weapon.fire_weapon_at_position_with_bonus_and_reload_flag_with_source(
-                self.id,
-                pos,
-                source_bonus_flags,
-                container_bonus_flags,
-                Some(self),
-            );
-            weapon.clear_caller_held_source();
-            let reloaded = reloaded.map_err(|e| ObjectError::WeaponFireFailed(e.to_string()))?;
-
-            self.notify_firing_tracker_shot_fired(weapon, INVALID_ID);
-
-            let name = weapon.get_name().to_string();
-            Ok((name, reloaded))
-        })();
-        weapon_set.apply_pending_shared_fire();
-        self.weapon_set = weapon_set;
-        self.record_pending_mine_cleared();
-        let (weapon_name, reloaded) = weapon_result?;
-
-        if reloaded {
-            self.weapon_set
-                .release_weapon_lock(WeaponLockType::LockedTemporarily);
-        }
-
-        self.friend_set_undetected_defector(false);
-        self.fire_weapon_fired_event(&weapon_name, None);
-        Ok(())
-    }
     /// C++ linked turrets call `Weapon::fireWeapon` directly. That is not
     /// `fireCurrentWeapon`: no defector clear, no fired-event, and the tracker
     /// runs even when the shot is refused after leech/assist.
@@ -1744,25 +1653,6 @@ impl Object {
         1.0
     }
 
-    pub fn get_max_damage_potential(&self) -> f32 {
-        let mut max_damage = 0.0;
-        let slots = [
-            WeaponSlotType::Primary,
-            WeaponSlotType::Secondary,
-            WeaponSlotType::Tertiary,
-        ];
-
-        for slot in slots {
-            if let Some(weapon) = self.weapon_set.get_weapon_in_weapon_slot(slot) {
-                let damage = weapon.estimate_weapon_damage(self.id, None, None);
-                if damage > max_damage {
-                    max_damage = damage;
-                }
-            }
-        }
-
-        max_damage
-    }
 
     /// Returns the crushing power rating for this object.
     /// C++ Reference: Object.cpp line 1156 (Object::getCrusherLevel)
@@ -2393,29 +2283,6 @@ impl Object {
         }
     }
 
-    /// Fire the current weapon at a target object
-    /// C++ Reference: Object.cpp lines 1475-1495 (fireCurrentWeapon)
-    ///
-    /// # Arguments
-    /// * `target` - Target object to fire at
-    ///
-    /// # Returns
-    /// * `Ok(())` - Weapon fired successfully
-    /// * `Err(ObjectError::NoWeapon)` - No current weapon available
-    /// * `Err(ObjectError::WeaponNotReady)` - Weapon is not ready to fire
-    /// * `Err(ObjectError::TargetInvalid)` - Target is invalid (null or destroyed)
-    ///
-    /// # Behavior
-    /// - Gets current weapon from weapon set
-    /// - Checks if weapon status is READY_TO_FIRE
-    /// - Calls weapon.fire(target)
-    /// - Marks weapon as not ready (starts cooldown)
-    /// - Clears stealth defector flag (firing reveals stealth units)
-    /// - Notifies firing tracker for statistics
-    /// - Releases temporary weapon locks if reloaded
-    pub fn fire_current_weapon_at_target(&mut self, target: &Object) -> Result<(), ObjectError> {
-        self.fire_current_weapon_at_target_id(target.get_id())
-    }
 
     pub fn fire_current_weapon_at_target_id(
         &mut self,
@@ -2708,12 +2575,6 @@ impl Object {
         self.weapon_set.get_nth_command_source_mask(slot)
     }
 
-    pub fn get_last_victim_id(&self) -> ObjectID {
-        self.firing_tracker
-            .as_ref()
-            .map(|t| t.get_last_shot_victim())
-            .unwrap_or(INVALID_ID)
-    }
 
     pub fn find_waypoint_following_capable_weapon(&mut self) -> Option<&mut Weapon> {
         self.weapon_set.find_waypoint_following_capable_weapon()

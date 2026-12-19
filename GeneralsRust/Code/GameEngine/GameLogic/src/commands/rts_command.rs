@@ -106,11 +106,6 @@ impl ModifierKeys {
         self
     }
 
-    pub fn with_alt(mut self, pressed: bool) -> Self {
-        self.alt = pressed;
-        self
-    }
-
     pub fn has_any(&self) -> bool {
         self.ctrl || self.shift || self.alt
     }
@@ -211,24 +206,6 @@ impl RtsCommand {
         self.category
     }
 
-    /// Check if this command affects the given object
-    pub fn affects_object(&self, object_id: ObjectID) -> bool {
-        // Check if object is in the command arguments
-        for i in 0..self.base_command.get_argument_count() {
-            if let Some(arg) = self.base_command.get_argument(i as Int) {
-                match arg {
-                    crate::commands::command::CommandArgumentType::ObjectID(id) => {
-                        if *id == object_id {
-                            return true;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        false
-    }
-
     /// Get all object IDs affected by this command
     pub fn get_affected_objects(&self) -> Vec<ObjectID> {
         let mut objects = Vec::new();
@@ -250,11 +227,6 @@ impl RtsCommand {
     /// Set resource cost for this command
     pub fn set_resource_cost(&mut self, cost: ResourceCost) {
         self.resource_cost = Some(cost);
-    }
-
-    /// Add prerequisite for this command
-    pub fn add_prerequisite(&mut self, prerequisite: AsciiString) {
-        self.prerequisites.push(prerequisite);
     }
 
     /// Set estimated execution duration in frames
@@ -343,30 +315,6 @@ impl RtsCommandFactory {
         )
     }
 
-    /// Create force attack ground command
-    pub fn create_force_attack_ground_command(
-        &self,
-        position: Coord3D,
-        attackers: Option<Vec<ObjectID>>,
-    ) -> RtsCommand {
-        let attacking_objects =
-            attackers.unwrap_or_else(|| self.default_context.selected_objects.clone());
-
-        let mut base_command = Command::new(CommandType::DoForceAttackGround);
-        base_command.set_player_index(self.default_context.player_id);
-        base_command.append_location_argument(position);
-
-        for object_id in &attacking_objects {
-            base_command.append_object_id_argument(*object_id);
-        }
-
-        RtsCommand::new(
-            base_command,
-            RtsCommandCategory::Combat,
-            self.default_context.clone(),
-        )
-    }
-
     /// Create build structure command - matches C++ construction system
     pub fn create_build_command(
         &self,
@@ -405,119 +353,6 @@ impl RtsCommandFactory {
         rts_command
     }
 
-    /// Create unit production command
-    pub fn create_produce_unit_command(
-        &self,
-        factory: ObjectID,
-        unit_type: AsciiString,
-        count: Int,
-    ) -> RtsCommand {
-        let mut base_command = Command::new(CommandType::QueueUnitCreate);
-        base_command.set_player_index(self.default_context.player_id);
-        base_command.append_object_id_argument(factory);
-        base_command.append_integer_argument(count);
-
-        let mut rts_command = RtsCommand::new(
-            base_command,
-            RtsCommandCategory::Production,
-            self.default_context.clone(),
-        );
-
-        let derived_unit_cost = crate::template::find_template(&unit_type)
-            .map(|template| template.get_build_cost())
-            .unwrap_or(600);
-        let count_clamped = count.max(1) as UnsignedInt;
-        let derived_unit_time = crate::template::find_template(&unit_type)
-            .map(|template| template.calc_time_to_build(None))
-            .filter(|frames| *frames > 0)
-            .map(|frames| frames as UnsignedInt)
-            .unwrap_or(15 * 30);
-        let derived_total_time = derived_unit_time.saturating_mul(count_clamped);
-
-        // Set typical unit cost
-        rts_command.set_resource_cost(ResourceCost {
-            supplies: derived_unit_cost.saturating_mul(count),
-            power: 0,
-            command_points: 1 * count,
-        });
-        rts_command.set_estimated_duration(derived_total_time);
-
-        rts_command
-    }
-
-    /// Create special power command
-    pub fn create_special_power_command(
-        &self,
-        power_type: AsciiString,
-        target_position: Option<Coord3D>,
-        target_object: Option<ObjectID>,
-    ) -> RtsCommand {
-        use crate::common::INVALID_OBJECT_ID;
-        use crate::object::special_power_template::get_special_power_store;
-        use crate::object_creation_list::nuggets::INVALID_ANGLE;
-
-        let mut base_command = if target_position.is_some() {
-            Command::new(CommandType::DoSpecialPowerAtLocation)
-        } else if target_object.is_some() {
-            Command::new(CommandType::DoSpecialPowerAtObject)
-        } else {
-            Command::new(CommandType::DoSpecialPower)
-        };
-
-        base_command.set_player_index(self.default_context.player_id);
-
-        let power_id = get_special_power_store()
-            .and_then(|store_arc| {
-                let store = store_arc.read();
-                store
-                    .find_special_power_template(power_type.as_str())
-                    .map(|t| t.get_id())
-            })
-            .unwrap_or(0);
-        let options = 0;
-        let source_id = INVALID_OBJECT_ID;
-
-        base_command.append_integer_argument(power_id as Int);
-
-        if let Some(pos) = target_position {
-            base_command.append_location_argument(pos);
-            base_command.append_real_argument(INVALID_ANGLE);
-            base_command.append_object_id_argument(INVALID_OBJECT_ID);
-            base_command.append_integer_argument(options);
-            base_command.append_object_id_argument(source_id);
-        }
-
-        if let Some(obj) = target_object {
-            base_command.append_object_id_argument(obj);
-            base_command.append_integer_argument(options);
-            base_command.append_object_id_argument(source_id);
-        }
-
-        if target_position.is_none() && target_object.is_none() {
-            base_command.append_integer_argument(options);
-            base_command.append_object_id_argument(source_id);
-        }
-
-        RtsCommand::new(
-            base_command,
-            RtsCommandCategory::SpecialPower,
-            self.default_context.clone(),
-        )
-    }
-
-    /// Create area selection command
-    pub fn create_area_selection_command(&self, selection_region: IRegion2D) -> RtsCommand {
-        let mut base_command = Command::new(CommandType::AreaSelection);
-        base_command.set_player_index(self.default_context.player_id);
-        base_command.append_pixel_region_argument(selection_region);
-
-        RtsCommand::new(
-            base_command,
-            RtsCommandCategory::Selection,
-            self.default_context.clone(),
-        )
-    }
-
     /// Create stop command
     pub fn create_stop_command(&self, objects: Option<Vec<ObjectID>>) -> RtsCommand {
         let objects_to_stop =
@@ -533,93 +368,6 @@ impl RtsCommandFactory {
         RtsCommand::new(
             base_command,
             RtsCommandCategory::Movement,
-            self.default_context.clone(),
-        )
-    }
-
-    /// Create scatter command
-    pub fn create_scatter_command(&self, objects: Option<Vec<ObjectID>>) -> RtsCommand {
-        let objects_to_scatter =
-            objects.unwrap_or_else(|| self.default_context.selected_objects.clone());
-
-        let mut base_command = Command::new(CommandType::DoScatter);
-        base_command.set_player_index(self.default_context.player_id);
-
-        for object_id in &objects_to_scatter {
-            base_command.append_object_id_argument(*object_id);
-        }
-
-        RtsCommand::new(
-            base_command,
-            RtsCommandCategory::Movement,
-            self.default_context.clone(),
-        )
-    }
-
-    /// Create guard command
-    pub fn create_guard_command(
-        &self,
-        guard_position: Option<Coord3D>,
-        guard_object: Option<ObjectID>,
-        guards: Option<Vec<ObjectID>>,
-    ) -> RtsCommand {
-        let guarding_objects =
-            guards.unwrap_or_else(|| self.default_context.selected_objects.clone());
-
-        let mut base_command = if guard_object.is_some() {
-            Command::new(CommandType::DoGuardObject)
-        } else {
-            Command::new(CommandType::DoGuardPosition)
-        };
-
-        base_command.set_player_index(self.default_context.player_id);
-
-        if let Some(pos) = guard_position {
-            base_command.append_location_argument(pos);
-        }
-
-        if let Some(obj) = guard_object {
-            base_command.append_object_id_argument(obj);
-        }
-
-        for object_id in &guarding_objects {
-            base_command.append_object_id_argument(*object_id);
-        }
-
-        RtsCommand::new(
-            base_command,
-            RtsCommandCategory::Combat,
-            self.default_context.clone(),
-        )
-    }
-
-    /// Create rally point command
-    pub fn create_set_rally_point_command(
-        &self,
-        factory: ObjectID,
-        rally_position: Coord3D,
-    ) -> RtsCommand {
-        let mut base_command = Command::new(CommandType::SetRallyPoint);
-        base_command.set_player_index(self.default_context.player_id);
-        base_command.append_object_id_argument(factory);
-        base_command.append_location_argument(rally_position);
-
-        RtsCommand::new(
-            base_command,
-            RtsCommandCategory::Production,
-            self.default_context.clone(),
-        )
-    }
-
-    /// Create sell structure command
-    pub fn create_sell_command(&self, structure: ObjectID) -> RtsCommand {
-        let mut base_command = Command::new(CommandType::Sell);
-        base_command.set_player_index(self.default_context.player_id);
-        base_command.append_object_id_argument(structure);
-
-        RtsCommand::new(
-            base_command,
-            RtsCommandCategory::Economy,
             self.default_context.clone(),
         )
     }

@@ -93,21 +93,6 @@ impl Team {
         }
     }
 
-    /// Borrow-first live member access for the duration of `func`.
-    fn for_each_live_member_with<F>(&self, mut func: F)
-    where
-        F: FnMut(ObjectID, &crate::object::Object),
-    {
-        if self.members.is_empty() {
-            return;
-        }
-        for &object_id in &self.members {
-            let _ = OBJECT_REGISTRY.with_object(object_id, |object| {
-                func(object_id, object);
-            });
-        }
-    }
-
     fn for_each_live_member<F>(&self, mut func: F)
     where
         F: FnMut(Arc<RwLock<crate::object::Object>>),
@@ -125,15 +110,6 @@ impl Team {
         F: FnMut(Arc<RwLock<crate::object::Object>>),
     {
         self.for_each_live_member(func);
-    }
-
-    /// Add this team's members to an AIGroup.
-    /// Matches C++ Team::getTeamAsAIGroup.
-    pub fn get_team_as_ai_group(&self, ai_group: &mut AIGroup) {
-        // ID-first: AIGroup stores ObjectIDs; resolve only inside add_by_id.
-        for &object_id in &self.members {
-            let _ = ai_group.add_by_id(object_id);
-        }
     }
 
     /// Try to recruit a matching unit from other teams of this controller.
@@ -269,49 +245,6 @@ impl Team {
         count
     }
 
-    /// Check if team has any buildings
-    pub fn has_any_buildings(&self) -> Bool {
-        if OBJECT_REGISTRY.is_empty() {
-            return false;
-        }
-        for &object_id in &self.members {
-            if OBJECT_REGISTRY
-                .with_object(object_id, |object_guard| {
-                    if object_guard.is_effectively_dead() || object_guard.is_destroyed() {
-                        return false;
-                    }
-                    object_guard.is_kind_of(KindOf::Structure)
-                })
-                .unwrap_or(false)
-            {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Check if team has buildings of specific kind
-    pub fn has_any_buildings_of_kind(&self, kind_of: u32) -> Bool {
-        if OBJECT_REGISTRY.is_empty() {
-            return false;
-        }
-        let mask = (kind_of as KindOfMaskType) | (KindOf::Structure.cpp_mask());
-        for &object_id in &self.members {
-            if OBJECT_REGISTRY
-                .with_object(object_id, |object_guard| {
-                    if object_guard.is_effectively_dead() || object_guard.is_destroyed() {
-                        return false;
-                    }
-                    object_guard.is_kind_of_multi(mask, crate::common::KIND_OF_MASK_NONE)
-                })
-                .unwrap_or(false)
-            {
-                return true;
-            }
-        }
-        false
-    }
-
     /// Check if team has any units
     pub fn has_any_units(&self) -> Bool {
         if OBJECT_REGISTRY.is_empty() {
@@ -398,30 +331,6 @@ impl Team {
             }
         }
         true
-    }
-
-    /// Returns true when any live team member is inside the trigger area.
-    /// Matches C++ Team::unitsEntered.
-    pub fn units_entered(&self, trigger: &PolygonTrigger) -> Bool {
-        // Wave 256: empty dual-world → fail-closed.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        for &object_id in &self.members {
-            if OBJECT_REGISTRY
-                .with_object(object_id, |object_guard| {
-                    if object_guard.is_effectively_dead() {
-                        return false;
-                    }
-                    Self::object_in_trigger(object_guard, trigger)
-                })
-                .unwrap_or(false)
-            {
-                return true;
-            }
-        }
-        false
     }
 
     /// Check if team has any build facilities

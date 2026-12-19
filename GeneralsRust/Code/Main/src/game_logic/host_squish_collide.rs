@@ -14,8 +14,6 @@
 //! `findUpdateModule("HijackerUpdate")`); TNT-active is host SpecialAbility
 //! state on the victim.
 
-use serde::{Deserialize, Serialize};
-
 /// C++ HUGE_DAMAGE_AMOUNT residual for squish kill.
 pub const SQUISH_HUGE_DAMAGE: f32 = 999_999.0;
 /// C++ crush geometry radius residual (major/minor forced to 1.0).
@@ -198,13 +196,6 @@ pub fn should_skip_squish_for_goal_ability(
     tnt_ability_active: bool,
 ) -> bool {
     victim_goal == Some(crusher_id) && (has_hijacker_update || tnt_ability_active)
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HostSquishCollideLog {
-    pub squish_kills: u32,
-    pub velocity_rejects: u32,
-    pub ally_rejects: u32,
 }
 
 #[cfg(test)]

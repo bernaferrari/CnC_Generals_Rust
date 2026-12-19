@@ -96,24 +96,6 @@ impl Health {
         self.current = (self.current + amount).min(self.maximum);
     }
 
-    /// Apply ActiveBody::internalChangeHealth and return the prior hit points.
-    pub fn apply_delta(&mut self, delta: f32, immortal: bool) -> f32 {
-        let previous = self.current;
-        let delta = if immortal {
-            delta.max(-previous + 1.0)
-        } else {
-            delta
-        };
-        self.current += delta;
-        if self.current > self.maximum {
-            self.current = self.maximum;
-        }
-        if self.current < 0.0 {
-            self.current = 0.0;
-        }
-        previous
-    }
-
     /// Set the maximum and compute the first delta for ActiveBody::setMaxHealth.
     /// Callers apply it through the normal health transition, then reread
     /// current HP before applying any final cap.

@@ -61,10 +61,6 @@ pub const HUMVEE_GROUND_TOW_MISSILE_FUEL_MS: u32 = 1_000;
 pub const HUMVEE_GROUND_TOW_MISSILE_FUEL_FRAMES: u32 = 30;
 /// HumveeMissile DistanceToTravelBeforeTurning residual.
 pub const HUMVEE_GROUND_TOW_MISSILE_TURN_DISTANCE: f32 = 3.0;
-/// HumveeMissile MaxHealth residual.
-pub const HUMVEE_GROUND_TOW_MISSILE_MAX_HEALTH: f32 = 100.0;
-/// HumveeMissile IgnitionDelay residual (frames).
-pub const HUMVEE_GROUND_TOW_MISSILE_IGNITION_DELAY_FRAMES: u32 = 0;
 /// HumveeMissile TryToFollowTarget residual.
 pub const HUMVEE_GROUND_TOW_MISSILE_SEEK: bool = false;
 
@@ -77,10 +73,6 @@ pub const HUMVEE_AIR_TOW_MISSILE_FUEL_FRAMES: u32 = 300;
 pub const HUMVEE_AIR_TOW_MISSILE_TURN_DISTANCE: f32 = 5.0;
 /// PatriotMissile DistanceToTargetForLock residual.
 pub const HUMVEE_AIR_TOW_MISSILE_LOCK_DISTANCE: f32 = 100.0;
-/// PatriotMissile MaxHealth residual (shared projectile body).
-pub const HUMVEE_AIR_TOW_MISSILE_MAX_HEALTH: f32 = 100.0;
-/// PatriotMissile IgnitionDelay residual (frames).
-pub const HUMVEE_AIR_TOW_MISSILE_IGNITION_DELAY_FRAMES: u32 = 0;
 /// PatriotMissile TryToFollowTarget residual.
 pub const HUMVEE_AIR_TOW_MISSILE_SEEK: bool = true;
 /// Cruise speed residual (WeaponSpeed listed 600; ignored for projectile — use InitialVelocity cruise).
@@ -138,10 +130,6 @@ pub const HUMVEE_GROUND_TOW_CLIP_SIZE: u32 = 1;
 pub const HUMVEE_GROUND_TOW_SCATTER_VS_INFANTRY: f32 = 10.0;
 /// Retail ground TOW WeaponSpeed residual.
 pub const HUMVEE_GROUND_TOW_WEAPON_SPEED: f32 = 600.0;
-/// Retail HumveeMissileWeapon DamageType residual.
-pub const HUMVEE_TOW_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail HumveeMissileWeapon DeathType residual.
-pub const HUMVEE_TOW_DEATH_TYPE: &str = "EXPLODED";
 
 /// Retail HumveeMissileWeaponAir PrimaryDamage residual.
 pub const HUMVEE_AIR_TOW_DAMAGE: f32 = 50.0;

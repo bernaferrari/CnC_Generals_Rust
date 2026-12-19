@@ -52,15 +52,11 @@ pub const ANGRY_MOB_MEMBER_TEMPLATES: &[&str] = &[
     "GLAInfantryAngryMobMolotov02",
     "GLAInfantryAngryMobPistol05",
 ];
-/// Member infantry residual MaxHealth honesty.
-pub const ANGRY_MOB_MEMBER_MAX_HEALTH: f32 = 50.0;
 
 /// Retail SpawnReplaceDelay 30000 ms → 900 frames @ 30 FPS (C++ replacement delay).
 pub const ANGRY_MOB_EXPAND_INTERVAL_FRAMES: u32 = 900;
 /// C++ QueueProductionExitUpdate ExitDelay=5000ms → 150 frames @ 30 FPS.
 pub const ANGRY_MOB_EXIT_DELAY_FRAMES: u32 = 150;
-/// C++ SPAWN_DELAY_MIN_FRAMES (SpawnBehavior.cpp:36) — unused birth-frame stagger.
-pub const ANGRY_MOB_SPAWN_DELAY_MIN_FRAMES: u32 = 16;
 
 /// ArmTheMob PLAYER_UPGRADE damage multiplier residual (WeaponBonus DAMAGE 125%).
 pub const ANGRY_MOB_ARMED_DAMAGE_MULT: f32 = 1.25;
@@ -72,10 +68,6 @@ pub const UPGRADE_GLA_ARM_THE_MOB: &str = "Upgrade_GLAArmTheMob";
 /// binds a synthetic aggregate fire weapon for host combat/AI range).
 pub const ANGRY_MOB_RESIDUAL_WEAPON: &str = "GLAAngryMobResidualWeapon";
 
-/// Retail rock projectile weapon residual.
-pub const ANGRY_MOB_ROCK_WEAPON: &str = "GLAAngryMobRockProjectileWeapon";
-/// Retail molotov projectile weapon residual.
-pub const ANGRY_MOB_MOLOTOV_WEAPON: &str = "GLAAngryMobMolotovCocktailProjectileWeapon";
 /// Retail rock ProjectileObject residual.
 pub const ANGRY_MOB_ROCK_PROJECTILE: &str = "GLAAngryMobRockProjectileObject";
 /// Retail molotov ProjectileObject residual.
@@ -441,35 +433,6 @@ pub fn angry_mob_skips_stealthed_undetected(
     stealthed && !detected && !disguised
 }
 
-/// C++ SpawnBehavior::computeAggregateStates sets OBJECT_STATUS_MASKED
-/// (`SpawnBehavior.cpp:995`) so weapons skip the 99999-HP nexus. Live
-/// `Object::is_selectable` treats MASKED as unselectable, which made the
-/// playable mob a turret. Keep the nexus unmasked; weapons skip it via
-/// `is_angry_mob_nexus_template`.
-pub fn angry_mob_nexus_should_be_masked() -> bool {
-    false
-}
-
-/// C++ WeaponSet OBJECT_STATUS_MASKED override: the nexus is not a victim.
-pub fn angry_mob_nexus_is_weapon_target() -> bool {
-    false
-}
-
-/// C++ MobMemberSlavedUpdate MustCatchUpRadius default.
-pub const ANGRY_MOB_MUST_CATCH_UP_RADIUS: f32 = 50.0;
-
-/// Orbit slot around the nexus (host XZ). Members path here; they are not teleported.
-pub fn angry_mob_member_orbit_destination(origin: Vec3, slot: u32) -> Vec3 {
-    use std::f32::consts::PI;
-    let angle = (slot as f32) * (2.0 * PI / 8.0);
-    let radius = 8.0 + (slot % 3) as f32 * 2.0;
-    Vec3::new(
-        origin.x + angle.cos() * radius,
-        origin.y,
-        origin.z + angle.sin() * radius,
-    )
-}
-
 /// C++ evaluateSoloNexus / IGNORED_IN_GUI slaver remap: clicking a member
 /// commands the nexus.
 pub fn remap_angry_mob_selection_id(
@@ -733,58 +696,13 @@ impl HostAngryMobRegistry {
 
 // --- Wave 69 residual honesty peels (retail weapon / body / upgrade) ---
 
-/// Convert residual msec → logic frames @ 30 FPS (round half-up).
-pub fn angry_mob_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * ANGRY_MOB_LOGIC_FPS / 1000.0).round() as u32
-}
-
-/// Retail GLAAngryMobPistolWeapon PrimaryDamage residual.
-pub const ANGRY_MOB_PISTOL_DAMAGE: f32 = 10.0;
-/// Retail pistol AttackRange residual.
-pub const ANGRY_MOB_PISTOL_RANGE: f32 = 100.0;
-/// Retail pistol DelayBetweenShots residual (msec).
-pub const ANGRY_MOB_PISTOL_DELAY_MS: u32 = 250;
-/// Retail pistol ClipSize residual.
-pub const ANGRY_MOB_PISTOL_CLIP: u32 = 8;
-/// Retail pistol ClipReloadTime residual (msec).
-pub const ANGRY_MOB_PISTOL_CLIP_RELOAD_MS: u32 = 3_000;
 /// Retail pistol DamageType residual.
 pub const ANGRY_MOB_PISTOL_DAMAGE_TYPE: &str = "MOLOTOV_COCKTAIL";
 /// Retail pistol DeathType residual.
 pub const ANGRY_MOB_PISTOL_DEATH_TYPE: &str = "NORMAL";
-/// Retail GLAAngryMobPistolWeapon name residual.
-pub const ANGRY_MOB_PISTOL_WEAPON: &str = "GLAAngryMobPistolWeapon";
-/// Retail SpawnReplaceDelay residual (msec).
-pub const ANGRY_MOB_SPAWN_REPLACE_DELAY_MS: u32 = 30_000;
 
-/// Retail nexus MaxHealth residual (effectively immortal AggregateHealth).
-pub const ANGRY_MOB_MAX_HEALTH: f32 = 99_999.0;
-/// Retail BuildCost residual.
-pub const ANGRY_MOB_BUILD_COST: u32 = 800;
-/// Retail BuildTime residual (seconds).
-pub const ANGRY_MOB_BUILD_TIME_SEC: f32 = 15.0;
-/// Retail BuildTime → frames @ 30 FPS.
-pub const ANGRY_MOB_BUILD_TIME_FRAMES: u32 = 450;
-/// Retail VisionRange residual.
-pub const ANGRY_MOB_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const ANGRY_MOB_SHROUD_CLEARING_RANGE: f32 = 0.0;
-/// Retail TransportSlotCount residual (not transportable).
-pub const ANGRY_MOB_TRANSPORT_SLOT_COUNT: u32 = 0;
 /// Retail nexus locomotor speed residual.
 pub const ANGRY_MOB_LOCOMOTOR_SPEED: f32 = 18.0;
-
-/// Retail ArmTheMob BuildCost residual.
-pub const ARM_THE_MOB_BUILD_COST: u32 = 1_000;
-/// Retail ArmTheMob BuildTime residual (seconds).
-pub const ARM_THE_MOB_BUILD_TIME_SEC: f32 = 30.0;
-/// Retail ArmTheMob BuildTime → frames.
-pub const ARM_THE_MOB_BUILD_TIME_FRAMES: u32 = 900;
-/// Retail ArmTheMob research audio residual.
-pub const ARM_THE_MOB_RESEARCH_SOUND: &str = "AngryMobVoiceUpgradeArmTheMob";
 
 impl HostAngryMobRegistry {
     pub fn snapshot(&self) -> AngryMobRecordSnapshot {

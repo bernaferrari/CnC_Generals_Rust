@@ -124,15 +124,6 @@ impl ScriptEngine {
         self.runtime.events().has_science(player, science, remove)
     }
 
-    /// Standalone adapters read the active frame. The host supplies its own below.
-    pub fn is_speech_complete(&self, name: &str, remove: bool) -> bool {
-        self.is_speech_complete_at_frame(name, remove, TheGameLogic::get_frame())
-    }
-
-    pub fn is_audio_complete(&self, name: &str, remove: bool) -> bool {
-        self.is_audio_complete_at_frame(name, remove, TheGameLogic::get_frame())
-    }
-
     pub fn is_speech_complete_at_frame(&self, name: &str, remove: bool, frame: u32) -> bool {
         self.is_timed_media_complete(TimedMediaKind::Speech, name, remove, frame)
     }

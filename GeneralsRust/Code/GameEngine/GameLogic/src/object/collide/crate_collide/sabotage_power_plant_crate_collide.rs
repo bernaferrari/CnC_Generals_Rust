@@ -12,7 +12,6 @@ use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use std::sync::{Arc, RwLock};
 
 // Import types that would be defined in other modules
-use crate::ai::*;
 use crate::common::*;
 use crate::object::collide::Coord3D as CollideCoord3D;
 use crate::object::collide::LegacyCollideAdapter;
@@ -180,28 +179,6 @@ impl LegacyCollideAdapter for SabotagePowerPlantCrateCollide {
     }
 
     fn legacy_is_sabotage_building_crate_collide(&self) -> bool {
-        true
-    }
-}
-
-impl CrateCollideModule for SabotagePowerPlantCrateCollide {
-    fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = self.base.resolve_owned_object(other_id) else {
-            return Ok(false);
-        };
-
-        SabotagePowerPlantCrateCollide::is_valid_to_execute(self, other_id)
-    }
-
-    fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = self.base.resolve_owned_object(other_id) else {
-            return Ok(false);
-        };
-
-        SabotagePowerPlantCrateCollide::execute_crate_behavior(self, other_id)
-    }
-
-    fn is_sabotage_building_crate_collide(&self) -> bool {
         true
     }
 }

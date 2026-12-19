@@ -56,8 +56,7 @@ pub(crate) type DisarmDamageReaction<'a> =
 
 pub(crate) use helpers::{
     EFFECTIVELY_UNLIMITED_CLIP_AMMO, ammo_count_for_clip_size, dual_world_registry_unavailable,
-    map_common_bonus_flags, map_weapon_slot_to_common, weapon_slot_from_u32, weapon_slot_to_u32,
-    weapon_status_from_u32, weapon_status_to_u32,
+    map_common_bonus_flags, map_weapon_slot_to_common,
 };
 
 #[cfg(test)]

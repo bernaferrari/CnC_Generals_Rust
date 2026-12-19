@@ -451,25 +451,6 @@ impl LegacyCollideAdapter for ConvertToCarBombCrateCollide {
     }
 }
 
-impl CrateCollideModule for ConvertToCarBombCrateCollide {
-    fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = self.base.resolve_owned_object(other_id) else {
-            return Ok(false);
-        };
-
-        ConvertToCarBombCrateCollide::is_valid_to_execute(self, other_id)
-    }
-
-    fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = self.base.resolve_owned_object(other_id) else {
-            return Ok(false);
-        };
-
-        ConvertToCarBombCrateCollide::execute_crate_behavior(self, other_id)
-    }
-}
-
-
 #[cfg(test)]
 mod tests {
     use super::*;

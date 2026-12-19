@@ -218,16 +218,6 @@ impl Player {
         }; // Clamp to reasonable range
     }
 
-    /// Get effective resource income multiplier
-    pub fn get_effective_resource_multiplier(&self) -> f32 {
-        self.difficulty.get_resource_multiplier() * self.handicap
-    }
-
-    /// Get effective build speed multiplier
-    pub fn get_effective_build_speed_multiplier(&self) -> f32 {
-        self.difficulty.get_build_time_multiplier() / self.handicap
-    }
-
     /// Mark player as defeated
     pub fn set_defeated(&mut self, defeated: bool) {
         self.is_defeated = defeated;
@@ -309,11 +299,6 @@ impl PlayerList {
     /// Count active (non-defeated) players
     pub fn count_active_players(&self) -> usize {
         self.players.iter().filter(|p| p.is_active()).count()
-    }
-
-    /// Get all human players
-    pub fn get_human_players(&self) -> Vec<&Player> {
-        self.players.iter().filter(|p| p.is_human).collect()
     }
 
     /// Get all AI players
@@ -481,27 +466,6 @@ impl PlayerInitializer {
         player_list.init_team_alliances();
 
         player_list
-    }
-
-    /// Apply handicaps to players
-    pub fn apply_handicaps(player_list: &mut PlayerList, handicaps: &[(PlayerIndex, f32)]) {
-        for &(index, handicap) in handicaps {
-            if let Some(player) = player_list.get_player_mut(index) {
-                player.set_handicap(handicap);
-            }
-        }
-    }
-
-    /// Set player difficulties
-    pub fn set_difficulties(
-        player_list: &mut PlayerList,
-        difficulties: &[(PlayerIndex, Difficulty)],
-    ) {
-        for &(index, difficulty) in difficulties {
-            if let Some(player) = player_list.get_player_mut(index) {
-                player.set_difficulty(difficulty);
-            }
-        }
     }
 
     /// Setup free-for-all (all vs all)

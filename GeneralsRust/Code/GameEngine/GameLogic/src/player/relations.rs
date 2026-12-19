@@ -59,15 +59,6 @@ impl Player {
             .insert(that_player_index, relationship);
     }
 
-    /// Remove player-to-player relationship override
-    /// Matches C++ Player.cpp:585 Player::removePlayerRelationship
-    pub fn remove_player_relationship(&mut self, that_player: &Player) -> Bool {
-        self.player_relations
-            .map
-            .remove(&that_player.get_player_index())
-            .is_some()
-    }
-
     /// Set player-to-team relationship override
     /// Matches C++ Player.cpp:608 Player::setTeamRelationship
     pub fn set_team_relationship(&mut self, that_team: &Team, relationship: Relationship) {
@@ -96,54 +87,9 @@ impl Player {
         }
     }
 
-    pub fn sciences_disabled_types(&self) -> &[ScienceType] {
-        &self.sciences_disabled
-    }
-
-    pub fn sciences_hidden_types(&self) -> &[ScienceType] {
-        &self.sciences_hidden
-    }
-
-    pub fn team_relation_pairs(&self) -> Vec<(TeamID, i32)> {
-        self.team_relations
-            .as_ref()
-            .map(|rels| {
-                rels.map
-                    .iter()
-                    .map(|(&id, &rel)| (id, rel as i32))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    pub fn player_relation_pairs(&self) -> Vec<(PlayerIndex, i32)> {
-        self.player_relations
-            .map
-            .iter()
-            .map(|(&idx, &rel)| (idx, rel as i32))
-            .collect()
-    }
-
-    pub fn set_team_relationship_by_id(&mut self, team_id: TeamID, relationship: Relationship) {
-        if self.team_relations.is_none() {
-            self.team_relations = Some(TeamRelationMap::new());
-        }
-        if let Some(ref mut team_relations) = self.team_relations {
-            team_relations.map.insert(team_id, relationship);
-        }
-    }
-
     /// Check if this player is allied with another player
     pub fn is_allied_with_player(&self, that_player: &Player) -> Bool {
         matches!(self.get_relationship(that_player), Relationship::Allies)
-    }
-
-    /// Check if this player is allied with a team
-    pub fn is_allied_with_team(&self, that_team: &Team) -> Bool {
-        matches!(
-            self.get_relationship_with_team(that_team),
-            Relationship::Allies
-        )
     }
 
     /// Check if this player is enemy with another player
@@ -157,46 +103,6 @@ impl Player {
             self.get_relationship_with_team(that_team),
             Relationship::Enemies
         )
-    }
-
-    /// Get all allies of this player
-    pub fn get_allied_players(&self) -> Vec<PlayerIndex> {
-        self.player_relations
-            .map
-            .iter()
-            .filter_map(|(&index, &rel)| {
-                if rel == Relationship::Allies {
-                    Some(index)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    /// Get all enemies of this player
-    pub fn get_enemy_players(&self) -> Vec<PlayerIndex> {
-        self.player_relations
-            .map
-            .iter()
-            .filter_map(|(&index, &rel)| {
-                if rel == Relationship::Enemies {
-                    Some(index)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    /// Check if this player shares vision with another player (due to alliance)
-    pub fn shares_vision_with(&self, that_player: &Player) -> Bool {
-        self.is_allied_with_player(that_player)
-    }
-
-    /// Check if this player shares radar with another player (due to alliance)
-    pub fn shares_radar_with(&self, that_player: &Player) -> Bool {
-        self.is_allied_with_player(that_player) && self.has_radar() && that_player.has_radar()
     }
 
     /// Get tunnel system for this player (GLA faction tunnels)
@@ -429,11 +335,6 @@ impl Player {
 
         let inverted = bonuses.inverted_for_team_departure();
         self.local_apply_battle_plan_bonuses_to_object(obj, &inverted);
-    }
-
-    /// Battle plan bonuses changing, so apply to all of our objects.
-    pub fn apply_battle_plan_bonuses_for_player_objects(&mut self, bonus: &BattlePlanBonuses) {
-        self.apply_battle_plan_bonuses_for_player_objects_internal(bonus, None);
     }
 
     fn apply_battle_plan_bonuses_for_player_objects_internal(

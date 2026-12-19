@@ -62,12 +62,6 @@ pub const OVERLORD_SECONDARY_DAMAGE: f32 = 20.0;
 pub const OVERLORD_SECONDARY_RADIUS: f32 = 10.0;
 /// Retail AttackRange.
 pub const OVERLORD_RANGE: f32 = 175.0;
-/// Retail DelayBetweenShots residual (msec) — dual-volley honesty (not full cadence).
-pub const OVERLORD_DELAY_BETWEEN_SHOTS_MS: u32 = 300;
-/// Retail DelayBetweenShots → frames @ 30 FPS.
-pub const OVERLORD_DELAY_BETWEEN_SHOTS_FRAMES: u32 = 9;
-/// Retail ClipReloadTime residual (msec).
-pub const OVERLORD_CLIP_RELOAD_MS: u32 = 2_000;
 /// Retail ClipReloadTime 2000ms → 60 frames @ 30 FPS (sustained fire residual).
 /// ClipSize=2 / DelayBetweenShots 300ms dual-volley cadence is honesty-only.
 pub const OVERLORD_RELOAD_FRAMES: u32 = 60;
@@ -77,49 +71,11 @@ pub const OVERLORD_CLIP_SIZE: u32 = 2;
 pub const OVERLORD_PROJECTILE_SPEED: f32 = 300.0;
 /// Retail ScatterRadiusVsInfantry residual (honesty only).
 pub const OVERLORD_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail DamageType residual.
-pub const OVERLORD_DAMAGE_TYPE: &str = "ARMOR_PIERCING";
-/// Retail DeathType residual.
-pub const OVERLORD_DEATH_TYPE: &str = "NORMAL";
-/// Retail ProjectileObject residual.
-pub const OVERLORD_PROJECTILE: &str = "OverlordTankShell";
-/// Retail OverlordTankShell MaxHealth residual.
-pub const OVERLORD_SHELL_MAX_HEALTH: f32 = 100.0;
-/// DumbProjectileBehavior FirstHeight residual.
-pub const OVERLORD_SHELL_FIRST_HEIGHT: f32 = 10.0;
-/// DumbProjectileBehavior SecondHeight residual.
-pub const OVERLORD_SHELL_SECOND_HEIGHT: f32 = 10.0;
-/// FirstPercentIndent residual (50%).
-pub const OVERLORD_SHELL_FIRST_PERCENT_INDENT: f32 = 0.50;
-/// SecondPercentIndent residual (90%).
-pub const OVERLORD_SHELL_SECOND_PERCENT_INDENT: f32 = 0.90;
-/// Retail FireFX residual.
-pub const OVERLORD_FIRE_FX: &str = "WeaponFX_GenericTankGunNoTracer";
-/// Retail ProjectileDetonationFX residual.
-pub const OVERLORD_DETONATION_FX: &str = "WeaponFX_GenericTankShellDetonation";
 
 /// Uranium PLAYER_UPGRADE WeaponBonus DAMAGE 125%.
 pub const OVERLORD_URANIUM_DAMAGE_MULT: f32 = 1.25;
 
-/// Residual fire audio.
-pub const OVERLORD_FIRE_AUDIO: &str = "OverlordTankWeapon";
-
 // --- Body residual (ChinaTankOverlord) ---
-
-/// Retail MaxHealth residual.
-pub const OVERLORD_MAX_HEALTH: f32 = 1_100.0;
-/// Retail VisionRange residual.
-pub const OVERLORD_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const OVERLORD_SHROUD_CLEARING_RANGE: f32 = 200.0;
-/// Retail BuildCost residual.
-pub const OVERLORD_BUILD_COST: u32 = 2_000;
-/// Retail BuildTime residual (seconds).
-pub const OVERLORD_BUILD_TIME_SEC: f32 = 20.0;
-/// Retail BuildTime → frames @ 30 FPS.
-pub const OVERLORD_BUILD_TIME_FRAMES: u32 = 600;
-/// Retail TransportSlotCount residual.
-pub const OVERLORD_TRANSPORT_SLOT_COUNT: u32 = 3;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn overlord_ms_to_frames(ms: u32) -> u32 {

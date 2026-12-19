@@ -196,22 +196,6 @@ pub enum WeaponSetConditionType {
     PreAttack,
 }
 
-fn weapon_slot_to_u32(slot: WeaponSlotType) -> u32 {
-    match slot {
-        WeaponSlotType::Primary => 0,
-        WeaponSlotType::Secondary => 1,
-        WeaponSlotType::Tertiary => 2,
-    }
-}
-
-fn weapon_slot_from_u32(value: u32) -> WeaponSlotType {
-    match value {
-        1 => WeaponSlotType::Secondary,
-        2 => WeaponSlotType::Tertiary,
-        _ => WeaponSlotType::Primary,
-    }
-}
-
 // DamageTypeFlags is defined in src/damage.rs
 // Import with: use crate::damage::DamageTypeFlags;
 

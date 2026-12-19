@@ -398,31 +398,4 @@ impl TheActionManager {
         }
     }
 
-    /// Convenience overload using object IDs.
-    pub fn can_pick_up_prisoner_by_id(
-        obj_id: ObjectID,
-        prisoner_id: ObjectID,
-        command_source: CommandSourceType,
-    ) -> bool {
-        // Wave 347: empty dual-world → false.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        let Some(obj) = TheGameLogic::find_object_by_id(obj_id) else {
-            return false;
-        };
-        let Some(prisoner) = TheGameLogic::find_object_by_id(prisoner_id) else {
-            return false;
-        };
-
-        let Ok(obj_guard) = obj.read() else {
-            return false;
-        };
-        let Ok(prisoner_guard) = prisoner.read() else {
-            return false;
-        };
-
-        Self::can_pick_up_prisoner(&obj_guard, &prisoner_guard, command_source)
-    }
 }

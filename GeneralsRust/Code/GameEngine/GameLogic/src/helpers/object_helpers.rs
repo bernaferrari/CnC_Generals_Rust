@@ -96,16 +96,6 @@ impl FiringTracker {
         )
     }
 
-    pub fn shot_fired(&mut self, weapon: &crate::weapon::Weapon, victim_id: ObjectID) {
-        let Some(owner_arc) = TheGameLogic::find_object_by_id(self.object_id) else {
-            return;
-        };
-        let Ok(mut owner_guard) = owner_arc.write() else {
-            return;
-        };
-        self.shot_fired_with_owner(&mut owner_guard, weapon, victim_id);
-    }
-
     pub fn shot_fired_with_owner(
         &mut self,
         owner_guard: &mut crate::object::Object,

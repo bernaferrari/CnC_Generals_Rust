@@ -351,11 +351,6 @@ impl HostSuperweaponKind {
         )
     }
 
-    /// Residual multi-point shell/bomb epicenters for multi-strike kinds.
-    pub fn multi_strike_points(self, target: Vec3) -> Option<Vec<Vec3>> {
-        self.multi_strike_points_with_tier(target, ArtilleryBarrageScienceTier::Level1)
-    }
-
     /// Residual multi-point epicenters with ArtilleryBarrage science-tier FormationSize.
     pub fn multi_strike_points_with_tier(
         self,

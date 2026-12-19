@@ -1,7 +1,6 @@
 //! C++ SidesList preparation and host admission on the receiving map owner.
 use super::*;
 use game_engine::common::ascii_string::AsciiString;
-use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::file::FileAccess;
 use generals_sim::build_list::BuildListInfo;
 use generals_sim::scripting::chunk_codec::ScriptListReadInfo;

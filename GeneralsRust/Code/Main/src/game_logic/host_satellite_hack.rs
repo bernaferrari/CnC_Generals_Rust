@@ -13,13 +13,8 @@ use crate::game_logic::host_upgrades::{
     UPGRADE_CHINA_SATELLITE_HACK_ONE, UPGRADE_CHINA_SATELLITE_HACK_TWO,
 };
 
-/// Retail Hack II `SelfPoweredDuration` residual (msec).
-pub const SATELLITE_HACK_TWO_DURATION_MS: u32 = 20_000;
 /// 20000 ms @ 30 FPS → 600 frames (`parseDurationUnsignedInt`).
 pub const SATELLITE_HACK_TWO_DURATION_FRAMES: u32 = 600;
-/// Retail Hack II `SelfPoweredInterval` residual (msec).
-/// 20s on + 220s off = 4-minute cycle (wiki “25s every 4 min” is approximate).
-pub const SATELLITE_HACK_TWO_INTERVAL_MS: u32 = 220_000;
 /// 220000 ms @ 30 FPS → 6600 frames.
 pub const SATELLITE_HACK_TWO_INTERVAL_FRAMES: u32 = 6_600;
 
@@ -34,11 +29,6 @@ pub struct SatelliteHackSpySpec {
     pub self_powered: bool,
     /// Retail Hack I `SpyOnKindof = COMMANDCENTER`.
     pub command_centers_only: bool,
-}
-
-/// True when `upgrade` is Satellite Hack I or II.
-pub fn is_satellite_hack_upgrade(upgrade: &str) -> bool {
-    satellite_hack_spy_spec(upgrade).is_some()
 }
 
 /// C++ `SpyVisionUpdate` module data for this `TriggeredBy` name.

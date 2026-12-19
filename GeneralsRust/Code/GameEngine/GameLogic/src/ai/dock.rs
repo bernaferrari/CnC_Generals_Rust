@@ -1442,34 +1442,6 @@ impl DockState for AIDockMoveToRallyState {
 
 }
 
-/// Helper struct for drone finding (ID-first).
-#[derive(Debug)]
-pub struct DroneInfo {
-    pub owner_id: ObjectID,
-    pub drone_id: Option<ObjectID>,
-    pub found: bool,
-}
-
-impl DroneInfo {
-    pub fn new(owner_id: ObjectID) -> Self {
-        Self {
-            owner_id,
-            drone_id: None,
-            found: false,
-        }
-    }
-
-    pub fn drone(&self) -> Option<Arc<RwLock<Object>>> {
-        // Wave 397: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        self.drone_id
-            .and_then(|id| crate::object::registry::OBJECT_REGISTRY.get_object(id))
-    }
-}
-
 #[cfg(test)]
 #[path = "dock_owner_tests.rs"]
 mod owner_tests;

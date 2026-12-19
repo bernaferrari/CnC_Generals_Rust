@@ -50,21 +50,6 @@ pub const CHEM_SUICIDE_DYNAMITE_GAMMA: &str = "GC_Chem_SuicideDynamitePackGamma"
 /// Demo General death weapon residual.
 pub const DEMO_SUICIDE_DYNAMITE_PACK: &str = "Demo_SuicideDynamitePack";
 
-/// Retail TerroristSuicideWeapon AttackRange residual.
-pub const TERRORIST_SUICIDE_TRIGGER_RANGE: f32 = 1.0;
-/// Retail TerroristSuicideWeapon PrimaryDamage residual (self-kill flag).
-pub const TERRORIST_SUICIDE_TRIGGER_DAMAGE: f32 = 999_999.0;
-/// Retail LeechRangeWeapon residual.
-pub const TERRORIST_SUICIDE_LEECH_RANGE: bool = true;
-/// Retail ClipSize residual (trigger + death weapon).
-pub const TERRORIST_SUICIDE_CLIP_SIZE: u32 = 1;
-/// Retail AutoReloadsClip residual.
-pub const TERRORIST_SUICIDE_AUTO_RELOADS: bool = false;
-/// Retail DamageDealtAtSelfPosition residual.
-pub const TERRORIST_DAMAGE_DEALT_AT_SELF: bool = true;
-/// Retail DelayBetweenShots residual (msec).
-pub const TERRORIST_SUICIDE_DELAY_MS: u32 = 0;
-
 /// SuicideDynamitePack PrimaryDamage residual.
 pub const SUICIDE_DYNAMITE_PRIMARY_DAMAGE: f32 = 500.0;
 /// Chem Gamma PrimaryDamage residual (GC_Chem_SuicideDynamitePackGamma).
@@ -79,40 +64,16 @@ pub const SUICIDE_DYNAMITE_SECONDARY_DAMAGE: f32 = 300.0;
 pub const SUICIDE_DYNAMITE_SECONDARY_RADIUS: f32 = 50.0;
 /// Residual attack range (SuicideDynamitePack AttackRange 5; host close-range).
 pub const SUICIDE_DYNAMITE_ATTACK_RANGE: f32 = 5.0;
-/// Retail DamageType residual.
-pub const SUICIDE_DYNAMITE_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail DeathType residual.
-pub const SUICIDE_DYNAMITE_DEATH_TYPE: &str = "SUICIDED";
-/// Retail WeaponSpeed residual.
-pub const SUICIDE_DYNAMITE_WEAPON_SPEED: f32 = 99_999.0;
 /// Retail FireFX residual (standard / chem).
 pub const SUICIDE_DYNAMITE_FIRE_FX: &str = "WeaponFX_SuicideDynamitePackDetonation";
 /// Retail Demo FireFX residual.
 pub const DEMO_SUICIDE_DYNAMITE_FIRE_FX: &str = "WeaponFX_DemoSuicideDynamitePackDetonation";
-/// Retail RadiusDamageAffects residual tokens.
-pub const SUICIDE_DYNAMITE_RADIUS_AFFECTS: &str =
-    "SELF SUICIDE ALLIES ENEMIES NEUTRALS NOT_SIMILAR";
 /// Chem Beta FireOCL residual.
 pub const CHEM_SUICIDE_FIRE_OCL_BETA: &str = "OCL_PoisonFieldUpgradedMedium";
 /// Chem Gamma FireOCL residual.
 pub const CHEM_SUICIDE_FIRE_OCL_GAMMA: &str = "OCL_PoisonFieldGammaMedium";
 
-/// Residual detonation audio (retail FireSound = CarBomberDie).
-pub const TERRORIST_DETONATE_AUDIO: &str = "CarBomberDie";
-
-/// ConvertToCarBomb residual FX name honesty (full path in host_car_bomb).
-pub const TERRORIST_CAR_BOMB_CONVERT_FX: &str = "FX_MakeCarBombSuccess";
-
 // --- Body residual ---
-
-/// Retail MaxHealth residual.
-pub const TERRORIST_MAX_HEALTH: f32 = 120.0;
-/// Retail VisionRange residual.
-pub const TERRORIST_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const TERRORIST_SHROUD_CLEARING_RANGE: f32 = 200.0;
-/// Retail BuildCost residual.
-pub const TERRORIST_BUILD_COST: u32 = 200;
 
 /// Host residual terrorist death-weapon profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -205,8 +166,6 @@ pub fn terrorist_ms_to_frames(ms: u32) -> u32 {
     }
     ((ms as f32) * TERRORIST_LOGIC_FPS / 1000.0).round() as u32
 }
-
-
 
 /// Whether template is a residual GLA infantry Terrorist (not combat-bike).
 ///

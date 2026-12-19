@@ -20,30 +20,18 @@ use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-/// Logic FPS residual.
-pub const FIRE_SPREAD_LOGIC_FPS: f32 = 30.0;
-
 /// Retail tree FlammableUpdate peels.
 pub const TREE_FLAME_DAMAGE_LIMIT: f32 = 2.0;
-/// C++ default FlameDamageExpiration = 2s → 60f (`LOGICFRAMES_PER_SECOND * 2`).
-pub const TREE_FLAME_DAMAGE_EXPIRATION_MS: u32 = 2_000;
 pub const TREE_FLAME_DAMAGE_EXPIRATION_FRAMES: u32 = 60;
-pub const TREE_BURNED_DELAY_MS: u32 = 2_500;
 pub const TREE_BURNED_DELAY_FRAMES: u32 = 75; // 2500ms
-pub const TREE_AFLAME_DURATION_MS: u32 = 3_500;
 pub const TREE_AFLAME_DURATION_FRAMES: u32 = 105; // 3500ms
 /// Retail tree FlammableUpdate AflameDamageAmount residual.
 pub const TREE_AFLAME_DAMAGE_AMOUNT: f32 = 5.0;
-/// Retail tree FlammableUpdate AflameDamageDelay residual (msec).
-pub const TREE_AFLAME_DAMAGE_DELAY_MS: u32 = 500;
 /// AflameDamageDelay 500ms → 15 frames @ 30 FPS.
 pub const TREE_AFLAME_DAMAGE_DELAY_FRAMES: u32 = 15;
 pub const TREE_BURNING_SOUND: &str = "GenericFireMediumLoop";
 
-/// Retail FireSpreadUpdate peels.
-pub const TREE_MIN_SPREAD_DELAY_MS: u32 = 1_000;
 pub const TREE_MIN_SPREAD_DELAY_FRAMES: u32 = 30;
-pub const TREE_MAX_SPREAD_DELAY_MS: u32 = 2_000;
 pub const TREE_MAX_SPREAD_DELAY_FRAMES: u32 = 60;
 pub const TREE_SPREAD_TRY_RANGE: f32 = 50.0;
 pub const TREE_OCL_EMBERS: &str = "OCL_BurningEmbers";

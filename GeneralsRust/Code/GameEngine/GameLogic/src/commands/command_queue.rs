@@ -26,9 +26,6 @@ pub const MAX_COMMANDS_PER_PLAYER: usize = 1000;
 /// Maximum commands that can be executed per frame - prevents lag spikes
 pub const MAX_COMMANDS_PER_FRAME: usize = 50;
 
-/// Maximum size of the command queue - matches C++ MAX_COMMAND_QUEUE_SIZE
-pub const MAX_COMMAND_QUEUE_SIZE: usize = 10000;
-
 /// Command execution states
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandExecutionState {
@@ -111,14 +108,6 @@ impl QueuedCommand {
         }
     }
 
-    /// Create from RTS command
-    pub fn from_rts_command(rts_command: RtsCommand, current_frame: UnsignedInt) -> Self {
-        let priority = Self::determine_priority(&rts_command);
-        let mut queued = Self::new(rts_command.base_command.clone(), priority, current_frame);
-        queued.rts_data = Some(rts_command);
-        queued
-    }
-
     /// Determine priority based on command type
     fn determine_priority(rts_command: &RtsCommand) -> CommandPriority {
         match rts_command.get_command_type() {
@@ -174,10 +163,6 @@ impl QueuedCommand {
         self.command.get_id()
     }
 
-    /// Set delay before execution
-    pub fn set_delayed_execution(&mut self, delay_frames: UnsignedInt) {
-        self.execute_frame = self.queued_frame + delay_frames;
-    }
 }
 
 // Priority queue ordering - higher priority commands come first
@@ -383,46 +368,6 @@ impl PlayerCommandQueue {
         found
     }
 
-    /// Cancel all commands of specific type
-    pub fn cancel_commands_of_type(&mut self, command_type: CommandType) -> u32 {
-        let mut cancelled_count = 0;
-
-        // Cancel executing commands
-        let executing_ids: Vec<UnsignedInt> = self
-            .executing_commands
-            .iter()
-            .filter(|(_, cmd)| cmd.command.get_type() == command_type)
-            .map(|(id, _)| *id)
-            .collect();
-
-        for command_id in executing_ids {
-            if self.cancel_command(command_id) {
-                cancelled_count += 1;
-            }
-        }
-
-        // Cancel pending commands
-        let mut temp_commands = Vec::new();
-
-        while let Some(command) = self.pending_commands.pop() {
-            if command.command.get_type() == command_type {
-                let mut cancelled_command = command;
-                cancelled_command.state = CommandExecutionState::Cancelled;
-                self.completed_commands.push_back(cancelled_command);
-                cancelled_count += 1;
-            } else {
-                temp_commands.push(command);
-            }
-        }
-
-        // Put back remaining commands
-        for command in temp_commands {
-            self.pending_commands.push(command);
-        }
-
-        cancelled_count
-    }
-
     /// Clear all commands
     pub fn clear_all(&mut self) {
         self.pending_commands.clear();
@@ -545,15 +490,6 @@ impl CommandQueueManager {
         queue.queue_command(command)
     }
 
-    /// Queue system command
-    pub fn queue_system_command(&mut self, command: QueuedCommand) -> Result<(), AsciiString> {
-        if !self.enabled {
-            return Err(AsciiString::from("Command queue manager is disabled"));
-        }
-
-        self.system_queue.queue_command(command)
-    }
-
     /// Update all queues for current frame
     pub fn update_frame(&mut self, current_frame: UnsignedInt) -> HashMap<Int, Vec<QueuedCommand>> {
         self.current_frame = current_frame;
@@ -604,13 +540,6 @@ impl CommandQueueManager {
             queue.cancel_command(command_id)
         } else {
             false
-        }
-    }
-
-    /// Cancel all commands for player
-    pub fn cancel_all_player_commands(&mut self, player_id: Int) {
-        if let Some(queue) = self.player_queues.get_mut(&player_id) {
-            queue.clear_all();
         }
     }
 

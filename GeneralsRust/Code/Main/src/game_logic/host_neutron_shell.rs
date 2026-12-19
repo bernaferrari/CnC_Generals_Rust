@@ -43,18 +43,11 @@ pub const NUKE_CANNON_NEUTRON_WEAPON: &str = "NukeCannonNeutronWeapon";
 /// Retail NukeCannonGun primary template name (for host seed / equip).
 pub const NUKE_CANNON_PRIMARY_WEAPON: &str = "NukeCannonGun";
 
-/// Retail NeutronCannonShell projectile object residual.
-pub const NEUTRON_CANNON_SHELL_PROJECTILE: &str = "NeutronCannonShell";
-/// Retail NukeCannonShell primary projectile (contrast residual).
-pub const NUKE_CANNON_SHELL_PROJECTILE: &str = "NukeCannonShell";
-
 /// Retail NeutronCannonShell NeutronBlastBehavior BlastRadius residual.
 pub const HOST_NEUTRON_BLAST_RADIUS: f32 = 70.0;
 
 /// Retail NeutronBlastBehavior default BlastRadius when INI omits it.
 pub const NEUTRON_BLAST_DEFAULT_RADIUS: f32 = 10.0;
-/// Retail NeutronBlastObject BlastRadius residual (distinct from shell = 20).
-pub const NEUTRON_BLAST_OBJECT_RADIUS: f32 = 20.0;
 
 /// Retail NeutronCannonShell AffectAirborne residual.
 pub const NEUTRON_AFFECT_AIRBORNE: bool = false;
@@ -62,8 +55,6 @@ pub const NEUTRON_AFFECT_AIRBORNE: bool = false;
 pub const NEUTRON_AFFECT_AIRBORNE_DEFAULT: bool = true;
 /// Retail NeutronCannonShell omits AffectAllies → module default TRUE.
 pub const NEUTRON_AFFECT_ALLIES: bool = true;
-/// Retail NeutronBlastObject AffectAllies residual = No.
-pub const NEUTRON_BLAST_OBJECT_AFFECT_ALLIES: bool = false;
 
 /// Immutable values read by the original NeutronBlastBehavior onDie callback.
 #[derive(Debug, Clone, Copy)]
@@ -79,10 +70,6 @@ pub const NEUTRON_WEAPON_ATTACK_RANGE: f32 = 350.0;
 /// Retail NukeCannonNeutronWeapon MinimumAttackRange residual.
 pub const NEUTRON_WEAPON_MIN_RANGE: f32 = 150.0;
 
-/// Retail NukeCannonNeutronWeapon DelayBetweenShots 10000ms → 300 frames @ 30 FPS.
-pub const NEUTRON_WEAPON_DELAY_MS: u32 = 10_000;
-pub const NEUTRON_WEAPON_DELAY_FRAMES: u32 = 300;
-
 /// Retail NukeCannonNeutronWeapon PrimaryDamage residual (shell impact).
 pub const NEUTRON_WEAPON_PRIMARY_DAMAGE: f32 = 1.0;
 /// Retail PrimaryDamageRadius residual.
@@ -91,17 +78,6 @@ pub const NEUTRON_WEAPON_PRIMARY_RADIUS: f32 = 10.0;
 pub const NEUTRON_WEAPON_SCATTER_VS_INFANTRY: f32 = 10.0;
 /// Retail WeaponSpeed residual (dist/sec).
 pub const NEUTRON_WEAPON_SPEED: f32 = 200.0;
-/// Retail DamageType residual.
-pub const NEUTRON_WEAPON_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail DeathType residual.
-pub const NEUTRON_WEAPON_DEATH_TYPE: &str = "NORMAL";
-/// Retail FireFX residual.
-pub const NEUTRON_WEAPON_FIRE_FX: &str = "WeaponFX_NukeCannonMuzzleFlash";
-/// Retail ProjectileDetonationFX residual.
-pub const NEUTRON_WEAPON_DETONATION_FX: &str = "Neutron_WeaponFX_NukeCannon";
-/// Retail RadiusDamageAffects residual tokens.
-pub const NEUTRON_WEAPON_RADIUS_AFFECTS: &str =
-    "SUICIDE SELF ALLIES ENEMIES NEUTRALS NOT_SIMILAR NOT_AIRBORNE";
 
 /// Retail DumbProjectileBehavior FirstHeight residual.
 pub const NEUTRON_SHELL_FIRST_HEIGHT: f32 = 50.0;
@@ -111,14 +87,6 @@ pub const NEUTRON_SHELL_SECOND_HEIGHT: f32 = 150.0;
 pub const NEUTRON_SHELL_FIRST_PERCENT_INDENT: f32 = 0.30;
 /// Retail SecondPercentIndent residual (70%).
 pub const NEUTRON_SHELL_SECOND_PERCENT_INDENT: f32 = 0.70;
-/// Retail DetonateCallsKill residual on NeutronCannonShell.
-pub const NEUTRON_SHELL_DETONATE_CALLS_KILL: bool = true;
-/// Retail projectile MaxHealth residual.
-pub const NEUTRON_SHELL_MAX_HEALTH: f32 = 100.0;
-/// Retail PhysicsBehavior Mass residual.
-pub const NEUTRON_SHELL_MASS: f32 = 0.01;
-/// Retail incoming whistle residual.
-pub const NEUTRON_SHELL_AMBIENT_SOUND: &str = "NukeCannonIncomingWhistle";
 
 /// Activate / detonation audio residual.
 pub const NEUTRON_SHELL_AUDIO: &str = "NukeCannonWeapon";

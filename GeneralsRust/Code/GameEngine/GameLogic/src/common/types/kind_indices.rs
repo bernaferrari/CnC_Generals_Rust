@@ -14,8 +14,3 @@ fn engine_geometry_to_logic(info: &EngineGeometryInfo) -> GeometryInfo {
         ..GeometryInfo::default()
     }
 }
-
-/// Test disabled mask function (matching C++ TEST_DISABLEDMASK)
-pub fn test_disabled_mask(mask: DisabledMaskType, disabled_type: DisabledType) -> bool {
-    mask.test(disabled_type)
-}

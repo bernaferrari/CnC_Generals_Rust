@@ -160,12 +160,6 @@ impl MoneyCrateCollideModuleData {
         self
     }
 
-    pub fn with_upgrade_boost(mut self, upgrade_type: String, bonus_amount: i32) -> Self {
-        self.upgrade_boosts
-            .push(UpgradePair::new(upgrade_type, bonus_amount));
-        self
-    }
-
     pub fn with_upgrade_boosts(mut self, boosts: Vec<UpgradePair>) -> Self {
         self.upgrade_boosts = boosts;
         self

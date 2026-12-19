@@ -299,7 +299,6 @@ impl GameLogic {
             .iter()
             .enumerate()
             .filter_map(|(source_index, module)| {
-                use game_engine::common::thing::module::ModuleData;
                 if module.name.as_str().eq_ignore_ascii_case("ObjectCreationUpgrade") {
                     module.data.read().get_object_creation_upgrade_definition()?;
                     let data = ModuleDataView::new(module.data.clone(), |data| {

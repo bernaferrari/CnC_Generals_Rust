@@ -525,17 +525,6 @@ impl TheParticleSystemManager {
         }
     }
 
-    /// Name-based OCL attach: findTemplate + createParticleSystem + attachToObject.
-    ///
-    /// Distinct from [`Self::attach_particle_system_to_object`], which takes an
-    /// already-created system id. Fail-closed if manager/template is missing.
-    pub fn attach_named_particle_system_to_object(
-        &self,
-        name: &str,
-        object_id: ObjectID,
-    ) -> Option<u32> {
-        attach_particle_system_to_object(name, object_id)
-    }
 }
 
 /// C++ ObjectCreationList.cpp GenericObjectCreationNugget::doStuffToObj:

@@ -51,38 +51,17 @@ pub const TROOP_CRAWLER_ASSAULT_WEAPON: &str = "TroopCrawlerAssault";
 pub const TROOP_CRAWLER_VISION_RANGE: f32 = 175.0;
 /// Detection residual equals vision when DetectionRange is unset.
 pub const TROOP_CRAWLER_DETECTION_RANGE: f32 = TROOP_CRAWLER_VISION_RANGE;
-/// Retail ShroudClearingRange residual.
-pub const TROOP_CRAWLER_SHROUD_CLEARING_RANGE: f32 = 400.0;
 
 /// Retail TroopCrawlerAssault PrimaryDamage (negligible deploy trigger).
 pub const TROOP_CRAWLER_ASSAULT_DAMAGE: f32 = 0.00001;
 /// Retail TroopCrawlerAssault AttackRange.
 pub const TROOP_CRAWLER_ASSAULT_RANGE: f32 = 175.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const TROOP_CRAWLER_ASSAULT_DELAY_MS: u32 = 1000;
 /// Retail DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 pub const TROOP_CRAWLER_ASSAULT_DELAY_FRAMES: u32 = 30;
-/// Retail DamageType residual token.
-pub const TROOP_CRAWLER_ASSAULT_DAMAGE_TYPE: &str = "DEPLOY";
 
 /// Residual assault-deploy audio.
 pub const TROOP_CRAWLER_DEPLOY_AUDIO: &str = "TroopCrawlerVoiceUnload";
 
-/// Retail ActiveBody MaxHealth residual.
-pub const TROOP_CRAWLER_MAX_HEALTH: f32 = 240.0;
-/// Retail BuildCost residual.
-pub const TROOP_CRAWLER_BUILD_COST: u32 = 1400;
-/// Retail BuildTime residual (seconds).
-pub const TROOP_CRAWLER_BUILD_TIME_SEC: f32 = 15.0;
-/// BuildTime 15s → 450 frames @ 30 FPS.
-pub const TROOP_CRAWLER_BUILD_TIME_FRAMES: u32 = 450;
-/// Retail TroopCrawlerLocomotor Speed residual.
-pub const TROOP_CRAWLER_LOCOMOTOR_SPEED: f32 = 40.0;
-/// Retail TroopCrawlerLocomotor SpeedDamaged residual.
-pub const TROOP_CRAWLER_LOCOMOTOR_SPEED_DAMAGED: f32 = 30.0;
-
-/// Retail TransportContain ExitDelay residual (msec).
-pub const TROOP_CRAWLER_EXIT_DELAY_MS: u32 = 250;
 /// ExitDelay 250ms → 8 frames @ 30 FPS.
 pub const TROOP_CRAWLER_EXIT_DELAY_FRAMES: u32 = 8;
 /// Retail NumberOfExitPaths residual.
@@ -91,23 +70,6 @@ pub const TROOP_CRAWLER_NUMBER_OF_EXIT_PATHS: u32 = 3;
 pub const TROOP_CRAWLER_HEALTH_REGEN_PERCENT_PER_SEC: f32 = 10.0;
 /// Retail DamagePercentToUnits residual (percent).
 pub const TROOP_CRAWLER_DAMAGE_PERCENT_TO_UNITS: f32 = 10.0;
-/// Retail GoAggressiveOnExit residual.
-pub const TROOP_CRAWLER_GO_AGGRESSIVE_ON_EXIT: bool = true;
-/// Retail ScatterNearbyOnExit residual.
-pub const TROOP_CRAWLER_SCATTER_NEARBY_ON_EXIT: bool = false;
-/// Retail AllowInsideKindOf INFANTRY residual.
-pub const TROOP_CRAWLER_ALLOW_INFANTRY_ONLY: bool = true;
-/// Retail TransportSlotCount residual (slots this vehicle takes when carried).
-pub const TROOP_CRAWLER_TRANSPORT_SLOT_COUNT: u32 = 8;
-
-/// Retail StealthDetectorUpdate DetectionRate residual (msec).
-pub const TROOP_CRAWLER_DETECTION_RATE_MS: u32 = 900;
-/// DetectionRate 900ms → 27 frames @ 30 FPS.
-pub const TROOP_CRAWLER_DETECTION_RATE_FRAMES: u32 = 27;
-/// Retail IR ping audio residual.
-pub const TROOP_CRAWLER_IR_PING_SOUND: &str = "IRPing";
-/// Retail IR beacon particle residual.
-pub const TROOP_CRAWLER_IR_BEACON_PARTICLE: &str = "IRLenzflare";
 
 /// Retail AssaultTransportAIUpdate MembersGetHealedAtLifeRatio residual.
 pub const TROOP_CRAWLER_MEMBERS_HEAL_LIFE_RATIO: f32 = 0.5;

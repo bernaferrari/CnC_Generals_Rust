@@ -13,9 +13,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Retail Rank.ini rank count residual (Zero Hour ends at Rank 5).
-pub const RETAIL_RANK_COUNT: u32 = 5;
-
 /// Retail Rank 1 SkillPointsNeeded residual.
 pub const RANK1_SKILL_POINTS_NEEDED: i32 = 0;
 /// Retail Rank 2 SkillPointsNeeded residual.
@@ -98,30 +95,6 @@ pub const RETAIL_RANK_TABLE: [RetailRankResidual; 5] = [
 /// Lookup residual rank row by 1-based level.
 pub fn retail_rank_for_level(level: u32) -> Option<&'static RetailRankResidual> {
     RETAIL_RANK_TABLE.iter().find(|r| r.level == level)
-}
-
-/// Highest residual rank level for a skill-point total (Rank.ini thresholds).
-/// Returns **0** when points are negative (fail-closed vs rank 1 at 0).
-pub fn retail_rank_level_for_skill_points(skill_points: i32) -> u32 {
-    if skill_points < 0 {
-        return 0;
-    }
-    let mut best = 0u32;
-    for row in &RETAIL_RANK_TABLE {
-        if skill_points >= row.skill_points_needed {
-            best = row.level;
-        }
-    }
-    best
-}
-
-/// Cumulative science purchase points granted through `level` inclusive.
-pub fn retail_cumulative_science_points_through(level: u32) -> i32 {
-    RETAIL_RANK_TABLE
-        .iter()
-        .filter(|r| r.level <= level)
-        .map(|r| r.science_purchase_points_granted)
-        .sum()
 }
 
 #[cfg(test)]

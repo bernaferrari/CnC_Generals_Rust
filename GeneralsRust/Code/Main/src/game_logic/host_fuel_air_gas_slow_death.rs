@@ -17,15 +17,12 @@
 //! Fail-closed: not full SlowDeath probability matrix / particle destroy-at-height /
 //! tree fire propagation beyond flame weapon residual / HeightDie 40 vs 15 matrix.
 
-use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 /// Retail HeightDie TargetHeight residual.
 pub const FUEL_AIR_GAS_HEIGHT_DIE: f32 = 15.0;
 /// DestructionDelay 1000ms @ 30 FPS.
 pub const FUEL_AIR_GAS_DESTRUCTION_DELAY_FRAMES: u32 = 30;
-/// DestructionDelayVariance 100ms → 3 frames residual (use half for midpoint).
-pub const FUEL_AIR_GAS_DESTRUCTION_VARIANCE_FRAMES: u32 = 3;
 /// Midpoint flame fires halfway through destruction delay.
 pub const FUEL_AIR_GAS_MIDPOINT_FRACTION: f32 = 0.5;
 
@@ -37,9 +34,6 @@ pub const SUPW_FUEL_BOMB_DETONATION_WEAPON: &str = "SupW_FuelBombDetonationWeapo
 pub const SUPW_FUEL_BOMB_DAMAGE: f32 = 900.0;
 pub const SUPW_FUEL_BOMB_RADIUS: f32 = 70.0;
 
-pub const DAISY_DETONATION_WEAPON: &str = "DaisyCutterDetonationWeapon";
-pub const DAISY_DETONATION_DAMAGE: f32 = 2000.0;
-pub const DAISY_DETONATION_RADIUS: f32 = 100.0;
 /// Retail AirF_AuroraBombDetonationWeapon residual (AirF_AuroraBombGas FINAL).
 pub const AIRF_AURORA_BOMB_DETONATION_WEAPON: &str = "AirF_AuroraBombDetonationWeapon";
 pub const AIRF_AURORA_BOMB_DETONATION_DAMAGE: f32 = 1000.0;
@@ -49,7 +43,6 @@ pub const AIRF_AURORA_BOMB_GAS_OBJECT: &str = "AirF_AuroraBombGas";
 pub const SUPW_AURORA_FUEL_AIR_GAS_OBJECT: &str = "SupW_AuroraFuelAirGas";
 pub const FUEL_AIR_GAS_MAX_HEALTH: f32 = 1.0;
 
-pub const FX_INITIAL_IGNITE: &str = "AirF_FX_AuroraBombIgnite";
 pub const FX_FINAL_EXPLOSION: &str = "FX_DaisyCutterFinalExplosion";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

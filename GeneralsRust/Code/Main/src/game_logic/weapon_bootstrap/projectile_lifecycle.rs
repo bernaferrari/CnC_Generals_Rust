@@ -2,9 +2,7 @@
 
 pub use generals_sim::combat::projectile_lifecycle::ProjectileLifecycle as HostProjectileLifecycle;
 pub(crate) use generals_sim::combat::projectile_lifecycle::{
-    optional_bool, optional_duration_frames, optional_int, optional_percent, optional_real,
-    optional_string, optional_velocity_per_frame, parse_dumb_projectile_lifecycle,
-    parse_missile_lifecycle,
+    parse_dumb_projectile_lifecycle, parse_missile_lifecycle,
 };
 
 #[cfg(test)]

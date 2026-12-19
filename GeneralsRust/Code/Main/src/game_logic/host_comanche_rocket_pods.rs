@@ -32,12 +32,6 @@ pub const UPGRADE_COMANCHE_ROCKET_PODS: &str = "Upgrade_ComancheRocketPods";
 
 /// Retail ComancheRocketPodWeapon template name (TERTIARY after upgrade).
 pub const COMANCHE_ROCKET_POD_WEAPON: &str = "ComancheRocketPodWeapon";
-/// Retail ProjectileObject residual.
-pub const COMANCHE_ROCKET_POD_PROJECTILE: &str = "ComancheRocketPodRocket";
-/// Retail projectile flight residual frames @ 30 FPS (presentation Thing).
-pub const COMANCHE_ROCKET_POD_PROJECTILE_LIFETIME_FRAMES: u32 = 12;
-/// Retail projectile MaxHealth residual.
-pub const COMANCHE_ROCKET_POD_PROJECTILE_MAX_HEALTH: f32 = 100.0;
 
 /// Retail Comanche20mmCannonWeapon primary residual.
 pub const COMANCHE_PRIMARY_WEAPON: &str = "Comanche20mmCannonWeapon";
@@ -52,12 +46,6 @@ pub const COMANCHE_CANNON_DAMAGE: f32 = 6.0;
 pub const COMANCHE_CANNON_RANGE: f32 = 200.0;
 /// Retail DelayBetweenShots 100ms → 3 frames @ 30 FPS.
 pub const COMANCHE_CANNON_DELAY_FRAMES: u32 = 3;
-/// Residual fire audio.
-pub const COMANCHE_CANNON_FIRE_AUDIO: &str = "Comanche20mmCannonWeapon";
-/// Retail Comanche20mmCannonWeapon DamageType residual.
-pub const COMANCHE_CANNON_DAMAGE_TYPE: &str = "COMANCHE_VULCAN";
-/// Retail Comanche20mmCannonWeapon DeathType residual.
-pub const COMANCHE_CANNON_DEATH_TYPE: &str = "NORMAL";
 
 // --- Anti-tank missile residual ---
 /// Retail ComancheAntiTankMissileWeapon PrimaryDamage.
@@ -76,16 +64,8 @@ pub const COMANCHE_AT_RANGE: f32 = 200.0;
 pub const COMANCHE_AT_DELAY_FRAMES: u32 = 15;
 /// Retail ClipSize honesty.
 pub const COMANCHE_AT_CLIP_SIZE: u32 = 4;
-/// Retail ClipReloadTime 15000ms → 450 frames honesty residual.
-pub const COMANCHE_AT_CLIP_RELOAD_FRAMES: u32 = 450;
 /// Retail ClipReloadTime 15000ms in seconds.
 pub const COMANCHE_AT_CLIP_RELOAD_SECS: f32 = 15.0;
-/// Residual fire audio.
-pub const COMANCHE_AT_FIRE_AUDIO: &str = "ComancheAntiTankMissileWeapon";
-/// Retail ComancheAntiTankMissileWeapon DamageType residual.
-pub const COMANCHE_AT_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail ComancheAntiTankMissileWeapon DeathType residual.
-pub const COMANCHE_AT_DEATH_TYPE: &str = "EXPLODED";
 
 // --- Rocket pod residual ---
 /// Retail ComancheRocketPodWeapon PrimaryDamage.
@@ -98,22 +78,16 @@ pub const ROCKET_POD_SECONDARY_DAMAGE: f32 = 10.0;
 pub const ROCKET_POD_SECONDARY_RADIUS: f32 = 40.0;
 /// Retail ComancheRocketPodWeapon AttackRange.
 pub const ROCKET_POD_ATTACK_RANGE: f32 = 200.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const ROCKET_POD_DELAY_MS: u32 = 200;
 /// Retail DelayBetweenShots 200ms → 6 frames @ 30 FPS.
 pub const ROCKET_POD_DELAY_FRAMES: u32 = 6;
 /// Retail ClipSize residual (20 rockets per volley).
 pub const ROCKET_POD_CLIP_SIZE: u32 = 20;
-/// Retail ClipReloadTime residual (msec).
-pub const ROCKET_POD_CLIP_RELOAD_MS: u32 = 30_000;
 /// ClipReloadTime 30000ms → 900 frames @ 30 FPS.
 pub const ROCKET_POD_CLIP_RELOAD_FRAMES: u32 = 900;
 /// Retail ClipReloadTime 30000ms in seconds.
 pub const ROCKET_POD_CLIP_RELOAD_SECS: f32 = 30.0;
 /// Retail ScatterTargetScalar residual (replaces ScatterRadius for table scale).
 pub const ROCKET_POD_SCATTER_TARGET_SCALAR: f32 = 50.0;
-/// Retail ScatterRadius residual (0; table drives offsets).
-pub const ROCKET_POD_SCATTER_RADIUS: f32 = 0.0;
 /// Residual audio event name.
 pub const ROCKET_POD_AUDIO: &str = "ComancheRocketPodWeaponSound";
 /// Retail ComancheRocketPodWeapon DamageType residual.

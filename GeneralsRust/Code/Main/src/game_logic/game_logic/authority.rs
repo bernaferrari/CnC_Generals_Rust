@@ -422,15 +422,6 @@ pub enum HostObjectIdResult {
 /// Wave 941/942: host residual mutation payload (kill/expire/field).
 #[derive(Debug, Clone)]
 pub enum HostResidualMutationOp {
-    /// Projectile/field expire: optional damage-log lethal, flags, position, mark-destroy.
-    LethalExpire {
-        id: ObjectId,
-        position: Option<glam::Vec3>,
-        effectively_dead: bool,
-        clear: ObjectIdentityClear,
-        /// None => do not mark; Some(team_opt) => MarkForDestruction with team.
-        mark_destroy_team: Option<Option<Team>>,
-    },
     /// Bomb/mine payload residual destroy (no damage-log path).
     DestroyBomb { id: ObjectId, mark_destroy: bool },
     /// Model condition bits residual (actively constructing).
@@ -484,7 +475,6 @@ pub enum ObjectIdentityClear {
     ParadropCargo,
     ComancheRocketPodProjectile,
     EmpPulseSpheroid,
-    FieldObject(crate::game_logic::host_field_object_expire_log::FieldObjectKind),
 }
 
 /// Wave 942: which residual counter to bump on horde grant.

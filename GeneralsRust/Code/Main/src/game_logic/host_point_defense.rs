@@ -21,8 +21,6 @@ pub const PALADIN_PDL_FIRE_RANGE: f32 = 65.0;
 /// Retail Paladin PointDefenseLaserUpdate ScanRange residual.
 pub const PALADIN_PDL_SCAN_RANGE: f32 = 120.0;
 
-/// Retail Paladin PointDefenseLaserUpdate ScanRate residual (msec).
-pub const PALADIN_PDL_SCAN_RATE_MS: u32 = 500;
 /// ScanRate 500ms → 15 frames @ 30 FPS.
 pub const PALADIN_PDL_SCAN_RATE_FRAMES: u32 = 15;
 
@@ -32,8 +30,6 @@ pub const PALADIN_PDL_VELOCITY_PREDICT: f32 = 3.0;
 /// Retail PaladinPointDefenseLaser PrimaryDamage residual.
 pub const PALADIN_PDL_DAMAGE: f32 = 100.0;
 
-/// Retail PaladinPointDefenseLaser DelayBetweenShots residual (msec).
-pub const PALADIN_PDL_DELAY_MS: u32 = 1000;
 /// Retail PaladinPointDefenseLaser DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 pub const PALADIN_PDL_DELAY_FRAMES: u32 = 30;
 
@@ -43,19 +39,12 @@ pub const AVENGER_PDL_FIRE_RANGE: f32 = 100.0;
 /// Retail Avenger PointDefenseLaserUpdate ScanRange residual (both lasers).
 pub const AVENGER_PDL_SCAN_RANGE: f32 = 200.0;
 
-/// Retail Avenger laser-one ScanRate residual (msec; 0 = every frame).
-pub const AVENGER_PDL_SCAN_RATE_LASER_ONE_MS: u32 = 0;
-/// Retail Avenger laser-two ScanRate residual (msec).
-pub const AVENGER_PDL_SCAN_RATE_LASER_TWO_MS: u32 = 100;
 /// Residual host scan cadence: min non-zero stream = 100ms → 3 frames.
 pub const AVENGER_PDL_SCAN_RATE_FRAMES: u32 = 3;
 
 /// Retail Avenger PredictTargetVelocityFactor residual.
 pub const AVENGER_PDL_VELOCITY_PREDICT: f32 = 1.0;
 
-/// Retail Avenger dual-laser DelayBetweenShots residual (msec each).
-/// Each leftover PointDefenseLaserUpdate module has its own 500ms fire clock.
-pub const AVENGER_PDL_DELAY_MS: u32 = 500;
 /// Retail Avenger DelayBetweenShots 500ms → 15 frames per independent module.
 pub const AVENGER_PDL_DELAY_FRAMES: u32 = 15;
 
@@ -68,26 +57,16 @@ pub const KING_RAPTOR_PDL_FIRE_RANGE: f32 = 65.0;
 /// Retail King Raptor PointDefenseLaserUpdate ScanRange residual.
 pub const KING_RAPTOR_PDL_SCAN_RANGE: f32 = 200.0;
 
-/// Retail AirF_RaptorPointDefenseLaser ScanRate residual (msec).
-pub const KING_RAPTOR_PDL_SCAN_RATE_RAPTOR_MS: u32 = 10;
-/// Retail AirF_PointDefenseLaser ScanRate residual (msec; 0 = every frame).
-pub const KING_RAPTOR_PDL_SCAN_RATE_AIRF_MS: u32 = 0;
 /// Residual host scan cadence: min non-zero stream = 10ms → 0 frames (round) /
 /// host uses every-frame residual when < 1 frame (see `pdl_scan_rate_frames`).
 pub const KING_RAPTOR_PDL_SCAN_RATE_FRAMES: u32 = 0;
 
-/// Retail AirF_RaptorPointDefenseLaser PredictTargetVelocityFactor.
-pub const KING_RAPTOR_PDL_VELOCITY_PREDICT_RAPTOR: f32 = 2.0;
-/// Retail AirF_PointDefenseLaser PredictTargetVelocityFactor (King Raptor dual).
-pub const KING_RAPTOR_PDL_VELOCITY_PREDICT_AIRF: f32 = 1.0;
 /// Host residual collapses dual lasers → use higher Predict factor (**2.0**).
 pub const KING_RAPTOR_PDL_VELOCITY_PREDICT: f32 = 2.0;
 
 /// Retail AirF_RaptorPointDefenseLaser PrimaryDamage residual.
 pub const KING_RAPTOR_PDL_DAMAGE: f32 = 100.0;
 
-/// Retail dual lasers DelayBetweenShots residual (msec each).
-pub const KING_RAPTOR_PDL_DELAY_MS: u32 = 250;
 /// Retail dual lasers DelayBetweenShots 250ms each → residual collapse to ~4 frames.
 /// (Two independent 250ms streams ≈ one shot every ~125ms @ 30 FPS.)
 pub const KING_RAPTOR_PDL_DELAY_FRAMES: u32 = 4;
@@ -95,8 +74,6 @@ pub const KING_RAPTOR_PDL_DELAY_FRAMES: u32 = 4;
 /// Retail AirF_AmericaVehicleChinook PointDefenseLaserUpdate ScanRange residual.
 pub const COMBAT_CHINOOK_PDL_SCAN_RANGE: f32 = 250.0;
 
-/// Retail Combat Chinook PointDefenseLaserUpdate ScanRate residual (msec).
-pub const COMBAT_CHINOOK_PDL_SCAN_RATE_MS: u32 = 33;
 /// ScanRate 33ms → 1 frame @ 30 FPS.
 pub const COMBAT_CHINOOK_PDL_SCAN_RATE_FRAMES: u32 = 1;
 
@@ -109,22 +86,15 @@ pub const COMBAT_CHINOOK_PDL_FIRE_RANGE: f32 = 65.0;
 /// Retail AirF_PointDefenseLaser PrimaryDamage residual.
 pub const COMBAT_CHINOOK_PDL_DAMAGE: f32 = 100.0;
 
-/// Retail AirF_PointDefenseLaser DelayBetweenShots residual (msec).
-pub const COMBAT_CHINOOK_PDL_DELAY_MS: u32 = 250;
 /// Retail AirF_PointDefenseLaser DelayBetweenShots 250ms → ~8 frames @ 30 FPS
 /// (single laser; not dual-stream collapse).
 pub const COMBAT_CHINOOK_PDL_DELAY_FRAMES: u32 = 8;
 
-/// Activate / intercept audio residual (FXList WeaponFX_PaladinPointDefenseLaser).
-pub const PDL_INTERCEPT_AUDIO: &str = "PaladinPointDefenseLaserPulse";
 /// Retail PointDefenseLaserBeam LifetimeUpdate Min/MaxLifetime = 95 ms → 3f @ 30 FPS.
 pub const PDL_LASER_BEAM_LIFETIME_MS: u32 = 95;
 pub const PDL_LASER_BEAM_LIFETIME_FRAMES: u32 = (PDL_LASER_BEAM_LIFETIME_MS * 30 + 999) / 1000;
 /// Default Paladin residual LaserName.
 pub const PDL_LASER_BEAM_DEFAULT: &str = "PointDefenseLaserBeam";
-pub const PDL_LASER_BEAM_AVENGER: &str = "AvengerPointDefenseLaserBeam";
-pub const PDL_LASER_BEAM_AIRF: &str = "AirF_PointDefenseLaserBeam";
-pub const PDL_LASER_BEAM_MAX_HEALTH: f32 = 1.0;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn pdl_ms_to_frames(ms: u32) -> u32 {

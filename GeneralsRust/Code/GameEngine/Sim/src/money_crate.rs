@@ -6,17 +6,11 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Logic frames per second (host fixed step).
-pub const MONEY_CRATE_LOGIC_FPS: f32 = 30.0;
-
 /// Retail SupplyDropZoneCrate MoneyProvided.
 pub const SUPPLY_DROP_CRATE_MONEY_PROVIDED: u32 = 250;
 
 /// Retail UpgradedBoost for Upgrade_AmericaSupplyLines.
 pub const SUPPLY_DROP_CRATE_SUPPLY_LINES_BOOST: u32 = 25;
-
-/// Retail SupplyDropZoneCrate BuildingPickup residual.
-pub const SUPPLY_DROP_CRATE_BUILDING_PICKUP: bool = true;
 
 /// Residual unit pickup radius (crate GeometryMajorRadius 12 + unit reach).
 pub const MONEY_CRATE_UNIT_PICKUP_RADIUS: f32 = 20.0;
@@ -39,9 +33,6 @@ pub const MONEY_PICKUP_ANIM_Z_RISE_PER_SECOND: f32 = 15.0;
 
 /// Retail ExecuteAnimationFades residual.
 pub const MONEY_PICKUP_ANIM_FADES: bool = true;
-
-/// ForbiddenKindOf residual label honesty (SupplyDropZoneCrate = PROJECTILE).
-pub const MONEY_CRATE_FORBIDDEN_KIND_OF: &str = "PROJECTILE";
 
 /// Residual floating cash text Z lift for inject/MoneyPickUp tests (sabotage +20).
 pub const MONEY_FLOATING_TEXT_Z_OFFSET: f32 = 20.0;
@@ -75,62 +66,19 @@ pub const MONEY_CRATE_GEOMETRY_MAJOR_RADIUS: f32 = 12.0;
 pub const MONEY_CRATE_GEOMETRY_MINOR_RADIUS: f32 = 12.0;
 /// Retail crate GeometryHeight residual.
 pub const MONEY_CRATE_GEOMETRY_HEIGHT: f32 = 12.0;
-/// Retail PhysicsBehavior Mass residual.
-pub const MONEY_CRATE_PHYSICS_MASS: f32 = 75.0;
 
-/// Retail KindOf residual tokens.
-pub const MONEY_CRATE_KIND_OF: &str = "PARACHUTABLE CRATE";
-
-/// Retail OCL_AmericaSupplyDropZoneCrateDrop name residual.
-pub const MONEY_CRATE_OCL_SUPPLY_DROP: &str = "OCL_AmericaSupplyDropZoneCrateDrop";
-/// Retail SUPERWEAPON_CrateDrop OCL residual name.
-pub const SUPERWEAPON_CRATE_DROP_OCL: &str = "SUPERWEAPON_CrateDrop";
 /// Retail SuperweaponCrateDrop Payload residual (`200DollarCrate 10`).
 pub const SUPERWEAPON_CRATE_DROP_COUNT: u32 = 10;
 /// Retail 200DollarCrate MoneyProvided residual.
 pub const SUPERWEAPON_CRATE_DROP_MONEY: u32 = 200;
-/// Retail SUPERWEAPON_CrateDrop DropDelay residual (msec).
-pub const SUPERWEAPON_CRATE_DROP_DELAY_MS: u32 = 300;
 /// DropDelay 300ms → 9 frames @ 30 FPS.
 pub const SUPERWEAPON_CRATE_DROP_DELAY_FRAMES: u32 = 9;
-/// Residual approach delay before first crate (cargo inbound residual).
-pub const SUPERWEAPON_CRATE_DROP_APPROACH_FRAMES: u32 = 90;
 /// Retail DeliveryDistance residual.
 pub const SUPERWEAPON_CRATE_DROP_DELIVERY_DISTANCE: f32 = 250.0;
-/// Retail RequiredScience residual.
-pub const SUPERWEAPON_CRATE_DROP_REQUIRED_SCIENCE: &str = "SCIENCE_CrateDrop";
-/// Retail Enum residual.
-pub const SUPERWEAPON_CRATE_DROP_SPECIAL_ENUM: &str = "SPECIAL_CRATE_DROP";
 /// Retail SuperweaponCrateDrop name residual.
 pub const SUPERWEAPON_CRATE_DROP_SPECIAL_POWER: &str = "SuperweaponCrateDrop";
 /// Residual horizontal spacing between crate spawn points.
 pub const SUPERWEAPON_CRATE_DROP_SPACING: f32 = 18.0;
-/// Activate audio residual.
-pub const SUPERWEAPON_CRATE_DROP_ACTIVATE_AUDIO: &str = "SupplyDropZoneDrop";
-/// Retail OCL Payload count residual.
-pub const MONEY_CRATE_OCL_PAYLOAD_COUNT: u32 = 6;
-/// Retail DeliverPayload DropDelay residual (msec).
-pub const MONEY_CRATE_OCL_DROP_DELAY_MS: u32 = 350;
-/// DropDelay 350ms → 11 frames @ 30 FPS.
-pub const MONEY_CRATE_OCL_DROP_DELAY_FRAMES: u32 = 11;
-/// Retail DeliverPayload DeliveryDistance residual.
-pub const MONEY_CRATE_OCL_DELIVERY_DISTANCE: f32 = 410.0;
-/// Retail DeliverPayload Transport residual.
-pub const MONEY_CRATE_OCL_TRANSPORT: &str = "AmericaJetCargoPlane";
-/// Retail DeliverPayload PutInContainer residual.
-pub const MONEY_CRATE_OCL_PUT_IN_CONTAINER: &str = "AmericaCrateParachute";
-/// Retail DeliverPayload ParachuteDirectly residual.
-pub const MONEY_CRATE_OCL_PARACHUTE_DIRECTLY: bool = true;
-/// Retail DeliverPayload MaxAttempts residual.
-pub const MONEY_CRATE_OCL_MAX_ATTEMPTS: u32 = 4;
-
-/// Convert residual milliseconds to logic frames @ 30 FPS.
-pub fn money_crate_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) / (1000.0 / MONEY_CRATE_LOGIC_FPS)).round() as u32
-}
 
 /// Retail MoneyProvided residual for a known money-crate object name.
 pub fn money_provided_for_crate_object(name: &str) -> Option<u32> {
@@ -583,11 +531,6 @@ impl HostMoneyCrateRegistry {
             KindOfMask::from_bits_truncate(required),
             KindOfMask::from_bits_truncate(forbidden),
         )
-    }
-
-    /// ForbiddenKindOf residual gate (PROJECTILE / parachute picker).
-    pub fn is_forbidden_kindof_picker(is_projectile: bool, is_parachute_picker: bool) -> bool {
-        is_projectile || is_parachute_picker
     }
 
     /// Build residual MoneyPickUp ExecuteAnimation presentation descriptor.

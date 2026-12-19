@@ -36,9 +36,6 @@ fn dual_world_registry_unavailable() -> bool {
     OBJECT_REGISTRY.is_empty()
 }
 
-/// Maximum terrain name length
-pub const MAX_TERRAIN_NAME_LEN: usize = 64;
-
 pub use generals_sim::terrain::{CAMERA_WAYPOINT_PATH_LIMIT, WAYPOINT_PATH_LIMIT};
 use generals_sim::terrain::{TerrainGeometry, TerrainMap, WaypointGraph};
 
@@ -65,7 +62,6 @@ pub struct TerrainLogic {
 
 // Terrain behavior is divided by C++ subsystem responsibility. Each child module extends
 // the same `TerrainLogic` type, so the public API and call ordering remain unchanged.
-mod bridge;
 mod bridges;
 #[cfg(test)]
 mod closest_waypoint_tests;

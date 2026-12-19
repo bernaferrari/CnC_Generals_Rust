@@ -33,15 +33,6 @@ impl<'a> SpecialPowerModuleKindMut<'a> {
         }
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn into_base_special_power_module(
-        self,
-    ) -> Option<&'a mut crate::object::special_power_module::SpecialPowerModule> {
-        match self {
-            Self::SpecialPowerModule(module) => Some(module),
-            _ => None,
-        }
-    }
 }
 
 macro_rules! downcast_special_power {
@@ -124,13 +115,6 @@ pub(crate) fn module_special_power_interface(
     module_special_power_kind(module).map(SpecialPowerModuleKindMut::into_interface)
 }
 
-#[allow(dead_code)]
-pub(crate) fn module_base_special_power_module(
-    module: &mut dyn Module,
-) -> Option<&mut crate::object::special_power_module::SpecialPowerModule> {
-    module_special_power_kind(module)
-        .and_then(SpecialPowerModuleKindMut::into_base_special_power_module)
-}
 
 pub(crate) enum SpecialPowerUpdateKindMut<'a> {
     SpecialPowerUpdate(

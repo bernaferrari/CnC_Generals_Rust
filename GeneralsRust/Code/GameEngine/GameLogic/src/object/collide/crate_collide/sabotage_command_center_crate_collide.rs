@@ -40,11 +40,6 @@ impl SabotageCommandCenterCrateCollideModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         ini.init_from_ini_with_fields(self, SABOTAGE_COMMAND_CENTER_CRATE_COLLIDE_FIELDS)
     }
-
-    /// Build field parser for INI configuration
-    pub fn build_field_parse() -> Vec<FieldParse> {
-        super::crate_collide::crate_fields()
-    }
 }
 
 fn parse_kind_of_mask(tokens: &[&str]) -> Result<u128, INIError> {
@@ -370,28 +365,6 @@ impl LegacyCollideAdapter for SabotageCommandCenterCrateCollide {
     }
 
     fn legacy_is_sabotage_building_crate_collide(&self) -> bool {
-        true
-    }
-}
-
-impl CrateCollideModule for SabotageCommandCenterCrateCollide {
-    fn is_valid_to_execute(&self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = self.base.resolve_owned_object(other_id) else {
-            return Ok(false);
-        };
-
-        SabotageCommandCenterCrateCollide::is_valid_to_execute(self, other_id)
-    }
-
-    fn execute_crate_behavior(&mut self, other_id: ObjectID) -> Result<bool, GameError> {
-        let Some(other) = self.base.resolve_owned_object(other_id) else {
-            return Ok(false);
-        };
-
-        SabotageCommandCenterCrateCollide::execute_crate_behavior(self, other_id)
-    }
-
-    fn is_sabotage_building_crate_collide(&self) -> bool {
         true
     }
 }

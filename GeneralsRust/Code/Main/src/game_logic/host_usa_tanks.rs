@@ -55,38 +55,8 @@ pub const UPGRADE_AMERICA_COMPOSITE_ARMOR: &str = "Upgrade_AmericaCompositeArmor
 
 /// Retail tank gun PrimaryDamage residual.
 pub const USA_TANK_GUN_DAMAGE: f32 = 60.0;
-/// Retail tank gun PrimaryDamageRadius residual.
-pub const USA_TANK_GUN_PRIMARY_RADIUS: f32 = 5.0;
 /// Retail ScatterRadiusVsInfantry residual.
 pub const USA_TANK_GUN_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail DamageType residual.
-pub const USA_TANK_GUN_DAMAGE_TYPE: &str = "ARMOR_PIERCING";
-/// Retail DeathType residual.
-pub const USA_TANK_GUN_DEATH_TYPE: &str = "NORMAL";
-/// Retail Paladin Point Defense Laser DamageType residual.
-pub const PALADIN_PDL_DAMAGE_TYPE: &str = "LASER";
-/// Retail Paladin Point Defense Laser DeathType residual.
-pub const PALADIN_PDL_DEATH_TYPE: &str = "LASERED";
-/// Retail ProjectileObject residual.
-pub const USA_TANK_GUN_PROJECTILE: &str = "GenericTankShell";
-/// Retail GenericTankShell MaxHealth residual.
-pub const USA_SHELL_MAX_HEALTH: f32 = 100.0;
-/// DumbProjectileBehavior FirstHeight residual.
-pub const USA_SHELL_FIRST_HEIGHT: f32 = 10.0;
-/// DumbProjectileBehavior SecondHeight residual.
-pub const USA_SHELL_SECOND_HEIGHT: f32 = 10.0;
-/// FirstPercentIndent residual (50%).
-pub const USA_SHELL_FIRST_PERCENT_INDENT: f32 = 0.50;
-/// SecondPercentIndent residual (90%).
-pub const USA_SHELL_SECOND_PERCENT_INDENT: f32 = 0.90;
-/// Retail FireFX residual.
-pub const USA_TANK_GUN_FIRE_FX: &str = "WeaponFX_GenericTankGunNoTracer";
-/// Retail ProjectileDetonationFX residual.
-pub const USA_TANK_GUN_DETONATION_FX: &str = "WeaponFX_GenericTankShellDetonation";
-/// Retail ClipSize residual (0 == infinite).
-pub const USA_TANK_GUN_CLIP_SIZE: u32 = 0;
-/// Retail DelayBetweenShots residual (msec).
-pub const USA_TANK_GUN_DELAY_MS: u32 = 2_000;
 /// Retail Lazr_CrusaderTankGun PrimaryDamage residual.
 pub const LAZR_CRUSADER_TANK_GUN_DAMAGE: f32 = 80.0;
 /// Retail Lazr_PaladinTankGun PrimaryDamage residual.
@@ -103,55 +73,8 @@ pub const CRUSADER_WEAPON_SPEED: f32 = 400.0;
 pub const PALADIN_WEAPON_SPEED: f32 = 300.0;
 /// Retail MaxHealthUpgrade AddMaxHealth residual.
 pub const COMPOSITE_ARMOR_ADD_MAX_HEALTH: f32 = 100.0;
-/// Retail MaxHealthUpgrade ChangeType residual.
-pub const COMPOSITE_ARMOR_CHANGE_TYPE: &str = "ADD_CURRENT_HEALTH_TOO";
-
-/// Residual fire audio.
-pub const CRUSADER_FIRE_AUDIO: &str = "CrusaderTankWeapon";
-pub const PALADIN_FIRE_AUDIO: &str = "PaladinTankWeapon";
-/// Residual Laser General laser fire audio (FX residual honesty).
-pub const LAZR_TANK_FIRE_AUDIO: &str = "Lazr_WeaponFX_LaserCrusader";
 
 // --- Body residual (AmericaTankCrusader / AmericaTankPaladin) ---
-
-/// Retail Crusader MaxHealth residual.
-pub const CRUSADER_MAX_HEALTH: f32 = 480.0;
-/// Retail Paladin MaxHealth residual.
-pub const PALADIN_MAX_HEALTH: f32 = 500.0;
-/// Retail VisionRange residual (shared).
-pub const USA_TANK_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual (shared).
-pub const USA_TANK_SHROUD_CLEARING_RANGE: f32 = 300.0;
-/// Retail Crusader BuildCost residual.
-pub const CRUSADER_BUILD_COST: u32 = 900;
-/// Retail Paladin BuildCost residual.
-pub const PALADIN_BUILD_COST: u32 = 1_100;
-/// Retail Crusader BuildTime residual (seconds).
-pub const CRUSADER_BUILD_TIME_SEC: f32 = 10.0;
-/// Retail Paladin BuildTime residual (seconds).
-pub const PALADIN_BUILD_TIME_SEC: f32 = 12.0;
-/// Crusader BuildTime → frames @ 30 FPS.
-pub const CRUSADER_BUILD_TIME_FRAMES: u32 = 300;
-/// Paladin BuildTime → frames @ 30 FPS.
-pub const PALADIN_BUILD_TIME_FRAMES: u32 = 360;
-/// Retail TransportSlotCount residual.
-pub const USA_TANK_TRANSPORT_SLOT_COUNT: u32 = 3;
-/// Retail TurretTurnRate residual (deg/sec).
-pub const USA_TANK_TURRET_TURN_RATE: f32 = 180.0;
-/// Retail CrusaderLocomotor Speed residual.
-pub const USA_TANK_LOCOMOTOR_SPEED: f32 = 30.0;
-/// Retail CrusaderLocomotor SpeedDamaged residual.
-pub const USA_TANK_LOCOMOTOR_SPEED_DAMAGED: f32 = 25.0;
-/// Retail Geometry BOX MajorRadius residual.
-pub const USA_TANK_GEOMETRY_MAJOR: f32 = 15.0;
-/// Retail Geometry BOX MinorRadius residual.
-pub const USA_TANK_GEOMETRY_MINOR: f32 = 10.0;
-/// Retail GeometryHeight residual.
-pub const USA_TANK_GEOMETRY_HEIGHT: f32 = 10.0;
-/// Retail ExperienceValue residual.
-pub const USA_TANK_EXPERIENCE_VALUE: [u32; 4] = [100, 100, 200, 400];
-/// Retail ExperienceRequired residual.
-pub const USA_TANK_EXPERIENCE_REQUIRED: [u32; 4] = [0, 200, 300, 600];
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn usa_tanks_ms_to_frames(ms: u32) -> u32 {

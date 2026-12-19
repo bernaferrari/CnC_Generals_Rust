@@ -24,7 +24,6 @@ use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
     Module as EngineModule, ModuleData as ThingModuleData, NameKeyType, Object as ModuleObject,
-    Thing as ModuleThing,
 };
 
 /// Wave 334: host-only path has no dual-world factory objects.
@@ -38,8 +37,6 @@ fn dual_world_registry_unavailable() -> bool {
 pub const BUNKER_BUSTER_HARM_AND_FORCE_EXIT_AMOUNT: f32 = 100.0;
 /// Retail WeaponObjects.ini `BunkerBusterBehavior` DetonationFX (StealthJetMissile).
 pub const BUNKER_BUSTER_DETONATION_FX_NAME: &str = "FX_BunkerBusterExplosion";
-/// Retail WeaponObjects.ini `CrashThroughBunkerFX` (authored typo `Intial`).
-pub const BUNKER_BUSTER_CRASH_THROUGH_FX_NAME: &str = "WeaponFX_BunkerBusterIntialImpact";
 
 /// Module data for bunker buster behavior
 #[derive(Clone, Debug)]
@@ -249,36 +246,6 @@ impl BunkerBusterBehavior {
         })
     }
 
-    pub fn from_module_thing(
-        thing: Arc<dyn ModuleThing>,
-        module_data: game_engine::common::thing::module::ModuleDataHandle,
-    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        // Wave 334: empty dual-world → fail closed.
-        if dual_world_registry_unavailable() {
-            return Err("dual-world object registry unavailable".into());
-        }
-
-        let module_object = thing
-            .as_object()
-            .ok_or_else(|| "BunkerBusterBehavior requires an owning object".to_string())?;
-        let object_id = module_object.get_object_id();
-        let object = crate::object::registry::OBJECT_REGISTRY
-            .get_object(object_id)
-            .ok_or_else(|| format!("BunkerBusterBehavior missing object {}", object_id))?;
-        Ok(Self {
-            object_id: object
-                .read()
-                .ok()
-                .map(|g| g.get_id())
-                .unwrap_or(crate::common::INVALID_ID),
-            module_data,
-            next_call_frame_and_phase: 0,
-            victim_id: OBJECT_INVALID_ID,
-            upgrade_required_resolved: None,
-        })
-    }
-
-
     /// On object created - resolve upgrade names to pointers
     /// Matches C++ BunkerBusterBehavior::onObjectCreated
     fn on_object_created(&mut self) {
@@ -463,12 +430,6 @@ impl BunkerBusterBehavior {
         let ai = guard.get_ai()?;
         let ai_guard = ai.lock().ok()?;
         ai_guard.get_current_victim()
-    }
-
-
-
-    pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
     }
 }
 

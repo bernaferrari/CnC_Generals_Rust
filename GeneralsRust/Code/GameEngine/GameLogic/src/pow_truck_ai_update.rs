@@ -3,7 +3,7 @@
 //! Ported from GameLogic/Object/Update/AIUpdate/POWTruckAIUpdate.cpp.
 
 use std::any::Any;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 use crate::action_manager::TheActionManager;
 use crate::ai::object_registry::get_legacy_object;

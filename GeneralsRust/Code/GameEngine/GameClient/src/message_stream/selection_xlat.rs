@@ -1247,7 +1247,7 @@ impl SelectionTranslator {
             let exact_port = Self::exact_selection_port(ui);
             let now = exact_port
                 .as_ref()
-                .map(gamelogic::helpers::ClientSelectionPort::logic_frame)
+                .map(|port| port.logic_frame())
                 .unwrap_or_else(TheGameLogic::get_frame);
             if self.last_group_sel_time == 0 {
                 self.last_group_sel_time = now;
@@ -1351,7 +1351,7 @@ impl SelectionTranslator {
         let exact_port = Self::exact_selection_port(ui);
         let now = exact_port
             .as_ref()
-            .map(gamelogic::helpers::ClientSelectionPort::logic_frame)
+            .map(|port| port.logic_frame())
             .unwrap_or_else(TheGameLogic::get_frame);
         if self.last_group_sel_time == 0 {
             self.last_group_sel_time = now;

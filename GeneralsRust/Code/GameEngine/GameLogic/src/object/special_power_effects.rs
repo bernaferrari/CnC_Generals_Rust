@@ -85,14 +85,6 @@ impl StatusEffect {
         current_frame < self.applied_frame + self.duration
     }
 
-    /// Get remaining duration in frames
-    pub fn remaining_duration(&self, current_frame: u32) -> u32 {
-        if self.is_active(current_frame) {
-            (self.applied_frame + self.duration).saturating_sub(current_frame)
-        } else {
-            0
-        }
-    }
 }
 
 /// Damage application result

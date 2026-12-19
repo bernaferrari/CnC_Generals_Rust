@@ -35,16 +35,6 @@ pub const LISTENING_OUTPOST_LOGIC_FPS: f32 = 30.0;
 
 /// Retail StealthDetectorUpdate DetectionRange residual.
 pub const LISTENING_OUTPOST_DETECTION_RANGE: f32 = 300.0;
-/// Retail DetectionRate residual (msec).
-pub const LISTENING_OUTPOST_DETECTION_RATE_MS: u32 = 900;
-/// DetectionRate 900ms → 27 frames @ 30 FPS.
-pub const LISTENING_OUTPOST_DETECTION_RATE_FRAMES: u32 = 27;
-/// Retail IRPing residual.
-pub const LISTENING_OUTPOST_IR_PING_SOUND: &str = "IRPing";
-/// Retail LoudPingSound residual.
-pub const LISTENING_OUTPOST_IR_LOUD_PING_SOUND: &str = "IRPingLoud";
-/// Retail IRBeaconParticleSysName residual.
-pub const LISTENING_OUTPOST_IR_BEACON_PARTICLE: &str = "IRLenzflare";
 
 /// C++ TransportContain Slots residual.
 pub const LISTENING_OUTPOST_TRANSPORT_SLOTS: usize = 2;
@@ -56,16 +46,6 @@ pub const LISTENING_OUTPOST_INITIAL_PAYLOAD_COUNT: usize = 2;
 pub const LISTENING_OUTPOST_PAYLOAD_TEMPLATE: &str = "ChinaInfantryTankHunter";
 /// Host seed / fallback TankHunter template used by some residual catalogs.
 pub const LISTENING_OUTPOST_PAYLOAD_TEMPLATE_ALT: &str = "China_TankHunter";
-/// Retail PassengersAllowedToFire residual.
-pub const LISTENING_OUTPOST_PASSENGERS_ALLOWED_TO_FIRE: bool = true;
-/// Retail ArmedRidersUpgradeMyWeaponSet residual.
-pub const LISTENING_OUTPOST_ARMED_RIDERS_UPGRADE_WEAPON_SET: bool = true;
-/// Retail ScatterNearbyOnExit residual.
-pub const LISTENING_OUTPOST_SCATTER_NEARBY_ON_EXIT: bool = false;
-/// Retail GoAggressiveOnExit residual.
-pub const LISTENING_OUTPOST_GO_AGGRESSIVE_ON_EXIT: bool = true;
-/// Retail ExitDelay residual (msec).
-pub const LISTENING_OUTPOST_EXIT_DELAY_MS: u32 = 250;
 /// ExitDelay 250ms → 8 frames @ 30 FPS (ceil residual match troop crawler).
 pub const LISTENING_OUTPOST_EXIT_DELAY_FRAMES: u32 = 8;
 /// Retail NumberOfExitPaths residual.
@@ -74,51 +54,9 @@ pub const LISTENING_OUTPOST_NUMBER_OF_EXIT_PATHS: u32 = 3;
 pub const LISTENING_OUTPOST_HEALTH_REGEN_PERCENT_PER_SEC: f32 = 10.0;
 /// Retail DamagePercentToUnits residual (percent).
 pub const LISTENING_OUTPOST_DAMAGE_PERCENT_TO_UNITS: f32 = 10.0;
-/// Retail AllowInsideKindOf INFANTRY residual.
-pub const LISTENING_OUTPOST_ALLOW_INFANTRY_ONLY: bool = true;
-/// Retail TransportSlotCount residual (slots this vehicle takes when carried).
-pub const LISTENING_OUTPOST_TRANSPORT_SLOT_COUNT: u32 = 8;
 
-/// Retail StealthDelay residual (msec).
-pub const LISTENING_OUTPOST_STEALTH_DELAY_MS: u32 = 2000;
 /// StealthDelay 2000ms → 60 frames @ 30 FPS.
 pub const LISTENING_OUTPOST_STEALTH_DELAY_FRAMES: u32 = 60;
-
-/// Retail StealthForbiddenConditions residual.
-pub const LISTENING_OUTPOST_STEALTH_FORBIDDEN: &str = "MOVING RIDERS_ATTACKING";
-/// Retail InnateStealth residual.
-pub const LISTENING_OUTPOST_INNATE_STEALTH: bool = true;
-/// Retail FriendlyOpacityMin residual (percent).
-pub const LISTENING_OUTPOST_FRIENDLY_OPACITY_MIN_PERCENT: f32 = 50.0;
-/// Retail FriendlyOpacityMax residual (percent).
-pub const LISTENING_OUTPOST_FRIENDLY_OPACITY_MAX_PERCENT: f32 = 100.0;
-
-/// Retail MaxHealth residual.
-pub const LISTENING_OUTPOST_MAX_HEALTH: f32 = 240.0;
-/// Retail BuildCost residual.
-pub const LISTENING_OUTPOST_BUILD_COST: u32 = 800;
-/// Retail BuildTime residual (seconds).
-pub const LISTENING_OUTPOST_BUILD_TIME_SEC: f32 = 15.0;
-/// BuildTime 15s → 450 frames @ 30 FPS.
-pub const LISTENING_OUTPOST_BUILD_TIME_FRAMES: u32 = 450;
-/// Retail VisionRange residual.
-pub const LISTENING_OUTPOST_VISION_RANGE: f32 = 250.0;
-/// Retail ShroudClearingRange residual.
-pub const LISTENING_OUTPOST_SHROUD_CLEARING_RANGE: f32 = 500.0;
-/// Retail ListeningOutpostLocomotor Speed residual.
-pub const LISTENING_OUTPOST_LOCOMOTOR_SPEED: f32 = 40.0;
-/// Retail ListeningOutpostLocomotor SpeedDamaged residual.
-pub const LISTENING_OUTPOST_LOCOMOTOR_SPEED_DAMAGED: f32 = 30.0;
-/// Retail Geometry major radius residual.
-pub const LISTENING_OUTPOST_GEOMETRY_MAJOR_RADIUS: f32 = 20.0;
-/// Retail Geometry minor radius residual.
-pub const LISTENING_OUTPOST_GEOMETRY_MINOR_RADIUS: f32 = 10.0;
-/// Retail Geometry height residual.
-pub const LISTENING_OUTPOST_GEOMETRY_HEIGHT: f32 = 22.0;
-/// Retail Physics Mass residual.
-pub const LISTENING_OUTPOST_PHYSICS_MASS: f32 = 90.0;
-/// Retail Prerequisite residual.
-pub const LISTENING_OUTPOST_PREREQUISITE: &str = "ChinaWarFactory";
 
 /// Retail ListeningOutpostUpgradedDummyWeapon name residual.
 pub const LISTENING_OUTPOST_DUMMY_WEAPON: &str = "ListeningOutpostUpgradedDummyWeapon";
@@ -141,9 +79,6 @@ pub const TANK_HUNTER_RANGE: f32 = 175.0;
 pub const TANK_HUNTER_MIN_RANGE: f32 = 5.0;
 /// Retail DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 pub const TANK_HUNTER_DELAY_FRAMES: u32 = 30;
-
-/// Residual audio event name.
-pub const TANK_HUNTER_WEAPON_AUDIO: &str = "TankHunterWeapon";
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
 pub fn listening_outpost_ms_to_frames(ms: u32) -> u32 {

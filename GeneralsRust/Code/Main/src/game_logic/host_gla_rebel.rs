@@ -43,85 +43,33 @@ pub const UPGRADE_GLA_AP_BULLETS: &str = "Upgrade_GLAAPBullets";
 pub const UPGRADE_INFANTRY_CAPTURE_BUILDING: &str = "Upgrade_InfantryCaptureBuilding";
 /// Retail Upgrade_GLAInfantryRebelBoobyTrapAttack residual.
 pub const UPGRADE_GLA_REBEL_BOOBY_TRAP: &str = "Upgrade_GLAInfantryRebelBoobyTrapAttack";
-/// Retail SpecialAbilityRebelCaptureBuilding residual.
-pub const SPECIAL_ABILITY_REBEL_CAPTURE: &str = "SpecialAbilityRebelCaptureBuilding";
 /// Retail SpecialAbilityBoobyTrap residual.
 pub const SPECIAL_ABILITY_BOOBY_TRAP: &str = "SpecialAbilityBoobyTrap";
 
 /// Retail PrimaryDamage base.
 pub const REBEL_DAMAGE: f32 = 5.0;
-/// Retail PrimaryDamageRadius residual (intended-only).
-pub const REBEL_DAMAGE_RADIUS: f32 = 0.0;
 /// Retail AttackRange.
 pub const REBEL_RANGE: f32 = 100.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const REBEL_DELAY_MS: u32 = 100;
 /// Retail DelayBetweenShots 100ms → 3 frames @ 30 FPS.
 pub const REBEL_BASE_DELAY_FRAMES: u32 = 3;
 /// Retail ClipSize residual honesty (fail-closed volley matrix).
 pub const REBEL_CLIP_SIZE: u32 = 3;
-/// Retail ClipReloadTime residual (msec).
-pub const REBEL_CLIP_RELOAD_MS: u32 = 700;
 /// Retail ClipReloadTime 700ms → 21 frames @ 30 FPS (honesty only).
 pub const REBEL_CLIP_RELOAD_FRAMES: u32 = 21;
-/// Retail DamageType residual.
-pub const REBEL_DAMAGE_TYPE: &str = "SMALL_ARMS";
-/// Retail DeathType residual.
-pub const REBEL_DEATH_TYPE: &str = "NORMAL";
-/// Retail FireFX residual.
-pub const REBEL_FIRE_FX: &str = "WeaponFX_GenericMachineGunFire";
-/// Residual fire audio.
-pub const REBEL_FIRE_AUDIO: &str = "RebelWeapon";
 
 /// AP Bullets WeaponBonus DAMAGE 125%.
 pub const REBEL_AP_DAMAGE_MULT: f32 = 1.25;
 
 // --- Capture residual ---
 
-/// Retail Capture SpecialPower ReloadTime residual (msec).
-pub const REBEL_CAPTURE_RELOAD_MS: u32 = 15_000;
-/// ReloadTime 15000ms → 450 frames @ 30 FPS.
-pub const REBEL_CAPTURE_RELOAD_FRAMES: u32 = 450;
 /// Retail StartAbilityRange residual.
 pub const REBEL_CAPTURE_START_RANGE: f32 = 5.0;
-/// Retail UnpackTime residual (msec).
-pub const REBEL_CAPTURE_UNPACK_MS: u32 = 3_000;
-/// UnpackTime 3000ms → 90 frames.
-pub const REBEL_CAPTURE_UNPACK_FRAMES: u32 = 90;
-/// Retail PreparationTime residual (msec).
-pub const REBEL_CAPTURE_PREP_MS: u32 = 20_000;
-/// PreparationTime 20000ms → 600 frames.
-pub const REBEL_CAPTURE_PREP_FRAMES: u32 = 600;
-/// Retail PackTime residual (msec).
-pub const REBEL_CAPTURE_PACK_MS: u32 = 2_000;
-/// PackTime 2000ms → 60 frames.
-pub const REBEL_CAPTURE_PACK_FRAMES: u32 = 60;
 /// Retail AwardXPForTriggering residual.
 pub const REBEL_CAPTURE_AWARD_XP: u32 = 12;
-/// Retail InitiateSound residual for capture.
-pub const REBEL_CAPTURE_INITIATE_AUDIO: &str = "RebelVoiceCapture";
 
 // --- BoobyTrap residual name honesty (fail-closed plant matrix) ---
 
-/// Retail BoobyTrap SpecialPower ReloadTime residual (msec).
-pub const REBEL_BOOBY_TRAP_RELOAD_MS: u32 = 7_500;
-/// ReloadTime 7500ms → 225 frames.
-pub const REBEL_BOOBY_TRAP_RELOAD_FRAMES: u32 = 225;
-/// Retail BoobyTrap StartAbilityRange residual.
-pub const REBEL_BOOBY_TRAP_START_RANGE: f32 = 5.0;
-/// Retail SpecialObject residual name.
-pub const REBEL_BOOBY_TRAP_OBJECT: &str = "BoobyTrap";
-
 // --- Body residual ---
-
-/// Retail MaxHealth residual.
-pub const REBEL_MAX_HEALTH: f32 = 120.0;
-/// Retail VisionRange residual.
-pub const REBEL_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const REBEL_SHROUD_CLEARING_RANGE: f32 = 300.0;
-/// Retail BuildCost residual.
-pub const REBEL_BUILD_COST: u32 = 150;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn rebel_ms_to_frames(ms: u32) -> u32 {

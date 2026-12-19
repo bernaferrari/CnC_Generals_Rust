@@ -39,8 +39,6 @@ pub const AMBULANCE_VEHICLE_HEAL_AMOUNT: f32 = 5.0;
 /// Retail ambulance heal delay residual in seconds (HealingDelay = 1000 ms).
 pub const AMBULANCE_HEAL_DELAY_SEC: f32 = 1.0;
 
-/// Retail HealingDelay msec residual (shared ModuleTag_22 / ModuleTag_23).
-pub const AMBULANCE_HEAL_DELAY_MS: u32 = 1000;
 /// Retail HealingDelay in logic frames (30 fps).
 pub const AMBULANCE_HEAL_DELAY_FRAMES: u32 = 30;
 
@@ -69,12 +67,8 @@ pub const AMBULANCE_TRANSPORT_DAMAGE_PERCENT_TO_UNITS: f32 = 0.10;
 
 /// Retail `ModuleTag_DefaultAutoHealBehavior` HealingAmount residual (10).
 pub const DEFAULT_AUTO_HEAL_AMOUNT: f32 = 10.0;
-/// Retail DefaultAutoHeal HealingDelay = 1000 ms.
-pub const DEFAULT_AUTO_HEAL_DELAY_MS: u32 = 1000;
 /// Retail DefaultAutoHeal HealingDelay in logic frames (30 fps).
 pub const DEFAULT_AUTO_HEAL_DELAY_FRAMES: u32 = 30;
-/// Retail DefaultAutoHeal StartHealingDelay = 5000 ms.
-pub const DEFAULT_AUTO_HEAL_START_DELAY_MS: u32 = 5000;
 /// Retail DefaultAutoHeal StartHealingDelay in logic frames (30 fps).
 pub const DEFAULT_AUTO_HEAL_START_DELAY_FRAMES: u32 = 150;
 

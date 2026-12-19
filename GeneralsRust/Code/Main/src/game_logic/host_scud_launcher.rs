@@ -40,8 +40,6 @@ pub const SCUD_GUN_EXPLOSIVE: &str = "SCUDLauncherGunExplosive";
 pub const SCUD_GUN_TOXIN: &str = "SCUDLauncherGunToxin";
 /// Retail secondary after Anthrax Beta.
 pub const SCUD_GUN_ANTHRAX: &str = "SCUDLauncherGunAnthrax";
-/// Retail Chem Anthrax Gamma primary (Chemical General SCUD).
-pub const SCUD_GUN_ANTHRAX_GAMMA: &str = "Chem_SCUDLauncherGunAnthraxGamma";
 /// Retail Upgrade_GLAAnthraxBeta.
 pub const UPGRADE_GLA_ANTHRAX_BETA: &str = "Upgrade_GLAAnthraxBeta";
 /// Retail Chem_Upgrade_GLAAnthraxGamma.
@@ -64,12 +62,8 @@ pub const SCUD_ATTACK_RANGE: f32 = 350.0;
 pub const SCUD_MIN_RANGE: f32 = 200.0;
 /// Retail ClipReloadTime 10000ms → 300 frames @ 30 FPS.
 pub const SCUD_RELOAD_FRAMES: u32 = 300;
-/// Retail PreAttackDelay residual (msec).
-pub const SCUD_PRE_ATTACK_MS: u32 = 500;
 /// Retail PreAttackDelay 500ms → 15 frames (recorded residual only).
 pub const SCUD_PRE_ATTACK_FRAMES: u32 = 15;
-/// Retail ClipReloadTime residual (msec).
-pub const SCUD_RELOAD_MS: u32 = 10_000;
 /// Retail ClipSize residual.
 pub const SCUD_CLIP_SIZE: u32 = 1;
 /// Retail ScatterRadiusVsInfantry.
@@ -80,69 +74,18 @@ pub const SCUD_DAMAGE_TYPE: &str = "EXPLOSION";
 pub const SCUD_DEATH_TYPE: &str = "EXPLODED";
 /// Retail ProjectileObject residual.
 pub const SCUD_PROJECTILE: &str = "SCUDMissile";
-/// Retail SCUDMissile MaxHealth residual.
-pub const SCUD_MISSILE_MAX_HEALTH: f32 = 100.0;
-/// Retail MissileAIUpdate InitialVelocity residual (dist/sec).
-pub const SCUD_MISSILE_INITIAL_VELOCITY: f32 = 50.0;
-/// Retail DistanceToTravelBeforeTurning residual.
-pub const SCUD_MISSILE_TURN_DISTANCE: f32 = 200.0;
-/// Retail DistanceToTargetBeforeDiving residual.
-pub const SCUD_MISSILE_DIVE_DISTANCE: f32 = 200.0;
-/// Retail FuelLifetime 5000ms → 150 frames @ 30 FPS.
-pub const SCUD_MISSILE_FUEL_MS: u32 = 5_000;
-pub const SCUD_MISSILE_FUEL_FRAMES: u32 = 150;
-/// Residual loft preferred height peel (host Y-up).
-pub const SCUD_MISSILE_LOFT_HEIGHT: f32 = 80.0;
-/// Retail HeightDieUpdate peel for SCUDMissile (host_height_die config).
-pub const SCUD_MISSILE_HEIGHT_DIE_TARGET: f32 = 10.0;
-/// Retail FireFX residual.
-pub const SCUD_FIRE_FX: &str = "FX_ScudLauncherIgnition";
-/// Retail explosive ProjectileDetonationFX residual.
-pub const SCUD_EXP_DETONATION_FX: &str = "WeaponFX_SCUDMissileDetonationExplosive";
-/// Retail toxin ProjectileDetonationFX residual.
-pub const SCUD_TOX_DETONATION_FX: &str = "WeaponFX_SCUDMissileDetonationToxin";
 /// Retail toxin ProjectileDetonationOCL residual.
 pub const SCUD_TOX_DETONATION_OCL: &str = "OCL_PoisonFieldMedium";
-/// Retail MediumPoisonFieldWeapon DelayBetweenShots residual (msec).
-pub const SCUD_POISON_TICK_MS: u32 = 500;
-/// Retail PoisonFieldMedium LifetimeUpdate residual (msec).
-pub const SCUD_POISON_DURATION_MS: u32 = 30_000;
 /// Retail MediumPoisonFieldWeapon DamageType residual.
 pub const SCUD_POISON_DAMAGE_TYPE: &str = "POISON";
 /// Retail MediumPoisonFieldWeapon DeathType residual.
 pub const SCUD_POISON_DEATH_TYPE: &str = "POISONED";
-/// Retail MediumPoisonFieldWeapon template residual.
-pub const SCUD_POISON_WEAPON: &str = "MediumPoisonFieldWeapon";
 /// Logic frames per second (host fixed step).
 pub const SCUD_LOGIC_FPS: f32 = 30.0;
-/// Retail MaxHealth residual.
-pub const SCUD_MAX_HEALTH: f32 = 180.0;
-/// Retail VisionRange residual.
-pub const SCUD_VISION_RANGE: f32 = 180.0;
-/// Retail ShroudClearingRange residual.
-pub const SCUD_SHROUD_CLEARING_RANGE: f32 = 300.0;
 /// Retail BuildCost residual.
 pub const SCUD_BUILD_COST: u32 = 1_200;
-/// Retail BuildTime residual (seconds).
-pub const SCUD_BUILD_TIME_SEC: f32 = 15.0;
 /// BuildTime 15s → 450 frames @ 30 FPS.
 pub const SCUD_BUILD_TIME_FRAMES: u32 = 450;
-/// Retail TransportSlotCount residual.
-pub const SCUD_TRANSPORT_SLOT_COUNT: u32 = 3;
-/// Retail Geometry BOX MajorRadius residual.
-pub const SCUD_GEOMETRY_MAJOR: f32 = 14.0;
-/// Retail Geometry BOX MinorRadius residual.
-pub const SCUD_GEOMETRY_MINOR: f32 = 7.0;
-/// Retail GeometryHeight residual.
-pub const SCUD_GEOMETRY_HEIGHT: f32 = 11.5;
-/// Retail ScudLauncherLocomotor Speed residual.
-pub const SCUD_LOCOMOTOR_SPEED: f32 = 20.0;
-/// Retail ScudLauncherLocomotor SpeedDamaged residual.
-pub const SCUD_LOCOMOTOR_SPEED_DAMAGED: f32 = 15.0;
-/// Retail ExperienceValue residual.
-pub const SCUD_EXPERIENCE_VALUE: [u32; 4] = [50, 50, 100, 150];
-/// Retail ExperienceRequired residual.
-pub const SCUD_EXPERIENCE_REQUIRED: [u32; 4] = [0, 100, 200, 400];
 
 /// Retail MediumPoisonFieldWeapon PrimaryDamage / radius / lifetime.
 pub const SCUD_POISON_DAMAGE_PER_TICK: f32 = 2.0;

@@ -52,8 +52,6 @@ pub const GATTLING_FAST_ROF_MULT: f32 = 3.0;
 /// Chain Guns WeaponBonus DAMAGE 125%.
 pub const GATTLING_CHAIN_GUN_DAMAGE_MULT: f32 = 1.25;
 
-/// Residual fire audio.
-pub const GATTLING_FIRE_AUDIO: &str = "GattlingTankWeapon";
 /// C++ FiringTracker PerUnitSound slot `VoiceRapidFire` (MEAN→FAST).
 pub const GATTLING_RAPID_FIRE_AUDIO: &str = "VoiceRapidFire";
 
@@ -370,32 +368,6 @@ pub fn gattling_ms_to_frames(ms: u32) -> u32 {
     }
     ((ms as f32) * GATTLING_LOGIC_FPS / 1000.0).round() as u32
 }
-
-/// Retail ground DelayBetweenShots residual (msec).
-pub const GATTLING_BASE_DELAY_MS: u32 = 400;
-/// Retail ContinuousFireCoast residual (msec).
-pub const GATTLING_COAST_MS: u32 = 1_000;
-/// Retail ground DamageType residual.
-pub const GATTLING_GROUND_DAMAGE_TYPE: &str = "Gattling";
-/// Retail air DamageType residual.
-pub const GATTLING_AIR_DAMAGE_TYPE: &str = "SMALL_ARMS";
-/// Retail DeathType residual (ground and air).
-pub const GATTLING_DEATH_TYPE: &str = "NORMAL";
-/// Retail FireFX residual.
-pub const GATTLING_FIRE_FX: &str = "WeaponFX_GattlingTankMachineGunFire";
-/// Retail ground ClipSize residual (0 = infinite).
-pub const GATTLING_CLIP_SIZE: u32 = 0;
-
-/// Retail ChinaTankGattling body residual.
-pub const GATTLING_MAX_HEALTH: f32 = 300.0;
-pub const GATTLING_BUILD_COST: u32 = 800;
-pub const GATTLING_BUILD_TIME_SEC: f32 = 10.0;
-pub const GATTLING_BUILD_TIME_FRAMES: u32 = 300;
-pub const GATTLING_VISION_RANGE: f32 = 150.0;
-pub const GATTLING_SHROUD_CLEARING_RANGE: f32 = 360.0;
-pub const GATTLING_TRANSPORT_SLOT_COUNT: u32 = 3;
-pub const GATTLING_LOCOMOTOR_SPEED: f32 = 40.0;
-pub const GATTLING_LOCOMOTOR_SPEED_DAMAGED: f32 = 40.0;
 
 #[cfg(test)]
 mod tests {

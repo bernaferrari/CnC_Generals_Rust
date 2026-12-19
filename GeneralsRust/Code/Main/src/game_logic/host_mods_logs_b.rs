@@ -29,6 +29,3 @@ pub mod host_move_ambient_audio;
 
 #[path = "host_owner_log.rs"]
 pub mod host_owner_log;
-
-#[path = "host_field_object_expire_log.rs"]
-pub mod host_field_object_expire_log;

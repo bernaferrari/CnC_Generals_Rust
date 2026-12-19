@@ -110,13 +110,6 @@ pub fn splash_damage_at_distance(splash: &DeathWeaponSplash, dist: f32) -> f32 {
     0.0
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HostFireWeaponWhenDeadState {
-    pub fired: bool,
-    pub applications: u32,
-    pub total_damage: f32,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

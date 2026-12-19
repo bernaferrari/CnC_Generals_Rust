@@ -44,7 +44,6 @@ pub use drawable::{DebrisDrawAnims, DrawableArcExt, apply_debris_draw};
 pub mod crate_registry_bind;
 pub mod firing_tracker;
 pub mod ghost_object;
-pub mod iterator;
 pub mod locomotor;
 pub mod object;
 pub mod object_creation_list;
@@ -53,8 +52,9 @@ pub mod object_types;
 mod partition_data;
 pub mod partition_manager;
 pub use partition_data::{
-    PartitionData, partition_cell_shroud_counts, partition_cell_shroud_status,
-    stamp_partition_cell_covers, stamp_partition_cell_lookers,
+    PartitionData,
+    partition_cell_shroud_counts,
+    partition_cell_shroud_status,
 };
 
 pub mod registry;
@@ -67,7 +67,7 @@ pub mod w3d_ghost_object;
 pub mod weapon_set;
 pub use crate::common::types::ObjectStatusTypes;
 pub use crate::template::ObjectTemplate;
-pub use ghost_object::{GhostObject, GhostObjectManager, the_ghost_object_manager};
+pub use ghost_object::{GhostObject, GhostObjectManager};
 pub use w3d_ghost_object::{
     FrozenW3DGhostSceneEvent, FrozenW3DGhostSnapshot, W3DGhostObject, W3DGhostObjectManager,
     W3DGhostSnapshotKey, W3DRenderObjectSnapshot, the_w3d_ghost_object_manager,
@@ -164,10 +164,6 @@ struct SpecialAbilityUpdateProxy {
     behavior: BehaviorInterfaceHandle,
 }
 
-#[allow(dead_code)]
-struct ModuleSpecialAbilityUpdateProxy {
-    entry: Arc<ModuleEntry>,
-}
 
 fn module_spawn_behavior_full_interface(
     module: &mut dyn Module,
@@ -465,34 +461,6 @@ impl SpecialAbilityUpdate for SpecialAbilityUpdateProxy {
     }
 }
 
-impl SpecialAbilityUpdate for ModuleSpecialAbilityUpdateProxy {
-    fn update_ability(
-        &mut self,
-        frame_time: f32,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut result = Ok(());
-        self.entry.with_module(|module| {
-            if let Some(update) = (module as &mut dyn Any)
-                .downcast_mut::<crate::object::behavior::special_ability_update::SpecialAbilityUpdateModule>()
-            {
-                result = update.behavior_mut().update_special_power(frame_time);
-            }
-        });
-        result
-    }
-
-    fn is_ability_active(&self) -> bool {
-        let mut active = false;
-        self.entry.with_module(|module| {
-            if let Some(update) = (module as &mut dyn Any)
-                .downcast_mut::<crate::object::behavior::special_ability_update::SpecialAbilityUpdateModule>()
-            {
-                active = update.behavior_mut().is_active();
-            }
-        });
-        active
-    }
-}
 
 impl ObjectLockExt for Arc<RwLock<Object>> {
     fn lock(&self) -> std::sync::LockResult<std::sync::RwLockWriteGuard<'_, Object>> {
@@ -980,7 +948,6 @@ pub const MAX_TRIGGER_AREA_INFOS: usize = 5;
 pub const MAX_PLAYER_COUNT: usize = crate::common::MAX_PLAYER_COUNT;
 pub const WEAPONSLOT_COUNT: usize = 3;
 pub const DISABLED_COUNT: usize = 13;
-pub const NUM_SLEEP_HELPERS: usize = 8;
 pub use crate::common::CONSTRUCTION_COMPLETE;
 pub const NEVER: UnsignedInt = 0xFFFFFFFF;
 pub const INVALID_ID: ObjectID = 0;
@@ -1550,7 +1517,6 @@ pub(crate) use object_power::PowerDisabledEdge;
 mod object_queries;
 mod object_special_power;
 mod object_status;
-mod object_team_power;
 #[cfg(test)]
 mod object_tests;
 mod object_thing;

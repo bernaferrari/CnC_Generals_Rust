@@ -187,16 +187,6 @@ impl RebuildHoleBehavior {
         crate::object::registry::OBJECT_REGISTRY.with_object_mut(id, f)
     }
 
-    fn get_object(&self) -> Option<Arc<RwLock<Object>>> {
-        // Wave 331: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        TheGameLogic::find_object_by_id(self.object_id)
-            .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id))
-    }
-
     fn resolve_worker_template(&mut self) -> Option<Arc<dyn crate::common::ThingTemplate>> {
         if self.worker_template.is_none() {
             let data = self.module_data.read();

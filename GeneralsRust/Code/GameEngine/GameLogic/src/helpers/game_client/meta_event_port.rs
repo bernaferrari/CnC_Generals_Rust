@@ -233,13 +233,6 @@ impl<'a> ClientMetaEventPort<'a> {
         adjusted
     }
 
-    fn object_controlled_by_player_index(object: &crate::object::Object, index: i32) -> bool {
-        object
-            .get_controlling_player()
-            .and_then(|player| player.read().ok().map(|guard| guard.get_player_index()))
-            .is_some_and(|object_index| object_index == index)
-    }
-
     pub fn kill_enemy_objects_of_local_player(&self) -> usize {
         let Some(local_team) = self.local_player_team() else {
             return 0;

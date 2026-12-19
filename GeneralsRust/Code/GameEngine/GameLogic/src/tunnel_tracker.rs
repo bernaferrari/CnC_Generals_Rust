@@ -415,11 +415,6 @@ impl TunnelTracker {
     pub fn get_tunnel_count(&self) -> u32 {
         self.tunnel_count
     }
-
-    /// Check if this tracker contains a container (tunnel entrance) with the given ID.
-    pub fn contains_container(&self, object_id: ObjectID) -> bool {
-        self.tunnel_ids.contains(&object_id)
-    }
 }
 
 impl Default for TunnelTracker {

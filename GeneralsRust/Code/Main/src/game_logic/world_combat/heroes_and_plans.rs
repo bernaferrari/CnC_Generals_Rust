@@ -662,8 +662,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<bool> {
         use crate::game_logic::host_car_bomb::HIJACKER_PARACHUTE_NAME;
         use crate::game_logic::host_usa_pilot::{
-            HostDeathType, PILOT_FREE_FALL_DAMAGE_AUDIO, free_fall_damage_amount,
-            should_apply_parachute_free_fall_damage,
+            HostDeathType, should_apply_parachute_free_fall_damage,
         };
 
         let Some(obj) = self.objects.get(&id) else {

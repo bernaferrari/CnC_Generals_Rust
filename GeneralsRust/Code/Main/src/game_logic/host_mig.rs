@@ -72,44 +72,14 @@ pub const MIG_SECONDARY_RADIUS: f32 = 30.0;
 pub const MIG_RANGE: f32 = 320.0;
 /// Standard MinimumAttackRange.
 pub const MIG_MIN_RANGE: f32 = 80.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const MIG_DELAY_MS: u32 = 300;
 /// DelayBetweenShots 300ms → 9 frames @ 30 FPS.
 pub const MIG_DELAY_FRAMES: u32 = 9;
 /// ClipSize honesty (RETURN_TO_BASE rearm fail-closed).
 pub const MIG_CLIP_SIZE: u32 = 2;
-/// Retail ClipReloadTime residual (msec, standard napalm).
-pub const MIG_CLIP_RELOAD_MS: u32 = 8_000;
 /// ClipReloadTime 8000ms → 240 frames honesty residual.
 pub const MIG_CLIP_RELOAD_FRAMES: u32 = 240;
-/// Retail BlackNapalm ClipReloadTime residual (msec).
-pub const MIG_BLACK_CLIP_RELOAD_MS: u32 = 2_000;
 /// BlackNapalm ClipReloadTime 2000ms → 60 frames honesty residual.
 pub const MIG_BLACK_CLIP_RELOAD_FRAMES: u32 = 60;
-/// Retail DamageType residual (standard napalm).
-pub const MIG_DAMAGE_TYPE: &str = "JET_MISSILES";
-/// Retail DeathType residual (standard napalm).
-pub const MIG_DEATH_TYPE: &str = "BURNED";
-/// Retail BlackNapalm DamageType residual.
-pub const MIG_BLACK_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail BlackNapalm DeathType residual.
-pub const MIG_BLACK_DEATH_TYPE: &str = "EXPLODED";
-/// Retail ProjectileObject residual.
-pub const MIG_PROJECTILE: &str = "NapalmMissile";
-/// Retail NapalmMissile MaxHealth residual.
-pub const MIG_MISSILE_MAX_HEALTH: f32 = 100.0;
-/// MissileAI FuelLifetime 10000ms → 300 frames @ 30 FPS.
-pub const MIG_MISSILE_FUEL_MS: u32 = 10_000;
-pub const MIG_MISSILE_FUEL_FRAMES: u32 = 300;
-/// MissileAI InitialVelocity residual (dist/sec).
-pub const MIG_MISSILE_INITIAL_VELOCITY: f32 = 75.0;
-/// MissileAI IgnitionDelay 30ms → 1 frame @ 30 FPS.
-pub const MIG_MISSILE_IGNITION_DELAY_MS: u32 = 30;
-pub const MIG_MISSILE_IGNITION_DELAY_FRAMES: u32 = 1;
-/// Retail FireFX residual.
-pub const MIG_FIRE_FX: &str = "WeaponFX_NapalmMissile";
-/// Retail AutoReloadsClip residual.
-pub const MIG_AUTO_RELOADS_CLIP: &str = "RETURN_TO_BASE";
 
 /// Nuke_MiGMissileWeapon PrimaryDamage.
 pub const NUKE_MIG_PRIMARY_DAMAGE: f32 = 100.0;
@@ -124,43 +94,8 @@ pub const NUKE_TACTICAL_SECONDARY_RADIUS: f32 = 60.0;
 
 /// Residual projectile speed.
 pub const MIG_PROJECTILE_SPEED: f32 = 1000.0;
-/// Residual fire audio.
-pub const MIG_FIRE_AUDIO: &str = "MigJetNapalmWeapon";
 
 // --- Body residual (ChinaJetMIG) ---
-
-/// Retail MaxHealth residual.
-pub const MIG_MAX_HEALTH: f32 = 160.0;
-/// Retail Aircraft Armor AddMaxHealth residual.
-pub const MIG_AIRCRAFT_ARMOR_ADD_MAX_HEALTH: f32 = 40.0;
-/// Retail Aircraft Armor ChangeType residual.
-pub const MIG_AIRCRAFT_ARMOR_CHANGE_TYPE: &str = "ADD_CURRENT_HEALTH_TOO";
-/// Retail VisionRange residual.
-pub const MIG_VISION_RANGE: f32 = 200.0;
-/// Retail ShroudClearingRange residual.
-pub const MIG_SHROUD_CLEARING_RANGE: f32 = 300.0;
-/// Retail BuildCost residual.
-pub const MIG_BUILD_COST: u32 = 1_200;
-/// Retail BuildTime residual (seconds).
-pub const MIG_BUILD_TIME_SEC: f32 = 10.0;
-/// BuildTime 10s → 300 frames @ 30 FPS.
-pub const MIG_BUILD_TIME_FRAMES: u32 = 300;
-/// Retail TransportSlotCount residual.
-pub const MIG_TRANSPORT_SLOT_COUNT: u32 = 0;
-/// Retail Geometry BOX MajorRadius residual.
-pub const MIG_GEOMETRY_MAJOR: f32 = 14.0;
-/// Retail Geometry BOX MinorRadius residual.
-pub const MIG_GEOMETRY_MINOR: f32 = 7.0;
-/// Retail GeometryHeight residual.
-pub const MIG_GEOMETRY_HEIGHT: f32 = 5.0;
-/// Retail MIGLocomotor Speed residual.
-pub const MIG_LOCOMOTOR_SPEED: f32 = 160.0;
-/// Retail MIGLocomotor MinSpeed residual.
-pub const MIG_LOCOMOTOR_MIN_SPEED: f32 = 60.0;
-/// Retail ExperienceValue residual.
-pub const MIG_EXPERIENCE_VALUE: [u32; 4] = [50, 50, 100, 150];
-/// Retail ExperienceRequired residual.
-pub const MIG_EXPERIENCE_REQUIRED: [u32; 4] = [0, 100, 200, 400];
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn mig_ms_to_frames(ms: u32) -> u32 {

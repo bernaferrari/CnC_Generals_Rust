@@ -64,11 +64,6 @@ impl AcademyStats {
         self.tunnel_entries += 1;
     }
 
-    /// Get total tunnel entries for statistics/achievements
-    pub fn get_tunnel_entries(&self) -> Int {
-        self.tunnel_entries
-    }
-
     /// Record generals points spent (matches C++ AcademyStats::recordGeneralsPointsSpent).
     pub fn record_generals_points_spent(&mut self, cost: Int) {
         if cost > 0 {
@@ -76,33 +71,15 @@ impl AcademyStats {
         }
     }
 
-    /// Get total generals points spent.
-    pub fn get_generals_points_spent(&self) -> Int {
-        self.generals_points_spent
-    }
-
     /// Record unit built with type tracking
     pub fn record_unit_built(&mut self, unit_type: &str) {
         *self.units_built.entry(unit_type.to_string()).or_insert(0) += 1;
-    }
-
-    /// Record unit killed with type tracking
-    pub fn record_unit_killed(&mut self, unit_type: &str) {
-        *self.units_killed.entry(unit_type.to_string()).or_insert(0) += 1;
     }
 
     /// Record building built with type tracking
     pub fn record_building_built(&mut self, building_type: &str) {
         *self
             .buildings_built
-            .entry(building_type.to_string())
-            .or_insert(0) += 1;
-    }
-
-    /// Record building destroyed with type tracking
-    pub fn record_building_destroyed(&mut self, building_type: &str) {
-        *self
-            .buildings_destroyed
             .entry(building_type.to_string())
             .or_insert(0) += 1;
     }
@@ -157,10 +134,6 @@ impl AcademyStats {
         self.structures_garrisoned = self.structures_garrisoned.saturating_add(1);
     }
 
-    pub fn get_structures_garrisoned(&self) -> Int {
-        self.structures_garrisoned
-    }
-
     /// Record a vehicle snipe (C++ AcademyStats::recordVehicleSniped).
     pub fn record_vehicle_sniped(&mut self) {
         self.vehicles_sniped = self.vehicles_sniped.saturating_add(1);
@@ -173,10 +146,6 @@ impl AcademyStats {
     /// Record a vehicle disguise (C++ AcademyStats::recordVehicleDisguised).
     pub fn record_vehicle_disguised(&mut self) {
         self.vehicles_disguised = self.vehicles_disguised.saturating_add(1);
-    }
-
-    pub fn get_vehicles_disguised(&self) -> Int {
-        self.vehicles_disguised
     }
 
     /// Record collecting a salvage crate (matches C++ AcademyStats::recordSalvageCollected).
@@ -648,14 +617,6 @@ impl ScoreKeeper {
 
     pub fn get_total_money_spent(&self) -> Int {
         self.supplies_spent
-    }
-
-    pub fn get_units_lost(&self) -> Int {
-        self.units_lost
-    }
-
-    pub fn get_buildings_destroyed(&self) -> Int {
-        self.get_total_buildings_destroyed()
     }
 
     pub fn get_buildings_lost(&self) -> Int {

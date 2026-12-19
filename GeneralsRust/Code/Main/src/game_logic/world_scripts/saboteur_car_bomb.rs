@@ -927,7 +927,7 @@ impl GameLogic {
     /// Returns (destroyed, blocked_by_invuln).
     ///
     /// Default residual class is HitStructure (non-hive path). Use
-    /// [`Self::apply_host_hive_damage`] for Stinger HiveStructureBody matrix.
+    /// [`Self::apply_host_hive_damage_with_effects`] for Stinger HiveStructureBody matrix.
     pub fn apply_host_damage(&mut self, id: ObjectId, damage: f32) -> generals_sim::GameLogicResult<(bool, bool)> {
         self.apply_host_damage_with_effects(id, damage, &mut Default::default())
     }
@@ -944,21 +944,6 @@ impl GameLogic {
             crate::game_logic::host_base_defense::HostHiveDamageClass::HitStructure,
             effects,
         )
-    }
-
-    /// Apply residual damage with HiveStructureBody damage-class residual.
-    ///
-    /// For Stinger Sites:
-    /// - PropagateToSlaves / SwallowIfNoSlaves route through residual soldiers
-    /// - HitStructure damages the structure body
-    /// Also honors InvulnerableTime residual and CamoNetting TAKING_DAMAGE uncloak.
-    pub fn apply_host_hive_damage(
-        &mut self,
-        id: ObjectId,
-        damage: f32,
-        class: crate::game_logic::host_base_defense::HostHiveDamageClass,
-    ) -> generals_sim::GameLogicResult<(bool, bool)> {
-        self.apply_host_hive_damage_with_effects(id, damage, class, &mut Default::default())
     }
 
     pub(crate) fn apply_host_hive_damage_with_effects(

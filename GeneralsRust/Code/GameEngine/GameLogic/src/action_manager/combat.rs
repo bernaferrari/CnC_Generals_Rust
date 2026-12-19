@@ -59,15 +59,6 @@ impl TheActionManager {
         ) && weapon.estimate_weapon_damage(obj.get_id(), Some(target.get_id()), None) != 0.0
     }
 
-    /// Can `obj` fire weapon in slot (C++ ActionManager::canFireWeapon).
-    pub fn can_fire_weapon(
-        obj: &Object,
-        slot: WeaponSlotType,
-        _command_source: CommandSourceType,
-    ) -> bool {
-        obj.get_weapon_in_weapon_slot(slot).is_some()
-    }
-
     /// Can `obj` attack `object_to_attack` (C++ ActionManager::getCanAttackObject).
     pub fn get_can_attack_object(
         obj: &Object,

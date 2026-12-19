@@ -54,34 +54,12 @@ pub const SPECTRE_ATTACK_AREA_DECAL_THROB_MS: u32 = 1500;
 pub const SPECTRE_TARGETING_RETICLE_DECAL_THROB_MS: u32 = 300;
 /// Retail SuperweaponSpectreGunship ReloadTime residual (msec).
 pub const SPECTRE_RELOAD_MS: u32 = 240_000;
-/// SuperweaponSpectreGunship ReloadTime 240000ms → 7200 frames.
-pub const SPECTRE_RELOAD_FRAMES: u32 = 7_200;
 /// Retail AirF_SuperweaponSpectreGunship ReloadTime residual (msec).
 pub const SPECTRE_AIRF_RELOAD_MS: u32 = 180_000;
-/// AirF Spectre ReloadTime 180000ms → 5400 frames.
-pub const SPECTRE_AIRF_RELOAD_FRAMES: u32 = 5_400;
-/// Retail SuperweaponSpectreGunship ViewObjectDuration residual (msec).
-pub const SPECTRE_VIEW_OBJECT_DURATION_MS: u32 = 30_000;
-/// ViewObjectDuration 30000ms → 900 frames.
-pub const SPECTRE_VIEW_OBJECT_DURATION_FRAMES: u32 = 900;
 /// Retail SuperweaponSpectreGunship ViewObjectRange residual.
 pub const SPECTRE_VIEW_OBJECT_RANGE: f32 = 250.0;
 /// Retail SuperweaponSpectreGunship SpecialPowerTemplate name residual.
 pub const SPECTRE_SPECIAL_POWER_TEMPLATE: &str = "SuperweaponSpectreGunship";
-/// Retail AirF Spectre SpecialPowerTemplate name residual.
-pub const SPECTRE_AIRF_SPECIAL_POWER_TEMPLATE: &str = "AirF_SuperweaponSpectreGunship";
-/// Dual-weapon howitzer base interval frames (HowitzerFiringRate residual).
-pub const SPECTRE_DUAL_HOWITZER_BASE_INTERVAL: u32 = SPECTRE_ORBIT_TICK_INTERVAL_FRAMES;
-/// Dual-weapon howitzer MEAN interval (ROF 150% → floor(9/1.5)=6).
-pub const SPECTRE_DUAL_HOWITZER_MEAN_INTERVAL: u32 = 6;
-/// Dual-weapon howitzer FAST interval (ROF 200% → floor(9/2)=4).
-pub const SPECTRE_DUAL_HOWITZER_FAST_INTERVAL: u32 = 4;
-/// Dual-weapon gattling base interval frames (DelayBetweenShots 100ms → 3f).
-pub const SPECTRE_DUAL_GATTLING_BASE_INTERVAL: u32 = 3;
-/// Dual-weapon gattling MEAN interval (ROF 200% → floor(3/2)=1).
-pub const SPECTRE_DUAL_GATTLING_MEAN_INTERVAL: u32 = 1;
-/// Dual-weapon gattling FAST interval (ROF 300% → floor(3/3)=1).
-pub const SPECTRE_DUAL_GATTLING_FAST_INTERVAL: u32 = 1;
 /// Retail `SpectreGattlingGun` PrimaryDamage (single-target residual).
 pub const SPECTRE_GATTLING_DAMAGE: f32 = 90.0;
 /// Retail `SpectreGattlingGun` DelayBetweenShots = 100 ms → 3 frames @ 30 FPS.
@@ -95,8 +73,6 @@ pub const SPECTRE_GATTLING_CONTINUOUS_FIRE_TWO: u32 = 2;
 pub const SPECTRE_GATTLING_ROF_MEAN: f32 = 2.0;
 /// Retail WeaponBonus CONTINUOUS_FIRE_FAST RATE_OF_FIRE **300%**.
 pub const SPECTRE_GATTLING_ROF_FAST: f32 = 3.0;
-/// Residual honesty audio for gattling strafe residual.
-pub const SPECTRE_GATTLING_AUDIO: &str = "SpectreGunshipGattlingWeapon";
 /// Retail SpectreGattlingGun PrimaryDamageRadius residual (0 = intended victim only).
 pub const SPECTRE_GATTLING_PRIMARY_RADIUS: f32 = 0.0;
 /// Retail SpectreGattlingGun AttackRange residual.
@@ -114,8 +90,6 @@ pub const SPECTRE_GATTLING_FIRE_FX: &str = "WeaponFX_SpectreGattlingMuzzleFlash"
 /// Retail SpectreGattlingGun VeterancyFireFX residual (HEROIC red tracers).
 pub const SPECTRE_GATTLING_VETERANCY_FIRE_FX: &str =
     "WeaponFX_GattlingCannonMachineGunFireWithRedTracers";
-/// Retail SpectreGattlingGun RadiusDamageAffects residual.
-pub const SPECTRE_GATTLING_RADIUS_DAMAGE_AFFECTS: &str = "ALLIES ENEMIES NEUTRALS";
 /// Retail SpectreGattlingGun DelayBetweenShots residual (msec).
 pub const SPECTRE_GATTLING_DELAY_BETWEEN_SHOTS_MS: u32 = 100;
 /// Retail SpectreGattlingGun ClipSize residual (0 == infinite).
@@ -182,36 +156,6 @@ impl SpectreGattlingFireStage {
     }
 }
 
-/// Advance ContinuousFire stage after a gattling shot (FiringTracker residual).
-///
-/// Retail: ContinuousFireOne=1, ContinuousFireTwo=2 on `SpectreGattlingGun`.
-/// - From Normal: consecutive > One → MEAN
-/// - From Mean: consecutive > Two → FAST
-/// - From Fast: stay FAST while consecutive holds (coast cool-down resets via
-///   [`spectre_coast_spin_down`])
-pub fn spectre_gattling_stage_after_shot(
-    stage: SpectreGattlingFireStage,
-    consecutive_shots: u32,
-) -> SpectreGattlingFireStage {
-    match stage {
-        SpectreGattlingFireStage::Normal => {
-            if consecutive_shots > SPECTRE_GATTLING_CONTINUOUS_FIRE_ONE {
-                SpectreGattlingFireStage::Mean
-            } else {
-                SpectreGattlingFireStage::Normal
-            }
-        }
-        SpectreGattlingFireStage::Mean => {
-            if consecutive_shots > SPECTRE_GATTLING_CONTINUOUS_FIRE_TWO {
-                SpectreGattlingFireStage::Fast
-            } else {
-                SpectreGattlingFireStage::Mean
-            }
-        }
-        SpectreGattlingFireStage::Fast => SpectreGattlingFireStage::Fast,
-    }
-}
-
 /// Retail ContinuousFireCoast residual for Spectre gattling / howitzer (both 2000 ms).
 ///
 /// C++ FiringTracker: `m_frameToStartCooldown = possibleNextShotFrame + coast`.
@@ -257,10 +201,6 @@ pub const SPECTRE_GATTLING_FAST_ROF_MULT: f32 = SPECTRE_GATTLING_ROF_FAST;
 pub const SPECTRE_HOWITZER_CONTINUOUS_FIRE_ONE: u32 = 1;
 /// Retail `SpectreHowitzerGun` ContinuousFireTwo.
 pub const SPECTRE_HOWITZER_CONTINUOUS_FIRE_TWO: u32 = 2;
-/// Retail WeaponBonus CONTINUOUS_FIRE_MEAN RATE_OF_FIRE 150% (howitzer).
-pub const SPECTRE_HOWITZER_MEAN_ROF_MULT: f32 = 1.5;
-/// Retail WeaponBonus CONTINUOUS_FIRE_FAST RATE_OF_FIRE 200% (howitzer).
-pub const SPECTRE_HOWITZER_FAST_ROF_MULT: f32 = 2.0;
 
 // --- SpectreHowitzerShell projectile residual (WeaponObjects.ini) ---
 
@@ -355,8 +295,6 @@ pub const SPECTRE_HOWITZER_SHELL_LOCOMOTOR_ACCEL: f32 = 9160.0;
 pub const SPECTRE_HOWITZER_SHELL_LOCOMOTOR_TURN_RATE: f32 = 99999.0;
 /// Retail SpectreHowitzerShellLocomotor MaxThrustAngle residual (degrees).
 pub const SPECTRE_HOWITZER_SHELL_LOCOMOTOR_MAX_THRUST_ANGLE: f32 = 90.0;
-/// Retail SpectreHowitzerShellLocomotor Braking residual.
-pub const SPECTRE_HOWITZER_SHELL_LOCOMOTOR_BRAKING: f32 = 0.0;
 /// Retail SpectreHowitzerShellLocomotor AllowAirborneMotiveForce residual.
 pub const SPECTRE_HOWITZER_SHELL_LOCOMOTOR_ALLOW_AIRBORNE: bool = true;
 /// Retail SpectreHowitzerGun AcceptableAimDelta residual (degrees).
@@ -387,8 +325,6 @@ pub const SPECTRE_HOWITZER_DEATH_TYPE: &str = "EXPLODED";
 pub const SPECTRE_HOWITZER_RADIUS_DAMAGE_AFFECTS: &str = "ALLIES ENEMIES NEUTRALS";
 /// Retail SpectreHowitzerGun ClipSize residual (0 == infinite).
 pub const SPECTRE_HOWITZER_CLIP_SIZE: u32 = 0;
-/// Retail SpectreHowitzerGun ClipReloadTime residual (msec).
-pub const SPECTRE_HOWITZER_CLIP_RELOAD_TIME_MS: u32 = 0;
 /// Retail SpectreHowitzerShellLocomotor GroupMovementPriority residual.
 pub const SPECTRE_HOWITZER_SHELL_LOCOMOTOR_GROUP_PRIORITY: &str = "MOVES_BACK";
 /// Retail SpectreHowitzerGun AntiAirborneVehicle residual.

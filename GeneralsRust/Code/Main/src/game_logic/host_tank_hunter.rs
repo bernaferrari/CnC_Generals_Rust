@@ -45,12 +45,6 @@ pub const TANK_HUNTER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary weapon.
 pub const TANK_HUNTER_MISSILE_WEAPON: &str = "ChinaInfantryTankHunterMissileLauncher";
-/// Retail TNT detonation weapon (charge payload).
-pub const TNT_DETONATION_WEAPON: &str = "TNTDetonationWeapon";
-/// Retail sticky bomb object.
-pub const TNT_STICKY_BOMB: &str = "TNTStickyBomb";
-/// Retail special power template name.
-pub const SPECIAL_ABILITY_TANK_HUNTER_TNT: &str = "SpecialAbilityTankHunterTNTAttack";
 
 /// Retail PrimaryDamage.
 pub const TANK_HUNTER_DAMAGE: f32 = 40.0;
@@ -60,94 +54,22 @@ pub const TANK_HUNTER_SPLASH_RADIUS: f32 = 5.0;
 pub const TANK_HUNTER_RANGE: f32 = 175.0;
 /// Retail MinimumAttackRange.
 pub const TANK_HUNTER_MIN_RANGE: f32 = 5.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const TANK_HUNTER_BASE_DELAY_MS: u32 = 1_000;
 /// Retail DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 pub const TANK_HUNTER_BASE_DELAY_FRAMES: u32 = 30;
 /// Retail WeaponSpeed residual (missile flight residual; host hits still residual-instant).
 pub const TANK_HUNTER_PROJECTILE_SPEED: f32 = 600.0;
 /// Retail ScatterRadiusVsInfantry residual.
 pub const TANK_HUNTER_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail DamageType residual.
-pub const TANK_HUNTER_DAMAGE_TYPE: &str = "INFANTRY_MISSILE";
-/// Retail DeathType residual.
-pub const TANK_HUNTER_DEATH_TYPE: &str = "EXPLODED";
-/// Retail ProjectileObject residual.
-pub const TANK_HUNTER_PROJECTILE: &str = "TankHunterMissile";
-/// Retail TankHunterMissile MaxHealth residual.
-pub const TANK_HUNTER_MISSILE_MAX_HEALTH: f32 = 100.0;
-/// Retail MissileAIUpdate FuelLifetime 1250ms → 38 frames @ 30 FPS.
-pub const TANK_HUNTER_MISSILE_FUEL_MS: u32 = 1_250;
-pub const TANK_HUNTER_MISSILE_FUEL_FRAMES: u32 = 38;
-/// Retail MissileAIUpdate InitialVelocity residual (dist/sec).
-pub const TANK_HUNTER_MISSILE_INITIAL_VELOCITY: f32 = 150.0;
-/// Retail DistanceToTravelBeforeTurning residual.
-pub const TANK_HUNTER_MISSILE_TURN_DISTANCE: f32 = 20.0;
-/// Retail FireFX residual.
-pub const TANK_HUNTER_FIRE_FX: &str = "FX_BuggyMissileIgnition";
-/// Retail ProjectileDetonationFX residual.
-pub const TANK_HUNTER_DETONATION_FX: &str = "WeaponFX_RocketBuggyMissileDetonation";
-/// Retail ClipSize residual (0 == infinite).
-pub const TANK_HUNTER_CLIP_SIZE: u32 = 0;
-/// Retail AutoReloadsClip residual.
-pub const TANK_HUNTER_AUTO_RELOADS_CLIP: bool = true;
 
 /// TNT special: SpecialPower ReloadTime residual (msec).
 pub const TNT_RELOAD_MS: u32 = 7_500;
 /// SpecialAbilityUpdate StartAbilityRange residual.
 pub const TNT_START_ABILITY_RANGE: f32 = 5.0;
-/// TNTDetonationWeapon PrimaryDamage residual.
-pub const TNT_PRIMARY_DAMAGE: f32 = 500.0;
-/// TNTDetonationWeapon PrimaryDamageRadius residual.
-pub const TNT_PRIMARY_RADIUS: f32 = 10.0;
-/// TNTDetonationWeapon SecondaryDamage residual.
-pub const TNT_SECONDARY_DAMAGE: f32 = 150.0;
-/// TNTDetonationWeapon SecondaryDamageRadius residual.
-pub const TNT_SECONDARY_RADIUS: f32 = 50.0;
-/// TNTDetonationWeapon DamageType residual.
-pub const TNT_DAMAGE_TYPE: &str = "EXPLOSION";
-/// TNTDetonationWeapon DeathType residual.
-pub const TNT_DEATH_TYPE: &str = "EXPLODED";
-/// TNTDetonationWeapon FireSound residual.
-pub const TNT_FIRE_AUDIO: &str = "BombTruckDefaultBombDetonation";
-/// TNTStickyBomb LifetimeUpdate residual (msec).
-pub const TNT_LIFETIME_MS: u32 = 10_000;
-/// TNTStickyBomb LifetimeUpdate 10000ms → 300 frames (matches host_mines TimedDemoCharge).
-pub const TNT_LIFETIME_FRAMES: u32 = 300;
 
-/// Residual fire audio.
-pub const TANK_HUNTER_FIRE_AUDIO: &str = "TankHunterWeapon";
 /// Residual TNT initiate voice.
 pub const TNT_INITIATE_AUDIO: &str = "TankHunterVoiceTNT";
 
 // --- Body residual (ChinaInfantryTankHunter) ---
-
-/// Retail MaxHealth residual.
-pub const TANK_HUNTER_MAX_HEALTH: f32 = 100.0;
-/// Retail VisionRange residual.
-pub const TANK_HUNTER_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const TANK_HUNTER_SHROUD_CLEARING_RANGE: f32 = 400.0;
-/// Retail BuildCost residual.
-pub const TANK_HUNTER_BUILD_COST: u32 = 300;
-/// Retail BuildTime residual (seconds).
-pub const TANK_HUNTER_BUILD_TIME_SEC: f32 = 5.0;
-/// BuildTime 5s → 150 frames @ 30 FPS.
-pub const TANK_HUNTER_BUILD_TIME_FRAMES: u32 = 150;
-/// Retail TransportSlotCount residual.
-pub const TANK_HUNTER_TRANSPORT_SLOT_COUNT: u32 = 1;
-/// Retail MissileDefenderLocomotor Speed residual.
-pub const TANK_HUNTER_LOCOMOTOR_SPEED: f32 = 20.0;
-/// Retail MissileDefenderLocomotor SpeedDamaged residual.
-pub const TANK_HUNTER_LOCOMOTOR_SPEED_DAMAGED: f32 = 10.0;
-/// Retail Geometry CYLINDER MajorRadius residual.
-pub const TANK_HUNTER_GEOMETRY_RADIUS: f32 = 10.0;
-/// Retail GeometryHeight residual.
-pub const TANK_HUNTER_GEOMETRY_HEIGHT: f32 = 12.0;
-/// Retail ExperienceValue residual.
-pub const TANK_HUNTER_EXPERIENCE_VALUE: [u32; 4] = [20, 20, 40, 60];
-/// Retail ExperienceRequired residual.
-pub const TANK_HUNTER_EXPERIENCE_REQUIRED: [u32; 4] = [0, 100, 200, 400];
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn tank_hunter_ms_to_frames(ms: u32) -> u32 {
@@ -285,11 +207,6 @@ pub fn tank_hunter_splash_damage_at(
     } else {
         0.0
     }
-}
-
-/// Authored WeaponTemplate identity for the Tank Hunter missile residual.
-pub fn is_tank_hunter_weapon_name(weapon_name: &str) -> bool {
-    weapon_name.eq_ignore_ascii_case(TANK_HUNTER_MISSILE_WEAPON)
 }
 
 /// Whether planter is within StartAbilityRange residual for TNT plant.

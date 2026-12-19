@@ -217,9 +217,6 @@ pub struct HostNeutronMissileSlowDeathData {
     pub topple_requests: u32,
 }
 
-/// Alias: C++ source file name residual for port matrix matching.
-pub type NeutronMissileSlowDeathUpdateData = HostNeutronMissileSlowDeathData;
-
 impl Default for HostNeutronMissileSlowDeathData {
     fn default() -> Self {
         Self {

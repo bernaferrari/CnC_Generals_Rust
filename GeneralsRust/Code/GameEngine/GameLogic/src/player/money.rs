@@ -32,10 +32,6 @@ impl PlayerMoney {
         self.amount >= cost
     }
 
-    pub fn set_income_rate(&mut self, rate: Real) {
-        self.income_rate = rate;
-    }
-
     pub fn get_income_rate(&self) -> Real {
         self.income_rate
     }
@@ -90,9 +86,6 @@ impl<'a> PlayerMoneyMut<'a> {
 
     pub fn set_money(&mut self, amount: Int) {
         self.player.money.set_money(amount);
-    }
-    pub fn set_income_rate(&mut self, rate: Real) {
-        self.player.money.set_income_rate(rate);
     }
     pub fn add_money(&mut self, amount: Int) {
         if amount >= 0 {

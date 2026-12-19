@@ -40,14 +40,10 @@ use serde::{Deserialize, Serialize};
 pub const TOXIN_TRUCK_GUN: &str = "ToxinTruckGun";
 /// Retail primary after Anthrax Beta.
 pub const TOXIN_TRUCK_GUN_UPGRADED: &str = "ToxinTruckGunUpgraded";
-/// Retail Chem Anthrax Gamma primary stream.
-pub const TOXIN_TRUCK_GUN_GAMMA: &str = "Chem_ToxinTruckGunGamma";
 /// Retail secondary contaminate spray.
 pub const TOXIN_TRUCK_SPRAYER: &str = "ToxinTruckSprayer";
 /// Retail secondary after Anthrax Beta.
 pub const TOXIN_TRUCK_SPRAYER_UPGRADED: &str = "ToxinTruckSprayerUpgraded";
-/// Retail Chem Anthrax Gamma spray.
-pub const TOXIN_TRUCK_SPRAYER_GAMMA: &str = "Chem_ToxinTruckSprayerGamma";
 /// Retail Upgrade_GLAAnthraxBeta.
 pub const UPGRADE_GLA_ANTHRAX_BETA: &str = "Upgrade_GLAAnthraxBeta";
 /// Retail Chem_Upgrade_GLAAnthraxGamma (Chemical General).
@@ -60,8 +56,6 @@ pub const TOXIN_STREAM_DAMAGE: f32 = 10.0;
 pub const TOXIN_STREAM_DAMAGE_UPGRADED: f32 = 12.5;
 /// Retail Chem_ToxinTruckGunGamma PrimaryDamage.
 pub const TOXIN_STREAM_DAMAGE_GAMMA: f32 = 20.5;
-pub const TOXIN_STREAM_RADIUS: f32 = 10.0;
-pub const TOXIN_STREAM_RANGE: f32 = 100.0;
 /// DelayBetweenShots 40ms → 2 frames @ 30 FPS (ceil).
 pub const TOXIN_STREAM_DELAY_FRAMES: u32 = 2;
 
@@ -126,14 +120,6 @@ pub const TOXIN_SMALL_FIELD_RADIUS_UPGRADED: f32 = 7.5;
 pub const TOXIN_SMALL_FIELD_DURATION_FRAMES: u32 = 300;
 /// Retail PoisonFieldSmall LifetimeUpdate residual (msec).
 pub const TOXIN_SMALL_FIELD_LIFETIME_MS: u32 = 10_000;
-/// Retail PoisonFieldSmall MaxHealth residual.
-pub const TOXIN_SMALL_FIELD_MAX_HEALTH: f32 = 100.0;
-/// Retail PoisonFieldUpgradedSmall / GammaSmall MaxHealth residual.
-pub const TOXIN_SMALL_FIELD_MAX_HEALTH_UPGRADED: f32 = 120.0;
-/// Retail PoisonFieldSmall GeometryMajorRadius residual.
-pub const TOXIN_SMALL_FIELD_GEOMETRY_RADIUS: f32 = 6.0;
-/// Retail PoisonFieldUpgradedSmall GeometryMajorRadius residual.
-pub const TOXIN_SMALL_FIELD_GEOMETRY_RADIUS_UPGRADED: f32 = 4.0;
 
 /// Salvage PlusOne / PlusTwo primary damage residual (non-anthrax path).
 pub const TOXIN_STREAM_DAMAGE_PLUS_ONE: f32 = 12.5;
@@ -173,15 +159,9 @@ pub const TOXIN_STREAM_MISSILE_FUEL_MS: u32 = 500;
 pub const TOXIN_STREAM_MISSILE_FUEL_FRAMES: u32 = 15;
 /// DistanceToTravelBeforeTurning residual.
 pub const TOXIN_STREAM_MISSILE_TURN_DISTANCE: f32 = 2.0;
-/// MaxHealth residual.
-pub const TOXIN_STREAM_MISSILE_MAX_HEALTH: f32 = 100.0;
 /// TryToFollowTarget residual.
 pub const TOXIN_STREAM_MISSILE_SEEK: bool = false;
-/// IgnitionDelay residual frames.
-pub const TOXIN_STREAM_MISSILE_IGNITION_DELAY_FRAMES: u32 = 0;
 
-/// FireSoundLoopTime 80ms residual.
-pub const TOXIN_STREAM_FIRE_SOUND_LOOP_MS: u32 = 80;
 /// AllowAttackGarrisonedBldgs residual.
 pub const TOXIN_STREAM_ALLOW_ATTACK_GARRISONED: bool = true;
 /// Retail upgraded stream MinimumAttackRange residual.
@@ -189,7 +169,6 @@ pub const TOXIN_STREAM_MIN_RANGE_UPGRADED: f32 = 10.0;
 
 /// Spray weapon residual timing.
 pub const TOXIN_SPRAY_DELAY_MS: u32 = 200;
-pub const TOXIN_SPRAY_WEAPON_SPEED: f32 = 600.0;
 pub const TOXIN_SPRAY_ACCEPTABLE_AIM_DELTA_DEG: f32 = 180.0;
 
 /// Contaminate OCL residual names (FireOCLAfterWeaponCooldown).
@@ -208,9 +187,6 @@ pub const TOXIN_SHELL_WEAPON: &str = "ToxinShellWeapon";
 pub const TOXIN_SHELL_WEAPON_UPGRADED: &str = "ToxinShellWeaponUpgraded";
 pub const TOXIN_SHELL_WEAPON_GAMMA: &str = "Chem_ToxinShellWeaponGamma";
 
-/// Retail ToxinStreamWeapon DamageType residual.
-pub const TOXIN_DAMAGE_TYPE: &str = "POISON";
-
 /// DeathType residual names (Weapon.ini).
 pub const TOXIN_DEATH_TYPE_POISONED: &str = "POISONED";
 pub const TOXIN_DEATH_TYPE_POISONED_BETA: &str = "POISONED_BETA";
@@ -225,9 +201,6 @@ pub const TOXIN_FIELD_CORE_WEAPON: &str = "HazardFieldCoreWeapon";
 /// Anthrax pool ambient residual (upgraded/gamma fields).
 pub const TOXIN_ANTHRAX_POOL_AUDIO: &str = "AnthraxPoolAmbientLoop";
 
-/// Residual fire / ambient audio.
-pub const TOXIN_STREAM_AUDIO: &str = "ToxinTractorWeaponLoop";
-pub const TOXIN_SPRAY_AUDIO: &str = "ToxinTractorContaminate";
 pub const TOXIN_POISON_AUDIO: &str = "ToxicPoolAmbientLoop";
 
 /// Logic frames per second residual.

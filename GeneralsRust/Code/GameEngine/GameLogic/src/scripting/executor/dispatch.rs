@@ -1402,47 +1402,6 @@ impl ScriptActionDispatcher<'_> {
         Ok(group)
     }
 
-    /// Issue a command to all members of a team through their AI interfaces
-    /// C++ Reference: Matches pattern in doTeamGuard where we iterate team members
-    #[allow(dead_code)] // C++ parity: script engine helper, will be wired to script actions
-    pub(crate) fn issue_command_to_team_members(
-        &self,
-        team_name: &str,
-        _command: AiCommandType,
-        params: &AiCommandParams,
-    ) -> Result<(), ScriptError> {
-        let team_name = self.resolve_team_name_token(team_name);
-        log::debug!(
-            "issue_command_to_team_members called for team '{}'",
-            team_name
-        );
-
-        if let Ok(mut factory) = get_team_factory().lock() {
-            if let Some(team_arc) = factory.find_team(&team_name) {
-                if let Ok(team) = team_arc.read() {
-                    let object_manager = get_object_manager();
-                    if let Ok(obj_manager) = object_manager.read() {
-                        for obj_id in team.get_members() {
-                            if let Some(obj) = obj_manager.get_object(*obj_id) {
-                                if let Ok(obj_read) = obj.read() {
-                                    if let Some(ai) = obj_read.get_ai_update_interface() {
-                                        if let Ok(mut ai_write) = ai.lock() {
-                                            let _ = ai_write.execute_command(params);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    };
-                }
-            } else {
-                return Err(ScriptError::TeamNotFound(team_name.to_string()));
-            }
-        }
-
-        Ok(())
-    }
-
     /// Get waypoint position from terrain logic
     #[allow(dead_code)] // C++ parity: script engine helper, will be wired to script actions
     pub(crate) fn get_waypoint_position(

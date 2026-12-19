@@ -28,11 +28,6 @@ impl TerrainLogic {
         self.map.regions.triggers().get_by_name(name)
     }
 
-    /// Get mutable trigger area by name
-    pub fn get_trigger_area_by_name_mut(&mut self, name: &str) -> Option<&mut PolygonTrigger> {
-        self.map.regions.triggers_mut().get_by_name_mut(name)
-    }
-
     /// Get all trigger areas
     pub fn get_trigger_areas(&self) -> &PolygonTriggerList {
         self.map.regions.triggers()

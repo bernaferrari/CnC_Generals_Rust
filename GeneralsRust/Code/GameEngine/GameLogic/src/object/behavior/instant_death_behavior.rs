@@ -167,10 +167,6 @@ impl InstantDeathBehavior {
             base: DieModule::new(object, module_data),
         }
     }
-
-    pub fn get_module_name() -> &'static str {
-        "InstantDeathBehavior"
-    }
 }
 
 impl DieModuleInterface for InstantDeathBehavior {

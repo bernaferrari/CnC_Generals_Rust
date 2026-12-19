@@ -134,22 +134,6 @@ impl GameLogic {
     /// Crucially, the real SpecialPower timer starts here—not when the player
     /// clicks a distant target. `consume_special_power_charge_for` supplies
     /// the existing per-ability timer and paused/disabled readiness gates.
-    pub(super) fn start_capture_preparation(
-        &mut self,
-        object_id: ObjectId,
-        target_id: ObjectId,
-        power: crate::game_logic::CapturePowerKind,
-        preparation_time_ms: u32,
-    ) -> generals_sim::GameLogicResult<bool> {
-        self.start_capture_preparation_with_effects(
-            object_id,
-            target_id,
-            power,
-            preparation_time_ms,
-            &mut Default::default(),
-        )
-    }
-
     pub(super) fn start_capture_preparation_with_effects(
         &mut self,
         object_id: ObjectId,

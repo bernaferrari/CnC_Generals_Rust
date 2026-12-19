@@ -34,9 +34,6 @@
 use super::Weapon;
 use serde::{Deserialize, Serialize};
 
-/// Audio residual when a car bomb detonates.
-pub const CAR_BOMB_DETONATE_AUDIO: &str = "CarBomberDie";
-
 /// Audio residual when ConvertToCarBomb succeeds (FX list name residual).
 pub const CAR_BOMB_CONVERT_AUDIO: &str = "MakeCarBombSuccess";
 
@@ -49,12 +46,6 @@ pub const CAR_BOMB_CONVERT_FX_LIST: &str = "FX_MakeCarBombSuccess";
 /// Audio residual when Hijack succeeds.
 pub const HIJACK_AUDIO: &str = "HijackDriver";
 
-/// Retail SuicideCarBomb weapon template name.
-pub const SUICIDE_CAR_BOMB_WEAPON: &str = "SuicideCarBomb";
-
-/// Retail HijackVehicle weapon template name.
-pub const HIJACK_VEHICLE_WEAPON: &str = "HijackVehicle";
-
 // SuicideCarBomb residual (Weapon.ini):
 // PrimaryDamage = 700, PrimaryDamageRadius = 20
 // SecondaryDamage = 100, SecondaryDamageRadius = 50
@@ -64,29 +55,6 @@ pub const SUICIDE_CAR_BOMB_RADIUS: f32 = 20.0;
 pub const SUICIDE_CAR_BOMB_SECONDARY_DAMAGE: f32 = 100.0;
 pub const SUICIDE_CAR_BOMB_SECONDARY_RADIUS: f32 = 50.0;
 pub const SUICIDE_CAR_BOMB_ATTACK_RANGE: f32 = 5.0;
-/// Retail HijackVehicle AttackRange residual (same close-range gate).
-pub const HIJACK_ATTACK_RANGE: f32 = 5.0;
-/// Retail DamageType residual.
-pub const SUICIDE_CAR_BOMB_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail DeathType residual.
-pub const SUICIDE_CAR_BOMB_DEATH_TYPE: &str = "SUICIDED";
-/// Retail WeaponSpeed residual.
-pub const SUICIDE_CAR_BOMB_WEAPON_SPEED: f32 = 99999.0;
-/// Retail FireFX residual.
-pub const SUICIDE_CAR_BOMB_FIRE_FX: &str = "WeaponFX_SuicideDynamitePackDetonation";
-/// Retail FireSound residual.
-pub const SUICIDE_CAR_BOMB_FIRE_SOUND: &str = "CarBomberDie";
-/// Retail RadiusDamageAffects residual tokens.
-pub const SUICIDE_CAR_BOMB_RADIUS_AFFECTS: &str =
-    "SELF SUICIDE ALLIES ENEMIES NEUTRALS NOT_SIMILAR";
-/// Retail DamageDealtAtSelfPosition residual.
-pub const SUICIDE_CAR_BOMB_DAMAGE_AT_SELF: bool = true;
-/// Retail ClipSize residual.
-pub const SUICIDE_CAR_BOMB_CLIP_SIZE: u32 = 1;
-/// Retail AutoReloadsClip residual.
-pub const SUICIDE_CAR_BOMB_AUTO_RELOADS: bool = false;
-/// Retail DelayBetweenShots residual (msec).
-pub const SUICIDE_CAR_BOMB_DELAY_MS: u32 = 0;
 
 /// C++ HijackerUpdateModuleData::m_parachuteName residual.
 ///

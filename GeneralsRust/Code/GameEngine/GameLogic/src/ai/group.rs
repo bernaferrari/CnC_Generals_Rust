@@ -251,54 +251,6 @@ impl AIGroup {
         Ok(self.is_empty())
     }
 
-    /// Check if group contains any objects not owned by the specified player
-    pub fn contains_any_objects_not_owned_by_player(&self, owner_player: &Player) -> bool {
-        // Wave 253: empty dual-world → nothing foreign.
-        if self.member_list_size == 0 || Self::dual_world_registry_unavailable() {
-            return false;
-        }
-
-        let owner_id = owner_player.get_player_index() as UnsignedInt;
-        for &member_id in &self.member_list {
-            let foreign = OBJECT_REGISTRY.with_object(member_id, |obj_ref| {
-                obj_ref.get_controlling_player_id() != Some(owner_id)
-            });
-            if foreign == Some(true) {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Remove any objects that aren't owned by the player
-    /// Returns true if the group was destroyed due to emptiness
-    pub fn remove_any_objects_not_owned_by_player(&mut self, owner_player: &Player) -> bool {
-        // Wave 253: empty dual-world → nothing to remove.
-        if self.member_list_size == 0 || Self::dual_world_registry_unavailable() {
-            return false;
-        }
-
-        let mut ids_to_remove = Vec::new();
-        let owner_id = owner_player.get_player_index() as UnsignedInt;
-
-        for &member_id in &self.member_list {
-            let foreign = OBJECT_REGISTRY.with_object(member_id, |obj_ref| {
-                obj_ref.get_controlling_player_id() != Some(owner_id)
-            });
-            if foreign == Some(true) {
-                ids_to_remove.push(member_id);
-            }
-        }
-
-        for member_id in ids_to_remove {
-            if self.remove_by_id(member_id).unwrap_or(false) {
-                return true;
-            }
-        }
-
-        false
-    }
-
     /// Compute the centroid of the group
     pub fn get_center(&self) -> Option<Coord3D> {
         // Wave 253: empty dual-world → no member positions.

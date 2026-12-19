@@ -58,13 +58,7 @@ impl GhostObject {
             .unwrap_or(INVALID_ID);
     }
 
-    pub fn set_parent_id(&mut self, parent_id: ObjectID) {
-        self.parent_object_id = parent_id;
-    }
 
-    pub fn get_parent_id(&self) -> ObjectID {
-        self.parent_object_id
-    }
 
     pub fn get_parent(&self) -> Option<Arc<RwLock<Object>>> {
         if self.parent_object_id == INVALID_ID {
@@ -73,9 +67,6 @@ impl GhostObject {
         TheGameLogic::find_object_by_id(self.parent_object_id)
     }
 
-    pub fn set_partition_data(&mut self, data: Option<PartitionData>) {
-        self.partition_data = data;
-    }
 }
 
 
@@ -188,9 +179,3 @@ impl GhostObjectManager {
 }
 
 
-pub fn the_ghost_object_manager() -> game_engine::common::owned_lock::ProjectedRwLock<
-    crate::system::engine_stores::GhostObjectStores,
-    GhostObjectManager,
-> {
-    crate::system::engine_stores::active_services().ghost_objects()
-}

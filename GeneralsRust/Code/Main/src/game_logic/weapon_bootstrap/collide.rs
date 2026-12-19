@@ -7,14 +7,7 @@ pub use generals_sim::combat::projectile_contact::{
 use generals_sim::weapon::WeaponCollideMask;
 
 /// C++ ProjectileCollideMask bits (Weapon.cpp TheWeaponCollideMaskNames).
-pub const PROJECTILE_COLLIDE_ALLIES: u32 = WeaponCollideMask::ALLIES;
-pub const PROJECTILE_COLLIDE_ENEMIES: u32 = WeaponCollideMask::ENEMIES;
 pub const PROJECTILE_COLLIDE_STRUCTURES: u32 = WeaponCollideMask::STRUCTURES;
-pub const PROJECTILE_COLLIDE_SHRUBBERY: u32 = WeaponCollideMask::SHRUBBERY;
-pub const PROJECTILE_COLLIDE_PROJECTILES: u32 = WeaponCollideMask::PROJECTILE;
-pub const PROJECTILE_COLLIDE_WALLS: u32 = WeaponCollideMask::WALLS;
-pub const PROJECTILE_COLLIDE_SMALL_MISSILES: u32 = WeaponCollideMask::SMALL_MISSILES;
-pub const PROJECTILE_COLLIDE_BALLISTIC_MISSILES: u32 = WeaponCollideMask::BALLISTIC_MISSILES;
 pub const PROJECTILE_COLLIDE_CONTROLLED_STRUCTURES: u32 = WeaponCollideMask::CONTROLLED_STRUCTURES;
 
 /// Default ballistic residual: structures + walls (most tank/missile shells).

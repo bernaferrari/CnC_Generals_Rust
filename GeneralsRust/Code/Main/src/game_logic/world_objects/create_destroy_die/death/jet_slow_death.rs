@@ -2,9 +2,7 @@
 use super::*;
 use crate::game_logic::game_logic::AudioEventRequest;
 use crate::game_logic::host_jet_slow_death::HostJetSlowDeathData;
-use crate::game_logic::native_die_definition::{
-    NativeDieKind, NativeJetSlowDeath, NativeSlowFamily,
-};
+use crate::game_logic::native_die_definition::{NativeJetSlowDeath, NativeSlowFamily};
 use generals_sim::pathfinding::PathfindLayerEnum;
 
 impl GameLogic {

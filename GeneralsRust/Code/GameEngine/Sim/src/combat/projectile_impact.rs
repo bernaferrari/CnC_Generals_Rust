@@ -2,11 +2,10 @@
 
 use super::{
     DamageEvent,
-    projectile_flight::{ProjectileFlight, ProjectileStep},
+    projectile_flight::ProjectileStep,
 };
 use crate::{
     damage::{CombatDamage, DeathOutcome, HUGE_DAMAGE_AMOUNT},
-    kind_of::KindOf,
     object::ObjectStatusTypes,
     weapon::WeaponAffectsMask,
 };
@@ -180,51 +179,6 @@ impl ProjectileWarhead {
             damage_status_type: self.damage_status_type,
         })
     }
-}
-
-/// Authored DumbProjectileBehavior and MissileAIUpdate garrison clear policy.
-pub struct GarrisonHit<'a> {
-    required: &'a [KindOf],
-    forbidden: &'a [KindOf],
-}
-
-impl GarrisonHit<'_> {
-    pub fn hits_occupant(&self, alive: bool, is_kind_of: impl Fn(KindOf) -> bool) -> bool {
-        alive
-            && self.required.iter().copied().all(&is_kind_of)
-            && self.forbidden.iter().copied().all(|kind| !is_kind_of(kind))
-    }
-}
-
-/// Visit live garrison occupants in containment order and stop at the authored
-/// kill count. The receiving world immediately applies each accepted kill.
-pub fn garrison_hit_casualties<W>(
-    flight: &ProjectileFlight,
-    world: &mut W,
-    occupants: impl FnOnce(&W) -> Option<Vec<ObjectId>>,
-    mut kill: impl FnMut(&mut W, ObjectId, &GarrisonHit<'_>) -> bool,
-) -> Vec<ObjectId> {
-    let count = flight.garrison_hit_kill_count();
-    if count <= 0 {
-        return Vec::new();
-    }
-    let Some(occupants) = occupants(world) else {
-        return Vec::new();
-    };
-    let hit = GarrisonHit {
-        required: flight.garrison_required(),
-        forbidden: flight.garrison_forbidden(),
-    };
-    let mut killed = Vec::new();
-    for id in occupants {
-        if kill(world, id, &hit) {
-            killed.push(id);
-            if killed.len() == count as usize {
-                break;
-            }
-        }
-    }
-    killed
 }
 
 /// Whether splash may affect `victim` given C++ `getRelationship` and weapon mask.

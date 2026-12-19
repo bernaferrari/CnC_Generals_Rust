@@ -310,28 +310,12 @@ impl WeaponDefinition {
         &self.name
     }
 
-    pub fn get_min_target_pitch(&self) -> f32 {
-        self.min_target_pitch
-    }
-
-    pub fn get_max_target_pitch(&self) -> f32 {
-        self.max_target_pitch
-    }
-
-    pub fn get_shots_per_barrel(&self) -> i32 {
-        self.shots_per_barrel
-    }
-
     pub fn get_clip_size(&self) -> i32 {
         self.clip_size
     }
 
     pub fn get_scatter_targets_count(&self) -> usize {
         self.scatter_targets.len()
-    }
-
-    pub fn get_scatter_targets_vector(&self) -> &[Coord2D] {
-        &self.scatter_targets
     }
 
     pub fn get_scatter_target_scalar(&self) -> f32 {
@@ -344,10 +328,6 @@ impl WeaponDefinition {
 
     pub fn get_anti_mask(&self) -> u32 {
         self.anti_mask.bits()
-    }
-
-    pub fn get_extra_bonus(&self) -> Option<&WeaponBonusSet> {
-        self.extra_bonus.as_ref()
     }
 
     /// Get minimum attack range

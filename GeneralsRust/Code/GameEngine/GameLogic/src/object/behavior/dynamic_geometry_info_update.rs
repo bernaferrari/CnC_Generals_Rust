@@ -173,15 +173,6 @@ pub enum DynamicGeometryDirection {
     Forward = 1,
 }
 
-impl DynamicGeometryDirection {
-    fn from_i32(value: i32) -> Self {
-        match value {
-            -1 => Self::Backward,
-            _ => Self::Forward,
-        }
-    }
-}
-
 impl DynamicGeometryInfoUpdateLogic {
     pub fn new(data: &DynamicGeometryInfoUpdateModuleData) -> Self {
         Self {

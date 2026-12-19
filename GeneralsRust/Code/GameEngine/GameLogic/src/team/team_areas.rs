@@ -33,48 +33,6 @@ impl generals_sim::team_area::TeamAreaHost for LegacyTeamAreaHost {
 }
 
 impl Team {
-    /// Move team to destination
-    pub fn move_team_to(&mut self, _destination: Coord3D) {
-        if OBJECT_REGISTRY.is_empty() {
-            return;
-        }
-        // C++ Team::moveTeamTo currently performs no command issue.
-        for &object_id in &self.members {
-            let _ = OBJECT_REGISTRY.with_object(object_id, |object_guard| {
-                let _ = object_guard.is_effectively_dead() || object_guard.is_destroyed();
-            });
-        }
-    }
-
-    /// Damage all team members
-    pub fn damage_team_members(&mut self, amount: Real) -> Bool {
-        if OBJECT_REGISTRY.is_empty() {
-            return false;
-        }
-        for &object_id in &self.members {
-            let _ = OBJECT_REGISTRY.with_object_mut(object_id, |object_guard| {
-                if object_guard.is_effectively_dead() || object_guard.is_destroyed() {
-                    return;
-                }
-
-                if amount < 0.0 {
-                    object_guard.kill(Some(DamageType::Unresistable), Some(DeathType::Normal));
-                } else {
-                    let mut damage_info = DamageInfo::with_simple(
-                        amount,
-                        INVALID_ID,
-                        DamageType::Unresistable,
-                        DeathType::Normal,
-                    );
-                    let _ = object_guard.attempt_damage(&mut damage_info);
-                }
-            });
-        }
-
-        // C++ Team::damageTeamMembers returns FALSE.
-        false
-    }
-
     /// Delete team (mark for destruction)
     pub fn delete_team(&mut self, ignore_dead: Bool) {
         // Wave 256: empty dual-world → no factory member walks.
@@ -162,10 +120,6 @@ impl Team {
             0,
             &mut host,
         )
-    }
-
-    fn object_in_trigger(object: &crate::object::Object, trigger: &PolygonTrigger) -> bool {
-        object.is_inside_trigger(trigger)
     }
 
     fn object_did_enter(object_id: ObjectID, trigger: &PolygonTrigger) -> bool {
@@ -292,38 +246,6 @@ impl Team {
         }
 
         generals_sim::team_area::team_area_all_inside(
-            self.evaluate_legacy_membership(trigger, which_to_consider),
-        )
-    }
-
-    pub fn none_inside(
-        &self,
-        trigger: &PolygonTrigger,
-        which_to_consider: LocomotorSurfaceTypeMask,
-    ) -> Bool {
-        // Wave 256: empty dual-world → fail-closed.
-
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        generals_sim::team_area::team_area_none_inside(
-            self.evaluate_legacy_membership(trigger, which_to_consider),
-        )
-    }
-
-    pub fn some_inside_some_outside(
-        &self,
-        trigger: &PolygonTrigger,
-        which_to_consider: LocomotorSurfaceTypeMask,
-    ) -> Bool {
-        // Wave 256: empty dual-world → fail-closed.
-
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        generals_sim::team_area::team_area_some_inside_some_outside(
             self.evaluate_legacy_membership(trigger, which_to_consider),
         )
     }

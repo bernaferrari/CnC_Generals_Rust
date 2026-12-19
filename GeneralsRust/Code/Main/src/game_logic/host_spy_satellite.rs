@@ -22,9 +22,6 @@ use super::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-pub const SPY_SATELLITE_LOGIC_FPS: f32 = 30.0;
-
 /// Retail OCL / System.ini object template residual.
 pub const SPY_SATELLITE_PING_TEMPLATE: &str = "SpySatellitePing";
 
@@ -35,8 +32,6 @@ pub const SPY_SATELLITE_RADIUS: f32 = 300.0;
 /// Alias: native VisionRange / shroud clearing range residual for ping object.
 pub const SPY_SATELLITE_VISION_RANGE: f32 = SPY_SATELLITE_RADIUS;
 
-/// Retail SpySatellitePing DeletionUpdate Min/MaxLifetime = 13000 ms @ 30 FPS.
-pub const SPY_SATELLITE_DURATION_MS: u32 = 13000;
 /// 13000 ms → 390 frames (ceil 13000*30/1000).
 pub const SPY_SATELLITE_DURATION_FRAMES: u32 = 390;
 
@@ -47,19 +42,6 @@ pub const SPY_SATELLITE_ACTIVATE_AUDIO: &str = "SpySatellite";
 
 /// FinalVision residual after shrink completes.
 pub const SPY_SATELLITE_FINAL_VISION: f32 = 0.0;
-
-/// GrowDelay residual msec (instant start).
-pub const SPY_SATELLITE_GROW_DELAY_MS: u32 = 0;
-/// GrowTime residual msec — ramp from 0 → VisionRange.
-pub const SPY_SATELLITE_GROW_TIME_MS: u32 = 1000;
-/// GrowInterval residual msec (faster than sustain/shrink ChangeInterval).
-pub const SPY_SATELLITE_GROW_INTERVAL_MS: u32 = 10;
-/// ShrinkDelay residual msec — sustain full range before shrink.
-pub const SPY_SATELLITE_SHRINK_DELAY_MS: u32 = 10000;
-/// ShrinkTime residual msec — ramp from VisionRange → FinalVision.
-pub const SPY_SATELLITE_SHRINK_TIME_MS: u32 = 5000;
-/// ChangeInterval residual msec (non-grow shroud set cadence).
-pub const SPY_SATELLITE_CHANGE_INTERVAL_MS: u32 = 80;
 
 /// GrowTime frames residual (1000 ms → 30).
 pub const SPY_SATELLITE_GROW_TIME_FRAMES: u32 = 30;
@@ -76,8 +58,6 @@ pub const SPY_SATELLITE_CHANGE_INTERVAL_FRAMES: u32 = 3;
 
 // --- StealthDetectorUpdate residual (SpySatellitePing ModuleTag_04) ---
 
-/// DetectionRate residual msec.
-pub const SPY_SATELLITE_STEALTH_DETECTION_RATE_MS: u32 = 500;
 /// DetectionRate frames residual (500 ms → 15).
 pub const SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES: u32 = 15;
 /// DetectionRange residual: 0 in INI → uses VisionRange.

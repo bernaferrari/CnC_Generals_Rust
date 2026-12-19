@@ -11,7 +11,6 @@ use crate::common::{KindOf, PathfindLayerEnum};
 use crate::damage::DamageType;
 use crate::effects::FXList;
 use crate::helpers::{TheGameLogic, TheThingFactory, get_game_logic_random_value};
-use crate::modules::CountermeasuresBehaviorInterface;
 use crate::object::collide::GameObject;
 use crate::object::drawable::DrawableArcExt;
 use crate::GameLogicResult;

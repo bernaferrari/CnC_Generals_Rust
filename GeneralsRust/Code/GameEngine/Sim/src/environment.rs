@@ -189,12 +189,6 @@ impl EnvSample {
         self.wind + toward_heat * (4. * self.heat.min(1.))
     }
 
-    /// Bend of standing vegetation under an air velocity (radians, capped).
-    pub fn vegetation_bend(&self, air: Vec2, response: f32) -> Vec2 {
-        let wet = 1. - 0.3 * self.wetness;
-        (air * (0.012 * response * wet)).clamp_length_max(0.6)
-    }
-
     /// Emitted light from smouldering ground, linear RGB, 0 when cold.
     pub fn glow(&self) -> [f32; 3] {
         let t = ((self.heat - 0.35) / 0.65).clamp(0., 1.);
@@ -806,11 +800,6 @@ impl EnvironmentField {
         }
         let floor = exposed_floor()?;
         (floor.is_finite() && floor <= point.y).then(|| ground.above_ground(point.y - floor))
-    }
-
-    /// Sample at a 3-D point; height above the ground attenuates ground heat.
-    pub fn sample_air(&self, point: Vec3, ground: f32) -> EnvSample {
-        self.sample(Vec2::new(point.x, point.z)).above_ground(point.y - ground)
     }
 
     /// RGBA8 texels for the given rectangle, row-major:

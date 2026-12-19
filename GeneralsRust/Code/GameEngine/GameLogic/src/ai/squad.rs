@@ -8,9 +8,6 @@ use crate::team::Team;
 
 use std::sync::{Arc, RwLock};
 
-/// Vector of object IDs
-pub type VecObjectID = Vec<ObjectID>;
-
 /// Squad represents a collection of objects for AI targeting and management
 ///
 /// Squads are different from Teams and AIGroups:
@@ -179,60 +176,6 @@ impl Squad {
         } else {
             None
         }
-    }
-
-    /// Get the bounding box of all objects in the squad
-    pub fn get_bounding_box(&mut self) -> Option<(Coord3D, Coord3D)> {
-        let ids = self.get_live_object_ids();
-        if ids.is_empty() {
-            return None;
-        }
-
-        let mut min_pos = Coord3D::new(f32::MAX, f32::MAX, f32::MAX);
-        let mut max_pos = Coord3D::new(f32::MIN, f32::MIN, f32::MIN);
-        let mut found_any = false;
-
-        for object_id in ids {
-            if let Some(obj) = self.find_object_by_id(object_id) {
-                if let Ok(obj_ref) = obj.try_read() {
-                    let pos = obj_ref.get_position();
-                    min_pos.x = min_pos.x.min(pos.x);
-                    min_pos.y = min_pos.y.min(pos.y);
-                    min_pos.z = min_pos.z.min(pos.z);
-                    max_pos.x = max_pos.x.max(pos.x);
-                    max_pos.y = max_pos.y.max(pos.y);
-                    max_pos.z = max_pos.z.max(pos.z);
-                    found_any = true;
-                }
-            }
-        }
-
-        if found_any {
-            Some((min_pos, max_pos))
-        } else {
-            None
-        }
-    }
-
-    /// Get objects of a specific type from the squad
-    pub fn get_object_ids_of_type(&mut self, object_type: &str) -> Vec<ObjectID> {
-        let mut matching = Vec::new();
-        let ids = self.get_live_object_ids();
-        for object_id in ids {
-            if let Some(obj) = self.find_object_by_id(object_id) {
-                if let Ok(obj_ref) = obj.read() {
-                    if obj_ref.get_template_name() == object_type {
-                        matching.push(object_id);
-                    }
-                }
-            }
-        }
-        matching
-    }
-
-    /// Check if squad contains any objects of a specific type
-    pub fn contains_type(&mut self, object_type: &str) -> bool {
-        !self.get_object_ids_of_type(object_type).is_empty()
     }
 
     fn find_object_by_id(&self, obj_id: ObjectID) -> Option<Arc<RwLock<Object>>> {

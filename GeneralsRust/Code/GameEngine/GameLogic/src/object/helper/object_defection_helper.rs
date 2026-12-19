@@ -198,10 +198,6 @@ impl ObjectDefectionHelper {
         }
     }
 
-    /// Get defection detection end frame
-    pub fn get_defection_detection_end(&self) -> u32 {
-        self.defection_detection_end
-    }
 
     /// Check if defector FX is enabled
     pub fn is_defector_fx_enabled(&self) -> bool {

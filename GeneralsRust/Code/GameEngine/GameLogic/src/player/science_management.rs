@@ -284,33 +284,6 @@ impl Player {
         level_gained
     }
 
-    /// Add skill points for killing an object (matches C++ Player::addSkillPointsForKill)
-    ///
-    /// C++ implementation is in Player.cpp lines 2462-2475.
-    ///
-    /// # Parameters
-    /// - `_killer`: The object that got the kill (reserved for future use)
-    /// - `victim_level`: The veterancy level of the victim
-    /// - `victim_skill_value`: The skill point value of the victim
-    ///
-    /// # Returns
-    /// Returns true if the player gained levels as a result
-    pub fn add_skill_points_for_kill_impl(
-        &mut self,
-        _killer: Option<ObjectID>,
-        victim_under_construction: bool,
-        victim_skill_value: Int,
-        rank_level_limit: Int,
-    ) -> Bool {
-        if _killer.is_none() || victim_under_construction {
-            return false;
-        }
-
-        // C++ Player.cpp:2471-2474
-        // Int skillValue = victim->getTemplate()->getSkillPointValue(victimLevel);
-        self.add_skill_points(victim_skill_value, rank_level_limit)
-    }
-
     /// Add science purchase points (matches C++ Player::addSciencePurchasePoints)
     ///
     /// Science purchase points are earned from:
@@ -371,19 +344,6 @@ impl Player {
         }) {
             hooks.on_player_science_purchase_points_changed(self.player_index, points);
         }
-    }
-
-    /// Internal helper to add a science without validation (used by setRankLevel)
-    ///
-    /// This is not exposed in the C++ Player class but is used internally
-    /// by resetSciences (C++ Player.cpp:2492).
-    fn add_science_internal(&mut self, science: ScienceType) -> Bool {
-        if science == SCIENCE_INVALID || self.sciences.contains(&science) {
-            return false;
-        }
-
-        self.sciences.push(science);
-        true
     }
 
     /// Add a science to the player (matches C++ Player::addScience)

@@ -253,25 +253,6 @@ impl ScriptVariables {
         self.set_timer(name, millisecond_script_frames(seconds))
     }
 
-    /// Resolve the duration after allocation, matching C++ even when counter
-    /// exhaustion aliases the reserved zero slot.
-    pub fn set_timer_from(
-        &mut self,
-        name: &str,
-        millisecond_timer: bool,
-        duration: impl FnOnce() -> f32,
-    ) -> GameLogicResult<()> {
-        let counter = self.counter_mut(name)?;
-        let value = duration();
-        counter.value = if millisecond_timer {
-            millisecond_script_frames(value)
-        } else {
-            value as i32
-        };
-        counter.is_countdown_timer = true;
-        Ok(())
-    }
-
     pub fn stop_timer(&mut self, name: &str) -> GameLogicResult<()> {
         self.counter_mut(name)?.is_countdown_timer = false;
         Ok(())
@@ -372,18 +353,6 @@ impl ScriptVariables {
             self.set_flag(name, *value)?;
         }
         Ok(())
-    }
-
-    /// Legacy Xfer serializes slots (including zero) and a separate count.
-    pub fn legacy_counters(&mut self) -> (&mut [Option<Counter>], &mut usize) {
-        self.counter_index.clear();
-        (&mut self.counters, &mut self.counter_count)
-    }
-
-    /// Legacy Xfer serializes slots (including zero) and a separate count.
-    pub fn legacy_flags(&mut self) -> (&mut [Option<Flag>], &mut usize) {
-        self.flag_index.clear();
-        (&mut self.flags, &mut self.flag_count)
     }
 }
 

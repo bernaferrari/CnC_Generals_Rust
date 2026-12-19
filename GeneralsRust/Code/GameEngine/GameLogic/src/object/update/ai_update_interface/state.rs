@@ -121,11 +121,6 @@ impl AIUpdateInterface {
     // State management
     // -----------------------------------------------------------------------
 
-    /// C++ AIUpdateInterface::friend_notifyStateMachineChanged
-    pub fn friend_notify_state_machine_changed(&mut self) {
-        self.wake_up_now();
-    }
-
     /// C++ AIUpdateInterface::friend_startingMove
     pub fn friend_starting_move(&mut self) {
         self.is_moving = true;

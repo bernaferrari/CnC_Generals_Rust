@@ -9,7 +9,7 @@
 use std::any::Any;
 use std::sync::{Arc, Mutex, RwLock};
 
-use crate::common::{AsciiString, BehaviorModuleData, Int, ObjectID, Real};
+use crate::common::{AsciiString, BehaviorModuleData, ObjectID, Real};
 use crate::damage::{BodyDamageType, DamageInfo};
 use crate::modules::{BehaviorModuleInterface, DamageModuleInterface, DieModuleInterface};
 use crate::object::{
@@ -375,16 +375,6 @@ impl BridgeTowerBehavior {
         )??;
 
         Ok(())
-    }
-
-
-
-    pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    pub fn get_interface_mask() -> Int {
-        (crate::modules::MODULEINTERFACE_DAMAGE | crate::modules::MODULEINTERFACE_DIE) as Int
     }
 }
 

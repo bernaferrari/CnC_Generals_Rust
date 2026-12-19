@@ -83,11 +83,6 @@ impl DamageTypeFlags {
     pub fn set_damage_type(&mut self, damage_type: DamageType) {
         self.insert(DamageTypeFlags::from_bits_truncate(1 << damage_type as u64));
     }
-
-    /// Clear the specified damage type flag (C++-style convenience helper).
-    pub fn clear_damage_type(&mut self, damage_type: DamageType) {
-        self.remove(DamageTypeFlags::from_bits_truncate(1 << damage_type as u64));
-    }
 }
 
 /// Empty damage mask (`DAMAGE_TYPE_FLAGS_NONE`).

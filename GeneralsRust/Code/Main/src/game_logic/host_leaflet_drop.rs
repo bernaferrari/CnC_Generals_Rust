@@ -24,7 +24,6 @@
 //! - Not network leaflet replication (network deferred)
 
 use super::ObjectId;
-use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 use crate::command_system::SpecialPowerType;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -49,40 +48,10 @@ pub const LEAFLET_DISABLED_DURATION_FRAMES: u32 = (LEAFLET_DISABLED_DURATION_MS 
 
 /// Retail SuperweaponLeafletDrop ReloadTime residual (msec).
 pub const LEAFLET_RELOAD_MS: u32 = 300_000;
-/// ReloadTime 300000ms → 9000 frames @ 30 FPS.
-pub const LEAFLET_RELOAD_FRAMES: u32 = 9_000;
-/// Retail SuperweaponLeafletDrop Enum residual.
-pub const LEAFLET_SPECIAL_POWER: &str = "SuperweaponLeafletDrop";
-/// Retail Enum SPECIAL_LEAFLET_DROP residual.
-pub const LEAFLET_SPECIAL_ENUM: &str = "SPECIAL_LEAFLET_DROP";
-/// Retail RequiredScience residual.
-pub const LEAFLET_REQUIRED_SCIENCE: &str = "SCIENCE_LeafletDrop";
-/// Retail Early_SuperweaponLeafletDrop RequiredScience residual.
-pub const EARLY_LEAFLET_REQUIRED_SCIENCE: &str = "Early_SCIENCE_LeafletDrop";
-/// Retail Early_SuperweaponLeafletDrop Enum residual.
-pub const EARLY_LEAFLET_SPECIAL_ENUM: &str = "EARLY_SPECIAL_LEAFLET_DROP";
-/// Retail Early_SuperweaponLeafletDrop special power name residual.
-pub const EARLY_LEAFLET_SPECIAL_POWER: &str = "Early_SuperweaponLeafletDrop";
-/// Retail Early leaflet ReloadTime residual (same 300000ms as baseline).
-pub const EARLY_LEAFLET_RELOAD_MS: u32 = 300_000;
-/// Early ReloadTime frames residual.
-pub const EARLY_LEAFLET_RELOAD_FRAMES: u32 = 9_000;
-/// Retail ViewObjectDuration residual (msec).
-pub const LEAFLET_VIEW_OBJECT_DURATION_MS: u32 = 30_000;
 /// ViewObjectDuration 30000ms → 900 frames.
 pub const LEAFLET_VIEW_OBJECT_DURATION_FRAMES: u32 = 900;
 /// Retail ViewObjectRange residual.
 pub const LEAFLET_VIEW_OBJECT_RANGE: f32 = 250.0;
-/// Retail SharedSyncedTimer residual.
-pub const LEAFLET_SHARED_SYNCED_TIMER: bool = true;
-/// Retail ShortcutPower residual.
-pub const LEAFLET_SHORTCUT_POWER: bool = true;
-/// Retail LeafletContainer MaxHealth residual.
-pub const LEAFLET_CONTAINER_MAX_HEALTH: f32 = 100.0;
-/// Retail LeafletContainer GeometryMajorRadius residual.
-pub const LEAFLET_CONTAINER_GEOMETRY_RADIUS: f32 = 30.0;
-/// Retail SUPERWEAPON_LeafletDrop OCL residual.
-pub const LEAFLET_OCL: &str = "SUPERWEAPON_LeafletDrop";
 /// Retail AmericaJetB52 transport residual.
 pub const LEAFLET_TRANSPORT: &str = "AmericaJetB52";
 /// Retail OCL Payload residual.

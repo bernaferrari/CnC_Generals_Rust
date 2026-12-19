@@ -43,9 +43,6 @@ pub type ObjectId = u32;
 /// Invalid object ID constant
 pub const INVALID_OBJECT_ID: ObjectId = 0;
 
-/// Team ID type
-pub type TeamId = u32;
-
 /// Mine template identifier
 pub type MineTemplateId = String;
 

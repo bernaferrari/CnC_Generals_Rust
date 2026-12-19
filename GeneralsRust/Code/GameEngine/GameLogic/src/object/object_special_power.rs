@@ -777,25 +777,6 @@ impl Object {
         None
     }
 
-    /// Get special power module by its template name
-    pub fn get_special_power_module_by_name(
-        &self,
-        template_name: &str,
-    ) -> Option<BehaviorInterfaceHandle> {
-        for behavior_arc in &self.behaviors {
-            let mut behavior_arc = behavior_arc.clone();
-            let Ok(behavior_lock) = behavior_arc.access() else {
-                continue;
-            };
-            if let Some(sp_module) = behavior_lock.get_special_power_module_interface_const() {
-                if sp_module.get_power_name() == template_name {
-                    drop(behavior_lock);
-                    return Some(behavior_arc);
-                }
-            }
-        }
-        None
-    }
 
     pub fn with_special_power_module_mut_by_name<F, R>(
         &self,
@@ -1034,24 +1015,6 @@ impl Object {
         None
     }
 
-    pub fn find_special_power_with_overridable_destination(
-        &self,
-        _special_power_type: SpecialPowerType,
-    ) -> Option<BehaviorInterfaceHandle> {
-        for behavior in &self.behaviors {
-            let mut behavior = behavior.clone();
-            let Ok(mut guard) = behavior.access() else {
-                continue;
-            };
-            if let Some(sp_interface) = guard.get_special_power_update_interface() {
-                if sp_interface.does_special_power_have_overridable_destination() {
-                    drop(guard);
-                    return Some(behavior);
-                }
-            }
-        }
-        None
-    }
 
     pub fn has_any_special_power(&self) -> bool {
         !self.special_power_bits.is_empty()

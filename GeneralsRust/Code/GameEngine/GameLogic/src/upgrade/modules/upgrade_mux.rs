@@ -249,16 +249,6 @@ impl UpgradeMux {
             false
         }
     }
-
-    /// Force refresh upgrade
-    /// Matches C++ UpgradeMux::forceRefreshUpgrade
-    pub fn force_refresh_upgrade(&mut self, object: &mut Object) {
-        if self.upgrade_executed {
-            // Only refresh if already upgraded
-            // Actual implementation is in subclass
-            log::debug!("Force refreshing upgrade for object {}", object.get_id());
-        }
-    }
 }
 
 

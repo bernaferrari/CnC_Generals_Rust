@@ -495,10 +495,6 @@ impl GrantStealthBehaviorModule {
     pub fn behavior(&self) -> &GrantStealthBehavior {
         &self.behavior
     }
-
-    pub fn behavior_mut(&mut self) -> &mut GrantStealthBehavior {
-        &mut self.behavior
-    }
 }
 
 

@@ -88,35 +88,6 @@ impl SidesInfo {
         }
     }
 
-    pub fn remove_from_build_list_at(&mut self, position: usize) -> Option<BuildListInfo> {
-        if position == 0 {
-            let mut head = self.build_list.take()?;
-            let next = head.take_next_build_list();
-            self.build_list = next;
-            return Some(*head);
-        }
-
-        let mut index = 0usize;
-        let mut current = self.build_list.as_mut().map(|node| node.as_mut());
-        while let Some(node) = current {
-            if index + 1 == position {
-                let mut target = node.take_next_build_list()?;
-                let next = target.take_next_build_list();
-                node.set_next_build_list_boxed(next);
-                return Some(*target);
-            }
-            index += 1;
-            current = node.get_next_mut();
-        }
-        None
-    }
-
-    pub fn reorder_in_build_list(&mut self, from_position: usize, to_position: i32) {
-        if let Some(entry) = self.remove_from_build_list_at(from_position) {
-            self.add_to_build_list(entry, to_position);
-        }
-    }
-
     pub fn get_build_list(&self) -> Option<&BuildListInfo> {
         self.build_list.as_deref()
     }
@@ -125,20 +96,12 @@ impl SidesInfo {
         self.build_list.as_deref_mut()
     }
 
-    pub fn release_build_list(&mut self) {
-        self.build_list = None;
-    }
-
     pub fn take_build_list(&mut self) -> Option<Box<BuildListInfo>> {
         self.build_list.take()
     }
 
     pub fn get_script_list(&self) -> Option<&ScriptList> {
         self.scripts.as_deref()
-    }
-
-    pub fn get_script_list_mut(&mut self) -> Option<&mut ScriptList> {
-        self.scripts.as_deref_mut()
     }
 
     pub fn set_script_list(&mut self, scripts: Option<Box<ScriptList>>) {
@@ -264,13 +227,6 @@ impl SidesList {
         let mut side = SidesInfo::default();
         side.init(Some(dict));
         self.sides.push(side);
-    }
-
-    pub fn remove_side(&mut self, index: usize) {
-        if self.sides.len() <= 1 || index >= self.sides.len() {
-            return;
-        }
-        self.sides.remove(index);
     }
 
     pub fn get_side_info(&self, index: usize) -> Option<&SidesInfo> {
@@ -433,24 +389,6 @@ impl SidesList {
                 }
             }
         }
-    }
-
-    pub fn is_player_default_team(
-        &self,
-        team: &TeamsInfo,
-        player_name_key: u32,
-        team_name_key: u32,
-    ) -> bool {
-        let team_name = team.get_dict().get_ascii_string(team_name_key);
-        if let Some(rest) = team_name.strip_prefix("team") {
-            for side in &self.sides {
-                let player_name = side.get_dict().get_ascii_string(player_name_key);
-                if player_name == rest {
-                    return true;
-                }
-            }
-        }
-        false
     }
 
     pub fn add_player_by_template(

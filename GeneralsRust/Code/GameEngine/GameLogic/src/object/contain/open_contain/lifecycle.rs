@@ -12,22 +12,6 @@ use crate::modules::{AIUpdateInterface, ContainModuleInterface, ContainWant};
 use crate::object::Object;
 
 impl OpenContain {
-    fn contain_want_to_cpp_value(want: ContainWant) -> i32 {
-        match want {
-            ContainWant::WantsToEnter => 0,
-            ContainWant::WantsToExit => 1,
-            ContainWant::WantsNeither => 2,
-        }
-    }
-
-    fn contain_want_from_cpp_value(value: i32) -> Result<ContainWant, String> {
-        match value {
-            0 => Ok(ContainWant::WantsToEnter),
-            1 => Ok(ContainWant::WantsToExit),
-            2 => Ok(ContainWant::WantsNeither),
-            _ => Err(format!("invalid ObjectEnterExitType value {value}")),
-        }
-    }
 
     /// C++ OpenContain::processDamageToContained.
     /// Applies `percentDamage * maxHealth` as UNRESISTABLE, with BURNED vs NORMAL
@@ -263,10 +247,6 @@ impl OpenContain {
     /// Get list of contained items
     pub fn get_contained_object_ids(&self) -> &[ObjectID] {
         &self.contained_object_ids
-    }
-
-    pub fn get_contained_items_list(&self) -> GameResult<Vec<ObjectID>> {
-        Ok(self.contained_object_ids.clone())
     }
 
     /// Check if passenger is allowed to fire

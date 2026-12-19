@@ -67,8 +67,6 @@ pub const PATHFIND_CELL_SIZE_F: f32 = 10.0;
 pub const WAREHOUSE_TWITCH_RANGE: f32 = 0.4 * PATHFIND_CELL_SIZE_F;
 /// C++ `REGROUP_SUCCESS_DISTANCE_SQUARED` (`SupplyTruckAIUpdate.cpp:42`).
 pub const REGROUP_SUCCESS_DISTANCE_SQUARED: f32 = 225.0;
-/// C++ `FindPositionOptions.maxRadius` for regroup (`SupplyTruckAIUpdate.cpp:588`).
-pub const REGROUP_FIND_POSITION_RADIUS: f32 = 100.0;
 /// C++ `GUI:AddCash` key (`SupplyCenterDockUpdate.cpp:129`).
 pub const SUPPLY_CENTER_ADD_CASH_KEY: &str = "GUI:AddCash";
 /// C++ `GameMakeColor(0,0,0,230)` OR'd onto player color.

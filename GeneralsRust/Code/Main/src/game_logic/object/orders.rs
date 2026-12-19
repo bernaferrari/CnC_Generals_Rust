@@ -1441,22 +1441,8 @@ impl Object {
             || self.is_listening_outpost_transport
     }
 
-    /// C++ OpenContain relationship gates.  Without retained module metadata
-    /// the specialized host containers use C++'s all-true OpenContain defaults.
-    pub fn allows_normal_enter_from_team(&self, source_team: Team) -> bool {
-        let relationship = if source_team == self.team {
-            game_engine::common::game_common::Relationship::Allies
-        } else if source_team == Team::Neutral || self.team == Team::Neutral {
-            game_engine::common::game_common::Relationship::Neutral
-        } else {
-            game_engine::common::game_common::Relationship::Enemies
-        };
-        self.allows_normal_enter_for_relationship(relationship)
-    }
-
     /// C++ OpenContain relationship gate with ownership-aware relationship
-    /// resolution supplied by GameLogic.  Keep the old team-only method above
-    /// solely for genuinely legacy callers; normal Enter must call this form.
+    /// resolution supplied by GameLogic.
     pub fn allows_normal_enter_for_relationship(
         &self,
         relationship: game_engine::common::game_common::Relationship,

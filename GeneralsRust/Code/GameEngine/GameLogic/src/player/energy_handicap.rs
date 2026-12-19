@@ -205,20 +205,12 @@ impl PlayerHandicap {
         }
     }
 
-    pub fn get_damage_multiplier(&self) -> Real {
-        self.damage_multiplier
-    }
-
     pub fn get_cost_multiplier(&self) -> Real {
         self.cost_multiplier
     }
 
     pub fn get_build_time_multiplier(&self) -> Real {
         self.build_time_multiplier
-    }
-
-    pub fn get_vision_multiplier(&self) -> Real {
-        self.vision_multiplier
     }
 
     pub fn set_all(&mut self, value: Real) {

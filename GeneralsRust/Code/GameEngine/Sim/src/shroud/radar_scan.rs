@@ -21,9 +21,6 @@ use generals_game_domain::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-pub const RADAR_SCAN_LOGIC_FPS: f32 = 30.0;
-
 /// Retail OCL / System.ini object template residual.
 pub const RADAR_VAN_PING_TEMPLATE: &str = "RadarVanPing";
 
@@ -34,8 +31,6 @@ pub const RADAR_SCAN_RADIUS: f32 = 150.0;
 /// Alias: native VisionRange residual for RadarVanPing.
 pub const RADAR_SCAN_VISION_RANGE: f32 = RADAR_SCAN_RADIUS;
 
-/// Retail RadarVanPing DeletionUpdate Min/MaxLifetime = 10000 ms @ 30 FPS.
-pub const RADAR_SCAN_DURATION_MS: u32 = 10000;
 /// 10000 ms → 300 frames.
 pub const RADAR_SCAN_DURATION_FRAMES: u32 = 300;
 
@@ -46,24 +41,6 @@ pub const RADAR_SCAN_ACTIVATE_AUDIO: &str = "RadarVanScan";
 
 /// FinalVision residual after shrink completes.
 pub const RADAR_SCAN_FINAL_VISION: f32 = 0.0;
-
-/// GrowTime residual msec — RadarVanPing omits grow fields (default 0 → instant full).
-pub const RADAR_SCAN_GROW_TIME_MS: u32 = 0;
-/// ShrinkDelay residual msec.
-pub const RADAR_SCAN_SHRINK_DELAY_MS: u32 = 7500;
-/// ShrinkTime residual msec.
-pub const RADAR_SCAN_SHRINK_TIME_MS: u32 = 2500;
-/// ChangeInterval residual msec.
-pub const RADAR_SCAN_CHANGE_INTERVAL_MS: u32 = 50;
-
-/// C++ `ConvertDurationFromMsecsToFrames` residual: ceil(msec * 30 / 1000).
-#[inline]
-pub fn radar_scan_duration_ms_to_frames(msec: u32) -> u32 {
-    if msec == 0 {
-        return 0;
-    }
-    (msec as u64 * 30).div_ceil(1000) as u32
-}
 
 /// GrowTime frames residual (0 → instant full range).
 pub const RADAR_SCAN_GROW_TIME_FRAMES: u32 = 0;
@@ -76,8 +53,6 @@ pub const RADAR_SCAN_CHANGE_INTERVAL_FRAMES: u32 = 2;
 
 // --- StealthDetectorUpdate residual (RadarVanPing ModuleTag_04) ---
 
-/// DetectionRate residual msec.
-pub const RADAR_SCAN_STEALTH_DETECTION_RATE_MS: u32 = 500;
 /// DetectionRate frames residual (500 ms → 15).
 pub const RADAR_SCAN_STEALTH_DETECTION_RATE_FRAMES: u32 = 15;
 /// DetectionRange residual: 0 in INI → uses VisionRange.

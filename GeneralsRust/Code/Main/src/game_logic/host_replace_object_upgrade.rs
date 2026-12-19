@@ -16,9 +16,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Retail BecomeReal upgrade name prefix residual.
-pub const BECOME_REAL_PREFIX: &str = "Upgrade_BecomeReal";
-
 /// Whether this upgrade is a ReplaceObjectUpgrade BecomeReal peel.
 pub fn is_replace_object_upgrade(upgrade: &str) -> bool {
     let n = upgrade.to_ascii_lowercase();

@@ -18,16 +18,6 @@ impl TerrainLogic {
         self.map.geometry.bridges.for_each_mut(f);
     }
 
-    /// Store a live GenericBridge object id on the leftover span matching `from_left`.
-    pub fn bind_bridge_object_id_at(&mut self, from_left: Coord3D, object_id: ObjectID) {
-        self.for_each_bridge_mut(|bridge| {
-            let fl = bridge.get_bridge_info().from_left;
-            if (fl.x - from_left.x).abs() < 0.01 && (fl.y - from_left.y).abs() < 0.01 {
-                bridge.set_bridge_object_id(object_id);
-            }
-        });
-    }
-
     /// C++ Bridge::updateDamageState live writeback — set leftover rubble/pristine.
     pub fn set_bridge_damage_state_for_object(
         &mut self,
@@ -286,27 +276,6 @@ impl TerrainLogic {
         let bridge_info =
             BridgeInfo::from_landmark(position, angle, halfsize_x, halfsize_y, bridge_object_id);
         self.add_bridge_to_logic(bridge_info, template_name);
-    }
-
-    /// Add a landmark bridge to logic from an existing leftover object.
-    /// Reference: C++ TerrainLogic::addLandmarkBridgeToLogic()
-    pub fn add_landmark_bridge_to_logic(&mut self, bridge_obj: &Object) {
-        self.add_landmark_bridge_from_geometry(
-            *bridge_obj.get_position(),
-            bridge_obj.get_orientation(),
-            bridge_obj.get_geometry_info().get_major_radius(),
-            bridge_obj.get_geometry_info().get_minor_radius(),
-            bridge_obj.get_id(),
-            bridge_obj.get_template().get_name().clone(),
-        );
-    }
-
-    /// Delete a specific bridge from the terrain system.
-    /// Reference: C++ TerrainLogic::deleteBridge()
-    ///
-    /// Removes the bridge from the list and destroys its associated object.
-    pub fn delete_bridge(&mut self, location: &Coord3D) -> bool {
-        self.delete_bridge_at(location)
     }
 
     /// C++ TerrainLogic::loadPostProcess (TerrainLogic.cpp:2994–3009).

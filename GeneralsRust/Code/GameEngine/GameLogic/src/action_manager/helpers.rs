@@ -213,28 +213,6 @@ pub(super) fn can_place_special_object_charge(
     true
 }
 
-#[allow(dead_code)]
-fn count_special_objects_by_producer(producer_id: ObjectID, special_object_update: &str) -> usize {
-    // Wave 347: empty dual-world → 0.
-    if dual_world_registry_unavailable() {
-        return 0;
-    }
-
-    OBJECT_REGISTRY
-        .get_all_objects()
-        .into_iter()
-        .filter(|obj| {
-            let Ok(guard) = obj.read() else {
-                return false;
-            };
-            if guard.get_producer_id() != producer_id {
-                return false;
-            }
-            guard.find_update_module(special_object_update).is_some()
-        })
-        .count()
-}
-
 fn has_special_object_on_target(target_id: ObjectID, special_object_update: &str) -> bool {
     // Wave 347: empty dual-world → false.
     if dual_world_registry_unavailable() {

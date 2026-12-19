@@ -384,17 +384,6 @@ impl SequentialScripts {
             .retain(|head| head.team_to_exec_on != Some(id));
     }
 
-    pub fn wait_for_object(&self, id: u32, frames: i32) {
-        if let Some(head) = self
-            .heads
-            .borrow_mut()
-            .iter_mut()
-            .find(|head| head.object_id == id)
-        {
-            head.frames_to_wait = frames;
-        }
-    }
-
     pub fn wait_for_team(&self, id: u32, frames: i32) {
         if let Some(head) = self
             .heads
@@ -435,11 +424,6 @@ impl SequentialScripts {
             })
             .collect();
         self.heads.replace(heads);
-    }
-
-    /// Xfer saves the legacy head list through its existing mutable scalar API.
-    pub fn legacy_heads_mut(&mut self) -> &mut [SequentialScript] {
-        self.heads.get_mut()
     }
 
     fn allocate_token(&self) -> NonZeroU64 {

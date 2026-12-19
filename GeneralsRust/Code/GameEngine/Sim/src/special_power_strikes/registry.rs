@@ -1116,8 +1116,4 @@ impl HostSpecialPowerStrikeRegistry {
     pub fn view_objects(&self) -> &[HostViewObjectReveal] {
         &self.view_objects
     }
-
-    pub fn prune_expired_view_objects(&mut self, frame: u32) {
-        self.view_objects.retain(|v| v.expires_frame > frame);
-    }
 }

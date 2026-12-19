@@ -979,10 +979,6 @@ impl ParachuteContain {
 }
 
 
-struct OpenContainXfer;
-impl OpenContainXfer {
-}
-
 impl ContainModuleInterface for ParachuteContain {
     fn bind_owning_world(&mut self, world: &std::sync::Weak<crate::system::engine_stores::WorldServices>) {
         self.base.bind_owning_world(world);

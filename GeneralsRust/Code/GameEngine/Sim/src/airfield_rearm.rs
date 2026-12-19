@@ -18,18 +18,6 @@ impl AirfieldRearm {
         }
     }
 
-    /// Convert the two frame fields retained by the legacy JetAI snapshot.
-    pub fn from_frame_state(duration: u32, ready_frame: u32) -> Option<Self> {
-        Some(Self {
-            duration: NonZeroU32::new(duration)?,
-            ready_frame,
-        })
-    }
-
-    pub fn frame_state(self) -> (u32, u32) {
-        (self.duration.get(), self.ready_frame)
-    }
-
     pub fn ready_frame(self) -> u32 {
         self.ready_frame
     }

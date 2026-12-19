@@ -521,9 +521,8 @@ impl GameLogic {
                 // C++ Sabotage*CrateCollide residual: type-specific structure
                 // sabotage; saboteur consumed on success (mobile crate).
                 use crate::game_logic::host_saboteur::{
-                    SABOTEUR_CASH_STEAL_AUDIO, SABOTEUR_RESET_TIMER_AUDIO,
-                    SABOTEUR_STEAL_CASH_AMOUNT, SABOTEUR_SUCCESS_AUDIO, SaboteurEffectKind,
-                    classify_sabotage_target, is_saboteur_template,
+                    SABOTEUR_STEAL_CASH_AMOUNT, SaboteurEffectKind, classify_sabotage_target,
+                    is_saboteur_template,
                 };
                 let target = self.objects.get(&special_target_id);
                 let source = self.objects.get(&object_id);

@@ -31,7 +31,6 @@ use crate::modules::{
 };
 use crate::object::Object;
 use crate::object::drawable::{DebrisDrawAnims, DrawableArcExt, DrawableExt, apply_debris_draw};
-use crate::weapon::WeaponTemplate;
 use std::any::Any;
 use std::f32::consts::PI;
 use std::sync::{Arc, RwLock};

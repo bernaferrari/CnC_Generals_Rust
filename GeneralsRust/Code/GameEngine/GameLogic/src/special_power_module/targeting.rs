@@ -39,36 +39,5 @@ impl TargetingInfo {
     }
 }
 
-/// Target validation result
-#[derive(Debug, Clone, PartialEq)]
-pub enum TargetValidation {
-    Valid,
-    OutOfRange,
-    InsideMinRange,
-    NoLineOfSight,
-    InvalidTerrain,
-    InvalidTarget,
-    Custom(String),
-}
-
 /// Target validator for special powers
 pub struct TargetValidator;
-
-/// Targeting cursor data (for UI integration)
-#[derive(Debug, Clone)]
-pub struct TargetingCursor {
-    /// Current cursor position
-    pub position: Coord3D,
-    /// Whether cursor is valid
-    pub is_valid: Bool,
-    /// Validation result
-    pub validation: TargetValidation,
-    /// Range indicator radius
-    pub range_radius: Real,
-    /// Effect radius
-    pub effect_radius: Real,
-    /// Color for range indicator (RGBA)
-    pub range_color: (Real, Real, Real, Real),
-    /// Color for effect indicator (RGBA)
-    pub effect_color: (Real, Real, Real, Real),
-}

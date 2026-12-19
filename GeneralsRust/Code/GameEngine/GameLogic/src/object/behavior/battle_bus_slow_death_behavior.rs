@@ -530,17 +530,6 @@ impl BattleBusSlowDeathBehavior {
         }
     }
 
-    pub fn new_from_object(
-        object: Arc<RwLock<GameObject>>,
-        module_data: game_engine::common::thing::module::ModuleDataHandle,
-    ) -> Self {
-        let object_id = object
-            .read()
-            .map(|obj| obj.get_id())
-            .unwrap_or(OBJECT_INVALID_ID);
-        Self::construct_with_object(object_id, module_data, Some(object))
-    }
-
     pub fn from_module_thing(
         thing: Arc<dyn ModuleThing>,
         module_data: game_engine::common::thing::module::ModuleDataHandle,

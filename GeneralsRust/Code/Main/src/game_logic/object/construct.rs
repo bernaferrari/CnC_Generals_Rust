@@ -18,10 +18,6 @@ fn template_occlusion_delay_frames(template: &ThingTemplate) -> u32 {
 
 /// True only when the template's AI behavior is `WorkerAIUpdate`, not `DozerAIUpdate`.
 
-fn parse_ini_real(text: Option<&str>) -> Option<f32> {
-    text.and_then(|t| t.trim().parse().ok())
-}
-
 fn parse_auto_acquire_idle_bits(text: &str) -> u32 {
     use game_engine::common::thing::ai_update_data::{
         AUTO_ACQUIRE_IDLE, AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS, AUTO_ACQUIRE_IDLE_NO,

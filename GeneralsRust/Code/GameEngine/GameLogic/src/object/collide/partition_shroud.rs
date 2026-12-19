@@ -92,10 +92,6 @@ impl PartitionShroudGrid {
         self.levels.keys().copied()
     }
 
-    pub fn has_known_cell(&self, x: i32, y: i32) -> bool {
-        self.levels.contains_key(&(x, y))
-    }
-
     /// C++ `worldToCell` (PartitionManager.h:1506-1510):
     /// `REAL_TO_INT_FLOOR(w * m_cellSizeInv)` with `m_cellSizeInv =
     /// (Real)(1.0 / m_cellSize)` (PartitionManager.cpp:2571). Extents origin
@@ -397,25 +393,6 @@ impl PartitionManager {
         self.shroud.status_at_world(player_index, loc)
     }
 
-    /// C++ `getShroudStatusForPlayer(player, x, y)`.
-    pub fn get_shroud_status_for_player_cell(
-        &self,
-        player_index: i32,
-        x: i32,
-        y: i32,
-    ) -> CellShroudStatus {
-        self.shroud.cell_status(player_index, x, y)
-    }
-
-    /// C++ `getPropShroudStatusForPlayer` — trees/props sample four cells.
-    pub fn get_prop_shroud_status_for_player(
-        &self,
-        player_index: i32,
-        loc: &Coord3D,
-    ) -> ObjectShroudStatus {
-        self.shroud.prop_status(player_index, loc)
-    }
-
     pub fn do_shroud_reveal_cells(&mut self, center: &Coord3D, radius: f32, player_mask: u32) {
         self.shroud.reveal_circle(center, radius, player_mask);
         self.mark_updated_since_last_reset();
@@ -488,14 +465,6 @@ impl PartitionManager {
 
     pub fn partition_cell_size() -> f32 {
         PARTITION_CELL_SIZE
-    }
-
-    pub fn world_to_partition_cell(pos: &Coord3D) -> CellCoord {
-        CellCoord::from_world_pos(&super::Coord3D {
-            x: pos.x,
-            y: pos.y,
-            z: pos.z,
-        })
     }
 }
 

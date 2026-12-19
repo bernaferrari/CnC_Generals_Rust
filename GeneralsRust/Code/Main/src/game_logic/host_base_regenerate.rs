@@ -24,8 +24,6 @@ pub const BASE_REGEN_LOGIC_FPS: f32 = 30.0;
 
 /// Retail BaseRegenHealthPercentPerSecond = 0.3% → fraction of max health per second.
 pub const BASE_REGEN_HEALTH_PERCENT_PER_SECOND: f32 = 0.003;
-/// Retail BaseRegenDelay = 3000 ms.
-pub const BASE_REGEN_DELAY_MS: u32 = 3_000;
 pub const BASE_REGEN_DELAY_FRAMES: u32 = 90;
 /// C++ HEAL_RATE residual.
 pub const BASE_REGEN_HEAL_RATE_FRAMES: u32 = 3;

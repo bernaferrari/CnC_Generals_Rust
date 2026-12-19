@@ -55,14 +55,6 @@ impl UnitAIUpdate {
     pub(super) fn set_current_path_snapshot_from_coords(&mut self, path: &[Coord3D]) {
         self.runtime.set_current_path_snapshot_from_coords(path)
     }
-    pub(super) fn set_path_from_coords_with_pathfinder(
-        &mut self,
-        path: &[Coord3D],
-        pathfinder: &mut crate::ai::pathfind_complete::PathfindingSystem,
-    ) -> Result<(), String> {
-        self.runtime
-            .set_path_from_coords_with_pathfinder(path, pathfinder)
-    }
     pub(super) fn append_current_path_snapshot_goal(&mut self, goal: &Coord3D) {
         self.runtime.append_current_path_snapshot_goal(goal)
     }

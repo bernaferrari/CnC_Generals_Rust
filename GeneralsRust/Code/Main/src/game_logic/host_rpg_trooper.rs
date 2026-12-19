@@ -29,22 +29,8 @@ use super::Weapon;
 use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
 use glam::Vec3;
 
-/// Logic frames per second (host fixed step).
-pub const RPG_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary weapon.
 pub const TUNNEL_DEFENDER_ROCKET_WEAPON: &str = "TunnelDefenderRocketWeapon";
-/// Retail projectile residual.
-pub const TUNNEL_DEFENDER_MISSILE: &str = "TunnelDefenderMissile";
-/// Retail TunnelDefenderMissile MaxHealth residual.
-pub const RPG_MISSILE_MAX_HEALTH: f32 = 100.0;
-/// Retail MissileAIUpdate FuelLifetime 1250ms → 38 frames @ 30 FPS.
-pub const RPG_MISSILE_FUEL_MS: u32 = 1_250;
-pub const RPG_MISSILE_FUEL_FRAMES: u32 = 38;
-/// Retail MissileAIUpdate InitialVelocity residual (dist/sec).
-pub const RPG_MISSILE_INITIAL_VELOCITY: f32 = 150.0;
-/// Retail DistanceToTravelBeforeTurning residual.
-pub const RPG_MISSILE_TURN_DISTANCE: f32 = 20.0;
 /// Retail Upgrade_GLAAPRockets.
 pub const UPGRADE_GLA_AP_ROCKETS: &str = "Upgrade_GLAAPRockets";
 
@@ -56,40 +42,17 @@ pub const RPG_TROOPER_SPLASH_RADIUS: f32 = 5.0;
 pub const RPG_TROOPER_RANGE: f32 = 175.0;
 /// Retail MinimumAttackRange.
 pub const RPG_TROOPER_MIN_RANGE: f32 = 5.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const RPG_TROOPER_DELAY_MS: u32 = 1_000;
 /// Retail DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 pub const RPG_TROOPER_BASE_DELAY_FRAMES: u32 = 30;
 /// Retail WeaponSpeed residual (missile flight residual; host hits still residual-instant).
 pub const RPG_TROOPER_PROJECTILE_SPEED: f32 = 600.0;
-/// Retail DamageType residual.
-pub const RPG_TROOPER_DAMAGE_TYPE: &str = "INFANTRY_MISSILE";
-/// Retail DeathType residual.
-pub const RPG_TROOPER_DEATH_TYPE: &str = "EXPLODED";
-/// Retail ClipSize residual (0 == infinite).
-pub const RPG_TROOPER_CLIP_SIZE: u32 = 0;
-/// Retail AutoReloadsClip residual.
-pub const RPG_TROOPER_AUTO_RELOADS_CLIP: bool = true;
 /// Retail ScatterRadiusVsInfantry residual (projectile aim offset + instant-apply impact).
 pub const RPG_TROOPER_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail ProjectileDetonationFX residual.
-pub const RPG_TROOPER_DETONATION_FX: &str = "WeaponFX_RocketBuggyMissileDetonation";
-/// Residual fire audio.
-pub const RPG_TROOPER_FIRE_AUDIO: &str = "RPGTrooperWeapon";
 
 /// AP Rockets WeaponBonus DAMAGE 125%.
 pub const RPG_AP_DAMAGE_MULT: f32 = 1.25;
 
 // --- Body residual ---
-
-/// Retail MaxHealth residual.
-pub const RPG_TROOPER_MAX_HEALTH: f32 = 100.0;
-/// Retail VisionRange residual.
-pub const RPG_TROOPER_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const RPG_TROOPER_SHROUD_CLEARING_RANGE: f32 = 400.0;
-/// Retail BuildCost residual.
-pub const RPG_TROOPER_BUILD_COST: u32 = 300;
 
 /// Whether template is a residual RPG Trooper / Tunnel Defender infantry.
 ///

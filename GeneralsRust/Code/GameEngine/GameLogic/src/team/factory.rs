@@ -204,27 +204,6 @@ impl TeamFactory {
         }
     }
 
-    /// CPP TeamPrototype1038: query the first eligible empty instance again
-    /// after every synchronous deletion. Default identity is supplied by Player.
-    pub fn empty_active_team_for_prototype(
-        &self,
-        prototype: &str,
-        default_team: Option<TeamID>,
-    ) -> Option<TeamID> {
-        if self.find_team_prototype(prototype)?.is_singleton() {
-            return None;
-        }
-        self.instances().snapshot_for_prototype(prototype)
-            .into_iter()
-            .find_map(|team| {
-                let team = team.read().ok()?;
-                (team.is_active()
-                    && team.get_members().is_empty()
-                    && Some(team.get_id()) != default_team)
-                    .then(|| team.get_id())
-            })
-    }
-
     /// Initialize a team from configuration
     pub fn init_team(
         &mut self,
@@ -576,17 +555,6 @@ impl TeamFactory {
         self.catalog.next_prototype_id()
     }
 
-    /// Snapshot hook: restore allocator state from save data.
-    pub fn set_next_team_ids(
-        &mut self,
-        next_team_id: TeamID,
-        next_team_prototype_id: TeamPrototypeID,
-    ) {
-        self.team_ids.set_next_at_least_one(next_team_id);
-        self.catalog
-            .set_next_prototype_id_at_least_one(next_team_prototype_id);
-    }
-
     /// C++ `TeamFactory::xfer` only persists `m_uniqueTeamID`.
     pub fn set_next_team_id(&mut self, next_team_id: TeamID) {
         self.team_ids.set_next(next_team_id);
@@ -618,12 +586,6 @@ impl TeamFactory {
     /// Replace a prototype after xfer mutates template fields stored by value.
     pub fn replace_team_prototype(&mut self, prototype: TeamPrototype) {
         self.catalog.replace_team_prototype(prototype);
-    }
-
-    /// C++ `TeamFactory::loadPostProcess` — next IDs just over the highest in use.
-    pub fn restore_unique_ids_after_load(&mut self) {
-        self.catalog.restore_prototype_ids_after_load();
-        self.team_ids.restore_after_load(self.teams.keys().copied());
     }
 
     fn find_existing_team_by_name(&self, name: &str) -> Option<Arc<RwLock<Team>>> {

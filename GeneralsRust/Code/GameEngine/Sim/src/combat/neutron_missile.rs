@@ -35,7 +35,6 @@ use serde::{Deserialize, Serialize};
 
 pub const NEUTRON_NO_TURN_DIST: f32 = 300.0;
 pub const NEUTRON_TARGET_FROM_ABOVE: f32 = 500.0;
-pub const NEUTRON_SPECIAL_SPEED_TIME_MS: u32 = 1500;
 pub const NEUTRON_SPECIAL_SPEED_TIME_FRAMES: u32 = 45; // 1500/1000*30
 pub const NEUTRON_SPECIAL_SPEED_HEIGHT: f32 = 160.0;
 /// Retail SpecialAccelFactor residual.
@@ -48,8 +47,6 @@ pub const NEUTRON_MAX_TURN_RATE_DEG: f32 = 7200.0;
 pub const NEUTRON_MAX_TURN_RATE_RAD_FRAME: f32 =
     NEUTRON_MAX_TURN_RATE_DEG * std::f32::consts::PI / 180.0 / 30.0;
 pub const NEUTRON_GROUND_EPSILON: f32 = 2.0;
-/// Retail DeliveryDecalRadius residual.
-pub const NEUTRON_DELIVERY_DECAL_RADIUS: f32 = 210.0;
 pub const NEUTRON_LAUNCH_FX: &str = "FX_NeutronMissileLaunch";
 pub const NEUTRON_IGNITION_FX: &str = "FX_NeutronMissileIgnition";
 /// Retail SpecialJitterDistance residual.

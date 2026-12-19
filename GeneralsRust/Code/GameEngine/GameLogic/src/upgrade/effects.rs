@@ -16,7 +16,6 @@ use std::collections::HashMap;
 
 use super::UpgradeMask;
 use crate::common::*;
-use crate::object::body::body_module::MaxHealthChangeType;
 
 /// Types of upgrade effects
 /// Based on C++ upgrade module types and their effects
@@ -106,122 +105,6 @@ impl UpgradeEffect {
     /// Check if effect should be applied for given upgrade mask
     pub fn should_apply(&self, active_mask: UpgradeMask) -> bool {
         active_mask.test_for_any(self.trigger_mask)
-    }
-}
-
-/// Upgrade effect applicator
-/// Applies upgrade effects to objects
-pub struct UpgradeEffectApplicator;
-
-impl UpgradeEffectApplicator {
-
-    /// Remove effect from an object
-    pub fn remove_effect(effect: &UpgradeEffect, object: &mut Object) -> Result<(), String> {
-        match effect.effect_type {
-            UpgradeEffectType::WeaponDamageBonus => {
-                object.clear_weapon_bonus_condition(
-                    crate::common::types::WeaponBonusConditionType::PlayerUpgrade,
-                );
-                object.set_weapon_bonus_multiplier(1.0);
-                Ok(())
-            }
-            UpgradeEffectType::WeaponRangeBonus | UpgradeEffectType::WeaponRateOfFireBonus => {
-                object.clear_weapon_bonus_condition(
-                    crate::common::types::WeaponBonusConditionType::PlayerUpgrade,
-                );
-                object.set_weapon_set_flag_player_upgrade(false);
-                object.set_weapon_bonus_multiplier(1.0);
-                Ok(())
-            }
-            UpgradeEffectType::ArmorBonus => {
-                if let Some(body) = object.get_body_module() {
-                    let mut body_guard = body
-                        .lock()
-                        .map_err(|_| "Failed to lock body module".to_string())?;
-                    body_guard
-                        .remove_armor_bonus(effect.modifier)
-                        .map_err(|e| format!("Failed to remove armor bonus: {:?}", e))?;
-                }
-                Ok(())
-            }
-            UpgradeEffectType::MaxHealthBonus => {
-                if effect.modifier > -1.0 {
-                    if let Some(body) = object.get_body_module() {
-                        let mut body_guard = body
-                            .lock()
-                            .map_err(|_| "Failed to lock body module".to_string())?;
-                        let current_max = body_guard.get_max_health();
-                        let restored_max = current_max / (1.0 + effect.modifier).max(0.0001);
-                        body_guard
-                            .set_max_health(restored_max, MaxHealthChangeType::PreserveRatio)
-                            .map_err(|e| format!("Failed to restore max health: {:?}", e))?;
-                    }
-                }
-                Ok(())
-            }
-            UpgradeEffectType::SpeedBonus => {
-                if effect.modifier > -1.0 {
-                    let scalar = (1.0 + effect.modifier).max(0.0001);
-                    object.with_locomotor(&mut |loco| {
-                        let speed = loco.get_max_speed_for_condition(
-                            crate::locomotor::core::BodyDamageType::Pristine,
-                        );
-                        let accel = loco.get_max_acceleration(
-                            crate::locomotor::core::BodyDamageType::Pristine,
-                        );
-                        loco.set_max_speed(speed / scalar);
-                        loco.set_max_acceleration(accel / scalar);
-                    });
-                }
-                Ok(())
-            }
-            UpgradeEffectType::TurnRateBonus => {
-                if effect.modifier > -1.0 {
-                    let scalar = (1.0 + effect.modifier).max(0.0001);
-                    object.with_locomotor(&mut |loco| {
-                        let turn = loco.get_max_turn_rate(
-                            crate::locomotor::core::BodyDamageType::Pristine,
-                        );
-                        loco.set_max_turn_rate(turn / scalar);
-                    });
-                }
-                Ok(())
-            }
-            UpgradeEffectType::VisionBonus => {
-                if effect.modifier > -1.0 {
-                    let scalar = (1.0 + effect.modifier).max(0.0001);
-                    let current = object.get_vision_range();
-                    object.set_vision_range((current / scalar).max(1.0));
-                }
-                Ok(())
-            }
-            UpgradeEffectType::StealthEnable => {
-                object.enable_stealth_capability(false);
-                Ok(())
-            }
-            UpgradeEffectType::RadarEnable => object.set_radar_visibility(false),
-            UpgradeEffectType::ExperienceScalar => {
-                let _ = object.with_experience_tracker_mut(|tracker_guard| {
-                    let current = tracker_guard.get_experience_scalar();
-                    tracker_guard.set_experience_scalar((current - effect.modifier).max(0.0));
-                });
-                Ok(())
-            }
-            UpgradeEffectType::CostModifier => {
-                object.with_controlling_player_mut(|player_guard| {
-                    player_guard.remove_kind_of_production_cost_change(
-                        object.get_kind_of(),
-                        effect.modifier,
-                    );
-                });
-                Ok(())
-            }
-            UpgradeEffectType::LocomotorChange
-            | UpgradeEffectType::WeaponChange
-            | UpgradeEffectType::ArmorChange
-            | UpgradeEffectType::AbilityUnlock
-            | UpgradeEffectType::ModelChange => Ok(()),
-        }
     }
 }
 

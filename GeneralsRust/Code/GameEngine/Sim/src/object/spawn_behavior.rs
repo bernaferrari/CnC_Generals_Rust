@@ -130,10 +130,6 @@ impl SpawnBehaviorSchedule {
         };
     }
 
-    pub fn restore_replacement_times(&mut self, times: Vec<u32>) {
-        self.replacement_times = times;
-    }
-
     /// Legacy ticking consumes the exact list entry it visited.
     pub fn remove_replacement_at(&mut self, index: usize) {
         if index < self.replacement_times.len() {

@@ -44,20 +44,6 @@ pub const MD_LOGIC_FPS: f32 = 30.0;
 pub const MISSILE_DEFENDER_MISSILE_WEAPON: &str = "MissileDefenderMissileWeapon";
 /// Retail secondary laser guided weapon.
 pub const MISSILE_DEFENDER_LASER_GUIDED_WEAPON: &str = "MissileDefenderLaserGuidedMissileWeapon";
-/// Retail projectile residual.
-pub const MISSILE_DEFENDER_MISSILE: &str = "MissileDefenderMissile";
-/// Retail MissileDefenderMissile MaxHealth residual.
-pub const MD_MISSILE_MAX_HEALTH: f32 = 100.0;
-/// Retail MissileAIUpdate FuelLifetime 3000ms → 90 frames @ 30 FPS.
-pub const MD_MISSILE_FUEL_MS: u32 = 3_000;
-pub const MD_MISSILE_FUEL_FRAMES: u32 = 90;
-/// Retail MissileAIUpdate InitialVelocity residual (dist/sec).
-pub const MD_MISSILE_INITIAL_VELOCITY: f32 = 150.0;
-/// Retail DistanceToTravelBeforeTurning residual.
-pub const MD_MISSILE_TURN_DISTANCE: f32 = 3.0;
-/// Retail special power template.
-pub const SPECIAL_ABILITY_MISSILE_DEFENDER_LASER: &str =
-    "SpecialAbilityMissileDefenderLaserGuidedMissiles";
 
 /// Retail PrimaryDamage (both weapons).
 pub const MISSILE_DEFENDER_DAMAGE: f32 = 40.0;
@@ -67,51 +53,23 @@ pub const MISSILE_DEFENDER_SPLASH_RADIUS: f32 = 5.0;
 pub const MISSILE_DEFENDER_PRIMARY_RANGE: f32 = 175.0;
 /// Retail secondary (laser guided) AttackRange.
 pub const MISSILE_DEFENDER_LASER_RANGE: f32 = 300.0;
-/// Retail primary DelayBetweenShots residual (msec).
-pub const MISSILE_DEFENDER_PRIMARY_DELAY_MS: u32 = 1_000;
 /// Retail primary DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 pub const MISSILE_DEFENDER_PRIMARY_DELAY_FRAMES: u32 = 30;
-/// Retail secondary DelayBetweenShots residual (msec).
-pub const MISSILE_DEFENDER_LASER_DELAY_MS: u32 = 500;
 /// Retail secondary DelayBetweenShots 500ms → 15 frames @ 30 FPS.
 pub const MISSILE_DEFENDER_LASER_DELAY_FRAMES: u32 = 15;
 /// Retail WeaponSpeed residual (missile flight residual; host hits residual-instant).
 pub const MISSILE_DEFENDER_PROJECTILE_SPEED: f32 = 600.0;
-/// Retail primary DamageType residual.
-pub const MISSILE_DEFENDER_PRIMARY_DAMAGE_TYPE: &str = "INFANTRY_MISSILE";
-/// Retail laser DamageType residual.
-pub const MISSILE_DEFENDER_LASER_DAMAGE_TYPE: &str = "ARMOR_PIERCING";
-/// Retail DeathType residual.
-pub const MISSILE_DEFENDER_DEATH_TYPE: &str = "NORMAL";
-/// Retail ClipSize residual (0 == infinite).
-pub const MISSILE_DEFENDER_CLIP_SIZE: u32 = 0;
-/// Retail AutoReloadsClip residual.
-pub const MISSILE_DEFENDER_AUTO_RELOADS_CLIP: bool = true;
 /// Retail ScatterRadiusVsInfantry residual.
 pub const MISSILE_DEFENDER_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail primary FireFX residual.
-pub const MISSILE_DEFENDER_FIRE_FX: &str = "FX_BuggyMissileIgnition";
-/// Residual fire audio.
-pub const MISSILE_DEFENDER_FIRE_AUDIO: &str = "MissileDefenderWeapon";
-/// Retail detonation FX residual.
-pub const MISSILE_DEFENDER_DETONATION_FX: &str = "WeaponFX_RocketBuggyMissileDetonation";
-/// PLAYER_UPGRADE DAMAGE 125% residual mult honesty (both weapons).
-pub const MISSILE_DEFENDER_UPGRADE_DAMAGE_MULT: f32 = 1.25;
 
 // --- Laser lock residual ---
 
 /// SpecialAbilityUpdate StartAbilityRange residual.
 pub const LASER_GUIDED_START_ABILITY_RANGE: f32 = 200.0;
-/// SpecialAbilityUpdate AbilityAbortRange residual.
-pub const LASER_GUIDED_ABORT_RANGE: f32 = 250.0;
 /// SpecialPower ReloadTime residual (msec).
 pub const LASER_GUIDED_RELOAD_MS: u32 = 0;
-/// PreparationTime residual (msec).
-pub const LASER_GUIDED_PREP_MS: u32 = 1_000;
 /// PreparationTime 1000ms → 30 frames.
 pub const LASER_GUIDED_PREP_FRAMES: u32 = 30;
-/// PersistentPrepTime residual (msec).
-pub const LASER_GUIDED_PERSISTENT_PREP_MS: u32 = 500;
 /// PersistentPrepTime 500ms → 15 frames.
 pub const LASER_GUIDED_PERSISTENT_PREP_FRAMES: u32 = 15;
 /// Retail SpecialObject residual.
@@ -126,19 +84,8 @@ pub const LASER_GUIDED_BEAM_LIFETIME_FRAMES: u32 =
     LASER_GUIDED_PREP_FRAMES + LASER_GUIDED_PERSISTENT_PREP_FRAMES;
 /// Retail LaserBeam body residual (presentation Thing; not a combat body).
 pub const LASER_GUIDED_BEAM_MAX_HEALTH: f32 = 1.0;
-/// Retail AutoChooseSources SECONDARY residual (NONE = special-only).
-pub const LASER_GUIDED_AUTO_CHOOSE_SECONDARY_NONE: bool = true;
 
 // --- Body residual ---
-
-/// Retail MaxHealth residual.
-pub const MISSILE_DEFENDER_MAX_HEALTH: f32 = 100.0;
-/// Retail VisionRange residual.
-pub const MISSILE_DEFENDER_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const MISSILE_DEFENDER_SHROUD_CLEARING_RANGE: f32 = 400.0;
-/// Retail BuildCost residual.
-pub const MISSILE_DEFENDER_BUILD_COST: u32 = 300;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn md_ms_to_frames(ms: u32) -> u32 {

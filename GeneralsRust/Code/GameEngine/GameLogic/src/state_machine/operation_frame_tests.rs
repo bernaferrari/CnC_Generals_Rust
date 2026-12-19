@@ -3,7 +3,6 @@
 //! published clock, object registry, AI mock, or test serialization lock.
 use super::tests::FixedState;
 use super::*;
-use std::io::Cursor;
 
 fn machine() -> StateMachine {
     let mut machine = StateMachine::new_with_owner_id(crate::common::INVALID_ID, "operation clock");

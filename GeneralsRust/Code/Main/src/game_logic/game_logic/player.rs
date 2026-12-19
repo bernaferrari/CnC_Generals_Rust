@@ -779,15 +779,6 @@ impl GameLogic {
 }
 
 impl Player {
-    /// C++ Player::getGeneralName / setGeneralName.
-    pub fn get_general_name(&self) -> &str {
-        &self.general_name
-    }
-
-    pub fn set_general_name(&mut self, name: String) {
-        self.general_name = name;
-    }
-
     pub(crate) const HOTKEY_SQUAD_COUNT: usize = 10;
 
     pub(crate) fn hotkey_squad(&self, slot: u8) -> Option<&[ObjectId]> {
@@ -1164,11 +1155,6 @@ impl Player {
     /// C++ Player::enableRadar (Player.cpp:3191-3203).
     pub fn enable_radar(&mut self) {
         self.radar_disabled = false;
-    }
-
-    /// C++ Player::getCashBounty().
-    pub fn get_cash_bounty(&self) -> f32 {
-        self.cash_bounty_percent
     }
 
     /// C++ Player::setCashBounty — only raises if new percent is higher (CashBountyPower).

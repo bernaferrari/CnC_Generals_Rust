@@ -1,6 +1,6 @@
 //! Base Special Power Module Implementation
 
-use super::cooldown::{CooldownManager, CooldownState};
+use super::cooldown::CooldownState;
 use super::targeting::TargetingInfo;
 use super::types::*;
 use crate::common::*;
@@ -412,7 +412,7 @@ pub type SharedSpecialPowerModule = Arc<Mutex<Box<dyn SpecialPowerModuleInterfac
 mod tests {
     use super::*;
     use crate::player::Player;
-    use std::sync::{Arc, Mutex, OnceLock, RwLock};
+    use std::sync::{Arc, Mutex, RwLock};
 
     static TEST_PLAYER_LIST_LOCK: parking_lot::Mutex<()> = parking_lot::const_mutex(());
 

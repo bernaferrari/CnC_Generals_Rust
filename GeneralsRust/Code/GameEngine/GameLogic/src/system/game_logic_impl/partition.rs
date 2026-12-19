@@ -524,10 +524,6 @@ impl PartitionManager {
         self.host.sync_positions(positions);
     }
 
-    fn rebuild_host_positions(&mut self, positions: impl Iterator<Item = (ObjectID, Coord3D)>) {
-        self.host.replace_positions(positions);
-    }
-
     pub fn update_orphaned_ghosts(
         &mut self,
         player_index: usize,

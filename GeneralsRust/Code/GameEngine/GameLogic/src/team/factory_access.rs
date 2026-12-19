@@ -378,12 +378,6 @@ pub fn with_team<R>(team_id: TeamID, f: impl FnOnce(&mut Team) -> R) -> Option<R
     Some(f(&mut guard))
 }
 
-/// Run `f` with exclusive access to an already-resolved team handle.
-pub fn with_team_mut<R>(team: Arc<RwLock<Team>>, f: impl FnOnce(&mut Team) -> R) -> Option<R> {
-    let mut guard = team.write().ok()?;
-    Some(f(&mut guard))
-}
-
 #[cfg(test)]
 mod detached_definition_tests {
     use super::*;

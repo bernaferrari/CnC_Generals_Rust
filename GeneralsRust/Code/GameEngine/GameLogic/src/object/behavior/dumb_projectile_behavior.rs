@@ -62,11 +62,6 @@ fn parse_percent(value: &str) -> Result<Real, INIError> {
     INI::parse_percent_to_real(value)
 }
 
-#[allow(dead_code)]
-fn parse_unsigned(value: &str) -> Result<UnsignedInt, INIError> {
-    INI::parse_unsigned_int(value)
-}
-
 fn parse_bool(value: &str) -> Result<Bool, INIError> {
     INI::parse_bool(value)
 }
@@ -107,17 +102,6 @@ fn parse_percent_field(
 ) -> Result<(), INIError> {
     let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
     setter(parse_percent(value)?);
-    Ok(())
-}
-
-#[allow(dead_code)]
-fn parse_unsigned_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(parse_unsigned(value)?);
     Ok(())
 }
 

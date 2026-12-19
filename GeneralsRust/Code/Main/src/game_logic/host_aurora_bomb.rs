@@ -42,7 +42,6 @@
 //! - Not multiplayer shared-synced bomb projectile (network deferred)
 
 use super::ObjectId;
-use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -79,8 +78,6 @@ pub const AURORA_FUEL_AIR_IMPACT_DELAY_FRAMES: u32 =
 pub const AURORA_FUEL_AIR_FLAME_DAMAGE: f32 = 5.0;
 /// Retail `DaisyCutterFlameWeapon` PrimaryDamageRadius.
 pub const AURORA_FUEL_AIR_FLAME_RADIUS: f32 = 100.0;
-/// Residual flame ignite cue (AirF_FX_AuroraBombIgnite / DaisyCutterIgnite family).
-pub const AURORA_FUEL_AIR_FLAME_AUDIO: &str = "DaisyCutterIgnite";
 
 /// Retail AuroraBombWeapon AttackRange residual.
 pub const AURORA_BOMB_ATTACK_RANGE: f32 = 300.0;
@@ -91,36 +88,16 @@ pub const AURORA_BOMB_ATTACK_RANGE: f32 = 300.0;
 pub const AURORA_BOMB_CLIP_SIZE: u32 = 1;
 /// Retail AuroraBombWeapon ClipReloadTime residual (msec).
 pub const AURORA_BOMB_CLIP_RELOAD_MS: u32 = 5000;
-/// ClipReloadTime 5000ms → 150 frames @ 30 FPS.
-pub const AURORA_BOMB_CLIP_RELOAD_FRAMES: u32 = 150;
-/// Retail AutoReloadsClip residual.
-pub const AURORA_BOMB_AUTO_RELOADS: &str = "RETURN_TO_BASE";
-/// Retail DamageType residual.
-pub const AURORA_BOMB_DAMAGE_TYPE: &str = "AURORA_BOMB";
-/// Retail DeathType residual.
-pub const AURORA_BOMB_DEATH_TYPE: &str = "EXPLODED";
 /// Retail ProjectileObject residual (standard).
 pub const AURORA_BOMB_PROJECTILE: &str = "AuroraBomb";
 /// Retail AirF projectile residual.
 pub const AIRF_AURORA_BOMB_PROJECTILE: &str = "AirF_AuroraBomb";
 /// Retail SupW projectile residual.
 pub const SUPW_AURORA_FUEL_AIR_BOMB_PROJECTILE: &str = "SupW_AuroraFuelAirBomb";
-/// Retail AcceptableAimDelta residual (degrees).
-pub const AURORA_BOMB_ACCEPTABLE_AIM_DELTA_DEG: f32 = 45.0;
-/// Retail RadiusDamageAffects residual tokens.
-pub const AURORA_BOMB_RADIUS_AFFECTS: &str = "ALLIES ENEMIES NEUTRALS NOT_SIMILAR";
-/// Retail ProjectileCollidesWith residual.
-pub const AURORA_BOMB_PROJECTILE_COLLIDES_WITH: &str = "STRUCTURES";
-/// Retail FireFX residual name.
-pub const AURORA_BOMB_FIRE_FX: &str = "FX_AuroraBombLaunch";
-/// Retail ProjectileDetonationFX residual name.
-pub const AURORA_BOMB_DETONATION_FX: &str = "FX_AuroraBombDetonate";
 /// Retail WeaponSpeed residual (instant-ish bookkeeping).
 pub const AURORA_BOMB_WEAPON_SPEED: f32 = 99999.0;
 /// Retail AirF primary impact damage residual (tiny; OCL detonation is real blast).
 pub const AIRF_AURORA_PRIMARY_DAMAGE: f32 = 2.0;
-/// Retail AirF primary impact radius residual.
-pub const AIRF_AURORA_PRIMARY_RADIUS: f32 = 4.0;
 /// Retail SupW detonation weapon name residual.
 pub const SUPW_FUEL_BOMB_DETONATION_WEAPON: &str = "SupW_FuelBombDetonationWeapon";
 /// Retail AirF detonation weapon name residual.
@@ -130,53 +107,17 @@ pub const AIRF_AURORA_BOMB_DETONATION_WEAPON: &str = "AirF_AuroraBombDetonationW
 
 /// Retail AuroraBomb projectile MaxHealth residual.
 pub const AURORA_BOMB_PROJECTILE_MAX_HEALTH: f32 = 100.0;
-/// Retail AuroraBomb PhysicsBehavior Mass residual.
-pub const AURORA_BOMB_PROJECTILE_MASS: f32 = 75.0;
-/// Retail AerodynamicFriction residual.
-pub const AURORA_BOMB_PROJECTILE_AERO_FRICTION: f32 = 2.0;
-/// Retail ForwardFriction residual.
-pub const AURORA_BOMB_PROJECTILE_FORWARD_FRICTION: f32 = 2.0;
-/// Retail CenterOfMassOffset residual.
-pub const AURORA_BOMB_PROJECTILE_COM_OFFSET: f32 = 2.0;
-/// Retail GeometryMajorRadius residual.
-pub const AURORA_BOMB_PROJECTILE_GEOMETRY_RADIUS: f32 = 2.0;
 /// Retail AuroraBombLocomotor Speed residual.
 pub const AURORA_BOMB_LOCO_SPEED: f32 = 480.0;
 /// Residual HeightDie peel for bomb impact (DaisyCutter-family TargetHeight residual).
 pub const AURORA_BOMB_HEIGHT_DIE_TARGET: f32 = 5.0;
 /// Retail AuroraBombLocomotor MinSpeed residual.
 pub const AURORA_BOMB_LOCO_MIN_SPEED: f32 = 240.0;
-/// Retail AuroraBombLocomotor Acceleration residual.
-pub const AURORA_BOMB_LOCO_ACCEL: f32 = 960.0;
-/// Retail AuroraBombLocomotor TurnRate residual (deg/sec).
-pub const AURORA_BOMB_LOCO_TURN_RATE: f32 = 960.0;
-/// Retail AuroraBombLocomotor MaxThrustAngle residual (deg).
-pub const AURORA_BOMB_LOCO_MAX_THRUST_ANGLE: f32 = 60.0;
-/// Retail MissileAIUpdate TryToFollowTarget residual.
-pub const AURORA_BOMB_TRY_TO_FOLLOW_TARGET: bool = false;
 
 // --- Wave 61 AmericaJetAurora body / JetAIUpdate residual ---
 
-/// Retail AmericaJetAurora MaxHealth residual.
-pub const AURORA_JET_MAX_HEALTH: f32 = 80.0;
-/// Retail VisionRange residual.
-pub const AURORA_JET_VISION_RANGE: f32 = 180.0;
-/// Retail ShroudClearingRange residual.
-pub const AURORA_JET_SHROUD_CLEARING_RANGE: f32 = 600.0;
-/// Retail BuildCost residual.
-pub const AURORA_JET_BUILD_COST: u32 = 2500;
-/// Retail BuildTime residual (seconds).
-pub const AURORA_JET_BUILD_TIME: f32 = 30.0;
-/// Retail ReturnToBaseIdleTime residual (msec).
-pub const AURORA_JET_RETURN_TO_BASE_IDLE_MS: u32 = 10_000;
 /// ReturnToBaseIdleTime 10000ms → 300 frames @ 30 FPS.
 pub const AURORA_JET_RETURN_TO_BASE_IDLE_FRAMES: u32 = 300;
-/// Retail SneakyOffsetWhenAttacking residual.
-pub const AURORA_JET_SNEAKY_OFFSET: f32 = -20.0;
-/// Retail AttackLocomotorPersistTime residual (msec).
-pub const AURORA_JET_ATTACK_LOCO_PERSIST_MS: u32 = 100;
-/// Retail AttackersMissPersistTime residual (msec).
-pub const AURORA_JET_ATTACKERS_MISS_PERSIST_MS: u32 = 2000;
 
 /// Retail primary weapon template name (standard Aurora).
 pub const AURORA_BOMB_PRIMARY_WEAPON: &str = "AuroraBombWeapon";

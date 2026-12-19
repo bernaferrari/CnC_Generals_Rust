@@ -201,11 +201,6 @@ impl TeamInQueue {
         self.work_orders.clear();
         Ok(())
     }
-
-    /// Stop queueing new units, just finish current ones
-    pub fn stop_queueing(&mut self) {
-        self.stop_queueing = true;
-    }
 }
 
 /// C++ `~TeamInQueue`: if m_team remains, activate it (empty active teams are

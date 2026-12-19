@@ -117,20 +117,8 @@ impl SubdualDamageHelper {
         self.healing_step_countdown > 0
     }
 
-    /// Get current subdual damage amount
-    pub fn get_subdual_damage(&self) -> f32 {
-        0.0
-    }
 
-    /// Get healing step countdown
-    pub fn get_healing_step_countdown(&self) -> u32 {
-        self.healing_step_countdown
-    }
 
-    /// Manually set subdual damage (for testing/loading)
-    pub fn set_subdual_damage(&mut self, amount: f32) {
-        let _ = amount;
-    }
 
     /// Clear all subdual damage
     pub fn clear_subdual_damage(&mut self) {

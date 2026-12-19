@@ -66,28 +66,12 @@ pub const BATTLE_MASTER_DAMAGE: f32 = 60.0;
 pub const BATTLE_MASTER_SPLASH_RADIUS: f32 = 5.0;
 /// Retail AttackRange.
 pub const BATTLE_MASTER_RANGE: f32 = 150.0;
-/// Retail DelayBetweenShots residual (msec).
-pub const BATTLE_MASTER_BASE_DELAY_MS: u32 = 2_000;
 /// Retail DelayBetweenShots 2000ms → 60 frames @ 30 FPS.
 pub const BATTLE_MASTER_BASE_DELAY_FRAMES: u32 = 60;
 /// Retail WeaponSpeed residual (shell flight residual; host hits still residual-instant).
 pub const BATTLE_MASTER_PROJECTILE_SPEED: f32 = 400.0;
 /// Retail ScatterRadiusVsInfantry residual.
 pub const BATTLE_MASTER_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail DamageType residual.
-pub const BATTLE_MASTER_DAMAGE_TYPE: &str = "ARMOR_PIERCING";
-/// Retail DeathType residual.
-pub const BATTLE_MASTER_DEATH_TYPE: &str = "NORMAL";
-/// Retail ProjectileObject residual.
-pub const BATTLE_MASTER_PROJECTILE: &str = "BattleMasterTankShell";
-/// Retail BattleMasterTankShell MaxHealth residual.
-pub const BM_SHELL_MAX_HEALTH: f32 = 100.0;
-/// Retail FireFX residual.
-pub const BATTLE_MASTER_FIRE_FX: &str = "WeaponFX_GenericTankGunNoTracerSmall";
-/// Retail ProjectileDetonationFX residual.
-pub const BATTLE_MASTER_DETONATION_FX: &str = "WeaponFX_GenericTankShellDetonation";
-/// Retail ClipSize residual (0 == infinite).
-pub const BATTLE_MASTER_CLIP_SIZE: u32 = 0;
 
 /// Uranium PLAYER_UPGRADE WeaponBonus DAMAGE 125%.
 pub const BATTLE_MASTER_URANIUM_DAMAGE_MULT: f32 = 1.25;
@@ -132,43 +116,7 @@ pub const CRATE_DECAL_SIZE_MULT: f32 = 2.5;
 /// C++ CreateCrateDie fade-in `(1.0, 0.03)`.
 pub const CRATE_DECAL_FADE_IN_RATE: f32 = 0.03;
 
-/// Residual fire audio.
-pub const BATTLE_MASTER_FIRE_AUDIO: &str = "BattlemasterTankWeapon";
-
 // --- Body residual (ChinaTankBattleMaster) ---
-
-/// Retail MaxHealth residual.
-pub const BATTLE_MASTER_MAX_HEALTH: f32 = 400.0;
-/// Retail VisionRange residual.
-pub const BATTLE_MASTER_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
-pub const BATTLE_MASTER_SHROUD_CLEARING_RANGE: f32 = 300.0;
-/// Retail BuildCost residual.
-pub const BATTLE_MASTER_BUILD_COST: u32 = 800;
-/// Retail BuildTime residual (seconds).
-pub const BATTLE_MASTER_BUILD_TIME_SEC: f32 = 10.0;
-/// BuildTime 10s → 300 frames @ 30 FPS.
-pub const BATTLE_MASTER_BUILD_TIME_FRAMES: u32 = 300;
-/// Retail TransportSlotCount residual.
-pub const BATTLE_MASTER_TRANSPORT_SLOT_COUNT: u32 = 3;
-/// Retail TurretTurnRate residual (deg/sec).
-pub const BATTLE_MASTER_TURRET_TURN_RATE: f32 = 120.0;
-/// Retail BattleMasterLocomotor Speed residual.
-pub const BATTLE_MASTER_LOCOMOTOR_SPEED: f32 = 25.0;
-/// Retail BattleMasterLocomotor SpeedDamaged residual.
-pub const BATTLE_MASTER_LOCOMOTOR_SPEED_DAMAGED: f32 = 25.0;
-/// Retail NuclearBattleMasterLocomotor Speed residual.
-pub const BATTLE_MASTER_NUCLEAR_LOCOMOTOR_SPEED: f32 = 35.0;
-/// Retail Geometry BOX MajorRadius residual.
-pub const BATTLE_MASTER_GEOMETRY_MAJOR: f32 = 13.0;
-/// Retail Geometry BOX MinorRadius residual.
-pub const BATTLE_MASTER_GEOMETRY_MINOR: f32 = 9.0;
-/// Retail GeometryHeight residual.
-pub const BATTLE_MASTER_GEOMETRY_HEIGHT: f32 = 10.0;
-/// Retail ExperienceValue residual.
-pub const BATTLE_MASTER_EXPERIENCE_VALUE: [u32; 4] = [100, 100, 200, 400];
-/// Retail ExperienceRequired residual.
-pub const BATTLE_MASTER_EXPERIENCE_REQUIRED: [u32; 4] = [0, 200, 300, 600];
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn battlemaster_ms_to_frames(ms: u32) -> u32 {
@@ -344,11 +292,6 @@ pub fn battlemaster_splash_damage_at(
     } else {
         0.0
     }
-}
-
-/// Whether residual fire should apply Battlemaster residual path.
-pub fn should_apply_battlemaster_residual(is_battlemaster: bool) -> bool {
-    is_battlemaster
 }
 
 /// 2D distance residual (XZ plane).

@@ -70,8 +70,6 @@ pub const BOOBY_GEOMETRY_DAMAGE_FX: &str = "FX_BoobyTrapExplosion";
 
 /// Retail Upgrade BuildCost residual.
 pub const BOOBY_UPGRADE_BUILD_COST: u32 = 1000;
-/// Retail Upgrade BuildTime residual (seconds).
-pub const BOOBY_UPGRADE_BUILD_TIME_SEC: f32 = 30.0;
 /// Upgrade BuildTime 30s → 900 frames @ 30 FPS.
 pub const BOOBY_UPGRADE_BUILD_TIME_FRAMES: u32 = 900;
 /// Retail ResearchSound residual.

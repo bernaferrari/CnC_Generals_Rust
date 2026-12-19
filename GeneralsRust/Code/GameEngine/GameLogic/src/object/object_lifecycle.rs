@@ -580,12 +580,6 @@ impl Object {
         self.init_object_cpp_sequence(None);
     }
 
-    pub(crate) fn init_core_restored_birth(
-        &mut self,
-        logic: &mut crate::system::game_logic::GameLogic,
-    ) {
-        self.init_object_cpp_sequence(Some(logic));
-    }
 
     fn install_template_weapons(&mut self) {
         if self.weapon_set.has_weapon_template_sets() {
@@ -1047,9 +1041,6 @@ impl Object {
     }
 
     // Team management
-    pub(crate) fn is_admitted_to_team(&self, team: &Arc<RwLock<Team>>) -> bool {
-        self.team_pin.as_ref().is_some_and(|pin| Arc::ptr_eq(pin, team))
-    }
 
     pub(crate) fn admitted_team(&self) -> Result<Option<Arc<RwLock<Team>>>, String> {
         match (&self.team_pin, self.team_id) {
@@ -1238,34 +1229,8 @@ impl Object {
         self.set_or_restore_team_with_radar_services(team, restoring, None, None, None)
     }
 
-    pub fn set_team_with_player_list_and_radar(
-        &mut self,
-        team: Option<Arc<RwLock<Team>>>,
-        players: &crate::player::PlayerList,
-        radar: &mut dyn crate::player::RadarEdgeServices,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.set_team_with_player_list_and_services(team, players, radar, None)
-    }
 
-    pub fn set_team_with_player_list_and_services(
-        &mut self,
-        team: Option<Arc<RwLock<Team>>>,
-        players: &crate::player::PlayerList,
-        radar: &mut dyn crate::player::RadarEdgeServices,
-        power: Option<&mut dyn crate::player::PowerBrownoutServices>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.set_team_with_player_list_and_owner_services(team, players, Some(radar), power)
-    }
 
-    /// One concrete domain loan supplies both energy/brownout and radar output.
-    pub fn set_team_with_player_list_and_power(
-        &mut self,
-        team: Option<Arc<RwLock<Team>>>,
-        players: &crate::player::PlayerList,
-        power: &mut dyn crate::player::PowerBrownoutServices,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.set_team_with_player_list_and_owner_services(team, players, None, Some(power))
-    }
 
     fn set_team_with_player_list_and_owner_services(
         &mut self,
@@ -1585,34 +1550,6 @@ impl Object {
         self.id = id;
     }
 
-    pub(crate) fn rekey_core_restored_birth(&mut self, id: ObjectID) -> Result<(), &'static str> {
-        let provisional = self.id;
-        if let Some(team) = self.get_team() {
-            team.write()
-                .map_err(|_| "birth team poisoned")?
-                .rekey_restored_member(provisional, id);
-        }
-        if let Some(player) = self.get_controlling_player() {
-            player
-                .write()
-                .map_err(|_| "birth controller poisoned")?
-                .rekey_restored_owned_object(provisional, id);
-        }
-        if let Some(drawable) = self.drawable.as_ref() {
-            drawable
-                .write()
-                .map_err(|_| "birth drawable poisoned")?
-                .rekey_restored_object(id);
-        }
-        if let Some(tracker) = self.firing_tracker.as_mut() {
-            tracker.rekey_restored_owner(id);
-        }
-        if let Some(tracker) = self.experience_tracker.as_mut() {
-            tracker.rekey_restored_owner(id);
-        }
-        self.set_id(id);
-        Ok(())
-    }
 
     /// Handle object death - called when health reaches zero
     /// This is the entry point for death - it sets up the death state and then calls on_die()

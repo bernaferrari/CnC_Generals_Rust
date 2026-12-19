@@ -322,70 +322,8 @@ impl SimpleObject {
         Ok(())
     }
 
-    /// Attempt to collect resources from this object
-    pub fn collect_resources(
-        &mut self,
-        _collector: ObjectID,
-        collection_rate: Real,
-    ) -> Result<HashMap<ResourceType, u32>, Box<dyn std::error::Error + Send + Sync>> {
-        if !self.can_be_collected || self.is_depleted {
-            return Ok(HashMap::new());
-        }
 
-        let mut collected = HashMap::new();
-        let mut check_depletion = false;
 
-        // Check if collector is valid type
-        // This would check the collector's KindOf flags against allowed types
-
-        for (resource_type, content) in &mut self.resource_contents {
-            if content.amount > 0 {
-                let collection_amount =
-                    (collection_rate * content.amount as Real).min(content.amount as Real) as u32;
-
-                if collection_amount > 0 {
-                    content.amount -= collection_amount;
-                    collected.insert(*resource_type, collection_amount);
-
-                    if content.amount == 0 && !content.is_infinite {
-                        // Resource depleted
-                        check_depletion = true;
-                    }
-                }
-            }
-        }
-
-        if check_depletion {
-            self.check_depletion();
-        }
-
-        if !collected.is_empty() {
-            self.on_resource_collected(&collected)?;
-        }
-
-        Ok(collected)
-    }
-
-    /// Start capturing this object (for tech buildings)
-    pub fn start_capture(
-        &mut self,
-        capturing_team: Arc<RwLock<Team>>,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        if !self.can_be_captured {
-            return Ok(false);
-        }
-
-        self.capturing_team = Some(capturing_team);
-        self.capture_progress = 0.0;
-
-        Ok(true)
-    }
-
-    /// Stop capturing this object
-    pub fn stop_capture(&mut self) {
-        self.capturing_team = None;
-        self.capture_progress = 0.0;
-    }
 
     /// Complete capture of this object
     fn complete_capture(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -436,30 +374,6 @@ impl SimpleObject {
         Ok(())
     }
 
-    /// Check if object can be interacted with by the given unit
-    pub fn can_interact_with(&self, _unit: ObjectID, unit_position: &Coord3D) -> bool {
-        if !self.is_interactive {
-            return false;
-        }
-
-        let object_position = self.get_position();
-        let dx = object_position.x - unit_position.x;
-        let dy = object_position.y - unit_position.y;
-        let distance = (dx * dx + dy * dy).sqrt();
-
-        if distance > self.interaction_radius {
-            return false;
-        }
-
-        // Check specific interaction conditions based on object type
-        match self.simple_object_type {
-            SimpleObjectType::ResourceNode => !self.is_depleted,
-            SimpleObjectType::Crate => !self.is_collected,
-            SimpleObjectType::TechBuilding => self.can_be_captured,
-            SimpleObjectType::Collectable => !self.is_collected,
-            _ => true,
-        }
-    }
 
     /// Get the current position of the object
     pub fn get_position(&self) -> Coord3D {
@@ -474,37 +388,10 @@ impl SimpleObject {
         }
     }
 
-    /// Get remaining resources
-    pub fn get_remaining_resources(&self) -> HashMap<ResourceType, u32> {
-        self.resource_contents
-            .iter()
-            .map(|(rt, content)| (*rt, content.amount))
-            .collect()
-    }
 
-    /// Check if object is depleted of resources
-    pub fn is_resource_depleted(&self) -> bool {
-        self.is_depleted
-            || self
-                .resource_contents
-                .values()
-                .all(|c| c.amount == 0 && !c.is_infinite)
-    }
 
-    /// Get tech building bonus if applicable
-    pub fn get_tech_building_bonus(&self) -> Option<&TechBuildingBonus> {
-        self.tech_building_bonus.as_ref()
-    }
 
-    /// Check if this object blocks movement
-    pub fn blocks_unit_movement(&self) -> bool {
-        self.blocks_movement && !self.is_destroyed()
-    }
 
-    /// Check if this object blocks projectiles
-    pub fn blocks_projectile_movement(&self) -> bool {
-        self.blocks_projectiles && !self.is_destroyed()
-    }
 
     /// Check if object is destroyed
     pub fn is_destroyed(&self) -> bool {
@@ -636,24 +523,7 @@ impl SimpleObject {
         Ok(())
     }
 
-    fn check_depletion(&mut self) {
-        self.is_depleted = self
-            .resource_contents
-            .values()
-            .all(|c| c.amount == 0 && !c.is_infinite);
-    }
 
-    fn on_resource_collected(
-        &mut self,
-        _collected: &HashMap<ResourceType, u32>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // Play collection effects
-        if !self.collection_animation.is_empty() {
-            self.play_animation(&self.collection_animation);
-        }
-
-        Ok(())
-    }
 
     fn on_destroyed(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Play destruction effects

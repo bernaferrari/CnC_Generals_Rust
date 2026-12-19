@@ -81,8 +81,6 @@ pub const HACKER_DISABLE_SPECIAL_OBJECT: &str = "BinaryDataStream";
 /// Retail DisableFXParticleSystem residual.
 pub const HACKER_DISABLE_FX_PARTICLE: &str = "DisabledEffectBinaryShower0";
 
-/// Residual audio when hacker disables a building.
-pub const HACKER_DISABLE_BUILDING_AUDIO: &str = "HackerDisableBuilding";
 /// Retail pack / unpack / prep audio residuals.
 pub const HACKER_DISABLE_PACK_SOUND: &str = "HackerPack";
 pub const HACKER_DISABLE_UNPACK_SOUND: &str = "HackerUnpack";

@@ -129,9 +129,6 @@ pub const CARGO_PLANE_PREFERRED_HEIGHT: f32 = 100.0;
 /// Retail AmericaCrateParachute `ParachuteOpenDist` — freefall distance before open.
 pub const CRATE_PARACHUTE_OPEN_DIST: f32 = 12.5;
 
-/// Retail AmericaCrateParachute LowAltitudeDamping honesty.
-pub const CRATE_PARACHUTE_LOW_ALTITUDE_DAMPING: f32 = 0.2;
-
 /// Retail CrateParachuteLocomotor SpeedLimitZ (dist/sec) honesty.
 pub const CRATE_PARACHUTE_SPEED_LIMIT_Z: f32 = 15.0;
 
@@ -313,15 +310,8 @@ pub const CRATE_PARA_BONE_ATTCH: &str = "PARA_ATTCH";
 /// Retail AmericaCrateParachute GeometryHeight residual.
 pub const CRATE_PARA_GEOMETRY_HEIGHT: f32 = 10.0;
 
-/// Retail AmericaCrateParachute GeometryMajorRadius residual.
-pub const CRATE_PARA_GEOMETRY_MAJOR_RADIUS: f32 = 15.0;
-
 /// Retail SupplyDropZoneCrate GeometryHeight residual (rider height-fallback).
 pub const CRATE_RIDER_GEOMETRY_HEIGHT: f32 = 12.0;
-
-/// Retail AmericaCrateParachute PitchRateMax / RollRateMax (deg/sec).
-pub const CRATE_PARA_PITCH_RATE_MAX_DEG: f32 = 60.0;
-pub const CRATE_PARA_ROLL_RATE_MAX_DEG: f32 = 60.0;
 
 // --- DropVariance residual (DeliverPayloadData::m_dropVariance) ---
 

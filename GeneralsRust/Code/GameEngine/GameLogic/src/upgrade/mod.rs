@@ -18,9 +18,7 @@ pub mod template;
 
 // Re-export main types
 pub use center::{UpgradeCenter, UpgradeCenterPlayerExt};
-pub use effects::{
-    UpgradeEffect, UpgradeEffectApplicator, UpgradeEffectRegistry, UpgradeEffectType,
-};
+pub use effects::{UpgradeEffect, UpgradeEffectRegistry, UpgradeEffectType};
 pub use instance::{Upgrade, UpgradeStatus};
 pub use mask::{UpgradeMask, upgrade_mask_for_name};
 pub use modules::*;
@@ -28,9 +26,7 @@ pub use player_upgrade_manager::PlayerUpgradeManager;
 pub use prerequisites::{
     Prerequisite, PrerequisiteChecker, PrerequisiteType, TechTree, UpgradePrerequisites,
 };
-pub use production_integration::{
-    UpgradeProductionIntegration, UpgradeProductionItem, UpgradeProductionQueue,
-};
+pub use production_integration::{UpgradeProductionItem, UpgradeProductionQueue};
 pub use template::{UpgradeTemplate, UpgradeTemplatePlayerExt, UpgradeType};
 
 /// Wave 453: host-only path has no dual-world factory objects.

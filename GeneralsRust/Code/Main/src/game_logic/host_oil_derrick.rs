@@ -126,12 +126,6 @@ pub(crate) fn auto_deposit_upgraded_supply_boost(
     })
 }
 
-/// C++ AutoDepositUpdate → Money::deposit → MiscAudio MoneyDepositSound.
-pub const OIL_DERRICK_DEPOSIT_AUDIO: &str = "MoneyDepositSound";
-
-/// Capture bonus also goes through Money::deposit (playSound=true).
-pub const OIL_DERRICK_CAPTURE_BONUS_AUDIO: &str = "MoneyDepositSound";
-
 /// C++ AutoDepositUpdate floating text Z lift (pos.z += 10.0f). Host Y-up → Y + 10.
 pub const OIL_DERRICK_FLOATING_TEXT_Z_OFFSET: f32 = 10.0;
 
@@ -148,39 +142,6 @@ pub const OIL_DERRICK_FLOATING_TEXT_SCATTER_SCALE: f32 = 0.3;
 /// Default residual structure major/minor radius when GeometryInfo is unavailable
 /// (fail-closed host residual; TechOilDerrick footprint proxy).
 pub const OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS: f32 = 25.0;
-
-/// Retail ActiveBody MaxHealth residual.
-pub const OIL_DERRICK_MAX_HEALTH: f32 = 2000.0;
-/// Retail ShroudClearingRange residual.
-pub const OIL_DERRICK_SHROUD_CLEARING_RANGE: f32 = 100.0;
-/// Retail GeometryMajorRadius residual.
-pub const OIL_DERRICK_GEOMETRY_MAJOR_RADIUS: f32 = 23.0;
-/// Retail GeometryMinorRadius residual.
-pub const OIL_DERRICK_GEOMETRY_MINOR_RADIUS: f32 = 21.0;
-/// Retail GeometryHeight residual.
-pub const OIL_DERRICK_GEOMETRY_HEIGHT: f32 = 30.0;
-
-/// Retail FlammableUpdate FlameDamageLimit residual.
-pub const OIL_DERRICK_FLAME_DAMAGE_LIMIT: f32 = 20.0;
-/// Retail FlameDamageExpiration residual (msec).
-pub const OIL_DERRICK_FLAME_DAMAGE_EXPIRATION_MS: u32 = 2000;
-/// FlameDamageExpiration 2000ms → 60 frames @ 30 FPS.
-pub const OIL_DERRICK_FLAME_DAMAGE_EXPIRATION_FRAMES: u32 = 60;
-/// Retail AflameDuration residual (msec).
-pub const OIL_DERRICK_AFLAME_DURATION_MS: u32 = 5000;
-/// AflameDuration 5000ms → 150 frames @ 30 FPS.
-pub const OIL_DERRICK_AFLAME_DURATION_FRAMES: u32 = 150;
-/// Retail AflameDamageAmount residual.
-pub const OIL_DERRICK_AFLAME_DAMAGE_AMOUNT: f32 = 25.0;
-/// Retail AflameDamageDelay residual (msec).
-pub const OIL_DERRICK_AFLAME_DAMAGE_DELAY_MS: u32 = 500;
-/// AflameDamageDelay 500ms → 15 frames @ 30 FPS.
-pub const OIL_DERRICK_AFLAME_DAMAGE_DELAY_FRAMES: u32 = 15;
-
-/// Retail death FX residual (WeaponFX_BombTruckDefaultBombDetonation).
-pub const OIL_DERRICK_DEATH_FX: &str = "WeaponFX_BombTruckDefaultBombDetonation";
-/// Retail secondary death FX residual.
-pub const OIL_DERRICK_BUILDING_DIE_FX: &str = "FX_BuildingDie";
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
 pub fn oil_derrick_ms_to_frames(ms: u32) -> u32 {
@@ -574,7 +535,6 @@ impl HostOilDerrickRegistry {
     pub fn next_deposit_keys(&self) -> Vec<ObjectId> {
         self.next_deposit_frame.keys().copied().collect()
     }
-
 
 }
 

@@ -109,9 +109,6 @@ pub const EJECT_PILOT_INVULNERABLE_FRAMES: u32 = 60;
 
 // --- PilotFindVehicleUpdate residual (AmericaInfantryPilot) ---
 
-/// Retail PilotFindVehicleUpdate ScanRate (ms).
-pub const PILOT_FIND_VEHICLE_SCAN_RATE_MS: u32 = 1000;
-
 /// ScanRate → frames at 30 FPS (1000 / (1000/30) = 30).
 pub const PILOT_FIND_VEHICLE_SCAN_FRAMES: u32 = 30;
 
@@ -122,9 +119,6 @@ pub const PILOT_FIND_VEHICLE_SCAN_RANGE: f32 = 300.0;
 pub const PILOT_FIND_VEHICLE_MIN_HEALTH: f32 = 0.5;
 
 // --- AutoFindHealingUpdate residual (AmericaInfantryPilot ModuleTag_06) ---
-
-/// Retail AutoFindHealingUpdate ScanRate (ms).
-pub const AUTO_FIND_HEALING_SCAN_RATE_MS: u32 = 1000;
 
 /// ScanRate → frames at 30 FPS (1000 / (1000/30) = 30).
 pub const AUTO_FIND_HEALING_SCAN_FRAMES: u32 = 30;
@@ -178,53 +172,9 @@ pub const PARACHUTE_OPEN_DIST: f32 = 100.0;
 /// Fail-closed: not full locomotor path matrix.
 pub const PARACHUTE_LANDING_OVERRIDE_SPEED: f32 = 8.0;
 
-/// Retail base `AmericaParachute` ParachuteOpenDist residual (honesty dual-track).
-pub const PARACHUTE_OPEN_DIST_RETAIL_BASE: f32 = 25.0;
-
-/// CINE / host air-eject ParachuteOpenDist residual (matches PARACHUTE_OPEN_DIST).
-pub const PARACHUTE_OPEN_DIST_CINE: f32 = 100.0;
-
 // --- Wave 61 pilot body residual (AmericaInfantryPilot) ---
 
-/// Retail AmericaInfantryPilot MaxHealth residual.
-pub const PILOT_MAX_HEALTH: f32 = 100.0;
-/// Retail AmericaInfantryPilot VisionRange residual.
-pub const PILOT_VISION_RANGE: f32 = 150.0;
-/// Retail AmericaInfantryPilot ShroudClearingRange residual.
-pub const PILOT_SHROUD_CLEARING_RANGE: f32 = 300.0;
-/// Retail TransportSlotCount residual.
-pub const PILOT_TRANSPORT_SLOT_COUNT: u32 = 1;
-/// Retail PhysicsBehavior Mass residual.
-pub const PILOT_PHYSICS_MASS: f32 = 5.0;
-/// Retail VeterancyGainCreate StartingLevel residual name.
-pub const PILOT_STARTING_LEVEL: &str = "VETERAN";
-
 // --- Wave 61 OCL_EjectPilot force residual ---
-
-/// OCL_EjectPilotOnGround MinForceMagnitude residual.
-pub const EJECT_GROUND_MIN_FORCE_MAG: f32 = 2.0;
-/// OCL_EjectPilotOnGround MaxForceMagnitude residual.
-pub const EJECT_GROUND_MAX_FORCE_MAG: f32 = 3.0;
-/// OCL_EjectPilotViaParachute MinForceMagnitude residual.
-pub const EJECT_AIR_MIN_FORCE_MAG: f32 = 10.0;
-/// OCL_EjectPilotViaParachute MaxForceMagnitude residual.
-pub const EJECT_AIR_MAX_FORCE_MAG: f32 = 12.0;
-/// OCL eject MinForcePitch residual (deg).
-pub const EJECT_FORCE_MIN_PITCH_DEG: f32 = 50.0;
-/// OCL eject MaxForcePitch residual (deg).
-pub const EJECT_FORCE_MAX_PITCH_DEG: f32 = 60.0;
-/// OCL PutInContainer residual for air path.
-pub const EJECT_AIR_PUT_IN_CONTAINER: &str = "AmericaParachute";
-/// OCL InheritsVeterancy residual.
-pub const EJECT_INHERITS_VETERANCY: bool = true;
-/// OCL RequiresLivePlayer residual.
-pub const EJECT_REQUIRES_LIVE_PLAYER: bool = true;
-/// Retail EjectPilotDie DeathTypes residual tokens.
-pub const EJECT_DEATH_TYPES: &str = "ALL -CRUSHED -SPLATTED";
-/// Retail EjectPilotDie ExemptStatus residual.
-pub const EJECT_EXEMPT_STATUS: &str = "HIJACKED";
-/// Retail EjectPilotDie VeterancyLevels residual.
-pub const EJECT_VETERANCY_LEVELS: &str = "ALL -REGULAR";
 
 /// Retail ParachuteContainModuleData default FreeFallDamagePercent (0.5).
 /// AmericaParachute INI does not override → 50% max health residual on chute die.
@@ -246,8 +196,6 @@ pub const PILOT_FREE_FALL_DAMAGE_AUDIO: &str = "BodyFallGeneric";
 
 /// Retail AmericaParachute `PitchRateMax` / `RollRateMax` (deg/sec).
 pub const PARACHUTE_PITCH_RATE_MAX_DEG_PER_SEC: f32 = 60.0;
-/// Same as pitch (retail RollRateMax = 60 deg/sec).
-pub const PARACHUTE_ROLL_RATE_MAX_DEG_PER_SEC: f32 = 60.0;
 
 /// C++ `ConvertAngularVelocityInDegreesPerSecToRadsPerFrame(60)` at 30 FPS:
 /// `60 * (1/30) * (π/180) = π/90`.
@@ -870,11 +818,6 @@ pub fn is_recrewable_unmanned_vehicle(
 ) -> bool {
     // Retail VeterancyCrateCollide ForbiddenKindOf = DOZER residual.
     is_alive && is_vehicle && !is_aircraft && is_unmanned && !under_construction && !is_dozer
-}
-
-/// Whether an enter command should take the pilot recrew residual path.
-pub fn should_recrew_on_enter(is_pilot: bool, vehicle_recrewable: bool) -> bool {
-    is_pilot && vehicle_recrewable
 }
 
 /// Merged veterancy after recrew: C++ `gainExpForLevel(pilotLevels)`.

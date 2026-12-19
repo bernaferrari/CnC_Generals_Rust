@@ -152,15 +152,6 @@ impl Object {
         self.body.clone()
     }
 
-    /// Resolve an interface-handle-list index into the single module list.
-    ///
-    /// The per-interface lists store indices into `modules` (mirroring the C++
-    /// `m_moduleList` + friend-array layout). Indices are only appended/cleared
-    /// in step with `modules`; once the list is released during destruction the
-    /// indices no longer resolve, so out-of-range lookups yield `None`.
-    fn interface_entry(&self, index: usize) -> Option<&Arc<ModuleEntry>> {
-        self.modules.get(index)
-    }
 
     /// Iterate the module entries referenced by an interface-handle index list.
     pub(super) fn interface_entries(
@@ -407,20 +398,6 @@ impl Object {
         found
     }
 
-    pub fn with_radar_update_interface<F, R>(&self, func: F) -> Option<R>
-    where
-        F: FnMut(&mut dyn game_engine::common::thing::module::RadarUpdateInterface) -> R,
-    {
-        let mut func = func;
-        for entry in &self.modules {
-            let result =
-                entry.with_module(|module| module.get_radar_update_interface().map(&mut func));
-            if result.is_some() {
-                return result;
-            }
-        }
-        None
-    }
 
     /// Extend the first authored RadarUpdate on this exact owner. Drawable
     /// publication precedes deadline/active state just as in C++ extendRadar.
@@ -595,22 +572,6 @@ impl Object {
         None
     }
 
-    /// Find a module by its module tag name key.
-    /// Module tags are unique identifiers assigned per-object instance.
-    ///
-    /// # Arguments
-    /// * `tag_key` - The NameKeyType of the module tag
-    ///
-    /// # Returns
-    /// The matching module entry if found, or None
-    pub fn find_module_by_tag_key(&self, tag_key: NameKeyType) -> Option<Arc<ModuleEntry>> {
-        for entry in &self.modules {
-            if entry.module_tag_key() == tag_key {
-                return Some(Arc::clone(entry));
-            }
-        }
-        None
-    }
 
     /// Find a module by name string (convenience wrapper around find_module_by_name_key).
     ///
@@ -829,55 +790,7 @@ impl Object {
         self.behaviors = behaviors;
     }
 
-    /// Tags for ctor helpers in C++ Object module-list order.
-    pub(crate) fn ctor_helper_xfer_tags(&self) -> Vec<&'static str> {
-        let mut tags = Vec::new();
-        if self.smc_helper.is_some() {
-            tags.push("ModuleTag_SMCHelper");
-        }
-        if self.status_damage_helper.is_some() {
-            tags.push("ModuleTag_StatusDamageHelper");
-        }
-        if self.subdual_damage_helper.is_some() {
-            tags.push("ModuleTag_SubdualDamageHelper");
-        }
-        if self.repulsor_helper.is_some() {
-            tags.push("ModuleTag_RepulsorHelper");
-        }
-        if self.defection_helper.is_some() {
-            tags.push("ModuleTag_DefectionHelper");
-        }
-        if self.ws_helper.is_some() {
-            tags.push("ModuleTag_WeaponStatusHelper");
-        }
-        if self.firing_tracker.is_some() {
-            tags.push("ModuleTag_FiringTrackerHelper");
-        }
-        if self.temp_weapon_bonus_helper.is_some() {
-            tags.push("ModuleTag_TempWeaponBonusHelper");
-        }
-        tags
-    }
 
-    /// Borrow-first flammable module lookup (no outer Object Arc required).
-    pub fn find_flammable_update_module(&self) -> Option<BehaviorInterfaceHandle> {
-        for mut module in self.get_behavior_modules() {
-            let would_ignite = {
-                let Ok(module_guard) = module.try_access() else {
-                    continue;
-                };
-                module_guard
-                    .as_any()
-                    .downcast_ref::<crate::object::behavior::flammable_update::FlammableUpdate>()
-                    .map(|flammable| flammable.would_ignite())
-                    .unwrap_or(false)
-            };
-            if would_ignite {
-                return Some(module);
-            }
-        }
-        None
-    }
 
     /// C++ `PartitionFilterFlammable::allow`:
     /// the first installed `FlammableUpdate` decides whether the object can be
@@ -1546,21 +1459,6 @@ impl Object {
         Err("GarrisonContainModuleData not found".to_string())
     }
 
-    /// Get transport contain module data
-    /// C++ Reference: Object.cpp - Transport contain module accessor
-    pub fn get_transport_contain_module_data(
-        &self,
-    ) -> Result<crate::object::contain::transport_contain::TransportContainModuleData, String> {
-        for entry in self.interface_entries(&self.contain_module_handles) {
-            if let Some(ContainModuleDataKind::Transport(data)) =
-                ContainModuleDataKind::from_module_data(&*entry.module_data.read())
-            {
-                return Ok(data.clone());
-            }
-        }
-
-        Err("TransportContainModuleData not found".to_string())
-    }
 
     /// Invoke a callback with the parking place behavior module if this object has one.
     /// C++ Reference: Object.cpp - Parking place behavior accessor

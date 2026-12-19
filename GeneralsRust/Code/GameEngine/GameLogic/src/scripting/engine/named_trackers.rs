@@ -64,11 +64,6 @@ impl ScriptEngine {
         self.runtime.frame_mut().variables.set_timer(name, frames)
     }
 
-    pub fn set_timer_seconds(&self, name: &str, seconds: f32) -> GameLogicResult<()> {
-        self.runtime.frame_mut().variables
-            .set_timer_seconds(name, seconds)
-    }
-
     pub fn set_timer_millisecond_script_seconds(
         &self,
         name: &str,
@@ -748,18 +743,6 @@ impl ScriptEngine {
     }
 
     // PARITY_NOTE: C++ ScriptEngine::removeSequentialScript (empty body in C++)
-
-    // PARITY_NOTE: C++ ScriptEngine::adjustTimer
-    pub fn adjust_timer(
-        &mut self,
-        counter_name: &str,
-        value: i32,
-        millisecond_timer: bool,
-        add: bool,
-    ) -> GameLogicResult<()> {
-        self.runtime.frame_mut().variables
-            .adjust_timer(counter_name, value, millisecond_timer, add)
-    }
 
     // PARITY_NOTE: C++ ScriptEngine::getStats
 

@@ -54,44 +54,6 @@ impl TheGameClient {
         self.dispatch_terrain_unit_moved(info);
     }
 
-    /// Notify by ID for callers that do not already own the object.
-    pub fn notify_terrain_object_moved(&self, object_id: ObjectID) {
-        // C++ W3DGameClient.cpp:202 dispatches unitMoved synchronously.
-        let Some(info) = OBJECT_REGISTRY.with_object(object_id, |object| {
-            Self::terrain_unit_moved_info(object, TheGameLogic::get_frame())
-        }) else {
-            return;
-        };
-        self.dispatch_terrain_unit_moved(info);
-    }
-    /// C++ `W3DGameClient::createRayEffectByTemplate` visuals from W3DLaserDraw.
-    pub fn ray_effect_template_visuals(template_name: &str) -> Option<RayEffectTemplateVisuals> {
-        let template = TheThingFactory::find_template(template_name)?;
-        laser_visuals_from_thing_template(template.as_ref())
-    }
-
-    /// C++ `TheThingFactory->newDrawable` + midpoint + `initLaser`.
-    pub fn create_ray_effect_drawable(
-        &self,
-        template_name: &str,
-        start: &Coord3D,
-        end: &Coord3D,
-    ) -> Option<u32> {
-        let template = TheThingFactory::find_template(template_name)?;
-        let id = self.create_drawable(template.as_ref());
-        if id == 0 {
-            return None;
-        }
-        let mid = Coord3D::new(
-            (end.x - start.x) * 0.5 + start.x,
-            (end.y - start.y) * 0.5 + start.y,
-            (end.z - start.z) * 0.5 + start.z,
-        );
-        self.set_drawable_position(id, &mid);
-        self.init_drawable_laser(id, start, end, 0);
-        Some(id)
-    }
-
     /// C++ `W3DGameClient::createRayEffectByTemplate` visuals from the
     /// explicit receiving world's ThingFactory namespace.
     pub fn ray_effect_template_visuals_in(
@@ -481,16 +443,6 @@ impl TheGameClient {
         let mut map = visuals.drawables.lock();
         if let Some(state) = map.get_mut(&id) {
             state.shroud_status_object_id = object_id;
-        }
-    }
-
-    pub fn set_drawable_beam(&self, id: u32, start: &Coord3D, end: &Coord3D) {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock();
-        if let Some(state) = map.get_mut(&id) {
-            state.beam_start = Some(*start);
-            state.beam_end = Some(*end);
         }
     }
 
@@ -928,13 +880,6 @@ impl TheGameClient {
         }
     }
 
-    pub fn get_drawable_beam_width(&self, id: u32) -> Option<Real> {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let map = visuals.drawables.lock();
-        map.get(&id).and_then(|state| state.beam_width)
-    }
-
     pub fn get_drawable_arc(&self, id: u32) -> Option<Arc<RwLock<Drawable>>> {
         Self::get_drawable_arc_in(&crate::system::engine_stores::active_services(), id)
     }
@@ -947,44 +892,6 @@ impl TheGameClient {
         let map = visuals.drawables.lock();
         map.get(&id)
             .and_then(|state| state.drawable.as_ref().cloned())
-    }
-
-    pub(crate) fn rekey_restored_drawable(
-        stores: &crate::system::engine_stores::WorldServices,
-        drawable: &Arc<RwLock<Drawable>>,
-        provisional: u32,
-    ) -> Result<(), &'static str> {
-        let saved = drawable
-            .read()
-            .map_err(|_| "saved Drawable poisoned")?
-            .get_drawable_id();
-        if saved == provisional {
-            return Ok(());
-        }
-        let mut drawables = stores.client_visuals().drawables.lock();
-        let provisional_is_registered = drawables
-            .get(&provisional)
-            .and_then(|state| state.drawable.as_ref())
-            .is_some_and(|registered| Arc::ptr_eq(registered, drawable));
-        if saved == INVALID_ID {
-            if provisional_is_registered {
-                drawables.remove(&provisional);
-            }
-            return Ok(());
-        }
-        if !provisional_is_registered || drawables.contains_key(&saved) {
-            drop(drawables);
-            drawable
-                .write()
-                .map_err(|_| "saved Drawable poisoned")?
-                .set_drawable_id(provisional);
-            return Err("Drawable index cannot replace provisional identity");
-        }
-        let state = drawables
-            .remove(&provisional)
-            .expect("validated provisional Drawable");
-        drawables.insert(saved, state);
-        Ok(())
     }
 
     #[cfg(test)]

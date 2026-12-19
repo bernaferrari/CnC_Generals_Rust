@@ -36,11 +36,6 @@ use serde::{Deserialize, Serialize};
 /// (EMPPulseEffectSpheroid does not set EffectRadius).
 pub const HOST_EMP_PULSE_RADIUS: f32 = 200.0;
 
-/// Retail SuperweaponEMPPulse RadiusCursorRadius residual (alias).
-pub const SUPERWEAPON_EMP_PULSE_RADIUS_CURSOR: f32 = 200.0;
-
-/// Retail SuperweaponEMPPulse ReloadTime residual (msec).
-pub const SUPERWEAPON_EMP_PULSE_RELOAD_MS: u32 = 360_000;
 /// ReloadTime 360000ms → 10800 frames @ 30 FPS.
 pub const SUPERWEAPON_EMP_PULSE_RELOAD_FRAMES: u32 = 10_800;
 
@@ -59,13 +54,8 @@ pub const EMP_PULSE_ACTIVATE_AUDIO: &str = "EMPPulseWhoosh";
 pub const EMP_PULSE_OCL_TRANSPORT: &str = "ChinaJetCargoPlane";
 /// Retail payload bomb residual.
 pub const EMP_PULSE_BOMB_TEMPLATE: &str = "EMPPulseBomb";
-/// Retail OCL effect-spheroid create list residual.
-pub const EMP_PULSE_OCL_EFFECT_SPHEROIDS: &str = "OCL_EMPPulseEffectSpheroids";
 /// Retail EMPPulseEffectSpheroid object residual.
 pub const EMP_PULSE_EFFECT_SPHEROID: &str = "EMPPulseEffectSpheroid";
-/// Retail Superweapon / OCL names.
-pub const SUPERWEAPON_EMP_PULSE_NAME: &str = "SuperweaponEMPPulse";
-pub const SUPERWEAPON_EMP_PULSE_OCL: &str = "SUPERWEAPON_EMPPulse";
 
 /// Retail SUPERWEAPON_EMPPulse DropVariance residual (X/Y/Z).
 pub const EMP_PULSE_DROP_VARIANCE: (f32, f32, f32) = (20.0, 20.0, 0.0);
@@ -76,12 +66,8 @@ pub const EMP_PULSE_DELIVERY_DECAL_RADIUS: f32 = 200.0;
 
 // --- EMPPulseEffectSpheroid EMPUpdate residual ---
 
-/// Retail EMPUpdate Lifetime residual (msec).
-pub const EMP_SPHEROID_LIFETIME_MS: u32 = 3_000;
 /// Lifetime 3000ms → 90 frames @ 30 FPS.
 pub const EMP_SPHEROID_LIFETIME_FRAMES: u32 = 90;
-/// Retail EMPUpdate StartFadeTime residual (msec).
-pub const EMP_SPHEROID_START_FADE_MS: u32 = 300;
 /// StartFadeTime 300ms → 9 frames @ 30 FPS.
 pub const EMP_SPHEROID_START_FADE_FRAMES: u32 = 9;
 /// Retail EMPUpdate StartScale residual.
@@ -96,10 +82,6 @@ pub const EMP_SPHEROID_START_COLOR: (u8, u8, u8) = (32, 64, 255);
 pub const EMP_SPHEROID_END_COLOR: (u8, u8, u8) = (0, 0, 0);
 /// Retail DisableFXParticleSystem residual.
 pub const EMP_SPHEROID_DISABLE_FX: &str = "EMPSparks";
-/// Retail EMPPulseEffectSpheroid GeometryMajorRadius residual.
-pub const EMP_SPHEROID_GEOMETRY_RADIUS: f32 = 30.0;
-/// Retail DoesNotAffectMyOwnBuildings residual.
-pub const EMP_SPHEROID_DOES_NOT_AFFECT_OWN_BUILDINGS: bool = false;
 
 /// Retail KindOf EMP_HARDENED residual name markers (cargo / bomber / A10 / Spectre).
 /// Fail-closed vs full KindOf mask matrix — name residual only.

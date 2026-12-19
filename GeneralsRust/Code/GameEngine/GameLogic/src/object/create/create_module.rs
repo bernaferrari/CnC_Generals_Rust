@@ -107,12 +107,7 @@ impl CreateInterface for CreateModule {
 
 
 // Thread-safe wrapper for create modules (legacy tests)
-pub type SafeCreateModule = Arc<dyn CreateInterface + Send + Sync>;
 
-/// Create a thread-safe create module
-pub fn create_safe_module(thing: Arc<dyn ThingTrait>) -> SafeCreateModule {
-    Arc::new(CreateModule::new(thing))
-}
 
 #[cfg(test)]
 mod tests {

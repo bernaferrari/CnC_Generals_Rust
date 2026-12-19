@@ -134,10 +134,6 @@ impl HijackerUpdate {
         self.target_id = target_id;
     }
 
-    pub fn get_target_object(&self) -> ObjectID {
-        self.target_id
-    }
-
     pub fn set_update(&mut self, update: Bool) {
         self.update = update;
     }

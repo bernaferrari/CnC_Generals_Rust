@@ -919,8 +919,6 @@ impl ClientControlBarRosterPort {
     const CONTROL_BAR_USES_MINE_CLEARING_WEAPONSET: u32 = 0x00200000;
     const CONTROL_BAR_MUST_BE_STOPPED: u32 = 0x00800000;
     const CONTROL_BAR_OPTION_ONE: u32 = 0x00002000;
-    const CONTROL_BAR_OPTION_TWO: u32 = 0x00004000;
-    const CONTROL_BAR_OPTION_THREE: u32 = 0x00008000;
 
     fn control_bar_input_upgrade_template(
         input: &ClientControlBarUpgradeInput,

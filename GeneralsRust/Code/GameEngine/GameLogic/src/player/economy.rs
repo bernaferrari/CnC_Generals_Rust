@@ -196,14 +196,6 @@ impl Player {
         }
     }
 
-    /// Parse science availability from script text.
-    /// Matches C++ Player::getScienceAvailabilityTypeFromString.
-    pub fn get_science_availability_type_from_string(
-        name: &str,
-    ) -> Option<ScienceAvailabilityType> {
-        ScienceAvailabilityType::from_script_name(name)
-    }
-
     /// Check if player has upgrade complete
     /// Matches C++ Player::hasUpgradeComplete
     pub fn has_upgrade_complete(&self, upgrade_template: &UpgradeTemplate) -> Bool {
@@ -519,10 +511,6 @@ impl Player {
         self.science_purchase_points
     }
 
-    pub fn get_skill_points_modifier(&self) -> Real {
-        self.skill_points_modifier
-    }
-
     pub fn set_skill_points_modifier(&mut self, modifier: Real) {
         self.skill_points_modifier = modifier;
     }
@@ -552,24 +540,6 @@ impl Player {
     /// `rank_level_limit` is the owning world's cap (see [`Self::set_rank_level`]).
     pub fn add_skill_points(&mut self, delta: Int, rank_level_limit: Int) -> Bool {
         self.add_skill_points_impl(delta, rank_level_limit)
-    }
-
-    /// Add skill points for killing an object
-    ///
-    /// Delegates to science_management module for full implementation
-    pub fn add_skill_points_for_kill(
-        &mut self,
-        killer: Option<ObjectID>,
-        victim_under_construction: bool,
-        victim_skill_value: Int,
-        rank_level_limit: Int,
-    ) -> Bool {
-        self.add_skill_points_for_kill_impl(
-            killer,
-            victim_under_construction,
-            victim_skill_value,
-            rank_level_limit,
-        )
     }
 
     /// Add science purchase points
@@ -667,17 +637,6 @@ impl Player {
             .iter()
             .map(|entry| (entry.kind_of, entry.percent, entry.refs))
             .collect()
-    }
-
-    pub fn replace_kind_of_production_changes(&mut self, entries: &[(KindOfMaskType, Real, u32)]) {
-        self.kind_of_percent_production_change_list = entries
-            .iter()
-            .map(|&(kind_of, percent, refs)| KindOfPercentProductionChange {
-                kind_of,
-                percent,
-                refs,
-            })
-            .collect();
     }
 
     /// Enable/disable all owned objects of a specific template type.

@@ -675,24 +675,8 @@ pub const PHYSICS_TURN_POSITIVE: i32 = 1;
 pub const PHYSICS_FLAG_STICK_TO_GROUND: u32 = 0x0001;
 /// C++ `ALLOW_BOUNCE` residual bit.
 pub const PHYSICS_FLAG_ALLOW_BOUNCE: u32 = 0x0002;
-/// C++ `APPLY_FRICTION2D_WHEN_AIRBORNE` residual bit.
-pub const PHYSICS_FLAG_APPLY_FRICTION2D_WHEN_AIRBORNE: u32 = 0x0004;
-/// C++ `UPDATE_EVER_RUN` residual bit.
-pub const PHYSICS_FLAG_UPDATE_EVER_RUN: u32 = 0x0008;
-/// C++ `WAS_AIRBORNE_LAST_FRAME` residual bit.
-pub const PHYSICS_FLAG_WAS_AIRBORNE_LAST_FRAME: u32 = 0x0010;
 /// C++ `ALLOW_COLLIDE_FORCE` residual bit.
 pub const PHYSICS_FLAG_ALLOW_COLLIDE_FORCE: u32 = 0x0020;
-/// C++ `ALLOW_TO_FALL` residual bit.
-pub const PHYSICS_FLAG_ALLOW_TO_FALL: u32 = 0x0040;
-/// C++ `HAS_PITCHROLLYAW` residual bit.
-pub const PHYSICS_FLAG_HAS_PITCHROLLYAW: u32 = 0x0080;
-/// C++ `IMMUNE_TO_FALLING_DAMAGE` residual bit.
-pub const PHYSICS_FLAG_IMMUNE_TO_FALLING_DAMAGE: u32 = 0x0100;
-/// C++ `IS_IN_FREEFALL` residual bit.
-pub const PHYSICS_FLAG_IS_IN_FREEFALL: u32 = 0x0200;
-/// C++ `IS_IN_UPDATE` residual bit.
-pub const PHYSICS_FLAG_IS_IN_UPDATE: u32 = 0x0400;
 /// C++ `IS_STUNNED` residual bit.
 pub const PHYSICS_FLAG_IS_STUNNED: u32 = 0x0800;
 

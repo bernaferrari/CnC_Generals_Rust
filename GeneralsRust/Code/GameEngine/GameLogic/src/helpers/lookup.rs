@@ -609,10 +609,6 @@ impl TheThingFactory {
         game_engine::common::thing::thing_factory::ensure_system_ini_drawable_only_templates()
     }
 
-    pub fn generic_tracer_matches_system_ini() -> bool {
-        game_engine::common::thing::thing_factory::generic_tracer_template_matches_system_ini()
-    }
-
     fn resolve_build_variation_name(
         template: &std::sync::Arc<dyn crate::common::ThingTemplate>,
     ) -> String {
@@ -672,42 +668,9 @@ impl TheThingFactory {
         Some(Arc::new(EngineThingTemplateAdapter::new(template)))
     }
 
-    /// C++ ThingFactory::findTemplate for object birth/Xfer: master node only.
-    pub fn find_master_template_in(
-        common: &game_engine::common::common_services::CommonServices,
-        name: &str,
-    ) -> Option<Arc<dyn crate::common::ThingTemplate>> {
-        let template = common.thing_factory.lock().as_ref()?.master_template(name)?;
-        Some(Arc::new(EngineThingTemplateAdapter::new(template)))
-    }
-
     pub fn find_master_template(name: impl AsRef<str>) -> Option<Arc<dyn crate::common::ThingTemplate>> {
         game_engine::common::thing::template_lookup::find_master_template_or_initialize(name.as_ref())
             .map(adapt_owned_thing_template)
-    }
-
-    pub(crate) fn resolve_build_variation_in(
-        common: &game_engine::common::common_services::CommonServices,
-        template: Arc<dyn crate::common::ThingTemplate>,
-    ) -> Arc<dyn crate::common::ThingTemplate> {
-        use game_engine::common::common_services::{LogicRandom, ReceivingLogicRandom};
-        let Some(adapter) = template
-            .as_any()
-            .downcast_ref::<EngineThingTemplateAdapter>()
-        else {
-            return template;
-        };
-        let variations = adapter.inner.get_build_variations();
-        if variations.is_empty() {
-            return template;
-        }
-        let maximum = (variations.len() - 1) as Int;
-        let index = if maximum == 0 {
-            0
-        } else {
-            ReceivingLogicRandom::new(common).next_int(0, maximum)
-        } as usize;
-        Self::find_master_template_in(common, variations[index].as_str()).unwrap_or(template)
     }
 
     pub fn find_template(name: impl AsRef<str>) -> Option<Arc<dyn crate::common::ThingTemplate>> {
@@ -1079,13 +1042,6 @@ impl TheObjectCreationListStore {
             .and_then(|store| store.find_object_creation_list(&key))
     }
 
-    /// Lookup an existing object creation list without creating placeholders.
-    pub fn lookup_object_creation_list(
-        name: &str,
-    ) -> Option<Arc<crate::object_creation_list::store::ObjectCreationList>> {
-        Self::find_object_creation_list(name)
-    }
-
     /// Register an object creation list for later lookup.
     pub fn register_object_creation_list(
         name: &str,
@@ -1115,15 +1071,6 @@ impl TheObjectCreationListStore {
         Self::find_object_creation_list(name)
     }
 
-    /// Explicitly create/register an empty object creation list for a name.
-    pub fn create_empty_object_creation_list(
-        name: &str,
-    ) -> Arc<crate::object_creation_list::store::ObjectCreationList> {
-        Self::register_object_creation_list(
-            name,
-            crate::object_creation_list::store::ObjectCreationList::new(),
-        )
-    }
 }
 
 fn normalize_resource_name(name: &str) -> String {

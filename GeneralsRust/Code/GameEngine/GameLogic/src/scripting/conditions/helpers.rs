@@ -2,7 +2,7 @@
 
 mod snapshot_queries;
 
-use crate::player::{Player, player_list};
+use crate::player::player_list;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 

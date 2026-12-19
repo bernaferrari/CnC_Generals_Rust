@@ -16,12 +16,8 @@ use serde::{Deserialize, Serialize};
 
 /// Retail DetonationObject residual.
 pub const BAIKONUR_DETONATION_OBJECT: &str = "BaikonurRocketDetonation";
-/// Retail SpecialPowerTemplate residual.
-pub const BAIKONUR_SPECIAL_POWER: &str = "SuperweaponLaunchBaikonurRocket";
 /// Retail NeutronMissileSlowDeath FXList residual on detonation.
 pub const BAIKONUR_NUKE_FX: &str = "FX_BaikonurNuke";
-/// Retail ScorchMarkSize residual.
-pub const BAIKONUR_SCORCH_SIZE: f32 = 320.0;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostBaikonurLaunchRegistry {

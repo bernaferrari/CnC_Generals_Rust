@@ -40,8 +40,6 @@ pub const ECM_MISSILE_JAM_SCATTER_RADIUS: f32 = 75.0;
 pub const ECM_VEHICLE_DISABLER_ATTACK_RANGE: f32 = 200.0;
 /// Retail ECMTankVehicleDisabler PrimaryDamage residual.
 pub const ECM_VEHICLE_DISABLER_PRIMARY_DAMAGE: f32 = 24.0;
-/// Retail FireSound residual.
-pub const ECM_VEHICLE_DISABLER_FIRE_SOUND: &str = "FrequencyJammerWeaponLoop";
 /// ExclusiveWeaponDelay 1000ms → 30 frames @ 30 FPS.
 pub const ECM_EXCLUSIVE_WEAPON_DELAY_FRAMES: u32 = 30;
 

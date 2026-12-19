@@ -16,21 +16,6 @@ impl Object {
         self.firing_tracker = Some(tracker);
     }
 
-    /// C++ `adjustModelConditionForWeaponStatus` WSF_PREATTACK loop-duration stretch.
-    pub(super) fn stretch_preattack_animation(
-        &mut self,
-        condition: crate::weapon::WeaponSetConditionType,
-        slot: crate::weapon::WeaponSlotType,
-    ) {
-        if condition != crate::weapon::WeaponSetConditionType::PreAttack {
-            return;
-        }
-        self.stretch_preattack_animation_at(
-            condition,
-            slot,
-            crate::helpers::TheGameLogic::get_frame(),
-        );
-    }
 
     pub(super) fn stretch_preattack_animation_at(
         &mut self,

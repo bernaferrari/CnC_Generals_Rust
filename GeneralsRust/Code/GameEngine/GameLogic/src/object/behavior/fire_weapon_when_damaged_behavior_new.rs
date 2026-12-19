@@ -564,17 +564,6 @@ impl FireWeaponWhenDamagedBehavior {
             }
         }
     }
-
-    fn ensure_weapon_for_xfer(
-        slot_template: &Option<Arc<WeaponTemplate>>,
-        object_id: crate::common::ObjectID,
-    ) -> Result<Weapon, String> {
-        let Some(template) = slot_template.as_ref() else {
-            return Err("Weapon snapshot present but template missing".to_string());
-        };
-        Ok(Self::allocate_weapon(template.clone(), object_id))
-    }
-
 }
 
 impl DamageModuleInterface for FireWeaponWhenDamagedBehavior {

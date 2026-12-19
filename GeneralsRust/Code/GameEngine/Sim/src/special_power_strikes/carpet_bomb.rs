@@ -53,66 +53,28 @@ pub const CARPET_BOMB_PAYLOAD_OBJECT: &str = "CarpetBomb";
 pub const CARPET_BOMB_WEAPON_NAME: &str = "CarpetBombWeapon";
 /// Retail CarpetBomb FXListDie DeathFX residual.
 pub const CARPET_BOMB_FIRE_FX: &str = "FX_CarpetBomb";
-/// Retail impact audio residual (ExplosionCarpetBomb SoundEffects).
-pub const CARPET_BOMB_EXPLOSION_AUDIO: &str = "ExplosionCarpetBomb";
 /// Retail DeliverPayload DropOffset Z residual.
 pub const CARPET_BOMB_DROP_OFFSET_Z: f32 = -2.0;
 /// Retail SUPERWEAPON_CarpetBomb DeliveryDecalRadius residual.
 pub const CARPET_BOMB_DECAL_RADIUS: f32 = 100.0;
 /// Retail SuperweaponCarpetBomb ReloadTime residual (msec).
 pub const CARPET_BOMB_RELOAD_MS: u32 = 150000;
-/// ReloadTime frames residual (150000 ms → 4500 @ 30 FPS).
-pub const CARPET_BOMB_RELOAD_FRAMES: u32 = 4500;
 /// Retail SuperweaponCarpetBomb RadiusCursorRadius residual.
 pub const CARPET_BOMB_RADIUS_CURSOR: f32 = 100.0;
-/// Retail CarpetBomb SoundFallingFromPlane residual.
-pub const CARPET_BOMB_FALLING_SOUND: &str = "DaisyCutterWeapon";
-/// Retail CarpetBomb model residual.
-pub const CARPET_BOMB_MODEL: &str = "EXCarptBmb";
-/// Retail B52Locomotor template residual.
-pub const CARPET_BOMB_LOCOMOTOR: &str = "B52Locomotor";
-/// Retail B52Locomotor Speed residual (dist/sec).
-pub const CARPET_BOMB_LOCOMOTOR_SPEED: f32 = 125.0;
 
 // --- Wave 78: CarpetBomb faction-tier reload / cursor / OCL residual deepen ---
 /// Retail AirF_SuperweaponCarpetBomb ReloadTime residual (msec).
 pub const CARPET_BOMB_RELOAD_AIRF_MS: u32 = 240_000;
-/// AirF CarpetBomb ReloadTime 240000ms → 7200 frames @ 30 FPS.
-pub const CARPET_BOMB_RELOAD_AIRF_FRAMES: u32 = 7_200;
 /// Retail Nuke_SuperweaponChinaCarpetBomb ReloadTime residual (msec).
 pub const CARPET_BOMB_RELOAD_NUKE_MS: u32 = 180_000;
 /// Retail Early_SuperweaponChinaCarpetBomb ReloadTime residual (msec).
 pub const EARLY_CHINA_CARPET_RELOAD_MS: u32 = 150_000;
-/// Early China Carpet ReloadTime frames residual.
-pub const EARLY_CHINA_CARPET_RELOAD_FRAMES: u32 = 4_500;
-/// Retail Early_SuperweaponChinaCarpetBomb RequiredScience residual.
-pub const EARLY_CHINA_CARPET_REQUIRED_SCIENCE: &str = "Early_SCIENCE_ChinaCarpetBomb";
-/// Retail Early_SuperweaponChinaCarpetBomb Enum residual.
-pub const EARLY_CHINA_CARPET_SPECIAL_ENUM: &str = "EARLY_SPECIAL_CHINA_CARPET_BOMB";
-/// Retail Early_SuperweaponChinaCarpetBomb name residual.
-pub const EARLY_CHINA_CARPET_SPECIAL_POWER: &str = "Early_SuperweaponChinaCarpetBomb";
-/// Retail AirF_SuperweaponCarpetBomb RequiredScience residual.
-pub const AIRF_CARPET_REQUIRED_SCIENCE: &str = "SCIENCE_AirF_CarpetBomb";
-/// Retail AirF_SuperweaponCarpetBomb Enum residual.
-pub const AIRF_CARPET_SPECIAL_ENUM: &str = "AIRF_SPECIAL_CARPET_BOMB";
-/// Retail AirF_SuperweaponCarpetBomb name residual.
-pub const AIRF_CARPET_SPECIAL_POWER: &str = "AirF_SuperweaponCarpetBomb";
 /// Retail AirF Carpet ReloadTime residual (msec).
 pub const AIRF_CARPET_RELOAD_MS: u32 = 240_000;
-/// AirF Carpet ReloadTime frames residual.
-pub const AIRF_CARPET_RELOAD_FRAMES: u32 = 7_200;
-/// Nuke China CarpetBomb ReloadTime 180000ms → 5400 frames @ 30 FPS.
-pub const CARPET_BOMB_RELOAD_NUKE_FRAMES: u32 = 5_400;
 /// Retail SuperweaponChinaCarpetBomb / AirF RadiusCursorRadius residual.
 pub const CARPET_BOMB_RADIUS_CURSOR_CHINA: f32 = 180.0;
 /// Alias: AirF RadiusCursorRadius residual (same 180 as China).
 pub const CARPET_BOMB_RADIUS_CURSOR_AIRF: f32 = 180.0;
-/// Retail SuperweaponCarpetBomb ViewObjectDuration residual (msec).
-pub const CARPET_BOMB_VIEW_OBJECT_DURATION_MS: u32 = 40_000;
-/// ViewObjectDuration 40000ms → 1200 frames @ 30 FPS.
-pub const CARPET_BOMB_VIEW_OBJECT_DURATION_FRAMES: u32 = 1_200;
-/// Retail SuperweaponCarpetBomb ViewObjectRange residual.
-pub const CARPET_BOMB_VIEW_OBJECT_RANGE: f32 = 250.0;
 /// Retail SUPERWEAPON_CarpetBomb OCL residual name.
 pub const CARPET_BOMB_OCL_AMERICA: &str = "SUPERWEAPON_CarpetBomb";
 /// Retail AirF_SUPERWEAPON_CarpetBomb OCL residual name.
@@ -129,14 +91,6 @@ pub const CARPET_BOMB_SCIENCE_CHINA: &str = "SCIENCE_ChinaCarpetBomb";
 pub const CARPET_BOMB_DECAL_TEXTURE_AMERICA: &str = "SCCA10Strike_USA";
 /// Retail AirF/China DeliveryDecal Texture residual.
 pub const CARPET_BOMB_DECAL_TEXTURE_CHINA_AIRF: &str = "SCCCarpBomb";
-/// Retail DeliveryDecal Style residual (all CarpetBomb OCLs).
-pub const CARPET_BOMB_DECAL_STYLE: &str = "SHADOW_ALPHA_DECAL";
-/// Retail DeliveryDecal OpacityMin residual (percent).
-pub const CARPET_BOMB_DECAL_OPACITY_MIN_PCT: u32 = 25;
-/// Retail DeliveryDecal OpacityMax residual (percent).
-pub const CARPET_BOMB_DECAL_OPACITY_MAX_PCT: u32 = 50;
-/// Retail DeliveryDecal OpacityThrobTime residual (msec).
-pub const CARPET_BOMB_DECAL_THROB_MS: u32 = 500;
 /// Retail America DeliveryDecal Color residual (R:255 G:156 B:0 A:255).
 pub const CARPET_BOMB_DECAL_COLOR_AMERICA: (u8, u8, u8, u8) = (255, 156, 0, 255);
 /// Retail AirF/China DeliveryDecal Color residual (R:255 G:0 B:0 A:255).

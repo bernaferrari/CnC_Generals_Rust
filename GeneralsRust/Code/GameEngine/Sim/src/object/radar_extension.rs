@@ -12,14 +12,6 @@ pub struct RadarExtension {
 }
 
 impl RadarExtension {
-    pub fn from_saved_fields(deadline: u32, complete: bool, active: bool) -> Self {
-        Self {
-            deadline,
-            complete,
-            active,
-        }
-    }
-
     /// Zero is the original scheduler sentinel, including on frame wrap.
     pub fn deadline(&self) -> u32 {
         self.deadline

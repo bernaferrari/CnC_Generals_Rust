@@ -1,10 +1,5 @@
 //! C++ Weapon::crc / xfer snapshot leftover extracted from weapon/mod.rs.
 
-use crate::effects::FXList;
-use crate::modules::CountermeasuresBehaviorInterface;
-use crate::object::collide::GameObject;
-use crate::object::drawable::DrawableArcExt;
-
 use super::helpers::ObjectId;
 use super::weapon_instance::Weapon;
 

@@ -38,26 +38,6 @@ pub const TOMAHAWK_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary weapon.
 pub const TOMAHAWK_MISSILE_WEAPON: &str = "TomahawkMissileWeapon";
-/// Retail projectile object residual.
-pub const TOMAHAWK_MISSILE_PROJECTILE: &str = "TomahawkMissile";
-/// Retail TomahawkMissile MaxHealth residual.
-pub const TOMAHAWK_MISSILE_MAX_HEALTH: f32 = 200.0;
-/// Retail DistanceToTargetBeforeDiving residual.
-pub const TOMAHAWK_DISTANCE_BEFORE_DIVING: f32 = 100.0;
-/// Retail HeightDie peel residual for ballistic missile impact.
-pub const TOMAHAWK_MISSILE_HEIGHT_DIE_TARGET: f32 = 10.0;
-/// Retail projectile locomotor residual.
-pub const TOMAHAWK_MISSILE_LOCOMOTOR: &str = "TomahawkMissileLocomotor";
-/// Retail vehicle locomotor residual.
-pub const TOMAHAWK_VEHICLE_LOCOMOTOR: &str = "TomahawkLocomotor";
-/// Residual fire audio.
-pub const TOMAHAWK_FIRE_AUDIO: &str = "TomahawkWeapon";
-/// Residual FireFX name.
-pub const TOMAHAWK_FIRE_FX: &str = "FX_TomahawkIgnition";
-/// Residual ProjectileExhaust residual.
-pub const TOMAHAWK_PROJECTILE_EXHAUST: &str = "TomahawkMissileExhaust";
-/// Residual ProjectileDetonationFX residual (retail BombTruckDefaultBomb).
-pub const TOMAHAWK_DETONATION_FX: &str = "WeaponFX_BombTruckDefaultBombDetonation";
 
 /// Retail PrimaryDamage.
 pub const TOMAHAWK_PRIMARY_DAMAGE: f32 = 150.0;
@@ -73,82 +53,22 @@ pub const TOMAHAWK_RANGE: f32 = 350.0;
 pub const TOMAHAWK_MIN_RANGE: f32 = 100.0;
 /// Retail ScatterRadiusVsInfantry residual.
 pub const TOMAHAWK_SCATTER_VS_INFANTRY: f32 = 20.0;
-/// Retail TomahawkMissileWeapon DamageType residual.
-pub const TOMAHAWK_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail TomahawkMissileWeapon DeathType residual.
-pub const TOMAHAWK_DEATH_TYPE: &str = "EXPLODED";
 
-/// Retail DelayBetweenShots residual (msec).
-pub const TOMAHAWK_DELAY_BETWEEN_SHOTS_MS: u32 = 1;
 /// Retail ClipSize residual.
 pub const TOMAHAWK_CLIP_SIZE: u32 = 1;
-/// Retail ClipReloadTime residual (msec).
-pub const TOMAHAWK_CLIP_RELOAD_MS: u32 = 7_000;
 /// Retail ClipReloadTime 7000ms → 210 frames @ 30 FPS.
 pub const TOMAHAWK_RELOAD_FRAMES: u32 = 210;
-/// Retail PreAttackDelay residual (msec).
-pub const TOMAHAWK_PRE_ATTACK_MS: u32 = 250;
 /// Retail PreAttackDelay 250ms → 8 frames @ 30 FPS (honesty residual).
 pub const TOMAHAWK_PRE_ATTACK_FRAMES: u32 = 8;
 /// Residual projectile speed (TomahawkMissileLocomotor Speed = 200).
 pub const TOMAHAWK_PROJECTILE_SPEED: f32 = 200.0;
-/// Retail CapableOfFollowingWaypoints residual.
-pub const TOMAHAWK_CAPABLE_OF_FOLLOWING_WAYPOINTS: bool = true;
 
 // --- Missile loft residual (MissileAIUpdate + TomahawkMissileLocomotor) ---
 
-/// Retail FuelLifetime residual (msec).
-pub const TOMAHAWK_FUEL_LIFETIME_MS: u32 = 4_000;
 /// FuelLifetime 4000ms → 120 frames @ 30 FPS.
 pub const TOMAHAWK_FUEL_LIFETIME_FRAMES: u32 = 120;
-/// Retail InitialVelocity residual (dist/sec).
-pub const TOMAHAWK_INITIAL_VELOCITY: f32 = 50.0;
-/// Retail DistanceToTravelBeforeTurning residual.
-pub const TOMAHAWK_DISTANCE_BEFORE_TURNING: f32 = 80.0;
-/// Retail DistanceToTargetBeforeDiving residual.
-/// Retail DistanceToTargetForLock residual.
-pub const TOMAHAWK_DISTANCE_FOR_LOCK: f32 = 10.0;
-/// Retail IgnitionDelay residual (msec).
-pub const TOMAHAWK_IGNITION_DELAY_MS: u32 = 0;
-/// Retail PreferredHeight residual (missile loft).
-pub const TOMAHAWK_PREFERRED_HEIGHT: f32 = 120.0;
-/// Retail PreferredHeightDamping residual.
-pub const TOMAHAWK_PREFERRED_HEIGHT_DAMPING: f32 = 0.7;
-/// Retail MinSpeed residual (locomotor).
-pub const TOMAHAWK_MISSILE_MIN_SPEED: f32 = 100.0;
-/// Retail Acceleration residual.
-pub const TOMAHAWK_MISSILE_ACCELERATION: f32 = 675.0;
-/// Retail TurnRate residual (degrees/sec).
-pub const TOMAHAWK_MISSILE_TURN_RATE: f32 = 540.0;
-/// Retail MaxThrustAngle residual (degrees).
-pub const TOMAHAWK_MAX_THRUST_ANGLE: f32 = 45.0;
-/// Retail AirborneTargetingHeight residual.
-pub const TOMAHAWK_AIRBORNE_TARGETING_HEIGHT: f32 = 30.0;
-/// Retail TryToFollowTarget residual.
-pub const TOMAHAWK_TRY_TO_FOLLOW_TARGET: bool = true;
 
 // --- Launcher vehicle residual ---
-
-/// Retail FirePitch residual (degrees) — aim pitch instead of target pitch.
-pub const TOMAHAWK_FIRE_PITCH: f32 = 70.0;
-/// Retail TurretTurnRate residual (degrees/sec).
-pub const TOMAHAWK_TURRET_TURN_RATE: f32 = 60.0;
-/// Retail TurretPitchRate residual (degrees/sec).
-pub const TOMAHAWK_TURRET_PITCH_RATE: f32 = 60.0;
-/// Retail MaxHealth residual.
-pub const TOMAHAWK_MAX_HEALTH: f32 = 180.0;
-/// Retail VisionRange residual.
-pub const TOMAHAWK_VISION_RANGE: f32 = 180.0;
-/// Retail ShroudClearingRange residual.
-pub const TOMAHAWK_SHROUD_CLEARING_RANGE: f32 = 200.0;
-/// Retail BuildCost residual.
-pub const TOMAHAWK_BUILD_COST: u32 = 1_200;
-/// Retail BuildTime residual (seconds).
-pub const TOMAHAWK_BUILD_TIME_SEC: f32 = 20.0;
-/// Retail TomahawkLocomotor Speed residual.
-pub const TOMAHAWK_VEHICLE_SPEED: f32 = 30.0;
-/// Retail TransportSlotCount residual.
-pub const TOMAHAWK_TRANSPORT_SLOT_COUNT: u32 = 3;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn tomahawk_ms_to_frames(ms: u32) -> u32 {

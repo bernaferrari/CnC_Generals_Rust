@@ -6,7 +6,6 @@
 use super::*;
 use crate::game_logic::HostObjectRead;
 use glam::Vec3;
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 mod missile_motion;
 pub(crate) use generals_sim::combat::missile_motion::MissileMotion;

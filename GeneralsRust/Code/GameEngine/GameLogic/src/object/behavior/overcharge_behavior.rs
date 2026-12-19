@@ -159,28 +159,6 @@ impl OverchargeBehavior {
         crate::object::registry::OBJECT_REGISTRY.with_object(id, f)
     }
 
-    fn with_object_mut<R>(&self, f: impl FnOnce(&mut Object) -> R) -> Option<R> {
-        // Wave 435: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        let id = self.get_object_id();
-        if id == crate::common::INVALID_ID {
-            return None;
-        }
-        crate::object::registry::OBJECT_REGISTRY.with_object_mut(id, f)
-    }
-
-    fn get_object(&self) -> Option<Arc<RwLock<Object>>> {
-        let id = self.get_object_id();
-        if id == crate::common::INVALID_ID {
-            return None;
-        }
-        TheGameLogic::find_object_by_id(id)
-            .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(id))
-    }
-
     pub fn is_overcharge_active(&self) -> Bool {
         self.overcharge_active
     }
@@ -243,12 +221,6 @@ impl OverchargeBehavior {
             if let Ok(mut player_guard) = new_player.write() {
                 player_guard.add_power_bonus(self.object_id);
             }
-        }
-    }
-
-    pub fn load_post_process(&mut self) {
-        if self.overcharge_active {
-            self.add_power_bonus();
         }
     }
 }

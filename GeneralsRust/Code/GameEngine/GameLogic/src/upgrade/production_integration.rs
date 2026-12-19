@@ -9,14 +9,6 @@ use super::{UpgradeError, UpgradeResult, UpgradeTemplate, UpgradeTemplatePlayerE
 use crate::common::*;
 use std::sync::Arc;
 
-/// Production queue item type for upgrades
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProductionItemType {
-    Unit,
-    Building,
-    Upgrade,
-}
-
 /// Production queue item for an upgrade
 #[derive(Debug, Clone)]
 pub struct UpgradeProductionItem {
@@ -166,9 +158,6 @@ impl UpgradeProductionQueue {
         self.queue.is_empty()
     }
 }
-
-/// Integration helper for production system
-pub struct UpgradeProductionIntegration;
 
 #[cfg(test)]
 mod tests {

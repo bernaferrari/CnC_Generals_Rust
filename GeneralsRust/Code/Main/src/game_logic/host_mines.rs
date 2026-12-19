@@ -71,8 +71,6 @@ pub const MINE_AUTO_HEAL_START_DELAY_FRAMES: u32 = 15 * 30;
 pub const STANDARD_MINE_NUM_VIRTUAL: u32 = 8;
 /// ChinaStandardMine / ChinaEMPMine / ChinaClusterMine GeometryMajorRadius residual.
 pub const LAND_MINE_GEOMETRY_RADIUS: f32 = 30.0;
-/// Retail ChinaStandardMine / ChinaClusterMine / ChinaEMPMine ScootFromStartingPointTime **1000**ms.
-pub const MINE_SCOOT_FROM_STARTING_POINT_MS: u32 = 1_000;
 /// 1000ms → 30f @ 30 FPS (`INI::parseDurationUnsignedInt`).
 pub const MINE_SCOOT_FROM_STARTING_POINT_FRAMES: u32 = 30;
 /// Leftover `MinefieldBehavior::set_scoot_parms` / C++ `GlobalData` default gravity.
@@ -1014,25 +1012,6 @@ impl HostMineData {
     }
 }
 
-/// Damage plan for one victim under a residual detonation.
-#[derive(Debug, Clone, Copy)]
-pub struct HostMineDamageHit {
-    pub target_id: ObjectId,
-    pub damage: f32,
-}
-
-/// Result of resolving one residual detonation.
-#[derive(Debug, Clone)]
-pub struct HostMineDetonationPlan {
-    pub mine_id: ObjectId,
-    pub kind: HostMineKind,
-    pub position: Vec3,
-    pub owner_team: super::Team,
-    pub producer_id: Option<ObjectId>,
-    pub hits: Vec<HostMineDamageHit>,
-    pub reason: HostMineDetonateReason,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostMineDetonateReason {
     Proximity,
@@ -1078,9 +1057,6 @@ pub use generals_sim::delivery_flight::CLUSTER_MINES_DELIVERY_DISTANCE;
 /// Retail SUPERWEAPON_ClusterMines DeliveryDecalRadius residual.
 pub const CLUSTER_MINES_DELIVERY_DECAL_RADIUS: f32 = 100.0;
 
-/// Retail SuperweaponClusterMines RadiusCursorRadius residual.
-pub const CLUSTER_MINES_RADIUS_CURSOR: f32 = 100.0;
-
 /// Retail SUPERWEAPON_ClusterMines Transport residual.
 pub const CLUSTER_MINES_OCL_TRANSPORT: &str = "ChinaJetCargoPlane";
 
@@ -1088,44 +1064,11 @@ pub const CLUSTER_MINES_OCL_TRANSPORT: &str = "ChinaJetCargoPlane";
 pub const CLUSTER_MINES_BOMB_TEMPLATE: &str = "ClusterMinesBomb";
 pub const CLUSTER_MINES_MINE_TEMPLATE: &str = "ChinaClusterMine";
 
-/// Retail SuperweaponClusterMines ReloadTime residual (msec).
-pub const SUPERWEAPON_CLUSTER_MINES_RELOAD_MS: u32 = 240_000;
-/// ReloadTime 240000ms → 7200 frames @ 30 FPS.
-pub const SUPERWEAPON_CLUSTER_MINES_RELOAD_FRAMES: u32 = 7_200;
-
 // --- Wave 78: ClusterMines DeliveryDecal / ViewObject / science residual deepen ---
-/// Retail SuperweaponClusterMines special-power template residual name.
-pub const SUPERWEAPON_CLUSTER_MINES: &str = "SuperweaponClusterMines";
-/// Retail SUPERWEAPON_ClusterMines OCL residual name.
-pub const CLUSTER_MINES_OCL: &str = "SUPERWEAPON_ClusterMines";
-/// Retail SCIENCE_ClusterMines residual.
-pub const SCIENCE_CLUSTER_MINES: &str = "SCIENCE_ClusterMines";
-/// Retail SciencePurchasePointCost residual.
-pub const CLUSTER_MINES_SCIENCE_POINT_COST: u32 = 1;
-/// Retail SCIENCE_ClusterMines PrerequisiteSciences residual tokens.
-pub const CLUSTER_MINES_PREREQ_SCIENCES: [&str; 2] = ["SCIENCE_CHINA", "SCIENCE_Rank3"];
-/// Retail SuperweaponClusterMines ViewObjectDuration residual (msec).
-pub const CLUSTER_MINES_VIEW_OBJECT_DURATION_MS: u32 = 30_000;
 /// ViewObjectDuration 30000ms → 900 frames @ 30 FPS.
 pub const CLUSTER_MINES_VIEW_OBJECT_DURATION_FRAMES: u32 = 900;
 /// Retail SuperweaponClusterMines ViewObjectRange residual.
 pub const CLUSTER_MINES_VIEW_OBJECT_RANGE: f32 = 250.0;
-/// Retail DeliverPayload MaxAttempts residual.
-pub const CLUSTER_MINES_MAX_ATTEMPTS: u32 = 4;
-/// Retail DeliveryDecal Texture residual.
-pub const CLUSTER_MINES_DECAL_TEXTURE: &str = "SCCClusterMines_China";
-/// Retail DeliveryDecal Style residual.
-pub const CLUSTER_MINES_DECAL_STYLE: &str = "SHADOW_ALPHA_DECAL";
-/// Retail DeliveryDecal OpacityMin residual (percent).
-pub const CLUSTER_MINES_DECAL_OPACITY_MIN_PCT: u32 = 25;
-/// Retail DeliveryDecal OpacityMax residual (percent).
-pub const CLUSTER_MINES_DECAL_OPACITY_MAX_PCT: u32 = 50;
-/// Retail DeliveryDecal OpacityThrobTime residual (msec).
-pub const CLUSTER_MINES_DECAL_THROB_MS: u32 = 500;
-/// Retail DeliveryDecal Color residual (R:255 G:156 B:0 A:255).
-pub const CLUSTER_MINES_DECAL_COLOR: (u8, u8, u8, u8) = (255, 156, 0, 255);
-/// Retail Payload count residual (`Payload = ClusterMinesBomb 1`).
-pub const CLUSTER_MINES_PAYLOAD_COUNT: u32 = 1;
 
 /// DozerMineDisarmingWeapon / WorkerMineDisarmingWeapon AttackRange residual.
 pub const DOZER_MINE_CLEAR_RANGE: f32 = 5.0;
@@ -1134,23 +1077,15 @@ pub const DOZER_MINE_CLEAR_RANGE: f32 = 5.0;
 /// Also used as idle dozer auto-acquire scan radius residual (not full BoredRange).
 pub const DOZER_MINE_CLEAR_SCAN_RANGE: f32 = 100.0;
 
-/// Retail DozerMineDisarmingWeapon PreAttackDelay residual (msec).
-pub const DOZER_MINE_CLEAR_PRE_ATTACK_MS: u32 = 1_200;
 /// PreAttackDelay 1200ms → 36 frames @ 30 FPS.
 pub const DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES: u32 = 36;
 
-/// Retail DozerMineDisarmingWeapon ClipReloadTime residual (msec).
-pub const DOZER_MINE_CLEAR_CLIP_RELOAD_MS: u32 = 4_000;
 /// ClipReloadTime 4000ms → 120 frames @ 30 FPS.
 pub const DOZER_MINE_CLEAR_CLIP_RELOAD_FRAMES: u32 = 120;
 
-/// Retail WorkerMineDisarmingWeapon PreAttackDelay residual (msec).
-pub const WORKER_MINE_CLEAR_PRE_ATTACK_MS: u32 = 1_000;
 /// PreAttackDelay 1000ms → 30 frames @ 30 FPS.
 pub const WORKER_MINE_CLEAR_PRE_ATTACK_FRAMES: u32 = 30;
 
-/// Retail WorkerMineDisarmingWeapon DelayBetweenShots residual (msec).
-pub const WORKER_MINE_CLEAR_DELAY_MS: u32 = 1_000;
 /// DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 pub const WORKER_MINE_CLEAR_DELAY_FRAMES: u32 = 30;
 
@@ -1159,10 +1094,6 @@ pub const MINE_CLEARED_AUDIO: &str = "MineClearedByDozer";
 
 // --- DemoTrapUpdate residual (FactionBuilding GLADemoTrap) ---
 
-/// Retail DemoTrapUpdate DefaultProximityMode residual.
-pub const DEMO_TRAP_DEFAULT_PROXIMITY_MODE: bool = true;
-/// Retail DemoTrapUpdate TriggerDetonationRange residual.
-pub const DEMO_TRAP_TRIGGER_RANGE: f32 = 40.0;
 /// Retail SlowDeathBehavior DestructionDelay residual (msec) — warning fuse.
 pub const DEMO_TRAP_DESTRUCTION_DELAY_MS: u32 = 1_000;
 /// DestructionDelay 1000ms → 30 frames @ 30 FPS.
@@ -1171,8 +1102,6 @@ pub const DEMO_TRAP_DESTRUCTION_DELAY_FRAMES: u32 = 30;
 pub const DEMO_TRAP_WARNING_AUDIO: &str = "GLADemoTrapWarning";
 /// Retail DemoTrapUpdate DetonateWhenKilled residual.
 pub const DEMO_TRAP_DETONATE_WHEN_KILLED: bool = true;
-/// Retail DemoTrapUpdate AutoDetonationWithFriendsInvolved residual.
-pub const DEMO_TRAP_AUTO_DETONATE_WITH_FRIENDS: bool = true;
 
 // --- Burton SpecialAbilityUpdate MaxSpecialObjects residual ---
 

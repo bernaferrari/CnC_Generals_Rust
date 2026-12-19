@@ -55,9 +55,6 @@ pub const SCIENCE_EMERGENCY_REPAIR1: &str = "SCIENCE_EmergencyRepair1";
 pub const SCIENCE_EMERGENCY_REPAIR2: &str = "SCIENCE_EmergencyRepair2";
 pub const SCIENCE_EMERGENCY_REPAIR3: &str = "SCIENCE_EmergencyRepair3";
 
-/// Retail SpecialPower template residual.
-pub const SUPERWEAPON_EMERGENCY_REPAIR: &str = "SuperweaponEmergencyRepair";
-
 /// Retail OCL / System.ini invisible-marker templates.
 pub const EMERGENCY_REPAIR_MARKER_LEVEL1: &str = "RepairVehiclesInArea_InvisibleMarker_Level1";
 pub const EMERGENCY_REPAIR_MARKER_LEVEL2: &str = "RepairVehiclesInArea_InvisibleMarker_Level2";
@@ -70,10 +67,6 @@ pub const EMERGENCY_REPAIR_CLOUD_PARTICLE: &str = "RepairCloud";
 pub const EMERGENCY_REPAIR_AFFECT_KINDOF: &str = "VEHICLE";
 /// Retail AutoHealBehavior SingleBurst residual.
 pub const EMERGENCY_REPAIR_SINGLE_BURST: bool = true;
-/// Retail AutoHealBehavior StartsActive residual.
-pub const EMERGENCY_REPAIR_STARTS_ACTIVE: bool = true;
-/// Retail AutoHealBehavior HealingDelay residual (msec; effectively sleep forever).
-pub const EMERGENCY_REPAIR_HEALING_DELAY_MS: u32 = 1;
 
 /// Retail DeletionUpdate Min/MaxLifetime residual (msec = 0 → immediate one-pulse).
 pub const EMERGENCY_REPAIR_MARKER_DELETION_LIFETIME_MS: u32 = 0;
@@ -261,7 +254,6 @@ impl HostEmergencyRepairRegistry {
     pub fn record_marker_spawn(&mut self) {
         self.markers_spawned = self.markers_spawned.saturating_add(1);
     }
-
 
     pub fn heal_count(&self) -> u32 {
         self.heal_count

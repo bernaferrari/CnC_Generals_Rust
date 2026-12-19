@@ -29,7 +29,6 @@ pub type ObjectId = ObjectID;
 pub type PlayerId = u32;
 pub type FormationId = u32;
 pub type TeamName = String;
-pub type GUICommandType = u32;
 pub type HackerAttackMode = u32;
 pub use game_engine::common::rts::ScienceType;
 
@@ -49,17 +48,6 @@ pub(super) fn elevated_eye(obj: &Object, pos: &Coord3D) -> Coord3D {
 
 pub(super) fn to_collide_coord(pos: &Coord3D) -> crate::object::collide::Coord3D {
     crate::object::collide::Coord3D::new(pos.x, pos.y, pos.z)
-}
-
-// Debug options for AI visualization
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AiDebugOptions {
-    None = 0,
-    Paths,
-    Terrain,
-    Cells,
-    GroundPaths,
-    Zones,
 }
 
 // Vision factor flags
@@ -105,12 +93,10 @@ pub enum MoodMatrixAction {
 pub mod mood_matrix_parameters {
     pub const CONTROLLER_PLAYER: u32 = 0x0000_0001;
     pub const CONTROLLER_AI: u32 = 0x0000_0002;
-    pub const CONTROLLER_BITMASK: u32 = CONTROLLER_PLAYER | CONTROLLER_AI;
 
     pub const UNITTYPE_NON_TURRETED: u32 = 0x0000_0010;
     pub const UNITTYPE_TURRETED: u32 = 0x0000_0020;
     pub const UNITTYPE_AIR: u32 = 0x0000_0040;
-    pub const UNITTYPE_BITMASK: u32 = UNITTYPE_NON_TURRETED | UNITTYPE_TURRETED | UNITTYPE_AIR;
 
     pub const MOOD_SLEEP: u32 = 0x0000_0100;
     pub const MOOD_PASSIVE: u32 = 0x0000_0200;
