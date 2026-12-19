@@ -1186,7 +1186,7 @@ mod tests {
             &mut data,
             &[
                 "Bone:Root",
-                "OnlyOnce:true",
+                "OnlyOnce:Yes",
                 "0",
                 "0",
                 "FXList:MissingBoneFx_ParityTest_20260302",

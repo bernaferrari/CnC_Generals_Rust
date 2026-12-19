@@ -596,7 +596,7 @@ mod tests {
 
         parse_weapon_template(&mut ini, &mut data, &["=", "PointDefenseLaser"])
             .expect("weapon template");
-        parse_scan_rate(&mut ini, &mut data, &["=", "1s"]).expect("scan rate");
+        parse_scan_rate(&mut ini, &mut data, &["=", "1000ms"]).expect("scan rate");
         parse_scan_range(&mut ini, &mut data, &["=", "250.5f"]).expect("scan range");
         parse_velocity_factor(&mut ini, &mut data, &["=", "0.75f"]).expect("velocity factor");
 

@@ -715,13 +715,13 @@ mod tests {
         let mut ini = INI::new();
 
         parse_radius(&mut ini, &mut data, &["=", "175.5f"]).expect("radius");
-        parse_delay_between_updates(&mut ini, &mut data, &["=", "2s"]).expect("delay");
+        parse_delay_between_updates(&mut ini, &mut data, &["=", "2000ms"]).expect("delay");
         parse_heal_percent_each_second(&mut ini, &mut data, &["=", "5%"]).expect("heal percent");
         parse_upgraded_heal_percent_each_second(&mut ini, &mut data, &["=", "12.5%"])
             .expect("upgraded heal percent");
         parse_upgrade_required(&mut ini, &mut data, &["=", "Upgrade_Nationalism"])
             .expect("upgrade required");
-        parse_affects_self(&mut ini, &mut data, &["=", "true"]).expect("affects self");
+        parse_affects_self(&mut ini, &mut data, &["=", "Yes"]).expect("affects self");
 
         assert!((data.scan_radius - 175.5).abs() < f32::EPSILON);
         assert_eq!(data.scan_delay_in_frames, 60);

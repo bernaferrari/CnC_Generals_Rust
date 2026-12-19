@@ -428,7 +428,7 @@ mod receiving_parser_tests {
     fn firestorm_parses_mixed_original_base_and_leaf_fields_in_one_body() {
         let mut data = FirestormDynamicGeometryInfoUpdateModuleData::default();
         let mut ini = INI::new();
-        ini.with_inline_source("ScorchSize = 50\nInitialHeight = 8\nParticleSystem16 = ActualFire\nInitialDelay = 1500ms\nDamageAmount = 4\nTransitionTime = 2s\nDelayBetweenDamageFrames = 50ms\nReverseAtTransitionTime = Yes\nEnd\n", |ini| data.parse_from_ini(ini)).unwrap();
+        ini.with_inline_source("ScorchSize = 50\nInitialHeight = 8\nParticleSystem16 = ActualFire\nInitialDelay = 1500ms\nDamageAmount = 4\nTransitionTime = 2000ms\nDelayBetweenDamageFrames = 50ms\nReverseAtTransitionTime = Yes\nEnd\n", |ini| data.parse_from_ini(ini)).unwrap();
         assert_eq!(data.base.initial_height, 8.0);
         assert_eq!(data.base.initial_delay, 45);
         assert_eq!(data.base.transition_time, 60);

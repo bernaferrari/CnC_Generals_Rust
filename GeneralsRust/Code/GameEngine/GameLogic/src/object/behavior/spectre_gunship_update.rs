@@ -1485,7 +1485,7 @@ mod tests {
         parse_gattling_template_name(&mut ini, &mut data, &["=", "AmericaVehicleComanche"])
             .expect("gattling template");
         parse_howitzer_firing_rate(&mut ini, &mut data, &["=", "1500ms"]).expect("firing rate");
-        parse_orbit_time(&mut ini, &mut data, &["=", "1.5s"]).expect("orbit time");
+        parse_orbit_time(&mut ini, &mut data, &["=", "1500ms"]).expect("orbit time");
         parse_howitzer_follow_lag(&mut ini, &mut data, &["=", "300"]).expect("follow lag");
         parse_attack_area_radius(&mut ini, &mut data, &["=", "275.5f"]).expect("attack radius");
         parse_gattling_strafe_fx_particle_system(&mut ini, &mut data, &["=", "FX_GattlingStrafe"])
@@ -1514,10 +1514,10 @@ mod tests {
             .expect("texture");
         parse_radius_decal_opacity_min(&mut ini, &mut decal, &["=", "25%"]).expect("min");
         parse_radius_decal_opacity_max(&mut ini, &mut decal, &["=", "75%"]).expect("max");
-        parse_radius_decal_opacity_throb_time(&mut ini, &mut decal, &["=", "1.5s"]).expect("throb");
+        parse_radius_decal_opacity_throb_time(&mut ini, &mut decal, &["=", "1500ms"]).expect("throb");
         parse_radius_decal_color(&mut ini, &mut decal, &["=", "R:1", "G:2", "B:3", "A:4"])
             .expect("color");
-        parse_radius_decal_only_visible(&mut ini, &mut decal, &["=", "true"]).expect("visible");
+        parse_radius_decal_only_visible(&mut ini, &mut decal, &["=", "Yes"]).expect("visible");
 
         assert_eq!(decal.texture_name.as_str(), "EXSpectreRadius");
         assert!((decal.min_opacity - 0.25).abs() < f32::EPSILON);

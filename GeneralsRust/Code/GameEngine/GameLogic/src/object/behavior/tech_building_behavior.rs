@@ -362,7 +362,7 @@ mod tests {
         let mut data = TechBuildingBehaviorModuleData::default();
 
         parse_pulse_fx(&mut ini, &mut data, &["=", "TechPulseFX"]).unwrap();
-        parse_pulse_fx_rate(&mut ini, &mut data, &["=", "1s"]).unwrap();
+        parse_pulse_fx_rate(&mut ini, &mut data, &["=", "1000ms"]).unwrap();
 
         assert!(data.pulse_fx.is_none());
         assert_eq!(data.pulse_fx_rate, 30);

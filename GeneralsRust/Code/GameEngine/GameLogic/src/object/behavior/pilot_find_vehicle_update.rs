@@ -277,7 +277,7 @@ mod tests {
         let mut ini = INI::new();
         let mut data = PilotFindVehicleUpdateModuleData::default();
 
-        parse_scan_rate(&mut ini, &mut data, &["=", "1s"]).unwrap();
+        parse_scan_rate(&mut ini, &mut data, &["=", "1000ms"]).unwrap();
         parse_scan_range(&mut ini, &mut data, &["=", "275.5"]).unwrap();
         parse_min_health(&mut ini, &mut data, &["=", "0.25"]).unwrap();
 

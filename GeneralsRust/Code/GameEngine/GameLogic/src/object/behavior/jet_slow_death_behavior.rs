@@ -739,8 +739,8 @@ mod tests {
              ModifierBonusPerOverkillPercent = 125%\n\
              SinkDelay = 1500ms\n\
              SinkDelayVariance = 500ms\n\
-             DestructionDelay = 2s\n\
-             DestructionDelayVariance = 1s\n\
+             DestructionDelay = 2000ms\n\
+             DestructionDelayVariance = 1000ms\n\
              DestructionAltitude = -23.5\n\
              FX = INITIAL None None\n\
              OCL = MIDPOINT None\n\

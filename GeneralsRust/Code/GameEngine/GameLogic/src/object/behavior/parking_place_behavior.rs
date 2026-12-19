@@ -1732,7 +1732,7 @@ mod tests {
         parse_approach_height(&mut ini, &mut data, &["=", "75.5"]).unwrap();
         parse_landing_deck_height_offset(&mut ini, &mut data, &["=", "6.25"]).unwrap();
         parse_has_runways(&mut ini, &mut data, &["=", "yes"]).unwrap();
-        parse_park_in_hangars(&mut ini, &mut data, &["=", "true"]).unwrap();
+        parse_park_in_hangars(&mut ini, &mut data, &["=", "Yes"]).unwrap();
         parse_heal_amount_per_second(&mut ini, &mut data, &["=", "12.5"]).unwrap();
 
         assert_eq!(data.num_rows, 2);

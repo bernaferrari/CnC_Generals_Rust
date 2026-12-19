@@ -807,7 +807,7 @@ mod tests {
     fn railed_dock_parses_inherited_and_leaf_fields_in_one_original_body() {
         let mut data = RailedTransportDockUpdateData::default();
         let mut ini = INI::new();
-        ini.with_inline_source("NumberApproachPositions = 5\nPullInsideDuration = 1500ms\nAllowsPassthrough = No\nToleranceDistance = 12.5\nPushOutsideDuration = 2s\nEnd\n", |ini| data.parse_from_ini(ini)).unwrap();
+        ini.with_inline_source("NumberApproachPositions = 5\nPullInsideDuration = 1500ms\nAllowsPassthrough = No\nToleranceDistance = 12.5\nPushOutsideDuration = 2000ms\nEnd\n", |ini| data.parse_from_ini(ini)).unwrap();
         assert_eq!(data.base.number_approach_positions_data, 5);
         assert!(!data.base.is_allow_passthrough);
         assert_eq!(data.motion.pull_frames, 45);

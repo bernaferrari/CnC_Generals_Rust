@@ -893,7 +893,7 @@ mod tests {
             .insert("ReloadTime".to_string(), "3000".to_string());
         ini_template
             .properties
-            .insert("ViewObjectDuration".to_string(), "1.5s".to_string());
+            .insert("ViewObjectDuration".to_string(), "1500ms".to_string());
         ini_template
             .properties
             .insert("ViewObjectRange".to_string(), "250".to_string());

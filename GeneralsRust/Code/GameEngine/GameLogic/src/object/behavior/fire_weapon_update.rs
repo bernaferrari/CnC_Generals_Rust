@@ -459,7 +459,7 @@ mod tests {
         let mut data = FireWeaponUpdateModuleData::default();
 
         parse_field(&mut data, "InitialDelay", &["=", "1500ms"]);
-        parse_field(&mut data, "ExclusiveWeaponDelay", &["1.5s"]);
+        parse_field(&mut data, "ExclusiveWeaponDelay", &["1500ms"]);
 
         assert_eq!(data.initial_delay_frames, 45);
         assert_eq!(data.exclusive_weapon_delay, 45);

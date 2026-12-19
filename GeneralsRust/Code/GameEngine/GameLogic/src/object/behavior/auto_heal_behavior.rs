@@ -1591,7 +1591,7 @@ mod tests {
         let mut data = AutoHealBehaviorModuleData::default();
 
         parse_healing_delay_field(&mut INI::new(), &mut data, &["=", "3000"]).unwrap();
-        parse_start_healing_delay_field(&mut INI::new(), &mut data, &["=", "1.5s"]).unwrap();
+        parse_start_healing_delay_field(&mut INI::new(), &mut data, &["=", "1500ms"]).unwrap();
 
         assert_eq!(data.healing_delay, 90);
         assert_eq!(data.start_healing_delay, 45);

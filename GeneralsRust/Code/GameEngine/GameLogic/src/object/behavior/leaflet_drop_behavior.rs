@@ -309,7 +309,7 @@ mod tests {
         let mut data = LeafletDropBehaviorModuleData::default();
         let mut ini = INI::new();
 
-        parse_duration_field(&mut ini, &mut |v| data.delay_frames = v, &["=", "1s"])
+        parse_duration_field(&mut ini, &mut |v| data.delay_frames = v, &["=", "1000ms"])
             .expect("delay");
         parse_duration_field(
             &mut ini,

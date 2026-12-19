@@ -508,7 +508,7 @@ mod tests {
             .expect("duration parse should succeed");
         assert_eq!(data.grant_temporary_stealth_frames, 15);
 
-        parse_grant_temporary_stealth(&mut ini, &mut data, &["=", "1s"])
+        parse_grant_temporary_stealth(&mut ini, &mut data, &["=", "1000ms"])
             .expect("duration parse should succeed");
         assert_eq!(data.grant_temporary_stealth_frames, 30);
     }

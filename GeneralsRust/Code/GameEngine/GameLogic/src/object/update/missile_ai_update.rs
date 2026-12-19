@@ -2215,7 +2215,7 @@ mod tests {
             &["No"],
         )
         .unwrap();
-        parse_duration_field(&mut ini, &mut |value| data.ignition_delay = value, &["1s"]).unwrap();
+        parse_duration_field(&mut ini, &mut |value| data.ignition_delay = value, &["1000ms"]).unwrap();
         parse_velocity_field(
             &mut ini,
             &mut |value| data.initial_velocity = value,

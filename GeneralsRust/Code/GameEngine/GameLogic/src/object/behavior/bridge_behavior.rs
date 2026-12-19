@@ -2049,7 +2049,7 @@ mod tests {
         parse_bridge_ocl_field(
             &mut INI::new(),
             &mut data,
-            &["=", "OCL:BridgeDebris", "Delay:", "1.5s", "Bone:", "End"],
+            &["=", "OCL:BridgeDebris", "Delay:", "1500ms", "Bone:", "End"],
         )
         .unwrap();
 

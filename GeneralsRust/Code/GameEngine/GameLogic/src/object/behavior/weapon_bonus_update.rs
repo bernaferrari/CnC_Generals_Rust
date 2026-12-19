@@ -404,7 +404,7 @@ mod tests {
         let mut ini = INI::new();
 
         parse_bonus_duration(&mut ini, &mut data, &["=", "1500ms"]).expect("duration");
-        parse_bonus_delay(&mut ini, &mut data, &["=", "1.5s"]).expect("delay");
+        parse_bonus_delay(&mut ini, &mut data, &["=", "1500ms"]).expect("delay");
         parse_bonus_range(&mut ini, &mut data, &["=", "125.5f"]).expect("range");
         parse_bonus_condition_type(&mut ini, &mut data, &["=", "FRENZY_TWO"]).expect("condition");
 
