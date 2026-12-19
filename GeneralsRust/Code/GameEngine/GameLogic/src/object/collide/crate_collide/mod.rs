@@ -6,6 +6,131 @@
 //! - Conversion crates (car bomb, hijacked vehicle)
 //! - Sabotage crates (8 types)
 
+/// Shared INI field parser table for `CrateCollide` subclasses that embed a
+/// `CrateCollideModuleData` field (`base`, or `crate_data` in `ShroudCrateCollide`).
+macro_rules! crate_collide_field_parse {
+    ($field:ident $(, $token:expr => $parse:expr )* $(,)?) => {
+        &[
+            game_engine::common::ini::FieldParse {
+                token: "RequiredKindOf",
+                parse: |ini, data, tokens| {
+                    $crate::object::collide::crate_collide::crate_parse_required_kind_of(
+                        ini,
+                        &mut data.$field,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "ForbiddenKindOf",
+                parse: |ini, data, tokens| {
+                    $crate::object::collide::crate_collide::crate_parse_forbidden_kind_of(
+                        ini,
+                        &mut data.$field,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "ForbidOwnerPlayer",
+                parse: |ini, data, tokens| {
+                    $crate::object::collide::crate_collide::crate_parse_forbid_owner_player(
+                        ini,
+                        &mut data.$field,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "BuildingPickup",
+                parse: |ini, data, tokens| {
+                    $crate::object::collide::crate_collide::crate_parse_building_pickup(
+                        ini,
+                        &mut data.$field,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "HumanOnly",
+                parse: |ini, data, tokens| {
+                    $crate::object::collide::crate_collide::crate_parse_human_only(
+                        ini,
+                        &mut data.$field,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "PickupScience",
+                parse: |ini, data, tokens| {
+                    $crate::object::collide::crate_collide::crate_parse_pickup_science(
+                        ini,
+                        &mut data.$field,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "ExecuteFX",
+                parse: |ini, data, tokens| {
+                    $crate::object::collide::crate_collide::crate_parse_execute_fx(
+                        ini,
+                        &mut data.$field,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "ExecuteAnimation",
+                parse: |ini, data, tokens| {
+                    $crate::object::collide::crate_collide::crate_parse_execute_animation(
+                        ini,
+                        &mut data.$field,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "ExecuteAnimationTime",
+                parse: |ini, data, tokens| {
+                    $crate::object::collide::crate_collide::crate_parse_execute_animation_time(
+                        ini,
+                        &mut data.$field,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "ExecuteAnimationZRise",
+                parse: |ini, data, tokens| {
+                    $crate::object::collide::crate_collide::crate_parse_execute_animation_z_rise(
+                        ini,
+                        &mut data.$field,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "ExecuteAnimationFades",
+                parse: |ini, data, tokens| {
+                    $crate::object::collide::crate_collide::crate_parse_execute_animation_fades(
+                        ini,
+                        &mut data.$field,
+                        tokens,
+                    )
+                },
+            },
+            $(
+                game_engine::common::ini::FieldParse {
+                    token: $token,
+                    parse: $parse,
+                },
+            )*
+        ]
+    };
+}
+
 // Base crate collision module
 pub mod crate_collide;
 
@@ -56,6 +181,145 @@ impl AudioEvent {
 }
 
 pub(crate) use generals_sim::crate_pickup::parse_crate_pickup_science;
+
+pub(super) fn crate_parse_kind_of_mask(
+    tokens: &[&str],
+) -> Result<u128, game_engine::common::ini::INIError> {
+    if tokens.is_empty() {
+        return Err(game_engine::common::ini::INIError::InvalidData);
+    }
+
+    let mut mask = 0u128;
+    for token in tokens
+        .iter()
+        .filter(|token| **token != "=")
+        .flat_map(|token| token.split('|'))
+    {
+        let token = token.trim();
+        if token.is_empty() {
+            continue;
+        }
+        let Some(kind) = crate::common::kindof_from_name(token) else {
+            return Err(game_engine::common::ini::INIError::InvalidData);
+        };
+        mask |= kind.cpp_mask();
+    }
+    Ok(mask)
+}
+
+pub(super) fn crate_first_token<'a>(
+    tokens: &'a [&'a str],
+) -> Result<&'a str, game_engine::common::ini::INIError> {
+    tokens
+        .iter()
+        .copied()
+        .find(|token| *token != "=")
+        .ok_or(game_engine::common::ini::INIError::InvalidData)
+}
+
+pub(super) fn crate_parse_required_kind_of(
+    _ini: &mut game_engine::common::ini::INI,
+    data: &mut CrateCollideModuleData,
+    tokens: &[&str],
+) -> Result<(), game_engine::common::ini::INIError> {
+    data.required_kind_of = crate_parse_kind_of_mask(tokens)?;
+    Ok(())
+}
+
+pub(super) fn crate_parse_forbidden_kind_of(
+    _ini: &mut game_engine::common::ini::INI,
+    data: &mut CrateCollideModuleData,
+    tokens: &[&str],
+) -> Result<(), game_engine::common::ini::INIError> {
+    data.forbidden_kind_of = crate_parse_kind_of_mask(tokens)?;
+    Ok(())
+}
+
+pub(super) fn crate_parse_forbid_owner_player(
+    _ini: &mut game_engine::common::ini::INI,
+    data: &mut CrateCollideModuleData,
+    tokens: &[&str],
+) -> Result<(), game_engine::common::ini::INIError> {
+    data.is_forbid_owner_player =
+        game_engine::common::ini::INI::parse_bool(crate_first_token(tokens)?)?;
+    Ok(())
+}
+
+pub(super) fn crate_parse_building_pickup(
+    _ini: &mut game_engine::common::ini::INI,
+    data: &mut CrateCollideModuleData,
+    tokens: &[&str],
+) -> Result<(), game_engine::common::ini::INIError> {
+    data.is_building_pickup =
+        game_engine::common::ini::INI::parse_bool(crate_first_token(tokens)?)?;
+    Ok(())
+}
+
+pub(super) fn crate_parse_human_only(
+    _ini: &mut game_engine::common::ini::INI,
+    data: &mut CrateCollideModuleData,
+    tokens: &[&str],
+) -> Result<(), game_engine::common::ini::INIError> {
+    data.is_human_only_pickup =
+        game_engine::common::ini::INI::parse_bool(crate_first_token(tokens)?)?;
+    Ok(())
+}
+
+pub(super) fn crate_parse_pickup_science(
+    ini: &mut game_engine::common::ini::INI,
+    data: &mut CrateCollideModuleData,
+    tokens: &[&str],
+) -> Result<(), game_engine::common::ini::INIError> {
+    parse_crate_pickup_science(ini, data, crate_first_token(tokens)?)
+}
+
+pub(super) fn crate_parse_execute_fx(
+    _ini: &mut game_engine::common::ini::INI,
+    data: &mut CrateCollideModuleData,
+    tokens: &[&str],
+) -> Result<(), game_engine::common::ini::INIError> {
+    data.execute_fx = Some(crate_first_token(tokens)?.to_string());
+    Ok(())
+}
+
+pub(super) fn crate_parse_execute_animation(
+    _ini: &mut game_engine::common::ini::INI,
+    data: &mut CrateCollideModuleData,
+    tokens: &[&str],
+) -> Result<(), game_engine::common::ini::INIError> {
+    data.execution_animation_template = crate_first_token(tokens)?.to_string();
+    Ok(())
+}
+
+pub(super) fn crate_parse_execute_animation_time(
+    _ini: &mut game_engine::common::ini::INI,
+    data: &mut CrateCollideModuleData,
+    tokens: &[&str],
+) -> Result<(), game_engine::common::ini::INIError> {
+    data.execute_animation_display_time_seconds =
+        game_engine::common::ini::INI::parse_real(crate_first_token(tokens)?)?;
+    Ok(())
+}
+
+pub(super) fn crate_parse_execute_animation_z_rise(
+    _ini: &mut game_engine::common::ini::INI,
+    data: &mut CrateCollideModuleData,
+    tokens: &[&str],
+) -> Result<(), game_engine::common::ini::INIError> {
+    data.execute_animation_z_rise_per_second =
+        game_engine::common::ini::INI::parse_real(crate_first_token(tokens)?)?;
+    Ok(())
+}
+
+pub(super) fn crate_parse_execute_animation_fades(
+    _ini: &mut game_engine::common::ini::INI,
+    data: &mut CrateCollideModuleData,
+    tokens: &[&str],
+) -> Result<(), game_engine::common::ini::INIError> {
+    data.execute_animation_fades =
+        game_engine::common::ini::INI::parse_bool(crate_first_token(tokens)?)?;
+    Ok(())
+}
 
 pub(crate) fn format_cpp_integer_template(template: &str, amount: u32) -> Option<String> {
     let amount = amount.to_string();

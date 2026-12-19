@@ -59,196 +59,21 @@ impl ConvertToCarBombCrateCollideModuleData {
     }
 }
 
-fn first_token<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
-
-fn parse_kind_of_mask(tokens: &[&str]) -> Result<u128, INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-
-    let mut mask = 0u128;
-    for token in tokens
-        .iter()
-        .filter(|token| **token != "=")
-        .flat_map(|token| token.split('|'))
-    {
-        let token = token.trim();
-        if token.is_empty() {
-            continue;
-        }
-        let Some(kind) = kindof_from_name(token) else {
-            return Err(INIError::InvalidData);
-        };
-        mask |= kind.cpp_mask();
-    }
-    Ok(mask)
-}
-
-fn parse_required_kind_of(
-    _ini: &mut INI,
-    data: &mut ConvertToCarBombCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.base.required_kind_of = parse_kind_of_mask(tokens)?;
-    Ok(())
-}
-
-fn parse_forbidden_kind_of(
-    _ini: &mut INI,
-    data: &mut ConvertToCarBombCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.base.forbidden_kind_of = parse_kind_of_mask(tokens)?;
-    Ok(())
-}
-
-fn parse_forbid_owner_player(
-    _ini: &mut INI,
-    data: &mut ConvertToCarBombCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.base.is_forbid_owner_player = INI::parse_bool(first_token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_building_pickup(
-    _ini: &mut INI,
-    data: &mut ConvertToCarBombCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.base.is_building_pickup = INI::parse_bool(first_token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_human_only(
-    _ini: &mut INI,
-    data: &mut ConvertToCarBombCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.base.is_human_only_pickup = INI::parse_bool(first_token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_pickup_science(
-    ini: &mut INI,
-    data: &mut ConvertToCarBombCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    super::parse_crate_pickup_science(ini, &mut data.base, first_token(tokens)?)
-}
-
-fn parse_execute_fx(
-    _ini: &mut INI,
-    data: &mut ConvertToCarBombCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.base.execute_fx = Some(first_token(tokens)?.to_string());
-    Ok(())
-}
-
-fn parse_execute_animation(
-    _ini: &mut INI,
-    data: &mut ConvertToCarBombCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.base.execution_animation_template = first_token(tokens)?.to_string();
-    Ok(())
-}
-
-fn parse_execute_animation_time(
-    _ini: &mut INI,
-    data: &mut ConvertToCarBombCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.base.execute_animation_display_time_seconds = INI::parse_real(first_token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_execute_animation_z_rise(
-    _ini: &mut INI,
-    data: &mut ConvertToCarBombCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.base.execute_animation_z_rise_per_second = INI::parse_real(first_token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_execute_animation_fades(
-    _ini: &mut INI,
-    data: &mut ConvertToCarBombCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.base.execute_animation_fades = INI::parse_bool(first_token(tokens)?)?;
-    Ok(())
-}
-
 fn parse_conversion_fx_list(
     _ini: &mut INI,
     data: &mut ConvertToCarBombCrateCollideModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    data.fx_list = TheFXListStore::find_fx_list(first_token(tokens)?);
+    data.fx_list = TheFXListStore::find_fx_list(super::crate_first_token(tokens)?);
     Ok(())
 }
 
 const CONVERT_TO_CAR_BOMB_CRATE_COLLIDE_FIELDS: &[IniFieldParse<
     ConvertToCarBombCrateCollideModuleData,
->] = &[
-    IniFieldParse {
-        token: "RequiredKindOf",
-        parse: parse_required_kind_of,
-    },
-    IniFieldParse {
-        token: "ForbiddenKindOf",
-        parse: parse_forbidden_kind_of,
-    },
-    IniFieldParse {
-        token: "ForbidOwnerPlayer",
-        parse: parse_forbid_owner_player,
-    },
-    IniFieldParse {
-        token: "BuildingPickup",
-        parse: parse_building_pickup,
-    },
-    IniFieldParse {
-        token: "HumanOnly",
-        parse: parse_human_only,
-    },
-    IniFieldParse {
-        token: "PickupScience",
-        parse: parse_pickup_science,
-    },
-    IniFieldParse {
-        token: "ExecuteFX",
-        parse: parse_execute_fx,
-    },
-    IniFieldParse {
-        token: "ExecuteAnimation",
-        parse: parse_execute_animation,
-    },
-    IniFieldParse {
-        token: "ExecuteAnimationTime",
-        parse: parse_execute_animation_time,
-    },
-    IniFieldParse {
-        token: "ExecuteAnimationZRise",
-        parse: parse_execute_animation_z_rise,
-    },
-    IniFieldParse {
-        token: "ExecuteAnimationFades",
-        parse: parse_execute_animation_fades,
-    },
-    IniFieldParse {
-        token: "FXList",
-        parse: parse_conversion_fx_list,
-    },
-];
+>] = crate_collide_field_parse!(
+    base,
+    "FXList" => parse_conversion_fx_list,
+);
 
 /// Convert to Car Bomb crate collide module.
 #[derive(Debug)]
