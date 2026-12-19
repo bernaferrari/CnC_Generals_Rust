@@ -531,9 +531,8 @@ impl TerrainVisualImpl {
                     gpu_vertices.iter().map(|vertex| vertex.color).collect();
                 let light_bounds = ChunkLightBounds::new(&gpu_vertices);
                 let light_mode = ChunkLightMode::for_scene(light_bounds.as_ref(), &scene_lights);
-                for vertex in &mut gpu_vertices {
-                    vertex.color = light_mode.bake(vertex, vertex.color, &scene_lights);
-                }
+                let mut light_runs = LightRun::build(&gpu_vertices);
+                LightRun::update(&mut light_runs, &mut gpu_vertices, &static_colors, &scene_lights);
 
                 vertices_uploaded += gpu_vertices.len();
                 let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -572,6 +571,7 @@ impl TerrainVisualImpl {
                         uploaded_with_dynamic_lights: lights_active,
                         dynamic_light_revision,
                         light_bounds,
+                        light_runs,
                         light_mode,
                         vertices: gpu_vertices,
                         static_colors,

@@ -617,6 +617,7 @@ mod tests {
                 uploaded_with_dynamic_lights: false,
                 dynamic_light_revision: 0,
                 light_bounds: None,
+                light_runs: Vec::new(),
                 light_mode: ChunkLightMode::Static,
                 vertices: Vec::new(),
                 static_colors: Vec::new(),
@@ -1687,6 +1688,36 @@ mod tests {
             .road_system
             .for_each_visible_overlay_source(|_, _| unknown += 1);
         assert_eq!(unknown, 0, "unknown template must not bake granite");
+    }
+
+    #[test]
+    fn terrain_light_runs_match_full_bake_and_limit_uploads() {
+        use bytemuck::Zeroable;
+        use crate::fx_list::{DisplayLightPulse, DisplayLightScene, create_display_light_pulse, scene_dynamic_lights};
+        let mut scene = DisplayLightScene::default();
+        for x in [180., 185., 2000.] {
+            assert!(create_display_light_pulse(&mut scene, DisplayLightPulse {
+                pos: [x, 0., 3.], color: [0.17, 0.22, 0.05],
+                inner_radius: 10., outer_radius: 20., increase_frames: 1, decay_frames: 1,
+            }));
+        }
+        let lights = scene_dynamic_lights(&scene);
+        let mut vertices = vec![TerrainVertex::zeroed(); 3 * LightRun::LEN + 1];
+        let bases = vec![[0.2, 0.2, 0.2, 1.]; vertices.len()];
+        for (i, vertex) in vertices.iter_mut().enumerate() {
+            vertex.position = [i as f32, 0., 0.];
+            vertex.normal = [0., 1., 0.];
+            vertex.color = bases[i];
+        }
+        let mut runs = LightRun::build(&vertices);
+        let dirty = LightRun::update(&mut runs, &mut vertices, &bases, &lights);
+        assert!(!dirty.is_empty() && dirty.start >= 128 && dirty.end <= 256, "{dirty:?}");
+        for (i, vertex) in vertices.iter().enumerate() {
+            assert_eq!(vertex.color, ChunkLightMode::PossiblyLit.bake(vertex, bases[i], &lights));
+        }
+        assert!(LightRun::update(&mut runs, &mut vertices, &bases, &lights).is_empty());
+        assert_eq!(LightRun::update(&mut runs, &mut vertices, &bases, &[]), dirty);
+        assert!(vertices.iter().zip(bases).all(|(v, base)| v.color == base));
     }
 
     #[test]

@@ -480,6 +480,63 @@ struct DrawAreaMinimum {
     height: f32,
 }
 
+// Terrain vertices are stored in tile order. Keep a conservative box per
+// short run so one pulse doesn't require shading the entire visible chunk.
+struct LightRun {
+    bounds: Option<ChunkLightBounds>,
+    mode: ChunkLightMode,
+}
+
+impl LightRun {
+    const LEN: usize = 128;
+
+    fn build(vertices: &[TerrainVertex]) -> Vec<Self> {
+        vertices.chunks(Self::LEN).map(|run| Self {
+            bounds: ChunkLightBounds::new(run),
+            mode: ChunkLightMode::Static,
+        }).collect()
+    }
+
+    fn update(
+        runs: &mut [Self],
+        vertices: &mut [TerrainVertex],
+        bases: &[[f32; 4]],
+        lights: &[DisplayDynamicLight],
+    ) -> std::ops::Range<usize> {
+        let mut first = vertices.len();
+        let mut end = 0;
+        let mut local = Vec::new();
+        for (index, (run, block)) in runs.iter_mut().zip(vertices.chunks_mut(Self::LEN)).enumerate() {
+            let mode = ChunkLightMode::for_scene(run.bounds.as_ref(), lights);
+            if mode == run.mode && mode != ChunkLightMode::PossiblyLit {
+                continue;
+            }
+            run.mode = mode;
+            // Preserve the original addition order and the packed-color
+            // round trip even when no light reaches this run.
+            let relevant = if mode == ChunkLightMode::PossiblyLit && lights.len() > 1
+                && let Some(bounds) = &run.bounds
+            {
+                local.clear();
+                local.extend(lights.iter().filter(|l| bounds.can_be_lit_by(l)).cloned());
+                &local[..]
+            } else {
+                lights
+            };
+            for (offset, vertex) in block.iter_mut().enumerate() {
+                let i = index * Self::LEN + offset;
+                let color = mode.bake(vertex, bases[i], relevant);
+                if vertex.color.map(f32::to_bits) != color.map(f32::to_bits) {
+                    vertex.color = color;
+                    first = first.min(i);
+                    end = i + 1;
+                }
+            }
+        }
+        first.min(end)..end
+    }
+}
+
 struct GpuChunkMesh {
     meadow: Option<(Buffer, u32)>,
     vertex_buffer: Buffer,
@@ -491,6 +548,7 @@ struct GpuChunkMesh {
     uploaded_with_dynamic_lights: bool,
     dynamic_light_revision: u64,
     light_bounds: Option<ChunkLightBounds>,
+    light_runs: Vec<LightRun>,
     light_mode: ChunkLightMode,
     /// CPU copy of `vertex_buffer`, refilled in place when only the dynamic
     /// lights change (C++ `doTheDynamicLight` relocks the same VB).
@@ -500,8 +558,7 @@ struct GpuChunkMesh {
 }
 
 impl GpuChunkMesh {
-    /// Rebake every vertex colour from its static diffuse and rewrite the
-    /// existing vertex buffer; geometry, UVs and materials are unchanged.
+    /// One contiguous upload, bounded by the first and last actual color change.
     fn rebake_lights(
         &mut self,
         queue: &wgpu::Queue,
@@ -511,20 +568,12 @@ impl GpuChunkMesh {
     ) {
         let mode = ChunkLightMode::for_scene(self.light_bounds.as_ref(), lights);
         if mode != self.light_mode || mode == ChunkLightMode::PossiblyLit {
-            let mut vertices = self.vertices.iter_mut().zip(&self.static_colors);
-            let changed = vertices.by_ref().any(|(vertex, &base)| {
-                let color = mode.bake(vertex, base, lights);
-                if vertex.color.map(f32::to_bits) == color.map(f32::to_bits) {
-                    return false;
-                }
-                vertex.color = color;
-                true
-            });
-            if changed {
-                for (vertex, &base) in vertices {
-                    vertex.color = mode.bake(vertex, base, lights);
-                }
-                queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&self.vertices));
+            let dirty = LightRun::update(
+                &mut self.light_runs, &mut self.vertices, &self.static_colors, lights,
+            );
+            if !dirty.is_empty() {
+                let offset = (dirty.start * std::mem::size_of::<TerrainVertex>()) as u64;
+                queue.write_buffer(&self.vertex_buffer, offset, bytemuck::cast_slice(&self.vertices[dirty]));
             }
         }
         self.light_mode = mode;

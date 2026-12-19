@@ -55,7 +55,7 @@ impl ChunkLightBounds {
         (!vertices.is_empty()).then_some(Self { min, max })
     }
 
-    fn can_be_lit_by(&self, light: &DisplayDynamicLight) -> bool {
+    pub(super) fn can_be_lit_by(&self, light: &DisplayDynamicLight) -> bool {
         if !light.enabled || !light.far_attenuation || light.far_atten_start < 0.1 {
             return false;
         }
