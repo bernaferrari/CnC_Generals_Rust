@@ -1822,98 +1822,123 @@ impl ParticleRenderer {
             render_pass.set_vertex_buffer(0, self.billboard_buffer.slice(..));
 
             let mut rendered_batches = 0usize;
-
-            // Render each batch
-            for (batch, instances) in prepared.batches.iter().zip(&view.instance_ranges) {
-                let Some((instance_buffer, (instances, field))) = view
-                    .instance_buffer
-                    .as_ref()
-                    .zip(instances.as_ref())
-                else {
-                    continue;
+            let mut draw_calls = 0usize;
+            if let Some(instance_buffer) = view.instance_buffer.as_ref() {
+                let mut pending: Option<(
+                    &wgpu::RenderPipeline,
+                    &wgpu::BindGroup,
+                    std::ops::Range<u64>,
+                )> = None;
+                let mut draw = |
+                    pipeline: &wgpu::RenderPipeline,
+                    texture: &wgpu::BindGroup,
+                    range: std::ops::Range<u64>,
+                | {
+                    let count = (range.end - range.start)
+                        / std::mem::size_of::<ParticleVertex>() as u64;
+                    render_pass.set_pipeline(pipeline);
+                    render_pass.set_bind_group(1, texture, &[]);
+                    render_pass.set_vertex_buffer(1, instance_buffer.slice(range));
+                    render_pass.draw(0..4, 0..count as u32);
+                    draw_calls += 1;
                 };
 
-                // Select pipeline based on shader type
-                match batch.shader_type {
-                    ParticleShaderType::Invalid => continue,
-                    ParticleShaderType::Additive => {
-                        render_pass.set_pipeline(match field {
-                            FieldShader::Point { .. } => &self.point_pipeline,
-                            FieldShader::Beacon { .. } => &self.beacon_pipeline,
-                            FieldShader::Trail => &self.trail_additive_pipeline,
-                            FieldShader::VolumeGlow => &self.volume_glow_pipeline,
-                            // Only after the artwork check. Stock optical sprites
-                            // have baked rays which rotate with the billboard.
-                            FieldShader::Glow { .. } if batch.texture_name.eq_ignore_ascii_case("EXStarburst.tga")
-                                || batch.texture_name.get(..9).is_some_and(|s| s.eq_ignore_ascii_case("EXLnzFlar"))
-                                => &self.point_pipeline,
-                            FieldShader::Glow { .. } => &self.glow_pipeline,
-                            FieldShader::Spark { .. } => &self.spark_pipeline,
-                            FieldShader::Wave { .. } => &self.wave_pipeline,
-                            FieldShader::Combustion { .. } => &self.combustion_pipeline,
-                            FieldShader::Signal { .. } => &self.signal_pipeline,
-                            FieldShader::Fireball => &self.fireball_pipeline,
-                            FieldShader::Burst { .. } => &self.burst_pipeline,
-                            FieldShader::Flame { .. } => &self.flame_pipeline,
-                            FieldShader::Ripple { .. } => &self.ripple_pipeline,
-                            FieldShader::Mist { .. } => &self.field_pipeline,
-                            FieldShader::Radiance { .. } => &self.radiance_pipeline,
-                            _ => &self.additive_pipeline,
-                        });
-                    }
-                    ParticleShaderType::Alpha => {
-                        render_pass.set_pipeline(match field {
-                            FieldShader::Trail => &self.trail_alpha_pipeline,
-                            FieldShader::Column => &self.column_pipeline,
-                            FieldShader::Crown => &self.crown_pipeline,
-                            FieldShader::DustFront => &self.dust_front_pipeline,
-                            FieldShader::Plume { .. } if batch.soil_cloud() => &self.soil_pipeline,
-                            FieldShader::Plume { .. } => &self.plume_pipeline,
-                            FieldShader::Grit { .. } if batch.solid_grains() => &self.grain_pipeline,
-                            FieldShader::Grit { .. } => &self.grit_pipeline,
-                            FieldShader::Puff { .. } => &self.puff_pipeline,
-                            FieldShader::Spray { .. } => &self.spray_pipeline,
-                            FieldShader::Frost { .. } => &self.frost_pipeline,
-                            FieldShader::Oil { .. } => &self.oil_pipeline,
-                            FieldShader::Fragment { .. } => &self.fragment_pipeline,
-                            FieldShader::Foam { .. } => &self.foam_pipeline,
-                            _ => &self.alpha_pipeline,
-                        });
-                    }
-                    ParticleShaderType::AlphaTest => {
-                        render_pass.set_pipeline(match (depth.is_some(), field) {
-                            (_, FieldShader::Grit { .. }) if batch.solid_grains() => &self.grain_pipeline,
-                            (true, FieldShader::Cutout { .. }) => &self.read_only_cutout_pipeline,
-                            (true, _) => &self.read_only_alpha_test_pipeline,
-                            (false, FieldShader::Cutout { .. }) => &self.cutout_pipeline,
-                            (false, _) => &self.alpha_test_pipeline,
-                        });
-                    }
-                    ParticleShaderType::Multiply => {
-                        render_pass.set_pipeline(match field {
-                            FieldShader::Soot { .. } => &self.soot_pipeline,
-                            _ => &self.multiply_pipeline,
-                        });
+                // Render each batch
+                for (batch, instances) in prepared.batches.iter().zip(&view.instance_ranges) {
+                    let Some((instances, field)) = instances.as_ref() else {
+                        continue;
+                    };
+
+                    // Select pipeline based on shader type
+                    let pipeline = match batch.shader_type {
+                        ParticleShaderType::Invalid => continue,
+                        ParticleShaderType::Additive => {
+                            match field {
+                                FieldShader::Point { .. } => &self.point_pipeline,
+                                FieldShader::Beacon { .. } => &self.beacon_pipeline,
+                                FieldShader::Trail => &self.trail_additive_pipeline,
+                                FieldShader::VolumeGlow => &self.volume_glow_pipeline,
+                                // Only after the artwork check. Stock optical sprites
+                                // have baked rays which rotate with the billboard.
+                                FieldShader::Glow { .. } if batch.texture_name.eq_ignore_ascii_case("EXStarburst.tga")
+                                    || batch.texture_name.get(..9).is_some_and(|s| s.eq_ignore_ascii_case("EXLnzFlar"))
+                                    => &self.point_pipeline,
+                                FieldShader::Glow { .. } => &self.glow_pipeline,
+                                FieldShader::Spark { .. } => &self.spark_pipeline,
+                                FieldShader::Wave { .. } => &self.wave_pipeline,
+                                FieldShader::Combustion { .. } => &self.combustion_pipeline,
+                                FieldShader::Signal { .. } => &self.signal_pipeline,
+                                FieldShader::Fireball => &self.fireball_pipeline,
+                                FieldShader::Burst { .. } => &self.burst_pipeline,
+                                FieldShader::Flame { .. } => &self.flame_pipeline,
+                                FieldShader::Ripple { .. } => &self.ripple_pipeline,
+                                FieldShader::Mist { .. } => &self.field_pipeline,
+                                FieldShader::Radiance { .. } => &self.radiance_pipeline,
+                                _ => &self.additive_pipeline,
+                            }
+                        }
+                        ParticleShaderType::Alpha => {
+                            match field {
+                                FieldShader::Trail => &self.trail_alpha_pipeline,
+                                FieldShader::Column => &self.column_pipeline,
+                                FieldShader::Crown => &self.crown_pipeline,
+                                FieldShader::DustFront => &self.dust_front_pipeline,
+                                FieldShader::Plume { .. } if batch.soil_cloud() => &self.soil_pipeline,
+                                FieldShader::Plume { .. } => &self.plume_pipeline,
+                                FieldShader::Grit { .. } if batch.solid_grains() => &self.grain_pipeline,
+                                FieldShader::Grit { .. } => &self.grit_pipeline,
+                                FieldShader::Puff { .. } => &self.puff_pipeline,
+                                FieldShader::Spray { .. } => &self.spray_pipeline,
+                                FieldShader::Frost { .. } => &self.frost_pipeline,
+                                FieldShader::Oil { .. } => &self.oil_pipeline,
+                                FieldShader::Fragment { .. } => &self.fragment_pipeline,
+                                FieldShader::Foam { .. } => &self.foam_pipeline,
+                                _ => &self.alpha_pipeline,
+                            }
+                        }
+                        ParticleShaderType::AlphaTest => {
+                            match (depth.is_some(), field) {
+                                (_, FieldShader::Grit { .. }) if batch.solid_grains() => &self.grain_pipeline,
+                                (true, FieldShader::Cutout { .. }) => &self.read_only_cutout_pipeline,
+                                (true, _) => &self.read_only_alpha_test_pipeline,
+                                (false, FieldShader::Cutout { .. }) => &self.cutout_pipeline,
+                                (false, _) => &self.alpha_test_pipeline,
+                            }
+                        }
+                        ParticleShaderType::Multiply => {
+                            match field {
+                                FieldShader::Soot { .. } => &self.soot_pipeline,
+                                _ => &self.multiply_pipeline,
+                            }
+                        }
+                    };
+
+                    // Set texture bind group
+                    let texture_bind_group = self
+                        .texture_bind_groups
+                        .get(&batch.texture_name)
+                        .unwrap_or(&self.default_bind_group);
+                    rendered_batches += 1;
+
+                    if let Some((old_pipeline, old_texture, range)) = &mut pending
+                        && std::ptr::eq(*old_pipeline, pipeline)
+                        && std::ptr::eq(*old_texture, texture_bind_group)
+                        && range.end == instances.start
+                    {
+                        range.end = instances.end;
+                    } else {
+                        if let Some((pipeline, texture, range)) = pending.take() {
+                            draw(pipeline, texture, range);
+                        }
+                        pending = Some((pipeline, texture_bind_group, instances.clone()));
                     }
                 }
-
-                // Set texture bind group
-                let texture_bind_group = self
-                    .texture_bind_groups
-                    .get(&batch.texture_name)
-                    .unwrap_or(&self.default_bind_group);
-                render_pass.set_bind_group(1, texture_bind_group, &[]);
-
-                // Set particle data
-                render_pass.set_vertex_buffer(1, instance_buffer.slice(instances.clone()));
-
-                // Draw instanced
-                render_pass.draw(0..4, 0..batch.vertices.len() as u32);
-
-                self.stats.draw_calls += 1;
-                rendered_batches += 1;
+                if let Some((pipeline, texture, range)) = pending.take() {
+                    draw(pipeline, texture, range);
+                }
             }
 
+            self.stats.draw_calls += draw_calls;
             self.stats.batches_rendered = rendered_batches;
         }
 

@@ -2705,7 +2705,7 @@ fn water_impact_ripple_expands_on_native_gpu() {
         view_formats: &[],
     });
     let projection = Mat4::orthographic_rh(-80., 80., -80., 80., -30., 30.).to_cols_array_2d();
-    let mut render = |ticks: u32, ripple_only: bool, clear: Color| {
+    let mut render = |ticks: u32, ripple_only: bool, clear: Color, split: bool| {
         let mut template = ParticleSystemTemplate::new("MortarDust".into());
         let info = template.info_mut();
         info.particle_type = ParticleType::Particle;
@@ -2746,6 +2746,12 @@ fn water_impact_ripple_expands_on_native_gpu() {
                 .batches
                 .retain(|batch| matches!(batch.field, FieldShader::Ripple { .. }));
         }
+        if split {
+            let index = frame.batches.iter().position(|b| b.vertices.len() >= 2).unwrap();
+            let mut tail = frame.batches[index].clone();
+            tail.vertices = frame.batches[index].vertices.split_off(1);
+            frame.batches.insert(index + 1, tail);
+        }
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -2770,6 +2776,11 @@ fn water_impact_ripple_expands_on_native_gpu() {
                 ..Default::default()
             });
             renderer.render_prepared_particles(&mut pass, &frame);
+        }
+        if split {
+            let logical = frame.batches.iter().filter(|b| !b.vertices.is_empty()).count();
+            assert_eq!(renderer.stats.batches_rendered, logical);
+            assert!(renderer.stats.draw_calls < renderer.stats.batches_rendered);
         }
         let buffer = device.create_buffer(&BufferDescriptor {
             label: None,
@@ -2798,9 +2809,12 @@ fn water_impact_ripple_expands_on_native_gpu() {
         rx.recv().unwrap().unwrap();
         buffer.slice(..).get_mapped_range().unwrap().to_vec()
     };
-    let early = render(4, true, Color::BLACK);
-    let late = render(20, true, Color::BLACK);
-    assert_eq!(early, render(4, true, Color::BLACK));
+    let early = render(4, true, Color::BLACK, false);
+    let late = render(20, true, Color::BLACK, false);
+    let unsplit = render(4, false, Color::BLACK, false);
+    let split = render(4, false, Color::BLACK, true);
+    assert!(unsplit == split);
+    assert_eq!(early, render(4, true, Color::BLACK, false));
     if let Some(dir) = std::env::var_os("WATER_IMPACT_REVIEW_DIR") {
         std::fs::create_dir_all(&dir).unwrap();
         let dir = std::path::Path::new(&dir);
@@ -2827,7 +2841,7 @@ fn water_impact_ripple_expands_on_native_gpu() {
             a: 1.0,
         };
         for ticks in [6, 20] {
-            let scene = render(ticks, false, water);
+            let scene = render(ticks, false, water, false);
             image::save_buffer(
                 dir.join(format!("water-impact-{ticks}.png")),
                 &scene,
