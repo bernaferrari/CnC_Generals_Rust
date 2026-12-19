@@ -32,6 +32,8 @@ fn vs_meadow(@location(0) a: vec3f, @location(1) la: vec4f,
     let pocket = surface_noise(ground * 0.073);
     var density = smoothstep(0.04, 0.8, tint.a + pocket * 0.32 - random.z * 0.24);
     if density <= 0.001 { return culled; }
+    density *= 1. - foundation_pressure(root);
+    if density <= 0.001 { return culled; }
     if ground_memory_params.size.x > 0. {
         let memory = ground_memory_at(ground);
         density *= 1. - saturate(memory.b + memory.a + memory.r);

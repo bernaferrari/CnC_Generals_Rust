@@ -12,6 +12,10 @@ const GROUND_MEMORY_UPLOAD_INTERVAL: u32 = 4;
 struct GroundMemoryGpuState {
     layout: Option<Arc<BindGroupLayout>>,
     neutral: Option<BindGroup>,
+    foundations: Option<Buffer>,
+    walls: Vec<generals_sim::airflow::AirObstacle>,
+    incoming: Vec<generals_sim::airflow::AirObstacle>,
+    wall_epoch: Option<(u32, usize)>,
     cells: Option<Buffer>,
     params: Option<Buffer>,
     /// Crater/rut words, one per relief cell (one zero word until marked).
@@ -62,15 +66,31 @@ impl TerrainVisualImpl {
                 // The terrain vertex stage sinks craters by the relief.
                 buffer(1, wgpu::BufferBindingType::Uniform, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 buffer(2, storage, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                buffer(3, storage, wgpu::ShaderStages::VERTEX_FRAGMENT),
             ],
         }));
-        let zero = Self::ground_memory_words(device, "Terrain ground memory cells", 1);
-        let relief = Self::ground_memory_words(device, "Terrain ground relief", 1);
-        let params = Self::ground_memory_params(device);
-        let neutral = Self::ground_memory_bind_group(device, &layout, &zero, &params, &relief);
-        self.ground_memory_gpu.neutral = Some(neutral);
         self.ground_memory_gpu.layout = Some(Arc::clone(&layout));
+        self.bind_foundations(device, &layout);
         layout
+    }
+
+    fn bind_foundations(&mut self, device: &wgpu::Device, layout: &BindGroupLayout) {
+        let state = &mut self.ground_memory_gpu;
+        let words = foundations::pack(&state.walls);
+        let index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Terrain foundation grid"),
+            contents: bytemuck::cast_slice(&words),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let zero = Self::ground_memory_words(device, "Terrain neutral ground", 1);
+        let params = Self::ground_memory_params(device);
+        state.neutral = Some(Self::ground_memory_bind_group(device, layout, &zero, &params, &zero, &index));
+        if state.key.is_some() {
+            if let (Some(cells), Some(params), Some(relief)) = (&state.cells, &state.params, &state.relief) {
+                state.bind_group = Some(Self::ground_memory_bind_group(device, layout, cells, params, relief, &index));
+            }
+        }
+        state.foundations = Some(index);
     }
 
     fn ground_memory_words(device: &wgpu::Device, label: &str, count: usize) -> Buffer {
@@ -97,6 +117,7 @@ impl TerrainVisualImpl {
         cells: &Buffer,
         params: &Buffer,
         relief: &Buffer,
+        foundations: &Buffer,
     ) -> BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Terrain ground memory"),
@@ -105,6 +126,7 @@ impl TerrainVisualImpl {
                 wgpu::BindGroupEntry { binding: 0, resource: cells.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: params.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: relief.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: foundations.as_entire_binding() },
             ],
         })
     }
@@ -139,7 +161,8 @@ impl TerrainVisualImpl {
             let cells = Self::ground_memory_words(&device, "Terrain ground memory cells", cols * rows);
             let relief_words = Self::ground_memory_words(&device, "Terrain ground relief", relief_cols * relief_rows);
             let params = Self::ground_memory_params(&device);
-            state.bind_group = Some(Self::ground_memory_bind_group(&device, &layout, &cells, &params, &relief_words));
+            state.bind_group = Some(Self::ground_memory_bind_group(&device, &layout, &cells, &params, &relief_words,
+                state.foundations.as_ref().expect("ground layout initializes foundations")));
             state.cells = Some(cells);
             state.params = Some(params);
             state.relief = Some(relief_words);

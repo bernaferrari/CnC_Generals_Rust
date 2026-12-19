@@ -403,7 +403,13 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         if has_relief {
             worn = smoothstep(0.1, 0.9, relief_sample(ground).y + 0.15 * mottle);
         }
-        let standing = turf * (1. - saturate(max(worn, memory.b + memory.a)));
+        var contact = 0.;
+        if turf > 0.002 {
+            contact = foundation_pressure(in.world_position);
+            let soil = vec3f(0.92, 0.73, 0.49) * dot(stone, vec3f(0.30, 0.55, 0.15));
+            stone = mix(stone, soil, contact * turf * 0.89);
+        }
+        let standing = turf * (1. - contact) * (1. - saturate(max(worn, memory.b + memory.a)));
         // Only the dry, loose top layer can lift. The base texture, track
         // positions and compressed ridges remain fixed in world space.
         let compression = saturate(max(worn, memory.b));
@@ -638,4 +644,29 @@ fn ground_sample(slot: u32, uv: vec2f, dx: vec2f, dy: vec2f, p: vec3f,
         rgb = top*axes.y + side.rgb*axes.x + front.rgb*axes.z;
     }
     return vec4f(rgb, base.a);
+}
+
+// Same ground contact for distant turf and individual blades. Static hulls
+// are indexed independently of the camera and the moving wake budget.
+@group(2) @binding(3) var<storage, read> foundations: array<u32>;
+
+fn foundation_pressure(p: vec3f) -> f32 {
+    if arrayLength(&foundations) == 1u { return 0.; }
+    let cell = vec2u(vec2i(floor(p.xz / 64.))) & vec2u(31u);
+    let bucket = cell.y * 32u + cell.x;
+    let end = foundations[bucket + 1u];
+    var nearest = 7.;
+    for (var i = foundations[bucket]; i < end; i += 8u) {
+        let center = bitcast<vec3f>(vec3u(foundations[i], foundations[i+1u], foundations[i+2u]));
+        let delta = p - center;
+        if abs(delta.y) > bitcast<f32>(foundations[i+3u]) + 1.5 { continue; }
+        let axis = bitcast<vec2f>(vec2u(foundations[i+4u], foundations[i+5u]));
+        let half_size = bitcast<vec2f>(vec2u(foundations[i+6u], foundations[i+7u]));
+        let local = vec2f(dot(delta.xz, axis), dot(delta.xz, vec2f(-axis.y, axis.x)));
+        let outside = max(abs(local) - half_size, vec2f(0.));
+        nearest = min(nearest, select(length(outside), length(delta.xz) - half_size.x, half_size.y < 0.));
+        if nearest <= 0.65 { return 1.; }
+    }
+    if nearest >= 7. { return 0.; }
+    return 1. - smoothstep(0.65, 5.7 + 2.6 * surface_noise(p.xz * 0.43), nearest);
 }

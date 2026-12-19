@@ -2767,6 +2767,10 @@ impl CnCGameEngine {
                     }
                 } else {
                     terrain.clear_surface_motion();
+                    if let Some(frame) = surfaces {
+                        terrain.set_foundations(frame.world_env.terrain_motion.frame,
+                            frame.visible_shelters().filter_map(|id| self.game_logic.air_obstacle(id)));
+                    }
                 }
                 self.render_pipeline.scene_projection(effects, projection_matrix, view_matrix)
             } else {

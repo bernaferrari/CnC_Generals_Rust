@@ -193,3 +193,32 @@ fn surface_motion_uses_the_contact_material_and_respects_wetness_and_reduced_mot
         }
     }
 }
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn foundation_contact_is_local_and_survives_reduced_motion() {
+    let (device, queue) = terrain_pixel_device();
+    let classes = [(TerrainSourceTileClass {
+        first_tile: 0, num_tiles: 1, width: 1, name: "Grass".into(),
+    }, [70, 140, 55])];
+    let mut visual = live_terrain_visual(&device, &queue, &classes, HeightMap::new(8, 8, 0.0, 10.0), 1.0);
+    visual.set_surface_detail(true, true);
+    let wall = generals_sim::airflow::AirObstacle {
+        center: glam::Vec3::new(40., 5., 40.), half: glam::Vec3::new(7., 5., 3.),
+        axis: glam::Vec2::Y, round: false,
+    };
+    let mut draw = |tick, building: Option<generals_sim::airflow::AirObstacle>| {
+        visual.set_foundations(tick, building.into_iter());
+        render_live_terrain_visual_with_transform_and_size(&device, &queue, &mut visual, top_down(), 256, 256)
+    };
+    let bare = draw(0, None);
+    let built = draw(6, Some(wall));
+    // The long axis runs along Z. Same distance from center, opposite sides of the edge.
+    assert!(mean(&built, 124, 89, 132, 95) < mean(&built, 89, 124, 95, 132));
+    assert!(mean(&built, 119, 100, 137, 156) < mean(&bare, 119, 100, 137, 156));
+    assert_eq!(mean(&built, 12, 12, 50, 50), mean(&bare, 12, 12, 50, 50));
+    assert!(bare == draw(12, Some(generals_sim::airflow::AirObstacle {
+        center: wall.center + glam::Vec3::Y * 20., ..wall
+    })));
+    assert!(bare == draw(18, None));
+}
