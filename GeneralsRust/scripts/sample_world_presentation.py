@@ -65,17 +65,18 @@ def start_skirmish(process, directory, scene="Lone Eagle"):
     wait_for(process, lambda: status().get("state") == "InGame", 120, scene)
 
 
-def start_crowd(process, directory, warmup, nuclear=False):
+def start_crowd(process, directory, warmup, nuclear=False, meadow=False):
     def status():
         return read_status(directory / "status.txt")
 
     wait_for(process, lambda: int(status().get("logic_frame", -1)) >= warmup,
              90 + warmup / 30, "crowd warmup")
-    send(directory, "probe_nuclear_crowd" if nuclear else "probe_skirmish_crowd")
+    send(directory, "probe_nuclear_crowd" if nuclear or meadow else "probe_skirmish_crowd")
     wait_for(process, lambda: status().get("last_gameplay_cmd", "").startswith("crowd_"),
              20, "crowd admission (requires a debug build)")
     result = status().get("last_gameplay_cmd")
-    if result != ("crowd_ready:268:268" if nuclear else "crowd_ready:128:128"):
+    count = 1 if meadow else (268 if nuclear else 128)
+    if result != f"crowd_ready:{count}:{count}":
         raise RuntimeError(f"Incomplete crowd fixture: {result}")
     return result
 
@@ -289,8 +290,12 @@ def main():
                         help="Use wnd to include the control bar in GPU captures; GPUI overlays draw separately")
     parser.add_argument("--no-vsync", action="store_true",
                         help="Request unsynchronized presentation to probe throughput above display refresh")
+    parser.add_argument("--meadow", action="store_true",
+                        help="Drive a single Crusader across clear ground (try --heartland-shield --seconds 7)")
+    parser.add_argument("--no-blades", action="store_true",
+                        help="Skip only the raised grass draw for debug A/B measurements")
     parser.add_argument("--crowd-4k", action="store_true",
-                        help="Require a fixed 3840x2160 render target with --crowd or --nuclear-crowd")
+                        help="Require a fixed 3840x2160 render target with --meadow, --crowd or --nuclear-crowd")
     parser.add_argument("--crowd", action="store_true",
                         help="Order two opposing 64-unit formations after the skirmish warmup")
     parser.add_argument("--nuclear-crowd", action="store_true",
@@ -303,9 +308,11 @@ def main():
                         help="sample game process RSS via ps every five seconds (macOS/Linux)")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     args = parser.parse_args()
-    args.crowd |= args.nuclear_crowd
+    if args.meadow and (args.crowd or args.nuclear_crowd):
+        parser.error("--meadow requires an isolated tank")
+    args.crowd |= args.nuclear_crowd or args.meadow
     if args.crowd_4k and not args.crowd:
-        parser.error("--crowd-4k requires --crowd or --nuclear-crowd")
+        parser.error("--crowd-4k requires --meadow, --crowd or --nuclear-crowd")
     if args.crowd and (args.drive or not args.scene):
         parser.error("--crowd requires a skirmish map and cannot be combined with --drive")
     if args.pan and (args.drive or args.scene != "Lone Eagle"):
@@ -337,6 +344,11 @@ def main():
         if args.hud_backend:
             command.append(f"-hud_backend={args.hud_backend}")
         env = dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")
+        for key, enabled in [("GENERALS_MEADOW_PROBE", args.meadow),
+                             ("GENERALS_DISABLE_MEADOW_BLADES", args.no_blades)]:
+            env.pop(key, None)
+            if enabled:
+                env[key] = "1"
         env.pop("GENERALS_CROWD_4K", None)
         if args.crowd_4k:
             env["GENERALS_CROWD_4K"] = "1"
@@ -349,7 +361,7 @@ def main():
                 if args.drive:
                     follow_unit(process, directory)
                 if args.crowd:
-                    crowd = start_crowd(process, directory, args.warmup, args.nuclear_crowd)
+                    crowd = start_crowd(process, directory, args.warmup, args.nuclear_crowd, args.meadow)
                 if args.crowd_4k:
                     wait_for(process, lambda: read_status(directory / "status.txt").get("render_size") == "3840x2160",
                              10, "3840x2160 crowd surface")
@@ -357,7 +369,9 @@ def main():
                 report = sample(process, directory, args.seconds, args.warmup, states, args.memory, args.pan, args.limit)
                 if args.crowd:
                     report["crowd"] = crowd
+                    report["meadow"] = args.meadow
                     report["nuclear_crowd"] = args.nuclear_crowd
+                report["blades_disabled_requested"] = args.no_blades
                 if args.pan:
                     motion = report["displayed_camera_motion"]
                     if not motion or motion["max_step"] == 0:

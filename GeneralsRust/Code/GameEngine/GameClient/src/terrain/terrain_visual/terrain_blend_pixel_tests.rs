@@ -1403,6 +1403,10 @@ mod enhanced_relief;
 mod rotor_turf;
 
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "terrain_blend_pixel_tests/meadow_bench.rs"]
+mod meadow_bench;
+
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native GPU adapter"]
 fn consecutive_road_textures_batch_with_identical_lit_and_shrouded_pixels() {

@@ -296,6 +296,18 @@ fn crowd_probe(engine: &mut CnCGameEngine, nuclear: bool) -> String {
         };
         center.y = world.raw_terrain_ground_height_at(center);
         world.session_view.target = center;
+        // Isolate track contact and moving foliage from weapon effects.
+        if nuclear && std::env::var_os("GENERALS_MEADOW_PROBE").is_some() {
+            let mut start = center - glam::Vec3::X * 142.;
+            let mut goal = center + glam::Vec3::X * 142.;
+            start.y = world.raw_terrain_ground_height_at(start);
+            goal.y = world.raw_terrain_ground_height_at(goal);
+            let Ok(Some(id)) = world.create_object_for_player_with_effects_checked(
+                "AmericaTankCrusader", player, start, None, effects,
+            ) else { return "crowd_rejected_tank".into() };
+            let moved = world.unit_command_attack_move_to_with_effects(id, goal, effects).unwrap_or(false);
+            return format!("crowd_ready:1:{}", u8::from(moved));
+        }
         let mut units = Vec::with_capacity(if nuclear { 268 } else { 128 });
         let columns = if nuclear { 8 } else { 4 };
         for (owner, side) in [(player, -1.), (enemy, 1.)] {

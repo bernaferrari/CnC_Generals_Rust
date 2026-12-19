@@ -1,0 +1,164 @@
+//! Measure identical 4K terrain passes in alternating order. No window,
+//! simulation, asset loading, texture readback or presentation in the sample.
+use super::*;
+
+#[test]
+#[ignore = "requires GPU timestamps, run alone with --ignored --nocapture"]
+fn meadow_4k_gpu_cost() {
+    crate::test_support::ensure_ambient_host();
+    let instance = wgpu::Instance::default();
+    let adapter =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .unwrap();
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: wgpu::Features::TIMESTAMP_QUERY,
+        ..Default::default()
+    }))
+    .expect("meadow benchmark requires timestamp queries");
+    let (device, queue) = (Arc::new(device), Arc::new(queue));
+    let classes = [(
+        TerrainSourceTileClass {
+            first_tile: 0,
+            num_tiles: 1,
+            width: 1,
+            name: "Grass".into(),
+        },
+        [70, 140, 55],
+    )];
+    let mut visual = live_terrain_visual(
+        &device,
+        &queue,
+        &classes,
+        HeightMap::new(64, 64, 0., 10.),
+        0.7,
+    );
+    visual.set_surface_detail(true, false);
+    let camera = Mat4::from_cols_array_2d(&[
+        [1. / 240., 0., 0., 0.],
+        [0., 0.005, -0.002, 0.],
+        [0., 1. / 180., 0., 0.],
+        [-320. / 240., -320. / 180., 0.5, 1.],
+    ]);
+    // Upload the live chunk meshes and camera once before measuring.
+    render_terrain_in_wind(
+        &device,
+        &queue,
+        &mut visual,
+        camera,
+        256,
+        256,
+        [1., 0., 0.4, 0.18],
+    );
+    assert!(visual.chunk_meshes.values().any(|m| m.meadow.is_some()));
+    let target = |format| {
+        device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: 3840,
+                    height: 2160,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            })
+            .create_view(&Default::default())
+    };
+    let color = target(wgpu::TextureFormat::Bgra8Unorm);
+    let depth = target(TERRAIN_PIPELINES_DEPTH_FORMAT);
+    const COUNT: u32 = 48;
+    let queries = device.create_query_set(&wgpu::QuerySetDescriptor {
+        label: None,
+        ty: wgpu::QueryType::Timestamp,
+        count: 2 * COUNT,
+    });
+    let size = u64::from(COUNT) * 16;
+    let buffer = |usage| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size,
+            usage,
+            mapped_at_creation: false,
+        })
+    };
+    use wgpu::BufferUsages as Usage;
+    let resolved = buffer(Usage::QUERY_RESOLVE | Usage::COPY_SRC);
+    let readback = buffer(Usage::MAP_READ | Usage::COPY_DST);
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let blades = visual.meadow_pipeline.take().unwrap();
+    let enabled = |i: u32| matches!(i % 4, 1 | 2);
+    for i in 0..COUNT {
+        visual.meadow_pipeline = enabled(i).then(|| blades.clone());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("4K meadow"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &color,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: Some(wgpu::RenderPassTimestampWrites {
+                query_set: &queries,
+                beginning_of_pass_write_index: Some(i * 2),
+                end_of_pass_write_index: Some(i * 2 + 1),
+            }),
+            ..Default::default()
+        });
+        visual.record_chunk_draws(&mut pass);
+    }
+    encoder.resolve_query_set(&queries, 0..COUNT * 2, &resolved, 0);
+    encoder.copy_buffer_to_buffer(&resolved, 0, &readback, 0, size);
+    queue.submit([encoder.finish()]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    readback
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
+    device
+        .poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(std::time::Duration::from_secs(20)),
+        })
+        .unwrap();
+    rx.recv().unwrap().unwrap();
+    let data = readback.slice(..).get_mapped_range().unwrap();
+    let stamps: &[u64] = bytemuck::cast_slice(&data);
+    // Metal can return disjoint timestamps. Drop both sides of the pair so
+    // invalid counters never turn into huge durations or bias one variant.
+    let ms = f64::from(queue.get_timestamp_period()) / 1e6;
+    let mut samples = [Vec::new(), Vec::new()];
+    for (i, pair) in stamps.chunks_exact(4).enumerate().skip(4) {
+        if pair.iter().any(|&v| v == 0 || v == u64::MAX) || pair[1] <= pair[0] || pair[3] <= pair[2]
+        {
+            continue;
+        }
+        let first = usize::from(enabled(2 * i as u32));
+        samples[first].push((pair[1] - pair[0]) as f64 * ms);
+        samples[1 - first].push((pair[3] - pair[2]) as f64 * ms);
+    }
+    for (on, times) in samples.iter_mut().enumerate() {
+        times.sort_by(f64::total_cmp);
+        let n = times.len();
+        assert!(n >= 10, "only {n} valid 4K timestamp pairs");
+        eprintln!(
+            "3840x2160 blades={} pairs={n}/20 median={:.3}ms p95={:.3}ms",
+            on == 1,
+            (times[(n - 1) / 2] + times[n / 2]) / 2.,
+            times[(95 * n).div_ceil(100) - 1]
+        );
+    }
+}

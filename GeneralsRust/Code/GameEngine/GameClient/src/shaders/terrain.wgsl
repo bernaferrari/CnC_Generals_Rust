@@ -178,11 +178,13 @@ fn meadow_motion(ground: vec2f, bend: f32, flow: vec3f) -> vec3f {
 fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, standing: f32) -> vec3f {
     let ground = world.xz;
     let fresh = smoothstep(-0.42, 0.42, growth);
-    let tone = mix(vec3f(0.17, 0.49, 0.35), vec3f(0.70, 0.91, 0.31), fresh);
-    let turf = base * vec3f(0.54, 0.65, 0.65) + tone * (0.51 + base.g * 0.42);
+    let tone = mix(vec3f(0.18, 0.54, 0.39), vec3f(0.71, 0.93, 0.35), fresh);
+    // Retain the map palette under a continuous canopy. The bright flecks
+    // in older ground textures otherwise compete with the raised leaves.
+    let turf = base * 0.34 + tone * (0.78 + base.g * 0.26);
     let fade = 1.0 - smoothstep(0.23, 0.81, footprint);
     if fade <= 0.0 { return turf; }
-    let p = (floor(ground * 6.0) + 0.5) / 6.0;
+    let p = ground;
     let bend = surface_noise(p * 0.126 + 31.5);
     let motion = meadow_motion(ground, bend, flow);
     let drift = motion.xy;
@@ -196,15 +198,15 @@ fn meadow(base: vec3f, world: vec3f, footprint: f32, growth: f32, flow: vec3f, s
     let ray = view.xz * (height / max(abs(view.y), 0.42 * length(view) + 0.01));
     let mid = p + ray * 0.48 - drift * 0.26;
     let tip = p + ray - drift;
-    let grain = mat2x2f(1.43, -0.11, 0.61, 0.55);
+    let grain = mat2x2f(1.68, -0.11, 0.57, 0.46);
     let stem = surface_noise(grain * mid + lean);
     let blade = surface_noise(grain * tip + lean);
     let leaf = smoothstep(0.09, 0.43, blade);
     let occlusion = smoothstep(0.02, 0.43, stem) * (1. - leaf);
-    let light = (leaf * 0.43 + stem * 0.22 + bend * 0.13 - 0.045 - occlusion * 0.09)
+    let light = (leaf * 0.31 + stem * 0.17 + bend * 0.12 - 0.035 - occlusion * 0.08)
         * (1. - 0.6 * press) + breeze * (0.11 + 0.13 * leaf);
     let blooms = surface_noise((mid + tip) * 0.695 + 87.1);
-    let flower = smoothstep(0.38, 0.49, blooms) * smoothstep(0.03, 0.37, growth + bend);
+    let flower = smoothstep(0.33, 0.46, blooms) * smoothstep(0.10, 0.34, bend + 0.45 * growth);
     let petal = mix(vec3f(0.59, 0.8, 1.35), vec3f(1.22, 1.18, 0.79), fresh);
     return mix(turf + fade * light * vec3f(0.61, 0.71, 0.36), petal, flower * fade);
 }
@@ -392,7 +394,8 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         // or neutral concrete. Let low-frequency growth break up tile edges.
         let pigment = select(grass_cover(a), mixed_cover, mixed_cover >= 0.);
         // Anchor both sides of a hard tile transition to the same vertex field.
-        let cover = mix(pigment, grass_cover(in.meadow_edge.rgb), edge);
+        let roots = grass_cover(in.meadow_edge.rgb);
+        let cover = mix(pigment, roots, max(edge, 0.71 * roots));
         let breakup = (0.86 * pocket + 0.47 * mottle) * cover * (1.0 - cover);
         let turf = saturate(cover + breakup) * (1.0 - slope) * earth;
         let has_memory = ground_memory_params.size.x > 0.0;

@@ -183,6 +183,11 @@ impl TerrainVisualImpl {
             multiview_mask: None,
             cache: None,
         }));
+        // Debug A/B captures retain the exact same ground material and simulation.
+        #[cfg(debug_assertions)]
+        if std::env::var_os("GENERALS_DISABLE_MEADOW_BLADES").is_some() {
+            self.meadow_pipeline = None;
+        }
 
         self.terrain_depth_pipeline = Some(device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
