@@ -2083,6 +2083,7 @@ impl GameLogic {
         self.host_script_issue_follow_waypoint_path(&[unit], &shifted, false, true, None, None);
     }
 
+    #[cfg(test)]
     pub(super) fn host_script_area_center(&self, area_name: &str) -> Option<glam::Vec3> {
         let center = {
             let terrain = self.world_services.terrain().read().ok()?;

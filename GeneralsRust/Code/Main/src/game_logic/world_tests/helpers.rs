@@ -1,5 +1,5 @@
 //! Shared helpers for host GameLogic unit tests.
-#![allow(unused_imports, non_snake_case, unused_variables, dead_code)]
+#![allow(unused_imports, non_snake_case, unused_variables)]
 use super::super::*;
 
 /// Explicit authored retail content for timing fixtures; never an implicit

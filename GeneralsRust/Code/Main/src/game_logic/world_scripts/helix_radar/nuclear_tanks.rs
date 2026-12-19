@@ -118,6 +118,7 @@ impl GameLogic {
         Ok(true)
     }
 
+    #[cfg(test)]
     /// Advance Nuclear Tanks SmallRadiationField residual zones.
     pub(in super::super) fn update_nuclear_tanks_radiation_zones(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_nuclear_tanks_radiation_zones_with_effects(&mut Default::default())

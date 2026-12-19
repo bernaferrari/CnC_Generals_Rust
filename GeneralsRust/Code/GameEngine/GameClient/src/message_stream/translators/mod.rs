@@ -41,9 +41,7 @@ pub(in crate::message_stream::translators) use crate::system::GameMessageResult;
 pub(in crate::message_stream::translators) use crate::system::beacon_display;
 pub(in crate::message_stream::translators) use game_engine::common::game_engine::get_game_engine;
 pub(in crate::message_stream::translators) use game_engine::common::ini::ini_game_data::get_global_data;
-pub(in crate::message_stream::translators) use gamelogic::action_manager::{
-    ActionManager, CanEnterType,
-};
+pub(in crate::message_stream::translators) use gamelogic::action_manager::ActionManager;
 pub(in crate::message_stream::translators) use game_engine::common::game_common::AbleToAttackType;
 pub(in crate::message_stream::translators) use generals_sim::weapon::CanAttackResult;
 pub(in crate::message_stream::translators) use game_engine::common::message_stream::CommandType;
@@ -57,15 +55,12 @@ pub(in crate::message_stream::translators) use generals_sim::object::{
     ObjectShroudStatus, ObjectStatusMaskType as LogicObjectStatusMaskType,
 };
 pub(in crate::message_stream::translators) use generals_sim::damage::DamageType;
-pub(in crate::message_stream::translators) use gamelogic::helpers::{
-    TheGameLogic, TheTerrainLogic,
-};
+pub(in crate::message_stream::translators) use gamelogic::helpers::TheGameLogic;
 pub(in crate::message_stream::translators) use gamelogic::object::registry::OBJECT_REGISTRY;
 pub(in crate::message_stream::translators) use gamelogic::object::special_power_template::{
     SpecialPowerTemplate, get_special_power_store,
 };
 pub(in crate::message_stream::translators) use generals_sim::pathfinding::SURFACE_CLIFF;
-pub(in crate::message_stream::translators) use gamelogic::player::player_list;
 pub(in crate::message_stream::translators) use generals_sim::shroud::{ShroudState, ShroudVisibility};
 pub(in crate::message_stream::translators) use generals_sim::weapon::WeaponSlotType;
 pub(in crate::message_stream::translators) use log::{debug, info, warn};

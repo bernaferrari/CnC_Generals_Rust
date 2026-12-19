@@ -69,6 +69,7 @@ impl GameLogic {
         self.last_crate_drop_spawned
     }
 
+    #[cfg(test)]
     /// Activate SuperweaponCrateDrop: AmericaJetCargoPlane DeliverPayload.
     ///
     /// C++ `OCLSpecialPower` CREATE_AT_EDGE_NEAR_SOURCE + `SUPERWEAPON_CrateDrop`

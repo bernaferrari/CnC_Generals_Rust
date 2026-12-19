@@ -425,6 +425,7 @@ impl GameLogic {
         ) == LBC_OK
     }
 
+    #[cfg(test)]
     pub fn is_location_legal_to_build_for_builder(
         &self,
         team: Team,

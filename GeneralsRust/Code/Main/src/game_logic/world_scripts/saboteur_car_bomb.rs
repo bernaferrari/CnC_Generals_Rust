@@ -13,11 +13,13 @@ impl GameLogic {
     // Fail-closed: not full HijackerUpdate hide-in-vehicle / WeaponSet CARBOMB matrix.
     // -----------------------------------------------------------------------
 
+    #[cfg(test)]
     /// Host car-bomb / hijack residual registry (honesty counters).
     pub fn car_bomb_residual(&self) -> &crate::game_logic::host_car_bomb::HostCarBombRegistry {
         &self.car_bomb
     }
 
+    #[cfg(test)]
     /// Host USA Pilot residual registry.
     pub fn usa_pilot_residual(&self) -> &crate::game_logic::host_usa_pilot::HostUsaPilotRegistry {
         &self.usa_pilot
@@ -197,6 +199,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// OCL_EjectPilotViaParachute residual: freefall → OpenDist open → sink to ground.
     ///
     /// AmericaParachute residual: freefall at faster rate until fallen

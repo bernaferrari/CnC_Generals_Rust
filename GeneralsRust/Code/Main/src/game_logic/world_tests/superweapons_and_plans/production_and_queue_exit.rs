@@ -1,24 +1,6 @@
 //! Behavior suite extracted from `superweapons_and_plans`.
 use super::*;
 
-// C++ DozerAIUpdate.cpp:511-517 obtains ThingTemplate::calcTimeToBuild from
-// the builder's player. Give the construction fixture a real completed energy
-// source; writing power_available alone does not establish that player's ratio.
-fn supply_construction_fixture_power(logic: &mut GameLogic) {
-    let mut power = ThingTemplate::new("ConstructionTestPower");
-    power.add_kind_of(KindOf::Structure).set_health(1000.0);
-    power.energy_production = Some(100);
-    logic
-        .templates
-        .insert("ConstructionTestPower".into(), power);
-    let power_id = logic
-        .create_object_for_player("ConstructionTestPower", 0, Vec3::new(-200.0, 0.0, -200.0))
-        .expect("completed owner-local power source");
-    assert!(logic.host_object(power_id).unwrap().is_constructed());
-    logic.restore_player_power();
-    assert_eq!(logic.get_player(0).unwrap().power_produced, 100);
-}
-
 #[test]
 fn script_skirmish_attack_nearest_group_uses_relationship_and_cell_value() {
     use crate::game_logic::AIState;

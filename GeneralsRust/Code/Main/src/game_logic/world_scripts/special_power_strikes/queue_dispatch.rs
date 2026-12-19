@@ -3,6 +3,7 @@
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     /// Queue a host residual superweapon strike from DoSpecialPower.
     /// Returns strike id when the power maps to a supported residual kind.
     /// Residual A10 science tier stored on a queued/completed strike.
@@ -16,6 +17,7 @@ impl GameLogic {
             .map(|s| s.carpet_tier)
     }
 
+    #[cfg(test)]
     pub fn special_power_strike_a10_tier(
         &self,
         strike_id: u32,
@@ -628,6 +630,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// C++ `SpecialPowerModule::createViewObject` with explicit range/duration.
     /// Cluster Mines inherits this via `OCLSpecialPower::doSpecialPowerAtLocation`.
     pub fn create_special_power_view_object_at(

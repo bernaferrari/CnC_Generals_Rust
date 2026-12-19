@@ -362,6 +362,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     pub fn try_eva_on_local_object_death(
         &mut self,
         victim_id: ObjectId,
@@ -548,6 +549,7 @@ impl GameLogic {
         self.last_radar_event.as_ref().map(|entry| entry.position)
     }
 
+    #[cfg(test)]
     pub fn request_camera_focus(&mut self, position: Vec3) {
         if let Err(error) = self.request_camera_focus_with_effects(
             position,
@@ -667,6 +669,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// C++ player `TheTacticalView->lookAt`: cancel then queue the snap.
     pub fn request_player_camera_look_at(&mut self, position: Vec3) {
         if let Err(error) = self.request_player_camera_look_at_with_effects(position, &mut Default::default()) {
@@ -748,23 +751,28 @@ impl GameLogic {
         &self.script_superweapon_hidden_objects
     }
 
+    #[cfg(test)]
     pub fn queue_pending_screen_shake(&mut self, intensity: i32) {
         self.pending_screen_shakes
             .push(crate::game_logic::mission_scripts::ScreenShakeRequest { intensity });
     }
 
+    #[cfg(test)]
     pub fn set_script_skybox_enabled_for_test(&mut self, enabled: bool) {
         self.script_skybox_enabled = enabled;
     }
 
+    #[cfg(test)]
     pub fn set_script_superweapon_display_enabled_for_test(&mut self, enabled: bool) {
         self.script_superweapon_display_enabled = enabled;
     }
 
+    #[cfg(test)]
     pub fn set_script_named_timer_display_shown_for_test(&mut self, shown: bool) {
         self.script_named_timer_display_shown = shown;
     }
 
+    #[cfg(test)]
     pub fn hide_script_superweapon_object_for_test(
         &mut self,
         object_id: crate::game_logic::ObjectId,
@@ -811,6 +819,7 @@ impl GameLogic {
         self.pending_camera_look_toward.as_ref()
     }
 
+    #[cfg(test)]
     pub fn set_pending_camera_look_toward_reverse_rotation(&mut self, reverse: bool) {
         if let Some(req) = self.pending_camera_look_toward.as_mut() {
             req.reverse_rotation = reverse;
@@ -835,6 +844,7 @@ impl GameLogic {
         &self.script_cameo_flash_count
     }
 
+    #[cfg(test)]
     pub fn queue_pending_camera_zoom(&mut self, zoom: f32, duration_seconds: f32) {
         self.pending_camera_zoom = Some(crate::game_logic::mission_scripts::CameraZoomRequest {
             zoom,
@@ -844,6 +854,7 @@ impl GameLogic {
         });
     }
 
+    #[cfg(test)]
     pub fn queue_pending_camera_zoom_reset(&mut self) {
         self.pending_camera_zoom_reset = true;
         self.pending_camera_zoom_reset_duration = 0.0;
@@ -851,6 +862,7 @@ impl GameLogic {
         self.pending_camera_zoom_reset_ease_out = 0.0;
     }
 
+    #[cfg(test)]
     pub fn queue_pending_camera_pitch(&mut self, pitch: f32, duration_seconds: f32) {
         self.pending_camera_pitch = Some(crate::game_logic::mission_scripts::CameraPitchRequest {
             pitch,
@@ -860,6 +872,7 @@ impl GameLogic {
         });
     }
 
+    #[cfg(test)]
     pub fn queue_pending_camera_rotate(&mut self, rotations: f32, duration_seconds: f32) {
         self.pending_camera_rotate =
             Some(crate::game_logic::mission_scripts::CameraRotateRequest {
@@ -870,6 +883,7 @@ impl GameLogic {
             });
     }
 
+    #[cfg(test)]
     pub fn queue_pending_camera_look_toward(&mut self, position: Vec3, duration_seconds: f32) {
         self.pending_camera_look_toward = Some(
             crate::game_logic::mission_scripts::CameraLookTowardWaypointRequest {
@@ -882,6 +896,7 @@ impl GameLogic {
         );
     }
 
+    #[cfg(test)]
     pub fn queue_pending_camera_slave_enable(
         &mut self,
         thing_template_name: impl Into<String>,
@@ -895,12 +910,14 @@ impl GameLogic {
         self.pending_camera_slave_mode_enable = Some(mode);
         self.pending_camera_slave_mode_disable = false;
     }
+    #[cfg(test)]
     pub fn queue_pending_camera_slave_disable(&mut self) {
         self.session_view.camera.camera_slave_mode = None;
         self.pending_camera_slave_mode_disable = true;
         self.pending_camera_slave_mode_enable = None;
     }
 
+    #[cfg(test)]
     pub fn upsert_script_named_timer(
         &mut self,
         name: impl Into<String>,
@@ -979,6 +996,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn set_script_cameo_flash(&mut self, button: impl Into<String>, flash_count: i32) {
         let button = button.into();
         let script_actions = gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(
@@ -1017,6 +1035,7 @@ impl GameLogic {
         self.pending_camera_motion_blur.len()
     }
 
+    #[cfg(test)]
     pub fn queue_pending_camera_focus(&mut self, pos: Vec3) {
         self.session_view.pending_focus_previous_target = None;
         self.pending_camera_focus = Some(pos);
@@ -1032,15 +1051,18 @@ impl GameLogic {
             Some(crate::game_logic::mission_scripts::ViewGuardbandRequest { x_bias, y_bias });
     }
 
+    #[cfg(test)]
     pub fn queue_pending_script_fps_limit(&mut self, fps: i32) {
         self.pending_script_fps_limit = Some(fps);
     }
 
+    #[cfg(test)]
     pub fn queue_pending_camera_bw_mode(&mut self, enabled: bool, frames: i32) {
         self.pending_camera_bw_mode =
             Some(crate::game_logic::mission_scripts::CameraBwModeRequest { enabled, frames });
     }
 
+    #[cfg(test)]
     pub fn queue_pending_camera_shaker(
         &mut self,
         position: Vec3,
@@ -1062,6 +1084,7 @@ impl GameLogic {
         self.script_time_frozen_by_script = frozen;
     }
 
+    #[cfg(test)]
     pub fn take_camera_focus_request(&mut self) -> Option<Vec3> {
         self.session_view.pending_focus_previous_target = None;
         self.pending_camera_focus.take()
@@ -1093,26 +1116,32 @@ impl GameLogic {
         std::mem::take(&mut self.pending_camera_zoom_reset)
     }
 
+    #[cfg(test)]
     pub fn take_camera_rotate_request(&mut self) -> Option<CameraRotateRequest> {
         self.pending_camera_rotate.take()
     }
 
+    #[cfg(test)]
     pub fn take_camera_look_toward_request(&mut self) -> Option<CameraLookTowardWaypointRequest> {
         self.pending_camera_look_toward.take()
     }
 
+    #[cfg(test)]
     pub fn take_camera_slave_mode_enable_request(&mut self) -> Option<CameraSlaveModeRequest> {
         self.pending_camera_slave_mode_enable.take()
     }
 
+    #[cfg(test)]
     pub fn take_camera_slave_mode_disable_request(&mut self) -> bool {
         std::mem::take(&mut self.pending_camera_slave_mode_disable)
     }
 
+    #[cfg(test)]
     pub fn take_screen_shake_requests(&mut self) -> Vec<ScreenShakeRequest> {
         std::mem::take(&mut self.pending_screen_shakes)
     }
 
+    #[cfg(test)]
     pub fn take_camera_add_shaker_requests(&mut self) -> Vec<CameraAddShakerRequest> {
         std::mem::take(&mut self.pending_camera_add_shakers)
     }
@@ -1121,30 +1150,37 @@ impl GameLogic {
         std::mem::take(&mut self.pending_popup_messages)
     }
 
+    #[cfg(test)]
     pub fn take_view_guardband_request(&mut self) -> Option<ViewGuardbandRequest> {
         self.pending_view_guardband.take()
     }
 
+    #[cfg(test)]
     pub fn take_camera_bw_mode_request(&mut self) -> Option<CameraBwModeRequest> {
         self.pending_camera_bw_mode.take()
     }
 
+    #[cfg(test)]
     pub fn take_camera_motion_blur_requests(&mut self) -> Vec<CameraMotionBlurRequest> {
         std::mem::take(&mut self.pending_camera_motion_blur)
     }
 
+    #[cfg(test)]
     pub fn queue_pending_movie(&mut self, name: impl Into<String>) {
         self.pending_movie = Some(name.into());
     }
 
+    #[cfg(test)]
     pub fn queue_pending_radar_movie(&mut self, name: impl Into<String>) {
         self.pending_radar_movie = Some(name.into());
     }
 
+    #[cfg(test)]
     pub fn queue_pending_music_stop(&mut self) {
         self.pending_music_stop = true;
     }
 
+    #[cfg(test)]
     pub fn queue_pending_popup_message(&mut self, message: impl Into<String>) {
         // Presentation retains the one currently active C++ popup, never an
         // historical list of already-replaced dialogs.
@@ -1201,10 +1237,12 @@ impl GameLogic {
         &self.pending_popup_messages
     }
 
+    #[cfg(test)]
     pub fn take_music_stop_request(&mut self) -> bool {
         std::mem::take(&mut self.pending_music_stop)
     }
 
+    #[cfg(test)]
     pub fn take_script_fps_limit_request(&mut self) -> Option<i32> {
         self.pending_script_fps_limit.take()
     }

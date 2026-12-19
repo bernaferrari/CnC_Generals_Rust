@@ -272,7 +272,7 @@ impl ControlBar {
         let input = self.exact_control_bar_command_input(command);
         port.control_bar_command_availability(
             obj_id,
-            player_id as gamelogic::player::PlayerIndex,
+            player_id as PlayerIndex,
             &self.context.selected_objects,
             &input,
         )
@@ -824,7 +824,7 @@ impl ControlBar {
                     return (CommandAvailability::Restricted, None);
                 }
             } else if template.get_special_power_type()
-                == gamelogic::object::special_power_types::SpecialPowerType::ChangeBattlePlans
+                == generals_sim::special_power::SpecialPowerType::ChangeBattlePlans
             {
                 let command_option =
                     obj.get_behavior_modules().into_iter().find_map(|mut module| {

@@ -22,29 +22,40 @@
 // ---------------------------------------------------------------------------
 
 /// Retail GameData.ini UseFPSLimit residual.
+#[cfg(test)]
 pub const USE_FPS_LIMIT_RESIDUAL: bool = true;
 /// Retail GameData.ini FramesPerSecondLimit residual (logic 30 FPS).
 pub const FRAMES_PER_SECOND_LIMIT_RESIDUAL: i32 = 30;
 
 /// Retail GameData.ini CameraPitch residual (degrees).
+#[cfg(test)]
 pub const CAMERA_PITCH_RESIDUAL: f32 = 37.5;
 /// Retail GameData.ini CameraYaw residual.
+#[cfg(test)]
 pub const CAMERA_YAW_RESIDUAL: f32 = 0.0;
 /// Retail GameData.ini CameraHeight residual.
+#[cfg(test)]
 pub const CAMERA_HEIGHT_RESIDUAL: f32 = 232.0;
 /// Retail GameData.ini MaxCameraHeight residual.
+#[cfg(test)]
 pub const MAX_CAMERA_HEIGHT_RESIDUAL: f32 = 310.0;
 /// Retail GameData.ini MinCameraHeight residual.
+#[cfg(test)]
 pub const MIN_CAMERA_HEIGHT_RESIDUAL: f32 = 120.0;
 /// Retail GameData.ini CameraAdjustSpeed residual (0..1 snap rate).
+#[cfg(test)]
 pub const CAMERA_ADJUST_SPEED_RESIDUAL: f32 = 0.3;
 /// Retail GameData.ini ScrollAmountCutoff residual.
+#[cfg(test)]
 pub const SCROLL_AMOUNT_CUTOFF_RESIDUAL: f32 = 50.0;
 /// Retail GameData.ini EnforceMaxCameraHeight residual.
+#[cfg(test)]
 pub const ENFORCE_MAX_CAMERA_HEIGHT_RESIDUAL: bool = false;
 /// Retail GameData.ini KeyboardCameraRotateSpeed residual.
+#[cfg(test)]
 pub const KEYBOARD_CAMERA_ROTATE_SPEED_RESIDUAL: f32 = 0.1;
 /// Retail GameData.ini CameraAudibleRadius residual.
+#[cfg(test)]
 pub const CAMERA_AUDIBLE_RADIUS_RESIDUAL: f32 = 250.0;
 
 // ---------------------------------------------------------------------------
@@ -52,19 +63,26 @@ pub const CAMERA_AUDIBLE_RADIUS_RESIDUAL: f32 = 250.0;
 // ---------------------------------------------------------------------------
 
 /// Retail GameData.ini HorizontalScrollSpeedFactor residual.
+#[cfg(test)]
 pub const HORIZONTAL_SCROLL_SPEED_FACTOR_RESIDUAL: f32 = 1.6;
 /// Retail GameData.ini VerticalScrollSpeedFactor residual.
+#[cfg(test)]
 pub const VERTICAL_SCROLL_SPEED_FACTOR_RESIDUAL: f32 = 2.0;
 /// Retail GameData.ini KeyboardScrollSpeedFactor residual.
+#[cfg(test)]
 pub const KEYBOARD_SCROLL_SPEED_FACTOR_RESIDUAL: f32 = 2.0;
 
 /// Retail GameData.ini Gravity residual (dist/sec²; feels better than -32).
+#[cfg(test)]
 pub const GRAVITY_RESIDUAL: f32 = -64.0;
 /// Retail GameData.ini PartitionCellSize residual.
+#[cfg(test)]
 pub const PARTITION_CELL_SIZE_RESIDUAL: f32 = 40.0;
 /// Retail GameData.ini TerrainHeightAtEdgeOfMap residual.
+#[cfg(test)]
 pub const TERRAIN_HEIGHT_AT_EDGE_OF_MAP_RESIDUAL: f32 = 100.0;
 /// Retail GameData.ini DefaultStructureRubbleHeight residual.
+#[cfg(test)]
 pub const DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL: f32 = 10.0;
 /// Retail GameData.ini DefaultOcclusionDelay residual (ms).
 pub const DEFAULT_OCCLUSION_DELAY_MS_RESIDUAL: i32 = 3000;
@@ -73,27 +91,38 @@ pub const DEFAULT_OCCLUSION_DELAY_FRAMES_RESIDUAL: i32 =
     DEFAULT_OCCLUSION_DELAY_MS_RESIDUAL * FRAMES_PER_SECOND_LIMIT_RESIDUAL / 1000;
 
 /// Retail GameData.ini UnitDamagedThreshold residual.
+#[cfg(test)]
 pub const UNIT_DAMAGED_THRESHOLD_RESIDUAL: f32 = 0.7;
 /// Retail GameData.ini UnitReallyDamagedThreshold residual.
+#[cfg(test)]
 pub const UNIT_REALLY_DAMAGED_THRESHOLD_RESIDUAL: f32 = 0.35;
 /// Retail GameData.ini MovementPenaltyDamageState residual label.
+#[cfg(test)]
 pub const MOVEMENT_PENALTY_DAMAGE_STATE_RESIDUAL: &str = "REALLYDAMAGED";
 
 /// Retail GameData.ini MinDistFromEdgeOfMapForBuild residual.
+#[cfg(test)]
 pub const MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD_RESIDUAL: f32 = 30.0;
 /// Retail GameData.ini SupplyBuildBorder residual.
+#[cfg(test)]
 pub const SUPPLY_BUILD_BORDER_RESIDUAL: f32 = 20.0;
 /// Retail GameData.ini AllowedHeightVariationForBuilding residual.
+#[cfg(test)]
 pub const ALLOWED_HEIGHT_VARIATION_FOR_BUILDING_RESIDUAL: f32 = 10.0;
 /// Retail GameData.ini SellPercentage residual (fraction).
+#[cfg(test)]
 pub const SELL_PERCENTAGE_RESIDUAL: f32 = 0.50;
 /// Retail GameData.ini StealthFriendlyOpacity residual (fraction).
+#[cfg(test)]
 pub const STEALTH_FRIENDLY_OPACITY_RESIDUAL: f32 = 0.50;
 /// Retail GameData.ini BaseRegenHealthPercentPerSecond residual (0.3% → 0.003).
+#[cfg(test)]
 pub const BASE_REGEN_HEALTH_PERCENT_PER_SECOND_RESIDUAL: f32 = 0.003;
 /// Retail GameData.ini BaseRegenDelay residual (ms).
+#[cfg(test)]
 pub const BASE_REGEN_DELAY_MS_RESIDUAL: i32 = 3000;
 /// Base regen delay in logic frames.
+#[cfg(test)]
 pub const BASE_REGEN_DELAY_FRAMES_RESIDUAL: i32 =
     BASE_REGEN_DELAY_MS_RESIDUAL * FRAMES_PER_SECOND_LIMIT_RESIDUAL / 1000;
 /// Retail GameData.ini UnlookPersistDuration residual (ms).
@@ -103,26 +132,36 @@ pub const UNLOOK_PERSIST_DURATION_FRAMES_RESIDUAL: i32 =
     UNLOOK_PERSIST_DURATION_MS_RESIDUAL * FRAMES_PER_SECOND_LIMIT_RESIDUAL / 1000;
 
 /// Retail GameData.ini ShroudColor residual RGB.
+#[cfg(test)]
 pub const SHROUD_COLOR_RGB_RESIDUAL: (u8, u8, u8) = (255, 255, 255);
 /// Retail GameData.ini ClearAlpha residual (255 = clear).
+#[cfg(test)]
 pub const CLEAR_ALPHA_RESIDUAL: u8 = 255;
 /// Retail GameData.ini FogAlpha residual (127 mid).
+#[cfg(test)]
 pub const FOG_ALPHA_RESIDUAL: u8 = 127;
 /// Retail GameData.ini ShroudAlpha residual (0 opaque).
+#[cfg(test)]
 pub const SHROUD_ALPHA_RESIDUAL: u8 = 0;
 
 /// Retail GameData.ini MaxParticleCount residual.
+#[cfg(test)]
 pub const MAX_PARTICLE_COUNT_RESIDUAL: i32 = 2500;
 /// Retail GameData.ini MaxFieldParticleCount residual.
+#[cfg(test)]
 pub const MAX_FIELD_PARTICLE_COUNT_RESIDUAL: i32 = 30;
 /// Retail GameData.ini MaxLineBuildObjects residual.
+#[cfg(test)]
 pub const MAX_LINE_BUILD_OBJECTS_RESIDUAL: i32 = 50;
 /// Retail GameData.ini CommandCenterHealRange residual.
+#[cfg(test)]
 pub const COMMAND_CENTER_HEAL_RANGE_RESIDUAL: f32 = 500.0;
 /// Retail GameData.ini CommandCenterHealAmount residual (per logic frame).
+#[cfg(test)]
 pub const COMMAND_CENTER_HEAL_AMOUNT_RESIDUAL: f32 = 0.01;
 
 /// Host residual: unit damage state from health fraction (mirrors thresholds).
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnitDamageStateResidual {
     Pristine,
@@ -131,6 +170,7 @@ pub enum UnitDamageStateResidual {
 }
 
 /// Map health fraction residual → damage state using GameData thresholds.
+#[cfg(test)]
 pub fn unit_damage_state_from_health_fraction(health_frac: f32) -> UnitDamageStateResidual {
     if health_frac <= UNIT_REALLY_DAMAGED_THRESHOLD_RESIDUAL {
         UnitDamageStateResidual::ReallyDamaged
@@ -142,6 +182,7 @@ pub fn unit_damage_state_from_health_fraction(health_frac: f32) -> UnitDamageSta
 }
 
 /// Host residual sell refund cash (SellPercentage × build cost).
+#[cfg(test)]
 pub fn sell_refund_residual(build_cost: u32) -> u32 {
     ((build_cost as f32) * SELL_PERCENTAGE_RESIDUAL).round() as u32
 }
@@ -151,16 +192,21 @@ pub fn sell_refund_residual(build_cost: u32) -> u32 {
 // ---------------------------------------------------------------------------
 
 /// Retail multiplayer.ini MultiplayerSettings StartCountdownTimer residual (seconds).
+#[cfg(test)]
 pub const MP_START_COUNTDOWN_TIMER_SECONDS_RESIDUAL: i32 = 5;
 /// Retail multiplayer.ini MaxBeaconsPerPlayer residual.
 pub const MP_MAX_BEACONS_PER_PLAYER_RESIDUAL: i32 = 3;
 /// Retail multiplayer.ini UseShroud residual (No for multiplayer default).
+#[cfg(test)]
 pub const MP_USE_SHROUD_RESIDUAL: bool = false;
 /// Retail multiplayer.ini ShowRandomPlayerTemplate residual.
+#[cfg(test)]
 pub const MP_SHOW_RANDOM_PLAYER_TEMPLATE_RESIDUAL: bool = true;
 /// Retail multiplayer.ini ShowRandomStartPos residual.
+#[cfg(test)]
 pub const MP_SHOW_RANDOM_START_POS_RESIDUAL: bool = true;
 /// Retail multiplayer.ini ShowRandomColor residual.
+#[cfg(test)]
 pub const MP_SHOW_RANDOM_COLOR_RESIDUAL: bool = true;
 
 /// Multiplayer color residual entry: (name, day RGB, night RGB, tooltip).
@@ -189,14 +235,17 @@ pub const MULTIPLAYER_COLOR_RESIDUAL_TABLE: &[MultiplayerColorResidual] = &[
 ];
 
 /// Number of MultiplayerColor residual entries.
+#[cfg(test)]
 pub const MULTIPLAYER_COLOR_COUNT_RESIDUAL: usize = 8;
 
 /// Pack residual RGB as 0x00RRGGBB.
+#[cfg(test)]
 pub fn pack_mp_color_rgb(r: u8, g: u8, b: u8) -> u32 {
     ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
 }
 
 /// Lookup multiplayer color residual by name.
+#[cfg(test)]
 pub fn multiplayer_color_by_name(name: &str) -> Option<MultiplayerColorResidual> {
     MULTIPLAYER_COLOR_RESIDUAL_TABLE
         .iter()
@@ -214,6 +263,7 @@ pub fn multiplayer_night_rgb_for_day(day: (u8, u8, u8)) -> (u8, u8, u8) {
 }
 
 /// Host residual: beacon placement allowed when current count < MaxBeaconsPerPlayer.
+#[cfg(test)]
 pub fn can_place_beacon_residual(current_beacons: i32) -> bool {
     current_beacons < MP_MAX_BEACONS_PER_PLAYER_RESIDUAL
 }
@@ -223,12 +273,16 @@ pub fn can_place_beacon_residual(current_beacons: i32) -> bool {
 // ---------------------------------------------------------------------------
 
 /// Retail GameData.ini ShellMapName residual (ZH MD shell map).
+#[cfg(test)]
 pub const SHELL_MAP_NAME_RESIDUAL: &str = r"Maps\ShellMapMD\ShellMapMD.map";
 /// Retail GameData.ini MapName residual default (legacy Assault).
+#[cfg(test)]
 pub const DEFAULT_MAP_NAME_RESIDUAL: &str = "Assault.map";
 /// Host default skirmish map residual (cnc_game_engine DEFAULT_SKIRMISH_MAP).
+#[cfg(test)]
 pub const DEFAULT_SKIRMISH_MAP_RESIDUAL: &str = "Defcon6";
 /// MapCache nameLookupTag residual for default skirmish map.
+#[cfg(test)]
 pub const DEFAULT_SKIRMISH_MAP_LOOKUP_TAG_RESIDUAL: &str = "MAP:Defcon6";
 
 /// Map selection residual entry: (display key, lookup tag, num_players, multiplayer).
@@ -247,6 +301,7 @@ pub const MAP_SELECT_RESIDUAL_TABLE: &[MapSelectResidual] = &[
 ];
 
 /// Number of map selection residual anchors in host sample table.
+#[cfg(test)]
 pub const MAP_SELECT_RESIDUAL_COUNT: usize = 8;
 
 /// Lookup residual map by display key.
@@ -258,6 +313,7 @@ pub fn map_select_by_key(key: &str) -> Option<MapSelectResidual> {
 }
 
 /// Whether residual map supports the requested player count.
+#[cfg(test)]
 pub fn map_supports_player_count(key: &str, players: u8) -> bool {
     map_select_by_key(key)
         .map(|(_, _, n, mp)| mp && players >= 2 && players <= n)
@@ -273,6 +329,7 @@ pub const SALVAGE_WEAPON_CHANCE_RESIDUAL: f32 = 1.00;
 /// Retail SalvageCrateCollide LevelChance residual.
 pub const SALVAGE_LEVEL_CHANCE_RESIDUAL: f32 = 0.25;
 /// Retail SalvageCrateCollide MoneyChance residual.
+#[cfg(test)]
 pub const SALVAGE_MONEY_CHANCE_RESIDUAL: f32 = 0.75;
 /// Retail SalvageCrateCollide MinMoney residual.
 pub const SALVAGE_MIN_MONEY_RESIDUAL: u32 = 25;
@@ -281,11 +338,15 @@ pub const SALVAGE_MAX_MONEY_RESIDUAL: u32 = 75;
 /// Retail SalvageCrateData CreationChance residual.
 pub const SALVAGE_CREATION_CHANCE_RESIDUAL: f32 = 1.0;
 /// Retail SalvageCrate PickupScience residual.
+#[cfg(test)]
 pub const SALVAGE_PICKUP_SCIENCE_RESIDUAL: &str = "SCIENCE_GLA";
 /// Retail SalvageCrate KilledByType residual.
+#[cfg(test)]
 pub const SALVAGE_KILLED_BY_TYPE_RESIDUAL: &str = "SALVAGER";
 /// Retail SalvageCrate DeletionUpdate Min/MaxLifetime residual (ms).
+#[cfg(test)]
 pub const SALVAGE_MIN_LIFETIME_MS_RESIDUAL: i32 = 30000;
+#[cfg(test)]
 pub const SALVAGE_MAX_LIFETIME_MS_RESIDUAL: i32 = 35000;
 
 /// Dollar crate residual money matrix (name, money provided).
@@ -304,20 +365,26 @@ pub const ELITE_TANK_CRATE_CREATION_CHANCE_RESIDUAL: f32 = 0.75;
 pub const HEROIC_TANK_CRATE_CREATION_CHANCE_RESIDUAL: f32 = 1.0;
 
 /// Retail SmallLevelUpCrate VeterancyCrateCollide EffectRange residual.
+#[cfg(test)]
 pub const SMALL_LEVEL_UP_EFFECT_RANGE_RESIDUAL: f32 = 100.0;
 /// Retail MediumLevelUpCrate VeterancyCrateCollide EffectRange residual.
+#[cfg(test)]
 pub const MEDIUM_LEVEL_UP_EFFECT_RANGE_RESIDUAL: f32 = 250.0;
 
 /// Retail 2FreeCrusadersCrate UnitCrateCollide residual.
+#[cfg(test)]
 pub const FREE_CRUSADERS_UNIT_COUNT_RESIDUAL: u32 = 2;
+#[cfg(test)]
 pub const FREE_CRUSADERS_UNIT_NAME_RESIDUAL: &str = "AmericaTankCrusader";
 
 /// Host residual: salvage money roll is in [MinMoney, MaxMoney] inclusive.
+#[cfg(test)]
 pub fn salvage_money_in_range_residual(money: u32) -> bool {
     money >= SALVAGE_MIN_MONEY_RESIDUAL && money <= SALVAGE_MAX_MONEY_RESIDUAL
 }
 
 /// Host residual: LevelChance + MoneyChance must sum to 100% (weapon independent).
+#[cfg(test)]
 pub fn salvage_level_money_chances_sum_residual() -> f32 {
     SALVAGE_LEVEL_CHANCE_RESIDUAL + SALVAGE_MONEY_CHANCE_RESIDUAL
 }

@@ -222,7 +222,7 @@ impl GameLogic {
     }
 
     /// C++ `ParkingPlaceBehavior::update` 5 Hz `attemptHealing` pulse.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(super) fn pulse_airfield_healees(&mut self) -> generals_sim::GameLogicResult<()> {
         self.pulse_airfield_healees_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),

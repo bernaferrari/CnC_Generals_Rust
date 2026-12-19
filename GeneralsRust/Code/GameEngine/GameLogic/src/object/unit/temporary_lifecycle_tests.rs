@@ -133,7 +133,7 @@ fn entered(ai: &mut dyn AIUpdateInterface) {
         path(),
         "registered movement state owns exact authored path"
     );
-    drop(state);
+    let _ = state;
     assert_eq!(
         ai.get_current_state_id(),
         Some(AIStateType::Busy as u32),

@@ -474,43 +474,57 @@ fn command(
         .items_center()
         .justify_center()
         .gap_2()
-        .h(px(40.))
+        .h(px(36.))
         .px_4()
-        .rounded_sm()
+        .rounded(px(2.))
         .border_1()
         .text_sm()
         .font_weight(FontWeight::SEMIBOLD)
         .border_color(if gold {
-            rgba(0xffdd9eff)
+            rgb(0xffdfa0)
         } else if danger {
-            rgba(0xf6958566)
+            rgb(0x8a3a2e)
         } else {
-            rgba(0xbccfe03d)
+            rgba(0x000000e0)
         })
         .bg(if gold {
-            rgb(GOLD)
+            gpui::linear_gradient(
+                180.,
+                gpui::linear_color_stop(rgb(0xffda92), 0.),
+                gpui::linear_color_stop(rgb(0xdba553), 1.),
+            )
         } else if danger {
-            rgb(0x40252a)
+            gpui::linear_gradient(
+                180.,
+                gpui::linear_color_stop(rgb(0x4a1a14), 0.),
+                gpui::linear_color_stop(rgb(0x1e0907), 1.),
+            )
         } else {
-            rgb(0x202a36)
+            super::console::glass(false)
         })
         .text_color(if gold {
-            rgb(0x131922)
+            rgb(0x101d2c)
         } else if danger {
             rgb(0xffb1a6)
         } else {
-            rgb(0xe7eef5)
+            rgba(super::console::TEXT)
         })
         .hover(move |d| {
-            d.bg(if gold {
-                rgb(0xffe2aa)
+            if gold {
+                d.bg(rgb(0xffdf9e)).border_color(rgb(0xffebc5))
             } else if danger {
-                rgb(0x59282d)
+                d.border_color(rgb(0xff8a78))
             } else {
-                rgb(0x304255)
+                d.border_color(rgba(super::console::CYAN_EDGE))
+            }
+        })
+        .focus(move |d| {
+            d.border_color(if gold {
+                rgb(0xffffff)
+            } else {
+                rgba(super::console::CYAN_EDGE)
             })
         })
-        .focus(|d| d.border_color(rgb(0xffffff)))
         .active(|d| d.opacity(0.8))
         .children(icon.map(|path| Icon::default().path(path).size(px(16.))))
         .child(label)
@@ -615,17 +629,23 @@ fn card(
         .flex()
         .flex_col()
         .cursor_pointer()
-        .rounded_md()
+        .rounded(px(2.))
         .overflow_hidden()
         .border_2()
-        .border_color(if selected { rgb(GOLD) } else { rgb(0x33414e) })
-        .bg(if selected {
-            rgb(0x252e36)
+        .border_color(if selected {
+            rgba(super::console::GOLD_EDGE)
         } else {
-            rgb(0x19232e)
+            rgba(0x000000ff)
         })
-        .hover(|d| d.border_color(rgb(0xffdfaa)))
-        .focus(|d| d.border_color(rgb(0xffffff)))
+        .bg(super::console::glass(selected))
+        .hover(move |d| {
+            d.border_color(if selected {
+                rgb(0xfff0b0)
+            } else {
+                rgba(super::console::CYAN_EDGE)
+            })
+        })
+        .focus(|d| d.border_color(rgba(super::console::CYAN_EDGE)))
         .child(
             picture(slot.preview, grid.image_h)
                 .children(hovered.then(|| {
@@ -644,9 +664,9 @@ fn card(
                         .absolute()
                         .top_2()
                         .left_2()
-                        .rounded_sm()
+                        .rounded(px(2.))
                         .p_1()
-                        .bg(if selected { rgb(GOLD) } else { rgb(0x16202a) })
+                        .bg(if selected { rgb(GOLD) } else { rgb(0x061017) })
                         .text_color(if selected { rgb(0x101820) } else { rgb(GOLD) })
                         .child(
                             Icon::default()
@@ -837,11 +857,11 @@ fn dialog(
             .w(px(474.))
             .max_w_full()
             .max_h_full()
-            .rounded_lg()
+            .rounded(px(3.))
             .overflow_hidden()
-            .bg(rgb(0x121b25))
+            .bg(rgba(0x061017fa))
             .border_1()
-            .border_color(rgb(0x465463))
+            .border_color(rgb(0x5a666d))
             .shadow_lg()
             .children(preview.map(|p| picture(p, if compact { 102. } else { 194. })))
             .child(
@@ -1141,46 +1161,43 @@ pub(super) fn render(
     } else {
         grid.width
     };
-    let panel = div()
-        .relative()
-        .w(px(width))
-        .max_w_full()
-        .max_h_full()
+    let header = div()
         .flex()
-        .flex_col()
-        .rounded_lg()
-        .overflow_hidden()
-        .shadow_lg()
-        .bg(rgba(0x101821f5))
-        .border_1()
-        .border_color(rgba(0xafc6db52))
+        .flex_shrink_0()
+        .items_center()
+        .flex_wrap()
+        .gap_3()
+        .px(px(12.))
+        .py(px(8.))
+        .bg(gpui::linear_gradient(
+            180.,
+            gpui::linear_color_stop(rgb(0x23627b), 0.),
+            gpui::linear_color_stop(rgb(0x0e3246), 1.),
+        ))
+        .border_b_1()
+        .border_color(rgb(0x000000))
+        .child(command(
+            "leave-saves",
+            "Back",
+            Some("icons/arrow-left.svg"),
+            Style::Quiet,
+            cx,
+            cancel,
+        ))
         .child(
             div()
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .flex_wrap()
-                .gap_3()
-                .p_4()
-                .border_b_1()
-                .border_color(rgba(0x9bb6cb33))
-                .child(command(
-                    "leave-saves",
-                    "Back",
-                    Some("icons/arrow-left.svg"),
-                    Style::Quiet,
-                    cx,
-                    cancel,
-                ))
-                .child(
-                    div()
-                        .text_xl()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(heading),
-                )
-                .child(div().flex_1())
-                .child(paging),
+                .text_size(px(17.))
+                .font_weight(FontWeight::BOLD)
+                .child(SharedString::from(heading.to_string().to_uppercase())),
         )
+        .child(div().flex_1())
+        .child(paging);
+    let content = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.))
+        .child(header)
         .children(search.map(|field| {
             let mut bar = div()
                 .flex()
@@ -1235,8 +1252,8 @@ pub(super) fn render(
                 .gap_2()
                 .p_4()
                 .border_t_1()
-                .border_color(rgba(0x9bb6cb33))
-                .bg(rgba(0x1b27345c))
+                .border_color(rgb(0x000000))
+                .bg(rgb(0x040b10))
                 .child(
                     div()
                         .flex_1()
@@ -1258,6 +1275,11 @@ pub(super) fn render(
                 )
                 .child(tools)
         }));
+    let panel = super::console::panel(content)
+        .relative()
+        .w(px(width))
+        .max_w_full()
+        .max_h_full();
     stage.child(panel).into_any_element()
 }
 

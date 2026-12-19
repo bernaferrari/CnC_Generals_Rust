@@ -5,7 +5,7 @@
 //! - defeat HUD message localization + local-defeat radar/chat UX,
 //! - control-bar under-construction label,
 //! - control-bar OCL timer window reveal.
-#![allow(unused_imports, non_snake_case, unused_variables, dead_code)]
+#![allow(unused_imports, non_snake_case, unused_variables)]
 use super::*;
 
 /// Serialize tests that mutate process-global GameEngine UI state

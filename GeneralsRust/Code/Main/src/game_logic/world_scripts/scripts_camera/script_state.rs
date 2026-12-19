@@ -73,6 +73,7 @@ impl GameLogic {
         self.queue_audio_event(AudioEventRequest::new(translated));
     }
 
+    #[cfg(test)]
     /// Resolve queued audio events after a native logic step and return the
     /// complete requests to the owning application audio subsystem.
     pub(crate) fn process_audio_events(
@@ -291,10 +292,12 @@ impl GameLogic {
         count
     }
 
+    #[cfg(test)]
     pub fn host_named_unit_id(&self, name: &str) -> Option<ObjectId> {
         self.host_object_id_by_script_name(name)
     }
 
+    #[cfg(test)]
     /// Host team query: live host objects on `team`.
     pub fn host_team_unit_ids(&self, team: crate::game_logic::Team) -> Vec<ObjectId> {
         self.host_objects()
@@ -304,6 +307,7 @@ impl GameLogic {
             .collect()
     }
 
+    #[cfg(test)]
     /// Host area query: live host objects whose XZ is inside `min..=max`.
     pub fn host_area_unit_ids(&self, min: glam::Vec3, max: glam::Vec3) -> Vec<ObjectId> {
         self.host_objects()
@@ -873,6 +877,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ `Player::setRankLevel` with the bound PlayerTemplate so rank-down
     /// re-seeds IntrinsicSciences / IntrinsicSciencePurchasePoints.
     pub fn set_player_rank_level(&mut self, player_id: u32, new_level: u32) -> bool {

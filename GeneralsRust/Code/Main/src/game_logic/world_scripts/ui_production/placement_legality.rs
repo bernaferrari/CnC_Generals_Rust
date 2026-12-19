@@ -105,6 +105,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// C++ BuildAssistant footprint legality receives the command's facing.
     /// This is the same borrowed query used by previews and confirm placement,
     /// with explicit orientation rather than ambient placement-view discovery.

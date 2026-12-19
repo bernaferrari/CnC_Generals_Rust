@@ -4,7 +4,7 @@
 //! creation, updates, movement, combat, and lifecycle management.
 
 use super::combat_integration::{CombatBehavior, FormationCombat, FormationTactics};
-use super::formation_calculator::{FormationCalculator, FormationLayout};
+use super::formation_calculator::FormationCalculator;
 use super::formation_types::*;
 use super::leader_follower::{LeaderFollowerSystem, LeaderSelection};
 use super::movement_coordinator::MovementCoordinator;
@@ -12,6 +12,7 @@ use super::{FormationError, FormationResult, MAX_FORMATION_SIZE, MIN_FORMATION_S
 use crate::common::{Coord3D, ObjectID, Real};
 use crate::helpers::TheGameLogic;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 /// Formation member information
 #[derive(Debug, Clone)]
@@ -71,9 +72,6 @@ pub enum FormationCommand {
 
 /// Formation group - represents an active formation
 pub struct FormationGroup {
-    /// Unique formation ID
-    id: u32,
-
     /// Formation type
     formation_type: FormationType,
 
@@ -89,9 +87,6 @@ pub struct FormationGroup {
     /// Formation calculator
     calculator: FormationCalculator,
 
-    /// Current layout
-    layout: Option<FormationLayout>,
-
     /// Leader-follower system
     leader_follower: LeaderFollowerSystem,
 
@@ -106,46 +101,32 @@ pub struct FormationGroup {
 
     /// Formation heading
     heading: Real,
-
-    /// Creation frame
-    created_frame: u32,
-
-    /// Last update frame
-    last_update_frame: u32,
-
-    /// Player owner
-    owner_player: i32,
 }
 
 impl FormationGroup {
     /// Create new formation group
     pub fn new(
-        id: u32,
+        _id: u32,
         formation_type: FormationType,
         settings: FormationSettings,
-        owner_player: i32,
-        frame: u32,
+        _owner_player: i32,
+        _frame: u32,
     ) -> Self {
         let leader_follower = LeaderFollowerSystem::new(LeaderSelection::Automatic);
         let movement = MovementCoordinator::new(settings.clone());
         let combat = FormationCombat::new(CombatBehavior::default());
 
         Self {
-            id,
             formation_type,
             state: FormationState::Forming,
             settings,
             members: HashMap::new(),
             calculator: FormationCalculator::new(),
-            layout: None,
             leader_follower,
             movement,
             combat,
             center: Coord3D::new(0.0, 0.0, 0.0),
             heading: 0.0,
-            created_frame: frame,
-            last_update_frame: frame,
-            owner_player,
         }
     }
 
@@ -162,23 +143,20 @@ impl FormationGroup {
             return Err(FormationError::FormationFull);
         }
 
-        if self.members.contains_key(&unit_id) {
-            return Ok(()); // Already in formation
+        match self.members.entry(unit_id) {
+            Entry::Occupied(_) => return Ok(()), // Already in formation
+            Entry::Vacant(slot) => {
+                slot.insert(FormationMember {
+                    unit_id,
+                    position,
+                    target_position: position,
+                    speed,
+                    health,
+                    in_combat: false,
+                    rank,
+                });
+            }
         }
-
-        // Add to members
-        self.members.insert(
-            unit_id,
-            FormationMember {
-                unit_id,
-                position,
-                target_position: position,
-                speed,
-                health,
-                in_combat: false,
-                rank,
-            },
-        );
 
         // Add to subsystems
         self.leader_follower.set_unit_quality(unit_id, health);
@@ -242,8 +220,7 @@ impl FormationGroup {
                 self.combat.set_tactics(tactics);
             }
             FormationCommand::AddUnit(_unit_id) => {
-                let Some(obj_arc) = crate::helpers::TheGameLogic::find_object_by_id(_unit_id)
-                else {
+                let Some(obj_arc) = TheGameLogic::find_object_by_id(_unit_id) else {
                     return Err(FormationError::InvalidFormationType);
                 };
                 let obj_guard = obj_arc
@@ -315,11 +292,10 @@ impl FormationGroup {
 
     /// Set leader explicitly
     fn set_leader(&mut self, unit_id: ObjectID) -> FormationResult<()> {
-        if !self.members.contains_key(&unit_id) {
+        let Some(member) = self.members.get(&unit_id) else {
             return Err(FormationError::UnitNotInFormation);
-        }
+        };
 
-        let member = self.members.get(&unit_id).unwrap();
         self.leader_follower
             .set_leader(unit_id, member.position, self.heading, member.speed)?;
 
@@ -345,11 +321,11 @@ impl FormationGroup {
 
     /// Recalculate formation layout
     fn recalculate_formation(&mut self) -> FormationResult<()> {
-        let unit_positions = self.get_unit_positions();
-
-        if unit_positions.is_empty() {
+        if self.members.is_empty() {
             return Ok(());
         }
+
+        let unit_positions = self.get_unit_positions();
 
         // Create new layout
         let layout = self.calculator.create_layout(
@@ -366,10 +342,6 @@ impl FormationGroup {
             }
         }
 
-        // Update movement coordinator
-        self.movement.set_layout(layout.clone());
-
-        self.layout = Some(layout);
         Ok(())
     }
 
@@ -390,12 +362,6 @@ pub struct FormationManager {
 
     /// Next formation ID
     next_id: u32,
-
-    /// Unit to formation mapping
-    unit_to_formation: HashMap<ObjectID, u32>,
-
-    /// Current frame
-    current_frame: u32,
 }
 
 impl FormationManager {
@@ -404,8 +370,6 @@ impl FormationManager {
         Self {
             formations: HashMap::new(),
             next_id: 1,
-            unit_to_formation: HashMap::new(),
-            current_frame: 0,
         }
     }
 
@@ -419,13 +383,7 @@ impl FormationManager {
         let id = self.next_id;
         self.next_id += 1;
 
-        let formation = FormationGroup::new(
-            id,
-            formation_type,
-            settings,
-            owner_player,
-            self.current_frame,
-        );
+        let formation = FormationGroup::new(id, formation_type, settings, owner_player, 0);
 
         self.formations.insert(id, formation);
         id

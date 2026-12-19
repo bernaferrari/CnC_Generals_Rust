@@ -1,8 +1,5 @@
 use super::*;
 
-#[allow(dead_code)]
-#[allow(dead_code)]
-
 /// C++ `ThingTemplate::getOcclusionDelay()`. Leftover factory when loaded,
 /// else GameData DefaultOcclusionDelay 3000ms → 90f.
 fn template_occlusion_delay_frames(template: &ThingTemplate) -> u32 {

@@ -823,22 +823,3 @@ fn ordinary_repair_command_rejects_bridge_and_tower() {
         assert!(!logic.bridge_behavior.is_scaffold_present(span));
     }
 }
-
-fn source_function<'a>(source: &'a str, signature: &str) -> &'a str {
-    let start = source.find(signature).expect("current owner method");
-    let brace = start + source[start..].find('{').expect("method body");
-    let mut depth = 0;
-    for (offset, ch) in source[brace..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return &source[start..=brace + offset];
-                }
-            }
-            _ => {}
-        }
-    }
-    panic!("unterminated owner method");
-}

@@ -52,6 +52,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn run_object_script_with_interpreter(
         &mut self,
         engine: &gamelogic::scripting::engine::ScriptEngine,
@@ -79,6 +80,7 @@ impl GameLogic {
         }
     }
     // Explicit UI-only adapter for standalone callers.
+    #[cfg(test)]
     pub(crate) fn run_object_script_with_ui(
         &mut self,
         engine: &gamelogic::scripting::engine::ScriptEngine,

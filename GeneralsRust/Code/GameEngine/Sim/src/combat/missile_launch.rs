@@ -174,7 +174,7 @@ mod tests {
         let plan = missile_launch_plan(facts(raw)).unwrap();
         let xy = 180.0_f32;
         let expected = Vec3::new(1.0, 2.0 * 10.0 / xy, 0.0).normalize();
-        let lifted_direction = Vec3::new(1.0, 2.0 * 18.0 / xy, 0.0).normalize();
+        let lifted_direction = Vec3::new(1.0, 2.0 * (lifted.y - 10.0) / xy, 0.0).normalize();
         assert!((plan.direction - expected).length() < 1.0e-5);
         assert!((plan.direction - lifted_direction).length() > 0.05);
         assert!((plan.pose.x_axis.truncate().normalize() - expected).length() < 1.0e-5);

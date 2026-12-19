@@ -225,14 +225,16 @@ impl OptionsLayout {
                 _ => label,
             };
             let icon = match area {
-                OptionsArea::Display | OptionsArea::Advanced => "icons/monitor.svg",
+                OptionsArea::Display => "icons/monitor.svg",
+                OptionsArea::Advanced => "icons/sliders-horizontal.svg",
                 OptionsArea::Audio => "icons/volume-2.svg",
                 OptionsArea::Controls => "icons/mouse.svg",
-                OptionsArea::Access => "icons/monitor.svg",
-                OptionsArea::Play | OptionsArea::Keys | OptionsArea::Shortcuts => {
-                    "icons/keyboard.svg"
-                }
-                OptionsArea::Network | OptionsArea::Mods => "icons/globe.svg",
+                OptionsArea::Access => "icons/accessibility.svg",
+                OptionsArea::Play => "icons/gamepad-2.svg",
+                OptionsArea::Keys => "icons/keyboard.svg",
+                OptionsArea::Shortcuts => "icons/command.svg",
+                OptionsArea::Network => "icons/network.svg",
+                OptionsArea::Mods => "icons/puzzle.svg",
                 OptionsArea::Footer => "icons/ellipsis.svg",
             };
             div()
@@ -976,7 +978,7 @@ pub(super) fn render(
                         ),
                 )
                 .w(px(800.))
-                .h(px(548.))
+                .h(px(628.))
                 .max_w_full()
                 .max_h_full(),
             ),

@@ -3,6 +3,7 @@
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     /// Tick residual radiation fields spawned by NuclearMissile impacts.
     /// Fail-closed vs full HazardousMaterialArmor / cleanup-hazard objects.
     pub(in super::super::super) fn update_nuclear_radiation_fields(&mut self) -> generals_sim::GameLogicResult<()> {
@@ -76,6 +77,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Tick residual toxin fields spawned by AnthraxBomb impacts.
     /// Fail-closed vs full HazardousMaterialArmor / cleanup-hazard / gamma objects.
     pub(in super::super::super) fn update_anthrax_toxin_fields(
@@ -170,6 +172,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ PoisonFieldAnthraxBomb / PoisonFieldLarge ThingFactory Object residual.
     pub fn spawn_anthrax_toxin_field_objects_for_new_fields(&mut self) {
         self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(&mut Default::default())
@@ -287,6 +290,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ NukeRadiationFieldWeapon ThingFactory Object residual.
     pub fn spawn_nuke_radiation_field_objects_for_new_fields(&mut self) {
         self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(&mut Default::default())

@@ -1,5 +1,5 @@
 //! Mechanical split from `game_logic/game_logic.rs`. No behavior change.
-#![allow(non_snake_case, unused_imports, dead_code)]
+#![allow(non_snake_case, unused_imports)]
 use super::construct::*;
 use super::crate_tick::*;
 use super::host::*;
@@ -455,26 +455,6 @@ pub enum HostResidualMutationOp {
         target: glam::Vec3,
         kind: SpawnedPayloadKind,
     },
-}
-
-/// Wave 942: which projectile/identity flag to clear on lethal expire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ObjectIdentityClear {
-    None,
-    FlashbangGrenadeProjectile,
-    ScorpionMissileProjectile,
-    SpySatellitePing,
-    AngryMobMember,
-    AuroraBombProjectile,
-    InfernoShellProjectile,
-    ToxinStreamProjectile,
-    AngryMobProjectile,
-    /// Clears scud/neutron/nuke cannon shell projectile flags.
-    CannonShellProjectile,
-    LeafletContainer,
-    ParadropCargo,
-    ComancheRocketPodProjectile,
-    EmpPulseSpheroid,
 }
 
 /// Wave 942: which residual counter to bump on horde grant.

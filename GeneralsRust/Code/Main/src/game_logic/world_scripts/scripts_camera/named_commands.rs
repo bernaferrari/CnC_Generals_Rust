@@ -538,6 +538,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// CPP AIExitState::update. The goal and passenger are resolved from this
     /// instance each time, so deletion/replacement cannot select another world.
     pub(crate) fn update_owned_passenger_exit(&mut self, passenger: ObjectId) -> generals_sim::GameLogicResult<()> {

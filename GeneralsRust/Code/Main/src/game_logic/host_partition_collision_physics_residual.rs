@@ -27,9 +27,11 @@ use std::f32::consts::PI;
 // ---------------------------------------------------------------------------
 
 /// C++ `LOGICFRAMES_PER_SECOND` residual.
+#[cfg(test)]
 pub const LOGIC_FRAMES_PER_SECOND_RESIDUAL: u32 = 30;
 
 /// C++ `SECONDS_PER_LOGICFRAME_REAL` residual (= 1/30).
+#[cfg(test)]
 pub const SECONDS_PER_LOGIC_FRAME_RESIDUAL: f32 = 1.0 / 30.0;
 
 // ---------------------------------------------------------------------------
@@ -37,24 +39,30 @@ pub const SECONDS_PER_LOGIC_FRAME_RESIDUAL: f32 = 1.0 / 30.0;
 // ---------------------------------------------------------------------------
 
 /// C++ `HUGE_DIST` residual.
+#[cfg(test)]
 pub const HUGE_DIST_RESIDUAL: f32 = 1_000_000.0;
 
 /// C++ `HUGE_DIST_SQR` residual (`HUGE_DIST * HUGE_DIST`).
+#[cfg(test)]
 pub const HUGE_DIST_SQR_RESIDUAL: f32 = HUGE_DIST_RESIDUAL * HUGE_DIST_RESIDUAL;
 
 /// C++ `RANDOM_START_ANGLE` residual (sentinel "no start angle").
+#[cfg(test)]
 pub const RANDOM_START_ANGLE_RESIDUAL: f32 = -99999.9;
 
 /// Retail GameData.ini `PartitionCellSize` residual (cross-link Wave 86).
 pub const PARTITION_CELL_SIZE_RESIDUAL: f32 = 40.0;
 
 /// C++ `PartitionContactList_SOCKET_COUNT` residual (prime bucket count).
+#[cfg(test)]
 pub const PARTITION_CONTACT_LIST_SOCKET_COUNT_RESIDUAL: u32 = 5381;
 
 /// C++ `DistanceCalculationType` residual count.
+#[cfg(test)]
 pub const DISTANCE_CALCULATION_TYPE_COUNT: u32 = 4;
 
 /// Ordered C++ `DistanceCalculationType` residual names.
+#[cfg(test)]
 pub const DISTANCE_CALCULATION_TYPE_NAME_LIST: &[&str] = &[
     "FROM_CENTER_2D",
     "FROM_CENTER_3D",
@@ -63,15 +71,20 @@ pub const DISTANCE_CALCULATION_TYPE_NAME_LIST: &[&str] = &[
 ];
 
 /// C++ `FROM_CENTER_2D` residual ordinal.
+#[cfg(test)]
 pub const FROM_CENTER_2D: u32 = 0;
 /// C++ `FROM_CENTER_3D` residual ordinal.
+#[cfg(test)]
 pub const FROM_CENTER_3D: u32 = 1;
 /// C++ `FROM_BOUNDINGSPHERE_2D` residual ordinal.
+#[cfg(test)]
 pub const FROM_BOUNDINGSPHERE_2D: u32 = 2;
 /// C++ `FROM_BOUNDINGSPHERE_3D` residual ordinal.
+#[cfg(test)]
 pub const FROM_BOUNDINGSPHERE_3D: u32 = 3;
 
 /// Lookup DistanceCalculationType name index residual.
+#[cfg(test)]
 pub fn distance_calculation_type_name_index(name: &str) -> Option<usize> {
     DISTANCE_CALCULATION_TYPE_NAME_LIST
         .iter()
@@ -79,34 +92,48 @@ pub fn distance_calculation_type_name_index(name: &str) -> Option<usize> {
 }
 
 /// C++ `ValueOrThreat` residual (VOT_CashValue = 1 … VOT_NumItems sentinel).
+#[cfg(test)]
 pub const VOT_CASH_VALUE: u32 = 1;
 /// C++ `VOT_ThreatValue` residual.
+#[cfg(test)]
 pub const VOT_THREAT_VALUE: u32 = 2;
 /// C++ `VOT_NumItems` residual (sentinel after last value).
+#[cfg(test)]
 pub const VOT_NUM_ITEMS: u32 = 3;
 
 /// C++ `FindPositionFlags` residual bits.
+#[cfg(test)]
 pub const FPF_NONE: u32 = 0x0000_0000;
 /// C++ `FPF_IGNORE_WATER` residual bit.
+#[cfg(test)]
 pub const FPF_IGNORE_WATER: u32 = 0x0000_0001;
 /// C++ `FPF_WATER_ONLY` residual bit.
+#[cfg(test)]
 pub const FPF_WATER_ONLY: u32 = 0x0000_0002;
 /// C++ `FPF_IGNORE_ALL_OBJECTS` residual bit.
+#[cfg(test)]
 pub const FPF_IGNORE_ALL_OBJECTS: u32 = 0x0000_0004;
 /// C++ `FPF_IGNORE_ALLY_OR_NEUTRAL_UNITS` residual bit.
+#[cfg(test)]
 pub const FPF_IGNORE_ALLY_OR_NEUTRAL_UNITS: u32 = 0x0000_0008;
 /// C++ `FPF_IGNORE_ALLY_OR_NEUTRAL_STRUCTURES` residual bit.
+#[cfg(test)]
 pub const FPF_IGNORE_ALLY_OR_NEUTRAL_STRUCTURES: u32 = 0x0000_0010;
 /// C++ `FPF_IGNORE_ENEMY_UNITS` residual bit.
+#[cfg(test)]
 pub const FPF_IGNORE_ENEMY_UNITS: u32 = 0x0000_0020;
 /// C++ `FPF_IGNORE_ENEMY_STRUCTURES` residual bit.
+#[cfg(test)]
 pub const FPF_IGNORE_ENEMY_STRUCTURES: u32 = 0x0000_0040;
 /// C++ `FPF_USE_HIGHEST_LAYER` residual bit.
+#[cfg(test)]
 pub const FPF_USE_HIGHEST_LAYER: u32 = 0x0000_0080;
 /// C++ `FPF_CLEAR_CELLS_ONLY` residual bit.
+#[cfg(test)]
 pub const FPF_CLEAR_CELLS_ONLY: u32 = 0x0000_0100;
 
 /// Ordered C++ `FindPositionFlags` residual bit-name list (excluding FPF_NONE).
+#[cfg(test)]
 pub const FIND_POSITION_FLAG_NAME_LIST: &[&str] = &[
     "FPF_IGNORE_WATER",
     "FPF_WATER_ONLY",
@@ -120,6 +147,7 @@ pub const FIND_POSITION_FLAG_NAME_LIST: &[&str] = &[
 ];
 
 /// Residual: convert FindPositionFlags name index to bit value (`1 << index`).
+#[cfg(test)]
 pub fn find_position_flag_bit_value(name: &str) -> Option<u32> {
     FIND_POSITION_FLAG_NAME_LIST
         .iter()
@@ -128,13 +156,17 @@ pub fn find_position_flag_bit_value(name: &str) -> Option<u32> {
 }
 
 /// C++ PartitionData `DirtyStatus` residual ordinals.
+#[cfg(test)]
 pub const DIRTY_STATUS_NOT_DIRTY: u32 = 0;
 /// C++ `NEED_COLLISION_CHECK` residual.
+#[cfg(test)]
 pub const DIRTY_STATUS_NEED_COLLISION_CHECK: u32 = 1;
 /// C++ `NEED_CELL_UPDATE_AND_COLLISION_CHECK` residual.
+#[cfg(test)]
 pub const DIRTY_STATUS_NEED_CELL_UPDATE_AND_COLLISION_CHECK: u32 = 2;
 
 /// Ordered C++ DirtyStatus residual names.
+#[cfg(test)]
 pub const DIRTY_STATUS_NAME_LIST: &[&str] = &[
     "NOT_DIRTY",
     "NEED_COLLISION_CHECK",
@@ -142,25 +174,33 @@ pub const DIRTY_STATUS_NAME_LIST: &[&str] = &[
 ];
 
 /// C++ Relationship residual ordinals (cross-link Wave 84).
+#[cfg(test)]
 pub const RELATIONSHIP_ENEMIES: u32 = 0;
 /// C++ NEUTRAL residual ordinal.
+#[cfg(test)]
 pub const RELATIONSHIP_NEUTRAL: u32 = 1;
 /// C++ ALLIES residual ordinal.
+#[cfg(test)]
 pub const RELATIONSHIP_ALLIES: u32 = 2;
 
 /// C++ `PartitionFilterRelationship::ALLOW_ENEMIES` residual (`1 << ENEMIES`).
+#[cfg(test)]
 pub const ALLOW_ENEMIES: u32 = 1 << RELATIONSHIP_ENEMIES;
 /// C++ `ALLOW_NEUTRAL` residual (`1 << NEUTRAL`).
+#[cfg(test)]
 pub const ALLOW_NEUTRAL: u32 = 1 << RELATIONSHIP_NEUTRAL;
 /// C++ `ALLOW_ALLIES` residual (`1 << ALLIES`).
+#[cfg(test)]
 pub const ALLOW_ALLIES: u32 = 1 << RELATIONSHIP_ALLIES;
 
 /// C++ concrete PartitionFilter residual class-name table (declaration order).
 ///
 /// Base `PartitionFilter` is abstract and not listed. Count = **33**.
+#[cfg(test)]
 pub const PARTITION_FILTER_RESIDUAL_NAME_COUNT: usize = 33;
 
 /// Ordered C++ PartitionFilter residual names (PartitionManager.h).
+#[cfg(test)]
 pub const PARTITION_FILTER_RESIDUAL_NAME_LIST: &[&str] = &[
     "PartitionFilterIsFlying",
     "PartitionFilterWouldCollide",
@@ -198,6 +238,7 @@ pub const PARTITION_FILTER_RESIDUAL_NAME_LIST: &[&str] = &[
 ];
 
 /// Whether a PartitionFilter residual class name is known.
+#[cfg(test)]
 pub fn partition_filter_residual_name_known(name: &str) -> bool {
     PARTITION_FILTER_RESIDUAL_NAME_LIST
         .iter()
@@ -209,6 +250,7 @@ pub fn partition_filter_residual_name_known(name: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 /// C++ `GEOMETRY_NUM_TYPES` residual (cross-link Wave 84).
+#[cfg(test)]
 pub const GEOMETRY_NUM_TYPES_RESIDUAL: u32 = 3;
 /// C++ `GEOMETRY_SPHERE` residual ordinal.
 pub const GEOMETRY_SPHERE_RESIDUAL: u32 = 0;
@@ -217,12 +259,14 @@ pub const GEOMETRY_CYLINDER_RESIDUAL: u32 = 1;
 /// C++ `GEOMETRY_BOX` residual ordinal.
 pub const GEOMETRY_BOX_RESIDUAL: u32 = 2;
 /// C++ `GEOMETRY_FIRST` residual (= SPHERE).
+#[cfg(test)]
 pub const GEOMETRY_FIRST_RESIDUAL: u32 = GEOMETRY_SPHERE_RESIDUAL;
 
 /// Ordered C++ `theCollideTestProcs` residual names (row-major GeometryType × GeometryType).
 ///
 /// Index = `(thisGeom - GEOMETRY_FIRST) * GEOMETRY_NUM_TYPES + (thatGeom - GEOMETRY_FIRST)`.
 /// Order **depends** on GeometryType enum starting at 0 and count = 3.
+#[cfg(test)]
 pub const COLLIDE_TEST_PROC_NAME_LIST: &[&str] = &[
     "collideTest_Sphere_Sphere",
     "collideTest_Sphere_Cylinder",
@@ -236,6 +280,7 @@ pub const COLLIDE_TEST_PROC_NAME_LIST: &[&str] = &[
 ];
 
 /// Residual collide-test matrix index for two geometry types.
+#[cfg(test)]
 pub fn collide_test_proc_index(this_geom: u32, that_geom: u32) -> Option<usize> {
     if this_geom >= GEOMETRY_NUM_TYPES_RESIDUAL || that_geom >= GEOMETRY_NUM_TYPES_RESIDUAL {
         return None;
@@ -264,6 +309,7 @@ pub fn geometry_bounding_circle_radius(
 ///
 /// Sphere → majorRadius; Cylinder → max(height/2, majorRadius);
 /// Box → sqrt(major² + minor² + (height/2)²).
+#[cfg(test)]
 pub fn geometry_bounding_sphere_radius(
     geom_type: u32,
     height: f32,
@@ -298,6 +344,7 @@ pub fn geometry_max_height_above_position(
 }
 
 /// Residual: `getMaxHeightBelowPosition` (Sphere→majorRadius; Box/Cylinder→0).
+#[cfg(test)]
 pub fn geometry_max_height_below_position(geom_type: u32, major_radius: f32) -> Option<f32> {
     match geom_type {
         GEOMETRY_SPHERE_RESIDUAL => Some(major_radius),
@@ -307,6 +354,7 @@ pub fn geometry_max_height_below_position(geom_type: u32, major_radius: f32) -> 
 }
 
 /// Residual: `getZDeltaToCenterPosition` (Sphere→0; else height/2).
+#[cfg(test)]
 pub fn geometry_z_delta_to_center(geom_type: u32, height: f32) -> Option<f32> {
     match geom_type {
         GEOMETRY_SPHERE_RESIDUAL => Some(0.0),
@@ -336,51 +384,74 @@ pub fn geometry_footprint_area(
 // ---------------------------------------------------------------------------
 
 /// C++ `DEFAULT_MASS` residual.
+#[cfg(test)]
 pub const PHYSICS_DEFAULT_MASS_RESIDUAL: f32 = 1.0;
 /// C++ `DEFAULT_SHOCK_YAW` residual.
+#[cfg(test)]
 pub const PHYSICS_DEFAULT_SHOCK_YAW_RESIDUAL: f32 = 0.05;
 /// C++ `DEFAULT_SHOCK_PITCH` residual.
+#[cfg(test)]
 pub const PHYSICS_DEFAULT_SHOCK_PITCH_RESIDUAL: f32 = 0.025;
 /// C++ `DEFAULT_SHOCK_ROLL` residual.
+#[cfg(test)]
 pub const PHYSICS_DEFAULT_SHOCK_ROLL_RESIDUAL: f32 = 0.025;
 /// C++ `DEFAULT_FORWARD_FRICTION` residual.
+#[cfg(test)]
 pub const PHYSICS_DEFAULT_FORWARD_FRICTION_RESIDUAL: f32 = 0.15;
 /// C++ `DEFAULT_LATERAL_FRICTION` residual.
+#[cfg(test)]
 pub const PHYSICS_DEFAULT_LATERAL_FRICTION_RESIDUAL: f32 = 0.15;
 /// C++ `DEFAULT_Z_FRICTION` residual.
+#[cfg(test)]
 pub const PHYSICS_DEFAULT_Z_FRICTION_RESIDUAL: f32 = 0.8;
 /// C++ `DEFAULT_AERO_FRICTION` residual.
+#[cfg(test)]
 pub const PHYSICS_DEFAULT_AERO_FRICTION_RESIDUAL: f32 = 0.0;
 /// C++ `MIN_AERO_FRICTION` residual.
+#[cfg(test)]
 pub const PHYSICS_MIN_AERO_FRICTION_RESIDUAL: f32 = 0.00;
 /// C++ `MIN_NON_AERO_FRICTION` residual.
+#[cfg(test)]
 pub const PHYSICS_MIN_NON_AERO_FRICTION_RESIDUAL: f32 = 0.01;
 /// C++ `MAX_FRICTION` residual.
+#[cfg(test)]
 pub const PHYSICS_MAX_FRICTION_RESIDUAL: f32 = 0.99;
 /// C++ `STUN_RELIEF_EPSILON` residual.
+#[cfg(test)]
 pub const PHYSICS_STUN_RELIEF_EPSILON_RESIDUAL: f32 = 0.5;
 /// C++ `MOTIVE_FRAMES` residual (`LOGICFRAMES_PER_SECOND / 3` → 10).
+#[cfg(test)]
 pub const PHYSICS_MOTIVE_FRAMES_RESIDUAL: u32 = LOGIC_FRAMES_PER_SECOND_RESIDUAL / 3;
 /// C++ `INVALID_VEL_MAG` residual.
+#[cfg(test)]
 pub const PHYSICS_INVALID_VEL_MAG_RESIDUAL: f32 = -1.0;
 /// C++ ctor residual: `m_pitchRollYawFactor` default (double-apply historical factor).
+#[cfg(test)]
 pub const PHYSICS_PITCH_ROLL_YAW_FACTOR_RESIDUAL: f32 = 2.0;
 /// C++ ctor residual: `m_fallHeightDamageFactor` default.
+#[cfg(test)]
 pub const PHYSICS_FALL_HEIGHT_DAMAGE_FACTOR_RESIDUAL: f32 = 1.0;
 /// C++ ctor residual: MinFallHeightForDamage height input (→ heightToSpeed).
+#[cfg(test)]
 pub const PHYSICS_MIN_FALL_HEIGHT_FOR_DAMAGE_RESIDUAL: f32 = 40.0;
 /// C++ ctor residual: `m_allowBouncing` default.
+#[cfg(test)]
 pub const PHYSICS_ALLOW_BOUNCING_DEFAULT_RESIDUAL: bool = false;
 /// C++ ctor residual: `m_allowCollideForce` default.
+#[cfg(test)]
 pub const PHYSICS_ALLOW_COLLIDE_FORCE_DEFAULT_RESIDUAL: bool = true;
 /// C++ ctor residual: `m_killWhenRestingOnGround` default.
+#[cfg(test)]
 pub const PHYSICS_KILL_WHEN_RESTING_ON_GROUND_DEFAULT_RESIDUAL: bool = false;
 /// C++ ctor residual: `m_shockResistance` default.
+#[cfg(test)]
 pub const PHYSICS_SHOCK_RESISTANCE_DEFAULT_RESIDUAL: f32 = 0.0;
 /// C++ ctor residual: `m_centerOfMassOffset` default.
+#[cfg(test)]
 pub const PHYSICS_CENTER_OF_MASS_OFFSET_DEFAULT_RESIDUAL: f32 = 0.0;
 
 /// Retail GameData.ini Gravity residual (cross-link Wave 86).
+#[cfg(test)]
 pub const PHYSICS_GRAVITY_RESIDUAL: f32 = -64.0;
 
 /// C++ vehicle crash weapon template residual names.
@@ -665,22 +736,30 @@ pub fn past_crush_point_residual(
 }
 
 /// C++ `PhysicsTurningType` residual: TURN_NEGATIVE.
+#[cfg(test)]
 pub const PHYSICS_TURN_NEGATIVE: i32 = -1;
 /// C++ `TURN_NONE` residual.
+#[cfg(test)]
 pub const PHYSICS_TURN_NONE: i32 = 0;
 /// C++ `TURN_POSITIVE` residual.
+#[cfg(test)]
 pub const PHYSICS_TURN_POSITIVE: i32 = 1;
 
 /// C++ `PhysicsFlagsType` residual bits (xfer-stable numbers).
+#[cfg(test)]
 pub const PHYSICS_FLAG_STICK_TO_GROUND: u32 = 0x0001;
 /// C++ `ALLOW_BOUNCE` residual bit.
+#[cfg(test)]
 pub const PHYSICS_FLAG_ALLOW_BOUNCE: u32 = 0x0002;
 /// C++ `ALLOW_COLLIDE_FORCE` residual bit.
+#[cfg(test)]
 pub const PHYSICS_FLAG_ALLOW_COLLIDE_FORCE: u32 = 0x0020;
 /// C++ `IS_STUNNED` residual bit.
+#[cfg(test)]
 pub const PHYSICS_FLAG_IS_STUNNED: u32 = 0x0800;
 
 /// Ordered C++ PhysicsFlagsType residual bit-name list.
+#[cfg(test)]
 pub const PHYSICS_FLAG_NAME_LIST: &[&str] = &[
     "STICK_TO_GROUND",
     "ALLOW_BOUNCE",
@@ -697,6 +776,7 @@ pub const PHYSICS_FLAG_NAME_LIST: &[&str] = &[
 ];
 
 /// Residual: convert PhysicsFlagsType name index to bit value.
+#[cfg(test)]
 pub fn physics_flag_bit_value(name: &str) -> Option<u32> {
     PHYSICS_FLAG_NAME_LIST
         .iter()
@@ -705,11 +785,13 @@ pub fn physics_flag_bit_value(name: &str) -> Option<u32> {
 }
 
 /// Residual: C++ `heightToSpeed` = `sqrt(|2 * gravity * height|)` with gravity magnitude.
+#[cfg(test)]
 pub fn physics_height_to_speed(height: f32, gravity: f32) -> f32 {
     (2.0 * gravity.abs() * height).abs().sqrt()
 }
 
 /// Residual: C++ `parseFrictionPerSec` → friction per frame = fricPerSec * SECONDS_PER_LOGICFRAME.
+#[cfg(test)]
 pub fn physics_friction_per_frame(fric_per_sec: f32) -> f32 {
     fric_per_sec * SECONDS_PER_LOGIC_FRAME_RESIDUAL
 }
@@ -719,36 +801,50 @@ pub fn physics_friction_per_frame(fric_per_sec: f32) -> f32 {
 // ---------------------------------------------------------------------------
 
 /// C++ `DEFAULT_MAX_LIFESPAN` residual (`10 * LOGICFRAMES_PER_SECOND` → 300 frames).
+#[cfg(test)]
 pub const PROJECTILE_DEFAULT_MAX_LIFESPAN_FRAMES_RESIDUAL: u32 =
     10 * LOGIC_FRAMES_PER_SECOND_RESIDUAL;
 
 /// C++ ctor residual: `m_orientToFlightPath` default TRUE.
+#[cfg(test)]
 pub const PROJECTILE_ORIENT_TO_FLIGHT_PATH_DEFAULT_RESIDUAL: bool = true;
 /// C++ ctor residual: `m_tumbleRandomly` default FALSE.
+#[cfg(test)]
 pub const PROJECTILE_TUMBLE_RANDOMLY_DEFAULT_RESIDUAL: bool = false;
 /// C++ ctor residual: `m_detonateCallsKill` default FALSE.
+#[cfg(test)]
 pub const PROJECTILE_DETONATE_CALLS_KILL_DEFAULT_RESIDUAL: bool = false;
 /// C++ ctor residual: bezier FirstHeight default.
+#[cfg(test)]
 pub const PROJECTILE_FIRST_HEIGHT_DEFAULT_RESIDUAL: f32 = 0.0;
 /// C++ ctor residual: bezier SecondHeight default.
+#[cfg(test)]
 pub const PROJECTILE_SECOND_HEIGHT_DEFAULT_RESIDUAL: f32 = 0.0;
 /// C++ ctor residual: FirstPercentIndent default.
+#[cfg(test)]
 pub const PROJECTILE_FIRST_PERCENT_INDENT_DEFAULT_RESIDUAL: f32 = 0.0;
 /// C++ ctor residual: SecondPercentIndent default.
+#[cfg(test)]
 pub const PROJECTILE_SECOND_PERCENT_INDENT_DEFAULT_RESIDUAL: f32 = 0.0;
 /// C++ ctor residual: GarrisonHitKillCount default.
+#[cfg(test)]
 pub const PROJECTILE_GARRISON_HIT_KILL_COUNT_DEFAULT_RESIDUAL: u32 = 0;
 /// C++ ctor residual: FlightPathAdjustDistPerFrame default.
+#[cfg(test)]
 pub const PROJECTILE_FLIGHT_PATH_ADJUST_DIST_PER_FRAME_DEFAULT_RESIDUAL: f32 = 0.0;
 
 /// C++ ballistic residual: `SHALLOW_ANGLE` = 0.5° in radians.
+#[cfg(test)]
 pub const PROJECTILE_SHALLOW_ANGLE_RAD_RESIDUAL: f32 = 0.5 * PI / 180.0;
 /// C++ ballistic residual: `MIN_ANGLE_DIFF` = 1/16 degree in radians.
+#[cfg(test)]
 pub const PROJECTILE_MIN_ANGLE_DIFF_RAD_RESIDUAL: f32 = PI / (180.0 * 16.0);
 /// C++ ballistic residual: `CLOSE_ENOUGH_RANGE` world units.
+#[cfg(test)]
 pub const PROJECTILE_CLOSE_ENOUGH_RANGE_RESIDUAL: f32 = 5.0;
 
 /// Ordered C++ DumbProjectileBehavior INI field residual names.
+#[cfg(test)]
 pub const PROJECTILE_INI_FIELD_NAME_LIST: &[&str] = &[
     "MaxLifespan",
     "TumbleRandomly",
@@ -766,6 +862,7 @@ pub const PROJECTILE_INI_FIELD_NAME_LIST: &[&str] = &[
 ];
 
 /// Whether a DumbProjectileBehavior INI field residual name is known.
+#[cfg(test)]
 pub fn projectile_ini_field_name_known(name: &str) -> bool {
     PROJECTILE_INI_FIELD_NAME_LIST
         .iter()
@@ -773,6 +870,7 @@ pub fn projectile_ini_field_name_known(name: &str) -> bool {
 }
 
 /// Residual: lifespan frame = launchFrame + maxLifespan (ctor path).
+#[cfg(test)]
 pub fn projectile_lifespan_frame(launch_frame: u32, max_lifespan: u32) -> u32 {
     launch_frame.saturating_add(max_lifespan)
 }

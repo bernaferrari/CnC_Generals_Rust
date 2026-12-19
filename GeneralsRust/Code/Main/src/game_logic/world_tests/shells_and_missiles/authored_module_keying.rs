@@ -1,5 +1,5 @@
 //! Host GameLogic tests — authored module keying.
-#![allow(unused_imports, non_snake_case, unused_variables, dead_code)]
+#![allow(unused_imports, non_snake_case, unused_variables)]
 use super::*;
 
 /// hq-2qedt.220: Raptor / King Raptor PRIMARY binds from the authored

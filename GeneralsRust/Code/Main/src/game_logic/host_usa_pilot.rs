@@ -99,6 +99,7 @@ pub const PILOT_EJECT_AUDIO: &str = "VoiceEject";
 pub const PILOT_SOUND_EJECT_AUDIO: &str = "SoundEject";
 
 /// Retail OCL_EjectPilotOnGround InvulnerableTime (ms).
+#[cfg(test)]
 pub const EJECT_PILOT_INVULNERABLE_MS: u32 = 2000;
 
 /// Logic frames per second (host fixed step).
@@ -135,11 +136,13 @@ pub const AUTO_FIND_HEALING_NEVER_HEAL: f32 = 0.85;
 /// before the AlwaysHeal branch is reached. Host residual keeps the constant for
 /// honesty and intentionally does **not** implement busy-interrupt (parity with
 /// unreachable retail path).
+#[cfg(test)]
 pub const AUTO_FIND_HEALING_ALWAYS_HEAL: f32 = 0.25;
 
 /// Whether AlwaysHeal busy-interrupt residual is live in host path.
 ///
 /// Always `false` — matches C++ early-return (busy units never reach AlwaysHeal).
+#[cfg(test)]
 pub fn auto_find_healing_always_heal_busy_interrupt_live() -> bool {
     false
 }
@@ -262,10 +265,13 @@ pub fn tick_parachute_sway(
 // --- AmericaParachute bone PARA_COG / PARA_ATTCH / PARA_MAN residual ---
 
 /// Retail AmericaParachute model `PMparacht_SKNc` pristine bone name residual.
+#[cfg(test)]
 pub const PARACHUTE_BONE_PARA_COG: &str = "PARA_COG";
 /// Retail parachute attach bone (rider hang point on chute).
+#[cfg(test)]
 pub const PARACHUTE_BONE_PARA_ATTCH: &str = "PARA_ATTCH";
 /// Retail rider attach bone (PARA_MAN on infantry drawable; falls back to height).
+#[cfg(test)]
 pub const PARACHUTE_BONE_PARA_MAN: &str = "PARA_MAN";
 
 /// Host residual pristine bone offsets when W3D bones are unavailable.
@@ -291,6 +297,7 @@ pub struct HostParachuteBoneOffsets {
 /// Retail AmericaParachute GeometryHeight residual.
 pub const PARACHUTE_GEOMETRY_HEIGHT: f32 = 10.0;
 /// Retail AmericaParachute GeometryMajorRadius residual.
+#[cfg(test)]
 pub const PARACHUTE_GEOMETRY_MAJOR_RADIUS: f32 = 15.0;
 /// Host residual infantry height for PARA_MAN height-fallback (typical soldier).
 pub const PARACHUTE_RIDER_HEIGHT_FALLBACK: f32 = 8.0;
@@ -299,6 +306,7 @@ pub const PARACHUTE_RIDER_HEIGHT_FALLBACK: f32 = 8.0;
 ///
 /// PARA_COG at canopy (~0.7×GeometryHeight above origin), PARA_ATTCH lower
 /// (~0.2×height), PARA_MAN at rider height fallback.
+#[cfg(test)]
 pub fn parachute_host_bone_offsets() -> HostParachuteBoneOffsets {
     HostParachuteBoneOffsets {
         // Host Y-up: canopy above origin.
@@ -313,6 +321,7 @@ pub fn parachute_host_bone_offsets() -> HostParachuteBoneOffsets {
 /// Returns `(rider_attach_offset, rider_sway_offset, para_sway_offset)` in
 /// object-local space (host Y-up). Rider attach = para_attch − para_man;
 /// rider sway pivot relative = para_cog − rider_attach.
+#[cfg(test)]
 pub fn parachute_offsets_from_bones(
     bones: HostParachuteBoneOffsets,
 ) -> ((f32, f32, f32), (f32, f32, f32), (f32, f32, f32)) {
@@ -385,6 +394,7 @@ pub fn parachute_rider_logic_position(
 }
 
 /// Presentation residual: rider logic pos + sway delta about rider_sway pivot.
+#[cfg(test)]
 pub fn parachute_rider_presentation_position(
     para_pos: (f32, f32, f32),
     rider_attach: (f32, f32, f32),
@@ -401,6 +411,7 @@ pub fn parachute_rider_presentation_position(
 
 /// Chute drawable presentation residual: identity when freefall / closed;
 /// sway about PARA_COG when open.
+#[cfg(test)]
 pub fn parachute_chute_presentation_delta(
     para_sway: (f32, f32, f32),
     pitch: f32,
@@ -415,6 +426,7 @@ pub fn parachute_chute_presentation_delta(
 }
 
 /// Convert InvulnerableTime ms → logic frames (30 FPS residual).
+#[cfg(test)]
 pub fn eject_pilot_invulnerable_frames_from_ms(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -423,6 +435,7 @@ pub fn eject_pilot_invulnerable_frames_from_ms(ms: u32) -> u32 {
 }
 
 /// Absolute host frame when post-eject InvulnerableTime residual expires.
+#[cfg(test)]
 pub fn eject_pilot_invulnerable_until_frame(current_frame: u32) -> u32 {
     current_frame.saturating_add(EJECT_PILOT_INVULNERABLE_FRAMES.max(1))
 }
@@ -463,6 +476,7 @@ pub fn is_pilot_template(template_name: &str) -> bool {
 }
 
 /// Residual pilot starting veterancy (VeterancyGainCreate StartingLevel = VETERAN).
+#[cfg(test)]
 pub fn pilot_default_veterancy() -> VeterancyLevel {
     VeterancyLevel::Veteran
 }
@@ -470,6 +484,7 @@ pub fn pilot_default_veterancy() -> VeterancyLevel {
 /// Whether PilotFindVehicleUpdate residual may auto-scan this pilot.
 ///
 /// C++: AI-only (`PLAYER_HUMAN` → UPDATE_SLEEP_FOREVER); idle AI only.
+#[cfg(test)]
 pub fn pilot_find_vehicle_scan_eligible(
     is_pilot: bool,
     is_alive: bool,
@@ -482,6 +497,7 @@ pub fn pilot_find_vehicle_scan_eligible(
 /// Whether vehicle health meets PilotFindVehicleUpdate MinHealth residual.
 ///
 /// C++ skips targets with `health < maxHealth * MinHealth` (default 0.5).
+#[cfg(test)]
 pub fn vehicle_meets_pilot_find_min_health(health: f32, max_health: f32, min_ratio: f32) -> bool {
     if max_health <= 0.0 {
         return false;
@@ -512,6 +528,7 @@ pub fn is_pilot_find_vehicle_target(
 /// - ExperienceTracker isTrainable + canGainExpForLevel(pilot levels)
 ///
 /// Fail-closed: not full AI goal-object enter check from executeCrateBehavior.
+#[cfg(test)]
 pub fn pilot_collide_would_like_to_collide_with(
     is_alive: bool,
     is_vehicle: bool,
@@ -540,6 +557,7 @@ pub fn pilot_collide_would_like_to_collide_with(
 ///
 /// Fail-closed: not full same-map PartitionFilterSameMapStatus; player Enter
 /// recrew path is not gated by this residual (AI auto-scan only).
+#[cfg(test)]
 pub fn pilot_find_vehicle_same_player_ok(
     same_team: bool,
     is_neutral: bool,
@@ -564,6 +582,7 @@ pub fn vehicle_can_gain_exp_for_levels(vehicle_level: VeterancyLevel, levels: u8
 
 /// Combined PilotFindVehicle scan target residual (recrewable + MinHealth + range
 /// + CollideModule wouldLikeToCollideWith).
+#[cfg(test)]
 pub fn is_pilot_find_vehicle_collide_target(
     recrewable: bool,
     health_ok: bool,
@@ -574,6 +593,7 @@ pub fn is_pilot_find_vehicle_collide_target(
 }
 
 /// Whether current frame is a PilotFindVehicle scan tick residual.
+#[cfg(test)]
 pub fn pilot_find_vehicle_scan_frame(frame: u32) -> bool {
     frame.is_multiple_of(PILOT_FIND_VEHICLE_SCAN_FRAMES)
 }
@@ -661,6 +681,7 @@ pub fn is_significantly_above_terrain(height_above_terrain: f32) -> bool {
 }
 
 /// Residual air-eject spawn height (keep elevated; floor at threshold+1).
+#[cfg(test)]
 pub fn air_eject_spawn_height(death_height: f32) -> f32 {
     death_height.max(significantly_above_terrain_threshold() + 1.0)
 }
@@ -687,6 +708,7 @@ pub fn fudge_parachute_start_height(start_height: f32, ground_height: f32) -> f3
 }
 
 /// Whether low-altitude open fudge residual was applied.
+#[cfg(test)]
 pub fn parachute_start_height_was_fudged(start_height: f32, ground_height: f32) -> bool {
     let min_span = PARACHUTE_LOW_ALTITUDE_OPEN_MULT * PARACHUTE_OPEN_DIST;
     start_height - ground_height < min_span
@@ -736,6 +758,7 @@ pub fn step_parachute_landing_override(
     (current_x + dx * s, current_z + dz * s, true)
 }
 
+#[cfg(test)]
 pub fn tick_parachute_height(current_height: f32, ground_height: f32) -> (f32, bool) {
     tick_parachute_height_with_state(current_height, ground_height, true)
 }
@@ -808,6 +831,7 @@ pub fn veterancy_rank(level: VeterancyLevel) -> u8 {
 /// Whether residual vehicle can be recrewed by a pilot.
 ///
 /// Fail-closed: live ground vehicle, unmanned, not under construction, not aircraft.
+#[cfg(test)]
 pub fn is_recrewable_unmanned_vehicle(
     is_alive: bool,
     is_vehicle: bool,
@@ -934,6 +958,7 @@ impl HostUsaPilotRegistry {
         self.invulnerable_grants = self.invulnerable_grants.saturating_add(1);
     }
 
+    #[cfg(test)]
     pub fn record_invulnerable_block(&mut self) {
         self.invulnerable_blocks = self.invulnerable_blocks.saturating_add(1);
     }

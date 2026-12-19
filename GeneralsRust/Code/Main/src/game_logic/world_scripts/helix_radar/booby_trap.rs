@@ -660,6 +660,7 @@ impl GameLogic {
         let _ = self.mark_object_for_destruction_with_effects(charge_id, None, effects);
     }
 
+    #[cfg(test)]
     /// C++ StickyBombUpdate residual for BoobyTrap SpecialObject.
     pub fn update_booby_trap_special_attachments(&mut self) {
         self.update_booby_trap_special_attachments_with_effects(&mut Default::default())

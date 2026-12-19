@@ -28,15 +28,18 @@
 // ---------------------------------------------------------------------------
 
 /// C++ `LOGICFRAMES_PER_SECOND` residual (30 FPS logic).
+#[cfg(test)]
 pub const LOGIC_FRAMES_PER_SECOND_RESIDUAL: i32 = 30;
 
 /// Convert duration ms → logic frames residual (`ceil(ms * 30 / 1000)`).
+#[cfg(test)]
 pub fn duration_ms_to_frames_ceil_residual(ms: u32) -> u32 {
     let frames = (ms as f32) * (LOGIC_FRAMES_PER_SECOND_RESIDUAL as f32) / 1000.0;
     frames.ceil() as u32
 }
 
 /// Convert velocity dist/sec → dist/frame residual (`dist * (1/30)`).
+#[cfg(test)]
 pub fn velocity_secs_to_frames_residual(dist_per_sec: f32) -> f32 {
     dist_per_sec / (LOGIC_FRAMES_PER_SECOND_RESIDUAL as f32)
 }
@@ -46,41 +49,59 @@ pub fn velocity_secs_to_frames_residual(dist_per_sec: f32) -> f32 {
 // ---------------------------------------------------------------------------
 
 /// Retail Mouse.ini `TooltipFontName` residual.
+#[cfg(test)]
 pub const TOOLTIP_FONT_NAME_RESIDUAL: &str = "Arial";
 /// Retail Mouse.ini `TooltipFontSize` residual.
+#[cfg(test)]
 pub const TOOLTIP_FONT_SIZE_RESIDUAL: i32 = 8;
 /// Retail Mouse.ini `TooltipFontIsBold` residual.
+#[cfg(test)]
 pub const TOOLTIP_FONT_IS_BOLD_RESIDUAL: bool = false;
 /// Retail Mouse.ini `TooltipAnimateBackground` residual.
+#[cfg(test)]
 pub const TOOLTIP_ANIMATE_BACKGROUND_RESIDUAL: bool = false;
 /// Retail Mouse.ini `TooltipFillTime` residual (ms).
+#[cfg(test)]
 pub const TOOLTIP_FILL_TIME_MS_RESIDUAL: i32 = 250;
 /// Retail Mouse.ini `TooltipDelayTime` residual (ms).
+#[cfg(test)]
 pub const TOOLTIP_DELAY_TIME_MS_RESIDUAL: i32 = 800;
 /// Retail Mouse.ini `TooltipWidth` residual (percent screen width, raw INI).
+#[cfg(test)]
 pub const TOOLTIP_WIDTH_PERCENT_RESIDUAL: f32 = 20.0;
 /// parsePercentToReal residual for TooltipWidth 20 → 0.20.
+#[cfg(test)]
 pub const TOOLTIP_WIDTH_FRACTION_RESIDUAL: f32 = 0.20;
 /// Mouse.cpp DisplayString word-wrap residual pixels.
+#[cfg(test)]
 pub const TOOLTIP_WORD_WRAP_PIXELS_RESIDUAL: i32 = 120;
 /// Retail Mouse.ini TooltipTextColor residual RGBA.
+#[cfg(test)]
 pub const TOOLTIP_TEXT_COLOR_RESIDUAL: (u8, u8, u8, u8) = (220, 220, 220, 255);
 /// Retail Mouse.ini TooltipHighlightColor residual RGBA.
+#[cfg(test)]
 pub const TOOLTIP_HIGHLIGHT_COLOR_RESIDUAL: (u8, u8, u8, u8) = (255, 255, 0, 255);
 /// Retail Mouse.ini TooltipShadowColor residual RGBA.
+#[cfg(test)]
 pub const TOOLTIP_SHADOW_COLOR_RESIDUAL: (u8, u8, u8, u8) = (0, 0, 0, 255);
 /// Retail Mouse.ini TooltipBorderColor residual RGBA.
+#[cfg(test)]
 pub const TOOLTIP_BORDER_COLOR_RESIDUAL: (u8, u8, u8, u8) = (60, 60, 155, 255);
 /// Retail Mouse.ini TooltipBackgroundColor residual RGBA.
+#[cfg(test)]
 pub const TOOLTIP_BACKGROUND_COLOR_RESIDUAL: (u8, u8, u8, u8) = (20, 20, 20, 255);
 /// Retail Mouse.ini UseTooltipAltTextColor residual.
+#[cfg(test)]
 pub const TOOLTIP_USE_ALT_TEXT_COLOR_RESIDUAL: bool = false;
 /// Retail Mouse.ini UseTooltipAltBackColor residual.
+#[cfg(test)]
 pub const TOOLTIP_USE_ALT_BACK_COLOR_RESIDUAL: bool = true;
 /// Retail Mouse.ini AdjustTooltipAltColor residual.
+#[cfg(test)]
 pub const TOOLTIP_ADJUST_ALT_COLOR_RESIDUAL: bool = true;
 
 /// Tooltip delay override residual: C++ `m_tooltipDelay >= 0` replaces Mouse.ini delay.
+#[cfg(test)]
 pub fn tooltip_effective_delay_ms_residual(ini_delay: i32, override_delay: i32) -> i32 {
     if override_delay >= 0 {
         override_delay
@@ -94,24 +115,32 @@ pub fn tooltip_effective_delay_ms_residual(ini_delay: i32, override_delay: i32) 
 // ---------------------------------------------------------------------------
 
 /// ControlBar build help-box layout residual.
+#[cfg(test)]
 pub const HELP_BOX_LAYOUT_WND_RESIDUAL: &str = "ControlBarPopupDescription.wnd";
 /// Help-box StaticTextName window id residual.
+#[cfg(test)]
 pub const HELP_BOX_STATIC_TEXT_NAME_ID_RESIDUAL: &str =
     "ControlBarPopupDescription.wnd:StaticTextName";
 /// Help-box StaticTextCost window id residual.
+#[cfg(test)]
 pub const HELP_BOX_STATIC_TEXT_COST_ID_RESIDUAL: &str =
     "ControlBarPopupDescription.wnd:StaticTextCost";
 /// Help-box StaticTextDescription window id residual.
+#[cfg(test)]
 pub const HELP_BOX_STATIC_TEXT_DESCRIPTION_ID_RESIDUAL: &str =
     "ControlBarPopupDescription.wnd:StaticTextDescription";
 /// Money display tooltip subject residual (ControlBar.wnd:MoneyDisplay).
+#[cfg(test)]
 pub const HELP_BOX_MONEY_DISPLAY_ID_RESIDUAL: &str = "ControlBar.wnd:MoneyDisplay";
 /// Power window tooltip subject residual.
+#[cfg(test)]
 pub const HELP_BOX_POWER_WINDOW_ID_RESIDUAL: &str = "ControlBar.wnd:PowerWindow";
 /// Generals experience tooltip subject residual.
+#[cfg(test)]
 pub const HELP_BOX_GENERALS_EXP_ID_RESIDUAL: &str = "ControlBar.wnd:GeneralsExp";
 
 /// Help-box subject residual discriminants (matches ControlBar populate paths).
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum HelpBoxSubjectResidual {
@@ -201,44 +230,64 @@ pub fn can_make_type_help_box_message_residual(
 // ---------------------------------------------------------------------------
 
 /// C++ `MAX_UI_MESSAGES` residual.
+#[cfg(test)]
 pub const MAX_UI_MESSAGES_RESIDUAL: usize = 6;
 /// Retail InGameUI.ini MessageColor1 residual RGB (alpha full).
+#[cfg(test)]
 pub const MESSAGE_COLOR1_RESIDUAL: (u8, u8, u8, u8) = (255, 255, 255, 255);
 /// Retail InGameUI.ini MessageColor2 residual RGB.
+#[cfg(test)]
 pub const MESSAGE_COLOR2_RESIDUAL: (u8, u8, u8, u8) = (180, 180, 255, 255);
 /// Retail InGameUI.ini MessagePosition residual.
+#[cfg(test)]
 pub const MESSAGE_POSITION_RESIDUAL: (i32, i32) = (10, 10);
 /// Retail InGameUI.ini MessageFont residual.
+#[cfg(test)]
 pub const MESSAGE_FONT_RESIDUAL: &str = "Arial";
 /// Retail InGameUI.ini MessagePointSize residual.
+#[cfg(test)]
 pub const MESSAGE_POINT_SIZE_RESIDUAL: i32 = 10;
 /// Retail InGameUI.ini MessageBold residual.
+#[cfg(test)]
 pub const MESSAGE_BOLD_RESIDUAL: bool = true;
 /// Retail InGameUI.ini MessageDelayMS residual.
+#[cfg(test)]
 pub const MESSAGE_DELAY_MS_RESIDUAL: i32 = 75_000;
 /// C++ constructor MessageDelayMS default residual (pre-INI).
+#[cfg(test)]
 pub const MESSAGE_DELAY_MS_CTOR_DEFAULT_RESIDUAL: i32 = 5_000;
 /// C++ integer timeout residual: `delayMS / LOGICFRAMES_PER_SECOND / 1000`.
+#[cfg(test)]
 pub fn message_timeout_frames_cpp_residual(delay_ms: i32) -> i32 {
     delay_ms / LOGIC_FRAMES_PER_SECOND_RESIDUAL / 1000
 }
 /// Popup message layout residual.
+#[cfg(test)]
 pub const POPUP_MESSAGE_LAYOUT_WND_RESIDUAL: &str = "InGamePopupMessage.wnd";
 /// Retail InGameUI.ini PopupMessageColor residual.
+#[cfg(test)]
 pub const POPUP_MESSAGE_COLOR_RESIDUAL: (u8, u8, u8, u8) = (255, 255, 255, 255);
 /// Retail FloatingTextTimeOut ms residual (parseDurationUnsignedInt → frames).
+#[cfg(test)]
 pub const FLOATING_TEXT_TIMEOUT_MS_RESIDUAL: u32 = 333;
 /// Floating text timeout frames residual: ceil(333 * 30 / 1000) = 10.
+#[cfg(test)]
 pub const FLOATING_TEXT_TIMEOUT_FRAMES_RESIDUAL: u32 = 10;
 /// C++ DEFAULT_FLOATING_TEXT_TIMEOUT residual (= LOGICFRAMES_PER_SECOND/3).
+#[cfg(test)]
 pub const DEFAULT_FLOATING_TEXT_TIMEOUT_CTOR_RESIDUAL: u32 = 10;
 /// Retail FloatingTextMoveUpSpeed residual (dist/sec → dist/frame = 1.0).
+#[cfg(test)]
 pub const FLOATING_TEXT_MOVE_UP_SPEED_SEC_RESIDUAL: f32 = 30.0;
+#[cfg(test)]
 pub const FLOATING_TEXT_MOVE_UP_SPEED_FRAME_RESIDUAL: f32 = 1.0;
 /// Retail FloatingTextVanishRate residual (dist/sec → 0.1 / frame).
+#[cfg(test)]
 pub const FLOATING_TEXT_VANISH_RATE_SEC_RESIDUAL: f32 = 3.0;
+#[cfg(test)]
 pub const FLOATING_TEXT_VANISH_RATE_FRAME_RESIDUAL: f32 = 0.1;
 /// Message fade amount residual scale (`age * 0.01`).
+#[cfg(test)]
 pub const MESSAGE_FADE_AMOUNT_SCALE_RESIDUAL: f32 = 0.01;
 
 // ---------------------------------------------------------------------------
@@ -246,24 +295,32 @@ pub const MESSAGE_FADE_AMOUNT_SCALE_RESIDUAL: f32 = 0.01;
 // ---------------------------------------------------------------------------
 
 /// C++ `EVA_COUNT` residual (message slots 0..52; EVA_Invalid = -1).
+#[cfg(test)]
 pub const EVA_COUNT_RESIDUAL: usize = 53;
 /// EvaCheckInfo default priority residual.
+#[cfg(test)]
 pub const EVA_PRIORITY_DEFAULT_RESIDUAL: u32 = 1;
 /// EvaCheckInfo default framesBetweenChecks residual (900 = 30s @ 30fps).
+#[cfg(test)]
 pub const EVA_FRAMES_BETWEEN_CHECKS_DEFAULT_RESIDUAL: u32 = 900;
 /// Eva.ini:63-66 LowPower `TimeBetweenChecksMS = 120000` → 3600 frames @ 30fps
 /// (C++ Eva::update honours the per-message EvaCheckInfo window, Eva.cpp:377-387).
 pub const EVA_LOWPOWER_FRAMES_BETWEEN_CHECKS_INI: u32 = 3600;
 /// EvaCheckInfo default framesToExpire residual (150 = 5s @ 30fps).
+#[cfg(test)]
 pub const EVA_FRAMES_TO_EXPIRE_DEFAULT_RESIDUAL: u32 = 150;
 /// Eva enabled default residual.
+#[cfg(test)]
 pub const EVA_ENABLED_DEFAULT_RESIDUAL: bool = true;
 /// EvaCheck TRIGGEREDON_NOT residual.
+#[cfg(test)]
 pub const EVA_TRIGGERED_ON_NOT_RESIDUAL: u32 = u32::MAX;
 /// EvaCheck NEXT_CHECK_NOW residual.
+#[cfg(test)]
 pub const EVA_NEXT_CHECK_NOW_RESIDUAL: u32 = 0;
 
 /// Ordered C++ `TheEvaMessageNames` residual (EVA_FIRST..EVA_COUNT-1).
+#[cfg(test)]
 pub const EVA_MESSAGE_NAME_LIST: &[&str] = &[
     "LOWPOWER",                                 // 0
     "INSUFFICIENTFUNDS",                        // 1
@@ -321,9 +378,11 @@ pub const EVA_MESSAGE_NAME_LIST: &[&str] = &[
 ];
 
 /// Sentinel after EVA_COUNT residual.
+#[cfg(test)]
 pub const EVA_INVALID_SENTINEL_NAME_RESIDUAL: &str = "EVA_INVALID";
 
 /// Lookup EvaMessage residual name index (case-insensitive).
+#[cfg(test)]
 pub fn eva_message_name_index(name: &str) -> Option<usize> {
     EVA_MESSAGE_NAME_LIST
         .iter()
@@ -335,8 +394,10 @@ pub fn eva_message_name_index(name: &str) -> Option<usize> {
 // ---------------------------------------------------------------------------
 
 /// C++ `VideoBuffer::Type` residual count (`NUM_TYPES`).
+#[cfg(test)]
 pub const VIDEO_BUFFER_NUM_TYPES_RESIDUAL: u32 = 5;
 /// VideoBuffer type residual ordered names (TYPE_UNKNOWN..TYPE_X1R5G5B5).
+#[cfg(test)]
 pub const VIDEO_BUFFER_TYPE_NAME_LIST: &[&str] = &[
     "TYPE_UNKNOWN",  // 0
     "TYPE_R8G8B8",   // 1
@@ -353,6 +414,7 @@ pub struct VideoNameResidual {
 }
 
 /// Retail Video.ini residual name table (41 entries; names only).
+#[cfg(test)]
 pub const VIDEO_NAME_TABLE_RESIDUAL: &[VideoNameResidual] = &[
     VideoNameResidual {
         internal_name: "Sizzle",
@@ -521,9 +583,11 @@ pub const VIDEO_NAME_TABLE_RESIDUAL: &[VideoNameResidual] = &[
 ];
 
 /// Retail Video.ini residual entry count.
+#[cfg(test)]
 pub const VIDEO_NAME_TABLE_COUNT_RESIDUAL: usize = 41;
 
 /// Lookup Video.ini residual by internal name (case-insensitive).
+#[cfg(test)]
 pub fn video_name_residual_by_internal(name: &str) -> Option<&'static VideoNameResidual> {
     VIDEO_NAME_TABLE_RESIDUAL
         .iter()
@@ -535,37 +599,54 @@ pub fn video_name_residual_by_internal(name: &str) -> Option<&'static VideoNameR
 // ---------------------------------------------------------------------------
 
 /// C++ `MAX_OBJECTIVE_LINES` residual.
+#[cfg(test)]
 pub const MAX_OBJECTIVE_LINES_RESIDUAL: usize = 5;
 /// C++ `MAX_DISPLAYED_UNITS` residual.
+#[cfg(test)]
 pub const MAX_DISPLAYED_UNITS_RESIDUAL: usize = 3;
 /// C++ `MAX_SUBTITLE_LINES` residual (military caption / briefing subtitle).
+#[cfg(test)]
 pub const MAX_SUBTITLE_LINES_RESIDUAL: usize = 4;
 /// C++ CampaignManager::INVALID_MISSION_NUMBER residual.
+#[cfg(test)]
 pub const INVALID_MISSION_NUMBER_RESIDUAL: i32 = -1;
 /// Retail SinglePlayerLoadScreen layout residual.
+#[cfg(test)]
 pub const SINGLE_PLAYER_LOAD_SCREEN_WND_RESIDUAL: &str = "Menus/SinglePlayerLoadScreen.wnd";
 /// Retail military caption audio residual.
+#[cfg(test)]
 pub const MILITARY_SUBTITLES_TYPING_AUDIO_RESIDUAL: &str = "MilitarySubtitlesTyping";
 /// Retail InGameUI.ini MilitaryCaptionPosition residual.
+#[cfg(test)]
 pub const MILITARY_CAPTION_POSITION_RESIDUAL: (i32, i32) = (10, 340);
 /// Retail InGameUI.ini MilitaryCaptionTitleFont residual.
+#[cfg(test)]
 pub const MILITARY_CAPTION_TITLE_FONT_RESIDUAL: &str = "Courier New";
 /// Retail InGameUI.ini MilitaryCaptionTitlePointSize residual.
+#[cfg(test)]
 pub const MILITARY_CAPTION_TITLE_POINT_SIZE_RESIDUAL: i32 = 12;
 /// Retail InGameUI.ini MilitaryCaptionTitleBold residual.
+#[cfg(test)]
 pub const MILITARY_CAPTION_TITLE_BOLD_RESIDUAL: bool = true;
 /// Retail InGameUI.ini MilitaryCaptionFont residual.
+#[cfg(test)]
 pub const MILITARY_CAPTION_FONT_RESIDUAL: &str = "Courier New";
 /// Retail InGameUI.ini MilitaryCaptionPointSize residual.
+#[cfg(test)]
 pub const MILITARY_CAPTION_POINT_SIZE_RESIDUAL: i32 = 12;
 /// Retail InGameUI.ini MilitaryCaptionBold residual.
+#[cfg(test)]
 pub const MILITARY_CAPTION_BOLD_RESIDUAL: bool = false;
 /// Retail InGameUI.ini MilitaryCaptionRandomizeTyping residual.
+#[cfg(test)]
 pub const MILITARY_CAPTION_RANDOMIZE_TYPING_RESIDUAL: bool = true;
 /// Retail InGameUI.ini MilitaryCaptionColor residual.
+#[cfg(test)]
 pub const MILITARY_CAPTION_COLOR_RESIDUAL: (u8, u8, u8, u8) = (255, 255, 255, 255);
 /// Display coordinate residual baseline for military subtitle scale (800x600).
+#[cfg(test)]
 pub const MILITARY_CAPTION_BASE_DISPLAY_W_RESIDUAL: f32 = 800.0;
+#[cfg(test)]
 pub const MILITARY_CAPTION_BASE_DISPLAY_H_RESIDUAL: f32 = 600.0;
 
 /// Mission briefing residual row (Campaign.ini mission part anchors).
@@ -582,6 +663,7 @@ pub struct MissionBriefingResidual {
 }
 
 /// Retail Campaign.ini mission briefing residual anchors.
+#[cfg(test)]
 pub const MISSION_BRIEFING_RESIDUAL_TABLE: &[MissionBriefingResidual] = &[
     MissionBriefingResidual {
         campaign: "TRAINING",
@@ -666,12 +748,15 @@ pub const MISSION_BRIEFING_RESIDUAL_TABLE: &[MissionBriefingResidual] = &[
 ];
 
 /// Campaign residual name list (main ZH campaigns + training).
+#[cfg(test)]
 pub const CAMPAIGN_NAME_LIST_RESIDUAL: &[&str] = &["TRAINING", "USA", "GLA", "China"];
 
 /// Missions per main faction campaign residual (ZH MD 5 missions each).
+#[cfg(test)]
 pub const FACTION_CAMPAIGN_MISSION_COUNT_RESIDUAL: usize = 5;
 
 /// Scale military caption position residual from 800×600 design space.
+#[cfg(test)]
 pub fn military_caption_scaled_position_residual(display_w: f32, display_h: f32) -> (f32, f32) {
     let mx = display_w / MILITARY_CAPTION_BASE_DISPLAY_W_RESIDUAL;
     let my = display_h / MILITARY_CAPTION_BASE_DISPLAY_H_RESIDUAL;
@@ -682,6 +767,7 @@ pub fn military_caption_scaled_position_residual(display_w: f32, display_h: f32)
 }
 
 /// Lookup mission briefing residual by campaign + mission name.
+#[cfg(test)]
 pub fn mission_briefing_residual(
     campaign: &str,
     mission: &str,

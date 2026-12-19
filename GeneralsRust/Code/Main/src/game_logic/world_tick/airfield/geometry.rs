@@ -3,7 +3,6 @@
 use super::*;
 
 #[derive(Clone, Copy, Debug)]
-#[allow(dead_code)]
 pub(super) struct HostAirfieldPPInfo {
     pub(super) parking_space: glam::Vec3,
     pub(super) parking_orientation: f32,

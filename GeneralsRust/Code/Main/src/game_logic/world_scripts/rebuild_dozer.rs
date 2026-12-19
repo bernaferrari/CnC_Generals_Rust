@@ -382,6 +382,7 @@ impl GameLogic {
         snap(source, target, target_selection_radius, query)
     }
 
+    #[cfg(test)]
     /// C++ PhysicsUpdate collision handoff into `VeterancyCrateCollide`
     /// `IsPilot` re-crew.
     ///
@@ -647,6 +648,7 @@ impl GameLogic {
         {}
     }
 
+    #[cfg(test)]
     /// C++ Object::onCapture residual (after ownership flip).
     ///
     /// - OpenContain/TransportContain: kick passengers (tunnels/caves skip)
@@ -667,6 +669,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn on_capture_object_residual_with_effects(
         &mut self,
         object_id: ObjectId,
@@ -702,6 +705,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Receiving Object::onCapture callback after the exact team transition.
     /// `owner_changed` compares player identity, independently of faction.
     pub(in crate::game_logic) fn on_capture_object_owned(
@@ -866,6 +870,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ TransportContain::onCapture and the Helix/Overlord overrides.
     pub fn on_capture_kick_passengers(
         &mut self,
@@ -876,6 +881,7 @@ impl GameLogic {
         self.on_capture_kick_passengers_owned(container_id, old_team != new_team);
     }
 
+    #[cfg(test)]
     /// Module capture handling uses concrete owner identity, independently of faction.
     pub(in crate::game_logic) fn on_capture_kick_passengers_owned(
         &mut self,
@@ -907,6 +913,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Object::defect's post-voice removeAllContained(TRUE) phase, independent
     /// of whether the owners differ. The earlier onCapture already transferred
     /// any portable rider, so do not invoke that rider's capture callbacks again.
@@ -1075,6 +1082,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ OpenContain::onSelling: eject containment passengers.
     /// ParkingPlace runs separately after the selling object enters AI idle.
     pub fn on_selling_container_residual(&mut self, structure_id: ObjectId) {
@@ -1256,6 +1264,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn start_sell_object(&mut self, object_id: ObjectId) -> generals_sim::GameLogicResult<bool> {
         self.start_sell_object_with_effects(object_id, &mut Default::default())
     }
@@ -1342,6 +1351,7 @@ impl GameLogic {
 
     /// C++ BuildAssistant::update sell list residual.
 
+    #[cfg(test)]
     pub(crate) fn update_sell_list(&mut self) {
         self.update_sell_list_with_effects(&mut Default::default())
     }
@@ -1942,6 +1952,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ Object::onDie RECONSTRUCTING residual — transfer attackers back to hole
     /// and restart RebuildHole worker spawn process.
     pub fn handle_reconstructing_death(
@@ -2014,6 +2025,7 @@ impl GameLogic {
         n
     }
 
+    #[cfg(test)]
     /// C++ RebuildHoleExposeDie::onDie residual — spawn hole for authored
     /// RebuildHoleExposeDie templates. Gate is Neutral / isPlayerActive /
     /// UNDER_CONSTRUCTION, not faction (captured GLA still exposes a hole).
@@ -2164,6 +2176,7 @@ impl GameLogic {
         Some(hole_id)
     }
 
+    #[cfg(test)]
     /// C++ RebuildHoleBehavior::update residual:
     /// - hole health regen while waiting
     /// - spawn unselectable worker after WorkerRespawnDelay

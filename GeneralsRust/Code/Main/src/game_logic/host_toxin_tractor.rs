@@ -57,6 +57,7 @@ pub const TOXIN_STREAM_DAMAGE_UPGRADED: f32 = 12.5;
 /// Retail Chem_ToxinTruckGunGamma PrimaryDamage.
 pub const TOXIN_STREAM_DAMAGE_GAMMA: f32 = 20.5;
 /// DelayBetweenShots 40ms → 2 frames @ 30 FPS (ceil).
+#[cfg(test)]
 pub const TOXIN_STREAM_DELAY_FRAMES: u32 = 2;
 
 /// Contaminate spray residual (SecondaryDamage / radius / AttackRange).
@@ -74,20 +75,28 @@ pub const TOXIN_SPRAY_DAMAGE_UPGRADED_PLUS_TWO: f32 = 4.0;
 pub const TOXIN_SPRAY_DAMAGE_GAMMA_PLUS_ONE: f32 = 3.5;
 /// Retail Chem_ToxinTruckSprayerGammaPlusTwo SecondaryDamage.
 pub const TOXIN_SPRAY_DAMAGE_GAMMA_PLUS_TWO: f32 = 4.5;
+#[cfg(test)]
 pub const TOXIN_SPRAY_RADIUS: f32 = 75.0;
+#[cfg(test)]
 pub const TOXIN_SPRAY_RANGE: f32 = 15.0;
 /// DelayBetweenShots 200ms → 6 frames @ 30 FPS.
+#[cfg(test)]
 pub const TOXIN_SPRAY_DELAY_FRAMES: u32 = 6;
 /// Retail ContinuousFireCoast 300ms → 9 frames (ceil) — spray field spawn coast residual.
+#[cfg(test)]
 pub const TOXIN_SPRAY_CONTINUOUS_FIRE_COAST_MS: u32 = 300;
+#[cfg(test)]
 pub const TOXIN_SPRAY_CONTINUOUS_FIRE_COAST_FRAMES: u32 = 9;
 /// Retail FireOCLAfterWeaponCooldown MinShotsToCreateOCL residual.
 pub const TOXIN_SPRAY_MIN_SHOTS_TO_CREATE_OCL: u32 = 4;
 /// Retail FireOCLAfterWeaponCooldown OCLLifetimePerSecond residual (msec).
+#[cfg(test)]
 pub const TOXIN_SPRAY_OCL_LIFETIME_PER_SECOND_MS: u32 = 10_000;
 /// Retail FireOCLAfterWeaponCooldown OCLLifetimeMaxCap residual (msec).
+#[cfg(test)]
 pub const TOXIN_SPRAY_OCL_LIFETIME_MAX_CAP_MS: u32 = 180_000;
 /// OCLLifetimeMaxCap 180000ms → 5400 frames @ 30 FPS.
+#[cfg(test)]
 pub const TOXIN_SPRAY_OCL_LIFETIME_MAX_CAP_FRAMES: u32 = 5_400;
 
 /// MediumPoisonField residual (spray contamination OCL).
@@ -100,25 +109,31 @@ pub const TOXIN_MED_FIELD_TICK_FRAMES: u32 = 15;
 /// Lifetime 30000ms → 900 frames.
 pub const TOXIN_MED_FIELD_DURATION_FRAMES: u32 = 900;
 /// Retail PoisonFieldMedium LifetimeUpdate Min/MaxLifetime residual (msec).
+#[cfg(test)]
 pub const TOXIN_MED_FIELD_LIFETIME_MS: u32 = 30_000;
 /// Retail PoisonFieldMedium Body MaxHealth residual.
 pub const TOXIN_MED_FIELD_MAX_HEALTH: f32 = 100.0;
 /// Retail PoisonFieldUpgradedMedium / GammaMedium MaxHealth residual.
 pub const TOXIN_MED_FIELD_MAX_HEALTH_UPGRADED: f32 = 120.0;
 /// Retail PoisonFieldMedium GeometryMajorRadius residual.
+#[cfg(test)]
 pub const TOXIN_MED_FIELD_GEOMETRY_RADIUS: f32 = 40.0;
 
 /// SmallPoisonField residual (death ToxinShellWeapon OCL).
+#[cfg(test)]
 pub const TOXIN_SMALL_FIELD_DAMAGE: f32 = 2.0;
 /// Retail Chem_SmallPoisonFieldWeaponGamma PrimaryDamage residual.
+#[cfg(test)]
 pub const TOXIN_SMALL_FIELD_DAMAGE_UPGRADED: f32 = 2.5;
 /// Retail SmallPoisonFieldWeapon PrimaryDamageRadius residual.
 pub const TOXIN_SMALL_FIELD_RADIUS: f32 = 12.0;
 /// Retail SmallPoisonFieldWeaponUpgraded / Chem_SmallPoisonFieldWeaponGamma radius.
 pub const TOXIN_SMALL_FIELD_RADIUS_UPGRADED: f32 = 7.5;
 /// Lifetime 10000ms → 300 frames.
+#[cfg(test)]
 pub const TOXIN_SMALL_FIELD_DURATION_FRAMES: u32 = 300;
 /// Retail PoisonFieldSmall LifetimeUpdate residual (msec).
+#[cfg(test)]
 pub const TOXIN_SMALL_FIELD_LIFETIME_MS: u32 = 10_000;
 
 /// Salvage PlusOne / PlusTwo primary damage residual (non-anthrax path).
@@ -134,41 +149,59 @@ pub const TOXIN_STREAM_DAMAGE_GAMMA_PLUS_ONE: f32 = 24.5;
 pub const TOXIN_STREAM_DAMAGE_GAMMA_PLUS_TWO: f32 = 28.5;
 
 /// Stream weapon residual (ToxinTruckGun).
+#[cfg(test)]
 pub const TOXIN_STREAM_CLIP_SIZE: u32 = 30;
 /// ClipReloadTime 40ms residual.
+#[cfg(test)]
 pub const TOXIN_STREAM_CLIP_RELOAD_MS: u32 = 40;
 /// ClipReloadTime 40ms → 2 frames @ 30 FPS (ceil).
+#[cfg(test)]
 pub const TOXIN_STREAM_CLIP_RELOAD_FRAMES: u32 = 2;
 /// DelayBetweenShots 40ms residual.
+#[cfg(test)]
 pub const TOXIN_STREAM_DELAY_MS: u32 = 40;
 /// WeaponSpeed residual (dist/sec).
+#[cfg(test)]
 pub const TOXIN_STREAM_WEAPON_SPEED: f32 = 600.0;
 /// Retail ProjectileObject residual (primary stream).
+#[cfg(test)]
 pub const TOXIN_STREAM_PROJECTILE: &str = "ToxinTruckStreamProjectile";
 /// Retail upgraded stream projectile.
+#[cfg(test)]
 pub const TOXIN_STREAM_PROJECTILE_UPGRADED: &str = "ToxinTruckStreamProjectileUpgraded";
 /// Retail Chem gamma stream projectile.
+#[cfg(test)]
 pub const TOXIN_STREAM_PROJECTILE_GAMMA: &str = "GC_Chem_ToxinStreamProjectile";
 /// Retail ProjectileStreamName residual.
+#[cfg(test)]
 pub const TOXIN_STREAM_NAME: &str = "ToxinStream";
 /// MissileAI InitialVelocity residual (dist/sec).
+#[cfg(test)]
 pub const TOXIN_STREAM_MISSILE_INITIAL_VELOCITY: f32 = 120.0;
 /// MissileAI FuelLifetime 500ms residual.
+#[cfg(test)]
 pub const TOXIN_STREAM_MISSILE_FUEL_MS: u32 = 500;
 /// Fuel 500ms → 15 frames @ 30 FPS (ceil).
+#[cfg(test)]
 pub const TOXIN_STREAM_MISSILE_FUEL_FRAMES: u32 = 15;
 /// DistanceToTravelBeforeTurning residual.
+#[cfg(test)]
 pub const TOXIN_STREAM_MISSILE_TURN_DISTANCE: f32 = 2.0;
 /// TryToFollowTarget residual.
+#[cfg(test)]
 pub const TOXIN_STREAM_MISSILE_SEEK: bool = false;
 
 /// AllowAttackGarrisonedBldgs residual.
+#[cfg(test)]
 pub const TOXIN_STREAM_ALLOW_ATTACK_GARRISONED: bool = true;
 /// Retail upgraded stream MinimumAttackRange residual.
+#[cfg(test)]
 pub const TOXIN_STREAM_MIN_RANGE_UPGRADED: f32 = 10.0;
 
 /// Spray weapon residual timing.
+#[cfg(test)]
 pub const TOXIN_SPRAY_DELAY_MS: u32 = 200;
+#[cfg(test)]
 pub const TOXIN_SPRAY_ACCEPTABLE_AIM_DELTA_DEG: f32 = 180.0;
 
 /// Contaminate OCL residual names (FireOCLAfterWeaponCooldown).
@@ -193,10 +226,13 @@ pub const TOXIN_DEATH_TYPE_POISONED_BETA: &str = "POISONED_BETA";
 pub const TOXIN_DEATH_TYPE_POISONED_GAMMA: &str = "POISONED_GAMMA";
 
 /// KindOf residual for poison fields (cleanup interaction).
+#[cfg(test)]
 pub const TOXIN_FIELD_KINDOF_CLEANUP_HAZARD: &str = "CLEANUP_HAZARD";
 /// Armor residual on poison field objects.
+#[cfg(test)]
 pub const TOXIN_FIELD_ARMOR: &str = "HazardousMaterialArmor";
 /// HazardFieldCoreWeapon residual (anti-stack blast at spawn).
+#[cfg(test)]
 pub const TOXIN_FIELD_CORE_WEAPON: &str = "HazardFieldCoreWeapon";
 /// Anthrax pool ambient residual (upgraded/gamma fields).
 pub const TOXIN_ANTHRAX_POOL_AUDIO: &str = "AnthraxPoolAmbientLoop";
@@ -283,6 +319,7 @@ pub fn anthrax_tier_from_flags(
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (ceil for non-integer like Delay 40ms).
+#[cfg(test)]
 pub fn toxin_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -297,6 +334,7 @@ pub fn toxin_ms_to_frames(ms: u32) -> u32 {
 /// - Base 10 / PlusOne 12.5 / PlusTwo 15
 /// - Beta 12.5 / 15 / 20
 /// - Gamma 20.5 / 24.5 / 28.5
+#[cfg(test)]
 pub fn toxin_stream_damage(tier: ToxinTractorSalvageTier, anthrax: AnthraxResidualTier) -> f32 {
     match anthrax {
         AnthraxResidualTier::Gamma => match tier {
@@ -323,6 +361,7 @@ pub fn toxin_stream_damage(tier: ToxinTractorSalvageTier, anthrax: AnthraxResidu
 /// - Base 2 / PlusOne 2.5 / PlusTwo 3
 /// - Beta 2.5 / 3 / 4
 /// - Gamma 2.5 / 3.5 / 4.5
+#[cfg(test)]
 pub fn toxin_spray_damage_with_salvage(
     tier: ToxinTractorSalvageTier,
     anthrax: AnthraxResidualTier,
@@ -355,6 +394,7 @@ pub fn toxin_med_field_damage(anthrax: AnthraxResidualTier) -> f32 {
 }
 
 /// SmallPoisonField PrimaryDamageRadius residual (base 12 / upgraded+gamma 7.5).
+#[cfg(test)]
 pub fn toxin_small_field_radius(anthrax: AnthraxResidualTier) -> f32 {
     match anthrax {
         AnthraxResidualTier::None => TOXIN_SMALL_FIELD_RADIUS,
@@ -363,6 +403,7 @@ pub fn toxin_small_field_radius(anthrax: AnthraxResidualTier) -> f32 {
 }
 
 /// DeathType residual name for stream/spray/field.
+#[cfg(test)]
 pub fn toxin_death_type_name(anthrax: AnthraxResidualTier) -> &'static str {
     match anthrax {
         AnthraxResidualTier::None => TOXIN_DEATH_TYPE_POISONED,
@@ -372,6 +413,7 @@ pub fn toxin_death_type_name(anthrax: AnthraxResidualTier) -> &'static str {
 }
 
 /// FireOCL residual for spray cooldown medium field.
+#[cfg(test)]
 pub fn toxin_spray_ocl_name(anthrax: AnthraxResidualTier) -> &'static str {
     match anthrax {
         AnthraxResidualTier::None => TOXIN_OCL_POISON_FIELD_MEDIUM,
@@ -381,6 +423,7 @@ pub fn toxin_spray_ocl_name(anthrax: AnthraxResidualTier) -> &'static str {
 }
 
 /// FireOCL residual for death small field.
+#[cfg(test)]
 pub fn toxin_death_ocl_name(anthrax: AnthraxResidualTier) -> &'static str {
     match anthrax {
         AnthraxResidualTier::None => TOXIN_OCL_POISON_FIELD_SMALL,
@@ -390,6 +433,7 @@ pub fn toxin_death_ocl_name(anthrax: AnthraxResidualTier) -> &'static str {
 }
 
 /// Death weapon residual name (FireWeaponWhenDead).
+#[cfg(test)]
 pub fn toxin_death_weapon_name(anthrax: AnthraxResidualTier) -> &'static str {
     match anthrax {
         AnthraxResidualTier::None => TOXIN_SHELL_WEAPON,
@@ -399,6 +443,7 @@ pub fn toxin_death_weapon_name(anthrax: AnthraxResidualTier) -> &'static str {
 }
 
 /// Poison-field ambient audio residual.
+#[cfg(test)]
 pub fn toxin_field_ambient_audio(anthrax: AnthraxResidualTier) -> &'static str {
     if anthrax.is_upgraded() {
         TOXIN_ANTHRAX_POOL_AUDIO
@@ -408,6 +453,7 @@ pub fn toxin_field_ambient_audio(anthrax: AnthraxResidualTier) -> &'static str {
 }
 
 /// Whether residual spray has fired enough shots to create contaminate OCL.
+#[cfg(test)]
 pub fn toxin_spray_ready_for_ocl(continuous_shots: u32) -> bool {
     continuous_shots >= TOXIN_SPRAY_MIN_SHOTS_TO_CREATE_OCL
 }
@@ -425,6 +471,7 @@ pub fn toxin_field_clearable_by_cleanup(
 }
 
 /// Name residual for cleanup-hazard kindof (fail-closed vs full KindOf mask).
+#[cfg(test)]
 pub fn is_toxin_cleanup_hazard_name(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     n.contains("poisonfield")
@@ -540,11 +587,13 @@ impl HostToxinTractorRegistry {
         id
     }
 
+    #[cfg(test)]
     pub fn record_stream_fire(&mut self, units_hit: u32) {
         self.stream_fires = self.stream_fires.saturating_add(1);
         self.stream_units_hit = self.stream_units_hit.saturating_add(units_hit);
     }
 
+    #[cfg(test)]
     pub fn record_spray_fire(&mut self, units_hit: u32) {
         self.spray_fires = self.spray_fires.saturating_add(1);
         self.spray_units_hit = self.spray_units_hit.saturating_add(units_hit);
@@ -746,6 +795,7 @@ impl HostToxinTractorRegistry {
     /// Clear residual poison fields whose epicenters fall within cleanup radius.
     ///
     /// Wave 55 clean-up interaction residual (Ambulance / CleanupArea path).
+    #[cfg(test)]
     pub fn clear_fields_in_radius(&mut self, center: (f32, f32), cleanup_radius: f32) -> u32 {
         let before = self.active.len();
         self.active.retain(|z| {

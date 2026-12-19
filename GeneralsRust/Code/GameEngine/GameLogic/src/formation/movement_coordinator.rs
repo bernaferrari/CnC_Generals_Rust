@@ -6,7 +6,6 @@
 use super::formation_calculator::FormationLayout;
 use super::formation_types::FormationSettings;
 use crate::common::{Coord3D, ObjectID, Real};
-use std::collections::HashMap;
 
 /// Movement order for a single unit
 #[derive(Debug, Clone)]
@@ -44,86 +43,38 @@ pub enum SpeedMatchStrategy {
 }
 
 /// Speed matcher for formation movement
-pub struct SpeedMatcher {
-    /// Unit speeds
-    unit_speeds: HashMap<ObjectID, Real>,
-
-    /// Speed matching strategy
-    strategy: SpeedMatchStrategy,
-
-    /// Cached formation speed
-    formation_speed: Option<Real>,
-
-    /// Speed needs recalculation
-    dirty: bool,
-}
+pub struct SpeedMatcher;
 
 impl SpeedMatcher {
     /// Create new speed matcher
-    pub fn new(strategy: SpeedMatchStrategy) -> Self {
-        Self {
-            unit_speeds: HashMap::new(),
-            strategy,
-            formation_speed: None,
-            dirty: true,
-        }
+    pub fn new(_strategy: SpeedMatchStrategy) -> Self {
+        Self
     }
 
     /// Set unit speed
-    pub fn set_unit_speed(&mut self, unit_id: ObjectID, speed: Real) {
-        self.unit_speeds.insert(unit_id, speed);
-        self.dirty = true;
-    }
+    pub fn set_unit_speed(&mut self, _unit_id: ObjectID, _speed: Real) {}
 
     /// Remove unit
-    pub fn remove_unit(&mut self, unit_id: ObjectID) {
-        self.unit_speeds.remove(&unit_id);
-        self.dirty = true;
-    }
+    pub fn remove_unit(&mut self, _unit_id: ObjectID) {}
 }
 
 /// Formation pathfinder - calculates paths for formation movement
-pub struct FormationPathfinder {
-    /// Current formation layout
-    layout: Option<FormationLayout>,
-
-    /// Path waypoints for formation center
-    center_path: Vec<Coord3D>,
-
-    /// Current waypoint index
-    current_waypoint: usize,
-
-    /// Path following threshold
-    waypoint_threshold: Real,
-}
+pub struct FormationPathfinder;
 
 impl FormationPathfinder {
     /// Create new formation pathfinder
     pub fn new() -> Self {
-        Self {
-            layout: None,
-            center_path: Vec::new(),
-            current_waypoint: 0,
-            waypoint_threshold: 50.0,
-        }
+        Self
     }
 
     /// Set formation layout
-    pub fn set_layout(&mut self, layout: FormationLayout) {
-        self.layout = Some(layout);
-    }
+    pub fn set_layout(&mut self, _layout: FormationLayout) {}
 
     /// Set path for formation center
-    pub fn set_path(&mut self, path: Vec<Coord3D>) {
-        self.center_path = path;
-        self.current_waypoint = 0;
-    }
+    pub fn set_path(&mut self, _path: Vec<Coord3D>) {}
 
     /// Clear pathfinding data
-    pub fn clear(&mut self) {
-        self.center_path.clear();
-        self.current_waypoint = 0;
-    }
+    pub fn clear(&mut self) {}
 }
 
 impl Default for FormationPathfinder {
@@ -133,65 +84,26 @@ impl Default for FormationPathfinder {
 }
 
 /// Movement coordinator - coordinates all formation movement
-pub struct MovementCoordinator {
-    /// Speed matcher
-    speed_matcher: SpeedMatcher,
-
-    /// Formation pathfinder
-    pathfinder: FormationPathfinder,
-
-    /// Formation settings
-    settings: FormationSettings,
-
-    /// Current movement orders
-    current_orders: Vec<MovementOrder>,
-
-    /// Leader unit ID
-    leader_id: Option<ObjectID>,
-
-    /// Is formation currently moving
-    is_moving: bool,
-}
+pub struct MovementCoordinator;
 
 impl MovementCoordinator {
     /// Create new movement coordinator
-    pub fn new(settings: FormationSettings) -> Self {
-        Self {
-            speed_matcher: SpeedMatcher::new(SpeedMatchStrategy::Slowest),
-            pathfinder: FormationPathfinder::new(),
-            settings,
-            current_orders: Vec::new(),
-            leader_id: None,
-            is_moving: false,
-        }
+    pub fn new(_settings: FormationSettings) -> Self {
+        Self
     }
 
     /// Set formation layout
-    pub fn set_layout(&mut self, layout: FormationLayout) {
-        self.pathfinder.set_layout(layout);
-    }
+    pub fn set_layout(&mut self, _layout: FormationLayout) {}
 
     /// Set path for formation
-    pub fn set_path(&mut self, path: Vec<Coord3D>) {
-        let is_empty = path.is_empty();
-        self.pathfinder.set_path(path);
-        self.is_moving = !is_empty;
-    }
+    pub fn set_path(&mut self, _path: Vec<Coord3D>) {}
 
     /// Add unit with speed
-    pub fn add_unit(&mut self, unit_id: ObjectID, speed: Real) {
-        self.speed_matcher.set_unit_speed(unit_id, speed);
-    }
+    pub fn add_unit(&mut self, _unit_id: ObjectID, _speed: Real) {}
 
     /// Remove unit
-    pub fn remove_unit(&mut self, unit_id: ObjectID) {
-        self.speed_matcher.remove_unit(unit_id);
-    }
+    pub fn remove_unit(&mut self, _unit_id: ObjectID) {}
 
     /// Stop movement
-    pub fn stop(&mut self) {
-        self.is_moving = false;
-        self.pathfinder.clear();
-        self.current_orders.clear();
-    }
+    pub fn stop(&mut self) {}
 }

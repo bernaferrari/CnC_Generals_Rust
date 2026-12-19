@@ -47,41 +47,29 @@ impl PositionCalculator {
 
     /// Calculate world position for a slot
     pub fn calculate_world_position(&self, slot: &FormationSlot) -> Coord3D {
-        self.transform_to_world(&slot.relative_position)
-    }
-
-    /// Transform relative position to world coordinates
-    fn transform_to_world(&self, relative_pos: &Coord3D) -> Coord3D {
-        let cos_heading = self.heading.cos();
-        let sin_heading = self.heading.sin();
-
-        // Rotate by heading
-        let rotated_x = relative_pos.x * cos_heading - relative_pos.y * sin_heading;
-        let rotated_y = relative_pos.x * sin_heading + relative_pos.y * cos_heading;
-
-        // Translate to world center
-        Coord3D::new(
-            self.center.x + rotated_x,
-            self.center.y + rotated_y,
-            self.center.z + relative_pos.z,
+        let (sin_heading, cos_heading) = self.heading.sin_cos();
+        Self::transform_to_world_with_trig(
+            &self.center,
+            cos_heading,
+            sin_heading,
+            &slot.relative_position,
         )
     }
 
-    /// Transform world position to relative coordinates
-    fn transform_to_relative(&self, world_pos: &Coord3D) -> Coord3D {
-        // Translate to formation center
-        let local_x = world_pos.x - self.center.x;
-        let local_y = world_pos.y - self.center.y;
-        let local_z = world_pos.z - self.center.z;
-
-        // Rotate by negative heading
-        let cos_heading = (-self.heading).cos();
-        let sin_heading = (-self.heading).sin();
-
+    /// Transform relative position to world coordinates using precomputed trig.
+    #[inline]
+    fn transform_to_world_with_trig(
+        center: &Coord3D,
+        cos_heading: Real,
+        sin_heading: Real,
+        relative_pos: &Coord3D,
+    ) -> Coord3D {
+        let rotated_x = relative_pos.x * cos_heading - relative_pos.y * sin_heading;
+        let rotated_y = relative_pos.x * sin_heading + relative_pos.y * cos_heading;
         Coord3D::new(
-            local_x * cos_heading - local_y * sin_heading,
-            local_x * sin_heading + local_y * cos_heading,
-            local_z,
+            center.x + rotated_x,
+            center.y + rotated_y,
+            center.z + relative_pos.z,
         )
     }
 
@@ -90,55 +78,82 @@ impl PositionCalculator {
         &self,
         unit_positions: &HashMap<ObjectID, Coord3D>,
     ) -> HashMap<ObjectID, usize> {
-        let mut assignments = HashMap::new();
-        let mut used_slots = std::collections::HashSet::new();
+        let (sin_heading, cos_heading) = self.heading.sin_cos();
+        Self::assign_slots_for_shape(
+            &self.shape,
+            &self.center,
+            cos_heading,
+            sin_heading,
+            unit_positions,
+        )
+    }
 
-        // Convert unit positions to relative coordinates
-        let relative_positions: HashMap<ObjectID, Coord3D> = unit_positions
-            .iter()
-            .map(|(&id, pos)| (id, self.transform_to_relative(pos)))
-            .collect();
+    fn assign_slots_for_shape(
+        shape: &FormationShape,
+        center: &Coord3D,
+        cos_heading: Real,
+        sin_heading: Real,
+        unit_positions: &HashMap<ObjectID, Coord3D>,
+    ) -> HashMap<ObjectID, usize> {
+        let mut assignments = HashMap::with_capacity(unit_positions.len());
+        let mut used_slots = vec![false; shape.slots.len()];
 
-        // Sort units by priority (closest to formation center first)
-        let mut units: Vec<_> = relative_positions.iter().collect();
+        // Convert unit positions to relative coordinates once without an intermediate map.
+        let mut units: Vec<(ObjectID, Coord3D)> = Vec::with_capacity(unit_positions.len());
+        for (&id, world_pos) in unit_positions {
+            let local_x = world_pos.x - center.x;
+            let local_y = world_pos.y - center.y;
+            let local_z = world_pos.z - center.z;
+            units.push((
+                id,
+                Coord3D::new(
+                    local_x * cos_heading + local_y * sin_heading,
+                    -local_x * sin_heading + local_y * cos_heading,
+                    local_z,
+                ),
+            ));
+        }
+
+        // Sort units by priority (closest to formation center first).
         units.sort_by(|a, b| {
-            let dist_a = Self::distance_3d(a.1, &Coord3D::new(0.0, 0.0, 0.0));
-            let dist_b = Self::distance_3d(b.1, &Coord3D::new(0.0, 0.0, 0.0));
+            let dist_a = Self::distance_sq(&a.1, &Coord3D::new(0.0, 0.0, 0.0));
+            let dist_b = Self::distance_sq(&b.1, &Coord3D::new(0.0, 0.0, 0.0));
             dist_a
                 .partial_cmp(&dist_b)
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
 
-        // Assign each unit to nearest available slot
-        for (&unit_id, unit_pos) in units {
+        // Assign each unit to nearest available slot.
+        for (unit_id, unit_pos) in units {
             let mut best_slot = None;
-            let mut best_distance = Real::INFINITY;
+            let mut best_distance_sq = Real::INFINITY;
 
-            for slot in &self.shape.slots {
-                if !used_slots.contains(&slot.index) {
-                    let distance = Self::distance_3d(&slot.relative_position, unit_pos);
-                    if distance < best_distance {
-                        best_distance = distance;
-                        best_slot = Some(slot.index);
+            for (slot_pos, slot) in shape.slots.iter().enumerate() {
+                if !used_slots[slot_pos] {
+                    let distance_sq = Self::distance_sq(&slot.relative_position, &unit_pos);
+                    if distance_sq < best_distance_sq {
+                        best_distance_sq = distance_sq;
+                        best_slot = Some((slot_pos, slot.index));
                     }
                 }
             }
 
-            if let Some(slot_index) = best_slot {
+            if let Some((slot_pos, slot_index)) = best_slot {
                 assignments.insert(unit_id, slot_index);
-                used_slots.insert(slot_index);
+                used_slots[slot_pos] = true;
             }
         }
 
         assignments
     }
 
-    /// Calculate distance between two 3D points
-    fn distance_3d(a: &Coord3D, b: &Coord3D) -> Real {
+    /// Squared distance between two 3D points (avoids unnecessary sqrt in comparisons).
+    #[inline]
+    fn distance_sq(a: &Coord3D, b: &Coord3D) -> Real {
         let dx = a.x - b.x;
         let dy = a.y - b.y;
         let dz = a.z - b.z;
-        (dx * dx + dy * dy + dz * dz).sqrt()
+        dx * dx + dy * dy + dz * dz
     }
 }
 
@@ -167,14 +182,20 @@ impl FormationCalculator {
         unit_count: usize,
         spacing: Option<Real>,
     ) -> FormationShape {
+        self.get_shape_ref(formation_type, unit_count, spacing)
+            .clone()
+    }
+
+    fn get_shape_ref(
+        &mut self,
+        formation_type: FormationType,
+        unit_count: usize,
+        spacing: Option<Real>,
+    ) -> &FormationShape {
         let spacing = spacing.unwrap_or(self.default_spacing);
         let key = (formation_type, unit_count);
 
-        if let Some(shape) = self.shape_cache.get(&key) {
-            return shape.clone();
-        }
-
-        let shape = match formation_type {
+        self.shape_cache.entry(key).or_insert_with(|| match formation_type {
             FormationType::None => {
                 // No formation - units stay where they are
                 FormationShape::create_scatter(unit_count, spacing, ScatterPattern::Random)
@@ -190,10 +211,7 @@ impl FormationCalculator {
                 // Custom formations would load from templates
                 FormationShape::create_line(unit_count, spacing)
             }
-        };
-
-        self.shape_cache.insert(key, shape.clone());
-        shape
+        })
     }
 
     /// Create formation layout
@@ -209,22 +227,31 @@ impl FormationCalculator {
         }
 
         let unit_count = unit_positions.len();
-        let shape = self.get_shape(formation_type, unit_count, spacing);
-
         // Calculate center of mass
         let center = self.calculate_center_of_mass(unit_positions);
+        let (sin_heading, cos_heading) = heading.sin_cos();
 
-        // Create position calculator
-        let calculator = PositionCalculator::new(shape.clone(), center, heading);
+        let shape = self.get_shape_ref(formation_type, unit_count, spacing);
 
-        // Assign slots
-        let assignments = calculator.assign_slots_optimal(unit_positions);
+        // Assign slots without cloning the cached shape twice.
+        let assignments = PositionCalculator::assign_slots_for_shape(
+            shape,
+            &center,
+            cos_heading,
+            sin_heading,
+            unit_positions,
+        );
 
-        // Calculate world positions for each unit
-        let mut positions = HashMap::new();
+        // Calculate world positions for each unit using precomputed trig.
+        let mut positions = HashMap::with_capacity(assignments.len());
         for (&unit_id, &slot_index) in &assignments {
             if let Some(slot) = shape.slots.get(slot_index) {
-                let world_pos = calculator.calculate_world_position(slot);
+                let world_pos = PositionCalculator::transform_to_world_with_trig(
+                    &center,
+                    cos_heading,
+                    sin_heading,
+                    &slot.relative_position,
+                );
                 positions.insert(unit_id, world_pos);
             }
         }
@@ -233,7 +260,7 @@ impl FormationCalculator {
             center,
             heading,
             positions,
-            shape,
+            shape: shape.clone(),
         })
     }
 
@@ -258,14 +285,6 @@ impl FormationCalculator {
         let dx = target.x - current_center.x;
         let dy = target.y - current_center.y;
         dy.atan2(dx)
-    }
-
-    /// Calculate distance between two points
-    fn distance_3d(a: &Coord3D, b: &Coord3D) -> Real {
-        let dx = a.x - b.x;
-        let dy = a.y - b.y;
-        let dz = a.z - b.z;
-        (dx * dx + dy * dy + dz * dz).sqrt()
     }
 }
 

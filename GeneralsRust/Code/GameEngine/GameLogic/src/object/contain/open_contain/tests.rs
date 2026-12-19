@@ -272,7 +272,7 @@ fn airborne_container_exit_keeps_bone_altitude_like_cpp() {
         .load_map_data(map_data);
 
     let owner = test_object("AirborneTransport", 92005);
-    owner
+    let _ = owner
         .write()
         .expect("owner write")
         .set_position(&Coord3D::new(10.0, 10.0, 100.0));

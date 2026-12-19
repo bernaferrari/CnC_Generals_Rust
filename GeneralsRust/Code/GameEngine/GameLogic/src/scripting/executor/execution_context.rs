@@ -105,8 +105,8 @@ mod tests {
     fn borrowed_condition_uses_its_engine_inside_a_foreign_lexical_scope() {
         let own = ScriptEngine::new_in_published_world().unwrap();
         let foreign = ScriptEngine::new_in_published_world().unwrap();
-        own.set_flag("Shared", true);
-        foreign.set_flag("Shared", false);
+        let _ = own.set_flag("Shared", true);
+        let _ = foreign.set_flag("Shared", false);
         let state = RefCell::new(ScriptContext::at_frame(0));
         let mut evaluator = ScriptConditionEvaluator::new(&own, &state);
         let mut condition = Condition::new(ConditionType::Flag);

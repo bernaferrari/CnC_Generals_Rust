@@ -30,6 +30,7 @@ impl GameLogic {
         &self.unit_training
     }
 
+    #[cfg(test)]
     /// `Command_DemoTertiarySuicide` (FIRE_WEAPON TERTIARY). The authored
     /// TERTIARY weapon (`TerroristSuicideNotARealWeapon`) carries
     /// `WEAPON_KILLS_SELF`: Weapon.cpp:1296-1306 damages the shooter for
@@ -154,6 +155,7 @@ impl GameLogic {
     /// RADAR_EVENT_INFILTRATION + audio honesty. Saboteur / hijack / special
     /// ability paths call this when an enemy structure/vehicle is compromised.
 
+    #[cfg(test)]
     /// Residual honesty: last radar message text (tests / presentation bridge).
     pub fn last_radar_message_text(&self) -> Option<&str> {
         self.last_radar_event.as_ref().map(|e| e.text.as_str())
@@ -416,6 +418,7 @@ impl GameLogic {
     /// C++ GameLogicDispatch beacon place residual:
     /// EVA_BeaconDetected when local player is ALLIES with the placer (not self).
 
+    #[cfg(test)]
     /// C++ SpecialPowerModule SuperweaponLaunched GPS Scrambler / Sneak Attack residual.
     ///
     /// `kind`: "gps" | "sneak"
@@ -466,6 +469,7 @@ impl GameLogic {
         self.eva_beacon_detected
     }
 
+    #[cfg(test)]
     /// C++ stealth detector hero EVA residual (own vs enemy).
     ///
     /// When a stealth hero is newly detected, fire Own* if local owns the hero,
@@ -528,6 +532,7 @@ impl GameLogic {
         self.eva_hero_detected = self.eva_hero_detected.saturating_add(1);
     }
 
+    #[cfg(test)]
     pub fn try_eva_superweapon_launched(
         &mut self,
         owner_team: Team,
@@ -565,6 +570,7 @@ impl GameLogic {
         self.eva_superweapon_launched = self.eva_superweapon_launched.saturating_add(1);
     }
 
+    #[cfg(test)]
     pub fn try_eva_superweapon_detected(&mut self, owner_team: Team, template_name: &str) {
         let Some(kind) = Self::classify_superweapon_eva_kind(template_name) else {
             return;
@@ -572,6 +578,7 @@ impl GameLogic {
         self.try_eva_superweapon_detected_kind(None, owner_team, kind);
     }
 
+    #[cfg(test)]
     /// C++ SpecialPowerModule detection names the controlling Player.
     pub fn try_eva_superweapon_detected_for_player(&mut self, owner_player_id: u32, template_name: &str) {
         let Some(kind) = Self::classify_superweapon_eva_kind(template_name) else {
@@ -800,6 +807,7 @@ impl GameLogic {
             .all(|(id, module_index)| self.eva_superweapon_ready_timer_hidden_for_module(id, module_index))
     }
 
+    #[cfg(test)]
     pub fn try_eva_superweapon_ready(
         &mut self,
         source_id: ObjectId,
@@ -1001,6 +1009,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ Object::updateUpgradeModules — walk the player's completed PLAYER
     /// upgrades onto a building that just left UNDER_CONSTRUCTION.
     pub(crate) fn apply_researched_player_upgrades_to_object(&mut self, structure_id: ObjectId) {
@@ -1125,6 +1134,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn notify_structure_construction_complete_with_interpreter(
         &mut self,
         structure_id: ObjectId,
@@ -1139,6 +1149,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn notify_structure_construction_complete_with_effects(
         &mut self,
         structure_id: ObjectId,
@@ -1150,6 +1161,7 @@ impl GameLogic {
         Ok(())
     }
     // Explicit UI-only adapter for standalone callers; native roots lend both domains.
+    #[cfg(test)]
     pub(crate) fn notify_structure_construction_complete_with_ui(
         &mut self,
         structure_id: ObjectId,
@@ -1193,6 +1205,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// C++ unit production complete residual: VoiceCreated + UnitReady radar for local.
     pub fn notify_unit_production_complete(
         &mut self,
@@ -1311,6 +1324,7 @@ impl GameLogic {
 
     /// C++ BuildAssistant::sellObject residual — start multi-frame sell process.
 
+    #[cfg(test)]
     /// Object::setDisabled(DISABLED_UNMANNED) calls Object::kill for a
     /// non-drone whose template has a matching CARBOMB weapon set. Any
     /// explosion is produced by the object's authored death modules.

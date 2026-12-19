@@ -147,6 +147,7 @@ impl GameLogic {
         &self.spy_satellites
     }
 
+    #[cfg(test)]
     pub fn activate_spy_satellite(
         &mut self,
         player_id: u32,
@@ -422,6 +423,7 @@ impl GameLogic {
         &self.spy_drones
     }
 
+    #[cfg(test)]
     /// Advance SpySatellite residual: DynamicShroud grow/shrink + expire + undo.
     pub(in super::super) fn update_spy_satellites(&mut self) {
         self.update_spy_satellites_with_effects(&mut Default::default());

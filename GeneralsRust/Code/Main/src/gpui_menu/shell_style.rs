@@ -167,29 +167,27 @@ pub(super) fn command_rail(
                                 )
                         }))
                         .child(
-                            div()
-                                .min_h(px(0.))
-                                .overflow_hidden()
-                                .border_1()
-                                .border_color(rgba(0x6688a6bc))
-                                .bg(rgba(0x05101eea))
-                                .shadow_lg()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .min_h(px(0.))
-                                        .p_2()
-                                        .overflow_y_scrollbar()
-                                        .id("shell-navigation")
-                                        .child(controls),
-                                ),
+                            super::console::panel(
+                                div()
+                                    .min_h(px(0.))
+                                    .p(px(6.))
+                                    .overflow_y_scrollbar()
+                                    .id("shell-navigation")
+                                    .child(controls),
+                            )
+                            .min_h(px(0.)),
                         ),
                 ),
         )
 }
 
-pub(super) fn command_label(name: &str, text: &str, enabled: bool, resume: Option<&super::SavePreview>, emblem: Option<&Path>) -> gpui_kit::Div {
+pub(super) fn command_label(
+    name: &str,
+    text: &str,
+    enabled: bool,
+    resume: Option<&super::SavePreview>,
+    emblem: Option<&Path>,
+) -> gpui_kit::Div {
     use gpui_kit::{SharedString, component::Icon};
     let resume = resume.filter(|_| name == "ButtonContinue");
     let (icon, onward) = match name {
@@ -203,8 +201,12 @@ pub(super) fn command_label(name: &str, text: &str, enabled: bool, resume: Optio
         "ButtonOptions" => ("icons/settings-2.svg", true),
         "ButtonCredits" => ("icons/file-text.svg", false),
         "ButtonExit" | "ButtonQuit" | "ButtonExitGame" => ("icons/close.svg", false),
-        "ButtonBack" | "ButtonCancel" | "ButtonDiffBack" | "ButtonLoadReplayBack"
-        | "ButtonSingleBack" | "ButtonMultiBack" => ("icons/arrow-left.svg", false),
+        "ButtonBack"
+        | "ButtonCancel"
+        | "ButtonDiffBack"
+        | "ButtonLoadReplayBack"
+        | "ButtonSingleBack"
+        | "ButtonMultiBack" => ("icons/arrow-left.svg", false),
         "ButtonUSA" | "ButtonChina" | "ButtonGLA" => ("icons/flag.svg", true),
         "ButtonCampaign" => ("icons/flag.svg", true),
         "ButtonTRAINING" => ("icons/play.svg", false),
@@ -221,31 +223,70 @@ pub(super) fn command_label(name: &str, text: &str, enabled: bool, resume: Optio
         .justify_start()
         .text_left()
         .gap_3()
-        .child(div().w(px(20.)).flex_none().flex().items_center().justify_center()
-            .children(emblem.map(|path| img(path).flex_none().size(px(32.)).object_fit(ObjectFit::Contain)))
-            .children(emblem.is_none().then(|| Icon::default().path(icon).size(px(18.)))))
+        .child(
+            div()
+                .w(px(20.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .children(emblem.map(|path| {
+                    img(path)
+                        .flex_none()
+                        .size(px(32.))
+                        .object_fit(ObjectFit::Contain)
+                }))
+                .children(
+                    emblem
+                        .is_none()
+                        .then(|| Icon::default().path(icon).size(px(18.))),
+                ),
+        )
         .child(
             div()
                 .flex_1()
                 .min_w(px(0.))
                 .text_size(px(15.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .flex().flex_col()
+                .flex()
+                .flex_col()
                 .child(SharedString::from(text.to_owned()))
                 .when_some(resume, |label, save| {
-                    label.child(div().flex().items_center().gap(px(6.)).min_w(px(0.))
-                        .text_size(px(12.)).line_height(px(17.))
-                        .font_weight(FontWeight::MEDIUM).text_color(rgba(0xc0d1e2ff))
-                        .child(div().min_w(px(0.)).truncate().child(SharedString::from(save.map.clone())))
-                        .children(save.elapsed.map(|elapsed| {
-                            div().flex_none().text_color(rgba(0x9fb4caff))
-                                .child(SharedString::from(super::match_clock(elapsed)))
-                        })))
+                    label.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .min_w(px(0.))
+                            .text_size(px(12.))
+                            .line_height(px(17.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgba(0xc0d1e2ff))
+                            .child(
+                                div()
+                                    .min_w(px(0.))
+                                    .truncate()
+                                    .child(SharedString::from(save.map.clone())),
+                            )
+                            .children(save.elapsed.map(|elapsed| {
+                                div()
+                                    .flex_none()
+                                    .text_color(rgba(0x9fb4caff))
+                                    .child(SharedString::from(super::match_clock(elapsed)))
+                            })),
+                    )
                 }),
         )
         .children(resume.and_then(|save| save.image.as_deref()).map(|path| {
-            div().flex_none().relative().w(px(68.)).h(px(40.)).rounded(px(3.))
-                .overflow_hidden().border_1().border_color(rgba(0xead09a80))
+            div()
+                .flex_none()
+                .relative()
+                .w(px(68.))
+                .h(px(40.))
+                .rounded(px(3.))
+                .overflow_hidden()
+                .border_1()
+                .border_color(rgba(0xead09a80))
                 .child(img(path).size_full().object_fit(ObjectFit::Cover))
         }))
         .children((onward && enabled).then(|| {

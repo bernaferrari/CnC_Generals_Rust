@@ -32,6 +32,7 @@ pub const SPECIAL_ABILITY_BOOBY_TRAP: &str = "SpecialAbilityBoobyTrap";
 /// Retail SpecialObject name.
 pub const BOOBY_TRAP_OBJECT: &str = "BoobyTrap";
 /// Retail BoobyTrapDetonationWeapon name residual.
+#[cfg(test)]
 pub const BOOBY_DETONATION_WEAPON: &str = "BoobyTrapDetonationWeapon";
 
 /// Retail BoobyTrapDetonationWeapon PrimaryDamage.
@@ -43,60 +44,84 @@ pub const BOOBY_SECONDARY_DAMAGE: f32 = 50.0;
 /// Retail SecondaryDamageRadius (added past bounding circle).
 pub const BOOBY_SECONDARY_RADIUS: f32 = 15.0;
 /// Retail DamageType residual.
+#[cfg(test)]
 pub const BOOBY_DAMAGE_TYPE: &str = "EXPLOSION";
 /// Retail DeathType residual.
+#[cfg(test)]
 pub const BOOBY_DEATH_TYPE: &str = "EXPLODED";
 /// Retail StartAbilityRange.
 pub const BOOBY_START_ABILITY_RANGE: f32 = 5.0;
 /// Retail SpecialPower ReloadTime residual (msec).
+#[cfg(test)]
 pub const BOOBY_RELOAD_MS: u32 = 7500;
 /// C++ BOOBY_TRAP_SCAN_RANGE residual honesty (Object VisionRange).
 pub const BOOBY_TRAP_SCAN_RANGE: f32 = 25.0;
 /// Retail ShroudClearingRange residual.
+#[cfg(test)]
 pub const BOOBY_TRAP_SHROUD_CLEARING_RANGE: f32 = 25.0;
 /// Retail SpecialObjectsPersistent residual.
+#[cfg(test)]
 pub const BOOBY_SPECIAL_OBJECTS_PERSISTENT: bool = true;
 /// Retail SpecialObjectsPersistWhenOwnerDies residual.
+#[cfg(test)]
 pub const BOOBY_SPECIAL_OBJECTS_PERSIST_WHEN_OWNER_DIES: bool = true;
 /// Retail PreparationTime residual (msec).
+#[cfg(test)]
 pub const BOOBY_PREPARATION_TIME_MS: u32 = 0;
 
 /// Residual plant audio (StickyBombCreated / InitiateSound residual).
+#[cfg(test)]
 pub const BOOBY_TRAP_INSTALL_AUDIO: &str = "BoobyTrapInstall";
 /// Retail GeometryBasedDamageWeapon residual.
+#[cfg(test)]
 pub const BOOBY_GEOMETRY_DAMAGE_WEAPON: &str = "BoobyTrapDetonationWeapon";
 /// Retail GeometryBasedDamageFX — C++ `FXList::doFXPos`, never an audio event.
+#[cfg(test)]
 pub const BOOBY_GEOMETRY_DAMAGE_FX: &str = "FX_BoobyTrapExplosion";
 
 /// Retail Upgrade BuildCost residual.
+#[cfg(test)]
 pub const BOOBY_UPGRADE_BUILD_COST: u32 = 1000;
 /// Upgrade BuildTime 30s → 900 frames @ 30 FPS.
+#[cfg(test)]
 pub const BOOBY_UPGRADE_BUILD_TIME_FRAMES: u32 = 900;
 /// Retail ResearchSound residual.
+#[cfg(test)]
 pub const BOOBY_UPGRADE_RESEARCH_SOUND: &str = "RebelVoiceUpgradeBoobyTrap";
 /// Retail InitiateSound residual on SpecialAbility.
+#[cfg(test)]
 pub const BOOBY_INITIATE_SOUND: &str = "RebelVoiceBoobyTrapInstall";
 
 /// Retail BoobyTrap Object MaxHealth residual.
+#[cfg(test)]
 pub const BOOBY_TRAP_MAX_HEALTH: f32 = 1.0;
 /// Retail KindOf residual tokens.
+#[cfg(test)]
 pub const BOOBY_TRAP_KIND_OF: &str = "BOOBY_TRAP NO_COLLIDE MINE";
 /// Retail Geometry major radius residual.
+#[cfg(test)]
 pub const BOOBY_TRAP_GEOMETRY_MAJOR_RADIUS: f32 = 8.0;
 /// Retail Geometry height residual.
+#[cfg(test)]
 pub const BOOBY_TRAP_GEOMETRY_HEIGHT: f32 = 8.0;
 /// Retail StealthDelay residual (msec).
+#[cfg(test)]
 pub const BOOBY_TRAP_STEALTH_DELAY_MS: u32 = 0;
 /// Retail InnateStealth residual.
+#[cfg(test)]
 pub const BOOBY_TRAP_INNATE_STEALTH: bool = true;
 /// Retail FriendlyOpacityMin residual (percent).
+#[cfg(test)]
 pub const BOOBY_TRAP_FRIENDLY_OPACITY_MIN_PERCENT: f32 = 50.0;
 /// Retail Physics Mass residual.
+#[cfg(test)]
 pub const BOOBY_TRAP_PHYSICS_MASS: f32 = 5.0;
 /// Retail SpecialPower Enum residual.
+#[cfg(test)]
 pub const BOOBY_SPECIAL_ENUM: &str = "SPECIAL_BOOBY_TRAP";
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
+#[cfg(test)]
 pub fn booby_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -107,11 +132,13 @@ pub fn booby_ms_to_frames(ms: u32) -> u32 {
 /// Whether template is a residual Rebel that can plant BoobyTrap after upgrade.
 ///
 /// Fail-closed: name residual (not full CommandSet / UnpauseSpecialPowerUpgrade matrix).
+#[cfg(test)]
 pub fn is_booby_trap_planter_template(template_name: &str) -> bool {
     crate::game_logic::host_gla_rebel::is_gla_rebel_template(template_name)
 }
 
 /// Whether unit has BoobyTrap residual upgrade tag.
+#[cfg(test)]
 pub fn has_booby_trap_upgrade(applied_upgrades: &std::collections::HashSet<String>) -> bool {
     applied_upgrades.iter().any(|u| {
         let n: String = u
@@ -126,6 +153,7 @@ pub fn has_booby_trap_upgrade(applied_upgrades: &std::collections::HashSet<Strin
 }
 
 /// Dual-radius detonation damage at distance (geometry radius already added to rings).
+#[cfg(test)]
 pub fn booby_trap_damage_at(distance: f32, geometry_radius: f32) -> f32 {
     let primary_r = BOOBY_PRIMARY_RADIUS + geometry_radius;
     let secondary_r = BOOBY_SECONDARY_RADIUS + geometry_radius;
@@ -139,6 +167,7 @@ pub fn booby_trap_damage_at(distance: f32, geometry_radius: f32) -> f32 {
 }
 
 /// Whether trigger unit is an ally of planter (should NOT detonate).
+#[cfg(test)]
 pub fn is_planter_ally(planter_team: super::Team, trigger_team: super::Team) -> bool {
     planter_team == trigger_team
 }

@@ -3,6 +3,7 @@
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     /// Advance pending host superweapon strikes to impact and apply area damage.
     /// NuclearMissile residual also ticks radiation fields after impact.
     /// AnthraxBomb residual also ticks toxin fields after impact.
@@ -14,6 +15,7 @@ impl GameLogic {
         self.update_special_power_strikes_with_effects(&mut Default::default())
     }
 
+    #[cfg(test)]
     pub(crate) fn update_special_power_strikes_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,

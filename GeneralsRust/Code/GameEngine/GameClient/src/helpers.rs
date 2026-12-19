@@ -423,8 +423,7 @@ impl generals_presentation::hooks::LoadScreenHooks for GameClientLoadScreenHooks
                 }
                 owner.with_manager(|wm| wm.update(&mut runtime.effects));
                 let result = presentation_pump.pump(&mut runtime);
-                // C++ parity call site for FPUControl.h `setFPMode()` (no-op in Rust IEEE-754 builds).
-                gamelogic::system::game_logic::set_fp_mode();
+                // C++ calls FPUControl.h `setFPMode()` here; no-op in Rust IEEE-754 builds.
                 result?;
             }
         }

@@ -427,6 +427,7 @@ impl GameLogic {
         self.new_script_messages.push(msg);
     }
 
+    #[cfg(test)]
     pub fn set_cinematic_text(&mut self, text: Option<String>) {
         if text.is_none() {
             self.cinematic_font = None;
@@ -434,6 +435,7 @@ impl GameLogic {
         self.cinematic_text = text.map(|t| (t, self.get_total_play_time() + 10.0));
     }
 
+    #[cfg(test)]
     pub fn set_military_caption(&mut self, text: Option<String>) {
         self.military_caption = text.map(|t| (t, self.get_total_play_time() + 10.0));
     }
@@ -444,6 +446,7 @@ impl GameLogic {
 
     /// Snapshot number of active beacons (used by HUD to clear highlights).
 
+    #[cfg(test)]
     /// Object IDs currently following a path (pathfinding step residual).
     ///
     /// Prefer this over iterating every object key each frame.

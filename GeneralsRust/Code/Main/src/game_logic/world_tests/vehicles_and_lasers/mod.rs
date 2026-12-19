@@ -1,5 +1,5 @@
 //! Host GameLogic tests — `vehicles_and_lasers`.
-#![allow(unused_imports, non_snake_case, unused_variables, dead_code)]
+#![allow(unused_imports, non_snake_case, unused_variables)]
 use super::super::*;
 use super::helpers::*;
 

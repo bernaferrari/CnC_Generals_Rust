@@ -375,6 +375,7 @@ impl GameLogic {
         );
     }
 
+    #[cfg(test)]
     /// C++ `ScriptActions::doSoundPlayFromNamed` — one TheAudio add, no second enqueue.
     pub fn play_sound_from_named(&mut self, sound: &str, unit_name: &str) -> bool {
         if sound.is_empty() || unit_name.is_empty() {
@@ -397,6 +398,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// C++ `Drawable::enableAmbientSoundFromScript`.
     pub fn enable_object_sound_from_script(&mut self, unit_name: &str, enable: bool) -> bool {
         let Some(id) = self

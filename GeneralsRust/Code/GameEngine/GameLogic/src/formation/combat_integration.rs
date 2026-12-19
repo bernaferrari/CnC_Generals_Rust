@@ -4,7 +4,6 @@
 //! maintaining, and reforming formations.
 
 use crate::common::{ObjectID, Real};
-use std::collections::HashMap;
 
 /// Combat behavior configuration
 #[derive(Debug, Clone)]
@@ -66,63 +65,21 @@ pub enum FormationTactics {
     Scatter,
 }
 
-/// Unit combat status
-#[derive(Debug, Clone)]
-struct UnitCombatStatus {
-    unit_id: ObjectID,
-    in_combat: bool,
-    health_percentage: Real,
-    last_attacked_frame: u32,
-    current_target: Option<ObjectID>,
-}
-
 /// Formation combat integration
-pub struct FormationCombat {
-    /// Combat behavior settings
-    behavior: CombatBehavior,
-
-    /// Unit combat status
-    unit_status: HashMap<ObjectID, UnitCombatStatus>,
-
-    /// Current frame
-    current_frame: u32,
-
-    /// Current tactics
-    current_tactics: FormationTactics,
-}
+pub struct FormationCombat;
 
 impl FormationCombat {
     /// Create new formation combat handler
-    pub fn new(behavior: CombatBehavior) -> Self {
-        Self {
-            behavior,
-            unit_status: HashMap::new(),
-            current_frame: 0,
-            current_tactics: FormationTactics::Standard,
-        }
+    pub fn new(_behavior: CombatBehavior) -> Self {
+        Self
     }
 
     /// Add unit to combat tracking
-    pub fn add_unit(&mut self, unit_id: ObjectID, health_percentage: Real) {
-        self.unit_status.insert(
-            unit_id,
-            UnitCombatStatus {
-                unit_id,
-                in_combat: false,
-                health_percentage,
-                last_attacked_frame: 0,
-                current_target: None,
-            },
-        );
-    }
+    pub fn add_unit(&mut self, _unit_id: ObjectID, _health_percentage: Real) {}
 
     /// Remove unit from combat tracking
-    pub fn remove_unit(&mut self, unit_id: ObjectID) {
-        self.unit_status.remove(&unit_id);
-    }
+    pub fn remove_unit(&mut self, _unit_id: ObjectID) {}
 
     /// Set tactics
-    pub fn set_tactics(&mut self, tactics: FormationTactics) {
-        self.current_tactics = tactics;
-    }
+    pub fn set_tactics(&mut self, _tactics: FormationTactics) {}
 }

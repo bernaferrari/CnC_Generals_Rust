@@ -485,7 +485,7 @@ impl GameLogic {
 
     /// C++ RETURN_TO_DEAD_AIRFIELD then CIRCLING_DEAD_AIRFIELD.
     /// Damage only after arriving at the remembered wreck and entering circle.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(super) fn tick_return_or_circle_dead_airfield(&mut self, jet_id: ObjectId) -> generals_sim::GameLogicResult<()> {
         self.tick_return_or_circle_dead_airfield_with_effects(
             jet_id,

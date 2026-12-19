@@ -65,6 +65,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Safely disarm/clear a residual mine without detonation or area damage.
     /// C++ Weapon DAMAGE_DISARM → LandMineInterface::disarm / destroyObject residual.
     /// Demo traps (KINDOF_DEMOTRAP) are disarmed the same way — no explosion.

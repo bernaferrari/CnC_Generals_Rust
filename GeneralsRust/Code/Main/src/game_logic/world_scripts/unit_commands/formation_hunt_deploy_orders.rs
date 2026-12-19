@@ -5,6 +5,7 @@ use super::*;
 use crate::read_or_recover;
 
 impl GameLogic {
+    #[cfg(test)]
     /// Wave 231: force-attack ground location.
     pub fn unit_command_attack_ground(&mut self, id: ObjectId, location: glam::Vec3) -> bool {
         if self.unit_refuses_ai_orders(id) {
@@ -113,6 +114,7 @@ impl GameLogic {
         false
     }
 
+    #[cfg(test)]
     /// Wave 232: dozer construct — path/destination + Constructing AI state.
     /// C++ `findGoodBuildOrRepairPosition` docks at half major radius and
     /// `ignoreObstacle(goalObject)` so the scaffold is not an A* wall.

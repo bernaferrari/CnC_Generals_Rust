@@ -234,6 +234,7 @@ impl GameLogic {
         self.unit_command_attack_with_source(id, target_id, true, false, -1, &mut Default::default())
     }
 
+    #[cfg(test)]
     /// SCRIPT uses the same owned attack algorithm without player shroud gates.
     pub(crate) fn unit_command_script_attack(
         &mut self,
@@ -469,6 +470,7 @@ impl GameLogic {
         Ok(ordered)
     }
 
+    #[cfg(test)]
     /// Wave 230/232: force-attack target (records host attack log).
     pub fn unit_command_force_attack(
         &mut self,

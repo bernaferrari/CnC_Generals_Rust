@@ -1,17 +1,6 @@
 //! Behavior tests extracted from the original hero/weapons/airfields suite.
 use super::*;
 
-fn admit_test_sticky_bomb_charge(game: &mut GameLogic) {
-    game.admit_receiving_module_content(
-        crate::assets::ReceivingObjectContent::from_sources([(
-            "booby-trap-charge.ini".into(),
-            "Object BoobyTrap\nKindOf = IMMOBILE BOOBY_TRAP\nBody = ActiveBody BodyTag\nMaxHealth = 1\nInitialHealth = 1\nEnd\nBehavior = StickyBombUpdate Sticky\nEnd\nEnd\n".into(),
-        )])
-        .expect("typed StickyBombUpdate charge content"),
-    )
-    .expect("admit typed StickyBombUpdate charge content");
-}
-
 #[test]
 fn hero_spawn_waits_stealth_delay() {
     use crate::game_logic::host_colonel_burton::BURTON_STEALTH_DELAY_FRAMES;

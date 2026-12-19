@@ -74,6 +74,7 @@ impl GameLogic {
         Some(fid)
     }
 
+    #[cfg(test)]
     pub fn flush_countermeasure_flare_spawns(&mut self) {
         self.flush_countermeasure_flare_spawns_with_effects(&mut Default::default())
     }
@@ -124,6 +125,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn update_countermeasure_flare_objects(&mut self) {
         self.update_countermeasure_flare_objects_with_effects(&mut Default::default())
     }

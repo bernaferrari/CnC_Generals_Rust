@@ -330,6 +330,7 @@ impl GameLogic {
             .collect()
     }
 
+    #[cfg(test)]
     /// Tick residual Spectre orbit fields spawned at orbit insertion.
     /// Fail-closed vs full SpectreGunshipUpdate gattling-strafe / howitzer projectile.
     pub(in super::super::super) fn update_spectre_orbit_fields(
@@ -581,6 +582,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ SpectreHowitzerShell ThingFactory Object residual (orbit howitzer ticks).
     pub fn spawn_spectre_howitzer_shell_objects_for_new_spawns(&mut self) {
         self.spawn_spectre_howitzer_shell_objects_for_new_spawns_with_effects(
@@ -674,6 +676,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// Natural shell end (HeightDie impact or MaxLifespan detonate-at-end).
     pub fn update_spectre_howitzer_shell_objects(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_spectre_howitzer_shell_objects_with_effects(&mut Default::default())

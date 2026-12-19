@@ -380,9 +380,6 @@ pub struct GameLogic {
     /// (load / unload / passenger fire / armed-riders weapon-set).
     /// Fail-closed: not SlowDeath undeath SECOND_LIFE / multi-door exit matrix.
     pub(super) battle_bus: crate::game_logic::host_battle_bus::HostBattleBusRegistry,
-    /// C++ HighlanderBody residual clamps.
-    pub(super) highlander_body_reg:
-        crate::game_logic::host_highlander_body::HostHighlanderBodyRegistry,
     /// C++ DeployStyleAIUpdate residual counters.
     pub(super) deploy_style_reg: crate::game_logic::host_deploy_style::HostDeployStyleRegistry,
     /// C++ TensileFormationUpdate residual counters.
@@ -529,11 +526,6 @@ pub struct GameLogic {
     pub(super) propaganda_residual_buffs: u32,
     pub(super) propaganda_scan: crate::game_logic::host_propaganda::HostPropagandaScanState,
 
-    /// Host China ECM Tank / jammer residual honesty counters.
-    /// jams: DISABLED_SUBDUED full halt + fire-only weapons_jammed grants
-    /// applied to enemy/neutral vehicles after isSubdued().
-    pub(super) ecm_residual_jams: u32,
-
     /// Host America Microwave Tank residual (DISABLED_SUBDUED on structures).
     /// Fail-closed: not full subdual accumulate/heal / laser stream / emitter field.
     pub(super) microwaves: crate::game_logic::host_microwave::HostMicrowaveRegistry,
@@ -580,8 +572,6 @@ pub struct GameLogic {
     /// Host USA Strategy Center battle-plan residual (Bombardment / HoldTheLine / S&D).
     /// Fail-closed: not full BattlePlanUpdate pack/unpack / paralyze / turret matrix.
     pub(super) battle_plans: crate::game_logic::host_strategy_center::HostBattlePlanRegistry,
-    /// Honesty: StrategyCenterGun scatter residual misses.
-    pub(super) strategy_center_gun_scatter_misses: u32,
 
     /// Host Emergency Repair residual — SingleBurst ally vehicle heal in radius.
     /// Fail-closed: not full OCL RepairVehicles invisible marker / RepairCloud path.
@@ -606,10 +596,6 @@ pub struct GameLogic {
     /// Honesty: ECMTankMissileJammer missiles jammed/scattered residual.
     pub(super) ecm_missiles_jammed: u32,
 
-    /// Host America Avenger residual honesty (FAERIE_FIRE paint / air laser / ROF).
-    /// Fail-closed: not full portable laser turret / dual AirLaser stream matrix.
-    pub(super) avenger: crate::game_logic::host_avenger::HostAvengerRegistry,
-
     /// Host Neutron Shell residual honesty (Nuke Cannon secondary blast).
     /// Fail-closed: not full DumbProjectileBehavior / NeutronBlastBehavior modules.
     pub(super) neutron_shell_residual_blasts: u32,
@@ -630,10 +616,6 @@ pub struct GameLogic {
     /// Fail-closed: not full DeployStyleAIUpdate pack/unpack matrix.
     pub(super) sentry_drone_residual_auto_fires: u32,
     pub(super) sentry_drone_residual_detects: u32,
-
-    /// Host Pathfinder residual honesty (innate stealth detector + sniper).
-    /// Fail-closed: not full StealthUpdate pulse / SCIENCE_Pathfinder gate.
-    pub(super) pathfinder_residual_detects: u32,
 
     /// Host Scout / Hellfire slave-drone residual honesty.
     /// SlavedUpdate follow/guard/2x GuardMaxRange recall is ticked in update_ai.
@@ -761,64 +743,26 @@ pub struct GameLogic {
     /// Fail-closed: not full PrerequisiteSciences rank tree / IsTrainable matrix.
     pub(super) unit_training: crate::game_logic::host_unit_training::HostUnitTrainingRegistry,
 
-    /// Host GLA Rocket Buggy residual honesty (long-range rocket + scatter splash).
-    /// Fail-closed: not full projectile flight / AP rocket mult matrix.
-    pub(super) rocket_buggy_residual_fires: u32,
-    pub(super) rocket_buggy_residual_units_hit: u32,
-    pub(super) rocket_buggy_residual_scatter_misses: u32,
-
     /// Host GLA Quad Cannon residual honesty (ground gun + AA secondary + multi-barrel).
     /// Fail-closed: not full salvage W3D turret subobject matrix.
-    pub(super) quad_cannon_residual_ground_fires: u32,
-    pub(super) quad_cannon_residual_aa_fires: u32,
     pub(super) quad_cannon_residual_barrel_upgrades: u32,
 
     /// Synthetic blast and poison state used by residual combat fixtures.
     #[cfg(test)]
     pub(super) scud_poison_zones: crate::game_logic::host_scud_launcher::HostScudPoisonRegistry,
-    /// Host Overlord/Helix/Emperor portable addon residual honesty registry.
-    pub(super) overlord_addons: crate::game_logic::host_overlord_addons::HostOverlordAddonRegistry,
     /// Host Nuke Cannon primary residual (area + medium radiation).
     pub(super) nuke_cannon_residual: crate::game_logic::host_nuke_cannon::HostNukeCannonRegistry,
     /// Host residual: GLA Technical transport + salvage weapon honesty.
     /// Fail-closed: not full SalvageCrate W3D gunner subobject matrix.
-    pub(super) technical_residual_fires: u32,
-    pub(super) technical_residual_units_hit: u32,
-    pub(super) technical_residual_weapon_upgrades: u32,
     pub(super) technical_residual_loads: u32,
     pub(super) technical_residual_unloads: u32,
     /// Host residual: GLA Toxin Tractor stream/spray/death poison fields.
     pub(super) toxin_tractor: crate::game_logic::host_toxin_tractor::HostToxinTractorRegistry,
 
-    /// Host residual: GLA Marauder salvage fire-rate tiers honesty.
-    /// Fail-closed: not full SalvageCrate W3D turret subobject matrix.
-    pub(super) marauder_residual_fires: u32,
-    pub(super) marauder_residual_units_hit: u32,
-    pub(super) marauder_residual_weapon_upgrades: u32,
-
-    /// Host residual: GLA Scorpion gun + salvage + rocket secondary honesty.
-    /// Fail-closed: not full SalvageCrate missile-rack W3D subobject matrix.
-    pub(super) scorpion_residual_fires: u32,
-    pub(super) scorpion_residual_units_hit: u32,
-    pub(super) scorpion_residual_rocket_upgrades: u32,
-    pub(super) scorpion_residual_salvage_upgrades: u32,
-
-
     /// Host residual: USA Raptor jet missiles + Laser Missiles honesty.
     /// RETURN_TO_BASE ClipReload airfield rearm residual (dock then ClipReload frames).
     pub(super) raptor_residual_fires: u32,
-    pub(super) raptor_residual_units_hit: u32,
     pub(super) raptor_residual_laser_missiles_upgrades: u32,
-    /// Host China MiG residual napalm / BlackNapalm / Nuke missile honesty.
-    pub(super) mig_residual_fires: u32,
-    pub(super) mig_residual_units_hit: u32,
-    pub(super) mig_residual_fire_fields: u32,
-    pub(super) mig_residual_radiation_fields: u32,
-
-    /// Host Stealth Fighter residual honesty (missile fire + splash).
-    /// Fail-closed: not full RETURN_TO_BASE ClipReload / science production matrix.
-    pub(super) stealth_fighter_residual_fires: u32,
-    pub(super) stealth_fighter_residual_units_hit: u32,
     /// Honesty: Humvee TOW residual fires (spawn or instant fallback).
     pub(super) humvee_tow_residual_fires: u32,
     /// Honesty: CleanupStreamProjectile spawned residual.
@@ -829,9 +773,6 @@ pub struct GameLogic {
     /// Host Comanche combat residual honesty (20mm + anti-tank dual-radius).
     /// Rocket pods residual counters remain separate below.
     pub(super) comanche_cannon_residual_fires: u32,
-    pub(super) comanche_cannon_residual_units_hit: u32,
-    pub(super) comanche_antitank_residual_fires: u32,
-    pub(super) comanche_antitank_residual_units_hit: u32,
 
     /// Host Helix PRIMARY minigun residual honesty.
     /// Fail-closed: not full ChinookAIUpdate / COMANCHE_VULCAN Stinger matrix.
@@ -840,59 +781,39 @@ pub struct GameLogic {
 
     /// Host Inferno BlackNapalm FireFieldUpgraded residual honesty.
     /// Fail-closed: not HistoricBonus Firestorm multi-shell matrix.
-    pub(super) inferno_black_napalm_residual_upgrades: u32,
     pub(super) inferno_black_napalm_residual_zones: u32,
 
     /// Host residual: USA Battle Drone attach / gun / repair honesty.
     /// ConflictsWith mux is live on queue/giveUpgrade (one drone per vehicle).
     pub(super) battle_drone_residual_attaches: u32,
     pub(super) battle_drone_residual_fires: u32,
-    pub(super) battle_drone_residual_units_hit: u32,
     pub(super) battle_drone_residual_repairs: u32,
     pub(super) battle_drone_residual_repair_amount: f32,
 
     /// Host residual: China Overlord / Emperor main gun dual-radius + Uranium honesty.
     /// Fail-closed: not full ClipSize=2 dual-volley / Nuclear Tanks death residual.
     pub(super) overlord_gun_residual_fires: u32,
-    pub(super) overlord_gun_residual_units_hit: u32,
     pub(super) overlord_gun_residual_uranium_upgrades: u32,
 
     /// Host residual: GLA Jarmen Kell sniper + AP Bullets honesty.
     /// Fail-closed: not full secondary pilot-sniper AutoChoose matrix.
     pub(super) jarmen_kell_residual_fires: u32,
-    pub(super) jarmen_kell_residual_units_hit: u32,
-    pub(super) jarmen_kell_residual_ap_upgrades: u32,
 
     /// Host residual: China Battlemaster tank gun + Uranium / horde / nationalism honesty.
     /// HordeUpdate RubOff + terrain-decal fade residual closed.
-    pub(super) battlemaster_residual_fires: u32,
-    pub(super) battlemaster_residual_units_hit: u32,
     pub(super) battlemaster_residual_uranium_upgrades: u32,
     pub(crate) battlemaster_residual_horde_grants: u32,
 
     /// Host residual: China Red Guard gun + bayonet + horde / nationalism honesty.
     /// Fail-closed: not full WeaponSet tertiary auto-choose matrix.
     pub(super) red_guard_residual_fires: u32,
-    pub(super) red_guard_residual_bayonet_kills: u32,
     pub(crate) red_guard_residual_horde_grants: u32,
 
     /// Host residual: China Tank Hunter RPG + TNT special + horde / nationalism honesty.
     /// Fail-closed: not full SpecialAbilityUpdate flee / MaxSpecialObjects matrix.
     pub(super) tank_hunter_residual_fires: u32,
-    pub(super) tank_hunter_residual_units_hit: u32,
     pub(super) tank_hunter_residual_tnt_plants: u32,
     pub(crate) tank_hunter_residual_horde_grants: u32,
-
-    /// Host residual: GLA Rebel machine gun + AP Bullets honesty.
-    /// Fail-closed: not full ClipSize volley / CaptureBuilding / BoobyTrap matrix.
-    pub(super) rebel_residual_fires: u32,
-    pub(super) rebel_residual_ap_upgrades: u32,
-
-    /// Host residual: USA Ranger rifle + FlashBang splash honesty.
-    /// Fail-closed: not full SURRENDER surrender-AI / garrison clear matrix.
-    pub(super) ranger_residual_rifle_fires: u32,
-    pub(super) ranger_residual_flashbang_fires: u32,
-    pub(super) ranger_residual_units_hit: u32,
 
     /// Host residual: China Hacker DisableBuilding honesty.
     /// Fail-closed: not full unpack/prep/persistent stream matrix.
@@ -915,36 +836,25 @@ pub struct GameLogic {
     /// Host residual: GLA RPG Trooper / Tunnel Defender rocket + AP Rockets honesty.
     /// Fail-closed: not full ScatterRadiusVsInfantry / projectile exhaust FX matrix.
     pub(super) rpg_trooper_residual_fires: u32,
-    pub(super) rpg_trooper_residual_units_hit: u32,
     pub(super) rpg_trooper_residual_ap_upgrades: u32,
 
     /// Host residual: GLA Terrorist SuicideDynamitePack detonation honesty.
     /// Fail-closed: not ConvertToCarBomb full matrix / Chem anthrax death weapons.
     pub(super) terrorist_residual_detonations: u32,
-    pub(super) terrorist_residual_units_hit: u32,
-    pub(super) terrorist_residual_damage_dealt: f32,
 
     /// Host residual: USA Missile Defender missile + laser guided special honesty.
     /// Fail-closed: not full SpecialAbilityUpdate prep / LaserBeam object matrix.
-    pub(super) missile_defender_residual_fires: u32,
-    pub(super) missile_defender_residual_units_hit: u32,
     pub(super) missile_defender_residual_laser_specials: u32,
-    pub(super) missile_defender_residual_laser_fires: u32,
     /// Honesty: LaserBeam SpecialObject spawned on MD laser-guided activate.
     pub(super) missile_defender_laser_beams_spawned: u32,
 
     /// Host residual: GLA Combat Cycle rider weapon switch honesty.
     /// Fail-closed: not full RiderChangeContain STATUS_RIDER death OCL matrix.
-    pub(super) combat_cycle_residual_fires: u32,
-    pub(super) combat_cycle_residual_units_hit: u32,
     pub(super) combat_cycle_residual_rider_switches: u32,
     pub(super) combat_cycle_residual_loads: u32,
-    pub(super) combat_cycle_residual_suicides: u32,
 
     /// Host residual: China Dragon Tank primary flame honesty.
     /// Fail-closed: not full projectile stream / garrison-clear matrix.
-    pub(super) dragon_tank_residual_fires: u32,
-    pub(super) dragon_tank_residual_units_hit: u32,
     pub(super) dragon_tank_residual_black_napalm_upgrades: u32,
 
     /// Host residual: China Gattling Tank continuous-fire ramp honesty.
@@ -967,16 +877,6 @@ pub struct GameLogic {
     pub(super) stinger_site_residual_ground_fires: u32,
     pub(super) stinger_site_residual_aa_fires: u32,
     pub(super) stinger_site_residual_ap_rockets_upgrades: u32,
-    /// HiveStructureBody residual: damage hits applied to residual slaves.
-    pub(super) stinger_hive_residual_slave_hits: u32,
-    /// HiveStructureBody residual: residual slaves killed.
-    pub(super) stinger_hive_residual_slave_kills: u32,
-    /// HiveStructureBody residual: swallowed damage when no slaves.
-    pub(super) stinger_hive_residual_swallows: u32,
-    /// SpawnBehavior residual: slave respawns completed.
-    pub(crate) stinger_hive_residual_respawns: u32,
-    /// getClosestSlave residual: propagate hits that used shooter world position.
-    pub(super) stinger_hive_residual_closest_slave_hits: u32,
     /// Stinger physical soldier orderSlavesToAttackTarget residual orders.
     pub(super) stinger_slave_order_attack_count: u32,
 
@@ -991,10 +891,6 @@ pub struct GameLogic {
     pub(super) stinger_scatter_applied: u32,
     /// Honesty: Stinger ScatterRadiusVsInfantry residual misses vs infantry.
     pub(super) stinger_scatter_misses: u32,
-    /// Superweapon General EMP Patriot residual: DISABLED_EMP grants applied.
-    pub(super) supw_patriot_emp_residual_grants: u32,
-    /// Honesty: EMPPatriotEffectSpheroid objects spawned on Patriot EMP blast.
-    pub(super) supw_patriot_emp_spheroids_spawned: u32,
     /// Honesty: EMPSparks particle systems spawned on EMP victims.
     pub(super) supw_patriot_emp_sparks_spawned: u32,
     /// AssistedTargetingUpdate residual: RequestAssistRange requests issued.

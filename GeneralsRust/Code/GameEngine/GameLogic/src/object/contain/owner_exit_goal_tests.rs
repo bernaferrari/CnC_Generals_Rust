@@ -231,7 +231,7 @@ fn death_scatter_releases_object_write_before_ai_move() {
             let rider_id = owner_id + 1;
             let owner = registered_object("ScatterOwner", owner_id, "VEHICLE");
             let rider = registered_object("ScatterRider", rider_id, "INFANTRY");
-            owner
+            let _ = owner
                 .write()
                 .unwrap()
                 .set_position(&Coord3D::new(10.0, 20.0, 0.0));

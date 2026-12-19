@@ -18,7 +18,7 @@ use game_engine::common::recorder::{with_recorder, with_recorder_mut};
 use game_engine::get_game_state;
 use gamelogic::helpers::{TheGameLogic, TheScriptEngine, TheVictoryConditions};
 use gamelogic::player::ThePlayerList;
-use generals_game_domain::primitives::{GAME_INTERNET, GAME_LAN};
+use generals_game_domain::primitives::{GAME_INTERNET, GAME_LAN, GAME_REPLAY};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -568,7 +568,7 @@ fn toggle_quit_menu_with_selected(
         let in_replay = effects.menu_world
             .filter(|facts| facts.in_game)
             .map_or_else(TheGameLogic::is_in_replay_game, |facts| {
-                facts.game_mode == gamelogic::system::game_logic::GAME_REPLAY
+                facts.game_mode == GAME_REPLAY
             });
         if in_multiplayer || in_replay {
             if effects.with_quit_menu(|state| state.no_save_quit_menu_layout.is_none()) {
@@ -893,7 +893,7 @@ fn quit_menu_system_with_camera_input(
                 );
             } else if control_id == button_restart {
                 if effects.menu_world.is_some_and(|facts| {
-                    facts.game_mode == gamelogic::system::game_logic::GAME_REPLAY
+                    facts.game_mode == GAME_REPLAY
                 }) {
                     // Named dispatch can reach QuitMenuSystem directly. Retain
                     // the same recorder decision as a native button click.
@@ -1551,7 +1551,7 @@ mod os_wnd_tests {
         with_fixture(|effects| {
             effects.menu_world = Some(crate::gui::campaign_launch_host_bridge::MenuWorldFacts {
                 in_game: true,
-                game_mode: gamelogic::system::game_logic::GAME_REPLAY,
+                game_mode: GAME_REPLAY,
                 ..effects.menu_world()
             });
             TheGameLogic::set_intro_movie_playing(false);
@@ -1581,7 +1581,7 @@ mod os_wnd_tests {
         with_fixture(|effects| {
             effects.menu_world = Some(crate::gui::campaign_launch_host_bridge::MenuWorldFacts {
                 in_game: true,
-                game_mode: gamelogic::system::game_logic::GAME_REPLAY,
+                game_mode: GAME_REPLAY,
                 ..effects.menu_world()
             });
             TheGameLogic::set_intro_movie_playing(false);

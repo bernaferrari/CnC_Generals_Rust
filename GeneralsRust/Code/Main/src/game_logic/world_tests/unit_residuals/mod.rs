@@ -1,10 +1,7 @@
 //! Host GameLogic tests — `unit_residuals`.
-#![allow(unused_imports, non_snake_case, unused_variables, dead_code)]
+#![allow(unused_imports, non_snake_case, unused_variables)]
 use super::super::*;
 use super::helpers::*;
-#[path = "../hq_nnuu_live_harness.rs"]
-mod hq_nnuu_live_harness;
-use hq_nnuu_live_harness::*;
 
 // -----------------------------------------------------------------------
 // China Troop Crawler residual (transport 8 + Redguard payload + assault + detector)

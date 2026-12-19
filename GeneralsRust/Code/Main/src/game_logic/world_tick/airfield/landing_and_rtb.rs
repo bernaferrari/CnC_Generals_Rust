@@ -576,7 +576,7 @@ impl GameLogic {
         self.dock_jet_at_airfield_pad_with_effects(jet_id, af_id, info.parking_space, effects);
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(super) fn dock_jet_at_airfield_pad(
         &mut self,
         jet_id: ObjectId,

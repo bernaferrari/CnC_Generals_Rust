@@ -168,7 +168,7 @@ fn test_diagonal_distance() {
 
 #[test]
 fn test_simple_pathfinding() {
-    let mut pathfinder = AStarPathfinder::new(10, 10);
+    let pathfinder = AStarPathfinder::new(10, 10);
 
     let start = GridCoord::new(0, 0);
     let goal = GridCoord::new(5, 5);
@@ -938,7 +938,7 @@ fn cpp_open_list_cheaper_line_seed_reinserts_after_peer_and_skips_stale_entry() 
     // and reinserting that same cell. When the new total ties an existing
     // peer, stable insertion places the peer first; the old heap generation
     // must not produce a second expansion.
-    let mut pathfinder = AStarPathfinder::new(5, 3);
+    let pathfinder = AStarPathfinder::new(5, 3);
     let parent = GridCoord::new(1, 1);
     let target = GridCoord::new(2, 1);
     let goal = GridCoord::new(3, 1);
@@ -1667,7 +1667,7 @@ fn cpp_cheaper_rediscovery_reinserts_after_older_peer_and_before_later_peer() {
     //   t=3: peer_after (2,0) enqueued at g=15 f=15
     // C++ pop order: peer_before, target, peer_after — then the stale target
     // entry would not exist at all; Rust must filter it (single expansion).
-    let mut pf = AStarPathfinder::new(5, 3);
+    let pf = AStarPathfinder::new(5, 3);
     let parent = GridCoord::new(1, 1);
     let goal = GridCoord::new(3, 1);
     let target = GridCoord::new(2, 1);

@@ -59,6 +59,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// Place a residual demo trap with Chem/Demo/Standard profile from template name.
     ///
     /// `has_gamma` applies Chem Gamma death weapon residual when true.
@@ -166,6 +167,7 @@ impl GameLogic {
         Some(id)
     }
 
+    #[cfg(test)]
     /// Place a residual timed demo charge (detonates after delay frames).
     pub fn place_timed_demo_charge(
         &mut self,
@@ -226,6 +228,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// Place a residual remote demo charge (no auto-timer; remote detonate only).
     /// Fail-closed: not full StickyBombUpdate attach bones / max-charge list.
     pub fn place_remote_demo_charge(
@@ -278,6 +281,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// Detonate all residual remote demo charges planted by any of `producers`.
     /// Matches C++ SPECIAL_REMOTE_CHARGES no-target path (StickyBombUpdate::detonate).
     /// Returns the number of charges detonated.
@@ -616,6 +620,7 @@ impl GameLogic {
         self.templates.insert(template_name.to_string(), t);
     }
 
+    #[cfg(test)]
     pub(in super::super::super) fn place_mine_kind(
         &mut self,
         kind: crate::game_logic::host_mines::HostMineKind,

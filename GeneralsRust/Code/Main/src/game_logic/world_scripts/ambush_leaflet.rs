@@ -5,6 +5,7 @@
 use super::super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     /// Queue a host residual America Paradrop / Airborne mission from DoSpecialPower.
     /// Returns mission id when the power maps to a supported residual kind.
     /// Residual unit_count for a queued/completed host paradrop mission.
@@ -12,6 +13,7 @@ impl GameLogic {
         self.host_paradrops.get(mission_id).map(|m| m.unit_count)
     }
 
+    #[cfg(test)]
     pub fn queue_paradrop(
         &mut self,
         power: &crate::command_system::SpecialPowerType,
@@ -158,6 +160,7 @@ impl GameLogic {
         }
         self.templates.insert(name.to_string(), t);
     }
+    #[cfg(test)]
     /// Advance pending host paradrops to drop frame and spawn infantry near target.
     pub fn update_paradrops(&mut self) {
         self.update_paradrops_with_effects(&mut Default::default())
@@ -414,11 +417,13 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// Residual unit_count for a queued/completed host ambush mission.
     pub fn ambush_mission_unit_count(&self, mission_id: u32) -> Option<u32> {
         self.host_ambushes.get(mission_id).map(|m| m.unit_count)
     }
 
+    #[cfg(test)]
     /// Queue a host residual GLA Rebel Ambush mission from DoSpecialPower.
     /// Returns mission id when the power maps to a supported residual kind.
     pub fn queue_ambush(
@@ -528,6 +533,7 @@ impl GameLogic {
         self.ensure_ambush_unit_template(AMBUSH_RESIDUAL_TEMPLATE);
     }
 
+    #[cfg(test)]
     /// Advance pending host ambushes to spawn frame and create infantry near target.
     pub fn update_ambushes(&mut self) {
         self.update_ambushes_with_effects(&mut Default::default())
@@ -845,6 +851,7 @@ impl GameLogic {
         self.host_leaflet_drops.clear_frame_events();
     }
 
+    #[cfg(test)]
     /// Queue a host residual GLA Sneak Attack mission from DoSpecialPower.
     /// Returns mission id when the power maps to a supported residual kind.
     pub fn queue_sneak_attack(
@@ -861,6 +868,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn queue_sneak_attack_with_effects(
         &mut self,
         power: &crate::command_system::SpecialPowerType,
@@ -877,6 +885,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     /// Same as [`queue_sneak_attack`] with C++ PlaceEvent placement angle.
     pub fn queue_sneak_attack_facing(
         &mut self,
@@ -997,6 +1006,7 @@ impl GameLogic {
             .insert(SNEAK_ATTACK_RESIDUAL_TEMPLATE.to_string(), t);
     }
 
+    #[cfg(test)]
     /// Advance pending host sneak attacks to spawn frame: create tunnel + shockwave.
     ///
     /// Matches residual SuperweaponSneakAttack → Start Lifetime 5000ms → tunnel:

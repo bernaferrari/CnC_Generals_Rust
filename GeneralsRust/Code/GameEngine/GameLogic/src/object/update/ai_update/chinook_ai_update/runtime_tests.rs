@@ -193,7 +193,7 @@ fn cached_ai_auto_landing_discards_supplies_synchronously() {
         )
         .unwrap();
     let rider = TheGameLogic::find_object_by_id(rider_id).unwrap();
-    contain
+    let _ = contain
         .lock()
         .unwrap()
         .on_object_wants_to_enter_or_exit(&rider.read().unwrap(), ContainWant::WantsToEnter);

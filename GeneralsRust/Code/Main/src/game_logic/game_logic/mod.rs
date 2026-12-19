@@ -25,7 +25,6 @@ mod host;
 pub(crate) use host::ReceivingTemplateBaseline;
 mod host_object_store;
 mod map_loading;
-pub(crate) use map_loading::MapAttemptKind;
 #[path = "../kill_credit.rs"]
 pub(crate) mod kill_credit;
 mod player;
@@ -39,7 +38,7 @@ pub(crate) use authority::DestructionEvent;
 pub(crate) use authority::{AcceptedGatherCommand, SupplyDropoffEvent};
 pub use authority::{
     CommandPipelineOp, DirectPlayerOrder, HordeGrantCounter, HostObjectIdOp, HostObjectIdResult,
-    HostResidualMutationOp, HostSupportOp, HostSupportResult, ObjectIdentityClear,
+    HostResidualMutationOp, HostSupportOp, HostSupportResult,
     ObjectLifecycleOp, ObjectLifecycleResult, ProductionAuthorityOp, ProductionAuthorityResult,
     SessionControlOp, SpawnedPayloadKind,
 };
@@ -66,10 +65,7 @@ pub use script_camera::{
     AttackMachineResult, AttackPriorityInfo, CanAttackResult, MoodMatrixAction, find_enemy_flags,
     mood_action_adjust,
 };
-pub(self) use script_camera::{
-    ScriptBroadcast, derive_objective_status, localized_objective_string,
-    mission_objective_to_display,
-};
+pub(self) use script_camera::{ScriptBroadcast, mission_objective_to_display};
 
 // Split `impl GameLogic` chunks as real child modules (type-checked separately).
 // Combat lives in world_combat/*.rs (#[path] because this file is a directory).

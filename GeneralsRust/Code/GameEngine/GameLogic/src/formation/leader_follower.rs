@@ -70,53 +70,13 @@ pub struct LeaderInfo {
     pub is_active: bool,
 }
 
-/// Follower information
-#[derive(Debug, Clone)]
-pub struct FollowerInfo {
-    /// Follower unit ID
-    pub unit_id: ObjectID,
-
-    /// Current position
-    pub position: Coord3D,
-
-    /// Target position (formation slot)
-    pub target_position: Coord3D,
-
-    /// Role in formation
-    pub role: FollowerRole,
-
-    /// Distance from assigned position
-    pub deviation: Real,
-
-    /// Movement speed
-    pub speed: Real,
-
-    /// Is unit keeping formation
-    pub in_formation: bool,
-}
-
 /// Leader-Follower System
 pub struct LeaderFollowerSystem {
     /// Current leader
     leader: Option<LeaderInfo>,
 
-    /// Backup leaders in priority order
-    backup_leaders: Vec<ObjectID>,
-
-    /// All followers
-    followers: HashMap<ObjectID, FollowerInfo>,
-
     /// Leader selection strategy
     selection_strategy: LeaderSelection,
-
-    /// Minimum quality threshold for leadership
-    min_leadership_quality: Real,
-
-    /// Leadership stability time (frames before reconsidering)
-    leadership_stability: u32,
-
-    /// Current frame
-    current_frame: u32,
 
     /// Unit quality lookup
     unit_qualities: HashMap<ObjectID, Real>,
@@ -130,12 +90,7 @@ impl LeaderFollowerSystem {
     pub fn new(selection_strategy: LeaderSelection) -> Self {
         Self {
             leader: None,
-            backup_leaders: Vec::new(),
-            followers: HashMap::new(),
             selection_strategy,
-            min_leadership_quality: 0.3,
-            leadership_stability: 150, // 5 seconds at 30fps
-            current_frame: 0,
             unit_qualities: HashMap::new(),
             unit_ranks: HashMap::new(),
         }
@@ -207,9 +162,6 @@ impl LeaderFollowerSystem {
         heading: Real,
         speed: Real,
     ) -> FormationResult<()> {
-        // Remove from followers if present
-        self.followers.remove(&unit_id);
-
         self.leader = Some(LeaderInfo {
             unit_id,
             position,
@@ -220,9 +172,6 @@ impl LeaderFollowerSystem {
             is_active: true,
         });
 
-        // Update backup leaders
-        self.update_backup_leaders();
-
         Ok(())
     }
 
@@ -232,30 +181,8 @@ impl LeaderFollowerSystem {
     }
 
     /// Remove follower
-    pub fn remove_follower(&mut self, unit_id: ObjectID) -> bool {
-        self.followers.remove(&unit_id).is_some()
-    }
-
-    /// Update backup leaders list
-    fn update_backup_leaders(&mut self) {
-        // Sort followers by quality to determine backup leaders
-        let mut candidates: Vec<_> = self
-            .followers
-            .keys()
-            .map(|&id| {
-                let quality = self.unit_qualities.get(&id).copied().unwrap_or(0.5);
-                let rank = self.unit_ranks.get(&id).copied().unwrap_or(0);
-                (id, quality + rank as Real * 0.1)
-            })
-            .collect();
-
-        candidates.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-
-        self.backup_leaders = candidates
-            .into_iter()
-            .take(3) // Keep top 3 backups
-            .map(|(id, _)| id)
-            .collect();
+    pub fn remove_follower(&mut self, _unit_id: ObjectID) -> bool {
+        false
     }
 
     /// Set unit quality for leadership consideration

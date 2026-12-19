@@ -61,6 +61,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ StickyBombUpdate::update residual.
     ///
     /// Timed/remote demo charges with `attached_to` follow the target position
@@ -224,6 +225,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ RemoteC4Charge SpecialObjectsPersistWhenOwnerDies = No residual.
     /// TimedC4Charge persists (BURTON_TIMED_PERSIST_WHEN_OWNER_DIES = true).
     pub fn cleanup_remote_charges_when_owner_dies(&mut self) {
@@ -268,6 +270,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// C++ MinefieldBehavior::update producer-death drain + AutoHeal + onDamage virtual sync.
     fn update_land_mine_regen_and_virtual(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_land_mine_regen_and_virtual_with_effects(&mut Default::default())
@@ -865,6 +868,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ MinefieldBehavior::detonateOnce — one virtual mine, pad may persist.
     fn trip_virtual_land_mine(&mut self, mine_id: ObjectId, victim_pos: Vec3) -> generals_sim::GameLogicResult<bool> {
         self.trip_virtual_land_mine_with_effects(mine_id, victim_pos, &mut Default::default())

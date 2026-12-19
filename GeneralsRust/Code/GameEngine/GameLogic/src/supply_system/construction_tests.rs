@@ -200,7 +200,7 @@ fn assert_unowned_completion_skips_create(worker: bool) {
         .unwrap();
     {
         let fixture = CompletionFixture::new(0);
-        fixture.structure.write().unwrap().set_team(None);
+        let _ = fixture.structure.write().unwrap().set_team(None);
         let observations = Arc::new(Mutex::new(Vec::new()));
         let data = game_engine::common::thing::module::ModuleDataHandle::new(BaseModuleData::new());
         fixture.structure.write().unwrap().install_module_for_test(

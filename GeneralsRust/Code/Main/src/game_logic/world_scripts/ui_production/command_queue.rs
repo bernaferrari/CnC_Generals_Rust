@@ -75,6 +75,7 @@ impl GameLogic {
         }
     }
     // Explicit UI-only adapter for standalone callers; native roots lend both domains.
+    #[cfg(test)]
     pub(crate) fn process_commands_with_ui(
         &mut self,
         ui: &mut Option<&mut dyn crate::game_logic::ScriptUiEffects>,

@@ -139,6 +139,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     /// Compatibility ingress: duplicate IDs are a caller error, never an
     /// implicit replacement or acknowledgement of native retirement.
     pub(crate) fn admit_host_object(&mut self, object: Object) {
@@ -165,6 +166,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Admit a distinct lifetime only after the old identity has completed its
     /// ordinary callbacks and physical removal. Detached/query clone state is
     /// not a birth constructor; preserve its scalars, including score receipts.
@@ -325,6 +327,7 @@ impl GameLogic {
             .collect()
     }
 
+    #[cfg(test)]
     /// Select objects within a rectangular area
     pub fn select_objects_in_area(
         &mut self,
@@ -356,6 +359,7 @@ impl GameLogic {
         selected
     }
 
+    #[cfg(test)]
     /// Select a single object by click
     pub fn select_object_at_position(
         &mut self,
@@ -668,6 +672,7 @@ impl GameLogic {
         &self.templates
     }
 
+    #[cfg(test)]
     /// Get templates registry (mutable access)
     pub fn get_templates_mut(&mut self) -> &mut HashMap<String, ThingTemplate> {
         &mut self.templates
@@ -1675,12 +1680,14 @@ impl GameLogic {
         );
     }
 
+    #[cfg(test)]
     /// Initialize script system for mission/level scripting
     /// Called once per map load to set up script engine and load mission scripts
     pub fn initialize_scripts(&mut self, map_name: &str) {
         self.initialize_scripts_with_map_data(map_name, None);
     }
 
+    #[cfg(test)]
     pub(in super::super) fn initialize_scripts_with_map_data(
         &mut self,
         map_name: &str,

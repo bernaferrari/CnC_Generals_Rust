@@ -362,7 +362,7 @@ fn test_shroud_system_integration_points() {
     // Uses vision_range and LOS from individual units
     // ShroudManager aggregates these per-player
 
-    let manager = ShroudManager::new();
+    let _ = ShroudManager::new();
     assert!(true, "Integration points documented");
 }
 
@@ -492,7 +492,7 @@ fn test_shroud_manager_vision_system_documentation() {
     // 4. **Integration Points**: Weapon system, Rendering, AI, UI
     // 5. **Extensibility**: Framework ready for stealth, upgrades, special powers
 
-    let manager = ShroudManager::new();
+    let _ = ShroudManager::new();
     assert!(true, "Vision and shroud system documented");
 }
 
@@ -577,7 +577,7 @@ fn test_shroud_manager_future_enhancements() {
     //    - COMPLETED: Spatial grid for fast area queries
     //    - Current: Grid-based queries with O(1) lookups
 
-    let manager = ShroudManager::new();
+    let _ = ShroudManager::new();
     assert!(true, "Future enhancements documented");
 }
 

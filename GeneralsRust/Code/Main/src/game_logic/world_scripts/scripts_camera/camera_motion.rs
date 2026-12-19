@@ -177,6 +177,7 @@ impl GameLogic {
             0.0
         }
     }
+    #[cfg(test)]
     pub(in crate::game_logic::game_logic) fn is_script_camera_angle_frozen(&self) -> bool {
         let motion = &self.session_view.scripted.motion;
         motion.active

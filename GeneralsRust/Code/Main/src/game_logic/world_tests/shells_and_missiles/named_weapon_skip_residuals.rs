@@ -1,5 +1,5 @@
 //! Host GameLogic tests — named weapon skip residuals.
-#![allow(unused_imports, non_snake_case, unused_variables, dead_code)]
+#![allow(unused_imports, non_snake_case, unused_variables)]
 use super::*;
 
 /// Spawn `template` as Infantry authoring HumveeGun PRIMARY and let it fire at

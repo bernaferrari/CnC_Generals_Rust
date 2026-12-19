@@ -3,7 +3,6 @@
 // Ported to Rust
 
 use gamelogic::helpers::{TheGameClient, TheGameLogic, TheParticleSystemManager};
-use gamelogic::object::ObjectArcExt;
 use gamelogic::object::drawable::DrawableArcExt;
 use gamelogic::player::ThePlayerList;
 use gamelogic::prelude::*;

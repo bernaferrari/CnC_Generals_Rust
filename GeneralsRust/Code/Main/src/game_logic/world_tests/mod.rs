@@ -1,5 +1,5 @@
 //! Host GameLogic unit tests (child of `game_logic.rs` via `#[path]`).
-#![allow(unused_imports, non_snake_case, unused_variables, dead_code)]
+#![allow(unused_imports, non_snake_case, unused_variables)]
 use super::*;
 
 mod body_order_tests;

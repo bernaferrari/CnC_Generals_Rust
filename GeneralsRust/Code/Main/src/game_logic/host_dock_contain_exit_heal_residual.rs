@@ -87,6 +87,7 @@ pub fn dock_allows_passthrough(template_name: &str) -> bool {
 
 /// Heal-contain residual sliver per frame (C++ HealContain::doHeal):
 /// `max_health / frames_for_full_heal` until contained duration ≥ frames.
+#[cfg(test)]
 pub fn heal_contain_sliver_amount(max_health: f32, frames_for_full_heal: u32) -> f32 {
     if frames_for_full_heal == 0 || max_health <= 0.0 {
         return 0.0;
@@ -110,36 +111,55 @@ pub const EXIT_DOOR_NAME_TABLE_RESIDUAL: &[&str] = &["DOOR_1", "DOOR_2", "DOOR_3
 // ---------------------------------------------------------------------------
 
 /// C++ AutoHealBehaviorModuleData defaults residual.
+#[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_INITIALLY_ACTIVE: bool = false;
+#[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_SINGLE_BURST: bool = false;
+#[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_HEALING_AMOUNT: i32 = 0;
 /// C++ default HealingDelay residual (UINT_MAX → never until INI sets).
+#[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_HEALING_DELAY_FRAMES: u32 = u32::MAX;
+#[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_START_HEALING_DELAY_FRAMES: u32 = 0;
+#[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_RADIUS: f32 = 0.0;
+#[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_AFFECTS_WHOLE_PLAYER: bool = false;
+#[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_SKIP_SELF: bool = false;
 
 /// C++ AutoFindHealingUpdateModuleData ctor defaults residual (pre-INI).
+#[cfg(test)]
 pub const AUTO_FIND_HEALING_CTOR_SCAN_FRAMES: u32 = 0;
+#[cfg(test)]
 pub const AUTO_FIND_HEALING_CTOR_SCAN_RANGE: f32 = 0.0;
 /// C++ default NeverHeal residual (**0.95** — retail infantry override **0.85**).
+#[cfg(test)]
 pub const AUTO_FIND_HEALING_CTOR_NEVER_HEAL: f32 = 0.95;
 /// C++ default AlwaysHeal residual (**0.25** — matches retail).
+#[cfg(test)]
 pub const AUTO_FIND_HEALING_CTOR_ALWAYS_HEAL: f32 = 0.25;
 
 /// Retail infantry AutoFindHealing residual (already host-seeded; re-anchored here).
+#[cfg(test)]
 pub const AUTO_FIND_HEALING_RETAIL_SCAN_MS: u32 = 1000;
+#[cfg(test)]
 pub const AUTO_FIND_HEALING_RETAIL_SCAN_FRAMES: u32 = 30;
+#[cfg(test)]
 pub const AUTO_FIND_HEALING_RETAIL_SCAN_RANGE: f32 = 300.0;
+#[cfg(test)]
 pub const AUTO_FIND_HEALING_RETAIL_NEVER_HEAL: f32 = 0.85;
+#[cfg(test)]
 pub const AUTO_FIND_HEALING_RETAIL_ALWAYS_HEAL: f32 = 0.25;
 
 /// C++ ParkingPlaceBehaviorModuleData default HealAmountPerSecond residual.
+#[cfg(test)]
 pub const PARKING_PLACE_DEFAULT_HEAL_AMOUNT_PER_SEC: f32 = 0.0;
 /// Retail AmericaAirfield ParkingPlaceBehavior HealAmountPerSecond residual.
 pub const PARKING_PLACE_AIRFIELD_HEAL_AMOUNT_PER_SEC: f32 = 10.0;
 /// Retail AmericaAirfield NumRows residual.
+#[cfg(test)]
 pub const PARKING_PLACE_AIRFIELD_NUM_ROWS: i32 = 2;
 /// Retail AmericaAirfield NumCols residual.
 pub const PARKING_PLACE_AIRFIELD_NUM_COLS: i32 = 2;
@@ -166,11 +186,14 @@ pub const PARKING_PLACE_RUNWAY_PREP_SPACING: f32 = 40.0;
 pub const PARKING_PLACE_RUNWAY_CLEAR_DIST: f32 = 120.0;
 
 /// Helix-style ParkingPlace HealAmountPerSecond residual sample (**20**).
+#[cfg(test)]
 pub const PARKING_PLACE_HELIX_HEAL_AMOUNT_PER_SEC: f32 = 20.0;
 
 /// DamageType residual token for heal attempt (Damage.h DAMAGE_HEALING).
+#[cfg(test)]
 pub const HEAL_DAMAGE_TYPE_NAME_RESIDUAL: &str = "HEALING";
 /// DeathType residual for heal attempt (DEATH_NONE).
+#[cfg(test)]
 pub const HEAL_DEATH_TYPE_NAME_RESIDUAL: &str = "NONE";
 
 /// Parking-place residual HP/sec → per-frame amount.
@@ -182,6 +205,7 @@ pub fn parking_place_heal_per_frame(heal_amount_per_sec: f32) -> f32 {
 ///
 /// Retail NeverHeal: do not seek when health_frac > never_heal.
 /// AlwaysHeal constant retained (C++ AlwaysHeal busy-interrupt is dead code; host idle-only).
+#[cfg(test)]
 pub fn auto_find_healing_should_seek(
     health_frac: f32,
     never_heal: f32,

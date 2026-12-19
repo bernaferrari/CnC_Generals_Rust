@@ -126,6 +126,7 @@ impl GameLogic {
         Some(pid)
     }
 
+    #[cfg(test)]
     pub fn update_helix_napalm_bomb_projectiles(&mut self) {
         self.update_helix_napalm_bomb_projectiles_with_effects(&mut Default::default());
     }
@@ -155,6 +156,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn activate_helix_napalm_bomb(
         &mut self,
         source_object: ObjectId,
@@ -304,6 +306,7 @@ impl GameLogic {
         Ok(Some(zone_id))
     }
 
+    #[cfg(test)]
     /// Advance Helix Napalm FirestormSmall residual zones.
     pub(in super::super) fn update_helix_napalm_firestorms(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_helix_napalm_firestorms_with_effects(&mut Default::default())

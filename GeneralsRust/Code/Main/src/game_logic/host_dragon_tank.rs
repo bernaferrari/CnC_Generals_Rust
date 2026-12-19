@@ -38,8 +38,10 @@ pub const DRAGON_TANK_FLAME_WEAPON: &str = "DragonTankFlameWeapon";
 /// Retail BlackNapalm upgraded primary flame.
 pub const DRAGON_TANK_FLAME_WEAPON_UPGRADED: &str = "DragonTankFlameWeaponUpgraded";
 /// Retail secondary FireWall weapon name (special-power residual uses host_firewall).
+#[cfg(test)]
 pub const DRAGON_TANK_FIREWALL_WEAPON: &str = "DragonTankFireWallWeapon";
 /// Retail BlackNapalm upgraded FireWall weapon.
+#[cfg(test)]
 pub const DRAGON_TANK_FIREWALL_WEAPON_UPGRADED: &str = "DragonTankFireWallWeaponUpgraded";
 /// Retail Upgrade_ChinaBlackNapalm.
 pub const UPGRADE_CHINA_BLACK_NAPALM: &str = "Upgrade_ChinaBlackNapalm";
@@ -55,49 +57,68 @@ pub const DRAGON_SECONDARY_RADIUS: f32 = 10.0;
 /// Retail AttackRange.
 pub const DRAGON_RANGE: f32 = 75.0;
 /// Retail DelayBetweenShots residual (msec).
+#[cfg(test)]
 pub const DRAGON_DELAY_MS: u32 = 40;
 /// Retail DelayBetweenShots 40ms → 2 frames @ 30 FPS (ceil 1.2).
 pub const DRAGON_DELAY_FRAMES: u32 = 2;
 /// Retail WeaponSpeed.
 pub const DRAGON_PROJECTILE_SPEED: f32 = 600.0;
 /// Retail ProjectileObject residual.
+#[cfg(test)]
 pub const DRAGON_FLAME_PROJECTILE: &str = "DragonTankFlameProjectile";
 /// Retail ProjectileStreamName residual.
+#[cfg(test)]
 pub const DRAGON_FLAME_STREAM: &str = "DragonTankFlameStream";
 /// MissileAI InitialVelocity residual (dist/sec).
 pub const DRAGON_FLAME_MISSILE_INITIAL_VELOCITY: f32 = 120.0;
 /// MissileAI FuelLifetime 350ms residual.
+#[cfg(test)]
 pub const DRAGON_FLAME_MISSILE_FUEL_MS: u32 = 350;
 /// Fuel 350ms → 11 frames @ 30 FPS (round 10.5).
+#[cfg(test)]
 pub const DRAGON_FLAME_MISSILE_FUEL_FRAMES: u32 = 11;
 /// DistanceToTravelBeforeTurning residual.
+#[cfg(test)]
 pub const DRAGON_FLAME_MISSILE_TURN_DISTANCE: f32 = 2.0;
 /// DetonateOnNoFuel residual.
+#[cfg(test)]
 pub const DRAGON_FLAME_MISSILE_DETONATE_ON_NO_FUEL: bool = true;
 /// TryToFollowTarget residual.
+#[cfg(test)]
 pub const DRAGON_FLAME_MISSILE_SEEK: bool = false;
 
 /// Retail FireSoundLoopTime residual (msec).
+#[cfg(test)]
 pub const DRAGON_FIRE_SOUND_LOOP_MS: u32 = 80;
 /// FireSoundLoopTime 80ms → 2 frames @ 30 FPS.
+#[cfg(test)]
 pub const DRAGON_FIRE_SOUND_LOOP_FRAMES: u32 = 2;
 /// Retail DamageType residual.
+#[cfg(test)]
 pub const DRAGON_DAMAGE_TYPE: &str = "FLAME";
 /// Retail DeathType residual.
+#[cfg(test)]
 pub const DRAGON_DEATH_TYPE: &str = "BURNED";
 /// Retail FireFX residual.
+#[cfg(test)]
 pub const DRAGON_FIRE_FX: &str = "WeaponFX_DragonTankFlameWeapon";
 /// Retail upgraded FireFX residual.
+#[cfg(test)]
 pub const DRAGON_FIRE_FX_UPGRADED: &str = "WeaponFX_DragonTankFlameWeaponUpgraded";
 /// Retail ProjectileDetonationFX residual.
+#[cfg(test)]
 pub const DRAGON_DETONATION_FX: &str = "WeaponFX_DragonTankMissileDetonation";
 /// Retail RadiusDamageAffects residual tokens.
+#[cfg(test)]
 pub const DRAGON_RADIUS_AFFECTS: &str = "ALLIES ENEMIES NEUTRALS";
 /// Retail ClipSize residual (flame stream).
+#[cfg(test)]
 pub const DRAGON_CLIP_SIZE: u32 = 30;
 /// Retail ClipReloadTime residual (msec).
+#[cfg(test)]
 pub const DRAGON_CLIP_RELOAD_MS: u32 = 40;
 /// Retail AllowAttackGarrisonedBldgs residual.
+#[cfg(test)]
 pub const DRAGON_ALLOW_ATTACK_GARRISONED: bool = true;
 
 /// Retail BlackNapalm PrimaryDamage.
@@ -110,28 +131,39 @@ pub const DRAGON_UPGRADED_MIN_RANGE: f32 = 10.0;
 /// Retail FireWall weapon AttackRange residual.
 pub const DRAGON_FIREWALL_RANGE: f32 = 25.0;
 /// Retail FireWall PrimaryDamage residual.
+#[cfg(test)]
 pub const DRAGON_FIREWALL_PRIMARY_DAMAGE: f32 = 10.0;
 /// Retail FireWall upgraded PrimaryDamage residual.
+#[cfg(test)]
 pub const DRAGON_FIREWALL_UPGRADED_PRIMARY_DAMAGE: f32 = 12.5;
 /// Retail ProjectileDetonationOCL residual.
+#[cfg(test)]
 pub const DRAGON_FIREWALL_OCL: &str = "OCL_FireWallSegment";
 /// Retail upgraded ProjectileDetonationOCL residual.
+#[cfg(test)]
 pub const DRAGON_FIREWALL_OCL_UPGRADED: &str = "OCL_FireWallSegmentUpgraded";
 /// Retail FireWallSegmentWeapon PrimaryDamage residual.
+#[cfg(test)]
 pub const DRAGON_FIREWALL_SEGMENT_DAMAGE: f32 = 4.0;
 /// Retail FireWallSegmentUpgradedWeapon PrimaryDamage residual.
+#[cfg(test)]
 pub const DRAGON_FIREWALL_SEGMENT_DAMAGE_UPGRADED: f32 = 5.0;
 /// Retail FireWallSegmentWeapon PrimaryDamageRadius residual.
+#[cfg(test)]
 pub const DRAGON_FIREWALL_SEGMENT_RADIUS: f32 = 10.0;
 /// Retail FireWallSegmentWeapon DelayBetweenShots residual (msec).
+#[cfg(test)]
 pub const DRAGON_FIREWALL_SEGMENT_DELAY_MS: u32 = 250;
 /// Delay 250ms → 8 frames @ 30 FPS (round 7.5).
+#[cfg(test)]
 pub const DRAGON_FIREWALL_SEGMENT_DELAY_FRAMES: u32 = 8;
 
 /// Residual fire audio.
+#[cfg(test)]
 pub const DRAGON_FIRE_AUDIO: &str = "DragonTankWeaponLoop";
 
 /// Convert msec residual → logic frames @ 30 FPS.
+#[cfg(test)]
 pub fn dragon_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -152,6 +184,7 @@ pub fn dragon_flame_missile_step_speed(ignited_and_steering: bool) -> f32 {
 }
 
 /// Estimated straight-line flight frames at cruise speed.
+#[cfg(test)]
 pub fn dragon_flame_flight_frames(distance: f32) -> u32 {
     let step = dragon_flame_missile_step_speed(true).max(0.001);
     (distance / step).ceil() as u32
@@ -225,6 +258,7 @@ pub fn dragon_flame_weapon(upgraded: bool) -> Weapon {
 /// - Others within PrimaryDamageRadius take full primary.
 /// - Others within SecondaryDamageRadius take secondary residual.
 /// - Beyond secondary radius: 0.
+#[cfg(test)]
 pub fn dragon_flame_damage_at(
     upgraded: bool,
     is_intended_target: bool,
@@ -244,6 +278,7 @@ pub fn dragon_flame_damage_at(
 }
 
 /// Whether residual flame attack range is legal.
+#[cfg(test)]
 pub fn dragon_flame_range_ok(distance: f32, upgraded: bool) -> bool {
     let min = if upgraded {
         DRAGON_UPGRADED_MIN_RANGE
@@ -254,6 +289,7 @@ pub fn dragon_flame_range_ok(distance: f32, upgraded: bool) -> bool {
 }
 
 /// Whether residual FireWall start range is legal.
+#[cfg(test)]
 pub fn dragon_firewall_range_ok(distance: f32) -> bool {
     distance <= DRAGON_FIREWALL_RANGE
 }

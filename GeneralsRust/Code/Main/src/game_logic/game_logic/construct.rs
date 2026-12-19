@@ -224,8 +224,6 @@ impl GameLogic {
             overlord_bunker_residual_enters: 0,
             overlord_bunker_residual_exits: 0,
             battle_bus: crate::game_logic::host_battle_bus::HostBattleBusRegistry::new(),
-            highlander_body_reg:
-                crate::game_logic::host_highlander_body::HostHighlanderBodyRegistry::new(),
             deploy_style_reg: crate::game_logic::host_deploy_style::HostDeployStyleRegistry::new(),
             tensile_formation_reg: crate::game_logic::host_tensile_formation::HostTensileFormationRegistry::new(),
             status_bits_upgrade_reg: crate::game_logic::host_status_bits_upgrade::HostStatusBitsUpgradeRegistry::new(),
@@ -292,7 +290,6 @@ impl GameLogic {
             propaganda_residual_buffs: 0,
             propaganda_scan: crate::game_logic::host_propaganda::HostPropagandaScanState::new(),
 
-            ecm_residual_jams: 0,
             microwaves: crate::game_logic::host_microwave::HostMicrowaveRegistry::new(),
             airfield_parking_spaces: Default::default(),
             airfield_runways: Default::default(),
@@ -310,7 +307,6 @@ impl GameLogic {
             sub_objects_upgrades: crate::game_logic::host_sub_objects_upgrade::HostSubObjectsUpgradeLog::default(),
             frenzies: crate::game_logic::host_frenzy::HostFrenzyRegistry::new(),
             battle_plans: crate::game_logic::host_strategy_center::HostBattlePlanRegistry::new(),
-            strategy_center_gun_scatter_misses: 0,
             emergency_repairs:
                 crate::game_logic::host_emergency_repair::HostEmergencyRepairRegistry::new(),
             cleanup_areas: crate::game_logic::host_cleanup_area::HostCleanupAreaRegistry::new(),
@@ -318,7 +314,6 @@ impl GameLogic {
             base_defense_residual_fires: 0,
             point_defense_residual_intercepts: 0,
             ecm_missiles_jammed: 0,
-            avenger: crate::game_logic::host_avenger::HostAvengerRegistry::new(),
             neutron_shell_residual_blasts: 0,
             neutron_shell_residual_infantry_kills: 0,
             neutron_shell_residual_vehicles_unmanned: 0,
@@ -327,7 +322,6 @@ impl GameLogic {
             comanche_rocket_pod_residual_units_hit: 0,
             sentry_drone_residual_auto_fires: 0,
             sentry_drone_residual_detects: 0,
-            pathfinder_residual_detects: 0,
             scout_drone_residual_detects: 0,
             scout_drone_residual_attaches: 0,
             hellfire_drone_residual_auto_fires: 0,
@@ -371,78 +365,37 @@ impl GameLogic {
             stealth_fighter_science:
                 crate::game_logic::host_stealth_fighter::HostStealthFighterRegistry::new(),
             unit_training: crate::game_logic::host_unit_training::HostUnitTrainingRegistry::new(),
-            rocket_buggy_residual_fires: 0,
-            rocket_buggy_residual_units_hit: 0,
-            rocket_buggy_residual_scatter_misses: 0,
-            quad_cannon_residual_ground_fires: 0,
-            quad_cannon_residual_aa_fires: 0,
             quad_cannon_residual_barrel_upgrades: 0,
             #[cfg(test)]
             scud_poison_zones: crate::game_logic::host_scud_launcher::HostScudPoisonRegistry::new(),
-            overlord_addons:
-                crate::game_logic::host_overlord_addons::HostOverlordAddonRegistry::new(),
             nuke_cannon_residual: crate::game_logic::host_nuke_cannon::HostNukeCannonRegistry::new(
             ),
-            technical_residual_fires: 0,
-            technical_residual_units_hit: 0,
-            technical_residual_weapon_upgrades: 0,
             technical_residual_loads: 0,
             technical_residual_unloads: 0,
             toxin_tractor: crate::game_logic::host_toxin_tractor::HostToxinTractorRegistry::new(),
-            marauder_residual_fires: 0,
-            marauder_residual_units_hit: 0,
-            marauder_residual_weapon_upgrades: 0,
-            scorpion_residual_fires: 0,
-            scorpion_residual_units_hit: 0,
-            scorpion_residual_rocket_upgrades: 0,
-            scorpion_residual_salvage_upgrades: 0,
             raptor_residual_fires: 0,
-            raptor_residual_units_hit: 0,
             raptor_residual_laser_missiles_upgrades: 0,
-            mig_residual_fires: 0,
-            mig_residual_units_hit: 0,
-            mig_residual_fire_fields: 0,
-            mig_residual_radiation_fields: 0,
-            stealth_fighter_residual_fires: 0,
-            stealth_fighter_residual_units_hit: 0,
             humvee_tow_residual_fires: 0,
             cleanup_stream_missiles_spawned: 0,
             angry_mob_projectiles_spawned: 0,
             comanche_cannon_residual_fires: 0,
-            comanche_cannon_residual_units_hit: 0,
-            comanche_antitank_residual_fires: 0,
-            comanche_antitank_residual_units_hit: 0,
             helix_minigun_residual_fires: 0,
             helix_minigun_residual_units_hit: 0,
-            inferno_black_napalm_residual_upgrades: 0,
             inferno_black_napalm_residual_zones: 0,
             battle_drone_residual_attaches: 0,
             battle_drone_residual_fires: 0,
-            battle_drone_residual_units_hit: 0,
             battle_drone_residual_repairs: 0,
             battle_drone_residual_repair_amount: 0.0,
             overlord_gun_residual_fires: 0,
-            overlord_gun_residual_units_hit: 0,
             overlord_gun_residual_uranium_upgrades: 0,
             jarmen_kell_residual_fires: 0,
-            jarmen_kell_residual_units_hit: 0,
-            jarmen_kell_residual_ap_upgrades: 0,
-            battlemaster_residual_fires: 0,
-            battlemaster_residual_units_hit: 0,
             battlemaster_residual_uranium_upgrades: 0,
             battlemaster_residual_horde_grants: 0,
             red_guard_residual_fires: 0,
-            red_guard_residual_bayonet_kills: 0,
             red_guard_residual_horde_grants: 0,
             tank_hunter_residual_fires: 0,
-            tank_hunter_residual_units_hit: 0,
             tank_hunter_residual_tnt_plants: 0,
             tank_hunter_residual_horde_grants: 0,
-            rebel_residual_fires: 0,
-            rebel_residual_ap_upgrades: 0,
-            ranger_residual_rifle_fires: 0,
-            ranger_residual_flashbang_fires: 0,
-            ranger_residual_units_hit: 0,
             hacker_disable_building_count: 0,
             minigunner_residual_ground_fires: 0,
             minigunner_residual_aa_fires: 0,
@@ -453,23 +406,12 @@ impl GameLogic {
             burton_residual_sniper_fires: 0,
             burton_residual_knife_kills: 0,
             rpg_trooper_residual_fires: 0,
-            rpg_trooper_residual_units_hit: 0,
             rpg_trooper_residual_ap_upgrades: 0,
             terrorist_residual_detonations: 0,
-            terrorist_residual_units_hit: 0,
-            terrorist_residual_damage_dealt: 0.0,
-            missile_defender_residual_fires: 0,
-            missile_defender_residual_units_hit: 0,
             missile_defender_residual_laser_specials: 0,
-            missile_defender_residual_laser_fires: 0,
             missile_defender_laser_beams_spawned: 0,
-            combat_cycle_residual_fires: 0,
-            combat_cycle_residual_units_hit: 0,
             combat_cycle_residual_rider_switches: 0,
             combat_cycle_residual_loads: 0,
-            combat_cycle_residual_suicides: 0,
-            dragon_tank_residual_fires: 0,
-            dragon_tank_residual_units_hit: 0,
             dragon_tank_residual_black_napalm_upgrades: 0,
             gattling_tank_residual_ground_fires: 0,
             gattling_tank_residual_aa_fires: 0,
@@ -484,11 +426,6 @@ impl GameLogic {
             stinger_site_residual_ground_fires: 0,
             stinger_site_residual_aa_fires: 0,
             stinger_site_residual_ap_rockets_upgrades: 0,
-            stinger_hive_residual_slave_hits: 0,
-            stinger_hive_residual_slave_kills: 0,
-            stinger_hive_residual_swallows: 0,
-            stinger_hive_residual_respawns: 0,
-            stinger_hive_residual_closest_slave_hits: 0,
             stinger_slave_order_attack_count: 0,
             patriot_residual_ground_fires: 0,
             patriot_residual_aa_fires: 0,
@@ -496,8 +433,6 @@ impl GameLogic {
             patriot_scatter_misses: 0,
             stinger_scatter_applied: 0,
             stinger_scatter_misses: 0,
-            supw_patriot_emp_residual_grants: 0,
-            supw_patriot_emp_spheroids_spawned: 0,
             supw_patriot_emp_sparks_spawned: 0,
             patriot_assist_residual_requests: 0,
             patriot_assist_residual_fires: 0,
@@ -1046,7 +981,6 @@ impl GameLogic {
         self.overlord_bunker_residual_enters = 0;
         self.overlord_bunker_residual_exits = 0;
         self.battle_bus.clear();
-        self.highlander_body_reg.clear();
         self.deploy_style_reg.clear();
         self.tensile_formation_reg.clear();
         self.status_bits_upgrade_reg.clear();
@@ -1099,7 +1033,6 @@ impl GameLogic {
         self.propaganda_residual_buffs = 0;
         self.propaganda_scan.clear();
 
-        self.ecm_residual_jams = 0;
         self.microwaves.clear();
         self.airfield_parking_spaces.clear();
         self.airfield_runways.clear();
@@ -1120,7 +1053,6 @@ impl GameLogic {
         self.base_defense_residual_fires = 0;
         self.point_defense_residual_intercepts = 0;
         self.ecm_missiles_jammed = 0;
-        self.avenger.clear();
         self.neutron_shell_residual_blasts = 0;
         self.neutron_shell_residual_infantry_kills = 0;
         self.neutron_shell_residual_vehicles_unmanned = 0;
@@ -1129,7 +1061,6 @@ impl GameLogic {
         self.comanche_rocket_pod_residual_units_hit = 0;
         self.sentry_drone_residual_auto_fires = 0;
         self.sentry_drone_residual_detects = 0;
-        self.pathfinder_residual_detects = 0;
         self.scout_drone_residual_detects = 0;
         self.scout_drone_residual_attaches = 0;
         self.hellfire_drone_residual_auto_fires = 0;
@@ -1167,74 +1098,33 @@ impl GameLogic {
         self.mob_member_slaved_updates.clear();
         self.stealth_fighter_science.clear();
         self.unit_training.clear();
-        self.rocket_buggy_residual_fires = 0;
-        self.rocket_buggy_residual_units_hit = 0;
-        self.rocket_buggy_residual_scatter_misses = 0;
-        self.quad_cannon_residual_ground_fires = 0;
-        self.quad_cannon_residual_aa_fires = 0;
         self.quad_cannon_residual_barrel_upgrades = 0;
         #[cfg(test)]
         self.scud_poison_zones.clear();
-        self.overlord_addons.clear();
         self.nuke_cannon_residual.clear();
-        self.technical_residual_fires = 0;
-        self.technical_residual_units_hit = 0;
-        self.technical_residual_weapon_upgrades = 0;
         self.technical_residual_loads = 0;
         self.technical_residual_unloads = 0;
         self.toxin_tractor.clear();
-        self.marauder_residual_fires = 0;
-        self.marauder_residual_units_hit = 0;
-        self.marauder_residual_weapon_upgrades = 0;
-        self.scorpion_residual_fires = 0;
-        self.scorpion_residual_units_hit = 0;
-        self.scorpion_residual_rocket_upgrades = 0;
-        self.scorpion_residual_salvage_upgrades = 0;
         self.raptor_residual_fires = 0;
-        self.raptor_residual_units_hit = 0;
         self.raptor_residual_laser_missiles_upgrades = 0;
-        self.mig_residual_fires = 0;
-        self.mig_residual_units_hit = 0;
-        self.mig_residual_fire_fields = 0;
-        self.mig_residual_radiation_fields = 0;
-        self.stealth_fighter_residual_fires = 0;
-        self.stealth_fighter_residual_units_hit = 0;
         self.comanche_cannon_residual_fires = 0;
-        self.comanche_cannon_residual_units_hit = 0;
-        self.comanche_antitank_residual_fires = 0;
-        self.comanche_antitank_residual_units_hit = 0;
-        self.strategy_center_gun_scatter_misses = 0;
         self.helix_minigun_residual_fires = 0;
         self.helix_minigun_residual_units_hit = 0;
-        self.inferno_black_napalm_residual_upgrades = 0;
         self.inferno_black_napalm_residual_zones = 0;
         self.battle_drone_residual_attaches = 0;
         self.battle_drone_residual_fires = 0;
-        self.battle_drone_residual_units_hit = 0;
         self.battle_drone_residual_repairs = 0;
         self.battle_drone_residual_repair_amount = 0.0;
         self.overlord_gun_residual_fires = 0;
-        self.overlord_gun_residual_units_hit = 0;
         self.overlord_gun_residual_uranium_upgrades = 0;
         self.jarmen_kell_residual_fires = 0;
-        self.jarmen_kell_residual_units_hit = 0;
-        self.jarmen_kell_residual_ap_upgrades = 0;
-        self.battlemaster_residual_fires = 0;
-        self.battlemaster_residual_units_hit = 0;
         self.battlemaster_residual_uranium_upgrades = 0;
         self.battlemaster_residual_horde_grants = 0;
         self.red_guard_residual_fires = 0;
-        self.red_guard_residual_bayonet_kills = 0;
         self.red_guard_residual_horde_grants = 0;
         self.tank_hunter_residual_fires = 0;
-        self.tank_hunter_residual_units_hit = 0;
         self.tank_hunter_residual_tnt_plants = 0;
         self.tank_hunter_residual_horde_grants = 0;
-        self.rebel_residual_fires = 0;
-        self.rebel_residual_ap_upgrades = 0;
-        self.ranger_residual_rifle_fires = 0;
-        self.ranger_residual_flashbang_fires = 0;
-        self.ranger_residual_units_hit = 0;
         self.hacker_disable_building_count = 0;
         self.minigunner_residual_ground_fires = 0;
         self.minigunner_residual_aa_fires = 0;
@@ -1245,23 +1135,12 @@ impl GameLogic {
         self.burton_residual_sniper_fires = 0;
         self.burton_residual_knife_kills = 0;
         self.rpg_trooper_residual_fires = 0;
-        self.rpg_trooper_residual_units_hit = 0;
         self.rpg_trooper_residual_ap_upgrades = 0;
         self.terrorist_residual_detonations = 0;
-        self.terrorist_residual_units_hit = 0;
-        self.terrorist_residual_damage_dealt = 0.0;
-        self.missile_defender_residual_fires = 0;
-        self.missile_defender_residual_units_hit = 0;
         self.missile_defender_residual_laser_specials = 0;
-        self.missile_defender_residual_laser_fires = 0;
         self.missile_defender_laser_beams_spawned = 0;
-        self.combat_cycle_residual_fires = 0;
-        self.combat_cycle_residual_units_hit = 0;
         self.combat_cycle_residual_rider_switches = 0;
         self.combat_cycle_residual_loads = 0;
-        self.combat_cycle_residual_suicides = 0;
-        self.dragon_tank_residual_fires = 0;
-        self.dragon_tank_residual_units_hit = 0;
         self.dragon_tank_residual_black_napalm_upgrades = 0;
         self.gattling_tank_residual_ground_fires = 0;
         self.gattling_tank_residual_aa_fires = 0;
@@ -1276,11 +1155,6 @@ impl GameLogic {
         self.stinger_site_residual_ground_fires = 0;
         self.stinger_site_residual_aa_fires = 0;
         self.stinger_site_residual_ap_rockets_upgrades = 0;
-        self.stinger_hive_residual_slave_hits = 0;
-        self.stinger_hive_residual_slave_kills = 0;
-        self.stinger_hive_residual_swallows = 0;
-        self.stinger_hive_residual_respawns = 0;
-        self.stinger_hive_residual_closest_slave_hits = 0;
         self.stinger_slave_order_attack_count = 0;
         self.patriot_residual_ground_fires = 0;
         self.patriot_residual_aa_fires = 0;
@@ -1288,8 +1162,6 @@ impl GameLogic {
         self.patriot_scatter_misses = 0;
         self.stinger_scatter_applied = 0;
         self.stinger_scatter_misses = 0;
-        self.supw_patriot_emp_residual_grants = 0;
-        self.supw_patriot_emp_spheroids_spawned = 0;
         self.supw_patriot_emp_sparks_spawned = 0;
         self.patriot_assist_residual_requests = 0;
         self.patriot_assist_residual_fires = 0;

@@ -3,6 +3,7 @@
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     pub(in crate::game_logic) fn evaluate_and_execute_scripts(&mut self, dt: f32) {
         self.evaluate_and_execute_scripts_with_effects(dt, Default::default());
     }

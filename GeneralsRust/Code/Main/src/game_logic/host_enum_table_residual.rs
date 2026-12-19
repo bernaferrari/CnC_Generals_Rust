@@ -151,6 +151,7 @@ pub fn host_model_condition_has(bits: u128, bit: u32) -> bool {
 // ---------------------------------------------------------------------------
 
 /// C++ `MODELCONDITION_COUNT` residual without ALLOW_SURRENDER (ModelState.h).
+#[cfg(test)]
 pub const MODELCONDITION_COUNT: u32 = 117;
 
 /// Ordered C++ `ModelConditionFlags::s_bitNameList` residual (ALLOW_SURRENDER off).
@@ -278,10 +279,13 @@ pub const MODEL_CONDITION_BIT_NAME_LIST: &[&str] = &[
 ];
 
 /// C++ MODELCONDITION_CONTINUOUS_FIRE_* ordinal residual (ALLOW_SURRENDER off).
+#[cfg(test)]
 pub const MODELCONDITION_CONTINUOUS_FIRE_SLOW: u32 = 84;
 /// C++ MODELCONDITION_CONTINUOUS_FIRE_MEAN residual.
+#[cfg(test)]
 pub const MODELCONDITION_CONTINUOUS_FIRE_MEAN: u32 = 85;
 /// C++ MODELCONDITION_CONTINUOUS_FIRE_FAST residual.
+#[cfg(test)]
 pub const MODELCONDITION_CONTINUOUS_FIRE_FAST: u32 = 86;
 
 /// Lookup ModelCondition bit-name index residual.
@@ -413,6 +417,7 @@ pub fn weaponset_elite_model_bit() -> u32 {
 }
 
 /// C++ MODELCONDITION_WEAPONSET_HERO residual bit index.
+#[cfg(test)]
 pub fn weaponset_hero_model_bit() -> u32 {
     ModelConditionFlags::WEAPONSET_HERO as u32
 }
@@ -542,6 +547,7 @@ pub fn splatted_model_bit() -> u32 {
     ModelConditionFlags::SPLATTED as u32
 }
 /// C++ MODELCONDITION_POWER_PLANT_UPGRADING residual bit index.
+#[cfg(test)]
 pub fn power_plant_upgrading_model_bit() -> u32 {
     ModelConditionFlags::POWER_PLANT_UPGRADING as u32
 }
@@ -555,6 +561,7 @@ pub fn over_water_model_bit() -> u32 {
 }
 
 /// C++ MODELCONDITION_RIDER1..RIDER8 residual bit index for passenger slot `n` (1..=8).
+#[cfg(test)]
 pub fn rider_model_bit(slot: u8) -> u32 {
     // C++ ModelConditionFlags declares RIDER1..RIDER8 consecutively.
     let n = slot.clamp(1, 8);
@@ -603,6 +610,7 @@ pub fn attacking_model_bit() -> u32 {
     ModelConditionFlags::ATTACKING as u32
 }
 /// C++ MODELCONDITION_REALLYDAMAGED residual bit index.
+#[cfg(test)]
 pub fn reallydamaged_model_bit() -> u32 {
     ModelConditionFlags::REALLYDAMAGED as u32
 }
@@ -611,6 +619,7 @@ pub fn rubble_model_bit() -> u32 {
     ModelConditionFlags::RUBBLE as u32
 }
 /// C++ MODELCONDITION_DAMAGED residual bit index.
+#[cfg(test)]
 pub fn damaged_model_bit() -> u32 {
     ModelConditionFlags::DAMAGED as u32
 }
@@ -659,6 +668,7 @@ pub fn loaded_model_bit() -> u32 {
 }
 
 /// C++ MODELCONDITION_POWER_PLANT_UPGRADED residual bit index.
+#[cfg(test)]
 pub fn power_plant_upgraded_model_bit() -> u32 {
     ModelConditionFlags::POWER_PLANT_UPGRADED as u32
 }
@@ -829,6 +839,7 @@ pub fn model_condition_bit_name_index(name: &str) -> Option<usize> {
 // ---------------------------------------------------------------------------
 
 /// C++ `WEAPONBONUSCONDITION_COUNT` residual (ALLOW_DEMORALIZE off).
+#[cfg(test)]
 pub const WEAPONBONUSCONDITION_COUNT: u32 = 27;
 
 /// Ordered C++ `TheWeaponBonusNames` residual (ALLOW_DEMORALIZE off → DEMORALIZED_OBSOLETE).
@@ -863,26 +874,35 @@ pub const WEAPON_BONUS_CONDITION_NAME_LIST: &[&str] = &[
 ];
 
 /// C++ WEAPONBONUSCONDITION_CONTINUOUS_FIRE_MEAN residual ordinal.
+#[cfg(test)]
 pub const WEAPON_BONUS_CONTINUOUS_FIRE_MEAN: u32 = 2;
 /// C++ WEAPONBONUSCONDITION_CONTINUOUS_FIRE_FAST residual ordinal.
+#[cfg(test)]
 pub const WEAPON_BONUS_CONTINUOUS_FIRE_FAST: u32 = 3;
 /// C++ WEAPONBONUSCONDITION_ENTHUSIASTIC residual ordinal (ALLOW_DEMORALIZE off).
+#[cfg(test)]
 pub const WEAPON_BONUS_ENTHUSIASTIC_ORDINAL: u32 = 8;
 /// C++ WEAPONBONUSCONDITION_SUBLIMINAL residual ordinal.
+#[cfg(test)]
 pub const WEAPON_BONUS_SUBLIMINAL_ORDINAL: u32 = 15;
 /// C++ WEAPONBONUSCONDITION_FRENZY_ONE residual ordinal.
+#[cfg(test)]
 pub const WEAPON_BONUS_FRENZY_ONE_ORDINAL: u32 = 24;
 /// C++ WEAPONBONUSCONDITION_SOLO_HUMAN_EASY residual ordinal.
 pub const WEAPON_BONUS_SOLO_HUMAN_EASY_ORDINAL: u32 = 16;
 /// C++ WEAPONBONUSCONDITION_SOLO_HUMAN_NORMAL residual ordinal.
+#[cfg(test)]
 pub const WEAPON_BONUS_SOLO_HUMAN_NORMAL_ORDINAL: u32 = 17;
 /// C++ WEAPONBONUSCONDITION_SOLO_HUMAN_HARD residual ordinal.
+#[cfg(test)]
 pub const WEAPON_BONUS_SOLO_HUMAN_HARD_ORDINAL: u32 = 18;
 /// C++ WEAPONBONUSCONDITION_SOLO_AI_EASY residual ordinal.
 pub const WEAPON_BONUS_SOLO_AI_EASY_ORDINAL: u32 = 19;
 /// C++ WEAPONBONUSCONDITION_SOLO_AI_NORMAL residual ordinal.
+#[cfg(test)]
 pub const WEAPON_BONUS_SOLO_AI_NORMAL_ORDINAL: u32 = 20;
 /// C++ WEAPONBONUSCONDITION_SOLO_AI_HARD residual ordinal.
+#[cfg(test)]
 pub const WEAPON_BONUS_SOLO_AI_HARD_ORDINAL: u32 = 21;
 
 /// Lookup WeaponBonus condition name index residual.
@@ -904,12 +924,16 @@ pub use generals_game_domain::object_status::{
 };
 
 /// C++ OBJECT_STATUS_FAERIE_FIRE residual ordinal.
+#[cfg(test)]
 pub const OBJECT_STATUS_FAERIE_FIRE: u32 = 38;
 /// C++ OBJECT_STATUS_IS_CARBOMB residual ordinal.
+#[cfg(test)]
 pub const OBJECT_STATUS_IS_CARBOMB: u32 = 28;
 /// C++ OBJECT_STATUS_STEALTHED residual ordinal.
+#[cfg(test)]
 pub const OBJECT_STATUS_STEALTHED: u32 = 16;
 /// C++ OBJECT_STATUS_DEPLOYED residual ordinal.
+#[cfg(test)]
 pub const OBJECT_STATUS_DEPLOYED: u32 = 44;
 
 #[cfg(test)]
@@ -1660,20 +1684,27 @@ pub const KINDOF_VEHICLE: u32 = 9;
 /// C++ KINDOF_AIRCRAFT residual ordinal.
 pub const KINDOF_AIRCRAFT: u32 = 10;
 /// C++ KINDOF_COMMANDCENTER residual ordinal.
+#[cfg(test)]
 pub const KINDOF_COMMANDCENTER: u32 = 14;
 /// C++ KINDOF_PROJECTILE residual ordinal.
+#[cfg(test)]
 pub const KINDOF_PROJECTILE: u32 = 22;
 /// C++ KINDOF_NO_COLLIDE residual ordinal.
+#[cfg(test)]
 pub const KINDOF_NO_COLLIDE: u32 = 27;
 /// C++ KINDOF_FS_FACTORY residual ordinal.
+#[cfg(test)]
 pub const KINDOF_FS_FACTORY: u32 = 58;
 /// C++ KINDOF_HERO residual ordinal.
 pub const KINDOF_HERO: u32 = 85;
 /// C++ KINDOF_FS_SUPERWEAPON residual ordinal.
+#[cfg(test)]
 pub const KINDOF_FS_SUPERWEAPON: u32 = 90;
 /// C++ KINDOF_BOOBY_TRAP residual ordinal.
+#[cfg(test)]
 pub const KINDOF_BOOBY_TRAP: u32 = 97;
 /// C++ KINDOF_EMP_HARDENED residual ordinal.
+#[cfg(test)]
 pub const KINDOF_EMP_HARDENED: u32 = 112;
 /// C++ KINDOF_IGNORE_DOCKING_BONES residual ordinal (last).
 pub const KINDOF_IGNORE_DOCKING_BONES: u32 = 115;
@@ -1703,6 +1734,7 @@ pub const SECONDARY_WEAPON: u32 = 1;
 pub const TERTIARY_WEAPON: u32 = 2;
 
 /// Lookup WeaponSlotType name index residual.
+#[cfg(test)]
 pub fn weapon_slot_type_name_index(name: &str) -> Option<usize> {
     WEAPON_SLOT_TYPE_NAME_LIST
         .iter()
@@ -1720,12 +1752,16 @@ pub const VETERANCY_LEVEL_COUNT: u32 = 4;
 pub const VETERANCY_LEVEL_NAME_LIST: &[&str] = &["REGULAR", "VETERAN", "ELITE", "HEROIC"];
 
 /// C++ LEVEL_REGULAR residual ordinal.
+#[cfg(test)]
 pub const LEVEL_REGULAR: u32 = 0;
 /// C++ LEVEL_VETERAN residual ordinal.
+#[cfg(test)]
 pub const LEVEL_VETERAN: u32 = 1;
 /// C++ LEVEL_ELITE residual ordinal.
+#[cfg(test)]
 pub const LEVEL_ELITE: u32 = 2;
 /// C++ LEVEL_HEROIC residual ordinal.
+#[cfg(test)]
 pub const LEVEL_HEROIC: u32 = 3;
 
 /// Lookup VeterancyLevel name index residual.
@@ -1740,6 +1776,7 @@ pub fn veterancy_level_name_index(name: &str) -> Option<usize> {
 // ---------------------------------------------------------------------------
 
 /// C++ Relationship residual count (ENEMIES/NEUTRAL/ALLIES).
+#[cfg(test)]
 pub const RELATIONSHIP_COUNT: u32 = 3;
 
 /// Ordered C++ `TheRelationshipNames` residual.
@@ -1755,6 +1792,7 @@ pub const RELATIONSHIP_NEUTRAL: u32 = 1;
 pub const RELATIONSHIP_ALLIES: u32 = 2;
 
 /// Lookup Relationship name index residual.
+#[cfg(test)]
 pub fn relationship_name_index(name: &str) -> Option<usize> {
     RELATIONSHIP_NAME_LIST
         .iter()
@@ -1766,19 +1804,24 @@ pub fn relationship_name_index(name: &str) -> Option<usize> {
 // ---------------------------------------------------------------------------
 
 /// C++ `GEOMETRY_NUM_TYPES` residual.
+#[cfg(test)]
 pub const GEOMETRY_NUM_TYPES: u32 = 3;
 
 /// Ordered C++ `GeometryNames` residual (SPHERE/CYLINDER/BOX).
 pub const GEOMETRY_TYPE_NAME_LIST: &[&str] = &["SPHERE", "CYLINDER", "BOX"];
 
 /// C++ GEOMETRY_SPHERE residual ordinal.
+#[cfg(test)]
 pub const GEOMETRY_SPHERE: u32 = 0;
 /// C++ GEOMETRY_CYLINDER residual ordinal.
+#[cfg(test)]
 pub const GEOMETRY_CYLINDER: u32 = 1;
 /// C++ GEOMETRY_BOX residual ordinal.
+#[cfg(test)]
 pub const GEOMETRY_BOX: u32 = 2;
 
 /// Lookup GeometryType name index residual.
+#[cfg(test)]
 pub fn geometry_type_name_index(name: &str) -> Option<usize> {
     GEOMETRY_TYPE_NAME_LIST
         .iter()
@@ -1790,6 +1833,7 @@ pub fn geometry_type_name_index(name: &str) -> Option<usize> {
 // ---------------------------------------------------------------------------
 
 /// C++ TheShadowNames residual count (bit-name list; SHADOW_NONE is not listed).
+#[cfg(test)]
 pub const SHADOW_TYPE_NAME_COUNT: u32 = 7;
 
 /// Ordered C++ `TheShadowNames` residual (bit 0 = SHADOW_DECAL value 0x01).

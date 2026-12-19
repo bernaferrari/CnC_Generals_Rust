@@ -555,6 +555,7 @@ impl GameLogic {
 
 
 
+    #[cfg(test)]
     /// Activate China FireWall residual: line of fire damage zones from caster
     /// toward `target_position` (retail DragonTankFireWallWeapon → OCL_FireWallSegment).
     ///
@@ -677,6 +678,7 @@ impl GameLogic {
         })
     }
 
+    #[cfg(test)]
     /// Advance FireWall residual: apply periodic flame damage along active segments.
     pub(in super::super) fn update_firewalls(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_firewalls_with_effects(&mut Default::default())
@@ -769,6 +771,7 @@ impl GameLogic {
 
 
 
+    #[cfg(test)]
     pub fn spawn_inferno_fire_zone(
         &mut self,
         source_object: ObjectId,
@@ -785,6 +788,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn spawn_inferno_fire_zone_with_effects(
         &mut self,
         source_object: ObjectId,
@@ -835,6 +839,7 @@ impl GameLogic {
         id
     }
 
+    #[cfg(test)]
     /// C++ OCL_FireFieldSmall CreateObject FireFieldSmall residual.
     pub fn spawn_inferno_fire_field_object(
         &mut self,
@@ -853,6 +858,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn spawn_inferno_fire_field_object_with_effects(
         &mut self,
         zone_id: u32,
@@ -924,6 +930,7 @@ impl GameLogic {
     }
 
 
+    #[cfg(test)]
     /// Advance Inferno fire zones: apply periodic flame damage in residual radius.
     pub(in super::super) fn update_inferno_fire_zones(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_inferno_fire_zones_with_effects(&mut Default::default())
@@ -1186,6 +1193,7 @@ impl GameLogic {
     }
 
 
+    #[cfg(test)]
     /// MobMemberSlavedUpdate residual: members follow nexus position.
     pub fn update_angry_mob_member_follow(&mut self) {
         self.update_angry_mob_member_follow_with_effects(&mut Default::default())
@@ -1234,6 +1242,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn update_angry_mobs(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_angry_mobs_with_effects(&mut Default::default())
     }
@@ -1487,6 +1496,7 @@ impl GameLogic {
         &self.aurora_bombs
     }
 
+    #[cfg(test)]
     pub(crate) fn spawn_aurora_bomb_projectile_with_effects(
         &mut self,
         mission_id: u32,
@@ -1570,6 +1580,7 @@ impl GameLogic {
         Some(pid)
     }
 
+    #[cfg(test)]
     pub fn update_aurora_bomb_projectiles(&mut self) {
         self.update_aurora_bomb_projectiles_with_effects(&mut Default::default())
     }
@@ -1698,6 +1709,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn queue_aurora_bomb(
         &mut self,
         kind: crate::game_logic::host_aurora_bomb::HostAuroraBombKind,
@@ -1714,6 +1726,7 @@ impl GameLogic {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn queue_aurora_bomb_with_effects(
         &mut self,
         kind: crate::game_logic::host_aurora_bomb::HostAuroraBombKind,
@@ -1821,6 +1834,7 @@ impl GameLogic {
         Some(gid)
     }
 
+    #[cfg(test)]
     pub(in super::super) fn update_aurora_bombs(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_aurora_bombs_with_effects(&mut Default::default())
     }

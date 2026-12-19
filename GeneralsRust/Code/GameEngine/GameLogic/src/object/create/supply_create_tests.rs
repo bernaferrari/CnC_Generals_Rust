@@ -62,7 +62,7 @@ fn warehouse_init_registers_with_all_resource_managers_without_relocking_owner()
         .unwrap()
         .add_player(uninitialized.clone());
     // Map supply warehouses can be neutral: registration is not a controller operation.
-    fixture.structure.write().unwrap().set_team(None);
+    let _ = fixture.structure.write().unwrap().set_team(None);
     let thing = Arc::new(ObjectThingHandle::new(&fixture.structure));
     install(
         &fixture.structure,
@@ -239,7 +239,7 @@ fn object_without_controller_does_not_receive_init_difficulty_bonus() {
         .lock()
         .unwrap();
     let fixture = CompletionFixture::new(0);
-    fixture.structure.write().unwrap().set_team(None);
+    let _ = fixture.structure.write().unwrap().set_team(None);
     assert!(
         crate::scripting::engine::get_script_engine()
             .read()

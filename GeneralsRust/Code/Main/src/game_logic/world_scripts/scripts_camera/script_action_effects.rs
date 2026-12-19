@@ -44,10 +44,12 @@ impl GameLogic {
         self.cinematic_letterbox = enabled;
     }
 
+    #[cfg(test)]
     pub(super) fn apply_script_action_requests(&mut self) {
         self.apply_script_action_requests_with_interpreter(None);
     }
 
+    #[cfg(test)]
     pub(super) fn apply_script_action_requests_with_interpreter(
         &mut self,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,

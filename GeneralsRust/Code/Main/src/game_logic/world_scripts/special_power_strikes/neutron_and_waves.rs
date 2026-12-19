@@ -3,6 +3,7 @@
 use super::*;
 
 impl GameLogic {
+    #[cfg(test)]
     /// C++ NeutronMissileSlowDeathBehavior multi-blast residual.
     pub(in super::super::super) fn update_neutron_slow_death_fields(
         &mut self,
@@ -208,6 +209,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ WaveGuideUpdate residual — flood wave motion + damage after DamDie.
     pub(in super::super::super) fn update_wave_guides(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_wave_guides_with_effects(&mut Default::default())

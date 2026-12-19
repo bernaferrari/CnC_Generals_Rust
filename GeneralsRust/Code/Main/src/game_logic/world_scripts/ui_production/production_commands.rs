@@ -651,6 +651,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// Unlock a science for a team and record residual honesty hooks.
     ///
     /// Fail-closed: not full PrerequisiteSciences rank tree / control-bar UI.

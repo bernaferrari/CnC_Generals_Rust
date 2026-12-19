@@ -237,7 +237,7 @@ fn factory_temporary_idle_observes_ordinary_attack_classification() {
         before_ordinary.current_victim, None,
         "temporary Idle clears the victim before ordinary Attack updates"
     );
-    drop(machine);
+    let _ = machine;
     assert_eq!(
         ai.get_current_victim(),
         Some(fixture.target_id),

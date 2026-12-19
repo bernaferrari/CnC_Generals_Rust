@@ -19,7 +19,9 @@
 //! - Not full VictoryConditions multiplayer killPlayer / alliance reveal residual
 //! - Shell `playable_claim` stays false; network deferred
 
-use crate::ai::{AIDifficulty, AIPersonality};
+use crate::ai::AIDifficulty;
+#[cfg(test)]
+use crate::ai::AIPersonality;
 use crate::game_logic::Team;
 use crate::game_logic::game_logic::Player;
 use crate::game_logic::victory_conditions::VictoryType;
@@ -29,15 +31,20 @@ use crate::game_logic::victory_conditions::VictoryType;
 // ---------------------------------------------------------------------------
 
 /// C++ GameCommon.h MAX_PLAYER_COUNT residual.
+#[cfg(test)]
 pub const MAX_PLAYER_COUNT_RESIDUAL: usize = 16;
 
 /// Number of PlayerTemplate entries in retail PlayerTemplate.ini residual.
+#[cfg(test)]
 pub const PLAYER_TEMPLATE_COUNT_RESIDUAL: usize = 15;
 /// Playable sides residual (excludes Civilian + Observer).
+#[cfg(test)]
 pub const PLAYABLE_FACTION_COUNT_RESIDUAL: usize = 13;
 /// Original Generals (OldFaction=Yes) playable residual count: America/China/GLA.
+#[cfg(test)]
 pub const OLD_PLAYABLE_FACTION_COUNT_RESIDUAL: usize = 3;
 /// ZH general + Boss residual playable count (OldFaction=No).
+#[cfg(test)]
 pub const ZH_PLAYABLE_FACTION_COUNT_RESIDUAL: usize = 10;
 
 /// BaseSide residual strings used by PlayerTemplate (USA/China/GLA).
@@ -145,16 +152,21 @@ pub const FACTION_SIDE_RESIDUAL_TABLE: &[(&str, &str, &str, bool, bool)] = &[
 ];
 
 /// Preferred RGB residual from PlayerTemplate (R,G,B).
+#[cfg(test)]
 pub const AMERICA_PREFERRED_COLOR_RGB: (u8, u8, u8) = (0, 0, 255);
+#[cfg(test)]
 pub const CHINA_PREFERRED_COLOR_RGB: (u8, u8, u8) = (255, 0, 0);
+#[cfg(test)]
 pub const GLA_PREFERRED_COLOR_RGB: (u8, u8, u8) = (0, 255, 0);
 
 /// Pack residual RGB as 0x00RRGGBB (host color residual).
+#[cfg(test)]
 pub fn pack_preferred_color_rgb(r: u8, g: u8, b: u8) -> u32 {
     ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
 }
 
 /// Map display Side residual → base side residual.
+#[cfg(test)]
 pub fn base_side_for_display_side(side: &str) -> Option<&'static str> {
     for &(_, s, base, _, _) in FACTION_SIDE_RESIDUAL_TABLE {
         if s == side {
@@ -165,6 +177,7 @@ pub fn base_side_for_display_side(side: &str) -> Option<&'static str> {
 }
 
 /// Whether a Side residual is an OldFaction (original Generals).
+#[cfg(test)]
 pub fn is_old_faction_side(side: &str) -> bool {
     FACTION_SIDE_RESIDUAL_TABLE
         .iter()
@@ -437,9 +450,11 @@ pub const DEFAULT_STARTING_CASH: u32 = 10_000;
 pub const MULTIPLAYER_STARTING_CASH_CHOICES: &[u32] = &[5_000, 10_000, 20_000, 50_000];
 
 /// multiplayer.ini default MultiplayerStartingMoneyChoice residual (Default=Yes).
+#[cfg(test)]
 pub const MULTIPLAYER_DEFAULT_STARTING_CASH: u32 = 10_000;
 
 /// PlayerTemplate StartMoney residual (all factions deposit **0**; lobby cash wins).
+#[cfg(test)]
 pub const PLAYER_TEMPLATE_START_MONEY: u32 = 0;
 
 /// GameData.ini HumanSoloPlayerHealthBonus residual by difficulty (percent → factor).
@@ -453,6 +468,7 @@ pub fn is_valid_starting_cash_choice(amount: u32) -> bool {
 }
 
 /// Index of starting cash in multiplayer residual list (None if invalid).
+#[cfg(test)]
 pub fn starting_cash_choice_index(amount: u32) -> Option<usize> {
     MULTIPLAYER_STARTING_CASH_CHOICES
         .iter()
@@ -460,6 +476,7 @@ pub fn starting_cash_choice_index(amount: u32) -> Option<usize> {
 }
 
 /// Human solo health bonus residual for difficulty (Easy/Normal/Hard; Brutal→Hard).
+#[cfg(test)]
 pub fn human_solo_health_bonus_for_difficulty(diff: AIDifficulty) -> f32 {
     match diff {
         AIDifficulty::Easy => HUMAN_SOLO_HEALTH_BONUS_EASY,
@@ -488,6 +505,7 @@ pub fn solo_weapon_bonus_condition(is_human: bool, difficulty: AIDifficulty) -> 
 }
 
 /// Effective starting cash residual: multiplayer choice if valid, else default.
+#[cfg(test)]
 pub fn effective_starting_cash(choice: Option<u32>) -> u32 {
     match choice {
         Some(v) if is_valid_starting_cash_choice(v) => v,
@@ -624,11 +642,13 @@ pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
 ];
 
 /// Host AIPersonality residual for base Team (ai.rs for_team).
+#[cfg(test)]
 pub fn host_personality_for_team(team: Team) -> AIPersonality {
     AIPersonality::for_team(team)
 }
 
 /// Resource gatherer residual for side + difficulty (AIData SideInfo).
+#[cfg(test)]
 pub fn resource_gatherers_for_side_difficulty(side: &str, diff: AIDifficulty) -> Option<u32> {
     let info = SKIRMISH_AI_SIDE_INFO_RESIDUAL
         .iter()
@@ -649,12 +669,14 @@ pub const VICTORY_NO_BUILDINGS_BIT: u32 = 1;
 /// C++ VictoryType::VICTORY_NOUNITS residual value.
 pub const VICTORY_NO_UNITS_BIT: u32 = 2;
 /// C++ default m_victoryConditions residual: both flags set.
+#[cfg(test)]
 pub const VICTORY_DEFAULT_MASK: u32 = VICTORY_NO_BUILDINGS_BIT | VICTORY_NO_UNITS_BIT;
 
 /// Defeat residual matrix (mirrors VictoryConditions::hasSinglePlayerBeenDefeated).
 ///
 /// Inputs: (no_units_flag, no_buildings_flag, has_any_objects, has_units, has_structures)
 /// Output: defeated?
+#[cfg(test)]
 pub fn is_defeated_residual(
     no_units: bool,
     no_buildings: bool,

@@ -59,6 +59,7 @@ impl GameLogic {
         buildable.is_some_and(|name| self.script_player_can_build_template(player, name))
     }
 
+    #[cfg(test)]
     pub(crate) fn complete_owned_structure_player(
         &mut self,
         structure: ObjectId,
@@ -68,6 +69,7 @@ impl GameLogic {
         self.complete_owned_structure_player_with_engine(structure, owner, rebuilding, None)
     }
 
+    #[cfg(test)]
     pub(crate) fn complete_owned_structure_player_with_engine(
         &mut self,
         structure: ObjectId,

@@ -7,14 +7,14 @@ pub use super::host_ambush::{
     HostAmbushRegistry,
 };
 pub use super::host_angry_mob::{
-    ANGRY_MOB_ATTACK_RANGE, ANGRY_MOB_DAMAGE_PER_MEMBER_TICK, ANGRY_MOB_EXPAND_INTERVAL_FRAMES,
-    ANGRY_MOB_INITIAL_MEMBERS, ANGRY_MOB_MAX_MEMBERS, ANGRY_MOB_RESIDUAL_WEAPON,
-    ANGRY_MOB_TICK_INTERVAL_FRAMES, HostAngryMobRegistry, HostAngryMobState,
-    UPGRADE_GLA_ARM_THE_MOB, angry_mob_damage_for_tick, angry_mob_skips_stealthed_undetected,
-    is_angry_mob_nexus_template, is_legal_angry_mob_damage_target,
+    ANGRY_MOB_ATTACK_RANGE, ANGRY_MOB_EXPAND_INTERVAL_FRAMES, ANGRY_MOB_INITIAL_MEMBERS,
+    ANGRY_MOB_MAX_MEMBERS, ANGRY_MOB_RESIDUAL_WEAPON, ANGRY_MOB_TICK_INTERVAL_FRAMES,
+    HostAngryMobRegistry, UPGRADE_GLA_ARM_THE_MOB, angry_mob_damage_for_tick,
+    angry_mob_skips_stealthed_undetected, is_angry_mob_nexus_template,
+    is_legal_angry_mob_damage_target,
 };
 pub use super::host_aurora_bomb::{
-    AURORA_BOMB_DAMAGE, AURORA_BOMB_PRIMARY_WEAPON, HostAuroraBombKind, HostAuroraBombRegistry,
+    AURORA_BOMB_PRIMARY_WEAPON, HostAuroraBombKind, HostAuroraBombRegistry,
     is_aurora_aircraft_template,
 };
 pub use super::host_avenger::{
@@ -78,8 +78,8 @@ pub use super::host_combat_chinook::{
     listening_outpost_upgraded_dummy_weapon,
 };
 pub use super::host_combat_cycle::{
-    COMBAT_CYCLE_TRANSPORT_SLOTS, CombatCycleRider, REBEL_BIKER_MG, REBEL_MG_DAMAGE,
-    TUNNEL_DEFENDER_BIKER_ROCKET, combat_cycle_weapon_for_rider, rider_from_template_name,
+    CombatCycleRider, REBEL_BIKER_MG, REBEL_MG_DAMAGE, TUNNEL_DEFENDER_BIKER_ROCKET,
+    combat_cycle_weapon_for_rider, rider_from_template_name,
 };
 
 pub use super::host_deliver_payload::{
@@ -92,9 +92,8 @@ pub use super::host_deliver_payload::{
     drop_delay_frames_from_ms, residual_allowed_delivery_distance,
 };
 pub use super::host_dragon_tank::{
-    DRAGON_SECONDARY_RADIUS, DRAGON_TANK_FLAME_WEAPON, DRAGON_TANK_FLAME_WEAPON_UPGRADED,
-    UPGRADE_CHINA_BLACK_NAPALM, dragon_flame_damage_at, dragon_flame_weapon,
-    has_black_napalm_upgrade,
+    DRAGON_TANK_FLAME_WEAPON, DRAGON_TANK_FLAME_WEAPON_UPGRADED, UPGRADE_CHINA_BLACK_NAPALM,
+    dragon_flame_weapon, has_black_napalm_upgrade,
 };
 pub use super::host_ecm_jam::{HOST_ECM_JAM_RADIUS, is_ecm_jammer};
 pub use super::host_emergency_repair::{
@@ -109,8 +108,7 @@ pub use super::host_emp_pulse::{
 
 pub use super::host_firewall::{
     FIREWALL_ACTIVATE_AUDIO, FIREWALL_DAMAGE_PER_TICK, FIREWALL_DURATION_FRAMES,
-    FIREWALL_SEGMENT_RADIUS, FIREWALL_TICK_INTERVAL_FRAMES, HostFireWall, HostFireWallRegistry,
-    HostFireWallSegment,
+    FIREWALL_SEGMENT_RADIUS, FIREWALL_TICK_INTERVAL_FRAMES, HostFireWallRegistry,
 };
 pub use super::host_frenzy::{
     FRENZY_ACTIVATE_AUDIO, HOST_FRENZY_RADIUS, HostFrenzy, HostFrenzyLevel, HostFrenzyRegistry,
@@ -152,11 +150,10 @@ pub use super::host_helix_minigun::{
     HELIX_MINIGUN_DAMAGE, HELIX_MINIGUN_RANGE, HELIX_MINIGUN_WEAPON,
 };
 pub use super::host_helix_napalm::{
-    HELIX_FIRESTORM_DAMAGE_PER_TICK, HELIX_FIRESTORM_DURATION_FRAMES, HELIX_FIRESTORM_RADIUS,
-    HELIX_FIRESTORM_TICK_INTERVAL_FRAMES, HELIX_NAPALM_PRIMARY_DAMAGE, HELIX_NAPALM_PRIMARY_RADIUS,
-    HELIX_NAPALM_SECONDARY_DAMAGE, HELIX_NAPALM_SECONDARY_RADIUS, HostHelixNapalmRegistry,
-    UPGRADE_HELIX_NAPALM_BOMB, helix_napalm_blast_damage_at, helix_napalm_unlocked,
-    is_helix_napalm_caster,
+    HELIX_FIRESTORM_DAMAGE_PER_TICK, HELIX_FIRESTORM_DURATION_FRAMES,
+    HELIX_FIRESTORM_TICK_INTERVAL_FRAMES, HELIX_NAPALM_PRIMARY_DAMAGE,
+    HELIX_NAPALM_SECONDARY_RADIUS, HostHelixNapalmRegistry, UPGRADE_HELIX_NAPALM_BOMB,
+    helix_napalm_blast_damage_at, helix_napalm_unlocked, is_helix_napalm_caster,
 };
 pub use super::host_hero_abilities::{
     DISABLE_VEHICLE_HACK_DURATION_FRAMES, HostHeroAbilityRegistry, SNIPE_VEHICLE_AUDIO,
@@ -168,9 +165,7 @@ pub use super::host_humvee::{
 };
 pub use super::host_inferno_cannon::{
     HostInfernoFireZoneRegistry, INFERNO_CANNON_FIRE_AUDIO, INFERNO_CANNON_PRIMARY_WEAPON,
-    INFERNO_CANNON_SHELL_DAMAGE, INFERNO_FIRE_DAMAGE_PER_TICK,
-    INFERNO_FIRE_DAMAGE_PER_TICK_UPGRADED, INFERNO_FIRE_DURATION_FRAMES, INFERNO_FIRE_RADIUS,
-    INFERNO_FIRE_TICK_INTERVAL_FRAMES, is_inferno_cannon_template,
+    INFERNO_FIRE_DURATION_FRAMES, is_inferno_cannon_template,
 };
 pub use super::host_leaflet_drop::{
     HOST_LEAFLET_RADIUS, HostLeafletDropKind, HostLeafletDropMission, HostLeafletDropPhase,
@@ -183,8 +178,7 @@ pub use super::host_listening_outpost::{
 };
 pub use super::host_marauder::{
     MARAUDER_DAMAGE, MARAUDER_TANK_GUN, MARAUDER_TANK_GUN_UPGRADE_ONE,
-    MARAUDER_TANK_GUN_UPGRADE_TWO, MarauderWeaponTier, is_marauder_template,
-    marauder_weapon_for_tier, marauder_weapon_name_for_tier, marauder_weapon_stats,
+    MARAUDER_TANK_GUN_UPGRADE_TWO, is_marauder_template,
 };
 
 pub use super::host_mines::{
@@ -198,8 +192,7 @@ pub use super::host_missile_defender::{
     missile_defender_primary_weapon,
 };
 pub use super::host_money_crate::{
-    HostMoneyCrateEntry, HostMoneyCratePickup, HostMoneyCrateRegistry,
-    MONEY_CRATE_BUILDING_PICKUP_RADIUS, MONEY_CRATE_PICKUP_AUDIO, MONEY_CRATE_UNIT_PICKUP_RADIUS,
+    HostMoneyCrateEntry, HostMoneyCrateRegistry, MONEY_CRATE_PICKUP_AUDIO,
     SUPPLY_DROP_CRATE_MONEY_PROVIDED, SUPPLY_DROP_CRATE_SUPPLY_LINES_BOOST,
 };
 pub use super::host_neutron_shell::{
@@ -207,7 +200,7 @@ pub use super::host_neutron_shell::{
     NeutronEffect, UPGRADE_CHINA_NEUTRON_SHELLS, is_nuke_cannon_template,
     neutron_effect_for_target, should_apply_neutron_blast,
 };
-pub use super::host_nuke_cannon::{HostNukeCannonRegistry, nuke_cannon_primary_damage_at};
+pub use super::host_nuke_cannon::HostNukeCannonRegistry;
 
 pub use super::host_oil_derrick::{
     HostOilDerrickRegistry, OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS, OIL_DERRICK_DEPOSIT_AMOUNT,
@@ -233,15 +226,10 @@ pub use super::host_propaganda::{
 pub use super::host_radar::HostRadarRegistry;
 pub use super::host_radar_scan::{
     HostRadarScan, HostRadarScanRegistry, RADAR_SCAN_ACTIVATE_AUDIO, RADAR_SCAN_DURATION_FRAMES,
-    RADAR_SCAN_RADIUS, RADAR_SCAN_SHRINK_DELAY_FRAMES, RADAR_SCAN_SHRINK_TIME_FRAMES,
-    RADAR_SCAN_STEALTH_DETECTION_RANGE, RADAR_SCAN_VISION_RANGE, RADAR_VAN_PING_TEMPLATE,
-    radar_scan_dynamic_shroud_radius_at_elapsed,
+    RADAR_SCAN_RADIUS, RADAR_SCAN_STEALTH_DETECTION_RANGE, RADAR_SCAN_VISION_RANGE,
+    RADAR_VAN_PING_TEMPLATE,
 };
-pub use super::host_railroad::{
-    HostConductorState, HostRailroadCar, HostTrainTrack, RAILROAD_SPEED_MAX,
-    RAILROAD_WAIT_AT_STATION_FRAMES, is_railroad_carriage_template, is_railroad_locomotive_template,
-    is_railroad_template,
-};
+pub use super::host_railroad::{HostConductorState, HostRailroadCar, is_railroad_template};
 
 pub use generals_sim::bridge_behavior::{
     BRIDGE_SCAFFOLD_TEMPLATE, BRIDGE_SPLAT_DAMAGE, HostBridgeBehaviorRegistry,
@@ -260,8 +248,8 @@ pub use super::host_rpg_trooper::{
     is_rpg_trooper_weapon_name, rpg_trooper_weapon,
 };
 pub use super::host_saboteur::{
-    HostSaboteurRegistry, SABOTEUR_STEAL_CASH_AMOUNT, SABOTEUR_SUCCESS_AUDIO, SaboteurEffectKind,
-    classify_sabotage_target, is_saboteur_template,
+    HostSaboteurRegistry, SABOTEUR_STEAL_CASH_AMOUNT, SaboteurEffectKind, classify_sabotage_target,
+    is_saboteur_template,
 };
 
 pub use super::host_sentry_drone::{
@@ -298,12 +286,9 @@ pub use super::host_strategy_center::{
 };
 pub use super::host_structure_economy_residual::MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD;
 pub use super::host_supply_drop_zone::{
-    HostSupplyDropZoneRegistry, SUPPLY_DROP_ZONE_CRATE_COUNT, SUPPLY_DROP_ZONE_DELAY_MS,
-    SUPPLY_DROP_ZONE_DROP_AUDIO, SUPPLY_DROP_ZONE_DROP_CASH,
+    HostSupplyDropZoneRegistry, SUPPLY_DROP_ZONE_DROP_CASH,
     SUPPLY_DROP_ZONE_DROP_CASH_WITH_SUPPLY_LINES, SUPPLY_DROP_ZONE_INTERVAL_FRAMES,
-    SUPPLY_DROP_ZONE_MONEY_PER_CRATE, SUPPLY_DROP_ZONE_SUPPLY_LINES_BOOST_PER_CRATE,
-    drop_cash_amount, drop_interval_frames_from_ms, is_legal_supply_drop_zone_income_source,
-    is_supply_drop_zone_structure, is_supply_drop_zone_template,
+    drop_cash_amount, is_legal_supply_drop_zone_income_source, is_supply_drop_zone_template,
 };
 pub use super::host_tank_hunter::{
     TANK_HUNTER_DAMAGE, TANK_HUNTER_MISSILE_WEAPON, TANK_HUNTER_RANGE, is_tank_hunter_template,

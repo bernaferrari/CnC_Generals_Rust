@@ -364,19 +364,22 @@ use crate::object::update::slaved_update::{
 use crate::object::update::spy_vision_update::{
     SpyVisionUpdate, SpyVisionUpdateModule, SpyVisionUpdateModuleData,
 };
+use game_engine::common::system::upgrade::{
+    ActiveShroudUpgradeModuleData, ArmorUpgradeModuleData, CommandSetUpgradeModuleData,
+    CostModifierUpgradeModuleData, ExperienceScalarUpgradeModuleData,
+    GrantScienceUpgradeModuleData, MaxHealthUpgradeModuleData, ModelConditionUpgradeModuleData,
+    PassengersFireUpgradeModuleData, PowerPlantUpgradeModuleData, RadarUpgradeModuleData,
+    ReplaceObjectUpgradeModuleData, StatusBitsUpgradeModuleData, StealthUpgradeModuleData,
+    SubObjectsUpgradeModuleData, WeaponBonusUpgradeModuleData, WeaponSetUpgradeModuleData,
+};
 use crate::object::upgrade::{
-    ActiveShroudUpgrade, ActiveShroudUpgradeModuleData, ArmorUpgrade, ArmorUpgradeModuleData,
-    CommandSetUpgrade, CommandSetUpgradeModuleData, CostModifierUpgrade,
-    CostModifierUpgradeModuleData, ExperienceScalarUpgrade, ExperienceScalarUpgradeModuleData,
-    GrantScienceUpgrade, GrantScienceUpgradeModuleData, LocomotorSetUpgrade,
-    LocomotorSetUpgradeModuleData, MaxHealthUpgrade, MaxHealthUpgradeModuleData,
-    ModelConditionUpgrade, ModelConditionUpgradeModuleData, ObjectCreationUpgrade,
-    ObjectCreationUpgradeModuleData, PassengersFireUpgrade, PassengersFireUpgradeModuleData,
-    PowerPlantUpgrade, PowerPlantUpgradeModuleData, RadarUpgrade, RadarUpgradeModuleData,
-    ReplaceObjectUpgrade, ReplaceObjectUpgradeModuleData, StatusBitsUpgrade,
-    StatusBitsUpgradeModuleData, StealthUpgrade, StealthUpgradeModuleData, SubObjectsUpgrade,
-    SubObjectsUpgradeModuleData, UnpauseSpecialPowerUpgrade, UnpauseSpecialPowerUpgradeModuleData,
-    WeaponBonusUpgrade, WeaponBonusUpgradeModuleData, WeaponSetUpgrade, WeaponSetUpgradeModuleData,
+    ActiveShroudUpgrade, ArmorUpgrade, CommandSetUpgrade, CostModifierUpgrade,
+    ExperienceScalarUpgrade, GrantScienceUpgrade, LocomotorSetUpgrade,
+    LocomotorSetUpgradeModuleData, MaxHealthUpgrade, ModelConditionUpgrade, ObjectCreationUpgrade,
+    ObjectCreationUpgradeModuleData, PassengersFireUpgrade, PowerPlantUpgrade, RadarUpgrade,
+    ReplaceObjectUpgrade, StatusBitsUpgrade, StealthUpgrade, SubObjectsUpgrade,
+    UnpauseSpecialPowerUpgrade, UnpauseSpecialPowerUpgradeModuleData, WeaponBonusUpgrade,
+    WeaponSetUpgrade,
 };
 
 use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
@@ -420,7 +423,8 @@ pub(crate) use contain::{open_contain_data_view, transport_contain_data_view};
 pub use contain::{ContainModuleDataAdapter, ContainModuleDataKind};
 pub(crate) use helpers::ActiveBehaviorModule;
 pub use install::{
-    ensure_module_overrides_installed, register_module_overrides, register_native_module_overrides,
+    ensure_module_overrides_installed, register_module_overrides,
+    register_native_module_data_catalog, register_native_module_overrides,
 };
 
 /// Factory fixtures reset the global factory on their own test thread. Register

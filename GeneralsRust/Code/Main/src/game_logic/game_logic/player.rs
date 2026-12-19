@@ -1,5 +1,5 @@
 //! Mechanical split from `game_logic/game_logic.rs`. No behavior change.
-#![allow(non_snake_case, unused_imports, dead_code)]
+#![allow(non_snake_case, unused_imports)]
 #[path = "player_energy.rs"]
 mod energy_runtime;
 #[path = "player_science.rs"]

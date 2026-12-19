@@ -69,6 +69,7 @@ impl GameLogic {
             });
     }
 
+    #[cfg(test)]
     /// Tick residual Particle Uplink continuous beam fields after charge residual.
     /// Manual drive + WidthGrow grow/hold/decay + outer-node honesty residual closed.
     /// Intensity schedule (CHARGING/PREPARING/ALMOST_READY/POSTFIRE/PACKING) +
@@ -313,6 +314,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ Medium/Intense ConnectorLaser ThingFactory Objects (STATUS_FIRING residual).
     pub fn spawn_particle_connector_laser_objects_for_new_beams(&mut self) {
         self.spawn_particle_connector_laser_objects_for_new_beams_with_effects(
@@ -407,6 +409,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn update_particle_connector_laser_objects(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_particle_connector_laser_objects_with_effects(&mut Default::default())
     }
@@ -446,6 +449,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ ParticleUplinkCannon_OrbitalLaser ThingFactory Object residual.
     pub fn spawn_particle_orbital_laser_objects_for_new_beams(&mut self) {
         self.spawn_particle_orbital_laser_objects_for_new_beams_with_effects(&mut Default::default())
@@ -518,6 +522,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn update_particle_orbital_laser_objects(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_particle_orbital_laser_objects_with_effects(&mut Default::default())
     }
@@ -557,6 +562,7 @@ impl GameLogic {
         Ok(())
     }
 
+    #[cfg(test)]
     /// C++ ParticleUplinkCannonTrailRemnant ThingFactory Object residual.
     pub fn spawn_particle_trail_remnant_objects_for_new_fields(&mut self) {
         self.spawn_particle_trail_remnant_objects_for_new_fields_with_effects(
@@ -622,6 +628,7 @@ impl GameLogic {
         }
     }
 
+    #[cfg(test)]
     pub fn update_particle_trail_remnant_objects(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_particle_trail_remnant_objects_with_effects(&mut Default::default())
     }

@@ -169,6 +169,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// Set the canonical building rally point at the receiving command phase.
     pub fn unit_command_set_rally_point(&mut self, id: ObjectId, location: glam::Vec3) -> bool {
         self.unit_command_set_rally_point_with_effects(id, location, &mut Default::default())
@@ -230,6 +231,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// Wave 233: return-supplies order target + ReturningResources state.
     pub fn unit_command_return_supplies(&mut self, id: ObjectId, supply_center: ObjectId) -> bool {
         self.unit_command_return_supplies_with_bones(id, supply_center, None)
@@ -287,6 +289,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// C++ `SupplyTruckAIUpdate::privateDock` / `WorkerAIUpdate::privateDock`
     /// against `SupplyWarehouseDockUpdate`: remember the chosen warehouse and
     /// enter the collection loop.  This is intentionally not `Entering` — a
@@ -830,6 +833,7 @@ impl GameLogic {
         unit.set_weapon_lock(slot, WeaponLockType::LockedTemporarily)
     }
 
+    #[cfg(test)]
     /// Wave 233: weapon fire at object/location residual.
     pub fn unit_command_fire_weapon(
         &mut self,
@@ -930,6 +934,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// Wave 233: weapon lock residual.
     /// Unbound fixture lane only: PRIMARY=detonate, SECONDARY=proximity,
     /// TERTIARY=manual. Admitted DemoTrapUpdate modules observe the real
@@ -1000,6 +1005,7 @@ impl GameLogic {
         true
     }
 
+    #[cfg(test)]
     /// Wave 233: switch weapons residual.
     pub fn unit_command_switch_weapons(&mut self, id: ObjectId) -> bool {
         let Some(unit) = self.objects.get_mut(&id) else {
