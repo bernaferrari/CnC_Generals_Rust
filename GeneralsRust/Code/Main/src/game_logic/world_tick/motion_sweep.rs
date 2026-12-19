@@ -972,6 +972,31 @@ mod tests {
     }
 
     #[test]
+    fn enclosed_tanks_clear_their_guns_without_moving_through_walls() {
+        let mut w = parked_tanks(&[(1, 100., 0.), (2, 157.6, 180.)]);
+        for (id, x) in [(3, 96.), (4, 161.6)] {
+            register_body(&mut w, actor(id, KindOf::Structure, Vec3::new(x, 0., 100.)));
+        }
+        for (id, x) in [(5, 100.), (7, 157.6)] {
+            for (key, z) in [(id, 94.), (id + 1, 106.)] {
+                register_body(&mut w, actor(key, KindOf::Structure, Vec3::new(x, 0., z)));
+            }
+        }
+        for _ in 0..12 {
+            let before = w.objects[&ObjectId(1)].turret_ai.turret_angle_deg;
+            w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+            let ai = &w.objects[&ObjectId(1)].turret_ai;
+            assert!((ai.turret_angle_deg - before).abs() <= ai.turret_turn_rate_rad.to_degrees() + 0.001);
+        }
+        let a = &w.objects[&ObjectId(1)];
+        let b = &w.objects[&ObjectId(2)];
+        assert_eq!(a.get_position(), Vec3::new(100., 0., 100.));
+        assert_eq!(b.get_position(), Vec3::new(157.6, 0., 100.));
+        let shape = |o: &Object| TrafficShape::new(Hull::of(o), o);
+        assert_eq!(shape(a).attachment_push(shape(b)), Vec3::ZERO);
+    }
+
+    #[test]
     fn parked_barrel_clears_structure_without_moving_the_building() {
         let mut w = parked_tanks(&[(1, 100., 0.)]);
         let wall = Vec3::new(130.6, 0., 100.);

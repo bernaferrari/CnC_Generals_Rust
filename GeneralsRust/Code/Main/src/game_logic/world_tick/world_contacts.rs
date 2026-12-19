@@ -9,6 +9,7 @@ use generals_sim::pathfinding::PathfindLayerEnum;
 #[derive(Default)]
 pub(super) struct WorldContacts {
     changes: std::collections::BTreeMap<u32, Correction>,
+    pinned: Vec<(ObjectId, ObjectId)>,
     /// The most recent `receive` queued a positional correction.
     separated: bool,
 }
@@ -314,6 +315,10 @@ impl WorldContacts {
         let share = generals_sim::material::mobile_yield_share(a.physics_get_mass(), b.physics_get_mass());
         let left = available(a, -axis);
         let right = available(b, axis);
+        if left < 0.01 && right < 0.01 {
+            self.pinned.push((a.id, b.id));
+            return;
+        }
         let travel = (distance * share).max(distance - right).min(left);
         self.add(a, -axis * travel, LIMIT);
         self.add(b, axis * (distance - travel).min(right), LIMIT);
@@ -330,6 +335,17 @@ impl WorldContacts {
     ) {
         for (id, change) in self.changes {
             world.apply_contact_correction(ObjectId(id), change, effects);
+        }
+        // Recheck after all translations. A tank in a jam may have several
+        // neighbors, but it cannot spend its turn rate once per contact.
+        let mut turned = std::collections::BTreeSet::new();
+        for (a, b) in self.pinned {
+            for (id, peer) in [(a, b), (b, a)] {
+                if !turned.contains(&id.0) && world.turn_pinned_barrel(id, peer) {
+                    turned.insert(id.0);
+                    break;
+                }
+            }
         }
     }
 }

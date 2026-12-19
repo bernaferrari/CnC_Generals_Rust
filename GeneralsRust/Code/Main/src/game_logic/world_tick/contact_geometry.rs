@@ -213,6 +213,44 @@ impl TrafficShape {
 }
 
 impl super::super::GameLogic {
+    // Only recover an existing gun-to-gun penetration. If both chassis
+    // are pinned, steer the muzzle toward the nearer free side. Try the
+    // opposite direction if another obstacle closes the first arc.
+    pub(super) fn turn_pinned_barrel(
+        &mut self,
+        id: super::super::ObjectId,
+        peer: super::super::ObjectId,
+    ) -> bool {
+        let (Some(o), Some(b)) = (self.objects.get(&id), self.objects.get(&peer)) else {
+            return false;
+        };
+        let ai = &o.turret_ai;
+        let rate = ai.turret_turn_rate_rad;
+        if !rate.is_finite() || rate <= 0. || o.is_disabled() {
+            return false;
+        }
+        let Some(gun) = TrafficShape::new(Hull::of(o), o).gun else { return false };
+        let other = TrafficShape::new(Hull::of(b), b);
+        let Some(blocker) = other.gun.into_iter().chain(other.alternate).find(|part| {
+            let delta = part.center - gun.center;
+            delta.y.abs() < part.half.y + gun.half.y && gun.separation(*part, delta) != Vec3::ZERO
+        }) else { return false };
+        let from = (ai.turret_angle_deg, ai.turret_pitch_deg);
+        let muzzle = gun.center + gun.axes[0] * gun.half.x;
+        let outward = blocker.disc_contact(muzzle - blocker.center).0;
+        let step = rate.to_degrees().min(5.).copysign(gun.axes[1].dot(outward));
+        for angle in [from.0 + step, from.0 - step] {
+            self.objects.get_mut(&id).unwrap().turret_ai.turret_angle_deg = angle;
+            self.admit_turret_turn(id, from);
+            let ai = &mut self.objects.get_mut(&id).unwrap().turret_ai;
+            if ai.turret_angle_deg != from.0 {
+                ai.turret_rotating = true;
+                return true;
+            }
+        }
+        false
+    }
+
     // Validate the arc, including idle scans and return-to-center while parked.
     pub(super) fn admit_turret_turn(
         &mut self,
@@ -276,7 +314,20 @@ impl super::super::GameLogic {
                         if vertical <= 0. {
                             return 0.;
                         }
-                        g.separation(part, delta).length().min(vertical)
+                        let penetration = g.separation(part, delta).length();
+                        if penetration == 0. {
+                            return 0.;
+                        }
+                        // A rotating box corner can briefly deepen while its
+                        // muzzle withdraws. Measure tip clearance inside an
+                        // existing overlap, keeping every actual hit positive.
+                        let muzzle = g.axes[0] * g.half.x - delta;
+                        let gap = part.disc_contact(muzzle).1;
+                        if gap < g.half.z {
+                            (g.half.z - gap).min(vertical).max(0.001)
+                        } else {
+                            penetration.min(vertical).min(0.001)
+                        }
                     };
                     let mut last = depth(0);
                     for i in 1..=safe {

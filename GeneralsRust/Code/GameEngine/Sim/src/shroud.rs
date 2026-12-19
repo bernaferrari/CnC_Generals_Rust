@@ -547,6 +547,57 @@ impl PartitionCell {
     }
 }
 
+/// A rounded sight ray advances by at most one cell on each axis. A tile
+/// with no uphill edge above eye level cannot block any such ray.
+#[derive(Debug)]
+struct SightTerrain {
+    samples: Vec<(f32, bool)>,
+    blocking_heights: Vec<f32>,
+    tiles_wide: usize,
+}
+
+impl SightTerrain {
+    const TILE: usize = 8;
+
+    fn blocks(prev: (f32, bool), next: (f32, bool), size: f32) -> bool {
+        let rise = next.0 - prev.0;
+        rise > size * 0.55 || ((prev.1 || next.1) && rise > 1.)
+    }
+
+    fn new(samples: Vec<(f32, bool)>, w: usize, h: usize, size: f32) -> Self {
+        let tiles_wide = w.div_ceil(Self::TILE);
+        let mut heights = vec![f32::NEG_INFINITY; tiles_wide * h.div_ceil(Self::TILE)];
+        for y in 0..h {
+            for x in 0..w {
+                let next = samples[y * w + x];
+                let tile = &mut heights[y / Self::TILE * tiles_wide + x / Self::TILE];
+                if next.0 <= *tile {
+                    continue;
+                }
+                for row in y.saturating_sub(1)..=(y + 1).min(h - 1) {
+                    let line = &samples[row * w..][x.saturating_sub(1)..=(x + 1).min(w - 1)];
+                    if line.iter().any(|&prev| Self::blocks(prev, next, size)) {
+                        *tile = next.0;
+                        break;
+                    }
+                }
+            }
+        }
+        Self { samples, blocking_heights: heights, tiles_wide }
+    }
+
+    fn unobstructed(&self, x: usize, y: usize, radius: usize, eye: f32) -> bool {
+        let left = x.saturating_sub(radius) / Self::TILE;
+        let right = ((x + radius) / Self::TILE).min(self.tiles_wide - 1);
+        let top = y.saturating_sub(radius) / Self::TILE;
+        let bottom = ((y + radius) / Self::TILE).min(self.blocking_heights.len() / self.tiles_wide - 1);
+        (top..=bottom).all(|row| {
+            self.blocking_heights[row * self.tiles_wide + left..=row * self.tiles_wide + right]
+                .iter().all(|&height| height <= eye)
+        })
+    }
+}
+
 /// Grid-based shroud tracking for spatial queries
 /// Matches C++ PartitionManager grid structure
 #[derive(Debug, Clone)]
@@ -560,7 +611,7 @@ struct ShroudGrid {
     /// Cell size in world units
     cell_size: f32,
     /// Grid of partition cells
-    sight_terrain: Option<Arc<[(f32, bool)]>>,
+    sight_terrain: Option<Arc<SightTerrain>>,
     cells: cells::Cells,
     // Tokens are created when a radar first reads a player's statuses and
     // dropped when those statuses change. Clones can then diverge independently.
@@ -2198,7 +2249,7 @@ impl ShroudManager {
                     ));
                 }
             }
-            data.into()
+            Arc::new(SightTerrain::new(data, grid.width, grid.height, grid.cell_size))
         });
     }
 
@@ -2227,34 +2278,45 @@ impl ShroudManager {
         let mut changed = [false; MAX_PLAYER_COUNT];
         let cell_size = grid.cell_size;
         let range = grid.world_to_cell_dist(radius);
-        let origin = data[y as usize * w + x as usize].0;
-        let eye = center.z.max(origin) + 4.;
-        // Elevated aircraft see over the lip. The terrain below a scout
-        // never gives it vision through a higher ridge on the far side.
+        let terrain = data;
+        let data = &terrain.samples;
+        let origin = data[y as usize * w + x as usize];
+        let eye = center.z.max(origin.0) + 4.;
+        let clear = terrain.unobstructed(x as usize, y as usize, range as usize, eye);
         DiscreteCircle::draw_circle_at(x, y, range, |left, right, row| {
-            if row < 0 || row >= h as i32 {
+            let left = left.max(0);
+            let right = right.min(w as i32 - 1);
+            if row < 0 || row >= h as i32 || left > right {
                 return;
             }
-            for col in left.max(0)..=right.min(w as i32 - 1) {
+            let offset = row as usize * w;
+            if clear {
+                let line = grid.cells.span(offset + left as usize, offset + right as usize);
+                let mut players = mask;
+                while players != 0 {
+                    let p = players.trailing_zeros() as usize;
+                    players &= players - 1;
+                    if p < MAX_PLAYER_COUNT {
+                        for cell in &mut *line {
+                            changed[p] |= if add { cell.add_looker(p) } else { cell.remove_looker(p) };
+                        }
+                    }
+                }
+                return;
+            }
+            'columns: for col in left..=right {
                 let dx = col - x;
                 let dy = row - y;
                 let steps = dx.abs().max(dy.abs());
                 let mut prev = origin;
-                let mut cliff = data[y as usize * w + x as usize].1;
-                let mut seen = true;
                 for i in 1..=steps {
                     let u = x + (dx * i + dx.signum() * (steps / 2)) / steps;
                     let v = y + (dy * i + dy.signum() * (steps / 2)) / steps;
-                    let (z, rock) = data[v as usize * w + u as usize];
-                    if z > eye && (z - prev > cell_size * 0.55 || ((cliff || rock) && z - prev > 1.)) {
-                        seen = false;
-                        break;
+                    let next = data[v as usize * w + u as usize];
+                    if next.0 > eye && SightTerrain::blocks(prev, next, cell_size) {
+                        continue 'columns;
                     }
-                    cliff = rock;
-                    prev = z;
-                }
-                if !seen {
-                    continue;
+                    prev = next;
                 }
                 let cell = grid.cells.edit(row as usize * w + col as usize);
                 let mut players = mask;
@@ -3697,4 +3759,41 @@ fn hillside_scout_ramp_aircraft_and_delayed_unlook_are_independent() {
     assert!(m.is_position_visible(0, &high));
     m.undo_shroud_reveal(&high, 10., 1);
     assert!(!m.is_position_visible(0, &high));
+}
+
+#[test]
+fn sight_tiles_match_individual_rays_at_cliffs_edges_and_altitude() {
+    fn map() -> ShroudManager {
+        let mut m = ShroudManager::new();
+        m.init_shroud_grid_at_origin_with_cell_size([0., 0.], 330., 210., 10.).unwrap();
+        m.sample_sight_terrain(|x, y| {
+            let ridge = x >= 160. && y >= 80.;
+            (if ridge { 18. } else { 0. }, ridge)
+        });
+        m
+    }
+    let mut fast = map();
+    let mut reference = map();
+    let terrain = reference.shroud_grid.as_mut().unwrap().sight_terrain.as_mut().unwrap();
+    Arc::get_mut(terrain).unwrap().blocking_heights.fill(f32::INFINITY);
+    for (x, y, z) in [(5., 5., 0.), (155., 75., 0.), (155., 75., 30.), (325., 205., 0.)] {
+        let pos = Coord3D::new(x, y, z);
+        for m in [&mut fast, &mut reference] {
+            m.object_look(&pos, 90., 5);
+            m.queue_object_unlook(&pos, 90., 5, 1, 0);
+        }
+        for frame in [0, 2] {
+            for m in [&mut fast, &mut reference] {
+                m.process_pending_undo_shroud_reveals(frame);
+            }
+            for row in 0..21 {
+                for col in 0..33 {
+                    let p = Coord3D::new(col as f32 * 10. + 5., row as f32 * 10. + 5., 0.);
+                    for player in [0, 2] {
+                        assert_eq!(fast.is_position_visible(player, &p), reference.is_position_visible(player, &p));
+                    }
+                }
+            }
+        }
+    }
 }
