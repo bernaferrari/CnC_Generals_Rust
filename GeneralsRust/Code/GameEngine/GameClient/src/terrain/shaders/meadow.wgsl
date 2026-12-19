@@ -23,9 +23,12 @@ fn vs_meadow(@location(0) a: vec3f, @location(1) la: vec4f,
     var seed = fract(center.xzx * vec3f(0.1031, 0.11369, 0.13787));
     seed += dot(seed, seed.yzx + 19.19);
     let random = fract((seed.xxy + seed.yzz) * seed.zyx + fan * vec3f(0.755, 0.570, 0.414));
-    var uv = fract(random.xy + blade * vec2f(0.037, -0.023));
+    var uv = random.xy;
     if uv.x + uv.y > 1. { uv = 1. - uv; }
-    let weights = vec3f(1. - uv.x - uv.y, uv);
+    // Pull each root slightly toward a different corner. Even on a seam
+    // siblings stay together, within their original terrain triangle.
+    let corner = vec3f(max(-blade, 0.), 1. - abs(blade), max(blade, 0.));
+    let weights = mix(vec3f(1. - uv.x - uv.y, uv), corner, 0.043);
     let tint = la * weights.x + lb * weights.y + lc * weights.z;
     var root = a * weights.x + b * weights.y + c * weights.z;
     let ground = root.xz;
@@ -46,20 +49,28 @@ fn vs_meadow(@location(0) a: vec3f, @location(1) la: vec4f,
     if density <= 0.001 { return culled; }
     var flow = vec3f(0.);
     if (u32(camera.position.w) & 8u) != 0u { flow = surface_flow(root, root, 0.6); }
-    let motion = meadow_motion(ground, pocket, flow);
+    // Three different world-space blade planes. A turn of the camera can
+    // reveal the edges of individual leaves without flattening the clump.
+    let direction = random.xy * 2. - 1.;
+    let axis = direction * inverseSqrt(max(dot(direction, direction), 0.0001));
+    let across = vec2f(-axis.y, axis.x);
+    let width = axis * (1. - 0.5 * abs(blade)) + across * (0.866 * blade);
+    let variation = fract(random.z + blade * 0.38197);
     let upright = 1. - 0.88 * saturate(flow.z);
-    let height = density * (1.65 + pocket + 0.79 * random.z - abs(blade) * 0.34);
-    let right = vec2f(camera.view[0].x, camera.view[2].x);
-    let spread = blade * 0.55 + random.x * 0.54 - 0.22;
+    let height = density * (1.92 + pocket + 1.12 * variation - 0.28 * abs(blade));
     let side = select(-1., 1., index % 3u == 1u);
-    let offset = right * (side * 0.23 * (1. - tip) + spread * tip)
-        + motion.xy * tip * height * 0.76;
+    var offset = width * side * (0.29 + 0.09 * variation);
+    var color = vec3f(0.23, 0.56, 0.24);
+    if tip > 0. {
+        let motion = meadow_motion(ground, pocket, flow);
+        let lean = across * (0.10 + 0.15 * variation) + axis * (0.24 * blade);
+        offset = height * (lean * upright + motion.xy * 0.76);
+        let light = saturate(0.42 + pocket * 0.72 + variation * 0.36 + motion.z * 0.18);
+        color = mix(vec3f(0.42, 0.89, 0.36), vec3f(1.13, 1.32, 0.52), light);
+    }
     let pos = root + vec3f(offset.x, tip * height * upright - 0.08, offset.y);
-    let light = saturate(0.43 + pocket * 0.72 + random.z * 0.34 + motion.z * 0.18);
-    let leaf = mix(vec3f(0.20, 0.56, 0.32), vec3f(0.88, 1.06, 0.40), light);
-    let color = mix(vec3f(0.095, 0.32, 0.20), leaf, tip);
     return MeadowOut(camera.view_proj * vec4f(pos, 1.),
-        vec4f(color * tint.rgb, lod * density * upright * (0.47 + 0.46 * tip)));
+        vec4f(color * tint.rgb, lod * density * upright * (0.32 + 0.59 * tip)));
 }
 
 @fragment

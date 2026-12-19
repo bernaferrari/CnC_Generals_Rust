@@ -141,12 +141,25 @@ fn meadow_geometry_has_depth_and_follows_wind_without_animating_reduced_motion()
         let pipeline = visual.meadow_pipeline.take();
         let ground = render(&mut visual);
         visual.meadow_pipeline = pipeline;
+        if transform == oblique && !reduced && time == 0.
+            && let Some(directory) = std::env::var_os("GENERALS_MEADOW_REVIEW_DIR")
+        {
+            let directory = std::path::PathBuf::from(directory);
+            std::fs::create_dir_all(&directory).unwrap();
+            write_bgra_png(&directory.join("canopy.png"), &canopy, 256, 256);
+            write_bgra_png(&directory.join("ground.png"), &ground, 256, 256);
+        }
         canopy.chunks_exact(4).zip(ground.chunks_exact(4))
             .map(|(a, b)| a != b).collect::<Vec<_>>()
     };
     let first = blades(oblique, 0., false);
     assert!(first.iter().filter(|&&visible| visible).count() > 500);
     assert_ne!(first, blades(oblique, 1., false));
+    let mut opposite = oblique;
+    opposite.y_axis.y *= -1.;
+    let reverse = blades(opposite, 0., false);
+    assert!(reverse.iter().filter(|&&visible| visible).count() > 500);
+    assert!(first != reverse, "raised tips must project across their roots");
     assert_eq!(blades(oblique, 0., true), blades(oblique, 1., true));
     assert!(!blades(top_down(), 0., false).contains(&true));
 }
