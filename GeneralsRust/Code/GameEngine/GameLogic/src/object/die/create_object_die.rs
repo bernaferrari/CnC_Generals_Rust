@@ -47,38 +47,6 @@ impl CreateObjectDieModuleData {
     }
 }
 
-fn parse_die_death_types(
-    _ini: &mut INI,
-    data: &mut CreateObjectDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_death_types(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_veterancy_levels(
-    _ini: &mut INI,
-    data: &mut CreateObjectDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_veterancy_levels(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_exempt_status(
-    _ini: &mut INI,
-    data: &mut CreateObjectDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_exempt_status(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_required_status(
-    _ini: &mut INI,
-    data: &mut CreateObjectDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_required_status(&mut data.base.die_mux_data, tokens)
-}
-
 fn parse_creation_list(
     _ini: &mut INI,
     data: &mut CreateObjectDieModuleData,
@@ -99,32 +67,11 @@ fn parse_transfer_previous_health(
     Ok(())
 }
 
-const CREATE_OBJECT_DIE_FIELDS: &[FieldParse<CreateObjectDieModuleData>] = &[
-    FieldParse {
-        token: "DeathTypes",
-        parse: parse_die_death_types,
-    },
-    FieldParse {
-        token: "VeterancyLevels",
-        parse: parse_die_veterancy_levels,
-    },
-    FieldParse {
-        token: "ExemptStatus",
-        parse: parse_die_exempt_status,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_die_required_status,
-    },
-    FieldParse {
-        token: "CreationList",
-        parse: parse_creation_list,
-    },
-    FieldParse {
-        token: "TransferPreviousHealth",
-        parse: parse_transfer_previous_health,
-    },
-];
+const CREATE_OBJECT_DIE_FIELDS: &[FieldParse<CreateObjectDieModuleData>] = crate::object::die::die_mux_field_parse!(
+    base,
+    "CreationList" => parse_creation_list,
+    "TransferPreviousHealth" => parse_transfer_previous_health,
+);
 
 /// CreateObjectDie - Creates new objects when this object dies
 ///

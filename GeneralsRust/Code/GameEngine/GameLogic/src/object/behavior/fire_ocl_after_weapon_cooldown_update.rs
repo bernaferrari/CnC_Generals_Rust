@@ -352,102 +352,14 @@ fn parse_ocl_lifetime_max(
     Ok(())
 }
 
-fn parse_triggered_by(
-    _ini: &mut INI,
-    data: &mut FireOCLAfterWeaponCooldownUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data.definition
-                .trigger_upgrade_names
-                .push(crate::common::AsciiString::from(*token));
-        }
-    }
-    Ok(())
-}
-
-fn parse_conflicts_with(
-    _ini: &mut INI,
-    data: &mut FireOCLAfterWeaponCooldownUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data.definition
-                .conflicting_upgrade_names
-                .push(crate::common::AsciiString::from(*token));
-        }
-    }
-    Ok(())
-}
-
-fn parse_removes_upgrades(
-    _ini: &mut INI,
-    data: &mut FireOCLAfterWeaponCooldownUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data.definition
-                .removal_upgrade_names
-                .push(crate::common::AsciiString::from(*token));
-        }
-    }
-    Ok(())
-}
-
-fn parse_requires_all_triggers(
-    _ini: &mut INI,
-    data: &mut FireOCLAfterWeaponCooldownUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .skip_while(|t| **t == "=")
-        .next()
-        .ok_or(INIError::InvalidData)?;
-    data.upgrade_mux_data.definition.requires_all_triggers = INI::parse_bool(value)?;
-    Ok(())
-}
-
 const FIRE_OCL_AFTER_WEAPON_COOLDOWN_FIELDS: &[FieldParse<
     FireOCLAfterWeaponCooldownUpdateModuleData,
->] = &[
-    FieldParse {
-        token: "WeaponSlot",
-        parse: parse_weapon_slot,
-    },
-    FieldParse {
-        token: "OCL",
-        parse: parse_ocl,
-    },
-    FieldParse {
-        token: "MinShotsToCreateOCL",
-        parse: parse_min_shots,
-    },
-    FieldParse {
-        token: "OCLLifetimePerSecond",
-        parse: parse_ocl_lifetime_per_second,
-    },
-    FieldParse {
-        token: "OCLLifetimeMaxCap",
-        parse: parse_ocl_lifetime_max,
-    },
-    FieldParse {
-        token: "TriggeredBy",
-        parse: parse_triggered_by,
-    },
-    FieldParse {
-        token: "ConflictsWith",
-        parse: parse_conflicts_with,
-    },
-    FieldParse {
-        token: "RemovesUpgrades",
-        parse: parse_removes_upgrades,
-    },
-    FieldParse {
-        token: "RequiresAllTriggers",
-        parse: parse_requires_all_triggers,
-    },
-];
+>] = crate::upgrade::modules::upgrade_mux::upgrade_mux_field_parse!(
+    upgrade_mux_data,
+    trigger_upgrade_names,
+    "WeaponSlot" => parse_weapon_slot,
+    "OCL" => parse_ocl,
+    "MinShotsToCreateOCL" => parse_min_shots,
+    "OCLLifetimePerSecond" => parse_ocl_lifetime_per_second,
+    "OCLLifetimeMaxCap" => parse_ocl_lifetime_max,
+);

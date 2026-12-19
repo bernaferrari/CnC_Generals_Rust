@@ -120,107 +120,16 @@ fn parse_required_status(
     Ok(())
 }
 
-fn parse_triggered_by(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDeadBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data.definition
-                .trigger_upgrade_names
-                .push(crate::common::AsciiString::from(*token));
-        }
-    }
-    Ok(())
-}
-
-fn parse_conflicts_with(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDeadBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data.definition
-                .conflicting_upgrade_names
-                .push(crate::common::AsciiString::from(*token));
-        }
-    }
-    Ok(())
-}
-
-fn parse_removes_upgrades(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDeadBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data.definition
-                .removal_upgrade_names
-                .push(crate::common::AsciiString::from(*token));
-        }
-    }
-    Ok(())
-}
-
-fn parse_requires_all_triggers(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDeadBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .skip_while(|t| **t == "=")
-        .next()
-        .ok_or(INIError::InvalidData)?;
-    data.upgrade_mux_data.definition.requires_all_triggers = INI::parse_bool(value)?;
-    Ok(())
-}
-
-const FIRE_WEAPON_WHEN_DEAD_FIELDS: &[FieldParse<FireWeaponWhenDeadBehaviorModuleData>] = &[
-    FieldParse {
-        token: "StartsActive",
-        parse: parse_starts_active,
-    },
-    FieldParse {
-        token: "DeathWeapon",
-        parse: parse_death_weapon,
-    },
-    FieldParse {
-        token: "TriggeredBy",
-        parse: parse_triggered_by,
-    },
-    FieldParse {
-        token: "ConflictsWith",
-        parse: parse_conflicts_with,
-    },
-    FieldParse {
-        token: "RemovesUpgrades",
-        parse: parse_removes_upgrades,
-    },
-    FieldParse {
-        token: "RequiresAllTriggers",
-        parse: parse_requires_all_triggers,
-    },
-    FieldParse {
-        token: "DeathTypes",
-        parse: parse_death_types,
-    },
-    FieldParse {
-        token: "VeterancyLevels",
-        parse: parse_veterancy_levels,
-    },
-    FieldParse {
-        token: "ExemptStatus",
-        parse: parse_exempt_status,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_required_status,
-    },
-];
+const FIRE_WEAPON_WHEN_DEAD_FIELDS: &[FieldParse<FireWeaponWhenDeadBehaviorModuleData>] = crate::upgrade::modules::upgrade_mux::upgrade_mux_field_parse!(
+    upgrade_mux_data,
+    trigger_upgrade_names,
+    "StartsActive" => parse_starts_active,
+    "DeathWeapon" => parse_death_weapon,
+    "DeathTypes" => parse_death_types,
+    "VeterancyLevels" => parse_veterancy_levels,
+    "ExemptStatus" => parse_exempt_status,
+    "RequiredStatus" => parse_required_status,
+);
 
 /// FireWeaponWhenDeadBehavior - Fires weapon on death
 /// Matches C++ FireWeaponWhenDeadBehavior.cpp lines 42-145

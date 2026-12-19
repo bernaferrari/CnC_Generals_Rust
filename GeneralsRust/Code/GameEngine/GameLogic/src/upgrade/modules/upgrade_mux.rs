@@ -28,6 +28,84 @@ use game_engine::common::ini::INI;
 pub use game_engine::common::system::upgrade::UpgradeMuxData;
 #[cfg(test)]
 use game_engine::common::system::upgrade::UpgradeMuxDefinition;
+
+pub(crate) fn parse_upgrade_mux_names(
+    target: &mut Vec<AsciiString>,
+    tokens: &[&str],
+) {
+    for token in tokens.iter().skip_while(|t| **t == "=") {
+        if !token.is_empty() {
+            target.push(AsciiString::from(*token));
+        }
+    }
+}
+
+pub(crate) fn parse_upgrade_mux_requires_all_triggers(
+    mux: &mut UpgradeMuxData,
+    tokens: &[&str],
+) -> Result<(), game_engine::common::ini::INIError> {
+    let value = tokens
+        .iter()
+        .find(|t| **t != "=")
+        .ok_or(game_engine::common::ini::INIError::InvalidData)?;
+    mux.definition.requires_all_triggers = game_engine::common::ini::INI::parse_bool(value)?;
+    Ok(())
+}
+
+/// Shared INI field parse entries for `UpgradeMuxData` (`TriggeredBy`,
+/// `ConflictsWith`, `RemovesUpgrades`, `RequiresAllTriggers`).
+macro_rules! upgrade_mux_field_parse {
+    ($mux_field:ident, $trigger_field:ident $(, $token:expr => $parse:expr )* $(,)?) => {
+        &[
+            $(
+                game_engine::common::ini::FieldParse {
+                    token: $token,
+                    parse: $parse,
+                },
+            )*
+            game_engine::common::ini::FieldParse {
+                token: "TriggeredBy",
+                parse: |_ini, data, tokens| {
+                    $crate::upgrade::modules::upgrade_mux::parse_upgrade_mux_names(
+                        &mut data.$mux_field.definition.$trigger_field,
+                        tokens,
+                    );
+                    Ok(())
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "ConflictsWith",
+                parse: |_ini, data, tokens| {
+                    $crate::upgrade::modules::upgrade_mux::parse_upgrade_mux_names(
+                        &mut data.$mux_field.definition.conflicting_upgrade_names,
+                        tokens,
+                    );
+                    Ok(())
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "RemovesUpgrades",
+                parse: |_ini, data, tokens| {
+                    $crate::upgrade::modules::upgrade_mux::parse_upgrade_mux_names(
+                        &mut data.$mux_field.definition.removal_upgrade_names,
+                        tokens,
+                    );
+                    Ok(())
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "RequiresAllTriggers",
+                parse: |_ini, data, tokens| {
+                    $crate::upgrade::modules::upgrade_mux::parse_upgrade_mux_requires_all_triggers(
+                        &mut data.$mux_field,
+                        tokens,
+                    )
+                },
+            },
+        ]
+    };
+}
+pub(crate) use upgrade_mux_field_parse;
 use game_engine::common::thing::module::ModuleDataView;
 use generals_sim::upgrade::UpgradeConditions;
 

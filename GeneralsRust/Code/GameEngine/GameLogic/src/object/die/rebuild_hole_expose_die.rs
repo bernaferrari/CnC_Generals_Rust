@@ -54,38 +54,6 @@ impl RebuildHoleExposeDieModuleData {
     }
 }
 
-fn parse_die_death_types(
-    _ini: &mut INI,
-    data: &mut RebuildHoleExposeDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_death_types(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_veterancy_levels(
-    _ini: &mut INI,
-    data: &mut RebuildHoleExposeDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_veterancy_levels(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_exempt_status(
-    _ini: &mut INI,
-    data: &mut RebuildHoleExposeDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_exempt_status(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_required_status(
-    _ini: &mut INI,
-    data: &mut RebuildHoleExposeDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_required_status(&mut data.base.die_mux_data, tokens)
-}
-
 fn parse_hole_name(
     _ini: &mut INI,
     data: &mut RebuildHoleExposeDieModuleData,
@@ -116,36 +84,12 @@ fn parse_transfer_attackers(
     Ok(())
 }
 
-const REBUILD_HOLE_EXPOSE_DIE_FIELDS: &[FieldParse<RebuildHoleExposeDieModuleData>] = &[
-    FieldParse {
-        token: "DeathTypes",
-        parse: parse_die_death_types,
-    },
-    FieldParse {
-        token: "VeterancyLevels",
-        parse: parse_die_veterancy_levels,
-    },
-    FieldParse {
-        token: "ExemptStatus",
-        parse: parse_die_exempt_status,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_die_required_status,
-    },
-    FieldParse {
-        token: "HoleName",
-        parse: parse_hole_name,
-    },
-    FieldParse {
-        token: "HoleMaxHealth",
-        parse: parse_hole_max_health,
-    },
-    FieldParse {
-        token: "TransferAttackers",
-        parse: parse_transfer_attackers,
-    },
-];
+const REBUILD_HOLE_EXPOSE_DIE_FIELDS: &[FieldParse<RebuildHoleExposeDieModuleData>] = crate::object::die::die_mux_field_parse!(
+    base,
+    "HoleName" => parse_hole_name,
+    "HoleMaxHealth" => parse_hole_max_health,
+    "TransferAttackers" => parse_transfer_attackers,
+);
 
 /// RebuildHoleExposeDie - Creates a rebuild hole when structure dies
 ///

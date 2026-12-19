@@ -113,6 +113,58 @@ pub fn parse_die_mux_required_status(
     Ok(())
 }
 
+/// Shared INI field parse entries for `DieMuxData` (`DeathTypes`,
+/// `VeterancyLevels`, `RequiredStatus`, `ExemptStatus`).
+macro_rules! die_mux_field_parse {
+    ($base:ident $(, $token:expr => $parse:expr )* $(,)?) => {
+        &[
+            game_engine::common::ini::FieldParse {
+                token: "DeathTypes",
+                parse: |_ini, data, tokens| {
+                    $crate::object::die::parse_die_mux_death_types(
+                        &mut data.$base.die_mux_data,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "VeterancyLevels",
+                parse: |_ini, data, tokens| {
+                    $crate::object::die::parse_die_mux_veterancy_levels(
+                        &mut data.$base.die_mux_data,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "RequiredStatus",
+                parse: |_ini, data, tokens| {
+                    $crate::object::die::parse_die_mux_required_status(
+                        &mut data.$base.die_mux_data,
+                        tokens,
+                    )
+                },
+            },
+            game_engine::common::ini::FieldParse {
+                token: "ExemptStatus",
+                parse: |_ini, data, tokens| {
+                    $crate::object::die::parse_die_mux_exempt_status(
+                        &mut data.$base.die_mux_data,
+                        tokens,
+                    )
+                },
+            },
+            $(
+                game_engine::common::ini::FieldParse {
+                    token: $token,
+                    parse: $parse,
+                },
+            )*
+        ]
+    };
+}
+pub(crate) use die_mux_field_parse;
+
 bitflags! {
     /// Object status mask for die module filtering.
     /// Full `ObjectStatusMaskType` width so RIDER3–DEPLOYED (bits 32–44) survive.

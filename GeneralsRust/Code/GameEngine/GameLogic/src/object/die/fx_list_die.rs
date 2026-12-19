@@ -66,38 +66,6 @@ fn value_tokens<'a>(tokens: &'a [&str]) -> impl Iterator<Item = &'a str> + 'a {
     tokens.iter().copied().filter(|token| *token != "=")
 }
 
-fn parse_die_death_types(
-    _ini: &mut INI,
-    data: &mut FXListDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_death_types(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_veterancy_levels(
-    _ini: &mut INI,
-    data: &mut FXListDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_veterancy_levels(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_exempt_status(
-    _ini: &mut INI,
-    data: &mut FXListDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_exempt_status(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_required_status(
-    _ini: &mut INI,
-    data: &mut FXListDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_required_status(&mut data.base.die_mux_data, tokens)
-}
-
 fn parse_starts_active(
     _ini: &mut INI,
     data: &mut FXListDieModuleData,
@@ -205,52 +173,16 @@ fn parse_requires_all_triggers(
     Ok(())
 }
 
-const FX_LIST_DIE_FIELDS: &[FieldParse<FXListDieModuleData>] = &[
-    FieldParse {
-        token: "DeathTypes",
-        parse: parse_die_death_types,
-    },
-    FieldParse {
-        token: "VeterancyLevels",
-        parse: parse_die_veterancy_levels,
-    },
-    FieldParse {
-        token: "ExemptStatus",
-        parse: parse_die_exempt_status,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_die_required_status,
-    },
-    FieldParse {
-        token: "StartsActive",
-        parse: parse_starts_active,
-    },
-    FieldParse {
-        token: "DeathFX",
-        parse: parse_death_fx,
-    },
-    FieldParse {
-        token: "OrientToObject",
-        parse: parse_orient_to_object,
-    },
-    FieldParse {
-        token: "TriggeredBy",
-        parse: parse_triggered_by,
-    },
-    FieldParse {
-        token: "ConflictsWith",
-        parse: parse_conflicts_with,
-    },
-    FieldParse {
-        token: "RemovesUpgrades",
-        parse: parse_removes_upgrades,
-    },
-    FieldParse {
-        token: "RequiresAllTriggers",
-        parse: parse_requires_all_triggers,
-    },
-];
+const FX_LIST_DIE_FIELDS: &[FieldParse<FXListDieModuleData>] = crate::object::die::die_mux_field_parse!(
+    base,
+    "StartsActive" => parse_starts_active,
+    "DeathFX" => parse_death_fx,
+    "OrientToObject" => parse_orient_to_object,
+    "TriggeredBy" => parse_triggered_by,
+    "ConflictsWith" => parse_conflicts_with,
+    "RemovesUpgrades" => parse_removes_upgrades,
+    "RequiresAllTriggers" => parse_requires_all_triggers,
+);
 
 /// FXListDie - Plays visual and audio effects on death
 ///

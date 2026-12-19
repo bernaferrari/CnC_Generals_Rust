@@ -239,127 +239,21 @@ fn parse_damage_amount(
     Ok(())
 }
 
-fn parse_triggered_by(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data.definition
-                .trigger_upgrade_names
-                .push(crate::common::AsciiString::from(*token));
-        }
-    }
-    Ok(())
-}
-
-fn parse_conflicts_with(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data.definition
-                .conflicting_upgrade_names
-                .push(crate::common::AsciiString::from(*token));
-        }
-    }
-    Ok(())
-}
-
-fn parse_removes_upgrades(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data.definition
-                .removal_upgrade_names
-                .push(crate::common::AsciiString::from(*token));
-        }
-    }
-    Ok(())
-}
-
-fn parse_requires_all_triggers(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .skip_while(|t| **t == "=")
-        .next()
-        .ok_or(INIError::InvalidData)?;
-    data.upgrade_mux_data.definition.requires_all_triggers = INI::parse_bool(value)?;
-    Ok(())
-}
-
-const FIRE_WEAPON_WHEN_DAMAGED_FIELDS: &[FieldParse<FireWeaponWhenDamagedBehaviorModuleData>] = &[
-    FieldParse {
-        token: "StartsActive",
-        parse: parse_starts_active,
-    },
-    FieldParse {
-        token: "ReactionWeaponPristine",
-        parse: parse_reaction_weapon_pristine,
-    },
-    FieldParse {
-        token: "ReactionWeaponDamaged",
-        parse: parse_reaction_weapon_damaged,
-    },
-    FieldParse {
-        token: "ReactionWeaponReallyDamaged",
-        parse: parse_reaction_weapon_really_damaged,
-    },
-    FieldParse {
-        token: "ReactionWeaponRubble",
-        parse: parse_reaction_weapon_rubble,
-    },
-    FieldParse {
-        token: "ContinuousWeaponPristine",
-        parse: parse_continuous_weapon_pristine,
-    },
-    FieldParse {
-        token: "ContinuousWeaponDamaged",
-        parse: parse_continuous_weapon_damaged,
-    },
-    FieldParse {
-        token: "ContinuousWeaponReallyDamaged",
-        parse: parse_continuous_weapon_really_damaged,
-    },
-    FieldParse {
-        token: "ContinuousWeaponRubble",
-        parse: parse_continuous_weapon_rubble,
-    },
-    FieldParse {
-        token: "DamageTypes",
-        parse: parse_damage_types,
-    },
-    FieldParse {
-        token: "DamageAmount",
-        parse: parse_damage_amount,
-    },
-    FieldParse {
-        token: "TriggeredBy",
-        parse: parse_triggered_by,
-    },
-    FieldParse {
-        token: "ConflictsWith",
-        parse: parse_conflicts_with,
-    },
-    FieldParse {
-        token: "RemovesUpgrades",
-        parse: parse_removes_upgrades,
-    },
-    FieldParse {
-        token: "RequiresAllTriggers",
-        parse: parse_requires_all_triggers,
-    },
-];
+const FIRE_WEAPON_WHEN_DAMAGED_FIELDS: &[FieldParse<FireWeaponWhenDamagedBehaviorModuleData>] = crate::upgrade::modules::upgrade_mux::upgrade_mux_field_parse!(
+    upgrade_mux_data,
+    trigger_upgrade_names,
+    "StartsActive" => parse_starts_active,
+    "ReactionWeaponPristine" => parse_reaction_weapon_pristine,
+    "ReactionWeaponDamaged" => parse_reaction_weapon_damaged,
+    "ReactionWeaponReallyDamaged" => parse_reaction_weapon_really_damaged,
+    "ReactionWeaponRubble" => parse_reaction_weapon_rubble,
+    "ContinuousWeaponPristine" => parse_continuous_weapon_pristine,
+    "ContinuousWeaponDamaged" => parse_continuous_weapon_damaged,
+    "ContinuousWeaponReallyDamaged" => parse_continuous_weapon_really_damaged,
+    "ContinuousWeaponRubble" => parse_continuous_weapon_rubble,
+    "DamageTypes" => parse_damage_types,
+    "DamageAmount" => parse_damage_amount,
+);
 
 /// FireWeaponWhenDamagedBehavior - Fires weapons when damaged
 /// Matches C++ FireWeaponWhenDamagedBehavior.cpp lines 35-342

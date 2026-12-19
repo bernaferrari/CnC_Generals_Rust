@@ -43,38 +43,6 @@ impl InstantDeathBehaviorModuleData {
     }
 }
 
-fn parse_die_death_types(
-    _ini: &mut INI,
-    data: &mut InstantDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_death_types(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_veterancy_levels(
-    _ini: &mut INI,
-    data: &mut InstantDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_veterancy_levels(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_exempt_status(
-    _ini: &mut INI,
-    data: &mut InstantDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_exempt_status(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_required_status(
-    _ini: &mut INI,
-    data: &mut InstantDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_required_status(&mut data.base.die_mux_data, tokens)
-}
-
 fn parse_fx(
     _ini: &mut INI,
     data: &mut InstantDeathBehaviorModuleData,
@@ -122,36 +90,12 @@ fn parse_weapon(
     Ok(())
 }
 
-const INSTANT_DEATH_BEHAVIOR_FIELDS: &[FieldParse<InstantDeathBehaviorModuleData>] = &[
-    FieldParse {
-        token: "DeathTypes",
-        parse: parse_die_death_types,
-    },
-    FieldParse {
-        token: "VeterancyLevels",
-        parse: parse_die_veterancy_levels,
-    },
-    FieldParse {
-        token: "ExemptStatus",
-        parse: parse_die_exempt_status,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_die_required_status,
-    },
-    FieldParse {
-        token: "FX",
-        parse: parse_fx,
-    },
-    FieldParse {
-        token: "OCL",
-        parse: parse_ocl,
-    },
-    FieldParse {
-        token: "Weapon",
-        parse: parse_weapon,
-    },
-];
+const INSTANT_DEATH_BEHAVIOR_FIELDS: &[FieldParse<InstantDeathBehaviorModuleData>] = crate::object::die::die_mux_field_parse!(
+    base,
+    "FX" => parse_fx,
+    "OCL" => parse_ocl,
+    "Weapon" => parse_weapon,
+);
 
 #[derive(Debug)]
 pub struct InstantDeathBehavior {

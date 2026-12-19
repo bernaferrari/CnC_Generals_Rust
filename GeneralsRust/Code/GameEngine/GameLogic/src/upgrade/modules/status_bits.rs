@@ -44,65 +44,6 @@ impl ModuleData for StatusBitsUpgradeModuleData {
 }
 
 
-fn parse_triggered_by(
-    _ini: &mut INI,
-    data: &mut StatusBitsUpgradeModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data.definition
-                .activation_upgrade_names
-                .push(AsciiString::from(*token));
-        }
-    }
-    Ok(())
-}
-
-fn parse_conflicts_with(
-    _ini: &mut INI,
-    data: &mut StatusBitsUpgradeModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data.definition
-                .conflicting_upgrade_names
-                .push(AsciiString::from(*token));
-        }
-    }
-    Ok(())
-}
-
-fn parse_removes_upgrades(
-    _ini: &mut INI,
-    data: &mut StatusBitsUpgradeModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data.definition
-                .removal_upgrade_names
-                .push(AsciiString::from(*token));
-        }
-    }
-    Ok(())
-}
-
-fn parse_requires_all_triggers(
-    _ini: &mut INI,
-    data: &mut StatusBitsUpgradeModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .skip_while(|t| **t == "=")
-        .next()
-        .ok_or(INIError::InvalidData)?;
-    data.upgrade_mux_data.definition.requires_all_triggers = INI::parse_bool(value)?;
-    Ok(())
-}
-
 fn parse_status_to_set(
     _ini: &mut INI,
     data: &mut StatusBitsUpgradeModuleData,
@@ -123,32 +64,12 @@ fn parse_status_to_clear(
     Ok(())
 }
 
-const STATUS_BITS_UPGRADE_FIELDS: &[FieldParse<StatusBitsUpgradeModuleData>] = &[
-    FieldParse {
-        token: "TriggeredBy",
-        parse: parse_triggered_by,
-    },
-    FieldParse {
-        token: "ConflictsWith",
-        parse: parse_conflicts_with,
-    },
-    FieldParse {
-        token: "RemovesUpgrades",
-        parse: parse_removes_upgrades,
-    },
-    FieldParse {
-        token: "RequiresAllTriggers",
-        parse: parse_requires_all_triggers,
-    },
-    FieldParse {
-        token: "StatusToSet",
-        parse: parse_status_to_set,
-    },
-    FieldParse {
-        token: "StatusToClear",
-        parse: parse_status_to_clear,
-    },
-];
+const STATUS_BITS_UPGRADE_FIELDS: &[FieldParse<StatusBitsUpgradeModuleData>] = crate::upgrade::modules::upgrade_mux::upgrade_mux_field_parse!(
+    upgrade_mux_data,
+    activation_upgrade_names,
+    "StatusToSet" => parse_status_to_set,
+    "StatusToClear" => parse_status_to_clear,
+);
 
 pub struct StatusBitsUpgrade {
     module_name_key: NameKeyType,

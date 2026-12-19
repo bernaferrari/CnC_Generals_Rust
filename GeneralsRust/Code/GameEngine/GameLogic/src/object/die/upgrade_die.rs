@@ -134,38 +134,6 @@ impl DieModuleInterface for UpgradeDie {
     }
 }
 
-fn parse_die_death_types(
-    _ini: &mut INI,
-    data: &mut UpgradeDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_death_types(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_veterancy_levels(
-    _ini: &mut INI,
-    data: &mut UpgradeDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_veterancy_levels(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_exempt_status(
-    _ini: &mut INI,
-    data: &mut UpgradeDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_exempt_status(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_required_status(
-    _ini: &mut INI,
-    data: &mut UpgradeDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_required_status(&mut data.base.die_mux_data, tokens)
-}
-
 fn parse_upgrade_to_remove(
     _ini: &mut INI,
     data: &mut UpgradeDieModuleData,
@@ -181,28 +149,10 @@ fn parse_upgrade_to_remove(
 }
 
 // C++ UpgradeDie.h:30 DieModuleData::buildFieldParse then UpgradeToRemove.
-const UPGRADE_DIE_FIELDS: &[FieldParse<UpgradeDieModuleData>] = &[
-    FieldParse {
-        token: "DeathTypes",
-        parse: parse_die_death_types,
-    },
-    FieldParse {
-        token: "VeterancyLevels",
-        parse: parse_die_veterancy_levels,
-    },
-    FieldParse {
-        token: "ExemptStatus",
-        parse: parse_die_exempt_status,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_die_required_status,
-    },
-    FieldParse {
-        token: "UpgradeToRemove",
-        parse: parse_upgrade_to_remove,
-    },
-];
+const UPGRADE_DIE_FIELDS: &[FieldParse<UpgradeDieModuleData>] = crate::object::die::die_mux_field_parse!(
+    base,
+    "UpgradeToRemove" => parse_upgrade_to_remove,
+);
 
 #[cfg(test)]
 mod tests {

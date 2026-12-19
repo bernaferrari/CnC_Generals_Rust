@@ -61,38 +61,6 @@ impl CrushDieModuleData {
     }
 }
 
-fn parse_die_death_types(
-    _ini: &mut INI,
-    data: &mut CrushDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_death_types(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_veterancy_levels(
-    _ini: &mut INI,
-    data: &mut CrushDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_veterancy_levels(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_exempt_status(
-    _ini: &mut INI,
-    data: &mut CrushDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_exempt_status(&mut data.base.die_mux_data, tokens)
-}
-
-fn parse_die_required_status(
-    _ini: &mut INI,
-    data: &mut CrushDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_die_mux_required_status(&mut data.base.die_mux_data, tokens)
-}
-
 fn parse_crush_sound(
     _ini: &mut INI,
     data: &mut CrushDieModuleData,
@@ -119,60 +87,7 @@ fn parse_crush_sound_percent(
     Ok(())
 }
 
-const CRUSH_DIE_FIELDS: &[FieldParse<CrushDieModuleData>] = &[
-    FieldParse {
-        token: "DeathTypes",
-        parse: parse_die_death_types,
-    },
-    FieldParse {
-        token: "VeterancyLevels",
-        parse: parse_die_veterancy_levels,
-    },
-    FieldParse {
-        token: "ExemptStatus",
-        parse: parse_die_exempt_status,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_die_required_status,
-    },
-    FieldParse {
-        token: "TotalCrushSound",
-        parse: |ini, data, tokens| {
-            parse_crush_sound(ini, data, tokens, CrushEnum::TotalCrush as usize)
-        },
-    },
-    FieldParse {
-        token: "BackEndCrushSound",
-        parse: |ini, data, tokens| {
-            parse_crush_sound(ini, data, tokens, CrushEnum::BackEndCrush as usize)
-        },
-    },
-    FieldParse {
-        token: "FrontEndCrushSound",
-        parse: |ini, data, tokens| {
-            parse_crush_sound(ini, data, tokens, CrushEnum::FrontEndCrush as usize)
-        },
-    },
-    FieldParse {
-        token: "TotalCrushSoundPercent",
-        parse: |ini, data, tokens| {
-            parse_crush_sound_percent(ini, data, tokens, CrushEnum::TotalCrush as usize)
-        },
-    },
-    FieldParse {
-        token: "BackEndCrushSoundPercent",
-        parse: |ini, data, tokens| {
-            parse_crush_sound_percent(ini, data, tokens, CrushEnum::BackEndCrush as usize)
-        },
-    },
-    FieldParse {
-        token: "FrontEndCrushSoundPercent",
-        parse: |ini, data, tokens| {
-            parse_crush_sound_percent(ini, data, tokens, CrushEnum::FrontEndCrush as usize)
-        },
-    },
-];
+const CRUSH_DIE_FIELDS: &[FieldParse<CrushDieModuleData>] = crate::object::die::die_mux_field_parse!(base);
 
 /// CrushDie - Handles special death when crushed by vehicles
 ///
