@@ -33,6 +33,16 @@ const DISTURBANCE_HALF_LIFE: f32 = 3.;
 const SCORCH_HALF_LIFE: f32 = 240.;
 /// Seconds for a fully porous, unheated surface to dry from saturated.
 const DRY_SECONDS: f32 = 90.;
+/// Seconds for local blast/downwash overpressure to halve.
+const PRESSURE_HALF_LIFE: f32 = 0.55;
+/// Seconds for a local radial gust (shockwave, rotor outwash) to halve.
+const WIND_IMPULSE_HALF_LIFE: f32 = 0.85;
+/// Peak outward wind speed a full-strength blast wave carries, world units/sec.
+const BLAST_WIND_SPEED: f32 = 30.;
+/// Outward skirt speed a rotor disc feeds per unit of strength, world units/sec.
+const ROTOR_OUTWASH_SPEED: f32 = 40.;
+/// Local gusts never exceed the worst combined shockfront.
+const WIND_IMPULSE_MAX: f32 = 4. * BLAST_WIND_SPEED;
 
 /// Uniform rainfall needs one accumulator per material, independent of camera coverage.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -132,6 +142,13 @@ pub struct EnvCell {
     pub wetness: f32,
     pub disturbance: f32,
     pub scorch: f32,
+    /// Local transient overpressure (blast shockfront, rotor downwash),
+    /// 0 = ambient, saturates softly at 4.
+    pub pressure: f32,
+    /// Local radial air velocity from shockwaves and outwash, world units/sec.
+    /// Ambient wind lives on the field, not in the cells.
+    pub wind_impulse_x: f32,
+    pub wind_impulse_z: f32,
 }
 
 /// What any consumer sees at a point.
@@ -144,6 +161,19 @@ pub struct EnvSample {
     pub material: Material,
     /// Ambient wind on the ground plane, world units per second.
     pub wind: Vec2,
+    /// Local transient overpressure, bilinearly sampled like the channels.
+    pub pressure: f32,
+    /// Local radial gust velocity (blast shockfronts, rotor outwash),
+    /// world units per second. Add to `wind` for the air a particle feels.
+    pub wind_impulse: Vec2,
+}
+
+impl EnvSample {
+    /// Total ground-level air velocity: ambient wind plus the local gusts
+    /// shockwaves and rotors deposited into the cells.
+    pub fn effective_wind(&self) -> Vec2 {
+        self.wind + self.wind_impulse
+    }
 }
 
 impl EnvSample {
@@ -185,13 +215,15 @@ impl EnvSample {
     /// the inflow a hot spot draws toward itself (`toward_heat` is the unit
     /// direction from the sample to the nearest heat peak, if known).
     pub fn drift(&self, toward_heat: Vec2) -> Vec2 {
-        self.wind + toward_heat * (4. * self.heat.min(1.))
+        self.effective_wind() + toward_heat * (4. * self.heat.min(1.))
     }
 
     /// Bend of standing vegetation under an air velocity (radians, capped).
+    /// The local gust in the cells always leans the foliage on top of
+    /// whatever larger-scale flow the caller passes.
     pub fn vegetation_bend(&self, air: Vec2, response: f32) -> Vec2 {
         let wet = 1. - 0.3 * self.wetness;
-        (air * (0.012 * response * wet)).clamp_length_max(0.6)
+        ((air + self.wind_impulse) * (0.012 * response * wet)).clamp_length_max(0.6)
     }
 
     /// Emitted light from smouldering ground, linear RGB, 0 when cold.
@@ -267,6 +299,10 @@ pub struct EnvironmentField {
     rain: f32,
     /// Inclusive dirty rectangle [col0, row0, col1, row1] since the last take.
     dirty: Option<[usize; 4]>,
+    /// Monotonic stamp bumped on every `mark`/`mark_all`; per-row stamps let
+    /// the GPU mirror upload only the rows that moved since its last sync.
+    cell_revision: u64,
+    row_revision: Vec<u64>,
     climate: Climate,
     /// Enhanced crater bowls and ruts, finer than the cells.
     relief: relief::GroundRelief,
@@ -289,6 +325,8 @@ impl EnvironmentField {
             active: Vec::new(),
             scheduled: vec![false; cols * rows],
             dirty: None,
+            cell_revision: 0,
+            row_revision: vec![0; rows],
             climate: Climate::default(),
             relief: relief::GroundRelief::new(origin, width, depth),
         }
@@ -383,6 +421,7 @@ impl EnvironmentField {
 
     fn mark_all(&mut self) {
         self.dirty = Some([0, 0, self.cols - 1, self.rows - 1]);
+        self.stamp_rows(0, self.rows.saturating_sub(1));
     }
 
     fn mark(&mut self, c0: usize, r0: usize, c1: usize, r1: usize) {
@@ -390,6 +429,54 @@ impl EnvironmentField {
             None => [c0, r0, c1, r1],
             Some([a, b, c, d]) => [a.min(c0), b.min(r0), c.max(c1), d.max(r1)],
         });
+        self.stamp_rows(r0, r1);
+    }
+
+    fn stamp_rows(&mut self, r0: usize, r1: usize) {
+        if self.row_revision.is_empty() {
+            return;
+        }
+        self.cell_revision += 1;
+        let r1 = r1.min(self.rows - 1);
+        for r in r0..=r1 {
+            self.row_revision[r] = self.cell_revision;
+        }
+    }
+
+    /// Monotonic cell-content stamp; the GPU mirror records it per upload.
+    pub fn cell_revision(&self) -> u64 {
+        self.cell_revision
+    }
+
+    /// Rows changed after revision `since`, as inclusive contiguous ranges.
+    pub fn changed_cell_rows(&self, since: u64) -> Vec<(usize, usize)> {
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        for (row, &rev) in self.row_revision.iter().enumerate() {
+            if rev > since {
+                match out.last_mut() {
+                    Some((_, end)) if *end + 1 == row => *end = row,
+                    _ => out.push((row, row)),
+                }
+            }
+        }
+        out
+    }
+
+    /// Append rows `r0..=r1` as packed RGBA8 words (same byte layout as
+    /// `texels`) into `out`, reusing its allocation across uploads.
+    pub fn pack_rows_into(&self, r0: usize, r1: usize, out: &mut Vec<u32>) {
+        out.clear();
+        if self.cells.is_empty() {
+            return;
+        }
+        let q = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u32;
+        let r1 = r1.min(self.rows - 1);
+        for row in r0..=r1 {
+            for col in 0..self.cols {
+                let cell = self.cells[row * self.cols + col];
+                out.push(q(cell.heat) | q(cell.wetness) << 8 | q(cell.disturbance) << 16 | q(cell.scorch) << 24);
+            }
+        }
     }
 
     pub fn has_floor_memory(&self) -> bool {
@@ -424,6 +511,8 @@ impl EnvironmentField {
         let heat_k = 0.5f32.powf(dt / HEAT_HALF_LIFE);
         let settle_k = 0.5f32.powf(dt / DISTURBANCE_HALF_LIFE);
         let scorch_k = 0.5f32.powf(dt / SCORCH_HALF_LIFE);
+        let pressure_k = 0.5f32.powf(dt / PRESSURE_HALF_LIFE);
+        let gust_k = 0.5f32.powf(dt / WIND_IMPULSE_HALF_LIFE);
         let rain = self.rain;
         // Under rain the field keeps the world's water balance; the map's
         // climate shapes how fast local splashes and soakings dry out.
@@ -440,6 +529,14 @@ impl EnvironmentField {
                     cell.disturbance = 0.;
                 }
                 cell.scorch = 0.;
+                cell.pressure *= pressure_k;
+                cell.wind_impulse_x *= gust_k;
+                cell.wind_impulse_z *= gust_k;
+                for v in [&mut cell.pressure, &mut cell.wind_impulse_x, &mut cell.wind_impulse_z] {
+                    if v.abs() < 1.0e-3 {
+                        *v = 0.;
+                    }
+                }
             } else {
                 // Wet ground cools faster; hot ground dries faster. Most of a
                 // map is cold and settled: skip the per-cell powers there.
@@ -453,8 +550,16 @@ impl EnvironmentField {
                     cell.disturbance *= settle_k.powf(1. + cell.wetness);
                 }
                 cell.scorch *= scorch_k;
+                cell.pressure *= pressure_k;
+                cell.wind_impulse_x *= gust_k;
+                cell.wind_impulse_z *= gust_k;
                 for v in [&mut cell.heat, &mut cell.disturbance, &mut cell.scorch] {
                     if *v < 1.0e-3 {
+                        *v = 0.;
+                    }
+                }
+                for v in [&mut cell.pressure, &mut cell.wind_impulse_x, &mut cell.wind_impulse_z] {
+                    if v.abs() < 1.0e-3 {
                         *v = 0.;
                     }
                 }
@@ -494,6 +599,7 @@ impl EnvironmentField {
             }
             let c = self.cells[i];
             if c.heat == 0. && c.disturbance == 0. && c.scorch == 0.
+                && c.pressure == 0. && c.wind_impulse_x == 0. && c.wind_impulse_z == 0.
                 && (c.wetness == 0. || material == Material::Water)
             {
                 self.scheduled[i] = false;
@@ -683,6 +789,17 @@ impl EnvironmentField {
                 w
             };
             Self::loosen(cell, material, 2.5 * strength_dt * pressure);
+            // Downwash presses the disc while the outwash skirt pushes air
+            // outward; both fade on their own short clocks once the rotor leaves.
+            cell.pressure = (cell.pressure + 2. * strength_dt * pressure).min(4.);
+            let outward = (point - center).normalize_or_zero();
+            let gust = outward * (w * strength_dt * ROTOR_OUTWASH_SPEED);
+            let x = cell.wind_impulse_x + gust.x;
+            let z = cell.wind_impulse_z + gust.y;
+            let len = (x * x + z * z).sqrt();
+            let scale = if len > WIND_IMPULSE_MAX { WIND_IMPULSE_MAX / len } else { 1. };
+            cell.wind_impulse_x = x * scale;
+            cell.wind_impulse_z = z * scale;
             if spray {
                 Self::moisten(cell, material, 1.5 * strength_dt * w);
             }
@@ -697,6 +814,7 @@ impl EnvironmentField {
 
     pub fn blast_on(&mut self, receiver: Receiver, center: Vec2, radius: f32, energy: f32) {
         self.deposit(receiver, center, radius, SurfaceEffect::Blast(energy), |_| true);
+        self.impulse_pressure_on(receiver, center, radius, energy, |_| true);
     }
 
     /// The char an old blast left, without its heat or loose soil: a field
@@ -707,6 +825,47 @@ impl EnvironmentField {
 
     pub fn scar_on(&mut self, receiver: Receiver, center: Vec2, radius: f32, energy: f32) {
         self.deposit(receiver, center, radius, SurfaceEffect::Char(energy), |_| true);
+    }
+
+    /// A shockfront passing through the cells: outward radial gust plus a
+    /// transient overpressure. Simultaneous impacts combine additively —
+    /// pressure saturates softly at 4, gusts superpose as vectors and are
+    /// capped at the worst combined front.
+    pub fn impulse_pressure(&mut self, center: Vec2, radius: f32, strength: f32) {
+        self.impulse_pressure_on(Receiver::Terrain, center, radius, strength, |_| true);
+    }
+
+    pub fn impulse_pressure_on(
+        &mut self, receiver: Receiver, center: Vec2, radius: f32, strength: f32,
+        mut reaches: impl FnMut(Vec2) -> bool,
+    ) {
+        if !(strength > 0.) || !strength.is_finite() {
+            return;
+        }
+        self.splat(receiver, center, radius, |cell, _material, w, point| {
+            if !reaches(point) {
+                return;
+            }
+            cell.pressure = (cell.pressure + w * strength).min(4.);
+            let outward = (point - center).normalize_or_zero();
+            let gust = outward * (w * strength * BLAST_WIND_SPEED);
+            let x = cell.wind_impulse_x + gust.x;
+            let z = cell.wind_impulse_z + gust.y;
+            let len = (x * x + z * z).sqrt();
+            let scale = if len > WIND_IMPULSE_MAX { WIND_IMPULSE_MAX / len } else { 1. };
+            cell.wind_impulse_x = x * scale;
+            cell.wind_impulse_z = z * scale;
+        });
+    }
+
+    /// Local overpressure at a ground-plane point, 0 = ambient.
+    pub fn pressure_at(&self, point: Vec2) -> f32 {
+        self.sample(point).pressure
+    }
+
+    /// Total ground-level air velocity at a point: ambient wind plus gusts.
+    pub fn wind_at(&self, point: Vec2) -> Vec2 {
+        self.sample(point).effective_wind()
     }
 
     pub fn cell_at(&self, point: Vec2) -> Option<(&EnvCell, Material)> {
@@ -762,6 +921,8 @@ impl EnvironmentField {
             scorch: mix(|c| c.scorch),
             material: if receiver == Receiver::Terrain { material } else { Material::Stone },
             wind: self.wind,
+            pressure: mix(|c| c.pressure),
+            wind_impulse: Vec2::new(mix(|c| c.wind_impulse_x), mix(|c| c.wind_impulse_z)),
         }
     }
 
@@ -959,6 +1120,126 @@ mod tests {
         let dry = field.sample(center - side);
         assert_eq!(dry.wetness, 0.);
         assert!(dry.disturbance > 0.);
+    }
+
+    #[test]
+    fn overlapping_blasts_combine_pressure_and_gust_then_decay_to_zero() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 256., 256.);
+        field.set_materials(|_| Material::Sand);
+        field.take_dirty();
+        // Two simultaneous shells landing one radius apart: the midpoint
+        // feels both pressure waves additively.
+        let a = Vec2::new(100., 128.);
+        let b = Vec2::new(140., 128.);
+        field.blast(a, 30., 1.);
+        let solo = field.pressure_at(Vec2::new(120., 128.));
+        let mut pair = EnvironmentField::new(Vec2::ZERO, 256., 256.);
+        pair.set_materials(|_| Material::Sand);
+        pair.blast(a, 30., 1.);
+        pair.blast(b, 30., 1.);
+        let combined = pair.pressure_at(Vec2::new(120., 128.));
+        assert!(combined > solo * 1.5, "overlapping blasts combine: {combined} vs {solo}");
+        assert!(combined <= 4., "pressure saturates softly");
+        // Gusts blow radially outward: east of the pair they point +x.
+        let east = pair.sample(Vec2::new(160., 128.)).wind_impulse;
+        assert!(east.x > 0. && east.y.abs() < east.x * 0.3, "radial outward gust: {east:?}");
+        // Exactly between the shells the symmetric gusts cancel.
+        let mid = pair.sample(Vec2::new(120., 128.)).wind_impulse;
+        assert!(mid.length() < east.length() * 0.5, "symmetric cancellation: {mid:?}");
+        // Everything decays back to exact zero and the active list empties.
+        for _ in 0..400 {
+            pair.advance(0.1);
+        }
+        assert_eq!(pair.pressure_at(Vec2::new(120., 128.)), 0.);
+        assert_eq!(pair.sample(Vec2::new(160., 128.)).wind_impulse, Vec2::ZERO);
+        assert!(pair.cells.iter().all(|c| c.pressure == 0. && c.wind_impulse_x == 0. && c.wind_impulse_z == 0.));
+        // Heat and scorch fade on their own longer clocks; pressure and gusts
+        // must not keep a cell active by themselves.
+        let active_with_gust = pair.active.iter().any(|&i| {
+            let c = pair.cells[i];
+            c.pressure != 0. || c.wind_impulse_x != 0. || c.wind_impulse_z != 0.
+        });
+        assert!(!active_with_gust);
+    }
+
+    #[test]
+    fn rotor_wash_presses_down_and_pushes_outward_in_one_unified_call() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 256., 256.);
+        field.set_materials(|_| Material::Turf);
+        field.set_weather(Vec2::new(3., 0.), 0.);
+        let center = Vec2::new(128., 128.);
+        // A hover of several frames builds the disc pressure and outwash skirt.
+        for _ in 0..10 {
+            field.rotor_wash(center, 40., 0.5 * crate::time::LOGIC_FRAME_TIMESTEP, false, |_| true);
+        }
+        let disc = field.sample(center);
+        assert!(disc.pressure > 0., "downwash presses the disc: {disc:?}");
+        assert!(disc.disturbance > 0., "the same call still loosens the surface");
+        let skirt = field.sample(center + Vec2::X * 20.);
+        assert!(skirt.wind_impulse.x > 0., "outwash blows radially outward: {:?}", skirt.wind_impulse);
+        assert!(skirt.wind_impulse.y.abs() < skirt.wind_impulse.x);
+        // effective_wind is ambient plus the local gust, west of the disc the
+        // outward gust fights the ambient wind.
+        assert_eq!(disc.effective_wind(), disc.wind + disc.wind_impulse);
+        let east = field.sample(center + Vec2::X * 20.).effective_wind();
+        let ambient = Vec2::new(3., 0.);
+        assert!(east.x > ambient.x, "gust adds to ambient downwind: {east:?}");
+        // Once the rotor leaves both transient channels fade to exact zero.
+        for _ in 0..400 {
+            field.advance(0.1);
+        }
+        assert_eq!(field.sample(center).pressure, 0.);
+        assert_eq!(field.sample(center).wind_impulse, Vec2::ZERO);
+        assert_eq!(field.wind_at(center), Vec2::new(3., 0.), "ambient wind survives");
+    }
+
+    #[test]
+    fn cell_revision_rows_and_packing_track_only_what_moved() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 256., 256.);
+        field.set_materials(|_| Material::Sand);
+        let (cols, rows) = field.dimensions();
+        // Installing materials marks every row.
+        let rev_all = field.cell_revision();
+        assert!(rev_all > 0);
+        assert_eq!(field.changed_cell_rows(0), vec![(0, rows - 1)]);
+        assert_eq!(field.changed_cell_rows(rev_all), Vec::<(usize, usize)>::new());
+        // A localized blast stamps exactly the rows it touches.
+        field.impulse_pressure(Vec2::new(128., 96.), 20., 1.);
+        let rev_blast = field.cell_revision();
+        assert!(rev_blast > rev_all);
+        let rows_hit = field.changed_cell_rows(rev_all);
+        assert!(!rows_hit.is_empty());
+        for &(r0, r1) in &rows_hit {
+            assert!(r1 - r0 < rows / 2, "localized event stays local: {rows_hit:?}");
+        }
+        // pack_rows_into matches texels word-for-word on the same span.
+        let (r0, r1) = rows_hit[0];
+        let mut packed = Vec::new();
+        field.pack_rows_into(r0, r1, &mut packed);
+        let texels = field.texels([0, r0, cols - 1, r1]);
+        assert_eq!(packed.len(), texels.len());
+        for (word, texel) in packed.iter().zip(&texels) {
+            let bytes = word.to_le_bytes();
+            assert_eq!(&bytes, texel, "packed word layout matches texel bytes");
+        }
+        // Reusing the scratch vector across uploads never reallocates wrongly.
+        let mut scratch = vec![0xAAAAu32; 7];
+        field.pack_rows_into(r0, r1, &mut scratch);
+        assert_eq!(scratch, packed);
+        // Nothing new since the blast revision: empty change list.
+        assert_eq!(field.changed_cell_rows(rev_blast), Vec::<(usize, usize)>::new());
+        // Evolution of the deposited cells advances the revision on its rows.
+        field.advance(0.1);
+        let evolved = field.changed_cell_rows(rev_blast);
+        assert!(!evolved.is_empty(), "decaying cells re-stamp their rows");
+        // Rain marks everything.
+        field.set_weather(Vec2::ZERO, 1.);
+        field.advance(0.1);
+        let rev_rain = field.cell_revision();
+        let wet_rows = field.changed_cell_rows(rev_blast);
+        let covered: usize = wet_rows.iter().map(|&(a, b)| b + 1 - a).sum();
+        assert_eq!(covered, rows, "rain is a global change: {wet_rows:?}");
+        assert!(rev_rain > rev_blast);
     }
 
     #[test]

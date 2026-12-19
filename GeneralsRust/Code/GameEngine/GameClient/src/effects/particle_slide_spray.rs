@@ -152,7 +152,7 @@ pub fn slide_spray_puffs(source: &SlideSpray, ground: &EnvSample, time: f32, rai
             + across * (width * (seed * 2. - 1.));
         let fan = across * ((seed - 0.5) * 0.6);
         let out = (along + fan) * (speed * throw.carry * (0.6 + 0.8 * seed));
-        let at = launch + out * age + ground.wind * (age * 0.3);
+        let at = launch + out * age + ground.effective_wind() * (age * 0.3);
         let up = throw.up * (0.6 + 0.8 * seed);
         let z = (up * age - 0.5 * throw.gravity * age * age).max(0.);
         let grow = throw.size.0 + (throw.size.1 - throw.size.0) * u.sqrt();

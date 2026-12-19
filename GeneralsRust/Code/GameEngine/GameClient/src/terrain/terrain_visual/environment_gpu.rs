@@ -26,6 +26,12 @@ struct GroundMemoryGpuState {
     key: Option<(u32, u32, [u32; 2], [u32; 2])>,
     /// Relief revision already on the GPU.
     relief_revision: u64,
+    /// Cell revision already on the GPU.
+    cell_revision: u64,
+    /// Reusable packing buffer for row-incremental cell uploads.
+    upload_scratch: Vec<u32>,
+    /// Parameters already written to the uniform; skipped while unchanged.
+    last_params: Option<GroundMemoryParams>,
     frames: u32,
 }
 
@@ -168,6 +174,8 @@ impl TerrainVisualImpl {
             state.relief = Some(relief_words);
             state.key = Some(key);
             state.relief_revision = 0;
+            state.cell_revision = 0;
+            state.last_params = None;
             state.frames = 0;
         }
         state.frames = state.frames.wrapping_add(1);
@@ -183,11 +191,28 @@ impl TerrainVisualImpl {
                 relief_size: [relief_cols as f32, relief_rows as f32],
                 light,
             };
-            queue.write_buffer(params, 0, bytemuck::bytes_of(&data));
+            if state.last_params != Some(data) {
+                queue.write_buffer(params, 0, bytemuck::bytes_of(&data));
+                state.last_params = Some(data);
+            }
         }
         if let Some(cells) = &state.cells {
-            let texels = ground.texels([0, 0, cols - 1, rows - 1]);
-            queue.write_buffer(cells, 0, bytemuck::cast_slice(&texels));
+            if fresh {
+                // A fresh binding owns no cells yet; upload the whole grid
+                // once, then track the field's revision like the relief does.
+                ground.pack_rows_into(0, rows - 1, &mut state.upload_scratch);
+                queue.write_buffer(cells, 0, bytemuck::cast_slice(&state.upload_scratch));
+                state.cell_revision = ground.cell_revision();
+            } else if ground.cell_revision() != state.cell_revision {
+                // Only the rows stamped since the last upload move; quiet
+                // frames upload nothing at all.
+                for (r0, r1) in ground.changed_cell_rows(state.cell_revision) {
+                    ground.pack_rows_into(r0, r1, &mut state.upload_scratch);
+                    let offset = (4 * r0 * cols) as u64;
+                    queue.write_buffer(cells, offset, bytemuck::cast_slice(&state.upload_scratch));
+                }
+                state.cell_revision = ground.cell_revision();
+            }
         }
         // Craters and ruts only touch a few rows; upload just those.
         if let (Some(words), false) = (&state.relief, relief.is_empty()) {

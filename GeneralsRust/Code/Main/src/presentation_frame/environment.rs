@@ -264,6 +264,14 @@ impl WorldEnvironment {
                 self.field
                     .heat_on(fx_receiver(world, light.pos), Vec2::new(x, y), radius, 0.8 * intensity * dt);
             }
+            if intensity > 0.5 {
+                // Explosion-class flashes push a brief shockfront through the
+                // cells; overlapping detonations add up inside the field.
+                self.field.impulse_pressure_on(
+                    fx_receiver(world, light.pos), Vec2::new(x, y), radius,
+                    1.5 * intensity * dt, |_| true,
+                );
+            }
         }
         self.reconcile_floors(world);
     }
@@ -340,6 +348,10 @@ impl WorldEnvironment {
             let shelters = &self.travel.shelters;
             let reaches = |p| world.is_none_or(|w| reaches_cell(w, shelters, None, from, target, p));
             self.field.deposit(target, at, mark.radius * 1.25, SurfaceEffect::Blast(energy), reaches);
+            // The shockfront itself: outward gust and transient overpressure
+            // in the same cells, scaled by the same overlap coverage so
+            // simultaneous impacts build one combined pressure wave.
+            self.field.impulse_pressure_on(target, at, mark.radius * 1.5, energy, reaches);
             let ground = (target == Receiver::Terrain).then(|| self.field.sample(at).material);
             if target == Receiver::Terrain {
                 self.field.crater(at, mark.radius, energy);
@@ -776,6 +788,42 @@ End
             Receiver::Terrain
         });
         assert_eq!(hits, 2, "clearing the buffer resets its cursor");
+    }
+
+    #[test]
+    fn fresh_marks_push_a_combined_shockfront_through_the_cells() {
+        use game_client::terrain::ScorchMark;
+        let mark = |x: f32| ScorchMark { location: [x, 64., 0.], radius: 20., scorch_type: 0 };
+        let mut env = WorldEnvironment::default();
+        env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
+        env.field.set_materials(|_| Material::Soil);
+        env.record_marks(&[], |_| Receiver::Terrain);
+        // A single fresh shell pressurizes its crater and blows outward.
+        env.record_marks(&[mark(64.)], |_| Receiver::Terrain);
+        let crater = Vec2::new(64., 64.);
+        assert!(env.field.pressure_at(crater) > 0., "blast overpressure in the cells");
+        let east = env.field.sample(crater + Vec2::X * 14.);
+        assert!(east.wind_impulse.x > 0., "radial shockfront gust: {:?}", east.wind_impulse);
+        // Two simultaneous overlapping shells combine into one stronger wave.
+        let mut pair = WorldEnvironment::default();
+        pair.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
+        pair.field.set_materials(|_| Material::Soil);
+        pair.record_marks(&[], |_| Receiver::Terrain);
+        pair.record_marks(&[mark(64.), mark(84.)], |_| Receiver::Terrain);
+        let mid = Vec2::new(74., 64.);
+        assert!(
+            pair.field.pressure_at(mid) > env.field.pressure_at(mid) * 1.3,
+            "overlapping salvos combine: {} vs {}",
+            pair.field.pressure_at(mid),
+            env.field.pressure_at(mid),
+        );
+        // An adopted old mark is cold history: no pressure, no gust.
+        let mut loaded = WorldEnvironment::default();
+        loaded.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
+        loaded.field.set_materials(|_| Material::Soil);
+        loaded.record_marks(&[mark(64.)], |_| Receiver::Terrain);
+        assert_eq!(loaded.field.pressure_at(crater), 0.);
+        assert_eq!(loaded.field.sample(crater).wind_impulse, Vec2::ZERO);
     }
 
     #[test]
