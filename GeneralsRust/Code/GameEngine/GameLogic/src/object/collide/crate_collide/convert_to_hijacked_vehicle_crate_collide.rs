@@ -4,7 +4,6 @@
 //! sides and hides the hijacker inside. This mirrors the C++ Hijacker behavior.
 
 use crate::common::ObjectID;
-use serde::{Deserialize, Serialize};
 use std::sync::{Arc, RwLock};
 
 use crate::common::{
@@ -17,49 +16,22 @@ use crate::object::Object;
 use crate::object::collide::world_collision_manager;
 use crate::object::collide::Coord3D as CollideCoord3D;
 use crate::object::collide::LegacyCollideAdapter;
-use crate::object::collide::crate_collide::crate_collide::{
-    CrateCollide as LegacyCrateCollide, CrateCollideModuleData as LegacyCrateCollideModuleData,
-};
+use crate::object::collide::crate_collide::crate_collide::CrateCollide as LegacyCrateCollide;
 use crate::object::collide::crate_collide::*;
 use crate::object::drawable::DrawableArcExt;
 use crate::object::update::ai_update::dozer_ai_update::DozerTask;
 use crate::scripting::engine::transfer_object_name;
-use game_engine::common::ini::{FieldParse as IniFieldParse, INI, INIError};
+#[cfg(test)]
+use game_engine::common::ini::{INI, INIError};
 use crate::contain_module_overrides::collide_crates::CrateCollideDataAdapter;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 
-/// Module data for hijacked vehicle conversion.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ConvertToHijackedVehicleCrateCollideModuleData {
-    /// Base crate collide module data
-    pub base: LegacyCrateCollideModuleData,
-    /// Range of effect for the hijacking (currently unused but present in C++)
-    pub range_of_effect: u32,
+pub use generals_sim::object::collide_data::ConvertToHijackedVehicleCrateCollideModuleData;
+
+/// Build field parser for INI configuration.
+pub fn build_field_parse() -> Vec<FieldParse> {
+    super::crate_collide::crate_fields()
 }
-
-impl Default for ConvertToHijackedVehicleCrateCollideModuleData {
-    fn default() -> Self {
-        Self {
-            base: LegacyCrateCollideModuleData::default(),
-            range_of_effect: 0,
-        }
-    }
-}
-
-impl ConvertToHijackedVehicleCrateCollideModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, CONVERT_TO_HIJACKED_VEHICLE_CRATE_COLLIDE_FIELDS)
-    }
-
-    /// Build field parser for INI configuration
-    pub fn build_field_parse() -> Vec<FieldParse> {
-        super::crate_collide::crate_fields()
-    }
-}
-
-const CONVERT_TO_HIJACKED_VEHICLE_CRATE_COLLIDE_FIELDS: &[IniFieldParse<
-    ConvertToHijackedVehicleCrateCollideModuleData,
->] = crate_collide_field_parse!(base);
 
 /// Hijacker conversion crate collide module.
 #[derive(Debug)]
@@ -415,7 +387,7 @@ mod tests {
 
     #[test]
     fn hijacked_vehicle_crate_build_field_parse_omits_non_cpp_range_token() {
-        let fields = ConvertToHijackedVehicleCrateCollideModuleData::build_field_parse();
+        let fields = build_field_parse();
         assert!(fields.iter().any(|field| field.token == "RequiredKindOf"));
         assert!(
             !fields

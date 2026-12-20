@@ -9,94 +9,13 @@ use crate::common::kindof_from_name;
 use crate::helpers::TheAudio;
 use crate::object::collide::crate_collide::crate_collide::CrateCollide as LegacyCrateCollide;
 use crate::object::collide::*;
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType, ShroudCrateCollideConfig};
+#[cfg(test)]
+use game_engine::common::ini::INI;
+#[cfg(test)]
+use game_engine::common::thing::module::ModuleData;
+use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView, ShroudCrateCollideConfig};
 
-/// Module data for shroud crates. C++ exposes only the inherited CrateCollide
-/// fields, so the shroud-specific config is the base crate collision data.
-#[derive(Debug, Clone)]
-pub struct ShroudCrateCollideModuleData {
-    module_tag_name_key: NameKeyType,
-    crate_data: CrateCollideModuleData,
-}
-
-impl Default for ShroudCrateCollideModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            crate_data: CrateCollideModuleData::default(),
-        }
-    }
-}
-
-impl ShroudCrateCollideModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SHROUD_CRATE_COLLIDE_FIELDS)
-    }
-
-    pub fn crate_data(&self) -> CrateCollideModuleData {
-        self.crate_data.clone()
-    }
-
-    fn to_config(&self) -> ShroudCrateCollideConfig {
-        ShroudCrateCollideConfig {
-            required_kind_of: self.crate_data.required_kind_of as u64,
-            forbidden_kind_of: self.crate_data.forbidden_kind_of as u64,
-            is_forbid_owner_player: self.crate_data.is_forbid_owner_player,
-            is_building_pickup: self.crate_data.is_building_pickup,
-            is_human_only_pickup: self.crate_data.is_human_only_pickup,
-            pickup_science: self.crate_data.pickup_science,
-            execute_fx: self.crate_data.execute_fx.clone(),
-            execution_animation_template: self.crate_data.execution_animation_template.clone(),
-            execute_animation_display_time_seconds: self
-                .crate_data
-                .execute_animation_display_time_seconds,
-            execute_animation_z_rise_per_second: self
-                .crate_data
-                .execute_animation_z_rise_per_second,
-            execute_animation_fades: self.crate_data.execute_animation_fades,
-        }
-    }
-
-    pub fn from_config(config: ShroudCrateCollideConfig, module_tag_name_key: NameKeyType) -> Self {
-        let mut crate_data = CrateCollideModuleData::default();
-        crate_data.required_kind_of = config.required_kind_of as KindOfMaskType;
-        crate_data.forbidden_kind_of = config.forbidden_kind_of as KindOfMaskType;
-        crate_data.is_forbid_owner_player = config.is_forbid_owner_player;
-        crate_data.is_building_pickup = config.is_building_pickup;
-        crate_data.is_human_only_pickup = config.is_human_only_pickup;
-        crate_data.pickup_science = config.pickup_science;
-        crate_data.execute_fx = config.execute_fx;
-        crate_data.execution_animation_template = config.execution_animation_template;
-        crate_data.execute_animation_display_time_seconds =
-            config.execute_animation_display_time_seconds;
-        crate_data.execute_animation_z_rise_per_second = config.execute_animation_z_rise_per_second;
-        crate_data.execute_animation_fades = config.execute_animation_fades;
-
-        Self {
-            module_tag_name_key,
-            crate_data,
-        }
-    }
-}
-
-impl ModuleData for ShroudCrateCollideModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn get_shroud_crate_collide_config(&self) -> Option<ShroudCrateCollideConfig> {
-        Some(self.to_config())
-    }
-}
+pub use generals_sim::object::collide_data::ShroudCrateCollideModuleData;
 
 impl crate::common::types::ModuleData for ShroudCrateCollideModuleData {
     fn get_shroud_crate_collide_config(&self) -> Option<ShroudCrateCollideConfig> {
@@ -203,9 +122,6 @@ impl ShroudCrateCollide {
 }
 
 // Mock-based tests removed to avoid mocks in fidelity-critical code.
-
-
-const SHROUD_CRATE_COLLIDE_FIELDS: &[FieldParse<ShroudCrateCollideModuleData>] = crate_collide_field_parse!(crate_data);
 
 #[cfg(test)]
 mod tests {

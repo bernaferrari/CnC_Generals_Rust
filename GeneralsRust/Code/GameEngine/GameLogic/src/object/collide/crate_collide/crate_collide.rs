@@ -26,7 +26,7 @@ fn dual_world_registry_unavailable() -> bool {
     OBJECT_REGISTRY.is_empty()
 }
 
-pub use generals_sim::crate_pickup::{CrateCollideModuleData, KindOfMaskType};
+pub use generals_sim::object::collide_data::{CrateCollideModuleData, KindOfMaskType};
 
 pub(super) fn crate_fields() -> Vec<FieldParse> {
     vec![

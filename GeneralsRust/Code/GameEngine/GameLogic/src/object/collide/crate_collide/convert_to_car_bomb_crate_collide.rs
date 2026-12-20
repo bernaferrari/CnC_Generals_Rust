@@ -10,70 +10,27 @@ use std::sync::{Arc, RwLock};
 use crate::common::{
     FieldParse, FieldType, KindOf, ObjectStatusMaskType, ObjectStatusTypes, kindof_from_name,
 };
-use crate::effects::FXList;
 use crate::helpers::TheFXListStore;
 use crate::object::Object;
 use crate::object::collide::Coord3D as CollideCoord3D;
 use crate::object::collide::LegacyCollideAdapter;
-use crate::object::collide::crate_collide::crate_collide::{
-    CrateCollide as LegacyCrateCollide, CrateCollideModuleData as LegacyCrateCollideModuleData,
-};
+use crate::object::collide::crate_collide::crate_collide::CrateCollide as LegacyCrateCollide;
 use crate::object::collide::crate_collide::*;
 use crate::scripting::engine::transfer_object_name;
 use crate::weapon::{WeaponSetFlags, WeaponSetType};
-use game_engine::common::ini::{FieldParse as IniFieldParse, INI, INIError};
+#[cfg(test)]
+use game_engine::common::ini::INI;
 use crate::contain_module_overrides::collide_crates::CrateCollideDataAdapter;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 
-/// Module data for convert to car bomb crate collide behavior
-#[derive(Debug, Clone)]
-pub struct ConvertToCarBombCrateCollideModuleData {
-    /// Base crate collide module data
-    pub base: LegacyCrateCollideModuleData,
-    /// Range of effect for the conversion (unused in C++ but present)
-    pub range_of_effect: u32,
-    /// FX list to play when conversion occurs
-    pub fx_list: Option<FXList>,
+pub use generals_sim::object::collide_data::ConvertToCarBombCrateCollideModuleData;
+
+/// Build field parser for INI configuration.
+pub fn build_field_parse() -> Vec<FieldParse> {
+    let mut fields = super::crate_collide::crate_fields();
+    fields.push(FieldParse::new("FXList", FieldType::String, "fx_list"));
+    fields
 }
-
-impl Default for ConvertToCarBombCrateCollideModuleData {
-    fn default() -> Self {
-        Self {
-            base: LegacyCrateCollideModuleData::default(),
-            range_of_effect: 0,
-            fx_list: None,
-        }
-    }
-}
-
-impl ConvertToCarBombCrateCollideModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, CONVERT_TO_CAR_BOMB_CRATE_COLLIDE_FIELDS)
-    }
-
-    /// Build field parser for INI configuration
-    pub fn build_field_parse() -> Vec<FieldParse> {
-        let mut fields = super::crate_collide::crate_fields();
-        fields.push(FieldParse::new("FXList", FieldType::String, "fx_list"));
-        fields
-    }
-}
-
-fn parse_conversion_fx_list(
-    _ini: &mut INI,
-    data: &mut ConvertToCarBombCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.fx_list = TheFXListStore::find_fx_list(super::crate_first_token(tokens)?);
-    Ok(())
-}
-
-const CONVERT_TO_CAR_BOMB_CRATE_COLLIDE_FIELDS: &[IniFieldParse<
-    ConvertToCarBombCrateCollideModuleData,
->] = crate_collide_field_parse!(
-    base,
-    "FXList" => parse_conversion_fx_list,
-);
 
 /// Convert to Car Bomb crate collide module.
 #[derive(Debug)]
@@ -181,9 +138,11 @@ impl ConvertToCarBombCrateCollide {
         }
 
         // Play conversion FX.
-        let fx_list = self.module_data.read().fx_list.clone();
-        if let Some(fx) = fx_list.as_ref() {
-            let _ = fx.do_fx_obj(&other, None);
+        let fx_name = self.module_data.read().fx_list.clone();
+        if let Some(fx_name) = fx_name.as_deref() {
+            if let Some(fx) = TheFXListStore::find_fx_list(fx_name) {
+                let _ = fx.do_fx_obj(&other, None);
+            }
         }
 
         // Transfer ownership to terrorist's team.
@@ -296,14 +255,14 @@ mod tests {
         )
         .expect("car bomb crate ini parses");
 
-        let fx = data.fx_list.expect("FXList should resolve");
-        assert_eq!(fx.name(), "FX_CarBombConvertParity");
+        let fx_name = data.fx_list.expect("FXList should resolve");
+        assert_eq!(fx_name, "FX_CarBombConvertParity");
         assert!((data.base.execute_animation_display_time_seconds - 2.5).abs() < f32::EPSILON);
     }
 
     #[test]
     fn car_bomb_crate_build_field_parse_exposes_cpp_fx_list_token() {
-        let fields = ConvertToCarBombCrateCollideModuleData::build_field_parse();
+        let fields = build_field_parse();
         assert!(
             fields
                 .iter()

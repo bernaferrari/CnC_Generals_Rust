@@ -7,66 +7,13 @@
 use super::*;
 use crate::common::types::WeaponBonusConditionFlags;
 use crate::helpers::TheGameLogic;
-use crate::weapon::{Weapon, WeaponSlotType, WeaponTemplate, with_weapon_store};
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, NameKeyType};
-use generals_sim::object::collision_weapon::CollisionWeapon;
+use crate::weapon::{Weapon, WeaponSlotType, with_weapon_store};
+#[cfg(test)]
+use game_engine::common::ini::INI;
+use game_engine::common::thing::module::ModuleDataHandle;
 use std::sync::Arc;
 
-/// Module data for fire weapon collision
-#[derive(Debug, Clone, Default)]
-pub struct FireWeaponCollideModuleData {
-    module_tag_name_key: NameKeyType,
-    pub weapon: CollisionWeapon,
-    template_override: Option<Arc<WeaponTemplate>>,
-}
-
-impl ModuleData for FireWeaponCollideModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-impl FireWeaponCollideModuleData {
-    /// Associate a resolved weapon template with this module data.
-    pub fn set_weapon_template(&mut self, template: Arc<WeaponTemplate>) {
-        self.weapon.weapon_name = Some(template.name.clone());
-        self.template_override = Some(template);
-    }
-
-    /// Record the authored weapon identity.
-    pub fn set_weapon_template_name<S: Into<String>>(&mut self, name: S) {
-        self.weapon.weapon_name = Some(name.into());
-        self.template_override = None;
-    }
-
-    /// Apply the required-status mask from a list of status names.
-    pub fn set_required_status_from_names(&mut self, names: &[&str]) -> Result<(), String> {
-        let mask = ObjectStatusMaskType::parse_tokens(names.iter().copied())?;
-        self.weapon.gate.required_status = mask;
-        Ok(())
-    }
-
-    /// Apply the forbidden-status mask from a list of status names.
-    pub fn set_forbidden_status_from_names(&mut self, names: &[&str]) -> Result<(), String> {
-        let mask = ObjectStatusMaskType::parse_tokens(names.iter().copied())?;
-        self.weapon.gate.forbidden_status = mask;
-        Ok(())
-    }
-
-    /// Populate this module data from an INI definition.
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, FIRE_WEAPON_COLLIDE_FIELDS)
-    }
-}
+pub use generals_sim::object::collide_data::FireWeaponCollideModuleData;
 
 // The module factory retains the authored data. FireWeaponCollide::xfer
 // transfers runtime weapon state only, as in FireWeaponCollide.cpp:107–139.
@@ -93,19 +40,17 @@ impl FireWeaponCollide {
         object_id: ObjectId,
         module_data: ModuleDataHandle,
     ) -> Result<Self, CollisionError> {
-        let (cached_template, template_name) = {
+        let (override_name, template_name) = {
             let guard = module_data.read();
             let data = guard.as_any().downcast_ref::<FireWeaponCollideModuleData>()
                 .expect("FireWeaponCollide requires FireWeaponCollideModuleData");
             (data.template_override.clone(), data.weapon.weapon_name.clone())
         };
 
-        let weapon_template = if let Some(template) = cached_template {
-            template
-        } else if let Some(name) = template_name.as_ref() {
+        let weapon_template = if let Some(name) = override_name.or(template_name) {
             with_weapon_store(|store| {
                 store
-                    .find_weapon_template(name)
+                    .find_weapon_template(&name)
                     .map(|template| Arc::clone(template))
             })
             .map_err(|err| {
@@ -164,81 +109,6 @@ impl FireWeaponCollide {
     }
 }
 
-
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
-    tokens.iter().copied().find(|token| *token != "=")
-}
-
-fn normalized_tokens<'a>(tokens: &'a [&'a str]) -> impl Iterator<Item = &'a str> {
-    tokens.iter().copied().filter(|token| *token != "=")
-}
-
-fn parse_collide_weapon_field(
-    _ini: &mut INI,
-    data: &mut FireWeaponCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let name = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.set_weapon_template_name(name);
-    Ok(())
-}
-
-fn parse_fire_once_field(
-    _ini: &mut INI,
-    data: &mut FireWeaponCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.weapon.gate.fire_once = parse_bool_flag(value)?;
-    Ok(())
-}
-
-fn parse_required_status_field(
-    _ini: &mut INI,
-    data: &mut FireWeaponCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let status_tokens: Vec<&str> = normalized_tokens(tokens).collect();
-    data.set_required_status_from_names(&status_tokens)
-        .map_err(|_| INIError::InvalidData)
-}
-
-fn parse_forbidden_status_field(
-    _ini: &mut INI,
-    data: &mut FireWeaponCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let status_tokens: Vec<&str> = normalized_tokens(tokens).collect();
-    data.set_forbidden_status_from_names(&status_tokens)
-        .map_err(|_| INIError::InvalidData)
-}
-
-fn parse_bool_flag(value: &str) -> Result<bool, INIError> {
-    match value.to_ascii_lowercase().as_str() {
-        "true" | "yes" | "1" | "on" => Ok(true),
-        "false" | "no" | "0" | "off" => Ok(false),
-        _ => Err(INIError::InvalidData),
-    }
-}
-
-const FIRE_WEAPON_COLLIDE_FIELDS: &[FieldParse<FireWeaponCollideModuleData>] = &[
-    FieldParse {
-        token: "CollideWeapon",
-        parse: parse_collide_weapon_field,
-    },
-    FieldParse {
-        token: "FireOnce",
-        parse: parse_fire_once_field,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_required_status_field,
-    },
-    FieldParse {
-        token: "ForbiddenStatus",
-        parse: parse_forbidden_status_field,
-    },
-];
 
 impl CollideModule for FireWeaponCollide {
     fn on_collide(
@@ -348,14 +218,13 @@ mod tests {
 
     #[test]
     fn renaming_one_definition_clears_only_its_legacy_weapon_override() {
-        let template = Arc::new(WeaponTemplate::new("OwnerWeapon".to_string()));
         let mut original = FireWeaponCollideModuleData::default();
-        original.set_weapon_template(Arc::clone(&template));
+        original.set_weapon_template_override("OwnerWeapon");
         let other = original.clone();
 
         original.set_weapon_template_name("ReplacementWeapon");
         assert!(original.template_override.is_none());
-        assert!(Arc::ptr_eq(&other.template_override.unwrap(), &template));
+        assert_eq!(other.template_override.as_deref(), Some("OwnerWeapon"));
     }
 
 }

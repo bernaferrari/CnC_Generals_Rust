@@ -6,26 +6,8 @@
 
 use super::{CollisionError, Coord3D, GameObject};
 use crate::common::*;
-use serde::{Deserialize, Serialize};
 
-/// Module data for basic collision modules
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CollideModuleData {
-    // Base behavior module data would go here
-    // Currently empty as per the C++ version
-}
-
-impl CollideModuleData {
-    pub fn new() -> Self {
-        Self {}
-    }
-}
-
-impl Default for CollideModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+pub use generals_sim::object::collide_data::CollideModuleData;
 
 /// Interface trait for collision modules
 ///

@@ -3,38 +3,16 @@
 //! A crate that heals every object owned by the player who collects it.
 
 use super::super::{CollideModule, CollisionError, Coord3D, GameObject};
-use super::crate_collide::{CrateCollide, CrateCollideBehavior, CrateCollideModuleData};
+use super::crate_collide::{CrateCollide, CrateCollideBehavior};
 use crate::common::*;
 use crate::helpers::TheAudio;
 use crate::object::collide::crate_collide::*;
-use game_engine::common::ini::{FieldParse as IniFieldParse, INI, INIError};
+#[cfg(test)]
+use game_engine::common::ini::{INI, INIError};
 use crate::contain_module_overrides::collide_crates::CrateCollideDataAdapter;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 
-/// Configuration data for HealCrateCollide.
-///
-/// C++ exposes only inherited CrateCollide module data for this module.
-#[derive(Debug, Clone)]
-pub struct HealCrateCollideModuleData {
-    /// Base crate collision data
-    pub base: CrateCollideModuleData,
-}
-
-impl HealCrateCollideModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, HEAL_CRATE_COLLIDE_FIELDS)
-    }
-}
-
-impl Default for HealCrateCollideModuleData {
-    fn default() -> Self {
-        Self {
-            base: CrateCollideModuleData::new(),
-        }
-    }
-}
-
-const HEAL_CRATE_COLLIDE_FIELDS: &[IniFieldParse<HealCrateCollideModuleData>] = crate_collide_field_parse!(base);
+pub use generals_sim::object::collide_data::HealCrateCollideModuleData;
 
 /// Heal Crate Collide implementation.
 pub struct HealCrateCollide {

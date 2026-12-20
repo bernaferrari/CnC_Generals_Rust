@@ -8,43 +8,18 @@ use crate::contain_module_overrides::collide_crates::CrateCollideDataAdapter;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 
 use crate::common::ObjectID;
-use serde::{Deserialize, Serialize};
 use std::sync::{Arc, RwLock};
 
 use crate::common::*;
 use crate::object::collide::Coord3D as CollideCoord3D;
 use crate::object::collide::LegacyCollideAdapter;
-use crate::object::collide::crate_collide::crate_collide::{
-    CrateCollide as LegacyCrateCollide, CrateCollideModuleData as LegacyCrateCollideModuleData,
-};
+use crate::object::collide::crate_collide::crate_collide::CrateCollide as LegacyCrateCollide;
 use crate::object::collide::crate_collide::*;
 use crate::object::*;
-use game_engine::common::ini::{FieldParse as IniFieldParse, INI, INIError};
+#[cfg(test)]
+use game_engine::common::ini::{INI, INIError};
 
-/// Module data for sabotage command center crate collide behavior
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SabotageCommandCenterCrateCollideModuleData {
-    /// Base crate collide module data
-    pub base: LegacyCrateCollideModuleData,
-}
-
-impl Default for SabotageCommandCenterCrateCollideModuleData {
-    fn default() -> Self {
-        Self {
-            base: LegacyCrateCollideModuleData::default(),
-        }
-    }
-}
-
-impl SabotageCommandCenterCrateCollideModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SABOTAGE_COMMAND_CENTER_CRATE_COLLIDE_FIELDS)
-    }
-}
-
-const SABOTAGE_COMMAND_CENTER_CRATE_COLLIDE_FIELDS: &[IniFieldParse<
-    SabotageCommandCenterCrateCollideModuleData,
->] = crate_collide_field_parse!(base);
+pub use generals_sim::object::collide_data::SabotageCommandCenterCrateCollideModuleData;
 
 /// Sabotage Command Center Crate Collide module
 #[derive(Debug)]

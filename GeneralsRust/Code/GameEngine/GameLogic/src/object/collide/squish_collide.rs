@@ -19,10 +19,12 @@ use crate::object::collide::collision_geometry::{
 };
 use crate::object::collide::partition_manager::world_partition_manager;
 use crate::object::registry::OBJECT_REGISTRY;
-use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
+use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataRead};
 use game_engine::system::geometry::GeometryType as EngineGeometryType;
 use log::trace;
 use std::sync::{Arc, Mutex, RwLock};
+
+pub use generals_sim::object::collide_data::SquishCollideModuleData;
 
 /// Wave 408: host-only path has no dual-world factory objects.
 #[inline]
@@ -32,38 +34,6 @@ fn dual_world_registry_unavailable() -> bool {
 
 /// Legacy compatibility – the original code makes our geometry a 1.0 radius disk.
 const TARGET_COLLISION_RADIUS: f32 = 1.0;
-
-/// Module data for `SquishCollide`. The legacy C++ module does not expose any
-/// additional INI-configurable state, but we retain the module tag to keep the
-/// module factory parity intact.
-#[derive(Debug, Clone, Default)]
-pub struct SquishCollideModuleData {
-    module_tag_name_key: NameKeyType,
-}
-
-impl SquishCollideModuleData {
-    pub fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    pub fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-impl ModuleData for SquishCollideModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
 
 
 

@@ -6,61 +6,22 @@
 use crate::common::ObjectID;
 use crate::contain_module_overrides::collide_crates::CrateCollideDataAdapter;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
-use serde::{Deserialize, Serialize};
 use std::cmp;
 use std::sync::{Arc, RwLock};
 
 // Import types that would be defined in other modules
+#[cfg(test)]
 use super::format_cash_template;
 use crate::common::*;
 use crate::object::collide::Coord3D as CollideCoord3D;
 use crate::object::collide::LegacyCollideAdapter;
-use crate::object::collide::crate_collide::crate_collide::{
-    CrateCollide as LegacyCrateCollide, CrateCollideModuleData as LegacyCrateCollideModuleData,
-};
+use crate::object::collide::crate_collide::crate_collide::CrateCollide as LegacyCrateCollide;
 use crate::object::collide::crate_collide::*;
 use crate::object::*;
-use game_engine::common::ini::{FieldParse as IniFieldParse, INI, INIError};
+#[cfg(test)]
+use game_engine::common::ini::{INI, INIError};
 
-/// Module data for sabotage supply dropzone crate collide behavior
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SabotageSupplyDropzoneCrateCollideModuleData {
-    /// Base crate collide module data
-    pub base: LegacyCrateCollideModuleData,
-    /// Amount of cash to steal
-    pub steal_cash_amount: u32,
-}
-
-impl Default for SabotageSupplyDropzoneCrateCollideModuleData {
-    fn default() -> Self {
-        Self {
-            base: LegacyCrateCollideModuleData::default(),
-            steal_cash_amount: 0,
-        }
-    }
-}
-
-impl SabotageSupplyDropzoneCrateCollideModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SABOTAGE_SUPPLY_DROPZONE_CRATE_COLLIDE_FIELDS)
-    }
-}
-
-fn parse_steal_cash_amount(
-    _ini: &mut INI,
-    data: &mut SabotageSupplyDropzoneCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.steal_cash_amount = INI::parse_unsigned_int(super::crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-const SABOTAGE_SUPPLY_DROPZONE_CRATE_COLLIDE_FIELDS: &[IniFieldParse<
-    SabotageSupplyDropzoneCrateCollideModuleData,
->] = crate_collide_field_parse!(
-    base,
-    "StealCashAmount" => parse_steal_cash_amount,
-);
+pub use generals_sim::object::collide_data::SabotageSupplyDropzoneCrateCollideModuleData;
 
 /// Sabotage Supply Dropzone Crate Collide module
 #[derive(Debug)]
@@ -364,7 +325,12 @@ mod tests {
         let mut data = SabotageSupplyDropzoneCrateCollideModuleData::default();
         let mut ini = INI::new();
 
-        let err = parse_steal_cash_amount(&mut ini, &mut data, &["="])
+        let err =
+            generals_sim::object::collide_data::parse_sabotage_supply_dropzone_steal_cash_amount(
+                &mut ini,
+                &mut data,
+                &["="],
+            )
             .expect_err("missing cash amount should fail");
 
         assert!(matches!(err, INIError::InvalidData));

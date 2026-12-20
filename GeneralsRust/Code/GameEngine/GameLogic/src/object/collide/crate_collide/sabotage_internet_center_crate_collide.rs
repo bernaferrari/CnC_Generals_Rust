@@ -6,7 +6,6 @@
 use crate::common::ObjectID;
 use crate::contain_module_overrides::collide_crates::CrateCollideDataAdapter;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
-use serde::{Deserialize, Serialize};
 use std::sync::{Arc, RwLock};
 
 /// Wave 391: host-only path has no dual-world factory objects.
@@ -19,64 +18,25 @@ fn dual_world_registry_unavailable() -> bool {
 use crate::common::*;
 use crate::object::collide::Coord3D as CollideCoord3D;
 use crate::object::collide::LegacyCollideAdapter;
-use crate::object::collide::crate_collide::crate_collide::{
-    CrateCollide as LegacyCrateCollide, CrateCollideModuleData as LegacyCrateCollideModuleData,
-};
+use crate::object::collide::crate_collide::crate_collide::CrateCollide as LegacyCrateCollide;
 use crate::object::collide::crate_collide::*;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::*;
-use game_engine::common::ini::{FieldParse as IniFieldParse, INI, INIError};
+#[cfg(test)]
+use game_engine::common::ini::{INI, INIError};
 
-/// Module data for sabotage internet center crate collide behavior
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SabotageInternetCenterCrateCollideModuleData {
-    /// Base crate collide module data
-    pub base: LegacyCrateCollideModuleData,
-    /// Duration of sabotage effect in frames
-    pub sabotage_frames: u32,
+pub use generals_sim::object::collide_data::SabotageInternetCenterCrateCollideModuleData;
+
+/// Build field parser for INI configuration.
+pub fn build_field_parse() -> Vec<FieldParse> {
+    let mut fields = super::crate_collide::crate_fields();
+    fields.extend(vec![FieldParse::new(
+        "SabotageDuration",
+        FieldType::DurationUnsignedInt,
+        "sabotage_frames",
+    )]);
+    fields
 }
-
-impl Default for SabotageInternetCenterCrateCollideModuleData {
-    fn default() -> Self {
-        Self {
-            base: LegacyCrateCollideModuleData::default(),
-            sabotage_frames: 0,
-        }
-    }
-}
-
-impl SabotageInternetCenterCrateCollideModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SABOTAGE_INTERNET_CENTER_CRATE_COLLIDE_FIELDS)
-    }
-
-    /// Build field parser for INI configuration
-    pub fn build_field_parse() -> Vec<FieldParse> {
-        let mut fields = super::crate_collide::crate_fields();
-        fields.extend(vec![FieldParse::new(
-            "SabotageDuration",
-            FieldType::DurationUnsignedInt,
-            "sabotage_frames",
-        )]);
-        fields
-    }
-}
-
-fn parse_sabotage_duration(
-    _ini: &mut INI,
-    data: &mut SabotageInternetCenterCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.sabotage_frames = INI::parse_duration_unsigned_int(super::crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-const SABOTAGE_INTERNET_CENTER_CRATE_COLLIDE_FIELDS: &[IniFieldParse<
-    SabotageInternetCenterCrateCollideModuleData,
->] = crate_collide_field_parse!(
-    base,
-    "SabotageDuration" => parse_sabotage_duration,
-);
 
 /// Sabotage Internet Center Crate Collide module
 #[derive(Debug)]
@@ -332,8 +292,12 @@ mod tests {
         let mut data = SabotageInternetCenterCrateCollideModuleData::default();
         let mut ini = INI::new();
 
-        let err = parse_sabotage_duration(&mut ini, &mut data, &["="])
-            .expect_err("missing duration should fail");
+        let err = generals_sim::object::collide_data::parse_sabotage_internet_center_duration(
+            &mut ini,
+            &mut data,
+            &["="],
+        )
+        .expect_err("missing duration should fail");
 
         assert!(matches!(err, INIError::InvalidData));
         assert_eq!(data.sabotage_frames, 0);
@@ -341,7 +305,7 @@ mod tests {
 
     #[test]
     fn sabotage_internet_center_field_parse_exposes_cpp_token() {
-        let fields = SabotageInternetCenterCrateCollideModuleData::build_field_parse();
+        let fields = build_field_parse();
 
         assert!(fields.iter().any(|field| {
             field.token == "SabotageDuration" && field.target == "sabotage_frames"

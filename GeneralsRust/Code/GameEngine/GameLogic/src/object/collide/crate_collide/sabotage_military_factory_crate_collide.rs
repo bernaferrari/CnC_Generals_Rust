@@ -6,59 +6,19 @@
 use crate::common::ObjectID;
 use crate::contain_module_overrides::collide_crates::CrateCollideDataAdapter;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
-use serde::{Deserialize, Serialize};
 use std::sync::{Arc, RwLock};
 
 // Import types that would be defined in other modules
 use crate::common::*;
 use crate::object::collide::Coord3D as CollideCoord3D;
 use crate::object::collide::LegacyCollideAdapter;
-use crate::object::collide::crate_collide::crate_collide::{
-    CrateCollide as LegacyCrateCollide, CrateCollideModuleData as LegacyCrateCollideModuleData,
-};
+use crate::object::collide::crate_collide::crate_collide::CrateCollide as LegacyCrateCollide;
 use crate::object::collide::crate_collide::*;
 use crate::object::*;
-use game_engine::common::ini::{FieldParse as IniFieldParse, INI, INIError};
+#[cfg(test)]
+use game_engine::common::ini::{INI, INIError};
 
-/// Module data for sabotage military factory crate collide behavior
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SabotageMilitaryFactoryCrateCollideModuleData {
-    /// Base crate collide module data
-    pub base: LegacyCrateCollideModuleData,
-    /// Duration of sabotage effect in frames
-    pub sabotage_frames: u32,
-}
-
-impl Default for SabotageMilitaryFactoryCrateCollideModuleData {
-    fn default() -> Self {
-        Self {
-            base: LegacyCrateCollideModuleData::default(),
-            sabotage_frames: 0,
-        }
-    }
-}
-
-impl SabotageMilitaryFactoryCrateCollideModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SABOTAGE_MILITARY_FACTORY_CRATE_COLLIDE_FIELDS)
-    }
-}
-
-fn parse_sabotage_duration(
-    _ini: &mut INI,
-    data: &mut SabotageMilitaryFactoryCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.sabotage_frames = INI::parse_duration_unsigned_int(super::crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-const SABOTAGE_MILITARY_FACTORY_CRATE_COLLIDE_FIELDS: &[IniFieldParse<
-    SabotageMilitaryFactoryCrateCollideModuleData,
->] = crate_collide_field_parse!(
-    base,
-    "SabotageDuration" => parse_sabotage_duration,
-);
+pub use generals_sim::object::collide_data::SabotageMilitaryFactoryCrateCollideModuleData;
 
 /// Sabotage Military Factory Crate Collide module
 #[derive(Debug)]
@@ -252,8 +212,12 @@ mod tests {
         let mut data = SabotageMilitaryFactoryCrateCollideModuleData::default();
         let mut ini = INI::new();
 
-        let err = parse_sabotage_duration(&mut ini, &mut data, &["="])
-            .expect_err("missing duration should fail");
+        let err = generals_sim::object::collide_data::parse_sabotage_military_factory_duration(
+            &mut ini,
+            &mut data,
+            &["="],
+        )
+        .expect_err("missing duration should fail");
 
         assert!(matches!(err, INIError::InvalidData));
         assert_eq!(data.sabotage_frames, 0);

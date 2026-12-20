@@ -10,35 +10,12 @@ use crate::helpers::{FindPositionOptions, TheAudio, ThePartitionManager, TheThin
 use crate::object::collide::crate_collide::crate_collide::CrateCollide as LegacyCrateCollide;
 use crate::object::collide::*;
 use crate::player::player_list;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+#[cfg(test)]
+use game_engine::common::ini::{INI, INIError};
 use crate::contain_module_overrides::collide_crates::CrateCollideDataAdapter;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 
-/// Module data specific to unit crate collision
-#[derive(Debug, Clone)]
-pub struct UnitCrateCollideModuleData {
-    pub base: CrateCollideModuleData,
-    /// Number of units to create
-    pub unit_count: u32,
-    /// Type/name of unit to create
-    pub unit_type: String,
-}
-
-impl Default for UnitCrateCollideModuleData {
-    fn default() -> Self {
-        Self {
-            base: CrateCollideModuleData::default(),
-            unit_count: 0,
-            unit_type: String::new(),
-        }
-    }
-}
-
-impl UnitCrateCollideModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, UNIT_CRATE_COLLIDE_FIELDS)
-    }
-}
+pub use generals_sim::object::collide_data::UnitCrateCollideModuleData;
 
 /// Unit Crate Collide Module
 ///
@@ -206,30 +183,6 @@ impl UnitCrateCollide {
     }
 }
 
-fn parse_unit_count(
-    _ini: &mut INI,
-    data: &mut UnitCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.unit_count = INI::parse_unsigned_int(super::crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_unit_name(
-    _ini: &mut INI,
-    data: &mut UnitCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.unit_type = INI::parse_ascii_string(super::crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-const UNIT_CRATE_COLLIDE_FIELDS: &[FieldParse<UnitCrateCollideModuleData>] = crate_collide_field_parse!(
-    base,
-    "UnitCount" => parse_unit_count,
-    "UnitName" => parse_unit_name,
-);
-
 #[cfg(test)]
 #[path = "unit_crate_test_fixture.rs"]
 mod actual_test_fixture;
@@ -238,6 +191,10 @@ mod actual_test_fixture;
 mod tests {
     use super::actual_test_fixture::UnitCrateFixture;
     use super::*;
+    use generals_sim::object::collide_data::{
+        parse_unit_crate_unit_count as parse_unit_count,
+        parse_unit_crate_unit_name as parse_unit_name,
+    };
     use crate::common::KindOf;
     use crate::player::{Player, PlayerIndex};
     use game_engine::common::rts::science::{

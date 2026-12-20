@@ -14,89 +14,30 @@ use crate::object::collide::partition_filters::{
 use crate::object::collide::*;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::scripting::engine::transfer_object_name;
-use game_engine::common::ini::{FieldParse as IniFieldParse, INI, INIError};
+#[cfg(test)]
+use game_engine::common::ini::{INI, INIError};
 use crate::contain_module_overrides::collide_crates::CrateCollideDataAdapter;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use std::sync::{Arc, Mutex};
+
+pub use generals_sim::object::collide_data::VeterancyCrateCollideModuleData;
+
+/// Build field parser for INI configuration.
+pub fn build_field_parse() -> Vec<FieldParse> {
+    let mut fields = super::crate_collide::crate_fields();
+    fields.extend([
+        FieldParse::new("EffectRange", FieldType::UnsignedInt, "range_of_effect"),
+        FieldParse::new("AddsOwnerVeterancy", FieldType::Int, "adds_owner_veterancy"),
+        FieldParse::new("IsPilot", FieldType::Int, "is_pilot"),
+    ]);
+    fields
+}
 
 /// Wave 368: host-only path has no dual-world factory objects.
 #[inline]
 fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
-
-/// Module data specific to veterancy crate collision
-#[derive(Debug, Clone)]
-pub struct VeterancyCrateCollideModuleData {
-    pub base: CrateCollideModuleData,
-    /// Range of effect for veterancy bonus (0 = single target only)
-    pub range_of_effect: u32,
-    /// If true, adds owner's veterancy level to bonus
-    pub adds_owner_veterancy: bool,
-    /// If true, this is a pilot entering a vehicle
-    pub is_pilot: bool,
-}
-
-impl Default for VeterancyCrateCollideModuleData {
-    fn default() -> Self {
-        Self {
-            base: CrateCollideModuleData::default(),
-            range_of_effect: 0,
-            adds_owner_veterancy: false,
-            is_pilot: false,
-        }
-    }
-}
-
-impl VeterancyCrateCollideModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, VETERANCY_CRATE_COLLIDE_FIELDS)
-    }
-
-    pub fn build_field_parse() -> Vec<FieldParse> {
-        let mut fields = super::crate_collide::crate_fields();
-        fields.extend([
-            FieldParse::new("EffectRange", FieldType::UnsignedInt, "range_of_effect"),
-            FieldParse::new("AddsOwnerVeterancy", FieldType::Int, "adds_owner_veterancy"),
-            FieldParse::new("IsPilot", FieldType::Int, "is_pilot"),
-        ]);
-        fields
-    }
-}
-
-fn parse_effect_range(
-    _ini: &mut INI,
-    data: &mut VeterancyCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.range_of_effect = INI::parse_unsigned_int(super::crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_adds_owner_veterancy(
-    _ini: &mut INI,
-    data: &mut VeterancyCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.adds_owner_veterancy = INI::parse_bool(super::crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_is_pilot(
-    _ini: &mut INI,
-    data: &mut VeterancyCrateCollideModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.is_pilot = INI::parse_bool(super::crate_first_token(tokens)?)?;
-    Ok(())
-}
-
-const VETERANCY_CRATE_COLLIDE_FIELDS: &[IniFieldParse<VeterancyCrateCollideModuleData>] = crate_collide_field_parse!(
-    base,
-    "EffectRange" => parse_effect_range,
-    "AddsOwnerVeterancy" => parse_adds_owner_veterancy,
-    "IsPilot" => parse_is_pilot,
-);
 
 /// Veterancy Crate Collide Module
 ///
@@ -510,7 +451,7 @@ mod tests {
 
     #[test]
     fn veterancy_crate_build_field_parse_exposes_cpp_tokens() {
-        let fields = VeterancyCrateCollideModuleData::build_field_parse();
+        let fields = build_field_parse();
         assert!(
             fields
                 .iter()
