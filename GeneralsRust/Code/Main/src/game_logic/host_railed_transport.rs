@@ -670,9 +670,9 @@ impl GameLogic {
         for (index, rider) in riders.into_iter().enumerate() {
             if !self.railed_birth_alive(ferry_birth) { break; }
             if !self.railed_birth_alive(rider) { continue; }
-            if !self.objects[&ferry].contained_unit_ids().contains(&rider.id) { continue; }
+            let Some(container) = self.objects.get(&ferry) else { break; };
+            if !container.contained_unit_ids().contains(&rider.id) { continue; }
             let position = if points.is_empty() {
-                let Some(container) = self.objects.get(&ferry) else { break; };
                 container.get_position()
             } else if turret {
                 self.railed_turret_firepoint(ferry, index % points.len(), effects)?
@@ -694,26 +694,33 @@ impl GameLogic {
         if self.should_cancel_containment_after_booby_trap_with_effects(ferry, passenger, effects)
             .map_err(|error| error.to_string())?
             || !self.railed_birth_alive(ferry_birth) || !self.railed_birth_alive(rider_birth)
-            || self.objects[&passenger].contained_by.is_some()
         {
             return Ok(false);
         }
+        let Some(rider) = self.objects.get(&passenger) else { return Ok(false) };
+        if rider.contained_by.is_some() { return Ok(false); }
         let Some(container) = self.objects.get_mut(&ferry) else { return Ok(false) };
         if !container.push_railed_contained_rider(passenger) { return Ok(false); }
         self.stamp_player_who_entered(ferry, passenger);
         self.change_owned_containment_world_membership_with_track_effects(passenger, false, effects);
         self.railed_redeploy_occupants(ferry, effects)?;
         if !self.railed_birth_alive(ferry_birth) || !self.railed_birth_alive(rider_birth) { return Ok(true); }
-        if !self.objects[&ferry].contained_unit_ids().contains(&passenger)
-            || self.objects[&passenger].contained_by.is_some() { return Ok(true); }
+        let Some(container) = self.objects.get(&ferry) else { return Ok(true) };
+        let Some(rider) = self.objects.get(&passenger) else { return Ok(true) };
+        if !container.contained_unit_ids().contains(&passenger)
+            || rider.contained_by.is_some() { return Ok(true); }
         self.play_container_on_containing_sound(ferry, effects);
         if !self.railed_birth_alive(ferry_birth) || !self.railed_birth_alive(rider_birth) { return Ok(true); }
-        if !self.objects[&ferry].contained_unit_ids().contains(&passenger)
-            || self.objects[&passenger].contained_by.is_some() { return Ok(true); }
+        let Some(container) = self.objects.get(&ferry) else { return Ok(true) };
+        let Some(rider) = self.objects.get(&passenger) else { return Ok(true) };
+        if !container.contained_unit_ids().contains(&passenger)
+            || rider.contained_by.is_some() { return Ok(true); }
         self.set_owned_passenger_held(passenger, true, effects);
         if !self.railed_birth_alive(ferry_birth) || !self.railed_birth_alive(rider_birth) { return Ok(true); }
-        if !self.objects[&ferry].contained_unit_ids().contains(&passenger)
-            || self.objects[&passenger].contained_by.is_some() { return Ok(true); }
+        let Some(container) = self.objects.get(&ferry) else { return Ok(true) };
+        let Some(rider) = self.objects.get(&passenger) else { return Ok(true) };
+        if !container.contained_unit_ids().contains(&passenger)
+            || rider.contained_by.is_some() { return Ok(true); }
         if let Some(container) = self.objects.get_mut(&ferry) {
             if container.contained_unit_ids().len() == 1 && container.has_drawable {
                 container.model_condition_bits |= 1u128 << crate::game_logic::host_enum_table_residual::loaded_model_bit();
@@ -723,9 +730,10 @@ impl GameLogic {
             self.refresh_battle_bus_armed_riders_weapon_set(ferry);
         }
         if !self.railed_birth_alive(ferry_birth) || !self.railed_birth_alive(rider_birth) { return Ok(true); }
-        if !self.objects[&ferry].contained_unit_ids().contains(&passenger)
-            || self.objects[&passenger].contained_by.is_some() { return Ok(true); }
+        let Some(container) = self.objects.get(&ferry) else { return Ok(true) };
+        if !container.contained_unit_ids().contains(&passenger) { return Ok(true); }
         let Some(rider) = self.objects.get_mut(&passenger) else { return Ok(true) };
+        if rider.contained_by.is_some() { return Ok(true) };
         rider.finish_containment_reference_with_partition_owner(Some(ferry), true, &mut self.partition_manager);
         self.play_container_load_sound(ferry, effects);
         Ok(true)

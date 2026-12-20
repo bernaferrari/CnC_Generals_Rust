@@ -788,7 +788,7 @@ impl GameLogic {
         // C++ ThingFactory::newObject (ThingFactory.cpp:286-292) picks a
         // BuildVariations chassis before create.
         let template_owned = resolve_production_build_variation(self, template);
-        let template = template_owned.as_str();
+        let template = &*template_owned;
         self.create_production_object_for_owner_or_team_with_effects(
             template,
             team,
@@ -1736,16 +1736,19 @@ impl GameLogic {
 }
 
 /// C++ ThingFactory.cpp:286-292 GameLogicRandomValue over BuildVariations.
-fn resolve_production_build_variation(logic: &GameLogic, template: &str) -> String {
+fn resolve_production_build_variation<'a>(
+    logic: &GameLogic,
+    template: &'a str,
+) -> std::borrow::Cow<'a, str> {
     // ThingFactory::newObject (ThingFactory.cpp:286-292) resolves the source
     // template before drawing. HashMap lookup preserves ThingFactory's exact,
     // case-sensitive name identity within this receiving session.
     let Some(source) = logic.templates.get(template) else {
-        return template.to_string();
+        return std::borrow::Cow::Borrowed(template);
     };
     let variations = source.build_variations.as_slice();
     if variations.is_empty() {
-        return template.to_string();
+        return std::borrow::Cow::Borrowed(template);
     }
 
     // Retail draws exactly once before resolving the selected name. A missing
@@ -1753,12 +1756,12 @@ fn resolve_production_build_variation(logic: &GameLogic, template: &str) -> Stri
     let max = variations.len().saturating_sub(1) as i32;
     let index = logic.logic_random.next_int(0, max) as usize;
     let Some(name) = variations.get(index) else {
-        return template.to_string();
+        return std::borrow::Cow::Borrowed(template);
     };
     if logic.templates.contains_key(name) {
-        name.clone()
+        std::borrow::Cow::Owned(name.clone())
     } else {
-        template.to_string()
+        std::borrow::Cow::Borrowed(template)
     }
 }
 

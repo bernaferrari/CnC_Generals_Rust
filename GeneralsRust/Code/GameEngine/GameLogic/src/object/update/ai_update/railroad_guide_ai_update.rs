@@ -80,11 +80,6 @@ impl TrackPoint {
             handle: FACADE_WAYPOINT_ID,
         }
     }
-
-    #[allow(dead_code)]
-    fn clear(&mut self) {
-        *self = Self::new();
-    }
 }
 
 #[derive(Debug)]

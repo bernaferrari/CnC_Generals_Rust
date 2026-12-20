@@ -406,19 +406,39 @@ impl GameLogic {
 
     /// Resolve host Team from C++/script team name residual.
     pub fn resolve_host_team_name(team_name: &str) -> Option<crate::game_logic::Team> {
-        let n = team_name.trim().to_ascii_lowercase();
-        let n = n.strip_prefix("team").unwrap_or(&n);
-        let n = n.strip_prefix("player").unwrap_or(n);
-        match n {
-            "usa" | "america" | "us" | "player_1" | "plyrus" | "teamamerica" => {
-                Some(crate::game_logic::Team::USA)
-            }
-            "china" | "prc" | "player_2" | "plyrchina" | "teamchina" => {
-                Some(crate::game_logic::Team::China)
-            }
-            "gla" | "player_3" | "plyrgla" | "teamgla" => Some(crate::game_logic::Team::GLA),
-            "neutral" | "civilian" | "pne" => Some(crate::game_logic::Team::Neutral),
-            _ => None,
+        let n = team_name.trim();
+        let n = n
+            .get(..4)
+            .filter(|prefix| prefix.eq_ignore_ascii_case("team"))
+            .and_then(|_| n.get(4..))
+            .unwrap_or(n);
+        let n = n
+            .get(..6)
+            .filter(|prefix| prefix.eq_ignore_ascii_case("player"))
+            .and_then(|_| n.get(6..))
+            .unwrap_or(n);
+        if ["usa", "america", "us", "player_1", "plyrus", "teamamerica"]
+            .iter()
+            .any(|s| n.eq_ignore_ascii_case(s))
+        {
+            Some(crate::game_logic::Team::USA)
+        } else if ["china", "prc", "player_2", "plyrchina", "teamchina"]
+            .iter()
+            .any(|s| n.eq_ignore_ascii_case(s))
+        {
+            Some(crate::game_logic::Team::China)
+        } else if ["gla", "player_3", "plyrgla", "teamgla"]
+            .iter()
+            .any(|s| n.eq_ignore_ascii_case(s))
+        {
+            Some(crate::game_logic::Team::GLA)
+        } else if ["neutral", "civilian", "pne"]
+            .iter()
+            .any(|s| n.eq_ignore_ascii_case(s))
+        {
+            Some(crate::game_logic::Team::Neutral)
+        } else {
+            None
         }
     }
 
@@ -943,12 +963,19 @@ impl GameLogic {
     pub fn apply_unit_locomotor_set(&mut self, unit_id: ObjectId, set: &str) -> bool {
         self.with_own_services_mut(|this| {
             use crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind;
-            let (kind, panicking) = match set.trim().to_ascii_lowercase().as_str() {
-                "panic" => (HostLocomotorSetKind::Panic, true),
-                "wander" => (HostLocomotorSetKind::Wander, false),
-                "normal" => (HostLocomotorSetKind::Normal, false),
-                "taxiing" | "set_taxiing" => (HostLocomotorSetKind::Taxiing, false),
-                _ => return false,
+            let trimmed = set.trim();
+            let (kind, panicking) = if trimmed.eq_ignore_ascii_case("panic") {
+                (HostLocomotorSetKind::Panic, true)
+            } else if trimmed.eq_ignore_ascii_case("wander") {
+                (HostLocomotorSetKind::Wander, false)
+            } else if trimmed.eq_ignore_ascii_case("normal") {
+                (HostLocomotorSetKind::Normal, false)
+            } else if trimmed.eq_ignore_ascii_case("taxiing")
+                || trimmed.eq_ignore_ascii_case("set_taxiing")
+            {
+                (HostLocomotorSetKind::Taxiing, false)
+            } else {
+                return false;
             };
             this.apply_host_locomotor_set_at_cell(unit_id, kind, panicking)
         })
