@@ -1,0 +1,384 @@
+//! Authored module data and INI field table for `OpenContain`.
+//!
+//! Moved from `GameLogic/src/object/contain/open_contain/module_data.rs`.
+//! `enter_sound` and `exit_sound` store the raw authored event name token
+//! (matching C++ `INI::parseAudioEventRTS`, where `NoSound` leaves the field
+//! unchanged and `NONE` is stored as an ordinary name); runtime `TheAudio`
+//! playback helpers remain in `GameLogic`.
+
+use std::any::Any;
+
+use crate::containment_door::{
+    DEFAULT_DOOR_OPEN_TIME, parse_door_open_time as parse_authored_door_open_time,
+};
+use crate::damage::flag_parsing::{
+    parse_death_type_flags_tokens, parse_veterancy_level_flags_tokens,
+};
+use crate::kind_of::classic::parse_kind_of_mask;
+use crate::object::die_module_data::{DieMuxData, parse_object_status_mask_tokens};
+use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::thing::module::{ModuleData, NameKeyType};
+
+/// Constant for unlimited contain capacity.
+pub const CONTAIN_MAX_UNKNOWN: i32 = -1;
+
+/// Configuration data for OpenContain module.
+#[derive(Debug, Clone)]
+pub struct OpenContainModuleData {
+    /// Authored module tag name key.
+    pub module_tag_name_key: NameKeyType,
+    /// Die mux data for filtering on death.
+    pub die_mux_data: DieMuxData,
+    /// Maximum number of contained objects (-1 = unlimited).
+    pub contain_max: i32,
+    /// Sound event name to play when entering container.
+    pub enter_sound: Option<String>,
+    /// Sound event name to play when exiting container.
+    pub exit_sound: Option<String>,
+    /// Can passengers shoot out of container.
+    pub passengers_allowed_to_fire: bool,
+    /// Firepoint bones are in turret, not chassis.
+    pub passengers_in_turret: bool,
+    /// Number of exit paths to alternate through.
+    pub number_of_exit_paths: i32,
+    /// Damage percentage passed to contained units.
+    pub damage_percentage_to_units: f32,
+    /// Turn off hardcoded burn death for contained units.
+    pub is_burned_death_to_units: bool,
+    /// Door open time in frames.
+    pub door_open_time: u32,
+    /// Objects must have at least one of these kind bits to be contained.
+    pub allow_inside_kind_of: u128,
+    /// Objects must have NONE of these kind bits to be contained.
+    pub forbid_inside_kind_of: u128,
+    /// Do passengers get container's weapon bonuses.
+    pub weapon_bonus_passed_to_passengers: bool,
+    /// Allow allies inside container.
+    pub allow_allies_inside: bool,
+    /// Allow enemies inside container.
+    pub allow_enemies_inside: bool,
+    /// Allow neutral units inside container.
+    pub allow_neutral_inside: bool,
+}
+
+impl Default for OpenContainModuleData {
+    fn default() -> Self {
+        Self {
+            module_tag_name_key: 0,
+            die_mux_data: DieMuxData::default(),
+            contain_max: CONTAIN_MAX_UNKNOWN,
+            enter_sound: None,
+            exit_sound: None,
+            passengers_allowed_to_fire: false,
+            passengers_in_turret: false,
+            number_of_exit_paths: 1,
+            damage_percentage_to_units: 0.0,
+            is_burned_death_to_units: true,
+            door_open_time: DEFAULT_DOOR_OPEN_TIME,
+            // C++ OpenContain.cpp:58 clears then flips the mask: everything is allowed.
+            allow_inside_kind_of: u128::MAX,
+            forbid_inside_kind_of: 0,
+            weapon_bonus_passed_to_passengers: false,
+            allow_allies_inside: true,
+            allow_enemies_inside: true,
+            allow_neutral_inside: true,
+        }
+    }
+}
+
+impl ModuleData for OpenContainModuleData {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}
+
+impl OpenContainModuleData {
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, OPEN_CONTAIN_FIELDS)
+    }
+
+    pub fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
+        let mut ini = INI::new();
+        ini.with_inline_source(config, |ini| {
+            ini.init_from_ini_with_fields_allow_unknown(self, OPEN_CONTAIN_FIELDS)
+        })
+    }
+}
+
+fn parse_bool_token(tokens: &[&str]) -> Result<bool, INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    INI::parse_bool(token)
+}
+
+fn parse_int_token(tokens: &[&str]) -> Result<i32, INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    INI::parse_int(token)
+}
+
+fn parse_sound_token(tokens: &[&str], target: &mut Option<String>) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    // Static INI::parseAudioEventRTS (INI.cpp:1146): NoSound leaves the
+    // current event unchanged; NONE is an ordinary event name.
+    if !token.eq_ignore_ascii_case("NoSound") {
+        *target = Some((*token).to_string());
+    }
+    Ok(())
+}
+
+fn parse_contain_max(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.contain_max = parse_int_token(tokens)?;
+    Ok(())
+}
+
+fn parse_enter_sound(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    parse_sound_token(tokens, &mut data.enter_sound)
+}
+
+fn parse_exit_sound(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    parse_sound_token(tokens, &mut data.exit_sound)
+}
+
+fn parse_damage_percent_to_units(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.damage_percentage_to_units = INI::parse_percent_to_real(token)?;
+    Ok(())
+}
+
+fn parse_burned_death_to_units(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.is_burned_death_to_units = parse_bool_token(tokens)?;
+    Ok(())
+}
+
+fn parse_allow_inside_kind_of(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.allow_inside_kind_of = parse_kind_of_mask(tokens);
+    Ok(())
+}
+
+fn parse_forbid_inside_kind_of(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.forbid_inside_kind_of = parse_kind_of_mask(tokens);
+    Ok(())
+}
+
+fn parse_passengers_allowed_to_fire(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.passengers_allowed_to_fire = parse_bool_token(tokens)?;
+    Ok(())
+}
+
+fn parse_passengers_in_turret(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.passengers_in_turret = parse_bool_token(tokens)?;
+    Ok(())
+}
+
+fn parse_number_of_exit_paths(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.number_of_exit_paths = parse_int_token(tokens)?;
+    Ok(())
+}
+
+pub fn parse_door_open_time(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.door_open_time = parse_authored_door_open_time(token).ok_or(INIError::InvalidData)?;
+    Ok(())
+}
+
+fn parse_weapon_bonus_passed_to_passengers(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.weapon_bonus_passed_to_passengers = parse_bool_token(tokens)?;
+    Ok(())
+}
+
+fn parse_allow_allies_inside(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.allow_allies_inside = parse_bool_token(tokens)?;
+    Ok(())
+}
+
+fn parse_allow_enemies_inside(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.allow_enemies_inside = parse_bool_token(tokens)?;
+    Ok(())
+}
+
+fn parse_allow_neutral_inside(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.allow_neutral_inside = parse_bool_token(tokens)?;
+    Ok(())
+}
+
+fn parse_death_types(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.die_mux_data.death_types = parse_death_type_flags_tokens(tokens)?;
+    Ok(())
+}
+
+fn parse_veterancy_levels(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.die_mux_data.veterancy_levels = parse_veterancy_level_flags_tokens(tokens)?;
+    Ok(())
+}
+
+fn parse_exempt_status(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.die_mux_data.exempt_status = parse_object_status_mask_tokens(tokens)?;
+    Ok(())
+}
+
+fn parse_required_status(
+    _ini: &mut INI,
+    data: &mut OpenContainModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.die_mux_data.required_status = parse_object_status_mask_tokens(tokens)?;
+    Ok(())
+}
+
+pub const OPEN_CONTAIN_FIELDS: &[FieldParse<OpenContainModuleData>] = &[
+    FieldParse {
+        token: "ContainMax",
+        parse: parse_contain_max,
+    },
+    FieldParse {
+        token: "EnterSound",
+        parse: parse_enter_sound,
+    },
+    FieldParse {
+        token: "ExitSound",
+        parse: parse_exit_sound,
+    },
+    FieldParse {
+        token: "DamagePercentToUnits",
+        parse: parse_damage_percent_to_units,
+    },
+    FieldParse {
+        token: "BurnedDeathToUnits",
+        parse: parse_burned_death_to_units,
+    },
+    FieldParse {
+        token: "AllowInsideKindOf",
+        parse: parse_allow_inside_kind_of,
+    },
+    FieldParse {
+        token: "ForbidInsideKindOf",
+        parse: parse_forbid_inside_kind_of,
+    },
+    FieldParse {
+        token: "PassengersAllowedToFire",
+        parse: parse_passengers_allowed_to_fire,
+    },
+    FieldParse {
+        token: "PassengersInTurret",
+        parse: parse_passengers_in_turret,
+    },
+    FieldParse {
+        token: "NumberOfExitPaths",
+        parse: parse_number_of_exit_paths,
+    },
+    FieldParse {
+        token: "DoorOpenTime",
+        parse: parse_door_open_time,
+    },
+    FieldParse {
+        token: "WeaponBonusPassedToPassengers",
+        parse: parse_weapon_bonus_passed_to_passengers,
+    },
+    FieldParse {
+        token: "AllowAlliesInside",
+        parse: parse_allow_allies_inside,
+    },
+    FieldParse {
+        token: "AllowEnemiesInside",
+        parse: parse_allow_enemies_inside,
+    },
+    FieldParse {
+        token: "AllowNeutralInside",
+        parse: parse_allow_neutral_inside,
+    },
+    FieldParse {
+        token: "DeathTypes",
+        parse: parse_death_types,
+    },
+    FieldParse {
+        token: "VeterancyLevels",
+        parse: parse_veterancy_levels,
+    },
+    FieldParse {
+        token: "ExemptStatus",
+        parse: parse_exempt_status,
+    },
+    FieldParse {
+        token: "RequiredStatus",
+        parse: parse_required_status,
+    },
+];

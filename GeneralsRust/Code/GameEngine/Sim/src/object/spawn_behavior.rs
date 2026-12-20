@@ -1,9 +1,328 @@
 //! Per-producer continuation for the SpawnBehavior module.
 
 use super::spawn_point_production_exit::SpawnPointExitState;
+use crate::damage::flag_parsing::{
+    parse_death_type_flags_tokens, parse_veterancy_level_flags_tokens,
+};
+use crate::damage::{DamageType, DamageTypeFlags};
+use crate::object::die_module_data::{DieMuxData, parse_object_status_mask_tokens};
 use crate::object_death::ObjectDeathDieMux;
+use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use generals_game_domain::ObjectId;
+use generals_game_domain::primitives::{Bool, Int, UnsignedInt};
 use glam::Vec3;
+use std::any::Any;
+use std::str::FromStr;
+
+/// Module data for SpawnBehavior.
+#[derive(Debug, Clone)]
+pub struct SpawnBehaviorModuleData {
+    pub module_tag_name_key: NameKeyType,
+    pub spawn_number_data: Int,
+    pub spawn_start_number_data: Int,
+    pub spawn_replace_delay_data: Int,
+    pub initial_burst: Int,
+    pub is_one_shot_data: Bool,
+    pub can_reclaim_orphans: Bool,
+    pub aggregate_health: Bool,
+    pub exit_by_budding: Bool,
+    pub spawned_require_spawner: Bool,
+    pub slaves_have_free_will: Bool,
+    pub damage_types_to_propagate_to_slaves: DamageTypeFlags,
+    pub spawn_template_name_data: Vec<AsciiString>,
+    pub die_mux_data: DieMuxData,
+}
+
+impl SpawnBehaviorModuleData {
+    pub fn new() -> Self {
+        Self {
+            module_tag_name_key: 0,
+            spawn_number_data: 0,
+            spawn_start_number_data: 0,
+            spawn_replace_delay_data: 0,
+            initial_burst: 0,
+            is_one_shot_data: false,
+            can_reclaim_orphans: false,
+            aggregate_health: false,
+            exit_by_budding: false,
+            spawned_require_spawner: false,
+            slaves_have_free_will: false,
+            damage_types_to_propagate_to_slaves: DamageTypeFlags::empty(),
+            spawn_template_name_data: Vec::new(),
+            die_mux_data: DieMuxData::default(),
+        }
+    }
+
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, SPAWN_BEHAVIOR_FIELDS)
+    }
+}
+
+impl ModuleData for SpawnBehaviorModuleData {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}
+
+pub fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    INI::parse_duration_unsigned_int(token)
+}
+
+fn parse_spawn_number(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.spawn_number_data = INI::parse_int(token)?;
+    Ok(())
+}
+
+fn parse_spawn_replace_delay(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.spawn_replace_delay_data = parse_duration_frames(tokens)? as Int;
+    Ok(())
+}
+
+fn parse_one_shot(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.is_one_shot_data = INI::parse_bool(token)?;
+    Ok(())
+}
+
+fn parse_can_reclaim_orphans(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.can_reclaim_orphans = INI::parse_bool(token)?;
+    Ok(())
+}
+
+fn parse_aggregate_health(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.aggregate_health = INI::parse_bool(token)?;
+    Ok(())
+}
+
+fn parse_exit_by_budding(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.exit_by_budding = INI::parse_bool(token)?;
+    Ok(())
+}
+
+fn parse_spawn_template_name(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    for token in tokens.iter().copied().filter(|t| *t != "=") {
+        for name in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+            data.spawn_template_name_data.push(AsciiString::from(name));
+        }
+    }
+    Ok(())
+}
+
+fn parse_spawned_require_spawner(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.spawned_require_spawner = INI::parse_bool(token)?;
+    Ok(())
+}
+
+fn parse_damage_types_to_slaves(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    if tokens.is_empty() {
+        return Err(INIError::InvalidData);
+    }
+
+    let mut flags = DamageTypeFlags::empty();
+    for token in tokens {
+        for entry in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+            if entry.eq_ignore_ascii_case("ALL") {
+                flags = DamageTypeFlags::all_flags();
+                continue;
+            }
+            if entry.eq_ignore_ascii_case("NONE") {
+                flags = DamageTypeFlags::empty();
+                continue;
+            }
+
+            let (remove, name) = if let Some(stripped) = entry.strip_prefix('-') {
+                (true, stripped.trim())
+            } else if let Some(stripped) = entry.strip_prefix('+') {
+                (false, stripped.trim())
+            } else {
+                (false, entry)
+            };
+
+            if let Ok(damage_type) = DamageType::from_str(name) {
+                let flag = DamageTypeFlags::from_bits_truncate(1 << damage_type as u64);
+                if remove {
+                    flags.remove(flag);
+                } else {
+                    flags.insert(flag);
+                }
+            }
+        }
+    }
+
+    data.damage_types_to_propagate_to_slaves = flags;
+    Ok(())
+}
+
+fn parse_initial_burst(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.initial_burst = INI::parse_int(token)?;
+    Ok(())
+}
+
+fn parse_slaves_have_free_will(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.slaves_have_free_will = INI::parse_bool(token)?;
+    Ok(())
+}
+
+fn parse_death_types(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.die_mux_data.death_types = parse_death_type_flags_tokens(tokens)?;
+    Ok(())
+}
+
+fn parse_veterancy_levels(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.die_mux_data.veterancy_levels = parse_veterancy_level_flags_tokens(tokens)?;
+    Ok(())
+}
+
+fn parse_exempt_status(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.die_mux_data.exempt_status = parse_object_status_mask_tokens(tokens)?;
+    Ok(())
+}
+
+fn parse_required_status(
+    _ini: &mut INI,
+    data: &mut SpawnBehaviorModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    data.die_mux_data.required_status = parse_object_status_mask_tokens(tokens)?;
+    Ok(())
+}
+
+const SPAWN_BEHAVIOR_FIELDS: &[FieldParse<SpawnBehaviorModuleData>] = &[
+    FieldParse {
+        token: "SpawnNumber",
+        parse: parse_spawn_number,
+    },
+    FieldParse {
+        token: "SpawnReplaceDelay",
+        parse: parse_spawn_replace_delay,
+    },
+    FieldParse {
+        token: "OneShot",
+        parse: parse_one_shot,
+    },
+    FieldParse {
+        token: "CanReclaimOrphans",
+        parse: parse_can_reclaim_orphans,
+    },
+    FieldParse {
+        token: "AggregateHealth",
+        parse: parse_aggregate_health,
+    },
+    FieldParse {
+        token: "ExitByBudding",
+        parse: parse_exit_by_budding,
+    },
+    FieldParse {
+        token: "SpawnTemplateName",
+        parse: parse_spawn_template_name,
+    },
+    FieldParse {
+        token: "SpawnedRequireSpawner",
+        parse: parse_spawned_require_spawner,
+    },
+    FieldParse {
+        token: "PropagateDamageTypesToSlavesWhenExisting",
+        parse: parse_damage_types_to_slaves,
+    },
+    FieldParse {
+        token: "InitialBurst",
+        parse: parse_initial_burst,
+    },
+    FieldParse {
+        token: "SlavesHaveFreeWill",
+        parse: parse_slaves_have_free_will,
+    },
+    FieldParse {
+        token: "DeathTypes",
+        parse: parse_death_types,
+    },
+    FieldParse {
+        token: "VeterancyLevels",
+        parse: parse_veterancy_levels,
+    },
+    FieldParse {
+        token: "ExemptStatus",
+        parse: parse_exempt_status,
+    },
+    FieldParse {
+        token: "RequiredStatus",
+        parse: parse_required_status,
+    },
+];
 
 /// Authored SpawnBehavior fields read by the simulation after template admission.
 /// The definition is shared by producers of the same template; each producer

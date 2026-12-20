@@ -10,35 +10,14 @@
 
 use super::{DestroyModule, DestroyModuleData, DestroyResult};
 use crate::common::ObjectID;
-use crate::common::{ModuleData as LegacyModuleData, NameKeyType};
 use crate::modules::DestroyModuleInterface;
 use crate::object::Object;
 use std::any::Any;
 use std::sync::{Arc, RwLock, Weak};
 
-/// Module data for KeepObjectDie
-/// (matches C++ KeepObjectDieModuleData - no specific fields needed)
-#[derive(Clone, Debug, Default)]
-pub struct KeepObjectDieModuleData {
-    module_tag_name_key: NameKeyType,
-}
+pub use generals_sim::object::die_module_data::KeepObjectDieModuleData;
 
-impl KeepObjectDieModuleData {
-    /// Create new module data
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    pub fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-}
-
-crate::impl_legacy_module_data_with_key_field!(KeepObjectDieModuleData, module_tag_name_key);
+impl crate::common::types::ModuleData for KeepObjectDieModuleData {}
 
 impl DestroyModuleData for KeepObjectDieModuleData {
     fn as_any(&self) -> &dyn Any {

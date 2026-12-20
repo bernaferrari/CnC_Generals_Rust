@@ -390,3 +390,39 @@ pub const UPGRADE_DIE_FIELDS: &[FieldParse<UpgradeDieModuleData>] = die_mux_fiel
     base,
     "UpgradeToRemove" => parse_upgrade_to_remove,
 );
+
+/// Module data for KeepObjectDie
+/// (matches C++ KeepObjectDieModuleData - no specific fields needed)
+#[derive(Clone, Debug, Default)]
+pub struct KeepObjectDieModuleData {
+    module_tag_name_key: NameKeyType,
+}
+
+impl KeepObjectDieModuleData {
+    /// Create new module data
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    pub fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}
+
+impl ModuleData for KeepObjectDieModuleData {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}

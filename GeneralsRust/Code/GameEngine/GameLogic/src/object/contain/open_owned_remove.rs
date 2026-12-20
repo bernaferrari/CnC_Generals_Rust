@@ -112,8 +112,7 @@ impl OpenContain {
         world.set_object_layer(&mut rider, layer);
         drop(rider);
         if self.last_unload_sound_frame != world.frame() {
-            let name = self.module_data.read().exit_sound.as_ref()
-                .map(|sound| sound.get_event_name().to_string());
+            let name = self.module_data.read().exit_sound.clone();
             if let Some(name) = name {
                 let mut event = AudioEventRts::new(&name);
                 event.set_object_id(self.object_id);

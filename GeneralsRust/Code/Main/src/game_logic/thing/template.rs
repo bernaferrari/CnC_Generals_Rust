@@ -872,11 +872,11 @@ impl ReceivingClientTemplate {
             if let Some(kind) = gamelogic::contain_module_overrides::ContainModuleDataKind::from_module_data(&*guard) {
                 let base = kind.open_data();
                 let event = if enter {
-                    base.enter_sound.as_ref()
+                    base.enter_sound.as_deref()
                 } else {
-                    base.exit_sound.as_ref()
+                    base.exit_sound.as_deref()
                 }?;
-                return Some(game_engine::common::audio::AudioEventRts::with_event_name(event.get_event_name()));
+                return Some(game_engine::common::audio::AudioEventRts::with_event_name(event));
             }
         }
         None

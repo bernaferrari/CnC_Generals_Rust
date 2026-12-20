@@ -133,8 +133,7 @@ impl OpenContain {
         world.maintain_contained_partition(&mut rider, self.is_garrisonable());
         drop(rider);
         if self.load_sounds_enabled && self.last_load_sound_frame != world.frame() {
-            let name = self.module_data.read().enter_sound.as_ref()
-                .map(|sound| sound.get_event_name().to_string());
+            let name = self.module_data.read().enter_sound.clone();
             if let Some(name) = name {
                 if leftover_contain_sound_name_is_playable(&name) {
                     let mut event = AudioEventRts::new(&name);

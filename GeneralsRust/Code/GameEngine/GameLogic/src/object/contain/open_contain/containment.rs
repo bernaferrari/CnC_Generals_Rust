@@ -506,12 +506,7 @@ impl OpenContain {
 
     /// Play a load sound (once per frame when enabled).
     pub fn do_load_sound(&mut self) {
-        let name = self
-            .module_data
-            .read()
-            .enter_sound
-            .as_ref()
-            .map(|s| s.get_event_name().to_string());
+        let name = self.module_data.read().enter_sound.clone();
         let now = self.logic_frame();
         let audio = self.owning_world().map(|world| TheAudio::of(&world));
         super::leftover_do_load_sound(
@@ -527,12 +522,7 @@ impl OpenContain {
     /// Play unload sound.
     /// Matches C++ OpenContain::doUnloadSound via leftover TheAudio.
     pub fn do_unload_sound(&mut self) {
-        let name = self
-            .module_data
-            .read()
-            .exit_sound
-            .as_ref()
-            .map(|s| s.get_event_name().to_string());
+        let name = self.module_data.read().exit_sound.clone();
         let now = self.logic_frame();
         let audio = self.owning_world().map(|world| TheAudio::of(&world));
         super::leftover_do_unload_sound(
