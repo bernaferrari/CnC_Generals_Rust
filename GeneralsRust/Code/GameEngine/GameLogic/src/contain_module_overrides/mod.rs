@@ -295,7 +295,12 @@ use crate::object::production::{
     SupplyCenterDockUpdateModule, SupplyWarehouseDockUpdate, SupplyWarehouseDockUpdateData,
     SupplyWarehouseDockUpdateModule,
 };
-use crate::object::special_powers::*;
+use crate::object::special_powers::NoopSpecialPowerModule;
+use generals_sim::object::special_power_data::{
+    BaikonurLaunchPowerModuleData, CashBountyPowerModuleData, CashHackSpecialPowerModuleData,
+    CleanupAreaPowerModuleData, DefectorSpecialPowerModuleData, FireWeaponPowerModuleData,
+    OclSpecialPowerModuleData, SpecialAbilityModuleData, SpyVisionSpecialPowerModuleData,
+};
 use crate::object::update::ai_update::railroad_guide_ai_update::{
     RailroadBehaviorModule, RailroadBehaviorModuleData,
 };
@@ -338,15 +343,10 @@ use game_engine::common::system::upgrade::{
     ReplaceObjectUpgradeModuleData, StatusBitsUpgradeModuleData, StealthUpgradeModuleData,
     SubObjectsUpgradeModuleData, WeaponBonusUpgradeModuleData, WeaponSetUpgradeModuleData,
 };
-use crate::object::upgrade::{
-    ActiveShroudUpgrade, ArmorUpgrade, CommandSetUpgrade, CostModifierUpgrade,
-    ExperienceScalarUpgrade, GrantScienceUpgrade, LocomotorSetUpgrade,
-    LocomotorSetUpgradeModuleData, MaxHealthUpgrade, ModelConditionUpgrade, ObjectCreationUpgrade,
-    ObjectCreationUpgradeModuleData, PassengersFireUpgrade, PowerPlantUpgrade, RadarUpgrade,
-    ReplaceObjectUpgrade, StatusBitsUpgrade, StealthUpgrade, SubObjectsUpgrade,
-    UnpauseSpecialPowerUpgrade, UnpauseSpecialPowerUpgradeModuleData, WeaponBonusUpgrade,
-    WeaponSetUpgrade,
-};
+use crate::object::upgrade::NoopUpgradeModule;
+use generals_sim::object::locomotor_set_upgrade::LocomotorSetUpgradeModuleData;
+use generals_sim::object::unpause_special_power_upgrade::UnpauseSpecialPowerUpgradeModuleData;
+use generals_sim::object::upgrade_module_data::ObjectCreationUpgradeModuleData;
 
 use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
 use crate::stealth_update::{

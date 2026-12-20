@@ -1,197 +1,561 @@
-//! Object Containment System
+//! Object Containment System (gutted shell; authored `*ContainModuleData` live in `generals_sim`).
 //!
-//! This module provides various container implementations for the Command & Conquer Generals
-//! Zero Hour game logic. Each container type has specialized behavior for different gameplay
-//! mechanics such as transportation, garrisoning, healing, and special abilities.
-//!
-//! ## Container Types
-//!
-//! - **OpenContain**: Base container functionality for all containment systems
-//! - **TransportContain**: Standard transport functionality for moving units
-//! - **GarrisonContain**: Building garrisoning with combat positioning and healing
-//! - **HealContain**: Medical facilities that heal contained units over time
-//! - **CaveContain**: Cave network system with distributed containment
-//! - **TunnelContain**: Tunnel network transportation system
-//! - **HelixContain**: Specialized Helix transport with external payload
-//! - **OverlordContain**: Tank-based container with external riders
-//! - **ParachuteContain**: Airborne deployment and parachute drops
-//! - **RailedTransportContain**: Rail-based transportation system
-//! - **RiderChangeContain**: Container that can transform rider types
-//! - **InternetHackContain**: Specialized container for hacking functionality
-//! - **MobNexusContain**: Mob-based containment system
-//!
-//! ## Architecture
-//!
-//! All containers inherit from OpenContain which provides the fundamental containment
-//! functionality. Specialized containers override specific methods to implement their
-//! unique behaviors while maintaining compatibility with the base system.
-//!
-//! ## Thread Safety
-//!
-//! All container modules use thread-safe patterns with Arc<Mutex<T>> for shared data
-//! and proper synchronization mechanisms to ensure safe concurrent access in a
-//! multi-threaded game environment.
+//! All `*ContainModuleData` types are re-exported verbatim from
+//! `generals_sim::object::{open_contain, contain_data, transport_contain_data}` so their
+//! `TypeId` and INI parsing stay identical. Runtime `*Contain` structs are zero-logic no-op
+//! stubs implementing `ContainModuleInterface` and `ContainerInterface`.
 
-// Re-export all container modules
-pub mod cave_contain;
-pub mod garrison_contain;
-pub mod heal_contain;
-pub mod helix_contain;
-pub mod internet_hack_contain;
-pub mod mob_nexus_contain;
-pub mod open_contain;
-pub mod overlord_contain;
-pub mod parachute_contain;
-pub mod railed_transport_contain;
-pub mod rider_change_contain;
-pub mod transport_contain;
-pub mod tunnel_contain;
+use std::borrow::Cow;
+use std::collections::HashMap;
 
-// Re-export main types for easy access
+use crate::common::{GameResult, ObjectID};
+use crate::object::{Object, ObjectId};
+use game_engine::common::ini::INIError;
+
+pub mod open_contain {
+    use std::sync::{RwLock, Weak};
+
+    use crate::common::{GameResult, ObjectID, UnsignedInt};
+    use crate::helpers::TheAudio;
+    use crate::object::Object;
+    use crate::system::engine_stores::WorldServices;
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::open_contain::{CONTAIN_MAX_UNKNOWN, OpenContainModuleData};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ObjectRelationship {
+        Ally,
+        Enemy,
+        Neutral,
+        Self_,
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct ObjectTemplate {}
+
+    pub fn leftover_do_load_sound(
+        _audio: Option<&TheAudio>,
+        _enter_sound: Option<&str>,
+        _object_id: ObjectID,
+        _load_sounds_enabled: bool,
+        _now: UnsignedInt,
+        _last_load_sound_frame: &mut UnsignedInt,
+    ) {
+    }
+
+    pub fn leftover_do_unload_sound(
+        _audio: Option<&TheAudio>,
+        _exit_sound: Option<&str>,
+        _object_id: ObjectID,
+        _now: UnsignedInt,
+        _last_unload_sound_frame: &mut UnsignedInt,
+    ) {
+    }
+
+    #[derive(Debug, Default)]
+    pub struct OpenContain {}
+
+    impl OpenContain {
+        pub fn bind_owning_world(&mut self, _world: &Weak<WorldServices>) {}
+
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+
+        pub(crate) fn new_for_owner(
+            _object_id: ObjectID,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+
+        pub fn add_to_contain_list(&mut self, _obj_id: ObjectID) -> GameResult<()> {
+            Ok(())
+        }
+    }
+}
+
+pub mod transport_contain {
+    use std::sync::{RwLock, Weak};
+
+    use crate::common::{GameResult, ObjectID};
+    use crate::locomotor::{LocomotorSet, SURFACE_AIR};
+    use crate::modules::AIUpdateInterface;
+    use crate::object::Object;
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::transport_contain_data::{
+        InitialPayload, TransportContainModuleData,
+    };
+
+    /// Clone of the locomotor set selected on the unit whose chain entry already
+    /// borrowed its AI in the active world. `None` when no chain entry snapshotted one.
+    pub(crate) fn reentrant_locomotor_snapshot() -> Option<LocomotorSet> {
+        crate::system::engine_stores::try_active_services()
+            .and_then(|services| services.reentrant_locomotor_snapshot())
+    }
+
+    /// Object.cpp:3336: query the selected locomotor using the AI loan the
+    /// exit operation already owns; AirborneTarget is a targeting-height status.
+    pub(crate) fn selected_locomotor_is_airborne(ai: &dyn AIUpdateInterface) -> bool {
+        if let Some(services) = crate::system::engine_stores::try_active_services() {
+            if let Some(locomotor_set) = ai.get_locomotor_set_clone() {
+                services.set_reentrant_locomotor_snapshot(Some(locomotor_set));
+            }
+        }
+        let mut airborne = false;
+        ai.with_cur_locomotor(&mut |locomotor| {
+            airborne = locomotor.get_legal_surfaces() & SURFACE_AIR != 0
+        });
+        airborne
+    }
+
+    #[derive(Debug, Default)]
+    pub struct TransportContain {
+        pub base: super::open_contain::OpenContain,
+    }
+
+    impl TransportContain {
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+
+        pub(crate) fn new_for_owner(
+            _object_id: ObjectID,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+    }
+}
+
+pub mod garrison_contain {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, RwLock, Weak};
+
+    use crate::common::{Coord3D, GameResult, INVALID_ID, ObjectID};
+    use crate::object::drawable::Drawable;
+    use crate::object::{Object, ObjectId};
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::contain_data::GarrisonContainModuleData;
+
+    #[derive(Debug, Clone, Copy)]
+    pub enum GarrisonPointCondition {
+        Pristine = 0,
+        Damaged = 1,
+        ReallyDamaged = 2,
+    }
+
+    #[derive(Debug)]
+    pub struct GarrisonPointData {
+        pub object_id: ObjectID,
+        pub target_id: ObjectID,
+        pub place_frame: u32,
+        pub last_effect_frame: u32,
+        pub effect: Option<Arc<RwLock<Drawable>>>,
+        pub effect_id: Option<u32>,
+    }
+
+    impl Default for GarrisonPointData {
+        fn default() -> Self {
+            Self {
+                object_id: INVALID_ID,
+                target_id: INVALID_ID,
+                place_frame: 0,
+                last_effect_frame: 0,
+                effect: None,
+                effect_id: None,
+            }
+        }
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct StationPointData {
+        pub occupant_id: Option<ObjectId>,
+        pub position: Coord3D,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    pub enum EvacDisposition {
+        Invalid,
+        ToLeft,
+        ToRight,
+        BurstFromCenter,
+    }
+
+    /// C++ ScriptActions SET_EVAC_LEFT_OR_RIGHT store on the driving world's map.
+    pub fn record_named_evac_disposition(
+        owner: &Mutex<HashMap<String, u32>>,
+        name: &str,
+        disposition: u32,
+    ) {
+        if let Ok(mut map) = owner.lock() {
+            map.insert(name.to_ascii_lowercase(), disposition);
+        }
+    }
+
+    pub fn named_evac_disposition(
+        owner: &Mutex<HashMap<String, u32>>,
+        name: &str,
+    ) -> Option<u32> {
+        owner
+            .lock()
+            .ok()?
+            .get(&name.to_ascii_lowercase())
+            .copied()
+    }
+
+    #[derive(Debug, Default)]
+    pub struct GarrisonContain {
+        pub base: super::open_contain::OpenContain,
+    }
+
+    impl GarrisonContain {
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+    }
+}
+
+pub mod cave_contain {
+    use std::sync::{RwLock, Weak};
+
+    use crate::common::GameResult;
+    use crate::object::{Object, ObjectWorld};
+    use crate::system::cave_system::CaveSystem;
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::contain_data::CaveContainModuleData;
+
+    #[derive(Debug, Default)]
+    pub struct CaveContain {
+        pub base: super::open_contain::OpenContain,
+    }
+
+    impl CaveContain {
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+            _world: ObjectWorld,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+
+        pub fn on_build_complete_in(&mut self, _system: &mut CaveSystem) -> GameResult<()> {
+            Ok(())
+        }
+    }
+}
+
+pub mod heal_contain {
+    use std::sync::{RwLock, Weak};
+
+    use crate::common::GameResult;
+    use crate::object::Object;
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::contain_data::HealContainModuleData;
+
+    #[derive(Debug, Default)]
+    pub struct HealContain {
+        pub base: super::open_contain::OpenContain,
+    }
+
+    impl HealContain {
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+    }
+}
+
+pub mod helix_contain {
+    use std::sync::{RwLock, Weak};
+
+    use crate::common::GameResult;
+    use crate::object::Object;
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::transport_contain_data::HelixContainModuleData;
+
+    #[derive(Debug, Default)]
+    pub struct HelixContain {
+        pub base: super::transport_contain::TransportContain,
+    }
+
+    impl HelixContain {
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+    }
+}
+
+pub mod internet_hack_contain {
+    use std::sync::{RwLock, Weak};
+
+    use crate::common::GameResult;
+    use crate::object::Object;
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::transport_contain_data::InternetHackContainModuleData;
+
+    #[derive(Debug, Default)]
+    pub struct InternetHackContain {
+        pub base: super::transport_contain::TransportContain,
+    }
+
+    impl InternetHackContain {
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+    }
+}
+
+pub mod mob_nexus_contain {
+    use std::sync::{RwLock, Weak};
+
+    use crate::common::GameResult;
+    use crate::object::Object;
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::contain_data::{InitialPayload, MobNexusContainModuleData};
+
+    #[derive(Debug, Default)]
+    pub struct MobNexusContain {
+        pub base: super::open_contain::OpenContain,
+    }
+
+    impl MobNexusContain {
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+    }
+}
+
+pub mod overlord_contain {
+    use std::sync::{RwLock, Weak};
+
+    use crate::common::GameResult;
+    use crate::object::Object;
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::transport_contain_data::OverlordContainModuleData;
+
+    #[derive(Debug, Default)]
+    pub struct OverlordContain {
+        pub base: super::transport_contain::TransportContain,
+    }
+
+    impl OverlordContain {
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+
+        pub(crate) fn activate_redirected_contain(&mut self) -> GameResult<()> {
+            Ok(())
+        }
+    }
+}
+
+pub mod parachute_contain {
+    use std::sync::{RwLock, Weak};
+
+    use crate::common::GameResult;
+    use crate::object::Object;
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::contain_data::ParachuteContainModuleData;
+
+    #[derive(Debug, Default)]
+    pub struct ParachuteContain {
+        pub base: super::open_contain::OpenContain,
+    }
+
+    impl ParachuteContain {
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+    }
+}
+
+pub mod railed_transport_contain {
+    use std::sync::{RwLock, Weak};
+
+    use crate::common::GameResult;
+    use crate::object::Object;
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::transport_contain_data::RailedTransportContainModuleData;
+
+    #[derive(Debug, Default)]
+    pub struct RailedTransportContain {
+        pub base: super::transport_contain::TransportContain,
+    }
+
+    impl RailedTransportContain {
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+    }
+}
+
+pub mod rider_change_contain {
+    use std::sync::{RwLock, Weak};
+
+    use crate::common::{GameResult, ObjectID};
+    use crate::object::Object;
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::transport_contain_data::{
+        RiderChangeContainModuleData, RiderInfo,
+    };
+
+    #[derive(Debug, Default)]
+    pub struct RiderChangeContain {
+        pub base: super::transport_contain::TransportContain,
+    }
+
+    impl RiderChangeContain {
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+
+        pub(crate) fn new_for_owner(
+            _object_id: ObjectID,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+    }
+}
+
+pub mod tunnel_contain {
+    use std::sync::{RwLock, Weak};
+
+    use crate::common::GameResult;
+    use crate::object::Object;
+    use game_engine::common::thing::module::ModuleDataHandle;
+
+    pub use generals_sim::object::contain_data::TunnelContainModuleData;
+
+    #[derive(Debug, Default)]
+    pub struct TunnelContain {
+        pub base: super::open_contain::OpenContain,
+    }
+
+    impl TunnelContain {
+        pub fn new(
+            _object: Weak<RwLock<Object>>,
+            _module_data: ModuleDataHandle,
+        ) -> GameResult<Self> {
+            Ok(Self::default())
+        }
+    }
+}
+
+// Re-export main types for easy access.
 pub use cave_contain::{CaveContain, CaveContainModuleData};
 pub use garrison_contain::{
     EvacDisposition, GarrisonContain, GarrisonContainModuleData, GarrisonPointCondition,
-    GarrisonPointData, StationPointData, named_evac_disposition,
-    record_named_evac_disposition,
+    GarrisonPointData, StationPointData, named_evac_disposition, record_named_evac_disposition,
 };
 pub use heal_contain::{HealContain, HealContainModuleData};
 pub use helix_contain::{HelixContain, HelixContainModuleData};
 pub use internet_hack_contain::{InternetHackContain, InternetHackContainModuleData};
 pub use mob_nexus_contain::{MobNexusContain, MobNexusContainModuleData};
 pub use open_contain::{
-    CONTAIN_MAX_UNKNOWN,
-    ObjectTemplate, OpenContain, OpenContainModuleData,
+    CONTAIN_MAX_UNKNOWN, ObjectTemplate, OpenContain, OpenContainModuleData,
     leftover_do_load_sound, leftover_do_unload_sound,
 };
 pub use overlord_contain::{OverlordContain, OverlordContainModuleData};
 pub use parachute_contain::{ParachuteContain, ParachuteContainModuleData};
 pub use railed_transport_contain::{RailedTransportContain, RailedTransportContainModuleData};
 pub use rider_change_contain::{RiderChangeContain, RiderChangeContainModuleData};
-pub use transport_contain::{
-    InitialPayload, TransportContain, TransportContainModuleData,
-};
+pub use transport_contain::{InitialPayload, TransportContain, TransportContainModuleData};
 pub use tunnel_contain::{TunnelContain, TunnelContainModuleData};
 
-use crate::common::{GameResult, ObjectID};
-use crate::object::{Object, ObjectId};
-use game_engine::common::ini::{FieldParse, INI, INIError};
-
-pub(crate) fn should_cancel_containment_after_booby_trap(
-    objects: &crate::object::registry::ObjectLookup,
-    owner_id: Option<ObjectID>,
-    obj_id: ObjectID,
-) -> bool {
-    let Some(owner_id) = owner_id else {
-        return false;
-    };
-    if owner_id == crate::common::INVALID_ID || obj_id == crate::common::INVALID_ID {
-        return false;
-    }
-    objects
-        .with_object(owner_id, |owner_guard| {
-            objects
-                .with_object(obj_id, |obj_guard| {
-                    owner_guard.check_and_detonate_booby_trap(Some(obj_guard))
-                        && (owner_guard.is_effectively_dead() || obj_guard.is_effectively_dead())
-                })
-                .unwrap_or(false)
-        })
-        .unwrap_or(false)
-}
-
-/// C++ TransportContain/MobNexusContain: if the rider is a special zero-slot
-/// container (parachute), validate the first contained infantry instead.
-pub(crate) fn unwrap_special_zero_slot_rider(obj: &Object) -> Option<ObjectID> {
-    let contain = obj.get_contain()?;
-    let guard = contain.lock().ok()?;
-    if guard.get_max_capacity() != 0 {
-        return None;
-    }
-    Some(*guard.get_contained_objects().first()?)
-}
-
-/// Trait for common container functionality
+/// Trait for common container functionality.
 pub trait ContainerInterface {
-    /// Check if this container can contain the given object
     fn can_contain(&self, obj: &Object) -> bool;
-
-    /// Add object to container by ID.
     fn add_object(&mut self, obj_id: ObjectID) -> GameResult<()>;
-
-    /// Remove object from container by ID.
     fn remove_object(&mut self, obj_id: ObjectID) -> GameResult<()>;
+    fn get_usage(&self) -> (u32, u32);
 
-    /// Get current capacity usage
-    fn get_usage(&self) -> (u32, u32); // (current, max)
-
-    /// Check if container is full
     fn is_full(&self) -> bool {
         let (current, max) = self.get_usage();
         max != u32::MAX && current >= max
     }
 
-    /// Check if container is empty
     fn is_empty(&self) -> bool {
         self.get_usage().0 == 0
     }
 }
 
-/// Container factory for creating appropriate container types
 pub struct ContainerFactory;
 
 pub trait ContainerIniParse {
     fn parse_from_config(&mut self, config: &str) -> Result<(), INIError>;
 }
 
-pub(super) fn parse_with_fields_allow_unknown<T>(
-    config: &str,
-    data: &mut T,
-    fields: &[FieldParse<T>],
-) -> Result<(), INIError> {
-    let mut ini = INI::new();
-    ini.with_inline_source(config, |ini| {
-        ini.init_from_ini_with_fields_allow_unknown(data, fields)
-    })?;
-    Ok(())
-}
-
-pub(super) fn parse_duration_frames_real(token: &str) -> Result<f32, INIError> {
-    INI::parse_duration_real(token)
-}
-
-/// Container manager for tracking all containers in the game
 pub struct ContainerManager {
-    containers: std::collections::HashMap<ObjectId, Box<dyn ContainerInterface>>,
+    containers: HashMap<ObjectId, Box<dyn ContainerInterface>>,
 }
 
 impl ContainerManager {
-    /// Create a new container manager
     pub fn new() -> Self {
         Self {
-            containers: std::collections::HashMap::new(),
+            containers: HashMap::new(),
         }
     }
 
-    /// Get container by object ID
     pub fn get_container(&self, object_id: &ObjectId) -> Option<&dyn ContainerInterface> {
         self.containers.get(object_id).map(|c| c.as_ref())
     }
 
-    /// Update all containers (called once per frame)
     pub fn update_all(&mut self) -> GameResult<()> {
-        // Implementation would update all registered containers
         Ok(())
     }
 
-    /// Get statistics about all containers
     pub fn get_statistics(&self) -> ContainerStatistics {
         let mut stats = ContainerStatistics::default();
-
         for container in self.containers.values() {
             let (current, _max) = container.get_usage();
             stats.total_containers += 1;
             stats.total_contained_objects += current;
-
             if container.is_full() {
                 stats.full_containers += 1;
             }
@@ -199,12 +563,10 @@ impl ContainerManager {
                 stats.empty_containers += 1;
             }
         }
-
         stats
     }
 }
 
-/// Statistics about container usage
 #[derive(Debug, Default)]
 pub struct ContainerStatistics {
     pub total_containers: u32,
@@ -213,45 +575,100 @@ pub struct ContainerStatistics {
     pub empty_containers: u32,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+macro_rules! impl_noop_contain {
+    ($($ty:ty),+ $(,)?) => {
+        $(
+            impl crate::modules::ContainModuleInterface for $ty {
+                fn can_contain(&self, _object_id: ObjectID) -> bool {
+                    false
+                }
 
-    #[test]
-    fn test_container_manager_creation() {
-        let manager = ContainerManager::new();
-        assert_eq!(manager.containers.len(), 0);
-    }
+                fn contain_object(&mut self, _object_id: ObjectID) -> Result<(), String> {
+                    Ok(())
+                }
 
-    #[test]
-    fn test_container_statistics() {
-        let stats = ContainerStatistics::default();
-        assert_eq!(stats.total_containers, 0);
-        assert_eq!(stats.total_contained_objects, 0);
-    }
+                fn release_object(&mut self, _object_id: ObjectID) -> Result<(), String> {
+                    Ok(())
+                }
 
-    #[test]
-    fn test_contain_max_unknown() {
-        assert_eq!(CONTAIN_MAX_UNKNOWN, -1);
-    }
+                fn get_contained_objects(&self) -> Cow<'_, [ObjectID]> {
+                    Cow::Borrowed(&[])
+                }
 
-    #[test]
-    fn parse_duration_frames_real_matches_cpp_scan_real() {
-        assert_eq!(
-            parse_duration_frames_real("1500ms").expect("duration"),
-            45.0
-        );
-        // C++ INI::parseDurationReal uses scanReal ("%f"): "1.5s" scans 1.5 ms, not seconds.
-        assert_eq!(
-            parse_duration_frames_real("1.5s").expect("duration"),
-            INI::convert_duration_msecs_to_frames(1.5)
-        );
-    }
+                fn get_contained_count(&self) -> usize {
+                    0
+                }
+
+                fn get_max_capacity(&self) -> usize {
+                    0
+                }
+            }
+
+            impl ContainerInterface for $ty {
+                fn can_contain(&self, _obj: &Object) -> bool {
+                    false
+                }
+
+                fn add_object(&mut self, _obj_id: ObjectID) -> GameResult<()> {
+                    Ok(())
+                }
+
+                fn remove_object(&mut self, _obj_id: ObjectID) -> GameResult<()> {
+                    Ok(())
+                }
+
+                fn get_usage(&self) -> (u32, u32) {
+                    (0, 0)
+                }
+            }
+        )+
+    };
 }
 
-/// Tests assemble containers outside an Object factory; bind them to the
-/// world the test published, explicitly, the way assembly binds production
-/// containers (OpenContain has no unbound fallback).
+macro_rules! impl_container_ini_parse {
+    ($($ty:ty),+ $(,)?) => {
+        $(
+            impl ContainerIniParse for $ty {
+                fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
+                    <$ty>::parse_from_config(self, config)
+                }
+            }
+        )+
+    };
+}
+
+impl_noop_contain!(
+    OpenContain,
+    TransportContain,
+    GarrisonContain,
+    TunnelContain,
+    OverlordContain,
+    HelixContain,
+    ParachuteContain,
+    MobNexusContain,
+    RailedTransportContain,
+    RiderChangeContain,
+    InternetHackContain,
+    HealContain,
+    CaveContain,
+);
+
+impl_container_ini_parse!(
+    OpenContainModuleData,
+    TransportContainModuleData,
+    GarrisonContainModuleData,
+    TunnelContainModuleData,
+    OverlordContainModuleData,
+    HelixContainModuleData,
+    ParachuteContainModuleData,
+    MobNexusContainModuleData,
+    RailedTransportContainModuleData,
+    RiderChangeContainModuleData,
+    InternetHackContainModuleData,
+    HealContainModuleData,
+    CaveContainModuleData,
+);
+
 #[cfg(test)]
 pub(crate) fn bound_to_test_world<C: crate::modules::ContainModuleInterface>(mut contain: C) -> C {
     let services = crate::system::engine_stores::active_services();

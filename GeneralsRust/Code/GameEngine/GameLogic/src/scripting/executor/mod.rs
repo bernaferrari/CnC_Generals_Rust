@@ -1,119 +1,66 @@
-//! Script Action and Condition Executor
+//! Script action and condition executor compatibility stub.
 //!
-//! This module implements the script execution engine matching C++ ScriptActions and ScriptConditions.
-//! It provides the complete action and condition system for mission scripting.
-//!
-//! C++ Reference: ScriptActions.cpp, ScriptConditions.cpp
-//! Functions: executeAction(), evaluateCondition()
+//! Legacy standalone executor implementations have been removed; receiving-match
+//! execution lives in `generals_sim::scripting`.
 
-//! Split into focused submodules by action/condition family.
+use std::cell::RefCell;
+
+use super::core::{Condition, OrCondition, ScriptAction};
+use super::engine::{
+    CanonicalScriptExecutionDriver, ScriptEngine, ScriptExecutionDriver,
+};
+use generals_sim::scripting::context::ScriptContext;
+use generals_sim::scripting::object_actions::ObjectAction;
+use generals_sim::scripting::player_actions::PlayerAction;
 
 pub use generals_sim::scripting::world::{
     HostScriptMoneyRequest, HostScriptObjectSoundRequest,
 };
-
-use crate::object::types::LegacyObjectTypes;
-use super::core::*;
-use std::sync::atomic::Ordering;
-use super::engine::{
-    CanonicalScriptExecutionDriver, ScriptExecutionDriver, TFade, get_area_tracker,
-    get_named_object_tracker,
-};
-use crate::ai::integration::{IntegratedAiPlayer, with_ai_integration_mut};
-use crate::ai::{
-    AiCommandInterface, AiCommandParams, AiCommandType, AiGroup, AttitudeType, GuardMode,
-};
-use crate::commands::CommandType;
-use crate::common::{
-    AsciiString, Color, CommandSourceType, Coord3D, INVALID_ID, LOGICFRAMES_PER_SECOND, ObjectID,
-    Relationship, WaypointID,
-};
-use crate::damage::{DamageInfo, DamageType, DeathType};
-use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, TheVictoryConditions};
-use crate::modules::AIAttitudeType;
-use generals_sim::kind_of::classic::parse_kind_of;
-use crate::object::object_types::ObjectTypes;
-use crate::object::registry::OBJECT_REGISTRY;
-use crate::object::special_power_template::get_special_power_store;
-use crate::object::update::special_power_update::SpecialPowerCommandOption;
-use crate::object_creation_list::nuggets::INVALID_ANGLE;
-use crate::object_manager::get_object_manager;
-use crate::player::{PlayerType, player_list};
-use crate::system::game_logic::TheObjectFactory;
-use crate::team::get_team_factory;
-use crate::terrain::get_terrain_logic;
-use crate::upgrade::center::get_upgrade_center;
-use generals_sim::scripting::presentation::ScriptActionHandler;
-use crate::{GameLogicError, GameLogicResult};
-use game_engine::common::global_data;
-use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::rts::{SCIENCE_INVALID, ScienceType, get_science_store};
-#[cfg(test)]
-use game_engine::common::system::radar::RadarEventType;
-use std::cell::RefCell;
-#[cfg(test)]
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, RwLock};
-
-/// Wave 284: host-only path has no dual-world factory objects.
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    OBJECT_REGISTRY.is_empty()
-}
-
 pub use generals_sim::scripting::{ScriptActionResult, ScriptError};
 
-/// Script condition evaluation result
+/// Script condition evaluation result.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ScriptConditionResult {
-    /// Condition is true
+    /// Condition is true.
     True,
-    /// Condition is false
+    /// Condition is false.
     False,
-    /// Condition evaluation error
+    /// Condition evaluation error.
     Error(String),
 }
 
-use generals_sim::scripting::context::ScriptContext;
+fn bool_result(value: bool) -> ScriptConditionResult {
+    if value {
+        ScriptConditionResult::True
+    } else {
+        ScriptConditionResult::False
+    }
+}
 
-/// Script action dispatcher
+fn condition_truth(result: ScriptConditionResult) -> Result<bool, ScriptError> {
+    match result {
+        ScriptConditionResult::True => Ok(true),
+        ScriptConditionResult::False => Ok(false),
+        ScriptConditionResult::Error(message) => Err(ScriptError::EvaluationFailed(message)),
+    }
+}
+
+/// Script action dispatcher compatibility stub.
 ///
-/// C++ Reference: ScriptActions::executeAction()
-/// This is the main entry point for executing script actions
+/// C++ Reference: `ScriptActions::executeAction()`.
 pub struct ScriptActionDispatcher<'engine> {
-    context: ExecutionContext<'engine>,
-    /// Read-only name projection refreshed at each driving-owner action.
-    this_team_name: crate::scripting::engine::ScriptOwnerQuery<String>,
+    engine: &'engine ScriptEngine,
+    #[allow(dead_code)]
+    state: &'engine RefCell<ScriptContext>,
 }
 
 impl<'engine> ScriptActionDispatcher<'engine> {
-    /// C++ `TheAudio` of the engine running this script, never the one
-    /// published on the thread.
-    fn the_audio(&self) -> Option<crate::helpers::TheAudio> {
-        self.context
-            .borrowed_engine()
-            .owning_world_services()
-            .map(|world| crate::helpers::TheAudio::of(&world))
+    /// Dispatch synchronously on this engine using caller-owned operation state.
+    pub fn new(engine: &'engine ScriptEngine, state: &'engine RefCell<ScriptContext>) -> Self {
+        Self { engine, state }
     }
 
-    /// C++ the host facts of the engine running this script (its own
-    /// world's snapshot), never the world published on the thread.
-    fn host_query(&self) -> crate::scripting::HostScriptQuery {
-        crate::scripting::HostScriptQuery::from_world(
-            self.context.borrowed_engine().owning_world_services(),
-        )
-    }
-
-    /// C++ TheControlBar of the engine dispatching this script (its world's
-    /// resolved catalog), never the world published on the thread.
-    fn owning_control_bar_bridge(&self) -> Option<Arc<crate::control_bar::ControlBarBridge>> {
-        self.context.with_engine_ref(|engine| engine.control_bar_bridge()).flatten()
-    }
-
-    /// Script command-bar override on the dispatching engine's own world (its
-    /// ControlBar slot and that world's GameLogic override table). C++ does not
-    /// mark the visible bar dirty here; already-bound window buttons keep their
-    /// cached resolved button until the normal UI-dirty lifecycle repopulates.
+    /// Script command-bar override on the dispatching engine's own world.
     pub(crate) fn set_owning_command_set_slot_override(
         &self,
         command_set_name: &str,
@@ -121,146 +68,174 @@ impl<'engine> ScriptActionDispatcher<'engine> {
         button_name: Option<&str>,
     ) -> Result<(), String> {
         let bridge_slot = self
-            .context
-            .with_engine_ref(|engine| engine.control_bar_bridge_slot())
+            .engine
+            .with_execution_read(|engine| engine.control_bar_bridge_slot())
             .ok_or_else(|| "script command-bar override has no dispatching engine".to_string())?;
-        let result = crate::control_bar::set_command_set_slot_override_in(
+        crate::control_bar::set_command_set_slot_override_in(
             &bridge_slot,
             command_set_name,
             slot,
             button_name,
-        );
-        result
-    }
-
-    /// Return an owned handler before crossing callbacks; no engine/state guard escapes.
-    fn current_script_action_handler(
-        &self,
-    ) -> Option<Arc<dyn ScriptActionHandler>> {
-        self.context
-            .with_engine_ref(|engine| engine.action_handler())
-            .flatten()
-    }
-
-    /// Dispatch synchronously on this engine using caller-owned operation state.
-    /// Construction does not publish the engine or select an ambient world.
-    pub fn new(
-        engine: &'engine crate::scripting::engine::ScriptEngine,
-        state: &'engine std::cell::RefCell<ScriptContext>,
-    ) -> Self {
-        Self {
-            context: ExecutionContext::borrowed(engine, state),
-            this_team_name: crate::scripting::engine::ScriptOwnerQuery::Unavailable,
-        }
-    }
-}
-
-/// Script condition evaluator
-///
-/// C++ Reference: ScriptConditions::evaluateCondition()
-/// This evaluates script conditions to determine script flow
-#[allow(dead_code)]
-pub struct ScriptConditionEvaluator<'engine> {
-    context: ExecutionContext<'engine>,
-    /// Read-only projection; the engine's canonical references remain IDs.
-    this_team_name: crate::scripting::engine::ScriptOwnerQuery<String>,
-}
-
-impl<'engine> ScriptConditionEvaluator<'engine> {
-    /// C++ the host facts of the engine running this script (its own
-    /// world's snapshot), never the world published on the thread.
-    fn host_query(&self) -> crate::scripting::HostScriptQuery {
-        crate::scripting::HostScriptQuery::from_world(
-            self.context.borrowed_engine().owning_world_services(),
         )
     }
 
-    /// C++ TheControlBar of the engine dispatching this script (its world's
-    /// resolved catalog), never the world published on the thread.
-    fn owning_control_bar_bridge(&self) -> Option<Arc<crate::control_bar::ControlBarBridge>> {
-        self.context.with_engine_ref(|engine| engine.control_bar_bridge()).flatten()
+    /// Execute a script action.
+    pub fn execute_action(
+        &mut self,
+        action: &ScriptAction,
+    ) -> Result<ScriptActionResult, ScriptError> {
+        let engine = self.engine;
+        engine.with_active(|| {
+            self.execute_action_with_driver(action, &mut CanonicalScriptExecutionDriver)
+        })
     }
 
-    /// Dispatch synchronously on this engine using caller-owned operation state.
-    /// Construction does not publish the engine or select an ambient world.
-    pub fn new(
-        engine: &'engine crate::scripting::engine::ScriptEngine,
-        state: &'engine std::cell::RefCell<ScriptContext>,
-    ) -> Self {
-        Self {
-            context: ExecutionContext::borrowed(engine, state),
-            this_team_name: crate::scripting::engine::ScriptOwnerQuery::Unavailable,
+    pub(crate) fn execute_action_with_driver(
+        &mut self,
+        action: &ScriptAction,
+        driver: &mut dyn ScriptExecutionDriver,
+    ) -> Result<ScriptActionResult, ScriptError> {
+        if let Some(request) = PlayerAction::decode(action)? {
+            let current = self.engine.get_current_player_name();
+            return request
+                .apply_to(driver, current.as_deref())
+                .unwrap_or_else(|| self.execute_standalone_player_action(request, driver));
         }
+        if let Some(request) = ObjectAction::decode(action)? {
+            return request
+                .apply_to(driver, self.engine.interpreter())
+                .unwrap_or_else(|| Ok(self.execute_standalone_object_action(request)));
+        }
+        self.execute_legacy_action_with_driver(action, driver)
+    }
+
+    pub(crate) fn execute_legacy_action_with_driver(
+        &mut self,
+        action: &ScriptAction,
+        _driver: &mut dyn ScriptExecutionDriver,
+    ) -> Result<ScriptActionResult, ScriptError> {
+        Err(ScriptError::ExecutionFailed(format!(
+            "legacy script action executor removed: {:?}",
+            action.action_type
+        )))
+    }
+
+    pub(crate) fn execute_standalone_player_action(
+        &mut self,
+        _action: PlayerAction<'_>,
+        _driver: &mut dyn ScriptExecutionDriver,
+    ) -> Result<ScriptActionResult, ScriptError> {
+        Err(ScriptError::ExecutionFailed(
+            "standalone script player action executor removed".to_string(),
+        ))
+    }
+
+    pub(crate) fn execute_standalone_object_action(
+        &self,
+        _action: ObjectAction<'_>,
+    ) -> ScriptActionResult {
+        ScriptActionResult::Failed(
+            "standalone script object action executor removed".to_string(),
+        )
+    }
+}
+
+/// Script condition evaluator compatibility stub.
+///
+/// C++ Reference: `ScriptConditions::evaluateCondition()`.
+pub struct ScriptConditionEvaluator<'engine> {
+    engine: &'engine ScriptEngine,
+    state: &'engine RefCell<ScriptContext>,
+}
+
+impl<'engine> ScriptConditionEvaluator<'engine> {
+    /// Dispatch synchronously on this engine using caller-owned operation state.
+    pub fn new(engine: &'engine ScriptEngine, state: &'engine RefCell<ScriptContext>) -> Self {
+        Self { engine, state }
     }
 
     pub(crate) fn with_host_trigger_world<R>(
         &self,
         f: impl FnOnce(&crate::scripting::HostTriggerWorld, u32) -> R,
     ) -> R {
-        self.context.with_state(|context| {
-            context.with_trigger_world(|world| f(world, context.current_frame))
+        let context = self.state.borrow();
+        context.with_trigger_world(|world| f(world, context.current_frame))
+    }
+
+    /// Evaluate a script condition.
+    pub fn evaluate_condition(
+        &mut self,
+        condition: &mut Condition,
+    ) -> Result<ScriptConditionResult, ScriptError> {
+        let engine = self.engine;
+        engine.with_active(|| {
+            self.evaluate_condition_with_driver(condition, &mut CanonicalScriptExecutionDriver)
         })
     }
-}
 
-mod execution_context;
-use execution_context::ExecutionContext;
+    pub(crate) fn evaluate_condition_with_driver(
+        &mut self,
+        condition: &mut Condition,
+        driver: &mut dyn ScriptExecutionDriver,
+    ) -> Result<ScriptConditionResult, ScriptError> {
+        let engine = self.engine;
+        let frame = self.state.borrow().current_frame;
+        if let Some(value) = engine.interpreter().try_evaluate_receiving_condition(
+            condition,
+            frame,
+            &mut engine.condition_queries(driver),
+        )? {
+            return Ok(bool_result(value));
+        }
+        Err(ScriptError::EvaluationFailed(format!(
+            "legacy script condition executor removed: {:?}",
+            condition.get_condition_type()
+        )))
+    }
 
-mod actions_attack_priority;
-mod actions_garrison;
-mod actions_named;
-mod actions_player;
-mod actions_player_control;
-mod actions_skirmish;
-mod actions_team_build;
-mod actions_team_command;
-mod actions_team_relations;
-mod actions_team_and_named;
-mod actions_world;
-mod camera_driver;
-mod map_driver;
-mod object_actions;
-mod media_driver;
-mod mission_driver;
-mod borrowed_presentation;
-mod dispatch;
-pub(crate) use borrowed_presentation::{apply_script_drawable_flash, script_indicator_color};
-mod eval_basic;
-mod eval_named;
-#[cfg(test)]
-mod eval_owned_body_census;
-#[cfg(test)]
-mod eval_owned_player_area;
-#[cfg(test)]
-mod eval_owned_player_census;
-#[cfg(test)]
-mod eval_owned_skirmish;
-mod eval_player_events;
-#[cfg(test)]
-mod eval_receiving_named_facts;
-mod eval_skirmish;
+    /// Evaluate an OR condition (disjunction of AND conditions).
+    pub fn evaluate_or_condition(
+        &mut self,
+        or_condition: &mut OrCondition,
+    ) -> Result<bool, ScriptError> {
+        let engine = self.engine;
+        engine.with_active(|| {
+            self.evaluate_or_condition_with_driver(
+                or_condition,
+                &mut CanonicalScriptExecutionDriver,
+            )
+        })
+    }
 
-#[cfg(test)]
-mod tests;
+    pub(crate) fn evaluate_or_condition_with_driver(
+        &mut self,
+        or_condition: &mut OrCondition,
+        driver: &mut dyn ScriptExecutionDriver,
+    ) -> Result<bool, ScriptError> {
+        generals_sim::scripting::program_execution::evaluate_conditions(
+            Some(or_condition),
+            |condition| self.evaluate_condition_truth_with_driver(condition, driver),
+        )
+    }
 
-#[cfg(test)]
-mod host_query_owner_tests {
-    use super::*;
-    use crate::system::engine_stores::{new_world_services, with_world_services};
+    pub(crate) fn evaluate_condition_truth_with_driver(
+        &mut self,
+        condition: &mut Condition,
+        driver: &mut dyn ScriptExecutionDriver,
+    ) -> Result<bool, ScriptError> {
+        self.evaluate_condition_with_driver(condition, driver)
+            .and_then(condition_truth)
+    }
 
-    #[test]
-    fn evaluator_host_query_is_its_engines_world_not_the_published_one() {
-        let a = new_world_services();
-        let b = new_world_services();
-        let mut snap = crate::scripting::HostScriptQuerySnapshot::default();
-        snap.named.insert("Hero".to_string(), 7);
-        crate::scripting::HostScriptQuery::of(&a).set_host_script_query_snapshot(snap);
-        let engine = crate::scripting::engine::ScriptEngine::new_with_services(&a).unwrap();
-        let state = std::cell::RefCell::new(ScriptContext::at_frame(0));
-        with_world_services(&b, || {
-            let evaluator = ScriptConditionEvaluator::new(&engine, &state);
-            assert_eq!(evaluator.host_query().host_script_named_unit_id("Hero"), Some(7));
-            assert!(!crate::scripting::HostScriptQuery::of(&b).host_script_query_has_any());
-        });
+    /// The program walk already ran the simulation predicates for this condition.
+    pub(crate) fn evaluate_world_condition_truth_with_driver(
+        &mut self,
+        condition: &mut Condition,
+        _driver: &mut dyn ScriptExecutionDriver,
+    ) -> Result<bool, ScriptError> {
+        Err(ScriptError::EvaluationFailed(format!(
+            "legacy script world condition executor removed: {:?}",
+            condition.get_condition_type()
+        )))
     }
 }

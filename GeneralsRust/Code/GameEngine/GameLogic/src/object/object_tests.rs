@@ -507,8 +507,7 @@ mod tests {
         // querying unrelated registry size. The old predicate read global
         // state and returned false regardless of the result.
         for source in [
-            include_str!("contain/open_contain.rs"),
-            include_str!("contain/transport_contain.rs"),
+            include_str!("contain/mod.rs"),
             include_str!("production/production_update_complete.rs"),
         ] {
             assert!(

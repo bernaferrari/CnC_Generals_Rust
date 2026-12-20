@@ -28,19 +28,6 @@ use crate::object::Object;
 use std::any::Any;
 use std::sync::{Arc, RwLock};
 
-mod effects;
-mod generic;
-#[cfg(test)]
-#[path = "nuggets/support_tests.rs"]
-mod test_support;
-#[cfg(test)]
-mod creation_tests;
-#[cfg(test)]
-mod disposition_tests;
-
-#[cfg(test)]
-use effects::pathfind_cell_type_at;
-
 /// Base trait for all object creation nuggets
 /// Matches C++ ObjectCreationNugget abstract base class
 pub trait ObjectCreationNugget: Send + Sync {
@@ -182,4 +169,65 @@ pub trait ObjectCreationNugget: Send + Sync {
 
     /// Downcast helper for parse/create inspection (INI tests, typed field checks).
     fn as_any(&self) -> &dyn Any;
+}
+
+impl ObjectCreationNugget for GenericObjectCreationNugget {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn create_with_angle(
+        &self,
+        _ctx: &CreationContext<'_>,
+        _primary_obj: Option<&Object>,
+        _primary: &Coord3D,
+        _secondary: &Coord3D,
+        _angle: Real,
+        _lifetime_frames: UnsignedInt,
+    ) -> CreationResult {
+        None
+    }
+
+    fn create_without_secondary(
+        &self,
+        _ctx: &CreationContext<'_>,
+        _primary_obj: Option<&Object>,
+        _primary: &Coord3D,
+        _angle: Real,
+        _lifetime_frames: UnsignedInt,
+    ) -> CreationResult {
+        None
+    }
+
+    fn create_with_objects(
+        &self,
+        _ctx: &CreationContext<'_>,
+        _primary: &Object,
+        _secondary: Option<&Object>,
+        _lifetime_frames: UnsignedInt,
+    ) -> CreationResult {
+        None
+    }
+
+    fn create_with_borrowed_primary(
+        &self,
+        _ctx: &CreationContext<'_>,
+        _primary: &mut Object,
+        _secondary_id: ObjectID,
+    ) -> CreationResult {
+        None
+    }
+
+    fn create_with_owner_handle(
+        &self,
+        _ctx: &CreationContext<'_>,
+        _owner: &Arc<RwLock<Object>>,
+        _primary: &Coord3D,
+        _secondary: &Coord3D,
+        _angle: Option<Real>,
+        _create_owner: Bool,
+        _lifetime_frames: UnsignedInt,
+    ) -> CreationResult {
+        None
+    }
 }

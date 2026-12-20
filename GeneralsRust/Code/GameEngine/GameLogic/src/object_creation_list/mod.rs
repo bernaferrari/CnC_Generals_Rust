@@ -14,7 +14,92 @@
 // - Reinforcement delivery (airstrikes, paradrops)
 // - Special power object creation
 
-pub mod advanced_nuggets;
+pub mod advanced_nuggets {
+    use super::nuggets::ObjectCreationNugget;
+    use super::{CreationContext, CreationResult};
+    use crate::common::*;
+    use crate::object::update::DeliverPayloadData;
+    use crate::object::Object;
+    use std::any::Any;
+    use std::sync::{Arc, RwLock};
+
+    pub use generals_sim::object_creation_list::{
+        ApplyRandomForceNugget, AttackNugget, FireWeaponNugget,
+    };
+
+    pub type DeliverPayloadNugget =
+        generals_sim::object_creation_list::DeliveryNugget<DeliverPayloadData>;
+
+    macro_rules! noop_nugget {
+        ($ty:ty) => {
+            impl ObjectCreationNugget for $ty {
+                fn as_any(&self) -> &dyn Any {
+                    self
+                }
+
+                fn create_with_angle(
+                    &self,
+                    _ctx: &CreationContext<'_>,
+                    _primary_obj: Option<&Object>,
+                    _primary: &Coord3D,
+                    _secondary: &Coord3D,
+                    _angle: Real,
+                    _lifetime_frames: UnsignedInt,
+                ) -> CreationResult {
+                    None
+                }
+
+                fn create_without_secondary(
+                    &self,
+                    _ctx: &CreationContext<'_>,
+                    _primary_obj: Option<&Object>,
+                    _primary: &Coord3D,
+                    _angle: Real,
+                    _lifetime_frames: UnsignedInt,
+                ) -> CreationResult {
+                    None
+                }
+
+                fn create_with_objects(
+                    &self,
+                    _ctx: &CreationContext<'_>,
+                    _primary: &Object,
+                    _secondary: Option<&Object>,
+                    _lifetime_frames: UnsignedInt,
+                ) -> CreationResult {
+                    None
+                }
+
+                fn create_with_borrowed_primary(
+                    &self,
+                    _ctx: &CreationContext<'_>,
+                    _primary: &mut Object,
+                    _secondary_id: ObjectID,
+                ) -> CreationResult {
+                    None
+                }
+
+                fn create_with_owner_handle(
+                    &self,
+                    _ctx: &CreationContext<'_>,
+                    _owner: &Arc<RwLock<Object>>,
+                    _primary: &Coord3D,
+                    _secondary: &Coord3D,
+                    _angle: Option<Real>,
+                    _create_owner: Bool,
+                    _lifetime_frames: UnsignedInt,
+                ) -> CreationResult {
+                    None
+                }
+            }
+        };
+    }
+
+    noop_nugget!(DeliverPayloadNugget);
+    noop_nugget!(FireWeaponNugget);
+    noop_nugget!(AttackNugget);
+    noop_nugget!(ApplyRandomForceNugget);
+}
 pub mod nuggets;
 pub mod store;
 

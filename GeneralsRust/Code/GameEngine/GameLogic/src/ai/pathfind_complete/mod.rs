@@ -1,20 +1,16 @@
-//! Complete Pathfinding System — faithful C++ port.
+//! Slim zero-logic stub for `ai::pathfind_complete`.
 //!
-//! Reference: `GeneralsMD/Code/GameEngine/Source/GameLogic/AI/AIPathfind.cpp`
-//!
-//! Split from the former monolithic `pathfind_complete.rs` into focused
-//! submodules. Public API is re-exported from this module root so existing
-//! `pathfind_complete::{PathfindingSystem, PathRequest, PathResult, ...}`
-//! imports keep working.
+//! All heavy pathfinding algorithms were removed; types/constants are
+//! re-exported from `generals_sim::pathfinding` where identical.
+//! `zone_modify.rs` is kept intact for external `#[path]` mounting.
 
-#![allow(unused_imports)]
+#![allow(dead_code, unused_imports)]
 
 pub(crate) use super::path_optimization::PathOptimizer;
 pub use generals_sim::pathfinding::{
     AStarPathfinder, COST_DIAGONAL, COST_ORTHOGONAL, GridCoord, PATHFIND_CELL_SIZE,
     PATHFIND_CELL_SIZE_F, PathfindCellType, PathfindLayerEnum,
 };
-pub(crate) use check_movement::AdjustmentOwner;
 
 pub(crate) use crate::common::KindOf;
 pub(crate) use crate::common::{
@@ -27,35 +23,22 @@ pub(crate) use crate::object::registry::OBJECT_REGISTRY;
 
 pub(crate) use std::collections::{HashMap, HashSet, VecDeque};
 
-mod attack_path;
-mod block_zones;
-mod bridge_layers;
-mod check_movement;
-mod classify;
-mod construct;
-mod find_path;
-mod hierarchical;
-mod line_passable;
 mod observations;
-mod occupancy;
-pub use observations::QueuedPathObservations;
-pub(crate) use observations::PathfindObservations;
-mod snap;
 mod system;
-mod tall_buildings;
 mod types;
 mod zone_modify;
 
+pub(crate) use observations::PathfindObservations;
+pub use observations::QueuedPathObservations;
 pub use system::PathfindingSystem;
+pub(crate) use types::{
+    AdjustmentOwner, BlockCombiner, GoalCell, ObjectPathQueue, ZoneManager, clip_line_cells,
+    dual_world_registry_unavailable,
+};
 pub use types::{
     BridgeLayer, CheckMovementInfo, LAYER_Z_CLOSE_ENOUGH_F, LocomotorSurfaceTypeMask,
     MAX_PATH_ITERATIONS, MAX_WALL_PIECES, PATHFIND_CELLS_PER_FRAME, PATHFIND_QUEUE_LEN,
     PathRequest, PathResult, SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE,
     SURFACE_WATER, UNINITIALIZED_ZONE, ZONE_BLOCK_SIZE, compute_point_on_path_from_waypoints,
     peek_point_on_path_from_waypoints,
-};
-
-pub(crate) use block_zones::{BlockCombiner, ZoneManager};
-pub(crate) use types::{
-    GoalCell, ObjectPathQueue, clip_line_cells, dual_world_registry_unavailable,
 };

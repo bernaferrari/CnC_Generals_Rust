@@ -658,7 +658,12 @@ fn strict_countermeasures_admits_the_real_airforce_spectre_upgrade_and_rejects_u
 
 #[test]
 fn strict_special_power_subclasses_share_the_original_base_table_and_owned_values() {
-    use crate::object::special_powers::*;
+    use generals_sim::object::special_power_data::{
+        BaikonurLaunchPowerModuleData, CashBountyPowerModuleData, CashHackSpecialPowerModuleData,
+        CleanupAreaPowerModuleData, DefectorSpecialPowerModuleData,
+        DemoralizeSpecialPowerModuleData, FireWeaponPowerModuleData, OclSpecialPowerModuleData,
+        SpecialAbilityModuleData, SpyVisionSpecialPowerModuleData,
+    };
     // SpecialPowerModule.cpp:53-68 is inherited by each source subclass.
     const BODY: &str = "StartsPaused = Yes\n\
         InitiateSound = SourceInitiateSound\n\
@@ -777,7 +782,7 @@ fn strict_special_power_subclasses_share_the_original_base_table_and_owned_value
     let mut demoralize = DemoralizeSpecialPowerModuleData::default();
     INI::new()
         .with_inline_source(BODY, |ini| {
-            crate::object::special_powers::demoralize_special_power::parse_demoralize_special_power_from_ini(
+            crate::object::special_powers::parse_demoralize_special_power_from_ini(
                 &mut demoralize,
                 ini,
             )
@@ -799,7 +804,9 @@ fn strict_special_power_subclasses_share_the_original_base_table_and_owned_value
 
 #[test]
 fn strict_special_powers_admit_the_real_airforce_ocl_and_cleanup_declarations() {
-    use crate::object::special_powers::{CleanupAreaPowerModuleData, OclSpecialPowerModuleData};
+    use generals_sim::object::special_power_data::{
+        CleanupAreaPowerModuleData, OCLCreateLocType, OclSpecialPowerModuleData,
+    };
     // Licensed INIZH.big AirforceGeneral.ini:1481 and :5730, respectively.
     const OCL_BODY: &str = r#"    SpecialPowerTemplate = SuperweaponDaisyCutter  ;@@KRIS@@
     OCL                  = SUPERWEAPON_DaisyCutter
@@ -836,7 +843,7 @@ fn strict_special_powers_admit_the_real_airforce_ocl_and_cleanup_declarations() 
     assert_eq!(ocl.default_ocl.as_str(), "SUPERWEAPON_DaisyCutter");
     assert_eq!(
         ocl.create_loc,
-        crate::object::special_powers::ocl_special_power::OCLCreateLocType::UseOwnerObject
+        OCLCreateLocType::UseOwnerObject
     );
     let data = parse(
         &mut factory,

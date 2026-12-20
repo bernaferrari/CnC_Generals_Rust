@@ -140,7 +140,7 @@ ai_update_factories!(
 );
 
 macro_rules! upgrade_factories {
-    ($data_factory:ident, $module_factory:ident, $data_ty:ty, $module_ty:ty, $module_name:literal) => {
+    ($data_factory:ident, $module_factory:ident, $data_ty:ty, $module_name:literal) => {
         pub(super) fn $data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
             let mut data = <$data_ty>::default();
             if let Some(ini) = ini {
@@ -157,12 +157,10 @@ macro_rules! upgrade_factories {
         }
 
         pub(super) fn $module_factory(
-            thing: Arc<dyn ModuleThing>,
-            module_data: ModuleDataHandle,
+            _thing: Arc<dyn ModuleThing>,
+            _module_data: ModuleDataHandle,
         ) -> Box<dyn Module> {
-            let module_name_key = NameKeyGenerator::name_to_key($module_name);
-            let owner_id = resolve_owner_id(&thing);
-            Box::new(<$module_ty>::new(module_name_key, module_data, owner_id))
+            Box::new(NoopUpgradeModule)
         }
     };
 }
@@ -171,21 +169,18 @@ upgrade_factories!(
     armor_upgrade_data_factory,
     armor_upgrade_module_factory,
     ArmorUpgradeModuleData,
-    ArmorUpgrade,
     "ArmorUpgrade"
 );
 upgrade_factories!(
     status_bits_upgrade_data_factory,
     status_bits_upgrade_module_factory,
     StatusBitsUpgradeModuleData,
-    StatusBitsUpgrade,
     "StatusBitsUpgrade"
 );
 upgrade_factories!(
     active_shroud_upgrade_data_factory,
     active_shroud_upgrade_module_factory,
     ActiveShroudUpgradeModuleData,
-    ActiveShroudUpgrade,
     "ActiveShroudUpgrade"
 );
 
@@ -193,119 +188,102 @@ upgrade_factories!(
     command_set_upgrade_data_factory,
     command_set_upgrade_module_factory,
     CommandSetUpgradeModuleData,
-    CommandSetUpgrade,
     "CommandSetUpgrade"
 );
 upgrade_factories!(
     cost_modifier_upgrade_data_factory,
     cost_modifier_upgrade_module_factory,
     CostModifierUpgradeModuleData,
-    CostModifierUpgrade,
     "CostModifierUpgrade"
 );
 upgrade_factories!(
     experience_scalar_upgrade_data_factory,
     experience_scalar_upgrade_module_factory,
     ExperienceScalarUpgradeModuleData,
-    ExperienceScalarUpgrade,
     "ExperienceScalarUpgrade"
 );
 upgrade_factories!(
     grant_science_upgrade_data_factory,
     grant_science_upgrade_module_factory,
     GrantScienceUpgradeModuleData,
-    GrantScienceUpgrade,
     "GrantScienceUpgrade"
 );
 upgrade_factories!(
     locomotor_set_upgrade_data_factory,
     locomotor_set_upgrade_module_factory,
     LocomotorSetUpgradeModuleData,
-    LocomotorSetUpgrade,
     "LocomotorSetUpgrade"
 );
 upgrade_factories!(
     max_health_upgrade_data_factory,
     max_health_upgrade_module_factory,
     MaxHealthUpgradeModuleData,
-    MaxHealthUpgrade,
     "MaxHealthUpgrade"
 );
 upgrade_factories!(
     model_condition_upgrade_data_factory,
     model_condition_upgrade_module_factory,
     ModelConditionUpgradeModuleData,
-    ModelConditionUpgrade,
     "ModelConditionUpgrade"
 );
 upgrade_factories!(
     object_creation_upgrade_data_factory,
     object_creation_upgrade_module_factory,
     ObjectCreationUpgradeModuleData,
-    ObjectCreationUpgrade,
     "ObjectCreationUpgrade"
 );
 upgrade_factories!(
     passengers_fire_upgrade_data_factory,
     passengers_fire_upgrade_module_factory,
     PassengersFireUpgradeModuleData,
-    PassengersFireUpgrade,
     "PassengersFireUpgrade"
 );
 upgrade_factories!(
     power_plant_upgrade_data_factory,
     power_plant_upgrade_module_factory,
     PowerPlantUpgradeModuleData,
-    PowerPlantUpgrade,
     "PowerPlantUpgrade"
 );
 upgrade_factories!(
     radar_upgrade_data_factory,
     radar_upgrade_module_factory,
     RadarUpgradeModuleData,
-    RadarUpgrade,
     "RadarUpgrade"
 );
 upgrade_factories!(
     replace_object_upgrade_data_factory,
     replace_object_upgrade_module_factory,
     ReplaceObjectUpgradeModuleData,
-    ReplaceObjectUpgrade,
     "ReplaceObjectUpgrade"
 );
 upgrade_factories!(
     stealth_upgrade_data_factory,
     stealth_upgrade_module_factory,
     StealthUpgradeModuleData,
-    StealthUpgrade,
     "StealthUpgrade"
 );
 upgrade_factories!(
     subobjects_upgrade_data_factory,
     subobjects_upgrade_module_factory,
     SubObjectsUpgradeModuleData,
-    SubObjectsUpgrade,
     "SubObjectsUpgrade"
 );
 upgrade_factories!(
     unpause_special_power_upgrade_data_factory,
     unpause_special_power_upgrade_module_factory,
     UnpauseSpecialPowerUpgradeModuleData,
-    UnpauseSpecialPowerUpgrade,
     "UnpauseSpecialPowerUpgrade"
 );
 upgrade_factories!(
     weapon_bonus_upgrade_data_factory,
     weapon_bonus_upgrade_module_factory,
     WeaponBonusUpgradeModuleData,
-    WeaponBonusUpgrade,
     "WeaponBonusUpgrade"
 );
 upgrade_factories!(
     weapon_set_upgrade_data_factory,
     weapon_set_upgrade_module_factory,
     WeaponSetUpgradeModuleData,
-    WeaponSetUpgrade,
     "WeaponSetUpgrade"
 );
 
@@ -314,7 +292,6 @@ macro_rules! special_power_factories {
         $data_factory:ident,
         $module_factory:ident,
         $data_ty:ty,
-        $module_ty:ty,
         $module_name:literal
     ) => {
         pub(super) fn $data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
@@ -336,14 +313,10 @@ macro_rules! special_power_factories {
         }
 
         pub(super) fn $module_factory(
-            thing: Arc<dyn ModuleThing>,
-            module_data: ModuleDataHandle,
+            _thing: Arc<dyn ModuleThing>,
+            _module_data: ModuleDataHandle,
         ) -> Box<dyn Module> {
-            Box::new(<$module_ty>::new(
-                NameKeyGenerator::name_to_key($module_name),
-                resolve_owner_id(&thing),
-                module_data,
-            ))
+            Box::new(NoopSpecialPowerModule)
         }
     };
 }
@@ -365,69 +338,57 @@ pub(super) fn baikonur_launch_power_module_data_factory(
 }
 
 pub(super) fn baikonur_launch_power_module_factory(
-    thing: Arc<dyn ModuleThing>,
-    module_data: ModuleDataHandle,
+    _thing: Arc<dyn ModuleThing>,
+    _module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    Box::new(BaikonurLaunchPower::new(
-        NameKeyGenerator::name_to_key("BaikonurLaunchPower"),
-        resolve_owner_id(&thing),
-        module_data,
-    ))
+    Box::new(NoopSpecialPowerModule)
 }
 
 special_power_factories!(
     cash_bounty_power_module_data_factory,
     cash_bounty_power_module_factory,
     CashBountyPowerModuleData,
-    CashBountyPower,
     "CashBountyPower"
 );
 special_power_factories!(
     cash_hack_special_power_module_data_factory,
     cash_hack_special_power_module_factory,
     CashHackSpecialPowerModuleData,
-    CashHackSpecialPower,
     "CashHackSpecialPower"
 );
 special_power_factories!(
     cleanup_area_power_module_data_factory,
     cleanup_area_power_module_factory,
     CleanupAreaPowerModuleData,
-    CleanupAreaPower,
     "CleanupAreaPower"
 );
 special_power_factories!(
     fire_weapon_power_module_data_factory,
     fire_weapon_power_module_factory,
     FireWeaponPowerModuleData,
-    FireWeaponPower,
     "FireWeaponPower"
 );
 special_power_factories!(
     ocl_special_power_module_data_factory,
     ocl_special_power_module_factory,
     OclSpecialPowerModuleData,
-    OclSpecialPower,
     "OCLSpecialPower"
 );
 special_power_factories!(
     special_ability_module_data_factory,
     special_ability_module_factory,
     SpecialAbilityModuleData,
-    SpecialAbility,
     "SpecialAbility"
 );
 special_power_factories!(
     spy_vision_special_power_module_data_factory,
     spy_vision_special_power_module_factory,
     SpyVisionSpecialPowerModuleData,
-    SpyVisionSpecialPower,
     "SpyVisionSpecialPower"
 );
 special_power_factories!(
     defector_special_power_module_data_factory,
     defector_special_power_module_factory,
     DefectorSpecialPowerModuleData,
-    DefectorSpecialPower,
     "DefectorSpecialPower"
 );
