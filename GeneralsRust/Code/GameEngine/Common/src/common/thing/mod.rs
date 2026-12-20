@@ -94,7 +94,7 @@ pub use draw_module::RenderCost;
 pub use module::{
     BaseDrawableModule, BaseModule, BaseModuleData, BaseObjectModule, Drawable, DrawableModule,
     Module, ModuleData, ModuleInterfaceType, Object, ObjectModule, Player, StaticGameLodLevel,
-    Thing as ThingTrait, TimeOfDay, UpgradeMuxData,
+    Thing as ThingTrait, TimeOfDay,
 };
 
 pub use update_module::{

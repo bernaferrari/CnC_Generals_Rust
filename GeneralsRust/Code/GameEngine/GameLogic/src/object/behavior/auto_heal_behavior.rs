@@ -15,19 +15,18 @@ use crate::damage::{BodyDamageType, DamageInfo, DamageType, DeathType};
 use crate::helpers::{TheGameLogic, TheInGameUI, TheParticleSystemManager};
 use crate::modules::{
     BehaviorModuleInterface, DamageModuleInterface, UpdateModuleInterface, UpdateSleepTime,
-    UpgradeModuleInterface, UpgradeMuxData,
+    UpgradeModuleInterface,
 };
 use crate::object::{
     INVALID_ID as OBJECT_INVALID_ID, ModuleEntry, Object as GameObject, registry::OBJECT_REGISTRY,
 };
+use crate::upgrade::modules::upgrade_mux::{UpgradeMuxData, UpgradeMuxRuntime};
 use crate::upgrade::upgrade_mask_for_ascii;
 use game_engine::common::ini::ini_game_data::ensure_global_data;
 use game_engine::common::ini::ini_particle_sys::IniParticleSys;
 use game_engine::common::ini::{FieldParse, INI, INIError, get_anim2d_collection, get_global_data};
 use game_engine::common::rts::NameKeyType;
-use game_engine::common::thing::module::{
-    Module, ModuleData, Object as ModuleObjectTrait, Thing as ModuleThing,
-};
+use game_engine::common::thing::module::{Module, ModuleData, Thing as ModuleThing};
 use log::warn;
 use std::any::Any;
 use std::fmt;
@@ -45,46 +44,6 @@ const NEVER: UnsignedInt = u32::MAX;
 const UPDATE_SLEEP_NONE: UpdateSleepTime = UpdateSleepTime::None;
 const UPDATE_SLEEP_FOREVER: UpdateSleepTime = UpdateSleepTime::Forever;
 const INVALID_PARTICLE_SYSTEM_ID: ParticleSystemID = 0;
-
-#[derive(Debug, Clone)]
-struct AutoHealObjectHandle {
-    object_id: ObjectID,
-}
-
-impl ModuleObjectTrait for AutoHealObjectHandle {
-    fn get_object_id(&self) -> ObjectID {
-        self.object_id
-    }
-
-    fn remove_upgrade(
-        &self,
-        upgrade_template: Option<&game_engine::common::system::upgrade::UpgradeTemplate>,
-    ) {
-        // Wave 306: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        let Some(template) = upgrade_template else {
-            return;
-        };
-        // C++ Object::removeUpgrade clears the template's own mask bit.
-        let mask_bits =
-            crate::common::UpgradeMaskType::from_bits_retain(template.get_mask().bits());
-        if mask_bits.is_empty() {
-            return;
-        }
-
-        if self.object_id == OBJECT_INVALID_ID {
-            return;
-        }
-        if let Some(arc) = OBJECT_REGISTRY.get_object(self.object_id) {
-            if let Ok(mut guard) = arc.write() {
-                guard.remove_upgrade_mask(mask_bits);
-            }
-        }
-    }
-}
 
 fn object_matches_kind_mask(obj: &GameObject, mask: KindOfMaskType) -> bool {
     if mask == KIND_OF_MASK_ALL {
@@ -298,13 +257,9 @@ fn parse_triggered_by_field(
     data: &mut AutoHealBehaviorModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data
-                .add_activation_upgrade_name(AsciiString::from(*token));
-        }
-    }
-    Ok(())
+    data.upgrade_mux_data
+        .definition
+        .parse_triggered_by_tokens(tokens)
 }
 
 fn parse_conflicts_with_field(
@@ -312,13 +267,9 @@ fn parse_conflicts_with_field(
     data: &mut AutoHealBehaviorModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data
-                .add_conflicting_upgrade_name(AsciiString::from(*token));
-        }
-    }
-    Ok(())
+    data.upgrade_mux_data
+        .definition
+        .parse_conflicts_with_tokens(tokens)
 }
 
 fn parse_removes_upgrades_field(
@@ -326,13 +277,9 @@ fn parse_removes_upgrades_field(
     data: &mut AutoHealBehaviorModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    for token in tokens.iter().skip_while(|t| **t == "=") {
-        if !token.is_empty() {
-            data.upgrade_mux_data
-                .add_removal_upgrade_name(AsciiString::from(*token));
-        }
-    }
-    Ok(())
+    data.upgrade_mux_data
+        .definition
+        .parse_removes_upgrades_tokens(tokens)
 }
 
 fn parse_requires_all_triggers_field(
@@ -340,10 +287,9 @@ fn parse_requires_all_triggers_field(
     data: &mut AutoHealBehaviorModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
     data.upgrade_mux_data
-        .set_requires_all_triggers(parse_bool_flag(value)?);
-    Ok(())
+        .definition
+        .parse_requires_all_triggers_tokens(tokens)
 }
 
 fn parse_fx_list_upgrade_field(
@@ -351,10 +297,9 @@ fn parse_fx_list_upgrade_field(
     data: &mut AutoHealBehaviorModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
     data.upgrade_mux_data
-        .set_fx_list_upgrade_name(AsciiString::from(value));
-    Ok(())
+        .definition
+        .parse_fx_list_upgrade_tokens(tokens)
 }
 
 const AUTO_HEAL_BEHAVIOR_FIELDS: &[FieldParse<AutoHealBehaviorModuleData>] = &[
@@ -468,7 +413,7 @@ impl AutoHealBehaviorModuleData {
     pub fn new() -> Self {
         Self {
             base: UpdateModuleData::new(),
-            upgrade_mux_data: UpgradeMuxData::new(),
+            upgrade_mux_data: UpgradeMuxData::default(),
             initially_active: false,
             single_burst: false,
             healing_amount: 0,
@@ -1453,7 +1398,7 @@ impl UpgradeModuleInterface for AutoHealBehavior {
             return true;
         }
 
-        if self.module_data.read().downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data").upgrade_mux_data.requires_all_triggers() {
+        if self.module_data.read().downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data").upgrade_mux_data.definition.requires_all_triggers {
             upgrade_mask.contains(activation_mask)
         } else {
             upgrade_mask.intersects(activation_mask)
@@ -1474,9 +1419,22 @@ impl UpgradeModuleInterface for AutoHealBehavior {
 
         if !self.upgrade_executed {
             self.give_self_upgrade();
-            let _ = self.with_object(|thing| {
-                self.module_data.read().downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data").upgrade_mux_data.perform_upgrade_fx(thing);
-            });
+            let fx_mux = {
+                let guard = self.module_data.read();
+                let data = guard
+                    .downcast_ref::<AutoHealBehaviorModuleData>()
+                    .expect("Invalid AutoHealBehavior data");
+                data.upgrade_mux_data
+                    .definition
+                    .fx_list_name
+                    .is_some()
+                    .then(|| data.upgrade_mux_data.clone())
+            };
+            if let Some(mux) = fx_mux {
+                let _ = self.with_object_mut(|thing| {
+                    mux.perform_upgrade_fx(thing);
+                });
+            }
         }
 
         true
@@ -1486,12 +1444,18 @@ impl UpgradeModuleInterface for AutoHealBehavior {
         let (activation_mask, _) = self.compute_upgrade_masks();
         if activation_mask.is_empty() || upgrade_mask.intersects(activation_mask) {
             self.undo_upgrade();
-            let object_id = self.owner_object_id();
-            if object_id != OBJECT_INVALID_ID {
-                let object_handle = AutoHealObjectHandle { object_id };
-                self.module_data.read().downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data")
-                    .upgrade_mux_data
-                    .mux_data_process_upgrade_removal(&object_handle);
+            let removal_mux = {
+                let guard = self.module_data.read();
+                let data = guard
+                    .downcast_ref::<AutoHealBehaviorModuleData>()
+                    .expect("Invalid AutoHealBehavior data");
+                (!data.upgrade_mux_data.definition.removal_upgrade_names.is_empty())
+                    .then(|| data.upgrade_mux_data.clone())
+            };
+            if let Some(mux) = removal_mux {
+                let _ = self.with_object_mut(|thing| {
+                    mux.process_upgrade_removal(thing);
+                });
             }
         }
     }
@@ -1540,18 +1504,16 @@ impl AutoHealBehavior {
         self.upgrade_masks = AutoHealUpgradeMaskCache::ResolvingOrFailed;
         let guard = self.module_data.read();
         let data = guard.downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data");
-        let activation = data.upgrade_mux_data
-            .activation_upgrade_names()
-            .iter()
-            .chain(
-                data.upgrade_mux_data
-                    .trigger_upgrade_names()
-                    .iter(),
-            )
+        let activation = data
+            .upgrade_mux_data
+            .definition
+            .activation_names()
             .fold(UpgradeMaskType::none(), |mask, name| mask | resolve(name));
 
-        let conflicting = data.upgrade_mux_data
-            .conflicting_upgrade_names()
+        let conflicting = data
+            .upgrade_mux_data
+            .definition
+            .conflicting_upgrade_names
             .iter()
             .fold(UpgradeMaskType::none(), |mask, name| mask | resolve(name));
 
@@ -1609,18 +1571,18 @@ mod tests {
         parse_removes_upgrades_field(&mut INI::new(), &mut data, &["=", "Upgrade_Old"]).unwrap();
 
         assert_eq!(
-            data.upgrade_mux_data.activation_upgrade_names()[0].as_str(),
+            data.upgrade_mux_data.definition.activation_upgrade_names[0].as_str(),
             "Upgrade_AmericaAdvancedTraining"
         );
         assert_eq!(
-            data.upgrade_mux_data.conflicting_upgrade_names()[0].as_str(),
+            data.upgrade_mux_data.definition.conflicting_upgrade_names[0].as_str(),
             "Upgrade_Dummy"
         );
         assert_eq!(
-            data.upgrade_mux_data.removal_upgrade_names()[0].as_str(),
+            data.upgrade_mux_data.definition.removal_upgrade_names[0].as_str(),
             "Upgrade_Old"
         );
-        assert!(data.upgrade_mux_data.requires_all_triggers());
+        assert!(data.upgrade_mux_data.definition.requires_all_triggers);
     }
 
     #[test]

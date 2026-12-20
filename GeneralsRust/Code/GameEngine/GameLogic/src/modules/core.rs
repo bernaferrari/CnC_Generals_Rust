@@ -45,7 +45,6 @@ use crate::locomotor::Locomotor;
 use crate::object::body::body_module::ArmorSetType as BodyArmorSetType;
 pub use crate::object::body::body_module::BodyModuleInterface;
 use crate::object::Object;
-pub use game_engine::common::thing::module::UpgradeMuxData;
 use std::fmt;
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
