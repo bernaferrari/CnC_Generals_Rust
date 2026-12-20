@@ -8,7 +8,7 @@
 //! version-tracked xfer.  No damage-specific virtuals exist at this level;
 //! derived modules (like SlowDeathBehaviorModule) override xfer/loadPostProcess.
 
-use crate::common::{INVALID_ID, NameKeyType, ObjectID};
+use crate::common::{INVALID_ID, ObjectID};
 use crate::object::Object;
 use game_engine::common::thing::module::ModuleDataView;
 use std::sync::{Arc, RwLock};
@@ -19,22 +19,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-/// Base data for all damage modules (matches C++ DamageModuleData).
-#[derive(Debug, Clone)]
-pub struct DamageModuleData {
-    pub module_tag_name_key: NameKeyType,
-}
-
-impl Default for DamageModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_with_key_field!(DamageModuleData, module_tag_name_key);
+pub use generals_sim::object::damage_module::DamageModuleData;
 
 /// Base struct for damage modules with common functionality (matches C++ DamageModule).
 /// Owner is stored as ObjectID; resolve for the duration of an op.

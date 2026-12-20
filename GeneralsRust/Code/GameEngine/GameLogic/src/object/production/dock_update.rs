@@ -10,81 +10,22 @@ use crate::helpers::{
 };
 
 use crate::modules::{BehaviorModule, BehaviorModuleInterface, DockUpdateInterface};
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::drawable::DrawableArcExt;
 use crate::object::{Object, ObjectLockExt};
-use game_engine::common::ini::{FieldParse, INI, INIError};
+#[cfg(test)]
+use game_engine::common::ini::INI;
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead};
 use generals_game_domain::ObjectId;
 use generals_sim::docking::{DYNAMIC_APPROACH_VECTOR_FLAG, DockApproachQueue, RepairDockCache};
+#[cfg(test)]
+use generals_sim::object::dock_module_data::parse_time_for_full_heal;
+pub use generals_sim::object::dock_module_data::{
+    DockUpdateData, DockUpdateModuleData, RepairDockUpdateData, SupplyCenterDockUpdateData,
+};
 use std::sync::{Arc, RwLock};
 
 const SINGLE_DOCK_BONE_START_INDEX: usize = 0;
 const APPROACH_BONE_START_INDEX: usize = 1;
-
-/// Base dock update module data.
-#[derive(Debug, Clone)]
-pub struct DockUpdateModuleData {
-    pub base: BehaviorModuleData,
-    /// A positive number is an absolute, DYNAMIC_APPROACH_VECTOR_FLAG means dynamic vector.
-    pub number_approach_positions_data: Int,
-    pub is_allow_passthrough: Bool,
-}
-
-impl DockUpdateModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            number_approach_positions_data: 0,
-            is_allow_passthrough: true,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, DOCK_UPDATE_FIELDS)
-    }
-}
-
-impl Default for DockUpdateModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-pub type DockUpdateData = DockUpdateModuleData;
-
-crate::impl_behavior_module_data_via_base!(DockUpdateModuleData, base);
-
-fn parse_number_approach_positions(
-    _ini: &mut INI,
-    data: &mut DockUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.number_approach_positions_data = INI::parse_int(token)?;
-    Ok(())
-}
-
-fn parse_allows_passthrough(
-    _ini: &mut INI,
-    data: &mut DockUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.is_allow_passthrough = INI::parse_bool(token)?;
-    Ok(())
-}
-
-pub(super) const DOCK_UPDATE_FIELDS: &[FieldParse<DockUpdateModuleData>] = &[
-    FieldParse {
-        token: "NumberApproachPositions",
-        parse: parse_number_approach_positions,
-    },
-    FieldParse {
-        token: "AllowsPassthrough",
-        parse: parse_allows_passthrough,
-    },
-];
 
 /// Main dock update module
 #[derive(Debug)]
@@ -745,57 +686,6 @@ impl DockUpdateInterface for DockUpdate {
 // SPECIALIZED DOCK TYPES
 // ============================================================================
 
-/// Repair dock for vehicle repair
-#[derive(Debug, Clone)]
-pub struct RepairDockUpdateData {
-    /// Base dock data
-    pub base: DockUpdateModuleData,
-    /// Frames required for full heal
-    pub frames_for_full_heal: Real,
-}
-
-impl RepairDockUpdateData {
-    pub fn new() -> Self {
-        Self {
-            base: DockUpdateModuleData::default(),
-            frames_for_full_heal: 1.0,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            DOCK_UPDATE_FIELDS,
-            REPAIR_DOCK_UPDATE_FIELDS,
-        )
-    }
-}
-
-impl Default for RepairDockUpdateData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(RepairDockUpdateData, base);
-
-fn parse_time_for_full_heal(
-    _ini: &mut INI,
-    data: &mut RepairDockUpdateData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.frames_for_full_heal = INI::parse_duration_real(token)?;
-    Ok(())
-}
-
-const REPAIR_DOCK_UPDATE_FIELDS: &[FieldParse<RepairDockUpdateData>] = &[FieldParse {
-    token: "TimeForFullHeal",
-    parse: parse_time_for_full_heal,
-}];
-
 /// Repair dock module
 #[derive(Debug)]
 pub struct RepairDockUpdate {
@@ -1055,57 +945,6 @@ impl DockUpdateInterface for RepairDockUpdate {
         self.base.set_dock_crippled(crippled)
     }
 }
-
-/// Supply center dock data
-#[derive(Debug, Clone)]
-pub struct SupplyCenterDockUpdateData {
-    /// Base dock data
-    pub base: DockUpdateModuleData,
-    /// Temporary stealth grant frames
-    pub grant_temporary_stealth_frames: UnsignedInt,
-}
-
-impl SupplyCenterDockUpdateData {
-    pub fn new() -> Self {
-        Self {
-            base: DockUpdateModuleData::default(),
-            grant_temporary_stealth_frames: 0,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            DOCK_UPDATE_FIELDS,
-            SUPPLY_CENTER_DOCK_UPDATE_FIELDS,
-        )
-    }
-}
-
-impl Default for SupplyCenterDockUpdateData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(SupplyCenterDockUpdateData, base);
-
-fn parse_grant_temporary_stealth(
-    _ini: &mut INI,
-    data: &mut SupplyCenterDockUpdateData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.grant_temporary_stealth_frames = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-const SUPPLY_CENTER_DOCK_UPDATE_FIELDS: &[FieldParse<SupplyCenterDockUpdateData>] = &[FieldParse {
-    token: "GrantTemporaryStealth",
-    parse: parse_grant_temporary_stealth,
-}];
 
 /// Supply center dock module
 #[derive(Debug)]

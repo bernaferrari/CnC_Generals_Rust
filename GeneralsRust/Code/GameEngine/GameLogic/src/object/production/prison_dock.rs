@@ -30,21 +30,7 @@ use crate::object::Object;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead};
 use std::sync::{Arc, RwLock};
 
-/// Prison dock configuration data (no extra fields beyond DockUpdate)
-#[derive(Debug, Clone)]
-pub struct PrisonDockUpdateData {
-    pub base: super::DockUpdateData,
-}
-
-impl Default for PrisonDockUpdateData {
-    fn default() -> Self {
-        Self {
-            base: super::DockUpdateData::default(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(PrisonDockUpdateData, base);
+pub use generals_sim::object::dock_module_data::PrisonDockUpdateData;
 
 #[cfg(feature = "allow_surrender")]
 #[derive(Debug)]

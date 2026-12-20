@@ -14,9 +14,10 @@ use crate::modules::{
     RailedTransportDockUpdateInterface, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+#[cfg(test)]
+use game_engine::common::ini::INI;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead};
-use generals_sim::railed_transport::{RailedDockConfig, RailedDockDefinition};
+use generals_sim::railed_transport::RailedDockConfig;
 use std::sync::{Arc, RwLock};
 
 /// Wave 361: host-only path has no dual-world factory objects.
@@ -41,88 +42,7 @@ fn safe_normalized(v: Coord3D) -> Coord3D {
     }
 }
 
-/// Railed transport dock configuration data
-#[derive(Debug, Clone)]
-pub struct RailedTransportDockUpdateData {
-    /// Base dock data
-    pub base: super::DockUpdateData,
-    pub motion: RailedDockConfig,
-}
-
-impl Default for RailedTransportDockUpdateData {
-    fn default() -> Self {
-        Self {
-            base: super::DockUpdateData::default(),
-            motion: RailedDockConfig::default(),
-        }
-    }
-}
-
-impl RailedTransportDockUpdateData {
-    pub fn definition(&self) -> RailedDockDefinition {
-        RailedDockDefinition {
-            motion: self.motion,
-            approach_positions: self.base.number_approach_positions_data,
-            allows_passthrough: self.base.is_allow_passthrough,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            super::dock_update::DOCK_UPDATE_FIELDS,
-            RAILED_TRANSPORT_DOCK_UPDATE_FIELDS,
-        )
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(RailedTransportDockUpdateData, base);
-
-fn parse_pull_inside_duration(
-    _ini: &mut INI,
-    data: &mut RailedTransportDockUpdateData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.motion.pull_frames = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_push_outside_duration(
-    _ini: &mut INI,
-    data: &mut RailedTransportDockUpdateData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.motion.push_frames = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_tolerance_distance(
-    _ini: &mut INI,
-    data: &mut RailedTransportDockUpdateData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.motion.tolerance = INI::parse_real(token)?;
-    Ok(())
-}
-
-const RAILED_TRANSPORT_DOCK_UPDATE_FIELDS: &[FieldParse<RailedTransportDockUpdateData>] = &[
-    FieldParse {
-        token: "PullInsideDuration",
-        parse: parse_pull_inside_duration,
-    },
-    FieldParse {
-        token: "PushOutsideDuration",
-        parse: parse_push_outside_duration,
-    },
-    FieldParse {
-        token: "ToleranceDistance",
-        parse: parse_tolerance_distance,
-    },
-];
+pub use generals_sim::object::dock_module_data::RailedTransportDockUpdateData;
 
 /// Railed transport dock module
 #[derive(Debug)]

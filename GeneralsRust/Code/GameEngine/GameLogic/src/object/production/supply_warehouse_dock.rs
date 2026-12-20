@@ -12,7 +12,6 @@ use crate::common::*;
 use crate::modules::{BehaviorModule, BehaviorModuleInterface, DockUpdateInterface};
 use crate::object::Object;
 use game_engine::common::global_data;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, SupplyWarehouseDockInterface};
 use std::sync::{Arc, RwLock};
 
@@ -22,97 +21,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-/// Supply warehouse dock configuration data
-#[derive(Debug, Clone)]
-pub struct SupplyWarehouseDockUpdateData {
-    /// Base dock data
-    pub base: super::DockUpdateData,
-    /// Starting number of supply boxes
-    pub starting_boxes: i32,
-    /// Whether to delete warehouse when empty
-    pub delete_when_empty: bool,
-}
-
-impl SupplyWarehouseDockUpdateData {
-    pub fn new() -> Self {
-        Self {
-            base: super::DockUpdateData::default(),
-            starting_boxes: 1,
-            delete_when_empty: false,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SUPPLY_WAREHOUSE_DOCK_UPDATE_FIELDS)
-    }
-}
-
-impl Default for SupplyWarehouseDockUpdateData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-crate::impl_legacy_module_data_via_base!(SupplyWarehouseDockUpdateData, base);
-
-fn parse_number_approach_positions_via_base(
-    _ini: &mut INI,
-    data: &mut SupplyWarehouseDockUpdateData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.base.number_approach_positions_data = INI::parse_int(token)?;
-    Ok(())
-}
-
-fn parse_allows_passthrough_via_base(
-    _ini: &mut INI,
-    data: &mut SupplyWarehouseDockUpdateData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.base.is_allow_passthrough = INI::parse_bool(token)?;
-    Ok(())
-}
-
-fn parse_starting_boxes(
-    _ini: &mut INI,
-    data: &mut SupplyWarehouseDockUpdateData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.starting_boxes = INI::parse_int(token)?;
-    Ok(())
-}
-
-fn parse_delete_when_empty(
-    _ini: &mut INI,
-    data: &mut SupplyWarehouseDockUpdateData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.delete_when_empty = INI::parse_bool(token)?;
-    Ok(())
-}
-
-const SUPPLY_WAREHOUSE_DOCK_UPDATE_FIELDS: &[FieldParse<SupplyWarehouseDockUpdateData>] = &[
-    FieldParse {
-        token: "NumberApproachPositions",
-        parse: parse_number_approach_positions_via_base,
-    },
-    FieldParse {
-        token: "AllowsPassthrough",
-        parse: parse_allows_passthrough_via_base,
-    },
-    FieldParse {
-        token: "StartingBoxes",
-        parse: parse_starting_boxes,
-    },
-    FieldParse {
-        token: "DeleteWhenEmpty",
-        parse: parse_delete_when_empty,
-    },
-];
+pub use generals_sim::object::dock_module_data::SupplyWarehouseDockUpdateData;
 
 /// Supply warehouse dock module
 ///
