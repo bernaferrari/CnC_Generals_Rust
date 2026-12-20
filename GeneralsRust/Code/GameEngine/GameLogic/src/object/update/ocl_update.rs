@@ -3,7 +3,6 @@
 // Ported to Rust
 
 use crate::common::{Bool, Color, DisabledMaskType, ObjectID, ObjectStatusTypes, UnsignedInt};
-use crate::effects::ObjectCreationList;
 use crate::helpers::{
     TheGameLogic, TheObjectCreationListStore, TheTerrainLogic, game_logic_random_value,
 };
@@ -13,7 +12,7 @@ use crate::modules::{
 use crate::object::Object;
 use crate::object_creation_list::live_creation_context;
 use crate::player::PlayerArcExt;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::INI;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
     Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, Object as ModuleObject, OclUpdateControlInterface,
@@ -23,195 +22,7 @@ use log::warn;
 use std::any::Any;
 use std::sync::Arc;
 
-#[derive(Debug, Clone)]
-pub struct FactionOCLInfo {
-    pub faction_name: String,
-    pub ocl: Option<Arc<ObjectCreationList>>,
-}
-
-#[derive(Debug, Clone)]
-pub struct OCLUpdateModuleData {
-    pub module_tag_name_key: NameKeyType,
-    pub min_delay: UnsignedInt,
-    pub max_delay: UnsignedInt,
-    pub ocl: Option<Arc<ObjectCreationList>>,
-    pub faction_ocl: Vec<FactionOCLInfo>,
-    pub is_create_at_edge: Bool,
-    pub is_faction_triggered: Bool,
-}
-
-impl Default for OCLUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            min_delay: 0,
-            max_delay: 0,
-            ocl: None,
-            faction_ocl: Vec::new(),
-            is_create_at_edge: false,
-            is_faction_triggered: false,
-        }
-    }
-}
-
-impl OCLUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, OCL_UPDATE_FIELDS)
-    }
-}
-
-
-crate::impl_legacy_module_data_with_key_field!(OCLUpdateModuleData, module_tag_name_key);
-
-fn parse_ocl(
-    _ini: &mut INI,
-    data: &mut OCLUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.ocl = TheObjectCreationListStore::find_object_creation_list(value);
-    if data.ocl.is_none() {
-        log::warn!("OCLUpdate: unresolved OCL '{}'", value);
-    }
-    Ok(())
-}
-
-fn parse_faction_ocl(
-    _ini: &mut INI,
-    data: &mut OCLUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let mut parts: Vec<&str> = Vec::new();
-    for token in tokens.iter().copied() {
-        if token.is_empty() || token == "=" {
-            continue;
-        }
-        for part in token.split(':') {
-            if !part.is_empty() {
-                parts.push(part);
-            }
-        }
-    }
-
-    let mut faction_name: Option<String> = None;
-    let mut ocl_name: Option<String> = None;
-    let mut i = 0;
-    while i < parts.len() {
-        let key = parts[i];
-        if key.eq_ignore_ascii_case("Faction") {
-            i += 1;
-            if i >= parts.len() {
-                return Err(INIError::InvalidData);
-            }
-            faction_name = Some(parts[i].to_string());
-        } else if key.eq_ignore_ascii_case("OCL") {
-            i += 1;
-            if i >= parts.len() {
-                return Err(INIError::InvalidData);
-            }
-            ocl_name = Some(parts[i].to_string());
-        }
-        i += 1;
-    }
-
-    let faction_name = faction_name.ok_or(INIError::InvalidData)?;
-    let ocl = ocl_name.and_then(|name| {
-        let resolved = TheObjectCreationListStore::find_object_creation_list(name.as_str());
-        if resolved.is_none() {
-            log::warn!("OCLUpdate: unresolved faction OCL '{}'", name);
-        }
-        resolved
-    });
-    data.faction_ocl.push(FactionOCLInfo { faction_name, ocl });
-    Ok(())
-}
-
-fn parse_min_delay(
-    _ini: &mut INI,
-    data: &mut OCLUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.min_delay = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_max_delay(
-    _ini: &mut INI,
-    data: &mut OCLUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.max_delay = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_create_at_edge(
-    _ini: &mut INI,
-    data: &mut OCLUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.is_create_at_edge = INI::parse_bool(token)?;
-    Ok(())
-}
-
-fn parse_faction_triggered(
-    _ini: &mut INI,
-    data: &mut OCLUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.is_faction_triggered = INI::parse_bool(token)?;
-    Ok(())
-}
-
-const OCL_UPDATE_FIELDS: &[FieldParse<OCLUpdateModuleData>] = &[
-    FieldParse {
-        token: "OCL",
-        parse: parse_ocl,
-    },
-    FieldParse {
-        token: "FactionOCL",
-        parse: parse_faction_ocl,
-    },
-    FieldParse {
-        token: "MinDelay",
-        parse: parse_min_delay,
-    },
-    FieldParse {
-        token: "MaxDelay",
-        parse: parse_max_delay,
-    },
-    FieldParse {
-        token: "CreateAtEdge",
-        parse: parse_create_at_edge,
-    },
-    FieldParse {
-        token: "FactionTriggered",
-        parse: parse_faction_triggered,
-    },
-];
+pub use generals_sim::object::ocl_update::{FactionOCLInfo, OCLUpdateModuleData};
 
 #[derive(Debug, Clone)]
 pub struct OCLUpdate {
@@ -321,30 +132,40 @@ impl OCLUpdate {
                 let faction_name = player_template.get_side();
                 for info in &faction_ocl {
                     if faction_name == info.faction_name {
-                        if let Some(ocl) = info.ocl.as_ref() {
-                            let ctx = live_creation_context();
-                            let _ = ocl.create_with_angle(
-                                &ctx,
-                                Some(&object),
-                                &creation_coord,
-                                object.get_position(),
-                                object.get_orientation(),
-                                0,
-                            );
+                        if let Some(ocl_name) = info.ocl.as_deref() {
+                            if let Some(ocl) =
+                                TheObjectCreationListStore::find_object_creation_list(ocl_name)
+                            {
+                                let ctx = live_creation_context();
+                                let _ = ocl.create_with_angle(
+                                    &ctx,
+                                    Some(&object),
+                                    &creation_coord,
+                                    object.get_position(),
+                                    object.get_orientation(),
+                                    0,
+                                );
+                            } else {
+                                warn!("OCLUpdate: unresolved faction OCL '{}'", ocl_name);
+                            }
                         }
                         break;
                     }
                 }
-            } else if let Some(ocl) = default_ocl.as_ref() {
-                let ctx = live_creation_context();
-                let _ = ocl.create_with_angle(
-                    &ctx,
-                    Some(&object),
-                    &creation_coord,
-                    object.get_position(),
-                    object.get_orientation(),
-                    0,
-                );
+            } else if let Some(ocl_name) = default_ocl.as_deref() {
+                if let Some(ocl) = TheObjectCreationListStore::find_object_creation_list(ocl_name) {
+                    let ctx = live_creation_context();
+                    let _ = ocl.create_with_angle(
+                        &ctx,
+                        Some(&object),
+                        &creation_coord,
+                        object.get_position(),
+                        object.get_orientation(),
+                        0,
+                    );
+                } else {
+                    warn!("OCLUpdate: unresolved OCL '{}'", ocl_name);
+                }
             }
         }
 
@@ -592,24 +413,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_ocl_keeps_missing_reference_none() {
-        let mut data = OCLUpdateModuleData::default();
-        let mut ini = INI::new();
-        let missing = "OCL___UNIT_TEST_MISSING_REFERENCE";
-        let tokens = [missing];
-
-        parse_ocl(&mut ini, &mut data, &tokens).expect("parse_ocl failed");
+    fn default_module_data_has_no_ocl_references() {
+        let data = OCLUpdateModuleData::default();
         assert!(data.ocl.is_none());
+        assert!(data.faction_ocl.is_empty());
+        assert_eq!(data.min_delay, 0);
+        assert_eq!(data.max_delay, 0);
+        assert!(!data.is_create_at_edge);
+        assert!(!data.is_faction_triggered);
     }
 
     #[test]
-    fn parse_faction_ocl_keeps_missing_reference_none() {
-        let mut data = OCLUpdateModuleData::default();
-        let mut ini = INI::new();
-        let tokens = ["Faction:America", "OCL:OCL___UNIT_TEST_MISSING_FACTION"];
-
-        parse_faction_ocl(&mut ini, &mut data, &tokens).expect("parse_faction_ocl failed");
-        assert_eq!(data.faction_ocl.len(), 1);
-        assert!(data.faction_ocl[0].ocl.is_none());
+    fn runtime_ocl_lookup_keeps_missing_reference_none() {
+        assert!(
+            TheObjectCreationListStore::find_object_creation_list(
+                "OCL___UNIT_TEST_MISSING_REFERENCE"
+            )
+            .is_none()
+        );
+        assert!(
+            TheObjectCreationListStore::find_object_creation_list(
+                "OCL___UNIT_TEST_MISSING_FACTION"
+            )
+            .is_none()
+        );
     }
 }

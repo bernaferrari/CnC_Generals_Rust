@@ -2,53 +2,17 @@
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
 use crate::common::{
-    AsciiString, LOGICFRAMES_PER_SECOND, ModuleData, ObjectID, SECONDS_PER_LOGICFRAME_REAL,
-    UnsignedInt,
+    AsciiString, LOGICFRAMES_PER_SECOND, ObjectID, SECONDS_PER_LOGICFRAME_REAL, UnsignedInt,
 };
-use crate::effects::ObjectCreationList;
 use crate::helpers::{TheGameLogic, TheObjectCreationListStore};
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
-use crate::upgrade::{UpgradeMask, UpgradeMux, UpgradeMuxData};
-use crate::weapon::WeaponSlotType;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use crate::upgrade::{UpgradeMask, UpgradeMux};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
-#[derive(Clone, Debug)]
-pub struct FireOCLAfterWeaponCooldownUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub weapon_slot: WeaponSlotType,
-    pub min_shots_required: UnsignedInt,
-    pub ocl_lifetime_per_second: UnsignedInt,
-    pub ocl_max_frames: UnsignedInt,
-    pub ocl: Option<Arc<ObjectCreationList>>,
-    pub upgrade_mux_data: UpgradeMuxData,
-}
-
-impl Default for FireOCLAfterWeaponCooldownUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            weapon_slot: WeaponSlotType::Primary,
-            min_shots_required: 1,
-            ocl_lifetime_per_second: 1000,
-            ocl_max_frames: 1000,
-            ocl: None,
-            upgrade_mux_data: UpgradeMuxData::default(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(FireOCLAfterWeaponCooldownUpdateModuleData, base);
-
-impl FireOCLAfterWeaponCooldownUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, FIRE_OCL_AFTER_WEAPON_COOLDOWN_FIELDS)
-    }
-}
+pub use generals_sim::object::fire_ocl_after_weapon_cooldown_update::FireOCLAfterWeaponCooldownUpdateModuleData;
 
 pub struct FireOCLAfterWeaponCooldownUpdate {
     object_id: ObjectID,
@@ -96,20 +60,32 @@ impl FireOCLAfterWeaponCooldownUpdate {
     }
 
     fn fire_ocl(&mut self, obj: &Arc<RwLock<GameObject>>, now: UnsignedInt) {
-        let handle = self.module_data.clone();
-        let guard = handle.read();
-        let data = guard.downcast_ref::<FireOCLAfterWeaponCooldownUpdateModuleData>()
-            .expect("Invalid module data");
-        let Some(ocl) = data.ocl.as_ref() else {
+        let Some((ocl_name, ocl_lifetime_per_second, ocl_max_frames)) = ({
+            let guard = self.module_data.read();
+            let data = guard
+                .downcast_ref::<FireOCLAfterWeaponCooldownUpdateModuleData>()
+                .expect("Invalid module data");
+            data.ocl
+                .clone()
+                .map(|ocl_name| (ocl_name, data.ocl_lifetime_per_second, data.ocl_max_frames))
+        }) else {
+            self.reset_stats();
+            return;
+        };
+        let Some(ocl) = TheObjectCreationListStore::find_object_creation_list(&ocl_name) else {
+            log::warn!(
+                "FireOCLAfterWeaponCooldownUpdate: unresolved OCL '{}'",
+                ocl_name
+            );
             self.reset_stats();
             return;
         };
 
         let elapsed_frames = now.saturating_sub(self.start_frame);
         let mut seconds = elapsed_frames as f32 * SECONDS_PER_LOGICFRAME_REAL;
-        seconds *= data.ocl_lifetime_per_second as f32 * 0.001;
+        seconds *= ocl_lifetime_per_second as f32 * 0.001;
         let mut ocl_frames = (seconds * LOGICFRAMES_PER_SECOND as f32) as UnsignedInt;
-        ocl_frames = ocl_frames.min(data.ocl_max_frames);
+        ocl_frames = ocl_frames.min(ocl_max_frames);
 
         if let Ok(obj_guard) = obj.read() {
             let ctx = crate::object_creation_list::live_creation_context();
@@ -285,81 +261,3 @@ impl FireOCLAfterWeaponCooldownUpdateFactory {
         )?))
     }
 }
-
-fn parse_weapon_slot(
-    _ini: &mut INI,
-    data: &mut FireOCLAfterWeaponCooldownUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    let slot = match token.to_ascii_uppercase().as_str() {
-        "PRIMARY" | "PRIMARY_WEAPON" => WeaponSlotType::Primary,
-        "SECONDARY" | "SECONDARY_WEAPON" => WeaponSlotType::Secondary,
-        "TERTIARY" | "TERTIARY_WEAPON" => WeaponSlotType::Tertiary,
-        _ => return Err(INIError::InvalidData),
-    };
-    data.weapon_slot = slot;
-    Ok(())
-}
-
-fn parse_ocl(
-    _ini: &mut INI,
-    data: &mut FireOCLAfterWeaponCooldownUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .skip_while(|t| **t == "=")
-        .next()
-        .ok_or(INIError::InvalidData)?;
-    data.ocl = TheObjectCreationListStore::find_object_creation_list(token);
-    if data.ocl.is_none() {
-        log::warn!(
-            "FireOCLAfterWeaponCooldownUpdate: unresolved OCL '{}'",
-            token
-        );
-    }
-    Ok(())
-}
-
-fn parse_min_shots(
-    _ini: &mut INI,
-    data: &mut FireOCLAfterWeaponCooldownUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.min_shots_required = INI::parse_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_ocl_lifetime_per_second(
-    _ini: &mut INI,
-    data: &mut FireOCLAfterWeaponCooldownUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.ocl_lifetime_per_second = INI::parse_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_ocl_lifetime_max(
-    _ini: &mut INI,
-    data: &mut FireOCLAfterWeaponCooldownUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.ocl_max_frames = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-const FIRE_OCL_AFTER_WEAPON_COOLDOWN_FIELDS: &[FieldParse<
-    FireOCLAfterWeaponCooldownUpdateModuleData,
->] = crate::upgrade::modules::upgrade_mux::upgrade_mux_field_parse!(
-    upgrade_mux_data,
-    trigger_upgrade_names,
-    "WeaponSlot" => parse_weapon_slot,
-    "OCL" => parse_ocl,
-    "MinShotsToCreateOCL" => parse_min_shots,
-    "OCLLifetimePerSecond" => parse_ocl_lifetime_per_second,
-    "OCLLifetimeMaxCap" => parse_ocl_lifetime_max,
-);

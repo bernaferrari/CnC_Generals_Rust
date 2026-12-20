@@ -7,25 +7,22 @@
 //! FILE: FireWeaponWhenDamagedBehavior.cpp lines 1-342
 
 use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
-use crate::common::{AsciiString, Bool, ModuleData, ObjectID, Real, UnsignedInt};
-use crate::damage::{
-    BodyDamageType, DamageInfo, DamageType, DamageTypeFlags, get_damage_type_flag,
-};
+use crate::common::{AsciiString, ObjectID, Real, UnsignedInt};
+use crate::damage::{BodyDamageType, DamageInfo, get_damage_type_flag};
 use crate::helpers::TheGameLogic;
 use crate::modules::{
     BehaviorModuleInterface, DamageModuleInterface, UpdateModuleInterface, UpdateSleepTime,
     UpgradeModuleInterface,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
-use crate::upgrade::{UpgradeMask, UpgradeMux, UpgradeMuxData};
+use crate::upgrade::{UpgradeMask, UpgradeMux};
 use crate::weapon::with_weapon_store;
 use crate::weapon::{Weapon, WeaponSlotType, WeaponStatus, WeaponTemplate};
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
-use std::str::FromStr;
 use std::sync::{Arc, RwLock, Weak};
+
+pub use generals_sim::object::fire_weapon_when_damaged_behavior_new::FireWeaponWhenDamagedBehaviorModuleData;
 
 /// Wave 367: host-only path has no dual-world factory objects.
 #[inline]
@@ -35,225 +32,6 @@ fn dual_world_registry_unavailable() -> bool {
 
 const UPDATE_SLEEP_NONE: UpdateSleepTime = UpdateSleepTime::None;
 const UPDATE_SLEEP_FOREVER: UpdateSleepTime = UpdateSleepTime::Forever;
-
-/// FireWeaponWhenDamagedBehaviorModuleData - Configuration
-/// Matches C++ FireWeaponWhenDamagedBehavior.h module data structure
-#[derive(Clone, Debug)]
-pub struct FireWeaponWhenDamagedBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    pub upgrade_mux_data: UpgradeMuxData,
-
-    // Reaction weapons - fire once on damage. Matches C++ lines 50-73
-    pub reaction_weapon_pristine: Option<Arc<WeaponTemplate>>,
-    pub reaction_weapon_damaged: Option<Arc<WeaponTemplate>>,
-    pub reaction_weapon_really_damaged: Option<Arc<WeaponTemplate>>,
-    pub reaction_weapon_rubble: Option<Arc<WeaponTemplate>>,
-
-    // Continuous weapons - fire repeatedly. Matches C++ lines 76-99
-    pub continuous_weapon_pristine: Option<Arc<WeaponTemplate>>,
-    pub continuous_weapon_damaged: Option<Arc<WeaponTemplate>>,
-    pub continuous_weapon_really_damaged: Option<Arc<WeaponTemplate>>,
-    pub continuous_weapon_rubble: Option<Arc<WeaponTemplate>>,
-
-    // Damage filter. Matches C++ line 154
-    pub damage_types: DamageTypeFlags, // Bitmask of damage types to respond to
-    pub damage_amount: Real,           // Minimum damage to trigger. Matches C++ line 159
-    pub initially_active: Bool,        // Matches C++ line 101
-}
-
-impl Default for FireWeaponWhenDamagedBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            upgrade_mux_data: UpgradeMuxData::default(),
-            reaction_weapon_pristine: None,
-            reaction_weapon_damaged: None,
-            reaction_weapon_really_damaged: None,
-            reaction_weapon_rubble: None,
-            continuous_weapon_pristine: None,
-            continuous_weapon_damaged: None,
-            continuous_weapon_really_damaged: None,
-            continuous_weapon_rubble: None,
-            damage_types: DamageTypeFlags::all_flags(),
-            damage_amount: 0.0,
-            initially_active: false,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(FireWeaponWhenDamagedBehaviorModuleData, base);
-
-impl FireWeaponWhenDamagedBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, FIRE_WEAPON_WHEN_DAMAGED_FIELDS)
-    }
-}
-
-fn parse_starts_active(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.initially_active = INI::parse_bool(token)?;
-    Ok(())
-}
-
-fn parse_weapon_template(token: &str) -> Option<Arc<WeaponTemplate>> {
-    with_weapon_store(|store| store.find_weapon_template(token).cloned())
-        .ok()
-        .flatten()
-}
-
-fn parse_reaction_weapon_pristine(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.reaction_weapon_pristine = parse_weapon_template(token);
-    Ok(())
-}
-
-fn parse_reaction_weapon_damaged(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.reaction_weapon_damaged = parse_weapon_template(token);
-    Ok(())
-}
-
-fn parse_reaction_weapon_really_damaged(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.reaction_weapon_really_damaged = parse_weapon_template(token);
-    Ok(())
-}
-
-fn parse_reaction_weapon_rubble(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.reaction_weapon_rubble = parse_weapon_template(token);
-    Ok(())
-}
-
-fn parse_continuous_weapon_pristine(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.continuous_weapon_pristine = parse_weapon_template(token);
-    Ok(())
-}
-
-fn parse_continuous_weapon_damaged(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.continuous_weapon_damaged = parse_weapon_template(token);
-    Ok(())
-}
-
-fn parse_continuous_weapon_really_damaged(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.continuous_weapon_really_damaged = parse_weapon_template(token);
-    Ok(())
-}
-
-fn parse_continuous_weapon_rubble(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.continuous_weapon_rubble = parse_weapon_template(token);
-    Ok(())
-}
-
-fn parse_damage_types(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-
-    let mut flags = DamageTypeFlags::empty();
-    for token in tokens {
-        for entry in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            if entry.eq_ignore_ascii_case("ALL") {
-                flags = DamageTypeFlags::all_flags();
-                continue;
-            }
-            if entry.eq_ignore_ascii_case("NONE") {
-                flags = DamageTypeFlags::empty();
-                continue;
-            }
-
-            let (remove, name) = if let Some(stripped) = entry.strip_prefix('-') {
-                (true, stripped.trim())
-            } else if let Some(stripped) = entry.strip_prefix('+') {
-                (false, stripped.trim())
-            } else {
-                (false, entry)
-            };
-
-            if let Ok(damage_type) = DamageType::from_str(name) {
-                let flag = DamageTypeFlags::from_bits_truncate(1 << damage_type as u64);
-                if remove {
-                    flags.remove(flag);
-                } else {
-                    flags.insert(flag);
-                }
-            }
-        }
-    }
-
-    data.damage_types = flags;
-    Ok(())
-}
-
-fn parse_damage_amount(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDamagedBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.damage_amount = INI::parse_real(token)?;
-    Ok(())
-}
-
-const FIRE_WEAPON_WHEN_DAMAGED_FIELDS: &[FieldParse<FireWeaponWhenDamagedBehaviorModuleData>] = crate::upgrade::modules::upgrade_mux::upgrade_mux_field_parse!(
-    upgrade_mux_data,
-    trigger_upgrade_names,
-    "StartsActive" => parse_starts_active,
-    "ReactionWeaponPristine" => parse_reaction_weapon_pristine,
-    "ReactionWeaponDamaged" => parse_reaction_weapon_damaged,
-    "ReactionWeaponReallyDamaged" => parse_reaction_weapon_really_damaged,
-    "ReactionWeaponRubble" => parse_reaction_weapon_rubble,
-    "ContinuousWeaponPristine" => parse_continuous_weapon_pristine,
-    "ContinuousWeaponDamaged" => parse_continuous_weapon_damaged,
-    "ContinuousWeaponReallyDamaged" => parse_continuous_weapon_really_damaged,
-    "ContinuousWeaponRubble" => parse_continuous_weapon_rubble,
-    "DamageTypes" => parse_damage_types,
-    "DamageAmount" => parse_damage_amount,
-);
 
 /// FireWeaponWhenDamagedBehavior - Fires weapons when damaged
 /// Matches C++ FireWeaponWhenDamagedBehavior.cpp lines 35-342
@@ -294,38 +72,38 @@ impl FireWeaponWhenDamagedBehavior {
         // Allocate reaction weapons. Matches C++ lines 50-73
         let reaction_weapon_pristine = data
             .reaction_weapon_pristine
-            .as_ref()
-            .map(|tmpl| Self::allocate_weapon(tmpl.clone(), object_id));
+            .as_deref()
+            .and_then(|name| Self::allocate_weapon_by_name(name, object_id));
         let reaction_weapon_damaged = data
             .reaction_weapon_damaged
-            .as_ref()
-            .map(|tmpl| Self::allocate_weapon(tmpl.clone(), object_id));
+            .as_deref()
+            .and_then(|name| Self::allocate_weapon_by_name(name, object_id));
         let reaction_weapon_really_damaged = data
             .reaction_weapon_really_damaged
-            .as_ref()
-            .map(|tmpl| Self::allocate_weapon(tmpl.clone(), object_id));
+            .as_deref()
+            .and_then(|name| Self::allocate_weapon_by_name(name, object_id));
         let reaction_weapon_rubble = data
             .reaction_weapon_rubble
-            .as_ref()
-            .map(|tmpl| Self::allocate_weapon(tmpl.clone(), object_id));
+            .as_deref()
+            .and_then(|name| Self::allocate_weapon_by_name(name, object_id));
 
         // Allocate continuous weapons. Matches C++ lines 76-99
         let continuous_weapon_pristine = data
             .continuous_weapon_pristine
-            .as_ref()
-            .map(|tmpl| Self::allocate_weapon(tmpl.clone(), object_id));
+            .as_deref()
+            .and_then(|name| Self::allocate_weapon_by_name(name, object_id));
         let continuous_weapon_damaged = data
             .continuous_weapon_damaged
-            .as_ref()
-            .map(|tmpl| Self::allocate_weapon(tmpl.clone(), object_id));
+            .as_deref()
+            .and_then(|name| Self::allocate_weapon_by_name(name, object_id));
         let continuous_weapon_really_damaged = data
             .continuous_weapon_really_damaged
-            .as_ref()
-            .map(|tmpl| Self::allocate_weapon(tmpl.clone(), object_id));
+            .as_deref()
+            .and_then(|name| Self::allocate_weapon_by_name(name, object_id));
         let continuous_weapon_rubble = data
             .continuous_weapon_rubble
-            .as_ref()
-            .map(|tmpl| Self::allocate_weapon(tmpl.clone(), object_id));
+            .as_deref()
+            .and_then(|name| Self::allocate_weapon_by_name(name, object_id));
 
         let mut upgrade_mux = UpgradeMux::new_shared(
             game_engine::common::thing::module::ModuleDataView::new(module_data.clone(), |data| {
@@ -376,6 +154,17 @@ impl FireWeaponWhenDamagedBehavior {
             next_call_frame_and_phase: wake_frame,
             upgrade_mux,
         })
+    }
+
+    /// Resolve a weapon template by name from the active WeaponStore and allocate it.
+    fn allocate_weapon_by_name(
+        name: &str,
+        object_id: crate::common::ObjectID,
+    ) -> Option<Weapon> {
+        let template = with_weapon_store(|store| store.find_weapon_template(name).cloned())
+            .ok()
+            .flatten()?;
+        Some(Self::allocate_weapon(template, object_id))
     }
 
     /// Allocate a weapon from template. Matches C++ TheWeaponStore->allocateNewWeapon()
@@ -734,6 +523,7 @@ impl FireWeaponWhenDamagedBehaviorFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::damage::DamageTypeFlags;
 
     #[test]
     fn test_module_data_defaults() {

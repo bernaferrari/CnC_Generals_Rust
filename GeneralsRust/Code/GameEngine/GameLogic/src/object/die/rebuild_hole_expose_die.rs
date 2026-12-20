@@ -4,92 +4,19 @@
 //! Original C++ Author: Colin Day, June 2002
 //! Rust conversion: 2025
 
-use super::{DieModule, DieModuleData, DieModuleInterface};
+use super::{DieModule, DieModuleInterface};
 use crate::ai::the_ai;
-use crate::common::{AsciiString, Bool, ObjectStatusTypes, Real};
+use crate::common::ObjectStatusTypes;
 use crate::damage::DamageInfo;
 use crate::helpers::TheThingFactory;
 use crate::object::Object;
 use crate::object::behavior::behavior_module::RebuildHoleBehaviorInterface;
 use crate::object::behavior::rebuild_hole_behavior::RebuildHoleBehaviorModule;
 use crate::object::body::body_module::MaxHealthChangeType;
-use crate::object::die::{
-    parse_die_mux_death_types, parse_die_mux_exempt_status, parse_die_mux_required_status,
-    parse_die_mux_veterancy_levels,
-};
 use crate::scripting::engine::transfer_object_name_to_object;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use std::sync::{Arc, RwLock};
 
-/// Module data for RebuildHoleExposeDie
-/// (Matches C++ RebuildHoleExposeDieModuleData)
-#[derive(Debug, Clone)]
-pub struct RebuildHoleExposeDieModuleData {
-    pub base: DieModuleData,
-    /// Name of the hole object template to create
-    pub hole_name: AsciiString,
-    /// Maximum health of the rebuild hole
-    pub hole_max_health: Real,
-    /// Whether to transfer attackers to the hole
-    pub transfer_attackers: Bool,
-}
-
-impl Default for RebuildHoleExposeDieModuleData {
-    fn default() -> Self {
-        Self {
-            base: DieModuleData::default(),
-            hole_name: AsciiString::default(),
-            hole_max_health: 0.0,
-            transfer_attackers: true,
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(RebuildHoleExposeDieModuleData, base);
-
-impl RebuildHoleExposeDieModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, REBUILD_HOLE_EXPOSE_DIE_FIELDS)
-    }
-}
-
-fn parse_hole_name(
-    _ini: &mut INI,
-    data: &mut RebuildHoleExposeDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.hole_name = AsciiString::from(*token);
-    Ok(())
-}
-
-fn parse_hole_max_health(
-    _ini: &mut INI,
-    data: &mut RebuildHoleExposeDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.hole_max_health = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_transfer_attackers(
-    _ini: &mut INI,
-    data: &mut RebuildHoleExposeDieModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.transfer_attackers = INI::parse_bool(token)?;
-    Ok(())
-}
-
-const REBUILD_HOLE_EXPOSE_DIE_FIELDS: &[FieldParse<RebuildHoleExposeDieModuleData>] = crate::object::die::die_mux_field_parse!(
-    base,
-    "HoleName" => parse_hole_name,
-    "HoleMaxHealth" => parse_hole_max_health,
-    "TransferAttackers" => parse_transfer_attackers,
-);
+pub use generals_sim::object::rebuild_hole_expose_die::RebuildHoleExposeDieModuleData;
 
 /// RebuildHoleExposeDie - Creates a rebuild hole when structure dies
 ///
@@ -238,6 +165,7 @@ impl DieModuleInterface for RebuildHoleExposeDie {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::AsciiString;
     use crate::system::game_logic::get_game_logic;
 
     #[test]

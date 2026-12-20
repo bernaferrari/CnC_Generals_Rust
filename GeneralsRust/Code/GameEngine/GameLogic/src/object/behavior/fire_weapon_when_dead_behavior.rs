@@ -7,129 +7,18 @@
 //! FILE: FireWeaponWhenDeadBehavior.cpp lines 1-145
 
 use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
-use crate::common::{AsciiString, Bool, ModuleData, ObjectID, ObjectStatusTypes, UpgradeMaskType};
+use crate::common::{AsciiString, ObjectID, ObjectStatusTypes, UpgradeMaskType};
 use crate::damage::DamageInfo;
 use crate::modules::{BehaviorModuleInterface, DieModuleInterface, UpgradeModuleInterface};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{
-    BehaviorModuleData,
-};
-use crate::object::die::{
-    DieMuxData, DieMuxDataExt, parse_death_type_flags_tokens, parse_object_status_mask_tokens,
-    parse_veterancy_level_flags_tokens,
-};
-use crate::upgrade::modules::upgrade_mux::UpgradeMuxData;
+use crate::object::die::DieMuxDataExt;
 use crate::upgrade::{UpgradeMask, UpgradeMux};
-use crate::weapon::WeaponTemplate;
 use crate::weapon::with_weapon_store;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
-/// FireWeaponWhenDeadBehaviorModuleData - Configuration
-/// Matches C++ FireWeaponWhenDeadBehavior.h module data structure
-#[derive(Clone, Debug)]
-pub struct FireWeaponWhenDeadBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    /// Die conditions. Matches C++ line 69
-    pub die_mux_data: DieMuxData,
-    /// Upgrade mux data (activation/conflict/removal).
-    pub upgrade_mux_data: UpgradeMuxData,
-    /// Weapon to fire on death. Matches C++ line 90
-    pub death_weapon: Option<Arc<WeaponTemplate>>,
-    /// Whether starts active. Matches C++ line 45
-    pub initially_active: Bool,
-}
-
-impl Default for FireWeaponWhenDeadBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            die_mux_data: DieMuxData::default(),
-            upgrade_mux_data: UpgradeMuxData::default(),
-            death_weapon: None,
-            initially_active: false,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(FireWeaponWhenDeadBehaviorModuleData, base);
-
-impl FireWeaponWhenDeadBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, FIRE_WEAPON_WHEN_DEAD_FIELDS)
-    }
-}
-
-fn parse_starts_active(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDeadBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.initially_active = INI::parse_bool(token)?;
-    Ok(())
-}
-
-fn parse_death_weapon(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDeadBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.death_weapon = with_weapon_store(|store| store.find_weapon_template(token).cloned())
-        .ok()
-        .flatten();
-    Ok(())
-}
-
-fn parse_death_types(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDeadBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.die_mux_data.death_types = parse_death_type_flags_tokens(tokens)?;
-    Ok(())
-}
-
-fn parse_veterancy_levels(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDeadBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.die_mux_data.veterancy_levels = parse_veterancy_level_flags_tokens(tokens)?;
-    Ok(())
-}
-
-fn parse_exempt_status(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDeadBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.die_mux_data.exempt_status = parse_object_status_mask_tokens(tokens)?;
-    Ok(())
-}
-
-fn parse_required_status(
-    _ini: &mut INI,
-    data: &mut FireWeaponWhenDeadBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.die_mux_data.required_status = parse_object_status_mask_tokens(tokens)?;
-    Ok(())
-}
-
-const FIRE_WEAPON_WHEN_DEAD_FIELDS: &[FieldParse<FireWeaponWhenDeadBehaviorModuleData>] = crate::upgrade::modules::upgrade_mux::upgrade_mux_field_parse!(
-    upgrade_mux_data,
-    trigger_upgrade_names,
-    "StartsActive" => parse_starts_active,
-    "DeathWeapon" => parse_death_weapon,
-    "DeathTypes" => parse_death_types,
-    "VeterancyLevels" => parse_veterancy_levels,
-    "ExemptStatus" => parse_exempt_status,
-    "RequiredStatus" => parse_required_status,
-);
+pub use generals_sim::object::fire_weapon_when_dead_behavior::FireWeaponWhenDeadBehaviorModuleData;
 
 /// FireWeaponWhenDeadBehavior - Fires weapon on death
 /// Matches C++ FireWeaponWhenDeadBehavior.cpp lines 42-145
@@ -236,20 +125,27 @@ impl DieModuleInterface for FireWeaponWhenDeadBehavior {
         // C++: if (d->m_deathWeapon) {
         //        TheWeaponStore->createAndFireTempWeapon(d->m_deathWeapon, obj, obj->getPosition());
         //      }
-        if let Some(death_weapon_tmpl) = &data.death_weapon {
+        if let Some(death_weapon_name) = data.death_weapon.clone() {
             let obj_position = *obj_read.get_position();
             let obj_id = obj_read.get_id();
-            drop(obj_read); // Release read lock before firing
+            drop(obj_read); // Release read lock before resolving and firing
+            drop(guard);
 
-            // Fire the death weapon using weapon store singleton
-            // Matches C++ line 93: TheWeaponStore->createAndFireTempWeapon(d->m_deathWeapon, obj, obj->getPosition());
-            crate::weapon::WeaponStore::create_and_fire_temp_weapon(
-                death_weapon_tmpl,
-                obj_id,
-                None,
-                Some(&obj_position),
-            )
-            .ok();
+            if let Some(death_weapon_tmpl) =
+                with_weapon_store(|store| store.find_weapon_template(&death_weapon_name).cloned())
+                    .ok()
+                    .flatten()
+            {
+                // Fire the death weapon using weapon store singleton
+                // Matches C++ line 93: TheWeaponStore->createAndFireTempWeapon(d->m_deathWeapon, obj, obj->getPosition());
+                crate::weapon::WeaponStore::create_and_fire_temp_weapon(
+                    &death_weapon_tmpl,
+                    obj_id,
+                    None,
+                    Some(&obj_position),
+                )
+                .ok();
+            }
         }
 
         Ok(())
