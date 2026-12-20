@@ -14,7 +14,7 @@ impl GameLogic {
     // -----------------------------------------------------------------------
 
     #[cfg(test)]
-    /// Host car-bomb / hijack residual registry (honesty counters).
+    /// Host car-bomb / hijack registry.
     pub fn car_bomb_residual(&self) -> &crate::game_logic::host_car_bomb::HostCarBombRegistry {
         &self.car_bomb
     }
@@ -470,7 +470,6 @@ impl GameLogic {
             for rid in &riders_to_release {
                 self.apply_parachute_land_ai(*rid, effects)?;
             }
-            // Hijacker airborne PutInContainer land honesty.
             self.car_bomb.record_airborne_parachute_land();
         }
 
@@ -971,7 +970,7 @@ impl GameLogic {
     ///
     /// Live skirmish `Object::take_damage_from_typed` now runs the same
     /// propagate/swallow matrix (hq-c5cin / hq-j6a24). This API remains for
-    /// tests and residual honesty counters (closest-slave / swallow stats).
+    /// tests (closest-slave / swallow stats).
     ///
     /// `shooter_xz`: world (x, z) of damage source. When set, residual damages
     /// the closest physical slave slot (C++ `getClosestSlave(shooter->pos)`).

@@ -13,7 +13,7 @@ impl GameLogic {
     }
 
     /// Process queued commands
-    /// Wave 914: true when command queue has pending authority work.
+    /// True when command queue has pending authority work.
     #[inline]
     pub fn has_pending_commands(&self) -> bool {
         !self.command_queue.is_empty()

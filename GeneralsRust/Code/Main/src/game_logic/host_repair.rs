@@ -23,6 +23,7 @@ use crate::game_logic::buildings::BuildingType;
 use glam::Vec3;
 
 /// Logic frames per second residual.
+#[cfg(test)]
 pub const REPAIR_LOGIC_FPS: f32 = 30.0;
 
 /// Host residual flat HP/sec fallback for dozer structure repair and pad vehicle repair
@@ -30,6 +31,7 @@ pub const REPAIR_LOGIC_FPS: f32 = 30.0;
 ///
 /// Prefer [`dozer_repair_hp_per_sec`] / [`repair_dock_hp_per_sec`] for retail percent /
 /// TimeForFullHeal residual math.
+#[cfg(test)]
 pub const HOST_REPAIR_RATE_HP_PER_SEC: f32 = 35.0;
 
 
@@ -216,6 +218,7 @@ pub fn find_good_build_or_repair_position(
 }
 
 /// C++ arrival window: `max(MIN_ACTION_TOLERANCE, boundingSphere + 15)`.
+#[cfg(test)]
 #[inline]
 pub fn repair_action_range(target_selection_radius: f32) -> f32 {
     DOZER_MIN_ACTION_TOLERANCE.max(target_selection_radius.max(0.0) + DOZER_ACTION_SLOP)
@@ -282,16 +285,20 @@ pub const DOZER_BORED_RANGE: f32 = 150.0;
 
 /// Retail RepairDockUpdate TimeForFullHeal residual (msec) —
 /// AmericaWarFactory / ChinaWarFactory / TechRepairPad.
+#[cfg(test)]
 pub const REPAIR_DOCK_TIME_FOR_FULL_HEAL_MS: u32 = 5000;
 /// TimeForFullHeal 5000ms → 150 frames @ 30 FPS.
+#[cfg(test)]
 pub const REPAIR_DOCK_TIME_FOR_FULL_HEAL_FRAMES: u32 = 150;
 /// Retail RepairDockUpdate NumberApproachPositions residual.
 pub const REPAIR_DOCK_NUMBER_APPROACH_POSITIONS: u32 = 5;
 
 /// Retail TechRepairPad template residual name.
+#[cfg(test)]
 pub const TECH_REPAIR_PAD_TEMPLATE: &str = "TechRepairPad";
 
 /// Convert msec residual → logic frames @ 30 FPS (C++ parseDurationUnsignedInt ceil).
+#[cfg(test)]
 pub fn repair_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -312,6 +319,7 @@ pub fn dozer_repair_hp_per_sec(max_health: f32) -> f32 {
 /// Repair-dock residual HP/sec from TimeForFullHeal (full health restored in N ms).
 ///
 /// Retail TimeForFullHeal = 5000 ms → 100% max health / 5 sec → 20% max / sec.
+#[cfg(test)]
 pub fn repair_dock_hp_per_sec(max_health: f32) -> f32 {
     if max_health <= 0.0 {
         return 0.0;
@@ -328,6 +336,7 @@ pub fn repair_dock_hp_per_sec(max_health: f32) -> f32 {
 ///
 /// Retail 5000 ms → a Humvee and an Overlord both finish in 5 s from their
 /// arrival damage, instead of sharing a flat 35 HP/s.
+#[cfg(test)]
 pub fn repair_dock_hp_per_sec_from_missing(max_health: f32, current_health: f32) -> f32 {
     if max_health <= 0.0 {
         return 0.0;
@@ -343,6 +352,7 @@ pub fn repair_dock_hp_per_sec_from_missing(max_health: f32, current_health: f32)
 ///
 /// Retail: USA Repair Bay (RepairPad / TechRepairPad); China War Factory docks vehicles
 /// (`RepairDockUpdate` on WarFactory). Fail-closed: not per-template module matrix.
+#[cfg(test)]
 pub fn building_provides_vehicle_repair(building_type: BuildingType) -> bool {
     matches!(
         building_type,
@@ -351,11 +361,13 @@ pub fn building_provides_vehicle_repair(building_type: BuildingType) -> bool {
 }
 
 /// Whether a building type can service aircraft GetRepaired residual.
+#[cfg(test)]
 pub fn building_provides_aircraft_repair(building_type: BuildingType) -> bool {
     building_type == BuildingType::Airfield
 }
 
 /// Whether target is a legal structure-repair destination residual.
+#[cfg(test)]
 pub fn is_legal_structure_repair_target(
     is_structure: bool,
     is_alive: bool,

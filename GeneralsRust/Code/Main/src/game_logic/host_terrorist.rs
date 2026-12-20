@@ -37,6 +37,7 @@ use super::Weapon;
 use crate::game_logic::host_toxin_tractor::AnthraxResidualTier;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const TERRORIST_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary self-kill trigger weapon.
@@ -160,6 +161,7 @@ impl TerroristDeathProfile {
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn terrorist_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -219,6 +221,7 @@ pub fn is_terrorist_template(template_name: &str) -> bool {
 /// flag so combat fire path can detect suicide residual; real AOE is applied
 /// via `suicide_dynamite_damage_at_profile`. Host AttackRange uses dynamite
 /// range **5** (fail-closed vs trigger weapon range **1**).
+#[cfg(test)]
 pub fn terrorist_suicide_weapon() -> Weapon {
     terrorist_suicide_weapon_for_profile(TerroristDeathProfile::Standard)
 }
@@ -254,11 +257,13 @@ pub fn terrorist_suicide_weapon_for_profile(profile: TerroristDeathProfile) -> W
 ///
 /// Step residual (full primary inside primary radius, full secondary inside
 /// secondary radius) — fail-closed vs continuous falloff / NOT_SIMILAR filter.
+#[cfg(test)]
 pub fn suicide_dynamite_damage_at(distance: f32) -> f32 {
     suicide_dynamite_damage_at_profile(TerroristDeathProfile::Standard, distance)
 }
 
 /// Profile-aware dual-ring residual damage.
+#[cfg(test)]
 pub fn suicide_dynamite_damage_at_profile(profile: TerroristDeathProfile, distance: f32) -> f32 {
     if distance <= profile.primary_radius() {
         profile.primary_damage()
@@ -270,6 +275,7 @@ pub fn suicide_dynamite_damage_at_profile(profile: TerroristDeathProfile, distan
 }
 
 /// Legal residual AOE target for suicide detonation.
+#[cfg(test)]
 pub fn is_legal_terrorist_aoe_target(
     is_alive: bool,
     is_self: bool,
@@ -280,6 +286,7 @@ pub fn is_legal_terrorist_aoe_target(
 }
 
 /// Whether residual fire should apply Terrorist suicide residual path.
+#[cfg(test)]
 pub fn should_apply_terrorist_residual(is_terrorist: bool) -> bool {
     is_terrorist
 }

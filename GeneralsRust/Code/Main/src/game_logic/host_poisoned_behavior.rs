@@ -5,7 +5,6 @@
 //! UNRESISTABLE (with poison FX override) until `PoisonDuration` after last dose.
 //! Healing clears poison. Tint TINT_STATUS_POISONED while active.
 //!
-//! Residual playability slice:
 //! - Interval 100ms → 3 frames @ 30 FPS
 //! - Duration 3000ms → 90 frames after last poison hit
 //! - Retake damage amount = last poison hit dealt

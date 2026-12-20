@@ -18,13 +18,13 @@ use game_engine::common::system::game_common::WhichTurretType;
 use generals_game_domain::primitives::{FormationID, INVALID_ID, ObjectID};
 use generals_sim::weapon::WeaponSlotType;
 use generals_presentation::draw::BoneOverrideState;
-use gamelogic::helpers::{TheGameClient, TheGameLogic};
+use gamelogic::helpers::TheGameLogic;
 use generals_presentation::draw::ModelDrawState;
 use gamelogic::scripting::get_script_engine;
 use generals_sim::scripting::frame::TFade;
 
 use gamelogic::object::registry::OBJECT_REGISTRY;
-use gamelogic::player::{NO_HOTKEY_SQUAD, NUM_HOTKEY_SQUADS, Player};
+use gamelogic::player::{NO_HOTKEY_SQUAD, NUM_HOTKEY_SQUADS};
 use parking_lot::Mutex;
 use std::error::Error;
 use std::sync::Arc;

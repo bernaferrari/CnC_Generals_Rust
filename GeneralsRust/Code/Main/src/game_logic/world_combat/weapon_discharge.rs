@@ -19,7 +19,6 @@ pub(in crate::game_logic) struct AcceptedWeaponDischarge {
 }
 
 impl GameLogic {
-    #[cfg(test)]
     /// Normalize one already-accepted live discharge.
     ///
     /// Callers invoke this only after their concrete WeaponSet slot consumed
@@ -28,18 +27,6 @@ impl GameLogic {
     /// durable Object marker, and appends the presentation-only event in one
     /// operation. Lower-level per-victim damage helpers must not call this:
     /// a splash weapon still produces one recoil cue, not one per victim.
-    pub(in super::super) fn record_accepted_weapon_discharge(
-        &mut self,
-        source: ObjectId,
-        weapon_slot: u8,
-    ) -> Option<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent> {
-        self.record_accepted_weapon_discharge_with_effects(
-            source,
-            weapon_slot,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(in super::super) fn record_accepted_weapon_discharge_with_effects(
         &mut self,
         source: ObjectId,
@@ -382,10 +369,18 @@ mod tests {
         logic.objects.insert(source, object);
 
         let first = logic
-            .record_accepted_weapon_discharge(source, 0)
+            .record_accepted_weapon_discharge_with_effects(
+                source,
+                0,
+                &mut crate::game_logic::ScriptPresentationEffects::default(),
+            )
             .expect("first accepted primary discharge");
         let second = logic
-            .record_accepted_weapon_discharge(source, 0)
+            .record_accepted_weapon_discharge_with_effects(
+                source,
+                0,
+                &mut crate::game_logic::ScriptPresentationEffects::default(),
+            )
             .expect("second accepted primary discharge");
         assert_eq!((first.sequence, first.fired_barrel), (1, 2));
         assert_eq!((second.sequence, second.fired_barrel), (2, 0));

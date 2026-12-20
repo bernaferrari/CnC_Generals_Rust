@@ -1046,7 +1046,6 @@ impl GameLogic {
         }
     }
 
-    /// Wave 921: single authority boundary for match start + local faction (+ optional AI).
     #[inline]
     pub fn start_new_game_with_faction(
         &mut self,

@@ -8,7 +8,21 @@ impl Object {
         frame: u32,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) -> bool {
-        self.take_damage_from_with_repulsor_policy(damage, source, frame, health_events, &false)
+        let context = DamageHitContext::default();
+        let application = self.begin_damage_with_context(
+            damage,
+            source,
+            crate::game_logic::combat::DamageType::Unresistable,
+            crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
+                crate::game_logic::combat::DamageType::Unresistable,
+            ),
+            None,
+            frame,
+            &context,
+            health_events,
+            None,
+        );
+        application.finish_standalone(self, context.source(), &false)
     }
 
     /// Superweapon / strike residual: always mutate host HP (and still log for shadow).
@@ -21,13 +35,26 @@ impl Object {
         frame: u32,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) -> bool {
-        self.take_damage_from_immediate_with_repulsor_policy(
+        let context = DamageHitContext::default();
+        let application = self.begin_damage_from_typed_death_with_effects_with_operation(
             damage,
             source,
+            crate::game_logic::combat::DamageType::Unresistable,
+            crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(
+                crate::game_logic::combat::DamageType::Unresistable,
+            ),
+            true, // force host HP apply
+            None,
             frame,
+            &context,
             health_events,
-            &false,
-        )
+            &mut |_| {},
+            &mut Object::standalone_body_fx,
+            frame,
+            &mut Default::default(),
+            None,
+        );
+        application.finish_standalone(self, context.source(), &false)
     }
 
     /// Host-only field / strike tick with Armor.ini type (force host HP).
@@ -39,14 +66,24 @@ impl Object {
         frame: u32,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) -> bool {
-        self.take_damage_from_immediate_typed_with_repulsor_policy(
+        let context = DamageHitContext::default();
+        let application = self.begin_damage_from_typed_death_with_effects_with_operation(
             damage,
             source,
             damage_type,
+            crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(damage_type),
+            true,
+            None,
             frame,
+            &context,
             health_events,
-            &false,
-        )
+            &mut |_| {},
+            &mut Object::standalone_body_fx,
+            frame,
+            &mut Default::default(),
+            None,
+        );
+        application.finish_standalone(self, context.source(), &false)
     }
 
     /// C++ Nuke/Medium/SmallRadiationFieldWeapon tick: DAMAGE_RADIATION + NOT_AIRBORNE.
@@ -59,13 +96,27 @@ impl Object {
         frame: u32,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) -> bool {
-        self.take_radiation_field_tick_with_repulsor_policy(
+        if self.is_significantly_above_terrain() {
+            return false;
+        }
+        let context = DamageHitContext::default();
+        let application = self.begin_damage_from_typed_death_with_effects_with_operation(
             damage,
             source,
+            crate::game_logic::combat::DamageType::Radiation,
+            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+            true,
+            None,
             frame,
+            &context,
             health_events,
-            &false,
-        )
+            &mut |_| {},
+            &mut Object::standalone_body_fx,
+            frame,
+            &mut Default::default(),
+            None,
+        );
+        application.finish_standalone(self, context.source(), &false)
     }
 
     /// Host-only field tick: armor-typed HP + Weapon.ini DeathType.
@@ -79,15 +130,24 @@ impl Object {
         frame: u32,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) -> bool {
-        self.take_damage_from_immediate_typed_death_with_repulsor_policy(
+        let context = DamageHitContext::default();
+        let application = self.begin_damage_from_typed_death_with_effects_with_operation(
             damage,
             source,
             damage_type,
             death_type,
+            true,
+            None,
             frame,
+            &context,
             health_events,
-            &false,
-        )
+            &mut |_| {},
+            &mut Object::standalone_body_fx,
+            frame,
+            &mut Default::default(),
+            None,
+        );
+        application.finish_standalone(self, context.source(), &false)
     }
 
     /// Apply damage with host combat DamageType for Armor.ini residual coefficients.
@@ -99,14 +159,19 @@ impl Object {
         frame: u32,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) -> bool {
-        self.take_damage_from_typed_with_repulsor_policy(
+        let context = DamageHitContext::default();
+        let application = self.begin_damage_with_context(
             damage,
             source,
             damage_type,
+            crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(damage_type),
+            None,
             frame,
+            &context,
             health_events,
-            &false,
-        )
+            None,
+        );
+        application.finish_standalone(self, context.source(), &false)
     }
 
     /// Apply damage with Armor.ini type residual and Weapon.ini DeathType on kill.
@@ -119,15 +184,19 @@ impl Object {
         frame: u32,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) -> bool {
-        self.take_damage_from_typed_death_with_repulsor_policy(
+        let context = DamageHitContext::default();
+        let application = self.begin_damage_with_context(
             damage,
             source,
             damage_type,
             death_type,
+            None,
             frame,
+            &context,
             health_events,
-            &false,
-        )
+            None,
+        );
+        application.finish_standalone(self, context.source(), &false)
     }
 
     /// Typed death with C++ `DamageInfo.m_damageFXOverride` residual.
@@ -142,16 +211,19 @@ impl Object {
         frame: u32,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) -> bool {
-        self.take_damage_from_typed_death_fx_with_repulsor_policy(
+        let context = DamageHitContext::default();
+        let application = self.begin_damage_with_context(
             damage,
             source,
             damage_type,
             death_type,
             fx_override,
             frame,
+            &context,
             health_events,
-            &false,
-        )
+            None,
+        );
+        application.finish_standalone(self, context.source(), &false)
     }
 
     /// Apply this impact at the driving world's logic frame, without publishing a clock.
@@ -164,15 +236,19 @@ impl Object {
         frame: u32,
         health_events: &mut crate::game_logic::HostHealthEvents,
     ) -> bool {
-        self.take_damage_from_typed_death_at_frame_with_repulsor_policy(
+        let context = DamageHitContext::default();
+        let application = self.begin_damage_with_context(
             damage,
             source,
             damage_type,
             death_type,
+            None,
             frame,
+            &context,
             health_events,
-            &false,
-        )
+            None,
+        );
+        application.finish_standalone(self, context.source(), &false)
     }
 
     /// Standalone Object calls have no world kill-credit owner; finish immediately.
@@ -189,7 +265,7 @@ impl Object {
         health_events: &mut crate::game_logic::HostHealthEvents,
         ownership_events: Option<&mut crate::game_logic::host_owner_log::OwnershipEvents>,
     ) -> bool {
-        self.take_damage_with_context_with_repulsor_policy(
+        let application = self.begin_damage_with_context(
             damage,
             source,
             damage_type,
@@ -198,9 +274,9 @@ impl Object {
             frame,
             context,
             health_events,
-            &false,
             ownership_events,
-        )
+        );
+        application.finish_standalone(self, context.source(), &false)
     }
 
     pub(in crate::game_logic) fn take_damage_with_context_and_actual_damage(

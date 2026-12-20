@@ -30,6 +30,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const BUNKER_BUSTER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail upgrade that enables bunker-buster residual on Stealth Fighter missiles.
@@ -64,13 +65,17 @@ pub const BUNKER_BUSTER_SHOCKWAVE_DAMAGE: f32 = 10.0;
 /// Retail BunkerBusterShockwaveWeaponSmall PrimaryDamageRadius residual.
 pub const BUNKER_BUSTER_SHOCKWAVE_RADIUS: f32 = 50.0;
 /// Retail CrashThroughBunkerFXFrequency residual (msec).
+#[cfg(test)]
 pub const BUNKER_BUSTER_CRASH_FX_FREQUENCY_MS: u32 = 571;
 
 /// Delay 200ms → 6 frames @ 30 FPS.
+#[cfg(test)]
 pub const STEALTH_JET_MISSILE_DELAY_FRAMES: u32 = 6;
 /// Retail ClipSize residual.
+#[cfg(test)]
 pub const STEALTH_JET_MISSILE_CLIP_SIZE: u32 = 2;
 /// ClipReload 8000ms → 240 frames @ 30 FPS.
+#[cfg(test)]
 pub const STEALTH_JET_MISSILE_CLIP_RELOAD_FRAMES: u32 = 240;
 /// Retail DamageType residual.
 pub const STEALTH_JET_MISSILE_DAMAGE_TYPE: &str = "STEALTHJET_MISSILES";
@@ -82,6 +87,7 @@ pub const STEALTH_JET_MISSILE_DEATH_TYPE: &str = "EXPLODED";
 /// Retail BuildCost residual.
 pub const STEALTH_FIGHTER_BUILD_COST: u32 = 1600;
 /// BuildTime 25s → 750 frames @ 30 FPS.
+#[cfg(test)]
 pub const STEALTH_FIGHTER_BUILD_TIME_FRAMES: u32 = 750;
 
 /// Activate / impact audio residual.
@@ -91,6 +97,7 @@ pub const BUNKER_BUSTER_DETONATION_FX: &str =
     gamelogic::object::behavior::bunker_buster_behavior::BUNKER_BUSTER_DETONATION_FX_NAME;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn bunker_buster_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -99,11 +106,13 @@ pub fn bunker_buster_ms_to_frames(ms: u32) -> u32 {
 }
 
 /// C++ `parseDurationUnsignedInt(571)` crash-through cadence in logic frames.
+#[cfg(test)]
 pub fn bunker_buster_crash_fx_frequency_frames() -> u32 {
     bunker_buster_ms_to_frames(BUNKER_BUSTER_CRASH_FX_FREQUENCY_MS)
 }
 
 /// C++ `BunkerBusterBehavior::update`: frame % frequency == 1 while MISSILE_KILLING_SELF.
+#[cfg(test)]
 pub fn should_play_crash_through_fx(frame: u32, missile_killing_self: bool) -> bool {
     let freq = bunker_buster_crash_fx_frequency_frames();
     missile_killing_self && freq > 0 && frame % freq == 1
@@ -134,6 +143,7 @@ pub fn is_kill_garrisoned_clearer(template_name: &str) -> bool {
 }
 
 /// Weapon-name residual for leftover DamageType=KILL_GARRISONED clearers.
+#[cfg(test)]
 pub fn is_kill_garrisoned_clearer_weapon(weapon_name: &str) -> bool {
     crate::game_logic::weapon_bootstrap::host_weapon_is_kill_garrisoned_damage(weapon_name)
 }

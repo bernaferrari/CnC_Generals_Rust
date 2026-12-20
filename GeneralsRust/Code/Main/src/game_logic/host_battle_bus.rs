@@ -35,6 +35,7 @@ use super::Weapon;
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const BATTLE_BUS_LOGIC_FPS: f32 = 30.0;
 
 /// C++ `GLAVehicleBattleBus` TransportContain `Slots = 8`.
@@ -56,10 +57,13 @@ pub const BATTLE_BUS_PASSENGER_DUMMY_DAMAGE: f32 = 0.001;
 pub const BATTLE_BUS_PASSENGER_DUMMY_RELOAD_SEC: f32 = 10.0;
 
 /// Retail BattleBusDummyWeapon PrimaryDamage residual.
+#[cfg(test)]
 pub const BATTLE_BUS_DUMMY_DAMAGE: f32 = 0.0001;
 /// Retail BattleBusDummyWeapon AttackRange residual.
+#[cfg(test)]
 pub const BATTLE_BUS_DUMMY_RANGE: f32 = 320.0;
 /// Delay 500ms → 15 frames @ 30 FPS.
+#[cfg(test)]
 pub const BATTLE_BUS_DUMMY_DELAY_FRAMES: u32 = 15;
 
 // --- BattleBusSlowDeathBehavior suicide/detonate residual ---
@@ -291,6 +295,7 @@ impl HostBattleBusRegistry {
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn battle_bus_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -334,6 +339,7 @@ pub fn battle_bus_passenger_dummy_weapon() -> Weapon {
 }
 
 /// Residual BattleBusDummyWeapon (SECONDARY AA residual enable).
+#[cfg(test)]
 pub fn battle_bus_dummy_weapon() -> Weapon {
     Weapon {
         damage: BATTLE_BUS_DUMMY_DAMAGE,
@@ -368,6 +374,7 @@ pub fn battle_bus_undeath_passenger_damage(passenger_max_health: f32) -> f32 {
 }
 
 /// Residual: whether empty hulk should self-destruct after EmptyHulkDestructionDelay.
+#[cfg(test)]
 pub fn battle_bus_empty_hulk_should_destroy(
     is_second_life: bool,
     passenger_count: usize,

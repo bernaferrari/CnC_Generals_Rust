@@ -288,6 +288,7 @@ fn nonempty_ini(value: Option<&str>) -> Option<String> {
 }
 
 /// Retail fallback INI when leftover ThingFactory is empty.
+#[cfg(test)]
 pub fn fallback_missile_launcher_ini(template_name: &str) -> Option<HostMissileLauncherIni> {
     fallback_ini_for_power(special_power_from_object_template(template_name)?)
 }

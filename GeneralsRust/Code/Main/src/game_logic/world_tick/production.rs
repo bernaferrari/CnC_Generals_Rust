@@ -803,8 +803,6 @@ impl GameLogic {
         unit_completions: Vec<(Team, String, Vec3, Option<Vec3>, ObjectId)>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        // Wave 608: host production complete/spawn apply residual.
-        // Wave 595: host unit production completion residual.
         for (team, template, spawn_pos, rally, producer_id) in unit_completions {
             // ProductionUpdate.cpp creates the unit, then immediately links it
             // to the factory before handing it to QueueProductionExitUpdate.
@@ -826,7 +824,6 @@ impl GameLogic {
             // Preserve a concrete player owner, and only use the compatibility
             // unique-team owner for genuinely ownerless legacy producers.
             let owner_player_id = self.player_owner_for_host_object(producer);
-            // Wave 615: production unit spawn via host helper (still host ID authority).
             let new_id = match self.apply_production_authority_op_with_effects(
                 ProductionAuthorityOp::SpawnUnit {
                     template: template.clone(),
@@ -914,8 +911,6 @@ impl GameLogic {
                 }
                 self.production_events
                     .record_complete(producer_id, template.clone(), new_id);
-                // Wave 679: production spawn ObjectId ready residual —
-                // host door/notify/exit/path apply drains the ready log.
                 self.record_production_spawn_completion(
                     new_id,
                     producer_id,
@@ -1199,9 +1194,6 @@ impl GameLogic {
         self.register_path_goal(unit_id, path[path.len() - 1]);
     }
 
-    /// Wave 679: drain production-spawn ready log and apply host presentation residual
-    /// (notify/door/exit/path) for the newly allocated host ObjectId.
-    /// Still host ObjectId authority — not full GameWorld spawn-ID ownership.
     /// Preserve accepted factory callback order on this receiving match.
     pub(crate) fn record_production_spawn_completion(
         &mut self,
@@ -1244,7 +1236,6 @@ impl GameLogic {
         &mut self,
         mut on_build_complete: impl FnMut(&mut Self, ObjectId),
     ) -> generals_sim::GameLogicResult<usize> {
-        // Wave 679: paid ProductionUpdate deliveries retain the drain boundary.
         let events = std::mem::take(&mut self.production_spawn_completions);
         self.apply_spawn_ready_events(
             events,

@@ -24,6 +24,7 @@
 //! - Not network Helix minigun replication (network deferred)
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const HELIX_LOGIC_FPS: f32 = 30.0;
 
 /// Retail HelixMinigunWeapon template name.
@@ -37,6 +38,7 @@ pub const HELIX_MINIGUN_RANGE: f32 = 115.0;
 // --- Body residual (ChinaVehicleHelix) ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn helix_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -50,6 +52,7 @@ pub fn delay_frames_to_reload_secs(delay_frames: u32) -> f32 {
 }
 
 /// Legal residual minigun target.
+#[cfg(test)]
 pub fn is_legal_helix_minigun_target(
     is_alive: bool,
     is_self: bool,

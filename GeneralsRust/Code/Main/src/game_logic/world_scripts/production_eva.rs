@@ -23,7 +23,7 @@ fn resolve_dozer_voice_task_complete(
 }
 
 impl GameLogic {
-    /// Host SCIENCE unit-training residual honesty registry.
+    /// Host SCIENCE unit-training registry.
     pub fn unit_training(
         &self,
     ) -> &crate::game_logic::host_unit_training::HostUnitTrainingRegistry {
@@ -152,11 +152,11 @@ impl GameLogic {
     /// C++ Radar::tryInfiltrationEvent residual.
     ///
     /// Notifies the **victim** controlling team (local player residual) with
-    /// RADAR_EVENT_INFILTRATION + audio honesty. Saboteur / hijack / special
+    /// RADAR_EVENT_INFILTRATION + audio. Saboteur / hijack / special
     /// ability paths call this when an enemy structure/vehicle is compromised.
 
     #[cfg(test)]
-    /// Residual honesty: last radar message text (tests / presentation bridge).
+    /// Last radar message text.
     pub fn last_radar_message_text(&self) -> Option<&str> {
         self.last_radar_event.as_ref().map(|e| e.text.as_str())
     }
@@ -278,7 +278,7 @@ impl GameLogic {
     /// C++ Radar::tryUnderAttackEvent residual.
     ///
     /// Throttled by tryEvent distance/time residual. Fires radar attack message,
-    /// audio honesty, and EVA BaseUnderAttack / AllyUnderAttack for victory-class
+    /// audio, and EVA BaseUnderAttack / AllyUnderAttack for victory-class
     /// structures owned by local / allied players.
 
     /// C++ Eva::shouldPlayLowPower residual for the local player.

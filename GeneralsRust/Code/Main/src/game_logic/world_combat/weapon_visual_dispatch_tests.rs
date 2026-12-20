@@ -93,7 +93,13 @@ fn accepted_tertiary_visual_capture_preserves_the_game_data_slot() {
     assert_eq!(capture.ammo_at_capture, Some(2));
 
     logic.objects.insert(source, object);
-    let event = logic.record_accepted_weapon_discharge(source, slot).unwrap();
+    let event = logic
+        .record_accepted_weapon_discharge_with_effects(
+            source,
+            slot,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .unwrap();
     assert_eq!(event.weapon_slot, 2);
     assert!(logic.objects[&source].pending_weapon_visual_capture.is_none());
 }
@@ -197,7 +203,11 @@ fn barrel_read_at_capture_does_not_advance_cursor() {
     );
     logic.objects.insert(source, object);
     let event = logic
-        .record_accepted_weapon_discharge(source, 0)
+        .record_accepted_weapon_discharge_with_effects(
+            source,
+            0,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
         .expect("accepted");
     assert_eq!(event.fired_barrel, 1);
     assert_eq!(
@@ -242,7 +252,11 @@ fn admitted_visual_generation_survives_first_accepted_weapon_discharge() {
     let admitted_generation = logic.host_object(source).unwrap().visual_object_generation;
     assert_ne!(admitted_generation, 0);
     logic
-        .record_accepted_weapon_discharge(source, 0)
+        .record_accepted_weapon_discharge_with_effects(
+            source,
+            0,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
         .expect("accepted weapon");
     assert_eq!(
         logic.host_object(source).unwrap().visual_object_generation,
@@ -260,7 +274,11 @@ fn admitted_visual_generation_survives_first_accepted_weapon_discharge() {
     let replacement_generation = logic.host_object(source).unwrap().visual_object_generation;
     assert_ne!(replacement_generation, admitted_generation);
     logic
-        .record_accepted_weapon_discharge(source, 0)
+        .record_accepted_weapon_discharge_with_effects(
+            source,
+            0,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
         .expect("replacement accepted weapon");
     assert_eq!(
         logic.host_object(source).unwrap().visual_object_generation,
@@ -289,7 +307,13 @@ fn accepted_secondary_keeps_its_fx_parameters_when_the_live_slot_changes() {
         ..Weapon::default()
     });
     logic.add_object(object);
-    let event = logic.record_accepted_weapon_discharge(id, 1).unwrap();
+    let event = logic
+        .record_accepted_weapon_discharge_with_effects(
+            id,
+            1,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .unwrap();
     let plan = event.visual_plan.expect("accepted shot publishes a visual plan");
     assert_eq!(event.weapon_slot, 1);
     assert!((plan.impulse.weapon_speed - 15.0).abs() < 0.001);

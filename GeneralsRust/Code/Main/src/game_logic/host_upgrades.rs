@@ -22,6 +22,7 @@ use std::collections::HashMap;
 
 /// Retail / host upgrade name constants used by residual effects.
 pub const UPGRADE_INFANTRY_CAPTURE: &str = "Upgrade_InfantryCaptureBuilding";
+#[cfg(test)]
 pub const UPGRADE_AMERICA_RANGER_CAPTURE: &str = "Upgrade_AmericaRangerCaptureBuilding";
 pub const UPGRADE_AMERICA_FLASHBANG: &str = "Upgrade_AmericaRangerFlashBangGrenade";
 pub const UPGRADE_AMERICA_TOW: &str = "Upgrade_AmericaTOWMissile";
@@ -92,18 +93,17 @@ pub use generals_sim::combat::countermeasures::UPGRADE_AMERICA_COUNTERMEASURES;
 /// `ChinookAIUpdate::getUpgradedSupplyBoost`). Host applies this
 /// player-level flat boost on resource return deposit (not per-box, not
 /// per-template matrix).
+#[cfg(test)]
 pub const SUPPLY_LINES_DROP_OFF_BOOST: u32 = 60;
 
 /// Normalize upgrade identity the same way Player does (alphanumeric lower).
 pub fn normalize_upgrade_identity(name: &str) -> String {
-    name.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
-        .collect()
+    crate::game_logic::host_types::host_alnum_lower(name)
 }
 
 /// Cash added on a supply-center deposit when Supply Lines is active.
 /// Returns 0 when the upgrade is not unlocked.
+#[cfg(test)]
 pub fn supply_lines_drop_off_boost(has_supply_lines: bool) -> u32 {
     if has_supply_lines {
         SUPPLY_LINES_DROP_OFF_BOOST
@@ -136,6 +136,7 @@ pub fn is_object_scoped_upgrade_residual(name: &str) -> bool {
 ///
 /// Player upgrades walk every owner object. Object upgrades apply only to
 /// the producer (`ProductionUpdate` `giveUpgrade` on that instance).
+#[cfg(test)]
 pub fn upgrade_mux_target_ids<T: Copy>(
     object_scoped: bool,
     producer: Option<T>,
@@ -1466,6 +1467,7 @@ pub fn calc_stealthed_status_for_player(
 ///
 /// A `KINDOF_FS_BLACK_MARKET` counts only when it is not effectively dead,
 /// not under construction, and not sold.
+#[cfg(test)]
 pub fn is_black_market_for_stealth(
     is_kind_of_fs_black_market: bool,
     is_alive: bool,

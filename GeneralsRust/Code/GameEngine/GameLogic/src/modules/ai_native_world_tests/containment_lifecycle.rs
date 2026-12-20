@@ -115,7 +115,8 @@ fn lifecycle_world_with_tunnel_count(
         },
     });
     let mut catalog = game_engine::common::thing::module_factory::ModuleFactory::new();
-    crate::contain_module_overrides::register_native_module_overrides(&mut catalog).unwrap();
+    crate::contain_module_overrides::register_native_module_overrides(&mut catalog)
+        .expect("register native contain module overrides");
     for template in [&source, &owner] {
         for entry in template.get_behavior_module_info() {
             catalog.add_module_internal(
@@ -133,7 +134,7 @@ fn lifecycle_world_with_tunnel_count(
             HashMap::new(),
             HashMap::new(),
         )
-        .unwrap(),
+        .expect("create body definition catalog"),
     );
     let mut ground = crate::locomotor::LocomotorTemplate::new("OwnedContainGround".into());
     ground.surfaces = crate::locomotor::SURFACE_GROUND;
@@ -141,7 +142,12 @@ fn lifecycle_world_with_tunnel_count(
     ground.acceleration = 0.1;
     let ground = Arc::new(ground_definition.unwrap_or(ground));
     let mut lookup = |name: &str| Ok((name == "OwnedContainGround").then(|| Arc::clone(&ground)));
-    let team = game.source.read().unwrap().get_team().unwrap();
+    let team = game
+        .source
+        .read()
+        .expect("read source object")
+        .get_team()
+        .expect("source team");
     let mut factory = ObjectFactory::new();
     let mut scheduler = crate::system::game_logic::GameLogic::new();
     let mut objects = vec![
@@ -164,30 +170,43 @@ fn lifecycle_world_with_tunnel_count(
                 &catalog,
                 Some(false),
             )
-            .unwrap();
-        let object = factory.get_object(id).unwrap().get_base_object().unwrap();
-        Object::admit_update_schedule_from_handle(&object, &mut scheduler).unwrap();
+            .expect("prepare containment object");
+        let object = factory
+            .get_object(id)
+            .expect("created containment object")
+            .get_base_object()
+            .expect("base object handle");
+        Object::admit_update_schedule_from_handle(&object, &mut scheduler)
+            .expect("admit update schedule");
     }
-    game.source = factory.get_object(1).unwrap().get_base_object().unwrap();
-    game.target = factory.get_object(2).unwrap().get_base_object().unwrap();
+    game.source = factory
+        .get_object(1)
+        .expect("source object 1")
+        .get_base_object()
+        .expect("source base object");
+    game.target = factory
+        .get_object(2)
+        .expect("target object 2")
+        .get_base_object()
+        .expect("target base object");
     game.factory = factory;
     game.scheduler = scheduler;
     let ai = game
         .source
         .read()
-        .unwrap()
+        .expect("read source object")
         .get_ai_update_interface()
-        .unwrap();
+        .expect("source AI update interface");
     let ai_proxy = game
         .source
         .read()
-        .unwrap()
+        .expect("read source object")
         .named_update_registrations("AIUpdateInterface")
         .pop()
-        .unwrap();
+        .expect("admitted AI update proxy");
     game.operate_with_current(10, Some(ai_proxy), |world| {
         ai.lock()
-            .unwrap()
+            .expect("lock AI update")
             .execute_command_with_world(
                 &crate::ai::AiCommandParams::new(
                     crate::ai::AiCommandType::Idle,
@@ -195,17 +214,18 @@ fn lifecycle_world_with_tunnel_count(
                 ),
                 world,
             )
-            .unwrap();
+            .expect("execute Idle command");
         ai.lock()
-            .unwrap()
+            .expect("lock AI update")
             .update_scheduled_tick_with_world(world)
-            .unwrap();
+            .expect("run initial AI tick");
         if !tunnel {
-            crate::modules::ai_world::complete_enter(world, 1, 2).unwrap();
+            crate::modules::ai_world::complete_enter(world, 1, 2)
+                .expect("complete rider enter");
         } else {
-            assert!(world.register_tunnel_owned(2).unwrap());
+            assert!(world.register_tunnel_owned(2).expect("register tunnel 2"));
             if two_entrances {
-                assert!(world.register_tunnel_owned(3).unwrap());
+                assert!(world.register_tunnel_owned(3).expect("register tunnel 3"));
             }
         }
     });
@@ -219,7 +239,11 @@ fn authored_contain_before_instant_death_evacuates_live_rider_then_retires_group
     let owner = Arc::clone(&game.target);
     let mut group = crate::ai::AiGroup::new(8);
     group.add(2);
-    owner.write().unwrap().enter_runtime_group(&group).unwrap();
+    owner
+        .write()
+        .expect("write owner object")
+        .enter_runtime_group(&group)
+        .expect("enter runtime group");
     game.groups.push(Arc::new(RwLock::new(group)));
     let mut damage = DamageInfo::with_simple(
         150.0,
@@ -230,28 +254,52 @@ fn authored_contain_before_instant_death_evacuates_live_rider_then_retires_group
     let rider = Arc::clone(&game.source);
     let mut exit_facts = String::new();
     game.operate(30, |world| {
-        let (position, layer) = { let object = owner.read().unwrap(); (*object.get_position(), object.get_layer()) };
-        let ai = rider.read().unwrap().get_ai_update_interface().unwrap();
+        let (position, layer) = {
+            let object = owner.read().expect("read owner object");
+            (*object.get_position(), object.get_layer())
+        };
+        let ai = rider
+            .read()
+            .expect("read rider object")
+            .get_ai_update_interface()
+            .expect("rider AI update interface");
         let mut surfaces = None;
         let mut valid = false;
-        ai.lock().unwrap().with_cur_locomotor(&mut |loco| {
+        ai.lock().expect("lock rider AI update").with_cur_locomotor(&mut |loco| {
             surfaces = Some(loco.get_legal_surfaces());
-            valid = world.pathfinder().unwrap().valid_movement_terrain_for_locomotor(
-                generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32), loco, &position);
+            valid = world
+                .pathfinder()
+                .expect("world pathfinder")
+                .valid_movement_terrain_for_locomotor(
+                    generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32),
+                    loco,
+                    &position,
+                );
         });
         let cell = generals_sim::pathfinding::GridCoord::from_world(&position);
-        exit_facts = format!("position {position:?}, layer {layer:?}, surfaces {surfaces:?}, valid {valid}, cell {:?}",
-            world.pathfinder().unwrap().get_cell_type_at_cell(generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32), cell.x, cell.y));
-        world.attempt_damage_owned(&owner, &mut damage).unwrap();
+        exit_facts = format!(
+            "position {position:?}, layer {layer:?}, surfaces {surfaces:?}, valid {valid}, cell {:?}",
+            world
+                .pathfinder()
+                .expect("world pathfinder")
+                .get_cell_type_at_cell(
+                    generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32),
+                    cell.x,
+                    cell.y,
+                )
+        );
+        world
+            .attempt_damage_owned(&owner, &mut damage)
+            .expect("apply lethal damage to container");
     });
-    assert!(owner.read().unwrap().is_destroyed());
-    assert_eq!(game.source.read().unwrap().get_contained_by(), None);
+    assert!(owner.read().expect("read owner object").is_destroyed());
+    assert_eq!(game.source.read().expect("read source rider").get_contained_by(), None);
     assert_eq!(
-        game.source.read().unwrap().get_health(),
+        game.source.read().expect("read source rider").get_health(),
         100.0,
         "{exit_facts}"
     );
-    assert!(!game.source.read().unwrap().is_destroyed());
+    assert!(!game.source.read().expect("read source rider").is_destroyed());
     assert!(
         game.factory.get_object(2).is_some(),
         "onDie queues destruction; original lookup remains until physical cleanup"
@@ -261,11 +309,11 @@ fn authored_contain_before_instant_death_evacuates_live_rider_then_retires_group
         1,
         "group survives until the original destructor phase"
     );
-    assert_eq!(game.dispose_destroyed(31).unwrap(), 1);
+    assert_eq!(game.dispose_destroyed(31).expect("dispose destroyed container"), 1);
     assert!(game.groups.is_empty());
     assert!(game.factory.get_object(2).is_none());
-    assert_eq!(peer.source.read().unwrap().get_contained_by(), Some(2));
-    assert_eq!(peer.target.read().unwrap().get_health(), 100.0);
+    assert_eq!(peer.source.read().expect("read peer rider").get_contained_by(), Some(2));
+    assert_eq!(peer.target.read().expect("read peer container").get_health(), 100.0);
 }
 
 #[test]
@@ -280,16 +328,25 @@ fn instant_death_before_contain_deletes_literal_rider_before_later_empty_die_cal
         DeathType::Normal,
     );
     game.operate(30, |world| {
-        world.attempt_damage_owned(&owner, &mut damage).unwrap();
+        world
+            .attempt_damage_owned(&owner, &mut damage)
+            .expect("apply lethal damage to container");
     });
-    assert!(rider.read().unwrap().is_destroyed());
+    assert!(rider.read().expect("read rider object").is_destroyed());
     assert_eq!(
-        rider.read().unwrap().get_health(),
+        rider.read().expect("read rider object").get_health(),
         100.0,
         "literal onDelete destroys, it does not synthesize lethal damage"
     );
-    assert_eq!(rider.read().unwrap().get_contained_by(), None);
-    assert_eq!(game.dispose_destroyed(31).unwrap(), 2);
+    assert_eq!(
+        rider.read().expect("read rider object").get_contained_by(),
+        None
+    );
+    assert_eq!(
+        game.dispose_destroyed(31)
+            .expect("dispose destroyed container and rider"),
+        2
+    );
 }
 
 #[test]
@@ -304,23 +361,32 @@ fn contained_damage_runs_actual_child_death_before_parent_evacuation() {
         DeathType::Normal,
     );
     game.operate(30, |world| {
-        world.attempt_damage_owned(&owner, &mut damage).unwrap();
+        world
+            .attempt_damage_owned(&owner, &mut damage)
+            .expect("apply lethal damage to container");
     });
-    assert!(rider.read().unwrap().is_effectively_dead());
-    assert!(rider.read().unwrap().is_destroyed());
-    assert_eq!(rider.read().unwrap().get_contained_by(), None);
+    assert!(rider.read().expect("read rider object").is_effectively_dead());
+    assert!(rider.read().expect("read rider object").is_destroyed());
+    assert_eq!(
+        rider.read().expect("read rider object").get_contained_by(),
+        None
+    );
     assert!(
         owner
             .read()
-            .unwrap()
+            .expect("read owner object")
             .get_contain()
-            .unwrap()
+            .expect("owner contain module")
             .lock()
-            .unwrap()
+            .expect("lock contain module")
             .get_contained_objects()
             .is_empty()
     );
-    assert_eq!(game.dispose_destroyed(31).unwrap(), 2);
+    assert_eq!(
+        game.dispose_destroyed(31)
+            .expect("dispose destroyed container and rider"),
+        2
+    );
 }
 
 #[test]
@@ -328,102 +394,105 @@ fn last_actual_tunnel_caves_in_its_player_roster_without_touching_peer() {
     let mut game = lifecycle_world_with_tunnel(0.0, false, true);
     let peer = lifecycle_world_with_tunnel(0.0, false, true);
     // Restore the tracker-owned saved roster, without replaying an entry callback.
-    let player = game.players.get_player(0).unwrap().clone();
+    let player = game.players.get_player(0).expect("player 0").clone();
     player
         .write()
-        .unwrap()
+        .expect("write player 0")
         .get_tunnel_system_mut()
-        .unwrap()
+        .expect("player tunnel system")
         .add_to_contain_list_id(1)
-        .unwrap();
+        .expect("add rider to tunnel contain list");
     game.source
         .write()
-        .unwrap()
+        .expect("write source rider")
         .admit_contained_by_at(2, true, 10);
     let owner = Arc::clone(&game.target);
     game.operate(11, |world| {
-        world.destroy_object_owned(2).unwrap();
+        world.destroy_object_owned(2).expect("destroy tunnel 2");
     });
-    assert!(game.source.read().unwrap().is_destroyed());
-    assert_eq!(game.source.read().unwrap().get_contained_by(), None);
+    assert!(game.source.read().expect("read source rider").is_destroyed());
+    assert_eq!(
+        game.source.read().expect("read source rider").get_contained_by(),
+        None
+    );
     assert!(
         player
             .read()
-            .unwrap()
+            .expect("read player 0")
             .get_tunnel_system()
-            .unwrap()
+            .expect("player tunnel system")
             .get_contained_item_ids()
             .is_empty()
     );
-    assert!(!peer.source.read().unwrap().is_destroyed());
-    assert!(!peer.target.read().unwrap().is_destroyed());
+    assert!(!peer.source.read().expect("read peer rider").is_destroyed());
+    assert!(!peer.target.read().expect("read peer tunnel").is_destroyed());
     assert_eq!(
         peer.players
             .get_player(0)
-            .unwrap()
+            .expect("peer player 0")
             .read()
-            .unwrap()
+            .expect("read peer player 0")
             .get_tunnel_system()
-            .unwrap()
+            .expect("peer tunnel system")
             .get_container_list()
-            .unwrap(),
+            .expect("peer tunnel container list"),
         vec![2]
     );
-    assert!(owner.read().unwrap().is_destroyed());
+    assert!(owner.read().expect("read owner tunnel").is_destroyed());
 }
 
 #[test]
 fn retired_tunnel_retargets_actual_shared_roster_at_original_frame() {
     let mut game = lifecycle_world_with_tunnel_count(0.0, false, true, true, None);
     let peer = lifecycle_world_with_tunnel_count(0.0, false, true, true, None);
-    let player = game.players.get_player(0).unwrap().clone();
+    let player = game.players.get_player(0).expect("player 0").clone();
     player
         .write()
-        .unwrap()
+        .expect("write player 0")
         .get_tunnel_system_mut()
-        .unwrap()
+        .expect("player tunnel system")
         .add_to_contain_list_id(1)
-        .unwrap();
+        .expect("add rider to tunnel contain list");
     game.source
         .write()
-        .unwrap()
+        .expect("write source rider")
         .admit_contained_by_at(2, true, 10);
     game.operate(37, |world| {
-        world.destroy_object_owned(2).unwrap();
+        world.destroy_object_owned(2).expect("destroy tunnel 2");
     });
-    let rider = game.source.read().unwrap();
+    let rider = game.source.read().expect("read source rider");
     assert!(!rider.is_destroyed());
     assert_eq!(rider.get_contained_by(), Some(3));
     assert_eq!(rider.get_contained_by_frame(), 37);
     assert_eq!(
         player
             .read()
-            .unwrap()
+            .expect("read player 0")
             .get_tunnel_system()
-            .unwrap()
+            .expect("player tunnel system")
             .get_container_list()
-            .unwrap(),
+            .expect("player tunnel container list"),
         vec![3]
     );
     assert_eq!(
         player
             .read()
-            .unwrap()
+            .expect("read player 0")
             .get_tunnel_system()
-            .unwrap()
+            .expect("player tunnel system")
             .get_contained_item_ids(),
         &[1]
     );
     assert_eq!(
         peer.players
             .get_player(0)
-            .unwrap()
+            .expect("peer player 0")
             .read()
-            .unwrap()
+            .expect("read peer player 0")
             .get_tunnel_system()
-            .unwrap()
+            .expect("peer tunnel system")
             .get_container_list()
-            .unwrap(),
+            .expect("peer tunnel container list"),
         vec![2, 3]
     );
 }

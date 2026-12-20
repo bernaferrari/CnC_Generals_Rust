@@ -48,6 +48,7 @@ pub const OIL_DERRICK_LOGIC_FPS: f32 = 30.0;
 pub const OIL_DERRICK_DEPOSIT_AMOUNT: u32 = 200;
 
 /// Retail DepositTiming = 12000 ms.
+#[cfg(test)]
 pub const OIL_DERRICK_DEPOSIT_TIMING_MS: u32 = 12000;
 
 /// Retail DepositTiming = 12000 ms → frames at 30 FPS (parseDurationUnsignedInt).
@@ -144,6 +145,7 @@ pub const OIL_DERRICK_FLOATING_TEXT_SCATTER_SCALE: f32 = 0.3;
 pub const OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS: f32 = 25.0;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
+#[cfg(test)]
 pub fn oil_derrick_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -197,6 +199,7 @@ pub fn is_oil_derrick_template(name: &str) -> bool {
 }
 
 /// Alias for template detection (name residual).
+#[cfg(test)]
 pub fn is_oil_derrick_structure(name: &str) -> bool {
     is_oil_derrick_template(name)
 }
@@ -218,6 +221,7 @@ pub fn is_legal_oil_derrick_income_source(
 /// C++ AutoDepositUpdate::getUpgradedSupplyBoost residual for oil derrick.
 ///
 /// Retail: UpgradedBoost UpgradeType:Upgrade_AmericaSupplyLines Boost:20.
+#[cfg(test)]
 pub fn oil_derrick_deposit_amount(has_supply_lines: bool) -> (u32, u32) {
     let boost = if has_supply_lines {
         OIL_DERRICK_SUPPLY_LINES_BOOST

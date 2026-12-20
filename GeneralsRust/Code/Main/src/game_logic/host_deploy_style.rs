@@ -258,6 +258,7 @@ pub fn leftover_stamp_deploy_style_conditions(bits: &mut u128, state: HostDeploy
     }
 }
 
+#[cfg(test)]
 pub fn deploy_style_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;

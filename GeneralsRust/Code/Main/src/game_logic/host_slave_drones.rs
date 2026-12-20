@@ -77,13 +77,17 @@ pub const HELLFIRE_SCATTER_VS_INFANTRY: f32 = 10.0;
 /// Battle Drone MachineGun PrimaryDamage residual.
 pub const BATTLE_DRONE_GUN_DAMAGE: f32 = 1.0;
 /// Battle Drone MachineGun AttackRange residual.
+#[cfg(test)]
 pub const BATTLE_DRONE_GUN_RANGE: f32 = 110.0;
 /// Battle Drone DelayBetweenShots 100ms → 3 frames @ 30 FPS.
+#[cfg(test)]
 pub const BATTLE_DRONE_GUN_DELAY_FRAMES: u32 = 3;
 
 /// Retail SlavedUpdate RepairRatePerSecond residual.
+#[cfg(test)]
 pub const BATTLE_DRONE_REPAIR_RATE_PER_SEC: f32 = 10.0;
 /// Retail RepairWhenBelowHealth% residual.
+#[cfg(test)]
 pub const BATTLE_DRONE_REPAIR_BELOW_HEALTH_PCT: f32 = 60.0;
 /// C++ `setRepairState(UNPACKING/PACKING)` arm frames.
 pub const BATTLE_DRONE_WELD_UNPACK_FRAMES: i32 = 15;
@@ -99,8 +103,10 @@ pub const BATTLE_DRONE_REPAIR_WELDING_SYS: &str = "BlueSparks";
 // --- Wave 61 SlavedUpdate wander residual (shared Scout/Hellfire/Battle) ---
 
 /// Retail StayOnSameLayerAsMaster residual.
+#[cfg(test)]
 pub const SLAVE_STAY_ON_SAME_LAYER: bool = true;
 /// Scout DistToTargetToGrantRangeBonus residual.
+#[cfg(test)]
 pub const SCOUT_DIST_TO_TARGET_RANGE_BONUS: f32 = 20.0;
 
 /// C++ `SpawnBehavior::computeAggregateStates` (SpawnBehavior.cpp:888-897):
@@ -124,28 +130,33 @@ pub fn synced_spawn_veterancy(
 // --- Wave 61 body / spawn / upgrade residual ---
 
 /// Scout/Hellfire DroneArmor AddMaxHealth residual.
+#[cfg(test)]
 pub const SCOUT_HELLFIRE_DRONE_ARMOR_ADD: f32 = 25.0;
 /// Battle DroneArmor AddMaxHealth residual.
+#[cfg(test)]
 pub const BATTLE_DRONE_ARMOR_ADD: f32 = 50.0;
 /// Scout object-upgrade BuildCost residual.
+#[cfg(test)]
 pub const SCOUT_UPGRADE_BUILD_COST: u32 = 100;
 /// Battle object-upgrade BuildCost residual.
+#[cfg(test)]
 pub const BATTLE_UPGRADE_BUILD_COST: u32 = 300;
 /// Hellfire object-upgrade BuildCost residual.
+#[cfg(test)]
 pub const HELLFIRE_UPGRADE_BUILD_COST: u32 = 500;
 /// OCL spawn Z residual (all three).
+#[cfg(test)]
 pub const DRONE_SPAWN_OFFSET_Z: f32 = 10.0;
 /// Scout OCL spawn X residual.
+#[cfg(test)]
 pub const SCOUT_SPAWN_OFFSET_X: f32 = -8.0;
 /// Battle/Hellfire OCL spawn X residual.
+#[cfg(test)]
 pub const BATTLE_HELLFIRE_SPAWN_OFFSET_X: f32 = 0.0;
 
 /// Convert msec residual → logic frames @ 30 FPS.
 pub fn slave_drone_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * SLAVE_DRONE_LOGIC_FPS / 1000.0).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_mul(ms)
 }
 
 /// Which slave drone residual is being attached / spawned.
@@ -252,10 +263,7 @@ pub fn slave_drone_unaffected_upgrade_names<'a>(
 }
 /// Normalize alnum-lowercase template/upgrade name.
 fn alnum_lower(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
-        .collect()
+    crate::game_logic::host_types::host_alnum_lower(s)
 }
 
 /// Whether template is a residual Scout Drone (living unit, not hulk/weapon).
@@ -336,6 +344,7 @@ pub fn is_slave_drone_master_template(template_name: &str) -> bool {
         || n.contains("vehiclemedic")
 }
 
+#[cfg(test)]
 pub fn scout_detection_range(template_name: &str) -> Option<f32> {
     if is_scout_drone_template(template_name) {
         Some(SCOUT_DETECTION_RANGE)
@@ -345,6 +354,7 @@ pub fn scout_detection_range(template_name: &str) -> Option<f32> {
 }
 
 /// Hellfire auto-fire residual eligibility (mirrors Sentry residual gates).
+#[cfg(test)]
 pub fn hellfire_auto_fire_eligible(
     is_hellfire: bool,
     has_weapon: bool,
@@ -356,6 +366,7 @@ pub fn hellfire_auto_fire_eligible(
 }
 
 /// Battle Drone auto-fire residual eligibility (same idle gate as Hellfire/Sentry).
+#[cfg(test)]
 pub fn battle_drone_auto_fire_eligible(
     is_battle: bool,
     has_weapon: bool,
@@ -370,6 +381,7 @@ pub fn battle_drone_auto_fire_eligible(
 ///
 /// C++ `SlavedUpdate.cpp:188-193` 1ST PRIORITY: health % only — no range pad.
 /// Retail: RepairWhenBelowHealth% = 60 → repair when master current/max < 0.60.
+#[cfg(test)]
 pub fn battle_drone_should_repair_master(
     master_alive: bool,
     master_health_pct: f32,
@@ -383,6 +395,7 @@ pub fn battle_drone_should_repair_master(
 ///
 /// The 60% `RepairWhenBelowHealth%` gate is first-priority interrupt only.
 /// Range is the weld close-enough band, not a heal gate.
+#[cfg(test)]
 pub fn battle_drone_should_idle_repair_master(
     master_alive: bool,
     master_health_pct: f32,
@@ -518,6 +531,7 @@ impl BattleDroneWeldState {
 }
 
 /// C++ doAttackLogic DistToTargetToGrantRangeBonus² (Scout residual **20**).
+#[cfg(test)]
 pub fn scout_drone_should_grant_range_bonus(is_scout: bool, slave_to_victim_dist_sqr: f32) -> bool {
     is_scout
         && slave_to_victim_dist_sqr
@@ -525,11 +539,13 @@ pub fn scout_drone_should_grant_range_bonus(is_scout: bool, slave_to_victim_dist
 }
 
 /// C++ SlavedUpdate.cpp:145-150: hijack/defect when master is no longer ALLIES.
+#[cfg(test)]
 pub fn slave_should_defect_to_master(master_team_eq_slave: bool) -> bool {
     !master_team_eq_slave
 }
 
 /// C++ StayOnSameLayerAsMaster: copy master height (not `drone.max(master)`).
+#[cfg(test)]
 pub fn slave_follow_destination_y(drone_y: f32, master_y: f32) -> f32 {
     if SLAVE_STAY_ON_SAME_LAYER {
         master_y
@@ -541,11 +557,13 @@ pub fn slave_follow_destination_y(drone_y: f32, master_y: f32) -> f32 {
 /// Residual HP restored for one logic frame of Battle Drone repair.
 ///
 /// RepairRatePerSecond 10 @ 30 FPS → 10/30 HP per frame.
+#[cfg(test)]
 pub fn battle_drone_repair_amount_for_frame(dt_seconds: f32) -> f32 {
     BATTLE_DRONE_REPAIR_RATE_PER_SEC * dt_seconds.max(0.0)
 }
 
 /// Build residual Battle Drone machine-gun Weapon.
+#[cfg(test)]
 pub fn battle_drone_weapon() -> Weapon {
     Weapon {
         damage: BATTLE_DRONE_GUN_DAMAGE,
@@ -585,6 +603,7 @@ pub fn drone_spawn_offset_from_master(kind: SlaveDroneKind) -> (f32, f32) {
 }
 
 /// Retail OCL CreateObject Offset residual (X, Y, Z) for spawn honesty.
+#[cfg(test)]
 pub fn drone_ocl_spawn_offset(kind: SlaveDroneKind) -> (f32, f32, f32) {
     match kind {
         SlaveDroneKind::Scout => (SCOUT_SPAWN_OFFSET_X, 0.0, DRONE_SPAWN_OFFSET_Z),
@@ -604,6 +623,7 @@ pub fn drone_ocl_name(kind: SlaveDroneKind) -> &'static str {
 }
 
 /// Object-upgrade BuildCost residual for kind.
+#[cfg(test)]
 pub fn drone_upgrade_build_cost(kind: SlaveDroneKind) -> u32 {
     match kind {
         SlaveDroneKind::Scout => SCOUT_UPGRADE_BUILD_COST,
@@ -613,6 +633,7 @@ pub fn drone_upgrade_build_cost(kind: SlaveDroneKind) -> u32 {
 }
 
 /// DroneArmor AddMaxHealth residual for kind.
+#[cfg(test)]
 pub fn drone_armor_add_max_health(kind: SlaveDroneKind) -> f32 {
     match kind {
         SlaveDroneKind::Scout | SlaveDroneKind::Hellfire => SCOUT_HELLFIRE_DRONE_ARMOR_ADD,
@@ -622,6 +643,7 @@ pub fn drone_armor_add_max_health(kind: SlaveDroneKind) -> f32 {
 
 // --- Wave 61 residual honesty packs ---
 /// Apply HellfireMissileWeapon ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn hellfire_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(HELLFIRE_MISSILE_WEAPON, target_is_infantry);
@@ -636,6 +658,7 @@ pub fn hellfire_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (
 }
 
 /// Whether Hellfire residual fire misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn hellfire_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: u32,

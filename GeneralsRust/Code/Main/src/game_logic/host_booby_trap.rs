@@ -23,6 +23,7 @@ pub use generals_sim::combat::booby_trap::{
 };
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const BOOBY_LOGIC_FPS: f32 = 30.0;
 
 /// Retail Upgrade_GLAInfantryRebelBoobyTrapAttack.
@@ -36,12 +37,16 @@ pub const BOOBY_TRAP_OBJECT: &str = "BoobyTrap";
 pub const BOOBY_DETONATION_WEAPON: &str = "BoobyTrapDetonationWeapon";
 
 /// Retail BoobyTrapDetonationWeapon PrimaryDamage.
+#[cfg(test)]
 pub const BOOBY_PRIMARY_DAMAGE: f32 = 200.0;
 /// Retail PrimaryDamageRadius (added past bounding circle).
+#[cfg(test)]
 pub const BOOBY_PRIMARY_RADIUS: f32 = 5.0;
 /// Retail SecondaryDamage.
+#[cfg(test)]
 pub const BOOBY_SECONDARY_DAMAGE: f32 = 50.0;
 /// Retail SecondaryDamageRadius (added past bounding circle).
+#[cfg(test)]
 pub const BOOBY_SECONDARY_RADIUS: f32 = 15.0;
 /// Retail DamageType residual.
 #[cfg(test)]

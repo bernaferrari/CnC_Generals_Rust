@@ -87,31 +87,23 @@ impl OpenContain {
         world: &mut dyn AiWorld,
     ) {
         let passenger = &prepared.passenger;
-        let rider = passenger
-            .read()
-            .expect("admitted contain passenger poisoned");
+        let rider = crate::read_or_recover(passenger);
         let id = rider.get_id();
         let stealth = rider.is_kind_of(KindOf::StealthGarrison);
         let enclosing = self.is_enclosing_container_for(&rider);
         let mask = world.passenger_player_mask(&rider);
         drop(rider);
-        self.add_to_contain_list_id(id, stealth)
-            .expect("literal roster insertion is infallible");
+        let _ = self.add_to_contain_list_id(id, stealth);
         if let Some(mask) = mask {
             self.player_who_entered = mask;
         }
         if enclosing {
-            let mut rider = passenger
-                .write()
-                .expect("admitted contain passenger poisoned");
+            let mut rider = crate::write_or_recover(passenger);
             world.remove_from_world(&mut rider);
         }
         self.redeploy_with_world(prepared, world);
         if self.load_sounds_enabled {
-            let owner = prepared
-                .owner
-                .read()
-                .expect("admitted contain owner poisoned");
+            let owner = crate::read_or_recover(&prepared.owner);
             let mut sound = owner.get_template().get_sound_enter();
             sound.set_object_id(self.object_id);
             drop(owner);
@@ -125,9 +117,7 @@ impl OpenContain {
         world: &mut dyn AiWorld,
     ) {
         let passenger = &prepared.passenger;
-        let mut rider = passenger
-            .write()
-            .expect("admitted contain passenger poisoned");
+        let mut rider = crate::write_or_recover(passenger);
         let enclosing = self.is_enclosing_container_for(&rider);
         rider.admit_contained_by_at(self.object_id, enclosing, world.frame());
         world.maintain_contained_partition(&mut rider, self.is_garrisonable());
@@ -161,38 +151,29 @@ impl OpenContain {
     fn redeploy_with_world(&mut self, prepared: &PreparedContainEnter, world: &mut dyn AiWorld) {
         self.begin_owned_redeployment();
         let (points, position) = {
-            let owner = prepared
-                .owner
-                .read()
-                .expect("admitted contain owner poisoned");
+            let owner = crate::read_or_recover(&prepared.owner);
             (
-                owner
-                    .containment_firepoint_matrices(false)
-                    .expect("admitted contain FIREPOINT matrices"),
+                owner.containment_firepoint_matrices(false).unwrap_or_default(),
                 *owner.get_position(),
             )
         };
         for rider in prepared.members.iter().rev() {
             let point = self.owned_next_firepoint(&points);
             let matrix = match point {
-                Some(_) if self.module_data.read().passengers_in_turret => prepared
-                    .owner
-                    .read()
-                    .expect("admitted contain owner poisoned")
-                    .containment_turret_firepoint(self.owned_firepoint_index())
-                    .expect("admitted turret FIREPOINT"),
+                Some(_) if self.module_data.read().passengers_in_turret => {
+                    crate::read_or_recover(&prepared.owner)
+                        .containment_turret_firepoint(self.owned_firepoint_index())
+                        .expect("admitted turret FIREPOINT")
+                }
                 Some(matrix) => matrix,
                 None => {
-                    let mut matrix = rider
-                        .read()
-                        .expect("admitted contained rider poisoned")
-                        .get_transform_matrix();
+                    let mut matrix = crate::read_or_recover(rider).get_transform_matrix();
                     matrix.w_axis = position.extend(1.0);
                     matrix
                 }
             };
             let enclosing = {
-                let rider = rider.read().expect("admitted contained rider poisoned");
+                let rider = crate::read_or_recover(rider);
                 self.is_enclosing_container_for(&rider)
             };
             world.place_contained_handle(rider, matrix, enclosing);

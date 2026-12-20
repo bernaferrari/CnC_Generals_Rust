@@ -13,40 +13,6 @@ impl GameLogic {
     /// (BuildAssistant.cpp:1397-1401). FALSE when a shape-overlapping occupant
     /// is an enemy or has no AI; neutral/allied AI occupants are shoved aside.
     /// Mines, inert, removable, and ALWAYS_SELECTABLE occupants are skipped.
-    pub(crate) fn move_objects_for_construction(
-        &mut self,
-        template_name: &str,
-        location: glam::Vec3,
-        orientation: f32,
-        builder_id: Option<ObjectId>,
-    ) -> bool {
-        self.move_objects_for_construction_with_effects(
-            template_name,
-            location,
-            orientation,
-            builder_id,
-            &mut Default::default(),
-        )
-    }
-
-    pub(crate) fn move_objects_for_construction_with_effects(
-        &mut self,
-        template_name: &str,
-        location: glam::Vec3,
-        orientation: f32,
-        builder_id: Option<ObjectId>,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> bool {
-        self.move_objects_for_construction_with_candidates_with_effects(
-            template_name,
-            location,
-            orientation,
-            builder_id,
-            None,
-            effects,
-        )
-    }
-
     pub(crate) fn move_objects_for_construction_with_candidates_with_effects(
         &mut self,
         template_name: &str,

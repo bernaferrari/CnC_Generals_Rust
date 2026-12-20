@@ -253,7 +253,9 @@ impl AutoHealBehavior {
     }
     pub(crate) fn validate_owned_damage_callback(&self) -> Result<(), String> {
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data");
+        let data = guard
+            .downcast_ref::<AutoHealBehaviorModuleData>()
+            .ok_or_else(|| "Invalid AutoHealBehavior data".to_string())?;
         if data.radius != 0.0 || data.radius_particle_system_tmpl.is_some()
         {
             return Err("native AutoHeal radius effects not admitted".into());
@@ -269,11 +271,15 @@ impl AutoHealBehavior {
         if self.owned_birth_admitted {
             return Err("AutoHeal birth already admitted".into());
         }
+        let (initially_active, delay) = {
+            let guard = self.module_data.read();
+            let data = guard
+                .downcast_ref::<AutoHealBehaviorModuleData>()
+                .ok_or_else(|| "Invalid AutoHealBehavior data".to_string())?;
+            (data.initially_active, data.healing_delay)
+        };
         self.owned_birth_admitted = true;
-        let guard = self.module_data.read();
-        let data = guard.downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data");
-        self.upgrade_executed = data.initially_active;
-        let delay = data.healing_delay;
+        self.upgrade_executed = initially_active;
         let wake = if !self.upgrade_executed {
             0x3fff_ffff
         } else if delay == 0 {
@@ -289,7 +295,7 @@ impl AutoHealBehavior {
     }
     pub(crate) fn damage_wake_at(&self, frame: u32) -> Option<UpdateSleepTime> {
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data");
+        let data = guard.downcast_ref::<AutoHealBehaviorModuleData>()?;
         if self.stopped || !self.is_upgrade_active() || data.radius != 0.0 {
             return None;
         }
@@ -478,7 +484,9 @@ impl AutoHealBehavior {
         }
 
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data");
+        let data = guard
+            .downcast_ref::<AutoHealBehaviorModuleData>()
+            .ok_or("Invalid AutoHealBehavior data")?;
         let amount = data.healing_amount as Real;
         let delay = data.healing_delay;
         let target_id = obj
@@ -608,7 +616,9 @@ impl UpdateModuleInterface for AutoHealBehavior {
 
         let (affects_whole_player, radius) = {
             let guard = self.module_data.read();
-            let data = guard.downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data");
+            let data = guard
+                .downcast_ref::<AutoHealBehaviorModuleData>()
+                .ok_or("Invalid AutoHealBehavior data")?;
             (data.affects_whole_player, data.radius)
         };
         if affects_whole_player {
@@ -715,9 +725,7 @@ impl AutoHealBehaviorModule {
     fn prepare_scheduled_self_heal(&self) -> Option<ScheduledSelfHeal> {
         let mounted_owner = self.behavior.mounted_owner.as_ref()?;
         let data = self.behavior.module_data.read();
-        let data = data
-            .downcast_ref::<AutoHealBehaviorModuleData>()
-            .expect("AutoHeal data");
+        let data = data.downcast_ref::<AutoHealBehaviorModuleData>()?;
         if data.affects_whole_player || data.radius != 0.0 {
             return None;
         }
@@ -791,11 +799,9 @@ impl AutoHealBehaviorModule {
         }
         play_heal_pulse_particle(&owner, particle.as_deref());
         entry.with_module(|module| {
-            let heal = module
-                .as_any_mut()
-                .downcast_mut::<Self>()
-                .expect("installed AutoHeal identity");
-            heal.behavior.soonest_heal_frame = frame.saturating_add(delay);
+            if let Some(heal) = module.as_any_mut().downcast_mut::<Self>() {
+                heal.behavior.soonest_heal_frame = frame.saturating_add(delay);
+            }
         });
         Some(update_sleep_time(delay))
     }
@@ -867,7 +873,9 @@ impl AutoHealBehavior {
     ) -> Result<UpdateSleepTime, Box<dyn std::error::Error + Send + Sync>> {
         let (kind_of_to_test, forbidden_kind_of, skip_self, healing_delay) = {
             let guard = self.module_data.read();
-            let data = guard.downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data");
+            let data = guard
+                .downcast_ref::<AutoHealBehaviorModuleData>()
+                .ok_or("Invalid AutoHealBehavior data")?;
             (data.kind_of.clone(), data.forbidden_kind_of.clone(), data.skip_self_for_healing, data.healing_delay)
         };
         let Some(healer_id) = self.with_object(|obj_read| obj_read.get_id()) else {
@@ -907,7 +915,12 @@ impl AutoHealBehavior {
     fn heal_self_only(
         &mut self,
     ) -> Result<UpdateSleepTime, Box<dyn std::error::Error + Send + Sync>> {
-        let healing_delay = self.module_data.read().downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data").healing_delay;
+        let healing_delay = self
+            .module_data
+            .read()
+            .downcast_ref::<AutoHealBehaviorModuleData>()
+            .ok_or("Invalid AutoHealBehavior data")?
+            .healing_delay;
         let needs_healing = self
             .with_object(|obj_read| {
                 if let Some(body) = obj_read.get_body_module() {
@@ -939,7 +952,9 @@ impl AutoHealBehavior {
         &mut self,
     ) -> Result<UpdateSleepTime, Box<dyn std::error::Error + Send + Sync>> {
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data");
+        let data = guard
+            .downcast_ref::<AutoHealBehaviorModuleData>()
+            .ok_or("Invalid AutoHealBehavior data")?;
         let Some((position, healer_team, healer_off_map)) = self.with_object(|obj_read| {
             (
                 *obj_read.get_position(),
@@ -1045,7 +1060,11 @@ impl UpgradeModuleInterface for AutoHealBehavior {
             return true;
         }
 
-        if self.module_data.read().downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data").upgrade_mux_data.definition.requires_all_triggers {
+        let guard = self.module_data.read();
+        let Some(data) = guard.downcast_ref::<AutoHealBehaviorModuleData>() else {
+            return false;
+        };
+        if data.upgrade_mux_data.definition.requires_all_triggers {
             upgrade_mask.contains(activation_mask)
         } else {
             upgrade_mask.intersects(activation_mask)
@@ -1068,14 +1087,15 @@ impl UpgradeModuleInterface for AutoHealBehavior {
             self.give_self_upgrade();
             let fx_mux = {
                 let guard = self.module_data.read();
-                let data = guard
+                guard
                     .downcast_ref::<AutoHealBehaviorModuleData>()
-                    .expect("Invalid AutoHealBehavior data");
-                data.upgrade_mux_data
-                    .definition
-                    .fx_list_name
-                    .is_some()
-                    .then(|| data.upgrade_mux_data.clone())
+                    .and_then(|data| {
+                        data.upgrade_mux_data
+                            .definition
+                            .fx_list_name
+                            .is_some()
+                            .then(|| data.upgrade_mux_data.clone())
+                    })
             };
             if let Some(mux) = fx_mux {
                 let _ = self.with_object_mut(|thing| {
@@ -1093,11 +1113,16 @@ impl UpgradeModuleInterface for AutoHealBehavior {
             self.undo_upgrade();
             let removal_mux = {
                 let guard = self.module_data.read();
-                let data = guard
+                guard
                     .downcast_ref::<AutoHealBehaviorModuleData>()
-                    .expect("Invalid AutoHealBehavior data");
-                (!data.upgrade_mux_data.definition.removal_upgrade_names.is_empty())
-                    .then(|| data.upgrade_mux_data.clone())
+                    .and_then(|data| {
+                        (!data
+                            .upgrade_mux_data
+                            .definition
+                            .removal_upgrade_names
+                            .is_empty())
+                            .then(|| data.upgrade_mux_data.clone())
+                    })
             };
             if let Some(mux) = removal_mux {
                 let _ = self.with_object_mut(|thing| {
@@ -1150,7 +1175,9 @@ impl AutoHealBehavior {
         // the old poisoned-cache zero pair without retrying mask allocation.
         self.upgrade_masks = AutoHealUpgradeMaskCache::ResolvingOrFailed;
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<AutoHealBehaviorModuleData>().expect("Invalid AutoHealBehavior data");
+        let Some(data) = guard.downcast_ref::<AutoHealBehaviorModuleData>() else {
+            return (UpgradeMaskType::none(), UpgradeMaskType::none());
+        };
         let activation = data
             .upgrade_mux_data
             .definition

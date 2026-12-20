@@ -7,7 +7,6 @@
 //! - Weapon MIDPOINT DaisyCutterFlameWeapon (5 / r100 FLAME)
 //! - Weapon FINAL SupW_FuelBombDetonationWeapon (900 / r70) or DaisyCutterDetonationWeapon (2000 / r100)
 //!
-//! Residual playability slice:
 //! - Install on gas templates spawned from CreateObjectDie OCL residual
 //! - Tick delay → midpoint flame pulse → final detonation area damage
 //! - Destroy gas object after final

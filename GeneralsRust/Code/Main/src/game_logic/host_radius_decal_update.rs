@@ -52,6 +52,7 @@ pub const SCUD_STORM_DELIVERY_DECAL_RADIUS: f32 = 200.0;
 /// Retail nuclear missile DeliveryDecalRadius residual.
 pub const NUCLEAR_MISSILE_DELIVERY_DECAL_RADIUS: f32 = 210.0;
 /// Retail OpacityThrobTime 500ms.
+#[cfg(test)]
 pub const DELIVERY_DECAL_THROB_MS: u32 = 500;
 pub const DELIVERY_DECAL_THROB_FRAMES: u32 = 15;
 /// Opacity min/max residual (0..1).

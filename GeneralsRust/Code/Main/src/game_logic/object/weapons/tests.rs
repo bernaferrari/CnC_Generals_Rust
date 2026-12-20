@@ -332,7 +332,7 @@ fn rof_bonus_change_restarts_in_progress_reload() {
         generals_sim::weapon::WeaponBonusConditionType::Veteran,
         veteran,
     );
-    attacker.refresh_weapon_fire_status_with_solo_set(1.5, &bonus_set);
+    attacker.refresh_weapon_fire_status_with_optional_solo_set(1.5, Some(&bonus_set), None);
     let last = attacker.weapon.as_ref().unwrap().last_fire_time;
     assert!(
         (last - 1.5).abs() < 1e-4,

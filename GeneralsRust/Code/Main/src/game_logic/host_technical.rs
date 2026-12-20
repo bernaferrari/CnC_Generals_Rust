@@ -34,6 +34,7 @@ use super::Weapon;
 use glam::Vec3;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const TECHNICAL_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary base weapon.
@@ -52,31 +53,44 @@ pub const TECHNICAL_DAMAGE_PERCENT_TO_UNITS: f32 = 10.0;
 
 /// Tier 0 PrimaryDamage / AttackRange / DelayBetweenShots.
 pub const TECH_MG_DAMAGE: f32 = 10.0;
+#[cfg(test)]
 pub const TECH_MG_RANGE: f32 = 150.0;
 /// 200ms → 6 frames @ 30 FPS.
+#[cfg(test)]
 pub const TECH_MG_DELAY_FRAMES: u32 = 6;
 
 /// Tier 1 PrimaryDamage / radius / range / delay.
+#[cfg(test)]
 pub const TECH_CANNON_DAMAGE: f32 = 45.0;
+#[cfg(test)]
 pub const TECH_CANNON_RADIUS: f32 = 25.0;
+#[cfg(test)]
 pub const TECH_CANNON_RANGE: f32 = 150.0;
 /// Retail ScatterRadiusVsInfantry residual (cannon).
+#[cfg(test)]
 pub const TECH_CANNON_SCATTER_VS_INFANTRY: f32 = 10.0;
 /// 1000ms → 30 frames @ 30 FPS.
+#[cfg(test)]
 pub const TECH_CANNON_DELAY_FRAMES: u32 = 30;
 
 /// Tier 2 PrimaryDamage / radius / range / min range / delay.
+#[cfg(test)]
 pub const TECH_RPG_DAMAGE: f32 = 50.0;
+#[cfg(test)]
 pub const TECH_RPG_RADIUS: f32 = 5.0;
+#[cfg(test)]
 pub const TECH_RPG_RANGE: f32 = 150.0;
+#[cfg(test)]
 pub const TECH_RPG_MIN_RANGE: f32 = 5.0;
 /// 1000ms → 30 frames @ 30 FPS.
+#[cfg(test)]
 pub const TECH_RPG_DELAY_FRAMES: u32 = 30;
 
 /// BuildTime 5s → 150 frames @ 30 FPS.
 pub const TECHNICAL_BUILD_TIME_FRAMES: u32 = 150;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
+#[cfg(test)]
 pub fn technical_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -145,6 +159,7 @@ pub fn is_technical_template(template_name: &str) -> bool {
 }
 
 /// Weapon template name for salvage tier.
+#[cfg(test)]
 pub fn technical_weapon_name_for_tier(tier: TechnicalWeaponTier) -> &'static str {
     match tier {
         TechnicalWeaponTier::Base => TECHNICAL_MACHINE_GUN,
@@ -154,6 +169,7 @@ pub fn technical_weapon_name_for_tier(tier: TechnicalWeaponTier) -> &'static str
 }
 
 /// (damage, range, min_range, delay_frames, splash_radius) for salvage tier.
+#[cfg(test)]
 pub fn technical_weapon_stats(tier: TechnicalWeaponTier) -> (f32, f32, f32, u32, f32) {
     match tier {
         TechnicalWeaponTier::Base => (
@@ -187,13 +203,12 @@ pub fn delay_frames_to_reload_secs(delay_frames: u32) -> f32 {
 
 /// 2D distance residual.
 pub fn in_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool {
-    let dx = center.0 - target.0;
-    let dz = center.1 - target.1;
-    dx * dx + dz * dz <= radius * radius
+    crate::game_logic::host_types::host_in_radius_2d(center, target, radius)
 }
 
 // --- Wave 64 residual honesty packs ---
 /// Apply TechnicalCannonWeapon ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn technical_cannon_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -212,6 +227,7 @@ pub fn technical_cannon_scatter_aim(
 }
 
 /// Whether TechnicalCannonWeapon residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn technical_cannon_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,

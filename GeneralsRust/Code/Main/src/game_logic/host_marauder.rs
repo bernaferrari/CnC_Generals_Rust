@@ -1,6 +1,5 @@
 //! Host GLA Marauder Tank residual (salvage fire-rate tiers).
 //!
-//! Residual slice (playability):
 //! - Spawns with PRIMARY `MarauderTankGun` (dmg **60** / radius **5** / range **170**
 //!   / DelayBetweenShots **2000**ms).
 //! - Salvage weapon upgrade residual (`WEAPON_SALVAGER` / CRATEUPGRADE):
@@ -12,7 +11,6 @@
 //! - PrimaryDamage stays **60** across tiers (fire-rate residual, not damage).
 //! - Small PrimaryDamageRadius **5** splash residual on fire.
 //!
-//! Wave 66 residual pack (retail GLAVehicle.ini / Weapon.ini / Locomotor.ini):
 //! - Weapon residual: DamageType ARMOR_PIERCING, DeathType NORMAL, ScatterVsInfantry **10**,
 //!   Delay MS **2000**/**1500**/**750**, tier2 ClipSize **2** / ClipReload **100**ms → **3**f,
 //!   FireFX WeaponFX_GenericTankGunNoTracer, Projectile MarauderTankShell.
@@ -20,7 +18,6 @@
 //!   BuildTime **10**s → **300**f, TransportSlotCount **3**, SCIENCE_MarauderTank.
 //! - Locomotor residual: Speed **40** / Damaged **30**.
 //!
-//! Fail-closed honesty:
 //! - MarauderTankShell DumbProjectile Bezier flight residual closed (10/10, 50%/90%)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 //! - Not full SalvageCrate collate / W3D turret subobject (Turret / TurretUp01/02) swap

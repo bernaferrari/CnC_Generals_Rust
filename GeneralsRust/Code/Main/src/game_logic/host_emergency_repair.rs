@@ -29,6 +29,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const EMERGENCY_REPAIR_LOGIC_FPS: f32 = 30.0;
 
 /// Retail SuperweaponEmergencyRepair RadiusCursorRadius residual (= 100).
@@ -48,6 +49,7 @@ pub const EMERGENCY_REPAIR_ACTIVATE_AUDIO: &str = "EmergencyRepairActivate";
 /// Retail SuperweaponEmergencyRepair ReloadTime residual (msec).
 pub const EMERGENCY_REPAIR_RELOAD_TIME_MS: u32 = 240_000;
 /// ReloadTime 240000 ms → 7200 frames @ 30 FPS.
+#[cfg(test)]
 pub const EMERGENCY_REPAIR_RELOAD_TIME_FRAMES: u32 = 7_200;
 
 /// Retail science tier residual names (Science.ini).
@@ -64,16 +66,21 @@ pub const EMERGENCY_REPAIR_MARKER_LEVEL3: &str = "RepairVehiclesInArea_Invisible
 pub const EMERGENCY_REPAIR_CLOUD_PARTICLE: &str = "RepairCloud";
 
 /// Retail AutoHealBehavior KindOf residual name.
+#[cfg(test)]
 pub const EMERGENCY_REPAIR_AFFECT_KINDOF: &str = "VEHICLE";
 /// Retail AutoHealBehavior SingleBurst residual.
+#[cfg(test)]
 pub const EMERGENCY_REPAIR_SINGLE_BURST: bool = true;
 
 /// Retail DeletionUpdate Min/MaxLifetime residual (msec = 0 → immediate one-pulse).
+#[cfg(test)]
 pub const EMERGENCY_REPAIR_MARKER_DELETION_LIFETIME_MS: u32 = 0;
 /// DeletionUpdate lifetime residual frames (0 msec → 0 frames).
+#[cfg(test)]
 pub const EMERGENCY_REPAIR_MARKER_DELETION_LIFETIME_FRAMES: u32 = 0;
 
 /// Convert msec residual → logic frames @ 30 FPS (C++ parseDurationUnsignedInt ceil).
+#[cfg(test)]
 pub fn emergency_repair_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -140,6 +147,7 @@ impl HostEmergencyRepairLevel {
 }
 
 /// Map science residual name → Emergency Repair level (fail-closed: unknown → One).
+#[cfg(test)]
 pub fn emergency_repair_level_from_science(science: &str) -> HostEmergencyRepairLevel {
     match science {
         SCIENCE_EMERGENCY_REPAIR2 | "Early_SCIENCE_EmergencyRepair2" => {
@@ -201,9 +209,7 @@ pub fn emergency_repair_is_ally(same_non_neutral_team: bool, player_allies: Opti
 
 /// 2D distance check residual (C++ FROM_CENTER_2D / AutoHeal Radius).
 pub fn in_emergency_repair_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool {
-    let dx = center.0 - target.0;
-    let dz = center.1 - target.1;
-    dx * dx + dz * dz <= radius * radius
+    crate::game_logic::host_types::host_in_radius_2d(center, target, radius)
 }
 
 /// One active residual Emergency Repair activation bookkeeping entry.

@@ -47,6 +47,7 @@ fn serialize_set_by_id<S: serde::Serializer>(
 }
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const TUNNEL_NETWORK_LOGIC_FPS: f32 = 30.0;
 
 /// Capacity of a world whose GameData was never admitted (synthetic fixtures).
@@ -63,26 +64,34 @@ pub const TUNNEL_NETWORK_GUN: &str = "TunnelNetworkGun";
 /// Retail TunnelNetworkGun PrimaryDamage.
 pub const TUNNEL_NETWORK_GUN_DAMAGE: f32 = 15.0;
 /// Retail TunnelNetworkGun AttackRange.
+#[cfg(test)]
 pub const TUNNEL_NETWORK_GUN_RANGE: f32 = 175.0;
 /// Retail DelayBetweenShots 250ms → 8 frames @ 30 FPS.
+#[cfg(test)]
 pub const TUNNEL_NETWORK_GUN_DELAY_FRAMES: u32 = 8;
 /// Retail WeaponSpeed residual (dist/sec).
+#[cfg(test)]
 pub const TUNNEL_NETWORK_GUN_WEAPON_SPEED: f32 = 600.0;
 /// Residual fire audio (retail FireSound = HumveeWeapon).
 pub const TUNNEL_NETWORK_GUN_AUDIO: &str = "HumveeWeapon";
 /// Retail sneak-attack PRIMARY `TunnelNetworkGunDUMMY`.
 pub const TUNNEL_NETWORK_GUN_DUMMY: &str = "TunnelNetworkGunDUMMY";
 /// Retail TunnelNetworkGunDUMMY PrimaryDamage (AI Guard acquire only).
+#[cfg(test)]
 pub const TUNNEL_NETWORK_GUN_DUMMY_DAMAGE: f32 = 0.01;
 /// Retail TunnelNetworkGunDUMMY AttackRange.
+#[cfg(test)]
 pub const TUNNEL_NETWORK_GUN_DUMMY_RANGE: f32 = 175.0;
 /// Retail DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
+#[cfg(test)]
 pub const TUNNEL_NETWORK_GUN_DUMMY_DELAY_FRAMES: u32 = 30;
 
 /// Retail SpawnTemplateName residual.
+#[cfg(test)]
 pub const TUNNEL_NETWORK_SPAWN_TEMPLATE: &str = "GLAInfantryTunnelDefender";
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
+#[cfg(test)]
 pub fn tunnel_network_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -617,6 +626,7 @@ pub fn find_best_tunnel_xz(
 }
 
 /// Build residual TunnelNetworkGun weapon.
+#[cfg(test)]
 pub fn tunnel_network_gun_weapon() -> Weapon {
     Weapon {
         damage: TUNNEL_NETWORK_GUN_DAMAGE,
@@ -644,6 +654,7 @@ pub fn tunnel_network_gun_weapon() -> Weapon {
 }
 
 /// Build residual TunnelNetworkGunDUMMY (sneak-attack PRIMARY).
+#[cfg(test)]
 pub fn tunnel_network_gun_dummy_weapon() -> Weapon {
     Weapon {
         damage: TUNNEL_NETWORK_GUN_DUMMY_DAMAGE,
@@ -677,6 +688,7 @@ pub fn is_sneak_attack_tunnel_template(template_name: &str) -> bool {
 }
 
 /// Retail PRIMARY weapon for this tunnel template.
+#[cfg(test)]
 pub fn tunnel_network_primary_weapon(template_name: &str) -> Weapon {
     if is_sneak_attack_tunnel_template(template_name) {
         tunnel_network_gun_dummy_weapon()
@@ -713,12 +725,14 @@ pub fn is_tunnel_network_template(template_name: &str) -> bool {
 ///
 /// Sneak-attack tunnels share the contain residual but do not OneShot-spawn
 /// `GLAInfantryTunnelDefender`.
+#[cfg(test)]
 pub fn tunnel_network_has_oneshot_spawn(template_name: &str) -> bool {
     is_tunnel_network_template(template_name)
         && !template_name.to_ascii_lowercase().contains("sneak")
 }
 
 /// Prefix a stock spawn template with the building's general prefix.
+#[cfg(test)]
 pub fn general_prefixed_spawn_template(building: &str, stock: &str) -> String {
     const PREFIXES: &[&str] = &["GC_Slth_", "GC_Chem_", "Demo_", "Chem_", "Slth_"];
     for prefix in PREFIXES {
@@ -730,11 +744,13 @@ pub fn general_prefixed_spawn_template(building: &str, stock: &str) -> String {
 }
 
 /// Retail SpawnTemplateName for a Tunnel Network (general-prefixed when needed).
+#[cfg(test)]
 pub fn tunnel_network_spawn_template_for(template_name: &str) -> String {
     general_prefixed_spawn_template(template_name, TUNNEL_NETWORK_SPAWN_TEMPLATE)
 }
 
 /// C++ TunnelTracker::isValidContainerFor residual: reject aircraft only.
+#[cfg(test)]
 pub fn unit_can_use_tunnel(is_aircraft: bool, is_alive: bool, under_construction: bool) -> bool {
     is_alive && !under_construction && !is_aircraft
 }

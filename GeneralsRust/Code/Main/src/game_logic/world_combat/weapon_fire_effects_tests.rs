@@ -85,8 +85,14 @@ fn accepted_fire_reports_ocl_factory_failure_before_delivery() {
         Some("injected fire OCL factory failure".into());
     let origin = owner.host_object(source).unwrap().get_position();
     let target_position = owner.host_object(target).unwrap().get_position();
-    let result = owner.begin_owned_weapon_effects(
-        source, 0, Some(target), Some(target_position), origin, None,
+    let result = owner.begin_owned_weapon_effects_with_effects(
+        source,
+        0,
+        Some(target),
+        Some(target_position),
+        origin,
+        None,
+        &mut crate::game_logic::ScriptPresentationEffects::default(),
     );
     assert!(result.is_err(), "the accepted fire must report its OCL failure");
     assert_eq!(owner.host_object(target).unwrap().health.current, 100.0);
@@ -103,8 +109,14 @@ fn accepted_fire_ocl_uses_the_source_object_basis() {
         Vec3::Y.extend(0.0), Vec3::Z.extend(0.0), Vec3::X.extend(0.0), origin.extend(1.0),
     );
     assert!(owner.set_registered_object_transform(source, pose));
-    let accepted = owner.begin_owned_weapon_effects(
-        source, 0, Some(target), Some(Vec3::new(15.0, 0.0, 7.0)), origin, None,
+    let accepted = owner.begin_owned_weapon_effects_with_effects(
+        source,
+        0,
+        Some(target),
+        Some(Vec3::new(15.0, 0.0, 7.0)),
+        origin,
+        None,
+        &mut crate::game_logic::ScriptPresentationEffects::default(),
     ).unwrap().unwrap();
     let child = child(&owner, FIRE_CHILD);
     let mut expected = pose;
@@ -345,13 +357,14 @@ fn no_drawable_skips_muzzle_fx_but_still_runs_fire_ocl() {
     let (mut owner, source, target) = world(false, 0, 1);
     owner.host_object_mut(source).unwrap().has_drawable = false;
     let origin = owner.host_object(source).unwrap().get_position();
-    let accepted = owner.begin_owned_weapon_effects(
+    let accepted = owner.begin_owned_weapon_effects_with_effects(
         source,
         0,
         Some(target),
         Some(owner.host_object(target).unwrap().get_position()),
         origin,
         None,
+        &mut crate::game_logic::ScriptPresentationEffects::default(),
     ).expect("fire effects succeed");
     assert!(accepted.is_some(), "accepted discharge without Drawable");
     owner.finish_accepted_weapon_discharge(accepted.unwrap());

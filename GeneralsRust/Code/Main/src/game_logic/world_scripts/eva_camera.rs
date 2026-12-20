@@ -669,13 +669,7 @@ impl GameLogic {
         )
     }
 
-    #[cfg(test)]
     /// C++ player `TheTacticalView->lookAt`: cancel then queue the snap.
-    pub fn request_player_camera_look_at(&mut self, position: Vec3) {
-        if let Err(error) = self.request_player_camera_look_at_with_effects(position, &mut Default::default()) {
-            log::error!("camera LookAt admission: {error}");
-        }
-    }
     pub(crate) fn request_player_camera_look_at_with_effects(
         &mut self,
         position: Vec3,

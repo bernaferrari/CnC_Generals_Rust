@@ -295,11 +295,13 @@ pub struct HostParachuteBoneOffsets {
 }
 
 /// Retail AmericaParachute GeometryHeight residual.
+#[cfg(test)]
 pub const PARACHUTE_GEOMETRY_HEIGHT: f32 = 10.0;
 /// Retail AmericaParachute GeometryMajorRadius residual.
 #[cfg(test)]
 pub const PARACHUTE_GEOMETRY_MAJOR_RADIUS: f32 = 15.0;
 /// Host residual infantry height for PARA_MAN height-fallback (typical soldier).
+#[cfg(test)]
 pub const PARACHUTE_RIDER_HEIGHT_FALLBACK: f32 = 8.0;
 
 /// Host residual pristine bone offsets (no W3D asset).
@@ -345,6 +347,7 @@ pub fn parachute_offsets_from_bones(
 /// point expressed in object-local space relative to the pivot offset.
 /// Returns the delta that should be applied to the object/rider position for
 /// presentation (instance-matrix residual without full Mat4).
+#[cfg(test)]
 pub fn parachute_sway_point_delta(
     offset: (f32, f32, f32),
     pitch: f32,
@@ -382,6 +385,7 @@ pub fn parachute_sway_point_delta(
 /// C++ `positionRider`: rider.pos = para.pos + rider_attach_offset (no sway on
 /// logic position; sway is drawable instance matrix). Host residual also
 /// returns sway-applied presentation position for open-chute drawable parity.
+#[cfg(test)]
 pub fn parachute_rider_logic_position(
     para_pos: (f32, f32, f32),
     rider_attach: (f32, f32, f32),
@@ -509,6 +513,7 @@ pub fn vehicle_meets_pilot_find_min_health(health: f32, max_health: f32, min_rat
 ///
 /// Host residual: recrewable unmanned path + CollideModule wouldLikeToCollideWith
 /// gates (MinHealth + range preserved).
+#[cfg(test)]
 pub fn is_pilot_find_vehicle_target(
     recrewable: bool,
     health_ok: bool,

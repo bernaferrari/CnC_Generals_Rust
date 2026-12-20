@@ -186,7 +186,7 @@ fn rally_factory_logic() -> (GameLogic, ObjectId) {
 fn set_rally_point_stores_location_on_auto_rallypoint_building() {
     let (mut logic, id) = rally_factory_logic();
     let dest = glam::Vec3::new(40.0, 0.0, 12.0);
-    assert!(logic.unit_command_set_rally_point(id, dest));
+    assert!(logic.unit_command_set_rally_point_with_effects(id, dest, &mut Default::default()));
     let obj = logic.host_object(id).expect("factory");
     assert_eq!(obj.get_display_name(), "War Factory");
     assert_eq!(
@@ -206,7 +206,11 @@ fn set_rally_point_rejects_non_auto_rallypoint() {
         .expect("plant");
     let obj = logic.host_object_mut(id).expect("plant mut");
     obj.building_data = Some(BuildingData::new(BuildingType::PowerPlant));
-    assert!(!logic.unit_command_set_rally_point(id, glam::Vec3::new(10.0, 0.0, 10.0)));
+    assert!(!logic.unit_command_set_rally_point_with_effects(
+        id,
+        glam::Vec3::new(10.0, 0.0, 10.0),
+        &mut Default::default(),
+    ));
 }
 
 #[test]
@@ -222,7 +226,7 @@ fn set_rally_point_uses_open_contain_owner_without_building_data() {
         .expect("transport");
     let dest = glam::Vec3::new(40.0, 0.0, 12.0);
 
-    assert!(logic.unit_command_set_rally_point(id, dest));
+    assert!(logic.unit_command_set_rally_point_with_effects(id, dest, &mut Default::default()));
     let object = logic.host_object(id).expect("transport remains admitted");
     assert_eq!(object.open_contain_rally_point, Some(dest));
     assert!(object.building_data.is_none());
@@ -236,7 +240,7 @@ fn production_exit_interface_keeps_priority_over_open_contain() {
     object.template_mut().contain_module.slots = Some(4);
     let dest = glam::Vec3::new(40.0, 0.0, 12.0);
 
-    assert!(logic.unit_command_set_rally_point(id, dest));
+    assert!(logic.unit_command_set_rally_point_with_effects(id, dest, &mut Default::default()));
     let object = logic.host_object(id).expect("factory");
     assert_eq!(
         object.building_data.as_ref().and_then(|b| b.rally_point),

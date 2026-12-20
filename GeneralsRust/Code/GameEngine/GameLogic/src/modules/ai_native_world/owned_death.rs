@@ -353,10 +353,12 @@ impl BorrowedAiWorld<'_> {
             let slow = module
                 .as_any_mut()
                 .downcast_mut::<SlowDeathBehavior>()
-                .expect("admitted running SlowDeath");
-            slow.is_slow_death_activated()
-                && slow.update_owned(self.services.frame, self.services.slow_death_scale)
-        });
+                .ok_or("admitted running SlowDeath")?;
+            Ok::<bool, String>(
+                slow.is_slow_death_activated()
+                    && slow.update_owned(self.services.frame, self.services.slow_death_scale),
+            )
+        })?;
         if destroy {
             self.destroy_object_owned(id)?;
         }
@@ -426,22 +428,20 @@ impl BorrowedAiWorld<'_> {
                 }
                 continue;
             }
-            let is_instant =
-                handle.with_module(|module| module.as_any_mut().is::<DieModuleWrapper>());
-            if !is_instant {
-                continue;
-            }
-            let destroy = handle.with_module(|module| {
+            let Some(destroy) = handle.with_module(|module| {
                 let instant = module
                     .as_any_mut()
-                    .downcast_mut::<DieModuleWrapper>()
-                    .expect("admitted InstantDeath wrapper")
+                    .downcast_mut::<DieModuleWrapper>()?
                     .owned_instant_death()
                     .expect("admitted InstantDeath");
-                instant
-                    .destroy_on_die_owned(&crate::read_or_recover(owner), damage, ai_dead)
-                    .expect("admitted InstantDeath callback")
-            });
+                Some(
+                    instant
+                        .destroy_on_die_owned(&crate::read_or_recover(owner), damage, ai_dead)
+                        .expect("admitted InstantDeath callback"),
+                )
+            }) else {
+                continue;
+            };
             if destroy {
                 self.mark_native_ai_dead(&ai, proxies);
                 self.destroy_object_owned(id)

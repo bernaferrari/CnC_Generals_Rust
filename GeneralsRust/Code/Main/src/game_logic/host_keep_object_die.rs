@@ -5,7 +5,6 @@
 //! `DestroyDie` (which calls `destroyObject` and removes it). Civilian /
 //! tech buildings use `ModuleTag_IWantRubble` so rubble stays after death.
 //!
-//! Residual playability slice:
 //! - Templates matching KeepObjectDie peels do not enqueue destroy/remove
 //! - Death marks effectively-dead rubble (HP 0, rubble body state, unselectable)
 //! - Object remains in the world store for presentation (RUBBLE mesh)

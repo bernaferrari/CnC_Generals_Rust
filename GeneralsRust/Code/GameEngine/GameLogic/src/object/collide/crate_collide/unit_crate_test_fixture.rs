@@ -66,16 +66,22 @@ impl UnitCrateFixture {
             AsciiString::from("OwnedUnitCrateFixtureTeam"),
             team_id,
         )));
-        team.write().unwrap().set_controlling_player_id(Some(0));
+        team.write()
+            .expect("lock fixture team for write")
+            .set_controlling_player_id(Some(0));
         let player = Arc::new(RwLock::new(Player::new(0)));
         player
             .write()
-            .unwrap()
+            .expect("lock fixture player for write")
             .set_default_team(Some(Arc::clone(&team)));
         let mut temporary_players = PlayerList::new();
         temporary_players.add_player(player);
-        let previous_players =
-            std::mem::replace(&mut *player_list().write().unwrap(), temporary_players);
+        let previous_players = std::mem::replace(
+            &mut *player_list()
+                .write()
+                .expect("lock player list for write"),
+            temporary_players,
+        );
         let fixture = Self {
             baseline,
             previous_players: Some(previous_players),
@@ -83,12 +89,15 @@ impl UnitCrateFixture {
             seed,
             retired: false,
         };
-        if get_thing_factory().unwrap().is_none() {
-            init_thing_factory().unwrap();
+        if get_thing_factory()
+            .expect("lock thing factory")
+            .is_none()
+        {
+            init_thing_factory().expect("init thing factory");
         }
         let loaded = {
-            let mut factory = get_thing_factory().unwrap();
-            let factory = factory.as_mut().unwrap();
+            let mut factory = get_thing_factory().expect("lock thing factory");
+            let factory = factory.as_mut().expect("initialized thing factory");
             if factory.find_template(Self::TEMPLATE, false).is_none() {
                 Some(factory.load_ini_text(&format!(
                     "Object {}\n  KindOf = INFANTRY\n  Geometry = CYLINDER\n  GeometryMajorRadius = 1.0\n  GeometryMinorRadius = 1.0\n  GeometryHeight = 2.0\nEnd\n",
@@ -114,7 +123,7 @@ impl UnitCrateFixture {
             .new_object_with_team_handle(template, Arc::clone(&self.team))
             .expect("unit-crate picker creation");
         let positioned = {
-            let mut picker = picker.write().unwrap();
+            let mut picker = picker.write().expect("lock unit-crate picker for write");
             picker
                 .set_orientation(0.625)
                 .and_then(|_| picker.set_position(&Coord3D::new(128.0, 128.0, 0.0)))

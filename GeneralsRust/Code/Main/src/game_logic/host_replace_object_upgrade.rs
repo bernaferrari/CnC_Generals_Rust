@@ -6,7 +6,6 @@
 //! - `GrantScienceUpgrade::upgradeImplementation` → `Player::grantScience`.
 //! - `CommandSetUpgrade::upgradeImplementation` → `setCommandSetStringOverride`.
 //!
-//! Residual playability slice:
 //! - FakeGLA* / Chem_/Demo_/Slth_FakeGLA* + Upgrade_BecomeRealGLA* → drop "Fake"
 //! - Upgrade_AmericaMOAB → SCIENCE_MOAB grant
 //! - China Mines / EMP mines / common CommandSet peels set command_set_override

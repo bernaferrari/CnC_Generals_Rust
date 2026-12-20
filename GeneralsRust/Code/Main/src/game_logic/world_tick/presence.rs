@@ -10,7 +10,6 @@ impl GameLogic {
         if self.game_mode == GameMode::Shell {
             return;
         }
-        // Wave 732: free fallback CC/dozer seeding is opt-in only (default fail-closed).
         // Retail maps must supply start objects. Vertical-slice/incomplete catalogs may set
         // GENERALS_RUNTIME_HOST_SEED_START_PRESENCE=1.
         let allow_seed =

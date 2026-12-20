@@ -37,11 +37,13 @@ pub use generals_sim::gps_scrambler::{
 use glam::Vec3;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const GPS_SCRAMBLER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail SuperweaponGPSScrambler RadiusCursorRadius / GrantStealth FinalRadius.
 pub const HOST_GPS_SCRAMBLER_RADIUS: f32 = 100.0;
 /// Alias for RadiusCursorRadius residual.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_RADIUS_CURSOR: f32 = 100.0;
 
 /// Retail GrantStealthBehavior StartRadius (grow path residual).
@@ -57,21 +59,27 @@ pub const GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL: u32 = 8;
 /// Retail SuperweaponGPSScrambler ReloadTime residual (msec).
 pub const GPS_SCRAMBLER_RELOAD_MS: u32 = 240_000;
 /// ReloadTime 240000ms → 7200 frames @ 30 FPS.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_RELOAD_FRAMES: u32 = 7_200;
 /// Retail Slth_SuperweaponGPSScrambler ReloadTime residual (msec).
 pub const GPS_SCRAMBLER_SLTH_RELOAD_MS: u32 = 180_000;
 /// Slth reload 180000ms → 5400 frames @ 30 FPS.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_SLTH_RELOAD_FRAMES: u32 = 5_400;
 
 /// Retail special power / OCL / marker names.
 pub const SUPERWEAPON_GPS_SCRAMBLER: &str = "SuperweaponGPSScrambler";
+#[cfg(test)]
 pub const SUPERWEAPON_GPS_SCRAMBLER_OCL: &str = "SUPERWEAPON_GPSScrambler";
 pub const GPS_SCRAMBLER_INVISIBLE_MARKER: &str = "GPSScrambler_InvisibleMarker";
+#[cfg(test)]
 pub const SCIENCE_GPS_SCRAMBLER: &str = "SCIENCE_GPSScrambler";
 pub const SLTH_SUPERWEAPON_GPS_SCRAMBLER: &str = "Slth_SuperweaponGPSScrambler";
+#[cfg(test)]
 pub const SLTH_SCIENCE_GPS_SCRAMBLER: &str = "Slth_SCIENCE_GPSScrambler";
 
 /// Retail RadiusParticleSystemName residual.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_RADIUS_PARTICLE: &str = "ParticleUplinkCannon_LaserBaseReadyToFire";
 
 /// Activate audio residual (SpecialPower.ini InitiateAtLocationSound).
@@ -79,29 +87,40 @@ pub const GPS_SCRAMBLER_ACTIVATE_AUDIO: &str = "GPSScrambleActivate";
 
 // --- Wave 78: GPS Scrambler science / marker / particle residual deepen ---
 /// Retail SCIENCE_GPSScrambler SciencePurchasePointCost residual.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_SCIENCE_POINT_COST: u32 = 1;
 /// Retail SCIENCE_GPSScrambler PrerequisiteSciences residual tokens.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_PREREQ_SCIENCES: [&str; 2] = ["SCIENCE_GLA", "SCIENCE_Rank5"];
 /// Retail Slth_SCIENCE_GPSScrambler PrerequisiteSciences residual tokens (Rank3).
+#[cfg(test)]
 pub const GPS_SCRAMBLER_SLTH_PREREQ_SCIENCES: [&str; 2] = ["SCIENCE_GLA", "SCIENCE_Rank3"];
 /// Retail GrantStealthBehavior KindOf residual tokens.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_GRANT_KIND_OF: [&str; 2] = ["VEHICLE", "INFANTRY"];
 /// Retail GPSScrambler_InvisibleMarker KindOf residual substring honesty.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_MARKER_KIND_OF: &str = "NO_COLLIDE IMMOBILE UNATTACKABLE";
 /// Retail ImmortalBody MaxHealth residual on invisible marker.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_MARKER_MAX_HEALTH: f32 = 1.0;
 /// Retail W3DModelDraw particle residual names on GPSScrambler_InvisibleMarker.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_PARTICLE_MICROWAVE: &str = "GPSMicrowaveScambler";
 /// Retail GPSRotisserie particle residual.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_PARTICLE_ROTISSERIE: &str = "GPSRotisserie";
 /// Retail gpsScrambleCloud particle residual.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_PARTICLE_CLOUD: &str = "gpsScrambleCloud";
 /// Retail Enum residual for SuperweaponGPSScrambler.
+#[cfg(test)]
 pub const GPS_SCRAMBLER_ENUM: &str = "SPECIAL_GPS_SCRAMBLER";
 /// Retail Enum residual for Slth_SuperweaponGPSScrambler.
 pub const GPS_SCRAMBLER_SLTH_ENUM: &str = "SLTH_SPECIAL_GPS_SCRAMBLER";
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn gps_scrambler_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -156,6 +175,7 @@ pub fn is_legal_gps_scrambler_target(
 
 /// C++ ThingTemplate.cpp:384-409 ImmuneToGPSScramblerMask (host KindOf subset).
 /// Aircraft/boats/structures/MOB_NEXUS never inherit the default StealthUpdate.
+#[cfg(test)]
 pub fn is_immune_to_default_gps_stealth(
     is_aircraft: bool,
     is_structure: bool,
@@ -189,6 +209,7 @@ pub fn is_immune_to_default_gps_stealth(
 /// Live GPS KindOf is VEHICLE|INFANTRY; innate_stealth covers authored modules
 /// (heroes, sentry, pathfinder, mines). Plain Scorpions/Rebels have the module
 /// even when `innate_stealth` is false — they must not stay visible.
+#[cfg(test)]
 pub fn host_has_gps_stealth_module(
     innate_stealth: bool,
     is_vehicle: bool,
@@ -206,9 +227,7 @@ pub fn host_has_gps_stealth_module(
 
 /// 2D distance check residual (C++ FROM_CENTER_2D / FinalRadius).
 pub fn in_gps_scrambler_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool {
-    let dx = center.0 - target.0;
-    let dz = center.1 - target.1;
-    dx * dx + dz * dz <= radius * radius
+    crate::game_logic::host_types::host_in_radius_2d(center, target, radius)
 }
 
 #[cfg(test)]

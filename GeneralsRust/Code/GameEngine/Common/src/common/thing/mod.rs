@@ -71,6 +71,7 @@ pub mod deliver_payload_ai_data;
 pub mod jet_ai_data;
 pub mod radius_decal_data;
 pub mod module;
+pub mod module_data;
 pub mod module_factory;
 pub mod receiving_module_content;
 pub mod sparse_match_finder;

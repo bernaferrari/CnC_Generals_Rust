@@ -171,7 +171,6 @@ impl GameLogic {
             None,
         );
         if is_helix_napalm_bomb {
-            // Honesty: HeightDie detonation residual counted as blast path.
             self.helix_napalm.blast_hits = self
                 .helix_napalm
                 .blast_hits

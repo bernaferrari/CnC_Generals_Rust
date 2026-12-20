@@ -816,7 +816,10 @@ impl Object {
                                 }),
                             };
                         }
-                        self.set_position_keep_rotation_with_effects(pos, frame, effects);
+                        let mut mtx = self.get_transform_matrix();
+                        mtx.w_axis = pos.extend(1.0);
+                        self.set_transform_matrix_with_effects(mtx, frame, effects);
+                        self.sync_shock_up_from_transform();
                         self.shock.was_airborne = true;
                         self.set_status_disabled_freefall(true);
                     }

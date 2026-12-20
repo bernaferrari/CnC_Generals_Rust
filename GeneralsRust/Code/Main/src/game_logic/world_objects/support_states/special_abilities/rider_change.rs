@@ -261,20 +261,14 @@ impl GameLogic {
             return Ok(false);
         };
 
-        let rider_birth = std::sync::Arc::downgrade(
-            &self
-                .objects
-                .get(&rider_id)
-                .expect("preflight rider")
-                .visual_draw_identity_token,
-        );
-        let container_birth = std::sync::Arc::downgrade(
-            &self
-                .objects
-                .get(&container_id)
-                .expect("preflight container")
-                .visual_draw_identity_token,
-        );
+        let Some(rider) = self.objects.get(&rider_id) else {
+            return Ok(false);
+        };
+        let rider_birth = std::sync::Arc::downgrade(&rider.visual_draw_identity_token);
+        let Some(container) = self.objects.get(&container_id) else {
+            return Ok(false);
+        };
+        let container_birth = std::sync::Arc::downgrade(&container.visual_draw_identity_token);
         let previous_births: Vec<_> = plan.previous_riders.iter().filter_map(|id| {
             self.objects.get(id).map(|object| (*id,
                 std::sync::Arc::downgrade(&object.visual_draw_identity_token)))
@@ -322,11 +316,10 @@ impl GameLogic {
                     true,
                 );
                 // C++ redeploy observes this receiving container at the call.
-                let position = self
-                    .objects
-                    .get(&container_id)
-                    .expect("same container")
-                    .get_position();
+                let Some(container) = self.objects.get(&container_id) else {
+                    return Ok(false);
+                };
+                let position = container.get_position();
                 if !self.set_owned_object_position_with_effects(
                     rider_id,
                     position,
@@ -337,10 +330,9 @@ impl GameLogic {
                 {
                     return Ok(false);
                 }
-                let rider = self
-                    .objects
-                    .get_mut(&rider_id)
-                    .expect("validated original rider");
+                let Some(rider) = self.objects.get_mut(&rider_id) else {
+                    return Ok(false);
+                };
                 rider.set_ai_state(
                     AIState::Docked,
                     self.frame,
@@ -373,31 +365,31 @@ impl GameLogic {
         // above, so the remove cannot fail after any state has changed.
         for &previous_rider_id in &plan.previous_riders {
             let (previous_metadata, bike_veterancy, previous_has_controller) = {
-                let container = self
-                    .objects
-                    .get(&container_id)
-                    .expect("RiderChange preflight container disappeared");
-                let previous = self
-                    .objects
-                    .get(&previous_rider_id)
-                    .expect("RiderChange preflight rider disappeared");
-                (
+                let Some(container) = self.objects.get(&container_id) else {
+                    return Ok(false);
+                };
+                let Some(previous) = self.objects.get(&previous_rider_id) else {
+                    return Ok(false);
+                };
+                let Some(previous_metadata) =
                     self.equivalent_rider_change_row(container, previous)
-                        .expect("RiderChange preflight roster disappeared")
-                        .clone(),
+                else {
+                    return Ok(false);
+                };
+                (
+                    previous_metadata.clone(),
                     container.experience.level,
                     previous.owner_player_id.is_some(),
                 )
             };
-            let removed = self
-                .objects
-                .get_mut(&container_id)
-                .expect("RiderChange preflight container disappeared")
-                .remove_occupant_with_partition_owner(
-                    previous_rider_id,
-                    &mut self.ownership_events,
-                    &mut self.partition_manager,
-                );
+            let Some(container) = self.objects.get_mut(&container_id) else {
+                return Ok(false);
+            };
+            let removed = container.remove_occupant_with_partition_owner(
+                previous_rider_id,
+                &mut self.ownership_events,
+                &mut self.partition_manager,
+            );
             debug_assert!(removed, "RiderChange preflight must make eject infallible");
             if !removed {
                 return Ok(false);
@@ -412,11 +404,10 @@ impl GameLogic {
                 // keep the ejected rider at the container origin instead of
                 // fabricating a pseudo-random offset.
                 let containment_actor_id = previous.id;
-                let position = self
-                    .objects
-                    .get(&container_id)
-                    .expect("same container")
-                    .get_position();
+                let Some(container) = self.objects.get(&container_id) else {
+                    return Ok(false);
+                };
+                let position = container.get_position();
                 self.change_owned_containment_world_membership(containment_actor_id, true);
                 if !self.set_owned_object_position_with_effects(
                     previous_rider_id,
@@ -444,10 +435,9 @@ impl GameLogic {
                     None,
                     true,
                 );
-                let previous = self
-                    .objects
-                    .get_mut(&containment_actor_id)
-                    .expect("containment operation preserves this birth");
+                let Some(previous) = self.objects.get_mut(&containment_actor_id) else {
+                    return Ok(false);
+                };
                 previous.clear_target(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
@@ -457,10 +447,9 @@ impl GameLogic {
                 if !same_previous(self, previous_id) || !same_container(self) || !same_rider(self) {
                     return Ok(false);
                 }
-                let previous = self
-                    .objects
-                    .get_mut(&previous_id)
-                    .expect("validated original rider");
+                let Some(previous) = self.objects.get_mut(&previous_id) else {
+                    return Ok(false);
+                };
                 previous.set_status_moving(false);
                 previous.set_status_attacking(false);
                 previous.deselect();
@@ -490,17 +479,15 @@ impl GameLogic {
         // OpenContain adds the rider to its list before redeployment and
         // RiderChangeContain::onContaining applies the RiderN state.
         {
-            let container = self
-                .objects
-                .get_mut(&container_id)
-                .expect("RiderChange preflight container disappeared");
+            let Some(container) = self.objects.get_mut(&container_id) else {
+                return Ok(false);
+            };
             container.occupants.push(rider_id);
         }
         {
-            let rider = self
-                .objects
-                .get_mut(&rider_id)
-                .expect("RiderChange preflight incoming rider disappeared");
+            let Some(rider) = self.objects.get_mut(&rider_id) else {
+                return Ok(false);
+            };
             rider.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
             ));
@@ -514,11 +501,10 @@ impl GameLogic {
                 false,
                 effects,
             );
-            let position = self
-                .objects
-                .get(&container_id)
-                .expect("same container")
-                .get_position();
+            let Some(container) = self.objects.get(&container_id) else {
+                return Ok(false);
+            };
+            let position = container.get_position();
             if !self.set_owned_object_position_with_effects(
                 rider_id,
                 position,
@@ -529,10 +515,9 @@ impl GameLogic {
             {
                 return Ok(false);
             }
-            let container = self
-                .objects
-                .get_mut(&container_id)
-                .expect("validated original container");
+            let Some(container) = self.objects.get_mut(&container_id) else {
+                return Ok(false);
+            };
             container.model_condition_bits |= plan.rider.model_condition_mask;
             container.mutate_rider_weapon_condition_at_frame(&plan.rider.weapon_set, true, self.frame);
             container.apply_object_status_mask_bits(plan.rider.object_status_mask);
@@ -548,10 +533,9 @@ impl GameLogic {
                 container.set_status_detected(true);
             }
             apply_rider_change_locomotor_binding(container, &plan.active_locomotor);
-            let rider = self
-                .objects
-                .get_mut(&rider_id)
-                .expect("validated original rider");
+            let Some(rider) = self.objects.get_mut(&rider_id) else {
+                return Ok(false);
+            };
             rider.set_ai_state(
                 AIState::Docked,
                 self.frame,
@@ -609,7 +593,6 @@ impl GameLogic {
                 }
             }
         }
-        self.record_combat_cycle_residual_load();
         Ok(true)
     }
 
@@ -693,15 +676,14 @@ impl GameLogic {
             return false;
         };
 
-        let removed = self
-            .objects
-            .get_mut(&container_id)
-            .expect("RiderChange preflight container disappeared")
-            .remove_occupant_with_partition_owner(
-                rider_id,
-                &mut self.ownership_events,
-                &mut self.partition_manager,
-            );
+        let Some(container) = self.objects.get_mut(&container_id) else {
+            return false;
+        };
+        let removed = container.remove_occupant_with_partition_owner(
+            rider_id,
+            &mut self.ownership_events,
+            &mut self.partition_manager,
+        );
         debug_assert!(removed, "RiderChange preflight must make exit infallible");
         if !removed {
             return false;

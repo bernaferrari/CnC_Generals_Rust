@@ -39,6 +39,7 @@ use glam::Vec3;
 use std::collections::HashSet;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const OVERLORD_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary weapon.
@@ -55,10 +56,12 @@ pub const NUCLEAR_TANK_DEATH_WEAPON: &str = "NuclearTankDeathWeapon";
 /// Retail PrimaryDamage base.
 pub const OVERLORD_PRIMARY_DAMAGE: f32 = 80.0;
 /// Retail PrimaryDamageRadius residual splash.
+#[cfg(test)]
 pub const OVERLORD_PRIMARY_RADIUS: f32 = 5.0;
 /// Retail SecondaryDamage.
 pub const OVERLORD_SECONDARY_DAMAGE: f32 = 20.0;
 /// Retail SecondaryDamageRadius.
+#[cfg(test)]
 pub const OVERLORD_SECONDARY_RADIUS: f32 = 10.0;
 /// Retail AttackRange.
 pub const OVERLORD_RANGE: f32 = 175.0;
@@ -70,6 +73,7 @@ pub const OVERLORD_CLIP_SIZE: u32 = 2;
 /// Retail WeaponSpeed residual (shell flight residual; host hits residual-instant).
 pub const OVERLORD_PROJECTILE_SPEED: f32 = 300.0;
 /// Retail ScatterRadiusVsInfantry residual (honesty only).
+#[cfg(test)]
 pub const OVERLORD_SCATTER_VS_INFANTRY: f32 = 10.0;
 
 /// Uranium PLAYER_UPGRADE WeaponBonus DAMAGE 125%.
@@ -78,6 +82,7 @@ pub const OVERLORD_URANIUM_DAMAGE_MULT: f32 = 1.25;
 // --- Body residual (ChinaTankOverlord) ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn overlord_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -130,6 +135,7 @@ pub fn is_overlord_gun_chassis(template_name: &str) -> bool {
 /// Whether residual fire should apply Overlord dual-radius gun residual.
 ///
 /// Callers should skip when portable gattling exclusive residual is active.
+#[cfg(test)]
 pub fn should_apply_overlord_gun_residual(is_chassis: bool, has_gattling_addon: bool) -> bool {
     is_chassis && !has_gattling_addon
 }
@@ -198,6 +204,7 @@ pub fn overlord_gun_weapon(has_uranium: bool) -> Weapon {
 /// Intended target at impact takes PrimaryDamage; nearby units within
 /// PrimaryDamageRadius take PrimaryDamage; SecondaryDamageRadius takes
 /// SecondaryDamage residual.
+#[cfg(test)]
 pub fn overlord_damage_at(distance_from_impact: f32, has_uranium: bool) -> f32 {
     let (primary, secondary) = overlord_ring_damage(has_uranium);
     if distance_from_impact <= OVERLORD_PRIMARY_RADIUS {
@@ -211,6 +218,7 @@ pub fn overlord_damage_at(distance_from_impact: f32, has_uranium: bool) -> f32 {
 
 // --- Wave 63 residual honesty packs ---
 /// Apply OverlordTankGun ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn overlord_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -229,6 +237,7 @@ pub fn overlord_scatter_aim(
 }
 
 /// Whether OverlordTankGun residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn overlord_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,

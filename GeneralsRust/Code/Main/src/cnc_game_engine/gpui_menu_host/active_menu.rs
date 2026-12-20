@@ -248,4 +248,4 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     result
 }
 
-const RENDER_LIMIT: &str = "GPUI:RenderLimit";
+pub(super) const RENDER_LIMIT: &str = "GPUI:RenderLimit";

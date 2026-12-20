@@ -73,6 +73,7 @@ pub const SIDE_GLA_STEALTH: &str = "GLAStealthGeneral";
 
 /// Ordered residual faction side table: (template name, side, base_side, playable, old_faction).
 /// Order matches retail PlayerTemplate.ini declaration order.
+#[cfg(test)]
 pub const FACTION_SIDE_RESIDUAL_TABLE: &[(&str, &str, &str, bool, bool)] = &[
     ("FactionCivilian", SIDE_CIVILIAN, SIDE_CIVILIAN, false, true),
     ("FactionObserver", SIDE_OBSERVER, SIDE_OBSERVER, false, true),
@@ -444,9 +445,11 @@ pub fn find_player_template_by_side(side: &str) -> Option<&'static PlayerTemplat
 // ---------------------------------------------------------------------------
 
 /// GameData.ini DefaultStartingCash residual.
+#[cfg(test)]
 pub const DEFAULT_STARTING_CASH: u32 = 10_000;
 
 /// multiplayer.ini MultiplayerStartingMoneyChoice residual list (ordered).
+#[cfg(test)]
 pub const MULTIPLAYER_STARTING_CASH_CHOICES: &[u32] = &[5_000, 10_000, 20_000, 50_000];
 
 /// multiplayer.ini default MultiplayerStartingMoneyChoice residual (Default=Yes).
@@ -458,11 +461,15 @@ pub const MULTIPLAYER_DEFAULT_STARTING_CASH: u32 = 10_000;
 pub const PLAYER_TEMPLATE_START_MONEY: u32 = 0;
 
 /// GameData.ini HumanSoloPlayerHealthBonus residual by difficulty (percent → factor).
+#[cfg(test)]
 pub const HUMAN_SOLO_HEALTH_BONUS_EASY: f32 = 1.50;
+#[cfg(test)]
 pub const HUMAN_SOLO_HEALTH_BONUS_NORMAL: f32 = 1.00;
+#[cfg(test)]
 pub const HUMAN_SOLO_HEALTH_BONUS_HARD: f32 = 0.80;
 
 /// Whether a cash amount is a valid multiplayer starting-cash choice residual.
+#[cfg(test)]
 pub fn is_valid_starting_cash_choice(amount: u32) -> bool {
     MULTIPLAYER_STARTING_CASH_CHOICES.contains(&amount)
 }
@@ -665,8 +672,10 @@ pub fn resource_gatherers_for_side_difficulty(side: &str, diff: AIDifficulty) ->
 // ---------------------------------------------------------------------------
 
 /// C++ VictoryType::VICTORY_NOBUILDINGS residual value.
+#[cfg(test)]
 pub const VICTORY_NO_BUILDINGS_BIT: u32 = 1;
 /// C++ VictoryType::VICTORY_NOUNITS residual value.
+#[cfg(test)]
 pub const VICTORY_NO_UNITS_BIT: u32 = 2;
 /// C++ default m_victoryConditions residual: both flags set.
 #[cfg(test)]

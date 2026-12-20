@@ -8,26 +8,33 @@
 //! Snapshot and beam/FX parity still require runtime verification.
 
 /// Logic frames per second residual.
+#[cfg(test)]
 pub const PDL_LOGIC_FPS: f32 = 30.0;
 
 /// Retail PrimaryTargetTypes residual name list (all carriers).
+#[cfg(test)]
 pub const PDL_PRIMARY_TARGET_TYPES: &[&str] = &["BALLISTIC_MISSILE", "SMALL_MISSILE"];
 /// Retail Paladin SecondaryTargetTypes residual name list.
+#[cfg(test)]
 pub const PDL_SECONDARY_TARGET_TYPES: &[&str] = &["INFANTRY"];
 
 /// Retail PaladinPointDefenseLaser AttackRange residual.
 pub const PALADIN_PDL_FIRE_RANGE: f32 = 65.0;
 
 /// Retail Paladin PointDefenseLaserUpdate ScanRange residual.
+#[cfg(test)]
 pub const PALADIN_PDL_SCAN_RANGE: f32 = 120.0;
 
 /// ScanRate 500ms → 15 frames @ 30 FPS.
+#[cfg(test)]
 pub const PALADIN_PDL_SCAN_RATE_FRAMES: u32 = 15;
 
 /// Retail Paladin PredictTargetVelocityFactor residual.
+#[cfg(test)]
 pub const PALADIN_PDL_VELOCITY_PREDICT: f32 = 3.0;
 
 /// Retail PaladinPointDefenseLaser PrimaryDamage residual.
+#[cfg(test)]
 pub const PALADIN_PDL_DAMAGE: f32 = 100.0;
 
 /// Retail PaladinPointDefenseLaser DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
@@ -40,31 +47,38 @@ pub const AVENGER_PDL_FIRE_RANGE: f32 = 100.0;
 pub const AVENGER_PDL_SCAN_RANGE: f32 = 200.0;
 
 /// Residual host scan cadence: min non-zero stream = 100ms → 3 frames.
+#[cfg(test)]
 pub const AVENGER_PDL_SCAN_RATE_FRAMES: u32 = 3;
 
 /// Retail Avenger PredictTargetVelocityFactor residual.
+#[cfg(test)]
 pub const AVENGER_PDL_VELOCITY_PREDICT: f32 = 1.0;
 
 /// Retail Avenger DelayBetweenShots 500ms → 15 frames per independent module.
 pub const AVENGER_PDL_DELAY_FRAMES: u32 = 15;
 
 /// Retail AvengerPointDefenseLaser PrimaryDamage residual.
+#[cfg(test)]
 pub const AVENGER_PDL_DAMAGE: f32 = 100.0;
 
 /// Retail AirF_RaptorPointDefenseLaser / AirF_PointDefenseLaser AttackRange residual.
 pub const KING_RAPTOR_PDL_FIRE_RANGE: f32 = 65.0;
 
 /// Retail King Raptor PointDefenseLaserUpdate ScanRange residual.
+#[cfg(test)]
 pub const KING_RAPTOR_PDL_SCAN_RANGE: f32 = 200.0;
 
 /// Residual host scan cadence: min non-zero stream = 10ms → 0 frames (round) /
 /// host uses every-frame residual when < 1 frame (see `pdl_scan_rate_frames`).
+#[cfg(test)]
 pub const KING_RAPTOR_PDL_SCAN_RATE_FRAMES: u32 = 0;
 
 /// Host residual collapses dual lasers → use higher Predict factor (**2.0**).
+#[cfg(test)]
 pub const KING_RAPTOR_PDL_VELOCITY_PREDICT: f32 = 2.0;
 
 /// Retail AirF_RaptorPointDefenseLaser PrimaryDamage residual.
+#[cfg(test)]
 pub const KING_RAPTOR_PDL_DAMAGE: f32 = 100.0;
 
 /// Retail dual lasers DelayBetweenShots 250ms each → residual collapse to ~4 frames.
@@ -72,22 +86,28 @@ pub const KING_RAPTOR_PDL_DAMAGE: f32 = 100.0;
 pub const KING_RAPTOR_PDL_DELAY_FRAMES: u32 = 4;
 
 /// Retail AirF_AmericaVehicleChinook PointDefenseLaserUpdate ScanRange residual.
+#[cfg(test)]
 pub const COMBAT_CHINOOK_PDL_SCAN_RANGE: f32 = 250.0;
 
 /// ScanRate 33ms → 1 frame @ 30 FPS.
+#[cfg(test)]
 pub const COMBAT_CHINOOK_PDL_SCAN_RATE_FRAMES: u32 = 1;
 
 /// Retail Combat Chinook PredictTargetVelocityFactor residual.
+#[cfg(test)]
 pub const COMBAT_CHINOOK_PDL_VELOCITY_PREDICT: f32 = 1.0;
 
 /// Retail AirF_PointDefenseLaser AttackRange residual (Combat Chinook single laser).
+#[cfg(test)]
 pub const COMBAT_CHINOOK_PDL_FIRE_RANGE: f32 = 65.0;
 
 /// Retail AirF_PointDefenseLaser PrimaryDamage residual.
+#[cfg(test)]
 pub const COMBAT_CHINOOK_PDL_DAMAGE: f32 = 100.0;
 
 /// Retail AirF_PointDefenseLaser DelayBetweenShots 250ms → ~8 frames @ 30 FPS
 /// (single laser; not dual-stream collapse).
+#[cfg(test)]
 pub const COMBAT_CHINOOK_PDL_DELAY_FRAMES: u32 = 8;
 
 /// Retail PointDefenseLaserBeam LifetimeUpdate Min/MaxLifetime = 95 ms → 3f @ 30 FPS.
@@ -97,6 +117,7 @@ pub const PDL_LASER_BEAM_LIFETIME_FRAMES: u32 = (PDL_LASER_BEAM_LIFETIME_MS * 30
 pub const PDL_LASER_BEAM_DEFAULT: &str = "PointDefenseLaserBeam";
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn pdl_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -222,6 +243,7 @@ pub fn pdl_module_count(template_name: &str) -> usize {
 }
 
 /// Residual fire range for a PDL carrier.
+#[cfg(test)]
 pub fn pdl_fire_range(template_name: &str) -> f32 {
     if is_combat_chinook_pdl_carrier(template_name) {
         COMBAT_CHINOOK_PDL_FIRE_RANGE
@@ -235,6 +257,7 @@ pub fn pdl_fire_range(template_name: &str) -> f32 {
 }
 
 /// Residual scan range (retail PointDefenseLaserUpdate ScanRange).
+#[cfg(test)]
 pub fn pdl_scan_range(template_name: &str) -> f32 {
     if is_combat_chinook_pdl_carrier(template_name) {
         COMBAT_CHINOOK_PDL_SCAN_RANGE
@@ -252,6 +275,7 @@ pub fn pdl_scan_range(template_name: &str) -> f32 {
 /// 0 msec = every frame residual. Dual-laser carriers collapse to the faster
 /// non-zero stream when present (Avenger laser-two **100**ms, King Raptor
 /// Raptor laser **10**ms → 0 frames round → every-frame residual).
+#[cfg(test)]
 pub fn pdl_scan_rate_frames(template_name: &str) -> u32 {
     if is_combat_chinook_pdl_carrier(template_name) {
         COMBAT_CHINOOK_PDL_SCAN_RATE_FRAMES
@@ -268,6 +292,7 @@ pub fn pdl_scan_rate_frames(template_name: &str) -> u32 {
 ///
 /// Fail-closed: constant exposed for residual math; full C++ velocity seeker
 /// not simulated in host intercept destroy path.
+#[cfg(test)]
 pub fn pdl_velocity_predict(template_name: &str) -> f32 {
     if is_combat_chinook_pdl_carrier(template_name) {
         COMBAT_CHINOOK_PDL_VELOCITY_PREDICT
@@ -281,6 +306,7 @@ pub fn pdl_velocity_predict(template_name: &str) -> f32 {
 }
 
 /// Residual damage per intercept shot.
+#[cfg(test)]
 pub fn pdl_damage(template_name: &str) -> f32 {
     if is_combat_chinook_pdl_carrier(template_name) {
         COMBAT_CHINOOK_PDL_DAMAGE
@@ -294,6 +320,7 @@ pub fn pdl_damage(template_name: &str) -> f32 {
 }
 
 /// Residual reload delay in logic frames.
+#[cfg(test)]
 pub fn pdl_delay_frames(template_name: &str) -> u32 {
     if is_combat_chinook_pdl_carrier(template_name) {
         COMBAT_CHINOOK_PDL_DELAY_FRAMES
@@ -310,6 +337,7 @@ pub fn pdl_delay_frames(template_name: &str) -> u32 {
 ///
 /// Retail: Paladin has Secondary INFANTRY; Avenger / King Raptor / Combat Chinook
 /// list only PrimaryTargetTypes (no secondary infantry intercept residual).
+#[cfg(test)]
 pub fn pdl_has_secondary_infantry(template_name: &str) -> bool {
     if is_avenger_carrier(template_name)
         || is_king_raptor_carrier(template_name)
@@ -325,6 +353,7 @@ pub fn pdl_has_secondary_infantry(template_name: &str) -> bool {
 ///
 /// Retail PrimaryTargetTypes = BALLISTIC_MISSILE SMALL_MISSILE.
 /// Fail-closed: KindOf::Projectile + name residual (missile/rocket/scud/tomahawk).
+#[cfg(test)]
 pub fn is_primary_intercept_target(
     is_projectile_kind: bool,
     is_alive: bool,
@@ -341,6 +370,7 @@ pub fn is_primary_intercept_target(
 }
 
 /// Name residual for ballistic / small missiles without KindOf::Projectile.
+#[cfg(test)]
 pub fn is_missile_name_residual(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     // Avoid false positives: MissileDefender infantry, Patriot Battery structure,
@@ -371,6 +401,7 @@ pub fn is_missile_name_residual(template_name: &str) -> bool {
 /// Lower priority than missiles; residual damages infantry in fire range.
 /// Leftover `scan_closest_target` / C++ `scanClosestTarget` skip STEALTHED &&
 /// !DETECTED && !DISGUISED (cloaked Ninja/Burton/Kell never lock).
+#[cfg(test)]
 pub fn is_secondary_intercept_target(
     is_infantry: bool,
     is_alive: bool,
@@ -387,6 +418,7 @@ pub fn is_secondary_intercept_target(
 }
 
 /// 2D distance check residual (C++ FROM_CENTER_2D).
+#[cfg(test)]
 pub fn in_pdl_range_2d(carrier_pos: (f32, f32), target_pos: (f32, f32), range: f32) -> bool {
     let dx = carrier_pos.0 - target_pos.0;
     let dz = carrier_pos.1 - target_pos.1;
@@ -394,6 +426,7 @@ pub fn in_pdl_range_2d(carrier_pos: (f32, f32), target_pos: (f32, f32), range: f
 }
 
 /// Priority score: lower is better. Primary missiles = 0, secondary infantry = 1.
+#[cfg(test)]
 pub fn intercept_priority(is_primary: bool, is_secondary: bool) -> Option<u8> {
     if is_primary {
         Some(0)

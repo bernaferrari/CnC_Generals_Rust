@@ -425,10 +425,6 @@ impl GameLogic {
     }
 
     /// Command selected units to stop all actions
-    pub fn command_stop(&mut self, player_id: u32) {
-        self.command_stop_with_effects(player_id, &mut Default::default())
-    }
-
     pub(crate) fn command_stop_with_effects(
         &mut self,
         player_id: u32,
@@ -596,26 +592,6 @@ impl GameLogic {
             can_attack: obj.can_attack(),
             can_move: obj.is_mobile(),
         })
-    }
-
-    /// Spawn a unit at the specified position (for testing/cheats)
-    pub fn spawn_unit(
-        &mut self,
-        template_name: &str,
-        team: Team,
-        position: Vec3,
-    ) -> Option<ObjectId> {
-        self.spawn_unit_with_effects(template_name, team, position, &mut Default::default())
-    }
-
-    pub(crate) fn spawn_unit_with_effects(
-        &mut self,
-        template_name: &str,
-        team: Team,
-        position: Vec3,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Option<ObjectId> {
-        self.create_object_with_script_effects(template_name, team, position, None, effects)
     }
 
     pub(in super::super) fn template_team_hint(name: &str) -> Option<Team> {

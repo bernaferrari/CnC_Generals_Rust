@@ -697,7 +697,6 @@ impl HostDeliverPayloadRegistry {
             let mut flight = HostCargoPlaneFlight::new_supply_drop(id, target_position);
             if kind == HostDeliverPayloadKind::SuperweaponOclBomb {
                 flight.transport_template = kind.transport_template().to_string();
-                // B52 preferred height residual honesty.
                 flight.preferred_height = flight.preferred_height.max(120.0);
                 flight.delivery_distance = 140.0;
             } else if kind == HostDeliverPayloadKind::SuperweaponCrateDrop {

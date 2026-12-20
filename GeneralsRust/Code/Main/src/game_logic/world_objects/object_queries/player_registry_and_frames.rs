@@ -422,7 +422,6 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Wave 238: economy probe without exposing `&Player` to engine dual-read paths.
     #[inline]
     pub fn player_economy(&self, id: u32) -> Option<(u32, i32, i32, i32)> {
         self.players.get(&id).map(|p| {
@@ -435,7 +434,6 @@ impl GameLogic {
         })
     }
 
-    /// Wave 238: unlocked sciences without exposing `&Player`.
     #[inline]
     pub fn player_unlocked_sciences(&self, id: u32) -> Vec<String> {
         self.players
@@ -445,7 +443,6 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Wave 238: science purchase points without exposing `&Player`.
     #[inline]
     pub fn player_science_purchase_points(&self, id: u32) -> i32 {
         self.players
@@ -454,7 +451,6 @@ impl GameLogic {
             .unwrap_or(0)
     }
 
-    /// Wave 238: science purchase capability without exposing `&Player`.
     #[inline]
     pub fn player_can_purchase_science(&self, id: u32, science_name: &str) -> bool {
         let Some(player) = self.players.get(&id) else {
@@ -474,13 +470,11 @@ impl GameLogic {
             .is_some()
     }
 
-    /// Wave 239: team probe without exposing `&Player`.
     #[inline]
     pub fn player_team(&self, id: u32) -> Option<Team> {
         self.players.get(&id).map(|p| p.team)
     }
 
-    /// Wave 239: command-center world pose for a specific player.
     /// C++ `viewCommandCenter` iterates `localPlayer` objects only
     /// (`CommandXlat.cpp:780-793`), then most expensive structure via
     /// `calcCostToBuild(controllingPlayer)`.
@@ -518,25 +512,21 @@ impl GameLogic {
         center.or(fallback)
     }
 
-    /// Wave 240: existence probe without exposing `&Player`.
     #[inline]
     pub fn player_exists(&self, id: u32) -> bool {
         self.players.contains_key(&id)
     }
 
-    /// Wave 240: display name without exposing `&Player`.
     #[inline]
     pub fn player_name(&self, id: u32) -> Option<String> {
         self.players.get(&id).map(|p| p.name.clone())
     }
 
-    /// Wave 240: alive flag without exposing `&Player`.
     #[inline]
     pub fn player_is_alive(&self, id: u32) -> bool {
         self.players.get(&id).map(|p| p.is_alive).unwrap_or(false)
     }
 
-    /// Wave 240: UI color without exposing `&Player`.
     #[inline]
     pub fn player_color_rgb(&self, id: u32) -> Option<(u8, u8, u8)> {
         self.players
@@ -555,7 +545,6 @@ impl GameLogic {
         Some([r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0])
     }
 
-    /// Wave 240: selected object ids without exposing `&Player`.
     #[inline]
     pub fn player_selected_objects(&self, id: u32) -> Vec<ObjectId> {
         self.players
@@ -564,7 +553,6 @@ impl GameLogic {
             .unwrap_or_default()
     }
 
-    /// Wave 240: ordered player id roster without exposing `&Player`.
     #[inline]
     pub fn player_ids(&self) -> Vec<u32> {
         let mut ids: Vec<u32> = self.players.keys().copied().collect();
@@ -572,7 +560,6 @@ impl GameLogic {
         ids
     }
 
-    /// Wave 240: raise supplies floor without exposing `&mut Player`.
     #[inline]
     pub fn ensure_player_min_supplies(&mut self, id: u32, min_supplies: u32) {
         if let Some(p) = self.players.get_mut(&id) {
@@ -580,7 +567,6 @@ impl GameLogic {
         }
     }
 
-    /// Wave 243: refund supplies without exposing `&mut Player`.
     #[inline]
     pub fn player_refund_supplies(&mut self, id: u32, supplies: u32) {
         if supplies == 0 {

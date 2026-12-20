@@ -1,14 +1,6 @@
-//! Technical, napalm, gattling chain-gun and dragon flame residuals.
-
 use super::*;
 
 impl GameLogic {
-    /// Record Technical residual passenger load honesty (Enter residual).
-    pub fn record_technical_residual_load(&mut self) {}
-
-    /// Record Technical residual passenger unload honesty.
-    pub fn record_technical_residual_unload(&mut self) {}
-
     /// True when the authored primary weapon is `DragonTankFlameWeapon(/Upgraded)`.
     pub(in super::super::super) fn has_authored_dragon_flame_weapon(obj: &Object) -> bool {
         use crate::game_logic::host_dragon_tank::{
@@ -20,7 +12,7 @@ impl GameLogic {
         })
     }
 
-    /// Apply BlackNapalm residual to a Dragon Tank (PLAYER_UPGRADE flame residual).
+    /// Apply BlackNapalm to a Dragon Tank (PLAYER_UPGRADE).
     pub fn apply_dragon_black_napalm_upgrade(&mut self, object_id: ObjectId) -> bool {
         use crate::game_logic::host_dragon_tank::{
             UPGRADE_CHINA_BLACK_NAPALM, dragon_flame_weapon,
@@ -57,8 +49,7 @@ impl GameLogic {
         }
     }
 
-    /// Apply Chain Guns residual to a Gattling Tank or Gattling Cannon structure
-    /// (PLAYER_UPGRADE damage residual × 1.25).
+    /// Apply Chain Guns to a Gattling Tank or Gattling Cannon structure (PLAYER_UPGRADE × 1.25).
     pub fn apply_gattling_chain_guns_upgrade(&mut self, object_id: ObjectId) -> bool {
         use crate::game_logic::host_base_defense::{
             gattling_building_air_weapon, gattling_building_ground_weapon,
@@ -90,7 +81,7 @@ impl GameLogic {
         true
     }
 
-    /// Advance structure Gattling Cannon continuous-fire ramp residual after a shot.
+    /// Advance structure Gattling Cannon continuous-fire ramp after a shot.
     pub(in super::super::super) fn advance_gattling_building_continuous_fire(
         &mut self,
         attacker_id: ObjectId,
@@ -136,7 +127,6 @@ impl GameLogic {
         obj.continuous_fire_coast_until_frame =
             gattling_building_coast_until_after_shot(frame, prev_level);
 
-        // Rebind weapons with ramped reload residual.
         if let Some(w) = obj.weapon.as_mut() {
             let refreshed = gattling_building_ground_weapon(new_level, chain);
             w.damage = refreshed.damage;
@@ -183,7 +173,7 @@ impl GameLogic {
         }
     }
 
-    /// Advance Gattling continuous-fire ramp residual after a successful shot.
+    /// Advance Gattling continuous-fire ramp after a successful shot.
     pub(in super::super::super) fn advance_gattling_continuous_fire(
         &mut self,
         attacker_id: ObjectId,
@@ -227,7 +217,6 @@ impl GameLogic {
         // speedUp runs after firing), so the deadline uses prev_level.
         obj.continuous_fire_coast_until_frame = gattling_coast_until_after_shot(frame, prev_level);
 
-        // Rebind weapons with ramped reload residual.
         if let Some(w) = obj.weapon.as_mut() {
             let refreshed = gattling_ground_weapon(new_level, chain);
             w.damage = refreshed.damage;

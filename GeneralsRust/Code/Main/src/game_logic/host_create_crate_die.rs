@@ -332,6 +332,7 @@ pub struct CrateDieGates<'a> {
     pub killer_sciences: &'a [String],
 }
 
+#[cfg(test)]
 pub fn try_roll_crate_spawn(
     definitions: &game_engine::common::ini::ParsedCrateSystem,
     crate_data_name: &str,

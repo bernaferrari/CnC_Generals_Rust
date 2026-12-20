@@ -5,7 +5,7 @@ use super::*;
 fn installed_draw_bone_observes_completed_cpu_physics_before_particle_phase() {
     use super::receiving_native_draw_tests::{static_asset, visible_emitter_manager};
     use game_engine::common::thing::module::{ModuleDataHandle, ModuleInterfaceType};
-    use gamelogic::object::draw::w3d_model_draw::{ModelConditionInfo, ParticleSysBoneInfo};
+    use game_engine::common::thing::draw_module_data::{ModelConditionInfo, ParticleSysBoneInfo};
 
     crate::test_support::ensure_ambient_host();
     let assets = static_asset();

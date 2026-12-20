@@ -21,6 +21,7 @@
 //! - Not network detector / upgrade replication (network deferred)
 
 /// Logic frames per second residual (C++ LOGICFRAMES_PER_SECOND).
+#[cfg(test)]
 pub const SENTRY_LOGIC_FPS: f32 = 30.0;
 
 /// Retail Upgrade_AmericaSentryDroneGun name.
@@ -33,20 +34,26 @@ pub const SENTRY_DRONE_GUN_WEAPON: &str = "SentryDroneGun";
 pub const SENTRY_DETECTION_RANGE: f32 = 225.0;
 
 /// DetectionRate 900ms → 27 frames @ 30 FPS.
+#[cfg(test)]
 pub const SENTRY_DETECTION_RATE_FRAMES: u32 = 27;
 
 /// Retail SentryDroneGun PrimaryDamage.
+#[cfg(test)]
 pub const SENTRY_GUN_DAMAGE: f32 = 8.0;
 /// Retail SentryDroneGun AttackRange.
+#[cfg(test)]
 pub const SENTRY_GUN_RANGE: f32 = 150.0;
 /// Retail DelayBetweenShots 200ms → 6 frames @ 30 FPS.
+#[cfg(test)]
 pub const SENTRY_GUN_DELAY_FRAMES: u32 = 6;
 
 // --- DeployStyleAIUpdate residual (AmericaVehicleSentryDrone ModuleTag_04) ---
 
 /// PackTime 1000ms → 30 frames @ 30 FPS.
+#[cfg(test)]
 pub const SENTRY_PACK_TIME_FRAMES: u32 = 30;
 /// UnpackTime 1000ms → 30 frames @ 30 FPS.
+#[cfg(test)]
 pub const SENTRY_UNPACK_TIME_FRAMES: u32 = 30;
 
 // --- StealthUpdate residual (AmericaVehicleSentryDrone ModuleTag_06) ---
@@ -55,11 +62,13 @@ pub const SENTRY_UNPACK_TIME_FRAMES: u32 = 30;
 pub const SENTRY_STEALTH_DELAY_FRAMES: u32 = 60;
 
 /// Absolute frame when Sentry residual may re-cloak after a reveal.
+#[cfg(test)]
 pub fn sentry_stealth_allowed_frame(current_frame: u32) -> u32 {
     current_frame.saturating_add(SENTRY_STEALTH_DELAY_FRAMES)
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn sentry_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -69,11 +78,7 @@ pub fn sentry_ms_to_frames(ms: u32) -> u32 {
 
 #[inline]
 fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
-    let h = haystack.as_bytes();
-    let n = needle_lower.as_bytes();
-    !n.is_empty()
-        && h.len() >= n.len()
-        && h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+    crate::game_logic::host_types::host_contains_ascii_ci(haystack, needle_lower)
 }
 
 /// Whether template is a residual Sentry Drone.
@@ -104,11 +109,13 @@ pub fn is_sentry_drone_template(template_name: &str) -> bool {
 }
 
 /// Whether residual spawn should install detector fields.
+#[cfg(test)]
 pub fn sentry_spawn_is_detector(template_name: &str) -> bool {
     is_sentry_drone_template(template_name)
 }
 
 /// Detection range residual for Sentry (retail DetectionRange = 225).
+#[cfg(test)]
 pub fn sentry_detection_range(template_name: &str) -> Option<f32> {
     if is_sentry_drone_template(template_name) {
         Some(SENTRY_DETECTION_RANGE)

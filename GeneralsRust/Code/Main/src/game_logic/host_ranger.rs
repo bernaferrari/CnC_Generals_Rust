@@ -32,6 +32,7 @@ use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
 use glam::Vec3;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const RANGER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary weapon.
@@ -55,10 +56,13 @@ pub const RANGER_RIFLE_CLIP_RELOAD_FRAMES: u32 = 21;
 /// Retail FlashBang PrimaryDamage.
 pub const FLASHBANG_PRIMARY_DAMAGE: f32 = 35.0;
 /// Retail FlashBang PrimaryDamageRadius.
+#[cfg(test)]
 pub const FLASHBANG_PRIMARY_RADIUS: f32 = 10.0;
 /// Retail FlashBang SecondaryDamage.
+#[cfg(test)]
 pub const FLASHBANG_SECONDARY_DAMAGE: f32 = 10.0;
 /// Retail FlashBang SecondaryDamageRadius.
+#[cfg(test)]
 pub const FLASHBANG_SECONDARY_RADIUS: f32 = 40.0;
 /// Retail FlashBang AttackRange.
 pub const FLASHBANG_RANGE: f32 = 175.0;
@@ -71,11 +75,13 @@ pub const FLASHBANG_CLIP_SIZE: u32 = 1;
 /// Retail WeaponSpeed residual.
 pub const FLASHBANG_PROJECTILE_SPEED: f32 = 120.0;
 /// Retail ScatterRadius residual.
+#[cfg(test)]
 pub const FLASHBANG_SCATTER_RADIUS: f32 = 4.0;
 
 // --- Body residual (AmericaInfantryRanger) ---
 
 /// Convert residual milliseconds to logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn ranger_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -195,6 +201,7 @@ pub fn ranger_flashbang_weapon() -> Weapon {
 }
 
 /// (damage, range, delay_frames) for rifle residual.
+#[cfg(test)]
 pub fn ranger_rifle_stats() -> (f32, f32, u32) {
     (
         RANGER_RIFLE_DAMAGE,
@@ -209,6 +216,7 @@ pub fn ranger_rifle_stats() -> (f32, f32, u32) {
 /// - Others within PrimaryDamageRadius **10**: PrimaryDamage **35**
 /// - Others within SecondaryDamageRadius **40**: SecondaryDamage **10**
 /// - Outside both: 0
+#[cfg(test)]
 pub fn flashbang_damage_at(is_intended_target: bool, distance_from_impact: f32) -> f32 {
     if is_intended_target {
         return FLASHBANG_PRIMARY_DAMAGE;
@@ -225,6 +233,7 @@ pub fn flashbang_damage_at(is_intended_target: bool, distance_from_impact: f32) 
 /// Apply RangerFlashBangGrenadeWeapon ScatterRadius residual to aim.
 ///
 /// Retail uses ScatterRadius **4** (not ScatterRadiusVsInfantry) — applies vs any target.
+#[cfg(test)]
 pub fn ranger_flashbang_scatter_aim(
     aim: Vec3,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
@@ -244,6 +253,7 @@ pub fn ranger_flashbang_scatter_aim(
 }
 
 /// Whether RangerFlashBangGrenadeWeapon residual misses intended via ScatterRadius (**4**).
+#[cfg(test)]
 pub fn ranger_flashbang_scatter_misses(
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
     target_hit_radius: f32,

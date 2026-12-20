@@ -562,67 +562,7 @@ impl Object {
         )
     }
 
-    pub(in crate::game_logic) fn begin_damage_from_typed_death_with_host_hp_at_frame(
-        &mut self,
-        damage: f32,
-        source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        force_host_hp: bool,
-        fx_override: Option<crate::game_logic::combat::DamageType>,
-        frame: u32,
-        context: &DamageHitContext,
-        health_events: &mut crate::game_logic::HostHealthEvents,
-        player_effects: &mut dyn FnMut(BodyPlayerEffect),
-    ) -> DamageApplication {
-        self.begin_damage_from_typed_death_with_effects(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            force_host_hp,
-            fx_override,
-            frame,
-            context,
-            health_events,
-            player_effects,
-            &mut Object::standalone_body_fx,
-        )
-    }
-
-    fn begin_damage_from_typed_death_with_effects(
-        &mut self,
-        damage: f32,
-        source: Option<ObjectId>,
-        damage_type: crate::game_logic::combat::DamageType,
-        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
-        force_host_hp: bool,
-        fx_override: Option<crate::game_logic::combat::DamageType>,
-        frame: u32,
-        context: &DamageHitContext,
-        health_events: &mut crate::game_logic::HostHealthEvents,
-        player_effects: &mut dyn FnMut(BodyPlayerEffect),
-        body_fx: &mut BodyStateFxReceiver<'_>,
-    ) -> DamageApplication {
-        self.begin_damage_from_typed_death_with_effects_with_operation(
-            damage,
-            source,
-            damage_type,
-            death_type,
-            force_host_hp,
-            fx_override,
-            frame,
-            context,
-            health_events,
-            player_effects,
-            body_fx,
-            frame,
-            &mut Default::default(),
-            None,
-        )
-    }
-
-    fn begin_damage_from_typed_death_with_effects_with_operation(
+    pub(super) fn begin_damage_from_typed_death_with_effects_with_operation(
         &mut self,
         damage: f32,
         source: Option<ObjectId>,

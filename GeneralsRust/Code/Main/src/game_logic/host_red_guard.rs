@@ -55,12 +55,16 @@ pub const REDGUARD_RANGE: f32 = 100.0;
 pub const REDGUARD_BASE_DELAY_FRAMES: u32 = 30;
 
 /// Bayonet PrimaryDamage residual (one-shot kill).
+#[cfg(test)]
 pub const BAYONET_DAMAGE: f32 = 10_000.0;
 /// Bayonet AttackRange residual.
+#[cfg(test)]
 pub const BAYONET_RANGE: f32 = 2.0;
 /// Bayonet DelayBetweenShots 1900ms → 57 frames @ 30 FPS.
+#[cfg(test)]
 pub const BAYONET_DELAY_FRAMES: u32 = 57;
 /// Bayonet PreAttackDelay 1400ms residual (fail-closed vs full pre-attack lock).
+#[cfg(test)]
 pub const BAYONET_PRE_ATTACK_FRAMES: u32 = 42;
 
 /// HORDE WeaponBonus RATE_OF_FIRE 150%.
@@ -170,6 +174,7 @@ pub fn red_guard_weapon(in_horde: bool, has_nationalism: bool) -> Weapon {
 }
 
 /// Residual bayonet Weapon (close-range one-shot).
+#[cfg(test)]
 pub fn red_guard_bayonet_weapon() -> Weapon {
     Weapon {
         damage: BAYONET_DAMAGE,
@@ -199,6 +204,7 @@ pub fn red_guard_bayonet_weapon() -> Weapon {
 /// Whether bayonet residual should apply for this shot.
 ///
 /// Residual: target is living infantry, horizontal distance ≤ BAYONET_RANGE.
+#[cfg(test)]
 pub fn should_apply_bayonet_residual(
     is_red_guard: bool,
     target_is_infantry: bool,
@@ -214,12 +220,11 @@ pub fn should_apply_bayonet_residual(
 
 /// 2D distance residual (XZ plane).
 pub fn distance_2d(ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
-    let dx = ax - bx;
-    let dz = az - bz;
-    (dx * dx + dz * dz).sqrt()
+    crate::game_logic::host_types::host_distance_2d_xz(ax, az, bx, bz)
 }
 
 /// Re-export nationalism tag helper for call sites.
+#[cfg(test)]
 pub fn apply_nationalism_tag_detect(applied_upgrades: &std::collections::HashSet<String>) -> bool {
     has_nationalism_upgrade(applied_upgrades)
 }

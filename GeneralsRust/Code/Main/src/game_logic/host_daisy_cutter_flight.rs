@@ -6,7 +6,6 @@
 //! - `SUPERWEAPON_MOAB` Transport=`AmericaJetB3` Payload=`MOAB`
 //!   DeliveryDistance **160** PreOpenDistance **160**
 //!
-//! Residual playability slice:
 //! - Spawn transport residual toward target
 //! - Drop bomb near DeliveryDistance
 //! - Bomb falls and detonates (Daisy 2000/r100 or MOAB 2000/r150)

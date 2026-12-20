@@ -793,7 +793,7 @@ impl ControlBar {
             let mut sp_update_found = false;
             let mut power_in_use = false;
             if let Some(common_power_type) =
-                gamelogic::common::types::SpecialPowerType::from_u32(power_type_value)
+                generals_sim::special_power::SpecialPowerType::from_u32(power_type_value)
             {
                 for mut module in obj.get_behavior_modules() {
                     let Ok(mut guard) = module.access() else {

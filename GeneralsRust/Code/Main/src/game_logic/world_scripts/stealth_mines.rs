@@ -270,12 +270,7 @@ impl GameLogic {
         }
     }
 
-    #[cfg(test)]
     /// C++ MinefieldBehavior::update producer-death drain + AutoHeal + onDamage virtual sync.
-    fn update_land_mine_regen_and_virtual(&mut self) -> generals_sim::GameLogicResult<()> {
-        self.update_land_mine_regen_and_virtual_with_effects(&mut Default::default())
-    }
-
     fn update_land_mine_regen_and_virtual_with_effects(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -868,12 +863,7 @@ impl GameLogic {
         Ok(())
     }
 
-    #[cfg(test)]
     /// C++ MinefieldBehavior::detonateOnce — one virtual mine, pad may persist.
-    fn trip_virtual_land_mine(&mut self, mine_id: ObjectId, victim_pos: Vec3) -> generals_sim::GameLogicResult<bool> {
-        self.trip_virtual_land_mine_with_effects(mine_id, victim_pos, &mut Default::default())
-    }
-
     fn trip_virtual_land_mine_with_effects(
         &mut self,
         mine_id: ObjectId,

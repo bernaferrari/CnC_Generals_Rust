@@ -61,30 +61,39 @@ pub const SCUD_TOX_SECONDARY_RADIUS: f32 = 60.0;
 pub const SCUD_ATTACK_RANGE: f32 = 350.0;
 pub const SCUD_MIN_RANGE: f32 = 200.0;
 /// Retail ClipReloadTime 10000ms → 300 frames @ 30 FPS.
+#[cfg(test)]
 pub const SCUD_RELOAD_FRAMES: u32 = 300;
 /// Retail PreAttackDelay 500ms → 15 frames (recorded residual only).
+#[cfg(test)]
 pub const SCUD_PRE_ATTACK_FRAMES: u32 = 15;
 /// Retail ClipSize residual.
+#[cfg(test)]
 pub const SCUD_CLIP_SIZE: u32 = 1;
 /// Retail ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub const SCUD_SCATTER_VS_INFANTRY: f32 = 30.0;
 /// Retail SCUDLauncherGunExplosive DamageType residual.
 pub const SCUD_DAMAGE_TYPE: &str = "EXPLOSION";
 /// Retail SCUDLauncherGunExplosive DeathType residual.
 pub const SCUD_DEATH_TYPE: &str = "EXPLODED";
 /// Retail ProjectileObject residual.
+#[cfg(test)]
 pub const SCUD_PROJECTILE: &str = "SCUDMissile";
 /// Retail toxin ProjectileDetonationOCL residual.
+#[cfg(test)]
 pub const SCUD_TOX_DETONATION_OCL: &str = "OCL_PoisonFieldMedium";
 /// Retail MediumPoisonFieldWeapon DamageType residual.
 pub const SCUD_POISON_DAMAGE_TYPE: &str = "POISON";
 /// Retail MediumPoisonFieldWeapon DeathType residual.
 pub const SCUD_POISON_DEATH_TYPE: &str = "POISONED";
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const SCUD_LOGIC_FPS: f32 = 30.0;
 /// Retail BuildCost residual.
+#[cfg(test)]
 pub const SCUD_BUILD_COST: u32 = 1_200;
 /// BuildTime 15s → 450 frames @ 30 FPS.
+#[cfg(test)]
 pub const SCUD_BUILD_TIME_FRAMES: u32 = 450;
 
 /// Retail MediumPoisonFieldWeapon PrimaryDamage / radius / lifetime.
@@ -131,6 +140,7 @@ pub fn is_scud_launcher_template(template_name: &str) -> bool {
 ///
 /// Slot 1 = secondary warhead residual. Chem SCUD residual uses primary anthrax
 /// (no explosive primary) — treat slot 0 as toxin when `chem_anthrax_primary`.
+#[cfg(test)]
 pub fn should_spawn_scud_toxin_field(is_scud: bool, fired_slot: u8) -> bool {
     is_scud && fired_slot == 1
 }
@@ -141,6 +151,7 @@ pub fn scud_uses_anthrax_primary(template_name: &str) -> bool {
 }
 
 /// Whether this SCUD fire should apply toxin warhead residual (blast + poison field).
+#[cfg(test)]
 pub fn scud_toxin_warhead_for_slot(template_name: &str, fired_slot: u8) -> bool {
     if !is_scud_launcher_template(template_name) {
         return false;
@@ -206,9 +217,7 @@ pub fn is_legal_scud_splash_target(
 
 /// 2D distance residual.
 pub fn in_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool {
-    let dx = center.0 - target.0;
-    let dz = center.1 - target.1;
-    dx * dx + dz * dz <= radius * radius
+    crate::game_logic::host_types::host_in_radius_2d(center, target, radius)
 }
 
 /// One active residual MediumPoisonField from SCUD toxin detonation.
@@ -414,6 +423,7 @@ impl HostScudPoisonRegistry {
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn scud_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -422,6 +432,7 @@ pub fn scud_ms_to_frames(ms: u32) -> u32 {
 }
 
 /// Apply SCUDLauncherGun ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn scud_launcher_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(SCUD_GUN_EXPLOSIVE, target_is_infantry);
@@ -439,6 +450,7 @@ pub fn scud_launcher_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32)
 ///
 /// Miss = aim offset exceeds hit radius **and** impact outside warhead outer splash
 /// (explosive **100** / toxin **60**).
+#[cfg(test)]
 pub fn scud_launcher_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: u32,

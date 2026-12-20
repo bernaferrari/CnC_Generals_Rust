@@ -4,7 +4,7 @@ use crate::effects::particle_manager::{
     get_particle_system_manager_mut,
 };
 use game_engine::common::thing::module::{BaseModuleData, ModuleInterfaceType};
-use gamelogic::object::draw::w3d_model_draw::{ModelConditionInfo, ParticleSysBoneInfo};
+use game_engine::common::thing::draw_module_data::{ModelConditionInfo, ParticleSysBoneInfo};
 use ww3d_assets::prototypes::{
     HierarchyPrototype, HlodLodEntry, HlodPrototype, HlodSubObject, MeshPrototype,
 };

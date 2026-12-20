@@ -19,14 +19,18 @@ impl GameLogic {
             return;
         }
         self.clear_unit_movement_path(id);
-        let unit = self.host_object_mut(id).expect("resolved script unit");
+        let Some(unit) = self.host_object_mut(id) else {
+            return;
+        };
         unit.clear_pending_waypoint_labels();
         unit.requested_destination = None;
         unit.waiting_for_path = false;
         unit.pending_move = None;
         self.host_object_leave_group(id);
         self.apply_unit_locomotor_set(id, "normal");
-        let unit = self.host_object_mut(id).expect("resolved script unit");
+        let Some(unit) = self.host_object_mut(id) else {
+            return;
+        };
         if !unit.is_mobile_for_ai_command() {
             return;
         }
@@ -75,9 +79,9 @@ impl GameLogic {
         // onEnter, rather than adopting an ambient stream on the next tick.
         let deadline = self.frame.wrapping_add(self.logic_random.next_u32() % 31);
         let frame = self.frame;
-        let (unit, audio_events) = self
-            .host_object_and_audio_events_mut(id)
-            .expect("admitted Hunt unit");
+        let Some((unit, audio_events)) = self.host_object_and_audio_events_mut(id) else {
+            return;
+        };
         Self::clear_owned_named_ai_goal(
             unit,
             frame,
@@ -212,9 +216,9 @@ impl GameLogic {
         self.drop_jet_targeters_on_attack_exit(id);
         self.clear_unit_movement_path(id);
         let frame = self.frame;
-        let (unit, audio_events) = self
-            .host_object_and_audio_events_mut(id)
-            .expect("admitted Idle unit");
+        let Some((unit, audio_events)) = self.host_object_and_audio_events_mut(id) else {
+            return;
+        };
         Self::clear_owned_named_ai_goal(
             unit,
             frame,
@@ -246,15 +250,16 @@ impl GameLogic {
         let Some(id) = self.owned_named_script_object(name, this_object) else {
             return;
         };
-        let unit = self.host_object_mut(id).expect("resolved Guard unit");
+        let Some(unit) = self.host_object_mut(id) else {
+            return;
+        };
         if !unit.has_ai_update_interface() {
             return;
         }
         self.host_object_leave_group(id);
-        let position = self
-            .host_object(id)
-            .expect("resolved Guard unit")
-            .get_position();
+        let Some(position) = self.host_object(id).map(|unit| unit.get_position()) else {
+            return;
+        };
         self.apply_unit_locomotor_set(id, "normal");
         self.apply_owned_script_guard_position(id, position);
     }
@@ -297,7 +302,9 @@ impl GameLogic {
         {
             // Both privateGuardPosition and privateGuardArea install their
             // new guard data before the old state machine exits.
-            let unit = self.host_object_mut(id).expect("admitted Guard unit");
+            let Some(unit) = self.host_object_mut(id) else {
+                return;
+            };
             unit.unit_ai_runtime
                 .stage_guard_target_type(if area.is_some() {
                     crate::game_logic::object::GuardTargetType::Area
@@ -332,9 +339,9 @@ impl GameLogic {
         }
         self.clear_unit_movement_path(id);
         let frame = self.frame;
-        let (unit, audio_events) = self
-            .host_object_and_audio_events_mut(id)
-            .expect("admitted Guard unit");
+        let Some((unit, audio_events)) = self.host_object_and_audio_events_mut(id) else {
+            return;
+        };
         Self::clear_owned_named_ai_goal(
             unit,
             frame,
@@ -506,9 +513,11 @@ impl GameLogic {
         self.clear_unit_movement_path(passenger);
         self.stop_hacker_internet_hack(passenger);
         let operation_frame = self.frame;
-        let (object, attack_events, audio_events, partition) = self
-            .host_object_attack_audio_partition_mut(passenger)
-            .expect("resolved passenger");
+        let Some((object, attack_events, audio_events, partition)) =
+            self.host_object_attack_audio_partition_mut(passenger)
+        else {
+            return false;
+        };
         Self::clear_owned_named_ai_goal(
             object,
             operation_frame,
@@ -628,7 +637,7 @@ impl GameLogic {
         }
         Ok(())
     }
-    /// Preserve the command-time residual channels after the asynchronous
+    /// Preserve the command-time channels after the asynchronous
     /// AI_EXIT state performs the physical removal. Tunnel/cave exits record
     /// themselves inside their network owner operations.
     fn record_passenger_exit_residual(&mut self, container_id: ObjectId) {
@@ -655,7 +664,6 @@ impl GameLogic {
         } else if container.is_battle_bus_style_container() {
             self.record_battle_bus_residual_unload();
         } else if container.is_technical_style_container() {
-            self.record_technical_residual_unload();
         } else if container.is_combat_chinook_style_container() {
             self.record_combat_chinook_residual_unload();
         } else if container.is_listening_outpost_style_container() {

@@ -693,23 +693,7 @@ impl Object {
         self.refresh_weapon_fire_status_with_optional_solo_set(current_time, None, None);
     }
 
-    pub(crate) fn refresh_weapon_fire_status_with_solo_set(
-        &mut self,
-        current_time: f32,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) {
-        self.refresh_weapon_fire_status_with_optional_solo_set(current_time, Some(solo_set), None);
-    }
-
-    pub(crate) fn refresh_weapon_fire_status_with_owned_rof(
-        &mut self,
-        current_time: f32,
-        rates: &[f32; 3],
-    ) {
-        self.refresh_weapon_fire_status_with_optional_solo_set(current_time, None, Some(rates));
-    }
-
-    fn refresh_weapon_fire_status_with_optional_solo_set(
+    pub(super) fn refresh_weapon_fire_status_with_optional_solo_set(
         &mut self,
         current_time: f32,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
@@ -785,7 +769,11 @@ impl Object {
                 .selected_native_weapon_rule(self.active_weapon_slot)
                 .is_none()
         {
-            self.refresh_weapon_fire_status_with_owned_rof(frame as f32 / 30.0, rates);
+            self.refresh_weapon_fire_status_with_optional_solo_set(
+                frame as f32 / 30.0,
+                None,
+                Some(rates),
+            );
             return;
         }
         for slot in 0..3 {
@@ -867,30 +855,7 @@ impl Object {
     /// Ground attack fires one slot. Another slot being ready must not
     /// discharge this one while it is still reloading.
     pub fn can_fire_slot(&self, slot: u8, current_time: f32) -> bool {
-        self.can_fire_slot_with_optional_solo_set(slot, current_time, None)
-    }
-
-    fn can_fire_slot_with_optional_solo_set(
-        &self,
-        slot: u8,
-        current_time: f32,
-        solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
-    ) -> bool {
-        self.can_fire_slot_with_rate(slot, current_time, || {
-            solo_set.map_or_else(
-                || self.weapon_bonus_fields().2,
-                |set| self.weapon_bonus_fields_for_slot_with_solo_set(slot, set).2,
-            )
-        })
-    }
-
-    pub(crate) fn can_fire_slot_with_owned_rof(
-        &self,
-        slot: u8,
-        current_time: f32,
-        rof: f32,
-    ) -> bool {
-        self.can_fire_slot_with_rate(slot, current_time, || rof)
+        self.can_fire_slot_with_rate(slot, current_time, || self.weapon_bonus_fields().2)
     }
 
     pub(crate) fn can_fire_slot_at_frame_with_owned_rof(
@@ -914,7 +879,7 @@ impl Object {
         if rule.is_some() || weapon.frame_clock_active {
             Self::weapon_ready_at_frame(weapon, frame)
         } else {
-            self.can_fire_slot_with_owned_rof(slot, frame as f32 / 30.0, rof)
+            self.can_fire_slot_with_rate(slot, frame as f32 / 30.0, || rof)
         }
     }
 
@@ -2146,16 +2111,8 @@ impl Object {
     }
 
     fn finish_shot_engagement(&mut self) {
-        self.finish_shot_engagement_with_optional_solo_set(None, None);
-    }
-
-    fn finish_shot_engagement_with_optional_solo_set(
-        &mut self,
-        solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
-        owned_rof: Option<&[f32; 3]>,
-    ) {
         self.pre_attack_ready_at = 0.0;
-        self.sync_shared_weapon_reload_with_optional_solo_set(solo_set, owned_rof);
+        self.sync_shared_weapon_reload_with_optional_solo_set(None, None);
     }
 
     fn record_shot_engagement_bookkeeping(
@@ -2176,7 +2133,8 @@ impl Object {
             self.consecutive_shot_target = target_id;
             self.consecutive_shots_at_target = 1;
         }
-        self.finish_shot_engagement_with_optional_solo_set(solo_set, owned_rof);
+        self.pre_attack_ready_at = 0.0;
+        self.sync_shared_weapon_reload_with_optional_solo_set(solo_set, owned_rof);
     }
 
     /// C++ FiringTracker continuous-fire MEAN/FAST residual (non-gattling path).

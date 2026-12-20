@@ -145,6 +145,3 @@ pub enum AttackAimResult {
     /// Dead victim / no weapon / held out of range.
     Failure,
 }
-
-// Wave 960: chained .find_object/.get_object → host_object idiom.
-// Wave 959: internal host_object idiom (legacy get_object/find_object aliases only).

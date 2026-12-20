@@ -68,6 +68,7 @@ impl HostCrushDieData {
 }
 
 /// C++ `crush_kind` after flags are written. Neither flag is not Total.
+#[cfg(test)]
 pub fn crush_kind_from_flags(front_crushed: bool, back_crushed: bool) -> HostCrushKind {
     if front_crushed && back_crushed {
         HostCrushKind::Total
@@ -148,12 +149,7 @@ fn parse_percent(raw: &str) -> Option<i32> {
 }
 
 fn sound_or_none(raw: &str) -> Option<String> {
-    let t = raw.trim();
-    if t.is_empty() || t.eq_ignore_ascii_case("None") {
-        None
-    } else {
-        Some(t.to_string())
-    }
+    crate::game_logic::host_types::host_opt_name(raw)
 }
 
 pub fn crush_die_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostCrushDieData {

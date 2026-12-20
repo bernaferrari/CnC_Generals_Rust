@@ -265,7 +265,6 @@ pub fn is_tensile_formation_template(name: &str) -> bool {
     n.contains("avalanchechunk") || n.contains("avalancheleadchunk")
 }
 
-/// Host residual registry / honesty counters.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostTensileFormationRegistry {
     pub members_installed: u32,

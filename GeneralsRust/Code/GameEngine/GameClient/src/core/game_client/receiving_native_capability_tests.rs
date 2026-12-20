@@ -2,7 +2,7 @@
 use super::*;
 use crate::effects::particle_manager::{GameClientRandomVariable, ParticleShaderType};
 use crate::effects::particle_system::{Particle, ParticleInfo};
-use gamelogic::object::draw::w3d_model_draw::W3DAnimationInfo;
+use game_engine::common::thing::draw_module_data::W3DAnimationInfo;
 
 fn unsupported_template(name: &str, animation: bool, tracks: bool) -> ThingTemplate {
     let mut state = ModelConditionInfo::new();

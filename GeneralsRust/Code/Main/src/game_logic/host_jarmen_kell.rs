@@ -37,6 +37,7 @@ use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
 use std::collections::HashSet;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const JARMEN_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary sniper weapon.
@@ -56,12 +57,15 @@ pub const JARMEN_KELL_AP_DAMAGE_MULT: f32 = 1.25;
 // --- Vehicle pilot-snipe residual ---
 
 /// Retail pilot-snipe PrimaryDamage residual.
+#[cfg(test)]
 pub const JARMEN_PILOT_SNIPE_DAMAGE: f32 = 1.0;
 /// Retail pilot-snipe AttackRange residual.
 pub const JARMEN_PILOT_SNIPE_RANGE: f32 = 225.0;
 /// Retail pilot-snipe ClipSize residual.
+#[cfg(test)]
 pub const JARMEN_PILOT_SNIPE_CLIP_SIZE: u32 = 1;
 /// ClipReloadTime 30000ms → 900 frames @ 30 FPS.
+#[cfg(test)]
 pub const JARMEN_PILOT_SNIPE_CLIP_RELOAD_FRAMES: u32 = 900;
 
 // --- Biker sniper residual honesty (fail-closed; not applied on foot) ---
@@ -71,6 +75,7 @@ pub const JARMEN_PILOT_SNIPE_CLIP_RELOAD_FRAMES: u32 = 900;
 // --- StealthUpdate residual ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn jarmen_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -182,6 +187,7 @@ pub fn jarmen_kell_weapon(has_ap: bool) -> Weapon {
 }
 
 /// (damage, range, delay_frames) for pilot-snipe residual weapon honesty.
+#[cfg(test)]
 pub fn jarmen_pilot_snipe_weapon_stats() -> (f32, f32, u32) {
     (
         JARMEN_PILOT_SNIPE_DAMAGE,
@@ -191,6 +197,7 @@ pub fn jarmen_pilot_snipe_weapon_stats() -> (f32, f32, u32) {
 }
 
 /// Build residual pilot-snipe Weapon (special residual; not primary combat path).
+#[cfg(test)]
 pub fn jarmen_pilot_snipe_weapon() -> Weapon {
     let (damage, range, delay) = jarmen_pilot_snipe_weapon_stats();
     Weapon {
@@ -219,6 +226,7 @@ pub fn jarmen_pilot_snipe_weapon() -> Weapon {
 }
 
 /// Legal residual pilot-snipe target (enemy manned ground vehicle).
+#[cfg(test)]
 pub fn is_legal_pilot_snipe_target(
     is_alive: bool,
     is_vehicle: bool,

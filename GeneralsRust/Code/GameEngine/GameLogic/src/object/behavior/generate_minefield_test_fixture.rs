@@ -48,7 +48,7 @@ impl MinefieldFixture {
                     HashMap::new(),
                     HashMap::new(),
                 )
-                .unwrap(),
+                .expect("body definition catalog"),
             ),
             terrain,
             collision: CollisionSystem::new(),
@@ -66,17 +66,17 @@ impl MinefieldFixture {
                 &fixture.modules,
                 Some(false),
             )
-            .unwrap();
+            .expect("prepare minefield source object");
         let owner = fixture
             .factory
             .get_object(id)
-            .unwrap()
+            .expect("minefield source object in factory")
             .get_base_object()
-            .unwrap();
+            .expect("minefield source base object");
         fixture
             .scheduler
             .track_object_in_update_list(owner)
-            .unwrap();
+            .expect("track minefield source in update list");
         fixture.position(id, Coord3D::new(128.0, 128.0, 3.0), 0.0);
         fixture
     }
@@ -91,10 +91,10 @@ impl MinefieldFixture {
         let owner = self
             .factory
             .get_object(id)
-            .unwrap()
+            .expect("positioned object in factory")
             .get_base_object()
-            .unwrap();
-        let mut owner = owner.write().unwrap();
+            .expect("positioned base object");
+        let mut owner = owner.write().expect("lock positioned object for write");
         let bounds = owner.get_geometry_info().bounds();
         let radius = (bounds.max.x - bounds.min.x).max(bounds.max.y - bounds.min.y) * 0.5;
         self.collision
@@ -106,7 +106,7 @@ impl MinefieldFixture {
                 ),
                 None,
             )
-            .unwrap();
+            .expect("register object in collision system");
         let matrix = glam::Mat4::from_rotation_translation(
             glam::Quat::from_rotation_z(orientation),
             glam::Vec3::new(position.x, position.y, position.z),
@@ -120,7 +120,7 @@ impl MinefieldFixture {
                 &mut |_| {},
                 &mut |_| {},
             )
-            .unwrap();
+            .expect("set object transform matrix");
     }
     fn spawn(&mut self, name: &str, position: Coord3D, orientation: f32) -> u32 {
         let template = self.definition(name);
@@ -138,7 +138,7 @@ impl MinefieldFixture {
                 &self.modules,
                 Some(false),
             )
-            .unwrap();
+            .expect("prepare spawned fixture object");
         self.position(id, position, orientation);
         id
     }
@@ -177,7 +177,9 @@ impl MinefieldFixture {
             !ids.is_empty(),
             "generation must create actual factory mines"
         );
-        let (geometry, radius) = self.preflight(self.id, &self.template).unwrap();
+        let (geometry, radius) = self
+            .preflight(self.id, &self.template)
+            .expect("preflight minefield placement");
         let field_radius = geometry.major_radius + 8.0;
         let expected = (2.0 * std::f32::consts::PI * field_radius / (2.0 * radius)).ceil() as usize;
         assert_eq!(ids.len(), expected);
@@ -185,14 +187,17 @@ impl MinefieldFixture {
             let owner = self
                 .factory
                 .get_object(*id)
-                .unwrap()
+                .expect("mine object in factory")
                 .get_base_object()
-                .unwrap();
+                .expect("mine base object");
             assert!(Arc::ptr_eq(
                 &owner,
-                &self.scheduler.find_object_by_id(*id).unwrap()
+                &self
+                    .scheduler
+                    .find_object_by_id(*id)
+                    .expect("mine object in scheduler")
             ));
-            let mine = owner.read().unwrap();
+            let mine = owner.read().expect("lock mine object for read");
             assert_eq!(mine.get_producer_id(), self.id);
             assert_eq!(mine.get_template().get_name().as_str(), self.template);
             assert!(mine.is_kind_of(crate::common::KindOf::Mine));
@@ -273,8 +278,13 @@ impl MinefieldPlacement for MinefieldFixture {
         );
         let max_dist = query.get_bounding_sphere_radius() * 1.1;
         for id in self.scheduler.get_all_object_ids().to_vec() {
-            let actor = self.scheduler.find_object_by_id(id).unwrap();
-            let them = actor.read().unwrap();
+            let actor = self
+                .scheduler
+                .find_object_by_id(id)
+                .expect("scheduled object during overlap check");
+            let them = actor
+                .read()
+                .expect("lock scheduled object for overlap check");
             let geometry = them.get_geometry_info();
             let other = them.get_position();
             let center_z = (geometry.bounds().min.z + geometry.bounds().max.z) * 0.5;
@@ -288,11 +298,17 @@ impl MinefieldPlacement for MinefieldFixture {
             }
         }
         let id = self.spawn(template, *position, orientation);
-        let source = self.scheduler.find_object_by_id(owner).unwrap();
-        let mine = self.scheduler.find_object_by_id(id).unwrap();
+        let source = self
+            .scheduler
+            .find_object_by_id(owner)
+            .expect("minefield owner in scheduler");
+        let mine = self
+            .scheduler
+            .find_object_by_id(id)
+            .expect("spawned mine in scheduler");
         mine.write()
-            .unwrap()
-            .set_producer(Some(&*source.read().unwrap()));
+            .expect("lock spawned mine for write")
+            .set_producer(Some(&*source.read().expect("lock minefield owner for read")));
         Ok(id)
     }
     fn remove(&mut self, owner: u32, mine: u32) -> BehaviorResult<()> {
@@ -301,7 +317,7 @@ impl MinefieldPlacement for MinefieldFixture {
             .find_object_by_id(mine)
             .ok_or(BehaviorError::ObjectNotFound { id: mine })?;
         let plan = {
-            let mut object = actor.write().unwrap();
+            let mut object = actor.write().expect("lock mine for destroy");
             if object.get_producer_id() != owner {
                 return Err(BehaviorError::ServiceUnavailable(
                     "mine producer mismatch".into(),
@@ -316,7 +332,10 @@ impl MinefieldPlacement for MinefieldFixture {
         self.scheduler
             .queue_native_destroy(mine, &actor)
             .map_err(BehaviorError::ServiceUnavailable)?;
-        actor.write().unwrap().mark_native_destroy_notified();
+        actor
+            .write()
+            .expect("lock mine to mark destroy notified")
+            .mark_native_destroy_notified();
         plan.notify_delete()
             .map_err(BehaviorError::ServiceUnavailable)?;
         self.factory.track_destroyed_object(mine);
@@ -334,9 +353,9 @@ fn actual_structure_rejection_and_factory_creation_are_match_local() {
         fixture
             .scheduler
             .find_object_by_id(obstruction)
-            .unwrap()
+            .expect("obstruction structure in scheduler")
             .read()
-            .unwrap()
+            .expect("lock obstruction structure for read")
             .is_kind_of(crate::common::KindOf::Structure)
     );
     let before = fixture.scheduler.get_all_object_ids().to_vec();
@@ -346,9 +365,14 @@ fn actual_structure_rejection_and_factory_creation_are_match_local() {
         Err(BehaviorError::NoSpaceAvailable)
     ));
     assert_eq!(fixture.scheduler.get_all_object_ids(), before);
-    let id = fixture.place(fixture.id, &template, &free, 0.33).unwrap();
-    let mine = fixture.scheduler.find_object_by_id(id).unwrap();
-    let mine = mine.read().unwrap();
+    let id = fixture
+        .place(fixture.id, &template, &free, 0.33)
+        .expect("place mine in free position");
+    let mine = fixture
+        .scheduler
+        .find_object_by_id(id)
+        .expect("placed mine in scheduler");
+    let mine = mine.read().expect("lock placed mine for read");
     assert_eq!(mine.get_producer_id(), fixture.id);
     assert_eq!(*mine.get_position(), free);
     assert!(mine.is_kind_of(crate::common::KindOf::Mine));
@@ -365,23 +389,28 @@ fn same_id_minefields_create_and_clear_only_the_supplied_match() {
     let mut second = MinefieldFixture::new(98_105);
     let mut first_behavior = first.behavior(false);
     let second_behavior = second.behavior(false);
-    first_behavior.place_mines_owned(&mut first).unwrap();
+    first_behavior
+        .place_mines_owned(&mut first)
+        .expect("place mines in first match");
     let ids = first.assert_real_mines(&first_behavior);
     assert!(!second_behavior.get_statistics().is_generated);
     assert_eq!(second.scheduler.get_all_object_ids(), &[second.id]);
     // A constructor and an operation on the peer cannot redirect first's owner.
     let mut peer = second.behavior(false);
-    peer.place_mines_owned(&mut second).unwrap();
+    peer.place_mines_owned(&mut second)
+        .expect("place mines in second match");
     let peer_ids = second.assert_real_mines(&peer);
-    first_behavior.clear_mines_owned(&mut first).unwrap();
+    first_behavior
+        .clear_mines_owned(&mut first)
+        .expect("clear mines in first match");
     for id in ids {
         assert!(
             first
                 .scheduler
                 .find_object_by_id(id)
-                .unwrap()
+                .expect("first match mine in scheduler")
                 .read()
-                .unwrap()
+                .expect("lock first match mine for read")
                 .is_destroyed()
         );
     }
@@ -390,9 +419,9 @@ fn same_id_minefields_create_and_clear_only_the_supplied_match() {
             !second
                 .scheduler
                 .find_object_by_id(id)
-                .unwrap()
+                .expect("second match mine in scheduler")
                 .read()
-                .unwrap()
+                .expect("lock second match mine for read")
                 .is_destroyed()
         );
     }
@@ -406,7 +435,7 @@ struct OwnedGenFxRecorder {
 impl crate::common::FXListManagerInterface for OwnedGenFxRecorder {
     fn do_fx_pos(&self, fx: crate::common::FXListId, _: &crate::common::Coord3D, _: Option<&glam::Mat4>) {
         assert_eq!(fx, game_engine::common::name_key_generator::NameKeyGenerator::name_to_key("AuthoredMineFX") as crate::common::FXListId);
-        *self.calls.lock().unwrap() += 1;
+        *self.calls.lock().expect("lock gen FX call counter") += 1;
     }
     fn do_fx_obj(&self, _: crate::common::FXListId, _: crate::common::ThingId) {}
     fn do_fx_for_object(&self, _: crate::common::FXListId, _: &Object) {}
@@ -426,14 +455,19 @@ fn owned_place_mines_plays_generation_fx_once_after_placement() {
             let mut behavior = fixture.behavior(false);
             let mut data = behavior.config.handle().write();
             (&mut *data as &mut dyn std::any::Any)
-                .downcast_mut::<GenerateMinefieldBehaviorModuleData>().unwrap()
+                .downcast_mut::<GenerateMinefieldBehaviorModuleData>()
+                .expect("GenerateMinefieldBehaviorModuleData downcast")
                 .generation_fx = Some("AuthoredMineFX".into());
             drop(data);
             let before = fixture.scheduler.get_all_object_ids().len();
             behavior.place_mines_owned(&mut fixture).expect("owned place with genFX");
             assert!(fixture.scheduler.get_all_object_ids().len() > before, "mines placed");
             assert!(behavior.get_statistics().is_generated);
-            assert_eq!(*recorder.calls.lock().unwrap(), 1, "gen FX fires once");
+            assert_eq!(
+                *recorder.calls.lock().expect("lock gen FX call counter"),
+                1,
+                "gen FX fires once"
+            );
         })
     });
 }
@@ -475,18 +509,25 @@ fn emp_upgrade_body() {
     let mut behavior = fixture.behavior(false);
     let mut data = behavior.config.handle().write();
     (&mut *data as &mut dyn std::any::Any)
-        .downcast_mut::<GenerateMinefieldBehaviorModuleData>().unwrap()
+        .downcast_mut::<GenerateMinefieldBehaviorModuleData>()
+        .expect("GenerateMinefieldBehaviorModuleData downcast")
         .mine_name_upgraded = Some(fixture.template.clone());
     drop(data);
-    behavior.place_mines_owned(&mut fixture).unwrap();
+    behavior
+        .place_mines_owned(&mut fixture)
+        .expect("place initial mines before upgrade");
     let old = fixture.assert_real_mines(&behavior);
     assert_eq!(
-        behavior.update_upgrade_owned(false, &mut fixture).unwrap(),
+        behavior
+            .update_upgrade_owned(false, &mut fixture)
+            .expect("update upgrade while untriggered"),
         UpdateSleepTime::None
     );
     assert_eq!(behavior.get_mine_list(), old);
     assert_eq!(
-        behavior.update_upgrade_owned(true, &mut fixture).unwrap(),
+        behavior
+            .update_upgrade_owned(true, &mut fixture)
+            .expect("update upgrade when triggered"),
         UpdateSleepTime::None
     );
     // C++ GenerateMinefieldBehavior.cpp:456-464: destroyObject is synchronous,
@@ -496,9 +537,9 @@ fn emp_upgrade_body() {
             fixture
                 .scheduler
                 .find_object_by_id(*id)
-                .unwrap()
+                .expect("old mine in scheduler")
                 .read()
-                .unwrap()
+                .expect("lock old mine for read")
                 .is_destroyed(),
             "old mine {id} must be destroyed in the upgrade update"
         );
@@ -507,7 +548,9 @@ fn emp_upgrade_body() {
     assert!(new.iter().all(|id| !old.contains(id)));
     assert!(behavior.get_statistics().is_upgraded);
     assert_eq!(
-        behavior.update_upgrade_owned(true, &mut fixture).unwrap(),
+        behavior
+            .update_upgrade_owned(true, &mut fixture)
+            .expect("update upgrade after completion"),
         UpdateSleepTime::Forever
     );
 }
@@ -550,8 +593,14 @@ struct GenFxRecorder {
 impl crate::common::FXListManagerInterface for GenFxRecorder {
     fn do_fx_pos(&self, fx: crate::common::FXListId, _: &crate::common::Coord3D, _: Option<&glam::Mat4>) {
         assert_eq!(fx, game_engine::common::name_key_generator::NameKeyGenerator::name_to_key("LegacyMineGenFX") as crate::common::FXListId);
-        let mines = crate::object_manager::get_object_manager().read().unwrap().get_object_count();
-        self.mines_at_fx.lock().unwrap().push(mines);
+        let mines = crate::object_manager::get_object_manager()
+            .read()
+            .expect("lock object manager for read")
+            .get_object_count();
+        self.mines_at_fx
+            .lock()
+            .expect("lock gen FX mine count recorder")
+            .push(mines);
     }
     fn do_fx_obj(&self, _: crate::common::FXListId, _: crate::common::ThingId) {}
     fn do_fx_for_object(&self, _: crate::common::FXListId, _: &Object) {}
@@ -572,22 +621,36 @@ fn legacy_gen_fx_body() {
     // every mine of the field has been created.
     let fixture = MinefieldFixture::new(98_135);
     {
-        let mut guard = game_engine::common::thing::thing_factory::get_thing_factory().unwrap();
+        let mut guard = game_engine::common::thing::thing_factory::get_thing_factory()
+            .expect("lock thing factory");
         let factory = guard.get_or_insert_with(ThingFactory::new);
         assert_eq!(factory.load_ini_text(&format!("Object {}\n KindOf = MINE\n Geometry = CYLINDER\n GeometryMajorRadius = 3.0\n GeometryMinorRadius = 3.0\n GeometryHeight = 1.0\nEnd\n", fixture.template)), 1);
     }
-    let owner = fixture.factory.get_object(fixture.id).unwrap().get_base_object().unwrap();
+    let owner = fixture
+        .factory
+        .get_object(fixture.id)
+        .expect("legacy fixture owner in factory")
+        .get_base_object()
+        .expect("legacy fixture base object");
     crate::object::registry::OBJECT_REGISTRY.register_object(fixture.id, &owner);
     let recorder = Arc::new(GenFxRecorder::default());
     assert!(crate::helpers::register_fx_list_manager(recorder.clone()));
     let mut behavior = fixture.behavior(false);
     let mut data = behavior.config.handle().write();
     (&mut *data as &mut dyn std::any::Any)
-        .downcast_mut::<GenerateMinefieldBehaviorModuleData>().unwrap()
+        .downcast_mut::<GenerateMinefieldBehaviorModuleData>()
+        .expect("GenerateMinefieldBehaviorModuleData downcast")
         .generation_fx = Some("LegacyMineGenFX".into());
     drop(data);
     behavior.place_mines().expect("legacy place_mines");
     let mines = behavior.get_mine_list();
     assert!(!mines.is_empty(), "legacy path creates real mines");
-    assert_eq!(*recorder.mines_at_fx.lock().unwrap(), vec![mines.len()], "gen FX fires once, after all mines exist");
+    assert_eq!(
+        *recorder
+            .mines_at_fx
+            .lock()
+            .expect("lock gen FX mine count recorder"),
+        vec![mines.len()],
+        "gen FX fires once, after all mines exist"
+    );
 }

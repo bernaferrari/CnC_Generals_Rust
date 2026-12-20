@@ -475,15 +475,6 @@ impl Object {
         self.is_within_attack_range_at_distance_with_optional_solo_set(slot, dist, None)
     }
 
-    pub(crate) fn is_within_attack_range_at_distance_with_solo_set(
-        &self,
-        slot: u8,
-        dist: f32,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) -> bool {
-        self.is_within_attack_range_at_distance_with_optional_solo_set(slot, dist, Some(solo_set))
-    }
-
     fn is_within_attack_range_at_distance_with_optional_solo_set(
         &self,
         slot: u8,
@@ -521,10 +512,10 @@ impl Object {
         pos: glam::Vec3,
         solo_set: &generals_sim::weapon::WeaponBonusSet,
     ) -> bool {
-        self.is_within_attack_range_at_distance_with_solo_set(
+        self.is_within_attack_range_at_distance_with_optional_solo_set(
             slot,
             self.distance_to_pos(pos),
-            solo_set,
+            Some(solo_set),
         )
     }
 
@@ -557,9 +548,37 @@ impl Object {
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> bool {
         if other.is_kind_of(KindOf::Bridge) {
-            return self.is_within_attack_range_for_slot_bridge_with_optional_solo_set(
-                slot, other, solo_set,
+            let Some(weapon) = self.weapon_slot(slot) else {
+                return false;
+            };
+            let range_multiplier = solo_set.map_or_else(
+                || self.weapon_bonus_fields().1,
+                |set| self.weapon_bonus_fields_for_slot_with_solo_set(slot, set).1,
             );
+            let max_range = if self.leech_range_active_for_slot(slot) {
+                f32::MAX
+            } else {
+                generals_sim::weapon::attack_range_with_multiplier(weapon.range, range_multiplier)
+                    + 1e-3
+            };
+            let pos = other.get_position();
+            let half = other.selection_radius.max(20.0);
+            let a = glam::Vec3::new(pos.x - half, pos.y, pos.z);
+            let b = glam::Vec3::new(pos.x + half, pos.y, pos.z);
+            let source = self.get_position();
+            let source_radius = (*self.geometry_info()).bounding_circle_radius();
+            let dist = generals_sim::weapon::bridge_abutment_distance_2d(
+                (source.x, source.z),
+                source_radius,
+                (a.x, a.z),
+                (b.x, b.z),
+                max_range,
+            );
+            let min_r = generals_sim::weapon::minimum_attack_range(weapon.min_range);
+            if dist < min_r {
+                return false;
+            }
+            return dist <= max_range;
         }
         if !self.is_within_attack_range_at_distance_with_optional_solo_set(
             slot,
@@ -583,18 +602,6 @@ impl Object {
         goal: glam::Vec3,
         other: &Object,
     ) -> bool {
-        self.is_within_attack_range_for_slot_from_goal_with_optional_solo_set(
-            slot, goal, other, None,
-        )
-    }
-
-    fn is_within_attack_range_for_slot_from_goal_with_optional_solo_set(
-        &self,
-        slot: u8,
-        goal: glam::Vec3,
-        other: &Object,
-        solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
-    ) -> bool {
         let ra = (*self.geometry_info()).bounding_circle_radius();
         let rb = (*other.geometry_info()).bounding_circle_radius();
         let b = other.get_position();
@@ -604,7 +611,7 @@ impl Object {
             (b.x, b.z),
             rb,
         );
-        self.is_within_attack_range_at_distance_with_optional_solo_set(slot, dist, solo_set)
+        self.is_within_attack_range_at_distance_with_optional_solo_set(slot, dist, None)
     }
 
     fn slot_is_contact_weapon(&self, slot: u8) -> bool {
@@ -613,45 +620,6 @@ impl Object {
         };
         // C++ Weapon.cpp:531 isContactWeapon: authored range only.
         generals_sim::weapon::is_contact_weapon(weapon.range)
-    }
-
-    fn is_within_attack_range_for_slot_bridge_with_optional_solo_set(
-        &self,
-        slot: u8,
-        other: &Object,
-        solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
-    ) -> bool {
-        let Some(weapon) = self.weapon_slot(slot) else {
-            return false;
-        };
-        let range_multiplier = solo_set.map_or_else(
-            || self.weapon_bonus_fields().1,
-            |set| self.weapon_bonus_fields_for_slot_with_solo_set(slot, set).1,
-        );
-        let max_range = if self.leech_range_active_for_slot(slot) {
-            f32::MAX
-        } else {
-            generals_sim::weapon::attack_range_with_multiplier(weapon.range, range_multiplier)
-                + 1e-3
-        };
-        let pos = other.get_position();
-        let half = other.selection_radius.max(20.0);
-        let a = glam::Vec3::new(pos.x - half, pos.y, pos.z);
-        let b = glam::Vec3::new(pos.x + half, pos.y, pos.z);
-        let source = self.get_position();
-        let source_radius = (*self.geometry_info()).bounding_circle_radius();
-        let dist = generals_sim::weapon::bridge_abutment_distance_2d(
-            (source.x, source.z),
-            source_radius,
-            (a.x, a.z),
-            (b.x, b.z),
-            max_range,
-        );
-        let min_r = generals_sim::weapon::minimum_attack_range(weapon.min_range);
-        if dist < min_r {
-            return false;
-        }
-        dist <= max_range
     }
 
     /// C++ `iteratePotentialCollisions` after the contact numeric range test.

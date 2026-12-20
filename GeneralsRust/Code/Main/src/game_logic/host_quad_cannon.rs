@@ -55,6 +55,7 @@ pub const QUAD_DELAY_FRAMES_TIER2: u32 = 1;
 /// UpgradeOne/Two ground PrimaryDamage residual.
 pub const QUAD_GROUND_DAMAGE_UPGRADED: f32 = 8.0;
 /// AP bullets WeaponBonus DAMAGE 125%.
+#[cfg(test)]
 pub const QUAD_AP_DAMAGE_MULT: f32 = 1.25;
 
 // --- Body residual (GLAVehicleQuadCannon) ---
@@ -89,6 +90,7 @@ impl QuadCannonBarrelTier {
 /// Whether template is a residual Quad Cannon vehicle.
 ///
 /// Fail-closed: name residual (not full Salvage / W3D turret matrix).
+#[cfg(test)]
 pub fn is_quad_cannon_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -106,6 +108,7 @@ pub fn is_quad_cannon_template(template_name: &str) -> bool {
 }
 
 /// Whether residual target is airborne (AA secondary path).
+#[cfg(test)]
 pub fn target_is_airborne_for_quad(is_aircraft: bool, airborne_target: bool) -> bool {
     is_aircraft || airborne_target
 }
@@ -113,6 +116,7 @@ pub fn target_is_airborne_for_quad(is_aircraft: bool, airborne_target: bool) -> 
 /// Slot residual for Quad Cannon: 1 = AA secondary, 0 = ground primary.
 ///
 /// Fail-closed: not full PreferredAgainst matrix beyond air/ground anti masks.
+#[cfg(test)]
 pub fn preferred_quad_slot(target_is_air: bool) -> u8 {
     if target_is_air { 1 } else { 0 }
 }
@@ -148,6 +152,7 @@ pub fn quad_air_stats(tier: QuadCannonBarrelTier) -> (f32, f32, u32) {
 }
 
 /// Apply AP bullets residual damage mult when upgrade present.
+#[cfg(test)]
 pub fn quad_damage_with_ap(base_damage: f32, has_ap_bullets: bool) -> f32 {
     if has_ap_bullets {
         base_damage * QUAD_AP_DAMAGE_MULT

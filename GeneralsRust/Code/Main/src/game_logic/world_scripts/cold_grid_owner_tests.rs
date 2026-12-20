@@ -131,11 +131,12 @@ fn cold_world_handlers_do_not_create_grid_or_reset_peer_admission() {
 
             // SpecialPowerModule::createViewObject production handler must succeed by
             // creating its live view object while FOW itself remains unavailable.
-            assert!(cold.create_special_power_view_object_at(
+            assert!(cold.create_special_power_view_object_at_with_effects(
                 source,
                 Vec3::new(140.0, 0.0, 140.0),
                 80.0,
                 30,
+                &mut Default::default(),
             ));
             assert_eq!(grid(&cold), None);
 

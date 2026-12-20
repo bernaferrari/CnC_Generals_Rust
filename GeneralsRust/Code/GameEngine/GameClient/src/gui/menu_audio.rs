@@ -144,7 +144,7 @@ impl CommonMenuAudioService {
     }
     pub fn reset(&mut self) {
         if let Some(device) = &self.device {
-            let mut device = device.lock().expect("receiving menu audio device poisoned");
+            let mut device = device.lock().unwrap_or_else(|e| e.into_inner());
             device.cancel_music_fades_for_instance(&self.instance);
             device.retire_audio_handles(&self.handles);
             self.handles.clear();
@@ -200,7 +200,7 @@ impl<V: MenuAudioView> CommonMenuAudio<'_, V> {
         // No logical flag: C++ menu audio is presentation, never a gameplay draw.
         let handle = device
             .lock()
-            .expect("receiving menu audio device poisoned")
+            .unwrap_or_else(|e| e.into_inner())
             .add_audio_event_with_policy(
                 &event,
                 &self.locality,
@@ -257,7 +257,7 @@ impl<V: MenuAudioView> MenuAudioEffects for CommonMenuAudio<'_, V> {
             .as_ref()
             .expect("bound menu audio service")
             .lock()
-            .expect("receiving menu audio device poisoned")
+            .unwrap_or_else(|e| e.into_inner())
             .remove_audio_event(handle);
         MenuAudioStop::Stopped
     }
@@ -268,7 +268,7 @@ impl<V: MenuAudioView> MenuAudioEffects for CommonMenuAudio<'_, V> {
             .as_ref()
             .expect("bound menu audio service")
             .lock()
-            .expect("receiving menu audio device poisoned")
+            .unwrap_or_else(|e| e.into_inner())
             .update_with_view(view.observation(), &mut |position| {
                 view.is_on_screen(position)
             });
@@ -279,7 +279,7 @@ impl<V: MenuAudioView> MenuAudioEffects for CommonMenuAudio<'_, V> {
             .as_ref()
             .expect("bound menu audio service")
             .lock()
-            .expect("receiving menu audio device poisoned")
+            .unwrap_or_else(|e| e.into_inner())
             .queue_music_fade_for_instance(&self.service.instance);
     }
     fn set_system_volume(&mut self, volume: f32, affect: generals_game_domain::audio::AudioAffect) {
@@ -288,7 +288,7 @@ impl<V: MenuAudioView> MenuAudioEffects for CommonMenuAudio<'_, V> {
             .as_ref()
             .expect("bound menu audio service")
             .lock()
-            .expect("receiving menu audio device poisoned")
+            .unwrap_or_else(|e| e.into_inner())
             .set_volume(volume, affect);
     }
 }

@@ -157,7 +157,8 @@ fn transport_template() -> Arc<dyn ThingTemplate> {
 }
 
 fn garrison_template() -> Arc<dyn ThingTemplate> {
-    crate::contain_module_overrides::ensure_module_overrides_installed().unwrap();
+    crate::contain_module_overrides::ensure_module_overrides_installed()
+        .expect("install module overrides");
     let mut base = DefaultThingTemplate::new("NativeEnterGarrison".into());
     base.add_kind_of(KindOf::Structure);
     let mut body = crate::object::body::active_body::ActiveBodyModuleData::default();
@@ -199,7 +200,7 @@ impl AudioLocalityResolver for LocalPlayers<'_> {
     fn is_player_active(&self, index: i32) -> bool {
         self.0
             .get_player(index)
-            .is_some_and(|p| p.read().unwrap().is_player_active())
+            .is_some_and(|p| p.read().expect("player read lock").is_player_active())
     }
     fn player_exists(&self, index: i32) -> bool {
         self.0.get_player(index).is_some()
@@ -207,7 +208,7 @@ impl AudioLocalityResolver for LocalPlayers<'_> {
     fn has_default_team(&self, index: i32) -> bool {
         self.0
             .get_player(index)
-            .is_some_and(|p| p.read().unwrap().get_default_team().is_some())
+            .is_some_and(|p| p.read().expect("player read lock").get_default_team().is_some())
     }
     fn get_relationship_to_local_team(&self, source: i32, local: i32) -> AudioLocalityRelationship {
         if source == local {
@@ -316,27 +317,27 @@ impl NativeMatch {
                 None,
                 Some(0),
             )
-            .unwrap();
+            .expect("init native enter team");
         let team = teams
             .create_team_on_prototype_with_id(&prototype, 1)
-            .unwrap();
+            .expect("create native enter team");
         players
             .get_player(0)
-            .unwrap()
+            .expect("player 0 exists")
             .write()
-            .unwrap()
+            .expect("player 0 write lock")
             .set_default_team(Some(team.clone()));
         let target_team = if hostile {
             let enemy = Arc::new(RwLock::new(Player::new(1)));
             enemy
                 .write()
-                .unwrap()
+                .expect("enemy player write lock")
                 .set_player_relationship_by_index(0, crate::common::Relationship::Enemies);
             players
                 .get_player(0)
-                .unwrap()
+                .expect("player 0 exists")
                 .write()
-                .unwrap()
+                .expect("player 0 write lock")
                 .set_player_relationship_by_index(1, crate::common::Relationship::Enemies);
             let prototype = teams
                 .init_team_owned(
@@ -346,13 +347,13 @@ impl NativeMatch {
                     None,
                     Some(1),
                 )
-                .unwrap();
+                .expect("init native enemy team");
             let enemy_team = teams
                 .create_team_on_prototype_with_id(&prototype, 2)
-                .unwrap();
+                .expect("create native enemy team");
             enemy
                 .write()
-                .unwrap()
+                .expect("enemy player write lock")
                 .set_default_team(Some(enemy_team.clone()));
             players.add_player(enemy);
             enemy_team
@@ -363,7 +364,7 @@ impl NativeMatch {
         // (C++ ActiveBody reads its module data at birth) and owned damage admits.
         let mut module_catalog = game_engine::common::thing::module_factory::ModuleFactory::new();
         crate::contain_module_overrides::register_native_module_overrides(&mut module_catalog)
-            .unwrap();
+            .expect("register native module overrides");
         for owner in [&source_template, &template] {
             for entry in owner.get_behavior_module_info() {
                 module_catalog.add_module_internal(
@@ -381,7 +382,7 @@ impl NativeMatch {
                 std::collections::HashMap::new(),
                 std::collections::HashMap::new(),
             )
-            .unwrap(),
+            .expect("build body definition catalog"),
         );
         let mut lookup =
             |name: &str| Ok(crate::system::engine_stores::active_services().locomotor_store().get_template(name));
@@ -397,7 +398,7 @@ impl NativeMatch {
                 &module_catalog,
                 Some(false),
             )
-            .unwrap();
+            .expect("prepare source object");
         let expects_containment = template
             .get_behavior_module_info()
             .iter()
@@ -423,45 +424,59 @@ impl NativeMatch {
                 &module_catalog,
                 Some(false),
             )
-            .unwrap();
-        team.write().unwrap().add_member(source_id);
-        target_team.write().unwrap().add_member(target_id);
+            .expect("prepare target object");
+        team.write().expect("team write lock").add_member(source_id);
+        target_team
+            .write()
+            .expect("target team write lock")
+            .add_member(target_id);
         let source = factory
             .get_object(source_id)
-            .unwrap()
+            .expect("source object exists")
             .get_base_object()
-            .unwrap();
+            .expect("source base object exists");
         let target = factory
             .get_object(target_id)
-            .unwrap()
+            .expect("target object exists")
             .get_base_object()
-            .unwrap();
+            .expect("target base object exists");
         assert_eq!(
             source
                 .read()
-                .unwrap()
+                .expect("source read lock")
                 .controlling_player_id_from_pin()
-                .unwrap(),
+                .expect("source controlling player pin"),
             Some(0)
         );
         assert_eq!(
             target
                 .read()
-                .unwrap()
+                .expect("target read lock")
                 .controlling_player_id_from_pin()
-                .unwrap(),
+                .expect("target controlling player pin"),
             Some(if hostile { 1 } else { 0 })
         );
-        assert!(source.read().unwrap().get_ai_update_interface().is_some());
+        assert!(
+            source
+                .read()
+                .expect("source read lock")
+                .get_ai_update_interface()
+                .is_some()
+        );
         assert_eq!(
-            target.read().unwrap().get_contain().is_some(),
+            target
+                .read()
+                .expect("target read lock")
+                .get_contain()
+                .is_some(),
             expects_containment,
             "receiving target must install its actual authored containment interface"
         );
         // Preparation installs inert proxies. Admit their actual descriptors
         // and saved clocks, including derived AI classes, at this birth boundary.
         for owner in [&source, &target] {
-            Object::admit_update_schedule_from_handle(owner, &mut scheduler).unwrap();
+            Object::admit_update_schedule_from_handle(owner, &mut scheduler)
+                .expect("admit update schedule");
         }
 
         let mut terrain = crate::terrain::TerrainLogic::new();
@@ -485,7 +500,7 @@ impl NativeMatch {
                 crate::object::collide::collision_geometry::GeometryInfo::new_sphere(1.0, true),
                 None,
             )
-            .unwrap();
+            .expect("register source collision");
         Self {
             weapon_store: crate::weapon::WeaponStore::new(),
             historic_damage_limit: game_engine::common::global_data::GlobalData::default()
@@ -501,7 +516,8 @@ impl NativeMatch {
             death_notifications: Vec::new(),
             groups: Vec::new(),
             scheduler,
-            disposal: super::ai_native_world::owned_disposal::NativeDisposalState::new().unwrap(),
+            disposal: super::ai_native_world::owned_disposal::NativeDisposalState::new()
+                .expect("create native disposal state"),
             teams,
             client_random: Default::default(),
             dirty_ui: Vec::new(),
@@ -533,7 +549,8 @@ impl NativeMatch {
         f: impl FnOnce(&mut BorrowedAiWorld<'_>) -> R,
     ) -> R {
         self.with_native_services(frame, |factory, players, services, scheduler| {
-            f(&mut BorrowedAiWorld::new(factory, players, services, scheduler, current_update).unwrap())
+            f(&mut BorrowedAiWorld::new(factory, players, services, scheduler, current_update)
+                .expect("construct borrowed AI world"))
         })
     }
 
@@ -605,22 +622,23 @@ impl NativeMatch {
         let ai = self
             .source
             .read()
-            .unwrap()
+            .expect("source read lock")
             .get_ai_update_interface()
-            .unwrap();
-        let target_id = self.target.read().unwrap().get_id();
+            .expect("source AI update interface");
+        let target_id = self.target.read().expect("target read lock").get_id();
         let mut command = AiCommandParams::new(AiCommandType::Enter, CommandSourceType::FromAI);
         command.obj = Some(target_id);
         self.operate(frame, |world| {
-            let mut ai = ai.lock().unwrap();
+            let mut ai = ai.lock().expect("AI mutex lock");
             if ai.get_current_state_id().is_none() {
                 ai.execute_command_with_world(
                     &AiCommandParams::new(AiCommandType::Idle, CommandSourceType::FromAI),
                     world,
                 )
-                .unwrap();
+                .expect("execute idle command");
             }
-            ai.execute_command_with_world(&command, world).unwrap()
+            ai.execute_command_with_world(&command, world)
+                .expect("execute enter command")
         });
     }
 }
@@ -636,17 +654,32 @@ fn cave_admission_reads_the_driving_factory_world_not_the_retained_or_active_wor
     for (stores, capacity) in [(&first_stores, 1), (&peer_stores, 0)] {
         let mut data = game_engine::common::ini::ini_game_data::GlobalData::new();
         data.max_tunnel_capacity = capacity;
-        *stores.services().common().system.global_data.lock().unwrap() =
-            Some(Arc::new(parking_lot::RwLock::new(data)));
+        *stores
+            .services()
+            .common()
+            .system
+            .global_data
+            .lock()
+            .expect("global_data mutex lock") = Some(Arc::new(parking_lot::RwLock::new(data)));
     }
 
     let mut first = NativeMatch::new(50.0);
     let mut peer = NativeMatch::new(50.0);
-    assert_eq!(first.target.read().unwrap().get_id(), peer.target.read().unwrap().get_id());
+    assert_eq!(
+        first.target.read().expect("first target read lock").get_id(),
+        peer.target.read().expect("peer target read lock").get_id()
+    );
     first.scheduler = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(&first_stores));
     peer.scheduler = crate::system::game_logic::GameLogic::new_with_engine_stores(Arc::clone(&peer_stores));
-    first.scheduler.cave_system_mut().register_new_cave(0).unwrap();
-    peer.scheduler.cave_system_mut().register_new_cave(0).unwrap();
+    first
+        .scheduler
+        .cave_system_mut()
+        .register_new_cave(0)
+        .expect("register first cave");
+    peer.scheduler
+        .cave_system_mut()
+        .register_new_cave(0)
+        .expect("register peer cave");
     for game in [&mut first, &mut peer] {
         let cave = CaveContain::new(
             Arc::downgrade(&game.target),
@@ -656,8 +689,12 @@ fn cave_admission_reads_the_driving_factory_world_not_the_retained_or_active_wor
             // Deliberately bind the wrong services: admission below must use the
             // driving scheduler world, never this construction-time compatibility binding.
             crate::object::ObjectWorld::of(first_stores.services()),
-        ).unwrap();
-        game.target.write().unwrap().set_contain(Some(Arc::new(Mutex::new(cave))));
+        )
+        .expect("construct cave contain");
+        game.target
+            .write()
+            .expect("target write lock")
+            .set_contain(Some(Arc::new(Mutex::new(cave))));
     }
 
     let query = |game: &mut NativeMatch| {
@@ -665,8 +702,8 @@ fn cave_admission_reads_the_driving_factory_world_not_the_retained_or_active_wor
         let target = Arc::clone(&game.target);
         game.operate(1, |world| {
             world.can_enter(
-                &source.read().unwrap(),
-                &target.read().unwrap(),
+                &source.read().expect("source read lock"),
+                &target.read().expect("target read lock"),
                 CommandSourceType::FromAI,
                 crate::action_manager::CanEnterType::CheckCapacity,
             )
@@ -694,25 +731,47 @@ fn native_ai_random_uses_receiving_session_and_restores_its_continuation() {
 
     let mut first = NativeMatch::new(50.0);
     let mut peer = NativeMatch::new(150.0);
-    assert_eq!(first.source.read().unwrap().get_id(), peer.source.read().unwrap().get_id());
+    assert_eq!(
+        first.source.read().expect("first source read lock").get_id(),
+        peer.source.read().expect("peer source read lock").get_id()
+    );
     first.random = Box::new(first_random.clone());
     peer.random = Box::new(peer_random.clone());
 
     let peer_before = peer_random.seed_words();
     let first_draw = with_active_stores(&peer_stores, || {
-        first.operate(1, |world| world.random_waypoint_link(6).unwrap())
+        first.operate(1, |world| {
+            world
+                .random_waypoint_link(6)
+                .expect("draw first waypoint link")
+        })
     });
     assert_eq!(first_draw, (first_reference.next_u32() % 7) as usize);
     assert_eq!(peer_random.seed_words(), peer_before);
 
     let peer_draw = with_active_stores(&first_stores, || {
-        peer.operate(1, |world| world.random_waypoint_link(6).unwrap())
+        peer.operate(1, |world| {
+            world
+                .random_waypoint_link(6)
+                .expect("draw peer waypoint link")
+        })
     });
     assert_eq!(peer_draw, (peer_reference.next_u32() % 7) as usize);
     let saved = first_random.seed_words();
-    let continuation = first.operate(2, |world| world.random_waypoint_link(6).unwrap());
+    let continuation = first.operate(2, |world| {
+        world
+            .random_waypoint_link(6)
+            .expect("draw continuation waypoint link")
+    });
     first_random.set_seed_words(saved);
-    assert_eq!(first.operate(2, |world| world.random_waypoint_link(6).unwrap()), continuation);
+    assert_eq!(
+        first.operate(2, |world| {
+            world
+                .random_waypoint_link(6)
+                .expect("draw replayed waypoint link")
+        }),
+        continuation
+    );
     assert_eq!(peer_random.seed_words(), peer_reference.seed_words());
 }
 
@@ -721,44 +780,56 @@ fn cached_native_enter_boards_only_its_factory_target() {
     let mut first = NativeMatch::new(50.0);
     let peer = NativeMatch::new(150.0);
     assert_eq!(
-        first.source.read().unwrap().get_id(),
-        peer.source.read().unwrap().get_id()
+        first.source.read().expect("first source read lock").get_id(),
+        peer.source.read().expect("peer source read lock").get_id()
     );
     assert_eq!(
-        first.target.read().unwrap().get_id(),
-        peer.target.read().unwrap().get_id()
+        first.target.read().expect("first target read lock").get_id(),
+        peer.target.read().expect("peer target read lock").get_id()
     );
-    let _peer_source = peer.source.write().unwrap();
-    let _peer_target = peer.target.write().unwrap();
+    let _peer_source = peer.source.write().expect("peer source write lock");
+    let _peer_target = peer.target.write().expect("peer target write lock");
     first.issue_enter(17);
     let ai = first
         .source
         .read()
-        .unwrap()
+        .expect("first source read lock")
         .get_ai_update_interface()
-        .unwrap();
+        .expect("first source AI update interface");
     for frame in 17..21 {
         first.operate(frame, |world| {
-            world.process_enter_path_queue(8).unwrap();
-            if ai.lock().unwrap().get_current_state_id()
+            world
+                .process_enter_path_queue(8)
+                .expect("process enter path queue");
+            if ai.lock().expect("AI mutex lock").get_current_state_id()
                 == Some(crate::ai::states::AIStateType::Enter as u32)
             {
                 ai.lock()
-                    .unwrap()
+                    .expect("AI mutex lock")
                     .update_enter_phase_with_world(world)
-                    .unwrap();
+                    .expect("update enter phase");
             }
         });
-        if first.source.read().unwrap().get_contained_by().is_some() {
+        if first
+            .source
+            .read()
+            .expect("first source read lock")
+            .get_contained_by()
+            .is_some()
+        {
             break;
         }
     }
-    let source = first.source.read().unwrap();
-    let target = first.target.read().unwrap();
+    let source = first.source.read().expect("first source read lock");
+    let target = first.target.read().expect("first target read lock");
     assert_eq!(source.get_contained_by(), Some(target.get_id()));
-    let contain = target.get_contain().unwrap();
+    let contain = target.get_contain().expect("target contain module");
     assert_eq!(
-        contain.lock().unwrap().get_contained_objects().as_ref(),
+        contain
+            .lock()
+            .expect("contain mutex lock")
+            .get_contained_objects()
+            .as_ref(),
         &[source.get_id()]
     );
     assert_eq!(*source.get_position(), *target.get_position());
@@ -782,18 +853,18 @@ fn cached_native_garrison_admission_uses_each_same_id_world_owner() {
     let mut allied = NativeMatch::with_target_owner(50.0, template.clone(), false);
     let mut enemy = NativeMatch::with_target_owner(50.0, template, true);
     assert_eq!(
-        allied.source.read().unwrap().get_id(),
-        enemy.source.read().unwrap().get_id()
+        allied.source.read().expect("allied source read lock").get_id(),
+        enemy.source.read().expect("enemy source read lock").get_id()
     );
     assert_eq!(
-        allied.target.read().unwrap().get_id(),
-        enemy.target.read().unwrap().get_id()
+        allied.target.read().expect("allied target read lock").get_id(),
+        enemy.target.read().expect("enemy target read lock").get_id()
     );
     let source = allied.source.clone();
     let target = allied.target.clone();
     let allied_admitted = allied.operate(33, |world| {
-        let source = source.read().unwrap();
-        let target = target.read().unwrap();
+        let source = source.read().expect("allied source read lock");
+        let target = target.read().expect("allied target read lock");
         world.can_enter(
             &source,
             &target,
@@ -812,8 +883,8 @@ fn cached_native_garrison_admission_uses_each_same_id_world_owner() {
     let source = enemy.source.clone();
     let target = enemy.target.clone();
     let enemy_admitted = enemy.operate(33, |world| {
-        let source = source.read().unwrap();
-        let target = target.read().unwrap();
+        let source = source.read().expect("enemy source read lock");
+        let target = target.read().expect("enemy target read lock");
         world.can_enter(
             &source,
             &target,
@@ -834,32 +905,44 @@ fn cached_native_transport_enter_applies_original_held_and_roster_effects() {
     let ai = game
         .source
         .read()
-        .unwrap()
+        .expect("source read lock")
         .get_ai_update_interface()
-        .unwrap();
+        .expect("source AI update interface");
     for frame in 27..31 {
         game.operate(frame, |world| {
-            world.process_enter_path_queue(8).unwrap();
-            if ai.lock().unwrap().get_current_state_id()
+            world
+                .process_enter_path_queue(8)
+                .expect("process enter path queue");
+            if ai.lock().expect("AI mutex lock").get_current_state_id()
                 == Some(crate::ai::states::AIStateType::Enter as u32)
             {
                 ai.lock()
-                    .unwrap()
+                    .expect("AI mutex lock")
                     .update_enter_phase_with_world(world)
-                    .unwrap();
+                    .expect("update enter phase");
             }
         });
-        if game.source.read().unwrap().get_contained_by().is_some() {
+        if game
+            .source
+            .read()
+            .expect("source read lock")
+            .get_contained_by()
+            .is_some()
+        {
             break;
         }
     }
-    let source = game.source.read().unwrap();
-    let target = game.target.read().unwrap();
+    let source = game.source.read().expect("source read lock");
+    let target = game.target.read().expect("target read lock");
     assert_eq!(source.get_contained_by(), Some(target.get_id()));
     assert!(source.is_disabled_by_type(crate::common::DisabledType::Held));
-    let contain = target.get_contain().unwrap();
+    let contain = target.get_contain().expect("target contain module");
     assert_eq!(
-        contain.lock().unwrap().get_contained_objects().as_ref(),
+        contain
+            .lock()
+            .expect("contain mutex lock")
+            .get_contained_objects()
+            .as_ref(),
         &[source.get_id()]
     );
 }
@@ -871,42 +954,60 @@ fn cached_native_enter_rejects_foreign_owner_before_mutation() {
     let ai = peer
         .source
         .read()
-        .unwrap()
+        .expect("peer source read lock")
         .get_ai_update_interface()
-        .unwrap();
-    let before = ai.lock().unwrap().get_current_state_id();
+        .expect("peer source AI update interface");
+    let before = ai.lock().expect("peer AI mutex lock").get_current_state_id();
     let mut command = AiCommandParams::new(AiCommandType::Enter, CommandSourceType::FromAI);
-    command.obj = Some(first.target.read().unwrap().get_id());
+    command.obj = Some(first.target.read().expect("first target read lock").get_id());
     first.operate(91, |world| {
         assert!(
             ai.lock()
-                .unwrap()
+                .expect("peer AI mutex lock")
                 .execute_command_with_world(&command, world)
                 .is_err()
         )
     });
-    assert_eq!(ai.lock().unwrap().get_current_state_id(), before);
-    assert!(peer.source.read().unwrap().get_contained_by().is_none());
-    assert!(first.source.read().unwrap().get_contained_by().is_none());
+    assert_eq!(
+        ai.lock().expect("peer AI mutex lock").get_current_state_id(),
+        before
+    );
+    assert!(
+        peer.source
+            .read()
+            .expect("peer source read lock")
+            .get_contained_by()
+            .is_none()
+    );
+    assert!(
+        first
+            .source
+            .read()
+            .expect("first source read lock")
+            .get_contained_by()
+            .is_none()
+    );
 }
 
 fn drive_enter_queue(game: &mut NativeMatch, frame: u32) {
     let ai = game
         .source
         .read()
-        .unwrap()
+        .expect("source read lock")
         .get_ai_update_interface()
-        .unwrap();
+        .expect("source AI update interface");
     game.operate(frame, |world| {
-        if ai.lock().unwrap().get_current_state_id()
+        if ai.lock().expect("AI mutex lock").get_current_state_id()
             == Some(crate::ai::states::AIStateType::Enter as u32)
         {
             ai.lock()
-                .unwrap()
+                .expect("AI mutex lock")
                 .update_enter_phase_with_world(world)
-                .unwrap();
+                .expect("update enter phase");
         }
-        world.process_enter_path_queue(8).unwrap();
+        world
+            .process_enter_path_queue(8)
+            .expect("process enter path queue");
     });
 }
 
@@ -922,10 +1023,10 @@ fn installed_path_observation(
     let ai = game
         .source
         .read()
-        .unwrap()
+        .expect("source read lock")
         .get_ai_update_interface()
-        .unwrap();
-    let ai = ai.lock().unwrap();
+        .expect("source AI update interface");
+    let ai = ai.lock().expect("AI mutex lock");
     (
         ai.get_current_state_id(),
         ai.has_nonempty_path(),
@@ -940,22 +1041,22 @@ fn teleport_and_finish_enter(game: &mut NativeMatch, frame: u32) {
     let ai = game
         .source
         .read()
-        .unwrap()
+        .expect("source read lock")
         .get_ai_update_interface()
-        .unwrap();
+        .expect("source AI update interface");
     let source = game.source.clone();
-    let destination = *game.target.read().unwrap().get_position();
+    let destination = *game.target.read().expect("target read lock").get_position();
     game.operate(frame, |world| {
         world
-            .set_object_position(&mut source.write().unwrap(), &destination)
-            .unwrap();
-        if ai.lock().unwrap().get_current_state_id()
+            .set_object_position(&mut source.write().expect("source write lock"), &destination)
+            .expect("set source position");
+        if ai.lock().expect("AI mutex lock").get_current_state_id()
             == Some(crate::ai::states::AIStateType::Enter as u32)
         {
             ai.lock()
-                .unwrap()
+                .expect("AI mutex lock")
                 .update_enter_phase_with_world(world)
-                .unwrap();
+                .expect("update enter phase");
         }
     });
 }
@@ -985,21 +1086,26 @@ fn cached_native_enter_queued_path_routes_around_actual_wall_through_gap() {
     let target = Arc::clone(&game.target);
     // This is an AI-issued order by a human controller: C++ still rejects
     // unseen receivers. Author the rider's real sight before pose maintenance.
-    actor.write().unwrap().set_shroud_clearing_range(200.0);
+    actor
+        .write()
+        .expect("actor write lock")
+        .set_shroud_clearing_range(200.0);
     game.operate(60, |world| {
-        world.remove_contained(1, 2, false).unwrap();
+        world
+            .remove_contained(1, 2, false)
+            .expect("remove initial contained actor");
         world
             .set_object_position_handle(&actor, &Coord3D::new(50.0, 50.0, 0.0))
-            .unwrap();
+            .expect("set actor position");
         // The synthetic one-unit box sits at its actual C++ path-cell centre.
         // Its strict force-entry border cannot enclose a diagonal five-unit
         // snapped offset; the original border predicate remains unchanged.
         world
             .set_object_position_handle(&target, &Coord3D::new(155.0, 55.0, 0.0))
-            .unwrap();
+            .expect("set target position");
     });
-    let source_pos = *game.source.read().unwrap().get_position();
-    let target_pos = *game.target.read().unwrap().get_position();
+    let source_pos = *game.source.read().expect("source read lock").get_position();
+    let target_pos = *game.target.read().expect("target read lock").get_position();
     let wall_x = 10;
     {
         let grid = game.pathfinder.pathfinding_system_mut();
@@ -1016,8 +1122,8 @@ fn cached_native_enter_queued_path_routes_around_actual_wall_through_gap() {
         );
     }
     game.operate(61, |world| {
-        let source = actor.read().unwrap();
-        let receiver = target.read().unwrap();
+        let source = actor.read().expect("actor read lock");
+        let receiver = target.read().expect("target read lock");
         assert!(world.can_enter(&source, &receiver, CommandSourceType::FromAI,
             crate::action_manager::CanEnterType::CheckCapacity),
             "actual receiving admission must accept source {:?} -> target {:?}; held={}, target dead={}",
@@ -1026,13 +1132,13 @@ fn cached_native_enter_queued_path_routes_around_actual_wall_through_gap() {
     });
     let surfaces = actor
         .read()
-        .unwrap()
+        .expect("actor read lock")
         .get_ai_update_interface()
-        .unwrap()
+        .expect("actor AI update interface")
         .lock()
-        .unwrap()
+        .expect("AI mutex lock")
         .get_locomotor_set_clone()
-        .unwrap()
+        .expect("actor locomotor set")
         .get_valid_surfaces();
     let mut queue_observations = crate::ai::pathfind_complete::QueuedPathObservations::new(
         &game.factory,
@@ -1040,7 +1146,9 @@ fn cached_native_enter_queued_path_routes_around_actual_wall_through_gap() {
         &game.terrain,
         &game.rules,
     );
-    let observations = queue_observations.admit().unwrap();
+    let observations = queue_observations
+        .admit()
+        .expect("admit queued path observations");
     let grid = game.pathfinder.pathfinding_system_mut();
     let valid = grid.valid_movement_position(surfaces, false, &target_pos, Some(2));
     let quick = grid.client_safe_quick_does_path_exist_ignoring(
@@ -1052,15 +1160,23 @@ fn cached_native_enter_queued_path_routes_around_actual_wall_through_gap() {
     let mut request =
         crate::ai::pathfind_complete::PathRequest::new(source_pos, target_pos, surfaces);
     request.object_id = 1;
-    request.unit_radius = actor.read().unwrap().get_geometry_info().get_major_radius();
+    request.unit_radius = actor
+        .read()
+        .expect("actor read lock")
+        .get_geometry_info()
+        .get_major_radius();
     request.ignore_obstacle_id = Some(2);
     let raw = grid
         .find_path_internal_with_observations(request, Some(false), Some(observations))
-        .unwrap();
+        .expect("find path with observations");
     assert!(
         valid && quick && raw.success,
         "actual receiver path prerequisites: valid={valid}, quick={quick}, raw={raw:?}, start={source_pos:?}, goal={target_pos:?}, surfaces={surfaces}, radius={}, starttype={:?}, goaltype={:?}, grid={}x{}, rawzones={:?}, effectivezones={:?}",
-        actor.read().unwrap().get_geometry_info().get_major_radius(),
+        actor
+            .read()
+            .expect("actor read lock")
+            .get_geometry_info()
+            .get_major_radius(),
         grid.get_cell_type(&source_pos),
         grid.get_cell_type(&target_pos),
         grid.width,
@@ -1103,13 +1219,13 @@ fn cached_native_enter_queued_path_routes_around_actual_wall_through_gap() {
     );
     let installed = actor
         .read()
-        .unwrap()
+        .expect("actor read lock")
         .get_ai_update_interface()
-        .unwrap()
+        .expect("actor AI update interface")
         .lock()
-        .unwrap()
+        .expect("AI mutex lock")
         .unit_ai_for_test()
-        .unwrap()
+        .expect("unit AI state")
         .native_waypoint_observation_for_test();
     assert!(
         installed
@@ -1118,8 +1234,18 @@ fn cached_native_enter_queued_path_routes_around_actual_wall_through_gap() {
             .any(|position| position.y >= 140.0),
         "queued install must preserve actual detour: {installed:?}; raw={raw:?}"
     );
-    assert!(game.source.read().unwrap().get_contained_by().is_none());
-    let ai = actor.read().unwrap().get_ai_update_interface().unwrap();
+    assert!(
+        game.source
+            .read()
+            .expect("source read lock")
+            .get_contained_by()
+            .is_none()
+    );
+    let ai = actor
+        .read()
+        .expect("actor read lock")
+        .get_ai_update_interface()
+        .expect("actor AI update interface");
     let mut crossed_actual_gap = false;
     let mut maximum_y = source_pos.y;
     let mut route_phases = Vec::new();
@@ -1128,41 +1254,50 @@ fn cached_native_enter_queued_path_routes_around_actual_wall_through_gap() {
     for frame in 65..1065 {
         let ai_proxy = actor
             .read()
-            .unwrap()
+            .expect("actor read lock")
             .named_update_registrations("AIUpdateInterface")
             .pop()
-            .unwrap();
+            .expect("AI update registration");
         game.operate_with_current(frame, Some(ai_proxy), |world| {
-            world.process_enter_path_queue(8).unwrap();
+            world
+                .process_enter_path_queue(8)
+                .expect("process enter path queue");
             ai.lock()
-                .unwrap()
+                .expect("AI mutex lock")
                 .update_scheduled_tick_with_world(world)
-                .unwrap();
+                .expect("update scheduled AI tick");
         });
         if frame <= 68 {
             route_phases.push((
                 frame,
                 ai.lock()
-                    .unwrap()
+                    .expect("AI mutex lock")
                     .unit_ai_for_test()
-                    .unwrap()
+                    .expect("unit AI state")
                     .native_waypoint_observation_for_test(),
             ));
         }
-        if actor.read().unwrap().get_contained_by().is_some() {
+        if actor
+            .read()
+            .expect("actor read lock")
+            .get_contained_by()
+            .is_some()
+        {
             boarding_frame = Some(frame);
             break;
         }
         let physics_proxy = actor
             .read()
-            .unwrap()
+            .expect("actor read lock")
             .named_update_registrations("PhysicsBehavior")
             .pop()
-            .unwrap();
+            .expect("physics update registration");
         game.operate_with_current(frame, Some(physics_proxy), |world| {
-            world.update_physics_phase(&actor).unwrap();
+            world
+                .update_physics_phase(&actor)
+                .expect("update actor physics phase");
         });
-        let position = *actor.read().unwrap().get_position();
+        let position = *actor.read().expect("actor read lock").get_position();
         maximum_y = maximum_y.max(position.y);
         if position.x >= 90.0 && position.x <= 120.0 {
             crossing_observations.push((
@@ -1179,62 +1314,68 @@ fn cached_native_enter_queued_path_routes_around_actual_wall_through_gap() {
     }
     // Drive the actual next Enter tick after boarding, including terminal Idle
     // and its contained maintenance. No duplicated entry or rider motion occurs.
-    let boarded_pose = *actor.read().unwrap().get_position();
+    let boarded_pose = *actor.read().expect("actor read lock").get_position();
     let roster = game
         .target
         .read()
-        .unwrap()
+        .expect("target read lock")
         .get_contain()
-        .unwrap()
+        .expect("target contain module")
         .lock()
-        .unwrap()
+        .expect("contain mutex lock")
         .get_contained_objects()
         .into_owned();
     let next_frame = boarding_frame.expect("actual route must board within original budget") + 1;
     let ai_proxy = actor
         .read()
-        .unwrap()
+        .expect("actor read lock")
         .named_update_registrations("AIUpdateInterface")
         .pop()
-        .unwrap();
+        .expect("AI update registration");
     game.operate_with_current(next_frame, Some(ai_proxy), |world| {
         ai.lock()
-            .unwrap()
+            .expect("AI mutex lock")
             .update_scheduled_tick_with_world(world)
-            .unwrap();
+            .expect("update scheduled AI tick");
     });
-    assert_eq!(*actor.read().unwrap().get_position(), boarded_pose);
+    assert_eq!(
+        *actor.read().expect("actor read lock").get_position(),
+        boarded_pose
+    );
     assert_eq!(
         game.target
             .read()
-            .unwrap()
+            .expect("target read lock")
             .get_contain()
-            .unwrap()
+            .expect("target contain module")
             .lock()
-            .unwrap()
+            .expect("contain mutex lock")
             .get_contained_objects()
             .as_ref(),
         roster.as_slice()
     );
     assert_eq!(
-        ai.lock().unwrap().get_current_state_id(),
+        ai.lock().expect("AI mutex lock").get_current_state_id(),
         Some(crate::ai::states::AIStateType::Idle as u32)
     );
     assert!(
         crossed_actual_gap,
         "actual Physics must cross the wall through its gap; maxY={maximum_y}, crossings={crossing_observations:?}, phases={route_phases:?}, original route={raw:?}; final pose {:?}, path {:?}",
-        actor.read().unwrap().get_position(),
+        actor.read().expect("actor read lock").get_position(),
         installed_path_observation(&game)
     );
     assert_eq!(
-        game.source.read().unwrap().get_contained_by(),
-        Some(game.target.read().unwrap().get_id()),
+        game.source
+            .read()
+            .expect("source read lock")
+            .get_contained_by(),
+        Some(game.target.read().expect("target read lock").get_id()),
         "actual entry must board after the detour; source {:?}, controller {:?}",
-        game.source.read().unwrap().get_position(),
+        game.source.read().expect("source read lock").get_position(),
         ai.lock()
-            .unwrap()
+            .expect("AI mutex lock")
             .unit_ai_for_test()
-            .unwrap()
+            .expect("unit AI state")
             .native_waypoint_observation_for_test()
     );
 }
@@ -1249,12 +1390,12 @@ fn native_hostile_enter_uses_owned_weapon_selector_and_immediate_attack() {
     let peer =
         NativeMatch::with_target_owner(190.0, container_template_with_admission(true, false), true);
     assert_eq!(
-        first.source.read().unwrap().get_id(),
-        peer.source.read().unwrap().get_id()
+        first.source.read().expect("first source read lock").get_id(),
+        peer.source.read().expect("peer source read lock").get_id()
     );
     let frame = 67;
     {
-        let mut source = first.source.write().unwrap();
+        let mut source = first.source.write().expect("first source write lock");
         let id = source.get_id();
         let mut definitions = WeaponTemplateSet::new();
         for slot in [
@@ -1278,45 +1419,50 @@ fn native_hostile_enter_uses_owned_weapon_selector_and_immediate_attack() {
                 frame,
                 &first.bonuses,
             )
-            .unwrap();
+            .expect("update weapon set");
         assert_eq!(
-            source.get_current_weapon().unwrap().0.get_status_at(frame),
+            source
+                .get_current_weapon()
+                .expect("source current weapon")
+                .0
+                .get_status_at(frame),
             crate::weapon::WeaponStatus::ReadyToFire
         );
     }
     let ai = first
         .source
         .read()
-        .unwrap()
+        .expect("first source read lock")
         .get_ai_update_interface()
-        .unwrap();
+        .expect("first source AI update interface");
     let peer_initial_state = peer
         .source
         .read()
-        .unwrap()
+        .expect("peer source read lock")
         .get_ai_update_interface()
-        .unwrap()
+        .expect("peer source AI update interface")
         .lock()
-        .unwrap()
+        .expect("peer AI mutex lock")
         .get_current_state_id();
-    let goal = first.target.read().unwrap().get_id();
+    let goal = first.target.read().expect("first target read lock").get_id();
     let mut enter = AiCommandParams::new(AiCommandType::Enter, CommandSourceType::FromScript);
     enter.obj = Some(goal);
     first
         .players
         .get_player(0)
-        .unwrap()
+        .expect("player 0 exists")
         .write()
-        .unwrap()
+        .expect("player 0 write lock")
         .set_player_relationship_by_index(1, crate::common::Relationship::Allies);
     first.operate(frame, |world| {
-        let mut ai = ai.lock().unwrap();
+        let mut ai = ai.lock().expect("AI mutex lock");
         ai.execute_command_with_world(
             &AiCommandParams::new(AiCommandType::Idle, CommandSourceType::FromScript),
             world,
         )
-        .unwrap();
-        ai.execute_command_with_world(&enter, world).unwrap();
+        .expect("execute idle command");
+        ai.execute_command_with_world(&enter, world)
+            .expect("execute enter command");
         assert_eq!(
             ai.get_current_state_id(),
             Some(crate::ai::states::AIStateType::Enter as u32)
@@ -1327,13 +1473,14 @@ fn native_hostile_enter_uses_owned_weapon_selector_and_immediate_attack() {
     first
         .players
         .get_player(0)
-        .unwrap()
+        .expect("player 0 exists")
         .write()
-        .unwrap()
+        .expect("player 0 write lock")
         .set_player_relationship_by_index(1, crate::common::Relationship::Enemies);
     first.operate(frame + 1, |world| {
-        let mut ai = ai.lock().unwrap();
-        ai.update_enter_phase_with_world(world).unwrap();
+        let mut ai = ai.lock().expect("AI mutex lock");
+        ai.update_enter_phase_with_world(world)
+            .expect("update enter phase");
         assert_eq!(
             ai.get_current_state_id(),
             Some(crate::ai::states::AIStateType::AttackObject as u32)
@@ -1341,7 +1488,7 @@ fn native_hostile_enter_uses_owned_weapon_selector_and_immediate_attack() {
         assert_eq!(ai.get_last_command_source(), CommandSourceType::FromScript);
         assert!(world.object(goal).is_some());
     });
-    let source = first.source.read().unwrap();
+    let source = first.source.read().expect("first source read lock");
     assert_eq!(
         source.weapon_set.get_current_weapon_slot(),
         WeaponSlotType::Primary,
@@ -1352,28 +1499,41 @@ fn native_hostile_enter_uses_owned_weapon_selector_and_immediate_attack() {
         first
             .target
             .read()
-            .unwrap()
+            .expect("first target read lock")
             .get_contain()
-            .unwrap()
+            .expect("first target contain module")
             .lock()
-            .unwrap()
+            .expect("contain mutex lock")
             .get_contain_count(),
         0
     );
-    assert_eq!(peer.source.read().unwrap().get_contained_by(), None);
     assert_eq!(
         peer.source
             .read()
-            .unwrap()
+            .expect("peer source read lock")
+            .get_contained_by(),
+        None
+    );
+    assert_eq!(
+        peer.source
+            .read()
+            .expect("peer source read lock")
             .get_ai_update_interface()
-            .unwrap()
+            .expect("peer source AI update interface")
             .lock()
-            .unwrap()
+            .expect("peer AI mutex lock")
             .get_current_state_id(),
         peer_initial_state,
         "the peer fixture must remain at its own birth state"
     );
-    assert_eq!(peer.target.read().unwrap().get_position().x, 190.0);
+    assert_eq!(
+        peer.target
+            .read()
+            .expect("peer target read lock")
+            .get_position()
+            .x,
+        190.0
+    );
 }
 
 #[path = "ai_native_world_tests/armed_transport.rs"]
@@ -1442,56 +1602,74 @@ fn held_enter_completion_rejects_wrong_container_missing_roster_and_non_held() {
     let mut game = containment_lifecycle::lifecycle_world(0.0, false);
     let actor = Arc::clone(&game.source);
     game.operate(61, |world| {
-        world.remove_contained(1, 2, false).unwrap();
+        world
+            .remove_contained(1, 2, false)
+            .expect("remove initial contained actor");
     });
     game.issue_enter(62);
-    let ai = actor.read().unwrap().get_ai_update_interface().unwrap();
+    let ai = actor
+        .read()
+        .expect("actor read lock")
+        .get_ai_update_interface()
+        .expect("actor AI update interface");
     // Corrupted saved references must never turn HELD into generic admission.
-    actor.write().unwrap().admit_contained_by_at(99, true, 62);
-    actor.write().unwrap().set_held_for_owned_leaf();
+    actor
+        .write()
+        .expect("actor write lock")
+        .admit_contained_by_at(99, true, 62);
+    actor
+        .write()
+        .expect("actor write lock")
+        .set_held_for_owned_leaf();
     game.operate(63, |world| {
         let error = ai
             .lock()
-            .unwrap()
+            .expect("AI mutex lock")
             .unit_ai_for_test()
-            .unwrap()
+            .expect("unit AI state")
             .validate_enter_completion_for_test(world)
-            .unwrap_err()
+            .expect_err("expected wrong-container rejection")
             .to_string();
         assert!(error.contains("another container"), "{error}");
     });
-    actor.write().unwrap().admit_contained_by_at(2, true, 62);
+    actor
+        .write()
+        .expect("actor write lock")
+        .admit_contained_by_at(2, true, 62);
     game.operate(63, |world| {
         let error = ai
             .lock()
-            .unwrap()
+            .expect("AI mutex lock")
             .unit_ai_for_test()
-            .unwrap()
+            .expect("unit AI state")
             .validate_enter_completion_for_test(world)
-            .unwrap_err()
+            .expect_err("expected missing-roster rejection")
             .to_string();
         assert!(error.contains("actual container roster"), "{error}");
     });
-    actor.write().unwrap().clear_held_for_owned_leaf();
+    actor
+        .write()
+        .expect("actor write lock")
+        .clear_held_for_owned_leaf();
     game.operate(63, |world| {
         let error = ai
             .lock()
-            .unwrap()
+            .expect("AI mutex lock")
             .unit_ai_for_test()
-            .unwrap()
+            .expect("unit AI state")
             .validate_enter_completion_for_test(world)
-            .unwrap_err()
+            .expect_err("expected non-held rejection")
             .to_string();
         assert!(error.contains("another container"), "{error}");
     });
     assert!(
         game.target
             .read()
-            .unwrap()
+            .expect("target read lock")
             .get_contain()
-            .unwrap()
+            .expect("target contain module")
             .lock()
-            .unwrap()
+            .expect("contain mutex lock")
             .get_contained_objects()
             .is_empty()
     );
@@ -1516,8 +1694,8 @@ fn native_snap_uses_own_world_without_reborrowing_source() {
     use generals_sim::pathfinding::{GridCoord, PathfindLayerEnum};
     let mut ally = NativeMatch::new(155.0);
     let mut enemy = NativeMatch::with_target_owner(155.0, container_template(), true);
-    let ally_target = ally.target.read().unwrap().get_id();
-    let enemy_target = enemy.target.read().unwrap().get_id();
+    let ally_target = ally.target.read().expect("ally target read lock").get_id();
+    let enemy_target = enemy.target.read().expect("enemy target read lock").get_id();
     assert_eq!(ally_target, enemy_target);
     let cell = GridCoord::new(4, 4);
     ally.pathfinder
@@ -1532,7 +1710,7 @@ fn native_snap_uses_own_world_without_reborrowing_source() {
     );
     let snap = |game: &mut NativeMatch| {
         let source = Arc::clone(&game.source);
-        let source_guard = source.write().unwrap();
+        let source_guard = source.write().expect("source write lock");
         let mut goal = Coord3D::new(45.0, 45.0, 0.0);
         let locomotors =
             crate::locomotor::LocomotorSet::from_surfaces(crate::locomotor::SURFACE_GROUND);
@@ -1545,7 +1723,7 @@ fn native_snap_uses_own_world_without_reborrowing_source() {
                     crate::common::INVALID_ID,
                     false,
                 )
-                .unwrap()
+                .expect("snap closest goal position")
         });
         GridCoord::from_world(&goal)
     };
@@ -1564,14 +1742,14 @@ fn native_snap_uses_own_world_without_reborrowing_source() {
         .pathfinder
         .set_cell_obstacle_id(cell, 777, false, false);
     let source = Arc::clone(&ally.source);
-    let source_guard = source.write().unwrap();
+    let source_guard = source.write().expect("ally source write lock");
     let mut goal = Coord3D::new(45.0, 45.0, 0.0);
     let locomotors =
         crate::locomotor::LocomotorSet::from_surfaces(crate::locomotor::SURFACE_GROUND);
     ally.operate(11, |world| {
         world
             .snap_closest_goal_position(&source_guard, &locomotors, &mut goal, 777, false)
-            .unwrap()
+            .expect("snap closest goal position ignoring obstacle")
     });
     assert_eq!(GridCoord::from_world(&goal), cell);
 }
@@ -1582,12 +1760,12 @@ fn native_adjust_destination_respects_owned_goal_reservations() {
     let mut ally = NativeMatch::new(155.0);
     let mut enemy = NativeMatch::with_target_owner(155.0, container_template(), true);
     let cell = GridCoord::new(4, 4);
-    let ally_target = ally.target.read().unwrap().get_id();
-    let enemy_target = enemy.target.read().unwrap().get_id();
+    let ally_target = ally.target.read().expect("ally target read lock").get_id();
+    let enemy_target = enemy.target.read().expect("enemy target read lock").get_id();
     assert_eq!(ally_target, enemy_target);
     assert_eq!(
-        ally.source.read().unwrap().get_id(),
-        enemy.source.read().unwrap().get_id()
+        ally.source.read().expect("ally source read lock").get_id(),
+        enemy.source.read().expect("enemy source read lock").get_id()
     );
     ally.pathfinder
         .update_goal_cells(cell, ally_target, PathfindLayerEnum::Ground, 0, true, false);
@@ -1601,7 +1779,7 @@ fn native_adjust_destination_respects_owned_goal_reservations() {
     );
     let adjust = |game: &mut NativeMatch| {
         let source = Arc::clone(&game.source);
-        let owner = source.write().unwrap();
+        let owner = source.write().expect("source write lock");
         let mut goal = Coord3D::new(45.0, 45.0, 0.0);
         let locomotors =
             crate::locomotor::LocomotorSet::from_surfaces(crate::locomotor::SURFACE_GROUND);
@@ -1615,7 +1793,7 @@ fn native_adjust_destination_respects_owned_goal_reservations() {
                         crate::common::INVALID_ID,
                         false
                     )
-                    .unwrap()
+                    .expect("adjust destination")
             )
         });
         GridCoord::from_world(&goal)
@@ -1635,7 +1813,7 @@ fn native_adjust_destination_respects_owned_goal_reservations() {
         .pathfinder
         .set_cell_obstacle_id(cell, 777, false, false);
     let source = Arc::clone(&ally.source);
-    let owner = source.write().unwrap();
+    let owner = source.write().expect("ally source write lock");
     let mut goal = Coord3D::new(45.0, 45.0, 0.0);
     let locomotors =
         crate::locomotor::LocomotorSet::from_surfaces(crate::locomotor::SURFACE_GROUND);
@@ -1643,7 +1821,7 @@ fn native_adjust_destination_respects_owned_goal_reservations() {
         assert!(
             world
                 .adjust_destination(&owner, &locomotors, &mut goal, 777, false)
-                .unwrap()
+                .expect("adjust destination with AI ignore")
         );
     });
     assert_ne!(
@@ -1659,7 +1837,7 @@ fn native_adjust_destination_respects_owned_goal_reservations() {
         assert!(
             world
                 .adjust_destination(&owner, &locomotors, &mut goal, 777, false)
-                .unwrap()
+                .expect("adjust destination with pathfinder ignore")
         );
     });
     assert_eq!(GridCoord::from_world(&goal), cell);
@@ -1691,11 +1869,11 @@ fn native_adjust_uses_bridge_layer_for_quick_path_gate() {
     );
     game.source
         .write()
-        .unwrap()
+        .expect("source write lock")
         .set_position(&bridge_center)
-        .unwrap();
+        .expect("set source bridge position");
     let source = Arc::clone(&game.source);
-    let owner = source.write().unwrap();
+    let owner = source.write().expect("source write lock");
     let locomotors =
         crate::locomotor::LocomotorSet::from_surfaces(crate::locomotor::SURFACE_GROUND);
     let mut goal = bridge_center;
@@ -1709,7 +1887,7 @@ fn native_adjust_uses_bridge_layer_for_quick_path_gate() {
                     crate::common::INVALID_ID,
                     false
                 )
-                .unwrap()
+                .expect("adjust bridge destination")
         )
     });
     assert_eq!(
@@ -1741,17 +1919,20 @@ fn native_adjust_uses_bridge_layer_for_quick_path_gate() {
     ));
 
     let mut peer = NativeMatch::new(155.0);
-    assert_eq!(owner.get_id(), peer.source.read().unwrap().get_id());
+    assert_eq!(
+        owner.get_id(),
+        peer.source.read().expect("peer source read lock").get_id()
+    );
     peer.pathfinder
         .pathfinding_system_mut()
         .set_cell_type(&bridge_center, PathfindCellType::Water);
     peer.source
         .write()
-        .unwrap()
+        .expect("peer source write lock")
         .set_position(&bridge_center)
-        .unwrap();
+        .expect("set peer source bridge position");
     let peer_source = Arc::clone(&peer.source);
-    let peer_owner = peer_source.write().unwrap();
+    let peer_owner = peer_source.write().expect("peer source write lock");
     let mut peer_goal = bridge_center;
     let accepted = peer.operate(10, |world| {
         world
@@ -1762,7 +1943,7 @@ fn native_adjust_uses_bridge_layer_for_quick_path_gate() {
                 crate::common::INVALID_ID,
                 false,
             )
-            .unwrap()
+            .expect("adjust peer destination")
     });
     assert!(!accepted || GridCoord::from_world(&peer_goal) != GridCoord::new(4, 4));
 }

@@ -241,6 +241,7 @@ pub fn publish_host_fx_object_with_visibility(
 
 /// Publish one standalone host-FX pose using the visibility of its receiving
 /// session. The reader is borrowed for the synchronous observation only.
+#[cfg(test)]
 pub(crate) fn publish_host_fx_object_from_receiver(
     object: &crate::game_logic::Object,
     viewer: Option<u32>,
@@ -249,6 +250,7 @@ pub(crate) fn publish_host_fx_object_from_receiver(
     gamelogic::helpers::set_host_fx_object_pose(standalone_host_fx_pose(object, viewer, shroud));
 }
 
+#[cfg(test)]
 fn standalone_host_fx_pose(
     object: &crate::game_logic::Object,
     viewer: Option<u32>,

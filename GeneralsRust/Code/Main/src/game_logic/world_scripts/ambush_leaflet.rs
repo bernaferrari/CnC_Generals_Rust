@@ -598,8 +598,6 @@ impl GameLogic {
                         if water || cliff {
                             if let Some(o) = self.objects.get_mut(&id) {
                                 o.cell_is_underwater = water;
-                                // Wave 752: under damage authority, do not zero host HP mid-frame
-                                // (dual with GW HP writeback). Project lethal via damage log + flags.
                                 {
                                     o.internal_change_health(-o.health.current);
                                 }
@@ -1013,8 +1011,6 @@ impl GameLogic {
     /// - Spawn delay residual 150 frames
     /// - Shockwave residual SneakAttackShockwaveWeaponBig (50 dmg / radius 50)
     /// - Tunnel template GLASneakAttackTunnelNetwork or residual TestSneakTunnel
-    ///
-    /// TunnelStart object residual closed; fail-closed vs full Start animation / TunnelContain.
     pub fn update_sneak_attacks(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_sneak_attacks_with_effects(&mut Default::default())
     }
@@ -1185,7 +1181,7 @@ impl GameLogic {
         self.frame
     }
 
-    /// Wave 908: single residual snapshot for host stamp after logic ticks.
+    /// Single residual snapshot for host stamp after logic ticks.
     #[inline]
     pub fn sim_timing_snapshot(&self) -> SimTimingSnapshot {
         let d = self.last_fixed_step_diagnostics;
@@ -1337,19 +1333,19 @@ impl GameLogic {
 
     // Command system compatibility methods
 
-    /// Wave 958: legacy alias — prefer [`Self::host_object`] at authority boundaries.
+    /// Legacy alias — prefer [`Self::host_object`] at authority boundaries.
     #[inline]
     pub fn get_object(&self, id: ObjectId) -> Option<&Object> {
         self.host_object(id)
     }
 
-    /// Wave 958: legacy alias — prefer [`Self::host_object_mut`] at authority boundaries.
+    /// Legacy alias — prefer [`Self::host_object_mut`] at authority boundaries.
     #[inline]
     pub fn get_object_mut(&mut self, id: ObjectId) -> Option<&mut Object> {
         self.host_object_mut(id)
     }
 
-    /// Wave 230: command-system unit mutation APIs (authority owned by GameLogic).
+    /// Command-system unit mutation APIs (authority owned by GameLogic).
     #[inline]
     pub fn unit_can_move(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|o| o.can_move())
@@ -1360,13 +1356,13 @@ impl GameLogic {
         self.objects.get(&id).is_some_and(|o| o.can_attack())
     }
 
-    /// Wave 244: team probe without exposing `&Object`.
+    /// Team probe without exposing `&Object`.
     #[inline]
     pub fn unit_team(&self, id: ObjectId) -> Option<Team> {
         self.objects.get(&id).map(|o| o.team)
     }
 
-    /// Wave 244: alive probe without exposing `&Object`.
+    /// Alive probe without exposing `&Object`.
     #[inline]
     pub fn unit_is_alive(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|o| o.is_alive())
@@ -1382,7 +1378,7 @@ impl GameLogic {
             .is_some_and(|o| o.contained_by.is_some())
     }
 
-    /// Wave 244: worker probe without exposing `&Object`.
+    /// Worker probe without exposing `&Object`.
     #[inline]
     pub fn unit_is_worker(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|o| o.is_worker())
@@ -1438,13 +1434,13 @@ impl GameLogic {
         self.objects.get(&id).is_some_and(|object| object.warehouse_boxes() != 0)
     }
 
-    /// Wave 244: repair/dozer probe without exposing `&Object`.
+    /// Repair/dozer probe without exposing `&Object`.
     #[inline]
     pub fn unit_can_repair(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|o| o.can_repair())
     }
 
-    /// Wave 244: hero probe without exposing `&Object`.
+    /// Hero probe without exposing `&Object`.
     /// C++ `Object::isHero` includes contained KINDOF_HERO occupants.
     #[inline]
     pub fn unit_is_hero(&self, id: ObjectId) -> bool {
@@ -1463,25 +1459,25 @@ impl GameLogic {
             })
     }
 
-    /// Wave 244: KindOf probe without exposing `&Object`.
+    /// KindOf probe without exposing `&Object`.
     #[inline]
     pub fn unit_is_kind_of(&self, id: ObjectId, kind: KindOf) -> bool {
         self.objects.get(&id).is_some_and(|o| o.is_kind_of(kind))
     }
 
-    /// Wave 244: template name probe without exposing `&Object`.
+    /// Template name probe without exposing `&Object`.
     #[inline]
     pub fn unit_template_name(&self, id: ObjectId) -> Option<String> {
         self.objects.get(&id).map(|o| o.template_name.clone())
     }
 
-    /// Wave 244: existence probe without exposing `&Object`.
+    /// Existence probe without exposing `&Object`.
     #[inline]
     pub fn unit_exists(&self, id: ObjectId) -> bool {
         self.objects.contains_key(&id)
     }
 
-    /// Wave 244: under-construction status without exposing `&Object`.
+    /// Under-construction status without exposing `&Object`.
     #[inline]
     pub fn unit_under_construction(&self, id: ObjectId) -> bool {
         self.objects
@@ -1489,7 +1485,7 @@ impl GameLogic {
             .is_some_and(|o| o.status.under_construction)
     }
 
-    /// Wave 244: damaged/injured probe without exposing `&Object`.
+    /// Damaged/injured probe without exposing `&Object`.
     #[inline]
     pub fn unit_needs_service(&self, id: ObjectId) -> bool {
         self.objects
@@ -1497,7 +1493,7 @@ impl GameLogic {
             .is_some_and(|o| o.health.current + 0.01 < o.health.maximum)
     }
 
-    /// Wave 245: dead probe without exposing `&Object`.
+    /// Dead probe without exposing `&Object`.
     #[inline]
     pub fn unit_is_dead(&self, id: ObjectId) -> bool {
         self.objects
@@ -1505,13 +1501,13 @@ impl GameLogic {
             .is_some_and(|o| o.health.current <= 0.0)
     }
 
-    /// Wave 245: sold status without exposing `&Object`.
+    /// Sold status without exposing `&Object`.
     #[inline]
     pub fn unit_is_sold(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|o| o.status.sold)
     }
 
-    /// Wave 245: resource/harvestable probe without exposing `&Object`.
+    /// Resource/harvestable probe without exposing `&Object`.
     #[inline]
     pub fn unit_is_resource_target(&self, id: ObjectId) -> bool {
         self.objects.get(&id).is_some_and(|o| {
@@ -1522,7 +1518,7 @@ impl GameLogic {
         })
     }
 
-    /// Wave 245: container has space for one more without exposing `&Object`.
+    /// Container has space for one more without exposing `&Object`.
     #[inline]
     pub fn unit_has_capacity_for(&self, id: ObjectId, count: usize) -> bool {
         self.objects.get(&id).is_some_and(|object| {
@@ -1552,19 +1548,19 @@ impl GameLogic {
         self.effective_transport_slot_count(id).unwrap_or(0)
     }
 
-    /// Wave 245: object-type probe without exposing `&Object`.
+    /// Object-type probe without exposing `&Object`.
     #[inline]
     pub fn unit_object_type(&self, id: ObjectId) -> Option<ObjectType> {
         self.objects.get(&id).map(|o| o.object_type)
     }
 
-    /// Wave 245: position probe without exposing `&Object`.
+    /// Position probe without exposing `&Object`.
     #[inline]
     pub fn unit_position(&self, id: ObjectId) -> Option<glam::Vec3> {
         self.objects.get(&id).map(|o| o.get_position())
     }
 
-    /// Wave 245: selectable similar-unit ids (select-similar boot residual).
+    /// Selectable similar-unit ids (select-similar boot residual).
     pub fn selectable_similar_unit_ids(
         &self,
         team: Team,

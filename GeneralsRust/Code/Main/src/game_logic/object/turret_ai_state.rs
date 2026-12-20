@@ -1,4 +1,4 @@
-//! C++ `TurretAI` pose / state-machine residual (hq-2qedt.2.3.1).
+//! C++ `TurretAI` pose / state-machine residual.
 //!
 //! Formerly inline on `Object`; extracted so the AltTurret slot can own a
 //! second copy later (hq-2qedt.2.3.2). Primary-only for now: `Object` holds
@@ -123,7 +123,7 @@ mod tests {
     use super::*;
     use crate::game_logic::object::TurretSpawnSpec;
 
-    /// hq-2qedt.2.3.2: AltTurret slot owns an independent TurretAiState
+    /// AltTurret slot owns an independent TurretAiState
     /// seeded from its own spawn spec (C++ m_turretAI[TURRET_ALT]).
     #[test]
     fn alt_slot_owns_independent_turret_ai_state() {

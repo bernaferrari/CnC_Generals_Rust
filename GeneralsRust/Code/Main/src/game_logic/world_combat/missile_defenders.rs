@@ -37,7 +37,7 @@ impl GameLogic {
         use crate::game_logic::host_weapon_laser::ResidualWeaponLaser;
         use crate::game_logic::{KindOf, ThingTemplate};
 
-        // One active LaserBeam special object per shooter residual.
+        // One active LaserBeam special object per shooter.
         let stale: Vec<ObjectId> = self
             .objects
             .laser_beams()
@@ -48,8 +48,6 @@ impl GameLogic {
             .collect();
         for sid in stale {
             if let Some(o) = self.objects.get_mut(&sid) {
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
                 {
                     o.internal_change_health(-o.health.current);
                 }
@@ -142,8 +140,6 @@ impl GameLogic {
             .collect();
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
                 {
                     o.internal_change_health(-o.health.current);
                 }
@@ -473,9 +469,6 @@ impl GameLogic {
         self.activate_missile_defender_laser_guided(object_id, target_id)
     }
 
-    /// Record Combat Cycle rider load count.
-    pub fn record_combat_cycle_residual_load(&mut self) {}
-
     /// Apply rider weapon switch to a Combat Cycle (`RiderChangeContain`).
     ///
     /// Fail-closed: not full `STATUS_RIDER` death OCL / scuttle / stealth matrix.
@@ -569,7 +562,6 @@ impl GameLogic {
             let mut weapon = catalog.and_then(|catalog| catalog.instantiate(name))
                 .or_else(|| combat_cycle_weapon_for_rider(rider));
             if let Some(w) = &mut weapon {
-                // Force residual stats from host residual table.
                 if let Some(stats) = combat_cycle_weapon_for_rider(rider) {
                     w.damage = stats.damage;
                     w.range = stats.range;
@@ -655,12 +647,6 @@ impl GameLogic {
     }
 
     /// Advance Toxin Tractor poison field zones (medium spray + small death).
-    pub(in super::super) fn update_toxin_tractor_poison_zones(&mut self) -> generals_sim::GameLogicResult<()> {
-        self.update_toxin_tractor_poison_zones_with_effects(
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(in super::super) fn update_toxin_tractor_poison_zones_with_effects(
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -792,18 +778,6 @@ impl GameLogic {
         Ok(())
     }
 
-    pub fn apply_comanche_rocket_pod_area_at(
-        &mut self,
-        impact: Vec3,
-        source: Option<ObjectId>,
-    ) -> generals_sim::GameLogicResult<(u32, bool)> {
-        self.apply_comanche_rocket_pod_area_at_with_effects(
-            impact,
-            source,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn apply_comanche_rocket_pod_area_at_with_effects(
         &mut self,
         impact: Vec3,
@@ -908,13 +882,6 @@ impl GameLogic {
     /// The acquired victim remains a normal pending attack while the exact
     /// parsed DeployStyleAIUpdate module unpacks; only ReadyToAttack may deal
     /// damage. Fail-closed: no guessed turret alignment/manual animation/LOS.
-    pub(in super::super) fn try_sentry_drone_residual_fire(&mut self, sentry_id: ObjectId) {
-        self.try_sentry_drone_residual_fire_with_effects(
-            sentry_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        ).expect("receiving projectile admission failed")
-    }
-
     pub(in super::super) fn try_sentry_drone_residual_fire_with_effects(
         &mut self,
         sentry_id: ObjectId,
@@ -950,7 +917,6 @@ impl GameLogic {
         let range = attacker.attack_range_for_slot_with_solo_set(0, weapon.range, &self.solo_weapon_bonus_set);
         let fire_pos = attacker.get_position();
 
-        // Pure residual acquire query (fire decision choice phase).
         let candidates: Vec<_> = self
             .objects
             .registered()

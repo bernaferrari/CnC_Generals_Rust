@@ -13,20 +13,22 @@ fn explicit_solo_set_is_authoritative_and_neutral_when_missing_condition() {
     let mut second = GameLogic::new();
     first.admit_weapon_bonus_entries(&[entry(1.5)]);
     second.admit_weapon_bonus_entries(&[entry(2.0)]);
-    let first_fields = object.weapon_bonus_fields_for_named_weapon_with_solo_set(
-        "AbsentExtraWeapon",
-        &first.solo_weapon_bonus_set,
+    let first_fields = object.weapon_bonus_fields_with_name(
+        None,
+        Some("AbsentExtraWeapon"),
+        Some(&first.solo_weapon_bonus_set),
     );
-    let second_fields = object.weapon_bonus_fields_for_named_weapon_with_solo_set(
-        "AbsentExtraWeapon",
-        &second.solo_weapon_bonus_set,
+    let second_fields = object.weapon_bonus_fields_with_name(
+        None,
+        Some("AbsentExtraWeapon"),
+        Some(&second.solo_weapon_bonus_set),
     );
     assert_eq!(first_fields.0, 1.5);
     assert_eq!(second_fields.0, 2.0);
     let empty = generals_sim::weapon::WeaponBonusSet::new();
     assert_eq!(
         object
-            .weapon_bonus_fields_for_named_weapon_with_solo_set("AbsentExtraWeapon", &empty,)
+            .weapon_bonus_fields_with_name(None, Some("AbsentExtraWeapon"), Some(&empty))
             .0,
         1.0,
         "explicit empty session set must not fall back to a global SOLO bonus"

@@ -31,6 +31,7 @@ use super::Weapon;
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const TROOP_CRAWLER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail TransportContain Slots residual.
@@ -75,6 +76,7 @@ pub const TROOP_CRAWLER_DAMAGE_PERCENT_TO_UNITS: f32 = 10.0;
 pub const TROOP_CRAWLER_MEMBERS_HEAL_LIFE_RATIO: f32 = 0.5;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
+#[cfg(test)]
 pub fn troop_crawler_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -188,11 +190,13 @@ pub fn is_troop_crawler_template(template_name: &str) -> bool {
 }
 
 /// Whether residual spawn should install detector fields.
+#[cfg(test)]
 pub fn troop_crawler_spawn_is_detector(template_name: &str) -> bool {
     is_troop_crawler_template(template_name)
 }
 
 /// Detection range residual (retail DetectionRange unset → VisionRange 175).
+#[cfg(test)]
 pub fn troop_crawler_detection_range(template_name: &str) -> Option<f32> {
     if is_troop_crawler_template(template_name) {
         Some(TROOP_CRAWLER_DETECTION_RANGE)
@@ -231,6 +235,7 @@ pub fn troop_crawler_assault_weapon() -> Weapon {
 
 /// Whether combat fire should take the assault-deploy residual path
 /// (skip HP damage; unload + attack residual).
+#[cfg(test)]
 pub fn should_apply_troop_crawler_assault_deploy(is_troop_crawler: bool) -> bool {
     is_troop_crawler
 }

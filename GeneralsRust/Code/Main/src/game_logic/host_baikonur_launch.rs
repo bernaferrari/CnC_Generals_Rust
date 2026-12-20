@@ -4,7 +4,6 @@
 //! `doSpecialPowerAtLocation` spawns `DetonationObject` (BaikonurRocketDetonation)
 //! at the target — that object carries NeutronMissileSlowDeath multi-blast.
 //!
-//! Residual playability slice:
 //! - Launch (no location): set DOOR_1_OPENING on source tower
 //! - Detonate at location: spawn detonation template + arm Neutron multi-blast
 //! - SpecialPowerCompletionDie residual via honesty counter

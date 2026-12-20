@@ -64,6 +64,7 @@ pub const SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES: u32 = 15;
 pub const SPY_SATELLITE_STEALTH_DETECTION_RANGE: f32 = SPY_SATELLITE_VISION_RANGE;
 
 /// Dynamic shroud state residual (C++ DSCRU_*).
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpySatelliteShroudState {
     Growing,
@@ -105,6 +106,7 @@ pub fn spy_satellite_dynamic_shroud_radius_at_elapsed(elapsed_frames: u32) -> f3
 }
 
 /// Residual state label at elapsed frames (matches radius curve phases).
+#[cfg(test)]
 pub fn spy_satellite_dynamic_shroud_state_at_elapsed(
     elapsed_frames: u32,
 ) -> SpySatelliteShroudState {

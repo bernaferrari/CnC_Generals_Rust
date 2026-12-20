@@ -750,8 +750,6 @@ impl GameLogic {
             }
             if let Some(o) = self.objects.get_mut(&id) {
                 o.status.death_type = crate::game_logic::host_usa_pilot::HostDeathType::Detonated;
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
                 {
                     o.internal_change_health(-o.health.current);
                 }

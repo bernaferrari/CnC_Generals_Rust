@@ -39,15 +39,18 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second residual.
+#[cfg(test)]
 pub const STEALTH_FIGHTER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail science that gates Stealth Fighter production.
 pub const SCIENCE_STEALTH_FIGHTER: &str = "SCIENCE_StealthFighter";
 
 /// Canonical retail USA Stealth Fighter object name.
+#[cfg(test)]
 pub const AMERICA_JET_STEALTH_FIGHTER: &str = "AmericaJetStealthFighter";
 
 /// Host residual alias used by some USA seed tables / HUD labels.
+#[cfg(test)]
 pub const USA_STEALTH_FIGHTER: &str = "USA_StealthFighter";
 
 /// Retail StealthJetMissileWeapon template name.
@@ -61,18 +64,24 @@ pub const STEALTH_FIGHTER_BUILD_COST: u32 = 1600;
 /// Retail StealthJetMissileWeapon PrimaryDamage.
 pub const STEALTH_FIGHTER_DAMAGE: f32 = 100.0;
 /// Retail PrimaryDamageRadius.
+#[cfg(test)]
 pub const STEALTH_FIGHTER_PRIMARY_RADIUS: f32 = 5.0;
 /// Retail ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const STEALTH_FIGHTER_SCATTER_VS_INFANTRY: f32 = 10.0;
 /// Retail DelayBetweenShots 200ms → 6 frames @ 30 FPS.
+#[cfg(test)]
 pub const STEALTH_FIGHTER_DELAY_FRAMES: u32 = 6;
 /// Retail ClipReloadTime 8000ms → 240 frames honesty residual.
+#[cfg(test)]
 pub const STEALTH_FIGHTER_CLIP_RELOAD_FRAMES: u32 = 240;
 
 /// KillSelfDelay 2000ms → 60 frames @ 30 FPS.
+#[cfg(test)]
 pub const STEALTH_JET_MISSILE_KILL_SELF_DELAY_FRAMES: u32 = 60;
 
 /// Convert msec residual → logic frames @ 30 FPS.
+#[cfg(test)]
 pub fn stealth_fighter_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -82,10 +91,7 @@ pub fn stealth_fighter_ms_to_frames(ms: u32) -> u32 {
 
 /// Normalize science / template identity (alphanumeric lower).
 pub fn normalize_identity(name: &str) -> String {
-    name.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
-        .collect()
+    crate::game_logic::host_types::host_alnum_lower(name)
 }
 
 /// Whether a science / purchase name is SCIENCE_StealthFighter residual.
@@ -121,6 +127,7 @@ pub fn player_may_produce_stealth_aircraft(has_science: bool, template_name: &st
 }
 
 /// Residual damage at distance from impact (intended / primary ring).
+#[cfg(test)]
 pub fn stealth_fighter_damage_at(distance_from_impact: f32) -> f32 {
     if distance_from_impact <= STEALTH_FIGHTER_PRIMARY_RADIUS {
         STEALTH_FIGHTER_DAMAGE
@@ -130,6 +137,7 @@ pub fn stealth_fighter_damage_at(distance_from_impact: f32) -> f32 {
 }
 
 /// Apply StealthJetMissileWeapon ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn stealth_jet_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -148,6 +156,7 @@ pub fn stealth_jet_scatter_aim(
 }
 
 /// Whether StealthJetMissileWeapon residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn stealth_jet_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,

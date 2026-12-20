@@ -23,7 +23,6 @@ pub struct ActiveShroudUpgradePeel {
 }
 
 /// Placeholder peels reserved for scripted / future INI attach.
-/// Empty retail matrix — honesty uses API math instead.
 pub const ACTIVE_SHROUD_UPGRADE_PEELS: &[ActiveShroudUpgradePeel] = &[];
 
 pub fn peels_for_upgrade(upgrade_name: &str) -> Vec<&'static ActiveShroudUpgradePeel> {

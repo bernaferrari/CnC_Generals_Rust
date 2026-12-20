@@ -39,6 +39,7 @@ impl HostDefectorSpecialPowerRegistry {
     }
 }
 
+#[cfg(test)]
 pub fn detection_frames_for_template(power_name: &str) -> u32 {
     let n = power_name.to_ascii_lowercase();
     if n.contains("defector") {

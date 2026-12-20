@@ -407,7 +407,7 @@ impl Object {
     }
 
     pub(in crate::game_logic) fn reset_unmanned_veterancy_and_healing(&mut self, frame: u32) {
-        self.set_rider_change_veterancy_level_at_frame(VeterancyLevel::Rookie, frame);
+        self.set_rider_change_veterancy_level_inner(VeterancyLevel::Rookie, None, None, frame);
         if let Some(heal) = self.default_auto_heal.as_mut() {
             heal.undo_upgrade();
         }

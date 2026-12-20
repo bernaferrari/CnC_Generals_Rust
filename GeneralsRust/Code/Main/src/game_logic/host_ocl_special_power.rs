@@ -402,6 +402,7 @@ pub fn ocl_create_owner_for_create_loc(_create_loc: OclCreateLocType) -> bool {
 }
 
 /// C++ `OCLSpecialPower::doSpecialPower` always passes `createOwner=false`.
+#[cfg(test)]
 pub fn ocl_create_owner_for_no_target() -> bool {
     false
 }

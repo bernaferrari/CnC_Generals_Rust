@@ -358,22 +358,8 @@ impl Object {
         other_center: glam::Vec3,
         us_radius: f32,
     ) {
-        self.apply_parachute_building_bounce_out_with_effects(
-            other_center,
-            us_radius,
-            0,
-            &mut Default::default(),
-        );
-    }
-    pub(crate) fn apply_parachute_building_bounce_out_with_effects(
-        &mut self,
-        other_center: glam::Vec3,
-        us_radius: f32,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
         let pos = self.parachute_bounce_position(other_center, us_radius);
-        self.set_position_with_effects(pos, frame, effects);
+        self.set_position_with_effects(pos, 0, &mut Default::default());
         self.scrub_velocity_2d(0.0);
     }
 
@@ -508,18 +494,6 @@ impl Object {
     pub(super) fn sync_shock_up_from_transform(&mut self) {
         self.shock
             .sync_up_z_from_host_up(self.physics_transform_up_y());
-    }
-
-    pub(super) fn set_position_keep_rotation_with_effects(
-        &mut self,
-        pos: glam::Vec3,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        let mut mtx = self.get_transform_matrix();
-        mtx.w_axis = pos.extend(1.0);
-        self.set_transform_matrix_with_effects(mtx, frame, effects);
-        self.sync_shock_up_from_transform();
     }
 
     /// C++ PhysicsBehavior::update CenterOfMassOffset * sin(remainingAngle).

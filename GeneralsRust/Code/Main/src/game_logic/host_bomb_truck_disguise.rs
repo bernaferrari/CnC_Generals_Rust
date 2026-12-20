@@ -31,28 +31,36 @@ use super::{ObjectId, Team};
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const BOMB_TRUCK_LOGIC_FPS: f32 = 30.0;
 
 /// Retail special-power template residual.
+#[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_SPECIAL_POWER: &str = "SpecialAbilityDisguiseAsVehicle";
 /// Retail special-power enum residual.
+#[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_ENUM: &str = "SPECIAL_DISGUISE_AS_VEHICLE";
 
 /// C++ StealthUpdate RevealDistanceFromTarget residual (Bomb Truck INI).
+#[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_REVEAL_DISTANCE: f32 = 100.0;
 /// Retail DisguisesAsTeam residual.
+#[cfg(test)]
 pub const BOMB_TRUCK_DISGUISES_AS_TEAM: bool = true;
 /// Retail DisguiseTransitionTime residual (msec).
+#[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_TRANSITION_MS: u32 = 2000;
 /// DisguiseTransitionTime 2000ms → 60 frames @ 30 FPS.
 pub const BOMB_TRUCK_DISGUISE_TRANSITION_FRAMES: u32 = 60;
 /// Retail DisguiseRevealTransitionTime residual (msec).
+#[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_REVEAL_TRANSITION_MS: u32 = 1000;
 /// DisguiseRevealTransitionTime 1000ms → 30 frames @ 30 FPS.
 pub const BOMB_TRUCK_DISGUISE_REVEAL_TRANSITION_FRAMES: u32 = 30;
 /// Retail DisguiseFX residual.
 pub const BOMB_TRUCK_DISGUISE_FX: &str = "FX_BombTruckDisguise";
 /// Retail DisguiseRevealFX residual.
+#[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_REVEAL_FX: &str = "FX_BombTruckDisguiseReveal";
 
 /// Audio residual when disguise is applied (Voice.ini BombTruckVoiceDisguise).
@@ -68,25 +76,35 @@ pub const BOMB_TRUCK_DISGUISE_REVEALED_FAILURE_AUDIO: &str = "DisguiseRevealedFa
 // --- Body residual (GLAVehicleBombTruck) ---
 
 /// Retail ActiveBody MaxHealth residual.
+#[cfg(test)]
 pub const BOMB_TRUCK_MAX_HEALTH: f32 = 220.0;
 /// Retail VisionRange residual.
+#[cfg(test)]
 pub const BOMB_TRUCK_VISION_RANGE: f32 = 150.0;
 /// Retail ShroudClearingRange residual.
+#[cfg(test)]
 pub const BOMB_TRUCK_SHROUD_CLEARING_RANGE: f32 = 200.0;
 /// Retail BuildCost residual.
+#[cfg(test)]
 pub const BOMB_TRUCK_BUILD_COST: u32 = 1200;
 /// Retail BuildTime residual (seconds).
+#[cfg(test)]
 pub const BOMB_TRUCK_BUILD_TIME_SEC: f32 = 15.0;
 /// BuildTime 15s → 450 frames @ 30 FPS.
+#[cfg(test)]
 pub const BOMB_TRUCK_BUILD_TIME_FRAMES: u32 = 450;
 /// Retail TransportSlotCount residual.
+#[cfg(test)]
 pub const BOMB_TRUCK_TRANSPORT_SLOT_COUNT: u32 = 3;
 /// Retail BombTruckLocomotor Speed residual.
+#[cfg(test)]
 pub const BOMB_TRUCK_LOCOMOTOR_SPEED: f32 = 50.0;
 /// Retail BombTruckLocomotor SpeedDamaged residual.
+#[cfg(test)]
 pub const BOMB_TRUCK_LOCOMOTOR_SPEED_DAMAGED: f32 = 50.0;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn bomb_truck_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -96,10 +114,7 @@ pub fn bomb_truck_ms_to_frames(ms: u32) -> u32 {
 
 /// Normalize template / name residual matching.
 fn alnum_lower(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
-        .collect()
+    crate::game_logic::host_types::host_alnum_lower(s)
 }
 
 /// Whether template is a residual bomb truck (disguise caster).

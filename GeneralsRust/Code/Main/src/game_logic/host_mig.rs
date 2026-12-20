@@ -39,6 +39,7 @@ use super::Weapon;
 use std::collections::HashSet;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const MIG_LOGIC_FPS: f32 = 30.0;
 
 /// Retail standard MiG primary weapon.
@@ -59,14 +60,19 @@ pub const UPGRADE_CHINA_AIRCRAFT_ARMOR: &str = "Upgrade_ChinaAircraftArmor";
 /// Standard NapalmMissileWeapon PrimaryDamage.
 pub const MIG_PRIMARY_DAMAGE: f32 = 75.0;
 /// Standard PrimaryDamageRadius.
+#[cfg(test)]
 pub const MIG_PRIMARY_RADIUS: f32 = 5.0;
 /// Retail NapalmMissileWeapon ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const MIG_SCATTER_VS_INFANTRY: f32 = 0.0;
 /// Standard SecondaryDamage.
+#[cfg(test)]
 pub const MIG_SECONDARY_DAMAGE: f32 = 40.0;
 /// BlackNapalm SecondaryDamage residual.
+#[cfg(test)]
 pub const MIG_BLACK_SECONDARY_DAMAGE: f32 = 50.0;
 /// Standard SecondaryDamageRadius.
+#[cfg(test)]
 pub const MIG_SECONDARY_RADIUS: f32 = 30.0;
 /// Standard AttackRange.
 pub const MIG_RANGE: f32 = 320.0;
@@ -86,10 +92,13 @@ pub const NUKE_MIG_PRIMARY_DAMAGE: f32 = 100.0;
 /// Nuke_NukeMissileWeapon PrimaryDamage.
 pub const NUKE_TACTICAL_PRIMARY_DAMAGE: f32 = 150.0;
 /// Nuke_NukeMissileWeapon PrimaryDamageRadius.
+#[cfg(test)]
 pub const NUKE_TACTICAL_PRIMARY_RADIUS: f32 = 50.0;
 /// Nuke_NukeMissileWeapon SecondaryDamage.
+#[cfg(test)]
 pub const NUKE_TACTICAL_SECONDARY_DAMAGE: f32 = 50.0;
 /// Nuke_NukeMissileWeapon SecondaryDamageRadius.
+#[cfg(test)]
 pub const NUKE_TACTICAL_SECONDARY_RADIUS: f32 = 60.0;
 
 /// Residual projectile speed.
@@ -98,6 +107,7 @@ pub const MIG_PROJECTILE_SPEED: f32 = 1000.0;
 // --- Body residual (ChinaJetMIG) ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn mig_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -119,15 +129,13 @@ pub enum MigLoadout {
 }
 
 fn alnum_lower(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
-        .collect()
+    crate::game_logic::host_types::host_alnum_lower(s)
 }
 
 /// Whether template is a residual living MiG jet.
 ///
 /// Fail-closed: name residual. Excludes missiles / weapons / hulks / cargo / napalm striker.
+#[cfg(test)]
 pub fn is_mig_template(template_name: &str) -> bool {
     let n = alnum_lower(template_name);
     if n.is_empty() {
@@ -168,6 +176,7 @@ pub fn is_mig_template(template_name: &str) -> bool {
 }
 
 /// Whether template is Nuke General MiG residual chassis.
+#[cfg(test)]
 pub fn is_nuke_mig_template(template_name: &str) -> bool {
     if !is_mig_template(template_name) {
         return false;
@@ -185,6 +194,7 @@ pub fn has_black_napalm_upgrade(applied_upgrades: &HashSet<String>) -> bool {
 }
 
 /// Tactical Nuke MiG PLAYER_UPGRADE residual present.
+#[cfg(test)]
 pub fn has_tactical_nuke_mig_upgrade(applied_upgrades: &HashSet<String>) -> bool {
     applied_upgrades.iter().any(|u| {
         let l = alnum_lower(u);
@@ -195,6 +205,7 @@ pub fn has_tactical_nuke_mig_upgrade(applied_upgrades: &HashSet<String>) -> bool
 }
 
 /// Resolve residual loadout from chassis + upgrades.
+#[cfg(test)]
 pub fn mig_loadout(is_nuke_chassis: bool, applied_upgrades: &HashSet<String>) -> MigLoadout {
     if is_nuke_chassis {
         if has_tactical_nuke_mig_upgrade(applied_upgrades) {
@@ -219,6 +230,7 @@ pub fn mig_primary_damage(loadout: MigLoadout) -> f32 {
 }
 
 /// Primary radius residual for loadout.
+#[cfg(test)]
 pub fn mig_primary_radius(loadout: MigLoadout) -> f32 {
     match loadout {
         MigLoadout::NukeTactical => NUKE_TACTICAL_PRIMARY_RADIUS,
@@ -227,6 +239,7 @@ pub fn mig_primary_radius(loadout: MigLoadout) -> f32 {
 }
 
 /// Secondary damage residual for loadout.
+#[cfg(test)]
 pub fn mig_secondary_damage(loadout: MigLoadout) -> f32 {
     match loadout {
         MigLoadout::Standard | MigLoadout::NukeBase => MIG_SECONDARY_DAMAGE,
@@ -236,6 +249,7 @@ pub fn mig_secondary_damage(loadout: MigLoadout) -> f32 {
 }
 
 /// Secondary radius residual for loadout.
+#[cfg(test)]
 pub fn mig_secondary_radius(loadout: MigLoadout) -> f32 {
     match loadout {
         MigLoadout::NukeTactical => NUKE_TACTICAL_SECONDARY_RADIUS,
@@ -244,16 +258,19 @@ pub fn mig_secondary_radius(loadout: MigLoadout) -> f32 {
 }
 
 /// Whether loadout seeds FireField residual (standard / black).
+#[cfg(test)]
 pub fn mig_spawns_fire_field(loadout: MigLoadout) -> bool {
     matches!(loadout, MigLoadout::Standard | MigLoadout::BlackNapalm)
 }
 
 /// Whether loadout uses upgraded FireField (BlackNapalm).
+#[cfg(test)]
 pub fn mig_fire_field_upgraded(loadout: MigLoadout) -> bool {
     matches!(loadout, MigLoadout::BlackNapalm)
 }
 
 /// Whether loadout seeds SmallRadiationField residual (Nuke chassis).
+#[cfg(test)]
 pub fn mig_spawns_radiation(loadout: MigLoadout) -> bool {
     matches!(loadout, MigLoadout::NukeBase | MigLoadout::NukeTactical)
 }
@@ -295,6 +312,7 @@ pub fn mig_weapon(loadout: MigLoadout) -> Weapon {
 }
 
 /// Dual-radius residual damage at distance from impact.
+#[cfg(test)]
 pub fn mig_damage_at(distance_from_impact: f32, loadout: MigLoadout) -> f32 {
     let primary_r = mig_primary_radius(loadout);
     let secondary_r = mig_secondary_radius(loadout);
@@ -308,6 +326,7 @@ pub fn mig_damage_at(distance_from_impact: f32, loadout: MigLoadout) -> f32 {
 }
 
 /// C++ ScatterRadiusVsInfantry residual on NapalmMissileWeapon / BlackNapalm / Nuke MiG.
+#[cfg(test)]
 pub fn mig_scatter_aim(
     aim: glam::Vec3,
     target_is_infantry: bool,
@@ -326,6 +345,7 @@ pub fn mig_scatter_aim(
 }
 
 /// Whether MiG napalm residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn mig_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,

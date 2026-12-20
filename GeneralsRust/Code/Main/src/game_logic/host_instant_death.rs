@@ -177,11 +177,7 @@ fn pick_one(items: &[String], seed: u32) -> Option<String> {
 }
 
 fn split_names(raw: &str) -> Vec<String> {
-    raw.split(|c: char| c == ',' || c.is_whitespace())
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("None"))
-        .map(|s| s.to_string())
-        .collect()
+    crate::game_logic::host_types::host_split_names(raw)
 }
 
 pub fn parse_instant_death_types(raw: &str) -> HostInstantDeathTypes {

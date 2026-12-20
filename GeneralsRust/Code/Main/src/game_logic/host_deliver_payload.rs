@@ -1,6 +1,5 @@
 //! Host DeliverPayload cargo residual (superweapon / cargo-plane drops).
 //!
-//! Residual slice (playability):
 //! - Models retail OCL `DeliverPayload` missions used by cargo planes
 //!   (`AmericaJetCargoPlane`) and superweapon drop lists without full aircraft
 //!   edge-spawn / locomotor flight / door animation GPU.
@@ -50,7 +49,6 @@
 //! - MoneyProvided **250** residual (BuildingPickup path owned by host_money_crate).
 //! - No ActiveBody MaxHealth residual (crate collide object; no body floor).
 //!
-//! Fail-closed honesty:
 //! - Not full CreateAtEdge cargo-plane Object / full pathfinder locomotor matrix
 //! - Not full AI state-machine command ignore / ultra-accurate locomotor flags
 //! - Not full GameLogic RNG stream for DropVariance (host unit-sample residual closed)
@@ -310,7 +308,6 @@ pub const CRATE_RIDER_TRANSPORT_SLOT_COUNT: u32 = 1;
 /// SupplyDropZoneCrate has no ActiveBody MaxHealth residual (collide crate).
 pub const CRATE_RIDER_HAS_ACTIVE_BODY_MAX_HEALTH: bool = false;
 
-// --- SUPERWEAPON_Paradrop1 cargo residual honesty constants ---
 
 /// Retail Paradrop DeliverPayload Transport.
 pub const PARADROP_CARGO_TRANSPORT: &str = "AmericaJetCargoPlane";

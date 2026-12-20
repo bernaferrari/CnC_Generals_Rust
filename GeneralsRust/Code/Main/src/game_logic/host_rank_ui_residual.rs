@@ -1,8 +1,6 @@
 //! Wave 89 residual peels: rank skill-point application / experience tables /
 //! hotkey CommandMap / host chat / local replay / options residual.
 //!
-//! Orthogonal to Waves 80 (Rank.ini table), 84 (Veterancy enum), 86 (MP options).
-//! Host-testable packs for GeneralsExperience + local UI residual honesty.
 //!
 //! Sources (retail ZH INI + C++):
 //! - Player.cpp addSkillPoints / setRankLevel / resetRank / addSkillPointsForKill

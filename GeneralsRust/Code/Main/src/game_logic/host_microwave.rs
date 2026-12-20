@@ -34,6 +34,7 @@ pub const MICROWAVE_LOGIC_FPS: f32 = 30.0;
 pub const HOST_MICROWAVE_DISABLE_RANGE: f32 = 200.0;
 
 /// Retail MicrowaveTankBuildingClearer AttackRange residual (secondary).
+#[cfg(test)]
 pub const HOST_MICROWAVE_CLEAR_RANGE: f32 = 125.0;
 
 /// Retail MicrowaveTankBuildingDisabler PrimaryDamage residual (SUBDUAL_BUILDING pulse).
@@ -64,6 +65,7 @@ pub const HOST_MICROWAVE_EMITTER_FX: &str = "FX_MicrowaveTankEmitter";
 pub const MICROWAVE_DISABLE_AUDIO: &str = "MicrowaveWeaponLoop";
 
 /// Convert msec residual → logic frames @ 30 FPS (ceil).
+#[cfg(test)]
 pub fn microwave_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -181,6 +183,7 @@ pub fn should_microwave_disable(
 }
 
 /// Whether residual garrison clearer is in range of structure.
+#[cfg(test)]
 pub fn should_microwave_clear_garrison(
     is_microwave: bool,
     microwave_alive: bool,

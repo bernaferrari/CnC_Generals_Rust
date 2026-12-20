@@ -181,7 +181,14 @@ impl CountermeasuresBehavior {
         Self::cleanup_expired_countermeasures(&mut self.state)?;
 
         if is_airborne && self.state.available_countermeasures > 0 {
-            let frames_between_volleys = self.module_data.read().downcast_ref::<CountermeasuresBehaviorModuleData>().expect("Invalid module data").frames_between_volleys;
+            let frames_between_volleys = self
+                .module_data
+                .read()
+                .downcast_ref::<CountermeasuresBehaviorModuleData>()
+                .ok_or_else(|| BehaviorError::InvalidConfig {
+                    message: "Invalid module data".to_string(),
+                })?
+                .frames_between_volleys;
             if self.state.reaction_frame > 0 && self.state.reaction_frame == current_frame {
                 self.launch_volley(current_frame)?;
                 self.state.next_volley_frame = current_frame + frames_between_volleys;
@@ -195,7 +202,11 @@ impl CountermeasuresBehavior {
         }
 
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<CountermeasuresBehaviorModuleData>().expect("Invalid module data");
+        let data = guard
+            .downcast_ref::<CountermeasuresBehaviorModuleData>()
+            .ok_or_else(|| BehaviorError::InvalidConfig {
+                message: "Invalid module data".to_string(),
+            })?;
         if self.state.available_countermeasures == 0 && data.reload_frames > 0 {
             if self.state.reload_frame == 0 {
                 self.state.reload_frame = current_frame + data.reload_frames;
@@ -210,7 +221,11 @@ impl CountermeasuresBehavior {
     fn launch_volley(&mut self, _current_frame: u32) -> BehaviorResult<()> {
         let (volley_size, volley_arc_angle) = {
             let guard = self.module_data.read();
-            let data = guard.downcast_ref::<CountermeasuresBehaviorModuleData>().expect("Invalid module data");
+            let data = guard
+                .downcast_ref::<CountermeasuresBehaviorModuleData>()
+                .ok_or_else(|| BehaviorError::InvalidConfig {
+                    message: "Invalid module data".to_string(),
+                })?;
             (data.volley_size, data.volley_arc_angle)
         };
         if volley_size == 0 {
@@ -237,7 +252,11 @@ impl CountermeasuresBehavior {
 
     fn create_countermeasure(&self, angle: f32) -> BehaviorResult<Option<ObjectId>> {
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<CountermeasuresBehaviorModuleData>().expect("Invalid module data");
+        let data = guard
+            .downcast_ref::<CountermeasuresBehaviorModuleData>()
+            .ok_or_else(|| BehaviorError::InvalidConfig {
+                message: "Invalid module data".to_string(),
+            })?;
         let template_name = data.flare_template_name.as_str();
         if template_name.is_empty() {
             return Ok(None);
@@ -412,7 +431,9 @@ impl CountermeasuresBehaviorInterface for CountermeasuresBehavior {
             self.state.available_countermeasures + self.state.active_countermeasures > 0;
         let (evasion_rate, reaction_frames, decoy_frames) = {
             let guard = self.module_data.read();
-            let data = guard.downcast_ref::<CountermeasuresBehaviorModuleData>().expect("Invalid module data");
+            let data = guard
+                .downcast_ref::<CountermeasuresBehaviorModuleData>()
+                .ok_or("Invalid module data")?;
             (data.evasion_rate, data.countermeasure_reaction_frames, data.missile_decoy_frames)
         };
         if has_countermeasures && self.random_value() < evasion_rate {
@@ -462,7 +483,14 @@ impl CountermeasuresBehaviorInterface for CountermeasuresBehavior {
         &self,
         _victim_id: ObjectID,
     ) -> Result<ObjectID, Box<dyn std::error::Error + Send + Sync>> {
-        let max_check = std::cmp::max(self.module_data.read().downcast_ref::<CountermeasuresBehaviorModuleData>().expect("Invalid module data").volley_size as usize, 1);
+        let max_check = std::cmp::max(
+            self.module_data
+                .read()
+                .downcast_ref::<CountermeasuresBehaviorModuleData>()
+                .ok_or("Invalid module data")?
+                .volley_size as usize,
+            1,
+        );
         for &countermeasure_id in self.state.countermeasures.iter().rev().take(max_check) {
             if Self::object_is_valid(countermeasure_id) {
                 return Ok(countermeasure_id);
@@ -473,7 +501,9 @@ impl CountermeasuresBehaviorInterface for CountermeasuresBehavior {
 
     fn reload_countermeasures(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<CountermeasuresBehaviorModuleData>().expect("Invalid module data");
+        let data = guard
+            .downcast_ref::<CountermeasuresBehaviorModuleData>()
+            .ok_or("Invalid module data")?;
         Self::reload_countermeasures_internal(data, &mut self.state)
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
     }

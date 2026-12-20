@@ -1,7 +1,6 @@
 //! Host USA Strategy Center battle-plan residual
 //! (Bombardment / HoldTheLine / SearchAndDestroy).
 //!
-//! Residual slice (playability):
 //! - `AmericaStrategyCenter` / *StrategyCenter selects a battle plan via
 //!   `SpecialAbilityChangeBattlePlans` residual (`BattlePlanUpdate`).
 //! - Selecting a plan applies army-wide residual bonuses to same-team
@@ -87,7 +86,6 @@
 //!   scalar when ACTIVE). Host residual of getNextMoodTarget vision filter +
 //!   weapon range band. Fail-closed: not full PartitionManager filter stack.
 //!
-//! Wave 62 residual pack (retail FactionBuilding / Weapon / BattlePlanUpdate honesty):
 //! - Battle plan army residuals: Bombardment DAMAGE **120%**, HoldTheLine armor
 //!   scalar **0.9**, SearchAndDestroy RANGE **120%** + Sight **1.2**
 //! - Building residuals: HoldTheLine MaxHealth **2.0** PRESERVE_RATIO, S&D Sight
@@ -98,7 +96,6 @@
 //!   MaxHealth **1500**, Vision/Shroud **400**, EnergyProduction **-2**
 //! - Message labels + ValidMemberKindOf residual tokens honesty
 //!
-//! Fail-closed honesty:
 //! - Not full PartitionManager filter stack / AI pathfinder mood matrix
 //!   (vision range + weapon band host residual closed)
 //! - Not full W3D Turret/TurretPitch bone hierarchy GPU draw

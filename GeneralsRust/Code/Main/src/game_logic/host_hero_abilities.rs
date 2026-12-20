@@ -102,6 +102,7 @@ pub const CASH_HACK_ACTIVATE_AUDIO: &str = "CashHackActivate";
 // --- BlackMarket cash-generator residual (Wave 57 emergency cash path) ---
 
 /// Residual: steal cash from black market is legal emergency cash residual.
+#[cfg(test)]
 pub const BLACK_MARKET_CASH_HACK_LEGAL: bool = true;
 
 // --- Black Lotus CaptureBuilding timers residual ---
@@ -154,10 +155,7 @@ pub const LOTUS_PREP_SOUND_LOOP: &str = "BlackLotusPrepLoop";
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn hero_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) / (1000.0 / HERO_ABILITY_LOGIC_FPS)).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_div(ms)
 }
 
 /// Whether template is a residual Black Lotus hero.
@@ -209,11 +207,13 @@ pub fn can_activate_black_lotus_ability(is_lotus: bool, is_alive: bool) -> bool 
 /// Whether residual unit may use CaptureBuilding without infantry Capture research.
 ///
 /// Heroes (KindOf::Hero / name) and Black Lotus template residual.
+#[cfg(test)]
 pub fn can_capture_without_upgrade(is_hero: bool, is_lotus: bool) -> bool {
     is_hero || is_lotus
 }
 
 /// Whether unit is within Black Lotus StartAbilityRange residual.
+#[cfg(test)]
 pub fn black_lotus_in_start_range(distance: f32) -> bool {
     distance <= BLACK_LOTUS_START_ABILITY_RANGE
 }
@@ -246,6 +246,7 @@ pub fn is_legal_disable_vehicle_target(
 }
 
 /// Legal residual Black Lotus CaptureBuilding target (enemy structure).
+#[cfg(test)]
 pub fn is_legal_lotus_capture_target(
     is_alive: bool,
     is_structure: bool,
@@ -256,6 +257,7 @@ pub fn is_legal_lotus_capture_target(
 }
 
 /// Absolute expiry frame for residual vehicle disable.
+#[cfg(test)]
 pub fn disable_vehicle_until_frame(current_frame: u32) -> u32 {
     current_frame.saturating_add(DISABLE_VEHICLE_HACK_DURATION_FRAMES)
 }
@@ -277,6 +279,7 @@ pub fn is_cash_hack_target_template(name: &str) -> bool {
 }
 
 /// Whether template is a residual Black Market structure (emergency cash residual).
+#[cfg(test)]
 pub fn is_black_market_cash_hack_target(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     if n.contains("fake") {
@@ -313,6 +316,7 @@ pub fn is_cash_hack_target(
 }
 
 /// Legal residual emergency cash steal from black market specifically.
+#[cfg(test)]
 pub fn is_legal_black_market_emergency_steal(
     is_alive: bool,
     under_construction: bool,

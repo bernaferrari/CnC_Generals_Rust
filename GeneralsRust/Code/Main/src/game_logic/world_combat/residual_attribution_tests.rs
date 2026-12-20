@@ -230,7 +230,13 @@ fn immediate_comanche_and_scud_blasts_share_source_aware_score_order() {
         world.set_fixture_object_position(victim, Vec3::ZERO);
         transfer(&mut world, source, 1);
         let hit = if comanche {
-            world.apply_comanche_rocket_pod_area_at(Vec3::ZERO, Some(source)).unwrap()
+            world
+                .apply_comanche_rocket_pod_area_at_with_effects(
+                    Vec3::ZERO,
+                    Some(source),
+                    &mut crate::game_logic::ScriptPresentationEffects::default(),
+                )
+                .unwrap()
         } else {
             world.apply_scud_area_at(Vec3::ZERO, Some(source), Team::USA, false).unwrap()
         };
@@ -393,7 +399,13 @@ fn encoded_pre_drain_save_retains_admitted_credit_and_ordered_removals_body() {
         );
         assert!(!world.objects[&victim].kill_experience_awarded);
         assert_eq!(
-            world.apply_comanche_rocket_pod_area_at(Vec3::ZERO, Some(source)).unwrap(),
+            world
+                .apply_comanche_rocket_pod_area_at_with_effects(
+                    Vec3::ZERO,
+                    Some(source),
+                    &mut crate::game_logic::ScriptPresentationEffects::default(),
+                )
+                .unwrap(),
             (1, true)
         );
         for repeat in 0..2 {

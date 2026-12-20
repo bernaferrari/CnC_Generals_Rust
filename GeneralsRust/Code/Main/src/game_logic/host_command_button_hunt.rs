@@ -266,6 +266,7 @@ pub fn weapon_slot_from_button_name(name: &str) -> u8 {
 ///
 /// `same_team` / `target_neutral` are precomputed by the host so this module
 /// stays free of the Team enum.
+#[cfg(test)]
 pub fn hunt_allows_team(
     mode: HostCommandButtonHuntMode,
     same_team: bool,
@@ -283,6 +284,7 @@ pub fn hunt_allows_team(
 }
 
 /// Kind residual: vehicle for hijack/car-bomb, structure for sabotage.
+#[cfg(test)]
 pub fn hunt_allows_kind(
     mode: HostCommandButtonHuntMode,
     is_vehicle: bool,

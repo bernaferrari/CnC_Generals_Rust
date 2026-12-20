@@ -10,7 +10,6 @@ use game_engine::common::audio::AudioEventRts;
 use generals_sim::kind_of::classic::KindOf;
 use glam::Vec3 as LogicCoord3D;
 use gamelogic::helpers::{TheAudio, TheThingFactory};
-use gamelogic::modules::BehaviorModuleInterface;
 use gamelogic::object::Object;
 
 /// World-space facing from a click-drag placement anchor.

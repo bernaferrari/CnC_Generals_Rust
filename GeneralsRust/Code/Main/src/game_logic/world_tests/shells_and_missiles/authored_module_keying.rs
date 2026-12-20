@@ -646,7 +646,7 @@ fn stealth_fighter_innate_stealth_residual_keys_on_authored_stealth_update() {
 fn comanche_cannon_object_hit_residual_keys_on_authored_weapon_not_template_name() {
     use crate::fixture_content::{admit_fixture_content, FixtureObject, FixtureWeapon};
 
-    fn fire(name: &str, weapon: &str) -> (u32, f32) {
+    fn fire(name: &str, weapon: &str) -> f32 {
         let mut gl = GameLogic::new();
         admit_fixture_content(
             &mut gl,
@@ -682,18 +682,14 @@ fn comanche_cannon_object_hit_residual_keys_on_authored_weapon_not_template_name
         }
         gl.set_current_frame(50);
         let _ = gl.update_combat(&[shooter, enemy], LOGIC_FRAME_TIMESTEP);
-        (
-            gl.comanche_cannon_residual_fires,
-            gl.host_object(enemy).map_or(0.0, |e| e.health.current),
-        )
+        gl.host_object(enemy).map_or(0.0, |e| e.health.current)
     }
 
     for (name, weapon) in [
         ("TestAuthoredGunshipCarrier", "Comanche20mmCannonWeapon"),
         ("AmericaVehicleComanche", "RaptorJetMissileWeapon"),
     ] {
-        let (residual, hp) = fire(name, weapon);
-        assert_eq!(residual, 0, "{name}/{weapon}: no cannon residual exists in C++");
+        let hp = fire(name, weapon);
         assert!(hp < 250.0, "{name}/{weapon}: authored weapon must damage via the generic path");
     }
 }

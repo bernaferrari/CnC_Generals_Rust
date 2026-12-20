@@ -387,13 +387,11 @@ mod name_peel_tests {
         assert_eq!(secondary_weapon_name_for_unit(name), None, "{name} SECONDARY");
     }
 
-    /// hq-2qedt.224
     #[test]
     fn tomahawk_variant_name_has_no_unit_map_weapon() {
         assert_unmapped("FixtureTomahawkVariant", gl::host_tomahawk::is_tomahawk_template);
     }
 
-    /// hq-2qedt.226
     #[test]
     fn battle_drone_variant_name_has_no_unit_map_weapon() {
         assert_unmapped(
@@ -402,7 +400,6 @@ mod name_peel_tests {
         );
     }
 
-    /// hq-2qedt.227
     #[test]
     fn battlemaster_variant_name_has_no_unit_map_weapon() {
         assert_unmapped(
@@ -411,7 +408,6 @@ mod name_peel_tests {
         );
     }
 
-    /// hq-2qedt.228
     #[test]
     fn aurora_nuke_scud_toxin_variant_names_have_no_unit_map_weapon() {
         assert_unmapped(
@@ -441,7 +437,6 @@ mod name_peel_tests {
         }
     }
 
-    /// hq-2qedt.251
     #[test]
     fn toxin_tractor_variant_name_has_no_unit_map_weapon() {
         assert_eq!(
@@ -462,7 +457,6 @@ mod name_peel_tests {
         );
     }
 
-    /// hq-2qedt.229
     #[test]
     fn overlord_variant_name_has_no_unit_map_weapon() {
         assert_unmapped(
@@ -471,7 +465,6 @@ mod name_peel_tests {
         );
     }
 
-    /// hq-2qedt.230
     #[test]
     fn angry_mob_nexus_variant_name_has_no_unit_map_weapon() {
         assert_unmapped(
@@ -480,7 +473,6 @@ mod name_peel_tests {
         );
     }
 
-    /// hq-2qedt.263
     #[test]
     fn minigunner_variant_name_has_no_unit_map_weapon() {
         assert_unmapped(
@@ -489,7 +481,6 @@ mod name_peel_tests {
         );
     }
 
-    /// hq-2qedt.264
     #[test]
     fn rpg_trooper_variant_name_has_no_unit_map_weapon() {
         assert_unmapped(
@@ -498,7 +489,6 @@ mod name_peel_tests {
         );
     }
 
-    /// hq-2qedt.265
     #[test]
     fn jarmen_kell_variant_name_has_no_unit_map_weapon() {
         assert_unmapped(
@@ -507,7 +497,6 @@ mod name_peel_tests {
         );
     }
 
-    /// hq-2qedt.266
     #[test]
     fn gattling_cannon_variant_name_has_no_unit_map_weapon() {
         assert_unmapped(

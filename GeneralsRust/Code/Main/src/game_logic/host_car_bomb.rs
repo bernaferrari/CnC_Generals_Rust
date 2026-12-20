@@ -35,6 +35,7 @@ use super::Weapon;
 use serde::{Deserialize, Serialize};
 
 /// Audio residual when ConvertToCarBomb succeeds (FX list name residual).
+#[cfg(test)]
 pub const CAR_BOMB_CONVERT_AUDIO: &str = "MakeCarBombSuccess";
 
 /// Retail FX_MakeCarBombSuccess Sound Name residual.
@@ -51,8 +52,11 @@ pub const HIJACK_AUDIO: &str = "HijackDriver";
 // SecondaryDamage = 100, SecondaryDamageRadius = 50
 // AttackRange = 5
 pub const SUICIDE_CAR_BOMB_DAMAGE: f32 = 700.0;
+#[cfg(test)]
 pub const SUICIDE_CAR_BOMB_RADIUS: f32 = 20.0;
+#[cfg(test)]
 pub const SUICIDE_CAR_BOMB_SECONDARY_DAMAGE: f32 = 100.0;
+#[cfg(test)]
 pub const SUICIDE_CAR_BOMB_SECONDARY_RADIUS: f32 = 50.0;
 pub const SUICIDE_CAR_BOMB_ATTACK_RANGE: f32 = 5.0;
 
@@ -152,6 +156,7 @@ pub fn suicide_car_bomb_weapon() -> Weapon {
 }
 
 /// Residual AOE damage at distance (primary + secondary SuicideCarBomb rings).
+#[cfg(test)]
 pub fn car_bomb_damage_at_distance(distance: f32) -> f32 {
     let primary = if distance <= SUICIDE_CAR_BOMB_RADIUS {
         let half = SUICIDE_CAR_BOMB_RADIUS * 0.5;

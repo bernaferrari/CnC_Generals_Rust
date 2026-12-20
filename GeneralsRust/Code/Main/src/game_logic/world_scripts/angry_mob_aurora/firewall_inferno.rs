@@ -7,7 +7,7 @@ impl GameLogic {
     // Fail-closed: not full OCL FireWallSegment / InchForwardLocomotor / projectile stream.
     // -----------------------------------------------------------------------
 
-    /// Host FireWall residual registry (activate + honesty).
+    /// Host FireWall registry.
     pub fn fire_walls(&self) -> &crate::game_logic::host_firewall::HostFireWallRegistry {
         &self.fire_walls
     }
@@ -221,7 +221,7 @@ impl GameLogic {
     // Fail-closed: not full InfernoTankShell projectile / OCL_FireFieldSmall object spawn.
     // -----------------------------------------------------------------------
 
-    /// Host Inferno Cannon residual fire-zone registry (spawn + honesty).
+    /// Host Inferno Cannon fire-zone registry.
     pub fn inferno_fire_zones(
         &self,
     ) -> &crate::game_logic::host_inferno_cannon::HostInfernoFireZoneRegistry {

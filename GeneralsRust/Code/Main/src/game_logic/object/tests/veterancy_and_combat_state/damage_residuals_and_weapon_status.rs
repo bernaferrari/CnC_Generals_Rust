@@ -1066,9 +1066,12 @@ fn weapon_bonus_fields_stack_rof_and_damage() {
             (dmg - BOMBARDMENT_DAMAGE_MULT).abs() < 0.001,
             "damage includes bombardment got {dmg}"
         );
-        assert!((o.effective_weapon_reload_with_solo_set(2.0, &bonus_set) - 2.0 / rof).abs() < 0.001);
         assert!(
-            (o.effective_weapon_damage_with_solo_set(10.0, &bonus_set) - 10.0 * dmg).abs() < 0.001
+            ((2.0 / o.weapon_bonus_fields_with_solo_set(&bonus_set).2).max(0.0) - 2.0 / rof).abs()
+                < 0.001
+        );
+        assert!(
+            (10.0 * o.weapon_bonus_fields_with_solo_set(&bonus_set).0 - 10.0 * dmg).abs() < 0.001
         );
     }
 }
@@ -1095,7 +1098,7 @@ fn weapon_bonus_fields_apply_player_upgrade_and_fanaticism() {
         (dmg - 1.25).abs() < 0.001,
         "PLAYER_UPGRADE DAMAGE 125% got {dmg}"
     );
-    assert!((obj.effective_weapon_damage_with_solo_set(80.0, &bonus_set) - 100.0).abs() < 0.001);
+    assert!((80.0 * obj.weapon_bonus_fields_with_solo_set(&bonus_set).0 - 100.0).abs() < 0.001);
 
     obj.weapon_bonus_nationalism = true;
     obj.weapon_bonus_fanaticism = true;

@@ -40,6 +40,7 @@ use super::Weapon;
 use glam::Vec3;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const BATTLE_MASTER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary weapon.
@@ -71,6 +72,7 @@ pub const BATTLE_MASTER_BASE_DELAY_FRAMES: u32 = 60;
 /// Retail WeaponSpeed residual (shell flight residual; host hits still residual-instant).
 pub const BATTLE_MASTER_PROJECTILE_SPEED: f32 = 400.0;
 /// Retail ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const BATTLE_MASTER_SCATTER_VS_INFANTRY: f32 = 10.0;
 
 /// Uranium PLAYER_UPGRADE WeaponBonus DAMAGE 125%.
@@ -119,6 +121,7 @@ pub const CRATE_DECAL_FADE_IN_RATE: f32 = 0.03;
 // --- Body residual (ChinaTankBattleMaster) ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn battlemaster_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -279,6 +282,7 @@ pub fn battlemaster_weapon(has_uranium: bool, in_horde: bool, has_nationalism: b
 ///
 /// Intended target takes full PrimaryDamage; others within PrimaryDamageRadius
 /// take full PrimaryDamage residual (fail-closed vs continuous falloff).
+#[cfg(test)]
 pub fn battlemaster_splash_damage_at(
     is_intended_target: bool,
     distance_from_impact: f32,
@@ -296,9 +300,7 @@ pub fn battlemaster_splash_damage_at(
 
 /// 2D distance residual (XZ plane).
 pub fn distance_2d(ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
-    let dx = ax - bx;
-    let dz = az - bz;
-    (dx * dx + dz * dz).sqrt()
+    crate::game_logic::host_types::host_distance_2d_xz(ax, az, bx, bz)
 }
 
 /// C++ `HordeUpdate` membership: Count-1 neighbors → true member; else honorary
@@ -368,6 +370,7 @@ pub fn leftover_horde_bounding_sphere_radius(
     }
 }
 
+#[cfg(test)]
 pub fn evaluate_leftover_horde_membership(
     nearby_within_radius: u32,
     min_count: u32,
@@ -397,6 +400,7 @@ pub fn evaluate_leftover_horde_membership(
 
 /// Two-pass leftover blob: true members first, then RubOff honorary.
 /// XZ-only wrapper (sphere 0) for tests; live host uses `_scan`.
+#[cfg(test)]
 pub fn evaluate_leftover_horde_blob<F>(
     units: &[(f32, f32, bool)],
     min_count: u32,
@@ -420,6 +424,7 @@ where
 /// 3D-scan candidate set. `params(i)` is unit `i`'s authored
 /// (`Count`, `RubOffRadius`); `counts_toward(i, j, dist)` is unit `i`'s
 /// `PartitionFilterHordeMember` plus its `Radius` range test.
+#[cfg(test)]
 pub fn evaluate_leftover_horde_blob_scan<P, F>(
     units: &[LeftoverHordeScanUnit],
     params: P,
@@ -863,6 +868,7 @@ pub fn leftover_horde_flag_visibility(
 }
 
 /// Apply BattleMasterTankGun ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn battlemaster_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -881,6 +887,7 @@ pub fn battlemaster_scatter_aim(
 }
 
 /// Whether BattleMasterTankGun residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn battlemaster_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,

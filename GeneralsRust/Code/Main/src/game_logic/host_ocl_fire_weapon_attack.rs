@@ -10,7 +10,6 @@
 //! - `SUPERWEAPON_CruiseMissile` → FireWeapon CruiseMissileWeapon
 //! - `SUPERWEAPON_ScudStorm` → Attack PRIMARY NumberOfShots=9 DeliveryDecalRadius=200
 //!
-//! Residual playability slice:
 //! - Weapon → projectile template peel (NeutronMissile / CruiseMissile / ScudStormMissile)
 //! - Spawn projectile residual at primary aiming secondary (fail-closed vs full loft)
 //! - Attack nugget queues multi-shot attack-position residual + delivery decal radius

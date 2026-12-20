@@ -5,7 +5,6 @@
 //! DeliveryDistance **140**, DeliveryDecalRadius **200**.
 //! Gamma tier: `SUPERWEAPON_AnthraxBombGamma` Payload=`AnthraxBombGamma`.
 //!
-//! Residual playability slice:
 //! - Spawn GLAJetCargoPlane transport residual toward target
 //! - Drop AnthraxBomb near DeliveryDistance
 //! - Bomb falls, applies impact damage, spawns toxin field residual hook

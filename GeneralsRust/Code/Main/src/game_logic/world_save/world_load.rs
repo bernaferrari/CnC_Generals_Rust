@@ -97,8 +97,6 @@ impl GameLogic {
                 {}
             }
         }
-        // Wave 475: host map grounding is host-ObjectStore only.
-        // Dual-world OBJECT_REGISTRY pose writes retired — bridge/shadow materialize owns GW poses.
         let _ = objects;
     }
 
@@ -906,7 +904,7 @@ impl GameLogic {
                                 }
                             }
                         }
-                        // Wave 830: seed player→team from skirmish slots when map
+                        // Seed player→team from skirmish slots when map
                         // team_name strings are missing / unparseable (Lone Eagle).
                         for (pid, player) in &self.players {
                             if *pid == 0 || player.team != Team::Neutral {
@@ -1150,7 +1148,6 @@ impl GameLogic {
                             log::error!("Map native child construction rejected: {error}");
                             return Ok(false);
                         }
-                        // Wave 831: SidesList build-list faction bases (skirmish armies).
                         let side_spawned =
                             self.spawn_side_build_list(&meta.side_builds, &map_player_to_team);
                         if side_spawned > 0 {
@@ -1160,7 +1157,6 @@ impl GameLogic {
                                 map_name
                             );
                         }
-                        // Wave 831: starting yard+dozer at Player_N_Start waypoints.
                         if let Err(error) = self.spawn_skirmish_starting_units_with_effects_checked(
                             &mut native
                                 .as_mut()
@@ -1448,7 +1444,6 @@ impl GameLogic {
         // C++ start-of-match residual: reveal FOW around loaded units/structures
         // immediately so build placement / presentation FOW are not stuck LBC_SHROUD
         // until the first logic tick. Same XZ→shroud mapping as update path.
-        // Wave 827: under coupled shadow, host system residuals sole-tick after GW writeback.
         {
             self.update_main_crate_vision();
         }

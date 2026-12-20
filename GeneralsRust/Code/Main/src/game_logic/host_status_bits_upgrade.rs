@@ -133,6 +133,7 @@ pub fn parse_status_mask_tokens(text: &str) -> Vec<String> {
 }
 
 /// Build a parsed StatusBitsUpgrade module from INI field strings.
+#[cfg(test)]
 pub fn parse_status_bits_upgrade_fields(
     triggered_by: &str,
     status_to_set: &str,
@@ -159,6 +160,7 @@ pub fn triggered_by_lists_upgrade(triggered_by: &str, upgrade_name: &str) -> boo
 }
 
 /// Apply owned set/clear name lists (C++ set then clear).
+#[cfg(test)]
 pub fn apply_status_bits_upgrade_names(
     bits: ObjectStatusBits,
     set_names: &[String],

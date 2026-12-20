@@ -579,7 +579,7 @@ impl NativeDieDeclaration {
         &mut self,
         modules: &game_engine::common::thing::thing_template::ModuleInfo,
     ) {
-        use gamelogic::object::die::CreateCrateDieModuleData;
+        use generals_sim::object::die_module_data::CreateCrateDieModuleData;
 
         let NativeDieKind::Crate { names } = &mut self.kind else {
             return;

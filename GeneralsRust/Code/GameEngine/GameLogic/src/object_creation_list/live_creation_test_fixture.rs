@@ -241,17 +241,23 @@ mod tests {
         use game_engine::common::thing::thing_factory::{ensure_thing_factory_exists, get_thing_factory};
         assert!(ensure_thing_factory_exists());
         if game_engine::common::thing::module_factory::get_module_factory()
-            .unwrap()
+            .expect("lock module factory")
             .is_none()
         {
-            game_engine::common::thing::module_factory::init_module_factory().unwrap();
+            game_engine::common::thing::module_factory::init_module_factory()
+                .expect("init module factory");
         }
-        crate::contain_module_overrides::ensure_module_overrides_installed().unwrap();
+        crate::contain_module_overrides::ensure_module_overrides_installed()
+            .expect("install contain module overrides");
         if LiveThingFactoryContext.find_template("AmericaInfantryRanger").is_none() {
             assert_eq!(
-                get_thing_factory().unwrap().as_mut().unwrap().load_ini_text(
-                    "Object AmericaInfantryRanger\n KindOf = PRELOAD SELECTABLE CAN_ATTACK ATTACK_NEEDS_LINE_OF_SIGHT INFANTRY SCORE CAN_CAST_REFLECTIONS\n Body = ActiveBody ModuleTag_02\n  MaxHealth = 180.0\n  InitialHealth = 180.0\n End\nEnd\n"
-                ),
+                get_thing_factory()
+                    .expect("lock thing factory")
+                    .as_mut()
+                    .expect("initialized thing factory")
+                    .load_ini_text(
+                        "Object AmericaInfantryRanger\n KindOf = PRELOAD SELECTABLE CAN_ATTACK ATTACK_NEEDS_LINE_OF_SIGHT INFANTRY SCORE CAN_CAST_REFLECTIONS\n Body = ActiveBody ModuleTag_02\n  MaxHealth = 180.0\n  InitialHealth = 180.0\n End\nEnd\n"
+                    ),
                 1
             );
         }
@@ -263,14 +269,14 @@ mod tests {
         let id = 0x0C1E_0001;
         let available = get_game_logic()
             .lock()
-            .unwrap()
+            .expect("lock game logic for id availability check")
             .find_object_by_id(id)
             .is_none();
         assert!(available, "existing fixture must not replace another owner");
         let existing = Arc::new(RwLock::new(Object::new_test(id, 173.0)));
         let admission = get_game_logic()
             .lock()
-            .unwrap()
+            .expect("lock game logic for baseline registration")
             .register_object(existing.clone());
         admission.expect("unrelated canonical fixture admission");
         let existing = ExistingAdmission((id, existing));
@@ -290,7 +296,10 @@ mod tests {
                 let object = fixture
                     .new_object(template.clone(), &team)
                     .expect("real live factory creation");
-                let id = object.read().unwrap().get_id();
+                let id = object
+                    .read()
+                    .expect("lock created object for id")
+                    .get_id();
                 ids.borrow_mut().push(id);
                 created.borrow_mut().push(object);
             }
@@ -303,7 +312,9 @@ mod tests {
         assert_eq!(created.borrow().len(), 2);
         let canonical_facts = {
             let owner = get_game_logic();
-            let owner = owner.lock().unwrap();
+            let owner = owner
+                .lock()
+                .expect("lock game logic for canonical check");
             (
                 owner
                     .find_object_by_id(id)
@@ -315,7 +326,9 @@ mod tests {
         };
         let manager_facts = {
             let manager = get_object_manager();
-            let manager = manager.read().unwrap();
+            let manager = manager
+                .read()
+                .expect("lock object manager for retirement check");
             ids.borrow()
                 .iter()
                 .all(|id| manager.get_object(*id).is_none())
@@ -329,7 +342,12 @@ mod tests {
         let retired_ids: Vec<_> = created
             .borrow()
             .iter()
-            .map(|object| object.read().unwrap().get_id())
+            .map(|object| {
+                object
+                    .read()
+                    .expect("lock retired object for id")
+                    .get_id()
+            })
             .collect();
         assert!(
             retired_ids

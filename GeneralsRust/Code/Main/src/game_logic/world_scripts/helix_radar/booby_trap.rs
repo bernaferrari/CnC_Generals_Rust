@@ -641,9 +641,6 @@ impl GameLogic {
             if !o.booby_trap_special {
                 return;
             }
-            // Wave 751: under damage authority, do not zero host HP mid-frame
-            // (dual with GW HP writeback). Project lethal via damage log + flags;
-            // non-authority path keeps host HP clear.
             {
                 o.internal_change_health(-o.health.current);
             }

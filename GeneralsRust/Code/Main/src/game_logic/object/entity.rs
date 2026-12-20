@@ -53,7 +53,7 @@ pub struct Object {
     /// Object status
     pub status: ObjectStatus,
 
-    /// Wave 754: EjectPilotDie onDie already fired (death-start residual).
+    /// EjectPilotDie onDie already fired (death-start residual).
     #[serde(default)]
     pub eject_pilot_die_applied: bool,
     /// C++ ModelConditionFlags residual bits (ALLOW_SURRENDER-off index layout).
@@ -679,13 +679,11 @@ pub struct Object {
     /// Residual transport slot capacity (vehicles).
     /// `0` = use footprint heuristic (existing host residual default).
     /// Explicit value (e.g. Humvee/Chinook slots) hard-caps occupants.
-    /// Fail-closed: not multi-door / air-transport path parity.
     pub max_transport: usize,
 
     /// Host residual: C++ OpenContain `m_passengersAllowedToFire`.
     /// When true, Docked infantry may residual-fire from the container origin
     /// (GLA Battle Bus / Humvee-style fire-from-transport).
-    /// Fail-closed: not full garrison weapon-bone positions.
     pub passengers_allowed_to_fire: bool,
 
     /// Host residual: C++ TransportContain `m_armedRidersUpgradeWeaponSet`.
@@ -741,7 +739,6 @@ pub struct Object {
     pub special_power_paused: std::collections::HashMap<crate::command_system::SpecialPowerType, u32>,
 
     /// Host residual: Battle Bus style transport (capacity 8 + fire + armed-riders).
-    /// Distinct from generic Humvee transport residual for honesty counters.
     pub is_battle_bus_transport: bool,
     /// C++ UndeadBody + BattleBusSlowDeathBehavior residual.
     pub battle_bus_body: Option<crate::game_logic::host_battle_bus::HostBattleBusBodyData>,
@@ -749,12 +746,10 @@ pub struct Object {
     pub armor_set_second_life: bool,
 
     /// Host residual: GLA Technical transport (capacity 5, infantry only, no passenger fire).
-    /// Fail-closed: not chassis reskin / salvage W3D gunner swap matrix.
     pub is_technical_transport: bool,
 
     /// Host residual: GLA Combat Cycle / Combat Bike RiderChangeContain (capacity 1).
     /// Rider weapon switch residual; passengers do not fire from bed (bike fires).
-    /// Fail-closed: not full STATUS_RIDER death OCL / scuttle / stealth matrix.
     pub is_combat_cycle_transport: bool,
 
     /// Host residual: active Combat Cycle rider class (0=none … 7=saboteur).
@@ -767,7 +762,6 @@ pub struct Object {
 
     /// Host residual: GLA Tunnel Network structure (`TunnelContain`).
     /// Shared per-team capacity via `HostTunnelNetworkRegistry` (MaxTunnelCapacity=10).
-    /// Fail-closed: not full GuardTunnelNetwork AI / CaveSystem cave-in matrix.
     pub is_tunnel_network: bool,
 
     /// C++ CaveContain CaveIndex + CaveSystem registration.
@@ -782,7 +776,7 @@ pub struct Object {
 
     /// Host residual: AirF Combat Chinook style transport (capacity 8 + fire +
     /// armed-riders + ListeningOutpost dummy). Distinct from vanilla Chinook
-    /// (no PassengersAllowedToFire) and from Battle Bus for honesty counters.
+    /// (no PassengersAllowedToFire).
     pub is_combat_chinook_transport: bool,
     /// C++ ChinookAIUpdate residual (flight status / auto-land / evac / combat drop).
     #[serde(default)]
@@ -1027,8 +1021,7 @@ pub struct Object {
     pub special_power_override_type: Option<crate::command_system::SpecialPowerType>,
 
     /// Host residual mine / demo-trap / timed demo-charge state.
-    /// `None` for ordinary units/structures. Fail-closed: not full C++
-    /// MinefieldBehavior / DemoTrapUpdate / StickyBombUpdate modules.
+    /// `None` for ordinary units/structures.
     /// C++ ToppleUpdate residual (trees / crushable props).
     #[serde(default)]
     pub topple_data: Option<crate::game_logic::host_topple::HostToppleData>,
@@ -1415,7 +1408,6 @@ pub struct Object {
 
     /// Host residual weapon-bonus flags from PropagandaTowerBehavior.
     /// C++ WEAPONBONUSCONDITION_ENTHUSIASTIC / SUBLIMINAL (rate-of-fire buff near speaker tower).
-    /// Fail-closed: not full WeaponBonusConditionFlags matrix / ROF multiplier application.
     pub weapon_bonus_enthusiastic: bool,
     pub weapon_bonus_subliminal: bool,
     /// GarrisonContain / HelixContain own this condition independently of the
@@ -1451,7 +1443,6 @@ pub struct Object {
 
     /// Host residual Frenzy / Rage temporary attack buff
     /// (C++ WEAPONBONUSCONDITION_FRENZY_ONE/TWO/THREE via doTempWeaponBonus).
-    /// Fail-closed: not full WeaponBonusConditionFlags matrix / TempWeaponBonusHelper Xfer.
     pub weapon_bonus_frenzy: bool,
     /// Absolute host logic frame when Frenzy residual expires (0 = none).
     pub weapon_bonus_frenzy_until_frame: u32,
@@ -1460,7 +1451,6 @@ pub struct Object {
 
     /// Host residual USA Strategy Center battle-plan weapon bonuses
     /// (C++ WEAPONBONUSCONDITION_BATTLEPLAN_* via Player::applyBattlePlanBonuses).
-    /// Fail-closed: not full KindOf multi-mask / projectile inheritance matrix.
     #[serde(default)]
     pub weapon_bonus_battle_plan_bombardment: bool,
     #[serde(default)]
@@ -1514,13 +1504,11 @@ pub struct Object {
 
     /// Host residual: China Listening Outpost TransportContain (Slots=2 + fire +
     /// armed-riders dummy + stealth detector 300 + InnateStealth).
-    /// Fail-closed: not multi-door exit / IR FX / RIDERS_ATTACKING uncloak matrix.
     #[serde(default)]
     pub is_listening_outpost_transport: bool,
 
     /// Host residual: China Troop Crawler TransportContain (Slots=8 + assault deploy).
-    /// Passengers exit to fight (do not fire from inside). Fail-closed vs full
-    /// AssaultTransportAIUpdate wounded-retrieve / multi-exit path matrix.
+    /// Passengers exit to fight (do not fire from inside).
     #[serde(default)]
     pub is_troop_crawler_transport: bool,
     /// C++ TransportContain::m_payloadCreated. Initial passengers are admitted
@@ -1562,7 +1550,7 @@ pub struct Object {
 
     /// Host residual: C++ Object::m_commandSetStringOverride (CommandSetUpgrade).
     /// Demo SuicideBomb residual swaps to `*CommandSetUpgrade` including
-    /// `Demo_Command_TertiarySuicide`. Fail-closed: not full control-bar matrix.
+    /// `Demo_Command_TertiarySuicide`.
     #[serde(default)]
     pub command_set_override: Option<String>,
 
@@ -1579,14 +1567,13 @@ pub struct Object {
     pub(crate) turret_runtime: turret_runtime::HostTurretExtra,
     /// C++ `AIUpdateInterface::m_turretAI[TURRET_ALT]` (AIUpdate.cpp:112-113):
     /// second TurretAI seeded from the `AltTurret` block. Index 0 stays
-    /// `turret_runtime`; `None` for primary-only templates. Storage only:
-    /// slot pick / aim / draw land in hq-2qedt.2.2-.2.4.
+    /// `turret_runtime`; `None` for primary-only templates.
     #[serde(skip)]
     pub(crate) alt_turret_runtime: Option<turret_runtime::HostTurretExtra>,
-    /// C++ `m_turretAI[TURRET_ALT]` pose / state-machine memory
-    /// (hq-2qedt.2.3.2). Paired with `alt_turret_runtime`; `None` for
-    /// primary-only templates. In-memory only: xfer is owned by .2.6/.2.7,
-    /// so primary save shape is unchanged. Ticks/targeting land in .2.3.3/.2.3.4.
+    /// C++ `m_turretAI[TURRET_ALT]` pose / state-machine memory.
+    /// Paired with `alt_turret_runtime`; `None` for
+    /// primary-only templates. In-memory only
+    /// so primary save shape is unchanged.
     #[serde(skip)]
     pub(crate) alt_turret_ai: Option<turret_ai_state::TurretAiState>,
 
@@ -1691,14 +1678,12 @@ pub struct Object {
     pub attack_priority_set: Option<String>,
 
     /// CamoNetting StealthUpdate FriendlyOpacity residual (0.5 cloaked / 1.0 revealed).
-    /// Fail-closed: not full drawable sub-object camo net mesh visual.
     #[serde(default = "default_one_f32")]
     pub camo_friendly_opacity: f32,
     /// CamoNetting StealthLook residual (host of Drawable::setStealthLook).
     /// C++ `StealthLookType` / `HostCamoStealthLook` ordinals:
     /// 0=None, 1=VisibleFriendly, 2=DisguisedEnemy, 3=VisibleDetected,
     /// 4=VisibleFriendlyDetected, 5=Invisible.
-    /// Fail-closed: not full W3D heat-vision second material pass GPU.
     #[serde(default)]
     pub camo_stealth_look: u8,
     /// Pending direct opacity write, admitted once by the receiving Drawable.

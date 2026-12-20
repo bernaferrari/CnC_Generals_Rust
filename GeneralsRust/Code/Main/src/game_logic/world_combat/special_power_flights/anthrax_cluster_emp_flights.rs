@@ -508,21 +508,8 @@ impl GameLogic {
         Ok(())
     }
 
-    #[cfg(test)]
     /// C++ SUPERWEAPON_EMPPulse ChinaJetCargoPlane + EMPPulseBomb residual.
     /// C++ OCL_EMPPulseEffectSpheroids CreateObject EMPPulseEffectSpheroid residual.
-    pub fn spawn_emp_pulse_spheroid(
-        &mut self,
-        position: Vec3,
-        producer: ObjectId,
-    ) -> Option<ObjectId> {
-        self.spawn_emp_pulse_spheroid_with_effects(
-            position,
-            producer,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn spawn_emp_pulse_spheroid_with_effects(
         &mut self,
         position: Vec3,
@@ -747,21 +734,6 @@ impl GameLogic {
             }
         }
         Ok(())
-    }
-
-    #[cfg(test)]
-    pub fn spawn_emp_pulse_flight(
-        &mut self,
-        source_id: ObjectId,
-        target: Vec3,
-        player_id: u32,
-    ) -> Option<ObjectId> {
-        self.spawn_emp_pulse_flight_with_effects(
-            source_id,
-            target,
-            player_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
     }
 
     pub(crate) fn spawn_emp_pulse_flight_with_effects(

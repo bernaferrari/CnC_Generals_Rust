@@ -1024,6 +1024,7 @@ pub enum HostMineDetonateReason {
 /// Cluster-mine ring residual (not full OCL scatter density).
 /// Host placement ring uses a residual subset of retail NumVirtualMines / DistanceAroundObject.
 pub const CLUSTER_MINE_COUNT: usize = 6;
+#[cfg(test)]
 pub const CLUSTER_MINE_RING_RADIUS: f32 = 40.0;
 
 /// Retail ChinaClusterMine MinefieldBehavior NumVirtualMines residual.
@@ -1095,6 +1096,7 @@ pub const MINE_CLEARED_AUDIO: &str = "MineClearedByDozer";
 // --- DemoTrapUpdate residual (FactionBuilding GLADemoTrap) ---
 
 /// Retail SlowDeathBehavior DestructionDelay residual (msec) — warning fuse.
+#[cfg(test)]
 pub const DEMO_TRAP_DESTRUCTION_DELAY_MS: u32 = 1_000;
 /// DestructionDelay 1000ms → 30 frames @ 30 FPS.
 pub const DEMO_TRAP_DESTRUCTION_DELAY_FRAMES: u32 = 30;
@@ -1198,6 +1200,7 @@ pub fn minefield_skips_worker(workers_detonate: bool, is_infantry: bool, is_doze
 
 /// C++ isClearingMines() && getGoalObject() != NULL.
 /// Host: mine-clearing detail armed and a goal mine is assigned (approach or attack).
+#[cfg(test)]
 pub fn is_clearing_mines_with_goal(mine_clearing_detail: bool, has_goal_mine: bool) -> bool {
     mine_clearing_detail && has_goal_mine
 }
@@ -1478,10 +1481,7 @@ pub fn admitted_data_for_modules(
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn mine_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) / (1000.0 / MINE_LOGIC_FPS)).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_div(ms)
 }
 
 /// Whether a producer may place another remote charge (MaxSpecialObjects residual).
@@ -1717,6 +1717,7 @@ pub const CHINA_EMP_MINE_TEMPLATE: &str = "ChinaEMPMine";
 pub const UPGRADE_CHINA_MINES: &str = "Upgrade_ChinaMines";
 pub const UPGRADE_CHINA_EMP_MINES: &str = "Upgrade_ChinaEMPMines";
 
+#[cfg(test)]
 pub fn is_china_emp_mines_upgrade(upgrade: &str) -> bool {
     let n = upgrade.to_ascii_lowercase();
     (n.contains("chinaempmines") || n.contains("china_emp_mines") || n.contains("empmines"))
@@ -1731,11 +1732,13 @@ pub fn is_china_standard_mines_upgrade(upgrade: &str) -> bool {
         && !n.contains("cluster")
 }
 
+#[cfg(test)]
 pub fn is_china_mines_upgrade(upgrade: &str) -> bool {
     is_china_standard_mines_upgrade(upgrade) || is_china_emp_mines_upgrade(upgrade)
 }
 
 /// C++ MineName vs MineNameUpgraded residual.
+#[cfg(test)]
 pub fn china_mine_template_for_upgrade(upgrade: &str) -> &'static str {
     if is_china_emp_mines_upgrade(upgrade) {
         CHINA_EMP_MINE_TEMPLATE

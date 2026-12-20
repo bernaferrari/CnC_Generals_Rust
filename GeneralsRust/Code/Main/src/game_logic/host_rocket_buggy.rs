@@ -28,6 +28,7 @@
 use glam::Vec3;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const BUGGY_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary weapon template name.
@@ -38,23 +39,31 @@ pub const BUGGY_ROCKET_WEAPON_UPGRADED: &str = "BuggyRocketWeaponUpgraded";
 pub const UPGRADE_GLA_AP_ROCKETS: &str = "Upgrade_GLAAPRockets";
 
 /// Retail BuggyRocketWeapon PrimaryDamage.
+#[cfg(test)]
 pub const BUGGY_PRIMARY_DAMAGE: f32 = 20.0;
 /// Retail SecondaryDamage.
+#[cfg(test)]
 pub const BUGGY_SECONDARY_DAMAGE: f32 = 5.0;
 /// Retail SecondaryDamageRadius.
+#[cfg(test)]
 pub const BUGGY_SECONDARY_RADIUS: f32 = 10.0;
 /// Retail ClipSize base.
+#[cfg(test)]
 pub const BUGGY_CLIP_SIZE: u32 = 6;
 /// Retail ClipSize after Upgrade_GLABuggyAmmo.
+#[cfg(test)]
 pub const BUGGY_CLIP_SIZE_UPGRADED: u32 = 12;
 /// Retail ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub const BUGGY_SCATTER_VS_INFANTRY: f32 = 20.0;
 /// AP Rockets WeaponBonus DAMAGE 125%.
+#[cfg(test)]
 pub const BUGGY_AP_DAMAGE_MULT: f32 = 1.25;
 
 // --- Body residual (GLAVehicleRocketBuggy) ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn buggy_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -63,6 +72,7 @@ pub fn buggy_ms_to_frames(ms: u32) -> u32 {
 }
 
 /// Residual primary damage with optional AP Rockets mult.
+#[cfg(test)]
 pub fn buggy_primary_damage_with_ap(has_ap_rockets: bool) -> f32 {
     if has_ap_rockets {
         BUGGY_PRIMARY_DAMAGE * BUGGY_AP_DAMAGE_MULT
@@ -77,6 +87,7 @@ pub fn buggy_primary_damage_with_ap(has_ap_rockets: bool) -> f32 {
 /// (frame ^ target_id) parity so tests can force miss/hit by frame choice.
 /// Fail-closed: not full continuous random circle sample.
 /// Whether BuggyRocketWeapon residual misses intended infantry via ScatterRadiusVsInfantry (**20**).
+#[cfg(test)]
 pub fn rocket_buggy_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
@@ -90,6 +101,7 @@ pub fn rocket_buggy_scatter_misses_infantry(
 }
 
 /// Back-compat wrapper: deterministic seed from frame+id into standard scatter miss.
+#[cfg(test)]
 pub fn rocket_buggy_infantry_scatter_miss(
     target_is_infantry: bool,
     frame: u32,
@@ -112,6 +124,7 @@ pub fn rocket_buggy_infantry_scatter_miss(
 /// - Any unit within SecondaryDamageRadius: SecondaryDamage (max of rings).
 /// - Scatter miss on intended: no primary; secondary only if still "near"
 ///   (host residual: miss means no damage to intended).
+#[cfg(test)]
 pub fn rocket_buggy_damage_at(
     is_intended_target: bool,
     distance_from_impact: f32,
@@ -131,6 +144,7 @@ pub fn rocket_buggy_damage_at(
 }
 
 /// Legal residual splash target.
+#[cfg(test)]
 pub fn is_legal_rocket_buggy_splash_target(
     is_alive: bool,
     is_self: bool,
@@ -141,6 +155,7 @@ pub fn is_legal_rocket_buggy_splash_target(
 }
 
 /// Clip size residual after ammo upgrade.
+#[cfg(test)]
 pub fn rocket_buggy_clip_size(has_buggy_ammo_upgrade: bool) -> u32 {
     if has_buggy_ammo_upgrade {
         BUGGY_CLIP_SIZE_UPGRADED
@@ -151,13 +166,12 @@ pub fn rocket_buggy_clip_size(has_buggy_ammo_upgrade: bool) -> u32 {
 
 /// 2D distance residual.
 pub fn in_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool {
-    let dx = center.0 - target.0;
-    let dz = center.1 - target.1;
-    dx * dx + dz * dz <= radius * radius
+    crate::game_logic::host_types::host_in_radius_2d(center, target, radius)
 }
 
 // --- Wave 63 residual honesty packs ---
 /// Apply BuggyRocketWeapon ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn rocket_buggy_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,

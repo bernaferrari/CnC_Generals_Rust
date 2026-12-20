@@ -34,12 +34,14 @@ use super::ObjectId;
 use std::collections::HashMap;
 
 /// Logic frames per second residual (C++ LOGICFRAMES_PER_SECOND).
+#[cfg(test)]
 pub const PROPAGANDA_LOGIC_FPS: f32 = 30.0;
 
 /// Retail speaker-tower scan radius residual (ChinaSpeakerTower Radius = 150).
 pub const HOST_PROPAGANDA_TOWER_RADIUS: f32 = 150.0;
 
 /// Retail DelayBetweenUpdates residual (msec).
+#[cfg(test)]
 pub const HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_MS: u32 = 2000;
 /// DelayBetweenUpdates 2000ms → 60 frames @ 30 FPS (parseDurationUnsignedInt ceil).
 pub const HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_FRAMES: u32 = 60;
@@ -60,15 +62,20 @@ pub const PROPAGANDA_UPGRADED_PULSE_FX: &str = "FX_PropagandaTowerSubliminalPuls
 /// Retail GameData.ini WeaponBonus ENTHUSIASTIC RATE_OF_FIRE residual (125%).
 pub const ENTHUSIASTIC_RATE_OF_FIRE_MULT: f32 = 1.25;
 /// Retail GameData.ini WeaponBonus SUBLIMINAL RATE_OF_FIRE residual (125%).
+#[cfg(test)]
 pub const SUBLIMINAL_RATE_OF_FIRE_MULT: f32 = 1.25;
 
 /// C++ `WeaponBonusConditionType` residual discriminants (ALLOW_DEMORALIZE off).
 /// WEAPONBONUSCONDITION_ENTHUSIASTIC = 8, WEAPONBONUSCONDITION_SUBLIMINAL = 15.
+#[cfg(test)]
 pub const WEAPON_BONUS_ENTHUSIASTIC: u8 = 8;
+#[cfg(test)]
 pub const WEAPON_BONUS_SUBLIMINAL: u8 = 15;
 
 /// Retail condition residual names.
+#[cfg(test)]
 pub const ENTHUSIASTIC_CONDITION_NAME: &str = "ENTHUSIASTIC";
+#[cfg(test)]
 pub const SUBLIMINAL_CONDITION_NAME: &str = "SUBLIMINAL";
 
 /// Exact per-module data for one authored `PropagandaTowerBehavior`.
@@ -181,6 +188,7 @@ impl PropagandaTowerRules {
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (C++ parseDurationUnsignedInt ceil).
+#[cfg(test)]
 pub fn propaganda_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -205,6 +213,7 @@ pub fn is_propaganda_tower(template_name: &str) -> bool {
 }
 
 /// Portable Overlord/Helix propaganda payload (C++ KINDOF_PORTABLE_STRUCTURE).
+#[cfg(test)]
 pub fn is_portable_propaganda_structure(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     n.contains("propagandatower")
@@ -314,6 +323,7 @@ pub fn propaganda_heal_amount(max_health: f32, upgraded: bool, dt: f32) -> f32 {
 ///
 /// Host continuous path uses `propaganda_heal_amount`; this helper is the
 /// retail pulse-window residual honesty (percent_per_sec * max * 2.0s).
+#[cfg(test)]
 pub fn propaganda_heal_amount_per_pulse(max_health: f32, upgraded: bool) -> f32 {
     propaganda_heal_amount(max_health, upgraded, 2.0)
 }
@@ -329,6 +339,7 @@ pub fn is_subliminal_upgrade_active(player_has_subliminal: bool) -> bool {
 /// Residual weapon-bonus flag pair from upgrade coverage.
 ///
 /// Base cover → ENTHUSIASTIC; upgraded cover → ENTHUSIASTIC + SUBLIMINAL.
+#[cfg(test)]
 pub fn propaganda_weapon_bonus_flags(upgraded: bool) -> (bool, bool) {
     // (enthusiastic, subliminal)
     (true, upgraded)

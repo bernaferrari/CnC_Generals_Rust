@@ -32,7 +32,7 @@ impl UpgradeCompletionServices for OwnedUpgradeCompletionServices<'_> {
             .get_controlling_player_id()
             .and_then(|id| self.players.get_player(id as i32))
         {
-            let player = player.read().expect("production player poisoned");
+            let player = crate::read_or_recover(player);
             observation.handicap_time_multiplier =
                 player.get_handicap().get_build_time_multiplier();
             observation.energy_supply_ratio = player.get_energy().supply_ratio_at(frame);
@@ -44,20 +44,14 @@ impl UpgradeCompletionServices for OwnedUpgradeCompletionServices<'_> {
         let Some(owner) = logic.objects.get(&object_id).cloned() else {
             return;
         };
-        let controller = owner
-            .read()
-            .expect("production owner poisoned")
-            .get_controlling_player_id();
+        let controller = crate::read_or_recover(&owner).get_controlling_player_id();
         let Some(player) = controller
             .and_then(|id| self.players.get_player(id as i32))
             .cloned()
         else {
             return;
         };
-        let index = player
-            .read()
-            .expect("production player poisoned")
-            .get_player_index();
+        let index = crate::read_or_recover(&player).get_player_index();
         // CPP 874-956: notification precedes template lookup and grant.
         self.scripts
             .notify_of_completed_upgrade(index as usize, upgrade_name, object_id);
@@ -65,14 +59,11 @@ impl UpgradeCompletionServices for OwnedUpgradeCompletionServices<'_> {
             return;
         };
         let cost = upgrade
-            .calc_cost_to_build(&player.read().expect("production player poisoned"))
+            .calc_cost_to_build(&crate::read_or_recover(&player))
             .max(0) as u32;
         match upgrade.get_upgrade_type() {
             UpgradeType::Object => {
-                let completed = player
-                    .read()
-                    .expect("production player poisoned")
-                    .get_completed_upgrade_mask();
+                let completed = crate::read_or_recover(&player).get_completed_upgrade_mask();
                 // The ambient sound callback may read the controlling player.
                 // Borrow mutable Player state only at the ordered radar grant.
                 logic.grant_object_upgrade_from_player(
@@ -81,16 +72,13 @@ impl UpgradeCompletionServices for OwnedUpgradeCompletionServices<'_> {
                     index,
                     completed,
                     &mut |proof| {
-                        player
-                            .write()
-                            .expect("production player poisoned")
-                            .add_radar_owned(proof, self.radar);
+                        crate::write_or_recover(&player).add_radar_owned(proof, self.radar);
                     },
                 );
             }
             UpgradeType::Player => {
                 let (roster, mask) = {
-                    let mut player = player.write().expect("production player poisoned");
+                    let mut player = crate::write_or_recover(&player);
                     let roster = player.record_upgrade_owned(&upgrade, UpgradeStatus::Complete);
                     (roster, player.get_completed_upgrade_mask())
                 };
@@ -98,7 +86,7 @@ impl UpgradeCompletionServices for OwnedUpgradeCompletionServices<'_> {
                     let Some(object) = logic.objects.get(&id) else {
                         continue;
                     };
-                    let mut object = object.write().expect("upgrade fanout owner poisoned");
+                    let mut object = crate::write_or_recover(object);
                     if object.get_controlling_player_id() != Some(index as u32) {
                         continue;
                     }
@@ -107,10 +95,7 @@ impl UpgradeCompletionServices for OwnedUpgradeCompletionServices<'_> {
                         mask,
                         Some(logic.is_loading_map()),
                         &mut |owner, proof| {
-                            player
-                                .write()
-                                .expect("upgrade fanout player poisoned")
-                                .add_radar_owned(proof, self.radar);
+                            crate::write_or_recover(&player).add_radar_owned(proof, self.radar);
                             owner.extend_radar_at(frame);
                         },
                     );
@@ -118,7 +103,7 @@ impl UpgradeCompletionServices for OwnedUpgradeCompletionServices<'_> {
             }
         }
         {
-            let mut player = player.write().expect("production player poisoned");
+            let mut player = crate::write_or_recover(&player);
             player
                 .get_academy_stats_mut()
                 .record_upgrade(&upgrade, false);
@@ -171,7 +156,7 @@ impl GameLogic {
         let Some(owner) = self.objects.get(&object_id) else {
             return false;
         };
-        let mut owner = owner.write().expect("production upgrade owner poisoned");
+        let mut owner = crate::write_or_recover(owner);
         if owner.get_controlling_player_id() != Some(player_index as u32) {
             return false;
         }

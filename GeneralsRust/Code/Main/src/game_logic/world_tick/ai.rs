@@ -100,7 +100,6 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use crate::ai_decisions::*;
         self.flush_countermeasure_flare_spawns_with_effects(presentation_effects);
-        // Wave 806: under coupled shadow, lifetime owned by GW expire + logs.
         {
             self.update_countermeasure_flare_objects_with_effects(presentation_effects);
         }
@@ -467,8 +466,6 @@ impl GameLogic {
                 let reenabled_from_subdual =
                     was_subdued && !obj.status.disabled_subdued && !obj.has_disabled_type();
                 obj.tick_repulsor_status(self.frame);
-                // Wave 763: under coupled shadow, force-reload-when-idle is owned by
-                // GW tick_status_timer_expirations + weapon_stats/continuous-fire writeback.
                 {
                     obj.tick_force_reload_when_idle(self.frame);
                 }
@@ -684,8 +681,6 @@ impl GameLogic {
                     let Some(reborrowed) = self.objects.get_mut(&object_id) else { continue };
                     obj = reborrowed;
                 }
-                // Wave 773: under coupled shadow, HelicopterSlowDeathBehavior is owned by
-                // GW tick_status_timer_expirations + its owned Helicopter completion drain.
                 {
                     // C++ HelicopterSlowDeathBehavior residual.
                     if !topple_kill
@@ -729,8 +724,6 @@ impl GameLogic {
                         }
                     }
                 }
-                // Wave 774: under coupled shadow, SlowDeathBehavior is owned by
-                // GW tick_status_timer_expirations + its owned Slow completion drain.
                 let ordinary_death_active = !topple_kill
                     && obj.native_die_runtime.slow_death.is_none_or(|state| {
                         obj.jet_slow_death.is_none() && state.helicopter.is_none()
@@ -751,7 +744,6 @@ impl GameLogic {
                     topple_kill = obj.tick_slow_death(self.frame);
                     final_death_destroy = topple_kill;
                 }
-                // Wave 775: under coupled shadow, StructureCollapseUpdate is owned by
                 // Optional movement authority advances the animation; DONE never deletes.
                 if !topple_kill && obj.structure_collapse_data.is_some() {
                     let collapse_birth = (obj.visual_object_generation, self.visual_world_epoch);

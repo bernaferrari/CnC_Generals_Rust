@@ -6,7 +6,6 @@
 //! Retail: Command Centers and select structures carry PreorderCreate so
 //! preorder-bonus cosmetics (flag/model) show on completion.
 //!
-//! Residual playability slice:
 //! - Player `did_preorder` flag (skirmish/shell residual)
 //! - MODELCONDITION_PREORDER bit **95** (ALLOW_SURRENDER-off layout)
 //! - Applied on structure construction complete for PreorderCreate templates
@@ -18,7 +17,6 @@ use serde::{Deserialize, Serialize};
 /// C++ ModelConditionFlagType::PREORDER bit index.
 pub const MC_BIT_PREORDER: u32 = 95;
 
-/// Honesty counters.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostPreorderCreateRegistry {
     pub applied_set: u32,

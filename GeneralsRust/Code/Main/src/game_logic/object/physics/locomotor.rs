@@ -8,20 +8,11 @@ impl Object {
         goal: glam::Vec3,
         dt: f32,
     ) -> (PhysicsTurningType, f32) {
-        self.rotate_towards_position_with_effects(goal, dt, 0, &mut Default::default())
-    }
-    pub(crate) fn rotate_towards_position_with_effects(
-        &mut self,
-        goal: glam::Vec3,
-        dt: f32,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> (PhysicsTurningType, f32) {
         self.rotate_obj_around_loco_pivot_with_effects(
             goal,
             self.maximum_towards_turn(dt, MotionRules::Classic),
-            frame,
-            effects,
+            0,
+            &mut Default::default(),
         )
     }
 
@@ -708,7 +699,12 @@ impl Object {
         let Some((desired, spd)) = self.prepare_wings_maintain(frame) else {
             return;
         };
-        self.rotate_towards_position_with_effects(desired, dt, frame, effects);
+        self.rotate_obj_around_loco_pivot_with_effects(
+            desired,
+            self.maximum_towards_turn(dt, MotionRules::Classic),
+            frame,
+            effects,
+        );
         self.apply_forward_speed_force(spd, dt, frame);
         let mut p = self.get_position();
         p.x += self.movement.velocity.x * dt;
@@ -732,33 +728,15 @@ impl Object {
         dt: f32,
         frame: u32,
     ) {
-        self.move_towards_thrust_with_effects(
+        self.move_towards_thrust_with_status_and_effects(
             goal,
             on_path_dist,
             desired_speed,
             dt,
             frame,
-            &mut Default::default(),
-        )
-    }
-    pub(crate) fn move_towards_thrust_with_effects(
-        &mut self,
-        goal: glam::Vec3,
-        on_path_dist: f32,
-        desired_speed: f32,
-        _dt: f32,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
-        self.move_towards_thrust_with_status_and_effects(
-            goal,
-            on_path_dist,
-            desired_speed,
-            _dt,
-            frame,
             self.is_braking,
             self.ground_height,
-            effects,
+            &mut Default::default(),
         );
     }
     pub(crate) fn move_towards_thrust_with_status_and_effects(

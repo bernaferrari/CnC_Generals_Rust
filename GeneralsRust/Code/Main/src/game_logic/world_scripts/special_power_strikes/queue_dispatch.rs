@@ -630,25 +630,8 @@ impl GameLogic {
         )
     }
 
-    #[cfg(test)]
     /// C++ `SpecialPowerModule::createViewObject` with explicit range/duration.
     /// Cluster Mines inherits this via `OCLSpecialPower::doSpecialPowerAtLocation`.
-    pub fn create_special_power_view_object_at(
-        &mut self,
-        source_object: ObjectId,
-        target_position: Vec3,
-        range: f32,
-        duration: u32,
-    ) -> bool {
-        self.create_special_power_view_object_at_with_effects(
-            source_object,
-            target_position,
-            range,
-            duration,
-            &mut Default::default(),
-        )
-    }
-
     pub(crate) fn create_special_power_view_object_at_with_effects(
         &mut self,
         source_object: ObjectId,

@@ -303,7 +303,12 @@ fn helix_portable_rider_fires_its_own_weapon_without_passenger_upgrade() {
         .unwrap();
     let before = world.host_object(target).unwrap().health.current;
     world.set_current_frame(30);
-    world.try_transport_passenger_residual_fire(rider);
+    world
+        .try_transport_passenger_residual_fire_with_effects(
+            rider,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("transport passenger fire");
     let weapon = world.host_object(rider).unwrap().weapon_slot(0).unwrap();
     assert_eq!(weapon.last_fire_frame, 30);
     assert!(!world.host_object(helix).unwrap().passengers_allowed_to_fire);

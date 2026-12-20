@@ -172,7 +172,7 @@ fn factory_admitted_microwave_draw_creates_real_attached_particle_rows() {
     tank.with_module_data(|module_data| {
         let data = module_data
             .as_any()
-            .downcast_ref::<gamelogic::object::draw::W3DTankDrawModuleData>()
+            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DTankDrawModuleData>()
             .expect("factory wrapper has authored W3DTankDraw module data");
         let normal = data
             .base

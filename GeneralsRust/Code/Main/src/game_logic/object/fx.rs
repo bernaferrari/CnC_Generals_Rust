@@ -137,20 +137,22 @@ impl Object {
                 object.queue_transition_damage_fx_event(event)
             }
             BodyStateFx::FxListDie => object.fire_fx_list_die(),
-            BodyStateFx::FxListDieSlot(mut config) => object.fire_fx_list_die_config_with_fx(
-                &mut config,
-                &mut |name, object, at_object| {
-                    if at_object {
-                        crate::game_logic::dispatch_fx_list_at_object(
-                            name,
-                            object.id.0,
-                            source.map(|source| source.id),
-                        )
-                    } else {
-                        crate::game_logic::dispatch_fx_list_at_pos(name, object.get_position())
-                    }
-                },
-            ),
+            BodyStateFx::FxListDieSlot(mut config) => object
+                .fire_fx_list_die_config_with_player_upgrades(
+                    &mut config,
+                    &[],
+                    &mut |name, object, at_object| {
+                        if at_object {
+                            crate::game_logic::dispatch_fx_list_at_object(
+                                name,
+                                object.id.0,
+                                source.map(|source| source.id),
+                            )
+                        } else {
+                            crate::game_logic::dispatch_fx_list_at_pos(name, object.get_position())
+                        }
+                    },
+                ),
             BodyStateFx::ArmorDamage {
                 damage_type,
                 actual_damage,
@@ -336,7 +338,11 @@ impl crate::game_logic::GameLogic {
             }
             BodyStateFx::FxListDie => object.fire_fx_list_die_with_fx(&mut phase_fx),
             BodyStateFx::FxListDieSlot(mut config) => {
-                object.fire_fx_list_die_config_with_fx(&mut config, &mut phase_fx);
+                object.fire_fx_list_die_config_with_player_upgrades(
+                    &mut config,
+                    &[],
+                    &mut phase_fx,
+                );
             }
             BodyStateFx::Transition(event) => object.queue_transition_damage_fx_event(event),
             BodyStateFx::NativeVisualState(_)
@@ -435,14 +441,16 @@ impl crate::game_logic::GameLogic {
                     )
                 })
             }
-            BodyStateFx::FxListDieSlot(mut config) => object.fire_fx_list_die_config_with_fx(
-                &mut config,
-                &mut |name, object, at_object| {
-                    Self::dispatch_object_die_fx_with_view(
-                        name, object, at_object, secondary, player, shroud, view,
-                    )
-                },
-            ),
+            BodyStateFx::FxListDieSlot(mut config) => object
+                .fire_fx_list_die_config_with_player_upgrades(
+                    &mut config,
+                    &[],
+                    &mut |name, object, at_object| {
+                        Self::dispatch_object_die_fx_with_view(
+                            name, object, at_object, secondary, player, shroud, view,
+                        )
+                    },
+                ),
             BodyStateFx::ObjectPhase { name, at_object } => {
                 Self::dispatch_object_phase_fx_with_view(
                     &name, object, at_object, player, shroud, view,

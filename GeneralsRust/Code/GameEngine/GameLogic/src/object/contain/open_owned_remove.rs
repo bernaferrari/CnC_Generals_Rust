@@ -71,12 +71,8 @@ impl OpenContain {
         &mut self,
         prepared: &PreparedContainRemove,
         world: &mut dyn AiWorld,
-    ) {
-        let id = prepared
-            .passenger
-            .read()
-            .expect("admitted remove passenger poisoned")
-            .get_id();
+    ) -> Result<(), String> {
+        let id = crate::read_or_recover(&prepared.passenger).get_id();
         self.contained_object_ids
             .retain(|candidate| *candidate != id);
         if prepared.stealth {
@@ -85,30 +81,21 @@ impl OpenContain {
                 world.expose_removed(&prepared.passenger);
             }
         }
-        let owner = prepared
-            .owner
-            .read()
-            .expect("admitted remove owner poisoned");
+        let owner = crate::read_or_recover(&prepared.owner);
         let position = *owner.get_position();
         let layer = owner.get_layer();
         drop(owner);
-        let mut rider = prepared
-            .passenger
-            .write()
-            .expect("admitted remove passenger poisoned");
+        let mut rider = crate::write_or_recover(&prepared.passenger);
         if prepared.enclosing {
             world.add_to_world(&mut rider);
         }
         drop(rider);
-        if prepared.enclosing {
-            world
-                .set_object_position_handle(&prepared.passenger, &position)
-                .expect("admitted remove position effects");
-        }
-        let mut rider = prepared
-            .passenger
-            .write()
-            .expect("admitted remove passenger poisoned");
+        let position_result = if prepared.enclosing {
+            world.set_object_position_handle(&prepared.passenger, &position)
+        } else {
+            Ok(())
+        };
+        let mut rider = crate::write_or_recover(&prepared.passenger);
         world.set_object_layer(&mut rider, layer);
         drop(rider);
         if self.last_unload_sound_frame != world.frame() {
@@ -120,24 +107,19 @@ impl OpenContain {
             }
             self.last_unload_sound_frame = world.frame();
         }
+        position_result
     }
     pub(in crate::object::contain) fn removing_sounds_with_world(
         &self,
         prepared: &PreparedContainRemove,
         world: &mut dyn AiWorld,
     ) {
-        let owner = prepared
-            .owner
-            .read()
-            .expect("admitted remove owner poisoned");
+        let owner = crate::read_or_recover(&prepared.owner);
         let mut exit = owner.get_template().get_sound_exit();
         exit.set_object_id(owner.get_id());
         drop(owner);
         world.play_containment_sound(&exit);
-        let rider = prepared
-            .passenger
-            .read()
-            .expect("admitted remove passenger poisoned");
+        let rider = crate::read_or_recover(&prepared.passenger);
         let mut falling = rider.get_template().get_sound_falling();
         falling.set_object_id(rider.get_id());
         drop(rider);
@@ -148,10 +130,7 @@ impl OpenContain {
         prepared: &PreparedContainRemove,
         world: &mut dyn AiWorld,
     ) {
-        let mut rider = prepared
-            .passenger
-            .write()
-            .expect("admitted remove passenger poisoned");
+        let mut rider = crate::write_or_recover(&prepared.passenger);
         rider.finish_removed_from_local();
         world.finish_removed_partition(&mut rider);
     }
@@ -164,10 +143,10 @@ impl OpenContain {
         let Some(prepared) = self.prepare_remove_with_world(id, expose, world)? else {
             return Ok(());
         };
-        self.detach_remove_with_world(&prepared, world);
+        let detach_result = self.detach_remove_with_world(&prepared, world);
         self.removing_sounds_with_world(&prepared, world);
         self.finish_remove_with_world(&prepared, world);
-        Ok(())
+        detach_result
     }
 }
 
@@ -214,9 +193,7 @@ impl OpenContain {
         world.validate_containment_services()?;
         for (id, passenger, enclosing) in resolved {
             self.contained_object_ids.push(id);
-            let mut rider = passenger
-                .write()
-                .expect("admitted postload passenger poisoned");
+            let mut rider = crate::write_or_recover(&passenger);
             if enclosing {
                 world.remove_from_world(&mut rider);
             }
@@ -240,17 +217,13 @@ impl OpenContain {
             .open(self.module_data.read().door_open_time)
             .is_some();
         if opens {
-            let owner = world
-                .object(self.get_object_id())
-                .expect("admitted exit owner retired");
-            owner
-                .write()
-                .expect("admitted exit owner poisoned")
-                .clear_and_set_model_condition_flags(
-                    MODELCONDITION_DOOR_1_CLOSING,
-                    MODELCONDITION_DOOR_1_OPENING,
-                )
-                .expect("admitted exit model flags");
+            let Some(owner) = world.object(self.get_object_id()) else {
+                return;
+            };
+            let _ = crate::write_or_recover(&owner).clear_and_set_model_condition_flags(
+                MODELCONDITION_DOOR_1_CLOSING,
+                MODELCONDITION_DOOR_1_OPENING,
+            );
         }
     }
 }
@@ -269,14 +242,12 @@ impl OpenContain {
         let owner = world
             .object(self.get_object_id())
             .expect("admitted exit owner retired");
-        let mut owner = owner.write().expect("admitted exit owner poisoned");
+        let mut owner = crate::write_or_recover(&owner);
         if opens {
-            owner
-                .clear_and_set_model_condition_flags(
-                    MODELCONDITION_DOOR_1_CLOSING,
-                    MODELCONDITION_DOOR_1_OPENING,
-                )
-                .expect("admitted numbered exit model flags");
+            let _ = owner.clear_and_set_model_condition_flags(
+                MODELCONDITION_DOOR_1_CLOSING,
+                MODELCONDITION_DOOR_1_OPENING,
+            );
         }
         let (start_name, end_name) = self.exit_bone_names_for_next_path();
         let (_, start, _) = owner.get_single_logical_bone_position(&start_name);

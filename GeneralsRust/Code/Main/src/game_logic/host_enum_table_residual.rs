@@ -1724,6 +1724,7 @@ pub fn kindof_bit_name_index(name: &str) -> Option<usize> {
 pub const WEAPONSLOT_COUNT: u32 = 3;
 
 /// Ordered C++ `TheWeaponSlotTypeNames` residual (PRIMARY/SECONDARY/TERTIARY).
+#[cfg(test)]
 pub const WEAPON_SLOT_TYPE_NAME_LIST: &[&str] = &["PRIMARY", "SECONDARY", "TERTIARY"];
 
 /// C++ PRIMARY_WEAPON residual ordinal.
@@ -1782,6 +1783,7 @@ pub const RELATIONSHIP_COUNT: u32 = 3;
 /// Ordered C++ `TheRelationshipNames` residual.
 ///
 /// Note order is ENEMIES=0, NEUTRAL=1, ALLIES=2 (not alphabetical).
+#[cfg(test)]
 pub const RELATIONSHIP_NAME_LIST: &[&str] = &["ENEMIES", "NEUTRAL", "ALLIES"];
 
 /// C++ ENEMIES residual ordinal.
@@ -1808,6 +1810,7 @@ pub fn relationship_name_index(name: &str) -> Option<usize> {
 pub const GEOMETRY_NUM_TYPES: u32 = 3;
 
 /// Ordered C++ `GeometryNames` residual (SPHERE/CYLINDER/BOX).
+#[cfg(test)]
 pub const GEOMETRY_TYPE_NAME_LIST: &[&str] = &["SPHERE", "CYLINDER", "BOX"];
 
 /// C++ GEOMETRY_SPHERE residual ordinal.

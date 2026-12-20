@@ -1,6 +1,5 @@
 //! Host China Inferno Cannon residual fire zone (FireFieldSmall / upgraded).
 //!
-//! Residual slice (playability):
 //! - Inferno Cannon attack impact spawns a residual fire damage zone at the
 //!   impact point (retail InfernoTankShell FireWeaponWhenDeadBehavior →
 //!   SmallFireFieldCreationWeapon → OCL_FireFieldSmall → FireFieldSmall).
@@ -9,9 +8,7 @@
 //! - BlackNapalm PLAYER_UPGRADE residual (`Upgrade_ChinaBlackNapalm`):
 //!   WeaponSet → `InfernoCannonGunUpgraded` → FireFieldUpgradedSmall with
 //!   `SmallFireFieldWeaponUpgraded` (**7.5** dmg / r**30**, same lifetime/tick).
-//! - Honesty counters/flags for residual gates and tests.
 //!
-//! Wave 70 residual pack (retail Weapon.ini / ChinaVehicle.ini / System.ini):
 //! - Weapon residual: InfernoCannonGun Primary **30**/r**15**, range **300**/min **50**,
 //!   Delay **4000**ms → **120**f, ScatterVsInfantry **30**, DamageType **EXPLOSION**,
 //!   Projectile **InfernoTankShell**, FireFX **WeaponFX_GenericTankGunNoTracer**.
@@ -22,7 +19,6 @@
 //!   Speed **30**/Damaged **20**.
 //! - Runtime counters record shell, scatter, fire-field, damage, and expiry outcomes.
 //!
-//! Fail-closed honesty:
 //! - InfernoTankShell DumbProjectile Bezier flight residual closed (50/150, 20%/90%)
 //! - ScatterRadiusVsInfantry **30** residual miss cone closed (deterministic aim offset)
 //! - OCL_FireFieldSmall / FireFieldSmall object spawn residual (DeletionUpdate 2500ms)
@@ -94,7 +90,6 @@ pub fn has_black_napalm_upgrade(applied_upgrades: &std::collections::HashSet<Str
     })
 }
 
-// --- Wave 70 residual honesty peels ---
 
 /// Apply InfernoCannonGun ScatterRadiusVsInfantry residual to aim.
 #[cfg(test)]

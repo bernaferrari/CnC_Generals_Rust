@@ -275,27 +275,6 @@ impl GameLogic {
         }
     }
 
-    #[cfg(test)]
-    pub(in crate::game_logic) fn begin_owned_weapon_effects(
-        &mut self,
-        source: ObjectId,
-        slot: u8,
-        target: Option<ObjectId>,
-        target_position: Option<Vec3>,
-        origin: Vec3,
-        prepared_capture: Option<super::weapon_visual_capture::PendingWeaponVisualDispatchCapture>,
-    ) -> generals_sim::GameLogicResult<Option<AcceptedWeaponDischarge>> {
-        self.begin_owned_weapon_effects_with_effects(
-            source,
-            slot,
-            target,
-            target_position,
-            origin,
-            prepared_capture,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(in crate::game_logic) fn begin_owned_weapon_effects_with_effects(
         &mut self,
         source: ObjectId,
@@ -525,7 +504,15 @@ mod ye145_source_generation_tests {
         let origin = world.host_object(source).unwrap().get_position();
         let generation = world.stamp_visual_object_generation(source);
         let accepted = world
-            .begin_owned_weapon_effects(source, 0, None, None, origin, None)
+            .begin_owned_weapon_effects_with_effects(
+                source,
+                0,
+                None,
+                None,
+                origin,
+                None,
+                &mut crate::game_logic::ScriptPresentationEffects::default(),
+            )
             .expect("fire effects succeed").expect("accepted");
         assert_eq!(accepted.source_generation, generation);
         let child = world
@@ -570,8 +557,14 @@ mod ye145_source_generation_tests {
                 store.add_weapon_template(weapon);
                 store.mark_host_bootstrap_complete();
             }).unwrap();
-            assert!(world.begin_owned_weapon_effects(
-                source, 0, None, None, Vec3::ZERO, None,
+            assert!(world.begin_owned_weapon_effects_with_effects(
+                source,
+                0,
+                None,
+                None,
+                Vec3::ZERO,
+                None,
+                &mut crate::game_logic::ScriptPresentationEffects::default(),
             ).unwrap().is_some());
         });
         assert!(!world.host_objects().registered_values().any(|object| object.template_name == child_name));

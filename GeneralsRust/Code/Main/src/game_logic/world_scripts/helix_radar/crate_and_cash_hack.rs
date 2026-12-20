@@ -54,17 +54,17 @@ impl GameLogic {
     ///
     /// Fail-closed: steals from richest enemy player economy (not full victim object
     /// clamp path / multiplayer academy classification).
-    /// Residual honesty: last SuperweaponCashHack requested science-tier amount.
+    /// Last SuperweaponCashHack requested science-tier amount.
     pub fn last_cash_hack_request_amount(&self) -> u32 {
         self.last_cash_hack_request_amount
     }
 
-    /// Residual honesty: last SuperweaponCashHack stolen amount.
+    /// Last SuperweaponCashHack stolen amount.
     pub fn last_cash_hack_stolen_amount(&self) -> u32 {
         self.last_cash_hack_stolen_amount
     }
 
-    /// Residual honesty: last SuperweaponCrateDrop spawned crate count.
+    /// Last SuperweaponCrateDrop spawned crate count.
     pub fn last_crate_drop_spawned(&self) -> u32 {
         self.last_crate_drop_spawned
     }
@@ -334,7 +334,6 @@ impl GameLogic {
                 self.spawn_sabotage_cash_floating_texts(cid, victim_id, stolen);
             }
         }
-        // Honesty residual: last requested science-tier amount.
         self.last_cash_hack_request_amount = amount;
         self.last_cash_hack_stolen_amount = stolen;
         Some(stolen)

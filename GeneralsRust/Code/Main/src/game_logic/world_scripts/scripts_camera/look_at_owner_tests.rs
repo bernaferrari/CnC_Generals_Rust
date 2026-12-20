@@ -112,7 +112,12 @@ fn actual_look_at_preserves_independent_zoom_pitch_and_unfinished_condition() {
             );
             let peer_before = peer.capture_camera_continuation().unwrap();
             independent_axes(&mut owner, &peer.mission_scripts);
-            owner.request_player_camera_look_at(Vec3::new(400.0, 0.0, 500.0));
+            if let Err(error) = owner.request_player_camera_look_at_with_effects(
+                Vec3::new(400.0, 0.0, 500.0),
+                &mut Default::default(),
+            ) {
+                log::error!("camera LookAt admission: {error}");
+            }
             assert_axes(&owner, 90, 121);
             assert!(owner.pending_camera_zoom.is_some());
             assert!(owner.pending_camera_pitch.is_some());
@@ -154,7 +159,12 @@ fn actual_motion_blur_completion_exception_does_not_erase_independent_axes() {
             assert_eq!(id, peer_id);
             let peer_before = peer.capture_camera_continuation().unwrap();
             independent_axes(&mut owner, &peer.mission_scripts);
-            owner.request_player_camera_look_at(Vec3::new(400.0, 0.0, 500.0));
+            if let Err(error) = owner.request_player_camera_look_at_with_effects(
+                Vec3::new(400.0, 0.0, 500.0),
+                &mut Default::default(),
+            ) {
+                log::error!("camera LookAt admission: {error}");
+            }
             let modes = [
                 (
                     FilterMode::MBInAlpha,
@@ -269,7 +279,12 @@ fn actual_look_at_encoded_camera_continuation_retains_axes_freeze_and_future_con
             let (peer, _, _) = world(210.0);
             let peer_before = peer.capture_camera_continuation().unwrap();
             independent_axes(&mut owner, &peer.mission_scripts);
-            owner.request_player_camera_look_at(Vec3::new(400., 0., 500.));
+            if let Err(error) = owner.request_player_camera_look_at_with_effects(
+                Vec3::new(400., 0., 500.),
+                &mut Default::default(),
+            ) {
+                log::error!("camera LookAt admission: {error}");
+            }
             offer_frames(&mut owner, 15);
             assert_axes(&owner, 75, 106);
             let encoded = owner.capture_camera_continuation().unwrap();

@@ -176,7 +176,12 @@ fn authored_held_passengers_obey_each_containers_fire_permission() {
         if container == "WindowBunker" {
             owner.try_garrison_residual_fire(rider);
         } else {
-            owner.try_transport_passenger_residual_fire(rider);
+            owner
+                .try_transport_passenger_residual_fire_with_effects(
+                    rider,
+                    &mut crate::game_logic::ScriptPresentationEffects::default(),
+                )
+                .expect("transport passenger fire");
         }
         assert_eq!(owner.host_object(victim).unwrap().health.current < hp, allowed, "{container} subdued={subdued}");
         assert_eq!(peer.host_object(peer_victim).unwrap().health.current, hp);
@@ -185,7 +190,12 @@ fn authored_held_passengers_obey_each_containers_fire_permission() {
     owner.host_object_mut(rider).unwrap().status.disabled_emp = true;
     assert!(owner.passenger_allowed_to_fire(rider));
     let hp = owner.host_object(victim).unwrap().health.current;
-    owner.try_transport_passenger_residual_fire(rider);
+    owner
+        .try_transport_passenger_residual_fire_with_effects(
+            rider,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("transport passenger fire");
     assert_eq!(owner.host_object(victim).unwrap().health.current, hp);
 }
 
@@ -286,7 +296,11 @@ fn shipping_transport_passenger_driver_uses_owned_delayed_discharge() {
     let mut game = world(AIState::Docked, 0.0, 0);
     admit_passive_container(&mut game, AIState::Docked);
     let hp = health(&game);
-    game.try_transport_passenger_residual_fire(SOURCE);
+    game.try_transport_passenger_residual_fire_with_effects(
+        SOURCE,
+        &mut crate::game_logic::ScriptPresentationEffects::default(),
+    )
+    .expect("transport passenger fire");
     assert_eq!(
         game.host_object(SOURCE).unwrap().ai_state(),
         AIState::Docked

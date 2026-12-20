@@ -162,7 +162,6 @@ impl GameLogic {
         }
     }
 
-    /// Record that a player queued upgrade research (host residual honesty).
     pub fn record_host_upgrade_queued(
         &mut self,
         player_id: u32,
@@ -174,12 +173,10 @@ impl GameLogic {
             .record_queue(upgrade_name, team, player_id, self.frame, source_object);
     }
 
-    /// Record that a player cancelled upgrade research (host residual honesty).
     pub fn record_host_upgrade_cancelled(&mut self, player_id: u32, upgrade_name: &str) {
         self.host_upgrades.record_cancel(upgrade_name, player_id);
     }
 
-    /// Apply unlock effects for a completed upgrade and record honesty.
     /// Matches C++ ProductionUpdate upgrade-complete: player mask + object giveUpgrade.
 
     /// C++ StatusBitsUpgrade::upgradeImplementation residual for team units.

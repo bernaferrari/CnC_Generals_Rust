@@ -1,5 +1,6 @@
 //! Area membership, trigger transitions, perimeter distance, sighting, and bridge queries.
 use super::*;
+use crate::lock_or_recover;
 
 impl HostScriptExecutionDriver<'_> {
     pub(super) fn drive_team_area_membership(
@@ -21,11 +22,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some((_, members)) = team else {
             return ScriptOwnerQuery::Missing;
         };
-        let trigger_world = self
-            .world
-            .host_trigger_world
-            .lock()
-            .expect("owned team area polygon");
+        let trigger_world = lock_or_recover(&self.world.host_trigger_world);
         let Some(trigger) = trigger_world.trigger_area_by_canonical_name(&area_name) else {
             return ScriptOwnerQuery::Missing;
         };
@@ -107,11 +104,7 @@ impl HostScriptExecutionDriver<'_> {
             return ScriptOwnerQuery::Present(ScriptPlayerAreaCensus::MissingPlayer);
         };
         let player_mask = mask_for(owner);
-        let geometry = self
-            .world
-            .host_trigger_world
-            .lock()
-            .expect("owned player polygon census");
+        let geometry = lock_or_recover(&self.world.host_trigger_world);
         let Some(trigger) = geometry.trigger_area_by_canonical_name(&area) else {
             return ScriptOwnerQuery::Present(ScriptPlayerAreaCensus::MissingArea { player_mask });
         };
@@ -194,11 +187,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(area) = self.world.qualified_script_area(area, current_player) else {
             return ScriptOwnerQuery::Missing;
         };
-        let world = self
-            .world
-            .host_trigger_world
-            .lock()
-            .expect("owned named polygon query");
+        let world = lock_or_recover(&self.world.host_trigger_world);
         let Some(trigger) = world.trigger_area_by_canonical_name(&area) else {
             return ScriptOwnerQuery::Missing;
         };
@@ -229,11 +218,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(area) = self.world.qualified_script_area(area, current_player) else {
             return ScriptOwnerQuery::Missing;
         };
-        let world = self
-            .world
-            .host_trigger_world
-            .lock()
-            .expect("owned named polygon entry");
+        let world = lock_or_recover(&self.world.host_trigger_world);
         let Some(trigger) = world.trigger_area_by_canonical_name(&area) else {
             return ScriptOwnerQuery::Missing;
         };
@@ -262,11 +247,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(area) = self.world.qualified_script_area(area, current_player) else {
             return ScriptOwnerQuery::Missing;
         };
-        let world = self
-            .world
-            .host_trigger_world
-            .lock()
-            .expect("owned named polygon exit");
+        let world = lock_or_recover(&self.world.host_trigger_world);
         let Some(trigger) = world.trigger_area_by_canonical_name(&area) else {
             return ScriptOwnerQuery::Missing;
         };
@@ -358,7 +339,7 @@ impl HostScriptExecutionDriver<'_> {
             return ScriptOwnerQuery::Missing;
         };
         let (bounds, radius) = {
-            let triggers = self.world.host_trigger_world.lock().expect("owned script trigger query");
+            let triggers = lock_or_recover(&self.world.host_trigger_world);
             let Some(trigger) = triggers.trigger_area_by_canonical_name(&area) else {
                 return ScriptOwnerQuery::Missing;
             };
@@ -410,11 +391,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(player) = self.world.players.get(&player_id) else {
             return ScriptOwnerQuery::Missing;
         };
-        let Some(trigger) = self
-            .world
-            .host_trigger_world
-            .lock()
-            .expect("owned script trigger query")
+        let Some(trigger) = lock_or_recover(&self.world.host_trigger_world)
             .trigger_area_by_canonical_name(&area)
         else {
             return ScriptOwnerQuery::Missing;
@@ -509,11 +486,7 @@ impl HostScriptExecutionDriver<'_> {
         if !team_entered_or_exited {
             return ScriptOwnerQuery::Present(false);
         }
-        let trigger_world = self
-            .world
-            .host_trigger_world
-            .lock()
-            .expect("owned team trigger transitions");
+        let trigger_world = lock_or_recover(&self.world.host_trigger_world);
         let Some(trigger) = trigger_world.trigger_area_by_canonical_name(&area_name) else {
             return ScriptOwnerQuery::Missing;
         };

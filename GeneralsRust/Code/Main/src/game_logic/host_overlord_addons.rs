@@ -28,6 +28,7 @@ pub const OVERLORD_PAYLOAD_GATTLING: &str = "ChinaTankOverlordGattlingCannon";
 pub const OVERLORD_PAYLOAD_PROPAGANDA: &str = "ChinaTankOverlordPropagandaTower";
 pub const OVERLORD_PAYLOAD_BUNKER: &str = "ChinaTankOverlordBattleBunker";
 /// SpeakerTower residual alias for propaganda tower button image residual.
+#[cfg(test)]
 pub const OVERLORD_SPEAKER_TOWER_BUTTON: &str = "SSOLSpeaker";
 
 /// Retail addon BuildCost residual (Upgrade.ini).
@@ -45,15 +46,20 @@ pub const GATTLING_BUILDING_GUN: &str = "GattlingBuildingGun";
 /// Retail GattlingBuildingGun PrimaryDamage.
 pub const OVERLORD_GATTLING_GROUND_DAMAGE: f32 = 10.0;
 /// Retail GattlingBuildingGunAir PrimaryDamage.
+#[cfg(test)]
 pub const OVERLORD_GATTLING_AIR_DAMAGE: f32 = 5.0;
 /// Retail GattlingBuildingGunAir AttackRange.
+#[cfg(test)]
 pub const OVERLORD_GATTLING_AIR_RANGE: f32 = 400.0;
 /// Retail DelayBetweenShots 250ms → 8 frames @ 30 FPS.
+#[cfg(test)]
 pub const OVERLORD_GATTLING_BASE_DELAY_FRAMES: u32 = 8;
 
 /// Retail HealPercentEachSecond = 1% (addon / Emperor base).
+#[cfg(test)]
 pub const OVERLORD_PROPAGANDA_HEAL_PERCENT_PER_SEC: f32 = 0.01;
 /// Retail UpgradedHealPercentEachSecond = 2%.
+#[cfg(test)]
 pub const OVERLORD_PROPAGANDA_UPGRADED_HEAL_PERCENT_PER_SEC: f32 = 0.02;
 
 /// Retail OverlordContain Slots residual (portable structure capacity = 1).
@@ -61,11 +67,14 @@ pub const OVERLORD_CONTAIN_SLOTS: usize = 1;
 /// Retail OverlordContain DamagePercentToUnits residual (100%).
 pub const OVERLORD_CONTAIN_DAMAGE_PERCENT_TO_UNITS: f32 = 1.0;
 /// Retail OverlordContain AllowInsideKindOf residual name.
+#[cfg(test)]
 pub const OVERLORD_CONTAIN_ALLOW_INSIDE: &str = "PORTABLE_STRUCTURE";
 /// Retail ProductionUpdate MaxQueueEntries residual (only one addon at a time).
+#[cfg(test)]
 pub const OVERLORD_PRODUCTION_MAX_QUEUE_ENTRIES: u32 = 1;
 
 /// Retail BattleBunker TransportContain Slots residual (infantry seats on bunker).
+#[cfg(test)]
 pub const OVERLORD_BUNKER_INFANTRY_SLOTS: usize = 5;
 
 /// Retail HelixContain Slots residual.
@@ -92,6 +101,7 @@ pub struct OverlordAddonSlotResidual {
 }
 
 /// Retail Overlord / Helix portable addon residual table (3 exclusive slots).
+#[cfg(test)]
 pub const OVERLORD_ADDON_SLOT_TABLE: &[OverlordAddonSlotResidual] = &[
     OverlordAddonSlotResidual {
         kind: OverlordAddonKind::Gattling,
@@ -211,6 +221,7 @@ pub fn is_overlord_tank_template(template_name: &str) -> bool {
 }
 
 /// Whether template is residual Emperor tank (Tank General Overlord variant).
+#[cfg(test)]
 pub fn is_emperor_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() || n.starts_with("upgrade") || n.contains("weapon") {
@@ -223,6 +234,7 @@ pub fn is_emperor_template(template_name: &str) -> bool {
 }
 
 /// Whether upgrade name installs residual portable gattling.
+#[cfg(test)]
 pub fn is_gattling_addon_upgrade(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("overlordgattling")
@@ -232,6 +244,7 @@ pub fn is_gattling_addon_upgrade(name: &str) -> bool {
 }
 
 /// Whether upgrade name installs residual portable propaganda.
+#[cfg(test)]
 pub fn is_propaganda_addon_upgrade(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("overlordpropaganda")
@@ -241,6 +254,7 @@ pub fn is_propaganda_addon_upgrade(name: &str) -> bool {
 }
 
 /// Whether upgrade name installs residual battle bunker (existing path).
+#[cfg(test)]
 pub fn is_bunker_addon_upgrade(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("overlordbattlebunker")
@@ -250,6 +264,7 @@ pub fn is_bunker_addon_upgrade(name: &str) -> bool {
 }
 
 /// Map residual upgrade name → addon kind (if portable addon).
+#[cfg(test)]
 pub fn overlord_addon_kind_from_upgrade(name: &str) -> Option<OverlordAddonKind> {
     if is_gattling_addon_upgrade(name) {
         Some(OverlordAddonKind::Gattling)
@@ -263,6 +278,7 @@ pub fn overlord_addon_kind_from_upgrade(name: &str) -> Option<OverlordAddonKind>
 }
 
 /// Lookup residual addon slot table entry by kind.
+#[cfg(test)]
 pub fn overlord_addon_slot(kind: OverlordAddonKind) -> &'static OverlordAddonSlotResidual {
     OVERLORD_ADDON_SLOT_TABLE
         .iter()
@@ -275,11 +291,13 @@ pub fn overlord_addon_slot(kind: OverlordAddonKind) -> &'static OverlordAddonSlo
 /// Installing `next` conflicts with any other installed kind (not self).
 /// Emperor innate propaganda is not an ObjectCreationUpgrade ConflictsWith path
 /// (host residual: gattling may coexist with Emperor innate propaganda).
+#[cfg(test)]
 pub fn overlord_addons_conflict(a: OverlordAddonKind, b: OverlordAddonKind) -> bool {
     a != b
 }
 
 /// Residual ConflictsWith list for a given addon kind (the other two).
+#[cfg(test)]
 pub fn overlord_addon_conflicts_with(kind: OverlordAddonKind) -> [OverlordAddonKind; 2] {
     match kind {
         OverlordAddonKind::Gattling => [OverlordAddonKind::Propaganda, OverlordAddonKind::Bunker],
@@ -292,6 +310,7 @@ pub fn overlord_addon_conflicts_with(kind: OverlordAddonKind) -> [OverlordAddonK
 ///
 /// Non-Emperor hosts: only one of gattling / propaganda / bunker.
 /// Emperor: innate propaganda is not a ConflictsWith payload; gattling allowed.
+#[cfg(test)]
 pub fn overlord_addon_install_allowed(
     next: OverlordAddonKind,
     has_gattling: bool,
@@ -326,6 +345,7 @@ pub fn overlord_addon_install_allowed(
 }
 
 /// Residual exclusive active kind after install (post ConflictsWith clear).
+#[cfg(test)]
 pub fn overlord_exclusive_addon_after_install(
     next: OverlordAddonKind,
     is_emperor: bool,
@@ -339,6 +359,7 @@ pub fn overlord_exclusive_addon_after_install(
 }
 
 /// Delay frames residual for continuous-fire level (building gattling base / ROF).
+#[cfg(test)]
 pub fn overlord_gattling_delay_frames(level: u8) -> u32 {
     let base = OVERLORD_GATTLING_BASE_DELAY_FRAMES as f32;
     let rof = match level {
@@ -354,6 +375,7 @@ fn delay_frames_to_reload_secs(delay_frames: u32) -> f32 {
 }
 
 /// Build residual GattlingBuildingGunAir secondary for Overlord/Helix gattling addon.
+#[cfg(test)]
 pub fn overlord_gattling_air_weapon(level: u8, chain_guns: bool) -> Weapon {
     let mult = if chain_guns { 1.25 } else { 1.0 };
     let delay = overlord_gattling_delay_frames(level);
@@ -383,6 +405,7 @@ pub fn overlord_gattling_air_weapon(level: u8, chain_guns: bool) -> Weapon {
 }
 
 /// Residual propaganda heal amount for Overlord/Helix/Emperor rates (1%/2%).
+#[cfg(test)]
 pub fn overlord_propaganda_heal_amount(max_health: f32, upgraded: bool, dt: f32) -> f32 {
     if max_health <= 0.0 || dt <= 0.0 {
         return 0.0;

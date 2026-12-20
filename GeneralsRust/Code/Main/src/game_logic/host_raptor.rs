@@ -46,6 +46,7 @@ pub const UPGRADE_AMERICA_LASER_MISSILES: &str = "Upgrade_AmericaLaserMissiles";
 /// Standard RaptorJetMissileWeapon PrimaryDamage.
 pub const RAPTOR_DAMAGE: f32 = 100.0;
 /// Standard PrimaryDamageRadius.
+#[cfg(test)]
 pub const RAPTOR_PRIMARY_RADIUS: f32 = 5.0;
 /// Standard AttackRange.
 pub const RAPTOR_RANGE: f32 = 320.0;
@@ -60,6 +61,7 @@ pub const RAPTOR_CLIP_RELOAD_FRAMES: u32 = 240;
 /// Laser Missiles PLAYER_UPGRADE damage multiplier (WeaponBonus DAMAGE 125%).
 pub const RAPTOR_LASER_MISSILES_MULT: f32 = 1.25;
 /// Retail ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const RAPTOR_SCATTER_VS_INFANTRY: f32 = 10.0;
 
 /// King Raptor (AirF) PrimaryDamage.
@@ -82,15 +84,13 @@ pub const RAPTOR_PROJECTILE_SPEED: f32 = 1000.0;
 // --- Body residual (AmericaJetRaptor) ---
 
 fn alnum_lower(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
-        .collect()
+    crate::game_logic::host_types::host_alnum_lower(s)
 }
 
 /// Whether template is a residual living Raptor jet (incl. King Raptor).
 ///
 /// Fail-closed: name residual. Excludes missiles / weapons / hulks / PDL modules.
+#[cfg(test)]
 pub fn is_raptor_template(template_name: &str) -> bool {
     let n = alnum_lower(template_name);
     if n.is_empty() {
@@ -126,6 +126,7 @@ pub fn is_raptor_template(template_name: &str) -> bool {
 }
 
 /// Whether template is Airforce General King Raptor residual chassis.
+#[cfg(test)]
 pub fn is_king_raptor_template(template_name: &str) -> bool {
     if !is_raptor_template(template_name) {
         return false;
@@ -252,6 +253,7 @@ pub fn raptor_weapon(is_king: bool, has_laser_missiles: bool) -> Weapon {
 }
 
 /// Residual damage at distance from impact (intended / primary ring).
+#[cfg(test)]
 pub fn raptor_damage_at(distance_from_impact: f32, is_king: bool, has_laser_missiles: bool) -> f32 {
     if distance_from_impact <= RAPTOR_PRIMARY_RADIUS {
         raptor_primary_damage(is_king, has_laser_missiles)
@@ -261,6 +263,7 @@ pub fn raptor_damage_at(distance_from_impact: f32, is_king: bool, has_laser_miss
 }
 
 /// Apply RaptorJetMissileWeapon ScatterRadiusVsInfantry residual to aim point.
+#[cfg(test)]
 pub fn raptor_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -279,6 +282,7 @@ pub fn raptor_scatter_aim(
 }
 
 /// Whether RaptorJetMissileWeapon residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn raptor_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,

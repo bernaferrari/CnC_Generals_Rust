@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const PARADROP_LOGIC_FPS: f32 = 30.0;
 
 /// Residual unit count for America Paradrop1 (retail: 5 Rangers in first payload).
@@ -52,20 +53,27 @@ pub const TANK_PARADROP_TEMPLATE: &str = "Tank_AmericaTankCrusader";
 pub const TANK_PARADROP_FALLBACK_TEMPLATE: &str = "AmericaTankCrusader";
 
 /// Retail SuperweaponParadropAmerica template residual.
+#[cfg(test)]
 pub const PARADROP_SPECIAL_POWER: &str = "SuperweaponParadropAmerica";
 /// Retail Enum SPECIAL_PARADROP_AMERICA residual.
+#[cfg(test)]
 pub const PARADROP_SPECIAL_ENUM: &str = "SPECIAL_PARADROP_AMERICA";
 /// Retail ReloadTime residual (msec).
 pub const PARADROP_RELOAD_MS: u32 = 240_000;
 /// ReloadTime 240000ms → 7200 frames @ 30 FPS.
+#[cfg(test)]
 pub const PARADROP_RELOAD_FRAMES: u32 = 7_200;
 /// Retail RequiredScience residual.
+#[cfg(test)]
 pub const PARADROP_REQUIRED_SCIENCE: &str = "SCIENCE_Paradrop1";
 /// Retail RadiusCursorRadius residual.
+#[cfg(test)]
 pub const PARADROP_RADIUS_CURSOR: f32 = 50.0;
 /// Retail SharedSyncedTimer residual.
+#[cfg(test)]
 pub const PARADROP_SHARED_SYNCED_TIMER: bool = true;
 /// Retail ShortcutPower residual.
+#[cfg(test)]
 pub const PARADROP_SHORTCUT_POWER: bool = true;
 /// Retail SUPERWEAPON_Paradrop1 OCL residual.
 pub const PARADROP_OCL: &str = "SUPERWEAPON_Paradrop1";
@@ -74,6 +82,7 @@ pub const PARADROP_TRANSPORT: &str = "AmericaJetCargoPlane";
 /// Retail DeliveryDistance residual (0 = drop at target residual band).
 pub const PARADROP_DELIVERY_DISTANCE: f32 = 80.0;
 /// Retail DropDelay residual (msec between drops).
+#[cfg(test)]
 pub const PARADROP_DROP_DELAY_MS: u32 = 150;
 /// DropDelay 150ms → 5 frames @ 30 FPS.
 pub const PARADROP_DROP_DELAY_FRAMES: u32 = 5;
@@ -105,6 +114,7 @@ pub const PARADROP_RANGER_COUNT_L2: u32 = 10;
 /// Retail L3 Payload total residual (2 planes × 10 Rangers).
 pub const PARADROP_RANGER_COUNT_L3: u32 = 20;
 /// Retail L3 per-plane Payload residual.
+#[cfg(test)]
 pub const PARADROP_RANGER_COUNT_L3_PER_PLANE: u32 = 10;
 /// Retail L3 dual DeliverPayload plane count residual.
 pub const PARADROP_PLANE_COUNT_L3: u32 = 2;
@@ -119,8 +129,10 @@ pub const PARADROP_DROP_DELAY_L2_FRAMES: u32 = 2;
 /// Retail PreOpenDistance residual (all tiers).
 pub const PARADROP_PRE_OPEN_DISTANCE: f32 = 300.0;
 /// Retail DeliveryDecal Texture residual.
+#[cfg(test)]
 pub const PARADROP_DECAL_TEXTURE: &str = "SCCParadrop_USA";
 /// Retail DeliveryDecal Color residual (R:227 G:229 B:22 A:255).
+#[cfg(test)]
 pub const PARADROP_DECAL_COLOR: (u8, u8, u8, u8) = (227, 229, 22, 255);
 /// Retail DeliveryDecalRadius residual.
 pub const PARADROP_DECAL_RADIUS: f32 = 50.0;
@@ -736,6 +748,7 @@ impl HostParadropRegistry {
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn paradrop_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;

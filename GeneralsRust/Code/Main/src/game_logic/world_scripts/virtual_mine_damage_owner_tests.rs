@@ -24,7 +24,7 @@ fn virtual_detonation_runs_guarded_body_callbacks_once_in_receiving_world() {
         .as_ref()
         .unwrap()
         .virtual_mines_remaining;
-    assert!(world.trip_virtual_land_mine(id, Vec3::ZERO).unwrap());
+    assert!(world.trip_virtual_land_mine_with_effects(id, Vec3::ZERO, &mut Default::default()).unwrap());
     let mine = &world.objects[&id];
     let data = mine.mine_data.as_ref().unwrap();
     assert_eq!(data.virtual_mines_remaining, before - 1);
@@ -166,7 +166,7 @@ fn last_virtual_charge_fires_once_before_direct_retirement_without_self_damage()
         data.detonation_radius = 20.0;
     }
     world.frame = 211;
-    assert!(world.trip_virtual_land_mine(id, Vec3::ZERO).unwrap());
+    assert!(world.trip_virtual_land_mine_with_effects(id, Vec3::ZERO, &mut Default::default()).unwrap());
     assert_eq!(world.mine_residual_proximity_detonations, 1);
     assert!(
         world.objects[&id].status.destroyed,
@@ -235,7 +235,7 @@ fn reciprocal_mine_callbacks_observe_source_charge_before_outer_decrement() {
         data.detonation_damage = 100.0;
     }
     world.frame = 250;
-    assert!(world.trip_virtual_land_mine(first, Vec3::ZERO).unwrap());
+    assert!(world.trip_virtual_land_mine_with_effects(first, Vec3::ZERO, &mut Default::default()).unwrap());
     // Outer A fires with TWO charges still visible. B's immediate onDamage
     // fires back; A completes both nested charges, then B completes its two.
     // The original outer A call finally decrements the already-empty count.
@@ -280,7 +280,7 @@ fn authored_standard_mine_weapon_does_not_chain_allied_pad() {
         .unwrap()
         .virtual_mines_remaining;
     world.frame = 260;
-    assert!(world.trip_virtual_land_mine(first, Vec3::ZERO).unwrap());
+    assert!(world.trip_virtual_land_mine_with_effects(first, Vec3::ZERO, &mut Default::default()).unwrap());
     assert_eq!(world.mine_residual_proximity_detonations, 1);
     assert_eq!(world.objects[&second].health.current, before_health);
     assert_eq!(
@@ -316,7 +316,7 @@ fn periodic_mine_healing_runs_body_poison_and_floor_callbacks_before_next_actor(
         mine.poisoned_behavior = Some(poison);
     }
     world.frame = 500;
-    let _ = world.update_land_mine_regen_and_virtual();
+    let _ = world.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
     let mine = &world.objects[&id];
     assert_eq!(mine.health.current, 52.0);
     assert_eq!(mine.last_healing_timestamp, Some(500));
@@ -343,8 +343,8 @@ fn periodic_mine_healing_runs_body_poison_and_floor_callbacks_before_next_actor(
         .unwrap();
     world.frame = 650;
     restored.frame = 650;
-    let _ = world.update_land_mine_regen_and_virtual();
-    let _ = restored.update_land_mine_regen_and_virtual();
+    let _ = world.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
+    let _ = restored.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
     assert_eq!(world.objects[&id].health.current, 54.0);
     assert_eq!(restored.objects[&id].health.current, 54.0);
     assert_eq!(restored.objects[&id].last_healing_timestamp, Some(650));
@@ -363,7 +363,7 @@ fn creator_disappearance_drains_through_body_without_detonating_virtual_charges(
         data.last_synced_health = Some(synced_health);
     }
     world.frame = 300;
-    let _ = world.update_land_mine_regen_and_virtual();
+    let _ = world.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
     let expected =
         100.0 - (100.0 * crate::game_logic::host_mines::MINE_DEGEN_PERCENT_PER_SECOND / 30.0);
     let mine = &world.objects[&id];
@@ -389,8 +389,8 @@ fn creator_disappearance_drains_through_body_without_detonating_virtual_charges(
         let previous_health = world.objects[&id].health.current;
         world.frame = frame;
         restored.frame = frame;
-        let _ = world.update_land_mine_regen_and_virtual();
-        let _ = restored.update_land_mine_regen_and_virtual();
+        let _ = world.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
+        let _ = restored.update_land_mine_regen_and_virtual_with_effects(&mut Default::default());
         assert_eq!(
             world.objects[&id].health.current,
             restored.objects[&id].health.current
@@ -491,7 +491,7 @@ fn land_mine_splash_uses_land_mine_type_not_unresistable() {
         data.detonation_radius = 25.0;
     }
     world.frame = 44;
-    assert!(world.trip_virtual_land_mine(id, Vec3::ZERO).unwrap());
+    assert!(world.trip_virtual_land_mine_with_effects(id, Vec3::ZERO, &mut Default::default()).unwrap());
     let victim = &world.objects[&victim_id];
     assert!(
         victim.health.current < 500.0,

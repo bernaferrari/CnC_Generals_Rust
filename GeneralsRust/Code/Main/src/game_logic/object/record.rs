@@ -150,7 +150,7 @@ impl Object {
             crate::game_logic::host_enum_table_residual::model_condition_bit_name_index("PRONE")
         {
             self.model_condition_bits |= 1u128 << bit;
-            // Wave 487: prone model bit must reach GW before model-condition writeback.
+            // Prone model bit must reach GW before model-condition writeback.
         }
     }
 

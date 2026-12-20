@@ -492,8 +492,6 @@ impl GameLogic {
         self.game_mode
     }
 
-    /// Wave 831: spawn SidesList build-list entries (initiallyBuilt faction bases).
-
     pub(in super::super) fn spawn_side_build_list(
         &mut self,
         _builds: &[super::script_loader::SideBuildEntry],

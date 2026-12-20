@@ -71,11 +71,6 @@ impl GameLogic {
 
     #[cfg(test)]
     /// Tick residual Particle Uplink continuous beam fields after charge residual.
-    /// Manual drive + WidthGrow grow/hold/decay + outer-node honesty residual closed.
-    /// Intensity schedule (CHARGING/PREPARING/ALMOST_READY/POSTFIRE/PACKING) +
-    /// BeamLaunchFX residual closed.
-    /// Fail-closed vs full bone-extract lasers / GPU OuterBeamWidth matrix.
-    /// Swath + DamagePulseRemnant residual closed.
     pub(in super::super::super) fn update_particle_beam_fields(
         &mut self,
     ) -> generals_sim::GameLogicResult<()> {
@@ -180,7 +175,6 @@ impl GameLogic {
                 .advance_beam_targets(frame, terrain.map_state(), &self.logic_random);
         }
 
-        // WidthGrow grow/hold/decay honesty sample (even when no damage pulse due).
         // Retail LASERSTATUS_DECAYING after TotalFiringTime shrinks m_currentWidthScalar.
         self.special_power_strikes.update_beam_widths(frame);
 
@@ -238,8 +232,7 @@ impl GameLogic {
                         }
                     }
                     if player_mask == 0 {
-                        // No registered players for team: skip FOW write (honesty
-                        // counters already recorded on the beam field).
+                        // No registered players for team: skip FOW write.
                         continue;
                     }
                     // Host gameplay plane (x,z) → shroud (x,y).
@@ -435,8 +428,6 @@ impl GameLogic {
             .collect();
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
                 {
                     o.internal_change_health(-o.health.current);
                 }
@@ -548,8 +539,6 @@ impl GameLogic {
             .collect();
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
                 {
                     o.internal_change_health(-o.health.current);
                 }
@@ -654,8 +643,6 @@ impl GameLogic {
             .collect();
         for id in due {
             if let Some(o) = self.objects.get_mut(&id) {
-                // Wave 752: under damage authority, do not zero host HP mid-frame
-                // (dual with GW HP writeback). Project lethal via damage log + flags.
                 {
                     o.internal_change_health(-o.health.current);
                 }

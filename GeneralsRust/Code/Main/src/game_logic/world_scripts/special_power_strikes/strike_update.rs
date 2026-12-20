@@ -276,11 +276,9 @@ impl GameLogic {
         }
 
         // NuclearMissile residual radiation field ticks (after impact blasts).
-        // Wave 825: under coupled shadow, zone/field damage sole-ticks after GW writeback.
         {
             self.update_nuclear_radiation_fields_with_effects(effects)?;
         }
-        // Wave 825: under coupled shadow, zone/field damage sole-ticks after GW writeback.
         let before_strikes_next_id = self.object_ids.next();
         {
             self.update_neutron_slow_death_fields_with_effects(effects)?;
@@ -296,12 +294,10 @@ impl GameLogic {
             self.update_wave_guides_with_effects(effects)?;
         }
         // AnthraxBomb residual toxin field ticks (after impact blasts).
-        // Wave 825: under coupled shadow, zone/field damage sole-ticks after GW writeback.
         {
             self.update_anthrax_toxin_fields_with_effects(effects)?;
         }
         // SpectreGunship residual orbit damage ticks (after insertion).
-        // Wave 825: under coupled shadow, zone/field damage sole-ticks after GW writeback.
         {
             self.update_spectre_orbit_fields_with_effects(effects)?;
         }
@@ -310,7 +306,6 @@ impl GameLogic {
         if self.object_ids.next() != before_spectre_id {
             has_spectre_shell = true;
         }
-        // Wave 806: under coupled shadow, lifetime owned by GW expire + logs.
         if has_spectre_shell {
             self.update_spectre_howitzer_shell_objects_with_effects(effects)?;
         }
@@ -322,11 +317,9 @@ impl GameLogic {
             has_particle_orbital = true;
             has_particle_connector = true;
         }
-        // Wave 808: under coupled shadow, lifetime owned by GW expire + logs.
         if has_particle_orbital {
             self.update_particle_orbital_laser_objects_with_effects(effects)?;
         }
-        // Wave 808: under coupled shadow, lifetime owned by GW expire + logs.
         if has_particle_connector {
             self.update_particle_connector_laser_objects_with_effects(effects)?;
         }
@@ -335,7 +328,6 @@ impl GameLogic {
             self.spawn_particle_trail_remnant_objects_for_new_fields_with_effects(effects);
             has_particle_remnant = true;
         }
-        // Wave 808: under coupled shadow, lifetime owned by GW expire + logs.
         if has_particle_remnant {
             self.update_particle_trail_remnant_objects_with_effects(effects)?;
         }

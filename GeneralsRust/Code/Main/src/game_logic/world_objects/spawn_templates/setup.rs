@@ -431,7 +431,6 @@ impl GameLogic {
     }
 
     pub(in super::super::super) fn create_test_map(&mut self) {
-        // Wave 733: free demo test map army seed is opt-in only (default fail-closed).
         // Shares GENERALS_RUNTIME_HOST_SPAWN_FACTION_BASE with spawn_faction_base.
         let allow = std::env::var_os("GENERALS_RUNTIME_HOST_SPAWN_FACTION_BASE").is_some_and(|v| {
             let s = v.to_string_lossy();
@@ -488,7 +487,6 @@ impl GameLogic {
     }
 
     pub(in super::super::super) fn spawn_faction_base(&mut self, team: Team, origin: Vec3) {
-        // Wave 733: free demo faction army/base spawn is opt-in only (default fail-closed).
         // Not retail skirmish start — vertical-slice/demo harness may set
         // GENERALS_RUNTIME_HOST_SPAWN_FACTION_BASE=1.
         let allow = std::env::var_os("GENERALS_RUNTIME_HOST_SPAWN_FACTION_BASE").is_some_and(|v| {

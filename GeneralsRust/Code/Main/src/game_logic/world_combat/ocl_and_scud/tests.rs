@@ -709,7 +709,12 @@ fn overlord_gattling_independent_acquire_not_stacked_primary() {
         .expect("victim");
     let hp_before = logic.host_object(victim).unwrap().health.current;
     logic.set_current_frame(30);
-    logic.try_transport_passenger_residual_fire(turret);
+    logic
+        .try_transport_passenger_residual_fire_with_effects(
+            turret,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("transport passenger fire");
     let hp_after = logic.host_object(victim).unwrap().health.current;
     let dealt = hp_before - hp_after;
     assert!(

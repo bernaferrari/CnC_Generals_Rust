@@ -887,16 +887,7 @@ impl GameLogic {
         Ok(())
     }
 
-    #[cfg(test)]
     /// C++ `AIRappelState::update` arrival: kill up to 2, else addToContain / scatter.
-    pub(super) fn rappel_arrive_at_building(&mut self, pid: ObjectId, bldg_id: ObjectId) -> generals_sim::GameLogicResult<()> {
-        self.rappel_arrive_at_building_with_effects(
-            pid,
-            bldg_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(super) fn rappel_arrive_at_building_with_effects(
         &mut self,
         pid: ObjectId,
@@ -1040,16 +1031,7 @@ impl GameLogic {
         Ok(num_killed)
     }
 
-    #[cfg(test)]
     /// C++ `bldg->getContain()->addToContain(obj)` + garrison onContaining.
-    pub(super) fn rappel_add_to_contain(&mut self, pid: ObjectId, bldg_id: ObjectId) -> generals_sim::GameLogicResult<()> {
-        self.rappel_add_to_contain_with_effects(
-            pid,
-            bldg_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(super) fn rappel_add_to_contain_with_effects(
         &mut self,
         pid: ObjectId,

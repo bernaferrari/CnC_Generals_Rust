@@ -5,7 +5,6 @@
 //! DeliveryDistance **150**, DropVariance X:20 Y:20 Z:0.
 //! Bomb → EMPPulseEffectSpheroid EMPUpdate disable residual.
 //!
-//! Residual playability slice:
 //! - Spawn ChinaJetCargoPlane transport residual toward target
 //! - Drop EMPPulseBomb near DeliveryDistance
 //! - Bomb falls; on ground impact triggers host EMP disable field

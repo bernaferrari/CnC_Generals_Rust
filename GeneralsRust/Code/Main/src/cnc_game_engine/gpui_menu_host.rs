@@ -21,6 +21,8 @@ mod startup;
 mod active_menu;
 mod artwork;
 mod challenge;
+use active_menu::RENDER_LIMIT;
+use challenge::challenge_text;
 mod controls;
 mod screen_projection;
 pub(in crate::cnc_game_engine) const GRID_KEYS: &[u8; 14] = b"qawsedrftgyhuj";

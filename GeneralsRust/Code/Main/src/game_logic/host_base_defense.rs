@@ -126,6 +126,7 @@ pub const LAZR_PATRIOT_GROUND_DAMAGE: f32 = 40.0;
 /// Retail SupW_PatriotMissileWeapon PrimaryDamage residual.
 pub const SUPW_PATRIOT_GROUND_DAMAGE: f32 = 15.0;
 /// Retail PatriotMissileWeapon AttackRange.
+#[cfg(test)]
 pub const PATRIOT_GROUND_RANGE: f32 = 225.0;
 /// Retail SupW_PatriotMissileWeapon AttackRange residual.
 pub const SUPW_PATRIOT_GROUND_RANGE: f32 = 275.0;
@@ -181,6 +182,7 @@ pub const PATRIOT_LASER_INNER_BEAM_WIDTH: f32 = 4.0;
 /// Retail W3DLaserDraw Segments.
 pub const PATRIOT_LASER_SEGMENTS: u32 = 20;
 /// Retail W3DLaserDraw ArcHeight.
+#[cfg(test)]
 pub const PATRIOT_LASER_ARC_HEIGHT: f32 = 30.0;
 /// Retail W3DLaserDraw TilingScalar.
 pub const PATRIOT_LASER_TILING_SCALAR: f32 = 0.25;
@@ -190,6 +192,7 @@ pub const PATRIOT_LASER_TILING_SCALAR: f32 = 0.25;
 /// still applies the C++ non-end overlap formula so a non-zero override would work.
 pub const PATRIOT_LASER_SEGMENT_OVERLAP_RATIO: f32 = 0.0;
 /// Apply PatriotMissileWeapon ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn patriot_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -221,6 +224,7 @@ pub fn patriot_scatter_misses_infantry(
 }
 
 /// Apply StingerMissileWeapon ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn stinger_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -331,6 +335,7 @@ pub fn sample_patriot_laser_arc_segment_with_overlap(
 }
 
 /// Midpoint residual arc peak Z boost (should equal ArcHeight on level beams).
+#[cfg(test)]
 pub fn patriot_laser_arc_peak_boost(arc_height: f32) -> f32 {
     patriot_laser_arc_z_boost(0.5, arc_height)
 }
@@ -338,10 +343,13 @@ pub fn patriot_laser_arc_peak_boost(arc_height: f32) -> f32 {
 // --- W3DLaserDraw texture / Line3D residual honesty (math path, not GPU) ---
 
 /// Retail PatriotBinaryDataStream W3DLaserDraw Texture residual.
+#[cfg(test)]
 pub const PATRIOT_LASER_TEXTURE: &str = "EXBinaryStream32.tga";
 /// Retail W3DLaserDraw Tile residual (Yes → tile texture along beam).
+#[cfg(test)]
 pub const PATRIOT_LASER_TILE: bool = true;
 /// Retail InnerColor residual (R:0 G:255 B:0 A:180) as 0..1 components.
+#[cfg(test)]
 pub const PATRIOT_LASER_INNER_COLOR: (f32, f32, f32, f32) = (0.0, 1.0, 0.0, 180.0 / 255.0);
 /// Host residual texture aspect ratio when the TGA is unavailable.
 ///
@@ -485,6 +493,7 @@ pub struct HostSegLineRendererState {
 ///
 /// C++ SegLineRenderer receives points + Set_Texture_Tile_Factor + UV offset.
 /// Host residual flattens segment start/end into a polyline for presentation.
+#[cfg(test)]
 pub fn build_patriot_seglinerenderer_state(
     segments: &[HostLaserLine3DSegment],
 ) -> HostSegLineRendererState {
@@ -517,6 +526,7 @@ pub fn build_patriot_seglinerenderer_state(
 }
 
 /// Convenience: build SegLineRenderer residual directly from beam endpoints.
+#[cfg(test)]
 pub fn build_patriot_seglinerenderer_from_beam(
     from: (f32, f32, f32),
     to: (f32, f32, f32),
@@ -531,11 +541,15 @@ pub fn build_patriot_seglinerenderer_from_beam(
 
 // --- SupW EMPPatriotEffectSpheroid residual (ProjectileDetonationOCL) ---
 /// Retail EMPPatriotEffectSpheroid EffectRadius residual.
+#[cfg(test)]
 pub const SUPW_PATRIOT_EMP_RADIUS: f32 = 10.0;
 /// Retail SupW_EMPBlast ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const SUPW_EMP_SCATTER_VS_INFANTRY: f32 = 10.0;
+#[cfg(test)]
 pub const SUPW_EMP_BLAST_WEAPON: &str = "SupW_EMPBlast";
 /// Retail EMPPatriotEffectSpheroid DisabledDuration 10000 ms → 300 frames @ 30 FPS.
+#[cfg(test)]
 pub const SUPW_PATRIOT_EMP_DURATION_FRAMES: u32 = 300;
 
 /// Retail Stinger soldier primary (structure residual abstraction).
@@ -556,6 +570,7 @@ pub const STINGER_SCATTER_RADIUS_VS_INFANTRY: f32 = 10.0;
 /// Retail ClipReloadTime 2000ms → 60 frames @ 30 FPS (ClipSize=1).
 pub const STINGER_RELOAD_FRAMES: u32 = 60;
 /// Retail SpawnBehavior SpawnNumber for residual honesty (not full spawn).
+#[cfg(test)]
 pub const STINGER_SPAWN_NUMBER: u32 = 3;
 /// Retail GLAInfantryStingerSoldier MaxHealth residual.
 pub const STINGER_SOLDIER_MAX_HEALTH: f32 = 100.0;
@@ -824,6 +839,7 @@ pub fn is_supw_patriot_template(template_name: &str) -> bool {
 }
 
 /// Absolute frame when SupW Patriot EMP residual expires.
+#[cfg(test)]
 pub fn supw_patriot_emp_until_frame(current_frame: u32) -> u32 {
     current_frame.saturating_add(SUPW_PATRIOT_EMP_DURATION_FRAMES)
 }
@@ -835,6 +851,7 @@ pub fn supw_patriot_emp_until_frame(current_frame: u32) -> u32 {
 /// player's structures (controlling player), not team.
 /// C++ does not skip under-construction or ground EMP_HARDENED (hardened only
 /// exempts the airborne kill branch).
+#[cfg(test)]
 pub fn is_legal_supw_patriot_emp_target(
     is_vehicle: bool,
     is_aircraft: bool,
@@ -856,6 +873,7 @@ pub fn is_legal_supw_patriot_emp_target(
 }
 
 /// C++ SupW_EMPBlast ScatterRadiusVsInfantry residual (**10**).
+#[cfg(test)]
 pub fn supw_emp_scatter_aim(
     aim: glam::Vec3,
     target_is_infantry: bool,
@@ -874,6 +892,7 @@ pub fn supw_emp_scatter_aim(
 }
 
 /// Whether SupW EMP residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn supw_emp_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,
@@ -936,6 +955,7 @@ pub fn preferred_dual_defense_slot(target_is_air: bool) -> u8 {
 }
 
 /// Whether AP Rockets upgrade is active on a Stinger residual host.
+#[cfg(test)]
 pub fn stinger_has_ap_rockets(applied_upgrades: &HashSet<String>) -> bool {
     applied_upgrades.iter().any(|u| {
         let l = u.to_ascii_lowercase();
@@ -1009,17 +1029,20 @@ pub fn stinger_air_weapon(has_ap_rockets: bool) -> Weapon {
 }
 
 /// Build residual Patriot ground Weapon (standard shell residual).
+#[cfg(test)]
 pub fn patriot_ground_weapon() -> Weapon {
     patriot_ground_weapon_for_template("AmericaPatriotBattery", None)
 }
 
 /// Build residual Patriot AA Weapon (standard shell residual).
+#[cfg(test)]
 pub fn patriot_air_weapon() -> Weapon {
     patriot_air_weapon_for_template("AmericaPatriotBattery", None)
 }
 
 /// Build residual Patriot ground Weapon for a specific battery template.
 /// `primary_weapon` is the authored WeaponSet PRIMARY (Lazr family keys on it).
+#[cfg(test)]
 pub fn patriot_ground_weapon_for_template(
     template_name: &str,
     primary_weapon: Option<&str>,
@@ -1157,6 +1180,7 @@ pub fn patriot_assist_damage_for_template(
 }
 
 /// Residual assist weapon name honesty for a Patriot template family.
+#[cfg(test)]
 pub fn patriot_assist_weapon_name_for_template(
     template_name: &str,
     primary_weapon: Option<&str>,
@@ -1209,6 +1233,7 @@ pub fn is_patriot_free_to_assist(
 }
 
 /// Whether victim is within assist weapon AttackRange from the assistant.
+#[cfg(test)]
 pub fn is_within_patriot_assist_weapon_range(dist_2d: f32) -> bool {
     dist_2d <= PATRIOT_ASSIST_RANGE
 }

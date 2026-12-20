@@ -135,9 +135,12 @@ impl CnCGameEngine {
         let upgrade_tooltip = self.game_logic.receiving_upgrade_tooltip_observer();
         let menu_world = self.receiving_menu_world_facts();
         let control_bar_observation = self.receiving_control_bar_callback_observation();
-        self.menu_audio
-            .require_bound()
-            .expect("native input admission requires initialized menu audio");
+        if let Err(error) = self.menu_audio.require_bound() {
+            log::warn!(
+                "Skipping control bar animation update without initialized menu audio: {error}"
+            );
+            return;
+        }
         let menu_audio_locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let menu_audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
         let mut menu_audio = self.menu_audio.lend(
@@ -477,8 +480,10 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
             ReceivingRankScienceUi::ScienceAdded => self.bar.mark_ui_dirty(),
             ReceivingRankScienceUi::RankChanged { purchase_points }
             | ReceivingRankScienceUi::PurchasePointsChanged { purchase_points } => {
-                let effects = self.window_effects.as_mut()
-                    .expect("rank callback requires receiving client UI");
+                let Some(effects) = self.window_effects.as_mut() else {
+                    log::warn!("rank callback skipped: missing receiving client UI");
+                    return;
+                };
                 let bar = &mut *self.bar;
                 self.window_manager_owner.with_manager(|manager| {
                     bar.on_receiving_player_rank_or_points_changed(
@@ -502,50 +507,50 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
     }
 
     fn observe_named_timer_counters(&mut self, counters: std::collections::HashMap<String, i32>) {
-        self.window_effects
-            .as_mut()
-            .expect("native timer observation requires receiving callback services")
-            .ui_mut()
-            .observe_named_timer_counters(counters);
+        let Some(effects) = self.window_effects.as_mut() else {
+            log::warn!("native timer observation skipped: missing receiving callback services");
+            return;
+        };
+        effects.ui_mut().observe_named_timer_counters(counters);
     }
     fn cameo_flash(&mut self, command_button_name: &str, flash_count: i32) {
         self.bar.start_cameo_flash(command_button_name, flash_count);
     }
     fn add_named_timer(&mut self, name: &str, text: &str, countdown: bool) {
-        self.window_effects
-            .as_mut()
-            .expect("native timer action requires receiving callback services")
-            .ui_mut()
-            .add_named_timer(name, text, countdown);
+        let Some(effects) = self.window_effects.as_mut() else {
+            log::warn!("native timer action skipped: missing receiving callback services");
+            return;
+        };
+        effects.ui_mut().add_named_timer(name, text, countdown);
     }
     fn remove_named_timer(&mut self, name: &str) {
-        self.window_effects
-            .as_mut()
-            .expect("native timer action requires receiving callback services")
-            .ui_mut()
-            .remove_named_timer(name);
+        let Some(effects) = self.window_effects.as_mut() else {
+            log::warn!("native timer action skipped: missing receiving callback services");
+            return;
+        };
+        effects.ui_mut().remove_named_timer(name);
     }
     fn show_named_timer_display(&mut self, show: bool) {
-        self.window_effects
-            .as_mut()
-            .expect("native timer action requires receiving callback services")
-            .ui_mut()
-            .show_named_timer_display(show);
+        let Some(effects) = self.window_effects.as_mut() else {
+            log::warn!("native timer action skipped: missing receiving callback services");
+            return;
+        };
+        effects.ui_mut().show_named_timer_display(show);
     }
     fn hud_message(&mut self, text: &str, logic_frame: u32) {
-        let effects = self
-            .window_effects
-            .as_mut()
-            .expect("native HUD feedback requires receiving callback services");
+        let Some(effects) = self.window_effects.as_mut() else {
+            log::warn!("native HUD feedback skipped: missing receiving callback services");
+            return;
+        };
         effects
             .ui_mut()
             .push_hud_message_at(text.to_owned(), logic_frame);
     }
     fn placement_preview_pending(&self) -> bool {
-        let effects = self
-            .window_effects
-            .as_ref()
-            .expect("native placement query requires receiving callback services");
+        let Some(effects) = self.window_effects.as_ref() else {
+            log::warn!("native placement query skipped: missing receiving callback services");
+            return false;
+        };
         let ui = effects.ui();
         ui.get_pending_place_template().is_some() || ui.get_pending_place_source_object_id() != 0
     }
@@ -624,6 +629,10 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
         >,
         game_ending: bool,
     ) {
+        let Some(effects) = self.window_effects.as_mut() else {
+            log::warn!("native letterbox skipped: missing receiving callback services");
+            return;
+        };
         let parent = self.window_manager_owner.with_manager(|manager| {
             if enabled {
                 game_client::gui::callbacks::replay_controls::hide_replay_controls_owned(
@@ -636,10 +645,6 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
             }
             manager.find_window_by_name(crate::gameplay_layout::CONTROL_BAR_PARENT_NAME)
         });
-        let effects = self
-            .window_effects
-            .as_mut()
-            .expect("native letterbox requires receiving callback services");
         if let Some(mut observation) = effects.control_bar_callback_observation() {
             observation.game_ending = game_ending;
             effects.admit_control_bar_callback_observation(observation);

@@ -50,21 +50,6 @@ impl Object {
     pub fn begin_structure_collapse(
         &mut self,
         current_frame: u32,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        rng: &game_engine::common::random_value::SessionRandom,
-    ) -> bool {
-        self.begin_structure_collapse_with_fx(
-            current_frame,
-            &mut Self::standalone_object_fx,
-            audio,
-            rng,
-        )
-    }
-
-    pub(in crate::game_logic) fn begin_structure_collapse_with_fx(
-        &mut self,
-        current_frame: u32,
-        fx: &mut dyn FnMut(&str, &Object, bool),
         _audio: &mut crate::game_logic::ObjectAudio<'_>,
         rng: &game_engine::common::random_value::SessionRandom,
     ) -> bool {
@@ -76,7 +61,7 @@ impl Object {
         if !started {
             return true;
         }
-        self.dispatch_pending_collapse_fx_with(fx);
+        self.dispatch_pending_collapse_fx_with(&mut Self::standalone_object_fx);
         true
     }
     pub(in crate::game_logic) fn prepare_structure_collapse(
@@ -1029,16 +1014,8 @@ impl Object {
         let Some(mut fx) = self.fx_list_die.take() else {
             return;
         };
-        self.fire_fx_list_die_config_with_fx(&mut fx, dispatch);
+        self.fire_fx_list_die_config_with_player_upgrades(&mut fx, &[], dispatch);
         self.fx_list_die = Some(fx);
-    }
-
-    pub(in crate::game_logic) fn fire_fx_list_die_config_with_fx(
-        &mut self,
-        fx: &mut crate::game_logic::host_fx_list_die::HostFxListDieData,
-        dispatch: &mut dyn FnMut(&str, &Object, bool) -> bool,
-    ) {
-        self.fire_fx_list_die_config_with_player_upgrades(fx, &[], dispatch);
     }
 
     /// C++ `FXListDie.cpp:49-59`: checks BOTH object upgrades and the controlling
@@ -1562,23 +1539,6 @@ impl Object {
         from_z: f32,
         speed: f32,
     ) -> bool {
-        self.try_topple_from_crusher_with_fx(
-            crusher_level,
-            from_x,
-            from_z,
-            speed,
-            &mut Self::standalone_object_fx,
-        )
-    }
-
-    pub(in crate::game_logic) fn try_topple_from_crusher_with_fx(
-        &mut self,
-        crusher_level: u8,
-        from_x: f32,
-        from_z: f32,
-        speed: f32,
-        dispatch: &mut dyn FnMut(&str, &Object, bool),
-    ) -> bool {
         if !crate::game_logic::host_topple::crusher_can_topple(crusher_level) {
             return false;
         }
@@ -1600,7 +1560,7 @@ impl Object {
             // falling forever with zero angular velocity and acceleration.
             speed.max(crate::game_logic::host_topple::TOPPLE_MIN_CRUSH_SPEED),
             crate::game_logic::host_topple::TOPPLE_OPTIONS_NONE,
-            dispatch,
+            &mut Self::standalone_object_fx,
         )
     }
 }

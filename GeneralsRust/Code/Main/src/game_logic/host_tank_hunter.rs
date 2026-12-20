@@ -41,6 +41,7 @@ use crate::game_logic::host_red_guard::{
 use glam::Vec3;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const TANK_HUNTER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary weapon.
@@ -59,6 +60,7 @@ pub const TANK_HUNTER_BASE_DELAY_FRAMES: u32 = 30;
 /// Retail WeaponSpeed residual (missile flight residual; host hits still residual-instant).
 pub const TANK_HUNTER_PROJECTILE_SPEED: f32 = 600.0;
 /// Retail ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const TANK_HUNTER_SCATTER_VS_INFANTRY: f32 = 10.0;
 
 /// TNT special: SpecialPower ReloadTime residual (msec).
@@ -72,6 +74,7 @@ pub const TNT_INITIATE_AUDIO: &str = "TankHunterVoiceTNT";
 // --- Body residual (ChinaInfantryTankHunter) ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn tank_hunter_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -86,11 +89,7 @@ pub fn is_tank_hunter_missile_weapon(weapon_name: &str) -> bool {
 
 #[inline]
 fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
-    let h = haystack.as_bytes();
-    let n = needle_lower.as_bytes();
-    !n.is_empty()
-        && h.len() >= n.len()
-        && h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+    crate::game_logic::host_types::host_contains_ascii_ci(haystack, needle_lower)
 }
 
 /// Whether template is a residual Tank Hunter infantry.
@@ -194,6 +193,7 @@ pub fn tank_hunter_weapon(in_horde: bool, has_nationalism: bool) -> Weapon {
 ///
 /// Intended target takes full PrimaryDamage; others within PrimaryDamageRadius
 /// take full PrimaryDamage residual (fail-closed vs continuous falloff).
+#[cfg(test)]
 pub fn tank_hunter_splash_damage_at(
     is_intended_target: bool,
     distance_from_impact: f32,
@@ -215,6 +215,7 @@ pub fn tnt_in_start_range(distance: f32) -> bool {
 }
 
 /// Whether target is legal for TNT residual (structure or ground vehicle).
+#[cfg(test)]
 pub fn is_legal_tnt_target(
     target_alive: bool,
     target_is_structure: bool,
@@ -228,11 +229,13 @@ pub fn is_legal_tnt_target(
 }
 
 /// Nationalism tag detect residual.
+#[cfg(test)]
 pub fn tank_hunter_has_nationalism(applied_upgrades: &std::collections::HashSet<String>) -> bool {
     has_nationalism_upgrade(applied_upgrades)
 }
 
 /// Apply Tank Hunter missile ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn tank_hunter_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -251,6 +254,7 @@ pub fn tank_hunter_scatter_aim(
 }
 
 /// Whether ChinaInfantryTankHunterMissileLauncher residual misses intended infantry.
+#[cfg(test)]
 pub fn tank_hunter_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,

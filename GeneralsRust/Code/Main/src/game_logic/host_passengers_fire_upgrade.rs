@@ -20,6 +20,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const UPGRADE_HELIX_BATTLE_BUNKER: &str = "Upgrade_ChinaHelixBattleBunker";
+#[cfg(test)]
 pub const UPGRADE_OVERLORD_BATTLE_BUNKER: &str = "Upgrade_ChinaOverlordBattleBunker";
 
 /// Whether this upgrade triggers PassengersFireUpgrade residual
@@ -34,6 +35,7 @@ pub fn is_passengers_fire_upgrade(name: &str) -> bool {
 
 /// C++ `OverlordContain::isPassengerAllowedToFire` (`OverlordContain.cpp:553`):
 /// infantry in an installed BattleBunker may fire (unless nested).
+#[cfg(test)]
 pub fn overlord_bunker_passengers_may_fire(bunker_slots: usize, nested: bool) -> bool {
     bunker_slots > 0 && !nested
 }

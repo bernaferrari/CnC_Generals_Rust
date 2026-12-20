@@ -480,9 +480,10 @@ mod tests {
 
     fn attach_module_fixture(drawable: &mut BasicDrawable) {
         use game_engine::common::thing::module::{BaseModuleData, ModuleDataHandle};
-        use gamelogic::object::draw::{
-            W3DDefaultDraw, W3DDefaultDrawModuleData, W3DRopeDraw, W3DRopeDrawModuleData,
+        use game_engine::common::thing::draw_module_data::{
+            W3DDefaultDrawModuleData, W3DRopeDrawModuleData,
         };
+        use gamelogic::object::draw::{W3DDefaultDraw, W3DRopeDraw};
         use crate::drawable::update::SwayClientUpdateModule;
 
         drawable.add_draw_module(Box::new(LogicDrawModuleSnapshotAdapter::draw_module(

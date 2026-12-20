@@ -30,7 +30,7 @@ fn owned_tracer_lifetime_uses_cpp_rounding_per_client() {
         "W3DTracerDraw".into(),
         "Tracer".into(),
         game_engine::common::thing::module::ModuleDataHandle::new(
-            gamelogic::object::draw::W3DTracerDrawModuleData::new(),
+            game_engine::common::thing::draw_module_data::W3DTracerDrawModuleData::new(),
         ),
         ModuleInterfaceType::DRAW,
     );
@@ -78,7 +78,7 @@ fn fx_drawable_execution_spawns_authored_tracer_in_receiving_client() {
     fn tracer_data(
         _ini: Option<&mut game_engine::common::ini::INI>,
     ) -> Box<dyn game_engine::common::thing::module::ModuleData> {
-        Box::new(gamelogic::object::draw::W3DTracerDrawModuleData::new())
+        Box::new(game_engine::common::thing::draw_module_data::W3DTracerDrawModuleData::new())
     }
     let mut module_factory = game_engine::common::thing::module_factory::ModuleFactory::new();
     module_factory.add_module_internal(

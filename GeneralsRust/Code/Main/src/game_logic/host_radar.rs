@@ -1,6 +1,5 @@
 //! Host CommandCenter / RadarVan radar-online residual.
 //!
-//! Residual slice (playability):
 //! - Owning an alive, constructed America/China Command Center (not Fake*,
 //!   not GLA) grants radar (retail America GrantUpgradeCreate+RadarUpgrade /
 //!   China CC RadarUpgrade TriggeredBy Upgrade_ChinaRadar). GLACommandCenter
@@ -10,7 +9,6 @@
 //! - Player radar state drives minimap / control-bar radar online (C++
 //!   `Player::hasRadar()` residual).
 //!
-//! Wave 63 residual pack (retail INI honesty):
 //! - Provider residual: America/China CommandCenter (not Fake*, not GLA)
 //!   + RadarVan grant radar online.
 //! - Radar Van body residual: MaxHealth **200**, Vision **200**, Shroud **500**,
@@ -19,7 +17,6 @@
 //! - Scan residual: SpecialPowerRadarVanScan Reload **30000**ms → **900**f,
 //!   RadiusCursor **150**, Upgrade_GLARadarVanScan unpause gate.
 //!
-//! Fail-closed honesty:
 //! - Not full RadarUpgrade / RadarUpdate extend-animation / grant-upgrade matrix
 //! - Disable-proof vs brownout: `Player::has_radar` honors `disable_proof_radar_count`
 //! - leftover Object::onDisabledEdge: EMP/hacked/held applied RadarUpgrade removeRadar

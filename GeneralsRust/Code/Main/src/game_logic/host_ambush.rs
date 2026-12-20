@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const AMBUSH_LOGIC_FPS: f32 = 30.0;
 
 /// Residual unit count for Rebel Ambush1 (retail SUPERWEAPON_RebelAmbush1 Count = 4).
@@ -454,22 +455,30 @@ impl HostAmbushRegistry {
 /// Retail SpecialPower template name residual.
 pub const AMBUSH_SPECIAL_POWER_TEMPLATE: &str = "SuperweaponRebelAmbush";
 /// Retail Enum residual.
+#[cfg(test)]
 pub const AMBUSH_SPECIAL_POWER_ENUM: &str = "SPECIAL_AMBUSH";
 /// Retail RequiredScience residual (Ambush1).
+#[cfg(test)]
 pub const AMBUSH_REQUIRED_SCIENCE: &str = "SCIENCE_RebelAmbush1";
 /// Retail ReloadTime residual (msec).
 pub const AMBUSH_RELOAD_TIME_MS: u32 = 240_000;
 /// Retail ReloadTime 240000ms → 7200 frames @ 30 FPS.
+#[cfg(test)]
 pub const AMBUSH_RELOAD_TIME_FRAMES: u32 = 7_200;
 /// Retail RadiusCursorRadius residual.
+#[cfg(test)]
 pub const AMBUSH_RADIUS_CURSOR: f32 = 50.0;
 /// Retail SharedSyncedTimer residual.
+#[cfg(test)]
 pub const AMBUSH_SHARED_SYNCED_TIMER: bool = true;
 /// Retail PublicTimer residual.
+#[cfg(test)]
 pub const AMBUSH_PUBLIC_TIMER: bool = false;
 /// Retail ShortcutPower residual.
+#[cfg(test)]
 pub const AMBUSH_SHORTCUT_POWER: bool = true;
 /// Retail OCL CreateObject FadeTime residual (msec).
+#[cfg(test)]
 pub const AMBUSH_FADE_TIME_MS: u32 = 3_000;
 /// FadeTime 3000ms → 90 frames @ 30 FPS.
 pub const AMBUSH_FADE_TIME_FRAMES: u32 = 90;
@@ -594,10 +603,13 @@ where
 }
 
 /// Retail SpreadFormation MinDistanceA residual.
+#[cfg(test)]
 pub const AMBUSH_MIN_DISTANCE_A: f32 = 20.0;
 /// Retail SpreadFormation MinDistanceB residual.
+#[cfg(test)]
 pub const AMBUSH_MIN_DISTANCE_B: f32 = 30.0;
 /// Retail SpreadFormation MaxDistanceFormation residual.
+#[cfg(test)]
 pub const AMBUSH_MAX_DISTANCE_FORMATION: f32 = 400.0;
 /// Retail OCL DiesOnBadLand residual.
 pub const AMBUSH_DIES_ON_BAD_LAND: bool = true;
@@ -605,6 +617,7 @@ pub const AMBUSH_DIES_ON_BAD_LAND: bool = true;
 pub const AMBUSH_FADE_IN: bool = true;
 
 /// Convert residual msec → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn ambush_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;

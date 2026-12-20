@@ -179,13 +179,11 @@ fn owned_source_team_override(
 }
 
 impl GameLogic {
-    /// Wave 958: legacy alias — prefer [`Self::host_object`].
     #[inline]
     pub fn find_object(&self, id: ObjectId) -> Option<&Object> {
         self.host_object(id)
     }
 
-    /// Wave 958: legacy alias — prefer [`Self::host_object_mut`].
     #[inline]
     pub fn find_object_mut(&mut self, id: ObjectId) -> Option<&mut Object> {
         self.host_object_mut(id)
@@ -405,7 +403,6 @@ impl GameLogic {
         self.find_nearest_supply_center(team, owner_player_id, from_position, collector_id)
     }
 
-    /// Wave 958: legacy alias — prefer [`Self::host_objects`].
     #[inline]
     pub fn get_objects(&self) -> crate::game_logic::HostObjectRead<'_> {
         self.host_objects()

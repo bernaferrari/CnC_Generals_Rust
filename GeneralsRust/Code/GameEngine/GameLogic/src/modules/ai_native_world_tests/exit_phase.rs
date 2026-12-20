@@ -50,28 +50,39 @@ fn boarded_with_modules(target_ai: bool, physics: bool) -> NativeMatch {
     let ai = game
         .source
         .read()
-        .unwrap()
+        .expect("source read lock")
         .get_ai_update_interface()
-        .unwrap();
+        .expect("source AI update interface");
     for frame in 31..35 {
         game.operate(frame, |world| {
-            world.process_enter_path_queue(8).unwrap();
-            if ai.lock().unwrap().get_current_state_id()
+            world
+                .process_enter_path_queue(8)
+                .expect("process enter path queue");
+            if ai.lock().expect("AI mutex lock").get_current_state_id()
                 == Some(crate::ai::states::AIStateType::Enter as u32)
             {
                 ai.lock()
-                    .unwrap()
+                    .expect("AI mutex lock")
                     .update_enter_phase_with_world(world)
-                    .unwrap();
+                    .expect("update enter phase");
             }
         });
-        if game.source.read().unwrap().get_contained_by().is_some() {
+        if game
+            .source
+            .read()
+            .expect("source read lock")
+            .get_contained_by()
+            .is_some()
+        {
             break;
         }
     }
     assert_eq!(
-        game.source.read().unwrap().get_contained_by(),
-        Some(game.target.read().unwrap().get_id())
+        game.source
+            .read()
+            .expect("source read lock")
+            .get_contained_by(),
+        Some(game.target.read().expect("target read lock").get_id())
     );
     game
 }
@@ -83,8 +94,11 @@ fn exit_destination_observes_the_borrowed_actor_and_policy_in_each_world() {
     let mut second = NativeMatch::new(150.0);
     let first_actor = first.source.clone();
     let second_actor = second.source.clone();
-    let id = first_actor.read().unwrap().get_id();
-    assert_eq!(id, second_actor.read().unwrap().get_id());
+    let id = first_actor.read().expect("first actor read lock").get_id();
+    assert_eq!(
+        id,
+        second_actor.read().expect("second actor read lock").get_id()
+    );
     let goal = Coord3D::new(85.0, 85.0, 0.0);
     for game in [&mut first, &mut second] {
         let grid = game.pathfinder.pathfinding_system_mut();
@@ -94,12 +108,23 @@ fn exit_destination_observes_the_borrowed_actor_and_policy_in_each_world() {
         grid.update_aircraft_goal(&goal, id, 0, true);
     }
     let query = |game: &mut NativeMatch, actor: &Arc<RwLock<Object>>, ignored, aircraft| {
-        let loco = actor.read().unwrap().get_ai_update_interface().unwrap()
-            .lock().unwrap().get_locomotor_set_clone().unwrap();
-        let actor = actor.read().unwrap();
+        let loco = actor
+            .read()
+            .expect("actor read lock")
+            .get_ai_update_interface()
+            .expect("actor AI update interface")
+            .lock()
+            .expect("AI mutex lock")
+            .get_locomotor_set_clone()
+            .expect("actor locomotor set");
+        let actor = actor.read().expect("actor read lock");
         let mut dest = goal;
         game.operate(40, |world| {
-            assert!(world.adjust_exit_destination(&actor, &loco, ignored, aircraft, &mut dest).unwrap());
+            assert!(
+                world
+                    .adjust_exit_destination(&actor, &loco, ignored, aircraft, &mut dest)
+                    .expect("adjust exit destination")
+            );
         });
         dest
     };
@@ -112,89 +137,111 @@ fn exit_destination_observes_the_borrowed_actor_and_policy_in_each_world() {
 fn owned_regular_exit_releases_ai_before_removal_then_completes_same_phase() {
     let mut game = boarded();
     let peer = boarded();
-    let id = game.source.read().unwrap().get_id();
+    let id = game.source.read().expect("source read lock").get_id();
     let ai = game
         .source
         .read()
-        .unwrap()
+        .expect("source read lock")
         .get_ai_update_interface()
-        .unwrap();
-    let _peer_source = peer.source.write().unwrap();
-    let _peer_target = peer.target.write().unwrap();
+        .expect("source AI update interface");
+    let _peer_source = peer.source.write().expect("peer source write lock");
+    let _peer_target = peer.target.write().expect("peer target write lock");
     game.operate(41, |world| {
         world
             .execute_exit_command(id, false, CommandSourceType::FromScript)
-            .unwrap()
+            .expect("execute regular exit command")
     });
-    assert!(game.source.read().unwrap().get_contained_by().is_some());
+    assert!(
+        game.source
+            .read()
+            .expect("source read lock")
+            .get_contained_by()
+            .is_some()
+    );
     assert_eq!(
-        ai.lock().unwrap().get_current_state_id(),
+        ai.lock().expect("AI mutex lock").get_current_state_id(),
         Some(crate::ai::states::AIStateType::Exit as u32)
     );
     {
-        let mut actor = ai.lock().unwrap();
+        let mut actor = ai.lock().expect("AI mutex lock");
         actor
             .unit_ai_for_test()
-            .unwrap()
+            .expect("unit AI state")
             .set_queue_deadline_for_test(1234);
     }
-    game.operate(42, |world| world.update_exit_phase(id).unwrap());
+    game.operate(42, |world| {
+        world.update_exit_phase(id).expect("update exit phase")
+    });
     assert_eq!(
         ai.lock()
-            .unwrap()
+            .expect("AI mutex lock")
             .unit_ai_for_test()
-            .unwrap()
+            .expect("unit AI state")
             .queue_deadline_for_test(),
         1234,
         "the terminal state-change wake preserves the actor's saved queue deadline"
     );
-    assert_eq!(game.source.read().unwrap().get_contained_by(), None);
+    assert_eq!(
+        game.source
+            .read()
+            .expect("source read lock")
+            .get_contained_by(),
+        None
+    );
     assert!(
         !game
             .source
             .read()
-            .unwrap()
+            .expect("source read lock")
             .is_disabled_by_type(crate::common::DisabledType::Held)
     );
     assert_eq!(
         game.target
             .read()
-            .unwrap()
+            .expect("target read lock")
             .get_contain()
-            .unwrap()
+            .expect("target contain module")
             .lock()
-            .unwrap()
+            .expect("contain mutex lock")
             .get_contained_count(),
         0
     );
     assert_eq!(
-        ai.lock().unwrap().get_current_state_id(),
+        ai.lock().expect("AI mutex lock").get_current_state_id(),
         Some(crate::ai::states::AIStateType::Idle as u32)
     );
 }
 #[test]
 fn owned_instant_exit_removes_before_command_return_and_completes_next_update() {
     let mut game = boarded();
-    let id = game.source.read().unwrap().get_id();
+    let id = game.source.read().expect("source read lock").get_id();
     let ai = game
         .source
         .read()
-        .unwrap()
+        .expect("source read lock")
         .get_ai_update_interface()
-        .unwrap();
+        .expect("source AI update interface");
     game.operate(51, |world| {
         world
             .execute_exit_command(id, true, CommandSourceType::FromScript)
-            .unwrap()
+            .expect("execute instant exit command")
     });
-    assert_eq!(game.source.read().unwrap().get_contained_by(), None);
     assert_eq!(
-        ai.lock().unwrap().get_current_state_id(),
+        game.source
+            .read()
+            .expect("source read lock")
+            .get_contained_by(),
+        None
+    );
+    assert_eq!(
+        ai.lock().expect("AI mutex lock").get_current_state_id(),
         Some(crate::ai::states::AIStateType::ExitInstantly as u32)
     );
-    game.operate(52, |world| world.update_exit_phase(id).unwrap());
+    game.operate(52, |world| {
+        world.update_exit_phase(id).expect("update exit phase")
+    });
     assert_eq!(
-        ai.lock().unwrap().get_current_state_id(),
+        ai.lock().expect("AI mutex lock").get_current_state_id(),
         Some(crate::ai::states::AIStateType::Idle as u32)
     );
 }
@@ -204,52 +251,72 @@ fn owned_exit_observes_actual_container_ai_before_removing_regular_or_instant() 
     for instant in [false, true] {
         let mut game = boarded_with_target_ai(true);
         let peer = boarded_with_target_ai(true);
-        let id = game.source.read().unwrap().get_id();
+        let id = game.source.read().expect("source read lock").get_id();
         let target_ai = game
             .target
             .read()
-            .unwrap()
+            .expect("target read lock")
             .get_ai_update_interface()
-            .unwrap();
+            .expect("target AI update interface");
         let peer_target_ai = peer
             .target
             .read()
-            .unwrap()
+            .expect("peer target read lock")
             .get_ai_update_interface()
-            .unwrap();
-        let target_state = target_ai.lock().unwrap().get_current_state_id();
-        let _peer_ai = peer_target_ai.lock().unwrap();
-        let _peer_source = peer.source.write().unwrap();
-        let _peer_target = peer.target.write().unwrap();
+            .expect("peer target AI update interface");
+        let target_state = target_ai
+            .lock()
+            .expect("target AI mutex lock")
+            .get_current_state_id();
+        let _peer_ai = peer_target_ai.lock().expect("peer target AI mutex lock");
+        let _peer_source = peer.source.write().expect("peer source write lock");
+        let _peer_target = peer.target.write().expect("peer target write lock");
         game.operate(81, |world| {
             assert_eq!(
                 world
                     .exit_free_to_exit(id, game_target_id(world, id))
-                    .unwrap(),
+                    .expect("query exit_free_to_exit"),
                 crate::object::production::AIFreeToExitType::FreeToExit
             );
             world
                 .execute_exit_command(id, instant, CommandSourceType::FromScript)
-                .unwrap();
+                .expect("execute exit command");
         });
         if !instant {
-            assert!(game.source.read().unwrap().get_contained_by().is_some());
+            assert!(
+                game.source
+                    .read()
+                    .expect("source read lock")
+                    .get_contained_by()
+                    .is_some()
+            );
         }
-        game.operate(82, |world| world.update_exit_phase(id).unwrap());
-        assert_eq!(game.source.read().unwrap().get_contained_by(), None);
+        game.operate(82, |world| {
+            world.update_exit_phase(id).expect("update exit phase")
+        });
+        assert_eq!(
+            game.source
+                .read()
+                .expect("source read lock")
+                .get_contained_by(),
+            None
+        );
         assert_eq!(
             game.target
                 .read()
-                .unwrap()
+                .expect("target read lock")
                 .get_contain()
-                .unwrap()
+                .expect("target contain module")
                 .lock()
-                .unwrap()
+                .expect("contain mutex lock")
                 .get_contained_count(),
             0
         );
         assert_eq!(
-            target_ai.lock().unwrap().get_current_state_id(),
+            target_ai
+                .lock()
+                .expect("target AI mutex lock")
+                .get_current_state_id(),
             target_state,
             "read-only goal AI callback does not advance its FSM"
         );
@@ -258,11 +325,11 @@ fn owned_exit_observes_actual_container_ai_before_removing_regular_or_instant() 
 fn game_target_id(world: &dyn crate::modules::ai_world::AiWorld, rider: ObjectID) -> ObjectID {
     world
         .object(rider)
-        .unwrap()
+        .expect("rider object in world")
         .read()
-        .unwrap()
+        .expect("rider read lock")
         .get_contained_by()
-        .unwrap()
+        .expect("rider container id")
 }
 
 #[test]
@@ -345,9 +412,10 @@ fn numbered_exit_control(instant: bool, hurry: bool, vehicle: bool) {
     base.add_kind_of(KindOf::Infantry);
     let source = Arc::new(EntryTemplate { base, modules });
     let mut game = NativeMatch::with_source_template(50.0, target, false, source);
-    Object::admit_update_schedule_from_handle(&game.source, &mut game.scheduler).unwrap();
-    let id = game.source.read().unwrap().get_id();
-    let owner_id = game.target.read().unwrap().get_id();
+    Object::admit_update_schedule_from_handle(&game.source, &mut game.scheduler)
+        .expect("admit source update schedule");
+    let id = game.source.read().expect("source read lock").get_id();
+    let owner_id = game.target.read().expect("target read lock").get_id();
     let mut draw_data = W3DModelDrawModuleData::new();
     draw_data.default_state = 0;
     let mut state = ModelConditionInfo::new();
@@ -383,12 +451,12 @@ fn numbered_exit_control(instant: bool, hurry: bool, vehicle: bool) {
     );
     game.target
         .write()
-        .unwrap()
+        .expect("target write lock")
         .set_drawable(Some(Arc::new(RwLock::new(drawable))));
     assert!(
         game.target
             .read()
-            .unwrap()
+            .expect("target read lock")
             .get_single_logical_bone_position("ExitStart01")
             .0
     );
@@ -396,49 +464,68 @@ fn numbered_exit_control(instant: bool, hurry: bool, vehicle: bool) {
     let ai = game
         .source
         .read()
-        .unwrap()
+        .expect("source read lock")
         .get_ai_update_interface()
-        .unwrap();
+        .expect("source AI update interface");
     for frame in 31..=35 {
         game.operate(frame, |world| {
-            world.process_enter_path_queue(8).unwrap();
-            if ai.lock().unwrap().get_current_state_id()
+            world
+                .process_enter_path_queue(8)
+                .expect("process enter path queue");
+            if ai.lock().expect("AI mutex lock").get_current_state_id()
                 == Some(crate::ai::states::AIStateType::Enter as u32)
             {
                 ai.lock()
-                    .unwrap()
+                    .expect("AI mutex lock")
                     .update_enter_phase_with_world(world)
-                    .unwrap();
+                    .expect("update enter phase");
             }
         });
-        if game.source.read().unwrap().get_contained_by().is_some() {
+        if game
+            .source
+            .read()
+            .expect("source read lock")
+            .get_contained_by()
+            .is_some()
+        {
             break;
         }
     }
     assert_eq!(
-        game.source.read().unwrap().get_contained_by(),
+        game.source
+            .read()
+            .expect("source read lock")
+            .get_contained_by(),
         Some(owner_id)
     );
-    let parent_before = ai.lock().unwrap().get_current_state_id();
+    let parent_before = ai.lock().expect("AI mutex lock").get_current_state_id();
     game.operate(41, |world| {
         if hurry {
-            world.execute_hurry_exit(id).unwrap();
+            world.execute_hurry_exit(id).expect("execute hurry exit");
         } else {
             world
                 .execute_exit_command(id, instant, CommandSourceType::FromScript)
-                .unwrap();
+                .expect("execute exit command");
         }
     });
     if !instant && !hurry {
-        game.operate(42, |world| world.update_exit_phase(id).unwrap());
+        game.operate(42, |world| {
+            world.update_exit_phase(id).expect("update exit phase")
+        });
     }
-    assert_eq!(game.source.read().unwrap().get_contained_by(), None);
     assert_eq!(
-        *game.source.read().unwrap().get_position(),
+        game.source
+            .read()
+            .expect("source read lock")
+            .get_contained_by(),
+        None
+    );
+    assert_eq!(
+        *game.source.read().expect("source read lock").get_position(),
         Coord3D::new(30.0, 50.0, 0.0)
     );
     assert_eq!(
-        ai.lock().unwrap().get_current_state_id(),
+        ai.lock().expect("AI mutex lock").get_current_state_id(),
         if hurry {
             parent_before
         } else {
@@ -451,78 +538,82 @@ fn numbered_exit_control(instant: bool, hurry: bool, vehicle: bool) {
     for frame in 43..=1500 {
         let ai_proxy = owner
             .read()
-            .unwrap()
+            .expect("owner read lock")
             .named_update_registrations("AIUpdateInterface")
             .pop()
-            .unwrap();
+            .expect("AI update registration");
         game.operate_with_current(frame, Some(ai_proxy), |world| {
-            world.process_enter_path_queue(8).unwrap();
+            world
+                .process_enter_path_queue(8)
+                .expect("process enter path queue");
             if hurry {
                 let before = ai
                     .lock()
-                    .unwrap()
+                    .expect("AI mutex lock")
                     .unit_ai_for_test()
-                    .unwrap()
+                    .expect("unit AI state")
                     .native_waypoint_observation_for_test();
                 ai.lock()
-                    .unwrap()
+                    .expect("AI mutex lock")
                     .update_scheduled_tick_with_world(world)
-                    .unwrap();
+                    .expect("update scheduled AI tick");
                 let after = ai
                     .lock()
-                    .unwrap()
+                    .expect("AI mutex lock")
                     .unit_ai_for_test()
-                    .unwrap()
+                    .expect("unit AI state")
                     .native_waypoint_observation_for_test();
                 if frame <= 47 || before.temporary_state != after.temporary_state {
                     hurry_trace.push(format!(
                         "frame {frame}, pose {:?}, before {before:?}, after {after:?}",
-                        owner.read().unwrap().get_position()
+                        owner.read().expect("owner read lock").get_position()
                     ));
                 }
-            } else if ai.lock().unwrap().get_current_state_id()
+            } else if ai.lock().expect("AI mutex lock").get_current_state_id()
                 == Some(crate::ai::states::AIStateType::FollowPath as u32)
             {
                 ai.lock()
-                    .unwrap()
+                    .expect("AI mutex lock")
                     .update_follow_path_phase_with_world(world)
-                    .unwrap();
+                    .expect("update follow path phase");
                 ai.lock()
-                    .unwrap()
+                    .expect("AI mutex lock")
                     .update_locomotor_phase_with_world(world)
-                    .unwrap();
+                    .expect("update locomotor phase");
             }
         });
         let proxy = owner
             .read()
-            .unwrap()
+            .expect("owner read lock")
             .named_update_registrations("PhysicsBehavior")
             .pop()
-            .unwrap();
+            .expect("physics update registration");
         game.operate_with_current(frame, Some(proxy), |world| {
-            world.update_physics_phase(&owner).unwrap()
+            world
+                .update_physics_phase(&owner)
+                .expect("update owner physics phase")
         });
-        if (hurry && game.source.read().unwrap().get_position().x >= 95.0)
+        if (hurry && game.source.read().expect("source read lock").get_position().x >= 95.0)
             || (!hurry
-                && ai.lock().unwrap().get_current_state_id()
+                && ai.lock().expect("AI mutex lock").get_current_state_id()
                     == Some(crate::ai::states::AIStateType::Idle as u32))
         {
             break;
         }
     }
     assert_eq!(
-        ai.lock().unwrap().get_current_state_id(),
+        ai.lock().expect("AI mutex lock").get_current_state_id(),
         if hurry {
             parent_before
         } else {
             Some(crate::ai::states::AIStateType::Idle as u32)
         }
     );
-    let actual_position = *game.source.read().unwrap().get_position();
+    let actual_position = *game.source.read().expect("source read lock").get_position();
     assert!(
         actual_position.x >= 95.0,
         "exit pose {actual_position:?}, parent {:?}, hurry {hurry}, trace {hurry_trace:#?}",
-        ai.lock().unwrap().get_current_state_id()
+        ai.lock().expect("AI mutex lock").get_current_state_id()
     );
 }
 
@@ -532,34 +623,51 @@ fn owned_carrier_pose_redeploys_actual_cargo_and_observes_mass_without_peer_muta
     let peer = boarded();
     let owner = Arc::clone(&game.target);
     let passenger = Arc::clone(&game.source);
-    let peer_pose = peer.source.read().unwrap().get_transform_matrix();
+    let peer_pose = peer
+        .source
+        .read()
+        .expect("peer source read lock")
+        .get_transform_matrix();
     let expected_mass = passenger
         .read()
-        .unwrap()
+        .expect("passenger read lock")
         .get_physics()
-        .unwrap()
+        .expect("passenger physics module")
         .owned_base_mass()
-        .unwrap();
-    let mut pose = owner.read().unwrap().get_transform_matrix();
+        .expect("passenger base mass");
+    let mut pose = owner.read().expect("owner read lock").get_transform_matrix();
     pose.w_axis = glam::Vec4::new(140.0, 90.0, 0.0, 1.0);
     game.operate(60, |world| {
-        let cargo = world.observe_physics_cargo_owned(&owner).unwrap();
+        let cargo = world
+            .observe_physics_cargo_owned(&owner)
+            .expect("observe physics cargo");
         assert_eq!(cargo.contained_mass, expected_mass);
         assert_eq!(cargo.carrier_deck_height, 0.0);
-        world.set_physics_transform_owned(&owner, &pose).unwrap();
+        world
+            .set_physics_transform_owned(&owner, &pose)
+            .expect("set carrier physics transform");
     });
-    assert_eq!(owner.read().unwrap().get_transform_matrix(), pose);
     assert_eq!(
-        *passenger.read().unwrap().get_position(),
+        owner.read().expect("owner read lock").get_transform_matrix(),
+        pose
+    );
+    assert_eq!(
+        *passenger.read().expect("passenger read lock").get_position(),
         Coord3D::new(140.0, 90.0, 0.0),
         "a container without FIREPOINT bones redeploys each rider at its current position"
     );
     assert_eq!(
-        passenger.read().unwrap().get_contained_by(),
-        Some(owner.read().unwrap().get_id())
+        passenger
+            .read()
+            .expect("passenger read lock")
+            .get_contained_by(),
+        Some(owner.read().expect("owner read lock").get_id())
     );
     assert_eq!(
-        peer.source.read().unwrap().get_transform_matrix(),
+        peer.source
+            .read()
+            .expect("peer source read lock")
+            .get_transform_matrix(),
         peer_pose
     );
 }
@@ -591,7 +699,12 @@ fn nested_transport_boards_redeploys_and_removes_with_actual_owned_children() {
         false,
         Arc::new(EntryTemplate { base, modules }),
     );
-    let team = game.source.read().unwrap().get_team().unwrap();
+    let team = game
+        .source
+        .read()
+        .expect("source read lock")
+        .get_team()
+        .expect("source team");
     let child_id = game
         .factory
         .prepare_object(
@@ -601,69 +714,101 @@ fn nested_transport_boards_redeploys_and_removes_with_actual_owned_children() {
             Some(team),
             ObjectCreationFlags::empty(),
         )
-        .unwrap();
+        .expect("prepare child object");
     let child = game
         .factory
         .get_object(child_id)
-        .unwrap()
+        .expect("child object exists")
         .get_base_object()
-        .unwrap();
-    let nested_id = game.source.read().unwrap().get_id();
-    let outer_id = game.target.read().unwrap().get_id();
+        .expect("child base object exists");
+    let nested_id = game.source.read().expect("source read lock").get_id();
+    let outer_id = game.target.read().expect("target read lock").get_id();
     game.operate(30, |world| {
-        crate::modules::ai_world::complete_enter(world, child_id, nested_id).unwrap();
+        crate::modules::ai_world::complete_enter(world, child_id, nested_id)
+            .expect("complete child enter");
     });
     game.issue_enter(31);
     let ai = game
         .source
         .read()
-        .unwrap()
+        .expect("source read lock")
         .get_ai_update_interface()
-        .unwrap();
+        .expect("source AI update interface");
     for frame in 31..=36 {
         game.operate(frame, |world| {
-            world.process_enter_path_queue(8).unwrap();
-            if ai.lock().unwrap().get_current_state_id()
+            world
+                .process_enter_path_queue(8)
+                .expect("process enter path queue");
+            if ai.lock().expect("AI mutex lock").get_current_state_id()
                 == Some(crate::ai::states::AIStateType::Enter as u32)
             {
                 ai.lock()
-                    .unwrap()
+                    .expect("AI mutex lock")
                     .update_enter_phase_with_world(world)
-                    .unwrap();
+                    .expect("update enter phase");
             }
         });
-        if game.source.read().unwrap().get_contained_by().is_some() {
+        if game
+            .source
+            .read()
+            .expect("source read lock")
+            .get_contained_by()
+            .is_some()
+        {
             break;
         }
     }
-    assert_eq!(child.read().unwrap().get_contained_by(), Some(nested_id));
     assert_eq!(
-        game.source.read().unwrap().get_contained_by(),
+        child.read().expect("child read lock").get_contained_by(),
+        Some(nested_id)
+    );
+    assert_eq!(
+        game.source
+            .read()
+            .expect("source read lock")
+            .get_contained_by(),
         Some(outer_id)
     );
-    let mut pose = game.target.read().unwrap().get_transform_matrix();
+    let mut pose = game
+        .target
+        .read()
+        .expect("target read lock")
+        .get_transform_matrix();
     pose.w_axis = glam::Vec4::new(145.0, 110.0, 0.0, 1.0);
     let outer = Arc::clone(&game.target);
     game.operate(40, |world| {
-        world.set_physics_transform_owned(&outer, &pose).unwrap()
+        world
+            .set_physics_transform_owned(&outer, &pose)
+            .expect("set outer physics transform")
     });
     assert_eq!(
-        *child.read().unwrap().get_position(),
+        *child.read().expect("child read lock").get_position(),
         Coord3D::new(145.0, 110.0, 0.0)
     );
     game.operate(41, |world| {
-        world.remove_contained(nested_id, outer_id, false).unwrap()
+        world
+            .remove_contained(nested_id, outer_id, false)
+            .expect("remove nested transport")
     });
-    assert_eq!(game.source.read().unwrap().get_contained_by(), None);
-    assert_eq!(child.read().unwrap().get_contained_by(), Some(nested_id));
+    assert_eq!(
+        game.source
+            .read()
+            .expect("source read lock")
+            .get_contained_by(),
+        None
+    );
+    assert_eq!(
+        child.read().expect("child read lock").get_contained_by(),
+        Some(nested_id)
+    );
     assert!(
         game.source
             .read()
-            .unwrap()
+            .expect("source read lock")
             .get_contain()
-            .unwrap()
+            .expect("source contain module")
             .lock()
-            .unwrap()
+            .expect("contain mutex lock")
             .get_contained_objects()
             .contains(&child_id)
     );
@@ -674,45 +819,63 @@ fn boarding_removes_actual_group_member_and_retires_only_empty_supplied_group() 
     for keep_member in [false, true] {
         let mut game = NativeMatch::with_container(50.0, transport_template());
         let mut peer = NativeMatch::with_container(50.0, transport_template());
-        let id = game.source.read().unwrap().get_id();
-        let owner_id = game.target.read().unwrap().get_id();
+        let id = game.source.read().expect("source read lock").get_id();
+        let owner_id = game.target.read().expect("target read lock").get_id();
         let mut group = crate::ai::AiGroup::new(7);
         group.add(id);
         if keep_member {
             group.add(owner_id);
             game.target
                 .write()
-                .unwrap()
+                .expect("target write lock")
                 .enter_runtime_group(&group)
-                .unwrap();
+                .expect("enter target runtime group");
         }
         game.source
             .write()
-            .unwrap()
+            .expect("source write lock")
             .enter_runtime_group(&group)
-            .unwrap();
+            .expect("enter source runtime group");
         let actual = Arc::new(RwLock::new(group));
         game.groups.push(Arc::clone(&actual));
         let mut peer_group = crate::ai::AiGroup::new(7);
-        peer_group.add(peer.source.read().unwrap().get_id());
+        peer_group.add(peer.source.read().expect("peer source read lock").get_id());
         peer.source
             .write()
-            .unwrap()
+            .expect("peer source write lock")
             .enter_runtime_group(&peer_group)
-            .unwrap();
+            .expect("enter peer source runtime group");
         let peer_group = Arc::new(RwLock::new(peer_group));
         peer.groups.push(Arc::clone(&peer_group));
         game.operate(30, |world| {
-            crate::modules::ai_world::complete_enter(world, id, owner_id).unwrap();
+            crate::modules::ai_world::complete_enter(world, id, owner_id)
+                .expect("complete boarding enter");
         });
-        assert_eq!(game.source.read().unwrap().get_group_id(), None);
-        assert!(!actual.read().unwrap().is_member(id));
+        assert_eq!(
+            game.source
+                .read()
+                .expect("source read lock")
+                .get_group_id(),
+            None
+        );
+        assert!(!actual.read().expect("group read lock").is_member(id));
         assert_eq!(game.groups.len(), usize::from(keep_member));
         if keep_member {
             assert!(Arc::ptr_eq(&game.groups[0], &actual));
-            assert!(actual.read().unwrap().is_member(owner_id));
-            assert_eq!(game.target.read().unwrap().get_group_id(), Some(7));
+            assert!(actual.read().expect("group read lock").is_member(owner_id));
+            assert_eq!(
+                game.target
+                    .read()
+                    .expect("target read lock")
+                    .get_group_id(),
+                Some(7)
+            );
         }
-        assert!(peer_group.read().unwrap().is_member(id));
+        assert!(
+            peer_group
+                .read()
+                .expect("peer group read lock")
+                .is_member(id)
+        );
     }
 }

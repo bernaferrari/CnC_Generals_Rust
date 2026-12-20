@@ -34,46 +34,61 @@ use crate::game_logic::host_hacker_income::is_hacker_template;
 pub use crate::game_logic::host_hacker_income::is_hacker_template as is_hacker_disable_unit;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const HACKER_DISABLE_LOGIC_FPS: f32 = 30.0;
 
 /// Retail special power template.
+#[cfg(test)]
 pub const SPECIAL_ABILITY_HACKER_DISABLE_BUILDING: &str = "SpecialAbilityHackerDisableBuilding";
 
 /// SpecialAbilityUpdate StartAbilityRange residual.
+#[cfg(test)]
 pub const HACKER_DISABLE_START_ABILITY_RANGE: f32 = 150.0;
 
 /// C++ SpecialAbilityUpdate EffectDuration = 2000 ms for
 /// SpecialAbilityHackerDisableBuilding (2 seconds at 30 FPS logic).
+#[cfg(test)]
 pub const HACKER_DISABLE_EFFECT_DURATION_MS: u32 = 2_000;
 
 /// Logic-frame residual of EffectDuration (ms * 30 / 1000).
+#[cfg(test)]
 pub const HACKER_DISABLE_EFFECT_DURATION_FRAMES: u32 =
     (HACKER_DISABLE_EFFECT_DURATION_MS * 30) / 1000;
 
 /// Retail SpecialAbilityHackerDisableBuilding ReloadTime residual (msec).
+#[cfg(test)]
 pub const HACKER_DISABLE_RELOAD_MS: u32 = 500;
 /// ReloadTime 500ms → 15 frames @ 30 FPS.
+#[cfg(test)]
 pub const HACKER_DISABLE_RELOAD_FRAMES: u32 = 15;
 
 /// Retail SpecialAbilityUpdate UnpackTime residual (msec).
+#[cfg(test)]
 pub const HACKER_DISABLE_UNPACK_TIME_MS: u32 = 7_300;
 /// UnpackTime 7300ms → 219 frames @ 30 FPS.
+#[cfg(test)]
 pub const HACKER_DISABLE_UNPACK_TIME_FRAMES: u32 = 219;
 
 /// Retail SpecialAbilityUpdate PackTime residual (msec).
+#[cfg(test)]
 pub const HACKER_DISABLE_PACK_TIME_MS: u32 = 5_133;
 /// PackTime 5133ms → 154 frames @ 30 FPS (round).
+#[cfg(test)]
 pub const HACKER_DISABLE_PACK_TIME_FRAMES: u32 = 154;
 
 /// Retail SpecialAbilityUpdate PreparationTime residual (msec).
+#[cfg(test)]
 pub const HACKER_DISABLE_PREPARATION_TIME_MS: u32 = 3_000;
 /// PreparationTime 3000ms → 90 frames @ 30 FPS.
+#[cfg(test)]
 pub const HACKER_DISABLE_PREPARATION_TIME_FRAMES: u32 = 90;
 
 /// Retail SpecialAbilityUpdate PersistentPrepTime residual (msec).
 /// Drives how often the disable effect is re-triggered while packing prep.
+#[cfg(test)]
 pub const HACKER_DISABLE_PERSISTENT_PREP_TIME_MS: u32 = 333;
 /// PersistentPrepTime 333ms → 10 frames @ 30 FPS (round).
+#[cfg(test)]
 pub const HACKER_DISABLE_PERSISTENT_PREP_TIME_FRAMES: u32 = 10;
 
 /// Retail SpecialObject residual.
@@ -87,10 +102,13 @@ pub const HACKER_DISABLE_UNPACK_SOUND: &str = "HackerUnpack";
 pub const HACKER_DISABLE_PREP_SOUND_LOOP: &str = "HackerPrepLoop";
 
 /// Retail Weapon HackerDisableBuildingHack AttackRange residual.
+#[cfg(test)]
 pub const HACKER_DISABLE_WEAPON_ATTACK_RANGE: f32 = 75.0;
 /// Retail weapon template name.
+#[cfg(test)]
 pub const HACKER_DISABLE_WEAPON: &str = "HackerDisableBuildingHack";
 /// Retail DamageType residual marker.
+#[cfg(test)]
 pub const HACKER_DISABLE_DAMAGE_TYPE: &str = "HACK";
 
 // --- SuperweaponCashHack residual (SCIENCE_CashHack tiers; Command Center) ---
@@ -115,6 +133,7 @@ pub const CASH_HACK_RELOAD_FRAMES: u32 = 7_200;
 pub const CASH_HACK_ACTIVATE_AUDIO: &str = "CashHackActivate";
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn hacker_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -123,11 +142,13 @@ pub fn hacker_ms_to_frames(ms: u32) -> u32 {
 }
 
 /// Whether target is within StartAbilityRange residual.
+#[cfg(test)]
 pub fn hacker_disable_in_start_range(distance: f32) -> bool {
     distance <= HACKER_DISABLE_START_ABILITY_RANGE
 }
 
 /// Legal residual DisableBuilding target (enemy structure, not under construction).
+#[cfg(test)]
 pub fn is_legal_hacker_disable_target(
     is_alive: bool,
     is_structure: bool,
@@ -144,6 +165,7 @@ pub fn hacker_disable_need_to_face() -> bool {
 }
 
 /// C++ DisableFX small-building interleave (footprint < 300).
+#[cfg(test)]
 pub fn hacker_disable_fx_pulse(
     do_fx: bool,
     footprint_area: f32,
@@ -157,6 +179,7 @@ pub fn hacker_disable_fx_pulse(
 }
 
 /// Absolute expiry frame for residual disable (now + EffectDuration frames).
+#[cfg(test)]
 pub fn hacker_disable_until_frame(current_frame: u32) -> u32 {
     current_frame.saturating_add(HACKER_DISABLE_EFFECT_DURATION_FRAMES)
 }

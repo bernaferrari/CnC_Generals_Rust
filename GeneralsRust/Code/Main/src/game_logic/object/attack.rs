@@ -343,37 +343,6 @@ impl Object {
         content: Option<&crate::game_logic::projectile_definitions::ProjectileDefinitions>,
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> Option<(u8, super::combat::PendingProjectile)> {
-        self.prepare_passive_weapon_shot_with_operation(
-            slot,
-            target_id,
-            current_time,
-            target_is_infantry,
-            logic_frame,
-            muzzle_origin,
-            sound_events,
-            attack_events,
-            content,
-            audio,
-            0,
-            &mut Default::default(),
-        )
-    }
-
-    pub(crate) fn prepare_passive_weapon_shot_with_operation(
-        &mut self,
-        slot: u8,
-        target_id: ObjectId,
-        current_time: f32,
-        target_is_infantry: bool,
-        logic_frame: u32,
-        muzzle_origin: Vec3,
-        sound_events: &mut crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
-        attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
-        content: Option<&crate::game_logic::projectile_definitions::ProjectileDefinitions>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> Option<(u8, super::combat::PendingProjectile)> {
         self.prepare_weapon_shot_with_operation(
             WeaponShotRoute::Passive {
                 slot,
@@ -391,8 +360,8 @@ impl Object {
             attack_events,
             content,
             audio,
-            operation_frame,
-            operation_effects,
+            0,
+            &mut Default::default(),
             None,
             None,
             None,
@@ -854,7 +823,7 @@ impl Object {
             || {
                 solo_set.map_or_else(
                     || self.effective_weapon_damage(template_damage),
-                    |set| self.effective_weapon_damage_with_solo_set(template_damage, set),
+                    |set| template_damage * self.weapon_bonus_fields_with_solo_set(set).0,
                 )
             },
             |bonus| template_damage * bonus,
@@ -891,7 +860,7 @@ impl Object {
             || {
                 solo_set.map_or_else(
                     || self.effective_weapon_damage(secondary_base),
-                    |set| self.effective_weapon_damage_with_solo_set(secondary_base, set),
+                    |set| secondary_base * self.weapon_bonus_fields_with_solo_set(set).0,
                 )
             },
             |bonus| secondary_base * bonus,
@@ -1307,9 +1276,9 @@ impl Object {
         if native_rule.is_some() {
             self.refresh_weapon_fire_status_at_frame(logic_frame, owned_rof.unwrap_or(&[1.0; 3]));
         } else if let Some(rates) = owned_rof {
-            self.refresh_weapon_fire_status_with_owned_rof(current_time, rates);
+            self.refresh_weapon_fire_status_with_optional_solo_set(current_time, None, Some(rates));
         } else if let Some(set) = solo_set {
-            self.refresh_weapon_fire_status_with_solo_set(current_time, set);
+            self.refresh_weapon_fire_status_with_optional_solo_set(current_time, Some(set), None);
         } else {
             self.refresh_weapon_fire_status(current_time);
         }

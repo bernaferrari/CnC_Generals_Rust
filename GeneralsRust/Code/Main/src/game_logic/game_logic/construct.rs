@@ -323,8 +323,6 @@ impl GameLogic {
             scout_drone_residual_attaches: 0,
             hellfire_drone_residual_auto_fires: 0,
             hellfire_drone_residual_attaches: 0,
-            hellfire_scatter_applied: 0,
-            hellfire_scatter_misses: 0,
             radar_scans: crate::game_logic::host_radar_scan::HostRadarScanRegistry::new(),
             spy_satellites: crate::game_logic::host_spy_satellite::HostSpySatelliteRegistry::new(),
             spy_drones: crate::game_logic::host_spy_drone::HostSpyDroneRegistry::new(),
@@ -367,29 +365,16 @@ impl GameLogic {
             nuke_cannon_residual: crate::game_logic::host_nuke_cannon::HostNukeCannonRegistry::new(
             ),
             toxin_tractor: crate::game_logic::host_toxin_tractor::HostToxinTractorRegistry::new(),
-            raptor_residual_fires: 0,
-            humvee_tow_residual_fires: 0,
             cleanup_stream_missiles_spawned: 0,
             angry_mob_projectiles_spawned: 0,
-            comanche_cannon_residual_fires: 0,
             helix_minigun_residual_fires: 0,
             helix_minigun_residual_units_hit: 0,
             battle_drone_residual_attaches: 0,
             battle_drone_residual_fires: 0,
             battle_drone_residual_repairs: 0,
             battle_drone_residual_repair_amount: 0.0,
-            overlord_gun_residual_fires: 0,
-            jarmen_kell_residual_fires: 0,
-            red_guard_residual_fires: 0,
-            tank_hunter_residual_fires: 0,
             tank_hunter_residual_tnt_plants: 0,
             hacker_disable_building_count: 0,
-            minigunner_residual_ground_fires: 0,
-            minigunner_residual_aa_fires: 0,
-            burton_residual_sniper_fires: 0,
-            burton_residual_knife_kills: 0,
-            rpg_trooper_residual_fires: 0,
-            terrorist_residual_detonations: 0,
             missile_defender_residual_laser_specials: 0,
             missile_defender_laser_beams_spawned: 0,
             dragon_tank_residual_black_napalm_upgrades: 0,
@@ -401,7 +386,6 @@ impl GameLogic {
             patriot_residual_aa_fires: 0,
             supw_patriot_emp_sparks_spawned: 0,
             patriot_assist_residual_requests: 0,
-            patriot_assist_residual_fires: 0,
             patriot_assist_residual_accepts: 0,
             weapon_lasers: Vec::new(),
             weapon_laser_beams_spawned: 0,
@@ -1016,8 +1000,6 @@ impl GameLogic {
         self.scout_drone_residual_attaches = 0;
         self.hellfire_drone_residual_auto_fires = 0;
         self.hellfire_drone_residual_attaches = 0;
-        self.hellfire_scatter_applied = 0;
-        self.hellfire_scatter_misses = 0;
         self.radar_scans.clear();
         self.spy_satellites.clear();
         self.spy_drones.clear();
@@ -1053,26 +1035,14 @@ impl GameLogic {
         self.scud_poison_zones.clear();
         self.nuke_cannon_residual.clear();
         self.toxin_tractor.clear();
-        self.raptor_residual_fires = 0;
-        self.comanche_cannon_residual_fires = 0;
         self.helix_minigun_residual_fires = 0;
         self.helix_minigun_residual_units_hit = 0;
         self.battle_drone_residual_attaches = 0;
         self.battle_drone_residual_fires = 0;
         self.battle_drone_residual_repairs = 0;
         self.battle_drone_residual_repair_amount = 0.0;
-        self.overlord_gun_residual_fires = 0;
-        self.jarmen_kell_residual_fires = 0;
-        self.red_guard_residual_fires = 0;
-        self.tank_hunter_residual_fires = 0;
         self.tank_hunter_residual_tnt_plants = 0;
         self.hacker_disable_building_count = 0;
-        self.minigunner_residual_ground_fires = 0;
-        self.minigunner_residual_aa_fires = 0;
-        self.burton_residual_sniper_fires = 0;
-        self.burton_residual_knife_kills = 0;
-        self.rpg_trooper_residual_fires = 0;
-        self.terrorist_residual_detonations = 0;
         self.missile_defender_residual_laser_specials = 0;
         self.missile_defender_laser_beams_spawned = 0;
         self.dragon_tank_residual_black_napalm_upgrades = 0;
@@ -1084,7 +1054,6 @@ impl GameLogic {
         self.patriot_residual_aa_fires = 0;
         self.supw_patriot_emp_sparks_spawned = 0;
         self.patriot_assist_residual_requests = 0;
-        self.patriot_assist_residual_fires = 0;
         self.patriot_assist_residual_accepts = 0;
         self.pending_patriot_assists.clear();
         self.stealth_detector_rate_scans = 0;

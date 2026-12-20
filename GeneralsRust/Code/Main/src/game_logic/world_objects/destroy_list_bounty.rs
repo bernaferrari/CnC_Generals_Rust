@@ -10,13 +10,11 @@ mod transport_movement_owner_tests;
 use crate::read_or_recover;
 
 impl GameLogic {
-    /// Wave 912: true when destroy queue or destroy-ready residual has work.
     #[inline]
     pub fn has_pending_destroy_work(&self) -> bool {
         !self.objects_to_destroy.is_empty() || self.objects.failed_retirement_reason().is_some()
     }
 
-    /// Wave 912: process destroy list only when residual work is pending.
     #[inline]
     pub fn process_destroy_list_if_needed(&mut self) {
         self.process_destroy_list_if_needed_with_effects(
@@ -505,7 +503,6 @@ impl GameLogic {
         self.cash_bounty.bounty_earned_total
     }
 
-    /// Host cash bounty registry (tests / honesty).
     pub fn cash_bounty_registry(
         &self,
     ) -> &crate::game_logic::host_cash_bounty::HostCashBountyRegistry {

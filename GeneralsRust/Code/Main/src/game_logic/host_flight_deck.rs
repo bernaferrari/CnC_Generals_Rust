@@ -243,7 +243,7 @@ impl GameLogic {
         };
         let authored_guard = authored.read();
         let Some(authored) = authored_guard.downcast_ref::<
-            gamelogic::object::behavior::flight_deck_behavior::FlightDeckBehaviorModuleData
+            generals_sim::object::flight_deck_behavior::FlightDeckBehaviorModuleData
         >() else { return };
         if self
             .objects

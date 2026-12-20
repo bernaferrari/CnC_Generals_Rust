@@ -29,12 +29,15 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const HACKER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail CashUpdateDelay = 2000 ms (field).
+#[cfg(test)]
 pub const HACKER_CASH_UPDATE_DELAY_MS: u32 = 2000;
 
 /// Retail CashUpdateDelayFast = 1800 ms (inside Internet Center).
+#[cfg(test)]
 pub const HACKER_CASH_UPDATE_DELAY_FAST_MS: u32 = 1800;
 
 /// Field cash interval frames (parseDurationUnsignedInt @ 30 FPS).
@@ -154,6 +157,7 @@ impl HostHackerFloatingText {
 }
 
 /// Convert ms duration to logic frames (30 FPS residual).
+#[cfg(test)]
 pub fn cash_interval_frames_from_ms(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -194,6 +198,7 @@ pub fn cash_amount_for_level(level: VeterancyLevel) -> u32 {
 }
 
 /// Interval frames: fast when contained in Internet Center.
+#[cfg(test)]
 pub fn cash_interval_frames(in_internet_center: bool) -> u32 {
     if in_internet_center {
         HACKER_CASH_INTERVAL_FAST_FRAMES
@@ -615,12 +620,17 @@ impl HostHackerIncomeRegistry {
 // --- Wave 69 residual honesty peels (retail HackInternet / body / floating text) ---
 
 /// Retail unpack residual (msec) — honesty peel only (host skips anim matrix).
+#[cfg(test)]
 pub const HACKER_UNPACK_TIME_MS: u32 = 7_300;
 /// Retail pack residual (msec).
+#[cfg(test)]
 pub const HACKER_PACK_TIME_MS: u32 = 5_133;
 
+#[cfg(test)]
 pub const HACKER_BUILD_COST: u32 = 625;
+#[cfg(test)]
 pub const HACKER_BUILD_TIME_FRAMES: u32 = 600;
+#[cfg(test)]
 pub const HACKER_TRANSPORT_SLOT_COUNT: u32 = 1;
 
 #[cfg(test)]

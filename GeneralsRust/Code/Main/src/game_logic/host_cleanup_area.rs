@@ -43,38 +43,49 @@ pub const HOST_CLEANUP_AREA_RADIUS: f32 = 50.0;
 pub const HOST_CLEANUP_SCAN_RANGE: f32 = 100.0;
 
 /// Retail CleanupHazardUpdate ScanRate residual (msec).
+#[cfg(test)]
 pub const HOST_CLEANUP_SCAN_RATE_MS: u32 = 1_000;
 /// ScanRate 1000ms → 30 frames @ 30 FPS.
+#[cfg(test)]
 pub const HOST_CLEANUP_SCAN_RATE_FRAMES: u32 = 30;
 
 /// Retail CleanupHazardUpdate WeaponSlot residual.
+#[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_SLOT: &str = "PRIMARY";
 
 /// Retail AmbulanceCleanHazardWeapon PrimaryDamage residual.
+#[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_DAMAGE: f32 = 100.0;
 /// Retail AttackRange residual (= ScanRange when equal — move if scan exceeds).
 pub const HOST_CLEANUP_WEAPON_ATTACK_RANGE: f32 = 100.0;
 /// Retail DelayBetweenShots residual (msec).
+#[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_DELAY_MS: u32 = 40;
 /// Delay 40ms → 2 frames @ 30 FPS (ceil).
 pub const HOST_CLEANUP_WEAPON_DELAY_FRAMES: u32 = 2;
 /// Retail ClipSize residual.
+#[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_CLIP_SIZE: u32 = 30;
 /// Retail ClipReloadTime residual (msec).
+#[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_CLIP_RELOAD_MS: u32 = 40;
 /// ClipReload 40ms → 2 frames.
+#[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_CLIP_RELOAD_FRAMES: u32 = 2;
 /// Retail WeaponSpeed residual (dist/sec).
 pub const HOST_CLEANUP_WEAPON_SPEED: f32 = 600.0;
 /// Retail DamageType residual.
+#[cfg(test)]
 pub const HOST_CLEANUP_DAMAGE_TYPE: &str = "HAZARD_CLEANUP";
 /// Retail weapon template residual.
+#[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_NAME: &str = "AmbulanceCleanHazardWeapon";
 /// Retail projectile residual.
 pub const HOST_CLEANUP_PROJECTILE: &str = "CleanupStreamProjectile";
 /// MissileAI InitialVelocity residual (dist/sec).
 pub const CLEANUP_STREAM_MISSILE_INITIAL_VELOCITY: f32 = 120.0;
 /// MissileAI FuelLifetime 600ms residual.
+#[cfg(test)]
 pub const CLEANUP_STREAM_MISSILE_FUEL_MS: u32 = 600;
 /// Fuel 600ms → 18 frames @ 30 FPS (ceil).
 pub const CLEANUP_STREAM_MISSILE_FUEL_FRAMES: u32 = 18;
@@ -83,6 +94,7 @@ pub const CLEANUP_STREAM_MISSILE_TURN_DISTANCE: f32 = 2.0;
 /// MaxHealth residual.
 pub const CLEANUP_STREAM_MISSILE_MAX_HEALTH: f32 = 100.0;
 /// TryToFollowTarget residual.
+#[cfg(test)]
 pub const CLEANUP_STREAM_MISSILE_SEEK: bool = false;
 /// IgnitionDelay residual frames.
 pub const CLEANUP_STREAM_MISSILE_IGNITION_DELAY_FRAMES: u32 = 0;
@@ -90,8 +102,10 @@ pub const CLEANUP_STREAM_MISSILE_IGNITION_DELAY_FRAMES: u32 = 0;
 /// Retail projectile stream residual.
 pub const HOST_CLEANUP_PROJECTILE_STREAM: &str = "CleanupHazardProjectileStream";
 /// Retail FireFX residual.
+#[cfg(test)]
 pub const HOST_CLEANUP_FIRE_FX: &str = "WeaponFX_CleanupFireWeapon";
 /// Retail ProjectileDetonationFX residual.
+#[cfg(test)]
 pub const HOST_CLEANUP_DETONATION_FX: &str = "WeaponFX_CleanupToxinDetonation";
 
 /// Retail CleanupAreaPower MaxMoveDistanceFromLocation (= 300).
@@ -111,6 +125,7 @@ pub const CLEANUP_AREA_HAZARD_AUDIO: &str = "CleanupHazardDetox";
 pub const CLEANUP_AREA_MINE_AUDIO: &str = "MineCleared";
 
 /// Convert msec residual → logic frames @ 30 FPS (ceil).
+#[cfg(test)]
 pub fn cleanup_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -122,6 +137,7 @@ pub fn cleanup_ms_to_frames(ms: u32) -> u32 {
 ///
 /// Retail comment: "If this range exceeds the AmbulanceCleanHazardWeapon
 /// AttackRange, it'll move!"
+#[cfg(test)]
 pub fn cleanup_scan_requires_move(scan_range: f32, attack_range: f32) -> bool {
     scan_range > attack_range
 }
@@ -154,6 +170,7 @@ pub fn is_cleanup_area_caster(template_name: &str) -> bool {
 }
 
 /// 2D distance check residual (C++ FROM_CENTER_2D).
+#[cfg(test)]
 pub fn in_cleanup_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool {
     let dx = center.0 - target.0;
     let dz = center.1 - target.1;

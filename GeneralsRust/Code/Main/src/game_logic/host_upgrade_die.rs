@@ -26,7 +26,6 @@ impl HostUpgradeDieData {
     }
 }
 
-/// Honesty counters.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostUpgradeDieRegistry {
     pub removals: u32,

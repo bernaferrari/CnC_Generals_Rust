@@ -36,24 +36,34 @@ use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
 use glam::Vec3;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const BURTON_LOGIC_FPS: f32 = 30.0;
 
 /// Retail PrimaryDamage base (sniper).
 pub const BURTON_SNIPER_DAMAGE: f32 = 40.0;
 /// Retail AttackRange (sniper).
+#[cfg(test)]
 pub const BURTON_SNIPER_RANGE: f32 = 125.0;
+#[cfg(test)]
 pub const BURTON_SNIPER_BASE_DELAY_FRAMES: u32 = 3;
 /// Retail ClipSize residual honesty (fail-closed volley matrix).
+#[cfg(test)]
 pub const BURTON_CLIP_SIZE: u32 = 3;
+#[cfg(test)]
 pub const BURTON_CLIP_RELOAD_FRAMES: u32 = 15;
 
 /// Knife PrimaryDamage residual (one-shot kill).
+#[cfg(test)]
 pub const BURTON_KNIFE_DAMAGE: f32 = 10_000.0;
 /// Knife AttackRange residual.
+#[cfg(test)]
 pub const BURTON_KNIFE_RANGE: f32 = 3.0;
+#[cfg(test)]
 pub const BURTON_KNIFE_DELAY_FRAMES: u32 = 41;
 /// Knife ClipSize residual.
+#[cfg(test)]
 pub const BURTON_KNIFE_CLIP_SIZE: u32 = 1;
+#[cfg(test)]
 pub const BURTON_KNIFE_PRE_ATTACK_FRAMES: u32 = 25;
 
 // --- Body / vision residual ---
@@ -85,6 +95,7 @@ pub const BURTON_FLEE_RANGE_AFTER_CHARGE: f32 = 100.0;
 pub const BURTON_TIMED_PERSIST_WHEN_OWNER_DIES: bool = true;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn burton_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -95,6 +106,7 @@ pub fn burton_ms_to_frames(ms: u32) -> u32 {
 /// Whether template is a residual Colonel Burton hero.
 ///
 /// Fail-closed: name residual. Excludes weapons / science / debris tokens.
+#[cfg(test)]
 pub fn is_colonel_burton_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     if n.is_empty() {
@@ -133,11 +145,13 @@ pub fn is_colonel_burton_template(template_name: &str) -> bool {
 }
 
 /// Sniper delay frames residual (base DelayBetweenShots; clip reload fail-closed).
+#[cfg(test)]
 pub fn burton_sniper_delay_frames() -> u32 {
     BURTON_SNIPER_BASE_DELAY_FRAMES
 }
 
 /// (damage, range, delay_frames) for sniper residual.
+#[cfg(test)]
 pub fn burton_sniper_weapon_stats() -> (f32, f32, u32) {
     (
         BURTON_SNIPER_DAMAGE,
@@ -147,6 +161,7 @@ pub fn burton_sniper_weapon_stats() -> (f32, f32, u32) {
 }
 
 /// Build residual PRIMARY sniper Weapon.
+#[cfg(test)]
 pub fn burton_sniper_weapon() -> Weapon {
     let (damage, range, delay) = burton_sniper_weapon_stats();
     Weapon {
@@ -175,6 +190,7 @@ pub fn burton_sniper_weapon() -> Weapon {
 }
 
 /// Residual knife Weapon (close-range one-shot).
+#[cfg(test)]
 pub fn burton_knife_weapon() -> Weapon {
     Weapon {
         damage: BURTON_KNIFE_DAMAGE,
@@ -204,6 +220,7 @@ pub fn burton_knife_weapon() -> Weapon {
 /// Whether knife residual should apply for this shot.
 ///
 /// Residual: target is living infantry, horizontal distance ≤ BURTON_KNIFE_RANGE.
+#[cfg(test)]
 pub fn should_apply_burton_knife_residual(
     is_burton: bool,
     target_is_infantry: bool,
@@ -219,17 +236,17 @@ pub fn should_apply_burton_knife_residual(
 
 /// 2D distance residual (XZ plane).
 pub fn distance_2d(ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
-    let dx = ax - bx;
-    let dz = az - bz;
-    (dx * dx + dz * dz).sqrt()
+    crate::game_logic::host_types::host_distance_2d_xz(ax, az, bx, bz)
 }
 
 /// Whether producer may plant another remote charge (MaxSpecialObjects residual).
+#[cfg(test)]
 pub fn can_plant_remote_charge(active_remote_count: u32) -> bool {
     active_remote_count < BURTON_MAX_REMOTE_CHARGES
 }
 
 /// Whether producer may plant another timed charge (MaxSpecialObjects residual).
+#[cfg(test)]
 pub fn can_plant_timed_charge(active_timed_count: u32) -> bool {
     active_timed_count < BURTON_MAX_TIMED_CHARGES
 }
@@ -237,6 +254,7 @@ pub fn can_plant_timed_charge(active_timed_count: u32) -> bool {
 /// C++ `SpecialAbilityUpdate::finishAbility` flee point
 /// (`SpecialAbilityUpdate.cpp:1733-1818`): `±dir * FleeRangeAfterCompletion`.
 /// Flip-after-pack/unpack adds the facing vector; otherwise subtract.
+#[cfg(test)]
 pub fn flee_point_after_charge(
     pos: Vec3,
     dir_x: f32,

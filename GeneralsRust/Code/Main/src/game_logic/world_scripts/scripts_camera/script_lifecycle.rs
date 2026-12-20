@@ -1,5 +1,6 @@
 //! CPP Team2223/2414: evacuation precedes a fresh canonical roster walk.
 use super::*;
+use crate::{lock_factory, read_or_recover, write_or_recover};
 use generals_sim::scripting::lifecycle_actions::LifecycleAction;
 
 struct LifecycleNeutralTransfer {
@@ -21,18 +22,11 @@ struct OwnedTeamLifecycleHost<'w, 's, 'e> {
 
 impl generals_sim::team_lifecycle::TeamLifecycleHost for OwnedTeamLifecycleHost<'_, '_, '_> {
     fn roster_members(&mut self) -> Vec<u32> {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .expect("owned lifecycle roster");
+        let factory = lock_factory(&self.world.team_factory);
         let Some(team) = factory.instances().find_by_id(self.team_id) else {
             return Vec::new();
         };
-        team.read()
-            .expect("owned lifecycle roster read")
-            .get_members()
-            .to_vec()
+        read_or_recover(&team).get_members().to_vec()
     }
 
     fn member_facts(
@@ -72,11 +66,7 @@ impl generals_sim::team_lifecycle::TeamLifecycleHost for OwnedTeamLifecycleHost<
         let Some(neutral) = &self.neutral else {
             return Ok(());
         };
-        let source = self
-            .world
-            .team_factory
-            .lock()
-            .expect("owned lifecycle transfer source")
+        let source = lock_factory(&self.world.team_factory)
             .instances()
             .find_by_id(self.team_id);
         if let Some((object, ownership_events, partition)) = self
@@ -93,16 +83,9 @@ impl generals_sim::team_lifecycle::TeamLifecycleHost for OwnedTeamLifecycleHost<
             object.team_instance_id = Some(neutral.destination_id);
         }
         if let Some(source) = source {
-            source
-                .write()
-                .expect("owned lifecycle transfer source roster")
-                .remove_member(object_id);
+            write_or_recover(&source).remove_member(object_id);
         }
-        neutral
-            .destination
-            .write()
-            .expect("neutral lifecycle destination roster")
-            .add_member(object_id);
+        write_or_recover(&neutral.destination).add_member(object_id);
         Ok(())
     }
 
@@ -238,11 +221,11 @@ impl GameLogic {
             return Ok(());
         };
         let (name, controller) = {
-            let factory = self.team_factory.lock().expect("owned lifecycle team");
+            let factory = lock_factory(&self.team_factory);
             let Some(team) = factory.instances().find_by_id(team_id) else {
                 return Ok(());
             };
-            let team = team.read().expect("owned lifecycle identity");
+            let team = read_or_recover(&team);
             (
                 team.get_name().to_string(),
                 team.get_controlling_player_id(),
@@ -262,16 +245,10 @@ impl GameLogic {
         let neutral_transfer = neutral.and_then(|player| {
             let default_name = self.default_host_team_instance_name(Some(player), Team::Neutral);
             let destination = {
-                let mut factory = self
-                    .team_factory
-                    .lock()
-                    .expect("neutral lifecycle destination");
+                let mut factory = lock_factory(&self.team_factory);
                 factory.find_team(&default_name)
             }?;
-            let destination_id = destination
-                .read()
-                .expect("neutral lifecycle destination identity")
-                .get_id();
+            let destination_id = read_or_recover(&destination).get_id();
             Some(LifecycleNeutralTransfer {
                 player: Some(player),
                 default_name,

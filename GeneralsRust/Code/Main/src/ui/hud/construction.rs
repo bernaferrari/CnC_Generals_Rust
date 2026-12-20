@@ -5,7 +5,7 @@ use super::*;
 /// Residual bucket kept for force_tab / hide; GameHUD does not invent a cameo grid.
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
-struct CommandSetCameo {
+pub(super) struct CommandSetCameo {
     tab: ConstructionTab,
     item_name: String,
     display_name: String,

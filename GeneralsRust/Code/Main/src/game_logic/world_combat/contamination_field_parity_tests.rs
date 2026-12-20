@@ -145,7 +145,11 @@ fn toxin_tractor_poison_damages_landed_aircraft_by_bounding_sphere_and_sources_f
         logic.frame,
         crate::game_logic::host_toxin_tractor::AnthraxResidualTier::None,
     );
-    logic.update_toxin_tractor_poison_zones().unwrap();
+    logic
+        .update_toxin_tractor_poison_zones_with_effects(
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .unwrap();
 
     let field_object = logic.toxin_tractor.active_zones()[0]
         .object_id

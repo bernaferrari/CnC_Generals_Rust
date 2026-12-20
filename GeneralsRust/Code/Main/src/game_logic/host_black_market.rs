@@ -44,18 +44,22 @@ pub const BLACK_MARKET_LOGIC_FPS: f32 = 30.0;
 pub const BLACK_MARKET_DEPOSIT_AMOUNT: u32 = 20;
 
 /// Retail DepositTiming = 2000 ms.
+#[cfg(test)]
 pub const BLACK_MARKET_DEPOSIT_TIMING_MS: u32 = 2000;
 
 /// Retail DepositTiming = 2000 ms → frames at 30 FPS (parseDurationUnsignedInt).
 pub const BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES: u32 = 60;
 
 /// C++ AutoDepositUpdate floating text Z lift (pos.z += 10.0f). Host Y-up → Y + 10.
+#[cfg(test)]
 pub const BLACK_MARKET_FLOATING_TEXT_Z_OFFSET: f32 = 10.0;
 
 /// Residual GameText key honesty for cash gain caption.
+#[cfg(test)]
 pub const BLACK_MARKET_FLOATING_TEXT_ADD_CASH_KEY: &str = "GUI:AddCash";
 
 /// Residual floating text alpha (C++ GameMakeColor(0,0,0,230) OR'd onto player color).
+#[cfg(test)]
 pub const BLACK_MARKET_FLOATING_TEXT_ALPHA: u8 = 230;
 
 /// Retail InitialCaptureBonus residual (0 for GLABlackMarket).
@@ -78,10 +82,7 @@ pub(crate) fn legacy_black_market_auto_deposit_values(
 /// Convert residual milliseconds to logic frames @ 30 FPS.
 /// Matches C++ `INI::parseDurationUnsignedInt` (`INI.cpp:1693-1697`): `ceilf(ConvertDurationFromMsecsToFrames(ms))`.
 pub fn black_market_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * (BLACK_MARKET_LOGIC_FPS / 1000.0)).ceil() as u32
+    crate::game_logic::host_types::host_ms_to_frames_ceil_pre_mul(ms)
 }
 
 /// Convert deposit timing milliseconds to logic frames (30 FPS residual).
@@ -114,6 +115,7 @@ pub fn is_fake_black_market_template(name: &str) -> bool {
 }
 
 /// Alias for template detection (name residual).
+#[cfg(test)]
 pub fn is_black_market_structure(name: &str) -> bool {
     is_black_market_template(name)
 }

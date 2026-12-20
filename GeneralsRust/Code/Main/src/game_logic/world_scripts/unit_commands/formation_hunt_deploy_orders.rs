@@ -6,7 +6,7 @@ use crate::read_or_recover;
 
 impl GameLogic {
     #[cfg(test)]
-    /// Wave 231: force-attack ground location.
+    /// Force-attack ground location.
     pub fn unit_command_attack_ground(&mut self, id: ObjectId, location: glam::Vec3) -> bool {
         if self.unit_refuses_ai_orders(id) {
             return false;
@@ -115,7 +115,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Wave 232: dozer construct — path/destination + Constructing AI state.
+    /// Dozer construct — path/destination + Constructing AI state.
     /// C++ `findGoodBuildOrRepairPosition` docks at half major radius and
     /// `ignoreObstacle(goalObject)` so the scaffold is not an A* wall.
     pub fn unit_command_begin_construct(
@@ -275,7 +275,7 @@ impl GameLogic {
         unit.set_ai_state(AIState::Moving, frame, audio);
     }
 
-    /// Wave 232: stamp formation id + offset (create/dissolve).
+    /// Stamp formation id + offset (create/dissolve).
     pub fn unit_command_set_formation(
         &mut self,
         id: ObjectId,
@@ -289,7 +289,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 232: full guard order (position or object) with radius/mode.
+    /// Full guard order (position or object) with radius/mode.
     /// Returns whether unit accepted the order; caller may still path.
     pub fn unit_command_guard_full(
         &mut self,
@@ -397,7 +397,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 232: set guard radius only (guard area residual).
+    /// Set guard radius only (guard area residual).
     pub fn unit_command_set_guard_radius(&mut self, id: ObjectId, radius: f32) -> bool {
         let Some(unit) = self.objects.get_mut(&id) else {
             return false;
@@ -564,7 +564,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 232: hunt/patrol residual.
+    /// Hunt/patrol residual.
     pub fn unit_command_patrol(&mut self, id: ObjectId) -> bool {
         if self.unit_refuses_ai_orders(id) {
             return false;
@@ -655,7 +655,7 @@ impl GameLogic {
         false
     }
 
-    /// Wave 232: cheer model-condition residual.
+    /// Cheer model-condition residual.
     pub fn unit_command_cheer(
         &mut self,
         id: ObjectId,
@@ -825,7 +825,7 @@ impl GameLogic {
         Ok(true)
     }
 
-    /// Wave 232: attack nearest of team without force flag (attack-team residual).
+    /// Attack nearest of team without force flag (attack-team residual).
     pub fn unit_command_attack_soft(&mut self, id: ObjectId, target_id: ObjectId) -> bool {
         if self.unit_refuses_ai_orders(id) {
             return false;
@@ -918,7 +918,7 @@ impl GameLogic {
         adjusted
     }
 
-    /// Wave 232: free group move — stop attack, path, clear formation if goal not offset.
+    /// Free group move — stop attack, path, clear formation if goal not offset.
     pub fn unit_command_move_free(
         &mut self,
         id: ObjectId,

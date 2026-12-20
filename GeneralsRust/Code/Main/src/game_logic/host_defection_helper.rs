@@ -17,6 +17,7 @@ pub const DEFECTION_DETECTION_TIME_MAX: u32 = 30 * 10;
 /// C++ DEFAULT_DEFECTION_DETECTION_PROTECTION_TIME_LIMIT residual (often same 10s).
 pub const DEFAULT_DEFECTION_PROTECTION_FRAMES: u32 = DEFECTION_DETECTION_TIME_MAX;
 /// Pilot OCL InvulnerableTime 2000ms → 60f residual (withDefectorFX=false path).
+#[cfg(test)]
 pub const PILOT_INVULNERABLE_DEFECTION_FRAMES: u32 = 60;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

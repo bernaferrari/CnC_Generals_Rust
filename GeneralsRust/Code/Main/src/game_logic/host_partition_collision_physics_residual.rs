@@ -956,7 +956,6 @@ mod tests {
     #[test]
     fn collision_dispatch_and_geometry_extents() {
         assert!({
-            // Geometry type residual anchors (cross-link Wave 84).
             GEOMETRY_NUM_TYPES_RESIDUAL == 3
                 && GEOMETRY_SPHERE_RESIDUAL == 0
                 && GEOMETRY_CYLINDER_RESIDUAL == 1

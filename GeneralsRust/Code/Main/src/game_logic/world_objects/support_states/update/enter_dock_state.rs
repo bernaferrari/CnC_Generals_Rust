@@ -805,7 +805,6 @@ impl GameLogic {
             } else {
                 AIState::Docked
             };
-            // Host-immediate garrison/dock residual under decision auth.
             {}
             obj.set_ai_state(
                 __ai_st,
@@ -836,32 +835,28 @@ impl GameLogic {
             }
             self.admit_local_drawable_deselected(object_id);
         } else if container_is_overlord_bunker {
-            // China Overlord BattleBunker residual load (redirected bunker slots).
+            // China Overlord BattleBunker load (redirected bunker slots).
             self.record_overlord_bunker_residual_enter();
         } else if container_is_battle_bus {
-            // GLA Battle Bus residual load (Slots=8 infantry transport).
+            // GLA Battle Bus load (Slots=8 infantry transport).
             self.record_battle_bus_residual_load();
         } else if container_is_technical {
-            // GLA Technical residual load (Slots=5 infantry; no passenger fire).
-            self.record_technical_residual_load();
         } else if container_is_combat_cycle {
-            // GLA Combat Cycle residual load (Slots=1) + rider weapon switch.
-            self.record_combat_cycle_residual_load();
             self.refresh_combat_cycle_rider_weapon(container_id);
         } else if container_is_combat_chinook {
-            // AirF Combat Chinook residual load (Slots=8 + passenger fire).
+            // AirF Combat Chinook load (Slots=8 + passenger fire).
             self.record_combat_chinook_residual_load();
         } else if container_is_listening_outpost {
-            // China Listening Outpost residual load (Slots=2 + passenger fire).
+            // China Listening Outpost load (Slots=2 + passenger fire).
             self.record_listening_outpost_residual_load();
         } else if container_is_troop_crawler {
-            // China Troop Crawler residual load (Slots=8; exit-to-fight).
+            // China Troop Crawler load (Slots=8; exit-to-fight).
             self.record_troop_crawler_residual_load();
         } else {
-            // Vehicle transport residual load (Humvee / generic transport).
+            // Vehicle transport load (Humvee / generic transport).
             self.record_transport_residual_load();
         }
-        // Unauthored residual hulls still use their original refresh route.
+        // Unauthored hulls still use their original refresh route.
         if !transport_callback && !container_is_structure {
             self.refresh_battle_bus_armed_riders_weapon_set(container_id);
         }

@@ -220,7 +220,6 @@ impl GameLogic {
 
             obj.set_status_sold(true);
             obj.set_status_unselectable(true);
-            // Wave 212: deselect logs host_status selected last-writer.
             obj.deselect();
             obj.apply_sell_scaffold_model_conditions();
         }
@@ -323,9 +322,6 @@ impl GameLogic {
             self.queue_radar_message_for_team(team, msg);
         }
     }
-
-    /// Wave 716: after GW construction writeback records sell-ready structures,
-    /// host applies refund/destroy in the same coupled tick (not next frame).
 
     /// C++ `BuildAssistant::update`: a non-zero Object INI `RefundValue`
     /// overrides the ordinary `calcCostToBuild(player) * SellPercentage`

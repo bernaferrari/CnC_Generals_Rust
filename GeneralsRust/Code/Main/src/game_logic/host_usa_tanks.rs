@@ -40,6 +40,7 @@ use super::Weapon;
 use glam::Vec3;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const USA_TANKS_LOGIC_FPS: f32 = 30.0;
 
 /// Retail CrusaderTankGun primary weapon.
@@ -56,27 +57,35 @@ pub const UPGRADE_AMERICA_COMPOSITE_ARMOR: &str = "Upgrade_AmericaCompositeArmor
 /// Retail tank gun PrimaryDamage residual.
 pub const USA_TANK_GUN_DAMAGE: f32 = 60.0;
 /// Retail ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const USA_TANK_GUN_SCATTER_VS_INFANTRY: f32 = 10.0;
 /// Retail Lazr_CrusaderTankGun PrimaryDamage residual.
 pub const LAZR_CRUSADER_TANK_GUN_DAMAGE: f32 = 80.0;
 /// Retail Lazr_PaladinTankGun PrimaryDamage residual.
 pub const LAZR_PALADIN_TANK_GUN_DAMAGE: f32 = 70.0;
 /// Retail tank gun AttackRange residual.
+#[cfg(test)]
 pub const USA_TANK_GUN_RANGE: f32 = 150.0;
 /// Retail DelayBetweenShots 2000ms → 60 frames @ 30 FPS.
+#[cfg(test)]
 pub const USA_TANK_GUN_DELAY_FRAMES: u32 = 60;
 /// Retail Lazr_PaladinTankGun DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
+#[cfg(test)]
 pub const LAZR_PALADIN_TANK_GUN_DELAY_FRAMES: u32 = 30;
 /// Retail Crusader WeaponSpeed residual.
+#[cfg(test)]
 pub const CRUSADER_WEAPON_SPEED: f32 = 400.0;
 /// Retail Paladin WeaponSpeed residual.
+#[cfg(test)]
 pub const PALADIN_WEAPON_SPEED: f32 = 300.0;
 /// Retail MaxHealthUpgrade AddMaxHealth residual.
+#[cfg(test)]
 pub const COMPOSITE_ARMOR_ADD_MAX_HEALTH: f32 = 100.0;
 
 // --- Body residual (AmericaTankCrusader / AmericaTankPaladin) ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn usa_tanks_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -136,6 +145,7 @@ pub fn is_paladin_template(template_name: &str) -> bool {
 }
 
 /// Composite Armor MaxHealthUpgrade applies to Crusader + Paladin (retail ModuleTag).
+#[cfg(test)]
 pub fn is_composite_armor_unit_template(template_name: &str) -> bool {
     is_crusader_template(template_name) || is_paladin_template(template_name)
 }
@@ -173,11 +183,13 @@ pub fn primary_weapon_name_for_usa_tank(template_name: &str) -> Option<&'static 
 }
 
 /// Build residual tank gun weapon (Crusader / Paladin shared stats).
+#[cfg(test)]
 pub fn usa_tank_gun_weapon() -> Weapon {
     usa_tank_gun_weapon_for_template("AmericaTankCrusader")
 }
 
 /// Build residual tank gun for a specific chassis template (laser vs shell).
+#[cfg(test)]
 pub fn usa_tank_gun_weapon_for_template(template_name: &str) -> Weapon {
     let laser = is_laser_general_tank_template(template_name);
     let is_paladin = is_paladin_template(template_name);
@@ -231,6 +243,7 @@ pub fn usa_tank_gun_weapon_for_template(template_name: &str) -> Weapon {
 ///
 /// Returns true when health was increased (first apply residual; idempotent via tag).
 
+#[cfg(test)]
 pub fn apply_composite_armor_health(max_health: &mut f32, current: &mut f32, maximum: &mut f32) {
     *max_health = max_health.saturating_add_f32(COMPOSITE_ARMOR_ADD_MAX_HEALTH);
     *maximum = maximum.saturating_add_f32(COMPOSITE_ARMOR_ADD_MAX_HEALTH);
@@ -250,6 +263,7 @@ impl SaturatingAddF32 for f32 {
 /// Apply Crusader/Paladin TankGun ScatterRadiusVsInfantry residual to aim.
 ///
 /// Laser General guns (Lazr_*) are instant-hit and do not use shell scatter.
+#[cfg(test)]
 pub fn usa_tank_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -268,6 +282,7 @@ pub fn usa_tank_scatter_aim(
 }
 
 /// Whether Crusader/Paladin tank gun residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn usa_tank_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,

@@ -56,11 +56,15 @@ pub const FRENZY_LEVEL2_DURATION_MS: u32 = 20_000;
 pub const FRENZY_LEVEL3_DURATION_MS: u32 = 30_000;
 
 /// Retail BonusDuration residual frames (parseDurationUnsignedInt ceil).
+#[cfg(test)]
 pub const FRENZY_LEVEL1_DURATION_FRAMES: u32 = 300;
+#[cfg(test)]
 pub const FRENZY_LEVEL2_DURATION_FRAMES: u32 = 600;
+#[cfg(test)]
 pub const FRENZY_LEVEL3_DURATION_FRAMES: u32 = 900;
 
 /// Retail WeaponBonusUpdate BonusDelay residual msec (long; marker dies first).
+#[cfg(test)]
 pub const FRENZY_BONUS_DELAY_MS: u32 = 100_000;
 
 /// Retail GameData.ini WeaponBonus FRENZY_ONE DAMAGE 110%.
@@ -76,6 +80,7 @@ pub const FRENZY_ACTIVATE_AUDIO: &str = "FrenzyActivate";
 /// Retail SuperweaponFrenzy ReloadTime residual (msec).
 pub const FRENZY_RELOAD_TIME_MS: u32 = 240_000;
 /// ReloadTime 240000 ms → 7200 frames @ 30 FPS.
+#[cfg(test)]
 pub const FRENZY_RELOAD_TIME_FRAMES: u32 = 7_200;
 
 /// Retail OCL / System.ini Frenzy invisible-marker templates.
@@ -84,6 +89,7 @@ pub const FRENZY_MARKER_LEVEL2: &str = "Frenzy_InvisibleMarker_Level2";
 pub const FRENZY_MARKER_LEVEL3: &str = "Frenzy_InvisibleMarker_Level3";
 
 /// Retail SpecialPower template residual.
+#[cfg(test)]
 pub const SUPERWEAPON_FRENZY: &str = "SuperweaponFrenzy";
 
 /// Retail science tier residual names (Science.ini).
@@ -95,8 +101,10 @@ pub const SCIENCE_FRENZY3: &str = "SCIENCE_Frenzy3";
 pub const FRENZY_CLOUD_PARTICLE: &str = "FrenzyCloud";
 
 /// Retail WeaponBonusUpdate RequiredAffectKindOf residual name.
+#[cfg(test)]
 pub const FRENZY_REQUIRED_AFFECT_KINDOF: &str = "CAN_ATTACK";
 /// Retail WeaponBonusUpdate ForbiddenAffectKindOf residual name.
+#[cfg(test)]
 pub const FRENZY_FORBIDDEN_AFFECT_KINDOF: &str = "STRUCTURE";
 
 /// Retail BonusConditionType residual names (GameData / WeaponBonusUpdate).
@@ -113,16 +121,15 @@ pub const WEAPON_BONUS_FRENZY_THREE: u8 = 26;
 
 /// Retail DeletionUpdate MinLifetime residual (msec INI = 1 → ceil frames = 1).
 /// Marker is a one-pulse object ("one pulse" comment in System.ini).
+#[cfg(test)]
 pub const FRENZY_MARKER_DELETION_LIFETIME_MS: u32 = 1;
 /// DeletionUpdate lifetime residual frames (ceil(1 * 30/1000) = 1).
+#[cfg(test)]
 pub const FRENZY_MARKER_DELETION_LIFETIME_FRAMES: u32 = 1;
 
 /// Convert msec residual → logic frames @ 30 FPS (C++ parseDurationUnsignedInt ceil).
 pub fn frenzy_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * (FRENZY_LOGIC_FPS / 1000.0)).ceil() as u32
+    crate::game_logic::host_types::host_ms_to_frames_ceil_pre_mul(ms)
 }
 
 /// Residual Frenzy science tier → FRENZY_ONE / TWO / THREE.
@@ -225,6 +232,7 @@ impl HostFrenzyLevel {
 }
 
 /// Map science residual name → Frenzy level (fail-closed: unknown → One).
+#[cfg(test)]
 pub fn frenzy_level_from_science(science: &str) -> HostFrenzyLevel {
     match science {
         SCIENCE_FRENZY2 | "Early_SCIENCE_Frenzy2" => HostFrenzyLevel::Two,
@@ -269,9 +277,7 @@ pub fn is_legal_frenzy_target(
 
 /// 2D distance check residual (C++ FROM_CENTER_2D / BonusRange).
 pub fn in_frenzy_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool {
-    let dx = center.0 - target.0;
-    let dz = center.1 - target.1;
-    dx * dx + dz * dz <= radius * radius
+    crate::game_logic::host_types::host_in_radius_2d(center, target, radius)
 }
 
 /// One active residual Frenzy activation bookkeeping entry.

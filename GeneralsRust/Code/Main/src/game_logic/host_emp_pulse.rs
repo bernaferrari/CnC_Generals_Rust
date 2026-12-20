@@ -37,6 +37,7 @@ use serde::{Deserialize, Serialize};
 pub const HOST_EMP_PULSE_RADIUS: f32 = 200.0;
 
 /// ReloadTime 360000ms → 10800 frames @ 30 FPS.
+#[cfg(test)]
 pub const SUPERWEAPON_EMP_PULSE_RELOAD_FRAMES: u32 = 10_800;
 
 /// Retail EMPPulseEffectSpheroid DisabledDuration = 30000 ms.
@@ -58,6 +59,7 @@ pub const EMP_PULSE_BOMB_TEMPLATE: &str = "EMPPulseBomb";
 pub const EMP_PULSE_EFFECT_SPHEROID: &str = "EMPPulseEffectSpheroid";
 
 /// Retail SUPERWEAPON_EMPPulse DropVariance residual (X/Y/Z).
+#[cfg(test)]
 pub const EMP_PULSE_DROP_VARIANCE: (f32, f32, f32) = (20.0, 20.0, 0.0);
 /// Retail SUPERWEAPON_EMPPulse DeliveryDistance residual.
 pub const EMP_PULSE_DELIVERY_DISTANCE: f32 = 150.0;
@@ -147,6 +149,7 @@ pub fn should_emp_skip_hardened_airborne(
 
 /// C++ EMPUpdate.cpp Patch 1.01 (`onlyEffectAirborne`): when the producer's
 /// current AI victim is airborne, skip every non-airborne victim.
+#[cfg(test)]
 pub fn emp_skip_ground_when_airborne_only(
     intended_victim_is_airborne: bool,
     victim_is_airborne: bool,
@@ -173,6 +176,7 @@ pub fn emp_intended_victim_near_miss_disables(
 
 /// 2D distance check residual (ground plane x/z; host gameplay convention).
 /// Kept for honesty / older call sites; playable EMP uses the 3D helper.
+#[cfg(test)]
 pub fn in_emp_pulse_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool {
     let dx = center.0 - target.0;
     let dz = center.1 - target.1;
@@ -305,6 +309,7 @@ pub fn is_emp_hardened_name(template_name: &str) -> bool {
 }
 
 /// Apply SUPERWEAPON_EMPPulse DropVariance residual to a delivery center.
+#[cfg(test)]
 pub fn apply_emp_pulse_drop_variance(center: Vec3, unit_x: f32, unit_y: f32) -> Vec3 {
     let (vx, vy, _vz) = EMP_PULSE_DROP_VARIANCE;
     let ux = unit_x.clamp(0.0, 1.0);

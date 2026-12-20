@@ -1,7 +1,7 @@
 //! Challenge briefing population, hover routing, and roster projection.
 use super::*;
 
-fn challenge_text(manager: &WindowManager, key: &str) -> String {
+pub(super) fn challenge_text(manager: &WindowManager, key: &str) -> String {
     if key.is_empty() {
         return String::new();
     }

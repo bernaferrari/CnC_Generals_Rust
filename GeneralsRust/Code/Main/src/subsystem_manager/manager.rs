@@ -463,10 +463,13 @@ impl SubsystemManager {
                             services.initialize_named(target_name)?;
                         }
                     }
-                    let slot = self
-                        .subsystems
-                        .get_mut(index)
-                        .expect("subsystem index must be valid");
+                    let slot = self.subsystems.get_mut(index).ok_or_else(|| {
+                        anyhow!(
+                            "Subsystem {} index {} is out of bounds during initialization",
+                            target_name,
+                            index
+                        )
+                    })?;
 
                     info!("Initializing subsystem: {}", target_name);
 
@@ -637,43 +640,55 @@ impl SubsystemManager {
                                 }
                             }
                         }
-                        let slot = self
-                            .subsystems
-                            .get_mut(index)
-                            .expect("subsystem index must be valid");
+                        let Some(slot) = self.subsystems.get_mut(index) else {
+                            if let Some(handle) = file_system_worker.take() {
+                                let _ = handle.join();
+                            }
+                            if let Some(handle) = audio_worker.take() {
+                                let _ = handle.join();
+                            }
+                            return Err(anyhow!(
+                                "Subsystem {} index {} is out of bounds during initialization",
+                                target_name,
+                                index
+                            ));
+                        };
 
                         info!("Initializing subsystem: {}", target_name);
 
                         let init_result = if target_name == "FileSystem"
-                            && file_system_worker.is_some()
+                            && let Some(handle) = file_system_worker.take()
                         {
                             info!("Initializing FileSystem subsystem");
-                            let handle = file_system_worker
-                                .take()
-                                .expect("FileSystem worker presence checked");
                             match join_scoped_boot_worker(handle) {
-                                Ok(prepared) => {
-                                    let files = slot
-                                        .as_any_mut()
-                                        .downcast_mut::<FileSystemSubsystem>()
-                                        .expect("FileSystem subsystem type must match its name");
-                                    files
+                                Ok(prepared) => match slot
+                                    .as_any_mut()
+                                    .downcast_mut::<FileSystemSubsystem>()
+                                {
+                                    Some(files) => files
                                         .admit_common_filesystem_plan(prepared)
-                                        .and_then(|()| files.complete_initialization_after_common_mount())
-                                }
+                                        .and_then(|()| {
+                                            files.complete_initialization_after_common_mount()
+                                        }),
+                                    None => Err(anyhow!(
+                                        "FileSystem subsystem type must match its name"
+                                    )),
+                                },
                                 Err(error) => Err(error),
                             }
-                        } else if target_name == "AudioManager" && audio_worker.is_some() {
+                        } else if target_name == "AudioManager"
+                            && let Some(handle) = audio_worker.take()
+                        {
                             info!("Initializing AudioManager subsystem");
-                            let handle = audio_worker
-                                .take()
-                                .expect("AudioManager worker presence checked");
                             let sound_effects_table = join_scoped_boot_worker(handle);
-                            let audio = slot
-                                .as_any_mut()
-                                .downcast_mut::<AudioManagerSubsystem>()
-                                .expect("AudioManager subsystem type must match its name");
-                            audio.init_with_sound_effects_table(sound_effects_table)
+                            match slot.as_any_mut().downcast_mut::<AudioManagerSubsystem>() {
+                                Some(audio) => {
+                                    audio.init_with_sound_effects_table(sound_effects_table)
+                                }
+                                None => Err(anyhow!(
+                                    "AudioManager subsystem type must match its name"
+                                )),
+                            }
                         } else {
                             slot.init()
                         };
@@ -964,14 +979,13 @@ impl SubsystemManager {
             cursor.next += 1;
             let result = if Some(index) == client_index {
                 self.get_mut::<GameClientSubsystem>()
-                    .expect("typed GameClient registration changed")
+                    .ok_or_else(|| anyhow!("typed GameClient registration changed"))?
                     .update_receiving_client(timing, client, menu_world, phases.menu_audio())
             } else if Some(index) == audio_index {
-                phases.update_audio(
-                    self.get_mut::<AudioManagerSubsystem>()
-                        .expect("typed Audio registration changed"),
-                    timing,
-                )
+                let audio = self
+                    .get_mut::<AudioManagerSubsystem>()
+                    .ok_or_else(|| anyhow!("typed Audio registration changed"))?;
+                phases.update_audio(audio, timing)
             } else if Some(index) == stream_index {
                 match phases.propagate(client, cursor.stream.take())? {
                     game_engine::common::message_stream::PropagationProgress::Complete(

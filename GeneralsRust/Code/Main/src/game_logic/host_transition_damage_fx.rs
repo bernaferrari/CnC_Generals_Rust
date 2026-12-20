@@ -281,6 +281,7 @@ fn authored_fx_slots_for_state(
 }
 
 /// Build residual event when state worsens.
+#[cfg(test)]
 pub fn transition_event(
     data: &HostTransitionDamageFxData,
     old_state: BodyDamageType,
@@ -289,6 +290,7 @@ pub fn transition_event(
     transition_event_for_damage(data, old_state, new_state, None)
 }
 
+#[cfg(test)]
 pub fn transition_event_for_damage(
     data: &HostTransitionDamageFxData,
     old_state: BodyDamageType,

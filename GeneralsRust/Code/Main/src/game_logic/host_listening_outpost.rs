@@ -31,6 +31,7 @@ use super::Weapon;
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const LISTENING_OUTPOST_LOGIC_FPS: f32 = 30.0;
 
 /// Retail StealthDetectorUpdate DetectionRange residual.
@@ -81,6 +82,7 @@ pub const TANK_HUNTER_MIN_RANGE: f32 = 5.0;
 pub const TANK_HUNTER_DELAY_FRAMES: u32 = 30;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
+#[cfg(test)]
 pub fn listening_outpost_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -89,6 +91,7 @@ pub fn listening_outpost_ms_to_frames(ms: u32) -> u32 {
 }
 
 /// ExitDelay residual frames: C++ parseDuration residual peels to **8** (ceil path).
+#[cfg(test)]
 pub fn listening_outpost_exit_delay_frames() -> u32 {
     LISTENING_OUTPOST_EXIT_DELAY_FRAMES
 }
@@ -148,11 +151,7 @@ impl HostListeningOutpostRegistry {
 
 #[inline]
 fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
-    let h = haystack.as_bytes();
-    let n = needle_lower.as_bytes();
-    !n.is_empty()
-        && h.len() >= n.len()
-        && h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+    crate::game_logic::host_types::host_contains_ascii_ci(haystack, needle_lower)
 }
 
 /// Whether template is a residual China Listening Outpost vehicle.
@@ -196,11 +195,13 @@ pub fn is_listening_outpost_template(template_name: &str) -> bool {
 }
 
 /// Whether residual spawn should install detector fields.
+#[cfg(test)]
 pub fn listening_outpost_spawn_is_detector(template_name: &str) -> bool {
     is_listening_outpost_template(template_name)
 }
 
 /// Detection range residual for Listening Outpost (retail DetectionRange = 300).
+#[cfg(test)]
 pub fn listening_outpost_detection_range(template_name: &str) -> Option<f32> {
     if is_listening_outpost_template(template_name) {
         Some(LISTENING_OUTPOST_DETECTION_RANGE)

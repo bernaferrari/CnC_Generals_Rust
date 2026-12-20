@@ -1268,7 +1268,7 @@ fn disguised_friendly_stealth_leaves_opacity_and_second_pass_like_cpp_break() {
         .get_stealth_disguise_control_interface()
         .unwrap()
         .set_disguise(
-            Some(gamelogic::stealth_update::DisguiseIdentity {
+            Some(generals_game_domain::stealth::DisguiseIdentity {
                 template_name: "ChinaVehicleTroopCrawler".into(),
                 player_index: 3,
             }),

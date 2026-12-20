@@ -22,8 +22,10 @@ use std::collections::HashSet;
 pub const UPGRADE_CHINA_NUCLEAR_TANKS: &str = "Upgrade_ChinaNuclearTanks";
 
 /// Retail NuclearBattleMasterLocomotor Speed (33% faster).
+#[cfg(test)]
 pub const BATTLEMASTER_NUCLEAR_SPEED: f32 = 35.0;
 /// Retail NuclearOverlordLocomotor Speed (50% faster residual).
+#[cfg(test)]
 pub const OVERLORD_NUCLEAR_SPEED: f32 = 30.0;
 
 /// Retail NuclearTankDeathWeapon PrimaryDamage.
@@ -57,18 +59,23 @@ pub const NUCLEAR_TANK_DAMAGE_TYPE: &str = "EXPLOSION";
 /// Retail NuclearTankDeathWeapon DeathType.
 pub const NUCLEAR_TANK_DEATH_TYPE: &str = "EXPLODED";
 /// Retail NuclearTankDeathWeapon FireOCL.
+#[cfg(test)]
 pub const NUCLEAR_TANK_FIRE_OCL: &str = "OCL_RadiationFieldSmall";
 /// Retail object spawned by that OCL.
 pub const SMALL_RADIATION_FIELD_OBJECT: &str = "RadiationFieldSmall";
 /// Retail RadiationFieldSmall Body MaxHealth.
 pub const SMALL_RADIATION_FIELD_MAX_HEALTH: f32 = 100.0;
 /// Retail SmallRadiationFieldWeapon DamageType.
+#[cfg(test)]
 pub const SMALL_RADIATION_DAMAGE_TYPE: &str = "RADIATION";
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const NUCLEAR_TANKS_LOGIC_FPS: f32 = 30.0;
 /// Retail Upgrade_ChinaNuclearTanks BuildCost.
+#[cfg(test)]
 pub const NUCLEAR_TANKS_UPGRADE_BUILD_COST: u32 = 2_000;
 /// BuildTime 60s → 1800 frames @ 30 FPS.
+#[cfg(test)]
 pub const NUCLEAR_TANKS_UPGRADE_BUILD_TIME_FRAMES: u32 = 1_800;
 
 /// Detonation audio.
@@ -151,6 +158,7 @@ pub fn is_overlord_chassis_for_nuclear_speed(template_name: &str) -> bool {
 }
 
 /// Upgraded max_speed after Nuclear Tanks upgrade.
+#[cfg(test)]
 pub fn nuclear_tanks_upgraded_speed(template_name: &str) -> f32 {
     if is_overlord_chassis_for_nuclear_speed(template_name) {
         OVERLORD_NUCLEAR_SPEED
@@ -484,6 +492,7 @@ impl HostNuclearTanksRegistry {
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn nuclear_tanks_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;

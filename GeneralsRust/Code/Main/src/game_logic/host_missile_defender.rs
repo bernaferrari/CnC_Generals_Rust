@@ -38,6 +38,7 @@ use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
 use glam::Vec3;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const MD_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary weapon.
@@ -48,6 +49,7 @@ pub const MISSILE_DEFENDER_LASER_GUIDED_WEAPON: &str = "MissileDefenderLaserGuid
 /// Retail PrimaryDamage (both weapons).
 pub const MISSILE_DEFENDER_DAMAGE: f32 = 40.0;
 /// Retail PrimaryDamageRadius residual splash.
+#[cfg(test)]
 pub const MISSILE_DEFENDER_SPLASH_RADIUS: f32 = 5.0;
 /// Retail primary AttackRange.
 pub const MISSILE_DEFENDER_PRIMARY_RANGE: f32 = 175.0;
@@ -60,6 +62,7 @@ pub const MISSILE_DEFENDER_LASER_DELAY_FRAMES: u32 = 15;
 /// Retail WeaponSpeed residual (missile flight residual; host hits residual-instant).
 pub const MISSILE_DEFENDER_PROJECTILE_SPEED: f32 = 600.0;
 /// Retail ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const MISSILE_DEFENDER_SCATTER_VS_INFANTRY: f32 = 10.0;
 
 // --- Laser lock residual ---
@@ -88,6 +91,7 @@ pub const LASER_GUIDED_BEAM_MAX_HEALTH: f32 = 1.0;
 // --- Body residual ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn md_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -180,6 +184,7 @@ pub fn missile_defender_laser_guided_weapon() -> Weapon {
 /// (damage, range, delay_frames, splash_radius, projectile_speed) for slot.
 ///
 /// Slot 0 = primary, slot 1 = laser guided secondary.
+#[cfg(test)]
 pub fn missile_defender_weapon_stats(slot: u8) -> (f32, f32, u32, f32, f32) {
     if slot == 1 {
         (
@@ -204,6 +209,7 @@ pub fn missile_defender_weapon_stats(slot: u8) -> (f32, f32, u32, f32, f32) {
 ///
 /// Intended target takes full PrimaryDamage; others within PrimaryDamageRadius
 /// take full PrimaryDamage residual (fail-closed vs continuous falloff).
+#[cfg(test)]
 pub fn missile_defender_splash_damage_at(
     is_intended_target: bool,
     distance_from_impact: f32,
@@ -220,6 +226,7 @@ pub fn missile_defender_splash_damage_at(
 }
 
 /// Whether residual fire should apply Missile Defender residual path.
+#[cfg(test)]
 pub fn should_apply_missile_defender_residual(is_missile_defender: bool) -> bool {
     is_missile_defender
 }
@@ -235,12 +242,14 @@ pub fn laser_guided_in_start_range(distance: f32) -> bool {
 }
 
 /// Whether residual fire is laser-guided secondary path (active_weapon_slot == 1).
+#[cfg(test)]
 pub fn is_laser_guided_slot(active_weapon_slot: u8) -> bool {
     active_weapon_slot == 1
 }
 
 // --- Wave 60 residual honesty packs ---
 /// Apply MissileDefenderMissileWeapon ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn missile_defender_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -260,6 +269,7 @@ pub fn missile_defender_scatter_aim(
 }
 
 /// Whether MissileDefenderMissileWeapon residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn missile_defender_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,

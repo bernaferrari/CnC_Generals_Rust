@@ -3,7 +3,6 @@
 //! C++: when upgrade active and die mux applies, createAndFireTempWeapon at
 //! object position. Skips UNDER_CONSTRUCTION and conflicting upgrades.
 //!
-//! Residual playability slice:
 //! - Template peels with known DeathWeapon residual packs
 //! - On die: dual-ring primary/secondary splash around corpse
 //! - Skips under-construction objects
@@ -55,7 +54,6 @@ pub fn death_weapon_for_template(template_name: &str) -> Option<DeathWeaponSplas
             },
         });
     }
-    // Scud Storm launcher death residual (already partly honesty-tracked).
     if n.contains("scudstorm") && !n.contains("missile") {
         return Some(DeathWeaponSplash {
             primary_damage: 400.0,

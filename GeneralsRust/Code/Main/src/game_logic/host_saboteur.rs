@@ -1,6 +1,5 @@
 //! Host GLA Saboteur residual (structure sabotage crate-collide path).
 //!
-//! Residual slice (playability):
 //! - `GLAInfantrySaboteur` / Chem_/Demo_/Slth_ / TestSaboteur walks to enemy
 //!   structure and applies type-specific residual (C++ Sabotage*CrateCollide):
 //!   - **Power plant** (`FS_POWER` / powerplant name): player power brownout for
@@ -14,7 +13,6 @@
 //!   - **Fake building** (`FS_FAKE`): kill structure (unresistable residual)
 //! - On success saboteur is consumed (C++ CrateCollide destroyObject).
 //!
-//! Wave 70 residual pack (retail GLAInfantry.ini sabotage crate modules):
 //! - Effect residual: Power/Military SabotageDuration **30000**ms → **900**f,
 //!   Internet **15000**ms → **450**f, StealCashAmount **1000**.
 //! - Body residual: MaxHealth **120**, Vision **150**/Shroud **300**, BuildCost **800**,
@@ -22,7 +20,6 @@
 //!   Speed **30**/Damaged **20**, IsTrainable **No**, StealthDelay **2500**ms → **75**f.
 //! - Focused tests assert the effect/body constants and registry counters directly.
 //!
-//! Fail-closed honesty:
 //! - Not full BuildingPickup CrateCollide goal-object gate edge matrix
 //! - Not full EVA / floating-text / radar infiltration FX matrix
 //! - Not full internet-center spy-vision / contained-hacker disable iterate
@@ -173,7 +170,6 @@ impl SaboteurEffectKind {
     }
 }
 
-/// Host residual honesty counters for Saboteur path.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostSaboteurRegistry {
     /// Successful sabotage completions (any kind).

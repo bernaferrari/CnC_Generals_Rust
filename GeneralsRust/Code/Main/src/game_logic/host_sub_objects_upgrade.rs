@@ -87,6 +87,7 @@ pub struct SubObjectsUpgradeApply {
 }
 
 /// C++ SubObjectsUpgrade peels keyed by upgrade + unit family.
+#[cfg(test)]
 pub fn sub_objects_for_upgrade(upgrade: &str, template_name: &str) -> SubObjectsUpgradeApply {
     let u = upgrade.to_ascii_lowercase();
     let t = template_name.to_ascii_lowercase();
@@ -134,6 +135,7 @@ pub fn sub_objects_for_upgrade(upgrade: &str, template_name: &str) -> SubObjects
 }
 
 /// Resolve bomb-truck subobjects from the full set of applied upgrade tags.
+#[cfg(test)]
 pub fn sub_objects_for_upgrade_tags<'a>(
     tags: impl IntoIterator<Item = &'a String>,
     template_name: &str,

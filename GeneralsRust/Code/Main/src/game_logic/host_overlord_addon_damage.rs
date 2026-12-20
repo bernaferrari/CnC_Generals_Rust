@@ -9,12 +9,16 @@ use crate::game_logic::host_overlord_addons::{
     OVERLORD_PAYLOAD_BUNKER, OVERLORD_PAYLOAD_GATTLING, OVERLORD_PAYLOAD_PROPAGANDA,
 };
 
+#[cfg(test)]
 pub const HELIX_PAYLOAD_GATTLING: &str = "ChinaHelixGattlingCannon";
+#[cfg(test)]
 pub const HELIX_PAYLOAD_PROPAGANDA: &str = "ChinaHelixPropagandaTower";
+#[cfg(test)]
 pub const HELIX_PAYLOAD_BUNKER: &str = "ChinaHelixBattleBunker";
 
 /// True when a portable gattling / speaker / bunker addon is installed.
 /// Emperor innate propaganda is not a portable payload.
+#[cfg(test)]
 pub fn portable_addon_installed(
     has_gattling: bool,
     has_propaganda: bool,
@@ -25,6 +29,7 @@ pub fn portable_addon_installed(
 }
 
 /// Exclusive installed portable kind, if any.
+#[cfg(test)]
 pub fn installed_portable_addon_kind(
     has_gattling: bool,
     has_propaganda: bool,
@@ -43,6 +48,7 @@ pub fn installed_portable_addon_kind(
 }
 
 /// Payload template for the installed portable addon visual.
+#[cfg(test)]
 pub fn overlord_addon_payload_template(kind: OverlordAddonKind, is_helix: bool) -> &'static str {
     match (kind, is_helix) {
         (OverlordAddonKind::Gattling, false) => OVERLORD_PAYLOAD_GATTLING,
@@ -65,6 +71,7 @@ pub fn overlord_addon_mirrored_damage_state(
 }
 
 /// C++ ActiveBody::setDamageState health for a non-rubble body state.
+#[cfg(test)]
 pub fn overlord_addon_set_damage_state_health(
     max_health: f32,
     new_state: BodyDamageType,

@@ -61,7 +61,7 @@ impl GameLogic {
         }
     }
 
-    /// Wave 246: world-position object pick without exposing object dual-walk to callers.
+    /// World-position object pick without exposing object dual-walk to callers.
     ///
     /// Priority bands mirror command_integration residual acquire:
     /// - with selection: enemy attackable, then friendly selectable, then other

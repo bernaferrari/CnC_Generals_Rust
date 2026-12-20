@@ -51,12 +51,16 @@ pub const COMANCHE_CANNON_DELAY_FRAMES: u32 = 3;
 /// Retail ComancheAntiTankMissileWeapon PrimaryDamage.
 pub const COMANCHE_AT_PRIMARY_DAMAGE: f32 = 50.0;
 /// Retail PrimaryDamageRadius.
+#[cfg(test)]
 pub const COMANCHE_AT_PRIMARY_RADIUS: f32 = 5.0;
 /// Retail ComancheAntiTankMissileWeapon ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const COMANCHE_AT_SCATTER_VS_INFANTRY: f32 = 20.0;
 /// Retail SecondaryDamage.
+#[cfg(test)]
 pub const COMANCHE_AT_SECONDARY_DAMAGE: f32 = 30.0;
 /// Retail SecondaryDamageRadius.
+#[cfg(test)]
 pub const COMANCHE_AT_SECONDARY_RADIUS: f32 = 25.0;
 /// Retail AttackRange.
 pub const COMANCHE_AT_RANGE: f32 = 200.0;
@@ -83,10 +87,12 @@ pub const ROCKET_POD_DELAY_FRAMES: u32 = 6;
 /// Retail ClipSize residual (20 rockets per volley).
 pub const ROCKET_POD_CLIP_SIZE: u32 = 20;
 /// ClipReloadTime 30000ms → 900 frames @ 30 FPS.
+#[cfg(test)]
 pub const ROCKET_POD_CLIP_RELOAD_FRAMES: u32 = 900;
 /// Retail ClipReloadTime 30000ms in seconds.
 pub const ROCKET_POD_CLIP_RELOAD_SECS: f32 = 30.0;
 /// Retail ScatterTargetScalar residual (replaces ScatterRadius for table scale).
+#[cfg(test)]
 pub const ROCKET_POD_SCATTER_TARGET_SCALAR: f32 = 50.0;
 /// Residual audio event name.
 pub const ROCKET_POD_AUDIO: &str = "ComancheRocketPodWeaponSound";
@@ -100,6 +106,7 @@ pub const ROCKET_POD_DEATH_TYPE: &str = "EXPLODED";
 /// Offsets are unit-normalized; multiply by `ROCKET_POD_SCATTER_TARGET_SCALAR`
 /// for world residual. Host residual: deterministic index into table by shot
 /// ordinal (fail-closed vs full C++ clip shuffle).
+#[cfg(test)]
 pub const ROCKET_POD_SCATTER_TARGETS: &[(f32, f32)] = &[
     (0.000, 0.133),
     (0.133, -0.200),
@@ -124,6 +131,7 @@ pub const ROCKET_POD_SCATTER_TARGETS: &[(f32, f32)] = &[
 ];
 
 /// ScatterTarget residual world offset for shot index within a clip.
+#[cfg(test)]
 pub fn rocket_pod_scatter_offset(shot_index: u32) -> (f32, f32) {
     if ROCKET_POD_SCATTER_TARGETS.is_empty() {
         return (0.0, 0.0);
@@ -259,9 +267,7 @@ pub fn comanche_rocket_pod_weapon() -> Weapon {
 
 /// 2D distance residual for splash rings.
 pub fn in_radius_2d(center: (f32, f32), target: (f32, f32), radius: f32) -> bool {
-    let dx = center.0 - target.0;
-    let dz = center.1 - target.1;
-    dx * dx + dz * dz <= radius * radius
+    crate::game_logic::host_types::host_in_radius_2d(center, target, radius)
 }
 
 /// Residual damage at distance from impact (primary core + secondary ring).
@@ -279,6 +285,7 @@ pub fn rocket_pod_damage_at_distance(distance: f32) -> f32 {
 }
 
 /// Dual-radius residual damage for anti-tank missiles.
+#[cfg(test)]
 pub fn comanche_antitank_damage_at(distance_from_impact: f32) -> f32 {
     if distance_from_impact <= COMANCHE_AT_PRIMARY_RADIUS {
         COMANCHE_AT_PRIMARY_DAMAGE
@@ -290,6 +297,7 @@ pub fn comanche_antitank_damage_at(distance_from_impact: f32) -> f32 {
 }
 
 /// C++ ScatterRadiusVsInfantry residual on ComancheAntiTankMissileWeapon.
+#[cfg(test)]
 pub fn comanche_antitank_scatter_aim(
     aim: glam::Vec3,
     target_is_infantry: bool,
@@ -308,6 +316,7 @@ pub fn comanche_antitank_scatter_aim(
 }
 
 /// Whether Comanche AT residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn comanche_antitank_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: u32,

@@ -63,20 +63,28 @@ pub(super) fn world_with(
     );
     let unit = world
         .create_object_for_player("OwnedNamedInfantry", 1, Vec3::new(50.0, 0.0, 50.0))
-        .unwrap();
+        .expect("create named unit object");
     let target = world
         .create_object_for_player("OwnedNamedInfantry", 2, Vec3::new(70.0, 0.0, 70.0))
-        .unwrap();
-    world.host_object_mut(unit).unwrap().name = "NamedUnit".into();
-    world.host_object_mut(target).unwrap().name = "NamedTarget".into();
-    let object = world.host_object_mut(unit).unwrap();
+        .expect("create named target object");
+    world
+        .host_object_mut(unit)
+        .expect("named unit object must exist in world")
+        .name = "NamedUnit".into();
+    world
+        .host_object_mut(target)
+        .expect("named target object must exist in world")
+        .name = "NamedTarget".into();
+    let object = world
+        .host_object_mut(unit)
+        .expect("named unit object must exist for setup");
     object.set_formation(19, glam::Vec2::new(4.0, 6.0));
     object.max_shots_to_fire = 3;
     assert!(world.apply_unit_locomotor_set(unit, "panic"));
     assert_eq!(
         world
             .host_object(unit)
-            .unwrap()
+            .expect("named unit object must exist to check locomotor name")
             .cur_locomotor_name
             .as_deref(),
         Some("RedguardLocomotor")
@@ -84,7 +92,7 @@ pub(super) fn world_with(
     assert_eq!(
         world
             .host_object(unit)
-            .unwrap()
+            .expect("named unit object must exist to check locomotor set")
             .jet_ai
             .cur_locomotor_set
             .as_deref(),
@@ -101,7 +109,7 @@ pub(super) fn execute(world: &mut GameLogic, actions: &[(ScriptActionType, &str,
         for name in [unit, target] {
             action
                 .add_parameter(Parameter::with_string(ParameterType::Unit, (*name).into()))
-                .unwrap();
+                .expect("add unit parameter to script action");
         }
         action.next_action = next;
         next = Some(Box::new(action));
@@ -110,13 +118,13 @@ pub(super) fn execute(world: &mut GameLogic, actions: &[(ScriptActionType, &str,
     let mut counter = ScriptAction::new(ScriptActionType::IncrementCounter);
     counter
         .add_parameter(Parameter::with_int(ParameterType::Int, 1))
-        .unwrap();
+        .expect("add increment amount parameter to counter action");
     counter
         .add_parameter(Parameter::with_string(
             ParameterType::Counter,
             "NamedObserved".into(),
         ))
-        .unwrap();
+        .expect("add counter name parameter to counter action");
     if let Some(head) = next.as_mut() {
         let mut tail = head.as_mut();
         while let Some(ref mut following) = tail.next_action {
@@ -135,11 +143,14 @@ pub(super) fn execute(world: &mut GameLogic, actions: &[(ScriptActionType, &str,
     script.action = next;
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
-    engine.set_counter("NamedObserved", 0).unwrap();
+    let mut engine = ScriptEngine::new_in_published_world()
+        .expect("create script engine in published world");
+    engine
+        .set_counter("NamedObserved", 0)
+        .expect("initialize NamedObserved counter");
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
-        .unwrap();
+        .expect("install script list for player 0");
     let services = world.world_services.clone();
     gamelogic::system::engine_stores::with_world_services(&services, || {
         engine
@@ -147,7 +158,10 @@ pub(super) fn execute(world: &mut GameLogic, actions: &[(ScriptActionType, &str,
                 generals_sim::scripting::context::ScriptContext::at_frame(world.frame),
                 &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
             )
-            .unwrap();
+            .expect("execute named command script list");
     });
-    engine.get_counter("NamedObserved").unwrap().value
+    engine
+        .get_counter("NamedObserved")
+        .expect("read NamedObserved counter")
+        .value
 }

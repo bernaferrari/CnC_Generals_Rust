@@ -22,6 +22,7 @@ pub const SPECIALPOWER_COUNT: u32 = 67;
 
 /// Ordered C++ `s_bitNameList` residual (SpecialPower.cpp), excluding trailing NULL.
 /// Length **67** names (indices 0..66); Count sentinel is not a bit name.
+#[cfg(test)]
 pub const SPECIAL_POWER_BIT_NAME_LIST: &[&str] = &[
     "SPECIAL_INVALID",
     // Superweapons
@@ -97,6 +98,7 @@ pub const SPECIAL_POWER_BIT_NAME_LIST: &[&str] = &[
 
 
 /// Lookup bit-name list index for a C++ SPECIAL_* residual string.
+#[cfg(test)]
 pub fn special_power_bit_name_index(name: &str) -> Option<usize> {
     SPECIAL_POWER_BIT_NAME_LIST.iter().position(|&n| n == name)
 }

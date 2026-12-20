@@ -24,6 +24,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const WORKER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail upgrade name.
@@ -36,11 +37,13 @@ pub const WORKER_BASE_SPEED: f32 = 25.0;
 pub const WORKER_SHOES_SPEED: f32 = 30.0;
 
 /// Retail WorkerAIUpdate UpgradedSupplyBoost residual (standard GLA worker = 8).
+#[cfg(test)]
 pub const WORKER_SHOES_SUPPLY_BOOST: u32 = 8;
 
 // --- Body residual (GLAInfantryWorker) ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn worker_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -106,6 +109,7 @@ pub fn is_gla_worker_template(template_name: &str) -> bool {
 /// a residual GLA worker carrier.
 ///
 /// Fail-closed: 0 when shoes not unlocked or unit is not a worker.
+#[cfg(test)]
 pub fn residual_worker_shoes_drop_off_boost(is_worker: bool, has_worker_shoes: bool) -> u32 {
     if is_worker && has_worker_shoes {
         WORKER_SHOES_SUPPLY_BOOST

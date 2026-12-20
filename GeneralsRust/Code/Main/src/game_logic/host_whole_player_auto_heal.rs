@@ -8,7 +8,7 @@
 
 use super::ObjectId;
 use crate::game_logic::GameLogic;
-use gamelogic::object::behavior::AutoHealBehaviorModuleData;
+use generals_sim::object::auto_heal_behavior::AutoHealBehaviorModuleData;
 use std::collections::HashMap;
 
 const LOGIC_FRAMES_PER_SECOND: f64 = 30.0;

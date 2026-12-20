@@ -277,7 +277,7 @@ impl GpuiMenuHost {
         screen.shell_logo = self.shell_backdrop.as_ref().and_then(|scene| scene.logo.clone());
     }
 
-    fn ensure_art_cache(&mut self) {
+    pub(super) fn ensure_art_cache(&mut self) {
         if self.menu_artwork.is_none()
             && let Ok(directory) = tempfile::Builder::new().prefix("generals-gpui-art-").tempdir()
         {

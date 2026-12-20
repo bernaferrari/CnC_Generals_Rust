@@ -307,8 +307,9 @@ impl BattlePlanUpdate {
             TransitionStatus::Idle => {
                 self.current_plan = BattlePlanStatus::None;
                 let guard = self.module_data.read();
-                let data = guard.downcast_ref::<BattlePlanUpdateModuleData>().expect("invalid battle plan module data");
-                self.next_ready_frame = now + data.transition_idle_frames;
+                if let Some(data) = guard.downcast_ref::<BattlePlanUpdateModuleData>() {
+                    self.next_ready_frame = now + data.transition_idle_frames;
+                }
             }
             TransitionStatus::Unpacking => {
                 self.apply_unpacking_states(now);
@@ -393,7 +394,9 @@ impl BattlePlanUpdate {
 
     fn apply_unpacking_states(&mut self, now: u32) {
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<BattlePlanUpdateModuleData>().expect("invalid battle plan module data");
+        let Some(data) = guard.downcast_ref::<BattlePlanUpdateModuleData>() else {
+            return;
+        };
         let (door, frames, message_label) = match self.current_plan {
             BattlePlanStatus::Bombardment => (
                 Some(ModelConditionFlag::Door1Opening),
@@ -476,7 +479,9 @@ impl BattlePlanUpdate {
 
     fn apply_packing_states(&mut self, now: u32) {
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<BattlePlanUpdateModuleData>().expect("invalid battle plan module data");
+        let Some(data) = guard.downcast_ref::<BattlePlanUpdateModuleData>() else {
+            return;
+        };
         let (door, frames) = match self.current_plan {
             BattlePlanStatus::Bombardment => (
                 Some(ModelConditionFlag::Door1Closing),
@@ -619,28 +624,29 @@ impl BattlePlanUpdate {
         match plan {
             BattlePlanStatus::None => {
                 let guard = self.module_data.read();
-                let data = guard.downcast_ref::<BattlePlanUpdateModuleData>().expect("invalid battle plan module data");
-                let now = context.frame();
-                let _ = player.iterate_object_ids(|obj_id| {
-                    let obj = match crate::helpers::TheGameLogic::find_object_by_id(obj_id)
-                        .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(obj_id))
-                    {
-                        Some(a) => a,
-                        None => return Ok(()),
-                    };
-                    if let Ok(mut guard) = obj.write() {
-                        let kind_of = guard.get_kind_of();
-                        if (kind_of & data.valid_member_kind_of) != 0
-                            && (kind_of & data.invalid_member_kind_of) == 0
+                if let Some(data) = guard.downcast_ref::<BattlePlanUpdateModuleData>() {
+                    let now = context.frame();
+                    let _ = player.iterate_object_ids(|obj_id| {
+                        let obj = match crate::helpers::TheGameLogic::find_object_by_id(obj_id)
+                            .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(obj_id))
                         {
-                            guard.set_disabled_until(
-                                DisabledType::Paralyzed,
-                                now + data.battle_plan_paralyze_frames,
-                            );
+                            Some(a) => a,
+                            None => return Ok(()),
+                        };
+                        if let Ok(mut guard) = obj.write() {
+                            let kind_of = guard.get_kind_of();
+                            if (kind_of & data.valid_member_kind_of) != 0
+                                && (kind_of & data.invalid_member_kind_of) == 0
+                            {
+                                guard.set_disabled_until(
+                                    DisabledType::Paralyzed,
+                                    now + data.battle_plan_paralyze_frames,
+                                );
+                            }
                         }
-                    }
-                    Ok(())
-                });
+                        Ok(())
+                    });
+                }
             }
             BattlePlanStatus::Bombardment => {
                 self.bonuses.bombardment = 1;
@@ -649,8 +655,9 @@ impl BattlePlanUpdate {
             BattlePlanStatus::HoldTheLine => {
                 self.apply_hold_the_line_bonuses();
                 let guard = self.module_data.read();
-                let data = guard.downcast_ref::<BattlePlanUpdateModuleData>().expect("invalid battle plan module data");
-                self.bonuses.armor_scalar = data.hold_the_line_armor_damage_scalar;
+                if let Some(data) = guard.downcast_ref::<BattlePlanUpdateModuleData>() {
+                    self.bonuses.armor_scalar = data.hold_the_line_armor_damage_scalar;
+                }
                 drop(guard);
                 self.bonuses.hold_the_line = 1;
                 player.change_battle_plan(BattlePlanType::HoldTheLine, 1, &self.bonuses);
@@ -659,8 +666,9 @@ impl BattlePlanUpdate {
                 self.apply_search_and_destroy_bonuses(context);
                 self.bonuses.search_and_destroy = 1;
                 let guard = self.module_data.read();
-                let data = guard.downcast_ref::<BattlePlanUpdateModuleData>().expect("invalid battle plan module data");
-                self.bonuses.sight_range_scalar = data.search_and_destroy_sight_range_scalar;
+                if let Some(data) = guard.downcast_ref::<BattlePlanUpdateModuleData>() {
+                    self.bonuses.sight_range_scalar = data.search_and_destroy_sight_range_scalar;
+                }
                 drop(guard);
                 player.change_battle_plan(BattlePlanType::SearchAndDestroy, 1, &self.bonuses);
             }
@@ -671,7 +679,9 @@ impl BattlePlanUpdate {
 
     fn apply_hold_the_line_bonuses(&self) {
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<BattlePlanUpdateModuleData>().expect("invalid battle plan module data");
+        let Some(data) = guard.downcast_ref::<BattlePlanUpdateModuleData>() else {
+            return;
+        };
         // C++ BattlePlanUpdate.cpp:791 tests the scalar as a boolean: every
         // non-zero scalar is applied, including exactly 1.0. This matters for
         // FULLY_HEAL, where application can raise current health even when max
@@ -699,7 +709,9 @@ impl BattlePlanUpdate {
 
     fn apply_search_and_destroy_bonuses(&self, context: &mut dyn UpdateScheduleContext) {
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<BattlePlanUpdateModuleData>().expect("invalid battle plan module data");
+        let Some(data) = guard.downcast_ref::<BattlePlanUpdateModuleData>() else {
+            return;
+        };
         let frame = context.frame();
         let mut detector_wake = None;
         self.with_object_mut(|object| {
@@ -724,7 +736,9 @@ impl BattlePlanUpdate {
 
     fn remove_building_bonuses(&self, context: &mut dyn UpdateScheduleContext) {
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<BattlePlanUpdateModuleData>().expect("invalid battle plan module data");
+        let Some(data) = guard.downcast_ref::<BattlePlanUpdateModuleData>() else {
+            return;
+        };
         let frame = context.frame();
         let mut detector_wake = None;
         self.with_object_mut(|object| match self.plan_affecting_army {
@@ -869,9 +883,9 @@ impl SpecialPowerUpdateInterface for BattlePlanUpdate {
     ) -> bool {
         let expected_name = {
             let guard = self.module_data.read();
-            let data = guard
-                .downcast_ref::<BattlePlanUpdateModuleData>()
-                .expect("invalid battle plan module data");
+            let Some(data) = guard.downcast_ref::<BattlePlanUpdateModuleData>() else {
+                return false;
+            };
             data.special_power_template.clone()
         };
         let Some(expected_name) = expected_name else {
@@ -959,7 +973,7 @@ impl BehaviorModuleInterface for BattlePlanUpdate {
         let guard = self.module_data.read();
         let data = guard
             .downcast_ref::<BattlePlanUpdateModuleData>()
-            .expect("invalid battle plan module data");
+            .ok_or("invalid battle plan module data")?;
         let Some(template_name) = data.special_power_template.clone() else {
             drop(guard);
             self.invalid_settings = true;

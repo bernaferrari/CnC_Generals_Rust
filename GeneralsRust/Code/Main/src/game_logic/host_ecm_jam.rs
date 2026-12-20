@@ -26,6 +26,7 @@
 //! - Not network jam replication (network deferred)
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const ECM_LOGIC_FPS: f32 = 30.0;
 
 /// Retail ECMTankMissileJammer PrimaryDamageRadius residual (= 150).
@@ -35,18 +36,22 @@ pub const HOST_ECM_JAM_RADIUS: f32 = 150.0;
 /// DelayBetweenShots 650ms → 20 frames @ 30 FPS (round).
 pub const ECM_MISSILE_JAMMER_DELAY_FRAMES: u32 = 20;
 /// C++ MissileAIUpdate.cpp:56 `DistanceScatterWhenJammed` default.
+#[cfg(test)]
 pub const ECM_MISSILE_JAM_SCATTER_RADIUS: f32 = 75.0;
 /// Retail ECMTankVehicleDisabler AttackRange residual.
 pub const ECM_VEHICLE_DISABLER_ATTACK_RANGE: f32 = 200.0;
 /// Retail ECMTankVehicleDisabler PrimaryDamage residual.
+#[cfg(test)]
 pub const ECM_VEHICLE_DISABLER_PRIMARY_DAMAGE: f32 = 24.0;
 /// ExclusiveWeaponDelay 1000ms → 30 frames @ 30 FPS.
+#[cfg(test)]
 pub const ECM_EXCLUSIVE_WEAPON_DELAY_FRAMES: u32 = 30;
 
 /// C++ `FireWeaponUpdate::isOkayToFire` ExclusiveWeaponDelay gate.
 ///
 /// `current < lastShot + ExclusiveWeaponDelay` suppresses the jammer pulse.
 /// An unfired slot reports frame zero, which still participates in this test.
+#[cfg(test)]
 pub fn ecm_exclusive_weapon_delay_blocks(current_frame: u32, last_shot_fired_frame: u32) -> bool {
     current_frame < last_shot_fired_frame.wrapping_add(ECM_EXCLUSIVE_WEAPON_DELAY_FRAMES)
 }
@@ -57,6 +62,7 @@ pub const ECM_SUBDUAL_HEAL_RATE_FRAMES: u32 = 15;
 pub const ECM_SUBDUAL_HEAL_AMOUNT: f32 = 50.0;
 
 /// Retail primary vehicle list residual markers (China + general variants).
+#[cfg(test)]
 pub const ECM_TANK_VEHICLE_MARKERS: &[&str] = &[
     "chinatankecm",
     "tank_chinatankecm",
@@ -65,6 +71,7 @@ pub const ECM_TANK_VEHICLE_MARKERS: &[&str] = &[
 ];
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn ecm_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -80,6 +87,7 @@ pub fn ecm_ms_to_frames(ms: u32) -> u32 {
 /// `targetPosition.x += GameLogicRandomValue(-scatter, scatter)` then the same
 /// for `.y` (host Z). Two integer logic draws, X first. `draw` is the world's
 /// logic stream `GameLogicRandomValue(lo, hi)`.
+#[cfg(test)]
 pub fn ecm_missile_scatter_offset_with(draw: impl FnMut(i32, i32) -> i32) -> (f32, f32) {
     ecm_missile_scatter_offset_with_radius(ECM_MISSILE_JAM_SCATTER_RADIUS, draw)
 }
@@ -101,6 +109,7 @@ pub fn ecm_missile_scatter_offset_with_radius(
 ///
 /// C++ `MissileAIUpdate::projectileNowJammed` only. Dumb shells
 /// (`DumbProjectileBehavior::projectileNowJammed` empty) are excluded.
+#[cfg(test)]
 pub fn is_ecm_jam_missile_name(template_name: &str) -> bool {
     if is_dumb_projectile_shell_name(template_name) {
         return false;
@@ -120,12 +129,14 @@ pub fn is_ecm_jam_missile_name(template_name: &str) -> bool {
 
 /// C++ `DumbProjectileBehavior::projectileNowJammed` is empty — tank/cannon shells
 /// keep their aim when an ECM pulse hits.
+#[cfg(test)]
 pub fn is_dumb_projectile_shell_name(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     n.contains("shell") || n.contains("howitzer") || n.contains("cannonshot")
 }
 
 /// Whether object flags indicate an in-flight **guided** missile residual.
+#[cfg(test)]
 pub fn is_ecm_jam_projectile_flags(
     is_projectile_kind: bool,
     template_name: &str,
@@ -166,6 +177,7 @@ pub fn is_ecm_jammer(template_name: &str) -> bool {
 }
 
 /// Whether residual template is on the primary China ECM vehicle list.
+#[cfg(test)]
 pub fn is_ecm_tank_vehicle_list(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     ECM_TANK_VEHICLE_MARKERS.iter().any(|m| n == *m)
@@ -176,6 +188,7 @@ pub fn is_ecm_tank_vehicle_list(template_name: &str) -> bool {
 ///
 /// C++ `ECMTankVehicleDisabler` hits ground vehicles only (not infantry/aircraft
 /// / structures). Live path uses [`is_legal_ecm_vehicle_disabler_target`].
+#[cfg(test)]
 pub fn is_legal_ecm_jam_target(
     is_structure: bool,
     is_alive: bool,
@@ -193,6 +206,7 @@ pub fn is_legal_ecm_jam_target(
 /// residual templates often omit the module; seed cap = maxHealth so
 /// `isSubdued()` (`maxHealth <= subdual`) can fire, and ChinaTankECM heal
 /// 50 / 500ms so disable lingers after the beam stops.
+#[cfg(test)]
 pub fn seed_host_subdual_if_unauthored(
     cap: &mut f32,
     heal_rate_frames: &mut u32,
@@ -211,6 +225,7 @@ pub fn seed_host_subdual_if_unauthored(
 }
 
 /// C++ `ActiveBody::internalAddSubdualDamage` — clamp to cap, no HP.
+#[cfg(test)]
 pub fn accumulate_subdual_damage(current: f32, amount: f32, cap: f32) -> f32 {
     if amount <= 0.0 || !amount.is_finite() || cap <= 0.0 {
         return current;
@@ -219,11 +234,13 @@ pub fn accumulate_subdual_damage(current: f32, amount: f32, cap: f32) -> f32 {
 }
 
 /// C++ `ActiveBody::isSubdued` (`maxHealth <= currentSubdual`).
+#[cfg(test)]
 pub fn is_subdual_full(current: f32, max_health: f32) -> bool {
     max_health > 0.0 && current + 1e-3 >= max_health
 }
 
 /// KindOf residual filter for vehicle-disabler path (ground vehicle, not aircraft).
+#[cfg(test)]
 pub fn is_legal_ecm_vehicle_disabler_target(
     is_vehicle: bool,
     is_aircraft: bool,
@@ -236,6 +253,7 @@ pub fn is_legal_ecm_vehicle_disabler_target(
 }
 
 /// 2D distance check residual (C++ FROM_CENTER_2D).
+#[cfg(test)]
 pub fn in_ecm_jam_radius_2d(jammer_pos: (f32, f32), target_pos: (f32, f32), radius: f32) -> bool {
     let dx = jammer_pos.0 - target_pos.0;
     let dy = jammer_pos.1 - target_pos.1;
@@ -245,6 +263,7 @@ pub fn in_ecm_jam_radius_2d(jammer_pos: (f32, f32), target_pos: (f32, f32), radi
 /// True when jammer team vs target team is residual-hostile (enemy) or Neutral victim.
 ///
 /// Retail ECMTankMissileJammer: RadiusDamageAffects = ENEMIES NEUTRALS.
+#[cfg(test)]
 pub fn is_ecm_hostile_team(
     jammer_team_is_neutral: bool,
     same_team: bool,

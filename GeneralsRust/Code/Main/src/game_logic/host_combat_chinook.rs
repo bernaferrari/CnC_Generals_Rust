@@ -44,6 +44,7 @@ use generals_sim::chinook::{ChinookAi, ChinookAiState, ChinookFlightStatus, Chin
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const COMBAT_CHINOOK_LOGIC_FPS: f32 = 30.0;
 
 /// C++ `AirF_AmericaVehicleChinook` TransportContain `Slots = 8`.

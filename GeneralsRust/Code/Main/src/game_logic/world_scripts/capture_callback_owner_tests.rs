@@ -119,10 +119,12 @@ fn same_owner_unit_team_callback_preserves_orders_without_scoring_or_evacuation(
 #[test]
 fn defect_post_voice_phase_ejects_immediately_after_capture_walk_order() {
     let (mut world, transport, passenger) = transport_world();
-    world.on_capture_kick_passengers_owned(transport, true);
+    world
+        .on_capture_kick_passengers_owned_with_effects(transport, true, &mut Default::default())
+        .expect("capture passengers fixture requires a receiving Team");
     assert!(world.objects[&transport].transport_movement().pending_evacuate);
     assert_eq!(world.objects[&passenger].contained_by, Some(transport));
-    world.on_defect_kick_passengers_owned(transport);
+    world.on_defect_kick_passengers_owned_with_effects(transport, &mut Default::default());
     assert_eq!(world.objects[&passenger].contained_by, None);
     assert!(
         !world.objects[&transport]
@@ -143,7 +145,7 @@ fn ordinary_garrison_on_capture_keeps_occupants_but_defect_kicks_them_immediatel
 
     // Object::defect separately checks isKickOutOnCapture (OpenContain's
     // default is TRUE) and calls removeAllContained immediately.
-    world.on_defect_kick_passengers_owned(garrison);
+    world.on_defect_kick_passengers_owned_with_effects(garrison, &mut Default::default());
     assert!(world.objects[&garrison].contained_units().is_empty());
     assert_eq!(world.objects[&passenger].contained_by, None);
 }

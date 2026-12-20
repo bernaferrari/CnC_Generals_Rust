@@ -78,7 +78,7 @@ fn firestorm_module_visuals(
         }
         let module_data = entry.data.read();
         if let Some(data) = module_data.downcast_ref::<
-            gamelogic::object::behavior::FirestormDynamicGeometryInfoUpdateModuleData,
+            generals_sim::object::firestorm_dynamic_geometry_info_update::FirestormDynamicGeometryInfoUpdateModuleData,
         >() {
             return Some(data.visual.clone());
         }

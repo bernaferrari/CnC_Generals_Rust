@@ -69,7 +69,6 @@ impl GameLogic {
         }
 
         // NukeRadiationFieldWeapon Object residual lifetime.
-        // Wave 820: under coupled shadow, field-object lifetime owned by GW expire.
         {
             self.update_nuke_radiation_field_objects_with_effects(effects)?;
         }
@@ -164,7 +163,6 @@ impl GameLogic {
             }
         }
 
-        // Wave 820: under coupled shadow, field-object lifetime owned by GW expire.
         {
             self.update_anthrax_toxin_field_objects_with_effects(effects)?;
         }

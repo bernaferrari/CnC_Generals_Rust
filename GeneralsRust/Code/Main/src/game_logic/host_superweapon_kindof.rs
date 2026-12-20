@@ -44,6 +44,7 @@ pub const SCUD_STORM_COMMAND_SET: &str = "GLAScudStormCommandSet";
 pub const NUCLEAR_MISSILE_COMMAND_SET: &str = "ChinaNuclearMissileCommandSet";
 
 /// Shared KindOf residual tokens present on all three superweapon buildings.
+#[cfg(test)]
 pub const SUPERWEAPON_SHARED_KINDOF_TOKENS: &[&str] = &[
     "PRELOAD",
     "STRUCTURE",
@@ -126,6 +127,7 @@ pub fn nuclear_missile_kindof_residual() -> SuperweaponBuildingKindOfResidual {
 }
 
 /// All three common superweapon building residual packs.
+#[cfg(test)]
 pub fn common_superweapon_kindof_packs() -> [SuperweaponBuildingKindOfResidual; 3] {
     [
         particle_cannon_kindof_residual(),
@@ -135,6 +137,7 @@ pub fn common_superweapon_kindof_packs() -> [SuperweaponBuildingKindOfResidual; 
 }
 
 /// True when KindOf residual string contains every shared superweapon token.
+#[cfg(test)]
 pub fn kindof_has_shared_superweapon_tokens(kind_of: &str) -> bool {
     SUPERWEAPON_SHARED_KINDOF_TOKENS
         .iter()

@@ -1497,15 +1497,7 @@ impl Object {
     /// so this assigns the exact level and resets XP to this template's level
     /// threshold rather than carrying arbitrary source XP across templates.
     pub(crate) fn set_rider_change_veterancy_level(&mut self, level: VeterancyLevel) {
-        self.set_rider_change_veterancy_level_at_frame(level, 0);
-    }
-
-    pub(crate) fn set_rider_change_veterancy_level_at_frame(
-        &mut self,
-        level: VeterancyLevel,
-        frame: u32,
-    ) {
-        self.set_rider_change_veterancy_level_inner(level, None, None, frame);
+        self.set_rider_change_veterancy_level_inner(level, None, None, 0);
     }
 
     pub(crate) fn set_rider_change_veterancy_level_with_health_bonus_table(
@@ -1518,7 +1510,7 @@ impl Object {
         self.set_rider_change_veterancy_level_inner(level, Some(health_bonus), locomotors, frame);
     }
 
-    fn set_rider_change_veterancy_level_inner(
+    pub(super) fn set_rider_change_veterancy_level_inner(
         &mut self,
         level: VeterancyLevel,
         health_bonus: Option<&[f32; game_engine::common::global_data::LEVEL_COUNT]>,

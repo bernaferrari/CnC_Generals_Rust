@@ -10,9 +10,11 @@ use game_engine::common::random_value::RandomState as CommonRandomState;
 pub const MULT_FACTOR: f32 = 1.0 / 4_294_967_295.0;
 
 /// Retail AutoDepositUpdate structure scatter half-width scale residual (radius * 0.3).
+#[cfg(test)]
 pub const STRUCTURE_SCATTER_SCALE: f32 = 0.3;
 
 /// Residual seed offset applied to pure index draws (`index.wrapping_add(1)`).
+#[cfg(test)]
 pub const PURE_INDEX_SEED_OFFSET: u32 = 1;
 
 /// Owned index-seeded stream using the same backend as Common's live streams.
@@ -78,6 +80,7 @@ pub fn pure_logic_random_real(index: u32, draw_skip: u32, lo: f32, hi: f32) -> f
 }
 
 /// Owned integer draw for a shell/missile index.
+#[cfg(test)]
 pub fn pure_logic_random_int(index: u32, draw_skip: u32, lo: i32, hi: i32) -> i32 {
     let mut s = HostRandomState::seeded(index.wrapping_add(1));
     for _ in 0..draw_skip {
@@ -118,6 +121,7 @@ pub fn pure_client_structure_scatter(
 }
 
 /// Draw structure scatter from the explicitly supplied stream.
+#[cfg(test)]
 fn structure_scatter(
     random: &mut HostRandomState,
     major_radius: f32,

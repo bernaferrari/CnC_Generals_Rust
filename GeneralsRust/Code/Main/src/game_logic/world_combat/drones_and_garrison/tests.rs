@@ -267,7 +267,12 @@ fn overlord_bunker_infantry_residual_fire_without_helix_flag() {
         .expect("victim");
     let hp_before = logic.host_object(victim).unwrap().health.current;
     logic.set_current_frame(30);
-    logic.try_transport_passenger_residual_fire(rider);
+    logic
+        .try_transport_passenger_residual_fire_with_effects(
+            rider,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("transport passenger fire");
     let hp_after = logic.host_object(victim).unwrap().health.current;
     assert!(
         hp_after < hp_before - 0.01,
@@ -357,7 +362,12 @@ fn combat_chinook_vehicle_rider_does_not_residual_fire() {
         .expect("victim");
     let hp_before = logic.host_object(victim).unwrap().health.current;
     logic.set_current_frame(30);
-    logic.try_transport_passenger_residual_fire(rider);
+    logic
+        .try_transport_passenger_residual_fire_with_effects(
+            rider,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("transport passenger fire");
     let hp_after = logic.host_object(victim).unwrap().health.current;
     assert!(
         (hp_after - hp_before).abs() < 0.01,
@@ -434,7 +444,12 @@ fn subdued_transport_stops_passenger_residual_fire() {
         .expect("victim");
     let hp_before = logic.host_object(victim).unwrap().health.current;
     logic.set_current_frame(30);
-    logic.try_transport_passenger_residual_fire(rider);
+    logic
+        .try_transport_passenger_residual_fire_with_effects(
+            rider,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("transport passenger fire");
     let hp_after_open = logic.host_object(victim).unwrap().health.current;
     assert!(
         hp_after_open < hp_before - 0.01,
@@ -456,7 +471,12 @@ fn subdued_transport_stops_passenger_residual_fire() {
         }
     }
     logic.set_current_frame(60);
-    logic.try_transport_passenger_residual_fire(rider);
+    logic
+        .try_transport_passenger_residual_fire_with_effects(
+            rider,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("transport passenger fire");
     let hp_after_jam = logic.host_object(victim).unwrap().health.current;
     assert!(
         (hp_after_jam - hp_after_open).abs() < 0.01,
@@ -1006,7 +1026,13 @@ fn enemy_may_enter_stealth_garrison_only_civilian_and_kick() {
         logic.can_unit_enter_normal_target(enemy, bunker),
         "C++ lets a non-owner Enter a stealth-garrison-only civilian"
     );
-    logic.kick_other_controller_occupants_for_enter(bunker, enemy).unwrap();
+    logic
+        .kick_other_controller_occupants_for_enter_with_effects(
+            bunker,
+            enemy,
+            &mut Default::default(),
+        )
+        .unwrap();
     assert_eq!(logic.host_object(ninja_id).unwrap().stealth_update.detection_expires_frame, 30);
     logic.frame = 1;
     logic.update_stealth_and_detection().unwrap();
@@ -2326,7 +2352,12 @@ fn helix_infantry_residual_fire_uses_garrisoned_133_range() {
     assert!((logic.receiving_weapon_bonus_fields_for_slot(logic.host_object(rider).unwrap(), 0).1 - 1.33).abs() < 0.001);
     let hp_before = logic.host_object(victim).unwrap().health.current;
     logic.set_current_frame(30);
-    logic.try_transport_passenger_residual_fire(rider);
+    logic
+        .try_transport_passenger_residual_fire_with_effects(
+            rider,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("transport passenger fire");
     let hp_after = logic.host_object(victim).unwrap().health.current;
     assert!(
         hp_after < hp_before - 0.01,

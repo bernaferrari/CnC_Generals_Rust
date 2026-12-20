@@ -64,7 +64,6 @@ pub const BATTLE_PLAN_SEARCH_AND_DESTROY_PACK_AUDIO: &str =
 pub const BATTLE_PLAN_SEARCH_AND_DESTROY_IDLE_AUDIO: &str =
     "StrategyCenter_SearchAndDestroyPlanIdleLoop";
 
-// --- Wave 62 Strategy Center body + battle-plan residual pack constants ---
 
 /// Retail BattlePlanUpdate message labels.
 pub const BATTLE_PLAN_BOMBARDMENT_MESSAGE: &str = "MESSAGE:BattlePlanBombardmentInitiated";

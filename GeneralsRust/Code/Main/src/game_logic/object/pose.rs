@@ -683,7 +683,7 @@ impl Object {
     }
 
     /// Advance production door residual; returns true when every door fully closed.
-    /// Wave 627: apply production-door model bits after GW phase writeback.
+    /// Apply production-door model bits after GW phase writeback.
     ///
     /// Does not advance phase schedules (GameWorld is last-writer for phase/end).
     /// Phase 3 (legacy WAITING_TO_CLOSE writeback) maps to CLOSING — C++ never plays it.
@@ -1249,7 +1249,7 @@ impl Object {
         if had_sold_mc {
             bits |= 1u128 << sold_model_bit();
         }
-        // Wave 487: preserve combat/presentation bits refresh rebuild does not recompute.
+        // Preserve combat/presentation bits refresh rebuild does not recompute.
         use crate::game_logic::host_enum_table_residual::{
             MC_BIT_BETWEEN_FIRING_SHOTS_A, MC_BIT_BETWEEN_FIRING_SHOTS_B,
             MC_BIT_BETWEEN_FIRING_SHOTS_C, MC_BIT_FIRING_A, MC_BIT_FIRING_B, MC_BIT_FIRING_C,

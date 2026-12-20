@@ -1,6 +1,5 @@
 //! Host China Dragon Tank residual (primary flame stream + BlackNapalm upgrade).
 //!
-//! Residual slice (playability):
 //! - Spawns with PRIMARY `DragonTankFlameWeapon` (dmg **10** / primary radius **5** /
 //!   secondary dmg **1** / secondary radius **10** / range **75** / Delay **40**ms).
 //! - Fire residual: intended + units in PrimaryDamageRadius take full primary;

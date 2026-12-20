@@ -48,7 +48,7 @@ impl GameLogic {
     // Fail-closed: not full SpyVisionUpdate module / kindof filter / sabotage path.
     // -----------------------------------------------------------------------
 
-    /// Host CIA Intelligence residual registry (activate + honesty).
+    /// Host CIA Intelligence registry.
     pub fn cia_intelligence(
         &self,
     ) -> &crate::game_logic::host_cia_intelligence::HostCiaIntelligenceRegistry {
@@ -207,8 +207,7 @@ impl GameLogic {
                 .with_priority(150),
         );
 
-        // Residual success: activation recorded (even with zero enemies — honesty
-        // activate_ok). Vision-spied path preferred when enemies present.
+        // Activation succeeds even with zero enemies; vision-spied path preferred when present.
         self.cia_intelligence.activations() > 0
     }
 

@@ -136,9 +136,9 @@ pub struct MapMetadata {
     /// namespace. Native/worker handoff readers never resolve these raw keys.
     pub authored_scorches: Vec<([f32; 3], f32, i32)>,
     pub objects: Vec<PlacedObject>,
-    /// Wave 831: SidesList build-list entries (skirmish faction bases).
+    /// SidesList build-list entries (skirmish faction bases).
     pub side_builds: Vec<SideBuildEntry>,
-    /// Wave 831: Player_N_Start / Player_N_Rally waypoints (name, position).
+    /// Player_N_Start / Player_N_Rally waypoints (name, position).
     pub start_waypoints: Vec<(String, Coord3D)>,
     pub world_min: Option<Coord3D>,
     pub world_max: Option<Coord3D>,
@@ -206,7 +206,7 @@ pub struct RuntimeRoadSegment {
 pub struct RuntimeSidesData {
     pub side_dicts: Vec<Dict>,
     pub team_dicts: Vec<Dict>,
-    /// Wave 831: build-list placements per side.
+    /// Build-list placements per side.
     pub side_builds: Vec<SideBuildEntry>,
 }
 

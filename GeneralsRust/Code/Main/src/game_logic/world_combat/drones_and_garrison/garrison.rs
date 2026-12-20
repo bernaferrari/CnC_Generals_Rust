@@ -1100,21 +1100,8 @@ impl GameLogic {
         Ok(())
     }
 
-    #[cfg(test)]
     /// C++ OpenContain::onCollide: eject other-player riders (STEALTH_GARRISON
     /// markAsDetected + aiExit) before the arriver boards.
-    pub(in crate::game_logic) fn kick_other_controller_occupants_for_enter(
-        &mut self,
-        container_id: ObjectId,
-        arriver_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.kick_other_controller_occupants_for_enter_with_effects(
-            container_id,
-            arriver_id,
-            &mut Default::default(),
-        )
-    }
-
     pub(in crate::game_logic) fn kick_other_controller_occupants_for_enter_with_effects(
         &mut self,
         container_id: ObjectId,

@@ -30,6 +30,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const CIA_INTELLIGENCE_LOGIC_FPS: f32 = 30.0;
 
 /// Retail SuperweaponCIAIntelligence ReloadTime residual (msec).
@@ -54,6 +55,7 @@ pub const COMMUNICATIONS_DOWNLOAD_SPECIAL_ENUM: &str = "SPECIAL_COMMUNICATIONS_D
 pub const COMMUNICATIONS_DOWNLOAD_RELOAD_MS: u32 = 10_000;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn cia_intelligence_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;

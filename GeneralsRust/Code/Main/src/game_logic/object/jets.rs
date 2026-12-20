@@ -133,7 +133,7 @@ impl Object {
     /// Returns whether the owner must defer destruction and enter Idle.
     pub fn begin_jet_slow_death(
         &mut self,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
+        _audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> SlowDeathStart {
         if !crate::game_logic::host_jet_slow_death::is_jet_slow_death_template(&self.template_name)
         {
@@ -143,16 +143,6 @@ impl Object {
             &self.template_name,
         );
         let grounded = !self.is_significantly_above_terrain() || self.status.deck_height_offset;
-        self.begin_jet_slow_death_with_fx(fx, grounded, false, audio)
-    }
-
-    pub(in crate::game_logic) fn begin_jet_slow_death_with_fx(
-        &mut self,
-        fx: crate::game_logic::host_jet_slow_death::HostJetSlowDeathFx,
-        grounded: bool,
-        deletion_queued: bool,
-        _audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> SlowDeathStart {
         if self
             .jet_slow_death
             .as_ref()
@@ -174,9 +164,7 @@ impl Object {
         }
         self.jet_slow_death = Some(j);
         // The crash timer moves this dead body; HP is never resurrected.
-        if !deletion_queued {
-            self.status.destroyed = false;
-        }
+        self.status.destroyed = false;
         self.status.deck_height_offset = false;
         SlowDeathStart {
             defer_destruction: true,
@@ -212,7 +200,7 @@ impl Object {
     /// C++ HelicopterSlowDeathBehavior residual begin.
     pub fn begin_helicopter_slow_death(
         &mut self,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
+        _audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> SlowDeathStart {
         if !crate::game_logic::host_helicopter_slow_death::is_helicopter_slow_death_template(
             &self.template_name,
@@ -222,15 +210,6 @@ impl Object {
         let fx = crate::game_logic::host_helicopter_slow_death::heli_slow_death_fx_for_template(
             &self.template_name,
         );
-        self.begin_helicopter_slow_death_with_fx(fx, false, audio)
-    }
-
-    pub(in crate::game_logic) fn begin_helicopter_slow_death_with_fx(
-        &mut self,
-        fx: crate::game_logic::host_helicopter_slow_death::HostHelicopterSlowDeathFx,
-        deletion_queued: bool,
-        _audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> SlowDeathStart {
         if self
             .helicopter_slow_death
             .as_ref()
@@ -251,9 +230,7 @@ impl Object {
         self.apply_heli_death_phase(h.take_pending_effects());
         self.helicopter_slow_death = Some(h);
         // The crash timer moves this dead body; HP is never resurrected.
-        if !deletion_queued {
-            self.status.destroyed = false;
-        }
+        self.status.destroyed = false;
         SlowDeathStart {
             defer_destruction: true,
             enter_idle: true,

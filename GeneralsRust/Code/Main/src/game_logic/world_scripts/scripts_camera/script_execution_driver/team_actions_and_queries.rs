@@ -1,5 +1,6 @@
 //! Team selection, membership, status, formation, and combat/movement script operations.
 use super::*;
+use crate::{lock_factory, read_or_recover};
 
 impl HostScriptExecutionDriver<'_> {
     pub(super) fn drive_update_team_states(
@@ -360,11 +361,7 @@ impl HostScriptExecutionDriver<'_> {
     }
 
     pub(super) fn drive_team_instances(&self, name: &str) -> ScriptOwnerQuery<Vec<u32>> {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .expect("owned script team instances");
+        let factory = lock_factory(&self.world.team_factory);
         if factory.find_team_prototype(name).is_none() {
             return ScriptOwnerQuery::Missing;
         }
@@ -372,8 +369,8 @@ impl HostScriptExecutionDriver<'_> {
             factory
                 .instances()
                 .snapshot_for_prototype(name)
-                .iter()
-                .map(|team| team.read().expect("owned script team instance").get_id())
+                .into_iter()
+                .map(|team| read_or_recover(&team).get_id())
                 .collect(),
         )
     }
@@ -382,11 +379,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(team) = self.owned_team(id) else {
             return ScriptOwnerQuery::Missing;
         };
-        let name = team
-            .read()
-            .expect("owned script team name")
-            .get_name()
-            .to_string();
+        let name = read_or_recover(&team).get_name().to_string();
         ScriptOwnerQuery::Present(name)
     }
 
@@ -406,12 +399,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(team) = self.owned_team(id) else {
             return ScriptOwnerQuery::Missing;
         };
-        ScriptOwnerQuery::Present(
-            team.read()
-                .expect("owned script team state")
-                .get_state()
-                .to_string(),
-        )
+        ScriptOwnerQuery::Present(read_or_recover(&team).get_state().to_string())
     }
 
     pub(super) fn drive_set_team_state(
@@ -443,18 +431,11 @@ impl HostScriptExecutionDriver<'_> {
         name: &str,
         after: Option<u32>,
     ) -> ScriptOwnerQuery<Option<u32>> {
-        let factory = self
-            .world
-            .team_factory
-            .lock()
-            .expect("owned condition-team cursor");
+        let factory = lock_factory(&self.world.team_factory);
         if factory.find_team_prototype(name).is_none()
             || after.is_some_and(|id| {
                 factory.instances().find_by_id(id).is_none_or(|team| {
-                    team.read()
-                        .expect("owned condition-team identity")
-                        .get_name()
-                        != name
+                    read_or_recover(&team).get_name() != name
                 })
             })
         {
@@ -467,10 +448,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(team) = self.owned_team(id) else {
             return ScriptOwnerQuery::Missing;
         };
-        let owner = team
-            .read()
-            .expect("owned script team controller")
-            .get_controlling_player_id();
+        let owner = read_or_recover(&team).get_controlling_player_id();
         ScriptOwnerQuery::Present(
             owner
                 .and_then(|id| self.world.players.get(&id))
@@ -518,7 +496,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(team) = self.owned_team(id) else {
             return ScriptOwnerQuery::Missing;
         };
-        let created = team.read().expect("owned team creation phase").is_created();
+        let created = read_or_recover(&team).is_created();
         let has_objects = members.into_iter().any(|id| {
             self.world.host_object(ObjectId(id)).is_some_and(|object| {
                 !Self::status(object).effectively_dead
@@ -541,9 +519,8 @@ impl HostScriptExecutionDriver<'_> {
     ) -> ScriptOwnerQuery<bool> {
         let contextual = name == generals_sim::scripting::program::THIS_TEAM
             || calling.or(condition).is_some_and(|id| {
-                self.owned_team(id).is_some_and(|team| {
-                    team.read().expect("owned unit context").get_name().as_str() == name
-                })
+                self.owned_team(id)
+                    .is_some_and(|team| read_or_recover(&team).get_name().as_str() == name)
             });
         let ids = if contextual {
             match self
@@ -565,11 +542,7 @@ impl HostScriptExecutionDriver<'_> {
             let Some(team) = self.owned_team(id) else {
                 continue;
             };
-            let members = team
-                .read()
-                .expect("owned team unit roster")
-                .get_members()
-                .to_vec();
+            let members = read_or_recover(&team).get_members().to_vec();
             if members.into_iter().any(|id| {
                 self.world.host_object(ObjectId(id)).is_some_and(|object| {
                     !Self::status(object).effectively_dead
@@ -588,11 +561,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(team) = self.owned_team(id) else {
             return ScriptOwnerQuery::Missing;
         };
-        let members = team
-            .read()
-            .expect("owned script team roster")
-            .get_members()
-            .to_vec();
+        let members = read_or_recover(&team).get_members().to_vec();
         let mut idle = true;
         let mut dead = true;
         for id in members {

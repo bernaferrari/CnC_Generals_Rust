@@ -96,10 +96,7 @@ pub const CHINA_CC_CONSTRUCTION_COMPLETE_DURATION_FRAMES: u32 = 45;
 
 /// Convert residual milliseconds → logic frames @ 30 FPS (ceil, parseDuration style).
 pub fn structure_economy_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * (STRUCTURE_ECONOMY_LOGIC_FPS / 1000.0)).ceil() as u32
+    crate::game_logic::host_types::host_ms_to_frames_ceil_pre_mul(ms)
 }
 
 /// C++ ThingTemplate::calcTimeToBuild / Player energy residual power factor.

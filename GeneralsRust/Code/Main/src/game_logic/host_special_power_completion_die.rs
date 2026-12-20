@@ -6,7 +6,6 @@
 //! - `PowerPlantUpdate::extendRods(true)` sets POWER_PLANT_UPGRADING then after
 //!   RodsExtendTime frames clears to POWER_PLANT_UPGRADED.
 //!
-//! Residual playability slice:
 //! - Objects carrying `special_power_completion` die → script event + honesty
 //! - Advanced Control Rods starts UPGRADING, completes after RodsExtendTime
 //!

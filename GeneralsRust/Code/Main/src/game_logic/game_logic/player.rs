@@ -398,7 +398,10 @@ impl GameLogic {
         ) else {
             return false;
         };
-        self.players.get_mut(&id).expect("admitted player").skill_points = points;
+        let Some(player) = self.players.get_mut(&id) else {
+            return false;
+        };
+        player.skill_points = points;
         if count == 0 {
             return false;
         }
@@ -422,7 +425,9 @@ impl GameLogic {
 
             let mut acquired_sciences = Vec::new();
             {
-                let player = self.players.get_mut(&id).expect("admitted player");
+                let Some(player) = self.players.get_mut(&id) else {
+                    return level_gained;
+                };
                 player.science_purchase_points = player
                     .science_purchase_points
                     .saturating_add(rank.science_purchase_points_granted)
@@ -460,18 +465,34 @@ impl GameLogic {
         name: &str,
         interpreter: Option<&ScriptInterpreter>,
         ui: &mut dyn FnMut(ReceivingRankScienceUi),
-    ) -> bool {
-        if !self.players.get_mut(&id).is_some_and(|player| player.unlock_science(name)) {
-            return false;
+    ) -> Result<bool, String> {
+        if !self
+            .players
+            .get(&id)
+            .is_some_and(|player| !player.has_unlocked_science(name))
+        {
+            return Ok(false);
+        }
+        if interpreter.is_none() && self.script_interpreter().is_none() {
+            return Err("science callback requires the receiving script interpreter".to_owned());
+        }
+        if !self
+            .players
+            .get_mut(&id)
+            .is_some_and(|player| player.unlock_science(name))
+        {
+            return Ok(false);
         }
         self.on_special_power_science_creation(id, name);
         ui(ReceivingRankScienceUi::ScienceAdded);
         interpreter
             .or_else(|| self.script_interpreter())
-            .expect("science callback requires the receiving script interpreter")
+            .ok_or_else(|| {
+                "science callback requires the receiving script interpreter".to_owned()
+            })?
             .events()
             .record_science(id as usize, science);
-        true
+        Ok(true)
     }
 
     /// Execute against this native player and its world's authored definitions.
@@ -489,7 +510,9 @@ impl GameLogic {
             return Ok(());
         }
         if action == Action::AddPurchasePoint {
-            let player = self.players.get_mut(&id).expect("local player");
+            let Some(player) = self.players.get_mut(&id) else {
+                return Ok(());
+            };
             let old = player.science_purchase_points;
             player.science_purchase_points = old.saturating_add(1).max(0);
             if old != player.science_purchase_points {
@@ -510,7 +533,7 @@ impl GameLogic {
             for (&science, _) in facts.definitions().iter() {
                 if facts.definitions().is_science_grantable(science) {
                     if let Some(name) = facts.name(science) {
-                        self.add_receiving_science(id, science, name, interpreter, ui);
+                        self.add_receiving_science(id, science, name, interpreter, ui)?;
                     }
                 }
             }
@@ -557,10 +580,10 @@ impl GameLogic {
         };
         if target == old_rank {
             if let Some(points) = awarded_points {
-                self.players
-                    .get_mut(&id)
-                    .expect("admitted player")
-                    .skill_points = points;
+                let Some(player) = self.players.get_mut(&id) else {
+                    return Ok(());
+                };
+                player.skill_points = points;
             }
             return Ok(());
         }
@@ -592,10 +615,10 @@ impl GameLogic {
         }
         let mut old_points = self.players[&id].science_purchase_points;
         if let Some(points) = awarded_points {
-            self.players
-                .get_mut(&id)
-                .expect("admitted player")
-                .skill_points = points;
+            let Some(player) = self.players.get_mut(&id) else {
+                return Ok(());
+            };
+            player.skill_points = points;
         }
         if target < old_rank {
             let general_name = default_general_name
@@ -607,7 +630,9 @@ impl GameLogic {
                 .flat_map(|template| template.get_intrinsic_sciences())
                 .filter_map(|name| facts.science(name))
                 .collect();
-            let player = self.players.get_mut(&id).expect("local player");
+            let Some(player) = self.players.get_mut(&id) else {
+                return Ok(());
+            };
             player.rank_level = 1;
             player.skill_points = 0;
             player.general_name = general_name;
@@ -627,12 +652,14 @@ impl GameLogic {
                     reset_sciences.push(science);
                 }
                 if let Some(name) = facts.name(science) {
-                    self.add_receiving_science(id, science, name, interpreter, ui);
+                    self.add_receiving_science(id, science, name, interpreter, ui)?;
                 }
             }
             let interpreter = interpreter
                 .or_else(|| self.script_interpreter())
-                .expect("science reset requires the receiving script interpreter");
+                .ok_or_else(|| {
+                    "science reset requires the receiving script interpreter".to_owned()
+                })?;
             for science in reset_sciences {
                 interpreter.events().record_science(id as usize, science);
             }
@@ -648,7 +675,9 @@ impl GameLogic {
             let from = self.players[&id].rank_level.max(1);
             for level in (from + 1)..=end {
                 let rank = &ranks[(level - 1) as usize];
-                let player = self.players.get_mut(&id).expect("local player");
+                let Some(player) = self.players.get_mut(&id) else {
+                    return Ok(());
+                };
                 player.science_purchase_points = player
                     .science_purchase_points
                     .saturating_add(rank.science_purchase_points_granted as i32)
@@ -656,11 +685,14 @@ impl GameLogic {
                 player.skill_points = player.skill_points.max(rank.skill_points_needed);
                 for &science in &rank.sciences_granted {
                     if let Some(name) = facts.name(science) {
-                        self.add_receiving_science(id, science, name, interpreter, ui);
+                        self.add_receiving_science(id, science, name, interpreter, ui)?;
                     }
                 }
             }
-            self.players.get_mut(&id).expect("local player").rank_level = end;
+            let Some(player) = self.players.get_mut(&id) else {
+                return Ok(());
+            };
+            player.rank_level = end;
             self.try_eva_general_level_up(id);
             let points = self.players[&id].science_purchase_points;
             ui(ReceivingRankScienceUi::RankChanged {

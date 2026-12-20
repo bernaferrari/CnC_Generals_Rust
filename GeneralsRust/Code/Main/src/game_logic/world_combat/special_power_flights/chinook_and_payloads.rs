@@ -431,23 +431,10 @@ impl GameLogic {
         Ok(())
     }
 
-    #[cfg(test)]
     /// Residual Troop Crawler assault deploy: unload docked infantry and order attack.
     ///
     /// C++ AssaultTransportAIUpdate::beginAssault + update exit/attack residual.
     /// Fail-closed: not wounded-retrieve / multi-exit stagger / heal matrix.
-    pub(in super::super::super) fn apply_troop_crawler_assault_deploy(
-        &mut self,
-        crawler_id: ObjectId,
-        target_id: ObjectId,
-    ) -> u32 {
-        self.apply_troop_crawler_assault_deploy_with_effects(
-            crawler_id,
-            target_id,
-            &mut Default::default(),
-        )
-    }
-
     pub(in super::super::super) fn apply_troop_crawler_assault_deploy_with_effects(
         &mut self,
         crawler_id: ObjectId,
@@ -571,6 +558,10 @@ impl GameLogic {
         crawler_id: ObjectId,
         target_id: ObjectId,
     ) -> u32 {
-        self.apply_troop_crawler_assault_deploy(crawler_id, target_id)
+        self.apply_troop_crawler_assault_deploy_with_effects(
+            crawler_id,
+            target_id,
+            &mut Default::default(),
+        )
     }
 }

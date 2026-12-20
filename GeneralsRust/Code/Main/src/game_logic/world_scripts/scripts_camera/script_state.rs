@@ -7,7 +7,7 @@ use crate::{lock_factory, lock_or_recover, read_or_recover};
 impl GameLogic {
     /// Queue an audio event to be processed by the audio system
     /// Mirrors C++ TheAudio->addAudioEvent() pattern
-    /// Test/honesty: pending audio events not yet process_audio_events drained.
+    /// Pending audio events not yet drained by process_audio_events.
     pub fn queued_audio_event_count_for_test(&self) -> usize {
         self.queued_audio_events.len()
     }

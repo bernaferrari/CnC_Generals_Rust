@@ -3,7 +3,6 @@
 //! C++: `StructureCollapseUpdate::onDie` → delay shudder → sink with gravity
 //! damping → POST_COLLAPSE / done.
 //!
-//! Residual playability slice:
 //! - States: Standing → WaitingForStart → Collapsing → Done
 //! - Authored/logic-stream collapse delay frames
 //! - Vertical sink offset for presentation (`collapse_height_offset`)

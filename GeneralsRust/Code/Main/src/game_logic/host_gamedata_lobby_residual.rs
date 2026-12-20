@@ -1,8 +1,6 @@
 //! Wave 86 residual peels: GameData.ini constants / multiplayer options host-only /
 //! map selection residual / crate residual deepen.
 //!
-//! Orthogonal to Waves 82–85 enum / structure-economy / faction-skirmish residual.
-//! Host-testable packs for INI-backed lobby + world defaults residual honesty.
 //!
 //! Sources (retail ZH INI + C++):
 //! - GameData.ini — FPS/camera/scroll/gravity/shroud/economy residual constants

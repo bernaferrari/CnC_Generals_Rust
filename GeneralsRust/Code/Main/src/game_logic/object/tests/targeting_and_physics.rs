@@ -565,7 +565,6 @@ fn crush_selects_front_or_back_by_approach() {
     use crate::game_logic::host_partition_collision_physics_residual::{
         select_crush_target_by_perp_residual, CrushTarget,
     };
-    // Sanity on residual selector.
     assert_eq!(
         select_crush_target_by_perp_residual(
             false,

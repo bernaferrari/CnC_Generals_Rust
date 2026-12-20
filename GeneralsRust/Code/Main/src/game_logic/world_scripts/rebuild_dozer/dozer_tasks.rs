@@ -428,7 +428,6 @@ impl GameLogic {
             let _ = self.dozer_new_task_build(dozer_id, structure_id)?;
 
             self.resume_construction_events = self.resume_construction_events.saturating_add(1);
-            // Wave 828: under coupled shadow, ACTIVELY_CONSTRUCTING bit owned by GW expire.
             {
                 self.update_actively_constructing_model_conditions();
             }

@@ -1,6 +1,5 @@
 //! Host America Aurora aircraft bomb residual (dive + FuelAir area damage).
 //!
-//! Residual slice (playability):
 //! - AmericaJetAurora (and AirF / SupW / Lazr variants) attack queues a delayed
 //!   dive-bomb residual at the target position (retail AuroraBombWeapon /
 //!   SupW_AuroraFuelBombWeapon → AuroraBomb / SupW_AuroraFuelAirBomb projectile
@@ -13,9 +12,7 @@
 //!   AirF_AuroraBombDetonationWeapon list ALLIES ENEMIES NEUTRALS.
 //! - FuelAir DaisyCutterFlameWeapon secondary residual (AirF_AuroraBombGas /
 //!   SupW_AuroraFuelAirGas SlowDeath MIDPOINT — tree-ignite flame 5 / r100).
-//! - Honesty counters for activate / complete / damage gates and tests.
 //!
-//! Wave 61 residual pack (retail Weapon.ini / WeaponObjects.ini / AmericaAir.ini honesty):
 //! - AuroraBombWeapon: Primary **400**/r**20**, AttackRange **300**, ClipSize **1**,
 //!   ClipReload **5000**ms → **150**f, AutoReloadsClip **RETURN_TO_BASE**,
 //!   DamageType **AURORA_BOMB**, DeathType **EXPLODED**, Projectile **AuroraBomb**,
@@ -27,7 +24,6 @@
 //! - Jet body residual: MaxHealth **80**, Vision **180**, Shroud **600**, BuildCost **2500**,
 //!   ReturnToBaseIdleTime **10000**ms → **300**f, SneakyOffsetWhenAttacking **-20**
 //!
-//! Fail-closed honesty:
 //! - AuroraBombLocomotor flight path residual closed (guided drop + dive to aim)
 //! - Not full MissileAIUpdate DistanceToTargetBeforeDiving seeker matrix
 //! - FuelAir CreateObjectDie OCL gas object residual closed (AirF_AuroraBombGas /
@@ -85,7 +81,6 @@ pub const AURORA_FUEL_AIR_FLAME_RADIUS: f32 = 100.0;
 #[cfg(test)]
 pub const AURORA_BOMB_ATTACK_RANGE: f32 = 300.0;
 
-// --- Wave 61 RETURN_TO_BASE / weapon matrix residual ---
 
 /// Retail AuroraBombWeapon ClipSize residual.
 #[cfg(test)]
@@ -110,7 +105,6 @@ pub const SUPW_FUEL_BOMB_DETONATION_WEAPON: &str = "SupW_FuelBombDetonationWeapo
 /// Retail AirF detonation weapon name residual.
 pub const AIRF_AURORA_BOMB_DETONATION_WEAPON: &str = "AirF_AuroraBombDetonationWeapon";
 
-// --- Wave 61 projectile residual (Object AuroraBomb) ---
 
 /// Retail AuroraBomb projectile MaxHealth residual.
 pub const AURORA_BOMB_PROJECTILE_MAX_HEALTH: f32 = 100.0;
@@ -121,7 +115,6 @@ pub const AURORA_BOMB_HEIGHT_DIE_TARGET: f32 = 5.0;
 /// Retail AuroraBombLocomotor MinSpeed residual.
 pub const AURORA_BOMB_LOCO_MIN_SPEED: f32 = 240.0;
 
-// --- Wave 61 AmericaJetAurora body / JetAIUpdate residual ---
 
 /// ReturnToBaseIdleTime 10000ms → 300 frames @ 30 FPS.
 pub const AURORA_JET_RETURN_TO_BASE_IDLE_FRAMES: u32 = 300;

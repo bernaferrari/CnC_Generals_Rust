@@ -19,6 +19,7 @@ use crate::game_logic::host_enum_table_residual::weapon_bonus_condition_name_ind
 use serde::{Deserialize, Serialize};
 
 /// C++ WEAPONBONUSCONDITION_PLAYER_UPGRADE residual ordinal.
+#[cfg(test)]
 pub fn player_upgrade_weapon_bonus_bit() -> u32 {
     weapon_bonus_condition_name_index("PLAYER_UPGRADE").unwrap_or(5) as u32
 }
@@ -233,6 +234,7 @@ pub fn kindof_cost_tokens(
 }
 
 /// UnpauseSpecialPowerUpgrade peels: upgrade → special power type residual.
+#[cfg(test)]
 pub fn unpause_power_for_upgrade(upgrade: &str) -> Option<SpecialPowerType> {
     let n = upgrade.to_ascii_lowercase();
     if n.contains("infantrycapturebuilding") || n.contains("capturebuilding") {
@@ -254,6 +256,7 @@ pub fn unpause_power_for_upgrade(upgrade: &str) -> Option<SpecialPowerType> {
 }
 
 /// Powers that retail StartsPaused=Yes and need UnpauseSpecialPowerUpgrade.
+#[cfg(test)]
 pub fn power_starts_paused(power: &SpecialPowerType) -> bool {
     matches!(
         power,
@@ -581,6 +584,7 @@ fn locomotor_binding_for_set(
 
 /// C++ `AIUpdateInterface::chooseLocomotorSet` residual — swap the whole template.
 /// `cell_surfaces == 0` keeps the historical object-mask fallback.
+#[cfg(test)]
 pub fn apply_locomotor_set_kind(
     obj: &mut crate::game_logic::object::Object,
     kind: HostLocomotorSetKind,
@@ -588,6 +592,7 @@ pub fn apply_locomotor_set_kind(
     apply_locomotor_set_kind_for_surfaces(obj, kind, 0)
 }
 
+#[cfg(test)]
 pub fn apply_locomotor_set_kind_for_surfaces(
     obj: &mut crate::game_logic::object::Object,
     kind: HostLocomotorSetKind,
@@ -835,6 +840,7 @@ fn apply_locomotor_set_for_cell_change(
 /// C++ `LocomotorSetUpgrade::upgradeImplementation` live apply.
 /// Sets `m_upgradedLocomotors` and installs SET_NORMAL_UPGRADED only when this
 /// object authors the module (or a WorkerShoes / NuclearTanks residual peel).
+#[cfg(test)]
 pub fn apply_locomotor_set_upgrade(
     obj: &mut crate::game_logic::object::Object,
     upgrade: &str,

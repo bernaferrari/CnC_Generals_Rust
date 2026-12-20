@@ -94,7 +94,12 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
         .host_object(SOURCE)
         .unwrap()
         .weapon_barrel_cursor_for_snapshot(0);
-    game.try_sentry_drone_residual_fire(SOURCE);
+    game
+        .try_sentry_drone_residual_fire_with_effects(
+            SOURCE,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("receiving projectile admission failed");
     assert_eq!(ammo(&game), Some(2));
     assert_eq!(delayed(&game), 0);
     assert!(!game.host_object(SOURCE).unwrap().deploy_style_allows_fire());
@@ -102,14 +107,29 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
         game.frame = frame;
         game.tick_deploy_style_updates();
     }
-    game.try_sentry_drone_residual_fire(SOURCE);
+    game
+        .try_sentry_drone_residual_fire_with_effects(
+            SOURCE,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("receiving projectile admission failed");
     assert!(game.host_object(SOURCE).unwrap().deploy_style_allows_fire());
     assert_eq!(ammo(&game), Some(2));
     game.frame = 47;
-    game.try_sentry_drone_residual_fire(SOURCE);
+    game
+        .try_sentry_drone_residual_fire_with_effects(
+            SOURCE,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("receiving projectile admission failed");
     assert_eq!(ammo(&game), Some(2));
     game.frame = 48;
-    game.try_sentry_drone_residual_fire(SOURCE);
+    game
+        .try_sentry_drone_residual_fire_with_effects(
+            SOURCE,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("receiving projectile admission failed");
     assert_eq!(ammo(&game), Some(1));
     assert_eq!(game.sentry_drone_residual_auto_fires, 1);
     assert_eq!(delayed(&game), 1);
@@ -121,7 +141,12 @@ fn sentry_requires_real_deploy_then_weapon_windup_and_commits_one_delayed_shot()
         before
     );
     game.frame = 49;
-    game.try_sentry_drone_residual_fire(SOURCE);
+    game
+        .try_sentry_drone_residual_fire_with_effects(
+            SOURCE,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .expect("receiving projectile admission failed");
     assert_eq!(ammo(&game), Some(1));
     assert_eq!(game.sentry_drone_residual_auto_fires, 1);
     game.frame = 58;

@@ -226,12 +226,7 @@ fn parse_msec(raw: &str) -> Option<u32> {
 }
 
 fn opt_name(raw: &str) -> Option<String> {
-    let t = raw.trim();
-    if t.is_empty() || t.eq_ignore_ascii_case("None") {
-        None
-    } else {
-        Some(t.to_string())
-    }
+    crate::game_logic::host_types::host_opt_name(raw)
 }
 
 pub fn jet_slow_death_fx_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostJetSlowDeathFx {

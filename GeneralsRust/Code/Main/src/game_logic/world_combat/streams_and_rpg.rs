@@ -4,10 +4,6 @@
 use super::super::*;
 
 impl GameLogic {
-    pub fn humvee_tow_residual_fires(&self) -> u32 {
-        self.humvee_tow_residual_fires
-    }
-
     /// Advance MiniGunner continuous-fire ramp residual after a successful shot.
     pub(in super::super) fn advance_minigunner_continuous_fire(
         &mut self,

@@ -3,7 +3,6 @@
 //! C++: `StatusDamageHelper::doStatusDamage` sets a status bit and wakes to
 //! clear it after duration frames. `update` clears when timer fires.
 //!
-//! Residual playability slice:
 //! - One active timed status residual (last write wins)
 //! - Duration from DAMAGE_STATUS amount (msec → frames @ 30 FPS)
 //! - Clears status when frame reaches heal frame

@@ -27,14 +27,17 @@
 //! - Not network detector / stealth replication (network deferred)
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const PATHFINDER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary weapon template name.
 pub const PATHFINDER_SNIPER_WEAPON: &str = "USAPathfinderSniperRifle";
 
 /// Retail sniper PrimaryDamage.
+#[cfg(test)]
 pub const PATHFINDER_SNIPER_DAMAGE: f32 = 100.0;
 /// Retail WeaponBonus PLAYER_UPGRADE DAMAGE 125% residual multiplier.
+#[cfg(test)]
 pub const PATHFINDER_AP_DAMAGE_MULT: f32 = 1.25;
 
 // --- StealthUpdate residual ---
@@ -42,6 +45,7 @@ pub const PATHFINDER_AP_DAMAGE_MULT: f32 = 1.25;
 // --- StealthDetectorUpdate residual ---
 
 /// Residual: Pathfinder has no SpecialAbility pack/unpack residual.
+#[cfg(test)]
 pub const PATHFINDER_HAS_PACK_UNPACK: bool = false;
 
 // --- Wave 81 residual deepen (AmericaInfantry.ini Pathfinder body / locomotor) ---
@@ -49,6 +53,7 @@ pub const PATHFINDER_HAS_PACK_UNPACK: bool = false;
 // AutoFindHealingUpdate residual (ModuleTag_04)
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn pathfinder_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -57,6 +62,7 @@ pub fn pathfinder_ms_to_frames(ms: u32) -> u32 {
 }
 
 /// Residual SCIENCE_Pathfinder gate name matcher.
+#[cfg(test)]
 pub fn is_pathfinder_science_name(name: &str) -> bool {
     let n = name
         .chars()
@@ -69,11 +75,13 @@ pub fn is_pathfinder_science_name(name: &str) -> bool {
 /// Whether residual spawn is gated on SCIENCE_Pathfinder residual.
 ///
 /// Fail-closed: host residual checks name/science flag; not full player science graph.
+#[cfg(test)]
 pub fn pathfinder_spawn_requires_science(has_science_pathfinder: bool) -> bool {
     has_science_pathfinder
 }
 
 /// Sniper damage residual with optional AP upgrade.
+#[cfg(test)]
 pub fn pathfinder_sniper_damage(has_ap_upgrade: bool) -> f32 {
     if has_ap_upgrade {
         PATHFINDER_SNIPER_DAMAGE * PATHFINDER_AP_DAMAGE_MULT

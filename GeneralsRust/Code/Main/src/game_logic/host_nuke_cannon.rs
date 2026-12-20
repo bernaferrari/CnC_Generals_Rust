@@ -1,6 +1,5 @@
 //! Host China Nuke Cannon primary residual (area shell + medium radiation field).
 //!
-//! Residual slice (playability):
 //! - PRIMARY `NukeCannonGun` area residual:
 //!   PrimaryDamage **400** / radius **50** + SecondaryDamage **20** / radius **60**.
 //! - AttackRange **350**, MinimumAttackRange **150**, Delay **10000**ms (300 frames).
@@ -8,8 +7,6 @@
 //!   `MediumRadiationFieldWeapon`: 15 dmg / radius 50 / 750ms ticks / 30s lifetime.
 //! - Neutron Shell secondary remains `host_neutron_shell` residual (not re-opened).
 //!
-//! Wave 67 residual pack (retail ChinaVehicle.ini NukeLauncher / Weapon.ini /
-//! Locomotor.ini):
 //! - Weapon residual: DamageType **EXPLOSION**, DeathType **EXPLODED**,
 //!   ScatterRadiusVsInfantry **30**, WeaponSpeed **200**, Projectile **NukeCannonShell**,
 //!   FireFX **WeaponFX_NukeCannonMuzzleFlash**, DetonationFX **WeaponFX_NukeCannon**,
@@ -21,7 +18,6 @@
 //!   **32**/**10**/**17**.
 //! - Radiation residual: tick **750**ms → **23**f, lifetime **30000**ms → **900**f.
 //!
-//! Fail-closed honesty:
 //! - NukeCannonShell DumbProjectile Bezier flight residual closed (First/SecondHeight 50/150)
 //! - Not full DeployStyleAIUpdate unpack / pack animation matrix
 //! - ScatterRadiusVsInfantry **30** residual miss cone closed (deterministic aim offset)

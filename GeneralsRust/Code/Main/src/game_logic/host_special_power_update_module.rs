@@ -4,7 +4,6 @@
 //! base for special-power-driven updates (Spectre deployment, particle Uplink,
 //! etc.). Not a standalone INI behavior; concrete hosts implement initiate.
 //!
-//! Residual honesty:
 //! - Interface method names / science gate residual
 //! - Disabled masks processed during SP (SUBDUED / UNDERPOWERED / EMP / HACKED)
 //!

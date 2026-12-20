@@ -140,7 +140,7 @@ impl GameLogic {
         pos
     }
 
-    /// Wave 232: path with waypoints after stop_attack (executor move_to residual).
+    /// Path with waypoints after stop_attack (executor move_to residual).
     pub fn unit_command_move_to_waypoints(
         &mut self,
         id: ObjectId,
@@ -181,7 +181,7 @@ impl GameLogic {
         ok
     }
 
-    /// Wave 232: force-move — stop attack, path, force Moving state.
+    /// Force-move — stop attack, path, force Moving state.
     pub fn unit_command_force_move_to(&mut self, id: ObjectId, destination: glam::Vec3) -> bool {
         if self.unit_refuses_ai_orders(id) {
             return false;
@@ -221,7 +221,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 230/232: attack target (records host attack log).
+    /// Attack target (records host attack log).
     pub fn unit_command_attack(
         &mut self,
         id: ObjectId,
@@ -471,7 +471,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Wave 230/232: force-attack target (records host attack log).
+    /// Force-attack target (records host attack log).
     pub fn unit_command_force_attack(
         &mut self,
         id: ObjectId,
@@ -622,7 +622,7 @@ impl GameLogic {
         Ok(true)
     }
 
-    /// Wave 230/232: full player stop (idle + clear guard/target/force + logs).
+    /// Full player stop (idle + clear guard/target/force + logs).
     /// C++ `AIUpdateInterface::privateIdle` then `aiIdle` every contained
     /// rider (`AIUpdate.cpp:3067-3090`) so Humvee/Chinook Stop parks
     /// PassengersAllowedToFire infantry.
@@ -1105,7 +1105,7 @@ impl GameLogic {
         true
     }
 
-    /// Wave 231/232: attack-move via path + AttackMoving state.
+    /// Attack-move via path + AttackMoving state.
     pub fn unit_command_attack_move_to(
         &mut self,
         id: ObjectId,
@@ -1288,7 +1288,7 @@ impl GameLogic {
         Ok(false)
     }
 
-    /// Wave 232: promote unit onto attack-move path after waypoint follow.
+    /// Promote unit onto attack-move path after waypoint follow.
     pub fn unit_command_promote_attack_path(&mut self, id: ObjectId) -> bool {
         let can_attack = self
             .objects

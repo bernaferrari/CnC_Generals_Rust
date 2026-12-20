@@ -652,7 +652,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Unlock a science for a team and record residual honesty hooks.
+    /// Unlock a science for a team.
     ///
     /// Fail-closed: not full PrerequisiteSciences rank tree / control-bar UI.
     pub fn unlock_team_science(&mut self, team: Team, science_name: &str) -> bool {
@@ -678,12 +678,12 @@ impl GameLogic {
         true
     }
 
-    /// Record SCIENCE_StealthFighter unlock honesty (PurchaseScience residual path).
+    /// Record a SCIENCE_StealthFighter unlock.
     pub fn record_stealth_fighter_science_unlock(&mut self) {
         self.stealth_fighter_science.record_science_unlock();
     }
 
-    /// Host SCIENCE_StealthFighter residual honesty registry.
+    /// Host SCIENCE_StealthFighter registry.
     pub fn stealth_fighter_science(
         &self,
     ) -> &crate::game_logic::host_stealth_fighter::HostStealthFighterRegistry {

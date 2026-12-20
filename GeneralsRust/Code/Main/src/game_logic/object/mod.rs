@@ -1,5 +1,3 @@
-//! Wave 958: host_object dual-read seal (tests + residual).
-//!
 //! Host [`Object`] type, split across focused impl modules. Public paths stay
 //! `crate::game_logic::object::Object` (and the small enums/helpers that lived
 //! in the original `object.rs`).
@@ -191,8 +189,6 @@ mod damage_state_callback_owner_tests;
 
 #[cfg(test)]
 mod healing_state_callback_owner_tests;
-
-
 
 pub use generals_sim::object::ai::{BaseAiContinuation, GuardTargetType, TemporaryAiMove};
 

@@ -1233,7 +1233,6 @@ impl GameLogic {
         Some(template)
     }
 
-    /// Wave 243: first player id for a team without exposing `&Player`.
     pub fn player_id_for_team(&self, team: Team) -> Option<u32> {
         self.players
             .values()

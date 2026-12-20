@@ -4,7 +4,6 @@ impl Object {
     /// Install residual GLA Battle Bus transport:
     /// C++ TransportContain Slots=8, PassengersAllowedToFire=Yes,
     /// ArmedRidersUpgradeMyWeaponSet=Yes, AllowInsideKindOf=INFANTRY.
-    /// Fail-closed: not multi-door exit / SlowDeath undeath SECOND_LIFE.
     pub fn install_battle_bus_transport(&mut self) {
         self.is_battle_bus_transport = true;
         self.max_transport = crate::game_logic::host_battle_bus::BATTLE_BUS_TRANSPORT_SLOTS;

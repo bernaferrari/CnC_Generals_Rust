@@ -36,9 +36,11 @@ pub fn simulate_skirmish_start_button_gadget_selected(
     effects: &mut WindowEventEffects<'_>,
 ) -> bool {
     // Headless hosts drive this without a live-client slot: use the effects' owner.
-    let owner = effects.window_manager_owner;
-    ensure_default_slots(&get_skirmish_setup(owner));
-    set_skirmish_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"), false);
+    let owner = effects
+        .window_manager_owner
+        .expect("menu shell flags require WindowManagerOwner");
+    ensure_default_slots(&get_skirmish_setup(Some(owner)));
+    set_skirmish_button_pushed(owner, false);
     let mut button_id = name_to_id("SkirmishGameOptionsMenu.wnd:ButtonStart");
     // NameKey table may not be warmed before first layout resolve — keep a stable
     // non-zero residual id so GadgetSelected can still reach the menu system.
@@ -46,7 +48,7 @@ pub fn simulate_skirmish_start_button_gadget_selected(
         button_id = 0x5342_5354; // 'SBST' residual ButtonStart
     }
     // Ensure menu state control ids are bound even if layout init did not finish.
-    with_state_on_owner(owner, |state| {
+    with_state_on_owner(Some(owner), |state| {
         if state.button_start_id == 0 {
             state.button_start_id = button_id;
         } else {
@@ -62,7 +64,7 @@ pub fn simulate_skirmish_start_button_gadget_selected(
             state.button_select_map_id = name_to_id("SkirmishGameOptionsMenu.wnd:ButtonSelectMap");
         }
     });
-    button_id = with_state_on_owner(owner, |state| {
+    button_id = with_state_on_owner(Some(owner), |state| {
         if state.button_start_id != 0 {
             state.button_start_id
         } else {
@@ -91,27 +93,27 @@ pub fn simulate_skirmish_start_button_gadget_selected(
             )
         };
         effects.complete_window_callbacks();
-        if matches!(handled, WindowMsgHandled::Handled) || skirmish_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner")) {
+        if matches!(handled, WindowMsgHandled::Handled) || skirmish_button_pushed(owner) {
             return true;
         }
     }
     // Wave 835/837: no live window (layout not pushed) — run ButtonStart residual
     // through start_skirmish_game so NewGame posts when map/slots are latched.
     // Return true only when button stays pushed (start_skirmish_game clears it on fail).
-    set_skirmish_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"), false);
-    let start = with_state_on_owner(owner, |state| {
-        if state.button_pushed || skirmish_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner")) {
+    set_skirmish_button_pushed(owner, false);
+    let start = with_state_on_owner(Some(owner), |state| {
+        if state.button_pushed || skirmish_button_pushed(owner) {
             return false;
         }
         state.button_pushed = true;
-        set_skirmish_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"), true);
+        set_skirmish_button_pushed(owner, true);
         true
     });
     if start {
-        complete_skirmish_start(owner.expect("skirmish start requires WindowManagerOwner"), effects);
+        complete_skirmish_start(owner, effects);
     }
     // start_skirmish_game clears button_pushed on map-missing / too-many-players fail.
-    skirmish_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"))
+    skirmish_button_pushed(owner)
 }
 
 /// Human click-through: OS LeftDown/Up on retail `ButtonStart`
@@ -121,12 +123,10 @@ pub fn drive_os_wnd_skirmish_start_like_cpp(effects: &mut WindowEventEffects<'_>
         "SkirmishGameOptionsMenu.wnd:ButtonStart",
         effects,
     );
-    if crate::gui::last_os_wnd_widget_tree_click_ok(
-        effects
-            .window_manager_owner
-            .expect("skirmish click requires receiving owner"),
-    ) && skirmish_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"))
-    {
+    let owner = effects
+        .window_manager_owner
+        .expect("skirmish click requires receiving owner");
+    if crate::gui::last_os_wnd_widget_tree_click_ok(owner) && skirmish_button_pushed(owner) {
         return true;
     }
     if !clicked {

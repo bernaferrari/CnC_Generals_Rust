@@ -1,6 +1,5 @@
 //! Host GLA Combat Cycle / Combat Bike residual (rider weapon switch).
 //!
-//! Residual slice (playability):
 //! - `RiderChangeContain` capacity: Slots = **1**, infantry only residual.
 //! - Retail WeaponSet Conditions=None has PRIMARY **NONE** until a rider is present.
 //! - InitialPayload and rider weapon selection come from authored containment
@@ -15,7 +14,6 @@
 //!   - Rider1 Worker / Rider6 Hijacker / Rider7 Saboteur: no combat weapon residual
 //! - Empty bike residual: primary weapon cleared (PRIMARY NONE).
 //!
-//! Fail-closed honesty:
 //! - Not full RiderChangeContain model condition / STATUS_RIDER* death OCL matrix
 //! - Not full ScuttleDelay 1500ms TOPPLED / STATUS_RIDER death OCL matrix
 //! - Not Jarmen Kell secondary pilot-sniper AutoChooseSources=NONE matrix

@@ -4,20 +4,7 @@ use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 use super::*;
 
 impl GameLogic {
-    #[cfg(test)]
     /// C++ SUPERWEAPON_LeafletDrop AmericaJetB52 + LeafletContainer residual.
-    pub fn spawn_leaflet_b52_flight(
-        &mut self,
-        source_id: ObjectId,
-        target: Vec3,
-    ) -> Option<ObjectId> {
-        self.spawn_leaflet_b52_flight_with_effects(
-            source_id,
-            target,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn spawn_leaflet_b52_flight_with_effects(
         &mut self,
         source_id: ObjectId,

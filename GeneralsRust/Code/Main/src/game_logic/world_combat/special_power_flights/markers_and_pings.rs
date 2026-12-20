@@ -99,22 +99,7 @@ fn spy_ping_dynamic_range_at_frame(
 }
 
 impl GameLogic {
-    #[cfg(test)]
     /// C++ OCL GPSScrambler_InvisibleMarker residual.
-    pub fn spawn_gps_scrambler_marker(
-        &mut self,
-        team: Team,
-        position: Vec3,
-        caster_id: Option<ObjectId>,
-    ) -> Option<ObjectId> {
-        self.spawn_gps_scrambler_marker_with_effects(
-            team,
-            position,
-            caster_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn spawn_gps_scrambler_marker_with_effects(
         &mut self,
         team: Team,
@@ -348,24 +333,7 @@ impl GameLogic {
         Ok(())
     }
 
-    #[cfg(test)]
     /// C++ OCL RepairVehiclesInArea_InvisibleMarker residual (DeletionUpdate 0 = same-frame die).
-    pub fn spawn_emergency_repair_marker(
-        &mut self,
-        team: Team,
-        position: Vec3,
-        level: crate::game_logic::host_emergency_repair::HostEmergencyRepairLevel,
-        caster_id: Option<ObjectId>,
-    ) -> Option<ObjectId> {
-        self.spawn_emergency_repair_marker_with_effects(
-            team,
-            position,
-            level,
-            caster_id,
-            &mut crate::game_logic::ScriptPresentationEffects::default(),
-        )
-    }
-
     pub(crate) fn spawn_emergency_repair_marker_with_effects(
         &mut self,
         team: Team,

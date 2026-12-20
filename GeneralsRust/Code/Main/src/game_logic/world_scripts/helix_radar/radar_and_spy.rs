@@ -4,7 +4,7 @@ impl GameLogic {
     // Fail-closed: not full OCL RadarVanPing / DynamicShroudClearingRangeUpdate.
     // -----------------------------------------------------------------------
 
-    /// Host RadarScan residual registry (activate + honesty).
+    /// Host RadarScan registry.
     pub fn radar_scans(&self) -> &crate::game_logic::host_radar_scan::HostRadarScanRegistry {
         &self.radar_scans
     }
@@ -107,8 +107,7 @@ impl GameLogic {
         // C++ OCL SUPERWEAPON_RadarVanScan → RadarVanPing residual.
         let _ = self.spawn_radar_van_ping_with_effects(team, location, caster_id, effects);
 
-        // Also enable radar UI residual if scripts had disabled it — scan is
-        // a radar power; observability via radar_enabled honesty path.
+        // Also enable radar UI if scripts had disabled it — scan is a radar power.
         if !self.radar_enabled && !self.radar_forced {
             self.radar_enabled = true;
         }
@@ -140,7 +139,7 @@ impl GameLogic {
     // Fail-closed: not full OCL SpySatellitePing / DynamicShroudClearingRangeUpdate.
     // -----------------------------------------------------------------------
 
-    /// Host SpySatellite residual registry (activate + honesty).
+    /// Host SpySatellite registry.
     pub fn spy_satellites(
         &self,
     ) -> &crate::game_logic::host_spy_satellite::HostSpySatelliteRegistry {
@@ -418,7 +417,7 @@ impl GameLogic {
         spawn_ok
     }
 
-    /// Host SpyDrone residual registry (activate + grow + honesty).
+    /// Host SpyDrone registry.
     pub fn spy_drones(&self) -> &crate::game_logic::host_spy_drone::HostSpyDroneRegistry {
         &self.spy_drones
     }

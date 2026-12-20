@@ -169,11 +169,7 @@ impl GameLogic {
         true
     }
 
-    #[cfg(test)]
     /// Set the canonical building rally point at the receiving command phase.
-    pub fn unit_command_set_rally_point(&mut self, id: ObjectId, location: glam::Vec3) -> bool {
-        self.unit_command_set_rally_point_with_effects(id, location, &mut Default::default())
-    }
     pub(crate) fn unit_command_set_rally_point_with_effects(
         &mut self,
         id: ObjectId,

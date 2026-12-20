@@ -33,6 +33,7 @@ use super::Weapon;
 use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const REBEL_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary weapon.
@@ -63,6 +64,7 @@ pub const REBEL_AP_DAMAGE_MULT: f32 = 1.25;
 // --- Capture residual ---
 
 /// Retail StartAbilityRange residual.
+#[cfg(test)]
 pub const REBEL_CAPTURE_START_RANGE: f32 = 5.0;
 /// Retail AwardXPForTriggering residual.
 pub const REBEL_CAPTURE_AWARD_XP: u32 = 12;
@@ -72,6 +74,7 @@ pub const REBEL_CAPTURE_AWARD_XP: u32 = 12;
 // --- Body residual ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn rebel_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -139,6 +142,7 @@ pub fn has_ap_bullets_upgrade(applied_upgrades: &std::collections::HashSet<Strin
 }
 
 /// Whether upgrade set includes Capture Building residual.
+#[cfg(test)]
 pub fn has_capture_building_upgrade(applied_upgrades: &std::collections::HashSet<String>) -> bool {
     applied_upgrades.iter().any(|u| {
         let n = u.to_ascii_lowercase();
@@ -200,11 +204,13 @@ pub fn rebel_weapon(has_ap_bullets: bool) -> Weapon {
 }
 
 /// Whether target is within StartAbilityRange residual for capture.
+#[cfg(test)]
 pub fn rebel_capture_in_start_range(distance: f32) -> bool {
     distance <= REBEL_CAPTURE_START_RANGE
 }
 
 /// Legal residual fire target.
+#[cfg(test)]
 pub fn is_legal_rebel_target(
     is_alive: bool,
     is_self: bool,

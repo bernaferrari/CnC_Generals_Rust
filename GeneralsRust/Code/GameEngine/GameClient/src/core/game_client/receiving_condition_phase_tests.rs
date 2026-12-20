@@ -274,7 +274,7 @@ fn public_condition_phase_lifecycle() {
 #[test]
 fn receiving_native_draw_applies_conditions_without_an_earlier_cu() {
     crate::test_support::ensure_ambient_host();
-    use gamelogic::object::draw::w3d_model_draw::ModelConditionInfo;
+    use game_engine::common::thing::draw_module_data::ModelConditionInfo;
     let mut template = template();
     let mut data = W3DModelDrawModuleData::new();
     let mut state = ModelConditionInfo::new();

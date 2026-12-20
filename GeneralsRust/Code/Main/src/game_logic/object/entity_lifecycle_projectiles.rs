@@ -1,5 +1,3 @@
-//! Window projectile / special-object flight residuals (KNOWN_GAPS shrink).
-//!
 //! C++ persists these via LifetimeUpdate / HeightDie / MissileAIUpdate module
 //! snapshots inside Object::xfer v9 (Object.cpp:4264-4356). Pending FX drain
 //! queues stay transient and are not in this payload.

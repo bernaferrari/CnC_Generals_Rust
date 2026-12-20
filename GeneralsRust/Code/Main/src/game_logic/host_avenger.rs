@@ -31,6 +31,7 @@ use super::Weapon;
 use serde::{Deserialize, Serialize};
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const AVENGER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail AvengerTargetDesignator weapon name.
@@ -52,6 +53,7 @@ pub const AVENGER_FAERIE_FIRE_DURATION_MS: u32 = 200;
 /// Duration in logic frames (ceil(ms * 30 / 1000)).
 pub const AVENGER_FAERIE_FIRE_DURATION_FRAMES: u32 = 6;
 /// Retail designator DamageStatusType residual.
+#[cfg(test)]
 pub const AVENGER_DAMAGE_STATUS_TYPE: &str = "FAERIE_FIRE";
 
 /// Retail AvengerAirLaserOne PrimaryDamage residual.
@@ -61,8 +63,10 @@ pub const AVENGER_AIR_LASER_RANGE: f32 = 300.0;
 /// Retail AvengerAirLaserOne DelayBetweenShots 200ms → 6 frames.
 pub const AVENGER_AIR_LASER_DELAY_FRAMES: u32 = 6;
 /// Retail air laser AntiGround residual.
+#[cfg(test)]
 pub const AVENGER_AIR_LASER_ANTI_GROUND: bool = false;
 /// Retail air laser AntiAirborneVehicle residual.
+#[cfg(test)]
 pub const AVENGER_AIR_LASER_ANTI_AIRBORNE_VEHICLE: bool = true;
 /// Retail LaserName residual.
 pub const AVENGER_LASER_NAME: &str = "AvengerLaserBeam";
@@ -77,12 +81,14 @@ pub const AVENGER_PAINT_AUDIO: &str = "AvengerPaintWeaponLoop";
 // --- Body residual (AmericaTankAvenger) ---
 
 /// BuildTime 10s → 300 frames @ 30 FPS.
+#[cfg(test)]
 pub const AVENGER_BUILD_TIME_FRAMES: u32 = 300;
 /// Retail PointDefenseLaser ScanRange residual.
 pub const AVENGER_PDL_SCAN_RANGE: f32 = 200.0;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
 /// C++ ConvertDurationFromMsecsToFrames + REAL_TO_INT_CEIL (ActiveBody.cpp:463-464).
+#[cfg(test)]
 pub fn avenger_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;

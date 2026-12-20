@@ -63,6 +63,7 @@ pub const UPGRADE_VETERANCY_ELITE: &str = "Upgrade_Veterancy_ELITE";
 pub const UPGRADE_VETERANCY_HEROIC: &str = "Upgrade_Veterancy_HEROIC";
 
 /// Free always-Veteran residual template label (USA Pilot — no ScienceRequired).
+#[cfg(test)]
 pub const FREE_VETERAN_PILOT_TEMPLATE: &str = "AmericaInfantryPilot";
 
 // --- Training BuildTime residual (seconds + frames @ 30 FPS) ---
@@ -75,10 +76,7 @@ pub const GATTLING_TANK_BUILD_TIME_FRAMES: u32 = 300;
 
 /// Normalize science / template identity (alphanumeric lower).
 pub fn normalize_identity(name: &str) -> String {
-    name.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
-        .collect()
+    crate::game_logic::host_types::host_alnum_lower(name)
 }
 
 /// Host residual unit-training science kinds.
@@ -270,6 +268,7 @@ pub fn veterancy_rank(level: VeterancyLevel) -> u8 {
 }
 
 /// XP seed so residual level does not immediately drop on first gain_experience.
+#[cfg(test)]
 pub fn residual_xp_seed_for_level(level: VeterancyLevel, thresholds: [f32; 3]) -> f32 {
     generals_sim::object::veterancy::experience_required_for_level(level, thresholds)
 }
@@ -389,6 +388,7 @@ pub fn veterancy_weapon_set_flags(level: VeterancyLevel) -> (bool, bool, bool) {
 }
 
 /// C++ `TheWeaponSetNames` token for the exclusive veterancy WeaponSet flag.
+#[cfg(test)]
 pub fn veterancy_weapon_set_condition(level: VeterancyLevel) -> Option<&'static str> {
     match level {
         VeterancyLevel::Rookie => None,
@@ -401,6 +401,7 @@ pub fn veterancy_weapon_set_condition(level: VeterancyLevel) -> Option<&'static 
 /// Authored WeaponTemplateSet slots whose Conditions include this rank.
 ///
 /// Fail-closed: missing asset manager / no matching row → None (keep current set).
+#[cfg(test)]
 pub fn authored_veterancy_weapon_set(
     template_name: &str,
     level: VeterancyLevel,
@@ -503,6 +504,7 @@ pub fn should_queue_promote_fx(
 /// Apply AdvancedTraining ExperienceScalar residual to a base XP gain.
 ///
 /// C++ ExperienceScalarUpgrade AddXPScalar **1.0** → gain × (1 + scalar) = **2×**.
+#[cfg(test)]
 pub fn residual_xp_gain_with_advanced_training(base_xp: f32, has_advanced_training: bool) -> f32 {
     if has_advanced_training {
         base_xp * (1.0 + ADVANCED_TRAINING_ADD_XP_SCALAR)

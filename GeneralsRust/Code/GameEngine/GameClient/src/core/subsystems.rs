@@ -49,7 +49,7 @@ use game_engine::common::name_key_generator::NameKeyGenerator;
 use gamelogic::helpers::{TerrainTreeRegistration, TheFXList};
 use gamelogic::object::draw::W3DTreeDrawModuleDataExt;
 #[cfg(test)]
-use gamelogic::object::draw::W3DTreeDrawModuleData;
+use game_engine::common::thing::draw_module_data::W3DTreeDrawModuleData;
 use glam::{Mat4, Vec3};
 
 use crate::core::game_client::{InGameUI, VideoPlayerInterface};

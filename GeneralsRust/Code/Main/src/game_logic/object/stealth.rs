@@ -365,8 +365,6 @@ impl Object {
         (dx * dx + dz * dz).sqrt()
     }
 
-
-
     /// C++ Object::setVisionSpied (Object.cpp:5220-5250) per-player refcount.
     /// When on, spying player treats this unit as a temporary looker / revealed target.
     pub fn set_vision_spied_by_player(&mut self, player_id: u32, on: bool) {

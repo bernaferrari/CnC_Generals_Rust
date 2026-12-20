@@ -489,9 +489,6 @@ impl GameLogic {
                 self.queue_radar_message_for_team(team, msg);
                 // C++: if target has EjectPilotDie → hide hijacker in vehicle;
                 // else destroy hijacker immediately.
-                // Wave 753: ride-hide only when the hijacker is infantry
-                // (HijackerUpdate module). Non-infantry steal path destroys
-                // the attacker immediately (test/tank harness + C++ shape).
                 // C++: if target has EjectPilotDie and hijacker is infantry
                 // (HijackerUpdate) → hide in vehicle; else consume attacker.
                 // Wave 753: ride-hide only for infantry; non-infantry steal

@@ -237,7 +237,7 @@ pub enum DirectPlayerOrder {
     AttackMove { player_id: u32, dest: glam::Vec3 },
 }
 
-/// Wave 931: object lifecycle authority payload (create/destroy/prod/path/guard).
+/// Object lifecycle authority payload (create/destroy/prod/path/guard).
 #[derive(Debug, Clone)]
 pub enum ObjectLifecycleOp {
     Create {
@@ -277,7 +277,7 @@ pub enum ObjectLifecycleOp {
     },
 }
 
-/// Wave 931: heterogeneous result for [`ObjectLifecycleOp`].
+/// Heterogeneous result for [`ObjectLifecycleOp`].
 #[derive(Debug, Clone, Copy)]
 pub enum ObjectLifecycleResult {
     Created(Option<ObjectId>),
@@ -286,7 +286,7 @@ pub enum ObjectLifecycleResult {
     Destroyed,
 }
 
-/// Wave 932: command-pipeline authority payload (queue/process).
+/// Command-pipeline authority payload (queue/process).
 #[derive(Debug, Clone)]
 pub enum CommandPipelineOp {
     Queue {
@@ -298,7 +298,7 @@ pub enum CommandPipelineOp {
     ProcessIfNeeded,
 }
 
-/// Wave 933: session-control authority payload (select/pause/start/reset/camera/world).
+/// Session-control authority payload (select/pause/start/reset/camera/world).
 #[derive(Debug, Clone)]
 pub enum SessionControlOp {
     SelectObjects {
@@ -343,7 +343,7 @@ pub enum SessionControlOp {
     },
 }
 
-/// Wave 934: host-support residual authority payload (barracks/supplies/shell/template).
+/// Host-support residual authority payload (barracks/supplies/shell/template).
 #[derive(Debug, Clone)]
 pub enum HostSupportOp {
     EnsureBarracksBuildingData {
@@ -366,7 +366,7 @@ pub enum HostSupportOp {
     },
 }
 
-/// Wave 934: heterogeneous result for [`HostSupportOp`].
+/// Heterogeneous result for [`HostSupportOp`].
 #[derive(Debug, Clone, Copy)]
 pub enum HostSupportResult {
     Bool(bool),
@@ -374,7 +374,7 @@ pub enum HostSupportResult {
     Unit,
 }
 
-/// Wave 937: production complete/spawn authority payload.
+/// Production complete/spawn authority payload.
 #[derive(Debug, Clone)]
 pub enum ProductionAuthorityOp {
     /// Spawn one completed unit (ObjectId host bind residual).
@@ -390,14 +390,13 @@ pub enum ProductionAuthorityOp {
     ApplySpawnReadyCompletions,
 }
 
-/// Wave 937: result for [`ProductionAuthorityOp`].
+/// Result for [`ProductionAuthorityOp`].
 #[derive(Debug, Clone, Copy)]
 pub enum ProductionAuthorityResult {
     Unit,
     Spawned(Option<ObjectId>),
 }
 
-/// Wave 940: post-writeback sole-tick batch is a single authority call (no enum).
 /// Host ObjectId mutations used by shadow residual drains.
 #[derive(Debug, Clone)]
 pub enum HostObjectIdOp {
@@ -412,14 +411,14 @@ pub enum HostObjectIdOp {
     },
 }
 
-/// Wave 940: result for [`HostObjectIdOp`].
+/// Result for [`HostObjectIdOp`].
 #[derive(Debug, Clone, Copy)]
 pub enum HostObjectIdResult {
     Unit,
     Created(Option<ObjectId>),
 }
 
-/// Wave 941/942: host residual mutation payload (kill/expire/field).
+/// Host residual mutation payload (kill/expire/field).
 #[derive(Debug, Clone)]
 pub enum HostResidualMutationOp {
     /// Bomb/mine payload residual destroy (no damage-log path).
@@ -457,7 +456,7 @@ pub enum HostResidualMutationOp {
     },
 }
 
-/// Wave 942: which residual counter to bump on horde grant.
+/// Which residual counter to bump on horde grant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HordeGrantCounter {
     #[default]
@@ -468,7 +467,7 @@ pub enum HordeGrantCounter {
     Minigunner,
 }
 
-/// Wave 942: post-create flight payload identity/config residual.
+/// Post-create flight payload identity/config residual.
 #[derive(Debug, Clone)]
 pub enum SpawnedPayloadKind {
     DaisyCutter { moab_template: Option<String> },

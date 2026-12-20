@@ -52,15 +52,18 @@ pub const SCORPION_GUN_DELAY_FRAMES: u32 = 30;
 /// Retail WeaponSpeed residual (shell flight residual; host hits still residual-instant).
 pub const SCORPION_GUN_PROJECTILE_SPEED: f32 = 400.0;
 /// Retail ScatterRadiusVsInfantry residual (ScorpionTankGun / PlusOne).
+#[cfg(test)]
 pub const SCORPION_SCATTER_VS_INFANTRY: f32 = 10.0;
 
 /// Retail ScorpionMissileWeapon PrimaryDamage.
 pub const SCORPION_MISSILE_PRIMARY_DAMAGE: f32 = 100.0;
 /// Retail PrimaryDamageRadius.
+#[cfg(test)]
 pub const SCORPION_MISSILE_PRIMARY_RADIUS: f32 = 5.0;
 /// Retail SecondaryDamage.
 pub const SCORPION_MISSILE_SECONDARY_DAMAGE: f32 = 80.0;
 /// Retail SecondaryDamageRadius.
+#[cfg(test)]
 pub const SCORPION_MISSILE_SECONDARY_RADIUS: f32 = 25.0;
 /// Retail MinimumAttackRange (missile).
 pub const SCORPION_MISSILE_MIN_RANGE: f32 = 40.0;
@@ -225,6 +228,7 @@ pub fn scorpion_missile_weapon(has_ap: bool, dual_clip: bool) -> Weapon {
 }
 
 /// Missile dual-radius residual damage at distance (max of rings).
+#[cfg(test)]
 pub fn scorpion_missile_damage_at(distance_from_impact: f32, has_ap: bool) -> f32 {
     let (primary, secondary) = scorpion_missile_ring_damage(has_ap);
     if distance_from_impact <= SCORPION_MISSILE_PRIMARY_RADIUS {
@@ -237,6 +241,7 @@ pub fn scorpion_missile_damage_at(distance_from_impact: f32, has_ap: bool) -> f3
 }
 
 /// Apply ScorpionTankGun ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn scorpion_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -255,6 +260,7 @@ pub fn scorpion_scatter_aim(
 }
 
 /// Whether ScorpionTankGun / ScorpionMissileWeapon residual misses intended infantry.
+#[cfg(test)]
 pub fn scorpion_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,

@@ -65,33 +65,44 @@ pub(crate) struct NeutronBlastDefinition {
 }
 
 /// Retail NukeCannonNeutronWeapon AttackRange residual.
+#[cfg(test)]
 pub const NEUTRON_WEAPON_ATTACK_RANGE: f32 = 350.0;
 
 /// Retail NukeCannonNeutronWeapon MinimumAttackRange residual.
+#[cfg(test)]
 pub const NEUTRON_WEAPON_MIN_RANGE: f32 = 150.0;
 
 /// Retail NukeCannonNeutronWeapon PrimaryDamage residual (shell impact).
+#[cfg(test)]
 pub const NEUTRON_WEAPON_PRIMARY_DAMAGE: f32 = 1.0;
 /// Retail PrimaryDamageRadius residual.
+#[cfg(test)]
 pub const NEUTRON_WEAPON_PRIMARY_RADIUS: f32 = 10.0;
 /// Retail ScatterRadiusVsInfantry residual.
+#[cfg(test)]
 pub const NEUTRON_WEAPON_SCATTER_VS_INFANTRY: f32 = 10.0;
 /// Retail WeaponSpeed residual (dist/sec).
+#[cfg(test)]
 pub const NEUTRON_WEAPON_SPEED: f32 = 200.0;
 
 /// Retail DumbProjectileBehavior FirstHeight residual.
+#[cfg(test)]
 pub const NEUTRON_SHELL_FIRST_HEIGHT: f32 = 50.0;
 /// Retail SecondHeight residual.
+#[cfg(test)]
 pub const NEUTRON_SHELL_SECOND_HEIGHT: f32 = 150.0;
 /// Retail FirstPercentIndent residual (30%).
+#[cfg(test)]
 pub const NEUTRON_SHELL_FIRST_PERCENT_INDENT: f32 = 0.30;
 /// Retail SecondPercentIndent residual (70%).
+#[cfg(test)]
 pub const NEUTRON_SHELL_SECOND_PERCENT_INDENT: f32 = 0.70;
 
 /// Activate / detonation audio residual.
 pub const NEUTRON_SHELL_AUDIO: &str = "NukeCannonWeapon";
 
 /// Convert msec residual → logic frames @ 30 FPS (exact for 10000ms).
+#[cfg(test)]
 pub fn neutron_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -185,6 +196,7 @@ pub fn in_neutron_blast_radius_2d(center: (f32, f32), target: (f32, f32), radius
 }
 
 /// Shell impact primary residual damage at distance (PrimaryDamageRadius ring).
+#[cfg(test)]
 pub fn neutron_shell_primary_damage_at(distance: f32) -> f32 {
     if distance <= NEUTRON_WEAPON_PRIMARY_RADIUS {
         NEUTRON_WEAPON_PRIMARY_DAMAGE
@@ -194,11 +206,13 @@ pub fn neutron_shell_primary_damage_at(distance: f32) -> f32 {
 }
 
 /// Whether attack range residual is legal for neutron secondary (min/max).
+#[cfg(test)]
 pub fn neutron_weapon_range_ok(distance: f32) -> bool {
     distance >= NEUTRON_WEAPON_MIN_RANGE && distance <= NEUTRON_WEAPON_ATTACK_RANGE
 }
 
 /// Bezier control residual sample (FirstHeight / FirstPercentIndent).
+#[cfg(test)]
 pub fn neutron_shell_flight_control_height(first: bool) -> f32 {
     if first {
         NEUTRON_SHELL_FIRST_HEIGHT
@@ -208,6 +222,7 @@ pub fn neutron_shell_flight_control_height(first: bool) -> f32 {
 }
 
 /// Bezier control residual sample (percent indent along shot).
+#[cfg(test)]
 pub fn neutron_shell_flight_control_percent(first: bool) -> f32 {
     if first {
         NEUTRON_SHELL_FIRST_PERCENT_INDENT
@@ -220,6 +235,7 @@ pub fn neutron_shell_flight_control_percent(first: bool) -> f32 {
 ///
 /// Control points sit above the shot line at First/SecondHeight, indented at
 /// First/SecondPercentIndent along the ground path (Y-up host residual).
+#[cfg(test)]
 pub fn neutron_shell_bezier_point(from: Vec3, to: Vec3, t: f32) -> Vec3 {
     let t = t.clamp(0.0, 1.0);
     let delta = to - from;
@@ -238,6 +254,7 @@ pub fn neutron_shell_bezier_point(from: Vec3, to: Vec3, t: f32) -> Vec3 {
 }
 
 /// Flight frame residual from ground distance @ WeaponSpeed 200.
+#[cfg(test)]
 pub fn neutron_shell_flight_frames(from: Vec3, to: Vec3) -> u32 {
     let dx = to.x - from.x;
     let dz = to.z - from.z;
@@ -283,6 +300,7 @@ impl HostNeutronShellRegistry {
 }
 
 /// Apply NukeCannonNeutronWeapon ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn neutron_shell_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(NUKE_CANNON_NEUTRON_WEAPON, target_is_infantry);
@@ -297,6 +315,7 @@ pub fn neutron_shell_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32)
 }
 
 /// Whether NukeCannonNeutronWeapon residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn neutron_shell_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: u32,

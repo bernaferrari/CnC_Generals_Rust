@@ -46,7 +46,11 @@ fn leaflet_transport_and_container_join_the_invokers_exact_controlling_player() 
     assert_eq!(world.objects[&cc_id].owner_player_id, Some(1));
 
     let jet = world
-        .spawn_leaflet_b52_flight(cc_id, Vec3::new(100.0, 0.0, 0.0))
+        .spawn_leaflet_b52_flight_with_effects(
+            cc_id,
+            Vec3::new(100.0, 0.0, 0.0),
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
         .expect("leaflet B52 transport");
     let transport = world.host_object(jet).expect("transport object");
     // C++ ObjectCreationList.cpp:264/360 — transport owner is the invoker's
@@ -247,7 +251,12 @@ fn emp_pulse_transport_and_bomb_join_the_invokers_exact_controlling_player() {
     assert_eq!(world.objects[&cc_id].owner_player_id, Some(1));
 
     let jet = world
-        .spawn_emp_pulse_flight(cc_id, Vec3::new(140.0, 0.0, 0.0), 1)
+        .spawn_emp_pulse_flight_with_effects(
+            cc_id,
+            Vec3::new(140.0, 0.0, 0.0),
+            1,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
         .expect("emp pulse cargo plane");
     let transport = world.host_object(jet).expect("transport object");
     // C++ ObjectCreationList.cpp:264/360 — SUPERWEAPON_EMPPulse is a
@@ -392,7 +401,11 @@ fn emp_pulse_spheroid_joins_the_producers_exact_controlling_player() {
     assert_eq!(world.objects[&cc_id].owner_player_id, Some(1));
 
     let spheroid_id = world
-        .spawn_emp_pulse_spheroid(Vec3::new(100.0, 0.0, 100.0), cc_id)
+        .spawn_emp_pulse_spheroid_with_effects(
+            Vec3::new(100.0, 0.0, 100.0),
+            cc_id,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
         .expect("EMP pulse spheroid");
     let spheroid = world.host_object(spheroid_id).expect("spheroid object");
     // C++ ObjectCreationList.cpp:1302-1305/1345 — the spheroid owner is the
@@ -506,7 +519,12 @@ fn gps_scrambler_marker_joins_the_invokers_exact_controlling_player() {
         .expect("command center");
 
     let marker_id = world
-        .spawn_gps_scrambler_marker(Team::China, Vec3::new(100.0, 0.0, 100.0), Some(cc_id))
+        .spawn_gps_scrambler_marker_with_effects(
+            Team::China,
+            Vec3::new(100.0, 0.0, 100.0),
+            Some(cc_id),
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
         .expect("gps scrambler invisible marker");
     let marker = world.host_object(marker_id).expect("marker object");
     // C++ ObjectCreationList.cpp:1302-1305/1345 with OCLSpecialPower.cpp:163-185.
@@ -533,11 +551,12 @@ fn emergency_repair_marker_joins_the_invokers_exact_controlling_player() {
         .expect("command center");
 
     let marker_id = world
-        .spawn_emergency_repair_marker(
+        .spawn_emergency_repair_marker_with_effects(
             Team::China,
             Vec3::new(100.0, 0.0, 100.0),
             crate::game_logic::host_emergency_repair::HostEmergencyRepairLevel::One,
             Some(cc_id),
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .expect("emergency repair invisible marker");
     let marker = world.host_object(marker_id).expect("marker object");

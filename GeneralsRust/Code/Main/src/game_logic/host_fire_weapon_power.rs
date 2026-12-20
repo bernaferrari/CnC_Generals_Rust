@@ -3,7 +3,6 @@
 //! C++: `FireWeaponPower::doSpecialPower[AtLocation|AtObject]` reloads ammo then
 //! `aiAttackPosition` / `aiAttackObject`. Used by Spectre howitzer markers etc.
 //!
-//! Residual playability slice:
 //! - MaxShotsToFire default **1**, retail peels **3**
 //! - On activate: queue attack-position or attack-object residual with shot count
 //! - Disabled objects skip

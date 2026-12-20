@@ -1090,30 +1090,40 @@ impl AiWorld for BorrowedAiWorld<'_> {
             passenger.get_geometry_info(),
             passenger.get_template().get_template_geometry_type(),
         );
-        self.services
-            .collision
-            .register_object(
+        if let Err(err) = self.services.collision.register_object(
+            passenger.get_id(),
+            crate::object::collide::Coord3D::new(position.x, position.y, position.z),
+            geometry,
+            None,
+        ) {
+            log::warn!(
+                "add_to_world failed to register collision object {}: {}",
                 passenger.get_id(),
-                crate::object::collide::Coord3D::new(position.x, position.y, position.z),
-                geometry,
-                None,
-            )
-            .expect("admitted native collision registration");
-        self.services
-            .collision
-            .update_object_pose(
+                err
+            );
+        }
+        if let Err(err) = self.services.collision.update_object_pose(
+            passenger.get_id(),
+            crate::object::collide::Coord3D::new(position.x, position.y, position.z),
+            passenger.get_orientation(),
+        ) {
+            log::warn!(
+                "add_to_world failed to update collision pose for object {}: {}",
                 passenger.get_id(),
-                crate::object::collide::Coord3D::new(position.x, position.y, position.z),
-                passenger.get_orientation(),
-            )
-            .expect("admitted native collision pose");
+                err
+            );
+        }
         self.services
             .spatial_objects
             .update_object_position(passenger.get_id(), *position);
         if let Some(drawable) = passenger.get_drawable() {
-            crate::write_or_recover(&drawable)
-                .set_drawable_hidden(false)
-                .expect("native drawable show");
+            if let Err(err) = crate::write_or_recover(&drawable).set_drawable_hidden(false) {
+                log::warn!(
+                    "add_to_world failed to unhide drawable for object {}: {}",
+                    passenger.get_id(),
+                    err
+                );
+            }
         }
         let footprint = crate::ai::object_footprint_positions_with_height(passenger, |x, y| {
             self.services.terrain.get_layer_height(
@@ -1187,9 +1197,13 @@ impl AiWorld for BorrowedAiWorld<'_> {
     fn remove_from_world(&mut self, passenger: &mut Object) {
         self.leave_group_owned(passenger);
         if let Some(drawable) = passenger.get_drawable() {
-            crate::write_or_recover(&drawable)
-                .set_drawable_hidden(true)
-                .expect("native drawable hide");
+            if let Err(err) = crate::write_or_recover(&drawable).set_drawable_hidden(true) {
+                log::warn!(
+                    "remove_from_world failed to hide drawable for object {}: {}",
+                    passenger.get_id(),
+                    err
+                );
+            }
         }
         let _ = self
             .services

@@ -43,10 +43,14 @@ pub(crate) struct Fixture {
 impl Fixture {
     pub(crate) fn new(prefix: &str, draw_kind: &str) -> Self {
         assert!(ensure_thing_factory_exists());
-        if get_module_factory().unwrap().is_none() {
-            init_module_factory().unwrap();
+        if get_module_factory()
+            .expect("lock module factory")
+            .is_none()
+        {
+            init_module_factory().expect("init module factory");
         }
-        crate::contain_module_overrides::ensure_module_overrides_installed().unwrap();
+        crate::contain_module_overrides::ensure_module_overrides_installed()
+            .expect("install contain module overrides");
         // Real authored armor before admission; never force a loaded/readiness flag.
         let armor_name = format!("{prefix}Armor");
         assert_eq!(
@@ -54,7 +58,7 @@ impl Fixture {
                 &format!("Armor {armor_name}\nArmor = DEFAULT 100%\nEnd\n"),
                 None,
             )
-            .unwrap(),
+            .expect("load fixture armor template"),
             1
         );
         let mut ini = String::new();
@@ -72,9 +76,9 @@ impl Fixture {
         }
         assert_eq!(
             get_thing_factory()
-                .unwrap()
+                .expect("lock thing factory")
                 .as_mut()
-                .unwrap()
+                .expect("initialized thing factory")
                 .load_ini_text(&ini),
             2
         );
@@ -87,27 +91,37 @@ impl Fixture {
                     None,
                     ObjectCreationFlags::empty(),
                 )
-                .unwrap();
-            let instance = factory.get_object(id).unwrap();
+                .expect("create fixture unit object");
+            let instance = factory.get_object(id).expect("created unit in factory");
             assert!(
                 instance.is_unit(),
                 "the real factory must construct its Unit variant"
             );
-            let owner = instance.get_base_object().unwrap();
+            let owner = instance
+                .get_base_object()
+                .expect("created unit base object");
             assert!(Arc::ptr_eq(
                 &owner,
-                &TheGameLogic::find_object_by_id(id).unwrap()
+                &TheGameLogic::find_object_by_id(id).expect("created unit in game logic")
             ));
             assert!(
                 super::registry::get_unit_arc(id).is_none(),
                 "no fake Unit admission"
             );
             assert!(
-                owner.read().unwrap().get_physics().is_some(),
+                owner
+                    .read()
+                    .expect("lock unit for physics check")
+                    .get_physics()
+                    .is_some(),
                 "authored Physics installation"
             );
             assert!(
-                owner.read().unwrap().get_ai_update_interface().is_some(),
+                owner
+                    .read()
+                    .expect("lock unit for AI check")
+                    .get_ai_update_interface()
+                    .is_some(),
                 "actual cached AI"
             );
             owner
@@ -120,26 +134,32 @@ impl Fixture {
         ] {
             let body = owner
                 .read()
-                .unwrap()
+                .expect("lock unit for body check")
                 .get_body_module()
                 .expect("actual authored ActiveBody cache");
-            let body = body.lock().unwrap();
+            let body = body.lock().expect("lock unit body");
             assert_eq!(body.get_health(), expected_health);
             assert_eq!(body.get_damage_state(), expected_condition);
             drop(body);
             // Prove the actual cached AI already owns the correct member before
             // exercising the Draw caller. A missing member is a prerequisite,
             // not the intended absent-Unit-registry speed failure.
-            let ai = owner.read().unwrap().get_ai_update_interface().unwrap();
+            let ai = owner
+                .read()
+                .expect("lock unit for AI locomotor check")
+                .get_ai_update_interface()
+                .expect("cached AI update interface");
             let condition = match expected_condition {
                 BodyDamageType::Pristine => crate::locomotor::BodyDamageType::Pristine,
                 BodyDamageType::ReallyDamaged => crate::locomotor::BodyDamageType::ReallyDamaged,
                 _ => unreachable!("fixture uses only pristine/really-damaged bodies"),
             };
             let mut current_speed = None;
-            ai.lock().unwrap().with_cur_locomotor(&mut |locomotor| {
-                current_speed = Some(locomotor.get_max_speed_for_condition(condition));
-            });
+            ai.lock()
+                .expect("lock AI update interface")
+                .with_cur_locomotor(&mut |locomotor| {
+                    current_speed = Some(locomotor.get_max_speed_for_condition(condition));
+                });
             assert_eq!(
                 current_speed,
                 Some(if expected_health == 100.0 { 40.0 } else { 23.0 }),
@@ -158,7 +178,7 @@ impl Fixture {
         expected_kind: &str,
     ) -> DrawableModuleHandle {
         let (id, drawable) = {
-            let owner = owner.read().unwrap();
+            let owner = owner.read().expect("lock unit for drawable lookup");
             (
                 owner.get_id(),
                 owner
@@ -168,10 +188,13 @@ impl Fixture {
         };
         let modules = drawable
             .read()
-            .unwrap()
+            .expect("lock drawable for draw modules")
             .modules_with_interface(ModuleInterfaceType::DRAW);
         assert_eq!(modules.len(), 1, "one authored Draw descriptor");
-        let handle = modules.into_iter().next().unwrap();
+        let handle = modules
+            .into_iter()
+            .next()
+            .expect("authored Draw module handle");
         assert_eq!(handle.name().as_str(), expected_kind);
         assert_eq!(handle.tag().as_str(), "ActualTreadDraw");
         // Explicit live render-content fixture, not a manually constructed Draw
@@ -198,14 +221,19 @@ impl Fixture {
     }
 
     pub(crate) fn owner_id(owner: &Arc<RwLock<Object>>) -> ObjectID {
-        owner.read().unwrap().get_id()
+        owner.read().expect("lock unit for owner_id").get_id()
     }
 }
 
 impl Drop for Fixture {
     fn drop(&mut self) {
         for owner in [&self.pristine, &self.damaged] {
-            let _ = take_hlod_live_child_states(owner.read().unwrap().get_id());
+            let _ = take_hlod_live_child_states(
+                owner
+                    .read()
+                    .expect("lock unit during fixture drop")
+                    .get_id(),
+            );
         }
         // Factory's actual per-object retirement follows outside all owner/AI guards.
     }

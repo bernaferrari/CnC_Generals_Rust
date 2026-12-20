@@ -5,7 +5,6 @@ mod body_state;
 mod dispatch;
 mod entry_points;
 mod history;
-mod world_policy;
 use application::{ActiveDamageContinuation, HealingContinuation};
 pub(in crate::game_logic) use application::{
     BridgeBodyCallbacks, DamageApplication, KillPilotAction, KillPilotContinuation,

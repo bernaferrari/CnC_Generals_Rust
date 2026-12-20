@@ -46,7 +46,13 @@ fn rappel_garrison_holds_rider_before_center_pose_in_each_world() {
     assert_eq!((building, rider), (peer_building, peer_rider));
     assert_eq!(world.pathfinding_ground_position(GridPos::new(4, 10)), Some(rider));
     assert_eq!(world.get_player(1).unwrap().power_produced, 20);
-    world.rappel_add_to_contain(rider, building).unwrap();
+    world
+        .rappel_add_to_contain_with_effects(
+            rider,
+            building,
+            &mut crate::game_logic::ScriptPresentationEffects::default(),
+        )
+        .unwrap();
     assert!(world.host_object(rider).unwrap().status.disabled_held);
     assert_eq!(world.get_player(1).unwrap().power_produced, 0, "rappel hold updates power immediately");
     assert_eq!(peer.get_player(1).unwrap().power_produced, 20);
@@ -54,7 +60,12 @@ fn rappel_garrison_holds_rider_before_center_pose_in_each_world() {
     assert_eq!(world.pathfinding_ground_position(GridPos::new(4, 10)), None);
     assert_eq!(world.pathfinding_ground_position(GridPos::new(10, 10)), None);
     assert_eq!(peer.pathfinding_ground_position(GridPos::new(4, 10)), Some(peer_rider));
-    peer.rappel_add_to_contain(peer_rider, peer_building).unwrap();
+    peer.rappel_add_to_contain_with_effects(
+        peer_rider,
+        peer_building,
+        &mut crate::game_logic::ScriptPresentationEffects::default(),
+    )
+    .unwrap();
     assert_eq!(peer.pathfinding_ground_position(GridPos::new(10, 10)), None);
 }
 

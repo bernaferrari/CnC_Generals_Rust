@@ -51,10 +51,7 @@ pub const RADAR_STEALTH_VISION_LOGIC_FPS: f32 = 30.0;
 /// Convert msec residual → logic frames @ 30 FPS (exact for multiples of 100/1000).
 #[inline]
 pub fn residual_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * RADAR_STEALTH_VISION_LOGIC_FPS / 1000.0).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_mul(ms)
 }
 
 /// Lookup residual name index (exact match).
@@ -88,6 +85,7 @@ pub const SPOTTER_AUDIO_STEALTH_NEUTRALIZED: &str = "StealthNeutralizedSound";
 pub const SPOTTER_TRY_EVENT_FRAMES_BETWEEN_EVENTS_RESIDUAL: u32 = 300;
 
 /// Detector primary markAsDetected frames residual: `updateRate + 1`.
+#[cfg(test)]
 #[inline]
 pub fn spotter_mark_detected_primary_frames_residual(update_rate_frames: u32) -> u32 {
     update_rate_frames.saturating_add(1)
@@ -102,6 +100,7 @@ pub fn spotter_mark_detected_garrison_rider_frames_residual(update_rate_frames: 
 /// Wave 97 spotter residual honesty pack.
 
 /// C++ mine / demo-trap StealthDelay residual (immediate cloak).
+#[cfg(test)]
 pub const MINE_STEALTH_DELAY_FRAMES_RESIDUAL: u32 = 0;
 /// C++ StealthUpdate::update mine special-case `setEffectiveOpacity(0, 0)`.
 pub const MINE_STEALTH_OPACITY_RESIDUAL: f32 = 0.0;
@@ -127,17 +126,24 @@ pub fn is_mine_stealth_kind_residual(
 // ---------------------------------------------------------------------------
 
 /// C++ StealthDetectorUpdateModuleData ctor residual defaults.
+#[cfg(test)]
 pub const DETECTOR_UPDATE_RATE_CTOR_DEFAULT_RESIDUAL: u32 = 1;
+#[cfg(test)]
 pub const DETECTOR_RANGE_CTOR_DEFAULT_RESIDUAL: f32 = 0.0;
+#[cfg(test)]
 pub const DETECTOR_INITIALLY_DISABLED_CTOR_DEFAULT_RESIDUAL: bool = false;
 
 /// Common DetectionRate residual (msec) — most infantry/vehicle detectors.
+#[cfg(test)]
 pub const DETECTOR_RATE_COMMON_MS_RESIDUAL: u32 = 500;
 /// Common DetectionRate frames residual (500 ms → 15).
+#[cfg(test)]
 pub const DETECTOR_RATE_COMMON_FRAMES_RESIDUAL: u32 = 15;
 /// Listening Outpost / mine DetectionRate residual (msec).
+#[cfg(test)]
 pub const DETECTOR_RATE_SLOW_MS_RESIDUAL: u32 = 900;
 /// Slow DetectionRate frames residual (900 ms → 27).
+#[cfg(test)]
 pub const DETECTOR_RATE_SLOW_FRAMES_RESIDUAL: u32 = 27;
 
 /// Sample detector residual rows.
@@ -154,6 +160,7 @@ pub struct DetectorUnitSampleResidual {
 }
 
 /// Representative retail StealthDetectorUpdate residual samples.
+#[cfg(test)]
 pub const DETECTOR_UNIT_SAMPLE_TABLE_RESIDUAL: &[DetectorUnitSampleResidual] = &[
     // AmericaInfantry Pathfinder — DetectionRange unset → Vision 200
     DetectorUnitSampleResidual {

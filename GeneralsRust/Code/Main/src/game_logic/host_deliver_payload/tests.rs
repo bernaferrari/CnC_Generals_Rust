@@ -503,7 +503,6 @@ fn head_off_map_and_recover_from_off_map_residual() {
     assert!(!is_off_map_default_residual(f2.current_pos));
     assert!((f2.current_pos.y - CARGO_PLANE_PREFERRED_HEIGHT).abs() < 0.01);
 
-    // Registry honesty path via re-approach event.
     let mut reg = HostDeliverPayloadRegistry::new();
     let id = reg.queue(
         HostDeliverPayloadKind::SupplyDropZoneCrate,

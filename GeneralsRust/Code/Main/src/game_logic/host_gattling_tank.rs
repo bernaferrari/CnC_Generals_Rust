@@ -147,11 +147,13 @@ pub fn is_gattling_tank_template(template_name: &str) -> bool {
 }
 
 /// Whether residual target is airborne (AA secondary path).
+#[cfg(test)]
 pub fn target_is_airborne_for_gattling(is_aircraft: bool, airborne_target: bool) -> bool {
     is_aircraft || airborne_target
 }
 
 /// Slot residual for Gattling Tank: 1 = AA secondary, 0 = ground primary.
+#[cfg(test)]
 pub fn preferred_gattling_slot(target_is_air: bool) -> u8 {
     if target_is_air { 1 } else { 0 }
 }
@@ -340,6 +342,7 @@ pub fn gattling_coast_until_after_shot(current_frame: u32, level: GattlingFireLe
 }
 
 /// Coast elapsed: spin down to base and clear consecutive residual.
+#[cfg(test)]
 pub fn gattling_coast_spin_down(
     current_frame: u32,
     coast_until_frame: u32,
@@ -359,9 +362,11 @@ pub fn gattling_coast_spin_down(
 // --- Wave 69 residual honesty peels (retail weapons / body / continuous fire) ---
 
 /// Logic frames per second residual.
+#[cfg(test)]
 pub const GATTLING_LOGIC_FPS: f32 = 30.0;
 
 /// Convert residual msec → logic frames @ 30 FPS.
+#[cfg(test)]
 pub fn gattling_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;

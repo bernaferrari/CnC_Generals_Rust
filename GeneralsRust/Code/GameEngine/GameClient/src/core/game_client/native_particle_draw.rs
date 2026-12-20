@@ -93,14 +93,22 @@ impl GameClient {
         self.drawables
             .particles
             .as_mut()
-            .expect("particle manager")
+            .ok_or_else(|| {
+                GameClientError::SubsystemError(
+                    "receiving particle manager absent during native draw particle phase".into(),
+                )
+            })?
             .admit_effective_definitions()
             .map_err(|error| GameClientError::SubsystemError(error.to_string()))?;
         let local_player_id = self.local_player_id();
         let (state, particles) = (
-                &mut self.drawables.state,
-                self.drawables.particles.as_mut().expect("particle manager"),
-            );
+            &mut self.drawables.state,
+            self.drawables.particles.as_mut().ok_or_else(|| {
+                GameClientError::SubsystemError(
+                    "receiving particle manager absent during native draw particle phase".into(),
+                )
+            })?,
+        );
         NativeRenderReceiver::new(
             state,
             &mut self.native_particle_capability_gaps,
@@ -265,10 +273,11 @@ impl drawable_world::DrawableState {
             if id.is_some_and(|id| id != known) {
                 continue;
             }
-            let draw = self
-                .drawable_map
-                .get_mut(&known)
-                .expect("native Drawable roster references a live receiver");
+            let draw = self.drawable_map.get_mut(&known).ok_or_else(|| {
+                GameClientError::InvalidOperation(
+                    "native Drawable roster references a missing receiver".into(),
+                )
+            })?;
             if let Some(basic) = draw.as_any_mut().downcast_mut::<BasicDrawable>() {
                 required |= basic.native_state_particle_count() != 0;
                 required |= basic
@@ -290,10 +299,11 @@ impl drawable_world::DrawableState {
             if id.is_some_and(|id| id != known) {
                 continue;
             }
-            let draw = self
-                .drawable_map
-                .get_mut(&known)
-                .expect("native Drawable roster references a live receiver");
+            let draw = self.drawable_map.get_mut(&known).ok_or_else(|| {
+                GameClientError::InvalidOperation(
+                    "native Drawable roster references a missing receiver".into(),
+                )
+            })?;
             if let Some(basic) = draw.as_any_mut().downcast_mut::<BasicDrawable>() {
                 basic.retire_native_state_particles(manager);
                 basic
@@ -403,10 +413,9 @@ impl drawable_world::DrawableState {
 
     fn finish_native_retirement(&mut self) {
         for &known in &self.native_drawable_order {
-            let draw = self
-                .drawable_map
-                .get_mut(&known)
-                .expect("native Drawable roster references a live receiver");
+            let Some(draw) = self.drawable_map.get_mut(&known) else {
+                continue;
+            };
             if let Some(basic) = draw.as_any_mut().downcast_mut::<BasicDrawable>() {
                 basic.finish_native_retirement();
             }
@@ -421,10 +430,11 @@ impl drawable_world::DrawableState {
     ) -> GameClientResult<()> {
         self.preflight_native_drawable_retirement_with_device(None, audio_device)?;
         for &known in &self.native_drawable_order {
-            let draw = self
-                .drawable_map
-                .get_mut(&known)
-                .expect("native Drawable roster references a live receiver");
+            let draw = self.drawable_map.get_mut(&known).ok_or_else(|| {
+                GameClientError::InvalidOperation(
+                    "native Drawable roster references a missing receiver".into(),
+                )
+            })?;
             if let Some(basic) = draw.as_any_mut().downcast_mut::<BasicDrawable>() {
                 basic
                     .finish_native_retirement_with_device(audio_device)
@@ -439,11 +449,11 @@ impl NativeDrawableOwner<'_> {
     /// Saved-level admission must skip this operation at its driving boundary.
     pub fn on_level_start(&mut self) -> GameClientResult<()> {
         for &id in &self.drawables.native_drawable_order {
-            let drawable = self
-                .drawables
-                .drawable_map
-                .get_mut(&id)
-                .expect("native Drawable roster references a live receiver");
+            let drawable = self.drawables.drawable_map.get_mut(&id).ok_or_else(|| {
+                GameClientError::InvalidOperation(
+                    "native Drawable roster references a missing receiver".into(),
+                )
+            })?;
             let basic = drawable
                 .as_any_mut()
                 .downcast_mut::<BasicDrawable>()
@@ -459,11 +469,11 @@ impl NativeDrawableOwner<'_> {
 
     pub fn on_level_start_at(&mut self, tod: crate::system::TimeOfDay) -> GameClientResult<()> {
         for &id in &self.drawables.native_drawable_order {
-            let drawable = self
-                .drawables
-                .drawable_map
-                .get_mut(&id)
-                .expect("native Drawable roster references a live receiver");
+            let drawable = self.drawables.drawable_map.get_mut(&id).ok_or_else(|| {
+                GameClientError::InvalidOperation(
+                    "native Drawable roster references a missing receiver".into(),
+                )
+            })?;
             let basic = drawable
                 .as_any_mut()
                 .downcast_mut::<BasicDrawable>()
@@ -498,11 +508,11 @@ impl NativeDrawableOwner<'_> {
             })
             .transpose()?;
         for &id in &self.drawables.native_drawable_order {
-            let drawable = self
-                .drawables
-                .drawable_map
-                .get_mut(&id)
-                .expect("native Drawable roster references a live receiver");
+            let drawable = self.drawables.drawable_map.get_mut(&id).ok_or_else(|| {
+                GameClientError::InvalidOperation(
+                    "native Drawable roster references a missing receiver".into(),
+                )
+            })?;
             let basic = drawable
                 .as_any_mut()
                 .downcast_mut::<BasicDrawable>()

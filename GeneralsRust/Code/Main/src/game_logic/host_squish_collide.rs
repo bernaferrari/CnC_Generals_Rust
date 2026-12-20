@@ -33,6 +33,7 @@ pub fn velocity_toward_victim(
 }
 
 /// Tight crush radius residual: victim selection radius clamped for hit test.
+#[cfg(test)]
 pub fn squish_hit_radius(selection_radius: f32) -> f32 {
     // C++ forces major/minor to 1.0 for the victim geom during collide test.
     let _ = selection_radius;
@@ -45,6 +46,7 @@ pub fn squish_hit_radius(selection_radius: f32) -> f32 {
 /// geometry and orientation. A 1-world-unit victim disk must actually overlap.
 ///
 /// Positions are host Y-up `(x, y, z)`; collide space is C++ Z-up.
+#[cfg(test)]
 pub fn squish_geom_collides(
     crusher_pos: (f32, f32, f32),
     crusher_angle: f32,
@@ -147,6 +149,7 @@ pub fn squish_geom_collides_with(
 
 /// Legacy 2D circle helper (tests / residuals). Live crush uses
 /// [`squish_geom_collides`] (C++ 1.0 victim geom).
+#[cfg(test)]
 pub fn within_squish_radius(
     crusher_pos: (f32, f32),
     victim_pos: (f32, f32),

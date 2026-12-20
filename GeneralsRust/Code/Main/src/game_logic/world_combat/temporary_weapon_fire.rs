@@ -14,21 +14,6 @@ use crate::game_logic::host_temporary_weapon_behavior::{
 };
 
 impl GameLogic {
-    #[cfg(test)]
-    pub(in super::super) fn execute_temporary_weapon_on_damage(
-        &mut self,
-        source: ObjectId,
-        actual_damage: f32,
-        damage_type_ordinal: u32,
-    ) -> generals_sim::GameLogicResult<u32> {
-        self.execute_temporary_weapon_on_damage_with_effects(
-            source,
-            actual_damage,
-            damage_type_ordinal,
-            &mut Default::default(),
-        )
-    }
-
     pub(in super::super) fn execute_temporary_weapon_on_damage_with_effects(
         &mut self,
         source: ObjectId,
@@ -83,11 +68,11 @@ impl GameLogic {
             return Ok(0);
         };
         let identity = self.live_draw_playback_identity(object);
-        let plans = self.damaged_reaction_plan_for_module(
+        let plans = self.damaged_plan_for_module(
             source,
-            actual_damage,
-            damage_type_ordinal,
             Some(module),
+            Some((actual_damage, damage_type_ordinal)),
+            reaction_role,
         );
         let mut hits = 0u32;
         for plan in plans {
@@ -103,14 +88,6 @@ impl GameLogic {
             );
         }
         Ok(hits)
-    }
-
-    #[cfg(test)]
-    pub(in super::super) fn execute_temporary_weapon_continuous(
-        &mut self,
-        source: ObjectId,
-    ) -> generals_sim::GameLogicResult<u32> {
-        self.execute_temporary_weapon_continuous_with_effects(source, &mut Default::default())
     }
 
     pub(in super::super) fn execute_temporary_weapon_continuous_with_effects(
@@ -134,18 +111,13 @@ impl GameLogic {
             {
                 break;
             }
-            for plan in self.damaged_continuous_plan_for_module(source, Some(module)) {
+            for plan in self.damaged_plan_for_module(source, Some(module), None, continuous_role) {
                 hits = hits.saturating_add(
                     self.force_fire_temporary_runtime_with_effects(source, plan, effects)?,
                 );
             }
         }
         Ok(hits)
-    }
-
-    #[cfg(test)]
-    pub(in super::super) fn execute_temporary_weapon_on_die(&mut self, source: ObjectId) -> generals_sim::GameLogicResult<u32> {
-        self.execute_temporary_weapon_on_die_with_effects(source, &mut Default::default())
     }
 
     pub(in super::super) fn execute_temporary_weapon_on_die_with_effects(
@@ -389,15 +361,28 @@ impl GameLogic {
         actual_damage: f32,
         damage_type_ordinal: u32,
     ) -> Vec<TemporaryWeaponRuntimeKey> {
-        self.damaged_reaction_plan_for_module(source, actual_damage, damage_type_ordinal, None)
+        self.damaged_plan_for_module(
+            source,
+            None,
+            Some((actual_damage, damage_type_ordinal)),
+            reaction_role,
+        )
     }
 
-    fn damaged_reaction_plan_for_module(
+    #[cfg(test)]
+    pub(in super::super) fn damaged_continuous_plan(
         &mut self,
         source: ObjectId,
-        actual_damage: f32,
-        damage_type_ordinal: u32,
+    ) -> Vec<TemporaryWeaponRuntimeKey> {
+        self.damaged_plan_for_module(source, None, None, continuous_role)
+    }
+
+    fn damaged_plan_for_module(
+        &mut self,
+        source: ObjectId,
         source_index: Option<u32>,
+        damage_filter: Option<(f32, u32)>,
+        role_for_body: fn(FireWeaponBodyDamageState) -> FireWeaponWhenDamagedWeaponRole,
     ) -> Vec<TemporaryWeaponRuntimeKey> {
         let Some((object_tags, player_tags)) = self.fire_when_owned_upgrade_tags(source) else {
             return Vec::new();
@@ -425,66 +410,15 @@ impl GameLogic {
             if !runtime.upgrade_executed {
                 continue;
             }
-            if !metadata.damage_types.contains_ordinal(damage_type_ordinal) {
-                continue;
+            if let Some((actual_damage, damage_type_ordinal)) = damage_filter {
+                if !metadata.damage_types.contains_ordinal(damage_type_ordinal) {
+                    continue;
+                }
+                if actual_damage < metadata.damage_amount {
+                    continue;
+                }
             }
-            if actual_damage < metadata.damage_amount {
-                continue;
-            }
-            let role = reaction_role(body);
-            let key = TemporaryWeaponRuntimeKey {
-                module_source_index: runtime.module_source_index,
-                role,
-            };
-            let Some(weapon) = runtime.weapon_mut(key) else {
-                continue;
-            };
-            if promote_temporary_weapon_status(weapon, logic_frame)
-                == TemporaryWeaponStatus::ReadyToFire
-            {
-                chosen.push(key);
-            }
-        }
-        chosen
-    }
-
-    #[cfg(test)]
-    pub(in super::super) fn damaged_continuous_plan(
-        &mut self,
-        source: ObjectId,
-    ) -> Vec<TemporaryWeaponRuntimeKey> {
-        self.damaged_continuous_plan_for_module(source, None)
-    }
-
-    fn damaged_continuous_plan_for_module(
-        &mut self,
-        source: ObjectId,
-        source_index: Option<u32>,
-    ) -> Vec<TemporaryWeaponRuntimeKey> {
-        let Some((object_tags, player_tags)) = self.fire_when_owned_upgrade_tags(source) else {
-            return Vec::new();
-        };
-        let Some(object) = self.objects.get_mut(&source) else {
-            return Vec::new();
-        };
-        let body = body_state_of(object);
-        let logic_frame = self.frame;
-        let owned = owned_upgrade_tag_refs(&object_tags, &player_tags);
-        let mut chosen = Vec::new();
-        for (runtime, metadata) in object.damaged_temporary_weapon_instances_mut() {
-            if source_index.is_some_and(|index| index != metadata.module_source_index) {
-                continue;
-            }
-            if !runtime.upgrade_executed
-                && !metadata.upgrade_mux.conflicts_with_owned(&owned)
-                && metadata.upgrade_mux.triggered_by_owned(&owned)
-            {
-                runtime.upgrade_executed = true;
-            }
-            if !runtime.upgrade_executed {
-                continue;
-            }
-            let role = continuous_role(body);
+            let role = role_for_body(body);
             let key = TemporaryWeaponRuntimeKey {
                 module_source_index: runtime.module_source_index,
                 role,

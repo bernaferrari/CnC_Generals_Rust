@@ -158,7 +158,6 @@ pub fn host_fire_sound_for_unit_slot(
 
 pub(super) fn seed_fire_sound_for(name: &str) -> String {
     let n = name.to_ascii_lowercase();
-    // Retail residual peels used by host honesty packs / unit peels.
     if n.contains("rpg") || n.contains("tankhunter") || n.contains("tunneldefender") {
         return "RPGTrooperWeapon".into();
     }

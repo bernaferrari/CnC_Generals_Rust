@@ -8,7 +8,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Honesty counter for Highlander clamps.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostHighlanderBodyRegistry {
     pub clamps: u32,

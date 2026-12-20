@@ -878,9 +878,7 @@ fn scout_and_hellfire_drone_residual_attach_detect_and_fire() {
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
     assert!(
-        game_logic.hellfire_drone_residual_auto_fires > 0
-            || game_logic.hellfire_scatter_applied > 0
-            || game_logic.hellfire_scatter_misses > 0,
+        game_logic.hellfire_drone_residual_auto_fires > 0,
         "hellfire auto-fire residual honesty must fire"
     );
     assert_eq!(
@@ -1063,7 +1061,6 @@ fn hellfire_scatter_misses_infantry_residual() {
             w.reload_time = 0.1;
         }
     }
-    let mut saw = false;
     for f in 0..100u64 {
         logic.set_current_frame(f.max(1));
         if f == 0 {
@@ -1089,14 +1086,8 @@ fn hellfire_scatter_misses_infantry_residual() {
             logic.frame,
             &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
         );
-        if logic.hellfire_scatter_applied > 0 {
-            saw = true;
-        }
-        if logic.hellfire_scatter_misses > 0 {
-            break;
-        }
     }
-    assert!(saw || logic.hellfire_drone_residual_auto_fires > 0);
+    assert!(logic.hellfire_drone_residual_auto_fires > 0);
     assert!((HELLFIRE_SCATTER_VS_INFANTRY - 10.0).abs() < 0.01);
     // Vehicle path still damages (no infantry scatter gate).
     let tank = logic
@@ -1133,9 +1124,5 @@ fn hellfire_scatter_misses_infantry_residual() {
         hp_before,
         hp_after
     );
-    assert!(
-        logic.hellfire_scatter_applied > 0
-            || logic.hellfire_scatter_misses > 0
-            || logic.hellfire_drone_residual_auto_fires > 0
-    );
+    assert!(logic.hellfire_drone_residual_auto_fires > 0);
 }

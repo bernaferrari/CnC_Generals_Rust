@@ -8,7 +8,7 @@ use crate::object::create::CreateModule;
 use crate::weapon::WeaponLockType;
 use game_engine::common::thing::module::{CreateInterface, Thing as ThingTrait};
 
-pub use generals_sim::object::create_module_data::LockWeaponCreateModuleData;
+pub use game_engine::common::thing::module_data::create_die::LockWeaponCreateModuleData;
 
 
 /// LockWeaponCreate module implementation

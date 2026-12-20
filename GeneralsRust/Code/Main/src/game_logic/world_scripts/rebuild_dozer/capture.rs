@@ -497,25 +497,16 @@ impl GameLogic {
         old_team: Team,
         new_team: Team,
     ) {
-        self.on_capture_kick_passengers_owned(container_id, old_team != new_team);
-    }
-
-    #[cfg(test)]
-    /// Module capture handling uses concrete owner identity, independently of faction.
-    pub(in crate::game_logic) fn on_capture_kick_passengers_owned(
-        &mut self,
-        container_id: ObjectId,
-        owner_changed: bool,
-    ) {
         self.on_capture_kick_passengers_owned_with_effects(
             container_id,
-            owner_changed,
+            old_team != new_team,
             &mut Default::default(),
         )
         .expect("capture passengers fixture requires a receiving Team");
     }
 
-    pub(super) fn on_capture_kick_passengers_owned_with_effects(
+    /// Module capture handling uses concrete owner identity, independently of faction.
+    pub(in crate::game_logic) fn on_capture_kick_passengers_owned_with_effects(
         &mut self,
         container_id: ObjectId,
         owner_changed: bool,
@@ -532,14 +523,9 @@ impl GameLogic {
         Ok(())
     }
 
-    #[cfg(test)]
     /// Object::defect's post-voice removeAllContained(TRUE) phase, independent
     /// of whether the owners differ. The earlier onCapture already transferred
     /// any portable rider, so do not invoke that rider's capture callbacks again.
-    pub(in crate::game_logic) fn on_defect_kick_passengers_owned(&mut self, container_id: ObjectId) {
-        self.on_defect_kick_passengers_owned_with_effects(container_id, &mut Default::default());
-    }
-
     pub(in crate::game_logic) fn on_defect_kick_passengers_owned_with_effects(
         &mut self,
         container_id: ObjectId,

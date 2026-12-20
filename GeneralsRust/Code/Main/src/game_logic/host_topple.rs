@@ -1,7 +1,6 @@
 //! Host ToppleUpdate residual (trees / crushable props).
 //!
 //! C++: `ToppleUpdate` + `Object::topple` + collide-driven topple when crusher_level > 1.
-//! Residual playability slice:
 //! - Upright → Falling → Down state machine
 //! - Angular accumulation to ~π/2 then optional bounce or stop
 //! - On down + kill_when_toppled: death DEATH_TOPPLED via unresistable kill

@@ -121,20 +121,6 @@ impl Object {
         operation_frame: u32,
         operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        self.set_target_state_with_operation(target, audio, operation_frame, operation_effects);
-        if let Some(target) = target {
-            attack_events.record(self.id, target);
-        }
-    }
-
-
-    fn set_target_state_with_operation(
-        &mut self,
-        target: Option<ObjectId>,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
         if target.is_some() {
             let _ = self.takeoff_from_airfield_parking_with_operation(
                 audio,
@@ -152,6 +138,9 @@ impl Object {
             self.target_location = None;
             self.set_status_force_attack(false);
             self.set_status_attacking(false);
+        }
+        if let Some(target) = target {
+            attack_events.record(self.id, target);
         }
     }
 

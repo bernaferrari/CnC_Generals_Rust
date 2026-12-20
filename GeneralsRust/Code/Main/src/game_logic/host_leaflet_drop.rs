@@ -61,6 +61,7 @@ pub const LEAFLET_DELIVERY_DISTANCE: f32 = 160.0;
 /// Retail SUPERWEAPON_LeafletDrop DeliveryDecalRadius residual (America B52 peel).
 pub const LEAFLET_DECAL_RADIUS: f32 = 100.0;
 /// Retail LeafletDropBehavior LeafletFXParticleSystem residual.
+#[cfg(test)]
 pub const LEAFLET_FX_PARTICLE: &str = "LeafletParticles1";
 
 /// Resolve LeafletDropBehavior's particle from this Object's admitted content.
@@ -433,10 +434,7 @@ impl HostLeafletDropRegistry {
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 pub fn leaflet_ms_to_frames(ms: u32) -> u32 {
-    if ms == 0 {
-        return 0;
-    }
-    ((ms as f32) * LEAFLET_LOGIC_FPS / 1000.0).round() as u32
+    crate::game_logic::host_types::host_ms_to_frames_round_mul(ms)
 }
 
 #[cfg(test)]

@@ -297,7 +297,6 @@ impl GameLogic {
         }
     }
 
-    /// Wave 931: single object-lifecycle authority boundary.
     pub(crate) fn apply_object_lifecycle_op_with_effects(
         &mut self,
         op: ObjectLifecycleOp,
@@ -341,7 +340,6 @@ impl GameLogic {
         }
     }
 
-    /// Wave 932: single command-pipeline authority boundary.
     #[inline]
     pub fn apply_command_pipeline_op(&mut self, op: CommandPipelineOp) -> bool {
         self.apply_command_pipeline_op_with_effects(op, &mut Default::default())
@@ -364,7 +362,6 @@ impl GameLogic {
         }
     }
 
-    /// Wave 933: single session-control authority boundary.
     #[inline]
     pub fn apply_session_control_op(&mut self, op: SessionControlOp) -> Result<bool, String> {
         self.apply_session_control_op_with_effects(op, &mut Default::default())
@@ -441,7 +438,6 @@ impl GameLogic {
         Ok(success)
     }
 
-    /// Wave 934: single host-support residual authority boundary.
     #[inline]
     pub fn apply_host_support_op(&mut self, op: HostSupportOp) -> HostSupportResult {
         match op {
@@ -465,7 +461,6 @@ impl GameLogic {
         }
     }
 
-    /// Wave 937: single production complete/spawn authority boundary.
     #[inline]
     pub fn apply_production_authority_op(
         &mut self,
@@ -510,7 +505,6 @@ impl GameLogic {
         }
     }
 
-    /// Wave 940: host ObjectId create/mark-destroy authority boundary.
     #[inline]
     pub fn apply_host_object_id_op(&mut self, op: HostObjectIdOp) -> HostObjectIdResult {
         self.apply_host_object_id_op_with_effects(op, &mut Default::default())
@@ -536,7 +530,6 @@ impl GameLogic {
         }
     }
 
-    /// Wave 941/942: host residual mutation authority boundary.
     #[inline]
     pub fn apply_host_residual_mutation_op(&mut self, op: HostResidualMutationOp) {
         self.apply_host_residual_mutation_op_with_effects(op, &mut Default::default())
@@ -818,7 +811,6 @@ impl GameLogic {
         self.host_object(id).and_then(|o| o.target)
     }
 
-    /// Wave 955/958: host-authority object borrow (preferred over get_object dual-read).
     /// The world owns these live values. A comparison session is an observer.
     #[inline]
     pub fn host_object(&self, id: ObjectId) -> Option<&crate::game_logic::object::Object> {
@@ -853,13 +845,11 @@ impl GameLogic {
         self.objects.has_unregistered_lookup()
     }
 
-    /// Wave 955/958: host-authority mutable object map borrow.
     #[inline]
     pub(crate) fn host_objects_mut(&mut self) -> &mut HostObjectStore {
         &mut self.objects
     }
 
-    /// Wave 950/958: host-authority mutable object borrow.
     #[inline]
     pub fn host_object_mut(
         &mut self,

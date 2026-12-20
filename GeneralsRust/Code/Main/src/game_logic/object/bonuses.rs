@@ -197,17 +197,6 @@ impl Object {
         )
     }
 
-    /// Compute the named weapon's Object bonuses using the receiving session's
-    /// immutable SOLO set. The SOLO lookup never falls back to process globals;
-    /// the authored per-weapon extra set retains its existing separate route.
-    pub(crate) fn weapon_bonus_fields_for_named_weapon_with_solo_set(
-        &self,
-        name: &str,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) -> (f32, f32, f32, f32, f32) {
-        self.weapon_bonus_fields_with_name(None, Some(name), Some(solo_set))
-    }
-
     /// Bonus fields for a concrete slot: the slot's own native Weapon rule supplies
     /// the extra set when the Object carries one; otherwise the named lookup.
     fn weapon_bonus_fields_for_slot_named(
@@ -225,7 +214,7 @@ impl Object {
         self.weapon_bonus_fields_with_extra(container, session_solo_set, extra)
     }
 
-    fn weapon_bonus_fields_with_name(
+    pub(super) fn weapon_bonus_fields_with_name(
         &self,
         container: Option<&Object>,
         weapon_name: Option<&str>,
@@ -339,26 +328,9 @@ impl Object {
         base_damage * self.weapon_bonus_fields().0
     }
 
-    pub(crate) fn effective_weapon_damage_with_solo_set(
-        &self,
-        base_damage: f32,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) -> f32 {
-        base_damage * self.weapon_bonus_fields_with_solo_set(solo_set).0
-    }
-
     /// Effective reload interval (seconds) with RATE_OF_FIRE bonus.
     pub fn effective_weapon_reload(&self, base_reload: f32) -> f32 {
         let rof = self.weapon_bonus_fields().2;
-        (base_reload / rof).max(0.0)
-    }
-
-    pub(crate) fn effective_weapon_reload_with_solo_set(
-        &self,
-        base_reload: f32,
-        solo_set: &generals_sim::weapon::WeaponBonusSet,
-    ) -> f32 {
-        let rof = self.weapon_bonus_fields_with_solo_set(solo_set).2;
         (base_reload / rof).max(0.0)
     }
 

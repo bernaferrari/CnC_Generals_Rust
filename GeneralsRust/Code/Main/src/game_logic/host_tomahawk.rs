@@ -34,6 +34,7 @@ use super::Weapon;
 use glam::Vec3;
 
 /// Logic frames per second (host fixed step).
+#[cfg(test)]
 pub const TOMAHAWK_LOGIC_FPS: f32 = 30.0;
 
 /// Retail primary weapon.
@@ -42,10 +43,13 @@ pub const TOMAHAWK_MISSILE_WEAPON: &str = "TomahawkMissileWeapon";
 /// Retail PrimaryDamage.
 pub const TOMAHAWK_PRIMARY_DAMAGE: f32 = 150.0;
 /// Retail PrimaryDamageRadius.
+#[cfg(test)]
 pub const TOMAHAWK_PRIMARY_RADIUS: f32 = 10.0;
 /// Retail SecondaryDamage.
+#[cfg(test)]
 pub const TOMAHAWK_SECONDARY_DAMAGE: f32 = 50.0;
 /// Retail SecondaryDamageRadius.
+#[cfg(test)]
 pub const TOMAHAWK_SECONDARY_RADIUS: f32 = 25.0;
 /// Retail AttackRange.
 pub const TOMAHAWK_RANGE: f32 = 350.0;
@@ -66,11 +70,13 @@ pub const TOMAHAWK_PROJECTILE_SPEED: f32 = 200.0;
 // --- Missile loft residual (MissileAIUpdate + TomahawkMissileLocomotor) ---
 
 /// FuelLifetime 4000ms → 120 frames @ 30 FPS.
+#[cfg(test)]
 pub const TOMAHAWK_FUEL_LIFETIME_FRAMES: u32 = 120;
 
 // --- Launcher vehicle residual ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
+#[cfg(test)]
 pub fn tomahawk_ms_to_frames(ms: u32) -> u32 {
     if ms == 0 {
         return 0;
@@ -152,6 +158,7 @@ pub fn tomahawk_weapon() -> Weapon {
 /// Intended target at impact takes PrimaryDamage; nearby units within
 /// PrimaryDamageRadius take PrimaryDamage; SecondaryDamageRadius takes
 /// SecondaryDamage residual.
+#[cfg(test)]
 pub fn tomahawk_damage_at(distance_from_impact: f32) -> f32 {
     if distance_from_impact <= TOMAHAWK_PRIMARY_RADIUS {
         TOMAHAWK_PRIMARY_DAMAGE
@@ -164,17 +171,20 @@ pub fn tomahawk_damage_at(distance_from_impact: f32) -> f32 {
 
 /// Residual composite loft frames: fuel lifetime honesty (fail-closed; not full
 /// DistanceToTravelBeforeTurning / dive physics).
+#[cfg(test)]
 pub fn tomahawk_loft_composite_frames() -> u32 {
     TOMAHAWK_FUEL_LIFETIME_FRAMES
 }
 
 /// Residual: whether impact range is within AttackRange and outside MinRange.
+#[cfg(test)]
 pub fn tomahawk_range_legal(distance: f32) -> bool {
     distance >= TOMAHAWK_MIN_RANGE && distance <= TOMAHAWK_RANGE
 }
 
 // --- Wave 58 residual honesty packs ---
 /// Apply TomahawkMissileWeapon ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn tomahawk_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(TOMAHAWK_MISSILE_WEAPON, target_is_infantry);
@@ -189,6 +199,7 @@ pub fn tomahawk_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (
 }
 
 /// Whether TomahawkMissileWeapon residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn tomahawk_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: u32,

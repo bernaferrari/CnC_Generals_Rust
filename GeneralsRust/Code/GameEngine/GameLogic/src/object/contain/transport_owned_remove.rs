@@ -86,43 +86,42 @@ impl TransportContain {
             return Err("transport exit pose/velocity is nonfinite".into());
         }
         // No recoverable store/guard/service failure follows this unlink.
-        self.base.detach_remove_with_world(&prepared, world);
+        let mut post_error = self.base.detach_remove_with_world(&prepared, world).err();
         self.base.removing_sounds_with_world(&prepared, world);
         {
-            let mut rider = prepared
-                .passenger
-                .write()
-                .expect("admitted remove rider poisoned");
+            let mut rider = crate::write_or_recover(&prepared.passenger);
             world.clear_contained_held(&mut rider);
         }
         if let Some(position) = exit_position {
-            world
-                .set_object_position_handle(&prepared.passenger, &position)
-                .expect("admitted exit bone position");
+            if let Err(err) = world.set_object_position_handle(&prepared.passenger, &position) {
+                post_error.get_or_insert(err);
+            }
         }
         if self.module_data.read().orient_like_container_on_exit {
-            world
-                .set_object_orientation_handle(&prepared.passenger, orientation)
-                .expect("admitted exit orientation");
+            if let Err(err) = world.set_object_orientation_handle(&prepared.passenger, orientation) {
+                post_error.get_or_insert(err);
+            }
         }
         let rider_mass = if parent_velocity.is_some() && rider_physics.is_some() {
-            Some(
-                world
-                    .physics_mass_for_owner(&prepared.passenger)
-                    .expect("admitted cargo Physics mass"),
-            )
+            match world.physics_mass_for_owner(&prepared.passenger) {
+                Ok(mass) => Some(mass),
+                Err(err) => {
+                    post_error.get_or_insert(err);
+                    None
+                }
+            }
         } else {
             None
         };
         {
-            let rider = prepared
-                .passenger
-                .read()
-                .expect("admitted remove rider poisoned");
-            if let (Some(velocity), Some(physics)) = (parent_velocity, &rider_physics) {
-                let mut physics = physics.access().expect("admitted rider physics poisoned");
-                let force = velocity * rider_mass.expect("observed cargo Physics mass");
-                let pitch = physics.get_center_of_mass_offset() * self.module_data.read().exit_pitch_rate;
+            let rider = crate::read_or_recover(&prepared.passenger);
+            if let (Some(velocity), Some(physics), Some(rider_mass)) =
+                (parent_velocity, &rider_physics, rider_mass)
+            {
+                let mut physics = crate::unwrap_lock_result(physics.access());
+                let force = velocity * rider_mass;
+                let pitch =
+                    physics.get_center_of_mass_offset() * self.module_data.read().exit_pitch_rate;
                 let wake = physics.apply_motive_force_with_object_at(&force, &rider, world.frame());
                 physics.set_pitch_rate(pitch);
                 drop(physics);
@@ -133,27 +132,22 @@ impl TransportContain {
         }
         self.extra_slots_in_use -= slots as i32 - 1;
         if self.base.get_contain_count() == 0 {
-            let mut owner = prepared
-                .owner
-                .write()
-                .expect("admitted remove owner poisoned");
+            let mut owner = crate::write_or_recover(&prepared.owner);
             owner.clear_model_condition_state(crate::common::ModelConditionFlags::LOADED);
         }
         if owner_above {
             if let Some(physics) = rider_physics {
-                physics
-                    .access()
-                    .expect("admitted rider physics poisoned")
-                    .set_allow_to_fall(true);
+                crate::unwrap_lock_result(physics.access()).set_allow_to_fall(true);
             }
         }
         // C++ callback point: no passenger Object loan survives AI operations.
         if let Some(ai) = &ai {
             if self.module_data.read().go_aggressive_on_exit {
-                ai.lock()
-                    .expect("admitted removal AI poisoned")
-                    .set_attitude(AIAttitudeType::Aggressive)
-                    .expect("actual removal attitude");
+                if let Err(err) =
+                    crate::lock_or_recover(ai).set_attitude(AIAttitudeType::Aggressive)
+                {
+                    post_error.get_or_insert(err.to_string());
+                }
             }
         }
         if owner_dead {
@@ -161,19 +155,17 @@ impl TransportContain {
         }
         if let Some(ai) = ai {
             if self.module_data.read().reset_mood_check_time_on_exit {
-                ai.lock()
-                    .expect("admitted removal AI poisoned")
-                    .wake_up_and_attempt_to_target_at(world.frame())
-                    .expect("admitted removal wake");
+                if let Err(err) =
+                    crate::lock_or_recover(&ai).wake_up_and_attempt_to_target_at(world.frame())
+                {
+                    post_error.get_or_insert(err);
+                }
             }
         }
         self.frame_exit_not_busy = world.frame().wrapping_add(self.module_data.read().exit_delay);
         self.refresh_armed_riders_with_world(&prepared.owner, &prepared.members, world);
         {
-            let mut owner = prepared
-                .owner
-                .write()
-                .expect("admitted remove owner poisoned");
+            let mut owner = crate::write_or_recover(&prepared.owner);
             owner.set_is_transporting(self.base.get_contain_count() > 0);
             let timers = if owner.is_kind_of(KindOf::CliffJumper) {
                 owner
@@ -183,10 +175,7 @@ impl TransportContain {
                 None
             };
             drop(owner);
-            let mut rider = prepared
-                .passenger
-                .write()
-                .expect("admitted remove rider poisoned");
+            let mut rider = crate::write_or_recover(&prepared.passenger);
             if rider.is_kind_of(KindOf::Hero) && rider.is_kind_of(KindOf::Salvager) {
                 if let (Some(stats), Some(weapon)) = (
                     timers,
@@ -197,6 +186,6 @@ impl TransportContain {
             }
         }
         self.base.finish_remove_with_world(&prepared, world);
-        Ok(())
+        post_error.map_or(Ok(()), Err)
     }
 }

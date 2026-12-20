@@ -32,6 +32,7 @@ pub const FIRE_BASE_HOWITZER_WEAPON: &str = "FireBaseHowitzerGun";
 /// Retail PrimaryDamage.
 pub const FIRE_BASE_DAMAGE: f32 = 75.0;
 /// Retail PrimaryDamageRadius.
+#[cfg(test)]
 pub const FIRE_BASE_PRIMARY_RADIUS: f32 = 10.0;
 /// Retail AttackRange.
 pub const FIRE_BASE_RANGE: f32 = 275.0;
@@ -49,10 +50,7 @@ pub const FIRE_BASE_SCATTER_VS_INFANTRY: f32 = 15.0;
 // --- Body residual (AmericaFireBase) ---
 
 fn alnum_lower(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
-        .collect()
+    crate::game_logic::host_types::host_alnum_lower(s)
 }
 
 /// Whether template is a residual America Fire Base structure.
@@ -125,6 +123,7 @@ pub fn fire_base_weapon() -> Weapon {
 }
 
 /// Residual damage at distance from impact (intended / primary ring).
+#[cfg(test)]
 pub fn fire_base_damage_at(distance_from_impact: f32) -> f32 {
     if distance_from_impact <= FIRE_BASE_PRIMARY_RADIUS {
         FIRE_BASE_DAMAGE
@@ -136,6 +135,7 @@ pub fn fire_base_damage_at(distance_from_impact: f32) -> f32 {
 /// Apply FireBaseHowitzerGun ScatterRadiusVsInfantry residual to aim point.
 ///
 /// C++ Weapon::fireWeapon scatter only vs infantry targets. Deterministic seed.
+#[cfg(test)]
 pub fn fire_base_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {
     use crate::game_logic::weapon_bootstrap::{host_effective_scatter_radius, scatter_aim_offset};
     let mut scatter = host_effective_scatter_radius(FIRE_BASE_HOWITZER_WEAPON, target_is_infantry);
@@ -155,6 +155,7 @@ pub fn fire_base_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> 
 /// Howitzer splash still uses the scattered impact point; this peels the intended
 /// direct-hit residual when the aim offset exceeds the target hit radius (and the
 /// shell lands outside PrimaryDamageRadius of the intended unit).
+#[cfg(test)]
 pub fn fire_base_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: u32,

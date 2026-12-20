@@ -43,10 +43,12 @@ pub const AMBULANCE_HEAL_DELAY_SEC: f32 = 1.0;
 pub const AMBULANCE_HEAL_DELAY_FRAMES: u32 = 30;
 
 /// Continuous residual rate equivalent to infantry amount/delay pulse average.
+#[cfg(test)]
 pub const HOST_AMBULANCE_INFANTRY_HEAL_HP_PER_SEC: f32 =
     AMBULANCE_INFANTRY_HEAL_AMOUNT / AMBULANCE_HEAL_DELAY_SEC;
 
 /// Continuous residual rate equivalent to vehicle amount/delay pulse average.
+#[cfg(test)]
 pub const HOST_AMBULANCE_VEHICLE_HEAL_HP_PER_SEC: f32 =
     AMBULANCE_VEHICLE_HEAL_AMOUNT / AMBULANCE_HEAL_DELAY_SEC;
 
@@ -57,6 +59,7 @@ pub const HOST_AMBULANCE_HEAL_RADIUS: f32 = 100.0;
 pub const AMBULANCE_VEHICLE_SKIP_SELF_FOR_HEALING: bool = true;
 
 /// Retail TransportContain Slots residual (AmericaVehicleMedic).
+#[cfg(test)]
 pub const AMBULANCE_TRANSPORT_SLOTS: u32 = 3;
 
 /// Retail TransportContain HealthRegen%PerSec residual while embarked.
@@ -337,6 +340,7 @@ pub fn in_heal_radius_2d(healer_pos: (f32, f32), target_pos: (f32, f32), radius:
 /// Embarked infantry heal residual HP/sec from TransportContain HealthRegen%PerSec.
 ///
 /// `percent_per_sec` of max health per second (25 → 0.25 * max_health / sec).
+#[cfg(test)]
 pub fn ambulance_embarked_heal_hp_per_sec(max_health: f32) -> f32 {
     leftover_transport_embarked_heal_hp_per_sec(
         max_health,

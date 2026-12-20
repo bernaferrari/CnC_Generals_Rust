@@ -317,6 +317,7 @@ pub fn should_grant_temporary_stealth(
 
 /// C++ `DockUpdate::isClearToEnter`: only `m_activeDocker` may act.
 /// Empty / dead active is reclaimable (update() promotes the next arriver).
+#[cfg(test)]
 pub fn dock_claim_active(
     current_active: Option<ObjectId>,
     current_active_alive: bool,
@@ -329,6 +330,7 @@ pub fn dock_claim_active(
     }
 }
 
+#[cfg(test)]
 pub fn dock_is_clear_to_act(active: Option<ObjectId>, docker: ObjectId) -> bool {
     active == Some(docker)
 }

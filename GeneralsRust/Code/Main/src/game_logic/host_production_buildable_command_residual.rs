@@ -1,8 +1,6 @@
 //! Wave 99 residual peels: Production residual deepen / Buildable residual peels /
 //! Prerequisite residual peels / CommandButton residual deepen / ControlBar residual deepen.
 //!
-//! Orthogonal to Waves 76 (ControlBar window/font), 80 (superweapon CommandButton labels),
-//! 83 (production queue energy/refund/CC door), and 94 (CommandSet superweapon names).
 //! Host-testable packs for production / buildable / prereq / command-button / control-bar residual.
 //!
 //! Sources (retail ZH C++ / INI):
@@ -33,9 +31,6 @@ pub fn residual_name_index(table: &[&str], name: &str) -> Option<usize> {
     table.iter().position(|&n| n == name)
 }
 
-// ---------------------------------------------------------------------------
-// 1. Production residual deepen (beyond Wave 83 queue energy/refund/door times)
-// ---------------------------------------------------------------------------
 
 /// C++ ProductionUpdateModuleData default MaxQueueEntries residual.
 pub const PRODUCTION_MAX_QUEUE_ENTRIES_DEEPEN: usize = 9;
@@ -630,7 +625,6 @@ pub fn production_door_allows_spawn(num_door_animations: i32, door_phase: u8) ->
     num_door_animations <= 0 || door_phase == 2
 }
 
-/// Wave 99 honesty: production residual deepen pack.
 
 // ---------------------------------------------------------------------------
 // 2. Buildable residual peels (BuildableStatus / CanMakeType / LegalBuildCode)
@@ -877,7 +871,6 @@ pub fn cell_shroud_blocks_build_residual(is_clear: bool) -> bool {
     !is_clear
 }
 
-/// Wave 99 honesty: buildable residual pack.
 
 // ---------------------------------------------------------------------------
 // 3. Prerequisite residual peels (ProductionPrerequisite)
@@ -997,33 +990,13 @@ pub fn prereq_row_for_template_residual(template_name: &str) -> Option<&'static 
         .find(|r| r.unit.eq_ignore_ascii_case(template_name) || r.unit.to_ascii_lowercase() == n)
 }
 
-/// Wave 99 honesty: prerequisite residual pack.
-
-// ---------------------------------------------------------------------------
-// 4. CommandButton residual deepen (beyond Wave 80 superweapon labels)
-// ---------------------------------------------------------------------------
-
 pub const COMMAND_OPTION_NEED_UPGRADE: u32 = 0x0000_0040;
 pub const COMMAND_OPTION_SINGLE_USE_COMMAND: u32 = 0x0002_0000;
 
  // contextmode
 
-/// Wave 99 honesty: command button residual deepen pack.
-
-// ---------------------------------------------------------------------------
-// 5. ControlBar residual deepen (beyond Wave 76 window count / fonts)
-// ---------------------------------------------------------------------------
-
 /// C++ MAX_BUILD_QUEUE_BUTTONS residual.
 pub const MAX_BUILD_QUEUE_BUTTONS_RESIDUAL: usize = 9;
-
-/// Wave 99 honesty: control bar residual deepen pack.
-
-// ---------------------------------------------------------------------------
-// Combined Wave 99 residual pack
-// ---------------------------------------------------------------------------
-
-/// Combined Wave 99 residual honesty pack.
 
 #[cfg(test)]
 mod tests {

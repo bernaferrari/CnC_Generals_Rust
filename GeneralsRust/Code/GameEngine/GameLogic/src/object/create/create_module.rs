@@ -16,7 +16,7 @@ use std::sync::{
 
 use game_engine::common::thing::module::{CreateInterface, Thing as ThingTrait};
 
-pub use generals_sim::object::create_module_data::CreateModuleData;
+pub use game_engine::common::thing::module_data::create_die::CreateModuleData;
 
 
 /// Base create module implementation

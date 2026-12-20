@@ -1124,7 +1124,7 @@ fn overlord_named_non_overlord_gun_skips_overlord_object_hit_residual() {
         );
     }
     assert_eq!(
-        shells + game_logic.overlord_gun_residual_fires() as usize,
+        shells,
         0,
         "Overlord residual chosen by template-name peel instead of authored weapon"
     );

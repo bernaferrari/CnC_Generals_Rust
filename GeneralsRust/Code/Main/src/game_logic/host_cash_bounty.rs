@@ -46,8 +46,11 @@ pub const CASH_BOUNTY2_PERCENT: f32 = 0.10;
 pub const CASH_BOUNTY3_PERCENT: f32 = 0.20;
 
 /// Retail CashBountyPower Bounty percent strings residual.
+#[cfg(test)]
 pub const CASH_BOUNTY1_PERCENT_STR: &str = "5%";
+#[cfg(test)]
 pub const CASH_BOUNTY2_PERCENT_STR: &str = "10%";
+#[cfg(test)]
 pub const CASH_BOUNTY3_PERCENT_STR: &str = "20%";
 
 /// Science names that unlock cash bounty tiers.
@@ -56,12 +59,16 @@ pub const SCIENCE_CASH_BOUNTY2: &str = "SCIENCE_CashBounty2";
 pub const SCIENCE_CASH_BOUNTY3: &str = "SCIENCE_CashBounty3";
 
 /// Retail SciencePurchasePointCost residual (all tiers).
+#[cfg(test)]
 pub const CASH_BOUNTY_SCIENCE_POINT_COST: u32 = 1;
 /// Retail SCIENCE_CashBounty1 PrerequisiteSciences residual tokens.
+#[cfg(test)]
 pub const CASH_BOUNTY1_PREREQ_SCIENCES: [&str; 2] = ["SCIENCE_GLA", "SCIENCE_Rank3"];
 /// Retail SCIENCE_CashBounty2 PrerequisiteSciences residual tokens.
+#[cfg(test)]
 pub const CASH_BOUNTY2_PREREQ_SCIENCES: [&str; 2] = ["SCIENCE_CashBounty1", "SCIENCE_Rank3"];
 /// Retail SCIENCE_CashBounty3 PrerequisiteSciences residual tokens.
+#[cfg(test)]
 pub const CASH_BOUNTY3_PREREQ_SCIENCES: [&str; 2] = ["SCIENCE_CashBounty2", "SCIENCE_Rank3"];
 
 // --- Wave 78: CashBounty science-tier enum + DisplayName residual deepen ---
@@ -163,10 +170,7 @@ impl CashBountyScienceTier {
 
 /// Normalize science/upgrade identity (alphanumeric lower).
 pub fn normalize_science_identity(name: &str) -> String {
-    name.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
-        .collect()
+    crate::game_logic::host_types::host_alnum_lower(name)
 }
 
 /// Compute bounty using C++ Player::doBountyForKill's REAL_TO_INT_CEIL.

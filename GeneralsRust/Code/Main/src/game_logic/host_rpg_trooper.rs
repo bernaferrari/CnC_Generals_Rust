@@ -47,6 +47,7 @@ pub const RPG_TROOPER_BASE_DELAY_FRAMES: u32 = 30;
 /// Retail WeaponSpeed residual (missile flight residual; host hits still residual-instant).
 pub const RPG_TROOPER_PROJECTILE_SPEED: f32 = 600.0;
 /// Retail ScatterRadiusVsInfantry residual (projectile aim offset + instant-apply impact).
+#[cfg(test)]
 pub const RPG_TROOPER_SCATTER_VS_INFANTRY: f32 = 10.0;
 
 /// AP Rockets WeaponBonus DAMAGE 125%.
@@ -165,6 +166,7 @@ pub fn rpg_trooper_weapon(has_ap_rockets: bool) -> Weapon {
 ///
 /// Intended target takes full PrimaryDamage; others within PrimaryDamageRadius
 /// take full PrimaryDamage residual (fail-closed vs continuous falloff).
+#[cfg(test)]
 pub fn rpg_trooper_splash_damage_at(
     is_intended_target: bool,
     distance_from_impact: f32,
@@ -181,6 +183,7 @@ pub fn rpg_trooper_splash_damage_at(
 }
 
 /// Legal residual splash target.
+#[cfg(test)]
 pub fn is_legal_rpg_trooper_splash_target(
     is_alive: bool,
     is_self: bool,
@@ -197,6 +200,7 @@ pub fn is_rpg_trooper_weapon_name(weapon_name: &str) -> bool {
 }
 
 /// Apply TunnelDefenderRocketWeapon ScatterRadiusVsInfantry residual to aim.
+#[cfg(test)]
 pub fn rpg_trooper_scatter_aim(
     aim: Vec3,
     target_is_infantry: bool,
@@ -216,6 +220,7 @@ pub fn rpg_trooper_scatter_aim(
 }
 
 /// Whether TunnelDefenderRocketWeapon residual misses intended infantry via ScatterRadiusVsInfantry.
+#[cfg(test)]
 pub fn rpg_trooper_scatter_misses_infantry(
     target_is_infantry: bool,
     seed: impl crate::game_logic::weapon_bootstrap::ScatterDrawInput,

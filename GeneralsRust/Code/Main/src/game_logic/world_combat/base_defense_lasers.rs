@@ -10,10 +10,6 @@ impl GameLogic {
         &self.toxin_tractor
     }
 
-    pub fn raptor_residual_fires(&self) -> u32 {
-        self.raptor_residual_fires
-    }
-
     pub fn helix_minigun_residual_fires(&self) -> u32 {
         self.helix_minigun_residual_fires
     }
@@ -38,52 +34,12 @@ impl GameLogic {
         self.battle_drone_residual_repair_amount
     }
 
-    pub fn overlord_gun_residual_fires(&self) -> u32 {
-        self.overlord_gun_residual_fires
-    }
-
-    pub fn jarmen_kell_residual_fires(&self) -> u32 {
-        self.jarmen_kell_residual_fires
-    }
-
-    pub fn red_guard_residual_fires(&self) -> u32 {
-        self.red_guard_residual_fires
-    }
-
-    pub fn tank_hunter_residual_fires(&self) -> u32 {
-        self.tank_hunter_residual_fires
-    }
-
     pub fn tank_hunter_residual_tnt_plants(&self) -> u32 {
         self.tank_hunter_residual_tnt_plants
     }
 
     pub fn hacker_disable_building_count(&self) -> u32 {
         self.hacker_disable_building_count
-    }
-
-    pub fn minigunner_residual_ground_fires(&self) -> u32 {
-        self.minigunner_residual_ground_fires
-    }
-
-    pub fn minigunner_residual_aa_fires(&self) -> u32 {
-        self.minigunner_residual_aa_fires
-    }
-
-    pub fn burton_residual_sniper_fires(&self) -> u32 {
-        self.burton_residual_sniper_fires
-    }
-
-    pub fn burton_residual_knife_kills(&self) -> u32 {
-        self.burton_residual_knife_kills
-    }
-
-    pub fn rpg_trooper_residual_fires(&self) -> u32 {
-        self.rpg_trooper_residual_fires
-    }
-
-    pub fn terrorist_residual_detonations(&self) -> u32 {
-        self.terrorist_residual_detonations
     }
 
     pub fn gattling_building_residual_ground_fires(&self) -> u32 {
@@ -120,7 +76,7 @@ impl GameLogic {
         self.objects
             .registered_values()
             .map(|o| o.assist_clip_fire_commits)
-            .fold(self.patriot_assist_residual_fires, u32::saturating_add)
+            .fold(0u32, u32::saturating_add)
     }
 
     pub fn patriot_assist_residual_accepts(&self) -> u32 {
