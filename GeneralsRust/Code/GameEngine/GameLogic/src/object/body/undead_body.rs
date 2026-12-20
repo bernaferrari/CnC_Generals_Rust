@@ -6,7 +6,7 @@
 
 use std::any::Any;
 
-use super::active_body::{ActiveBody, ActiveBodyModuleData};
+use super::active_body::ActiveBody;
 use super::body_module::{
     ArmorSetType, BodyDamageType, BodyError, BodyModuleInterface, BodyResult, DamageInfo,
     DamageInfoInput, DamageType, MaxHealthChangeType, ObjectId, VeterancyLevel,
@@ -16,63 +16,9 @@ use crate::modules::SlowDeathBehaviorInterface;
 use crate::object::behavior::battle_bus_slow_death_behavior::BattleBusSlowDeathBehaviorModule;
 use crate::object::behavior::neutron_missile_slow_death_update::NeutronMissileSlowDeathUpdate;
 use crate::object::behavior::slow_death_behavior::SlowDeathBehavior;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView};
 
-/// Configuration data specific to undead bodies
-#[derive(Debug, Clone)]
-pub struct UndeadBodyModuleData {
-    /// Base active body module data
-    pub base: ActiveBodyModuleData,
-    /// Maximum health for the second life
-    pub second_life_max_health: f32,
-}
-
-impl Default for UndeadBodyModuleData {
-    fn default() -> Self {
-        Self {
-            base: ActiveBodyModuleData::default(),
-            second_life_max_health: 1.0,
-        }
-    }
-}
-
-impl From<ActiveBodyModuleData> for UndeadBodyModuleData {
-    fn from(base: ActiveBodyModuleData) -> Self {
-        Self {
-            base,
-            second_life_max_health: 1.0,
-        }
-    }
-}
-
-fn parse_second_life_max_health(
-    _ini: &mut INI,
-    data: &mut UndeadBodyModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.second_life_max_health = INI::parse_real(token)?;
-    Ok(())
-}
-
-const UNDEAD_BODY_FIELDS: &[FieldParse<UndeadBodyModuleData>] = &[FieldParse {
-    token: "SecondLifeMaxHealth",
-    parse: parse_second_life_max_health,
-}];
-
-impl UndeadBodyModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            super::active_body::ACTIVE_BODY_FIELDS,
-            UNDEAD_BODY_FIELDS,
-        )
-    }
-}
-
-crate::impl_legacy_module_data_via_base!(UndeadBodyModuleData, base);
+pub use generals_sim::object::undead_body::UndeadBodyModuleData;
 
 
 

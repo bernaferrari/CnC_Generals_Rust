@@ -89,7 +89,9 @@ impl ActiveBody {
         module_data: ActiveBodyModuleData,
         owner_id: ObjectId,
     ) -> Self {
-        let base = BodyModule::new(module_data.base.clone());
+        let mut base_data = BodyModuleData::default();
+        base_data.set_module_tag_name_key(module_data.module_tag_name_key);
+        let base = BodyModule::new(base_data);
         let mut state = ActiveBodyState::default();
         state.current_health = module_data.initial_health;
         state.previous_health = module_data.initial_health;

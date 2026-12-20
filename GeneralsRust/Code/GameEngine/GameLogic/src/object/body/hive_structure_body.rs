@@ -8,127 +8,14 @@ use super::body_module::{
     ArmorSetType, BodyDamageType, BodyModuleInterface, BodyResult, DamageInfo, DamageInfoInput,
     MaxHealthChangeType, ObjectId, VeterancyLevel,
 };
-use super::structure_body::{StructureBody, StructureBodyModuleData};
-use crate::common::{Coord3DExt, DamageTypeFlags, INVALID_ID};
-use crate::damage::DamageType as CommonDamageType;
+use super::structure_body::StructureBody;
+use crate::common::{Coord3DExt, INVALID_ID};
 use crate::helpers::TheGameLogic;
 use crate::object::Object;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView};
-use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 
-/// Configuration data specific to hive structure bodies
-#[derive(Debug, Clone)]
-pub struct HiveStructureBodyModuleData {
-    /// Base structure body module data
-    pub base: StructureBodyModuleData,
-    /// Damage types to propagate to slaves when they exist
-    pub damage_types_to_propagate_to_slaves: DamageTypeFlags,
-    /// Damage types to swallow (not take ourselves) if no slaves exist
-    pub damage_types_to_swallow: DamageTypeFlags,
-}
-
-impl Default for HiveStructureBodyModuleData {
-    fn default() -> Self {
-        Self {
-            base: StructureBodyModuleData::default(),
-            damage_types_to_propagate_to_slaves: DamageTypeFlags::empty(),
-            damage_types_to_swallow: DamageTypeFlags::empty(),
-        }
-    }
-}
-
-impl From<StructureBodyModuleData> for HiveStructureBodyModuleData {
-    fn from(base: StructureBodyModuleData) -> Self {
-        Self {
-            base,
-            damage_types_to_propagate_to_slaves: DamageTypeFlags::empty(),
-            damage_types_to_swallow: DamageTypeFlags::empty(),
-        }
-    }
-}
-
-fn parse_damage_type_flags(tokens: &[&str]) -> Result<DamageTypeFlags, INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-
-    let mut flags = DamageTypeFlags::empty();
-    for token in tokens {
-        for entry in token.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            if entry.eq_ignore_ascii_case("ALL") {
-                flags = DamageTypeFlags::all_flags();
-                continue;
-            }
-            if entry.eq_ignore_ascii_case("NONE") {
-                flags = DamageTypeFlags::empty();
-                continue;
-            }
-
-            let (remove, name) = if let Some(stripped) = entry.strip_prefix('-') {
-                (true, stripped.trim())
-            } else if let Some(stripped) = entry.strip_prefix('+') {
-                (false, stripped.trim())
-            } else {
-                (false, entry)
-            };
-
-            if let Ok(damage_type) = CommonDamageType::from_str(name) {
-                let flag = DamageTypeFlags::from_bits_truncate(1 << damage_type as u64);
-                if remove {
-                    flags.remove(flag);
-                } else {
-                    flags.insert(flag);
-                }
-            }
-        }
-    }
-
-    Ok(flags)
-}
-
-fn parse_damage_types_to_propagate(
-    _ini: &mut INI,
-    data: &mut HiveStructureBodyModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.damage_types_to_propagate_to_slaves = parse_damage_type_flags(tokens)?;
-    Ok(())
-}
-
-fn parse_damage_types_to_swallow(
-    _ini: &mut INI,
-    data: &mut HiveStructureBodyModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.damage_types_to_swallow = parse_damage_type_flags(tokens)?;
-    Ok(())
-}
-
-const HIVE_STRUCTURE_BODY_FIELDS: &[FieldParse<HiveStructureBodyModuleData>] = &[
-    FieldParse {
-        token: "PropagateDamageTypesToSlavesWhenExisting",
-        parse: parse_damage_types_to_propagate,
-    },
-    FieldParse {
-        token: "SwallowDamageTypesIfSlavesNotExisting",
-        parse: parse_damage_types_to_swallow,
-    },
-];
-
-impl HiveStructureBodyModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base.base,
-            super::active_body::ACTIVE_BODY_FIELDS,
-            HIVE_STRUCTURE_BODY_FIELDS,
-        )
-    }
-}
-
-crate::impl_legacy_module_data_via_base!(HiveStructureBodyModuleData, base);
+pub use generals_sim::object::hive_structure_body::HiveStructureBodyModuleData;
 
 
 
@@ -572,7 +459,9 @@ impl BodyModuleInterface for HiveStructureBody {
 #[cfg(test)]
 mod tests {
     use super::super::active_body::ActiveBodyModuleData;
+    use super::super::structure_body::StructureBodyModuleData;
     use super::*;
+    use crate::common::DamageTypeFlags;
     use crate::object::Object;
     use crate::object::body::body_module::DamageType;
     use crate::object::contain::open_contain::{OpenContain, OpenContainModuleData};

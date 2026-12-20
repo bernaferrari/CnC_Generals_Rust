@@ -36,7 +36,6 @@ use game_engine::common::ini::ini_damage_fx::{
     get_damage_fx_store, get_damage_fx_store_mut, init_global_damage_fx_store, DamageFX,
     DamageType as IniDamageType, Object as DamageFxObjectTrait,
 };
-use game_engine::common::ini::{FieldParse, INIError, INI};
 use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataView};
 use std::borrow::Cow;
 use std::sync::{Arc, RwLock, Weak};
@@ -76,119 +75,7 @@ pub(crate) fn retaliate_nearby_friends(
     owner_effects::retaliate_nearby_friends(victim, target);
 }
 
-/// Configuration data specific to active bodies
-#[derive(Debug, Clone)]
-pub struct ActiveBodyModuleData {
-    /// Base body module data
-    pub base: BodyModuleData,
-    /// Maximum health this body can have
-    pub max_health: f32,
-    /// Initial health value
-    pub initial_health: f32,
-    /// Maximum subdual damage that can accumulate
-    pub subdual_damage_cap: f32,
-    /// How often subdual damage heals (in frames)
-    pub subdual_damage_heal_rate: u32,
-    /// How much subdual damage heals each time
-    pub subdual_damage_heal_amount: f32,
-    /// Default armor template name to apply when the body initializes
-    pub default_armor_template: Option<AsciiString>,
-}
-
-impl Default for ActiveBodyModuleData {
-    fn default() -> Self {
-        Self {
-            base: BodyModuleData::default(),
-            max_health: 0.0,
-            initial_health: 0.0,
-            subdual_damage_cap: 0.0,
-            subdual_damage_heal_rate: 0,
-            subdual_damage_heal_amount: 0.0,
-            default_armor_template: None,
-        }
-    }
-}
-
-fn parse_max_health(
-    _ini: &mut INI,
-    data: &mut ActiveBodyModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.max_health = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_initial_health(
-    _ini: &mut INI,
-    data: &mut ActiveBodyModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.initial_health = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_subdual_damage_cap(
-    _ini: &mut INI,
-    data: &mut ActiveBodyModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.subdual_damage_cap = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_subdual_damage_heal_rate(
-    _ini: &mut INI,
-    data: &mut ActiveBodyModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.subdual_damage_heal_rate = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_subdual_damage_heal_amount(
-    _ini: &mut INI,
-    data: &mut ActiveBodyModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.subdual_damage_heal_amount = INI::parse_real(token)?;
-    Ok(())
-}
-
-pub(super) const ACTIVE_BODY_FIELDS: &[FieldParse<ActiveBodyModuleData>] = &[
-    FieldParse {
-        token: "MaxHealth",
-        parse: parse_max_health,
-    },
-    FieldParse {
-        token: "InitialHealth",
-        parse: parse_initial_health,
-    },
-    FieldParse {
-        token: "SubdualDamageCap",
-        parse: parse_subdual_damage_cap,
-    },
-    FieldParse {
-        token: "SubdualDamageHealRate",
-        parse: parse_subdual_damage_heal_rate,
-    },
-    FieldParse {
-        token: "SubdualDamageHealAmount",
-        parse: parse_subdual_damage_heal_amount,
-    },
-];
-
-impl ActiveBodyModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, ACTIVE_BODY_FIELDS)
-    }
-}
-
-crate::impl_legacy_module_data_via_base!(ActiveBodyModuleData, base);
+pub use generals_sim::object::active_body::ActiveBodyModuleData;
 
 /// Body particle system for managing visual effects
 #[derive(Debug)]

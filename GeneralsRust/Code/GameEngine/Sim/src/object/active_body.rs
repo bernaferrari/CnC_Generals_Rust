@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 use super::body::Health;
 use super::BodyDamageType;
 use crate::damage::CombatDamage;
+use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::thing::module::{ModuleData, NameKeyType};
 
 /// Mutable ActiveBody ledger for one object.
 ///
@@ -145,6 +148,132 @@ impl Default for ActiveBodyLedger {
             0,
             0.0,
         )
+    }
+}
+
+/// Configuration data specific to active bodies.
+#[derive(Debug, Clone)]
+pub struct ActiveBodyModuleData {
+    /// Module tag name key (replaces the legacy `BodyModuleData` base field).
+    pub module_tag_name_key: NameKeyType,
+    /// Maximum health this body can have.
+    pub max_health: f32,
+    /// Initial health value.
+    pub initial_health: f32,
+    /// Maximum subdual damage that can accumulate.
+    pub subdual_damage_cap: f32,
+    /// How often subdual damage heals (in frames).
+    pub subdual_damage_heal_rate: u32,
+    /// How much subdual damage heals each time.
+    pub subdual_damage_heal_amount: f32,
+    /// Default armor template name to apply when the body initializes.
+    pub default_armor_template: Option<AsciiString>,
+}
+
+impl Default for ActiveBodyModuleData {
+    fn default() -> Self {
+        Self {
+            module_tag_name_key: 0,
+            max_health: 0.0,
+            initial_health: 0.0,
+            subdual_damage_cap: 0.0,
+            subdual_damage_heal_rate: 0,
+            subdual_damage_heal_amount: 0.0,
+            default_armor_template: None,
+        }
+    }
+}
+
+fn parse_max_health(
+    _ini: &mut INI,
+    data: &mut ActiveBodyModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.max_health = INI::parse_real(token)?;
+    Ok(())
+}
+
+fn parse_initial_health(
+    _ini: &mut INI,
+    data: &mut ActiveBodyModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.initial_health = INI::parse_real(token)?;
+    Ok(())
+}
+
+fn parse_subdual_damage_cap(
+    _ini: &mut INI,
+    data: &mut ActiveBodyModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.subdual_damage_cap = INI::parse_real(token)?;
+    Ok(())
+}
+
+fn parse_subdual_damage_heal_rate(
+    _ini: &mut INI,
+    data: &mut ActiveBodyModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.subdual_damage_heal_rate = INI::parse_duration_unsigned_int(token)?;
+    Ok(())
+}
+
+fn parse_subdual_damage_heal_amount(
+    _ini: &mut INI,
+    data: &mut ActiveBodyModuleData,
+    tokens: &[&str],
+) -> Result<(), INIError> {
+    let token = tokens.first().ok_or(INIError::InvalidData)?;
+    data.subdual_damage_heal_amount = INI::parse_real(token)?;
+    Ok(())
+}
+
+pub const ACTIVE_BODY_FIELDS: &[FieldParse<ActiveBodyModuleData>] = &[
+    FieldParse {
+        token: "MaxHealth",
+        parse: parse_max_health,
+    },
+    FieldParse {
+        token: "InitialHealth",
+        parse: parse_initial_health,
+    },
+    FieldParse {
+        token: "SubdualDamageCap",
+        parse: parse_subdual_damage_cap,
+    },
+    FieldParse {
+        token: "SubdualDamageHealRate",
+        parse: parse_subdual_damage_heal_rate,
+    },
+    FieldParse {
+        token: "SubdualDamageHealAmount",
+        parse: parse_subdual_damage_heal_amount,
+    },
+];
+
+impl ActiveBodyModuleData {
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, ACTIVE_BODY_FIELDS)
+    }
+}
+
+impl ModuleData for ActiveBodyModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
     }
 }
 
