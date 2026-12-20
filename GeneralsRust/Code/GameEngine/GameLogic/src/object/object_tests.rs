@@ -335,7 +335,7 @@ mod tests {
                     .as_ref()
                     .unwrap()
                     .get_current_bonus(),
-                WeaponBonusConditionType::FrenzyTwo
+                Some(WeaponBonusConditionType::FrenzyTwo)
             );
             assert_eq!(
                 owner.get_weapon_bonus_condition(),

@@ -15,7 +15,6 @@ bitflags! {
         const PLAYER_UPGRADE = 1 << 5;
         const DRONE_SPOTTING = 1 << 6;
         const DEMORALIZED = 1 << 7;
-        const DEMORALIZED_OBSOLETE = 1 << 8;
         const ENTHUSIASTIC = 1 << 9;
         const VETERAN = 1 << 10;
         const ELITE = 1 << 11;
@@ -35,7 +34,6 @@ bitflags! {
         const FRENZY_ONE = 1 << 25;
         const FRENZY_TWO = 1 << 26;
         const FRENZY_THREE = 1 << 27;
-        const DRONE_SPOT_FOR_STRIKE = 1 << 28;
     }
 }
 
@@ -52,7 +50,6 @@ impl WeaponBonusConditionFlags {
     pub fn clear(&mut self, condition: WeaponBonusConditionType) {
         // Convert WeaponBonusConditionType to the appropriate flag and remove it
         let flag = match condition {
-            WeaponBonusConditionType::Invalid => return,
             WeaponBonusConditionType::Garrisoned => Self::GARRISONED,
             WeaponBonusConditionType::Horde => Self::HORDE,
             WeaponBonusConditionType::ContinuousFireMean => Self::CONTINUOUS_FIRE_MEAN,
@@ -63,13 +60,11 @@ impl WeaponBonusConditionFlags {
             WeaponBonusConditionType::Demoralized => Self::DEMORALIZED,
             WeaponBonusConditionType::Elite => Self::ELITE,
             WeaponBonusConditionType::Veteran => Self::VETERAN,
-            WeaponBonusConditionType::DroneSpotForStrike => Self::DRONE_SPOT_FOR_STRIKE,
-            WeaponBonusConditionType::DemoralizedObsolete => Self::DEMORALIZED_OBSOLETE,
             WeaponBonusConditionType::Enthusiastic => Self::ENTHUSIASTIC,
             WeaponBonusConditionType::Hero => Self::HERO,
-            WeaponBonusConditionType::BattlePlanBombardment => Self::BATTLEPLAN_BOMBARDMENT,
-            WeaponBonusConditionType::BattlePlanHoldTheLine => Self::BATTLEPLAN_HOLDTHELINE,
-            WeaponBonusConditionType::BattlePlanSearchAndDestroy => {
+            WeaponBonusConditionType::BattleplanBombardment => Self::BATTLEPLAN_BOMBARDMENT,
+            WeaponBonusConditionType::BattleplanHoldtheLine => Self::BATTLEPLAN_HOLDTHELINE,
+            WeaponBonusConditionType::BattleplanSearchAndDestroy => {
                 Self::BATTLEPLAN_SEARCHANDDESTROY
             }
             WeaponBonusConditionType::Subliminal => Self::SUBLIMINAL,
@@ -91,7 +86,6 @@ impl WeaponBonusConditionFlags {
     /// Set a specific condition flag in the mask
     pub fn set_condition(&mut self, condition: WeaponBonusConditionType) {
         let flag = match condition {
-            WeaponBonusConditionType::Invalid => return,
             WeaponBonusConditionType::Garrisoned => Self::GARRISONED,
             WeaponBonusConditionType::Horde => Self::HORDE,
             WeaponBonusConditionType::ContinuousFireMean => Self::CONTINUOUS_FIRE_MEAN,
@@ -102,13 +96,11 @@ impl WeaponBonusConditionFlags {
             WeaponBonusConditionType::Demoralized => Self::DEMORALIZED,
             WeaponBonusConditionType::Elite => Self::ELITE,
             WeaponBonusConditionType::Veteran => Self::VETERAN,
-            WeaponBonusConditionType::DroneSpotForStrike => Self::DRONE_SPOT_FOR_STRIKE,
-            WeaponBonusConditionType::DemoralizedObsolete => Self::DEMORALIZED_OBSOLETE,
             WeaponBonusConditionType::Enthusiastic => Self::ENTHUSIASTIC,
             WeaponBonusConditionType::Hero => Self::HERO,
-            WeaponBonusConditionType::BattlePlanBombardment => Self::BATTLEPLAN_BOMBARDMENT,
-            WeaponBonusConditionType::BattlePlanHoldTheLine => Self::BATTLEPLAN_HOLDTHELINE,
-            WeaponBonusConditionType::BattlePlanSearchAndDestroy => {
+            WeaponBonusConditionType::BattleplanBombardment => Self::BATTLEPLAN_BOMBARDMENT,
+            WeaponBonusConditionType::BattleplanHoldtheLine => Self::BATTLEPLAN_HOLDTHELINE,
+            WeaponBonusConditionType::BattleplanSearchAndDestroy => {
                 Self::BATTLEPLAN_SEARCHANDDESTROY
             }
             WeaponBonusConditionType::Subliminal => Self::SUBLIMINAL,

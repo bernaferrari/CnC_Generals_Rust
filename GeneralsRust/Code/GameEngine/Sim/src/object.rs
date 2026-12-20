@@ -72,6 +72,7 @@ pub mod stealth_update;
 pub mod structure_body;
 pub mod supply_warehouse_crippling_behavior;
 pub mod undead_body;
+pub mod weapon_bonus_update;
 mod vision_spies;
 pub use vision_spies::VisionSpies;
 pub use generals_game_domain::body::BodyDamageType;

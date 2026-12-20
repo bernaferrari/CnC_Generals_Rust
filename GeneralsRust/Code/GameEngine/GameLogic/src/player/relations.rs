@@ -293,29 +293,29 @@ impl Player {
 
         if bonus.bombardment > 0 {
             obj.set_weapon_bonus_condition(
-                crate::common::types::WeaponBonusConditionType::BattlePlanBombardment,
+                crate::common::types::WeaponBonusConditionType::BattleplanBombardment,
             );
         } else {
             obj.clear_weapon_bonus_condition(
-                crate::common::types::WeaponBonusConditionType::BattlePlanBombardment,
+                crate::common::types::WeaponBonusConditionType::BattleplanBombardment,
             );
         }
         if bonus.hold_the_line > 0 {
             obj.set_weapon_bonus_condition(
-                crate::common::types::WeaponBonusConditionType::BattlePlanHoldTheLine,
+                crate::common::types::WeaponBonusConditionType::BattleplanHoldtheLine,
             );
         } else {
             obj.clear_weapon_bonus_condition(
-                crate::common::types::WeaponBonusConditionType::BattlePlanHoldTheLine,
+                crate::common::types::WeaponBonusConditionType::BattleplanHoldtheLine,
             );
         }
         if bonus.search_and_destroy > 0 {
             obj.set_weapon_bonus_condition(
-                crate::common::types::WeaponBonusConditionType::BattlePlanSearchAndDestroy,
+                crate::common::types::WeaponBonusConditionType::BattleplanSearchAndDestroy,
             );
         } else {
             obj.clear_weapon_bonus_condition(
-                crate::common::types::WeaponBonusConditionType::BattlePlanSearchAndDestroy,
+                crate::common::types::WeaponBonusConditionType::BattleplanSearchAndDestroy,
             );
         }
     }

@@ -58,7 +58,7 @@ pub struct TempWeaponBonusHelper {
     owner_id: ObjectID,
 
     /// The current weapon bonus condition
-    current_bonus: WeaponBonusConditionType,
+    current_bonus: Option<WeaponBonusConditionType>,
 
     /// Frame when the bonus should be removed
     frame_to_remove: u32,
@@ -79,7 +79,7 @@ impl TempWeaponBonusHelper {
         Self {
             module_data,
             owner_id,
-            current_bonus: WeaponBonusConditionType::Invalid,
+            current_bonus: None,
             frame_to_remove: 0,
             next_call_frame_and_phase: 0,
             wake_frame: u32::MAX, // Sleep forever initially
@@ -139,9 +139,7 @@ impl TempWeaponBonusHelper {
         current_frame: u32,
         mut owner: Option<&mut Object>,
     ) -> Option<WeaponBonusConditionType> {
-        let cleared_bonus = if self.current_bonus != bonus
-            && self.current_bonus != WeaponBonusConditionType::Invalid
-        {
+        let cleared_bonus = if self.current_bonus.is_some_and(|current| current != bonus) {
             self.clear_bonus_with_owner(owner.as_deref_mut())
         } else {
             None
@@ -150,7 +148,7 @@ impl TempWeaponBonusHelper {
         if let Some(owner) = owner.as_deref_mut() {
             owner.set_weapon_bonus_condition(bonus);
         }
-        self.current_bonus = bonus;
+        self.current_bonus = Some(bonus);
         self.frame_to_remove = current_frame + duration;
         if let Some(owner) = owner.as_deref_mut() {
             if let Some(drawable) = owner.get_drawable() {
@@ -182,13 +180,10 @@ impl TempWeaponBonusHelper {
         &mut self,
         mut owner: Option<&mut Object>,
     ) -> Option<WeaponBonusConditionType> {
-        if self.current_bonus != WeaponBonusConditionType::Invalid {
-            let cleared = self.current_bonus;
-
+        if let Some(cleared) = self.current_bonus.take() {
             if let Some(owner) = owner.as_deref_mut() {
                 owner.clear_weapon_bonus_condition(cleared);
             }
-            self.current_bonus = WeaponBonusConditionType::Invalid;
             self.frame_to_remove = 0;
             self.current_tint = TintStatus::NONE;
             self.wake_frame = u32::MAX; // Sleep forever
@@ -208,7 +203,7 @@ impl TempWeaponBonusHelper {
     }
 
     /// Get the current bonus being tracked
-    pub fn get_current_bonus(&self) -> WeaponBonusConditionType {
+    pub fn get_current_bonus(&self) -> Option<WeaponBonusConditionType> {
         self.current_bonus
     }
 
@@ -219,7 +214,7 @@ impl TempWeaponBonusHelper {
 
     /// Check if a bonus is currently active
     pub fn has_active_bonus(&self) -> bool {
-        self.current_bonus != WeaponBonusConditionType::Invalid
+        self.current_bonus.is_some()
     }
 
     /// Get time remaining until bonus expires
@@ -248,10 +243,7 @@ impl TempWeaponBonusHelper {
 
         // Clear the weapon bonus directly on the owner (mirrors
         // clear_temp_weapon_bonus without the global owner lookup).
-        if self.current_bonus != WeaponBonusConditionType::Invalid {
-            let cleared = self.current_bonus;
-
-            self.current_bonus = WeaponBonusConditionType::Invalid;
+        if let Some(cleared) = self.current_bonus.take() {
             self.frame_to_remove = 0;
             self.current_tint = TintStatus::NONE;
             self.wake_frame = u32::MAX; // Sleep forever
@@ -298,70 +290,70 @@ impl ObjectHelperInterface for TempWeaponBonusHelper {
     }
 }
 
-fn weapon_bonus_to_cpp_value(bonus: WeaponBonusConditionType) -> u32 {
+fn weapon_bonus_to_cpp_value(bonus: Option<WeaponBonusConditionType>) -> u32 {
     match bonus {
-        WeaponBonusConditionType::Invalid => u32::MAX,
-        WeaponBonusConditionType::Garrisoned => 0,
-        WeaponBonusConditionType::Horde => 1,
-        WeaponBonusConditionType::ContinuousFireMean => 2,
-        WeaponBonusConditionType::ContinuousFireFast => 3,
-        WeaponBonusConditionType::Nationalism => 4,
-        WeaponBonusConditionType::PlayerUpgrade => 5,
-        WeaponBonusConditionType::DroneSpotting | WeaponBonusConditionType::DroneSpotForStrike => 6,
-        WeaponBonusConditionType::Demoralized | WeaponBonusConditionType::DemoralizedObsolete => 7,
-        WeaponBonusConditionType::Enthusiastic => 8,
-        WeaponBonusConditionType::Veteran => 9,
-        WeaponBonusConditionType::Elite => 10,
-        WeaponBonusConditionType::Hero => 11,
-        WeaponBonusConditionType::BattlePlanBombardment => 12,
-        WeaponBonusConditionType::BattlePlanHoldTheLine => 13,
-        WeaponBonusConditionType::BattlePlanSearchAndDestroy => 14,
-        WeaponBonusConditionType::Subliminal => 15,
-        WeaponBonusConditionType::SoloHumanEasy => 16,
-        WeaponBonusConditionType::SoloHumanNormal => 17,
-        WeaponBonusConditionType::SoloHumanHard => 18,
-        WeaponBonusConditionType::SoloAiEasy => 19,
-        WeaponBonusConditionType::SoloAiNormal => 20,
-        WeaponBonusConditionType::SoloAiHard => 21,
-        WeaponBonusConditionType::TargetFaerieFire => 22,
-        WeaponBonusConditionType::Fanaticism => 23,
-        WeaponBonusConditionType::FrenzyOne => 24,
-        WeaponBonusConditionType::FrenzyTwo => 25,
-        WeaponBonusConditionType::FrenzyThree => 26,
+        None => u32::MAX,
+        Some(WeaponBonusConditionType::Garrisoned) => 0,
+        Some(WeaponBonusConditionType::Horde) => 1,
+        Some(WeaponBonusConditionType::ContinuousFireMean) => 2,
+        Some(WeaponBonusConditionType::ContinuousFireFast) => 3,
+        Some(WeaponBonusConditionType::Nationalism) => 4,
+        Some(WeaponBonusConditionType::PlayerUpgrade) => 5,
+        Some(WeaponBonusConditionType::DroneSpotting) => 6,
+        Some(WeaponBonusConditionType::Demoralized) => 7,
+        Some(WeaponBonusConditionType::Enthusiastic) => 8,
+        Some(WeaponBonusConditionType::Veteran) => 9,
+        Some(WeaponBonusConditionType::Elite) => 10,
+        Some(WeaponBonusConditionType::Hero) => 11,
+        Some(WeaponBonusConditionType::BattleplanBombardment) => 12,
+        Some(WeaponBonusConditionType::BattleplanHoldtheLine) => 13,
+        Some(WeaponBonusConditionType::BattleplanSearchAndDestroy) => 14,
+        Some(WeaponBonusConditionType::Subliminal) => 15,
+        Some(WeaponBonusConditionType::SoloHumanEasy) => 16,
+        Some(WeaponBonusConditionType::SoloHumanNormal) => 17,
+        Some(WeaponBonusConditionType::SoloHumanHard) => 18,
+        Some(WeaponBonusConditionType::SoloAiEasy) => 19,
+        Some(WeaponBonusConditionType::SoloAiNormal) => 20,
+        Some(WeaponBonusConditionType::SoloAiHard) => 21,
+        Some(WeaponBonusConditionType::TargetFaerieFire) => 22,
+        Some(WeaponBonusConditionType::Fanaticism) => 23,
+        Some(WeaponBonusConditionType::FrenzyOne) => 24,
+        Some(WeaponBonusConditionType::FrenzyTwo) => 25,
+        Some(WeaponBonusConditionType::FrenzyThree) => 26,
     }
 }
 
-fn weapon_bonus_from_cpp_value(value: u32) -> WeaponBonusConditionType {
+fn weapon_bonus_from_cpp_value(value: u32) -> Option<WeaponBonusConditionType> {
     match value {
-        u32::MAX => WeaponBonusConditionType::Invalid,
-        0 => WeaponBonusConditionType::Garrisoned,
-        1 => WeaponBonusConditionType::Horde,
-        2 => WeaponBonusConditionType::ContinuousFireMean,
-        3 => WeaponBonusConditionType::ContinuousFireFast,
-        4 => WeaponBonusConditionType::Nationalism,
-        5 => WeaponBonusConditionType::PlayerUpgrade,
-        6 => WeaponBonusConditionType::DroneSpotting,
-        7 => WeaponBonusConditionType::DemoralizedObsolete,
-        8 => WeaponBonusConditionType::Enthusiastic,
-        9 => WeaponBonusConditionType::Veteran,
-        10 => WeaponBonusConditionType::Elite,
-        11 => WeaponBonusConditionType::Hero,
-        12 => WeaponBonusConditionType::BattlePlanBombardment,
-        13 => WeaponBonusConditionType::BattlePlanHoldTheLine,
-        14 => WeaponBonusConditionType::BattlePlanSearchAndDestroy,
-        15 => WeaponBonusConditionType::Subliminal,
-        16 => WeaponBonusConditionType::SoloHumanEasy,
-        17 => WeaponBonusConditionType::SoloHumanNormal,
-        18 => WeaponBonusConditionType::SoloHumanHard,
-        19 => WeaponBonusConditionType::SoloAiEasy,
-        20 => WeaponBonusConditionType::SoloAiNormal,
-        21 => WeaponBonusConditionType::SoloAiHard,
-        22 => WeaponBonusConditionType::TargetFaerieFire,
-        23 => WeaponBonusConditionType::Fanaticism,
-        24 => WeaponBonusConditionType::FrenzyOne,
-        25 => WeaponBonusConditionType::FrenzyTwo,
-        26 => WeaponBonusConditionType::FrenzyThree,
-        _ => WeaponBonusConditionType::Invalid,
+        u32::MAX => None,
+        0 => Some(WeaponBonusConditionType::Garrisoned),
+        1 => Some(WeaponBonusConditionType::Horde),
+        2 => Some(WeaponBonusConditionType::ContinuousFireMean),
+        3 => Some(WeaponBonusConditionType::ContinuousFireFast),
+        4 => Some(WeaponBonusConditionType::Nationalism),
+        5 => Some(WeaponBonusConditionType::PlayerUpgrade),
+        6 => Some(WeaponBonusConditionType::DroneSpotting),
+        7 => Some(WeaponBonusConditionType::Demoralized),
+        8 => Some(WeaponBonusConditionType::Enthusiastic),
+        9 => Some(WeaponBonusConditionType::Veteran),
+        10 => Some(WeaponBonusConditionType::Elite),
+        11 => Some(WeaponBonusConditionType::Hero),
+        12 => Some(WeaponBonusConditionType::BattleplanBombardment),
+        13 => Some(WeaponBonusConditionType::BattleplanHoldtheLine),
+        14 => Some(WeaponBonusConditionType::BattleplanSearchAndDestroy),
+        15 => Some(WeaponBonusConditionType::Subliminal),
+        16 => Some(WeaponBonusConditionType::SoloHumanEasy),
+        17 => Some(WeaponBonusConditionType::SoloHumanNormal),
+        18 => Some(WeaponBonusConditionType::SoloHumanHard),
+        19 => Some(WeaponBonusConditionType::SoloAiEasy),
+        20 => Some(WeaponBonusConditionType::SoloAiNormal),
+        21 => Some(WeaponBonusConditionType::SoloAiHard),
+        22 => Some(WeaponBonusConditionType::TargetFaerieFire),
+        23 => Some(WeaponBonusConditionType::Fanaticism),
+        24 => Some(WeaponBonusConditionType::FrenzyOne),
+        25 => Some(WeaponBonusConditionType::FrenzyTwo),
+        26 => Some(WeaponBonusConditionType::FrenzyThree),
+        _ => None,
     }
 }
 
@@ -376,7 +368,7 @@ mod tests {
         let data = TempWeaponBonusHelperModuleData::new();
         let helper = TempWeaponBonusHelper::new(INVALID_ID, data);
 
-        assert_eq!(helper.current_bonus, WeaponBonusConditionType::Invalid);
+        assert_eq!(helper.current_bonus, None);
         assert_eq!(helper.frame_to_remove, 0);
         assert_eq!(helper.wake_frame, u32::MAX);
         assert_eq!(helper.current_tint, TintStatus::NONE);
@@ -393,7 +385,7 @@ mod tests {
 
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::FrenzyOne, duration, current_frame);
 
-        assert_eq!(helper.current_bonus, WeaponBonusConditionType::FrenzyOne);
+        assert_eq!(helper.current_bonus, Some(WeaponBonusConditionType::FrenzyOne));
         assert_eq!(helper.frame_to_remove, current_frame + duration);
         assert_eq!(helper.wake_frame, current_frame + duration);
         assert_eq!(helper.current_tint, TintStatus::FRENZY);
@@ -412,7 +404,7 @@ mod tests {
 
         assert_eq!(cleared, Some(WeaponBonusConditionType::FrenzyOne));
         assert!(!helper.has_active_bonus());
-        assert_eq!(helper.current_bonus, WeaponBonusConditionType::Invalid);
+        assert_eq!(helper.current_bonus, None);
         assert_eq!(helper.frame_to_remove, 0);
         assert_eq!(helper.current_tint, TintStatus::NONE);
         assert_eq!(helper.wake_frame, u32::MAX);
@@ -430,7 +422,7 @@ mod tests {
         // Reapply frenzy for 90 frames - should reset timer
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::FrenzyOne, 90, 120);
         assert_eq!(helper.frame_to_remove, 210); // 120 + 90
-        assert_eq!(helper.current_bonus, WeaponBonusConditionType::FrenzyOne);
+        assert_eq!(helper.current_bonus, Some(WeaponBonusConditionType::FrenzyOne));
         assert_eq!(helper.current_tint, TintStatus::FRENZY);
     }
 
@@ -441,13 +433,13 @@ mod tests {
 
         // Apply frenzy
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::FrenzyOne, 150, 100);
-        assert_eq!(helper.current_bonus, WeaponBonusConditionType::FrenzyOne);
+        assert_eq!(helper.current_bonus, Some(WeaponBonusConditionType::FrenzyOne));
 
         // Apply fanaticism - should clear frenzy
         let cleared = helper.do_temp_weapon_bonus(WeaponBonusConditionType::Fanaticism, 90, 120);
 
         assert_eq!(cleared, Some(WeaponBonusConditionType::FrenzyOne));
-        assert_eq!(helper.current_bonus, WeaponBonusConditionType::Fanaticism);
+        assert_eq!(helper.current_bonus, Some(WeaponBonusConditionType::Fanaticism));
         assert_eq!(helper.frame_to_remove, 210);
     }
 
@@ -496,43 +488,41 @@ mod tests {
 
         // Test different bonus types
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::FrenzyOne, 100, 0);
-        assert_eq!(helper.current_bonus, WeaponBonusConditionType::FrenzyOne);
+        assert_eq!(helper.current_bonus, Some(WeaponBonusConditionType::FrenzyOne));
 
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::Fanaticism, 100, 100);
-        assert_eq!(helper.current_bonus, WeaponBonusConditionType::Fanaticism);
+        assert_eq!(helper.current_bonus, Some(WeaponBonusConditionType::Fanaticism));
 
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::TargetFaerieFire, 100, 200);
         assert_eq!(
             helper.current_bonus,
-            WeaponBonusConditionType::TargetFaerieFire
+            Some(WeaponBonusConditionType::TargetFaerieFire)
         );
 
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::SoloAiHard, 100, 300);
-        assert_eq!(helper.current_bonus, WeaponBonusConditionType::SoloAiHard);
+        assert_eq!(helper.current_bonus, Some(WeaponBonusConditionType::SoloAiHard));
     }
 
 
     #[test]
     fn weapon_bonus_cpp_wire_values_match_retail_order() {
+        assert_eq!(weapon_bonus_to_cpp_value(None), u32::MAX);
         assert_eq!(
-            weapon_bonus_to_cpp_value(WeaponBonusConditionType::Invalid),
-            u32::MAX
-        );
-        assert_eq!(
-            weapon_bonus_to_cpp_value(WeaponBonusConditionType::Garrisoned),
+            weapon_bonus_to_cpp_value(Some(WeaponBonusConditionType::Garrisoned)),
             0
         );
         assert_eq!(
-            weapon_bonus_to_cpp_value(WeaponBonusConditionType::DemoralizedObsolete),
+            weapon_bonus_to_cpp_value(Some(WeaponBonusConditionType::Demoralized)),
             7
         );
         assert_eq!(
-            weapon_bonus_to_cpp_value(WeaponBonusConditionType::FrenzyThree),
+            weapon_bonus_to_cpp_value(Some(WeaponBonusConditionType::FrenzyThree)),
             26
         );
+        assert_eq!(weapon_bonus_from_cpp_value(u32::MAX), None);
         assert_eq!(
             weapon_bonus_from_cpp_value(7),
-            WeaponBonusConditionType::DemoralizedObsolete
+            Some(WeaponBonusConditionType::Demoralized)
         );
     }
 }

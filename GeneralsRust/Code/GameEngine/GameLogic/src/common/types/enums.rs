@@ -240,40 +240,7 @@ pub enum WeaponChoiceCriteria {
     PreferMostDamage,
 }
 
-/// Weapon bonus condition type (matching C++ WeaponBonusConditionType)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum WeaponBonusConditionType {
-    Invalid,
-    Garrisoned,
-    Horde,
-    ContinuousFireMean,
-    ContinuousFireFast,
-    Nationalism,
-    PlayerUpgrade,
-    DroneSpotting,
-    Demoralized,
-    DemoralizedObsolete,
-    Enthusiastic,
-    Veteran,
-    Elite,
-    Hero,
-    BattlePlanBombardment,
-    BattlePlanHoldTheLine,
-    BattlePlanSearchAndDestroy,
-    Subliminal,
-    SoloHumanEasy,
-    SoloHumanNormal,
-    SoloHumanHard,
-    SoloAiEasy,
-    SoloAiNormal,
-    SoloAiHard,
-    TargetFaerieFire,
-    Fanaticism,
-    FrenzyOne,
-    FrenzyTwo,
-    FrenzyThree,
-    DroneSpotForStrike,
-}
+pub use generals_sim::weapon::WeaponBonusConditionType;
 
 /// Armor set type (matching C++ ArmorSet.h:19-30 ArmorSetType)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
