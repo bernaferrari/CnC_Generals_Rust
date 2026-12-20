@@ -156,9 +156,10 @@ impl TeamsInfoRec {
     }
 
     pub fn remove_team(&mut self, index: usize) {
-        if index < self.teams.len() {
-            self.teams.remove(index);
+        if index >= self.teams.len() || self.teams.len() <= 1 {
+            return;
         }
+        self.teams.remove(index);
     }
 
     pub fn get_team_info(&self, index: usize) -> Option<&TeamsInfo> {
@@ -227,6 +228,13 @@ impl SidesList {
         let mut side = SidesInfo::default();
         side.init(Some(dict));
         self.sides.push(side);
+    }
+
+    pub fn remove_side(&mut self, index: usize) {
+        if index >= self.sides.len() || self.sides.len() <= 1 {
+            return;
+        }
+        self.sides.remove(index);
     }
 
     pub fn get_side_info(&self, index: usize) -> Option<&SidesInfo> {
@@ -299,6 +307,21 @@ impl SidesList {
 
     pub fn find_team_info(&self, name: &str, team_name_key: impl FnMut() -> u32) -> Option<usize> {
         self.teamrec.find_team_info(name, team_name_key)
+    }
+
+    pub fn is_player_default_team(
+        &self,
+        team: &TeamsInfo,
+        mut key: impl FnMut(&str) -> u32,
+    ) -> bool {
+        let team_name = team.get_dict().get_ascii_string(key("teamName"));
+        let Some(rest) = team_name.strip_prefix("team") else {
+            return false;
+        };
+        let player_name_key = key("playerName");
+        self.sides
+            .iter()
+            .any(|side| side.get_dict().get_ascii_string(player_name_key) == rest)
     }
 
     /// Prepare sides and decode the fallback archive with the receiving map's name keys.
@@ -608,6 +631,7 @@ impl SidesList {
             }
         }
 
+        let parsed_scripts = script_lists.is_some();
         if let Some(mut script_read_info) = script_lists {
             input.register_parser(
                 "PlayerScriptsList",
@@ -626,6 +650,10 @@ impl SidesList {
         }
 
         self.validate_sides(|name| input.intern_name(name));
+        if parsed_scripts && !input.at_end_of_chunk() {
+            // C++ SidesList.cpp:285 only DEBUG_ASSERTCRASHes on leftover data and returns true.
+            log::warn!("Incorrect data file length: SidesList chunk has trailing data.");
+        }
         true
     }
 
@@ -767,4 +795,111 @@ fn parse_teams_data_chunk(
         context.team_dicts.push(dict);
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dict_with_ascii(key: u32, value: &str) -> Dict {
+        let mut dict = Dict::new();
+        dict.set_ascii_string(key, value);
+        dict
+    }
+
+    #[test]
+    fn remove_team_keeps_last_team_and_ignores_out_of_range() {
+        let mut names = NameKeyNamespace::new();
+        let team_name_key = names.name_to_key("teamName");
+        let mut sides = SidesList::new();
+
+        sides.remove_team(0);
+        assert_eq!(sides.get_num_teams(), 0);
+
+        sides.add_team(&dict_with_ascii(team_name_key, "teamA"));
+        sides.add_team(&dict_with_ascii(team_name_key, "teamB"));
+
+        sides.remove_team(2);
+        assert_eq!(sides.get_num_teams(), 2);
+
+        sides.remove_team(0);
+        assert_eq!(sides.get_num_teams(), 1);
+        assert_eq!(
+            sides
+                .get_team_info(0)
+                .map(|team| team.get_dict().get_ascii_string(team_name_key)),
+            Some(String::from("teamB"))
+        );
+
+        sides.remove_team(0);
+        assert_eq!(sides.get_num_teams(), 1);
+        assert_eq!(
+            sides
+                .get_team_info(0)
+                .map(|team| team.get_dict().get_ascii_string(team_name_key)),
+            Some(String::from("teamB"))
+        );
+    }
+
+    #[test]
+    fn remove_side_keeps_last_side_and_ignores_out_of_range() {
+        let mut names = NameKeyNamespace::new();
+        let player_name_key = names.name_to_key("playerName");
+        let mut sides = SidesList::new();
+
+        sides.remove_side(0);
+        assert_eq!(sides.get_num_sides(), 0);
+
+        sides.add_side(&dict_with_ascii(player_name_key, "PlyrUSA"));
+        sides.add_side(&dict_with_ascii(player_name_key, "PlyrGLA"));
+
+        sides.remove_side(2);
+        assert_eq!(sides.get_num_sides(), 2);
+
+        sides.remove_side(0);
+        assert_eq!(sides.get_num_sides(), 1);
+        assert_eq!(
+            sides
+                .get_side_info(0)
+                .map(|side| side.get_dict().get_ascii_string(player_name_key)),
+            Some(String::from("PlyrGLA"))
+        );
+
+        sides.remove_side(0);
+        assert_eq!(sides.get_num_sides(), 1);
+        assert_eq!(
+            sides
+                .get_side_info(0)
+                .map(|side| side.get_dict().get_ascii_string(player_name_key)),
+            Some(String::from("PlyrGLA"))
+        );
+    }
+
+    #[test]
+    fn is_player_default_team_matches_team_prefix_and_side_name() {
+        let mut names = NameKeyNamespace::new();
+        let player_name_key = names.name_to_key("playerName");
+        let team_name_key = names.name_to_key("teamName");
+        let mut sides = SidesList::new();
+
+        sides.add_side(&dict_with_ascii(player_name_key, ""));
+        sides.add_side(&dict_with_ascii(player_name_key, "PlyrUSA"));
+
+        for (team_name, expected) in [
+            ("team", true),
+            ("teamPlyrUSA", true),
+            ("TeamPlyrUSA", false),
+            ("teamPlyrGLA", false),
+            ("PlyrUSA", false),
+            ("teamPlyrUSAx", false),
+        ] {
+            let mut team = TeamsInfo::default();
+            team.init(Some(&dict_with_ascii(team_name_key, team_name)));
+            assert_eq!(
+                sides.is_player_default_team(&team, |name| names.name_to_key(name)),
+                expected,
+                "unexpected result for team {team_name:?}"
+            );
+        }
+    }
 }

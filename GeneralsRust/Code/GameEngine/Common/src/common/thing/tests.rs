@@ -748,6 +748,57 @@ fn forceattackable_survives_template_store() {
     assert!(template.is_kind_of_mask(KindOfMask::FORCEATTACKABLE.bits()));
 }
 
+// C++ KindOf.h:98/118, Thing.h:76-77, ThingTemplate.h:380-388 — full 128-bit KindOfMaskType.
+#[test]
+fn high_kindof_bits_survive_mask_and_multi_queries() {
+    use crate::common::system::kind_of::KindOfMask;
+    use crate::common::thing::thing::{BaseThing, KindOfMaskType, Thing};
+
+    let tech: KindOfMaskType = KindOfMask::TECH_BUILDING.bits();
+    let hero: KindOfMaskType = KindOfMask::HERO.bits();
+    let infantry: KindOfMaskType = KindOfMask::INFANTRY.bits();
+    let none: KindOfMaskType = 0;
+
+    assert_eq!(tech, 1u128 << 65);
+    assert_eq!(hero, 1u128 << 85);
+
+    let mut hero_template = ThingTemplate::new();
+    hero_template.set_template_name(AsciiString::from("HeroHighKindOfFixture"));
+    hero_template.set_kindof_mask(hero | infantry);
+
+    assert_eq!(hero_template.get_kindof_mask(), hero | infantry);
+    assert_eq!(hero_template.get_kindof_mask(), hero_template.get_kindof_bits());
+    assert!(hero_template.is_any_kind_of(&hero));
+    assert!(!hero_template.is_any_kind_of(&tech));
+    assert!(hero_template.is_any_kind_of(&(tech | hero)));
+    assert!(hero_template.is_kind_of_multi(&hero, &tech));
+    assert!(hero_template.is_kind_of_multi(&(infantry | hero), &tech));
+    assert!(!hero_template.is_kind_of_multi(&hero, &infantry));
+    assert!(!hero_template.is_kind_of_multi(&tech, &none));
+
+    let hero_thing = BaseThing::new(Arc::new(hero_template));
+    assert!(hero_thing.is_any_kind_of(&hero));
+    assert!(!hero_thing.is_any_kind_of(&tech));
+    assert!(hero_thing.is_kind_of_multi(&hero, &tech));
+    assert!(!hero_thing.is_kind_of_multi(&tech, &none));
+
+    let mut tech_template = ThingTemplate::new();
+    tech_template.set_template_name(AsciiString::from("TechHighKindOfFixture"));
+    tech_template.set_kindof_mask(tech);
+
+    assert_eq!(tech_template.get_kindof_mask(), tech);
+    assert!(tech_template.is_any_kind_of(&tech));
+    assert!(!tech_template.is_any_kind_of(&hero));
+    assert!(tech_template.is_kind_of_multi(&tech, &hero));
+    assert!(!tech_template.is_kind_of_multi(&hero, &none));
+
+    let tech_thing = BaseThing::new(Arc::new(tech_template));
+    assert!(tech_thing.is_any_kind_of(&tech));
+    assert!(!tech_thing.is_any_kind_of(&hero));
+    assert!(tech_thing.is_kind_of_multi(&tech, &hero));
+    assert!(!tech_thing.is_kind_of_multi(&hero, &none));
+}
+
 // C++ BitFlagsIO.h:38-107 via ThingTemplate KindOf INI field.
 #[test]
 fn kindof_ini_plus_hero_is_incremental() {

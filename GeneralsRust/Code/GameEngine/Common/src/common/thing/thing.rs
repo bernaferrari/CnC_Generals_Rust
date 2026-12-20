@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 /// Kind of type enumeration for object classification
 pub type KindOfType = u32;
-pub type KindOfMaskType = u64;
+pub type KindOfMaskType = u128;
 
 /// Terrain provider bridges owned by `CommonServices`.
 pub(crate) struct ThingTerrainProviders {

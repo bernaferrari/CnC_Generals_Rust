@@ -149,6 +149,9 @@ pub struct ControlBarScheme {
     pub video_parts: Vec<ControlBarSchemeVideoPart>,
     /// Screen creation resolution (matches C++ m_ScreenCreationRes)
     pub screen_creation_res: ICoord2D,
+    /// Faction side this scheme targets (matches C++ `ControlBarScheme::m_side`,
+    /// `ControlBarScheme.h:121`, parsed via `"Side"` at `ControlBarScheme.cpp:60`).
+    pub side: String,
     pub build_up_clock_color: u32,
     pub command_bar_border_color: u32,
     pub button_border_build_color: Option<u32>,
@@ -283,6 +286,7 @@ impl Default for ControlBarScheme {
             animation_parts: Vec::new(),
             video_parts: Vec::new(),
             screen_creation_res: ICoord2D { x: 800, y: 600 },
+            side: String::new(),
             build_up_clock_color: DEFAULT_BUILD_UP_CLOCK_COLOR,
             command_bar_border_color: 0,
             button_border_build_color: None,
@@ -1027,25 +1031,63 @@ impl ControlBarSchemeManager {
         }
     }
 
-    /// C++ ControlBarSchemeManager::setControlBarSchemeByPlayer resolves the
-    /// player template's `ControlBarScheme` name (PlayerTemplate.ini
-    /// `ControlBarScheme America8x6`). The port's player templates do not
-    /// carry that field yet, so resolve by side: exact "<side>8x6" first
-    /// (the retail scheme set), then any scheme whose name starts with the
-    /// side. Fails closed with no active scheme.
+    /// Match C++ `ControlBarSchemeManager::setControlBarSchemeByPlayer`
+    /// (`ControlBarScheme.cpp:1152-1204`) and `setControlBarSchemeByPlayerTemplate`
+    /// (`ControlBarScheme.cpp:1082-1137`):
+    /// - Empty/whitespace side falls back to `"Observer"`.
+    /// - Prefer schemes whose `side` matches case-insensitively, picking the
+    ///   highest `screen_creation_res.x` (first in `scheme_order` on ties).
+    /// - When no scheme matches by `side`, fall back to legacy `<side>8x6` and
+    ///   then first prefix match in `scheme_order`, considering only schemes
+    ///   whose `side` is empty.
+    /// Fails closed with no active scheme when nothing matches.
     pub fn set_active_scheme_for_side(&mut self, side: &str) -> Result<(), &'static str> {
-        let side_lower = side.trim().to_lowercase();
-        if side_lower.is_empty() {
-            return Err("Empty side");
+        let trimmed = side.trim();
+        let effective_side = if trimmed.is_empty() {
+            "Observer"
+        } else {
+            trimmed
+        };
+
+        let mut best: Option<(&str, i32)> = None;
+        for name in &self.scheme_order {
+            let Some(scheme) = self.schemes.get(name) else {
+                continue;
+            };
+            if scheme.side.eq_ignore_ascii_case(effective_side) {
+                let is_better = match best {
+                    None => true,
+                    Some((_, best_x)) => best_x < scheme.screen_creation_res.x,
+                };
+                if is_better {
+                    best = Some((name.as_str(), scheme.screen_creation_res.x));
+                }
+            }
         }
+        if let Some((name, _)) = best {
+            let name = name.to_owned();
+            return self.set_active_scheme(name);
+        }
+
+        let side_lower = effective_side.to_lowercase();
         let preferred = format!("{side_lower}8x6");
-        if self.set_active_scheme(preferred).is_ok() {
-            return Ok(());
+        if self
+            .schemes
+            .get(&preferred)
+            .is_some_and(|scheme| scheme.side.is_empty())
+        {
+            return self.set_active_scheme(preferred);
         }
         let candidate = self
-            .schemes
-            .keys()
-            .find(|name| name.starts_with(&side_lower))
+            .scheme_order
+            .iter()
+            .find(|name| {
+                name.starts_with(&side_lower)
+                    && self
+                        .schemes
+                        .get(*name)
+                        .is_some_and(|scheme| scheme.side.is_empty())
+            })
             .cloned();
         match candidate {
             Some(name) => self.set_active_scheme(name),
@@ -1422,10 +1464,25 @@ fn parse_screen_creation_res(
     Ok(())
 }
 
+/// C++ `ControlBarScheme` `"Side"` field (`ControlBarScheme.cpp:60`,
+/// `INI::parseAsciiString` at `INI.cpp:629-633`, `740-752`).
+/// Missing token clears `side` to empty string to match `getNextAsciiString`.
+fn parse_side(_ini: &mut INI, scheme: &mut ControlBarScheme, args: &[&str]) -> INIResult<()> {
+    scheme.side = match args.first() {
+        Some(token) => INI::parse_ascii_string(token)?,
+        None => String::new(),
+    };
+    Ok(())
+}
+
 const CONTROL_BAR_SCHEME_FIELDS: &[FieldParse<ControlBarScheme>] = &[
     FieldParse {
         token: "ScreenCreationRes",
         parse: parse_screen_creation_res,
+    },
+    FieldParse {
+        token: "Side",
+        parse: parse_side,
     },
     FieldParse {
         token: "ScreenWidth",
@@ -2329,5 +2386,137 @@ mod tests {
         assert_eq!((scheme.options_lr.x, scheme.options_lr.y), (220, 514));
         assert_eq!((scheme.general_ul.x, scheme.general_ul.y), (719, 432));
         assert_eq!((scheme.general_lr.x, scheme.general_lr.y), (799, 463));
+    }
+
+    #[test]
+    fn parse_scheme_side_field_from_ini_and_overwrite_clears_side() {
+        use crate::common::common_services::{with_common_services, CommonServices};
+        use std::sync::Arc;
+
+        assert!(
+            CONTROL_BAR_SCHEME_FIELDS
+                .iter()
+                .any(|field| field.token.eq_ignore_ascii_case("Side")),
+            "ControlBarScheme field table is missing C++ token Side"
+        );
+
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("ControlBarScheme.ini");
+        let source = "\
+ControlBarScheme CustomAmerica
+  Side = America
+End
+ControlBarScheme QuotedObserver
+  Side = \"Observer\"
+End
+ControlBarScheme ClearedSide
+  Side = America
+  Side =
+End
+";
+        std::fs::write(&path, source).unwrap();
+
+        let common = Arc::new(CommonServices::new());
+        with_common_services(&common, || {
+            let mut ini = INI::new();
+            ini.load(&path, INILoadType::Overwrite).unwrap();
+            let manager_handle = get_control_bar_scheme_manager().unwrap();
+            {
+                let manager = manager_handle.read();
+                assert_eq!(
+                    manager.find_scheme("CustomAmerica").unwrap().side,
+                    "America"
+                );
+                assert_eq!(
+                    manager.find_scheme("QuotedObserver").unwrap().side,
+                    "Observer"
+                );
+                assert_eq!(manager.find_scheme("ClearedSide").unwrap().side, "");
+            }
+            {
+                let mut manager = manager_handle.write();
+                let overwritten = manager.new_control_bar_scheme("CustomAmerica".to_string());
+                assert_eq!(overwritten.side, "");
+            }
+        });
+    }
+
+    #[test]
+    fn set_active_scheme_for_side_prefers_side_field_and_highest_creation_res() {
+        let mut manager = ControlBarSchemeManager::new();
+
+        let low = manager.new_control_bar_scheme("CustomLow".to_string());
+        low.side = "America".to_string();
+        low.screen_creation_res = ICoord2D { x: 800, y: 600 };
+
+        let high_first = manager.new_control_bar_scheme("CustomHighFirst".to_string());
+        high_first.side = "AMERICA".to_string();
+        high_first.screen_creation_res = ICoord2D { x: 1024, y: 768 };
+
+        let high_second = manager.new_control_bar_scheme("CustomHighSecond".to_string());
+        high_second.side = "america".to_string();
+        high_second.screen_creation_res = ICoord2D { x: 1024, y: 768 };
+
+        // Even a legacy-named scheme with empty side must not beat an explicit side match.
+        let legacy = manager.new_control_bar_scheme("America8x6".to_string());
+        legacy.screen_creation_res = ICoord2D { x: 1600, y: 1200 };
+
+        assert!(manager.set_active_scheme_for_side("america").is_ok());
+        assert_eq!(
+            manager.get_active_scheme().unwrap().get_name(),
+            "customhighfirst"
+        );
+    }
+
+    #[test]
+    fn set_active_scheme_for_side_empty_falls_back_to_observer() {
+        let mut manager = ControlBarSchemeManager::new();
+
+        let obs_small = manager.new_control_bar_scheme("ObsSmall".to_string());
+        obs_small.side = "Observer".to_string();
+        obs_small.screen_creation_res = ICoord2D { x: 800, y: 600 };
+
+        let obs_large = manager.new_control_bar_scheme("ObsLarge".to_string());
+        obs_large.side = "observer".to_string();
+        obs_large.screen_creation_res = ICoord2D { x: 1280, y: 1024 };
+
+        assert!(manager.set_active_scheme_for_side("").is_ok());
+        assert_eq!(manager.get_active_scheme().unwrap().get_name(), "obslarge");
+
+        assert!(manager.set_active_scheme_for_side("   ").is_ok());
+        assert_eq!(manager.get_active_scheme().unwrap().get_name(), "obslarge");
+    }
+
+    #[test]
+    fn set_active_scheme_for_side_legacy_fallback_only_for_empty_scheme_side() {
+        let mut manager = ControlBarSchemeManager::new();
+
+        // Explicit non-matching side must not be hijacked by name-prefix or <side>8x6 fallback.
+        let wrong_side = manager.new_control_bar_scheme("America8x6".to_string());
+        wrong_side.side = "China".to_string();
+
+        let subfaction = manager.new_control_bar_scheme("AmericaSW".to_string());
+        subfaction.side = "AmericaSuperWeaponGeneral".to_string();
+
+        assert!(manager.set_active_scheme_for_side("America").is_err());
+        assert!(manager.get_active_scheme().is_none());
+
+        // Legacy schemes with empty side still resolve via prefix in scheme_order, then <side>8x6.
+        let prefix_first = manager.new_control_bar_scheme("GLACustomA".to_string());
+        prefix_first.side = String::new();
+        let prefix_second = manager.new_control_bar_scheme("GLACustomB".to_string());
+        prefix_second.side = String::new();
+
+        assert!(manager.set_active_scheme_for_side("GLA").is_ok());
+        assert_eq!(
+            manager.get_active_scheme().unwrap().get_name(),
+            "glacustoma"
+        );
+
+        let exact_legacy = manager.new_control_bar_scheme("GLA8x6".to_string());
+        exact_legacy.side = String::new();
+
+        assert!(manager.set_active_scheme_for_side("GLA").is_ok());
+        assert_eq!(manager.get_active_scheme().unwrap().get_name(), "gla8x6");
     }
 }

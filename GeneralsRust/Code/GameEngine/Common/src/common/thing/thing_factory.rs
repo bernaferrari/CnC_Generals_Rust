@@ -1401,7 +1401,7 @@ const SYSTEM_INI_CANDIDATES: &[&str] = &[
 fn template_missing_object_fields(template: &ThingTemplate) -> bool {
     template.get_draw_module_info().is_empty()
         && template.get_behavior_module_info().is_empty()
-        && template.get_kindof_mask() == 0
+        && template.get_kindof_bits() == 0
 }
 
 /// Create an empty ThingFactory singleton if none exists (does **not** scan all Object INI).
@@ -1469,7 +1469,7 @@ pub fn ensure_system_ini_drawable_only_templates_in(
         return false;
     };
     let drawable_only = (template.get_kindof_mask()
-        & crate::common::system::kind_of::KindOfMask::DRAWABLE_ONLY.bits() as u64)
+        & crate::common::system::kind_of::KindOfMask::DRAWABLE_ONLY.bits())
         != 0;
     let has_tracer_draw = template.get_draw_module_info().iter().any(|entry| {
         entry.name.as_str().eq_ignore_ascii_case("W3DTracerDraw")
@@ -1493,7 +1493,7 @@ pub fn generic_tracer_template_matches_system_ini() -> bool {
         return false;
     };
     let drawable_only = (template.get_kindof_mask()
-        & crate::common::system::kind_of::KindOfMask::DRAWABLE_ONLY.bits() as u64)
+        & crate::common::system::kind_of::KindOfMask::DRAWABLE_ONLY.bits())
         != 0;
     let has_tracer_draw = template.get_draw_module_info().iter().any(|entry| {
         entry.name.as_str().eq_ignore_ascii_case("W3DTracerDraw")
@@ -2957,5 +2957,20 @@ End
         assert!(template.is_override());
 
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn template_missing_object_fields_counts_high_kindof_bits() {
+        use crate::common::system::kind_of::KindOfMask;
+
+        let mut factory = ThingFactory::new();
+        let mut high_kindof = factory.new_template("HighKindOfOnly");
+        std::sync::Arc::make_mut(&mut high_kindof).set_kindof_mask(KindOfMask::HERO.bits());
+        assert_eq!(high_kindof.get_kindof_mask(), KindOfMask::HERO.bits());
+        assert_ne!(high_kindof.get_kindof_bits(), 0);
+        assert!(!super::template_missing_object_fields(&high_kindof));
+
+        let empty = factory.new_template("EmptyObject");
+        assert!(super::template_missing_object_fields(&empty));
     }
 }

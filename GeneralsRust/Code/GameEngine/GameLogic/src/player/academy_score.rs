@@ -465,7 +465,7 @@ impl ScoreKeeper {
     }
 
     pub(super) fn kindof_matches_multi(
-        template_bits: u64,
+        template_bits: u128,
         valid_mask: &ScoreKindOfMaskType,
         invalid_mask: &ScoreKindOfMaskType,
     ) -> bool {
@@ -479,7 +479,7 @@ impl ScoreKeeper {
             ScoreKindOf::Aircraft,
         ];
         for kind in KINDS {
-            let bit = 1u64 << Self::score_kindof_retail_bit(kind);
+            let bit = 1u128 << Self::score_kindof_retail_bit(kind);
             if invalid_mask.is_set(kind) && (template_bits & bit) != 0 {
                 return false;
             }

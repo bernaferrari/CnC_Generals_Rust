@@ -347,9 +347,9 @@ fn honor_kindof_filter_uses_retail_vehicle_and_aircraft_bits() {
     assert_eq!(ScoreKeeper::score_kindof_retail_bit(KindOf::Vehicle), 9);
     assert_eq!(ScoreKeeper::score_kindof_retail_bit(KindOf::Aircraft), 10);
 
-    let vehicle_bits = 1u64 << 9;
-    let aircraft_bits = (1u64 << 9) | (1u64 << 10);
-    let shrubbery_bits = 1u64 << 6;
+    let vehicle_bits = 1u128 << 9;
+    let aircraft_bits = (1u128 << 9) | (1u128 << 10);
+    let shrubbery_bits = 1u128 << 6;
 
     let mut vehicle_mask = KindOfMaskType::new();
     vehicle_mask.set(KindOf::Vehicle);

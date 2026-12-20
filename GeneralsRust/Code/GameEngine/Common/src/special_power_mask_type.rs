@@ -18,21 +18,33 @@ impl SpecialPowerMaskType {
     }
 
     pub const fn from_power(power_index: usize) -> Self {
-        Self {
-            bits: 1u128 << power_index,
+        if power_index < SPECIALPOWER_COUNT {
+            Self {
+                bits: 1u128 << power_index,
+            }
+        } else {
+            Self::new()
         }
     }
 
     pub fn set(&mut self, power_index: usize) {
-        self.bits |= 1u128 << power_index;
+        if power_index < SPECIALPOWER_COUNT {
+            self.bits |= 1u128 << power_index;
+        }
     }
 
     pub fn clear(&mut self, power_index: usize) {
-        self.bits &= !(1u128 << power_index);
+        if power_index < SPECIALPOWER_COUNT {
+            self.bits &= !(1u128 << power_index);
+        }
     }
 
     pub fn test(&self, power_index: usize) -> bool {
-        (self.bits & (1u128 << power_index)) != 0
+        if power_index < SPECIALPOWER_COUNT {
+            (self.bits & (1u128 << power_index)) != 0
+        } else {
+            false
+        }
     }
 
     pub fn union(&self, other: &Self) -> Self {
@@ -59,5 +71,48 @@ impl SpecialPowerMaskType {
 impl Default for SpecialPowerMaskType {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SPECIALPOWER_COUNT, SpecialPowerMaskType};
+
+    #[test]
+    fn valid_boundary_indices_round_trip() {
+        for idx in [0, 1, 30, SPECIALPOWER_COUNT - 1] {
+            let from_single = SpecialPowerMaskType::from_power(idx);
+            assert!(from_single.test(idx));
+            assert!(!from_single.is_empty());
+
+            let mut mask = SpecialPowerMaskType::new();
+            assert!(!mask.test(idx));
+            mask.set(idx);
+            assert!(mask.test(idx));
+            assert_eq!(mask, from_single);
+            mask.clear(idx);
+            assert!(!mask.test(idx));
+            assert!(mask.is_empty());
+        }
+    }
+
+    #[test]
+    fn out_of_bounds_indices_do_not_overflow_or_mutate() {
+        let sentinel = SpecialPowerMaskType::from_power(SPECIALPOWER_COUNT - 1);
+        for idx in [SPECIALPOWER_COUNT, 127, 128, usize::MAX] {
+            assert!(SpecialPowerMaskType::from_power(idx).is_empty());
+            assert!(!SpecialPowerMaskType::new().test(idx));
+
+            let mut empty = SpecialPowerMaskType::new();
+            empty.set(idx);
+            assert!(empty.is_empty());
+
+            let mut mask = sentinel;
+            mask.set(idx);
+            assert_eq!(mask, sentinel);
+            assert!(!mask.test(idx));
+            mask.clear(idx);
+            assert_eq!(mask, sentinel);
+        }
     }
 }

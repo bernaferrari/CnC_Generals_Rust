@@ -5,21 +5,8 @@
 
 pub use generals_sim::object::ObjectStatusMaskType;
 
-bitflags! {
-    /// Special power mask (matching C++ SpecialPowerMaskType)
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct SpecialPowerMaskType: u32 {
-        const SUPERWEAPON_A = 1 << 0;
-        const SUPERWEAPON_B = 1 << 1;
-        const SUPERWEAPON_C = 1 << 2;
-        const CASH_HACK = 1 << 3;
-        const RADAR_VAN_SCAN = 1 << 4;
-        const SPY_SATELLITE = 1 << 5;
-        const DISGUISE = 1 << 6;
-        const RADAR_JAMMER = 1 << 7;
-        // Add more as needed
-    }
-}
+/// Special power mask (matching C++ SpecialPowerMaskType).
+pub use game_engine::special_power_mask_type::SpecialPowerMaskType;
 
 #[cfg(test)]
 mod tests {
@@ -147,12 +134,6 @@ mod tests {
         assert_eq!(tall_cylinder.get_minor_radius(), 4.0);
         assert_eq!(tall_cylinder.get_bounding_circle_radius(), 4.0);
         assert_eq!(tall_cylinder.get_bounding_sphere_radius(), 10.0);
-    }
-}
-
-impl SpecialPowerMaskType {
-    pub fn none() -> Self {
-        Self::empty()
     }
 }
 

@@ -1,261 +1,7 @@
 //! Authored enum and mask from C++ SpecialPowerType.h.
 
 use bitflags::bitflags;
-use serde::{Deserialize, Serialize};
-
-/// Special power type enumeration
-/// Note: These values are saved in save files, so you MUST NOT REMOVE OR CHANGE existing values!
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[repr(u32)]
-pub enum SpecialPowerType {
-    Invalid = 0,
-
-    // Superweapons
-    DaisyCutter = 1,
-    ParadropAmerica = 2,
-    CarpetBomb = 3,
-    ClusterMines = 4,
-    EmpPulse = 5,
-    NapalmStrike = 6,
-    CashHack = 7,
-    NeutronMissile = 8,
-    SpySatellite = 9,
-    Defector = 10,
-    TerrorCell = 11,
-    Ambush = 12,
-    BlackMarketNuke = 13,
-    AnthraxBomb = 14,
-    ScudStorm = 15,
-    Demoralize = 16,
-    CrateDrop = 17,
-    A10ThunderboltStrike = 18,
-    DetonateDirtyNuke = 19,
-    ArtilleryBarrage = 20,
-
-    // Special abilities
-    MissileDefenderLaserGuidedMissiles = 21,
-    RemoteCharges = 22,
-    TimedCharges = 23,
-    HelixNapalmBomb = 24,
-    HackerDisableBuilding = 25,
-    TankHunterTntAttack = 26,
-    BlackLotusCaptureBuilding = 27,
-    BlackLotusDisableVehicleHack = 28,
-    BlackLotusStealCashHack = 29,
-    InfantryCaptureBuilding = 30,
-    RadarVanScan = 31,
-    SpyDrone = 32,
-    DisguiseAsVehicle = 33,
-    BoobyTrap = 34,
-    RepairVehicles = 35,
-    ParticleUplinkCannon = 36,
-    CashBounty = 37,
-    ChangeBattlePlans = 38,
-    CiaIntelligence = 39,
-    CleanupArea = 40,
-    LaunchBaikonurRocket = 41,
-    SpectreGunship = 42,
-    GpsScrambler = 43,
-    Frenzy = 44,
-    SneakAttack = 45,
-
-    // Additional enums for faction-specific variants
-    ChinaCarpetBomb = 46,
-    EarlyChinaCarpetBomb = 47,
-    LeafletDrop = 48,
-    EarlyLeafletDrop = 49,
-    EarlyFrenzy = 50,
-    CommunicationsDownload = 51,
-    EarlyRepairVehicles = 52,
-    TankParadrop = 53,
-    SupwParticleUplinkCannon = 54,
-    AirfDaisyCutter = 55,
-    NukeClusterMines = 56,
-    NukeNeutronMissile = 57,
-    AirfA10ThunderboltStrike = 58,
-    AirfSpectreGunship = 59,
-    InfaParadropAmerica = 60,
-    SlthGpsScrambler = 61,
-    AirfCarpetBomb = 62,
-    SuprCruiseMissile = 63,
-    LazrParticleUplinkCannon = 64,
-    SupwNeutronMissile = 65,
-    BattleshipBombardment = 66,
-
-    Count = 67,
-}
-
-impl Default for SpecialPowerType {
-    fn default() -> Self {
-        SpecialPowerType::Invalid
-    }
-}
-
-impl SpecialPowerType {
-    /// Get the special power type name as a string
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            SpecialPowerType::Invalid => "SPECIAL_INVALID",
-            SpecialPowerType::DaisyCutter => "SPECIAL_DAISY_CUTTER",
-            SpecialPowerType::ParadropAmerica => "SPECIAL_PARADROP_AMERICA",
-            SpecialPowerType::CarpetBomb => "SPECIAL_CARPET_BOMB",
-            SpecialPowerType::ClusterMines => "SPECIAL_CLUSTER_MINES",
-            SpecialPowerType::EmpPulse => "SPECIAL_EMP_PULSE",
-            SpecialPowerType::NapalmStrike => "SPECIAL_NAPALM_STRIKE",
-            SpecialPowerType::CashHack => "SPECIAL_CASH_HACK",
-            SpecialPowerType::NeutronMissile => "SPECIAL_NEUTRON_MISSILE",
-            SpecialPowerType::SpySatellite => "SPECIAL_SPY_SATELLITE",
-            SpecialPowerType::Defector => "SPECIAL_DEFECTOR",
-            SpecialPowerType::TerrorCell => "SPECIAL_TERROR_CELL",
-            SpecialPowerType::Ambush => "SPECIAL_AMBUSH",
-            SpecialPowerType::BlackMarketNuke => "SPECIAL_BLACK_MARKET_NUKE",
-            SpecialPowerType::AnthraxBomb => "SPECIAL_ANTHRAX_BOMB",
-            SpecialPowerType::ScudStorm => "SPECIAL_SCUD_STORM",
-            SpecialPowerType::Demoralize => "SPECIAL_DEMORALIZE",
-            SpecialPowerType::CrateDrop => "SPECIAL_CRATE_DROP",
-            SpecialPowerType::A10ThunderboltStrike => "SPECIAL_A10_THUNDERBOLT_STRIKE",
-            SpecialPowerType::DetonateDirtyNuke => "SPECIAL_DETONATE_DIRTY_NUKE",
-            SpecialPowerType::ArtilleryBarrage => "SPECIAL_ARTILLERY_BARRAGE",
-            SpecialPowerType::MissileDefenderLaserGuidedMissiles => {
-                "SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES"
-            }
-            SpecialPowerType::RemoteCharges => "SPECIAL_REMOTE_CHARGES",
-            SpecialPowerType::TimedCharges => "SPECIAL_TIMED_CHARGES",
-            SpecialPowerType::HelixNapalmBomb => "SPECIAL_HELIX_NAPALM_BOMB",
-            SpecialPowerType::HackerDisableBuilding => "SPECIAL_HACKER_DISABLE_BUILDING",
-            SpecialPowerType::TankHunterTntAttack => "SPECIAL_TANKHUNTER_TNT_ATTACK",
-            SpecialPowerType::BlackLotusCaptureBuilding => "SPECIAL_BLACKLOTUS_CAPTURE_BUILDING",
-            SpecialPowerType::BlackLotusDisableVehicleHack => {
-                "SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK"
-            }
-            SpecialPowerType::BlackLotusStealCashHack => "SPECIAL_BLACKLOTUS_STEAL_CASH_HACK",
-            SpecialPowerType::InfantryCaptureBuilding => "SPECIAL_INFANTRY_CAPTURE_BUILDING",
-            SpecialPowerType::RadarVanScan => "SPECIAL_RADAR_VAN_SCAN",
-            SpecialPowerType::SpyDrone => "SPECIAL_SPY_DRONE",
-            SpecialPowerType::DisguiseAsVehicle => "SPECIAL_DISGUISE_AS_VEHICLE",
-            SpecialPowerType::BoobyTrap => "SPECIAL_BOOBY_TRAP",
-            SpecialPowerType::RepairVehicles => "SPECIAL_REPAIR_VEHICLES",
-            SpecialPowerType::ParticleUplinkCannon => "SPECIAL_PARTICLE_UPLINK_CANNON",
-            SpecialPowerType::CashBounty => "SPECIAL_CASH_BOUNTY",
-            SpecialPowerType::ChangeBattlePlans => "SPECIAL_CHANGE_BATTLE_PLANS",
-            SpecialPowerType::CiaIntelligence => "SPECIAL_CIA_INTELLIGENCE",
-            SpecialPowerType::CleanupArea => "SPECIAL_CLEANUP_AREA",
-            SpecialPowerType::LaunchBaikonurRocket => "SPECIAL_LAUNCH_BAIKONUR_ROCKET",
-            SpecialPowerType::SpectreGunship => "SPECIAL_SPECTRE_GUNSHIP",
-            SpecialPowerType::GpsScrambler => "SPECIAL_GPS_SCRAMBLER",
-            SpecialPowerType::Frenzy => "SPECIAL_FRENZY",
-            SpecialPowerType::SneakAttack => "SPECIAL_SNEAK_ATTACK",
-            SpecialPowerType::ChinaCarpetBomb => "SPECIAL_CHINA_CARPET_BOMB",
-            SpecialPowerType::EarlyChinaCarpetBomb => "EARLY_SPECIAL_CHINA_CARPET_BOMB",
-            SpecialPowerType::LeafletDrop => "SPECIAL_LEAFLET_DROP",
-            SpecialPowerType::EarlyLeafletDrop => "EARLY_SPECIAL_LEAFLET_DROP",
-            SpecialPowerType::EarlyFrenzy => "EARLY_SPECIAL_FRENZY",
-            SpecialPowerType::CommunicationsDownload => "SPECIAL_COMMUNICATIONS_DOWNLOAD",
-            SpecialPowerType::EarlyRepairVehicles => "EARLY_SPECIAL_REPAIR_VEHICLES",
-            SpecialPowerType::TankParadrop => "SPECIAL_TANK_PARADROP",
-            SpecialPowerType::SupwParticleUplinkCannon => "SUPW_SPECIAL_PARTICLE_UPLINK_CANNON",
-            SpecialPowerType::AirfDaisyCutter => "AIRF_SPECIAL_DAISY_CUTTER",
-            SpecialPowerType::NukeClusterMines => "NUKE_SPECIAL_CLUSTER_MINES",
-            SpecialPowerType::NukeNeutronMissile => "NUKE_SPECIAL_NEUTRON_MISSILE",
-            SpecialPowerType::AirfA10ThunderboltStrike => "AIRF_SPECIAL_A10_THUNDERBOLT_STRIKE",
-            SpecialPowerType::AirfSpectreGunship => "AIRF_SPECIAL_SPECTRE_GUNSHIP",
-            SpecialPowerType::InfaParadropAmerica => "INFA_SPECIAL_PARADROP_AMERICA",
-            SpecialPowerType::SlthGpsScrambler => "SLTH_SPECIAL_GPS_SCRAMBLER",
-            SpecialPowerType::AirfCarpetBomb => "AIRF_SPECIAL_CARPET_BOMB",
-            SpecialPowerType::SuprCruiseMissile => "SUPR_SPECIAL_CRUISE_MISSILE",
-            SpecialPowerType::LazrParticleUplinkCannon => "LAZR_SPECIAL_PARTICLE_UPLINK_CANNON",
-            SpecialPowerType::SupwNeutronMissile => "SUPW_SPECIAL_NEUTRON_MISSILE",
-            SpecialPowerType::BattleshipBombardment => "SPECIAL_BATTLESHIP_BOMBARDMENT",
-            SpecialPowerType::Count => "SPECIALPOWER_COUNT",
-        }
-    }
-
-    /// Parse a special power type from a string
-    pub fn from_str(s: &str) -> Option<Self> {
-        match s {
-            "SPECIAL_INVALID" => Some(SpecialPowerType::Invalid),
-            "SPECIAL_DAISY_CUTTER" => Some(SpecialPowerType::DaisyCutter),
-            "SPECIAL_PARADROP_AMERICA" => Some(SpecialPowerType::ParadropAmerica),
-            "SPECIAL_CARPET_BOMB" => Some(SpecialPowerType::CarpetBomb),
-            "SPECIAL_CLUSTER_MINES" => Some(SpecialPowerType::ClusterMines),
-            "SPECIAL_EMP_PULSE" => Some(SpecialPowerType::EmpPulse),
-            "SPECIAL_NAPALM_STRIKE" => Some(SpecialPowerType::NapalmStrike),
-            "SPECIAL_CASH_HACK" => Some(SpecialPowerType::CashHack),
-            "SPECIAL_NEUTRON_MISSILE" => Some(SpecialPowerType::NeutronMissile),
-            "SPECIAL_SPY_SATELLITE" => Some(SpecialPowerType::SpySatellite),
-            "SPECIAL_DEFECTOR" => Some(SpecialPowerType::Defector),
-            "SPECIAL_TERROR_CELL" => Some(SpecialPowerType::TerrorCell),
-            "SPECIAL_AMBUSH" => Some(SpecialPowerType::Ambush),
-            "SPECIAL_BLACK_MARKET_NUKE" => Some(SpecialPowerType::BlackMarketNuke),
-            "SPECIAL_ANTHRAX_BOMB" => Some(SpecialPowerType::AnthraxBomb),
-            "SPECIAL_SCUD_STORM" => Some(SpecialPowerType::ScudStorm),
-            "SPECIAL_DEMORALIZE" => Some(SpecialPowerType::Demoralize),
-            "SPECIAL_CRATE_DROP" => Some(SpecialPowerType::CrateDrop),
-            "SPECIAL_A10_THUNDERBOLT_STRIKE" => Some(SpecialPowerType::A10ThunderboltStrike),
-            "SPECIAL_DETONATE_DIRTY_NUKE" => Some(SpecialPowerType::DetonateDirtyNuke),
-            "SPECIAL_ARTILLERY_BARRAGE" => Some(SpecialPowerType::ArtilleryBarrage),
-            "SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES" => {
-                Some(SpecialPowerType::MissileDefenderLaserGuidedMissiles)
-            }
-            "SPECIAL_REMOTE_CHARGES" => Some(SpecialPowerType::RemoteCharges),
-            "SPECIAL_TIMED_CHARGES" => Some(SpecialPowerType::TimedCharges),
-            "SPECIAL_HELIX_NAPALM_BOMB" => Some(SpecialPowerType::HelixNapalmBomb),
-            "SPECIAL_HACKER_DISABLE_BUILDING" => Some(SpecialPowerType::HackerDisableBuilding),
-            "SPECIAL_TANKHUNTER_TNT_ATTACK" => Some(SpecialPowerType::TankHunterTntAttack),
-            "SPECIAL_BLACKLOTUS_CAPTURE_BUILDING" => {
-                Some(SpecialPowerType::BlackLotusCaptureBuilding)
-            }
-            "SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK" => {
-                Some(SpecialPowerType::BlackLotusDisableVehicleHack)
-            }
-            "SPECIAL_BLACKLOTUS_STEAL_CASH_HACK" => Some(SpecialPowerType::BlackLotusStealCashHack),
-            "SPECIAL_INFANTRY_CAPTURE_BUILDING" => Some(SpecialPowerType::InfantryCaptureBuilding),
-            "SPECIAL_RADAR_VAN_SCAN" => Some(SpecialPowerType::RadarVanScan),
-            "SPECIAL_SPY_DRONE" => Some(SpecialPowerType::SpyDrone),
-            "SPECIAL_DISGUISE_AS_VEHICLE" => Some(SpecialPowerType::DisguiseAsVehicle),
-            "SPECIAL_BOOBY_TRAP" => Some(SpecialPowerType::BoobyTrap),
-            "SPECIAL_REPAIR_VEHICLES" => Some(SpecialPowerType::RepairVehicles),
-            "SPECIAL_PARTICLE_UPLINK_CANNON" => Some(SpecialPowerType::ParticleUplinkCannon),
-            "SPECIAL_CASH_BOUNTY" => Some(SpecialPowerType::CashBounty),
-            "SPECIAL_CHANGE_BATTLE_PLANS" => Some(SpecialPowerType::ChangeBattlePlans),
-            "SPECIAL_CIA_INTELLIGENCE" => Some(SpecialPowerType::CiaIntelligence),
-            "SPECIAL_CLEANUP_AREA" => Some(SpecialPowerType::CleanupArea),
-            "SPECIAL_LAUNCH_BAIKONUR_ROCKET" => Some(SpecialPowerType::LaunchBaikonurRocket),
-            "SPECIAL_SPECTRE_GUNSHIP" => Some(SpecialPowerType::SpectreGunship),
-            "SPECIAL_GPS_SCRAMBLER" => Some(SpecialPowerType::GpsScrambler),
-            "SPECIAL_FRENZY" => Some(SpecialPowerType::Frenzy),
-            "SPECIAL_SNEAK_ATTACK" => Some(SpecialPowerType::SneakAttack),
-            "SPECIAL_CHINA_CARPET_BOMB" => Some(SpecialPowerType::ChinaCarpetBomb),
-            "EARLY_SPECIAL_CHINA_CARPET_BOMB" => Some(SpecialPowerType::EarlyChinaCarpetBomb),
-            "SPECIAL_LEAFLET_DROP" => Some(SpecialPowerType::LeafletDrop),
-            "EARLY_SPECIAL_LEAFLET_DROP" => Some(SpecialPowerType::EarlyLeafletDrop),
-            "EARLY_SPECIAL_FRENZY" => Some(SpecialPowerType::EarlyFrenzy),
-            "SPECIAL_COMMUNICATIONS_DOWNLOAD" => Some(SpecialPowerType::CommunicationsDownload),
-            "EARLY_SPECIAL_REPAIR_VEHICLES" => Some(SpecialPowerType::EarlyRepairVehicles),
-            "SPECIAL_TANK_PARADROP" => Some(SpecialPowerType::TankParadrop),
-            "SUPW_SPECIAL_PARTICLE_UPLINK_CANNON" => {
-                Some(SpecialPowerType::SupwParticleUplinkCannon)
-            }
-            "AIRF_SPECIAL_DAISY_CUTTER" => Some(SpecialPowerType::AirfDaisyCutter),
-            "NUKE_SPECIAL_CLUSTER_MINES" => Some(SpecialPowerType::NukeClusterMines),
-            "NUKE_SPECIAL_NEUTRON_MISSILE" => Some(SpecialPowerType::NukeNeutronMissile),
-            "AIRF_SPECIAL_A10_THUNDERBOLT_STRIKE" => {
-                Some(SpecialPowerType::AirfA10ThunderboltStrike)
-            }
-            "AIRF_SPECIAL_SPECTRE_GUNSHIP" => Some(SpecialPowerType::AirfSpectreGunship),
-            "INFA_SPECIAL_PARADROP_AMERICA" => Some(SpecialPowerType::InfaParadropAmerica),
-            "SLTH_SPECIAL_GPS_SCRAMBLER" => Some(SpecialPowerType::SlthGpsScrambler),
-            "AIRF_SPECIAL_CARPET_BOMB" => Some(SpecialPowerType::AirfCarpetBomb),
-            "SUPR_SPECIAL_CRUISE_MISSILE" => Some(SpecialPowerType::SuprCruiseMissile),
-            "LAZR_SPECIAL_PARTICLE_UPLINK_CANNON" => {
-                Some(SpecialPowerType::LazrParticleUplinkCannon)
-            }
-            "SUPW_SPECIAL_NEUTRON_MISSILE" => Some(SpecialPowerType::SupwNeutronMissile),
-            "SPECIAL_BATTLESHIP_BOMBARDMENT" => Some(SpecialPowerType::BattleshipBombardment),
-            _ => None,
-        }
-    }
-}
+pub use game_engine::common::rts::special_power::SpecialPowerType;
 
 bitflags! {
     /// Special power mask type for bit flag operations
@@ -306,6 +52,27 @@ bitflags! {
         const GPS_SCRAMBLER = 1 << 43;
         const FRENZY = 1 << 44;
         const SNEAK_ATTACK = 1 << 45;
+        const CHINA_CARPET_BOMB = 1 << 46;
+        const EARLY_CHINA_CARPET_BOMB = 1 << 47;
+        const LEAFLET_DROP = 1 << 48;
+        const EARLY_LEAFLET_DROP = 1 << 49;
+        const EARLY_FRENZY = 1 << 50;
+        const COMMUNICATIONS_DOWNLOAD = 1 << 51;
+        const EARLY_REPAIR_VEHICLES = 1 << 52;
+        const TANK_PARADROP = 1 << 53;
+        const SUPW_PARTICLE_UPLINK_CANNON = 1 << 54;
+        const AIRF_DAISY_CUTTER = 1 << 55;
+        const NUKE_CLUSTER_MINES = 1 << 56;
+        const NUKE_NEUTRON_MISSILE = 1 << 57;
+        const AIRF_A10_THUNDERBOLT_STRIKE = 1 << 58;
+        const AIRF_SPECTRE_GUNSHIP = 1 << 59;
+        const INFA_PARADROP_AMERICA = 1 << 60;
+        const SLTH_GPS_SCRAMBLER = 1 << 61;
+        const AIRF_CARPET_BOMB = 1 << 62;
+        const SUPR_CRUISE_MISSILE = 1 << 63;
+        const LAZR_PARTICLE_UPLINK_CANNON = 1 << 64;
+        const SUPW_NEUTRON_MISSILE = 1 << 65;
+        const BATTLESHIP_BOMBARDMENT = 1 << 66;
     }
 }
 
@@ -316,75 +83,278 @@ impl Default for SpecialPowerMask {
 }
 
 impl SpecialPowerMask {
+    const fn flag_for(power_type: SpecialPowerType) -> Option<Self> {
+        match power_type {
+            SpecialPowerType::Invalid | SpecialPowerType::Count => None,
+            SpecialPowerType::DaisyCutter => Some(SpecialPowerMask::DAISY_CUTTER),
+            SpecialPowerType::ParadropAmerica => Some(SpecialPowerMask::PARADROP_AMERICA),
+            SpecialPowerType::CarpetBomb => Some(SpecialPowerMask::CARPET_BOMB),
+            SpecialPowerType::ClusterMines => Some(SpecialPowerMask::CLUSTER_MINES),
+            SpecialPowerType::EmpPulse => Some(SpecialPowerMask::EMP_PULSE),
+            SpecialPowerType::NapalmStrike => Some(SpecialPowerMask::NAPALM_STRIKE),
+            SpecialPowerType::CashHack => Some(SpecialPowerMask::CASH_HACK),
+            SpecialPowerType::NeutronMissile => Some(SpecialPowerMask::NEUTRON_MISSILE),
+            SpecialPowerType::SpySatellite => Some(SpecialPowerMask::SPY_SATELLITE),
+            SpecialPowerType::Defector => Some(SpecialPowerMask::DEFECTOR),
+            SpecialPowerType::TerrorCell => Some(SpecialPowerMask::TERROR_CELL),
+            SpecialPowerType::Ambush => Some(SpecialPowerMask::AMBUSH),
+            SpecialPowerType::BlackMarketNuke => Some(SpecialPowerMask::BLACK_MARKET_NUKE),
+            SpecialPowerType::AnthraxBomb => Some(SpecialPowerMask::ANTHRAX_BOMB),
+            SpecialPowerType::ScudStorm => Some(SpecialPowerMask::SCUD_STORM),
+            SpecialPowerType::Demoralize => Some(SpecialPowerMask::DEMORALIZE),
+            SpecialPowerType::CrateDrop => Some(SpecialPowerMask::CRATE_DROP),
+            SpecialPowerType::A10ThunderboltStrike => {
+                Some(SpecialPowerMask::A10_THUNDERBOLT_STRIKE)
+            }
+            SpecialPowerType::DetonateDirtyNuke => Some(SpecialPowerMask::DETONATE_DIRTY_NUKE),
+            SpecialPowerType::ArtilleryBarrage => Some(SpecialPowerMask::ARTILLERY_BARRAGE),
+            SpecialPowerType::MissileDefenderLaserGuidedMissiles => {
+                Some(SpecialPowerMask::MISSILE_DEFENDER_LASER_GUIDED_MISSILES)
+            }
+            SpecialPowerType::RemoteCharges => Some(SpecialPowerMask::REMOTE_CHARGES),
+            SpecialPowerType::TimedCharges => Some(SpecialPowerMask::TIMED_CHARGES),
+            SpecialPowerType::HelixNapalmBomb => Some(SpecialPowerMask::HELIX_NAPALM_BOMB),
+            SpecialPowerType::HackerDisableBuilding => {
+                Some(SpecialPowerMask::HACKER_DISABLE_BUILDING)
+            }
+            SpecialPowerType::TankHunterTntAttack => Some(SpecialPowerMask::TANKHUNTER_TNT_ATTACK),
+            SpecialPowerType::BlackLotusCaptureBuilding => {
+                Some(SpecialPowerMask::BLACKLOTUS_CAPTURE_BUILDING)
+            }
+            SpecialPowerType::BlackLotusDisableVehicleHack => {
+                Some(SpecialPowerMask::BLACKLOTUS_DISABLE_VEHICLE_HACK)
+            }
+            SpecialPowerType::BlackLotusStealCashHack => {
+                Some(SpecialPowerMask::BLACKLOTUS_STEAL_CASH_HACK)
+            }
+            SpecialPowerType::InfantryCaptureBuilding => {
+                Some(SpecialPowerMask::INFANTRY_CAPTURE_BUILDING)
+            }
+            SpecialPowerType::RadarVanScan => Some(SpecialPowerMask::RADAR_VAN_SCAN),
+            SpecialPowerType::SpyDrone => Some(SpecialPowerMask::SPY_DRONE),
+            SpecialPowerType::DisguiseAsVehicle => Some(SpecialPowerMask::DISGUISE_AS_VEHICLE),
+            SpecialPowerType::BoobyTrap => Some(SpecialPowerMask::BOOBY_TRAP),
+            SpecialPowerType::RepairVehicles => Some(SpecialPowerMask::REPAIR_VEHICLES),
+            SpecialPowerType::ParticleUplinkCannon => {
+                Some(SpecialPowerMask::PARTICLE_UPLINK_CANNON)
+            }
+            SpecialPowerType::CashBounty => Some(SpecialPowerMask::CASH_BOUNTY),
+            SpecialPowerType::ChangeBattlePlans => Some(SpecialPowerMask::CHANGE_BATTLE_PLANS),
+            SpecialPowerType::CiaIntelligence => Some(SpecialPowerMask::CIA_INTELLIGENCE),
+            SpecialPowerType::CleanupArea => Some(SpecialPowerMask::CLEANUP_AREA),
+            SpecialPowerType::LaunchBaikonurRocket => {
+                Some(SpecialPowerMask::LAUNCH_BAIKONUR_ROCKET)
+            }
+            SpecialPowerType::SpectreGunship => Some(SpecialPowerMask::SPECTRE_GUNSHIP),
+            SpecialPowerType::GpsScrambler => Some(SpecialPowerMask::GPS_SCRAMBLER),
+            SpecialPowerType::Frenzy => Some(SpecialPowerMask::FRENZY),
+            SpecialPowerType::SneakAttack => Some(SpecialPowerMask::SNEAK_ATTACK),
+            SpecialPowerType::ChinaCarpetBomb => Some(SpecialPowerMask::CHINA_CARPET_BOMB),
+            SpecialPowerType::EarlyChinaCarpetBomb => {
+                Some(SpecialPowerMask::EARLY_CHINA_CARPET_BOMB)
+            }
+            SpecialPowerType::LeafletDrop => Some(SpecialPowerMask::LEAFLET_DROP),
+            SpecialPowerType::EarlyLeafletDrop => Some(SpecialPowerMask::EARLY_LEAFLET_DROP),
+            SpecialPowerType::EarlyFrenzy => Some(SpecialPowerMask::EARLY_FRENZY),
+            SpecialPowerType::CommunicationsDownload => {
+                Some(SpecialPowerMask::COMMUNICATIONS_DOWNLOAD)
+            }
+            SpecialPowerType::EarlyRepairVehicles => {
+                Some(SpecialPowerMask::EARLY_REPAIR_VEHICLES)
+            }
+            SpecialPowerType::TankParadrop => Some(SpecialPowerMask::TANK_PARADROP),
+            SpecialPowerType::SupwParticleUplinkCannon => {
+                Some(SpecialPowerMask::SUPW_PARTICLE_UPLINK_CANNON)
+            }
+            SpecialPowerType::AirfDaisyCutter => Some(SpecialPowerMask::AIRF_DAISY_CUTTER),
+            SpecialPowerType::NukeClusterMines => Some(SpecialPowerMask::NUKE_CLUSTER_MINES),
+            SpecialPowerType::NukeNeutronMissile => Some(SpecialPowerMask::NUKE_NEUTRON_MISSILE),
+            SpecialPowerType::AirfA10ThunderboltStrike => {
+                Some(SpecialPowerMask::AIRF_A10_THUNDERBOLT_STRIKE)
+            }
+            SpecialPowerType::AirfSpectreGunship => Some(SpecialPowerMask::AIRF_SPECTRE_GUNSHIP),
+            SpecialPowerType::InfaParadropAmerica => Some(SpecialPowerMask::INFA_PARADROP_AMERICA),
+            SpecialPowerType::SlthGpsScrambler => Some(SpecialPowerMask::SLTH_GPS_SCRAMBLER),
+            SpecialPowerType::AirfCarpetBomb => Some(SpecialPowerMask::AIRF_CARPET_BOMB),
+            SpecialPowerType::SuprCruiseMissile => Some(SpecialPowerMask::SUPR_CRUISE_MISSILE),
+            SpecialPowerType::LazrParticleUplinkCannon => {
+                Some(SpecialPowerMask::LAZR_PARTICLE_UPLINK_CANNON)
+            }
+            SpecialPowerType::SupwNeutronMissile => Some(SpecialPowerMask::SUPW_NEUTRON_MISSILE),
+            SpecialPowerType::BattleshipBombardment => {
+                Some(SpecialPowerMask::BATTLESHIP_BOMBARDMENT)
+            }
+        }
+    }
+
     /// Test if a specific special power type is set
     pub fn test_power(&self, power_type: SpecialPowerType) -> bool {
-        match power_type {
-            SpecialPowerType::Invalid => false,
-            SpecialPowerType::DaisyCutter => self.contains(SpecialPowerMask::DAISY_CUTTER),
-            SpecialPowerType::ParadropAmerica => self.contains(SpecialPowerMask::PARADROP_AMERICA),
-            SpecialPowerType::CarpetBomb => self.contains(SpecialPowerMask::CARPET_BOMB),
-            SpecialPowerType::ClusterMines => self.contains(SpecialPowerMask::CLUSTER_MINES),
-            SpecialPowerType::EmpPulse => self.contains(SpecialPowerMask::EMP_PULSE),
-            SpecialPowerType::NapalmStrike => self.contains(SpecialPowerMask::NAPALM_STRIKE),
-            SpecialPowerType::CashHack => self.contains(SpecialPowerMask::CASH_HACK),
-            SpecialPowerType::NeutronMissile => self.contains(SpecialPowerMask::NEUTRON_MISSILE),
-            SpecialPowerType::SpySatellite => self.contains(SpecialPowerMask::SPY_SATELLITE),
-            SpecialPowerType::Defector => self.contains(SpecialPowerMask::DEFECTOR),
-            SpecialPowerType::TerrorCell => self.contains(SpecialPowerMask::TERROR_CELL),
-            SpecialPowerType::Ambush => self.contains(SpecialPowerMask::AMBUSH),
-            SpecialPowerType::BlackMarketNuke => self.contains(SpecialPowerMask::BLACK_MARKET_NUKE),
-            SpecialPowerType::AnthraxBomb => self.contains(SpecialPowerMask::ANTHRAX_BOMB),
-            SpecialPowerType::ScudStorm => self.contains(SpecialPowerMask::SCUD_STORM),
-            SpecialPowerType::Demoralize => self.contains(SpecialPowerMask::DEMORALIZE),
-            SpecialPowerType::CrateDrop => self.contains(SpecialPowerMask::CRATE_DROP),
-            SpecialPowerType::A10ThunderboltStrike => {
-                self.contains(SpecialPowerMask::A10_THUNDERBOLT_STRIKE)
-            }
-            SpecialPowerType::DetonateDirtyNuke => {
-                self.contains(SpecialPowerMask::DETONATE_DIRTY_NUKE)
-            }
-            SpecialPowerType::ArtilleryBarrage => {
-                self.contains(SpecialPowerMask::ARTILLERY_BARRAGE)
-            }
-            _ => false, // Other types not in mask
+        match Self::flag_for(power_type) {
+            Some(flag) => self.contains(flag),
+            None => false,
         }
     }
 
     /// Set a specific special power type
     pub fn set_power(&mut self, power_type: SpecialPowerType, value: bool) {
-        match power_type {
-            SpecialPowerType::Invalid => {}
-            SpecialPowerType::DaisyCutter => self.set(SpecialPowerMask::DAISY_CUTTER, value),
-            SpecialPowerType::ParadropAmerica => {
-                self.set(SpecialPowerMask::PARADROP_AMERICA, value)
+        if let Some(flag) = Self::flag_for(power_type) {
+            self.set(flag, value);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SpecialPowerMask, SpecialPowerType};
+    use bitflags::Flags;
+
+    const ALL_VALID_POWERS: [SpecialPowerType; 66] = [
+        SpecialPowerType::DaisyCutter,
+        SpecialPowerType::ParadropAmerica,
+        SpecialPowerType::CarpetBomb,
+        SpecialPowerType::ClusterMines,
+        SpecialPowerType::EmpPulse,
+        SpecialPowerType::NapalmStrike,
+        SpecialPowerType::CashHack,
+        SpecialPowerType::NeutronMissile,
+        SpecialPowerType::SpySatellite,
+        SpecialPowerType::Defector,
+        SpecialPowerType::TerrorCell,
+        SpecialPowerType::Ambush,
+        SpecialPowerType::BlackMarketNuke,
+        SpecialPowerType::AnthraxBomb,
+        SpecialPowerType::ScudStorm,
+        SpecialPowerType::Demoralize,
+        SpecialPowerType::CrateDrop,
+        SpecialPowerType::A10ThunderboltStrike,
+        SpecialPowerType::DetonateDirtyNuke,
+        SpecialPowerType::ArtilleryBarrage,
+        SpecialPowerType::MissileDefenderLaserGuidedMissiles,
+        SpecialPowerType::RemoteCharges,
+        SpecialPowerType::TimedCharges,
+        SpecialPowerType::HelixNapalmBomb,
+        SpecialPowerType::HackerDisableBuilding,
+        SpecialPowerType::TankHunterTntAttack,
+        SpecialPowerType::BlackLotusCaptureBuilding,
+        SpecialPowerType::BlackLotusDisableVehicleHack,
+        SpecialPowerType::BlackLotusStealCashHack,
+        SpecialPowerType::InfantryCaptureBuilding,
+        SpecialPowerType::RadarVanScan,
+        SpecialPowerType::SpyDrone,
+        SpecialPowerType::DisguiseAsVehicle,
+        SpecialPowerType::BoobyTrap,
+        SpecialPowerType::RepairVehicles,
+        SpecialPowerType::ParticleUplinkCannon,
+        SpecialPowerType::CashBounty,
+        SpecialPowerType::ChangeBattlePlans,
+        SpecialPowerType::CiaIntelligence,
+        SpecialPowerType::CleanupArea,
+        SpecialPowerType::LaunchBaikonurRocket,
+        SpecialPowerType::SpectreGunship,
+        SpecialPowerType::GpsScrambler,
+        SpecialPowerType::Frenzy,
+        SpecialPowerType::SneakAttack,
+        SpecialPowerType::ChinaCarpetBomb,
+        SpecialPowerType::EarlyChinaCarpetBomb,
+        SpecialPowerType::LeafletDrop,
+        SpecialPowerType::EarlyLeafletDrop,
+        SpecialPowerType::EarlyFrenzy,
+        SpecialPowerType::CommunicationsDownload,
+        SpecialPowerType::EarlyRepairVehicles,
+        SpecialPowerType::TankParadrop,
+        SpecialPowerType::SupwParticleUplinkCannon,
+        SpecialPowerType::AirfDaisyCutter,
+        SpecialPowerType::NukeClusterMines,
+        SpecialPowerType::NukeNeutronMissile,
+        SpecialPowerType::AirfA10ThunderboltStrike,
+        SpecialPowerType::AirfSpectreGunship,
+        SpecialPowerType::InfaParadropAmerica,
+        SpecialPowerType::SlthGpsScrambler,
+        SpecialPowerType::AirfCarpetBomb,
+        SpecialPowerType::SuprCruiseMissile,
+        SpecialPowerType::LazrParticleUplinkCannon,
+        SpecialPowerType::SupwNeutronMissile,
+        SpecialPowerType::BattleshipBombardment,
+    ];
+
+    #[test]
+    fn invalid_and_count_stay_unset_and_false() {
+        let mut mask = SpecialPowerMask::default();
+        assert!(mask.is_empty());
+        assert!(!mask.test_power(SpecialPowerType::Invalid));
+        assert!(!mask.test_power(SpecialPowerType::Count));
+
+        mask.set_power(SpecialPowerType::Invalid, true);
+        mask.set_power(SpecialPowerType::Count, true);
+        assert!(mask.is_empty());
+        assert_eq!(mask.bits(), 0);
+        assert!(!mask.test_power(SpecialPowerType::Invalid));
+        assert!(!mask.test_power(SpecialPowerType::Count));
+    }
+
+    #[test]
+    fn all_valid_powers_round_trip_at_exact_discriminant_bit() {
+        for (idx, &power) in ALL_VALID_POWERS.iter().enumerate() {
+            assert_eq!(power as u32, (idx + 1) as u32);
+            let expected_bits = 1u128 << (power as u32);
+
+            let mut mask = SpecialPowerMask::default();
+            assert!(!mask.test_power(power));
+
+            mask.set_power(power, true);
+            assert_eq!(mask.bits(), expected_bits);
+            assert!(mask.test_power(power));
+            assert!(!mask.test_power(SpecialPowerType::Invalid));
+            assert!(!mask.test_power(SpecialPowerType::Count));
+            for &other in &ALL_VALID_POWERS {
+                assert_eq!(mask.test_power(other), other == power);
             }
-            SpecialPowerType::CarpetBomb => self.set(SpecialPowerMask::CARPET_BOMB, value),
-            SpecialPowerType::ClusterMines => self.set(SpecialPowerMask::CLUSTER_MINES, value),
-            SpecialPowerType::EmpPulse => self.set(SpecialPowerMask::EMP_PULSE, value),
-            SpecialPowerType::NapalmStrike => self.set(SpecialPowerMask::NAPALM_STRIKE, value),
-            SpecialPowerType::CashHack => self.set(SpecialPowerMask::CASH_HACK, value),
-            SpecialPowerType::NeutronMissile => self.set(SpecialPowerMask::NEUTRON_MISSILE, value),
-            SpecialPowerType::SpySatellite => self.set(SpecialPowerMask::SPY_SATELLITE, value),
-            SpecialPowerType::Defector => self.set(SpecialPowerMask::DEFECTOR, value),
-            SpecialPowerType::TerrorCell => self.set(SpecialPowerMask::TERROR_CELL, value),
-            SpecialPowerType::Ambush => self.set(SpecialPowerMask::AMBUSH, value),
-            SpecialPowerType::BlackMarketNuke => {
-                self.set(SpecialPowerMask::BLACK_MARKET_NUKE, value)
-            }
-            SpecialPowerType::AnthraxBomb => self.set(SpecialPowerMask::ANTHRAX_BOMB, value),
-            SpecialPowerType::ScudStorm => self.set(SpecialPowerMask::SCUD_STORM, value),
-            SpecialPowerType::Demoralize => self.set(SpecialPowerMask::DEMORALIZE, value),
-            SpecialPowerType::CrateDrop => self.set(SpecialPowerMask::CRATE_DROP, value),
-            SpecialPowerType::A10ThunderboltStrike => {
-                self.set(SpecialPowerMask::A10_THUNDERBOLT_STRIKE, value)
-            }
-            SpecialPowerType::DetonateDirtyNuke => {
-                self.set(SpecialPowerMask::DETONATE_DIRTY_NUKE, value)
-            }
-            SpecialPowerType::ArtilleryBarrage => {
-                self.set(SpecialPowerMask::ARTILLERY_BARRAGE, value)
-            }
-            _ => {} // Other types not in mask
+
+            mask.set_power(power, false);
+            assert!(!mask.test_power(power));
+            assert!(mask.is_empty());
+        }
+    }
+
+    #[test]
+    fn previously_dropped_powers_round_trip_and_clear_independently() {
+        let regression_powers = [
+            SpecialPowerType::InfantryCaptureBuilding,
+            SpecialPowerType::BlackLotusCaptureBuilding,
+            SpecialPowerType::BlackLotusDisableVehicleHack,
+            SpecialPowerType::BlackLotusStealCashHack,
+            SpecialPowerType::HackerDisableBuilding,
+            SpecialPowerType::ParticleUplinkCannon,
+            SpecialPowerType::SupwParticleUplinkCannon,
+            SpecialPowerType::LazrParticleUplinkCannon,
+            SpecialPowerType::NukeNeutronMissile,
+            SpecialPowerType::SupwNeutronMissile,
+            SpecialPowerType::BattleshipBombardment,
+        ];
+
+        let mut mask = SpecialPowerMask::default();
+        for &power in &ALL_VALID_POWERS {
+            mask.set_power(power, true);
+        }
+        assert!(!mask.test_power(SpecialPowerType::Invalid));
+        assert!(!mask.test_power(SpecialPowerType::Count));
+        for &power in &ALL_VALID_POWERS {
+            assert!(mask.test_power(power));
+        }
+
+        for &power in &regression_powers {
+            mask.set_power(power, false);
+            assert!(!mask.test_power(power));
+        }
+        for &power in &ALL_VALID_POWERS {
+            let expected = !regression_powers.contains(&power);
+            assert_eq!(mask.test_power(power), expected);
+        }
+
+        mask.clear();
+        assert!(mask.is_empty());
+        for &power in &ALL_VALID_POWERS {
+            assert!(!mask.test_power(power));
         }
     }
 }

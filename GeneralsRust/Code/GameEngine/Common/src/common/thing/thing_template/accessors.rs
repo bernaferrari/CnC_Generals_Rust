@@ -431,22 +431,20 @@ impl ThingTemplate {
         (self.kindof & mask.into()) != 0
     }
 
-    pub fn is_kind_of_multi(&self, must_be_set: &u64, must_be_clear: &u64) -> bool {
-        let must_be_set = *must_be_set as u128;
-        let must_be_clear = *must_be_clear as u128;
-        (self.kindof & must_be_set) == must_be_set && (self.kindof & must_be_clear) == 0
+    pub fn is_kind_of_multi(&self, must_be_set: &u128, must_be_clear: &u128) -> bool {
+        (self.kindof & *must_be_set) == *must_be_set && (self.kindof & *must_be_clear) == 0
     }
 
-    pub fn is_any_kind_of(&self, any_kind_of: &u64) -> bool {
-        self.is_any_kind_of_bits(*any_kind_of as u128)
+    pub fn is_any_kind_of(&self, any_kind_of: &u128) -> bool {
+        self.is_any_kind_of_bits(*any_kind_of)
     }
 
     pub fn is_any_kind_of_bits(&self, any_kind_of: u128) -> bool {
         (self.kindof & any_kind_of) != 0
     }
 
-    pub fn get_kindof_mask(&self) -> u64 {
-        self.kindof as u64
+    pub fn get_kindof_mask(&self) -> u128 {
+        self.kindof
     }
 
     /// Full-width KindOf bits (`KindOfMask::bits()`), including positions >= 64.

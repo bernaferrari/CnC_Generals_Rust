@@ -128,22 +128,25 @@ impl ThingTemplate {
 
 /// KindOf types for identifying groups of things
 ///
-/// Reference: C++ KindOf.h lines 20-152
+/// Reference: C++ KindOf.h lines 20-152 (retail ZH with `ALLOW_SURRENDER` undefined)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum KindOfType {
     /// Reference: C++ KindOf.h line 31: KINDOF_STRUCTURE
     Structure = 7,
-    Infantry = 32,
-    Vehicle = 33,
-    Aircraft = 34,
+    /// Reference: C++ KindOf.h line 32: KINDOF_INFANTRY
+    Infantry = 8,
+    /// Reference: C++ KindOf.h line 33: KINDOF_VEHICLE
+    Vehicle = 9,
+    /// Reference: C++ KindOf.h line 34: KINDOF_AIRCRAFT
+    Aircraft = 10,
     // Add more as needed
 }
 
 /// Mask type for KindOf flags
 ///
 /// Reference: C++ KindOf.h line 154: typedef BitFlags<KINDOF_COUNT> KindOfMaskType
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct KindOfMask {
     bits: u128, // Supports up to 128 different KindOf flags
 }
@@ -625,6 +628,73 @@ mod tests {
 
         // Other flags should still be clear
         assert!(!mask.test(KindOfType::Infantry));
+    }
+
+    /// Test: KindOfType discriminants match retail ZH KindOf.h and system::kind_of::KindOfMask
+    ///
+    /// Reference: C++ KindOf.h lines 31-34 (STRUCTURE=7, INFANTRY=8, VEHICLE=9, AIRCRAFT=10)
+    /// and lines 62-64 (DRAWABLE_ONLY=32, MP_COUNT_FOR_VICTORY=33, REBUILD_HOLE=34 with
+    /// ALLOW_SURRENDER undefined).
+    #[test]
+    fn test_kindof_discriminants_match_retail_mask() {
+        use crate::common::system::kind_of::KindOfMask as SystemKindOfMask;
+        use std::collections::HashSet;
+
+        assert_eq!(KindOfType::Structure as u32, 7);
+        assert_eq!(KindOfType::Infantry as u32, 8);
+        assert_eq!(KindOfType::Vehicle as u32, 9);
+        assert_eq!(KindOfType::Aircraft as u32, 10);
+
+        let pairs = [
+            (KindOfType::Structure, SystemKindOfMask::STRUCTURE),
+            (KindOfType::Infantry, SystemKindOfMask::INFANTRY),
+            (KindOfType::Vehicle, SystemKindOfMask::VEHICLE),
+            (KindOfType::Aircraft, SystemKindOfMask::AIRCRAFT),
+        ];
+
+        for (kind, sys_flag) in pairs {
+            assert_eq!(1u128 << (kind as u32), sys_flag.bits());
+            let mut mask = KindOfMask::new();
+            mask.set(kind);
+            assert_eq!(mask.bits, sys_flag.bits());
+            let tmpl = ThingTemplate::with_kindof(mask);
+            assert!(tmpl.is_kind_of(kind));
+        }
+
+        // Verify Copy, PartialEq, Eq, Hash on handicap::KindOfMask
+        let mut mask_a = KindOfMask::new();
+        mask_a.set(KindOfType::Infantry);
+        let mask_b = mask_a;
+        assert_eq!(mask_a, mask_b);
+        let set = HashSet::from([mask_a, mask_b]);
+        assert_eq!(set.len(), 1);
+
+        // Bits 32, 33, 34 must NOT trigger Infantry, Vehicle, Aircraft, or Structure lookups.
+        let mut handicap = Handicap::new();
+        handicap.set_handicap(HandicapType::BuildCost, ThingType::Buildings, 0.8);
+        handicap.set_handicap(HandicapType::BuildCost, ThingType::Generic, 0.9);
+
+        let unrelated = [
+            SystemKindOfMask::DRAWABLE_ONLY,
+            SystemKindOfMask::MP_COUNT_FOR_VICTORY,
+            SystemKindOfMask::REBUILD_HOLE,
+            SystemKindOfMask::DRAWABLE_ONLY
+                | SystemKindOfMask::MP_COUNT_FOR_VICTORY
+                | SystemKindOfMask::REBUILD_HOLE,
+        ];
+
+        for sys_mask in unrelated {
+            let mask = KindOfMask {
+                bits: sys_mask.bits(),
+            };
+            let tmpl = ThingTemplate::with_kindof(mask);
+            assert!(!tmpl.is_kind_of(KindOfType::Structure));
+            assert!(!tmpl.is_kind_of(KindOfType::Infantry));
+            assert!(!tmpl.is_kind_of(KindOfType::Vehicle));
+            assert!(!tmpl.is_kind_of(KindOfType::Aircraft));
+            assert_eq!(Handicap::get_best_thing_type(&tmpl), ThingType::Generic);
+            assert_eq!(handicap.get_handicap(HandicapType::BuildCost, &tmpl), 0.9);
+        }
     }
 
     /// Test: Dict get_real with exists parameter

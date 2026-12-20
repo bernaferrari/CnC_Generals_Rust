@@ -1490,7 +1490,11 @@ impl GameInitializer {
                     .map(|team| team.get_dict().get_ascii_string(key_team_owner()) == player_name)
                     .unwrap_or(false);
                 if remove {
+                    let before = sides_guard.get_num_teams();
                     sides_guard.remove_team(team_index);
+                    if sides_guard.get_num_teams() == before {
+                        team_index += 1;
+                    }
                 } else {
                     team_index += 1;
                 }

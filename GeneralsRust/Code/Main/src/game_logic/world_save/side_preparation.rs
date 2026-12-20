@@ -385,7 +385,11 @@ fn qualify_skirmish_side_scripts(
                 .get_team_info(team_index)
                 .is_some_and(|team| team.get_dict().get_ascii_string(key_team_owner()) == pname);
             if owned {
+                let before = prepared.get_num_teams();
                 prepared.remove_team(team_index);
+                if prepared.get_num_teams() == before {
+                    team_index += 1;
+                }
             } else {
                 team_index += 1;
             }

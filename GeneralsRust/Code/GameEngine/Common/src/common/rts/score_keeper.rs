@@ -5,6 +5,7 @@
 //!
 //! Based on C++ implementation: /GeneralsMD/Code/GameEngine/Source/Common/RTS/ScoreKeeper.cpp
 
+use crate::common::system::kind_of::KindOfMask;
 use crate::common::thing::thing_factory::get_thing_factory;
 use std::collections::{BTreeMap, HashMap};
 
@@ -97,6 +98,31 @@ pub enum KindOf {
 
 /// Represents KINDOFMASK_NONE from C++
 pub const KINDOFMASK_NONE: KindOfMaskType = KindOfMaskType { bits: 0 };
+
+/// Remap retail `KindOfMask` bits (`common::system::kind_of::KindOfMask`, `u128`)
+/// into local `ScoreKeeper` scoring bits (`KindOf`).
+///
+/// Retail positions `0..=6` are `OBSTACLE..=SHRUBBERY`, whereas `STRUCTURE` is
+/// bit 7, `INFANTRY` is bit 8, `VEHICLE` is bit 9, `AIRCRAFT` is bit 10, and
+/// `SCORE`..=`SCORE_DESTROY` are bits `35..=37`.
+pub(crate) fn score_mask_from_retail_bits(retail_bits: u128) -> KindOfMaskType {
+    const MAP: [(u128, KindOf); 7] = [
+        (KindOfMask::STRUCTURE.bits(), KindOf::Structure),
+        (KindOfMask::SCORE.bits(), KindOf::Score),
+        (KindOfMask::SCORE_CREATE.bits(), KindOf::ScoreCreate),
+        (KindOfMask::SCORE_DESTROY.bits(), KindOf::ScoreDestroy),
+        (KindOfMask::INFANTRY.bits(), KindOf::Infantry),
+        (KindOfMask::VEHICLE.bits(), KindOf::Vehicle),
+        (KindOfMask::AIRCRAFT.bits(), KindOf::Aircraft),
+    ];
+    let mut mask = KindOfMaskType::new();
+    for (retail_bit, local_kind) in MAP {
+        if (retail_bits & retail_bit) != 0 {
+            mask.set(local_kind);
+        }
+    }
+    mask
+}
 
 /// Score keeper for tracking player statistics
 /// Matches C++ ScoreKeeper.h lines 44-109
@@ -630,9 +656,7 @@ impl ScoreKeeper {
                 let mut total = 0;
                 for (template_name, count) in &self.objects_built {
                     if let Some(template) = factory.find_effective_template(template_name) {
-                        let mask = KindOfMaskType {
-                            bits: template.get_kindof_mask(),
-                        };
+                        let mask = score_mask_from_retail_bits(template.get_kindof_bits());
                         if mask.matches_multi(valid_mask, invalid_mask) {
                             total += *count;
                         }
@@ -1243,6 +1267,88 @@ mod tests {
         // Should NOT match if invalid bit is present
         test_mask.set(KindOf::Infantry);
         assert!(!test_mask.matches_multi(&valid_mask, &invalid_mask));
+    }
+
+    #[test]
+    fn get_total_units_built_filtered_remaps_retail_kindof_bits() {
+        use crate::common::common_services::{CommonServices, with_common_services};
+        use crate::common::thing::thing_factory::ThingFactory;
+        use std::sync::Arc;
+
+        let services = Arc::new(CommonServices::new());
+        with_common_services(&services, || {
+            let mut factory = ThingFactory::new();
+            let loaded = factory.load_ini_text(
+                "Object TestStructure\nKindOf = STRUCTURE SCORE\nEnd\n\
+                 Object TestInfantry\nKindOf = INFANTRY SCORE\nEnd\n\
+                 Object TestVehicle\nKindOf = VEHICLE SCORE\nEnd\n\
+                 Object TestObstacle\nKindOf = OBSTACLE SELECTABLE\nEnd\n",
+            );
+            assert_eq!(loaded, 4);
+            *services.thing_factory.lock() = Some(factory);
+
+            let mut keeper = ScoreKeeper::new();
+            let mut structure_mask = KindOfMaskType::new();
+            structure_mask.set(KindOf::Structure);
+            structure_mask.set(KindOf::Score);
+            let mut infantry_mask = KindOfMaskType::new();
+            infantry_mask.set(KindOf::Infantry);
+            infantry_mask.set(KindOf::Score);
+            let mut vehicle_mask = KindOfMaskType::new();
+            vehicle_mask.set(KindOf::Vehicle);
+            vehicle_mask.set(KindOf::Score);
+
+            keeper.add_object_built("TestStructure", &structure_mask, false);
+            keeper.add_object_built("TestInfantry", &infantry_mask, false);
+            keeper.add_object_built("TestVehicle", &vehicle_mask, false);
+            keeper.add_object_built("TestVehicle", &vehicle_mask, false);
+            // Insert directly so filtering is exercised even though retail
+            // OBSTACLE (bit 0) + SELECTABLE (bit 1) collide with local
+            // Structure (bit 0) + Score (bit 1) when unmapped.
+            keeper
+                .objects_built
+                .insert("TestObstacle".to_string(), 5);
+
+            let mut valid_structure = KindOfMaskType::new();
+            valid_structure.set(KindOf::Structure);
+            assert_eq!(
+                keeper.get_total_units_built_filtered(&valid_structure, &KINDOFMASK_NONE),
+                1
+            );
+
+            let mut valid_infantry = KindOfMaskType::new();
+            valid_infantry.set(KindOf::Infantry);
+            assert_eq!(
+                keeper.get_total_units_built_filtered(&valid_infantry, &KINDOFMASK_NONE),
+                1
+            );
+
+            let mut valid_vehicle = KindOfMaskType::new();
+            valid_vehicle.set(KindOf::Vehicle);
+            assert_eq!(
+                keeper.get_total_units_built_filtered(&valid_vehicle, &KINDOFMASK_NONE),
+                2
+            );
+
+            let mut valid_structure_score = KindOfMaskType::new();
+            valid_structure_score.set(KindOf::Structure);
+            valid_structure_score.set(KindOf::Score);
+            assert_eq!(
+                keeper.get_total_units_built_filtered(&valid_structure_score, &KINDOFMASK_NONE),
+                1
+            );
+
+            assert_eq!(
+                score_mask_from_retail_bits(KindOfMask::OBSTACLE.bits()),
+                KINDOFMASK_NONE
+            );
+            assert_eq!(
+                score_mask_from_retail_bits(
+                    KindOfMask::STRUCTURE.bits() | KindOfMask::SCORE.bits()
+                ),
+                valid_structure_score
+            );
+        });
     }
 }
 
