@@ -71,14 +71,7 @@ impl Default for TerrainLighting {
 }
 
 /// Time of day enumeration
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TimeOfDay {
-    Invalid = 0,
-    Morning = 1,
-    Afternoon = 2,
-    Evening = 3,
-    Night = 4,
-}
+pub use crate::common::system::game_type::TimeOfDay;
 
 pub const TIME_OF_DAY_COUNT: usize = 5;
 pub const TIME_OF_DAY_FIRST: usize = 1;

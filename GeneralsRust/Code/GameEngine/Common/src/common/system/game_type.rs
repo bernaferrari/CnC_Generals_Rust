@@ -8,11 +8,11 @@
 /// Represents different times of day that can affect gameplay, lighting, etc.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TimeOfDay {
-    Invalid,
-    Morning,
-    Afternoon,
-    Evening,
-    Night,
+    Invalid = 0,
+    Morning = 1,
+    Afternoon = 2,
+    Evening = 3,
+    Night = 4,
 }
 
 impl TimeOfDay {
@@ -74,7 +74,7 @@ impl TimeOfDay {
 
 impl Default for TimeOfDay {
     fn default() -> Self {
-        TimeOfDay::Invalid
+        TimeOfDay::Afternoon
     }
 }
 

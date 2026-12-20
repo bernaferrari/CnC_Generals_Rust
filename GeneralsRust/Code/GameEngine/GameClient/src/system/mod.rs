@@ -42,13 +42,7 @@ pub use crate::message_stream::{
 };
 
 /// Time of day enumeration
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TimeOfDay {
-    Morning,
-    Afternoon,
-    Evening,
-    Night,
-}
+pub use game_engine::common::thing::module::TimeOfDay;
 
 /// Result type for game message operations
 pub type GameMessageResult<T> = Result<T, Box<dyn Error>>;

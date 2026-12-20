@@ -14,20 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Time of day enumeration
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TimeOfDay {
-    Invalid,
-    Morning,
-    Afternoon,
-    Evening,
-    Night,
-}
-
-impl Default for TimeOfDay {
-    fn default() -> Self {
-        TimeOfDay::Afternoon
-    }
-}
+pub use crate::common::system::game_type::TimeOfDay;
 
 /// Weather enumeration
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -2042,13 +2029,7 @@ fn apply_to_runtime_global_data(data: &GlobalData, runtime: &mut runtime_global_
     runtime.keyboard_camera_rotate_speed = data.keyboard_camera_rotate_speed;
     runtime.play_stats = data.play_stats;
 
-    runtime.time_of_day = match data.time_of_day {
-        TimeOfDay::Invalid => runtime_global_data::TimeOfDay::Invalid,
-        TimeOfDay::Morning => runtime_global_data::TimeOfDay::Morning,
-        TimeOfDay::Afternoon => runtime_global_data::TimeOfDay::Afternoon,
-        TimeOfDay::Evening => runtime_global_data::TimeOfDay::Evening,
-        TimeOfDay::Night => runtime_global_data::TimeOfDay::Night,
-    };
+    runtime.time_of_day = data.time_of_day;
     runtime.weather = match data.weather {
         Weather::Normal => 0,
         Weather::Snowy => 1,
