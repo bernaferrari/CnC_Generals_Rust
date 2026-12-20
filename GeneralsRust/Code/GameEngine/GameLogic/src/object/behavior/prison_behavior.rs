@@ -2,17 +2,15 @@
 //!
 //! Extends OpenContain to hold surrendered units and optionally render yard visuals.
 
-use std::any::Any;
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::AsciiString;
-use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
+use game_engine::common::thing::module::{Module, NameKeyType};
 
 use crate::common::audio::TimeOfDay;
-use crate::common::{Bool, Coord3D, DisabledType, INVALID_ID, ObjectID, Real};
+use crate::common::{Coord3D, DisabledType, INVALID_ID, ObjectID, Real};
 use crate::helpers::{TheGameClient, TheGlobalData};
 use crate::modules::{
     BehaviorModuleInterface, ContainModuleInterface, ContainWant, UpdateModuleInterface,
@@ -28,79 +26,7 @@ fn dual_world_registry_unavailable() -> bool {
 }
 
 #[cfg(feature = "allow_surrender")]
-#[derive(Debug, Clone)]
-pub struct PrisonBehaviorModuleData {
-    module_tag_name_key: NameKeyType,
-    pub base: OpenContainModuleData,
-    pub show_prisoners: Bool,
-    pub prison_yard_bone_prefix: AsciiString,
-}
-
-#[cfg(feature = "allow_surrender")]
-impl Default for PrisonBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            base: OpenContainModuleData::default(),
-            show_prisoners: false,
-            prison_yard_bone_prefix: AsciiString::from(""),
-        }
-    }
-}
-
-#[cfg(feature = "allow_surrender")]
-fn parse_show_prisoners(
-    _ini: &mut INI,
-    data: &mut PrisonBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.show_prisoners = INI::parse_bool(required_value(tokens)?)?;
-    Ok(())
-}
-
-#[cfg(feature = "allow_surrender")]
-fn parse_yard_bone_prefix(
-    _ini: &mut INI,
-    data: &mut PrisonBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.prison_yard_bone_prefix =
-        AsciiString::from(INI::parse_ascii_string(required_value(tokens)?)?);
-    Ok(())
-}
-
-#[cfg(feature = "allow_surrender")]
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    match tokens {
-        ["=", value, ..] => Ok(*value),
-        [value, ..] if *value != "=" => Ok(*value),
-        _ => Err(INIError::InvalidData),
-    }
-}
-
-#[cfg(feature = "allow_surrender")]
-const PRISON_BEHAVIOR_FIELDS: &[FieldParse<PrisonBehaviorModuleData>] = &[
-    FieldParse {
-        token: "ShowPrisoners",
-        parse: parse_show_prisoners,
-    },
-    FieldParse {
-        token: "YardBonePrefix",
-        parse: parse_yard_bone_prefix,
-    },
-];
-
-#[cfg(feature = "allow_surrender")]
-impl PrisonBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        self.base.parse_from_ini(ini)?;
-        ini.init_from_ini_with_fields(self, PRISON_BEHAVIOR_FIELDS)
-    }
-}
-
-
-#[cfg(feature = "allow_surrender")]
-crate::impl_legacy_module_data_with_key_field!(PrisonBehaviorModuleData, module_tag_name_key);
+pub use generals_sim::object::surrender_contain_data::PrisonBehaviorModuleData;
 
 #[cfg(feature = "allow_surrender")]
 #[derive(Debug, Clone)]
@@ -608,6 +534,10 @@ pub struct PrisonBehaviorModule;
 #[cfg(all(test, feature = "allow_surrender"))]
 mod tests {
     use super::*;
+    use game_engine::common::ini::INI;
+    use generals_sim::object::surrender_contain_data::{
+        parse_show_prisoners, parse_yard_bone_prefix,
+    };
 
     #[test]
     fn contain_handle_returns_stable_owned_snapshot_across_shared_mutation() {

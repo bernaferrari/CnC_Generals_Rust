@@ -3,14 +3,12 @@
 //! This behavior wraps OpenContain and auto-loads surrendered infantry on collision,
 //! delegating prisoner handling to POWTruckAIUpdate.
 
-use std::any::Any;
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
-use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::AsciiString;
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataView, NameKeyType};
 
 use crate::common::{GameError, INVALID_ID, ObjectID};
 use crate::helpers::TheGameLogic;
@@ -20,7 +18,7 @@ use crate::modules::{
 };
 use crate::object::Object;
 use crate::object::collide::{world_collision_manager, Coord3D as CollideCoord3D, LegacyCollideAdapter};
-use crate::object::contain::{OpenContain, OpenContainModuleData};
+use crate::object::contain::OpenContain;
 use log::warn;
 
 /// Wave 366: host-only path has no dual-world factory objects.
@@ -30,32 +28,7 @@ fn dual_world_registry_unavailable() -> bool {
 }
 
 #[cfg(feature = "allow_surrender")]
-#[derive(Debug, Clone)]
-pub struct POWTruckBehaviorModuleData {
-    module_tag_name_key: NameKeyType,
-    pub base: OpenContainModuleData,
-}
-
-#[cfg(feature = "allow_surrender")]
-impl Default for POWTruckBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            base: OpenContainModuleData::default(),
-        }
-    }
-}
-
-#[cfg(feature = "allow_surrender")]
-impl POWTruckBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        self.base.parse_from_ini(ini)
-    }
-}
-
-
-#[cfg(feature = "allow_surrender")]
-crate::impl_legacy_module_data_with_key_field!(POWTruckBehaviorModuleData, module_tag_name_key);
+pub use generals_sim::object::surrender_contain_data::POWTruckBehaviorModuleData;
 
 #[cfg(feature = "allow_surrender")]
 #[derive(Debug)]

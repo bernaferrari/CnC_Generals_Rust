@@ -7,8 +7,6 @@
 //! Extends prison behavior with brainwashing logic for contained units.
 
 #[cfg(feature = "allow_surrender")]
-use std::any::Any;
-#[cfg(feature = "allow_surrender")]
 use std::borrow::Cow;
 
 /// Wave 364: host-only path has no dual-world factory objects.
@@ -21,16 +19,12 @@ fn dual_world_registry_unavailable() -> bool {
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 #[cfg(feature = "allow_surrender")]
-use game_engine::common::ini::{FieldParse, INI, INIError};
-#[cfg(feature = "allow_surrender")]
 use game_engine::common::name_key_generator::NameKeyGenerator;
 #[cfg(feature = "allow_surrender")]
 use game_engine::common::rts::AsciiString;
 #[cfg(feature = "allow_surrender")]
-#[cfg(feature = "allow_surrender")]
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataView, NameKeyType};
 
-#[cfg(feature = "allow_surrender")]
 #[cfg(feature = "allow_surrender")]
 use crate::common::{INVALID_ID, ObjectID, UnsignedInt};
 #[cfg(feature = "allow_surrender")]
@@ -43,58 +37,10 @@ use crate::modules::{
 #[cfg(feature = "allow_surrender")]
 use crate::object::Object;
 #[cfg(feature = "allow_surrender")]
-use crate::object::behavior::prison_behavior::{PrisonBehavior, PrisonBehaviorModuleData};
+use crate::object::behavior::prison_behavior::PrisonBehavior;
 
 #[cfg(feature = "allow_surrender")]
-#[derive(Debug, Clone)]
-pub struct PropagandaCenterBehaviorModuleData {
-    module_tag_name_key: NameKeyType,
-    pub base: PrisonBehaviorModuleData,
-    pub brainwash_duration: UnsignedInt,
-}
-
-#[cfg(feature = "allow_surrender")]
-impl Default for PropagandaCenterBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            base: PrisonBehaviorModuleData::default(),
-            brainwash_duration: 0,
-        }
-    }
-}
-
-#[cfg(feature = "allow_surrender")]
-fn parse_brainwash_duration(
-    _ini: &mut INI,
-    data: &mut PropagandaCenterBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.brainwash_duration = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-#[cfg(feature = "allow_surrender")]
-const PROPAGANDA_CENTER_FIELDS: &[FieldParse<PropagandaCenterBehaviorModuleData>] = &[FieldParse {
-    token: "BrainwashDuration",
-    parse: parse_brainwash_duration,
-}];
-
-#[cfg(feature = "allow_surrender")]
-impl PropagandaCenterBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        self.base.parse_from_ini(ini)?;
-        ini.init_from_ini_with_fields(self, PROPAGANDA_CENTER_FIELDS)
-    }
-}
-
-
-#[cfg(feature = "allow_surrender")]
-crate::impl_legacy_module_data_with_key_field!(
-    PropagandaCenterBehaviorModuleData,
-    module_tag_name_key
-);
+pub use generals_sim::object::surrender_contain_data::PropagandaCenterBehaviorModuleData;
 
 #[cfg(feature = "allow_surrender")]
 #[derive(Debug)]
