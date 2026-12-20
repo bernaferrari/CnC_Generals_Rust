@@ -300,7 +300,7 @@ pub(super) fn overcharge_behavior_module_factory(
     let behavior = OverchargeBehavior::from_module_thing(thing, module_data.clone());
     Box::new(OverchargeBehaviorModule::new(
         behavior,
-        &"OverchargeBehavior".to_string(),
+        &game_engine::ascii_string::AsciiString::from("OverchargeBehavior"),
         module_data,
     ))
 }
