@@ -12,65 +12,17 @@ use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::helpers::TheGameLogic;
 use crate::modules::{ContainModuleInterface, ContainWant, ExitDoorType, UpdateSleepTime};
 use crate::object::Object;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::INIError;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
-
-/// Configuration data for HealContain module
-#[derive(Debug, Clone)]
-pub struct HealContainModuleData {
-    /// Configuration from parent OpenContain
-    pub base: super::OpenContainModuleData,
-    /// Time in frames for something to become fully healed
-    pub frames_for_full_heal: u32,
-}
-
-impl Default for HealContainModuleData {
-    fn default() -> Self {
-        Self {
-            base: Default::default(),
-            frames_for_full_heal: 0,
-        }
-    }
-}
-
-impl HealContainModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            super::open_contain::OPEN_CONTAIN_FIELDS,
-            HEAL_CONTAIN_FIELDS,
-        )
-    }
-
-    pub fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
-        self.base.parse_from_config(config)?;
-        super::parse_with_fields_allow_unknown(config, self, HEAL_CONTAIN_FIELDS)
-    }
-}
+pub use generals_sim::object::contain_data::HealContainModuleData;
 
 impl ContainerIniParse for HealContainModuleData {
     fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
         HealContainModuleData::parse_from_config(self, config)
     }
 }
-
-fn parse_time_for_full_heal(
-    _ini: &mut INI,
-    data: &mut HealContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.frames_for_full_heal = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-const HEAL_CONTAIN_FIELDS: &[FieldParse<HealContainModuleData>] = &[FieldParse {
-    token: "TimeForFullHeal",
-    parse: parse_time_for_full_heal,
-}];
 
 /// Heal contain module - heals contained units over time
 #[derive(Debug)]

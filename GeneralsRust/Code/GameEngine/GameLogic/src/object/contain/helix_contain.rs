@@ -17,88 +17,16 @@ use crate::modules::{
 };
 use crate::object::Object;
 use crate::player::Player;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::INIError;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
-
-/// Configuration data for HelixContain module
-#[derive(Debug, Clone)]
-pub struct HelixContainModuleData {
-    /// Configuration from parent TransportContain
-    pub base: super::TransportContainModuleData,
-    /// List of payload template names
-    pub payload_template_name_data: Vec<String>,
-    /// Whether to draw pips for contained units
-    pub draw_pips: bool,
-}
-
-impl Default for HelixContainModuleData {
-    fn default() -> Self {
-        Self {
-            base: Default::default(),
-            payload_template_name_data: Vec::new(),
-            draw_pips: true,
-        }
-    }
-}
-
-impl HelixContainModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_ancestor_fields(
-            self,
-            |data| &mut data.base,
-            |data| &mut data.base,
-            super::open_contain::OPEN_CONTAIN_FIELDS,
-            super::transport_contain::TRANSPORT_CONTAIN_FIELDS,
-            HELIX_CONTAIN_FIELDS,
-        )
-    }
-
-    pub fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
-        self.base.parse_from_config(config)?;
-        super::parse_with_fields_allow_unknown(config, self, HELIX_CONTAIN_FIELDS)
-    }
-}
+pub use generals_sim::object::transport_contain_data::HelixContainModuleData;
 
 impl ContainerIniParse for HelixContainModuleData {
     fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
         HelixContainModuleData::parse_from_config(self, config)
     }
 }
-
-fn parse_payload_template_name(
-    _ini: &mut INI,
-    data: &mut HelixContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    data.payload_template_name_data
-        .extend(tokens.iter().map(|token| (*token).to_string()));
-    Ok(())
-}
-
-fn parse_should_draw_pips(
-    _ini: &mut INI,
-    data: &mut HelixContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.draw_pips = INI::parse_bool(token)?;
-    Ok(())
-}
-
-const HELIX_CONTAIN_FIELDS: &[FieldParse<HelixContainModuleData>] = &[
-    FieldParse {
-        token: "PayloadTemplateName",
-        parse: parse_payload_template_name,
-    },
-    FieldParse {
-        token: "ShouldDrawPips",
-        parse: parse_should_draw_pips,
-    },
-];
 
 /// Helix contain module - specialized transport for Helix units
 #[derive(Debug)]

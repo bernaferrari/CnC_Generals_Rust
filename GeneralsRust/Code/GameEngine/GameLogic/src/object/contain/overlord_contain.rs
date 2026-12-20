@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
-use super::{ContainerIniParse, ContainerInterface, TransportContain, TransportContainModuleData};
+use super::{ContainerIniParse, ContainerInterface, TransportContain};
 use crate::common::types::BodyDamageType;
 use crate::common::{Coord3D, GameResult, KindOf, Matrix3D, ObjectID, PlayerMaskType};
 use crate::damage::DamageInfo;
@@ -21,90 +21,16 @@ use crate::modules::{
 };
 use crate::object::{Object, ObjectId};
 use crate::player::Player;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::INIError;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
-
-
-/// Configuration data for OverlordContain module
-/// Matches C++ OverlordContainModuleData (OverlordContain.h:20-33)
-#[derive(Debug, Clone)]
-pub struct OverlordContainModuleData {
-    /// Configuration from parent TransportContain
-    pub base: TransportContainModuleData,
-    /// List of payload template names that can be loaded
-    pub payload_template_names: Vec<String>,
-    /// Whether the rider sinks experience from the Overlord
-    pub experience_sink_for_rider: bool,
-}
-
-impl Default for OverlordContainModuleData {
-    fn default() -> Self {
-        Self {
-            base: Default::default(),
-            payload_template_names: Vec::new(),
-            experience_sink_for_rider: true, // Matches C++ default
-        }
-    }
-}
-
-impl OverlordContainModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_ancestor_fields(
-            self,
-            |data| &mut data.base,
-            |data| &mut data.base,
-            super::open_contain::OPEN_CONTAIN_FIELDS,
-            super::transport_contain::TRANSPORT_CONTAIN_FIELDS,
-            OVERLORD_CONTAIN_FIELDS,
-        )
-    }
-
-    pub fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
-        self.base.parse_from_config(config)?;
-        super::parse_with_fields_allow_unknown(config, self, OVERLORD_CONTAIN_FIELDS)
-    }
-}
+pub use generals_sim::object::transport_contain_data::OverlordContainModuleData;
 
 impl ContainerIniParse for OverlordContainModuleData {
     fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
         OverlordContainModuleData::parse_from_config(self, config)
     }
 }
-
-fn parse_payload_template_name(
-    _ini: &mut INI,
-    data: &mut OverlordContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    data.payload_template_names
-        .extend(tokens.iter().map(|token| (*token).to_string()));
-    Ok(())
-}
-
-fn parse_experience_sink_for_rider(
-    _ini: &mut INI,
-    data: &mut OverlordContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.experience_sink_for_rider = INI::parse_bool(token)?;
-    Ok(())
-}
-
-const OVERLORD_CONTAIN_FIELDS: &[FieldParse<OverlordContainModuleData>] = &[
-    FieldParse {
-        token: "PayloadTemplateName",
-        parse: parse_payload_template_name,
-    },
-    FieldParse {
-        token: "ExperienceSinkForRider",
-        parse: parse_experience_sink_for_rider,
-    },
-];
 
 /// Overlord contain module - tank with external bunker rider
 /// Matches C++ OverlordContain (OverlordContain.h:35-106)
@@ -1283,6 +1209,8 @@ mod tests {
     }
 
     use super::*;
+    use super::super::TransportContainModuleData;
+    use game_engine::common::ini::INI;
     use std::io;
 
     struct RecordingXfer {

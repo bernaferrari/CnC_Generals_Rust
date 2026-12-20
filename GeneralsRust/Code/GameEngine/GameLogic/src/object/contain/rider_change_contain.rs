@@ -8,299 +8,25 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use super::{ContainerIniParse, ContainerInterface};
 use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
 use crate::common::{
-    AsciiString, Coord3D, GameResult, LocomotorSetType, Matrix3D, ModelConditionFlags, ObjectID,
-    ObjectStatusMaskType, ObjectStatusTypes, PlayerMaskType,
+    Coord3D, GameResult, Matrix3D, ModelConditionFlags, ObjectID, ObjectStatusMaskType,
+    ObjectStatusTypes, PlayerMaskType,
 };
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::helpers::{TheGameLogic, TheInGameUI, TheThingFactory};
 use crate::modules::{ContainModuleInterface, ContainWant, UpdateSleepTime};
 use crate::object::contain::TransportContain;
 use crate::object::{Object, ObjectId};
-use crate::upgrade::modules::model_condition::parse_model_condition_flag as parse_model_condition_name;
-use crate::weapon::WeaponSetType;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::INIError;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
-
-
-/// Configuration data for RiderChangeContain module
-#[derive(Debug, Clone)]
-pub struct RiderChangeContainModuleData {
-    /// Configuration from parent TransportContain
-    pub base: super::TransportContainModuleData,
-    /// Rider info entries
-    pub riders: [RiderInfo; 8],
-    /// Scuttle delay in frames
-    pub scuttle_frames: u32,
-    /// Scuttle status (model condition)
-    pub scuttle_state: ModelConditionFlags,
-}
-
-#[derive(Debug, Clone)]
-pub struct RiderInfo {
-    pub template_name: String,
-    pub model_condition_flag: ModelConditionFlags,
-    pub weapon_set_flag: WeaponSetType,
-    pub object_status: ObjectStatusMaskType,
-    pub command_set: AsciiString,
-    pub locomotor_set: LocomotorSetType,
-}
-
-impl Default for RiderInfo {
-    fn default() -> Self {
-        Self {
-            template_name: String::new(),
-            model_condition_flag: ModelConditionFlags::empty(),
-            weapon_set_flag: WeaponSetType::Veteran,
-            object_status: ObjectStatusMaskType::empty(),
-            command_set: AsciiString::new(),
-            locomotor_set: LocomotorSetType::Invalid,
-        }
-    }
-}
-
-impl Default for RiderChangeContainModuleData {
-    fn default() -> Self {
-        Self {
-            base: Default::default(),
-            riders: std::array::from_fn(|_| RiderInfo::default()),
-            scuttle_frames: 0,
-            scuttle_state: ModelConditionFlags::TOPPLED,
-        }
-    }
-}
-
-impl RiderChangeContainModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_ancestor_fields(
-            self,
-            |data| &mut data.base,
-            |data| &mut data.base,
-            super::open_contain::OPEN_CONTAIN_FIELDS,
-            super::transport_contain::TRANSPORT_CONTAIN_FIELDS,
-            RIDER_CHANGE_FIELDS,
-        )
-    }
-
-    pub fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
-        self.base.parse_from_config(config)?;
-        super::parse_with_fields_allow_unknown(config, self, RIDER_CHANGE_FIELDS)
-    }
-}
+pub use generals_sim::object::transport_contain_data::{
+    RiderChangeContainModuleData, RiderInfo,
+};
 
 impl ContainerIniParse for RiderChangeContainModuleData {
     fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
         RiderChangeContainModuleData::parse_from_config(self, config)
     }
-}
-
-fn parse_rider_info_at(
-    index: usize,
-    _ini: &mut INI,
-    data: &mut RiderChangeContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.len() < 6 {
-        return Err(INIError::InvalidData);
-    }
-
-    data.riders[index] = RiderInfo {
-        template_name: tokens[0].to_string(),
-        model_condition_flag: parse_model_condition_flag(tokens[1])?,
-        weapon_set_flag: parse_weapon_set_type(tokens[2])?,
-        object_status: parse_object_status(tokens[3])?,
-        command_set: AsciiString::from(tokens[4]),
-        locomotor_set: parse_locomotor_set_type(tokens[5])?,
-    };
-    Ok(())
-}
-
-fn parse_rider1(
-    ini: &mut INI,
-    data: &mut RiderChangeContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_rider_info_at(0, ini, data, tokens)
-}
-
-fn parse_rider2(
-    ini: &mut INI,
-    data: &mut RiderChangeContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_rider_info_at(1, ini, data, tokens)
-}
-
-fn parse_rider3(
-    ini: &mut INI,
-    data: &mut RiderChangeContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_rider_info_at(2, ini, data, tokens)
-}
-
-fn parse_rider4(
-    ini: &mut INI,
-    data: &mut RiderChangeContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_rider_info_at(3, ini, data, tokens)
-}
-
-fn parse_rider5(
-    ini: &mut INI,
-    data: &mut RiderChangeContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_rider_info_at(4, ini, data, tokens)
-}
-
-fn parse_rider6(
-    ini: &mut INI,
-    data: &mut RiderChangeContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_rider_info_at(5, ini, data, tokens)
-}
-
-fn parse_rider7(
-    ini: &mut INI,
-    data: &mut RiderChangeContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_rider_info_at(6, ini, data, tokens)
-}
-
-fn parse_rider8(
-    ini: &mut INI,
-    data: &mut RiderChangeContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_rider_info_at(7, ini, data, tokens)
-}
-
-fn parse_scuttle_delay(
-    _ini: &mut INI,
-    data: &mut RiderChangeContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.scuttle_frames = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_scuttle_status(
-    _ini: &mut INI,
-    data: &mut RiderChangeContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.scuttle_state = parse_model_condition_flag(token)?;
-    Ok(())
-}
-
-const RIDER_CHANGE_FIELDS: &[FieldParse<RiderChangeContainModuleData>] = &[
-    FieldParse {
-        token: "Rider1",
-        parse: parse_rider1,
-    },
-    FieldParse {
-        token: "Rider2",
-        parse: parse_rider2,
-    },
-    FieldParse {
-        token: "Rider3",
-        parse: parse_rider3,
-    },
-    FieldParse {
-        token: "Rider4",
-        parse: parse_rider4,
-    },
-    FieldParse {
-        token: "Rider5",
-        parse: parse_rider5,
-    },
-    FieldParse {
-        token: "Rider6",
-        parse: parse_rider6,
-    },
-    FieldParse {
-        token: "Rider7",
-        parse: parse_rider7,
-    },
-    FieldParse {
-        token: "Rider8",
-        parse: parse_rider8,
-    },
-    FieldParse {
-        token: "ScuttleDelay",
-        parse: parse_scuttle_delay,
-    },
-    FieldParse {
-        token: "ScuttleStatus",
-        parse: parse_scuttle_status,
-    },
-];
-
-fn parse_locomotor_set_type(token: &str) -> Result<LocomotorSetType, INIError> {
-    let mut name = token.trim().to_ascii_uppercase();
-    if let Some(stripped) = name.strip_prefix("SET_") {
-        name = stripped.to_string();
-    }
-
-    match name.as_str() {
-        "NORMAL" => Ok(LocomotorSetType::Normal),
-        "NORMAL_UPGRADED" => Ok(LocomotorSetType::NormalUpgraded),
-        "FREEFALL" => Ok(LocomotorSetType::Freefall),
-        "WANDER" => Ok(LocomotorSetType::Wander),
-        "PANIC" => Ok(LocomotorSetType::Panic),
-        "TAXIING" => Ok(LocomotorSetType::Taxiing),
-        "SUPERSONIC" => Ok(LocomotorSetType::Supersonic),
-        "SLUGGISH" => Ok(LocomotorSetType::Sluggish),
-        _ => Err(INIError::InvalidData),
-    }
-}
-
-fn parse_weapon_set_type(token: &str) -> Result<WeaponSetType, INIError> {
-    let mut name = token.trim().to_ascii_uppercase();
-    if let Some(stripped) = name.strip_prefix("WEAPONSET_") {
-        name = stripped.to_string();
-    }
-
-    match name.as_str() {
-        "VETERAN" => Ok(WeaponSetType::Veteran),
-        "ELITE" => Ok(WeaponSetType::Elite),
-        "HERO" => Ok(WeaponSetType::Hero),
-        "PLAYER_UPGRADE" => Ok(WeaponSetType::PlayerUpgrade),
-        "CRATEUPGRADE_ONE" | "CRATE_UPGRADE_ONE" => Ok(WeaponSetType::CrateUpgradeOne),
-        "CRATEUPGRADE_TWO" | "CRATE_UPGRADE_TWO" => Ok(WeaponSetType::CrateUpgradeTwo),
-        "VEHICLE_HIJACK" => Ok(WeaponSetType::VehicleHijack),
-        "CARBOMB" | "CAR_BOMB" => Ok(WeaponSetType::CarBomb),
-        "MINE_CLEARING_DETAIL" => Ok(WeaponSetType::MineClearingDetail),
-        "RIDER1" | "WEAPON_RIDER1" => Ok(WeaponSetType::WeaponRider1),
-        "RIDER2" | "WEAPON_RIDER2" => Ok(WeaponSetType::WeaponRider2),
-        "RIDER3" | "WEAPON_RIDER3" => Ok(WeaponSetType::WeaponRider3),
-        "RIDER4" | "WEAPON_RIDER4" => Ok(WeaponSetType::WeaponRider4),
-        "RIDER5" | "WEAPON_RIDER5" => Ok(WeaponSetType::WeaponRider5),
-        "RIDER6" | "WEAPON_RIDER6" => Ok(WeaponSetType::WeaponRider6),
-        "RIDER7" | "WEAPON_RIDER7" => Ok(WeaponSetType::WeaponRider7),
-        "RIDER8" | "WEAPON_RIDER8" => Ok(WeaponSetType::WeaponRider8),
-        _ => Err(INIError::InvalidData),
-    }
-}
-
-fn parse_object_status(token: &str) -> Result<ObjectStatusMaskType, INIError> {
-    let name = token.trim();
-    ObjectStatusMaskType::from_case_insensitive_name(name)
-        .or_else(|| {
-            name.strip_prefix("OBJECT_STATUS_")
-                .and_then(ObjectStatusMaskType::from_case_insensitive_name)
-        })
-        .ok_or(INIError::InvalidData)
-}
-
-fn parse_model_condition_flag(token: &str) -> Result<ModelConditionFlags, INIError> {
-    parse_model_condition_name(token).ok_or(INIError::InvalidData)
 }
 
 fn rider_info_matches_template(
@@ -350,11 +76,13 @@ fn transfer_veterancy(from: &Arc<RwLock<Object>>, to: &Arc<RwLock<Object>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::{DefaultThingTemplate, KindOf};
+    use crate::common::{AsciiString, DefaultThingTemplate, KindOf, LocomotorSetType};
     use crate::object::drawable::{Drawable, DrawableExt, DrawableType};
     use crate::object::registry::OBJECT_REGISTRY;
     use crate::player::{Player, ThePlayerList};
     use crate::team::Team;
+    use crate::weapon::WeaponSetType;
+    use game_engine::common::ini::INI;
     use std::io;
 
     #[test]

@@ -25,64 +25,11 @@ use crate::modules::{
 use crate::object::Object;
 use crate::object::contain::OpenContain;
 use crate::object::drawable::DrawableArcExt;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::INIError;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
-const NO_START_Z: f32 = 1e10;
-const ALTITUDE_DAMP_START: f32 = 20.0;
-
-/// Configuration data for ParachuteContain module
-#[derive(Debug, Clone)]
-pub struct ParachuteContainModuleData {
-    /// Configuration from parent OpenContain
-    pub base: super::OpenContainModuleData,
-    /// Max pitch rate
-    pub pitch_rate_max: f32,
-    /// Max roll rate
-    pub roll_rate_max: f32,
-    /// Low altitude damping
-    pub low_altitude_damping: f32,
-    /// Deploy the parachute when we have traveled this far
-    pub para_open_dist: f32,
-    /// Free fall damage percent
-    pub free_fall_damage_percent: f32,
-    /// Kill when landing in water slop threshold
-    pub kill_when_landing_in_water_slop: f32,
-    /// Parachute open sound
-    pub parachute_open_sound: Option<AudioEventRts>,
-}
-
-impl Default for ParachuteContainModuleData {
-    fn default() -> Self {
-        Self {
-            base: Default::default(),
-            pitch_rate_max: 0.0,
-            roll_rate_max: 0.0,
-            low_altitude_damping: 0.2,
-            para_open_dist: 0.0,
-            free_fall_damage_percent: 0.5,
-            kill_when_landing_in_water_slop: 10.0,
-            parachute_open_sound: None,
-        }
-    }
-}
-
-impl ParachuteContainModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            super::open_contain::OPEN_CONTAIN_FIELDS,
-            PARACHUTE_CONTAIN_FIELDS,
-        )
-    }
-
-    pub fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
-        self.base.parse_from_config(config)?;
-        super::parse_with_fields_allow_unknown(config, self, PARACHUTE_CONTAIN_FIELDS)
-    }
-}
+pub use generals_sim::object::contain_data::ParachuteContainModuleData;
 
 impl ContainerIniParse for ParachuteContainModuleData {
     fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
@@ -90,110 +37,8 @@ impl ContainerIniParse for ParachuteContainModuleData {
     }
 }
 
-fn parse_pitch_rate_max(
-    _ini: &mut INI,
-    data: &mut ParachuteContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.pitch_rate_max = INI::parse_angular_velocity_real(token)?;
-    Ok(())
-}
-
-fn parse_roll_rate_max(
-    _ini: &mut INI,
-    data: &mut ParachuteContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.roll_rate_max = INI::parse_angular_velocity_real(token)?;
-    Ok(())
-}
-
-fn parse_low_altitude_damping(
-    _ini: &mut INI,
-    data: &mut ParachuteContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.low_altitude_damping = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_parachute_open_dist(
-    _ini: &mut INI,
-    data: &mut ParachuteContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.para_open_dist = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_kill_when_landing_in_water_slop(
-    _ini: &mut INI,
-    data: &mut ParachuteContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.kill_when_landing_in_water_slop = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_free_fall_damage_percent(
-    _ini: &mut INI,
-    data: &mut ParachuteContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.free_fall_damage_percent = INI::parse_percent_to_real(token)?;
-    Ok(())
-}
-
-fn parse_parachute_open_sound(
-    _ini: &mut INI,
-    data: &mut ParachuteContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    if token.eq_ignore_ascii_case("NONE") {
-        data.parachute_open_sound = None;
-    } else {
-        data.parachute_open_sound = Some(AudioEventRts::new(*token));
-    }
-    Ok(())
-}
-
-const PARACHUTE_CONTAIN_FIELDS: &[FieldParse<ParachuteContainModuleData>] = &[
-    FieldParse {
-        token: "PitchRateMax",
-        parse: parse_pitch_rate_max,
-    },
-    FieldParse {
-        token: "RollRateMax",
-        parse: parse_roll_rate_max,
-    },
-    FieldParse {
-        token: "LowAltitudeDamping",
-        parse: parse_low_altitude_damping,
-    },
-    FieldParse {
-        token: "ParachuteOpenDist",
-        parse: parse_parachute_open_dist,
-    },
-    FieldParse {
-        token: "KillWhenLandingInWaterSlop",
-        parse: parse_kill_when_landing_in_water_slop,
-    },
-    FieldParse {
-        token: "FreeFallDamagePercent",
-        parse: parse_free_fall_damage_percent,
-    },
-    FieldParse {
-        token: "ParachuteOpenSound",
-        parse: parse_parachute_open_sound,
-    },
-];
+const NO_START_Z: f32 = 1e10;
+const ALTITUDE_DAMP_START: f32 = 20.0;
 
 /// Parachute contain module - for airborne deployment
 #[derive(Debug)]
@@ -773,7 +618,7 @@ impl ParachuteContain {
                         );
                         self.need_to_update_rider_bones = true;
                         if let Some(sound) = &self.module_data.read().parachute_open_sound {
-                            let mut event = sound.clone();
+                            let mut event = AudioEventRts::new(sound.as_str());
                             event.set_object_id(rider_guard.get_id());
                             if let Some(audio) = TheAudio::of_object(&rider_guard) {
                                 audio.add_audio_event(&event);

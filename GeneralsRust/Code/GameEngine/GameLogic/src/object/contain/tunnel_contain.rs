@@ -22,67 +22,17 @@ use crate::modules::{
 use crate::object::contain::OpenContain;
 use crate::object::contain::open_contain::ObjectRelationship;
 use crate::object::{INVALID_ID, Object, ObjectID};
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::INIError;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
-/// Configuration data for TunnelContain module
-#[derive(Debug, Clone)]
-pub struct TunnelContainModuleData {
-    /// Configuration from parent OpenContain
-    pub base: super::OpenContainModuleData,
-    /// Time in frames for something to become fully healed
-    pub frames_for_full_heal: f32,
-}
-
-impl TunnelContainModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            super::open_contain::OPEN_CONTAIN_FIELDS,
-            TUNNEL_CONTAIN_FIELDS,
-        )
-    }
-
-    pub fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
-        self.base.parse_from_config(config)?;
-        super::parse_with_fields_allow_unknown(config, self, TUNNEL_CONTAIN_FIELDS)
-    }
-}
+pub use generals_sim::object::contain_data::TunnelContainModuleData;
 
 impl ContainerIniParse for TunnelContainModuleData {
     fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
         TunnelContainModuleData::parse_from_config(self, config)
     }
 }
-
-impl Default for TunnelContainModuleData {
-    fn default() -> Self {
-        let mut base = super::OpenContainModuleData::default();
-        base.allow_inside_kind_of = crate::common::KindOf::Infantry.cpp_mask();
-
-        Self {
-            base,
-            frames_for_full_heal: 1.0,
-        }
-    }
-}
-
-fn parse_time_for_full_heal(
-    _ini: &mut INI,
-    data: &mut TunnelContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.frames_for_full_heal = super::parse_duration_frames_real(token)?;
-    Ok(())
-}
-
-const TUNNEL_CONTAIN_FIELDS: &[FieldParse<TunnelContainModuleData>] = &[FieldParse {
-    token: "TimeForFullHeal",
-    parse: parse_time_for_full_heal,
-}];
 
 /// Tunnel contain module - stores passengers in the player's shared tunnel network
 #[derive(Debug)]

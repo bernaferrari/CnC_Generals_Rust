@@ -14,25 +14,9 @@ use crate::modules::{ContainModuleInterface, ContainWant, ExitDoorType, UpdateSl
 use crate::object::Object;
 use crate::object::contain::{ObjectTemplate, TransportContain};
 use crate::player::Player;
-use game_engine::common::ini::{INI, INIError};
+use game_engine::common::ini::INIError;
 use game_engine::common::thing::module::ModuleDataHandle;
-
-/// Configuration data for RailedTransportContain module
-#[derive(Debug, Clone, Default)]
-pub struct RailedTransportContainModuleData {
-    /// Configuration from parent TransportContain
-    pub base: super::TransportContainModuleData,
-}
-
-impl RailedTransportContainModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        self.base.parse_from_ini(ini)
-    }
-
-    pub fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
-        self.base.parse_from_config(config)
-    }
-}
+pub use generals_sim::object::transport_contain_data::RailedTransportContainModuleData;
 
 impl ContainerIniParse for RailedTransportContainModuleData {
     fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {

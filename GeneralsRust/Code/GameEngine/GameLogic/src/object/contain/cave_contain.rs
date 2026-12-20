@@ -20,64 +20,17 @@ use crate::system::cave_system::CaveSystem;
 use crate::system::game_logic::GameLogic;
 use crate::team::{TEAM_ID_INVALID, Team, TeamID};
 use crate::tunnel_tracker::TunnelTracker;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::INIError;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
-/// Configuration data for CaveContain module
-#[derive(Debug, Clone)]
-pub struct CaveContainModuleData {
-    /// Configuration from parent OpenContain
-    pub base: super::OpenContainModuleData,
-    /// Cave index for grouping - by default all caves are grouped as index 0
-    pub cave_index_data: i32,
-}
-
-impl Default for CaveContainModuleData {
-    fn default() -> Self {
-        Self {
-            base: Default::default(),
-            cave_index_data: 0, // By default, all Caves will be grouped together as number 0
-        }
-    }
-}
-
-impl CaveContainModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            super::open_contain::OPEN_CONTAIN_FIELDS,
-            CAVE_CONTAIN_FIELDS,
-        )
-    }
-
-    pub fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
-        self.base.parse_from_config(config)?;
-        super::parse_with_fields_allow_unknown(config, self, CAVE_CONTAIN_FIELDS)
-    }
-}
+pub use generals_sim::object::contain_data::CaveContainModuleData;
 
 impl ContainerIniParse for CaveContainModuleData {
     fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
         CaveContainModuleData::parse_from_config(self, config)
     }
 }
-
-fn parse_cave_index(
-    _ini: &mut INI,
-    data: &mut CaveContainModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.cave_index_data = INI::parse_int(token)?;
-    Ok(())
-}
-
-const CAVE_CONTAIN_FIELDS: &[FieldParse<CaveContainModuleData>] = &[FieldParse {
-    token: "CaveIndex",
-    parse: parse_cave_index,
-}];
 
 /// Cave contain module - handles cave-based transportation and containment
 #[derive(Debug)]

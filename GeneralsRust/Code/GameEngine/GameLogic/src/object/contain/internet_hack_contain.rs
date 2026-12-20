@@ -13,26 +13,9 @@ use crate::helpers::TheGameLogic;
 use crate::modules::{ContainModuleInterface, ContainWant, UpdateSleepTime};
 use crate::object::Object;
 use crate::object::contain::TransportContain;
-use game_engine::common::ini::{INI, INIError};
+use game_engine::common::ini::INIError;
 use game_engine::common::thing::module::ModuleDataHandle;
-
-/// Configuration data for InternetHackContain module
-#[derive(Debug, Clone, Default)]
-pub struct InternetHackContainModuleData {
-    /// Configuration from parent TransportContain
-    pub base: super::TransportContainModuleData,
-    // Hack-specific parameters would go here
-}
-
-impl InternetHackContainModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        self.base.parse_from_ini(ini)
-    }
-
-    pub fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
-        self.base.parse_from_config(config)
-    }
-}
+pub use generals_sim::object::transport_contain_data::InternetHackContainModuleData;
 
 impl ContainerIniParse for InternetHackContainModuleData {
     fn parse_from_config(&mut self, config: &str) -> Result<(), INIError> {
