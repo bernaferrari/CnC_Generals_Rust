@@ -6,326 +6,23 @@
 use crate::common::audio::AudioEventRts;
 use crate::common::{AsciiString, Bool, INVALID_ID, KindOf, ObjectID, ObjectStatusMaskType, ObjectStatusTypes, PathfindLayerEnum, Real, TheGameLogic, UnsignedInt};
 use crate::damage::DamageInfo;
-use crate::effects::{FXList, ObjectCreationList};
-use crate::helpers::{TheAudio, TheFXListStore, TheObjectCreationListStore, TheTerrainLogic};
+use crate::effects::ObjectCreationList;
+use crate::helpers::{TheFXListStore, TheObjectCreationListStore, TheTerrainLogic};
 use crate::modules::{
     BehaviorModuleInterface, DieModuleInterface, SlowDeathBehaviorInterface, UpdateModuleInterface,
     UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::slow_death_behavior::{self, SlowDeathBehaviorModuleData};
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
-    Module as EngineModule, ModuleData as EngineModuleData, ModuleDataHandle, ModuleDataView, NameKeyType,
+    Module as EngineModule, ModuleData as EngineModuleData, ModuleDataHandle, ModuleDataView,
+    NameKeyType,
 };
 use std::sync::{Arc, RwLock};
 
-#[derive(Clone, Debug)]
-pub struct JetSlowDeathBehaviorModuleData {
-    // C++ JetSlowDeathBehaviorModuleData derives from SlowDeathBehaviorModuleData.
-    pub base: SlowDeathBehaviorModuleData,
-    pub fx_on_ground_death: Option<FXList>,
-    pub ocl_on_ground_death: Option<Arc<ObjectCreationList>>,
-    pub fx_initial_death: Option<FXList>,
-    pub ocl_initial_death: Option<Arc<ObjectCreationList>>,
-    pub delay_secondary_from_initial_death: UnsignedInt,
-    pub fx_secondary: Option<FXList>,
-    pub ocl_secondary: Option<Arc<ObjectCreationList>>,
-    pub fx_hit_ground: Option<FXList>,
-    pub ocl_hit_ground: Option<Arc<ObjectCreationList>>,
-    pub delay_final_blow_up_from_hit_ground: UnsignedInt,
-    pub fx_final_blow_up: Option<FXList>,
-    pub ocl_final_blow_up: Option<Arc<ObjectCreationList>>,
-    pub death_loop_sound: AudioEventRts,
-    pub roll_rate: Real,
-    pub roll_rate_delta: Real,
-    pub pitch_rate: Real,
-    pub fall_how_fast: Real,
-}
+pub use generals_sim::object::slow_death_data::JetSlowDeathBehaviorModuleData;
 
-impl Default for JetSlowDeathBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: SlowDeathBehaviorModuleData::new(),
-            fx_on_ground_death: None,
-            ocl_on_ground_death: None,
-            fx_initial_death: None,
-            ocl_initial_death: None,
-            delay_secondary_from_initial_death: 0,
-            fx_secondary: None,
-            ocl_secondary: None,
-            fx_hit_ground: None,
-            ocl_hit_ground: None,
-            delay_final_blow_up_from_hit_ground: 0,
-            fx_final_blow_up: None,
-            ocl_final_blow_up: None,
-            death_loop_sound: AudioEventRts::new(""),
-            roll_rate: 0.0,
-            roll_rate_delta: 1.0,
-            pitch_rate: 0.0,
-            fall_how_fast: 0.0,
-        }
-    }
-}
-
-crate::impl_legacy_module_data_via_base!(JetSlowDeathBehaviorModuleData, base);
-
-// Retain the existing Rust module-data snapshot contract while correcting the
-// parser inheritance. Runtime Jet/SlowDeath snapshots are a separate contract;
-// this does not serialize immutable authored configuration as runtime state.
-
-impl JetSlowDeathBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // C++ JetSlowDeathBehavior.cpp:63-108 adds the complete SlowDeath
-        // table before Jet's fields, including the inherited DieMuxData fields.
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            slow_death_behavior::SLOW_DEATH_BEHAVIOR_FIELDS,
-            JET_SLOW_DEATH_FIELDS,
-        )
-    }
-}
-
-fn token<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    tokens.first().copied().ok_or(INIError::InvalidData)
-}
-
-fn parse_fx_slot(data: &mut Option<FXList>, tokens: &[&str]) -> Result<(), INIError> {
-    let name = token(tokens)?;
-    *data = TheFXListStore::find_fx_list(name).or_else(|| {
-        if name.eq_ignore_ascii_case("None") {
-            None
-        } else {
-            Some(TheFXListStore::ensure_fx_list(name))
-        }
-    });
-    Ok(())
-}
-
-fn parse_ocl_slot(
-    data: &mut Option<Arc<ObjectCreationList>>,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let name = token(tokens)?;
-    *data = TheObjectCreationListStore::find_object_creation_list(name);
-    Ok(())
-}
-
-fn parse_fx_on_ground_death(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_slot(&mut data.fx_on_ground_death, tokens)
-}
-
-fn parse_ocl_on_ground_death(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_ocl_slot(&mut data.ocl_on_ground_death, tokens)
-}
-
-fn parse_fx_initial_death(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_slot(&mut data.fx_initial_death, tokens)
-}
-
-fn parse_ocl_initial_death(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_ocl_slot(&mut data.ocl_initial_death, tokens)
-}
-
-fn parse_delay_secondary(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.delay_secondary_from_initial_death = INI::parse_duration_unsigned_int(token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_fx_secondary(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_slot(&mut data.fx_secondary, tokens)
-}
-
-fn parse_ocl_secondary(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_ocl_slot(&mut data.ocl_secondary, tokens)
-}
-
-fn parse_fx_hit_ground(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_slot(&mut data.fx_hit_ground, tokens)
-}
-
-fn parse_ocl_hit_ground(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_ocl_slot(&mut data.ocl_hit_ground, tokens)
-}
-
-fn parse_delay_final(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.delay_final_blow_up_from_hit_ground = INI::parse_duration_unsigned_int(token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_fx_final_blow_up(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_slot(&mut data.fx_final_blow_up, tokens)
-}
-
-fn parse_ocl_final_blow_up(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_ocl_slot(&mut data.ocl_final_blow_up, tokens)
-}
-
-fn parse_death_loop_sound(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.death_loop_sound = AudioEventRts::new(token(tokens)?);
-    Ok(())
-}
-
-fn parse_roll_rate(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.roll_rate = INI::parse_real(token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_roll_rate_delta(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.roll_rate_delta = INI::parse_percent_to_real(token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_pitch_rate(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.pitch_rate = INI::parse_real(token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_fall_how_fast(
-    _ini: &mut INI,
-    data: &mut JetSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.fall_how_fast = INI::parse_percent_to_real(token(tokens)?)?;
-    Ok(())
-}
-
-const JET_SLOW_DEATH_FIELDS: &[FieldParse<JetSlowDeathBehaviorModuleData>] = &[
-    FieldParse {
-        token: "FXOnGroundDeath",
-        parse: parse_fx_on_ground_death,
-    },
-    FieldParse {
-        token: "OCLOnGroundDeath",
-        parse: parse_ocl_on_ground_death,
-    },
-    FieldParse {
-        token: "FXInitialDeath",
-        parse: parse_fx_initial_death,
-    },
-    FieldParse {
-        token: "OCLInitialDeath",
-        parse: parse_ocl_initial_death,
-    },
-    FieldParse {
-        token: "DelaySecondaryFromInitialDeath",
-        parse: parse_delay_secondary,
-    },
-    FieldParse {
-        token: "FXSecondary",
-        parse: parse_fx_secondary,
-    },
-    FieldParse {
-        token: "OCLSecondary",
-        parse: parse_ocl_secondary,
-    },
-    FieldParse {
-        token: "FXHitGround",
-        parse: parse_fx_hit_ground,
-    },
-    FieldParse {
-        token: "OCLHitGround",
-        parse: parse_ocl_hit_ground,
-    },
-    FieldParse {
-        token: "DelayFinalBlowUpFromHitGround",
-        parse: parse_delay_final,
-    },
-    FieldParse {
-        token: "FXFinalBlowUp",
-        parse: parse_fx_final_blow_up,
-    },
-    FieldParse {
-        token: "OCLFinalBlowUp",
-        parse: parse_ocl_final_blow_up,
-    },
-    FieldParse {
-        token: "DeathLoopSound",
-        parse: parse_death_loop_sound,
-    },
-    FieldParse {
-        token: "RollRate",
-        parse: parse_roll_rate,
-    },
-    FieldParse {
-        token: "RollRateDelta",
-        parse: parse_roll_rate_delta,
-    },
-    FieldParse {
-        token: "PitchRate",
-        parse: parse_pitch_rate,
-    },
-    FieldParse {
-        token: "FallHowFast",
-        parse: parse_fall_how_fast,
-    },
-];
+impl crate::common::types::ModuleData for JetSlowDeathBehaviorModuleData {}
 
 pub struct JetSlowDeathBehavior {
     /// C++ TheAudio of the engine this Object was born into.
@@ -374,15 +71,21 @@ impl JetSlowDeathBehavior {
         })
     }
 
-    fn do_fx(&self, fx: &Option<FXList>, object: &Arc<RwLock<GameObject>>) {
-        if let Some(fx) = fx {
-            let _ = fx.do_fx_obj(object, None);
+    fn do_fx(&self, fx_name: Option<&str>, object: &Arc<RwLock<GameObject>>) {
+        if let Some(name) = fx_name {
+            if let Some(fx) = TheFXListStore::find_fx_list(name).or_else(|| {
+                (!name.eq_ignore_ascii_case("None")).then(|| TheFXListStore::ensure_fx_list(name))
+            }) {
+                let _ = fx.do_fx_obj(object, None);
+            }
         }
     }
 
-    fn do_ocl(&self, ocl: &Option<Arc<ObjectCreationList>>, object: &Arc<RwLock<GameObject>>) {
-        if let Some(ocl) = ocl {
-            let _ = ObjectCreationList::create(ocl, object, None);
+    fn do_ocl(&self, ocl_name: Option<&str>, object: &Arc<RwLock<GameObject>>) {
+        if let Some(name) = ocl_name {
+            if let Some(ocl) = TheObjectCreationListStore::find_object_creation_list(name) {
+                let _ = ObjectCreationList::create(&ocl, object, None);
+            }
         }
     }
 
@@ -431,14 +134,17 @@ impl JetSlowDeathBehavior {
             return;
         };
 
-        self.do_fx(&self.module_data.read().fx_initial_death, &object);
-        self.do_ocl(&self.module_data.read().ocl_initial_death, &object);
-
-        let death_loop_sound = {
+        let (fx_initial_death, ocl_initial_death, death_loop_sound) = {
             let data = self.module_data.read();
-            (!data.death_loop_sound.get_event_name().is_empty())
-                .then(|| data.death_loop_sound.clone())
+            (
+                data.fx_initial_death.clone(),
+                data.ocl_initial_death.clone(),
+                (!data.death_loop_sound.is_empty())
+                    .then(|| AudioEventRts::new(data.death_loop_sound.as_str())),
+            )
         };
+        self.do_fx(fx_initial_death.as_deref(), &object);
+        self.do_ocl(ocl_initial_death.as_deref(), &object);
         if let Some(death_loop_sound) = death_loop_sound {
             self.death_loop_sound = death_loop_sound;
             if let Ok(object_guard) = object.read() {
@@ -523,14 +229,22 @@ impl UpdateModuleInterface for JetSlowDeathBehavior {
 
             if height <= 0.0 || hit_tree {
                 self.stop_loop_sound();
-                self.do_fx(&self.module_data.read().fx_hit_ground, &object);
-                self.do_ocl(&self.module_data.read().ocl_hit_ground, &object);
+                let (fx_hit_ground, ocl_hit_ground, pitch_rate) = {
+                    let data = self.module_data.read();
+                    (
+                        data.fx_hit_ground.clone(),
+                        data.ocl_hit_ground.clone(),
+                        data.pitch_rate,
+                    )
+                };
+                self.do_fx(fx_hit_ground.as_deref(), &object);
+                self.do_ocl(ocl_hit_ground.as_deref(), &object);
                 self.timer_on_ground_frame = TheGameLogic::get_frame();
 
                 if let Ok(object_guard) = object.read() {
                     if let Some(physics) = object_guard.get_physics() {
                         if let Ok(mut physics) = physics.access() {
-                            physics.set_pitch_rate(self.module_data.read().pitch_rate);
+                            physics.set_pitch_rate(pitch_rate);
                         }
                     }
                 }
@@ -540,15 +254,23 @@ impl UpdateModuleInterface for JetSlowDeathBehavior {
                 && TheGameLogic::get_frame().saturating_sub(self.timer_death_frame)
                     >= self.module_data.read().delay_secondary_from_initial_death
             {
-                self.do_fx(&self.module_data.read().fx_secondary, &object);
-                self.do_ocl(&self.module_data.read().ocl_secondary, &object);
+                let (fx_secondary, ocl_secondary) = {
+                    let data = self.module_data.read();
+                    (data.fx_secondary.clone(), data.ocl_secondary.clone())
+                };
+                self.do_fx(fx_secondary.as_deref(), &object);
+                self.do_ocl(ocl_secondary.as_deref(), &object);
                 self.timer_death_frame = 0;
             }
         } else if TheGameLogic::get_frame().saturating_sub(self.timer_on_ground_frame)
             >= self.module_data.read().delay_final_blow_up_from_hit_ground
         {
-            self.do_fx(&self.module_data.read().fx_final_blow_up, &object);
-            self.do_ocl(&self.module_data.read().ocl_final_blow_up, &object);
+            let (fx_final_blow_up, ocl_final_blow_up) = {
+                let data = self.module_data.read();
+                (data.fx_final_blow_up.clone(), data.ocl_final_blow_up.clone())
+            };
+            self.do_fx(fx_final_blow_up.as_deref(), &object);
+            self.do_ocl(ocl_final_blow_up.as_deref(), &object);
             self.destroy_owner();
         }
 
@@ -577,8 +299,15 @@ impl DieModuleInterface for JetSlowDeathBehavior {
             .unwrap_or(true);
 
         if ground_death {
-            self.do_fx(&self.module_data.read().fx_on_ground_death, &object);
-            self.do_ocl(&self.module_data.read().ocl_on_ground_death, &object);
+            let (fx_on_ground_death, ocl_on_ground_death) = {
+                let data = self.module_data.read();
+                (
+                    data.fx_on_ground_death.clone(),
+                    data.ocl_on_ground_death.clone(),
+                )
+            };
+            self.do_fx(fx_on_ground_death.as_deref(), &object);
+            self.do_ocl(ocl_on_ground_death.as_deref(), &object);
             self.destroy_owner();
         } else {
             self.begin_slow_death_internal(damage);
@@ -699,8 +428,7 @@ impl BehaviorModuleInterface for JetSlowDeathBehaviorModule {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::object::behavior::behavior_module::BehaviorModuleData;
-    use std::io::Cursor;
+    use game_engine::common::ini::{INI, INIError};
 
     #[test]
     fn jet_slow_death_inherits_cpp_defaults_and_one_module_tag() {
@@ -716,7 +444,7 @@ mod tests {
         assert_eq!(data.fall_how_fast, 0.0);
         assert_eq!(data.delay_secondary_from_initial_death, 0);
         assert_eq!(data.delay_final_blow_up_from_hit_ground, 0);
-        assert_eq!(data.death_loop_sound.get_event_name(), "");
+        assert_eq!(data.death_loop_sound, "");
         assert_eq!(EngineModuleData::get_module_tag_name_key(&data), 0);
         EngineModuleData::set_module_tag_name_key(&mut data, 173);
         assert_eq!(EngineModuleData::get_module_tag_name_key(&data), 173);
@@ -794,7 +522,7 @@ mod tests {
         assert_ne!(data.base.die_mux_data.veterancy_levels & 1, 0);
         assert_eq!(data.base.die_mux_data.exempt_status.bits(), 1 << 4);
         assert_eq!(data.base.die_mux_data.required_status.bits(), 1 << 7);
-        assert_eq!(data.death_loop_sound.get_event_name(), "JetDeathLoop");
+        assert_eq!(data.death_loop_sound, "JetDeathLoop");
         assert_eq!(data.roll_rate, 0.125);
         assert!((data.roll_rate_delta - 1.05).abs() < f32::EPSILON);
         assert_eq!(data.pitch_rate, -0.25);

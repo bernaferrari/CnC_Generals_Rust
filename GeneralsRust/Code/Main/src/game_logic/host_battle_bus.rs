@@ -100,10 +100,8 @@ pub fn leftover_battle_bus_fx(template_name: &str) -> (Option<String>, Option<St
         >()
         {
             return (
-                data.fx_start_undeath
-                    .as_ref()
-                    .map(|fx| fx.name().to_string()),
-                data.fx_hit_ground.as_ref().map(|fx| fx.name().to_string()),
+                data.fx_start_undeath.clone(),
+                data.fx_hit_ground.clone(),
             );
         }
         let nonempty = |key: &str| {

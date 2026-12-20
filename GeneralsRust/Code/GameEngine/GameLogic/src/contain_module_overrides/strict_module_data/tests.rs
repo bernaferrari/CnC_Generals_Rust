@@ -562,15 +562,15 @@ fn strict_jet_slow_death_admits_the_real_airforce_spectre_declaration_and_reject
     assert_eq!(jet.delay_secondary_from_initial_death, 15);
     assert_eq!(jet.delay_final_blow_up_from_hit_ground, 6);
     assert_eq!(
-        jet.fx_initial_death.as_ref().map(|fx| fx.name()),
+        jet.fx_initial_death.as_deref(),
         Some("FX_SpectreGunshipExplosionLight")
     );
     assert_eq!(
-        jet.fx_secondary.as_ref().map(|fx| fx.name()),
+        jet.fx_secondary.as_deref(),
         Some("FX_spectreDeathExplosion")
     );
     assert_eq!(
-        jet.fx_hit_ground.as_ref().map(|fx| fx.name()),
+        jet.fx_hit_ground.as_deref(),
         Some("FX_spectreGunshipDeathExplosion")
     );
     assert!(

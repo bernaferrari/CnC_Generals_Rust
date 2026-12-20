@@ -13,483 +13,33 @@ use log::warn;
 use std::any::Any;
 use std::sync::{Arc, RwLock};
 
-use crate::common::{AsciiString, Bool, Coord3D, DisabledType, Int, ModelConditionFlags, ModuleData, ObjectID, Real, UnsignedInt};
+use crate::common::{AsciiString, Bool, Coord3D, DisabledType, Int, ModelConditionFlags, ObjectID, Real, UnsignedInt};
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::helpers::{TheFXListStore, TheGameLogic, TheObjectCreationListStore};
 use crate::modules::{
     BehaviorModuleInterface, ContainModuleInterfaceExt, DieModuleInterface,
     SlowDeathBehaviorInterface, UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::slow_death_behavior::{
-    SlowDeathBehavior, SlowDeathBehaviorModuleData, SlowDeathPhaseType, parse_death_types,
-    parse_destruction_altitude, parse_destruction_delay, parse_destruction_delay_variance,
-    parse_exempt_status, parse_fling_force, parse_fling_force_variance, parse_fling_pitch,
-    parse_fling_pitch_variance, parse_fx, parse_modifier_bonus_per_overkill_percent, parse_ocl,
-    parse_probability_modifier, parse_required_status, parse_sink_delay, parse_sink_delay_variance,
-    parse_sink_rate, parse_veterancy_levels, parse_weapon,
-};
+use crate::object::behavior::slow_death_behavior::{SlowDeathBehavior, SlowDeathPhaseType};
 use crate::object::die::DieMuxDataExt;
 use crate::object::{
     INVALID_ID as OBJECT_INVALID_ID, Object as GameObject, registry::OBJECT_REGISTRY,
 };
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::INI;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
-    Module as EngineModule, ModuleData as ThingModuleData, NameKeyType, Object as ModuleObject,
+    Module as EngineModule, ModuleData as ThingModuleData, NameKeyType,
     Thing as ModuleThing,
 };
 
 use crate::effects::{FXList, ObjectCreationList};
 
+pub use generals_sim::object::slow_death_data::BattleBusSlowDeathBehaviorModuleData;
+
 /// Wave 414: host-only path has no dual-world factory objects.
 #[inline]
 fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
-}
-
-// -------------------------------------------------------------------------------------------------
-// INI helpers
-// -------------------------------------------------------------------------------------------------
-
-use super::behavior_module::first_ini_value_token as first_value_token;
-
-fn parse_real(value: &str) -> Result<Real, INIError> {
-    INI::parse_real(value)
-}
-
-fn parse_percent_to_real(value: &str) -> Result<Real, INIError> {
-    INI::parse_percent_to_real(value)
-}
-
-fn parse_duration_frames(value: &str) -> Result<UnsignedInt, INIError> {
-    INI::parse_duration_unsigned_int(value)
-}
-
-fn parse_fx_ref(
-    _ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-    assign: impl Fn(&mut BattleBusSlowDeathBehaviorModuleData, Option<FXList>),
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    if value.eq_ignore_ascii_case("NONE") {
-        assign(data, None);
-    } else {
-        let fx = TheFXListStore::lookup_fx_list(value);
-        if fx.is_none() {
-            log::warn!("BattleBusSlowDeathBehavior: unresolved FXList '{}'", value);
-        }
-        assign(data, fx);
-    }
-    Ok(())
-}
-
-fn parse_ocl_ref(
-    _ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-    assign: impl Fn(&mut BattleBusSlowDeathBehaviorModuleData, Option<Arc<ObjectCreationList>>),
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    if value.eq_ignore_ascii_case("NONE") {
-        assign(data, None);
-    } else {
-        let ocl = TheObjectCreationListStore::find_object_creation_list(value);
-        if ocl.is_none() {
-            log::warn!("BattleBusSlowDeathBehavior: unresolved OCL '{}'", value);
-        }
-        assign(data, ocl);
-    }
-    Ok(())
-}
-
-fn parse_fx_start_undeath_field(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_ref(ini, data, tokens, |d, fx| d.fx_start_undeath = fx)
-}
-
-fn parse_ocl_start_undeath_field(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_ocl_ref(ini, data, tokens, |d, ocl| d.ocl_start_undeath = ocl)
-}
-
-fn parse_fx_hit_ground_field(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_ref(ini, data, tokens, |d, fx| d.fx_hit_ground = fx)
-}
-
-fn parse_ocl_hit_ground_field(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_ocl_ref(ini, data, tokens, |d, ocl| d.ocl_hit_ground = ocl)
-}
-
-fn parse_throw_force_field(
-    _ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.throw_force = parse_real(value)?;
-    Ok(())
-}
-
-fn parse_percent_damage_field(
-    _ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.percent_damage_to_passengers = parse_percent_to_real(value)?;
-    Ok(())
-}
-
-fn parse_empty_hulk_delay_field(
-    _ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.empty_hulk_destruction_delay = parse_duration_frames(value)?;
-    Ok(())
-}
-
-fn with_base_mut<F>(data: &mut BattleBusSlowDeathBehaviorModuleData, f: F) -> Result<(), INIError>
-where
-    F: FnOnce(&mut SlowDeathBehaviorModuleData) -> Result<(), INIError>,
-{
-    f(&mut data.base)
-}
-
-fn parse_base_sink_rate(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_sink_rate(ini, base, tokens))
-}
-
-fn parse_base_probability_modifier(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_probability_modifier(ini, base, tokens))
-}
-
-fn parse_base_modifier_bonus_per_overkill_percent(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| {
-        parse_modifier_bonus_per_overkill_percent(ini, base, tokens)
-    })
-}
-
-fn parse_base_sink_delay(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_sink_delay(ini, base, tokens))
-}
-
-fn parse_base_sink_delay_variance(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_sink_delay_variance(ini, base, tokens))
-}
-
-fn parse_base_destruction_delay(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_destruction_delay(ini, base, tokens))
-}
-
-fn parse_base_destruction_delay_variance(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| {
-        parse_destruction_delay_variance(ini, base, tokens)
-    })
-}
-
-fn parse_base_destruction_altitude(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_destruction_altitude(ini, base, tokens))
-}
-
-fn parse_base_fx(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_fx(ini, base, tokens))
-}
-
-fn parse_base_ocl(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_ocl(ini, base, tokens))
-}
-
-fn parse_base_weapon(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_weapon(ini, base, tokens))
-}
-
-fn parse_base_fling_force(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_fling_force(ini, base, tokens))
-}
-
-fn parse_base_fling_force_variance(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_fling_force_variance(ini, base, tokens))
-}
-
-fn parse_base_fling_pitch(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_fling_pitch(ini, base, tokens))
-}
-
-fn parse_base_fling_pitch_variance(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_fling_pitch_variance(ini, base, tokens))
-}
-
-fn parse_base_death_types(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_death_types(ini, base, tokens))
-}
-
-fn parse_base_veterancy_levels(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_veterancy_levels(ini, base, tokens))
-}
-
-fn parse_base_exempt_status(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_exempt_status(ini, base, tokens))
-}
-
-fn parse_base_required_status(
-    ini: &mut INI,
-    data: &mut BattleBusSlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    with_base_mut(data, |base| parse_required_status(ini, base, tokens))
-}
-
-const BATTLE_BUS_SLOW_DEATH_FIELDS: &[FieldParse<BattleBusSlowDeathBehaviorModuleData>] = &[
-    FieldParse {
-        token: "SinkRate",
-        parse: parse_base_sink_rate,
-    },
-    FieldParse {
-        token: "ProbabilityModifier",
-        parse: parse_base_probability_modifier,
-    },
-    FieldParse {
-        token: "ModifierBonusPerOverkillPercent",
-        parse: parse_base_modifier_bonus_per_overkill_percent,
-    },
-    FieldParse {
-        token: "SinkDelay",
-        parse: parse_base_sink_delay,
-    },
-    FieldParse {
-        token: "SinkDelayVariance",
-        parse: parse_base_sink_delay_variance,
-    },
-    FieldParse {
-        token: "DestructionDelay",
-        parse: parse_base_destruction_delay,
-    },
-    FieldParse {
-        token: "DestructionDelayVariance",
-        parse: parse_base_destruction_delay_variance,
-    },
-    FieldParse {
-        token: "DestructionAltitude",
-        parse: parse_base_destruction_altitude,
-    },
-    FieldParse {
-        token: "FX",
-        parse: parse_base_fx,
-    },
-    FieldParse {
-        token: "OCL",
-        parse: parse_base_ocl,
-    },
-    FieldParse {
-        token: "Weapon",
-        parse: parse_base_weapon,
-    },
-    FieldParse {
-        token: "FlingForce",
-        parse: parse_base_fling_force,
-    },
-    FieldParse {
-        token: "FlingForceVariance",
-        parse: parse_base_fling_force_variance,
-    },
-    FieldParse {
-        token: "FlingPitch",
-        parse: parse_base_fling_pitch,
-    },
-    FieldParse {
-        token: "FlingPitchVariance",
-        parse: parse_base_fling_pitch_variance,
-    },
-    FieldParse {
-        token: "DeathTypes",
-        parse: parse_base_death_types,
-    },
-    FieldParse {
-        token: "VeterancyLevels",
-        parse: parse_base_veterancy_levels,
-    },
-    FieldParse {
-        token: "ExemptStatus",
-        parse: parse_base_exempt_status,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_base_required_status,
-    },
-    FieldParse {
-        token: "FXStartUndeath",
-        parse: parse_fx_start_undeath_field,
-    },
-    FieldParse {
-        token: "OCLStartUndeath",
-        parse: parse_ocl_start_undeath_field,
-    },
-    FieldParse {
-        token: "FXHitGround",
-        parse: parse_fx_hit_ground_field,
-    },
-    FieldParse {
-        token: "OCLHitGround",
-        parse: parse_ocl_hit_ground_field,
-    },
-    FieldParse {
-        token: "ThrowForce",
-        parse: parse_throw_force_field,
-    },
-    FieldParse {
-        token: "PercentDamageToPassengers",
-        parse: parse_percent_damage_field,
-    },
-    FieldParse {
-        token: "EmptyHulkDestructionDelay",
-        parse: parse_empty_hulk_delay_field,
-    },
-];
-
-// -------------------------------------------------------------------------------------------------
-// Module data
-// -------------------------------------------------------------------------------------------------
-
-#[derive(Debug, Clone)]
-pub struct BattleBusSlowDeathBehaviorModuleData {
-    module_tag_name_key: NameKeyType,
-    pub base: SlowDeathBehaviorModuleData,
-    pub fx_start_undeath: Option<FXList>,
-    pub ocl_start_undeath: Option<Arc<ObjectCreationList>>,
-    pub fx_hit_ground: Option<FXList>,
-    pub ocl_hit_ground: Option<Arc<ObjectCreationList>>,
-    pub throw_force: Real,
-    pub percent_damage_to_passengers: Real,
-    pub empty_hulk_destruction_delay: UnsignedInt,
-}
-
-impl BattleBusSlowDeathBehaviorModuleData {
-    pub fn new() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            base: SlowDeathBehaviorModuleData::new(),
-            fx_start_undeath: None,
-            ocl_start_undeath: None,
-            fx_hit_ground: None,
-            ocl_hit_ground: None,
-            throw_force: 1.0,
-            percent_damage_to_passengers: 0.0,
-            empty_hulk_destruction_delay: 0,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, BATTLE_BUS_SLOW_DEATH_FIELDS)
-    }
-}
-
-impl Default for BattleBusSlowDeathBehaviorModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ThingModuleData for BattleBusSlowDeathBehaviorModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
 }
 
 
@@ -654,15 +204,21 @@ impl BattleBusSlowDeathBehavior {
     }
 
     fn finish_first_death(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let guard = self.module_data.read();
-        let data = guard.downcast_ref::<BattleBusSlowDeathBehaviorModuleData>().expect("invalid battle bus module data");
-        if let Some(fx) = &data.fx_hit_ground {
-            self.execute_fx_at_object_id(fx)?;
+        let (fx_name, ocl_name) = {
+            let guard = self.module_data.read();
+            let data = guard.downcast_ref::<BattleBusSlowDeathBehaviorModuleData>().expect("invalid battle bus module data");
+            (data.fx_hit_ground.clone(), data.ocl_hit_ground.clone())
+        };
+        if let Some(fx_name) = fx_name {
+            if let Some(fx) = TheFXListStore::lookup_fx_list(&fx_name) {
+                self.execute_fx_at_object_id(&fx)?;
+            }
         }
-        if let Some(ocl) = &data.ocl_hit_ground {
-            self.execute_ocl_at_object_id(ocl)?;
+        if let Some(ocl_name) = ocl_name {
+            if let Some(ocl) = TheObjectCreationListStore::find_object_creation_list(&ocl_name) {
+                self.execute_ocl_at_object_id(&ocl)?;
+            }
         }
-        drop(guard);
 
         self.is_in_first_death = false;
 
@@ -705,9 +261,16 @@ impl SlowDeathBehaviorInterface for BattleBusSlowDeathBehavior {
         &mut self,
         damage_info: &DamageInfo,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let handle = self.module_data.clone();
-        let guard = handle.read();
-        let data = guard.downcast_ref::<BattleBusSlowDeathBehaviorModuleData>().expect("invalid battle bus module data");
+        let (fx_name, ocl_name, throw_force, percent_damage_to_passengers) = {
+            let guard = self.module_data.read();
+            let data = guard.downcast_ref::<BattleBusSlowDeathBehaviorModuleData>().expect("invalid battle bus module data");
+            (
+                data.fx_start_undeath.clone(),
+                data.ocl_start_undeath.clone(),
+                data.throw_force,
+                data.percent_damage_to_passengers,
+            )
+        };
         self.last_damage_info = Some(damage_info.clone());
 
         if !self.is_real_death {
@@ -717,14 +280,17 @@ impl SlowDeathBehaviorInterface for BattleBusSlowDeathBehavior {
             self.penalty_death_frame = 0;
 
             // C++ lines 128-130: First do the special effects
-            if let Some(fx) = &data.fx_start_undeath {
-                self.execute_fx_at_object_id(fx)?;
+            if let Some(fx_name) = fx_name {
+                if let Some(fx) = TheFXListStore::lookup_fx_list(&fx_name) {
+                    self.execute_fx_at_object_id(&fx)?;
+                }
             }
-            if let Some(ocl) = &data.ocl_start_undeath {
-                self.execute_ocl_at_object_id(ocl)?;
+            if let Some(ocl_name) = ocl_name {
+                if let Some(ocl) = TheObjectCreationListStore::find_object_creation_list(&ocl_name) {
+                    self.execute_ocl_at_object_id(&ocl)?;
+                }
             }
 
-            let throw_force = data.throw_force;
             // C++ lines 132-151: AI idle + physics throw
             let _ = self.with_object(|obj_guard| {
                 if let Some(ai) = obj_guard.get_ai() {
@@ -744,8 +310,8 @@ impl SlowDeathBehaviorInterface for BattleBusSlowDeathBehavior {
             });
 
             // C++ lines 153-155: Hit those inside for some damage
-            if data.percent_damage_to_passengers > 0.0 {
-                self.damage_passengers(data.percent_damage_to_passengers)?;
+            if percent_damage_to_passengers > 0.0 {
+                self.damage_passengers(percent_damage_to_passengers)?;
             }
 
             let now = TheGameLogic::get_frame();
@@ -757,7 +323,6 @@ impl SlowDeathBehaviorInterface for BattleBusSlowDeathBehavior {
                 }
             }
         } else {
-            drop(guard);
             // C++ lines 159-163: If a real death, delegate to base SlowDeathBehavior
             self.is_in_first_death = false;
             self.begin_base_slow_death(damage_info)?;
@@ -1034,7 +599,10 @@ pub fn battle_bus_slow_death_module_factory(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::thing::module::ModuleData as ThingModuleDataTrait;
+    use game_engine::common::thing::module::Object as ModuleObject;
+    use generals_sim::object::slow_death_data::{
+        parse_battle_bus_base_probability_modifier, parse_battle_bus_fx_ref,
+    };
 
     #[derive(Debug, Clone)]
     struct StubThing;
@@ -1074,7 +642,7 @@ mod tests {
     fn cloned_data_keeps_inherited_fields_independently_parseable() {
         let original = BattleBusSlowDeathBehaviorModuleData::default();
         let mut fork = original.clone();
-        parse_base_probability_modifier(&mut INI::new(), &mut fork, &["42"])
+        parse_battle_bus_base_probability_modifier(&mut INI::new(), &mut fork, &["42"])
             .expect("parse inherited field in cloned data");
         assert_eq!(original.base.probability_modifier, 10);
         assert_eq!(fork.base.probability_modifier, 42);
@@ -1098,7 +666,7 @@ mod tests {
     fn parse_fx_ref_keeps_missing_reference_none() {
         let mut ini = INI::new();
         let mut data = BattleBusSlowDeathBehaviorModuleData::default();
-        parse_fx_ref(
+        parse_battle_bus_fx_ref(
             &mut ini,
             &mut data,
             &["MissingBattleBusFx_ParityTest_20260302"],
@@ -1110,9 +678,15 @@ mod tests {
 
     #[test]
     fn parse_duration_frames_matches_cpp_scan_unsigned_int() {
-        assert_eq!(parse_duration_frames("1500ms").expect("duration"), 45);
+        assert_eq!(
+            INI::parse_duration_unsigned_int("1500ms").expect("duration"),
+            45
+        );
         // C++ INI::parseDurationUnsignedInt (INI.cpp:1693-1697) uses scanUnsignedInt ("%u"):
         // "1.5s" scans 1 ms -> ceil(1 * 30 / 1000) == 1 frame.
-        assert_eq!(parse_duration_frames("1.5s").expect("duration"), 1);
+        assert_eq!(
+            INI::parse_duration_unsigned_int("1.5s").expect("duration"),
+            1
+        );
     }
 }

@@ -8,8 +8,8 @@
 
 use crate::common::INVALID_ID;
 use crate::common::{
-    Bool, Byte, Coord3D, DisabledMaskType, DisabledType, ICoord3D, Int, KindOf,
-    LOGICFRAMES_PER_SECOND, Matrix3D, ModuleData, ObjectID, PI, Real, SECONDS_PER_LOGICFRAME_REAL,
+    Bool, Coord3D, DisabledMaskType, DisabledType, ICoord3D, Int, KindOf,
+    LOGICFRAMES_PER_SECOND, Matrix3D, ObjectID, PI, Real, SECONDS_PER_LOGICFRAME_REAL,
     UnsignedInt, Vector3,
 };
 use std::any::Any;
@@ -30,7 +30,6 @@ use crate::common::{
 };
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::drawable::Drawable;
-use crate::effects::{FXList, ObjectCreationList};
 use crate::modules::{
     AIUpdateInterface, AIUpdateInterfaceExt, BehaviorModule, BehaviorModuleInterface,
     BodyModuleInterface, DieModuleInterface, MODULEINTERFACE_DIE, MODULEINTERFACE_UPDATE,
@@ -39,450 +38,47 @@ use crate::modules::{
     UPDATE_SLEEP_FOREVER, UPDATE_SLEEP_NONE, UpdateModule, UpdateModuleInterface, UpdateModulePtr,
     UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::weapon::with_weapon_store;
 pub type DieMuxData = crate::object::die::DieMuxData;
 use crate::helpers::TheWeaponStore;
-use crate::object::die::{
-    DieMuxDataExt, parse_death_type_flags_tokens, parse_object_status_mask_tokens,
-    parse_veterancy_level_flags_tokens,
-};
+use crate::object::die::DieMuxDataExt;
 use crate::object::drawable::DrawableArcExt;
 use crate::object::{Object, ObjectArcExt, ObjectStatusTypes};
-use crate::weapon::{WeaponStore, WeaponTemplate};
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
+use game_engine::common::thing::module::{
+    Module, ModuleData as EngineModuleData, ModuleDataHandle, ModuleDataView, NameKeyType,
+};
+
+pub use generals_sim::object::slow_death_data::{
+    SLOW_DEATH_BEHAVIOR_FIELDS, SlowDeathBehaviorModuleData, SlowDeathPhaseType,
+};
+
+impl crate::common::types::ModuleData for SlowDeathBehaviorModuleData {}
 
 // Constants
 const BEGIN_MIDPOINT_RATIO: Real = 0.35;
 const END_MIDPOINT_RATIO: Real = 0.65;
 
-/// Slow death phase types
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SlowDeathPhaseType {
-    Initial = 0,
-    Midpoint,
-    Final,
-}
-
-impl SlowDeathPhaseType {
-    pub const COUNT: usize = 3;
-
-    pub fn from_index(index: usize) -> Option<Self> {
-        match index {
-            0 => Some(SlowDeathPhaseType::Initial),
-            1 => Some(SlowDeathPhaseType::Midpoint),
-            2 => Some(SlowDeathPhaseType::Final),
-            _ => None,
-        }
+fn has_resolved_non_lod_effects(data: &SlowDeathBehaviorModuleData) -> bool {
+    if !data.has_non_lod_effects() {
+        return false;
     }
-
-    pub fn to_index(self) -> usize {
-        self as usize
+    if (data.mask_of_loaded_effects & SlowDeathBehaviorModuleData::HAS_OCL) != 0
+        && data.ocls.iter().flatten().flatten().any(|name| {
+            TheObjectCreationListStore::find_object_creation_list(name).is_some()
+        })
+    {
+        return true;
     }
-}
-
-/// Module data for SlowDeathBehavior
-#[derive(Debug, Clone)]
-pub struct SlowDeathBehaviorModuleData {
-    // The one inherited Behavior metadata owner, shared by SlowDeath subclasses.
-    pub base: BehaviorModuleData,
-    pub die_mux_data: DieMuxData,
-    pub sink_rate: Real,
-    pub probability_modifier: Int,
-    pub modifier_bonus_per_overkill_percent: Real,
-    pub sink_delay: UnsignedInt,
-    pub sink_delay_variance: UnsignedInt,
-    pub destruction_altitude: Real,
-    pub destruction_delay: UnsignedInt,
-    pub destruction_delay_variance: UnsignedInt,
-    pub fx: [Vec<Option<FXList>>; SlowDeathPhaseType::COUNT],
-    pub ocls: [Vec<Option<Arc<ObjectCreationList>>>; SlowDeathPhaseType::COUNT],
-    pub weapons: [Vec<Option<Arc<WeaponTemplate>>>; SlowDeathPhaseType::COUNT],
-    pub fling_force: Real,
-    pub fling_force_variance: Real,
-    pub fling_pitch: Real,
-    pub fling_pitch_variance: Real,
-    pub mask_of_loaded_effects: Byte,
-}
-
-impl ModuleData for SlowDeathBehaviorModuleData {}
-
-
-impl EngineModuleData for SlowDeathBehaviorModuleData {
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.set_module_tag_name_key(key);
+    if (data.mask_of_loaded_effects & SlowDeathBehaviorModuleData::HAS_WEAPON) != 0
+        && data.weapons.iter().flatten().flatten().any(|name| {
+            with_weapon_store(|store| store.find_weapon_template(name).is_some()).unwrap_or(false)
+        })
+    {
+        return true;
     }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    false
 }
-
-impl SlowDeathBehaviorModuleData {
-    // Effect mask flags
-    pub const HAS_FX: u8 = 1;
-    pub const HAS_OCL: u8 = 2;
-    pub const HAS_WEAPON: u8 = 4;
-    pub const HAS_NON_LOD_EFFECTS: u8 = Self::HAS_OCL | Self::HAS_WEAPON;
-
-    pub fn new() -> Self {
-        Self {
-            base: BehaviorModuleData::new(),
-            die_mux_data: DieMuxData::default(),
-            sink_rate: 0.0,
-            probability_modifier: 10,
-            modifier_bonus_per_overkill_percent: 0.0,
-            sink_delay: 0,
-            sink_delay_variance: 0,
-            destruction_delay: 0,
-            destruction_delay_variance: 0,
-            destruction_altitude: -10.0,
-            fx: Default::default(),
-            ocls: Default::default(),
-            weapons: Default::default(),
-            fling_force: 0.0,
-            fling_force_variance: 0.0,
-            fling_pitch: 0.0,
-            fling_pitch_variance: 0.0,
-            mask_of_loaded_effects: 0,
-        }
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SLOW_DEATH_BEHAVIOR_FIELDS)
-    }
-
-    pub fn has_non_lod_effects(&self) -> bool {
-        (self.mask_of_loaded_effects & Self::HAS_NON_LOD_EFFECTS) != 0
-    }
-}
-
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    INI::parse_duration_unsigned_int(token)
-}
-
-fn parse_slow_death_phase(token: &str) -> Option<SlowDeathPhaseType> {
-    match token.to_ascii_uppercase().as_str() {
-        "INITIAL" => Some(SlowDeathPhaseType::Initial),
-        "MIDPOINT" => Some(SlowDeathPhaseType::Midpoint),
-        "FINAL" => Some(SlowDeathPhaseType::Final),
-        _ => None,
-    }
-}
-
-pub(crate) fn parse_fx(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    // C++ SlowDeathBehavior.cpp:62-72 parseFX — push every token, including null
-    // finds, so empty slots still occupy the random distribution.
-    let phase_token = tokens.first().ok_or(INIError::InvalidData)?;
-    let Some(phase) = parse_slow_death_phase(phase_token) else {
-        return Err(INIError::InvalidData);
-    };
-    for token in tokens.iter().skip(1) {
-        let name = token.trim();
-        if name.is_empty() {
-            continue;
-        }
-        let fx = TheFXListStore::find_fx_list(name);
-        if fx.is_some() {
-            data.mask_of_loaded_effects |= SlowDeathBehaviorModuleData::HAS_FX;
-        }
-        data.fx[phase.to_index()].push(fx);
-    }
-    Ok(())
-}
-
-pub(crate) fn parse_ocl(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    // C++ SlowDeathBehavior.cpp:76-86 parseOCL — null finds still occupy a slot.
-    let phase_token = tokens.first().ok_or(INIError::InvalidData)?;
-    let Some(phase) = parse_slow_death_phase(phase_token) else {
-        return Err(INIError::InvalidData);
-    };
-    for token in tokens.iter().skip(1) {
-        let name = token.trim();
-        if name.is_empty() {
-            continue;
-        }
-        let ocl = TheObjectCreationListStore::find_object_creation_list(name);
-        if ocl.is_some() {
-            data.mask_of_loaded_effects |= SlowDeathBehaviorModuleData::HAS_OCL;
-        }
-        data.ocls[phase.to_index()].push(ocl);
-    }
-    Ok(())
-}
-
-pub(crate) fn parse_weapon(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    // C++ SlowDeathBehavior.cpp:90-100 parseWeapon — null finds still occupy a slot.
-    let phase_token = tokens.first().ok_or(INIError::InvalidData)?;
-    let Some(phase) = parse_slow_death_phase(phase_token) else {
-        return Err(INIError::InvalidData);
-    };
-    for token in tokens.iter().skip(1) {
-        let name = token.trim();
-        if name.is_empty() {
-            continue;
-        }
-        let weapon = with_weapon_store(|store| store.find_weapon_template(name).cloned())
-            .ok()
-            .flatten();
-        if weapon.is_some() {
-            data.mask_of_loaded_effects |= SlowDeathBehaviorModuleData::HAS_WEAPON;
-        }
-        data.weapons[phase.to_index()].push(weapon);
-    }
-    Ok(())
-}
-
-pub(crate) fn parse_sink_rate(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    // C++ SlowDeathBehavior.cpp:110 uses parseVelocityReal (units/second).
-    data.sink_rate = INI::parse_velocity_real(token)?;
-    Ok(())
-}
-
-pub(crate) fn parse_probability_modifier(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.probability_modifier = INI::parse_int(token)?;
-    Ok(())
-}
-
-pub(crate) fn parse_modifier_bonus_per_overkill_percent(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.modifier_bonus_per_overkill_percent = INI::parse_percent_to_real(token)?;
-    Ok(())
-}
-
-pub(crate) fn parse_sink_delay(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.sink_delay = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-pub(crate) fn parse_sink_delay_variance(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.sink_delay_variance = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-pub(crate) fn parse_destruction_delay(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.destruction_delay = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-pub(crate) fn parse_destruction_delay_variance(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.destruction_delay_variance = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-pub(crate) fn parse_destruction_altitude(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.destruction_altitude = INI::parse_real(token)?;
-    Ok(())
-}
-
-pub(crate) fn parse_fling_force(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.fling_force = INI::parse_real(token)?;
-    Ok(())
-}
-
-pub(crate) fn parse_fling_force_variance(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.fling_force_variance = INI::parse_real(token)?;
-    Ok(())
-}
-
-pub(crate) fn parse_fling_pitch(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.fling_pitch = INI::parse_angle_real(token)?;
-    Ok(())
-}
-
-pub(crate) fn parse_fling_pitch_variance(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.fling_pitch_variance = INI::parse_angle_real(token)?;
-    Ok(())
-}
-
-pub(crate) fn parse_death_types(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.die_mux_data.death_types = parse_death_type_flags_tokens(tokens)?;
-    Ok(())
-}
-
-pub(crate) fn parse_veterancy_levels(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.die_mux_data.veterancy_levels = parse_veterancy_level_flags_tokens(tokens)?;
-    Ok(())
-}
-
-pub(crate) fn parse_exempt_status(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.die_mux_data.exempt_status = parse_object_status_mask_tokens(tokens)?;
-    Ok(())
-}
-
-pub(crate) fn parse_required_status(
-    _ini: &mut INI,
-    data: &mut SlowDeathBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.die_mux_data.required_status = parse_object_status_mask_tokens(tokens)?;
-    Ok(())
-}
-
-pub(super) const SLOW_DEATH_BEHAVIOR_FIELDS: &[FieldParse<SlowDeathBehaviorModuleData>] = &[
-    FieldParse {
-        token: "SinkRate",
-        parse: parse_sink_rate,
-    },
-    FieldParse {
-        token: "ProbabilityModifier",
-        parse: parse_probability_modifier,
-    },
-    FieldParse {
-        token: "ModifierBonusPerOverkillPercent",
-        parse: parse_modifier_bonus_per_overkill_percent,
-    },
-    FieldParse {
-        token: "SinkDelay",
-        parse: parse_sink_delay,
-    },
-    FieldParse {
-        token: "SinkDelayVariance",
-        parse: parse_sink_delay_variance,
-    },
-    FieldParse {
-        token: "DestructionDelay",
-        parse: parse_destruction_delay,
-    },
-    FieldParse {
-        token: "DestructionDelayVariance",
-        parse: parse_destruction_delay_variance,
-    },
-    FieldParse {
-        token: "DestructionAltitude",
-        parse: parse_destruction_altitude,
-    },
-    FieldParse {
-        token: "FX",
-        parse: parse_fx,
-    },
-    FieldParse {
-        token: "OCL",
-        parse: parse_ocl,
-    },
-    FieldParse {
-        token: "Weapon",
-        parse: parse_weapon,
-    },
-    FieldParse {
-        token: "FlingForce",
-        parse: parse_fling_force,
-    },
-    FieldParse {
-        token: "FlingForceVariance",
-        parse: parse_fling_force_variance,
-    },
-    FieldParse {
-        token: "FlingPitch",
-        parse: parse_fling_pitch,
-    },
-    FieldParse {
-        token: "FlingPitchVariance",
-        parse: parse_fling_pitch_variance,
-    },
-    FieldParse {
-        token: "DeathTypes",
-        parse: parse_death_types,
-    },
-    FieldParse {
-        token: "VeterancyLevels",
-        parse: parse_veterancy_levels,
-    },
-    FieldParse {
-        token: "ExemptStatus",
-        parse: parse_exempt_status,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_required_status,
-    },
-];
 
 /// Interface for slow death behavior
 pub trait SlowDeathBehaviorInterface: Send + Sync {
@@ -661,7 +257,8 @@ impl SlowDeathBehavior {
         let data = module_data.read();
 
         // Early exit if no effects (C++ line 320-321)
-        if data.mask_of_loaded_effects == 0 {
+        let has_fx = (data.mask_of_loaded_effects & SlowDeathBehaviorModuleData::HAS_FX) != 0;
+        if !has_fx && !has_resolved_non_lod_effects(&data) {
             return Ok(());
         }
 
@@ -674,10 +271,12 @@ impl SlowDeathBehavior {
         let fx_list = &data.fx[phase_index];
         if !fx_list.is_empty() {
             let idx = GameLogicRandomValue(0, fx_list.len() as Int - 1) as usize;
-            if let Some(Some(fx)) = fx_list.get(idx) {
-                // Matches C++ SlowDeathBehavior.cpp:330 - FXList::doFXObj(fxl, getObject(), NULL)
-                if let Err(e) = fx.do_fx_obj_ids(object_id, None, None) {
-                    log::warn!("Failed to execute FX for phase {:?}: {}", phase, e);
+            if let Some(Some(fx_name)) = fx_list.get(idx) {
+                if let Some(fx) = TheFXListStore::find_fx_list(fx_name) {
+                    // Matches C++ SlowDeathBehavior.cpp:330 - FXList::doFXObj(fxl, getObject(), NULL)
+                    if let Err(e) = fx.do_fx_obj_ids(object_id, None, None) {
+                        log::warn!("Failed to execute FX for phase {:?}: {}", phase, e);
+                    }
                 }
             }
         }
@@ -686,10 +285,12 @@ impl SlowDeathBehavior {
         let ocl_list = &data.ocls[phase_index];
         if !ocl_list.is_empty() {
             let idx = GameLogicRandomValue(0, ocl_list.len() as Int - 1) as usize;
-            if let Some(Some(ocl)) = ocl_list.get(idx) {
-                // Matches C++ SlowDeathBehavior.cpp:340 - ObjectCreationList::create(ocl, getObject(), NULL)
-                if let Err(e) = ocl.create_at_position(&position, object_id) {
-                    log::warn!("Failed to execute OCL for phase {:?}: {}", phase, e);
+            if let Some(Some(ocl_name)) = ocl_list.get(idx) {
+                if let Some(ocl) = TheObjectCreationListStore::find_object_creation_list(ocl_name) {
+                    // Matches C++ SlowDeathBehavior.cpp:340 - ObjectCreationList::create(ocl, getObject(), NULL)
+                    if let Err(e) = ocl.create_at_position(&position, object_id) {
+                        log::warn!("Failed to execute OCL for phase {:?}: {}", phase, e);
+                    }
                 }
             }
         }
@@ -698,13 +299,19 @@ impl SlowDeathBehavior {
         let weapon_list = &data.weapons[phase_index];
         if !weapon_list.is_empty() {
             let idx = GameLogicRandomValue(0, weapon_list.len() as Int - 1) as usize;
-            if let Some(Some(weapon)) = weapon_list.get(idx) {
-                // Matches C++ SlowDeathBehavior.cpp:352 - TheWeaponStore->createAndFireTempWeapon(...)
-                if let Some(weapon_store) = TheWeaponStore::get() {
-                    if let Err(e) = weapon_store
-                        .create_and_fire_temp_weapon_at_pos(weapon, object_id, &position)
-                    {
-                        log::warn!("Failed to fire weapon for phase {:?}: {}", phase, e);
+            if let Some(Some(weapon_name)) = weapon_list.get(idx) {
+                let weapon =
+                    with_weapon_store(|store| store.find_weapon_template(weapon_name).cloned())
+                        .ok()
+                        .flatten();
+                if let Some(weapon) = weapon {
+                    // Matches C++ SlowDeathBehavior.cpp:352 - TheWeaponStore->createAndFireTempWeapon(...)
+                    if let Some(weapon_store) = TheWeaponStore::get() {
+                        if let Err(e) = weapon_store
+                            .create_and_fire_temp_weapon_at_pos(&weapon, object_id, &position)
+                        {
+                            log::warn!("Failed to fire weapon for phase {:?}: {}", phase, e);
+                        }
                     }
                 }
             }
@@ -752,7 +359,10 @@ impl UpdateModuleInterface for SlowDeathBehavior {
         let time_scale = TheGameLODManager::get_slow_death_scale();
 
         // Check if we need to adjust timing due to LOD changes (C++ lines 370-385)
-        if time_scale != 1.0 && self.accelerated_time_scale == 1.0 && !data.has_non_lod_effects() {
+        if time_scale != 1.0
+            && self.accelerated_time_scale == 1.0
+            && !has_resolved_non_lod_effects(&data)
+        {
             if time_scale == 0.0 {
                 // Instant death - destroy immediately (C++ line 377)
                 self.destroy_owner();
@@ -1054,7 +664,7 @@ impl ModuleSlowDeathBehaviorInterface for SlowDeathBehavior {
         self.accelerated_time_scale = 1.0;
 
         // Check for instant death (C++ lines 219-224)
-        if time_scale == 0.0 && !data.has_non_lod_effects() {
+        if time_scale == 0.0 && !has_resolved_non_lod_effects(&data) {
             self.destroy_owner();
             return Ok(());
         }
@@ -1291,6 +901,10 @@ impl Module for SlowDeathBehavior {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::ini::INI;
+    use generals_sim::object::slow_death_data::{
+        parse_duration_frames, parse_fx, parse_ocl, parse_weapon,
+    };
 
     #[test]
     fn test_slow_death_phase_type() {
@@ -1374,13 +988,25 @@ mod tests {
     fn parse_ocl_and_weapon_keep_null_slots() {
         let mut ini = INI::new();
         let mut data = SlowDeathBehaviorModuleData::new();
-        parse_ocl(&mut ini, &mut data, &["MIDPOINT", "MissingOcl"]).expect("parse_ocl");
-        parse_weapon(&mut ini, &mut data, &["FINAL", "MissingWeapon"]).expect("parse_weapon");
+        parse_ocl(&mut ini, &mut data, &["MIDPOINT", "None"]).expect("parse_ocl none");
+        parse_weapon(&mut ini, &mut data, &["FINAL", "None"]).expect("parse_weapon none");
         assert_eq!(data.ocls[1].len(), 1);
         assert!(data.ocls[1][0].is_none());
         assert_eq!(data.weapons[2].len(), 1);
         assert!(data.weapons[2][0].is_none());
         assert_eq!(data.mask_of_loaded_effects, 0);
+
+        parse_ocl(&mut ini, &mut data, &["MIDPOINT", "MissingOcl"]).expect("parse_ocl");
+        parse_weapon(&mut ini, &mut data, &["FINAL", "MissingWeapon"]).expect("parse_weapon");
+        assert_eq!(data.ocls[1].len(), 2);
+        assert_eq!(data.ocls[1][1].as_deref(), Some("MissingOcl"));
+        assert_eq!(data.weapons[2].len(), 2);
+        assert_eq!(data.weapons[2][1].as_deref(), Some("MissingWeapon"));
+        assert_eq!(
+            data.mask_of_loaded_effects,
+            SlowDeathBehaviorModuleData::HAS_OCL | SlowDeathBehaviorModuleData::HAS_WEAPON
+        );
+        assert!(!has_resolved_non_lod_effects(&data));
     }
 
     #[test]
