@@ -23,24 +23,6 @@
 use super::{ObjectHelperInterface, UpdateSleepTime};
 use crate::common::*;
 
-/// Module data for ObjectSMCHelper
-///
-/// No configuration parameters needed for this helper
-#[derive(Debug, Clone)]
-pub struct ObjectSMCHelperModuleData {}
-
-impl ObjectSMCHelperModuleData {
-    pub fn new() -> Self {
-        Self {}
-    }
-}
-
-impl Default for ObjectSMCHelperModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Special Model Condition flags
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SpecialModelConditionFlags(pub u32);
@@ -80,10 +62,6 @@ impl SpecialModelConditionFlags {
 /// the repulsor helper in that it sleeps until needed, then acts and sleeps again.
 #[derive(Debug)]
 pub struct ObjectSMCHelper {
-    /// Module data
-    #[allow(dead_code)]
-    module_data: ObjectSMCHelperModuleData,
-
     /// Next wake frame
     wake_frame: u32,
 
@@ -99,9 +77,8 @@ pub struct ObjectSMCHelper {
 
 impl ObjectSMCHelper {
     /// Create a new ObjectSMCHelper
-    pub fn new(module_data: ObjectSMCHelperModuleData) -> Self {
+    pub fn new() -> Self {
         Self {
-            module_data,
             wake_frame: u32::MAX, // Sleep forever initially
             needs_clear: false,
             current_flags: SpecialModelConditionFlags::NONE,
@@ -171,8 +148,7 @@ mod tests {
 
     #[test]
     fn test_smc_helper_creation() {
-        let data = ObjectSMCHelperModuleData::new();
-        let helper = ObjectSMCHelper::new(data);
+        let helper = ObjectSMCHelper::new();
 
         assert_eq!(helper.wake_frame, u32::MAX);
         assert!(!helper.needs_clear);
@@ -203,8 +179,7 @@ mod tests {
 
     #[test]
     fn test_wake_for_clear() {
-        let data = ObjectSMCHelperModuleData::new();
-        let mut helper = ObjectSMCHelper::new(data);
+        let mut helper = ObjectSMCHelper::new();
 
         assert!(!helper.needs_clearing());
 
@@ -216,8 +191,7 @@ mod tests {
 
     #[test]
     fn test_mark_cleared() {
-        let data = ObjectSMCHelperModuleData::new();
-        let mut helper = ObjectSMCHelper::new(data);
+        let mut helper = ObjectSMCHelper::new();
 
         let mut flags = SpecialModelConditionFlags::NONE;
         flags.set_flag(1);
@@ -236,8 +210,7 @@ mod tests {
 
     #[test]
     fn test_set_and_get_flags() {
-        let data = ObjectSMCHelperModuleData::new();
-        let mut helper = ObjectSMCHelper::new(data);
+        let mut helper = ObjectSMCHelper::new();
 
         let mut flags = SpecialModelConditionFlags::NONE;
         flags.set_flag(1);
@@ -254,8 +227,7 @@ mod tests {
 
     #[test]
     fn test_update_returns_forever() {
-        let data = ObjectSMCHelperModuleData::new();
-        let mut helper = ObjectSMCHelper::new(data);
+        let mut helper = ObjectSMCHelper::new();
 
         let result = helper.update(100);
 
@@ -265,8 +237,7 @@ mod tests {
 
     #[test]
     fn test_sleep_until() {
-        let data = ObjectSMCHelperModuleData::new();
-        let mut helper = ObjectSMCHelper::new(data);
+        let mut helper = ObjectSMCHelper::new();
 
         helper.sleep_until(500);
         assert_eq!(helper.wake_frame, 500);

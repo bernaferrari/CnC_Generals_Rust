@@ -1,7 +1,6 @@
 //! Tactical camera startup placement, constraint bounds, orbit/FX pose,
 //! scripted camera motion/shakers, look-at, and script FPS frame pacing.
 
-use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use std::time::Duration;
@@ -14,16 +13,10 @@ use web_time::Instant;
 use glam::{Mat4, Vec2, Vec3};
 
 use super::super::camera_height::CameraHeight;
-use super::super::camera_motion;
-use super::super::{
-    CameraAddShakerRequest, CameraLookTowardWaypointRequest, CameraPitchRequest,
-    CameraRotateRequest, CnCGameEngine, ScriptCameraShaker,
-};
+use super::super::{CameraAddShakerRequest, CnCGameEngine, ScriptCameraShaker};
 use super::roster_admission::admitted_human_camera_start;
 use crate::presentation_frame::camera::constraints::ConstraintBounds;
-use crate::presentation_frame::camera::pose::{
-    camera_fx_pose, camera_orbit_pose, camera_orbit_view,
-};
+use crate::presentation_frame::camera::pose::{camera_orbit_pose, camera_orbit_view};
 use crate::presentation_frame::camera::viewport::TacticalViewport;
 
 pub(in crate::cnc_game_engine) use crate::presentation_frame::camera::shaker::script_camera_shaker_rotations;
@@ -168,11 +161,6 @@ impl CnCGameEngine {
         self.game_logic.session_view.camera.rebuild_projection();
     }
 
-    #[allow(dead_code)]
-    pub(super) fn parabolic_ease(param: f32, ease_in_time: f32, ease_out_time: f32) -> f32 {
-        camera_motion::parabolic_ease(param, ease_in_time, ease_out_time)
-    }
-
     /// The same source pose feeds rendering and transform-shaker observation.
     fn native_camera_base_pose(&self) -> (Vec3, Vec3) {
         camera_orbit_pose(
@@ -210,16 +198,6 @@ impl CnCGameEngine {
                 .camera
                 .displayed_shake(self.game_logic.session_view.camera.camera_shake_rotation),
         );
-    }
-
-    /// C++ `W3DView::buildCameraTransform` FXPitch (W3DView.cpp:362-381).
-    #[allow(dead_code)]
-    pub(super) fn camera_fx_adjusted_eye_and_look(&self, source: Vec3, look: Vec3) -> (Vec3, Vec3) {
-        camera_fx_pose(
-            source,
-            look,
-            self.game_logic.session_view.camera.camera_fx_pitch,
-        )
     }
 
     /// Catch camera mutations that arrived outside `update_camera` (minimap,
@@ -274,27 +252,6 @@ impl CnCGameEngine {
         if let Err(error) = self.set_native_camera_transform() {
             log::error!("camera transform: {error}");
         }
-    }
-
-    #[allow(dead_code)]
-    pub(super) fn apply_script_camera_pitch_request(&mut self, request: CameraPitchRequest) {
-        self.game_logic.session_view.camera.install_pitch(
-            request.pitch,
-            request.duration_seconds,
-            request.ease_in_seconds,
-            request.ease_out_seconds,
-        );
-    }
-
-    #[allow(dead_code)]
-    pub(super) fn apply_script_camera_rotate_request(&mut self, request: CameraRotateRequest) {
-        self.game_logic.session_view.install_rotate(
-            request.rotations,
-            request.duration_seconds,
-            request.ease_in_seconds,
-            request.ease_out_seconds,
-            self.game_logic.visual_speed_multiplier(),
-        );
     }
 
     /// Wave 568/907/910: presentation freeze owns script FPS residual when present.
@@ -435,39 +392,6 @@ impl CnCGameEngine {
         (self.game_logic.session_view.impulse.offset - previous_offset).length_squared() > 0.000001
     }
 
-    #[allow(dead_code)]
-    pub(super) fn normalize_signed_angle(mut angle: f32) -> f32 {
-        while angle > PI {
-            angle -= TAU;
-        }
-        while angle < -PI {
-            angle += TAU;
-        }
-        angle
-    }
-
-    #[allow(dead_code)]
-    pub(super) fn apply_camera_look_toward_request(
-        &mut self,
-        request: CameraLookTowardWaypointRequest,
-    ) {
-        let _ = self.game_logic.session_view.install_look_toward(
-            self.game_logic.session_view.target,
-            request.position,
-            request.duration_seconds,
-            request.ease_in_seconds,
-            request.ease_out_seconds,
-            request.reverse_rotation,
-            self.game_logic.visual_speed_multiplier(),
-        );
-    }
-
-    /// LookAt uses the receiving terrain before the source transform operation.
-    #[allow(dead_code)]
-    pub(super) fn center_camera_on(&mut self, world_pos: Vec3) {
-        self.host_center_camera_on_impl(world_pos);
-    }
-
     /// C++ player `W3DView::lookAt` — cancel scripted rotate/path then snap.
     pub(in crate::cnc_game_engine) fn host_player_look_at(&mut self, world_pos: Vec3) {
         self.cancel_scripted_camera_from_player_look_at();
@@ -490,11 +414,6 @@ impl CnCGameEngine {
         } else {
             self.game_logic.session_view.target.y
         }
-    }
-
-    #[allow(dead_code)]
-    pub(super) fn host_center_camera_on(&mut self, world_pos: Vec3) {
-        self.host_center_camera_on_impl(world_pos);
     }
 
     fn host_center_camera_on_impl(&mut self, world_pos: Vec3) {

@@ -72,10 +72,8 @@ pub(super) use crate::object::drawable::{
     Drawable, DrawableExt, DrawableModuleHandle, DrawableThingHandle,
 };
 pub(super) use crate::object::helper::{
-    ObjectDefectionHelper, ObjectDefectionHelperModuleData, ObjectHelperInterface,
-    ObjectRepulsorHelper, ObjectRepulsorHelperModuleData, ObjectSMCHelper,
-    ObjectSMCHelperModuleData, ObjectWeaponStatusHelper, StatusDamageHelper, SubdualDamageHelper,
-    TempWeaponBonusHelper,
+    ObjectDefectionHelper, ObjectHelperInterface, ObjectRepulsorHelper, ObjectSMCHelper,
+    ObjectWeaponStatusHelper, StatusDamageHelper, SubdualDamageHelper, TempWeaponBonusHelper,
 };
 pub(super) use crate::object::registry::OBJECT_REGISTRY;
 pub(super) use crate::object::special_power_types::{SpecialPowerMask, SpecialPowerType};

@@ -22,24 +22,6 @@
 use super::{ObjectHelperInterface, SleepyUpdatePhase, UpdateSleepTime};
 use crate::common::*;
 
-/// Module data for ObjectWeaponStatusHelper
-///
-/// No configuration parameters needed for this helper
-#[derive(Debug, Clone)]
-pub struct ObjectWeaponStatusHelperModuleData {}
-
-impl ObjectWeaponStatusHelperModuleData {
-    pub fn new() -> Self {
-        Self {}
-    }
-}
-
-impl Default for ObjectWeaponStatusHelperModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Weapon status states for model conditions
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeaponStatus {
@@ -61,10 +43,6 @@ pub enum WeaponStatus {
 /// to keep weapon visuals synchronized with weapon state.
 #[derive(Debug)]
 pub struct ObjectWeaponStatusHelper {
-    /// Module data
-    #[allow(dead_code)]
-    module_data: ObjectWeaponStatusHelperModuleData,
-
     /// Current weapon status (for tracking changes)
     current_status: WeaponStatus,
 
@@ -79,20 +57,18 @@ impl ObjectWeaponStatusHelper {
     /// Create a new ObjectWeaponStatusHelper
     ///
     /// # Arguments
-    /// * `module_data` - Module configuration
     /// * `has_weapons` - Whether the object has any weapons
     ///
     /// # Panics
     /// In debug builds, panics if has_weapons is false (should not instantiate
     /// this helper on objects without weapons)
-    pub fn new(module_data: ObjectWeaponStatusHelperModuleData, has_weapons: bool) -> Self {
+    pub fn new(has_weapons: bool) -> Self {
         debug_assert!(
             has_weapons,
             "ObjectWeaponStatusHelper should not be instantiated if object has no weapons"
         );
 
         Self {
-            module_data,
             current_status: WeaponStatus::None,
             has_weapons,
             next_call_frame_and_phase: 0,
@@ -160,8 +136,7 @@ mod tests {
 
     #[test]
     fn test_weapon_status_helper_creation() {
-        let data = ObjectWeaponStatusHelperModuleData::new();
-        let helper = ObjectWeaponStatusHelper::new(data, true);
+        let helper = ObjectWeaponStatusHelper::new(true);
 
         assert_eq!(helper.current_status, WeaponStatus::None);
         assert!(helper.has_weapons);
@@ -172,14 +147,12 @@ mod tests {
     #[should_panic(expected = "should not be instantiated if object has no weapons")]
     #[cfg(debug_assertions)]
     fn test_creation_without_weapons_panics() {
-        let data = ObjectWeaponStatusHelperModuleData::new();
-        let _helper = ObjectWeaponStatusHelper::new(data, false);
+        let _helper = ObjectWeaponStatusHelper::new(false);
     }
 
     #[test]
     fn test_update_weapon_status() {
-        let data = ObjectWeaponStatusHelperModuleData::new();
-        let mut helper = ObjectWeaponStatusHelper::new(data, true);
+        let mut helper = ObjectWeaponStatusHelper::new(true);
 
         // Initial status
         assert_eq!(helper.get_current_status(), WeaponStatus::None);
@@ -199,8 +172,7 @@ mod tests {
 
     #[test]
     fn test_weapon_status_transitions() {
-        let data = ObjectWeaponStatusHelperModuleData::new();
-        let mut helper = ObjectWeaponStatusHelper::new(data, true);
+        let mut helper = ObjectWeaponStatusHelper::new(true);
 
         // Test typical firing sequence
         helper.update_weapon_status(WeaponStatus::Ready);
@@ -213,8 +185,7 @@ mod tests {
 
     #[test]
     fn test_update_returns_none() {
-        let data = ObjectWeaponStatusHelperModuleData::new();
-        let mut helper = ObjectWeaponStatusHelper::new(data, true);
+        let mut helper = ObjectWeaponStatusHelper::new(true);
 
         // This helper always returns None (never sleeps)
         let result = helper.update(100);
@@ -226,8 +197,7 @@ mod tests {
 
     #[test]
     fn test_sleep_until_ignored() {
-        let data = ObjectWeaponStatusHelperModuleData::new();
-        let mut helper = ObjectWeaponStatusHelper::new(data, true);
+        let mut helper = ObjectWeaponStatusHelper::new(true);
 
         // Sleep requests are ignored - helper must run every frame
         helper.sleep_until(1000);
@@ -249,8 +219,7 @@ mod tests {
 
     #[test]
     fn test_update_phase() {
-        let data = ObjectWeaponStatusHelperModuleData::new();
-        let helper = ObjectWeaponStatusHelper::new(data, true);
+        let helper = ObjectWeaponStatusHelper::new(true);
 
         // Weapon status helper runs in FINAL phase
         assert_eq!(helper.get_update_phase(), SleepyUpdatePhase::Final);

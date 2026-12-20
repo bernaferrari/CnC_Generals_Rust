@@ -37,21 +37,12 @@ impl CnCGameEngine {
 
     pub(in crate::cnc_game_engine) fn apply_pending_script_camera_requests(&mut self) {
         // Prefer presentation-frozen camera residual when a frame is installed (InGame).
-        // Live take_* path is boot/menu residual only.
-        // Wave 572: freeze vs boot split via helpers.
+        // No completed presentation exists in boot; a follow lock is admitted by the
+        // next receiving View update, never synthesized as a LookAt here.
         if let Some(pres) = self.last_presentation_frame.clone() {
             self.apply_presentation_camera_residual(&pres);
-            // Legacy compatibility hook; exact requests were acknowledged above.
-            self.drain_live_camera_request_queues();
-            return;
         }
-        // Wave 572: boot residual camera via helper (no presentation freeze).
-        self.apply_boot_camera_residual();
     }
-
-    /// No completed presentation exists in boot. A follow lock is admitted
-    /// by the next receiving View update, never synthesized as a LookAt here.
-    pub(in crate::cnc_game_engine) fn apply_boot_camera_residual(&mut self) {}
 
     /// Play presentation-frozen script/radar movies (C++ script display residual).
     /// Drains live pending movie queues after apply. Fail-closed: not full BINK parity.
@@ -153,7 +144,6 @@ impl CnCGameEngine {
     }
 
     /// Apply camera residual frozen on `PresentationFrame` (no live take dual-read).
-    /// Wave 572: pairs with `apply_boot_camera_residual` for freeze/boot split.
     pub(in crate::cnc_game_engine) fn apply_presentation_camera_residual(
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
@@ -203,25 +193,6 @@ impl CnCGameEngine {
             FollowAdmission::Followed => Ok(true),
             _ => Ok(false),
         }
-    }
-
-    /// Compatibility hook retained for historical source mapping. Request admission
-    /// now occurs atomically inside apply_presentation_camera_residual.
-    /// Wave 596: via `host_drain_live_camera_request_queues`.
-    pub(in crate::cnc_game_engine) fn drain_live_camera_request_queues(&mut self) {
-        // Wave 596: thin wrapper — takes live behind host_drain helper.
-        self.host_drain_live_camera_request_queues();
-    }
-
-    /// Wave 596: host camera request queue drain residual.
-    ///
-    /// Exact matching requests have already been acknowledged before their
-    /// effects. This compatibility hook must not discard newer queued values.
-    pub(in crate::cnc_game_engine) fn host_drain_live_camera_request_queues(&mut self) {
-        // Wave 596/865/899: presentation owns camera residual; boot path no longer
-        // dual-reads take_* queues (fail-closed no-op). Live queues are not drained
-        // via GameLogic observe path.
-        let _ = self.last_presentation_frame.as_ref();
     }
 
     /// Wave 601: via `host_restart_mission_from_ui`.

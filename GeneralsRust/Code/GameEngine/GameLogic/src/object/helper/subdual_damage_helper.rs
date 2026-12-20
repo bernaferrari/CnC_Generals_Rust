@@ -23,24 +23,6 @@ use crate::helpers::TheGameLogic;
 use crate::object::body::body_module::BodyModuleInterface;
 use std::sync::{Arc, Mutex};
 
-/// Module data for SubdualDamageHelper
-///
-/// No configuration parameters needed (rates come from body module)
-#[derive(Debug, Clone)]
-pub struct SubdualDamageHelperModuleData {}
-
-impl SubdualDamageHelperModuleData {
-    pub fn new() -> Self {
-        Self {}
-    }
-}
-
-impl Default for SubdualDamageHelperModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// SubdualDamageHelper - Manages subdual damage healing
 ///
 /// This helper coordinates with the body module to gradually heal subdual damage.
@@ -48,10 +30,6 @@ impl Default for SubdualDamageHelperModuleData {
 /// healing steps.
 #[derive(Debug)]
 pub struct SubdualDamageHelper {
-    /// Module data
-    #[allow(dead_code)]
-    module_data: SubdualDamageHelperModuleData,
-
     /// Owning object id
     owner_id: ObjectID,
 
@@ -67,9 +45,8 @@ pub struct SubdualDamageHelper {
 
 impl SubdualDamageHelper {
     /// Create a new SubdualDamageHelper
-    pub fn new(owner_id: ObjectID, module_data: SubdualDamageHelperModuleData) -> Self {
+    pub fn new(owner_id: ObjectID) -> Self {
         Self {
-            module_data,
             owner_id,
             healing_step_countdown: 0,
             next_call_frame_and_phase: 0,
@@ -234,8 +211,7 @@ mod tests {
 
     #[test]
     fn test_subdual_damage_helper_creation() {
-        let data = SubdualDamageHelperModuleData::new();
-        let helper = SubdualDamageHelper::new(INVALID_ID, data);
+        let helper = SubdualDamageHelper::new(INVALID_ID);
 
         assert_eq!(helper.healing_step_countdown, 0);
         assert_eq!(helper.wake_frame, u32::MAX);
@@ -244,8 +220,7 @@ mod tests {
 
     #[test]
     fn test_notify_subdual_damage() {
-        let data = SubdualDamageHelperModuleData::new();
-        let mut helper = SubdualDamageHelper::new(INVALID_ID, data);
+        let mut helper = SubdualDamageHelper::new(INVALID_ID);
 
         let heal_rate = 30; // 1 second at 30 FPS
 
@@ -258,8 +233,7 @@ mod tests {
 
     #[test]
     fn test_healing_step_countdown() {
-        let data = SubdualDamageHelperModuleData::new();
-        let mut helper = SubdualDamageHelper::new(INVALID_ID, data);
+        let mut helper = SubdualDamageHelper::new(INVALID_ID);
 
         helper.notify_subdual_damage(100.0, 5);
         assert_eq!(helper.healing_step_countdown, 5);
@@ -285,8 +259,7 @@ mod tests {
 
     #[test]
     fn test_clear_subdual_damage() {
-        let data = SubdualDamageHelperModuleData::new();
-        let mut helper = SubdualDamageHelper::new(INVALID_ID, data);
+        let mut helper = SubdualDamageHelper::new(INVALID_ID);
 
         helper.notify_subdual_damage(100.0, 5);
         assert!(helper.has_subdual_damage());
@@ -300,8 +273,7 @@ mod tests {
 
     #[test]
     fn test_update_with_damage() {
-        let data = SubdualDamageHelperModuleData::new();
-        let mut helper = SubdualDamageHelper::new(INVALID_ID, data);
+        let mut helper = SubdualDamageHelper::new(INVALID_ID);
 
         helper.notify_subdual_damage(100.0, 5);
 
@@ -311,8 +283,7 @@ mod tests {
 
     #[test]
     fn test_update_without_damage() {
-        let data = SubdualDamageHelperModuleData::new();
-        let mut helper = SubdualDamageHelper::new(INVALID_ID, data);
+        let mut helper = SubdualDamageHelper::new(INVALID_ID);
 
         let result = helper.update(100);
         assert_eq!(result, UpdateSleepTime::Forever); // Sleep forever
@@ -343,7 +314,7 @@ mod tests {
             assert_eq!(body_guard.get_current_subdual_damage_amount(), 20.0);
         }
 
-        let mut helper = SubdualDamageHelper::new(INVALID_ID, SubdualDamageHelperModuleData::new());
+        let mut helper = SubdualDamageHelper::new(INVALID_ID);
         helper.notify_subdual_damage(20.0, 1);
 
         // First frame: countdown hits zero, heals 10, subdual remains -> None.
@@ -390,7 +361,7 @@ mod tests {
         let body: Arc<Mutex<dyn BodyModuleInterface>> =
             Arc::new(Mutex::new(ActiveBody::new(module_data)));
 
-        let mut helper = SubdualDamageHelper::new(INVALID_ID, SubdualDamageHelperModuleData::new());
+        let mut helper = SubdualDamageHelper::new(INVALID_ID);
         for frame in 0..5 {
             assert_eq!(
                 helper.update_in_owner(frame, Some(&body)),
@@ -406,8 +377,7 @@ mod tests {
 
     #[test]
     fn test_disabled_types_processing() {
-        let data = SubdualDamageHelperModuleData::new();
-        let helper = SubdualDamageHelper::new(INVALID_ID, data);
+        let helper = SubdualDamageHelper::new(INVALID_ID);
 
         assert_eq!(
             helper.get_disabled_types_to_process(),

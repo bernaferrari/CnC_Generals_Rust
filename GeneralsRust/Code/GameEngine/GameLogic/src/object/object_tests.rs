@@ -311,11 +311,9 @@ mod tests {
         OBJECT_REGISTRY.register_object(id, &object);
         {
             let mut owner = object.write().unwrap();
-            owner.temp_weapon_bonus_helper =
-                Some(Box::new(crate::object::helper::TempWeaponBonusHelper::new(
-                    id,
-                    crate::object::helper::TempWeaponBonusHelperModuleData::new(),
-                )));
+            owner.temp_weapon_bonus_helper = Some(Box::new(
+                crate::object::helper::TempWeaponBonusHelper::new(id),
+            ));
             let frame = crate::helpers::TheGameLogic::get_frame();
             owner.do_status_damage(ObjectStatusTypes::Wet, 12.75);
             assert!(owner.test_status(ObjectStatusTypes::Wet));

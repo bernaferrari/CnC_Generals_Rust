@@ -26,34 +26,12 @@ use crate::common::*;
 use crate::object::Object;
 use crate::object::drawable::TintStatus;
 
-/// Module data for TempWeaponBonusHelper
-///
-/// No configuration parameters needed for this helper
-#[derive(Debug, Clone)]
-pub struct TempWeaponBonusHelperModuleData {}
-
-impl TempWeaponBonusHelperModuleData {
-    pub fn new() -> Self {
-        Self {}
-    }
-}
-
-impl Default for TempWeaponBonusHelperModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// TempWeaponBonusHelper - Manages temporary weapon bonuses
 ///
 /// This helper is sleep-driven. It wakes when a bonus needs to be cleared,
 /// clears it, and goes back to sleep.
 #[derive(Debug)]
 pub struct TempWeaponBonusHelper {
-    /// Module data
-    #[allow(dead_code)]
-    module_data: TempWeaponBonusHelperModuleData,
-
     /// Owning object id
     owner_id: ObjectID,
 
@@ -75,9 +53,8 @@ pub struct TempWeaponBonusHelper {
 
 impl TempWeaponBonusHelper {
     /// Create a new TempWeaponBonusHelper
-    pub fn new(owner_id: ObjectID, module_data: TempWeaponBonusHelperModuleData) -> Self {
+    pub fn new(owner_id: ObjectID) -> Self {
         Self {
-            module_data,
             owner_id,
             current_bonus: None,
             frame_to_remove: 0,
@@ -365,8 +342,7 @@ mod tests {
 
     #[test]
     fn test_temp_weapon_bonus_helper_creation() {
-        let data = TempWeaponBonusHelperModuleData::new();
-        let helper = TempWeaponBonusHelper::new(INVALID_ID, data);
+        let helper = TempWeaponBonusHelper::new(INVALID_ID);
 
         assert_eq!(helper.current_bonus, None);
         assert_eq!(helper.frame_to_remove, 0);
@@ -377,8 +353,7 @@ mod tests {
 
     #[test]
     fn test_apply_weapon_bonus() {
-        let data = TempWeaponBonusHelperModuleData::new();
-        let mut helper = TempWeaponBonusHelper::new(INVALID_ID, data);
+        let mut helper = TempWeaponBonusHelper::new(INVALID_ID);
 
         let current_frame = 100;
         let duration = 150; // 5 seconds at 30 FPS
@@ -394,8 +369,7 @@ mod tests {
 
     #[test]
     fn test_clear_weapon_bonus() {
-        let data = TempWeaponBonusHelperModuleData::new();
-        let mut helper = TempWeaponBonusHelper::new(INVALID_ID, data);
+        let mut helper = TempWeaponBonusHelper::new(INVALID_ID);
 
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::FrenzyOne, 150, 100);
         assert!(helper.has_active_bonus());
@@ -412,8 +386,7 @@ mod tests {
 
     #[test]
     fn test_reapply_same_bonus() {
-        let data = TempWeaponBonusHelperModuleData::new();
-        let mut helper = TempWeaponBonusHelper::new(INVALID_ID, data);
+        let mut helper = TempWeaponBonusHelper::new(INVALID_ID);
 
         // Apply frenzy for 150 frames
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::FrenzyOne, 150, 100);
@@ -428,8 +401,7 @@ mod tests {
 
     #[test]
     fn test_apply_different_bonus() {
-        let data = TempWeaponBonusHelperModuleData::new();
-        let mut helper = TempWeaponBonusHelper::new(INVALID_ID, data);
+        let mut helper = TempWeaponBonusHelper::new(INVALID_ID);
 
         // Apply frenzy
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::FrenzyOne, 150, 100);
@@ -445,8 +417,7 @@ mod tests {
 
     #[test]
     fn test_time_remaining() {
-        let data = TempWeaponBonusHelperModuleData::new();
-        let mut helper = TempWeaponBonusHelper::new(INVALID_ID, data);
+        let mut helper = TempWeaponBonusHelper::new(INVALID_ID);
 
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::FrenzyOne, 300, 100);
 
@@ -458,8 +429,7 @@ mod tests {
 
     #[test]
     fn test_update_clears_bonus() {
-        let data = TempWeaponBonusHelperModuleData::new();
-        let mut helper = TempWeaponBonusHelper::new(INVALID_ID, data);
+        let mut helper = TempWeaponBonusHelper::new(INVALID_ID);
 
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::FrenzyOne, 150, 100);
 
@@ -472,8 +442,7 @@ mod tests {
 
     #[test]
     fn test_disabled_types_processing() {
-        let data = TempWeaponBonusHelperModuleData::new();
-        let helper = TempWeaponBonusHelper::new(INVALID_ID, data);
+        let helper = TempWeaponBonusHelper::new(INVALID_ID);
 
         assert_eq!(
             helper.get_disabled_types_to_process(),
@@ -483,8 +452,7 @@ mod tests {
 
     #[test]
     fn test_multiple_bonus_types() {
-        let data = TempWeaponBonusHelperModuleData::new();
-        let mut helper = TempWeaponBonusHelper::new(INVALID_ID, data);
+        let mut helper = TempWeaponBonusHelper::new(INVALID_ID);
 
         // Test different bonus types
         helper.do_temp_weapon_bonus(WeaponBonusConditionType::FrenzyOne, 100, 0);

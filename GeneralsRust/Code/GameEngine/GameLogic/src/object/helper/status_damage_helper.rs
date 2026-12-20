@@ -23,35 +23,12 @@ use crate::common::*;
 use crate::helpers::TheGameLogic;
 use crate::object::Object;
 
-/// Object status types that can be temporarily applied
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-/// Module data for StatusDamageHelper
-///
-/// No configuration parameters needed for this helper
-pub struct StatusDamageHelperModuleData {}
-
-impl StatusDamageHelperModuleData {
-    pub fn new() -> Self {
-        Self {}
-    }
-}
-
-impl Default for StatusDamageHelperModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// StatusDamageHelper - Clears status conditions on a timer
 ///
 /// This helper is sleep-driven. It wakes up only when a status needs to be
 /// cleared, clears it, and goes back to sleep.
 #[derive(Debug)]
 pub struct StatusDamageHelper {
-    /// Module data
-    #[allow(dead_code)]
-    module_data: StatusDamageHelperModuleData,
-
     /// Owning object id
     owner_id: ObjectID,
 
@@ -70,9 +47,8 @@ pub struct StatusDamageHelper {
 
 impl StatusDamageHelper {
     /// Create a new StatusDamageHelper
-    pub fn new(owner_id: ObjectID, module_data: StatusDamageHelperModuleData) -> Self {
+    pub fn new(owner_id: ObjectID) -> Self {
         Self {
-            module_data,
             owner_id,
             status_to_heal: ObjectStatusTypes::None,
             frame_to_heal: 0,
@@ -246,8 +222,7 @@ mod tests {
 
     #[test]
     fn test_status_damage_helper_creation() {
-        let data = StatusDamageHelperModuleData::new();
-        let helper = StatusDamageHelper::new(INVALID_ID, data);
+        let helper = StatusDamageHelper::new(INVALID_ID);
 
         assert_eq!(helper.status_to_heal, ObjectStatusTypes::None);
         assert_eq!(helper.frame_to_heal, 0);
@@ -257,8 +232,7 @@ mod tests {
 
     #[test]
     fn test_disabled_types_processing() {
-        let data = StatusDamageHelperModuleData::new();
-        let helper = StatusDamageHelper::new(INVALID_ID, data);
+        let helper = StatusDamageHelper::new(INVALID_ID);
 
         assert_eq!(
             helper.get_disabled_types_to_process(),

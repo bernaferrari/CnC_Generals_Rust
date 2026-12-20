@@ -124,10 +124,8 @@ use crate::object::body::body_module::MaxHealthChangeType;
 use crate::object::die::DieModuleWrapper;
 use crate::object::drawable::{Drawable, DrawableExt, DrawableModuleHandle, DrawableThingHandle};
 use crate::object::helper::{
-    ObjectDefectionHelper, ObjectDefectionHelperModuleData, ObjectHelperInterface,
-    ObjectRepulsorHelper, ObjectRepulsorHelperModuleData, ObjectSMCHelper,
-    ObjectSMCHelperModuleData, ObjectWeaponStatusHelper, StatusDamageHelper, SubdualDamageHelper,
-    TempWeaponBonusHelper,
+    ObjectDefectionHelper, ObjectHelperInterface, ObjectRepulsorHelper, ObjectSMCHelper,
+    ObjectWeaponStatusHelper, StatusDamageHelper, SubdualDamageHelper, TempWeaponBonusHelper,
 };
 use crate::object::registry::OBJECT_REGISTRY;
 

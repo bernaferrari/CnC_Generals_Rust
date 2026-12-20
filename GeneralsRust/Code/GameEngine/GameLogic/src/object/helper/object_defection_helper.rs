@@ -66,34 +66,12 @@ pub(crate) fn dispatch_defection_update_effects(
     }
 }
 
-/// Module data for ObjectDefectionHelper
-///
-/// No configuration parameters needed for this helper
-#[derive(Debug, Clone)]
-pub struct ObjectDefectionHelperModuleData {}
-
-impl ObjectDefectionHelperModuleData {
-    pub fn new() -> Self {
-        Self {}
-    }
-}
-
-impl Default for ObjectDefectionHelperModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// ObjectDefectionHelper - Manages defection timer and visual effects
 ///
 /// This helper tracks when an undetected defector will be revealed and
 /// provides visual/audio feedback to the player as the timer counts down.
 #[derive(Debug)]
 pub struct ObjectDefectionHelper {
-    /// Module data
-    #[allow(dead_code)]
-    module_data: ObjectDefectionHelperModuleData,
-
     /// Defection detection start frame (absolute frame, NOT counter)
     defection_detection_start: u32,
 
@@ -115,9 +93,8 @@ pub struct ObjectDefectionHelper {
 
 impl ObjectDefectionHelper {
     /// Create a new ObjectDefectionHelper
-    pub fn new(module_data: ObjectDefectionHelperModuleData) -> Self {
+    pub fn new() -> Self {
         Self {
-            module_data,
             defection_detection_start: 0,
             defection_detection_end: 0,
             defection_detection_flash_phase: 0.0,
@@ -290,8 +267,7 @@ mod tests {
 
     #[test]
     fn test_defection_helper_creation() {
-        let data = ObjectDefectionHelperModuleData::new();
-        let helper = ObjectDefectionHelper::new(data);
+        let helper = ObjectDefectionHelper::new();
 
         assert_eq!(helper.defection_detection_start, 0);
         assert_eq!(helper.defection_detection_end, 0);
@@ -301,8 +277,7 @@ mod tests {
 
     #[test]
     fn test_start_defection_timer() {
-        let data = ObjectDefectionHelperModuleData::new();
-        let mut helper = ObjectDefectionHelper::new(data);
+        let mut helper = ObjectDefectionHelper::new();
 
         let current_frame = 100;
         let duration = 300; // 10 seconds
@@ -317,8 +292,7 @@ mod tests {
 
     #[test]
     fn test_timer_expiration() {
-        let data = ObjectDefectionHelperModuleData::new();
-        let mut helper = ObjectDefectionHelper::new(data);
+        let mut helper = ObjectDefectionHelper::new();
 
         helper.start_defection_timer(300, true, 100, true);
 
@@ -330,8 +304,7 @@ mod tests {
 
     #[test]
     fn test_time_remaining() {
-        let data = ObjectDefectionHelperModuleData::new();
-        let mut helper = ObjectDefectionHelper::new(data);
+        let mut helper = ObjectDefectionHelper::new();
 
         helper.start_defection_timer(300, true, 100, true);
 
@@ -344,8 +317,7 @@ mod tests {
 
     #[test]
     fn test_flash_at_expiration() {
-        let data = ObjectDefectionHelperModuleData::new();
-        let mut helper = ObjectDefectionHelper::new(data);
+        let mut helper = ObjectDefectionHelper::new();
 
         helper.start_defection_timer(300, true, 100, true);
 
@@ -357,8 +329,7 @@ mod tests {
 
     #[test]
     fn test_no_fx_when_disabled() {
-        let data = ObjectDefectionHelperModuleData::new();
-        let mut helper = ObjectDefectionHelper::new(data);
+        let mut helper = ObjectDefectionHelper::new();
 
         helper.start_defection_timer(300, false, 100, true); // FX disabled
 
@@ -368,8 +339,7 @@ mod tests {
 
     #[test]
     fn test_disabled_types_processing() {
-        let data = ObjectDefectionHelperModuleData::new();
-        let helper = ObjectDefectionHelper::new(data);
+        let helper = ObjectDefectionHelper::new();
 
         assert_eq!(
             helper.get_disabled_types_to_process(),
@@ -379,8 +349,7 @@ mod tests {
 
     #[test]
     fn test_not_undetected_defector() {
-        let data = ObjectDefectionHelperModuleData::new();
-        let mut helper = ObjectDefectionHelper::new(data);
+        let mut helper = ObjectDefectionHelper::new();
 
         helper.start_defection_timer(300, true, 100, false); // Not undetected
 

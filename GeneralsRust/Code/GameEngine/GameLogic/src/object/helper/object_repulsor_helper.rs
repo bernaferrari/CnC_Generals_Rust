@@ -14,24 +14,6 @@
 use super::{ObjectHelperInterface, UpdateSleepTime};
 use crate::common::*;
 
-/// Module data for ObjectRepulsorHelper
-///
-/// No configuration parameters needed for this helper
-#[derive(Debug, Clone)]
-pub struct ObjectRepulsorHelperModuleData {}
-
-impl ObjectRepulsorHelperModuleData {
-    pub fn new() -> Self {
-        Self {}
-    }
-}
-
-impl Default for ObjectRepulsorHelperModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// ObjectRepulsorHelper - Manages repulsor status bit
 ///
 /// This is a simple helper that wakes up when the object is given repulsor
@@ -39,10 +21,6 @@ impl Default for ObjectRepulsorHelperModuleData {
 /// physics is handled by other systems.
 #[derive(Debug)]
 pub struct ObjectRepulsorHelper {
-    /// Module data
-    #[allow(dead_code)]
-    module_data: ObjectRepulsorHelperModuleData,
-
     /// Next wake frame
     wake_frame: u32,
 
@@ -55,9 +33,8 @@ pub struct ObjectRepulsorHelper {
 
 impl ObjectRepulsorHelper {
     /// Create a new ObjectRepulsorHelper
-    pub fn new(module_data: ObjectRepulsorHelperModuleData) -> Self {
+    pub fn new() -> Self {
         Self {
-            module_data,
             wake_frame: u32::MAX, // Sleep forever initially
             needs_clear: false,
             next_call_frame_and_phase: 0,
@@ -117,8 +94,7 @@ mod tests {
 
     #[test]
     fn test_repulsor_helper_creation() {
-        let data = ObjectRepulsorHelperModuleData::new();
-        let helper = ObjectRepulsorHelper::new(data);
+        let helper = ObjectRepulsorHelper::new();
 
         assert_eq!(helper.wake_frame, u32::MAX);
         assert!(!helper.needs_clear);
@@ -126,8 +102,7 @@ mod tests {
 
     #[test]
     fn test_wake_for_clear() {
-        let data = ObjectRepulsorHelperModuleData::new();
-        let mut helper = ObjectRepulsorHelper::new(data);
+        let mut helper = ObjectRepulsorHelper::new();
 
         assert!(!helper.needs_clearing());
 
@@ -139,8 +114,7 @@ mod tests {
 
     #[test]
     fn test_mark_cleared() {
-        let data = ObjectRepulsorHelperModuleData::new();
-        let mut helper = ObjectRepulsorHelper::new(data);
+        let mut helper = ObjectRepulsorHelper::new();
 
         helper.wake_for_clear(100);
         assert!(helper.needs_clearing());
@@ -153,8 +127,7 @@ mod tests {
 
     #[test]
     fn test_update_returns_forever() {
-        let data = ObjectRepulsorHelperModuleData::new();
-        let mut helper = ObjectRepulsorHelper::new(data);
+        let mut helper = ObjectRepulsorHelper::new();
 
         let result = helper.update(100);
 
@@ -164,8 +137,7 @@ mod tests {
 
     #[test]
     fn test_sleep_until() {
-        let data = ObjectRepulsorHelperModuleData::new();
-        let mut helper = ObjectRepulsorHelper::new(data);
+        let mut helper = ObjectRepulsorHelper::new();
 
         helper.sleep_until(500);
         assert_eq!(helper.wake_frame, 500);

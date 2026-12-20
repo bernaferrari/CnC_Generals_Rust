@@ -618,9 +618,7 @@ impl Object {
     pub(super) fn install_ctor_helpers(&mut self, repulsors_enabled: Option<bool>) {
         // Object.cpp:301-305 — always ObjectSMCHelper / ModuleTag_SMCHelper.
         if self.smc_helper.is_none() {
-            self.smc_helper = Some(crate::object::helper::ObjectSMCHelper::new(
-                crate::object::helper::ObjectSMCHelperModuleData::new(),
-            ));
+            self.smc_helper = Some(crate::object::helper::ObjectSMCHelper::new());
         }
 
         // Object.cpp:307-335 — InactiveBody cannot take special damage.
@@ -632,18 +630,14 @@ impl Object {
             .any(|entry| entry.name.as_str().eq_ignore_ascii_case("InactiveBody"));
         if !inactive_body {
             if self.status_damage_helper.is_none() {
-                self.status_damage_helper =
-                    Some(Box::new(crate::object::helper::StatusDamageHelper::new(
-                        self.id,
-                        crate::object::helper::StatusDamageHelperModuleData::new(),
-                    )));
+                self.status_damage_helper = Some(Box::new(
+                    crate::object::helper::StatusDamageHelper::new(self.id),
+                ));
             }
             if self.subdual_damage_helper.is_none() {
-                self.subdual_damage_helper =
-                    Some(Box::new(crate::object::helper::SubdualDamageHelper::new(
-                        self.id,
-                        crate::object::helper::SubdualDamageHelperModuleData::new(),
-                    )));
+                self.subdual_damage_helper = Some(Box::new(
+                    crate::object::helper::SubdualDamageHelper::new(self.id),
+                ));
             }
         }
 
@@ -652,37 +646,28 @@ impl Object {
             && self.thing_template.is_kind_of(KindOf::CanBeRepulsed)
             && repulsors_enabled.unwrap_or_else(compatibility_repulsors_enabled)
         {
-            self.repulsor_helper = Some(crate::object::helper::ObjectRepulsorHelper::new(
-                crate::object::helper::ObjectRepulsorHelperModuleData::new(),
-            ));
+            self.repulsor_helper = Some(crate::object::helper::ObjectRepulsorHelper::new());
         }
 
         // Object.cpp:354-362 — shrubbery cannot defect.
         if self.defection_helper.is_none() && !self.thing_template.is_kind_of(KindOf::Shrubbery) {
-            self.defection_helper = Some(crate::object::helper::ObjectDefectionHelper::new(
-                crate::object::helper::ObjectDefectionHelperModuleData::new(),
-            ));
+            self.defection_helper = Some(crate::object::helper::ObjectDefectionHelper::new());
         }
 
         // Object.cpp:364-384 — weapon helpers only if the template can have a weapon.
         if template_can_possibly_have_any_weapon(self.thing_template.as_ref()) {
             if self.ws_helper.is_none() {
                 self.ws_helper = Some(Box::new(
-                    crate::object::helper::ObjectWeaponStatusHelper::new(
-                        crate::object::helper::ObjectWeaponStatusHelperModuleData::new(),
-                        true,
-                    ),
+                    crate::object::helper::ObjectWeaponStatusHelper::new(true),
                 ));
             }
             if self.firing_tracker.is_none() {
                 self.firing_tracker = Some(Box::new(FiringTracker::new(self.id)));
             }
             if self.temp_weapon_bonus_helper.is_none() {
-                self.temp_weapon_bonus_helper =
-                    Some(Box::new(crate::object::helper::TempWeaponBonusHelper::new(
-                        self.id,
-                        crate::object::helper::TempWeaponBonusHelperModuleData::new(),
-                    )));
+                self.temp_weapon_bonus_helper = Some(Box::new(
+                    crate::object::helper::TempWeaponBonusHelper::new(self.id),
+                ));
             }
         }
 

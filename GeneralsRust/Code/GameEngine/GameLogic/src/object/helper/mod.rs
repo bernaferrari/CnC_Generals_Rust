@@ -26,16 +26,14 @@ pub mod status_damage_helper;
 pub mod subdual_damage_helper;
 pub mod temp_weapon_bonus_helper;
 
-pub use object_defection_helper::{ObjectDefectionHelper, ObjectDefectionHelperModuleData};
+pub use object_defection_helper::ObjectDefectionHelper;
 pub use object_helper::*;
-pub use object_repulsor_helper::{ObjectRepulsorHelper, ObjectRepulsorHelperModuleData};
-pub use object_smc_helper::{ObjectSMCHelper, ObjectSMCHelperModuleData};
-pub use object_weapon_status_helper::{
-    ObjectWeaponStatusHelper, ObjectWeaponStatusHelperModuleData,
-};
-pub use status_damage_helper::{StatusDamageHelper, StatusDamageHelperModuleData};
-pub use subdual_damage_helper::{SubdualDamageHelper, SubdualDamageHelperModuleData};
-pub use temp_weapon_bonus_helper::{TempWeaponBonusHelper, TempWeaponBonusHelperModuleData};
+pub use object_repulsor_helper::ObjectRepulsorHelper;
+pub use object_smc_helper::ObjectSMCHelper;
+pub use object_weapon_status_helper::ObjectWeaponStatusHelper;
+pub use status_damage_helper::StatusDamageHelper;
+pub use subdual_damage_helper::SubdualDamageHelper;
+pub use temp_weapon_bonus_helper::TempWeaponBonusHelper;
 
 /// Update sleep time returned by helper modules.
 ///
