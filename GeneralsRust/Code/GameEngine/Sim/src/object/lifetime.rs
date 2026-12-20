@@ -1,7 +1,108 @@
 //! Logic-frame lifetime scheduling and expiration state.
 
 use crate::time::LOGIC_FRAMES_PER_SECOND;
+use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use serde::{Deserialize, Serialize};
+
+fn first_duration_frames(tokens: &[&str]) -> Result<u32, INIError> {
+    let token = tokens
+        .iter()
+        .copied()
+        .find(|token| *token != "=")
+        .ok_or(INIError::InvalidData)?;
+    INI::parse_duration_unsigned_int(token)
+}
+
+/// Authored module data for DeletionUpdate (`MinLifetime`, `MaxLifetime`).
+#[derive(Clone, Debug, Default)]
+pub struct DeletionUpdateModuleData {
+    pub module_tag_name_key: NameKeyType,
+    pub min_lifetime: u32,
+    pub max_lifetime: u32,
+}
+
+impl ModuleData for DeletionUpdateModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}
+
+impl DeletionUpdateModuleData {
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, DELETION_UPDATE_FIELDS)
+    }
+}
+
+const DELETION_UPDATE_FIELDS: &[FieldParse<DeletionUpdateModuleData>] = &[
+    FieldParse {
+        token: "MinLifetime",
+        parse: |_ini, data, tokens| {
+            data.min_lifetime = first_duration_frames(tokens)?;
+            Ok(())
+        },
+    },
+    FieldParse {
+        token: "MaxLifetime",
+        parse: |_ini, data, tokens| {
+            data.max_lifetime = first_duration_frames(tokens)?;
+            Ok(())
+        },
+    },
+];
+
+/// Authored module data for LifetimeUpdate (`MinLifetime`, `MaxLifetime`).
+#[derive(Clone, Debug, Default)]
+pub struct LifetimeUpdateModuleData {
+    pub module_tag_name_key: NameKeyType,
+    pub min_frames: u32,
+    pub max_frames: u32,
+}
+
+impl ModuleData for LifetimeUpdateModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}
+
+impl LifetimeUpdateModuleData {
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, LIFETIME_UPDATE_FIELDS)
+    }
+}
+
+pub const LIFETIME_UPDATE_FIELDS: &[FieldParse<LifetimeUpdateModuleData>] = &[
+    FieldParse {
+        token: "MinLifetime",
+        parse: |_ini, data, tokens| {
+            data.min_frames = first_duration_frames(tokens)?;
+            Ok(())
+        },
+    },
+    FieldParse {
+        token: "MaxLifetime",
+        parse: |_ini, data, tokens| {
+            data.max_frames = first_duration_frames(tokens)?;
+            Ok(())
+        },
+    },
+];
 
 /// Absolute logic frame recorded by LifetimeUpdate and DeletionUpdate.
 /// The driving scheduler owns wake registration and effect dispatch.

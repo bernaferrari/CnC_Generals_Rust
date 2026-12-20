@@ -1,7 +1,104 @@
 //! Checkpoint and EnemyNear state owned by the receiving Object roster.
 //! Spatial queries and presentation belong to the world driving the updates.
 
+use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use serde::{Deserialize, Serialize};
+
+/// Authored module data for EnemyNearUpdate (`ScanDelayTime`).
+#[derive(Clone, Debug)]
+pub struct EnemyNearUpdateModuleData {
+    pub module_tag_name_key: NameKeyType,
+    pub enemy_scan_delay_time: u32,
+}
+
+impl Default for EnemyNearUpdateModuleData {
+    fn default() -> Self {
+        Self {
+            module_tag_name_key: 0,
+            enemy_scan_delay_time: ENEMY_NEAR_DEFAULT_SCAN_DELAY_FRAMES,
+        }
+    }
+}
+
+impl ModuleData for EnemyNearUpdateModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}
+
+impl EnemyNearUpdateModuleData {
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, ENEMY_NEAR_UPDATE_FIELDS)
+    }
+}
+
+const ENEMY_NEAR_UPDATE_FIELDS: &[FieldParse<EnemyNearUpdateModuleData>] = &[FieldParse {
+    token: "ScanDelayTime",
+    parse: |_ini, data, tokens| {
+        let token = tokens.first().ok_or(INIError::InvalidData)?;
+        data.enemy_scan_delay_time = INI::parse_duration_unsigned_int(token)?;
+        Ok(())
+    },
+}];
+
+/// Authored module data for CheckpointUpdate (`ScanDelayTime`).
+#[derive(Clone, Debug)]
+pub struct CheckpointUpdateModuleData {
+    pub module_tag_name_key: NameKeyType,
+    /// Delay between enemy/ally scans in frames
+    pub enemy_scan_delay_time: u32,
+}
+
+impl Default for CheckpointUpdateModuleData {
+    fn default() -> Self {
+        Self {
+            module_tag_name_key: 0,
+            enemy_scan_delay_time: CHECKPOINT_DEFAULT_SCAN_DELAY_FRAMES,
+        }
+    }
+}
+
+impl ModuleData for CheckpointUpdateModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}
+
+impl CheckpointUpdateModuleData {
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, CHECKPOINT_UPDATE_FIELDS)
+    }
+}
+
+const CHECKPOINT_UPDATE_FIELDS: &[FieldParse<CheckpointUpdateModuleData>] = &[FieldParse {
+    token: "ScanDelayTime",
+    parse: |_ini, data, tokens| {
+        let token = tokens
+            .iter()
+            .copied()
+            .find(|token| *token != "=")
+            .ok_or(INIError::InvalidData)?;
+        data.enemy_scan_delay_time = INI::parse_duration_unsigned_int(token)?;
+        Ok(())
+    },
+}];
 
 pub const fn checkpoint_open(ally_near: bool, enemy_near: bool) -> bool {
     ally_near && !enemy_near

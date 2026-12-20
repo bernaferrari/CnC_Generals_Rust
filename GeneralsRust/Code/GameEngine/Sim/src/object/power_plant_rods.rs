@@ -1,6 +1,45 @@
 //! The installed PowerPlantUpdate module's per-object rod continuation.
 
+use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use serde::{Deserialize, Serialize};
+
+/// Authored module data for PowerPlantUpdate (`RodsExtendTime`).
+#[derive(Clone, Debug, Default)]
+pub struct PowerPlantUpdateModuleData {
+    pub module_tag_name_key: NameKeyType,
+    pub rods_extend_time: u32,
+}
+
+impl ModuleData for PowerPlantUpdateModuleData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
+        self.module_tag_name_key = key;
+    }
+
+    fn get_module_tag_name_key(&self) -> NameKeyType {
+        self.module_tag_name_key
+    }
+}
+
+impl PowerPlantUpdateModuleData {
+    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        ini.init_from_ini_with_fields(self, POWER_PLANT_UPDATE_FIELDS)
+    }
+}
+
+const POWER_PLANT_UPDATE_FIELDS: &[FieldParse<PowerPlantUpdateModuleData>] = &[FieldParse {
+    token: "RodsExtendTime",
+    parse: |_, data, tokens| {
+        let value = tokens.iter().copied().find(|token| *token != "=");
+        data.rods_extend_time =
+            INI::parse_duration_unsigned_int(value.ok_or(INIError::InvalidData)?)?;
+        Ok(())
+    },
+}];
 
 /// C++ `PowerPlantUpdate::m_extended` plus the host wake-frame bookkeeping.
 ///

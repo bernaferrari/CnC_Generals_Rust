@@ -13,69 +13,7 @@ use game_engine::common::thing::module::DeletionLifetimeInterface;
 use game_engine::common::thing::update_module::UpdateScheduleContext;
 use std::sync::{Arc, RwLock};
 
-#[derive(Clone, Debug)]
-pub struct DeletionUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub min_lifetime: UnsignedInt,
-    pub max_lifetime: UnsignedInt,
-}
-
-impl Default for DeletionUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            min_lifetime: 0,
-            max_lifetime: 0,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(DeletionUpdateModuleData, base);
-
-impl DeletionUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, DELETION_UPDATE_FIELDS)
-    }
-}
-
-fn parse_min_lifetime(
-    _ini: &mut INI,
-    data: &mut DeletionUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.min_lifetime = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_max_lifetime(
-    _ini: &mut INI,
-    data: &mut DeletionUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.max_lifetime = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-const DELETION_UPDATE_FIELDS: &[FieldParse<DeletionUpdateModuleData>] = &[
-    FieldParse {
-        token: "MinLifetime",
-        parse: parse_min_lifetime,
-    },
-    FieldParse {
-        token: "MaxLifetime",
-        parse: parse_max_lifetime,
-    },
-];
+pub use generals_sim::object::lifetime::DeletionUpdateModuleData;
 
 pub struct DeletionUpdate {
     clock: UpdateModuleClock,

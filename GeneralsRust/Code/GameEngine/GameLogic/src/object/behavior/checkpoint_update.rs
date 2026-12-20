@@ -20,48 +20,7 @@ use std::sync::{Arc, RwLock, Weak};
 /// Frames per second constant (C++: LOGICFRAMES_PER_SECOND)
 const LOGICFRAMES_PER_SECOND: u32 = 30;
 
-#[derive(Clone, Debug)]
-pub struct CheckpointUpdateModuleData {
-    pub base: BehaviorModuleData,
-    /// Delay between enemy/ally scans in frames
-    pub enemy_scan_delay_time: u32,
-}
-
-impl Default for CheckpointUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            enemy_scan_delay_time: LOGICFRAMES_PER_SECOND,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(CheckpointUpdateModuleData, base);
-
-impl CheckpointUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, CHECKPOINT_UPDATE_FIELDS)
-    }
-}
-
-fn parse_scan_delay_time(
-    _ini: &mut INI,
-    data: &mut CheckpointUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.enemy_scan_delay_time = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-const CHECKPOINT_UPDATE_FIELDS: &[FieldParse<CheckpointUpdateModuleData>] = &[FieldParse {
-    token: "ScanDelayTime",
-    parse: parse_scan_delay_time,
-}];
+pub use generals_sim::object::proximity_updates::CheckpointUpdateModuleData;
 
 /// CheckpointUpdate module - Opens gates when allies nearby, closes when enemies near
 pub struct CheckpointUpdate {

@@ -7,8 +7,7 @@
 use crate::common::{AsciiString, Bool, LegacyModuleData, ModuleData, NameKeyType, Real, UnsignedInt};
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, RadarUpdateConfig,
@@ -16,50 +15,15 @@ use game_engine::common::thing::module::{
 use generals_sim::object::radar_extension::RadarExtension;
 use std::sync::{Arc, RwLock};
 
-#[derive(Clone, Debug)]
-pub struct RadarUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub radar_extend_time: Real,
-}
-
-impl Default for RadarUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            radar_extend_time: 0.0,
-        }
-    }
-}
-
+pub use generals_sim::object::radar_extension::RadarUpdateModuleData;
 
 impl LegacyModuleData for RadarUpdateModuleData {
     fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        game_engine::common::thing::module::ModuleData::set_module_tag_name_key(
-            &mut self.base,
-            key,
-        );
+        EngineModuleData::set_module_tag_name_key(self, key);
     }
 
     fn get_module_tag_name_key(&self) -> NameKeyType {
-        game_engine::common::thing::module::ModuleData::get_module_tag_name_key(&self.base)
-    }
-
-    fn get_radar_update_config(&self) -> Option<RadarUpdateConfig> {
-        Some(self.to_config())
-    }
-}
-
-impl EngineModuleData for RadarUpdateModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: game_engine::common::thing::module::NameKeyType) {
-        LegacyModuleData::set_module_tag_name_key(self, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> game_engine::common::thing::module::NameKeyType {
-        LegacyModuleData::get_module_tag_name_key(self)
+        EngineModuleData::get_module_tag_name_key(self)
     }
 
     fn get_radar_update_config(&self) -> Option<RadarUpdateConfig> {
@@ -72,46 +36,6 @@ impl crate::common::types::ModuleData for RadarUpdateModuleData {
         Some(self.to_config())
     }
 }
-
-impl RadarUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, RADAR_UPDATE_FIELDS)
-    }
-
-    fn to_config(&self) -> RadarUpdateConfig {
-        RadarUpdateConfig {
-            radar_extend_time: self.radar_extend_time,
-        }
-    }
-
-    fn from_config(config: RadarUpdateConfig, module_tag_name_key: NameKeyType) -> Self {
-        let mut data = Self {
-            base: BehaviorModuleData::default(),
-            radar_extend_time: config.radar_extend_time,
-        };
-        LegacyModuleData::set_module_tag_name_key(&mut data, module_tag_name_key);
-        data
-    }
-}
-
-fn parse_radar_extend_time(
-    _ini: &mut INI,
-    data: &mut RadarUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .copied()
-        .find(|t| *t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.radar_extend_time = INI::parse_duration_real(token)?;
-    Ok(())
-}
-
-const RADAR_UPDATE_FIELDS: &[FieldParse<RadarUpdateModuleData>] = &[FieldParse {
-    token: "RadarExtendTime",
-    parse: parse_radar_extend_time,
-}];
 
 #[allow(dead_code)]
 pub struct RadarUpdate {
@@ -272,7 +196,12 @@ mod tests {
         let mut data = RadarUpdateModuleData::default();
         let mut ini = INI::new();
 
-        parse_radar_extend_time(&mut ini, &mut data, &["1.5s"]).expect("duration real");
+        (generals_sim::object::radar_extension::RADAR_UPDATE_FIELDS[0].parse)(
+            &mut ini,
+            &mut data,
+            &["1.5s"],
+        )
+        .expect("duration real");
 
         // C++ INI::parseDurationReal uses scanReal ("%f"): "1.5s" scans 1.5 ms, not seconds.
         assert!(

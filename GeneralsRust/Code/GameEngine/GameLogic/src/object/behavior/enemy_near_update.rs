@@ -13,28 +13,7 @@ use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
-#[derive(Clone, Debug)]
-pub struct EnemyNearUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub enemy_scan_delay_time: UnsignedInt,
-}
-
-impl Default for EnemyNearUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            enemy_scan_delay_time: LOGICFRAMES_PER_SECOND,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(EnemyNearUpdateModuleData, base);
-
-impl EnemyNearUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, ENEMY_NEAR_UPDATE_FIELDS)
-    }
-}
+pub use generals_sim::object::proximity_updates::EnemyNearUpdateModuleData;
 
 pub struct EnemyNearUpdate {
     object_id: ObjectID,
@@ -221,24 +200,11 @@ impl EnemyNearUpdateFactory {
     }
 }
 
+#[cfg(test)]
 fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
     let token = tokens.first().ok_or(INIError::InvalidData)?;
     INI::parse_duration_unsigned_int(token)
 }
-
-fn parse_scan_delay_time(
-    _ini: &mut INI,
-    data: &mut EnemyNearUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.enemy_scan_delay_time = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-const ENEMY_NEAR_UPDATE_FIELDS: &[FieldParse<EnemyNearUpdateModuleData>] = &[FieldParse {
-    token: "ScanDelayTime",
-    parse: parse_scan_delay_time,
-}];
 
 #[cfg(test)]
 mod tests {

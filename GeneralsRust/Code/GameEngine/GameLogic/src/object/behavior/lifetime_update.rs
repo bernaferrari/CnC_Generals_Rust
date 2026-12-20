@@ -22,61 +22,9 @@ use std::sync::{Arc, RwLock, Weak};
 
 const UPDATE_SLEEP_FOREVER: UpdateSleepTime = UpdateSleepTime::Forever;
 
-#[derive(Clone, Debug)]
-pub struct LifetimeUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub min_frames: UnsignedInt,
-    pub max_frames: UnsignedInt,
-}
-
-impl Default for LifetimeUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            min_frames: 0,
-            max_frames: 0,
-        }
-    }
-}
-
-impl LifetimeUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, LIFETIME_UPDATE_FIELDS)
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(LifetimeUpdateModuleData, base);
-
-fn parse_min_lifetime(
-    _ini: &mut INI,
-    data: &mut LifetimeUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.min_frames = INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-    Ok(())
-}
-
-fn parse_max_lifetime(
-    _ini: &mut INI,
-    data: &mut LifetimeUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.max_frames = INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-    Ok(())
-}
-
-use super::behavior_module::required_ini_value as required_value;
-
-const LIFETIME_UPDATE_FIELDS: &[FieldParse<LifetimeUpdateModuleData>] = &[
-    FieldParse {
-        token: "MinLifetime",
-        parse: parse_min_lifetime,
-    },
-    FieldParse {
-        token: "MaxLifetime",
-        parse: parse_max_lifetime,
-    },
-];
+pub use generals_sim::object::lifetime::LifetimeUpdateModuleData;
+#[cfg(test)]
+use generals_sim::object::lifetime::LIFETIME_UPDATE_FIELDS;
 
 #[cfg(test)]
 mod tests {
