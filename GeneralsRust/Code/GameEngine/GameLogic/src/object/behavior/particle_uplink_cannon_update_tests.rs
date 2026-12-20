@@ -6,7 +6,6 @@ use crate::common::{
 use crate::object::Object;
 use crate::object::object_thing::ObjectThingHandle;
 use crate::object::registry::OBJECT_REGISTRY;
-use crate::object::special_power_types::SpecialPowerType;
 use crate::system::game_logic::get_game_logic;
 use game_engine::common::thing::module::{ModuleInterfaceType, ModuleType, Thing as ModuleThing};
 use game_engine::common::thing::module_factory::ModuleFactory;
@@ -81,10 +80,7 @@ impl Drop for UplinkOwner {
 
 fn authored_data() -> ModuleDataHandle {
     ModuleDataHandle::new(ParticleUplinkCannonUpdateModuleData {
-        special_power_template: Some(Arc::new(SpecialPowerTemplate::new(
-            "SPECIAL_PARTICLE_UPLINK_CANNON".to_string(),
-            SpecialPowerType::ParticleUplinkCannon as u32,
-        ))),
+        special_power_template: Some("SPECIAL_PARTICLE_UPLINK_CANNON".to_string()),
         powerup_sound_name: AsciiString::from("PowerUpLoop"),
         unpack_to_ready_sound_name: AsciiString::from("UnpackLoop"),
         firing_to_idle_sound_name: AsciiString::from("PackLoop"),
@@ -207,10 +203,7 @@ fn object_created_captures_origin_position_and_audio_names() {
     let object = test_object_at(position);
     let _owner = UplinkOwner::admitted(object.clone());
     let mut data = ParticleUplinkCannonUpdateModuleData::default();
-    data.special_power_template = Some(Arc::new(SpecialPowerTemplate::new(
-        "SPECIAL_PARTICLE_UPLINK_CANNON".to_string(),
-        SpecialPowerType::ParticleUplinkCannon as u32,
-    )));
+    data.special_power_template = Some("SPECIAL_PARTICLE_UPLINK_CANNON".to_string());
     data.powerup_sound_name = AsciiString::from("PowerUpLoop");
     data.unpack_to_ready_sound_name = AsciiString::from("UnpackLoop");
     data.firing_to_idle_sound_name = AsciiString::from("PackLoop");

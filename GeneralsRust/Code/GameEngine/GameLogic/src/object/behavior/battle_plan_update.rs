@@ -4,8 +4,8 @@
 use crate::object::ObjectDeletionServices;
 use crate::common::audio::AudioEventRts;
 use crate::common::{
-    AsciiString, CommandSourceType, Coord3D, DisabledType, KindOf, KindOfMask, ModelConditionFlag,
-    ObjectID, SpecialPowerTemplateId, TurretType, UnsignedInt, kindof_from_name,
+    AsciiString, CommandSourceType, Coord3D, DisabledType, ModelConditionFlag, ObjectID,
+    SpecialPowerTemplateId, TurretType, UnsignedInt,
 };
 use crate::helpers::{TheAudio, TheGameLogic, TheGameText, TheInGameUI, TheRadar};
 use crate::modules::{
@@ -13,21 +13,20 @@ use crate::modules::{
     SpecialPowerUpdateInterface, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
-use crate::object::body::body_module::MaxHealthChangeType;
 use crate::object::special_power_template::{
     SpecialPowerTemplate, find_or_create_special_power_template,
 };
 use crate::player::{BattlePlanType, PlayerArcExt};
 use crate::waypoint::Waypoint;
 use crate::weapon::{WeaponLockType, WeaponSetType, WeaponSlotType};
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::kind_of::{KIND_OF_BIT_NAMES, kind_of_bit_from_name};
 use game_engine::common::system::radar::RadarEventType;
-use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
+use game_engine::common::thing::module::{Module, NameKeyType};
 use game_engine::common::thing::update_module::{UpdateModulePtr, UpdateScheduleContext};
 use generals_sim::battle_plan::BattlePlanBonuses;
+pub use generals_sim::object::battle_plan_update::{
+    BATTLE_PLAN_UPDATE_FIELDS, BattlePlanUpdateModuleData,
+};
 use std::sync::{Arc, RwLock};
 
 /// Existing standalone update bridge. Production ModuleUpdateProxy dispatch
@@ -127,268 +126,6 @@ pub enum TransitionStatus {
     Active = 2,
     Packing = 3,
 }
-
-#[derive(Debug, Clone)]
-pub struct BattlePlanUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub special_power_template: Option<SpecialPowerTemplateId>,
-    pub bombardment_plan_animation_frames: u32,
-    pub hold_the_line_plan_animation_frames: u32,
-    pub search_and_destroy_plan_animation_frames: u32,
-    pub transition_idle_frames: u32,
-    pub battle_plan_paralyze_frames: u32,
-    pub hold_the_line_armor_damage_scalar: f32,
-    pub search_and_destroy_sight_range_scalar: f32,
-    pub strategy_center_search_and_destroy_sight_range_scalar: f32,
-    pub strategy_center_search_and_destroy_detects_stealth: bool,
-    pub strategy_center_hold_the_line_max_health_scalar: f32,
-    pub strategy_center_hold_the_line_max_health_change_type: MaxHealthChangeType,
-    pub valid_member_kind_of: KindOfMask,
-    pub invalid_member_kind_of: KindOfMask,
-    pub vision_object_name: String,
-    pub bombardment_unpack_name: String,
-    pub bombardment_pack_name: String,
-    pub bombardment_message_label: String,
-    pub bombardment_announcement_name: String,
-    pub search_and_destroy_unpack_name: String,
-    pub search_and_destroy_idle_name: String,
-    pub search_and_destroy_pack_name: String,
-    pub search_and_destroy_message_label: String,
-    pub search_and_destroy_announcement_name: String,
-    pub hold_the_line_unpack_name: String,
-    pub hold_the_line_pack_name: String,
-    pub hold_the_line_message_label: String,
-    pub hold_the_line_announcement_name: String,
-}
-
-impl Default for BattlePlanUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            special_power_template: None,
-            bombardment_plan_animation_frames: 0,
-            hold_the_line_plan_animation_frames: 0,
-            search_and_destroy_plan_animation_frames: 0,
-            transition_idle_frames: 0,
-            battle_plan_paralyze_frames: 0,
-            hold_the_line_armor_damage_scalar: 1.0,
-            search_and_destroy_sight_range_scalar: 1.0,
-            strategy_center_search_and_destroy_sight_range_scalar: 1.0,
-            strategy_center_search_and_destroy_detects_stealth: true,
-            strategy_center_hold_the_line_max_health_scalar: 1.0,
-            strategy_center_hold_the_line_max_health_change_type:
-                MaxHealthChangeType::PreserveRatio,
-            valid_member_kind_of: 0,
-            invalid_member_kind_of: 0,
-            vision_object_name: String::new(),
-            bombardment_unpack_name: String::new(),
-            bombardment_pack_name: String::new(),
-            bombardment_message_label: String::new(),
-            bombardment_announcement_name: String::new(),
-            search_and_destroy_unpack_name: String::new(),
-            search_and_destroy_idle_name: String::new(),
-            search_and_destroy_pack_name: String::new(),
-            search_and_destroy_message_label: String::new(),
-            search_and_destroy_announcement_name: String::new(),
-            hold_the_line_unpack_name: String::new(),
-            hold_the_line_pack_name: String::new(),
-            hold_the_line_message_label: String::new(),
-            hold_the_line_announcement_name: String::new(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(BattlePlanUpdateModuleData, base);
-
-impl BattlePlanUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, BATTLE_PLAN_UPDATE_FIELDS)
-    }
-}
-
-use super::behavior_module::required_ini_value as required_value;
-
-fn parse_kind_of_mask(tokens: &[&str]) -> Result<KindOfMask, INIError> {
-    let mut mask = 0;
-    for token in tokens.iter().copied().filter(|token| *token != "=") {
-        for name in token.split(['|', '+', ',']) {
-            let name = name.trim();
-            if name.is_empty() {
-                continue;
-            }
-            let kind = kindof_from_name(name).ok_or(INIError::InvalidData)?;
-            mask |= kindof_bit(kind).ok_or(INIError::InvalidData)?;
-        }
-    }
-    Ok(mask)
-}
-
-fn parse_max_health_change_type(token: &str) -> Result<MaxHealthChangeType, INIError> {
-    match token.to_ascii_uppercase().as_str() {
-        "SAME_CURRENTHEALTH" => Ok(MaxHealthChangeType::SameCurrentHealth),
-        "PRESERVE_RATIO" => Ok(MaxHealthChangeType::PreserveRatio),
-        "ADD_CURRENT_HEALTH_TOO" => Ok(MaxHealthChangeType::AddCurrentHealthToo),
-        "FULLY_HEAL" => Ok(MaxHealthChangeType::FullyHeal),
-        _ => Err(INIError::InvalidData),
-    }
-}
-
-macro_rules! string_field {
-    ($token:literal, $field:ident) => {
-        FieldParse {
-            token: $token,
-            parse: |_, data, tokens| {
-                data.$field = required_value(tokens)?.to_string();
-                Ok(())
-            },
-        }
-    };
-}
-
-const BATTLE_PLAN_UPDATE_FIELDS: &[FieldParse<BattlePlanUpdateModuleData>] = &[
-    FieldParse {
-        token: "SpecialPowerTemplate",
-        parse: |ini, data, tokens| {
-            let name = AsciiString::from(required_value(tokens)?);
-            data.special_power_template =
-                crate::object::special_power_template::special_power_template_from_ini(ini, &name)
-                    .map(|value| value.get_id());
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "BombardmentPlanAnimationTime",
-        parse: |_, data, tokens| {
-            data.bombardment_plan_animation_frames =
-                INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "HoldTheLinePlanAnimationTime",
-        parse: |_, data, tokens| {
-            data.hold_the_line_plan_animation_frames =
-                INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "SearchAndDestroyPlanAnimationTime",
-        parse: |_, data, tokens| {
-            data.search_and_destroy_plan_animation_frames =
-                INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "TransitionIdleTime",
-        parse: |_, data, tokens| {
-            data.transition_idle_frames =
-                INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    string_field!("BombardmentPlanUnpackSoundName", bombardment_unpack_name),
-    string_field!("BombardmentPlanPackSoundName", bombardment_pack_name),
-    string_field!("BombardmentMessageLabel", bombardment_message_label),
-    string_field!("BombardmentAnnouncementName", bombardment_announcement_name),
-    string_field!(
-        "SearchAndDestroyPlanUnpackSoundName",
-        search_and_destroy_unpack_name
-    ),
-    string_field!(
-        "SearchAndDestroyPlanIdleLoopSoundName",
-        search_and_destroy_idle_name
-    ),
-    string_field!(
-        "SearchAndDestroyPlanPackSoundName",
-        search_and_destroy_pack_name
-    ),
-    string_field!(
-        "SearchAndDestroyMessageLabel",
-        search_and_destroy_message_label
-    ),
-    string_field!(
-        "SearchAndDestroyAnnouncementName",
-        search_and_destroy_announcement_name
-    ),
-    string_field!("HoldTheLinePlanUnpackSoundName", hold_the_line_unpack_name),
-    string_field!("HoldTheLinePlanPackSoundName", hold_the_line_pack_name),
-    string_field!("HoldTheLineMessageLabel", hold_the_line_message_label),
-    string_field!(
-        "HoldTheLineAnnouncementName",
-        hold_the_line_announcement_name
-    ),
-    FieldParse {
-        token: "ValidMemberKindOf",
-        parse: |_, data, tokens| {
-            data.valid_member_kind_of = parse_kind_of_mask(tokens)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "InvalidMemberKindOf",
-        parse: |_, data, tokens| {
-            data.invalid_member_kind_of = parse_kind_of_mask(tokens)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "BattlePlanChangeParalyzeTime",
-        parse: |_, data, tokens| {
-            data.battle_plan_paralyze_frames =
-                INI::parse_duration_unsigned_int(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "HoldTheLinePlanArmorDamageScalar",
-        parse: |_, data, tokens| {
-            data.hold_the_line_armor_damage_scalar = INI::parse_real(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "SearchAndDestroyPlanSightRangeScalar",
-        parse: |_, data, tokens| {
-            data.search_and_destroy_sight_range_scalar = INI::parse_real(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "StrategyCenterSearchAndDestroySightRangeScalar",
-        parse: |_, data, tokens| {
-            data.strategy_center_search_and_destroy_sight_range_scalar =
-                INI::parse_real(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "StrategyCenterSearchAndDestroyDetectsStealth",
-        parse: |_, data, tokens| {
-            data.strategy_center_search_and_destroy_detects_stealth =
-                INI::parse_bool(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "StrategyCenterHoldTheLineMaxHealthScalar",
-        parse: |_, data, tokens| {
-            data.strategy_center_hold_the_line_max_health_scalar =
-                INI::parse_real(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "StrategyCenterHoldTheLineMaxHealthChangeType",
-        parse: |_, data, tokens| {
-            data.strategy_center_hold_the_line_max_health_change_type =
-                parse_max_health_change_type(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    string_field!("VisionObjectName", vision_object_name),
-];
 
 pub struct BattlePlanUpdate {
     /// C++ TheAudio of the engine this Object was born into.
@@ -1128,13 +865,19 @@ impl SpecialPowerUpdateInterface for BattlePlanUpdate {
         _waypoint: Option<&Waypoint>,
         command_options: SpecialPowerCommandOptions,
     ) -> bool {
-        let guard = self.module_data.read();
-        let data = guard.downcast_ref::<BattlePlanUpdateModuleData>().expect("invalid battle plan module data");
-        let Some(expected_template) = data.special_power_template else {
+        let expected_name = {
+            let guard = self.module_data.read();
+            let data = guard
+                .downcast_ref::<BattlePlanUpdateModuleData>()
+                .expect("invalid battle plan module data");
+            data.special_power_template.clone()
+        };
+        let Some(expected_name) = expected_name else {
             return false;
         };
-        drop(guard);
-        if special_power_template.get_id() != expected_template {
+        let expected_template =
+            find_or_create_special_power_template(&AsciiString::from(expected_name.as_str()));
+        if special_power_template.get_id() != expected_template.get_id() {
             return false;
         }
 
@@ -1212,11 +955,14 @@ impl BehaviorModuleInterface for BattlePlanUpdate {
 
     fn on_object_created(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let guard = self.module_data.read();
-        let data = guard.downcast_ref::<BattlePlanUpdateModuleData>().expect("invalid battle plan module data");
-        if data.special_power_template.is_none() {
+        let data = guard
+            .downcast_ref::<BattlePlanUpdateModuleData>()
+            .expect("invalid battle plan module data");
+        let Some(template_name) = data.special_power_template.clone() else {
+            drop(guard);
             self.invalid_settings = true;
             return Ok(());
-        }
+        };
 
         self.bombardment_unpack
             .set_event_name(data.bombardment_unpack_name.clone());
@@ -1239,14 +985,14 @@ impl BehaviorModuleInterface for BattlePlanUpdate {
             .set_event_name(data.hold_the_line_pack_name.clone());
         self.hold_the_line_announcement
             .set_event_name(data.hold_the_line_announcement_name.clone());
-        let template_id = data.special_power_template;
         drop(guard);
 
+        let template_id =
+            find_or_create_special_power_template(&AsciiString::from(template_name.as_str()))
+                .get_id();
         let mut special_power_module = None;
         self.with_object_mut(|object| {
-            if let Some(template_id) = template_id {
-                special_power_module = object.get_special_power_module(template_id);
-            }
+            special_power_module = object.get_special_power_module(template_id);
 
             object.set_weapon_set_flag(WeaponSetType::Veteran);
 
@@ -1325,12 +1071,6 @@ impl BattlePlanUpdateModule {
 
 
 
-fn kindof_bit(kind: KindOf) -> Option<KindOfMask> {
-    let mask = kind.cpp_mask();
-    if mask == 0 { None } else { Some(mask) }
-}
-
-
 impl Module for BattlePlanUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -1387,6 +1127,7 @@ impl Module for BattlePlanUpdateModule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::object::body::body_module::MaxHealthChangeType;
     use crate::object::registry::{OBJECT_REGISTRY, test_isolation_lock};
     use crate::player::{Player, player_list};
     use crate::team::Team;
@@ -1396,7 +1137,8 @@ mod tests {
         special_power_template: Option<SpecialPowerTemplateId>,
     ) -> BattlePlanUpdateModule {
         let mut data = BattlePlanUpdateModuleData::default();
-        data.special_power_template = special_power_template;
+        data.special_power_template =
+            special_power_template.map(|id| format!("TEST_BATTLE_PLAN_{id}"));
         let data = game_engine::common::thing::module::ModuleDataHandle::new(data);
         let behavior = BattlePlanUpdate::new_with_module_data(object, data.clone()).expect("BattlePlanUpdate");
         BattlePlanUpdateModule::new(behavior, &AsciiString::from("BattlePlanUpdate"), data)
@@ -1571,7 +1313,7 @@ mod tests {
             assert_eq!(body.get_health(), 40.0);
         }
         let mut data = BattlePlanUpdateModuleData::default();
-        data.special_power_template = Some(1);
+        data.special_power_template = Some("TEST_BATTLE_PLAN_1".to_string());
         data.strategy_center_hold_the_line_max_health_scalar = 1.0;
         data.strategy_center_hold_the_line_max_health_change_type = MaxHealthChangeType::FullyHeal;
         let data = game_engine::common::thing::module::ModuleDataHandle::new(data);

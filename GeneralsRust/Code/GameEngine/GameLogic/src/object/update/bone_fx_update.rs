@@ -11,24 +11,18 @@ use crate::helpers::{
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object_creation_list::{live_creation_context, nuggets::INVALID_ANGLE};
 use crate::prelude::*;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{BoneFxControlInterface, Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
-use generals_sim::object::bone_fx::{
-    BODY_DAMAGE_TYPE_COUNT, BONE_FX_MAX_BONES, BoneFxDefinition, BoneFxKind, BoneFxSlot,
-    parse_damage_filter, parse_slot,
+use game_engine::common::thing::module::{
+    BoneFxControlInterface, Module, ModuleDataHandle, ModuleDataRead, NameKeyType,
 };
+use generals_sim::object::bone_fx::{BODY_DAMAGE_TYPE_COUNT, BONE_FX_MAX_BONES, BoneFxSlot};
+pub use generals_sim::object::bone_fx::{BONE_FX_UPDATE_FIELDS, BoneFXUpdateModuleData};
 
 /// Wave 404: host-only path has no dual-world factory objects.
 #[inline]
 fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
-
-const STATE_PRISTINE: usize = BodyDamageType::Pristine as usize;
-const STATE_DAMAGED: usize = BodyDamageType::Damaged as usize;
-const STATE_REALLY_DAMAGED: usize = BodyDamageType::ReallyDamaged as usize;
-const STATE_RUBBLE: usize = BodyDamageType::Rubble as usize;
 
 fn body_damage_type_from_index(index: u32) -> Option<BodyDamageType> {
     match index {
@@ -38,52 +32,6 @@ fn body_damage_type_from_index(index: u32) -> Option<BodyDamageType> {
         3 => Some(BodyDamageType::Rubble),
         _ => None,
     }
-}
-
-/// Core's resolved resources alongside the authored template shared with Main.
-#[derive(Debug, Clone, Default)]
-pub struct BoneFXUpdateModuleData {
-    pub module_tag_name_key: NameKeyType,
-    authored: BoneFxDefinition,
-    fx_lists: [[Option<FXListId>; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
-    object_creation_lists: [[Option<ObjectCreationListId>; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
-    particle_templates: [[Option<ParticleSystemTemplateId>; BONE_FX_MAX_BONES]; BODY_DAMAGE_TYPE_COUNT],
-}
-
-impl BoneFXUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, BONE_FX_UPDATE_FIELDS)
-    }
-}
-
-
-crate::impl_legacy_module_data_with_key_field!(BoneFXUpdateModuleData, module_tag_name_key);
-
-fn parse_damage_fx_types(
-    _ini: &mut INI,
-    data: &mut BoneFXUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.authored.damage_fx_types = parse_damage_filter(tokens.iter().copied())?.bits();
-    Ok(())
-}
-
-fn parse_damage_ocl_types(
-    _ini: &mut INI,
-    data: &mut BoneFXUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.authored.damage_ocl_types = parse_damage_filter(tokens.iter().copied())?.bits();
-    Ok(())
-}
-
-fn parse_damage_particle_types(
-    _ini: &mut INI,
-    data: &mut BoneFXUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.authored.damage_particle_types = parse_damage_filter(tokens.iter().copied())?.bits();
-    Ok(())
 }
 
 fn authored_bone_name(slot: &Option<BoneFxSlot>) -> String {
@@ -126,559 +74,6 @@ fn resolve_ocl(name: &str) -> Option<ObjectCreationListId> {
         None
     }
 }
-
-macro_rules! fx_list_parser {
-    ($fn_name:ident, $state:expr, $idx:expr) => {
-        fn $fn_name(
-            _ini: &mut INI,
-            data: &mut BoneFXUpdateModuleData,
-            tokens: &[&str],
-        ) -> Result<(), INIError> {
-            let slot = parse_slot(tokens.iter().copied(), BoneFxKind::FxList)?;
-            data.fx_lists[$state][$idx] = resolve_fx_list(&slot.name);
-            data.authored.fx[$state][$idx] = Some(slot);
-            Ok(())
-        }
-    };
-}
-
-macro_rules! ocl_parser {
-    ($fn_name:ident, $state:expr, $idx:expr) => {
-        fn $fn_name(
-            _ini: &mut INI,
-            data: &mut BoneFXUpdateModuleData,
-            tokens: &[&str],
-        ) -> Result<(), INIError> {
-            let slot = parse_slot(tokens.iter().copied(), BoneFxKind::ObjectCreation)?;
-            data.object_creation_lists[$state][$idx] = resolve_ocl(&slot.name);
-            data.authored.ocl[$state][$idx] = Some(slot);
-            Ok(())
-        }
-    };
-}
-
-macro_rules! particle_parser {
-    ($fn_name:ident, $state:expr, $idx:expr) => {
-        fn $fn_name(
-            _ini: &mut INI,
-            data: &mut BoneFXUpdateModuleData,
-            tokens: &[&str],
-        ) -> Result<(), INIError> {
-            let slot = parse_slot(tokens.iter().copied(), BoneFxKind::ParticleSystem)?;
-            data.particle_templates[$state][$idx] = (!slot.name.is_empty())
-                .then(|| name_key_generate(&slot.name) as ParticleSystemTemplateId);
-            data.authored.psys[$state][$idx] = Some(slot);
-            Ok(())
-        }
-    };
-}
-
-fx_list_parser!(parse_pristine_fx_list1, STATE_PRISTINE, 0);
-fx_list_parser!(parse_pristine_fx_list2, STATE_PRISTINE, 1);
-fx_list_parser!(parse_pristine_fx_list3, STATE_PRISTINE, 2);
-fx_list_parser!(parse_pristine_fx_list4, STATE_PRISTINE, 3);
-fx_list_parser!(parse_pristine_fx_list5, STATE_PRISTINE, 4);
-fx_list_parser!(parse_pristine_fx_list6, STATE_PRISTINE, 5);
-fx_list_parser!(parse_pristine_fx_list7, STATE_PRISTINE, 6);
-fx_list_parser!(parse_pristine_fx_list8, STATE_PRISTINE, 7);
-
-fx_list_parser!(parse_damaged_fx_list1, STATE_DAMAGED, 0);
-fx_list_parser!(parse_damaged_fx_list2, STATE_DAMAGED, 1);
-fx_list_parser!(parse_damaged_fx_list3, STATE_DAMAGED, 2);
-fx_list_parser!(parse_damaged_fx_list4, STATE_DAMAGED, 3);
-fx_list_parser!(parse_damaged_fx_list5, STATE_DAMAGED, 4);
-fx_list_parser!(parse_damaged_fx_list6, STATE_DAMAGED, 5);
-fx_list_parser!(parse_damaged_fx_list7, STATE_DAMAGED, 6);
-fx_list_parser!(parse_damaged_fx_list8, STATE_DAMAGED, 7);
-
-fx_list_parser!(parse_really_damaged_fx_list1, STATE_REALLY_DAMAGED, 0);
-fx_list_parser!(parse_really_damaged_fx_list2, STATE_REALLY_DAMAGED, 1);
-fx_list_parser!(parse_really_damaged_fx_list3, STATE_REALLY_DAMAGED, 2);
-fx_list_parser!(parse_really_damaged_fx_list4, STATE_REALLY_DAMAGED, 3);
-fx_list_parser!(parse_really_damaged_fx_list5, STATE_REALLY_DAMAGED, 4);
-fx_list_parser!(parse_really_damaged_fx_list6, STATE_REALLY_DAMAGED, 5);
-fx_list_parser!(parse_really_damaged_fx_list7, STATE_REALLY_DAMAGED, 6);
-fx_list_parser!(parse_really_damaged_fx_list8, STATE_REALLY_DAMAGED, 7);
-
-fx_list_parser!(parse_rubble_fx_list1, STATE_RUBBLE, 0);
-fx_list_parser!(parse_rubble_fx_list2, STATE_RUBBLE, 1);
-fx_list_parser!(parse_rubble_fx_list3, STATE_RUBBLE, 2);
-fx_list_parser!(parse_rubble_fx_list4, STATE_RUBBLE, 3);
-fx_list_parser!(parse_rubble_fx_list5, STATE_RUBBLE, 4);
-fx_list_parser!(parse_rubble_fx_list6, STATE_RUBBLE, 5);
-fx_list_parser!(parse_rubble_fx_list7, STATE_RUBBLE, 6);
-fx_list_parser!(parse_rubble_fx_list8, STATE_RUBBLE, 7);
-
-ocl_parser!(parse_pristine_ocl1, STATE_PRISTINE, 0);
-ocl_parser!(parse_pristine_ocl2, STATE_PRISTINE, 1);
-ocl_parser!(parse_pristine_ocl3, STATE_PRISTINE, 2);
-ocl_parser!(parse_pristine_ocl4, STATE_PRISTINE, 3);
-ocl_parser!(parse_pristine_ocl5, STATE_PRISTINE, 4);
-ocl_parser!(parse_pristine_ocl6, STATE_PRISTINE, 5);
-ocl_parser!(parse_pristine_ocl7, STATE_PRISTINE, 6);
-ocl_parser!(parse_pristine_ocl8, STATE_PRISTINE, 7);
-
-ocl_parser!(parse_damaged_ocl1, STATE_DAMAGED, 0);
-ocl_parser!(parse_damaged_ocl2, STATE_DAMAGED, 1);
-ocl_parser!(parse_damaged_ocl3, STATE_DAMAGED, 2);
-ocl_parser!(parse_damaged_ocl4, STATE_DAMAGED, 3);
-ocl_parser!(parse_damaged_ocl5, STATE_DAMAGED, 4);
-ocl_parser!(parse_damaged_ocl6, STATE_DAMAGED, 5);
-ocl_parser!(parse_damaged_ocl7, STATE_DAMAGED, 6);
-ocl_parser!(parse_damaged_ocl8, STATE_DAMAGED, 7);
-
-ocl_parser!(parse_really_damaged_ocl1, STATE_REALLY_DAMAGED, 0);
-ocl_parser!(parse_really_damaged_ocl2, STATE_REALLY_DAMAGED, 1);
-ocl_parser!(parse_really_damaged_ocl3, STATE_REALLY_DAMAGED, 2);
-ocl_parser!(parse_really_damaged_ocl4, STATE_REALLY_DAMAGED, 3);
-ocl_parser!(parse_really_damaged_ocl5, STATE_REALLY_DAMAGED, 4);
-ocl_parser!(parse_really_damaged_ocl6, STATE_REALLY_DAMAGED, 5);
-ocl_parser!(parse_really_damaged_ocl7, STATE_REALLY_DAMAGED, 6);
-ocl_parser!(parse_really_damaged_ocl8, STATE_REALLY_DAMAGED, 7);
-
-ocl_parser!(parse_rubble_ocl1, STATE_RUBBLE, 0);
-ocl_parser!(parse_rubble_ocl2, STATE_RUBBLE, 1);
-ocl_parser!(parse_rubble_ocl3, STATE_RUBBLE, 2);
-ocl_parser!(parse_rubble_ocl4, STATE_RUBBLE, 3);
-ocl_parser!(parse_rubble_ocl5, STATE_RUBBLE, 4);
-ocl_parser!(parse_rubble_ocl6, STATE_RUBBLE, 5);
-ocl_parser!(parse_rubble_ocl7, STATE_RUBBLE, 6);
-ocl_parser!(parse_rubble_ocl8, STATE_RUBBLE, 7);
-
-particle_parser!(parse_pristine_particle1, STATE_PRISTINE, 0);
-particle_parser!(parse_pristine_particle2, STATE_PRISTINE, 1);
-particle_parser!(parse_pristine_particle3, STATE_PRISTINE, 2);
-particle_parser!(parse_pristine_particle4, STATE_PRISTINE, 3);
-particle_parser!(parse_pristine_particle5, STATE_PRISTINE, 4);
-particle_parser!(parse_pristine_particle6, STATE_PRISTINE, 5);
-particle_parser!(parse_pristine_particle7, STATE_PRISTINE, 6);
-particle_parser!(parse_pristine_particle8, STATE_PRISTINE, 7);
-
-particle_parser!(parse_damaged_particle1, STATE_DAMAGED, 0);
-particle_parser!(parse_damaged_particle2, STATE_DAMAGED, 1);
-particle_parser!(parse_damaged_particle3, STATE_DAMAGED, 2);
-particle_parser!(parse_damaged_particle4, STATE_DAMAGED, 3);
-particle_parser!(parse_damaged_particle5, STATE_DAMAGED, 4);
-particle_parser!(parse_damaged_particle6, STATE_DAMAGED, 5);
-particle_parser!(parse_damaged_particle7, STATE_DAMAGED, 6);
-particle_parser!(parse_damaged_particle8, STATE_DAMAGED, 7);
-
-particle_parser!(parse_really_damaged_particle1, STATE_REALLY_DAMAGED, 0);
-particle_parser!(parse_really_damaged_particle2, STATE_REALLY_DAMAGED, 1);
-particle_parser!(parse_really_damaged_particle3, STATE_REALLY_DAMAGED, 2);
-particle_parser!(parse_really_damaged_particle4, STATE_REALLY_DAMAGED, 3);
-particle_parser!(parse_really_damaged_particle5, STATE_REALLY_DAMAGED, 4);
-particle_parser!(parse_really_damaged_particle6, STATE_REALLY_DAMAGED, 5);
-particle_parser!(parse_really_damaged_particle7, STATE_REALLY_DAMAGED, 6);
-particle_parser!(parse_really_damaged_particle8, STATE_REALLY_DAMAGED, 7);
-
-particle_parser!(parse_rubble_particle1, STATE_RUBBLE, 0);
-particle_parser!(parse_rubble_particle2, STATE_RUBBLE, 1);
-particle_parser!(parse_rubble_particle3, STATE_RUBBLE, 2);
-particle_parser!(parse_rubble_particle4, STATE_RUBBLE, 3);
-particle_parser!(parse_rubble_particle5, STATE_RUBBLE, 4);
-particle_parser!(parse_rubble_particle6, STATE_RUBBLE, 5);
-particle_parser!(parse_rubble_particle7, STATE_RUBBLE, 6);
-particle_parser!(parse_rubble_particle8, STATE_RUBBLE, 7);
-
-const BONE_FX_UPDATE_FIELDS: &[FieldParse<BoneFXUpdateModuleData>] = &[
-    FieldParse {
-        token: "DamageFXTypes",
-        parse: parse_damage_fx_types,
-    },
-    FieldParse {
-        token: "DamageOCLTypes",
-        parse: parse_damage_ocl_types,
-    },
-    FieldParse {
-        token: "DamageParticleTypes",
-        parse: parse_damage_particle_types,
-    },
-    FieldParse {
-        token: "PristineFXList1",
-        parse: parse_pristine_fx_list1,
-    },
-    FieldParse {
-        token: "PristineFXList2",
-        parse: parse_pristine_fx_list2,
-    },
-    FieldParse {
-        token: "PristineFXList3",
-        parse: parse_pristine_fx_list3,
-    },
-    FieldParse {
-        token: "PristineFXList4",
-        parse: parse_pristine_fx_list4,
-    },
-    FieldParse {
-        token: "PristineFXList5",
-        parse: parse_pristine_fx_list5,
-    },
-    FieldParse {
-        token: "PristineFXList6",
-        parse: parse_pristine_fx_list6,
-    },
-    FieldParse {
-        token: "PristineFXList7",
-        parse: parse_pristine_fx_list7,
-    },
-    FieldParse {
-        token: "PristineFXList8",
-        parse: parse_pristine_fx_list8,
-    },
-    FieldParse {
-        token: "DamagedFXList1",
-        parse: parse_damaged_fx_list1,
-    },
-    FieldParse {
-        token: "DamagedFXList2",
-        parse: parse_damaged_fx_list2,
-    },
-    FieldParse {
-        token: "DamagedFXList3",
-        parse: parse_damaged_fx_list3,
-    },
-    FieldParse {
-        token: "DamagedFXList4",
-        parse: parse_damaged_fx_list4,
-    },
-    FieldParse {
-        token: "DamagedFXList5",
-        parse: parse_damaged_fx_list5,
-    },
-    FieldParse {
-        token: "DamagedFXList6",
-        parse: parse_damaged_fx_list6,
-    },
-    FieldParse {
-        token: "DamagedFXList7",
-        parse: parse_damaged_fx_list7,
-    },
-    FieldParse {
-        token: "DamagedFXList8",
-        parse: parse_damaged_fx_list8,
-    },
-    FieldParse {
-        token: "ReallyDamagedFXList1",
-        parse: parse_really_damaged_fx_list1,
-    },
-    FieldParse {
-        token: "ReallyDamagedFXList2",
-        parse: parse_really_damaged_fx_list2,
-    },
-    FieldParse {
-        token: "ReallyDamagedFXList3",
-        parse: parse_really_damaged_fx_list3,
-    },
-    FieldParse {
-        token: "ReallyDamagedFXList4",
-        parse: parse_really_damaged_fx_list4,
-    },
-    FieldParse {
-        token: "ReallyDamagedFXList5",
-        parse: parse_really_damaged_fx_list5,
-    },
-    FieldParse {
-        token: "ReallyDamagedFXList6",
-        parse: parse_really_damaged_fx_list6,
-    },
-    FieldParse {
-        token: "ReallyDamagedFXList7",
-        parse: parse_really_damaged_fx_list7,
-    },
-    FieldParse {
-        token: "ReallyDamagedFXList8",
-        parse: parse_really_damaged_fx_list8,
-    },
-    FieldParse {
-        token: "RubbleFXList1",
-        parse: parse_rubble_fx_list1,
-    },
-    FieldParse {
-        token: "RubbleFXList2",
-        parse: parse_rubble_fx_list2,
-    },
-    FieldParse {
-        token: "RubbleFXList3",
-        parse: parse_rubble_fx_list3,
-    },
-    FieldParse {
-        token: "RubbleFXList4",
-        parse: parse_rubble_fx_list4,
-    },
-    FieldParse {
-        token: "RubbleFXList5",
-        parse: parse_rubble_fx_list5,
-    },
-    FieldParse {
-        token: "RubbleFXList6",
-        parse: parse_rubble_fx_list6,
-    },
-    FieldParse {
-        token: "RubbleFXList7",
-        parse: parse_rubble_fx_list7,
-    },
-    FieldParse {
-        token: "RubbleFXList8",
-        parse: parse_rubble_fx_list8,
-    },
-    FieldParse {
-        token: "PristineOCL1",
-        parse: parse_pristine_ocl1,
-    },
-    FieldParse {
-        token: "PristineOCL2",
-        parse: parse_pristine_ocl2,
-    },
-    FieldParse {
-        token: "PristineOCL3",
-        parse: parse_pristine_ocl3,
-    },
-    FieldParse {
-        token: "PristineOCL4",
-        parse: parse_pristine_ocl4,
-    },
-    FieldParse {
-        token: "PristineOCL5",
-        parse: parse_pristine_ocl5,
-    },
-    FieldParse {
-        token: "PristineOCL6",
-        parse: parse_pristine_ocl6,
-    },
-    FieldParse {
-        token: "PristineOCL7",
-        parse: parse_pristine_ocl7,
-    },
-    FieldParse {
-        token: "PristineOCL8",
-        parse: parse_pristine_ocl8,
-    },
-    FieldParse {
-        token: "DamagedOCL1",
-        parse: parse_damaged_ocl1,
-    },
-    FieldParse {
-        token: "DamagedOCL2",
-        parse: parse_damaged_ocl2,
-    },
-    FieldParse {
-        token: "DamagedOCL3",
-        parse: parse_damaged_ocl3,
-    },
-    FieldParse {
-        token: "DamagedOCL4",
-        parse: parse_damaged_ocl4,
-    },
-    FieldParse {
-        token: "DamagedOCL5",
-        parse: parse_damaged_ocl5,
-    },
-    FieldParse {
-        token: "DamagedOCL6",
-        parse: parse_damaged_ocl6,
-    },
-    FieldParse {
-        token: "DamagedOCL7",
-        parse: parse_damaged_ocl7,
-    },
-    FieldParse {
-        token: "DamagedOCL8",
-        parse: parse_damaged_ocl8,
-    },
-    FieldParse {
-        token: "ReallyDamagedOCL1",
-        parse: parse_really_damaged_ocl1,
-    },
-    FieldParse {
-        token: "ReallyDamagedOCL2",
-        parse: parse_really_damaged_ocl2,
-    },
-    FieldParse {
-        token: "ReallyDamagedOCL3",
-        parse: parse_really_damaged_ocl3,
-    },
-    FieldParse {
-        token: "ReallyDamagedOCL4",
-        parse: parse_really_damaged_ocl4,
-    },
-    FieldParse {
-        token: "ReallyDamagedOCL5",
-        parse: parse_really_damaged_ocl5,
-    },
-    FieldParse {
-        token: "ReallyDamagedOCL6",
-        parse: parse_really_damaged_ocl6,
-    },
-    FieldParse {
-        token: "ReallyDamagedOCL7",
-        parse: parse_really_damaged_ocl7,
-    },
-    FieldParse {
-        token: "ReallyDamagedOCL8",
-        parse: parse_really_damaged_ocl8,
-    },
-    FieldParse {
-        token: "RubbleOCL1",
-        parse: parse_rubble_ocl1,
-    },
-    FieldParse {
-        token: "RubbleOCL2",
-        parse: parse_rubble_ocl2,
-    },
-    FieldParse {
-        token: "RubbleOCL3",
-        parse: parse_rubble_ocl3,
-    },
-    FieldParse {
-        token: "RubbleOCL4",
-        parse: parse_rubble_ocl4,
-    },
-    FieldParse {
-        token: "RubbleOCL5",
-        parse: parse_rubble_ocl5,
-    },
-    FieldParse {
-        token: "RubbleOCL6",
-        parse: parse_rubble_ocl6,
-    },
-    FieldParse {
-        token: "RubbleOCL7",
-        parse: parse_rubble_ocl7,
-    },
-    FieldParse {
-        token: "RubbleOCL8",
-        parse: parse_rubble_ocl8,
-    },
-    FieldParse {
-        token: "PristineParticleSystem1",
-        parse: parse_pristine_particle1,
-    },
-    FieldParse {
-        token: "PristineParticleSystem2",
-        parse: parse_pristine_particle2,
-    },
-    FieldParse {
-        token: "PristineParticleSystem3",
-        parse: parse_pristine_particle3,
-    },
-    FieldParse {
-        token: "PristineParticleSystem4",
-        parse: parse_pristine_particle4,
-    },
-    FieldParse {
-        token: "PristineParticleSystem5",
-        parse: parse_pristine_particle5,
-    },
-    FieldParse {
-        token: "PristineParticleSystem6",
-        parse: parse_pristine_particle6,
-    },
-    FieldParse {
-        token: "PristineParticleSystem7",
-        parse: parse_pristine_particle7,
-    },
-    FieldParse {
-        token: "PristineParticleSystem8",
-        parse: parse_pristine_particle8,
-    },
-    FieldParse {
-        token: "DamagedParticleSystem1",
-        parse: parse_damaged_particle1,
-    },
-    FieldParse {
-        token: "DamagedParticleSystem2",
-        parse: parse_damaged_particle2,
-    },
-    FieldParse {
-        token: "DamagedParticleSystem3",
-        parse: parse_damaged_particle3,
-    },
-    FieldParse {
-        token: "DamagedParticleSystem4",
-        parse: parse_damaged_particle4,
-    },
-    FieldParse {
-        token: "DamagedParticleSystem5",
-        parse: parse_damaged_particle5,
-    },
-    FieldParse {
-        token: "DamagedParticleSystem6",
-        parse: parse_damaged_particle6,
-    },
-    FieldParse {
-        token: "DamagedParticleSystem7",
-        parse: parse_damaged_particle7,
-    },
-    FieldParse {
-        token: "DamagedParticleSystem8",
-        parse: parse_damaged_particle8,
-    },
-    FieldParse {
-        token: "ReallyDamagedParticleSystem1",
-        parse: parse_really_damaged_particle1,
-    },
-    FieldParse {
-        token: "ReallyDamagedParticleSystem2",
-        parse: parse_really_damaged_particle2,
-    },
-    FieldParse {
-        token: "ReallyDamagedParticleSystem3",
-        parse: parse_really_damaged_particle3,
-    },
-    FieldParse {
-        token: "ReallyDamagedParticleSystem4",
-        parse: parse_really_damaged_particle4,
-    },
-    FieldParse {
-        token: "ReallyDamagedParticleSystem5",
-        parse: parse_really_damaged_particle5,
-    },
-    FieldParse {
-        token: "ReallyDamagedParticleSystem6",
-        parse: parse_really_damaged_particle6,
-    },
-    FieldParse {
-        token: "ReallyDamagedParticleSystem7",
-        parse: parse_really_damaged_particle7,
-    },
-    FieldParse {
-        token: "ReallyDamagedParticleSystem8",
-        parse: parse_really_damaged_particle8,
-    },
-    FieldParse {
-        token: "RubbleParticleSystem1",
-        parse: parse_rubble_particle1,
-    },
-    FieldParse {
-        token: "RubbleParticleSystem2",
-        parse: parse_rubble_particle2,
-    },
-    FieldParse {
-        token: "RubbleParticleSystem3",
-        parse: parse_rubble_particle3,
-    },
-    FieldParse {
-        token: "RubbleParticleSystem4",
-        parse: parse_rubble_particle4,
-    },
-    FieldParse {
-        token: "RubbleParticleSystem5",
-        parse: parse_rubble_particle5,
-    },
-    FieldParse {
-        token: "RubbleParticleSystem6",
-        parse: parse_rubble_particle6,
-    },
-    FieldParse {
-        token: "RubbleParticleSystem7",
-        parse: parse_rubble_particle7,
-    },
-    FieldParse {
-        token: "RubbleParticleSystem8",
-        parse: parse_rubble_particle8,
-    },
-];
 
 /// BoneFXUpdate - Manages effects attached to bones for different damage states.
 /// Matches C++ BoneFXUpdate.cpp:53-530
@@ -782,19 +177,13 @@ impl BoneFXUpdate {
         let state_idx = self.cur_body_state as usize;
         for i in 0..BONE_FX_MAX_BONES {
             if self.next_fx_frame[state_idx][i] != -1 && self.next_fx_frame[state_idx][i] <= now {
-                let fx = self.data().fx_lists[state_idx][i];
-                if let Some(fx) = fx {
-                    self.do_fx_list_at_bone(fx, i);
-                }
+                self.do_fx_list_at_bone(i);
                 let next = next_fx_frame(self.data().authored.fx[state_idx][i].as_ref());
                 self.next_fx_frame[state_idx][i] = next;
             }
 
             if self.next_ocl_frame[state_idx][i] != -1 && self.next_ocl_frame[state_idx][i] <= now {
-                let ocl = self.data().object_creation_lists[state_idx][i];
-                if let Some(ocl) = ocl {
-                    self.do_ocl_at_bone(ocl, i);
-                }
+                self.do_ocl_at_bone(i);
                 let next = next_fx_frame(self.data().authored.ocl[state_idx][i].as_ref());
                 self.next_ocl_frame[state_idx][i] = next;
             }
@@ -884,13 +273,24 @@ impl BoneFXUpdate {
 
     /// Execute FX list at a bone position.
     /// Matches C++ BoneFXUpdate.cpp:360-383
-    fn do_fx_list_at_bone(&mut self, fx_list: FXListId, bone_index: usize) {
+    fn do_fx_list_at_bone(&mut self, bone_index: usize) {
         // Wave 404: empty dual-world → no-op.
         if dual_world_registry_unavailable() {
             return;
         }
 
         let state_idx = self.cur_body_state as usize;
+        let fx_list = {
+            let data = self.data();
+            data.fx_lists[state_idx][bone_index].or_else(|| {
+                data.authored.fx[state_idx][bone_index]
+                    .as_ref()
+                    .and_then(|slot| resolve_fx_list(&slot.name))
+            })
+        };
+        let Some(fx_list) = fx_list else {
+            return;
+        };
         if !self.bones_resolved[state_idx] {
             self.resolve_bone_locations();
         }
@@ -929,13 +329,24 @@ impl BoneFXUpdate {
 
     /// Execute OCL at a bone position.
     /// Matches C++ BoneFXUpdate.cpp:387-408
-    fn do_ocl_at_bone(&mut self, ocl: ObjectCreationListId, bone_index: usize) {
+    fn do_ocl_at_bone(&mut self, bone_index: usize) {
         // Wave 404: empty dual-world → no-op.
         if dual_world_registry_unavailable() {
             return;
         }
 
         let state_idx = self.cur_body_state as usize;
+        let ocl = {
+            let data = self.data();
+            data.object_creation_lists[state_idx][bone_index].or_else(|| {
+                data.authored.ocl[state_idx][bone_index]
+                    .as_ref()
+                    .and_then(|slot| resolve_ocl(&slot.name))
+            })
+        };
+        let Some(ocl) = ocl else {
+            return;
+        };
         if !self.bones_resolved[state_idx] {
             self.resolve_bone_locations();
         }
@@ -1177,11 +588,17 @@ impl BoneFxControlInterface for BoneFXUpdateModule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::ini::INI;
 
     #[test]
     fn parse_fx_entry_keeps_missing_reference_none() {
         let mut data = BoneFXUpdateModuleData::default();
-        parse_pristine_fx_list1(
+        let parse = BONE_FX_UPDATE_FIELDS
+            .iter()
+            .find(|field| field.token == "PristineFXList1")
+            .expect("PristineFXList1 field")
+            .parse;
+        parse(
             &mut INI::new(),
             &mut data,
             &[

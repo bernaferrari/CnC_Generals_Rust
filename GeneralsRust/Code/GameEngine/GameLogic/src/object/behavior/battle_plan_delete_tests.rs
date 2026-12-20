@@ -1,5 +1,5 @@
 use super::*;
-use crate::common::{DefaultThingTemplate, WeaponBonusConditionFlags};
+use crate::common::{DefaultThingTemplate, KindOf, WeaponBonusConditionFlags};
 use crate::object::ModuleEntry;
 use crate::object::registry::{OBJECT_REGISTRY, test_isolation_lock};
 use crate::player::{Player, PlayerList, player_list};
