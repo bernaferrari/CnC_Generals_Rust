@@ -14,7 +14,7 @@ use game_engine::common::ini::ini_special_power::{
 use game_engine::common::rts::get_science_store;
 use game_engine::common::rts::special_power::{
     AcademyClassificationType as RtsAcademyClassificationType,
-    SpecialPowerTemplate as RtsSpecialPowerTemplate, SpecialPowerType as RtsSpecialPowerType,
+    SpecialPowerTemplate as RtsSpecialPowerTemplate,
     get_special_power_store as get_rts_special_power_store,
 };
 use std::collections::HashMap;
@@ -301,8 +301,8 @@ fn parse_academy_classification(value: &str) -> AcademyClassificationType {
 
 fn parse_special_power_enum(value: &str) -> Option<SpecialPowerType> {
     let token = value.trim();
-    SpecialPowerType::from_str(token)
-        .or_else(|| SpecialPowerType::from_str(&token.to_ascii_uppercase()))
+    SpecialPowerType::from_exact_name(token)
+        .or_else(|| SpecialPowerType::from_exact_name(&token.to_ascii_uppercase()))
 }
 
 fn map_science_from_names(names: &[AsciiString]) -> ScienceType {
@@ -313,84 +313,6 @@ fn map_science_from_names(names: &[AsciiString]) -> ScienceType {
         return store.get_science_from_internal_name(first.as_str());
     }
     SCIENCE_INVALID
-}
-
-fn map_rts_power_type(power_type: RtsSpecialPowerType) -> SpecialPowerType {
-    match power_type {
-        RtsSpecialPowerType::Invalid => SpecialPowerType::Invalid,
-        RtsSpecialPowerType::DaisyCutter => SpecialPowerType::DaisyCutter,
-        RtsSpecialPowerType::ParadropAmerica => SpecialPowerType::ParadropAmerica,
-        RtsSpecialPowerType::CarpetBomb => SpecialPowerType::CarpetBomb,
-        RtsSpecialPowerType::ClusterMines => SpecialPowerType::ClusterMines,
-        RtsSpecialPowerType::EmpPulse => SpecialPowerType::EmpPulse,
-        RtsSpecialPowerType::NapalmStrike => SpecialPowerType::NapalmStrike,
-        RtsSpecialPowerType::CashHack => SpecialPowerType::CashHack,
-        RtsSpecialPowerType::NeutronMissile => SpecialPowerType::NeutronMissile,
-        RtsSpecialPowerType::SpySatellite => SpecialPowerType::SpySatellite,
-        RtsSpecialPowerType::Defector => SpecialPowerType::Defector,
-        RtsSpecialPowerType::TerrorCell => SpecialPowerType::TerrorCell,
-        RtsSpecialPowerType::Ambush => SpecialPowerType::Ambush,
-        RtsSpecialPowerType::BlackMarketNuke => SpecialPowerType::BlackMarketNuke,
-        RtsSpecialPowerType::AnthraxBomb => SpecialPowerType::AnthraxBomb,
-        RtsSpecialPowerType::ScudStorm => SpecialPowerType::ScudStorm,
-        RtsSpecialPowerType::Demoralize => SpecialPowerType::Demoralize,
-        RtsSpecialPowerType::CrateDrop => SpecialPowerType::CrateDrop,
-        RtsSpecialPowerType::A10ThunderboltStrike => SpecialPowerType::A10ThunderboltStrike,
-        RtsSpecialPowerType::DetonateDirtyNuke => SpecialPowerType::DetonateDirtyNuke,
-        RtsSpecialPowerType::ArtilleryBarrage => SpecialPowerType::ArtilleryBarrage,
-        RtsSpecialPowerType::MissileDefenderLaserGuidedMissiles => {
-            SpecialPowerType::MissileDefenderLaserGuidedMissiles
-        }
-        RtsSpecialPowerType::RemoteCharges => SpecialPowerType::RemoteCharges,
-        RtsSpecialPowerType::TimedCharges => SpecialPowerType::TimedCharges,
-        RtsSpecialPowerType::HelixNapalmBomb => SpecialPowerType::HelixNapalmBomb,
-        RtsSpecialPowerType::HackerDisableBuilding => SpecialPowerType::HackerDisableBuilding,
-        RtsSpecialPowerType::TankHunterTntAttack => SpecialPowerType::TankHunterTntAttack,
-        RtsSpecialPowerType::BlackLotusCaptureBuilding => {
-            SpecialPowerType::BlackLotusCaptureBuilding
-        }
-        RtsSpecialPowerType::BlackLotusDisableVehicleHack => {
-            SpecialPowerType::BlackLotusDisableVehicleHack
-        }
-        RtsSpecialPowerType::BlackLotusStealCashHack => SpecialPowerType::BlackLotusStealCashHack,
-        RtsSpecialPowerType::InfantryCaptureBuilding => SpecialPowerType::InfantryCaptureBuilding,
-        RtsSpecialPowerType::RadarVanScan => SpecialPowerType::RadarVanScan,
-        RtsSpecialPowerType::SpyDrone => SpecialPowerType::SpyDrone,
-        RtsSpecialPowerType::DisguiseAsVehicle => SpecialPowerType::DisguiseAsVehicle,
-        RtsSpecialPowerType::BoobyTrap => SpecialPowerType::BoobyTrap,
-        RtsSpecialPowerType::RepairVehicles => SpecialPowerType::RepairVehicles,
-        RtsSpecialPowerType::ParticleUplinkCannon => SpecialPowerType::ParticleUplinkCannon,
-        RtsSpecialPowerType::CashBounty => SpecialPowerType::CashBounty,
-        RtsSpecialPowerType::ChangeBattlePlans => SpecialPowerType::ChangeBattlePlans,
-        RtsSpecialPowerType::CiaIntelligence => SpecialPowerType::CiaIntelligence,
-        RtsSpecialPowerType::CleanupArea => SpecialPowerType::CleanupArea,
-        RtsSpecialPowerType::LaunchBaikonurRocket => SpecialPowerType::LaunchBaikonurRocket,
-        RtsSpecialPowerType::SpectreGunship => SpecialPowerType::SpectreGunship,
-        RtsSpecialPowerType::GpsScrambler => SpecialPowerType::GpsScrambler,
-        RtsSpecialPowerType::Frenzy => SpecialPowerType::Frenzy,
-        RtsSpecialPowerType::SneakAttack => SpecialPowerType::SneakAttack,
-        RtsSpecialPowerType::ChinaCarpetBomb => SpecialPowerType::ChinaCarpetBomb,
-        RtsSpecialPowerType::EarlyChinaCarpetBomb => SpecialPowerType::EarlyChinaCarpetBomb,
-        RtsSpecialPowerType::LeafletDrop => SpecialPowerType::LeafletDrop,
-        RtsSpecialPowerType::EarlyLeafletDrop => SpecialPowerType::EarlyLeafletDrop,
-        RtsSpecialPowerType::EarlyFrenzy => SpecialPowerType::EarlyFrenzy,
-        RtsSpecialPowerType::CommunicationsDownload => SpecialPowerType::CommunicationsDownload,
-        RtsSpecialPowerType::EarlyRepairVehicles => SpecialPowerType::EarlyRepairVehicles,
-        RtsSpecialPowerType::TankParadrop => SpecialPowerType::TankParadrop,
-        RtsSpecialPowerType::SupwParticleUplinkCannon => SpecialPowerType::SupwParticleUplinkCannon,
-        RtsSpecialPowerType::AirfDaisyCutter => SpecialPowerType::AirfDaisyCutter,
-        RtsSpecialPowerType::NukeClusterMines => SpecialPowerType::NukeClusterMines,
-        RtsSpecialPowerType::NukeNeutronMissile => SpecialPowerType::NukeNeutronMissile,
-        RtsSpecialPowerType::AirfA10ThunderboltStrike => SpecialPowerType::AirfA10ThunderboltStrike,
-        RtsSpecialPowerType::AirfSpectreGunship => SpecialPowerType::AirfSpectreGunship,
-        RtsSpecialPowerType::InfaParadropAmerica => SpecialPowerType::InfaParadropAmerica,
-        RtsSpecialPowerType::SlthGpsScrambler => SpecialPowerType::SlthGpsScrambler,
-        RtsSpecialPowerType::AirfCarpetBomb => SpecialPowerType::AirfCarpetBomb,
-        RtsSpecialPowerType::SuprCruiseMissile => SpecialPowerType::SuprCruiseMissile,
-        RtsSpecialPowerType::LazrParticleUplinkCannon => SpecialPowerType::LazrParticleUplinkCannon,
-        RtsSpecialPowerType::SupwNeutronMissile => SpecialPowerType::SupwNeutronMissile,
-        RtsSpecialPowerType::BattleshipBombardment => SpecialPowerType::BattleshipBombardment,
-    }
 }
 
 fn map_rts_academy(classification: RtsAcademyClassificationType) -> AcademyClassificationType {
@@ -404,7 +326,7 @@ fn map_rts_academy(classification: RtsAcademyClassificationType) -> AcademyClass
 
 fn convert_from_rts_special_power(src: &RtsSpecialPowerTemplate) -> SpecialPowerTemplate {
     SpecialPowerTemplate::new(src.name.clone(), src.id)
-        .with_power_type(map_rts_power_type(src.power_type))
+        .with_power_type(src.power_type)
         .with_reload_time(src.reload_time)
         .with_required_science(src.required_science)
         .with_initiate_sound(src.initiate_sound.clone())

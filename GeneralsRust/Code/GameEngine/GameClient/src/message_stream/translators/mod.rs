@@ -57,9 +57,8 @@ pub(in crate::message_stream::translators) use generals_sim::object::{
 pub(in crate::message_stream::translators) use generals_sim::damage::DamageType;
 pub(in crate::message_stream::translators) use gamelogic::helpers::TheGameLogic;
 pub(in crate::message_stream::translators) use gamelogic::object::registry::OBJECT_REGISTRY;
-pub(in crate::message_stream::translators) use gamelogic::object::special_power_template::{
-    SpecialPowerTemplate, get_special_power_store,
-};
+pub(in crate::message_stream::translators) use gamelogic::object::special_power_template::get_special_power_store;
+pub(in crate::message_stream::translators) use generals_sim::special_power_template::SpecialPowerTemplate;
 pub(in crate::message_stream::translators) use generals_sim::pathfinding::SURFACE_CLIFF;
 pub(in crate::message_stream::translators) use generals_sim::shroud::{ShroudState, ShroudVisibility};
 pub(in crate::message_stream::translators) use generals_sim::weapon::WeaponSlotType;

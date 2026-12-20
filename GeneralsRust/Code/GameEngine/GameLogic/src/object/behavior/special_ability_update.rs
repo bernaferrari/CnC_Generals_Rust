@@ -1557,8 +1557,8 @@ impl UpdateModuleInterface for SpecialAbilityUpdate {
                 && !self.facing_initiated
             {
                 match self.get_special_power_type() {
-                    Some(CommonSpecialPowerType::SpecialInfantryCaptureBuilding)
-                    | Some(CommonSpecialPowerType::SpecialBlackLotusCaptureBuilding) => {
+                    Some(CommonSpecialPowerType::InfantryCaptureBuilding)
+                    | Some(CommonSpecialPowerType::BlackLotusCaptureBuilding) => {
                         self.on_exit(false);
                         return Ok(self.calc_sleep_time());
                     }
@@ -1579,9 +1579,9 @@ impl UpdateModuleInterface for SpecialAbilityUpdate {
                         should_abort = true;
                     } else if let Some(sp_type) = self.get_special_power_type() {
                         match sp_type {
-                            CommonSpecialPowerType::SpecialInfantryCaptureBuilding
-                            | CommonSpecialPowerType::SpecialBlackLotusCaptureBuilding
-                            | CommonSpecialPowerType::SpecialHackerDisableBuilding => {
+                            CommonSpecialPowerType::InfantryCaptureBuilding
+                            | CommonSpecialPowerType::BlackLotusCaptureBuilding
+                            | CommonSpecialPowerType::HackerDisableBuilding => {
                                 if self.with_object(|obj_guard| {
                                     obj_guard.relationship_to(&target_guard) == Relationship::Allies
                                 }) == Some(true)
@@ -1595,8 +1595,8 @@ impl UpdateModuleInterface for SpecialAbilityUpdate {
                                     should_abort = true;
                                 }
                             }
-                            CommonSpecialPowerType::SpecialBlackLotusStealCashHack
-                            | CommonSpecialPowerType::SpecialBoobyTrap => {
+                            CommonSpecialPowerType::BlackLotusStealCashHack
+                            | CommonSpecialPowerType::BoobyTrap => {
                                 if target_guard.test_status(ObjectStatusTypes::Stealthed)
                                     && !target_guard.test_status(ObjectStatusTypes::Detected)
                                     && !self.is_preparation_complete()
@@ -1604,8 +1604,8 @@ impl UpdateModuleInterface for SpecialAbilityUpdate {
                                     should_abort = true;
                                 }
                             }
-                            CommonSpecialPowerType::SpecialRemoteCharges
-                            | CommonSpecialPowerType::SpecialTimedCharges => {
+                            CommonSpecialPowerType::RemoteCharges
+                            | CommonSpecialPowerType::TimedCharges => {
                                 if !self.need_to_unpack()
                                     && target_guard.test_status(ObjectStatusTypes::Stealthed)
                                     && !target_guard.test_status(ObjectStatusTypes::Detected)
@@ -1614,12 +1614,12 @@ impl UpdateModuleInterface for SpecialAbilityUpdate {
                                     should_abort = true;
                                 }
                             }
-                            CommonSpecialPowerType::SpecialMissileDefenderLaserGuidedMissiles => {
+                            CommonSpecialPowerType::MissileDefenderLaserGuidedMissiles => {
                                 if target_guard.is_kind_of(crate::common::KindOf::Structure) {
                                     should_abort = true;
                                 }
                             }
-                            CommonSpecialPowerType::SpecialBlackLotusDisableVehicleHack => {
+                            CommonSpecialPowerType::BlackLotusDisableVehicleHack => {
                                 if target_guard.test_status(ObjectStatusTypes::Stealthed)
                                     && !target_guard.test_status(ObjectStatusTypes::Detected)
                                 {

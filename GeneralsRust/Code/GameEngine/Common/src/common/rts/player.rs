@@ -981,12 +981,8 @@ impl Default for PlayerRelationMap {
 }
 
 
-/// Player type enumeration - matches C++ PlayerType
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlayerType {
-    Human,
-    Computer,
-}
+/// Re-export canonical PlayerType from game_common (Human=0, Computer=1, COUNT=2)
+pub use crate::common::game_common::PlayerType;
 
 /// Battle plan status enumeration
 /// C++ Reference: BattlePlanStatus enum (referenced in Player.h)

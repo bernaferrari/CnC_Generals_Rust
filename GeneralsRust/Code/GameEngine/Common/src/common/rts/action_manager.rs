@@ -70,13 +70,8 @@ pub enum CellShroudStatus {
     Shrouded = 2,
 }
 
-/// Player type
-/// Reference: C++ GameCommon.h lines 119-125
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlayerType {
-    Human = 0,
-    Computer = 1,
-}
+// Re-export canonical PlayerType from game_common (Human=0, Computer=1, COUNT=2)
+pub use crate::common::game_common::PlayerType;
 
 pub use generals_game_domain::weapon::WeaponSlotType;
 

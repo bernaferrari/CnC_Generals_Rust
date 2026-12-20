@@ -172,7 +172,8 @@ fn presentation_input_owner_availability_tick_refreshes_bound_tooltip_without_re
 fn presentation_input_owner_science_preserves_cpp_exceptions_and_player_precedence() {
     crate::test_support::ensure_ambient_host();
     use game_engine::common::rts::science::{ScienceInfo, get_science_store_mut, init_science_store};
-    use gamelogic::object::special_power_template::{SpecialPowerTemplate, get_special_power_store_mut};
+    use gamelogic::object::special_power_template::get_special_power_store_mut;
+    use generals_sim::special_power_template::SpecialPowerTemplate;
     use gamelogic::player::{Player, PlayerList};
     const SCIENCE: i32 = 2_147_400_002;
     if get_science_store().is_none() {

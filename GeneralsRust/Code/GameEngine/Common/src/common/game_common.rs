@@ -62,7 +62,7 @@ pub const GLOBAL_GENERAL_BEGIN: usize = 5; // The start of the playable global g
 pub const GLOBAL_GENERAL_END: usize = GLOBAL_GENERAL_BEGIN + MAX_GLOBAL_GENERAL_TYPES - 1; // The end of the playable global generals
 
 /// Game difficulty levels
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum GameDifficulty {
     Easy = 0,
@@ -75,7 +75,7 @@ impl GameDifficulty {
 }
 
 /// Player types
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum PlayerType {
     Human = 0, // player is human-controlled
@@ -87,7 +87,7 @@ impl PlayerType {
 }
 
 /// Cell shroud status - A PartitionCell can be one of three states for Shroud
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum CellShroudStatus {
     Clear = 0,
@@ -102,7 +102,7 @@ impl CellShroudStatus {
 pub use generals_game_domain::object_status::ObjectShroudStatus;
 
 /// Guard mode enumeration
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum GuardMode {
     Normal = 0,
@@ -273,7 +273,7 @@ pub fn clear_veterancy_level_flag(
 }
 
 /// Turret type enumeration
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(i32)]
 pub enum WhichTurretType {
     Invalid = -1,
@@ -290,12 +290,40 @@ pub const MAX_TURRETS: usize = WhichTurretType::MAX_TURRETS;
 
 /// Relationship types  
 /// NOTE NOTE NOTE: Keep TheRelationshipNames in sync with this enum
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum Relationship {
     Enemies = 0,
     Neutral,
     Allies,
+}
+
+impl Relationship {
+    /// Get the name of this relationship
+    pub fn name(&self) -> &'static str {
+        match self {
+            Relationship::Enemies => RELATIONSHIP_NAMES[0],
+            Relationship::Neutral => RELATIONSHIP_NAMES[1],
+            Relationship::Allies => RELATIONSHIP_NAMES[2],
+        }
+    }
+}
+
+impl From<i32> for Relationship {
+    /// Convert an integer value to a Relationship.
+    /// Maps: 0 -> Enemies, 1 -> Neutral, 2 -> Allies, anything else -> Allies
+    /// This matches the C++ serialization behavior where values are read as raw integers.
+    fn from(value: i32) -> Self {
+        match value {
+            0 => Relationship::Enemies,
+            1 => Relationship::Neutral,
+            2 => Relationship::Allies,
+            _ => {
+                log::warn!("Relationship::from({value}) out of range, defaulting to Allies");
+                Relationship::Allies
+            }
+        }
+    }
 }
 
 /// The relationship names (corresponds to TheRelationshipNames in C++)
@@ -329,15 +357,19 @@ pub fn convert_angular_velocity_in_degrees_per_sec_to_rads_per_frame(deg_per_sec
 }
 
 /// Normalize an angle to the range -PI...PI
-pub fn normalize_angle(angle: f32) -> f32 {
-    let mut normalized = angle;
-    while normalized > PI {
-        normalized -= 2.0 * PI;
+///
+/// Matches C++ `normalizeAngle` (`Common/System/GameCommon.cpp`): returns 0.0 for NaN.
+pub fn normalize_angle(mut angle: f32) -> f32 {
+    if angle.is_nan() {
+        return 0.0;
     }
-    while normalized <= -PI {
-        normalized += 2.0 * PI;
+    while angle > PI {
+        angle -= 2.0 * PI;
     }
-    normalized
+    while angle <= -PI {
+        angle += 2.0 * PI;
+    }
+    angle
 }
 
 /// Return the difference between two angles, normalized

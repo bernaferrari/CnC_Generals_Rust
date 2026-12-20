@@ -288,7 +288,7 @@ impl ControlBar {
         let sp = guard.get_special_power_module_interface()?;
         let template_any = sp.get_special_power_template()?;
         let template = template_any.downcast_ref::<std::sync::Arc<
-            gamelogic::object::special_power_template::SpecialPowerTemplate,
+            generals_sim::special_power_template::SpecialPowerTemplate,
         >>()?;
         Some((
             template.get_name().to_string(),
@@ -376,7 +376,7 @@ impl ControlBar {
     fn shortcut_count_ready_special_powers(
         &self,
         player: Option<&gamelogic::player::Player>,
-        power: &gamelogic::object::special_power_template::SpecialPowerTemplate,
+        power: &generals_sim::special_power_template::SpecialPowerTemplate,
     ) -> i32 {
         if let Some(port) = self.control_bar_roster_port() {
             return port
@@ -393,7 +393,7 @@ impl ControlBar {
     fn shortcut_find_most_ready_object(
         &self,
         player: Option<&gamelogic::player::Player>,
-        power: &gamelogic::object::special_power_template::SpecialPowerTemplate,
+        power: &generals_sim::special_power_template::SpecialPowerTemplate,
     ) -> Option<u32> {
         if let Some(port) = self.control_bar_roster_port() {
             return port.most_ready_shortcut_object(power.get_special_power_type());
@@ -474,7 +474,7 @@ impl ControlBar {
     /// CommandButton catalog materialized from this parsed catalog name.
     pub(super) fn catalog_special_power_template(
         name: &str,
-    ) -> Option<Arc<gamelogic::object::special_power_template::SpecialPowerTemplate>> {
+    ) -> Option<Arc<generals_sim::special_power_template::SpecialPowerTemplate>> {
         if name.is_empty() {
             return None;
         }

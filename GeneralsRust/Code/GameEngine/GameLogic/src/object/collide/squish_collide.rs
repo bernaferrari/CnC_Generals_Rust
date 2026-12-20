@@ -115,7 +115,7 @@ impl SquishCollide {
 
                 let is_tnt_active = owner_guard
                     .find_special_ability_update(
-                        crate::common::types::SpecialPowerType::SpecialTankHunterTntAttack,
+                        crate::common::types::SpecialPowerType::TankHunterTntAttack,
                     )
                     .and_then(|update| update.lock().ok().map(|guard| guard.is_ability_active()))
                     .unwrap_or(false);
