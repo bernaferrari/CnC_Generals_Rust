@@ -418,10 +418,7 @@ impl Module for AutoDepositUpdateModule {
     }
 }
 
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let token = required_value(tokens)?;
-    INI::parse_duration_unsigned_int(token)
-}
+use super::behavior_module::parse_ini_duration_frames as parse_duration_frames;
 
 fn parse_deposit_timing(
     _ini: &mut INI,
@@ -497,13 +494,7 @@ fn parse_upgrade_boost(
     Ok(())
 }
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use super::behavior_module::required_ini_value as required_value;
 
 const AUTO_DEPOSIT_UPDATE_FIELDS: &[FieldParse<AutoDepositUpdateModuleData>] = &[
     FieldParse {

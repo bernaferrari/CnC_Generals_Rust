@@ -104,9 +104,7 @@ fn object_matches_kind_mask(obj: &GameObject, mask: KindOfMaskType) -> bool {
     false
 }
 
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
-    tokens.iter().copied().find(|token| *token != "=")
-}
+use super::behavior_module::first_ini_value_token as first_value_token;
 
 fn parse_bool_flag(value: &str) -> Result<bool, INIError> {
     match value.to_ascii_lowercase().as_str() {

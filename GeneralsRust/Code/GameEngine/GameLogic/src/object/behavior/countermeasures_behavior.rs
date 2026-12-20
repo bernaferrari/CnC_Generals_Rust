@@ -74,9 +74,7 @@ impl From<Box<dyn std::error::Error + Send + Sync>> for BehaviorError {
     }
 }
 
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
-    tokens.iter().copied().find(|token| *token != "=")
-}
+use super::behavior_module::first_ini_value_token as first_value_token;
 
 fn parse_ascii_string(value: &str) -> Result<AsciiString, INIError> {
     Ok(AsciiString::from(&INI::parse_ascii_string(value)?))

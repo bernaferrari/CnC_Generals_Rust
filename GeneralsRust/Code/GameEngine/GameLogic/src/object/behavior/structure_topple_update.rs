@@ -140,9 +140,7 @@ fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
     INI::parse_duration_unsigned_int(token)
 }
 
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
-    tokens.iter().copied().find(|token| *token != "=")
-}
+use super::behavior_module::first_ini_value_token as first_value_token;
 
 fn value_tokens<'a>(tokens: &'a [&'a str]) -> impl Iterator<Item = &'a str> + 'a {
     tokens.iter().copied().filter(|token| *token != "=")

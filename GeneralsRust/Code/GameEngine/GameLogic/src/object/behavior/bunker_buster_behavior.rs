@@ -82,9 +82,7 @@ crate::impl_behavior_module_data_via_base!(BunkerBusterBehaviorModuleData, base)
 // INI parsing helpers
 // -------------------------------------------------------------------------------------------------
 
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
-    tokens.iter().copied().find(|token| *token != "=")
-}
+use super::behavior_module::first_ini_value_token as first_value_token;
 
 fn parse_ascii_string_field(
     _ini: &mut INI,

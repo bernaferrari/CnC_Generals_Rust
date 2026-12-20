@@ -116,13 +116,7 @@ fn parse_geometry_based_damage_fx(
     Ok(())
 }
 
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use super::behavior_module::required_ini_value as required_value;
 
 const STICKY_BOMB_UPDATE_FIELDS: &[FieldParse<StickyBombUpdateModuleData>] = &[
     FieldParse {

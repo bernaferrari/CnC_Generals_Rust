@@ -234,13 +234,7 @@ fn parse_heal_amount_per_second(
     Ok(())
 }
 
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use super::behavior_module::required_ini_value as required_value;
 
 const PARKING_PLACE_BEHAVIOR_FIELDS: &[FieldParse<ParkingPlaceBehaviorModuleData>] = &[
     FieldParse {

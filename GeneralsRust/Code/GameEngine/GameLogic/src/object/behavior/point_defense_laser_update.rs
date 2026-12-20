@@ -72,13 +72,7 @@ fn parse_weapon_template(
     Ok(())
 }
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use super::behavior_module::required_ini_value as required_value;
 
 fn parse_primary_target_types(
     _ini: &mut INI,

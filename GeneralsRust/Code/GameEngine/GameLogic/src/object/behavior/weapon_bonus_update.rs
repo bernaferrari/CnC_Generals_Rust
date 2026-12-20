@@ -231,18 +231,9 @@ impl WeaponBonusUpdateFactory {
     }
 }
 
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let token = required_value(tokens)?;
-    INI::parse_duration_unsigned_int(token)
-}
+use super::behavior_module::parse_ini_duration_frames as parse_duration_frames;
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use super::behavior_module::required_ini_value as required_value;
 
 fn parse_bonus_condition(token: &str) -> Result<WeaponBonusConditionType, INIError> {
     let idx = INI::parse_index_list(token, WEAPON_BONUS_NAMES)?;

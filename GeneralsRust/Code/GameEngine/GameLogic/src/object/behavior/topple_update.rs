@@ -118,23 +118,9 @@ fn parse_stump_name(
     Ok(())
 }
 
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use super::behavior_module::required_ini_value as required_value;
 
-fn parse_bool_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(bool),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_bool(token)?);
-    Ok(())
-}
+use super::behavior_module::parse_ini_bool_field as parse_bool_field;
 
 fn parse_percent_field(
     _ini: &mut INI,

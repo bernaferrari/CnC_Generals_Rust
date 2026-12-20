@@ -58,13 +58,7 @@ fn parse_duration_field(
     Ok(())
 }
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use super::behavior_module::required_ini_value as required_value;
 
 fn parse_real_field(
     _ini: &mut INI,

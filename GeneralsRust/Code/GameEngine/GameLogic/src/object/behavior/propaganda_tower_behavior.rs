@@ -87,13 +87,7 @@ fn parse_radius(
     Ok(())
 }
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use super::behavior_module::required_ini_value as required_value;
 
 fn parse_delay_between_updates(
     _ini: &mut INI,

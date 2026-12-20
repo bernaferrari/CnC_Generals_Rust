@@ -130,21 +130,13 @@ fn parse_ascii_string_field(
     Ok(())
 }
 
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    INI::parse_duration_unsigned_int(required_value(tokens)?)
-}
+use super::behavior_module::parse_ini_duration_frames as parse_duration_frames;
 
 fn parse_real(tokens: &[&str]) -> Result<Real, INIError> {
     INI::parse_real(required_value(tokens)?)
 }
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use super::behavior_module::required_ini_value as required_value;
 
 fn value_tokens<'a>(tokens: &'a [&'a str]) -> impl Iterator<Item = &'a str> + 'a {
     tokens.iter().copied().filter(|token| *token != "=")

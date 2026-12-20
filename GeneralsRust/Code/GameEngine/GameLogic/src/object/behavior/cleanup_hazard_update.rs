@@ -58,13 +58,7 @@ impl CleanupHazardUpdateModuleData {
     }
 }
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use super::behavior_module::required_ini_value as required_value;
 
 fn parse_weapon_slot(token: &str) -> Result<WeaponSlotType, INIError> {
     match token.to_ascii_uppercase().as_str() {

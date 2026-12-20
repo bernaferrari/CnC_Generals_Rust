@@ -144,9 +144,7 @@ impl EMPUpdateModuleData {
     }
 }
 
-fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
-    tokens.iter().copied().find(|token| *token != "=")
-}
+use super::behavior_module::first_ini_value_token as first_value_token;
 
 fn parse_real_field(
     _ini: &mut INI,

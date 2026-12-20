@@ -245,13 +245,7 @@ impl Default for GenerateMinefieldBehaviorModuleData {
     }
 }
 
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use super::behavior_module::required_ini_value as required_value;
 
 crate::impl_behavior_module_data_via_base!(GenerateMinefieldBehaviorModuleData, base);
 

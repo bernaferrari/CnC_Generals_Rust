@@ -86,13 +86,7 @@ impl MissileLauncherBuildingUpdateModuleData {
     }
 }
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use super::behavior_module::required_ini_value as required_value;
 
 const MISSILE_LAUNCHER_BUILDING_UPDATE_FIELDS: &[FieldParse<
     MissileLauncherBuildingUpdateModuleData,

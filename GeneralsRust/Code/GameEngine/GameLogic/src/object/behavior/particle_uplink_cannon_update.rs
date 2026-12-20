@@ -206,9 +206,7 @@ fn parse_ascii_string(tokens: &[&str]) -> Result<AsciiString, INIError> {
     Ok(AsciiString::from(required_value(tokens)?))
 }
 
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    INI::parse_duration_unsigned_int(required_value(tokens)?)
-}
+use super::behavior_module::parse_ini_duration_frames as parse_duration_frames;
 
 fn parse_real_value(tokens: &[&str]) -> Result<Real, INIError> {
     INI::parse_real(required_value(tokens)?)
