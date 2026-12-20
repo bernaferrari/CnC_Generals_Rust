@@ -7,9 +7,7 @@
 //! Modified by: Kris Morness, September 2002 (added effects, radius healing, object type restrictions)
 //! Rust conversion: 2025
 
-use crate::common::{AsciiString, Bool, Coord3D, DisabledMaskType, GameLogicRandomValue, Int, KIND_OF_MASK_ALL, KIND_OF_MASK_NONE, KindOf, KindOfMaskType, NameKeyGenerator, ObjectID, ParticleSystemID, ParticleSystemTemplate, Real, UnsignedInt, UpgradeMaskType};
-
-use generals_sim::kind_of::classic::parse_kind_of_mask;
+use crate::common::{AsciiString, Bool, Coord3D, DisabledMaskType, GameLogicRandomValue, KIND_OF_MASK_ALL, KIND_OF_MASK_NONE, KindOfMaskType, NameKeyGenerator, ObjectID, ParticleSystemID, ParticleSystemTemplate, Real, UnsignedInt, UpgradeMaskType};
 
 use crate::damage::{BodyDamageType, DamageInfo, DamageType, DeathType};
 use crate::helpers::{TheGameLogic, TheInGameUI, TheParticleSystemManager};
@@ -20,17 +18,17 @@ use crate::modules::{
 use crate::object::{
     INVALID_ID as OBJECT_INVALID_ID, ModuleEntry, Object as GameObject, registry::OBJECT_REGISTRY,
 };
-use crate::upgrade::modules::upgrade_mux::{UpgradeMuxData, UpgradeMuxRuntime};
+use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
 use crate::upgrade::upgrade_mask_for_ascii;
 use game_engine::common::ini::ini_game_data::ensure_global_data;
-use game_engine::common::ini::ini_particle_sys::IniParticleSys;
-use game_engine::common::ini::{FieldParse, INI, INIError, get_anim2d_collection, get_global_data};
+use game_engine::common::ini::{get_anim2d_collection, get_global_data};
 use game_engine::common::rts::NameKeyType;
-use game_engine::common::thing::module::{Module, ModuleData, Thing as ModuleThing};
+use game_engine::common::thing::module::{Module, Thing as ModuleThing};
 use log::warn;
-use std::any::Any;
 use std::fmt;
 use std::sync::{Arc, RwLock, Weak};
+
+pub use generals_sim::object::auto_heal_behavior::AutoHealBehaviorModuleData;
 
 /// Wave 306: host-only path has no dual-world factory objects.
 #[inline]
@@ -39,7 +37,6 @@ fn dual_world_registry_unavailable() -> bool {
 }
 
 // Constants
-const UINT_MAX: UnsignedInt = u32::MAX;
 const NEVER: UnsignedInt = u32::MAX;
 const UPDATE_SLEEP_NONE: UpdateSleepTime = UpdateSleepTime::None;
 const UPDATE_SLEEP_FOREVER: UpdateSleepTime = UpdateSleepTime::Forever;
@@ -61,136 +58,6 @@ fn object_matches_kind_mask(obj: &GameObject, mask: KindOfMaskType) -> bool {
     }
 
     false
-}
-
-use super::behavior_module::first_ini_value_token as first_value_token;
-
-fn parse_bool_flag(value: &str) -> Result<bool, INIError> {
-    match value.to_ascii_lowercase().as_str() {
-        "true" | "yes" | "1" | "on" => Ok(true),
-        "false" | "no" | "0" | "off" => Ok(false),
-        _ => Err(INIError::InvalidData),
-    }
-}
-
-fn parse_int(value: &str) -> Result<Int, INIError> {
-    value.parse::<Int>().map_err(|_| INIError::InvalidData)
-}
-
-fn parse_real(value: &str) -> Result<Real, INIError> {
-    INI::parse_real(value)
-}
-
-fn parse_starts_active_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.initially_active = parse_bool_flag(value)?;
-    Ok(())
-}
-
-fn parse_single_burst_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.single_burst = parse_bool_flag(value)?;
-    Ok(())
-}
-
-fn parse_healing_amount_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.healing_amount = parse_int(value)?;
-    Ok(())
-}
-
-fn parse_healing_delay_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.healing_delay = INI::parse_duration_unsigned_int(value)?;
-    Ok(())
-}
-
-fn parse_start_healing_delay_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.start_healing_delay = INI::parse_duration_unsigned_int(value)?;
-    Ok(())
-}
-
-fn parse_radius_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.radius = parse_real(value)?;
-    Ok(())
-}
-
-fn parse_affects_whole_player_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.affects_whole_player = parse_bool_flag(value)?;
-    Ok(())
-}
-
-fn parse_skip_self_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.skip_self_for_healing = parse_bool_flag(value)?;
-    Ok(())
-}
-
-fn parse_kind_of_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.kind_of = parse_kind_of_mask(tokens);
-    Ok(())
-}
-
-fn parse_forbidden_kind_of_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.forbidden_kind_of = parse_kind_of_mask(tokens);
-    Ok(())
-}
-
-fn parse_particle_system_template(
-    tokens: &[&str],
-) -> Result<Option<Arc<ParticleSystemTemplate>>, INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    if value.eq_ignore_ascii_case("none") {
-        return Ok(None);
-    }
-    let name = AsciiString::from(value);
-    // C++ INI::parseParticleSystemTemplate:
-    // TheParticleSystemManager->findTemplate(token). Missing names stay NULL;
-    // never synthesize an empty ParticleSystemTemplate shell.
-    Ok(IniParticleSys::find_template_by_name(&name).map(Arc::new))
 }
 
 /// C++ AutoHealBehavior::update SingleBurst path: TheInGameUI->addWorldAnimation
@@ -233,226 +100,6 @@ fn spawn_get_healed_world_icon(obj: &Arc<RwLock<GameObject>>) {
         global.get_healed_animation_z_rise_per_second,
     );
 }
-
-fn parse_radius_particle_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.radius_particle_system_tmpl = parse_particle_system_template(tokens)?;
-    Ok(())
-}
-
-fn parse_pulse_particle_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.unit_heal_pulse_particle_system_tmpl = parse_particle_system_template(tokens)?;
-    Ok(())
-}
-
-fn parse_triggered_by_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.upgrade_mux_data
-        .definition
-        .parse_triggered_by_tokens(tokens)
-}
-
-fn parse_conflicts_with_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.upgrade_mux_data
-        .definition
-        .parse_conflicts_with_tokens(tokens)
-}
-
-fn parse_removes_upgrades_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.upgrade_mux_data
-        .definition
-        .parse_removes_upgrades_tokens(tokens)
-}
-
-fn parse_requires_all_triggers_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.upgrade_mux_data
-        .definition
-        .parse_requires_all_triggers_tokens(tokens)
-}
-
-fn parse_fx_list_upgrade_field(
-    _ini: &mut INI,
-    data: &mut AutoHealBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.upgrade_mux_data
-        .definition
-        .parse_fx_list_upgrade_tokens(tokens)
-}
-
-const AUTO_HEAL_BEHAVIOR_FIELDS: &[FieldParse<AutoHealBehaviorModuleData>] = &[
-    FieldParse {
-        token: "StartsActive",
-        parse: parse_starts_active_field,
-    },
-    FieldParse {
-        token: "SingleBurst",
-        parse: parse_single_burst_field,
-    },
-    FieldParse {
-        token: "HealingAmount",
-        parse: parse_healing_amount_field,
-    },
-    FieldParse {
-        token: "HealingDelay",
-        parse: parse_healing_delay_field,
-    },
-    FieldParse {
-        token: "StartHealingDelay",
-        parse: parse_start_healing_delay_field,
-    },
-    FieldParse {
-        token: "Radius",
-        parse: parse_radius_field,
-    },
-    FieldParse {
-        token: "AffectsWholePlayer",
-        parse: parse_affects_whole_player_field,
-    },
-    FieldParse {
-        token: "SkipSelfForHealing",
-        parse: parse_skip_self_field,
-    },
-    FieldParse {
-        token: "KindOf",
-        parse: parse_kind_of_field,
-    },
-    FieldParse {
-        token: "ForbiddenKindOf",
-        parse: parse_forbidden_kind_of_field,
-    },
-    FieldParse {
-        token: "RadiusParticleSystemName",
-        parse: parse_radius_particle_field,
-    },
-    FieldParse {
-        token: "UnitHealPulseParticleSystemName",
-        parse: parse_pulse_particle_field,
-    },
-    FieldParse {
-        token: "TriggeredBy",
-        parse: parse_triggered_by_field,
-    },
-    FieldParse {
-        token: "ConflictsWith",
-        parse: parse_conflicts_with_field,
-    },
-    FieldParse {
-        token: "RemovesUpgrades",
-        parse: parse_removes_upgrades_field,
-    },
-    FieldParse {
-        token: "RequiresAllTriggers",
-        parse: parse_requires_all_triggers_field,
-    },
-    FieldParse {
-        token: "FXListUpgrade",
-        parse: parse_fx_list_upgrade_field,
-    },
-];
-
-/// Minimal Update module data carrier until the shared implementation lands.
-#[derive(Clone, Debug, Default)]
-pub struct UpdateModuleData {
-    module_tag_name_key: NameKeyType,
-}
-
-impl UpdateModuleData {
-    pub fn new() -> Self {
-        Self {
-            module_tag_name_key: 0,
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_with_key_field!(UpdateModuleData, module_tag_name_key);
-
-/// AutoHealBehaviorModuleData - Configuration for AutoHeal behavior
-#[derive(Clone, Debug)]
-pub struct AutoHealBehaviorModuleData {
-    pub base: UpdateModuleData,
-    pub upgrade_mux_data: UpgradeMuxData,
-    pub initially_active: Bool,
-    pub single_burst: Bool,
-    pub healing_amount: Int,
-    pub healing_delay: UnsignedInt,
-    pub start_healing_delay: UnsignedInt,
-    pub radius: Real,
-    pub affects_whole_player: Bool,
-    pub skip_self_for_healing: Bool,
-    pub kind_of: KindOfMaskType,
-    pub forbidden_kind_of: KindOfMaskType,
-    pub radius_particle_system_tmpl: Option<Arc<ParticleSystemTemplate>>,
-    pub unit_heal_pulse_particle_system_tmpl: Option<Arc<ParticleSystemTemplate>>,
-}
-
-impl AutoHealBehaviorModuleData {
-    pub fn new() -> Self {
-        Self {
-            base: UpdateModuleData::new(),
-            upgrade_mux_data: UpgradeMuxData::default(),
-            initially_active: false,
-            single_burst: false,
-            healing_amount: 0,
-            healing_delay: UINT_MAX,
-            start_healing_delay: 0,
-            radius: 0.0,
-            affects_whole_player: false,
-            skip_self_for_healing: false,
-            kind_of: KIND_OF_MASK_ALL,
-            forbidden_kind_of: KIND_OF_MASK_NONE,
-            radius_particle_system_tmpl: None,
-            unit_heal_pulse_particle_system_tmpl: None,
-        }
-    }
-
-    /// C++ `ModuleTag_DefaultAutoHealBehavior` inheritable retail values.
-    /// StartsActive=Yes, HealingAmount=2, HealingDelay=1000ms, StartHealingDelay=5000ms, radius 0.
-    pub fn default_auto_heal() -> Self {
-        let mut data = Self::new();
-        data.initially_active = true;
-        data.healing_amount = 2;
-        data.healing_delay = 30;
-        data.start_healing_delay = 150;
-        data.radius = 0.0;
-        data
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, AUTO_HEAL_BEHAVIOR_FIELDS)
-    }
-}
-
-impl Default for AutoHealBehaviorModuleData {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(AutoHealBehaviorModuleData, base);
 
 /// Helper struct for scanning player objects for auto heal
 pub struct AutoHealPlayerScanHelper {
@@ -1545,13 +1192,24 @@ const fn update_sleep_time(frames: UnsignedInt) -> UpdateSleepTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::ini::INI;
+    use generals_sim::object::auto_heal_behavior::AUTO_HEAL_BEHAVIOR_FIELDS;
+
+    fn parse_field(data: &mut AutoHealBehaviorModuleData, token: &str, values: &[&str]) {
+        let field = AUTO_HEAL_BEHAVIOR_FIELDS
+            .iter()
+            .find(|field| field.token == token)
+            .expect("field exists");
+        let mut ini = INI::new();
+        (field.parse)(&mut ini, data, values).expect("field parses");
+    }
 
     #[test]
     fn auto_heal_duration_fields_parse_to_logic_frames() {
         let mut data = AutoHealBehaviorModuleData::default();
 
-        parse_healing_delay_field(&mut INI::new(), &mut data, &["=", "3000"]).unwrap();
-        parse_start_healing_delay_field(&mut INI::new(), &mut data, &["=", "1500ms"]).unwrap();
+        parse_field(&mut data, "HealingDelay", &["=", "3000"]);
+        parse_field(&mut data, "StartHealingDelay", &["=", "1500ms"]);
 
         assert_eq!(data.healing_delay, 90);
         assert_eq!(data.start_healing_delay, 45);
@@ -1560,15 +1218,14 @@ mod tests {
     #[test]
     fn auto_heal_triggered_by_mux_tokens_parse() {
         let mut data = AutoHealBehaviorModuleData::default();
-        parse_triggered_by_field(
-            &mut INI::new(),
+        parse_field(
             &mut data,
+            "TriggeredBy",
             &["=", "Upgrade_AmericaAdvancedTraining"],
-        )
-        .unwrap();
-        parse_conflicts_with_field(&mut INI::new(), &mut data, &["=", "Upgrade_Dummy"]).unwrap();
-        parse_requires_all_triggers_field(&mut INI::new(), &mut data, &["=", "Yes"]).unwrap();
-        parse_removes_upgrades_field(&mut INI::new(), &mut data, &["=", "Upgrade_Old"]).unwrap();
+        );
+        parse_field(&mut data, "ConflictsWith", &["=", "Upgrade_Dummy"]);
+        parse_field(&mut data, "RequiresAllTriggers", &["=", "Yes"]);
+        parse_field(&mut data, "RemovesUpgrades", &["=", "Upgrade_Old"]);
 
         assert_eq!(
             data.upgrade_mux_data.definition.activation_upgrade_names[0].as_str(),

@@ -146,7 +146,7 @@ impl MinefieldFixture {
         GenerateMinefieldBehavior::new_from_config(
             self.id,
             GenerateMinefieldBehaviorModuleData {
-                base: BehaviorModuleData::default(),
+                module_tag_name_key: 0,
                 upgrade_mux_data: crate::upgrade::UpgradeMuxData::default(),
                 mine_name: self.template.clone(),
                 mine_name_upgraded: None,

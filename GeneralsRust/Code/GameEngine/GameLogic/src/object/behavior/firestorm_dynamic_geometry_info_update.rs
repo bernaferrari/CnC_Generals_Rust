@@ -7,7 +7,7 @@
 
 use crate::common::EmissionVolumeType;
 use crate::common::types::ParticleSystemManagerInterface;
-use crate::common::{Coord3D, ModuleData, ObjectID, Real};
+use crate::common::{Coord3D, ObjectID};
 use crate::damage::{DamageInfo, DamageInfoInput, DamageType, DeathType};
 use crate::helpers::{
     TheFXList, TheGameClient, TheGameLogic, TheParticleSystemManager, ThePartitionManager,
@@ -17,182 +17,13 @@ use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::dynamic_geometry_info_update::{
-    DynamicGeometryInfoUpdateLogic, DynamicGeometryInfoUpdateModuleData,
-};
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use std::mem::size_of;
-use std::sync::{Arc, RwLock, Weak};
+use crate::object::behavior::dynamic_geometry_info_update::DynamicGeometryInfoUpdateLogic;
+use std::sync::{Arc, RwLock};
 
-use generals_sim::helix_napalm::{
-    FirestormVisualDefinition, FirestormVisualEffects, update_firestorm_visuals,
-};
+use generals_sim::helix_napalm::{FirestormVisualEffects, update_firestorm_visuals};
 pub use generals_sim::helix_napalm::FIRESTORM_SYSTEMS as MAX_FIRESTORM_SYSTEMS;
+pub use generals_sim::object::firestorm_dynamic_geometry_info_update::FirestormDynamicGeometryInfoUpdateModuleData;
 pub const INVALID_PARTICLE_SYSTEM_ID: u32 = 0;
-
-/// INI-configurable data for FirestormDynamicGeometryInfoUpdate
-#[derive(Clone, Debug)]
-pub struct FirestormDynamicGeometryInfoUpdateModuleData {
-    pub base: DynamicGeometryInfoUpdateModuleData,
-    pub visual: FirestormVisualDefinition,
-    pub scorch_size: Real,
-    pub delay_between_damage_frames: Real,
-    pub damage_amount: Real,
-    pub max_height_for_damage: Real,
-}
-
-impl Default for FirestormDynamicGeometryInfoUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: DynamicGeometryInfoUpdateModuleData::default(),
-            visual: FirestormVisualDefinition::default(),
-            scorch_size: 0.0,
-            delay_between_damage_frames: 0.0,
-            damage_amount: 0.0,
-            max_height_for_damage: 20.0,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(FirestormDynamicGeometryInfoUpdateModuleData, base);
-
-impl FirestormDynamicGeometryInfoUpdateModuleData {
-    // Original update uses an unsigned frame difference promoted to Real.
-    fn damage_due_since(&self, frame: u32, previous: u32) -> bool {
-        frame.wrapping_sub(previous) as Real >= self.delay_between_damage_frames
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            super::dynamic_geometry_info_update::DYNAMIC_GEOMETRY_INFO_UPDATE_FIELDS,
-            FIRESTORM_DYNAMIC_GEOMETRY_INFO_UPDATE_FIELDS,
-        )
-    }
-}
-
-use super::behavior_module::required_ini_value as required_value;
-
-const FIRESTORM_DYNAMIC_GEOMETRY_INFO_UPDATE_FIELDS: &[FieldParse<
-    FirestormDynamicGeometryInfoUpdateModuleData,
->] = &[
-    FieldParse {
-        token: "DelayBetweenDamageFrames",
-        parse: |_, data, tokens| {
-            data.delay_between_damage_frames = INI::parse_duration_real(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "DamageAmount",
-        parse: |_, data, tokens| {
-            data.damage_amount = INI::parse_real(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "MaxHeightForDamage",
-        parse: |_, data, tokens| {
-            data.max_height_for_damage = INI::parse_real(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "FXList",
-        parse: |_, data, tokens| {
-            data.visual.fx_list = Some(required_value(tokens)?.to_string());
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "ParticleOffsetZ",
-        parse: |_, data, tokens| {
-            data.visual.particle_offset_z = INI::parse_real(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "ScorchSize",
-        parse: |_, data, tokens| {
-            data.scorch_size = INI::parse_real(required_value(tokens)?)?;
-            Ok(())
-        },
-    },
-    FieldParse {
-        token: "ParticleSystem1",
-        parse: |_, data, tokens| parse_particle_system(data, 0, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem2",
-        parse: |_, data, tokens| parse_particle_system(data, 1, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem3",
-        parse: |_, data, tokens| parse_particle_system(data, 2, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem4",
-        parse: |_, data, tokens| parse_particle_system(data, 3, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem5",
-        parse: |_, data, tokens| parse_particle_system(data, 4, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem6",
-        parse: |_, data, tokens| parse_particle_system(data, 5, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem7",
-        parse: |_, data, tokens| parse_particle_system(data, 6, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem8",
-        parse: |_, data, tokens| parse_particle_system(data, 7, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem9",
-        parse: |_, data, tokens| parse_particle_system(data, 8, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem10",
-        parse: |_, data, tokens| parse_particle_system(data, 9, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem11",
-        parse: |_, data, tokens| parse_particle_system(data, 10, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem12",
-        parse: |_, data, tokens| parse_particle_system(data, 11, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem13",
-        parse: |_, data, tokens| parse_particle_system(data, 12, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem14",
-        parse: |_, data, tokens| parse_particle_system(data, 13, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem15",
-        parse: |_, data, tokens| parse_particle_system(data, 14, tokens),
-    },
-    FieldParse {
-        token: "ParticleSystem16",
-        parse: |_, data, tokens| parse_particle_system(data, 15, tokens),
-    },
-];
-
-fn parse_particle_system(
-    data: &mut FirestormDynamicGeometryInfoUpdateModuleData,
-    index: usize,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.visual.particle_systems[index] = Some(required_value(tokens)?.to_string());
-    Ok(())
-}
 
 /// FirestormDynamicGeometryInfoUpdate - firestorm effects during geometry transition
 pub struct FirestormDynamicGeometryInfoUpdate {
@@ -417,6 +248,7 @@ impl FirestormDynamicGeometryInfoUpdateFactory {
 #[cfg(test)]
 mod receiving_parser_tests {
     use super::*;
+    use game_engine::common::ini::INI;
 
     #[test]
     fn firestorm_parses_mixed_original_base_and_leaf_fields_in_one_body() {
