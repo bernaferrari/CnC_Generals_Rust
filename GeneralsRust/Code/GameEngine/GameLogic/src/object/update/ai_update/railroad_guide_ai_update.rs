@@ -8,7 +8,7 @@ use crate::ai::the_ai;
 use crate::common::audio::AudioEventRts;
 use crate::common::{
     AsciiString, Bool, Coord3D, FROM_CENTER_2D, INVALID_ID, INVALID_WAYPOINT_ID, Int,
-    ModelConditionFlags, ObjectID, Real, UnsignedInt, WaypointID,
+    ModelConditionFlags, ObjectID, Real, WaypointID,
 };
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::helpers::{
@@ -19,12 +19,10 @@ use crate::modules::{
     UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::PhysicsBehaviorModuleData;
 use crate::object::contain::open_contain::ObjectRelationship;
 use crate::object::registry::OBJECT_REGISTRY;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{
-    Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TrainControlInterface, TrainPullInfo,
+    Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TrainControlInterface, TrainPullInfo,
 };
 use glam::{Mat4, Vec3};
 
@@ -319,291 +317,7 @@ impl PullInfo {
 
 }
 
-#[derive(Debug, Clone)]
-pub struct RailroadBehaviorModuleData {
-    pub base: PhysicsBehaviorModuleData,
-    pub carriage_template_names: Vec<AsciiString>,
-    pub path_prefix_name: AsciiString,
-    pub crash_fx_template_name: AsciiString,
-    pub is_locomotive: Bool,
-    pub running_garrison_speed_max: Real,
-    pub kill_speed_min: Real,
-    pub speed_max: Real,
-    pub acceleration: Real,
-    pub braking: Real,
-    pub friction: Real,
-    pub wait_at_station_time: UnsignedInt,
-    pub running_sound: AudioEventRts,
-    pub clickety_clack_sound: AudioEventRts,
-    pub whistle_sound: AudioEventRts,
-    pub meaty_impact_default_sound: AudioEventRts,
-    pub big_metal_impact_default_sound: AudioEventRts,
-    pub small_metal_impact_default_sound: AudioEventRts,
-}
-
-impl Default for RailroadBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: PhysicsBehaviorModuleData::default(),
-            carriage_template_names: Vec::new(),
-            path_prefix_name: AsciiString::new(),
-            crash_fx_template_name: AsciiString::new(),
-            is_locomotive: false,
-            running_garrison_speed_max: 1.0,
-            kill_speed_min: 1.0,
-            speed_max: 4.0,
-            acceleration: 1.01,
-            braking: 0.99,
-            friction: 0.97,
-            wait_at_station_time: 150,
-            running_sound: AudioEventRts::default(),
-            clickety_clack_sound: AudioEventRts::default(),
-            whistle_sound: AudioEventRts::default(),
-            meaty_impact_default_sound: AudioEventRts::default(),
-            big_metal_impact_default_sound: AudioEventRts::default(),
-            small_metal_impact_default_sound: AudioEventRts::default(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(RailroadBehaviorModuleData, base);
-
-fn parse_audio_event(
-    setter: &mut dyn FnMut(AudioEventRts),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(AudioEventRts::new(token));
-    Ok(())
-}
-
-fn parse_real_field(setter: &mut dyn FnMut(Real), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_real(token)?);
-    Ok(())
-}
-
-fn parse_bool_field(setter: &mut dyn FnMut(Bool), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_bool(token)?);
-    Ok(())
-}
-
-fn parse_duration_unsigned_field(
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(INI::parse_duration_unsigned_int(token)?);
-    Ok(())
-}
-
-fn parse_carriage_list(
-    _ini: &mut INI,
-    data: &mut RailroadBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let values = value_tokens(tokens)?;
-    data.carriage_template_names
-        .extend(values.iter().map(|t| AsciiString::from(*t)));
-    Ok(())
-}
-
-fn parse_ascii_field(setter: &mut dyn FnMut(AsciiString), tokens: &[&str]) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    setter(AsciiString::from(token));
-    Ok(())
-}
-
-use crate::object::behavior::behavior_module::required_ini_value as required_value;
-
-fn value_tokens<'a>(tokens: &'a [&'a str]) -> Result<Vec<&'a str>, INIError> {
-    let values: Vec<_> = tokens
-        .iter()
-        .copied()
-        .filter(|token| *token != "=")
-        .collect();
-    if values.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    Ok(values)
-}
-
-const RAILROAD_BEHAVIOR_FIELDS: &[FieldParse<RailroadBehaviorModuleData>] = &[
-    FieldParse {
-        token: "CarriageTemplateName",
-        parse: parse_carriage_list,
-    },
-    FieldParse {
-        token: "PathPrefixName",
-        parse: |_, data, tokens| parse_ascii_field(&mut |v| data.path_prefix_name = v, tokens),
-    },
-    FieldParse {
-        token: "CrashFXTemplateName",
-        parse: |_, data, tokens| {
-            parse_ascii_field(&mut |v| data.crash_fx_template_name = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "IsLocomotive",
-        parse: |_, data, tokens| parse_bool_field(&mut |v| data.is_locomotive = v, tokens),
-    },
-    FieldParse {
-        token: "RunningGarrisonSpeedMax",
-        parse: |_, data, tokens| {
-            parse_real_field(&mut |v| data.running_garrison_speed_max = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "KillSpeedMin",
-        parse: |_, data, tokens| parse_real_field(&mut |v| data.kill_speed_min = v, tokens),
-    },
-    FieldParse {
-        token: "SpeedMax",
-        parse: |_, data, tokens| parse_real_field(&mut |v| data.speed_max = v, tokens),
-    },
-    FieldParse {
-        token: "Acceleration",
-        parse: |_, data, tokens| parse_real_field(&mut |v| data.acceleration = v, tokens),
-    },
-    FieldParse {
-        token: "Braking",
-        parse: |_, data, tokens| parse_real_field(&mut |v| data.braking = v, tokens),
-    },
-    FieldParse {
-        token: "Friction",
-        parse: |_, data, tokens| parse_real_field(&mut |v| data.friction = v, tokens),
-    },
-    FieldParse {
-        token: "WaitAtStationTime",
-        parse: |_, data, tokens| {
-            parse_duration_unsigned_field(&mut |v| data.wait_at_station_time = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "RunningSound",
-        parse: |_, data, tokens| parse_audio_event(&mut |v| data.running_sound = v, tokens),
-    },
-    FieldParse {
-        token: "ClicketyClackSound",
-        parse: |_, data, tokens| parse_audio_event(&mut |v| data.clickety_clack_sound = v, tokens),
-    },
-    FieldParse {
-        token: "WhistleSound",
-        parse: |_, data, tokens| parse_audio_event(&mut |v| data.whistle_sound = v, tokens),
-    },
-    FieldParse {
-        token: "MeatyBounceSound",
-        parse: |_, data, tokens| {
-            parse_audio_event(&mut |v| data.meaty_impact_default_sound = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "BigMetalBounceSound",
-        parse: |_, data, tokens| {
-            parse_audio_event(&mut |v| data.big_metal_impact_default_sound = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "SmallMetalBounceSound",
-        parse: |_, data, tokens| {
-            parse_audio_event(&mut |v| data.small_metal_impact_default_sound = v, tokens)
-        },
-    },
-];
-
-impl RailroadBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // C++ RailroadGuideAIUpdate.h:28-56 adds PhysicsUpdate.cpp:140-173's
-        // table before Railroad's fields in one MultiIniFieldParse. Both use
-        // the same owned base value and consume this body's single End.
-        ini.init_from_ini_with_fields_intercept(
-            self,
-            RAILROAD_BEHAVIOR_FIELDS,
-            |_, data, field, tokens| {
-                data.base.definition.parse_ini_tokens(
-                    field,
-                    tokens,
-                    crate::object::behavior::physics_update::physics_ini_gravity,
-                )
-            },
-        )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parse_field(data: &mut RailroadBehaviorModuleData, token: &str, values: &[&str]) {
-        let field = RAILROAD_BEHAVIOR_FIELDS
-            .iter()
-            .find(|field| field.token == token)
-            .expect("field exists");
-        let mut ini = INI::new();
-        (field.parse)(&mut ini, data, values).expect("field parses");
-    }
-
-    #[test]
-    fn railroad_behavior_fields_accept_ini_equals_token() {
-        let mut data = RailroadBehaviorModuleData::default();
-
-        parse_field(
-            &mut data,
-            "CarriageTemplateName",
-            &["=", "TrainCarA", "TrainCarB"],
-        );
-        parse_field(&mut data, "PathPrefixName", &["=", "TrainPath"]);
-        parse_field(&mut data, "CrashFXTemplateName", &["=", "TrainCrashFX"]);
-        parse_field(&mut data, "IsLocomotive", &["=", "Yes"]);
-        parse_field(&mut data, "RunningGarrisonSpeedMax", &["=", "2.5"]);
-        parse_field(&mut data, "KillSpeedMin", &["=", "3.25"]);
-        parse_field(&mut data, "SpeedMax", &["=", "4.75"]);
-        parse_field(&mut data, "Acceleration", &["=", "1.05"]);
-        parse_field(&mut data, "Braking", &["=", "0.92"]);
-        parse_field(&mut data, "Friction", &["=", "0.88"]);
-        parse_field(&mut data, "WaitAtStationTime", &["=", "3000"]);
-        parse_field(&mut data, "RunningSound", &["=", "TrainRunning"]);
-        parse_field(&mut data, "ClicketyClackSound", &["=", "TrainClickety"]);
-        parse_field(&mut data, "WhistleSound", &["=", "TrainWhistle"]);
-        parse_field(&mut data, "MeatyBounceSound", &["=", "TrainMeatyHit"]);
-        parse_field(&mut data, "BigMetalBounceSound", &["=", "TrainBigMetalHit"]);
-        parse_field(
-            &mut data,
-            "SmallMetalBounceSound",
-            &["=", "TrainSmallMetalHit"],
-        );
-
-        assert_eq!(data.carriage_template_names.len(), 2);
-        assert_eq!(data.carriage_template_names[0].as_str(), "TrainCarA");
-        assert_eq!(data.carriage_template_names[1].as_str(), "TrainCarB");
-        assert_eq!(data.path_prefix_name.as_str(), "TrainPath");
-        assert_eq!(data.crash_fx_template_name.as_str(), "TrainCrashFX");
-        assert!(data.is_locomotive);
-        assert_eq!(data.running_garrison_speed_max, 2.5);
-        assert_eq!(data.kill_speed_min, 3.25);
-        assert_eq!(data.speed_max, 4.75);
-        assert_eq!(data.acceleration, 1.05);
-        assert_eq!(data.braking, 0.92);
-        assert_eq!(data.friction, 0.88);
-        assert_eq!(data.wait_at_station_time, 90);
-        assert_eq!(data.running_sound.get_event_name(), "TrainRunning");
-        assert_eq!(data.clickety_clack_sound.get_event_name(), "TrainClickety");
-        assert_eq!(data.whistle_sound.get_event_name(), "TrainWhistle");
-        assert_eq!(
-            data.meaty_impact_default_sound.get_event_name(),
-            "TrainMeatyHit"
-        );
-        assert_eq!(
-            data.big_metal_impact_default_sound.get_event_name(),
-            "TrainBigMetalHit"
-        );
-        assert_eq!(
-            data.small_metal_impact_default_sound.get_event_name(),
-            "TrainSmallMetalHit"
-        );
-    }
-}
+pub use generals_sim::object::railroad_guide_ai_update::RailroadBehaviorModuleData;
 
 #[derive(Debug)]
 pub struct RailroadBehavior {
@@ -647,9 +361,9 @@ impl RailroadBehavior {
             .downcast_ref::<RailroadBehaviorModuleData>()
             .ok_or("Invalid module data")?;
 
-        let mut running_sound = specific_data.running_sound.clone();
-        let mut clickety_clack_sound = specific_data.clickety_clack_sound.clone();
-        let mut whistle_sound = specific_data.whistle_sound.clone();
+        let mut running_sound = AudioEventRts::new(specific_data.running_sound.as_str());
+        let mut clickety_clack_sound = AudioEventRts::new(specific_data.clickety_clack_sound.as_str());
+        let mut whistle_sound = AudioEventRts::new(specific_data.whistle_sound.as_str());
 
         let mut audio = None;
         if let Ok(obj_guard) = object.read() {
@@ -773,13 +487,13 @@ impl RailroadBehavior {
             let data_guard = self.module_data.read();
             let data = data_guard.downcast_ref::<RailroadBehaviorModuleData>().expect("RailroadBehavior data type");
             if victim.is_kind_of(crate::common::KindOf::Infantry) {
-                impact = data.meaty_impact_default_sound.clone();
+                impact = AudioEventRts::new(data.meaty_impact_default_sound.as_str());
             } else if victim.is_kind_of(crate::common::KindOf::HugeVehicle)
                 || victim.is_kind_of(crate::common::KindOf::Structure)
             {
-                impact = data.big_metal_impact_default_sound.clone();
+                impact = AudioEventRts::new(data.big_metal_impact_default_sound.as_str());
             } else if victim.is_kind_of(crate::common::KindOf::Vehicle) {
-                impact = data.small_metal_impact_default_sound.clone();
+                impact = AudioEventRts::new(data.small_metal_impact_default_sound.as_str());
             }
         }
 

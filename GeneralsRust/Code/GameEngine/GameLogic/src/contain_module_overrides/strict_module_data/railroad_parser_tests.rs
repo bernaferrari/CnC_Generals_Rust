@@ -188,29 +188,17 @@ fn strict_railroad_behavior_admits_the_real_train_engine_declaration_and_rejects
     assert_eq!(data.running_garrison_speed_max, 1.0);
     assert_eq!(data.kill_speed_min, 1.0);
     assert_eq!(data.friction, 0.995);
-    assert_eq!(
-        data.big_metal_impact_default_sound.get_event_name(),
-        "BuildingFallingMetal"
-    );
-    assert_eq!(
-        data.small_metal_impact_default_sound.get_event_name(),
-        "VehicleImpactHeavy"
-    );
-    assert_eq!(
-        data.meaty_impact_default_sound.get_event_name(),
-        "InfantryCrush"
-    );
-    assert_eq!(
-        data.clickety_clack_sound.get_event_name(),
-        "TrainClicketyClack"
-    );
-    assert_eq!(data.whistle_sound.get_event_name(), "TrainWhistle");
+    assert_eq!(data.big_metal_impact_default_sound, "BuildingFallingMetal");
+    assert_eq!(data.small_metal_impact_default_sound, "VehicleImpactHeavy");
+    assert_eq!(data.meaty_impact_default_sound, "InfantryCrush");
+    assert_eq!(data.clickety_clack_sound, "TrainClicketyClack");
+    assert_eq!(data.whistle_sound, "TrainWhistle");
     assert!(data.is_locomotive);
     assert_eq!(data.speed_max, 5.0);
     assert_eq!(data.acceleration, 1.03);
     assert_eq!(data.wait_at_station_time, 300);
     assert_eq!(data.braking, 0.97);
-    assert_eq!(data.running_sound.get_event_name(), "TrainRunningLoop");
+    assert_eq!(data.running_sound, "TrainRunningLoop");
     assert_eq!(
         data.crash_fx_template_name.as_str(),
         "SpecialEffectsTrainCrashObject"

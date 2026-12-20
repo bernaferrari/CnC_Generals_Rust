@@ -780,12 +780,12 @@ impl ReceivingClientTemplate {
                         .collect(),
                     running_garrison_speed_max: data.running_garrison_speed_max,
                     kill_speed_min: data.kill_speed_min,
-                    running_sound: data.running_sound.get_event_name().to_owned(),
-                    whistle_sound: data.whistle_sound.get_event_name().to_owned(),
-                    clickety_clack_sound: data.clickety_clack_sound.get_event_name().to_owned(),
-                    meaty_impact_sound: data.meaty_impact_default_sound.get_event_name().to_owned(),
-                    big_metal_impact_sound: data.big_metal_impact_default_sound.get_event_name().to_owned(),
-                    small_metal_impact_sound: data.small_metal_impact_default_sound.get_event_name().to_owned(),
+                    running_sound: data.running_sound.clone(),
+                    whistle_sound: data.whistle_sound.clone(),
+                    clickety_clack_sound: data.clickety_clack_sound.clone(),
+                    meaty_impact_sound: data.meaty_impact_default_sound.clone(),
+                    big_metal_impact_sound: data.big_metal_impact_default_sound.clone(),
+                    small_metal_impact_sound: data.small_metal_impact_default_sound.clone(),
                 }))
             });
         // ThingTemplate.cpp replaces older AI declarations during admission.
