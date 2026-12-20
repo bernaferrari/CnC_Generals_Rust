@@ -297,6 +297,12 @@ impl LookupTableManager {
         }
     }
 
+    fn tables(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<LookupTable>>> {
+        self.tables
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Add a table to the manager.
     ///
     /// # Arguments
@@ -305,7 +311,7 @@ impl LookupTableManager {
     /// # Returns
     /// `true` if the table was added, `false` if a table with that name already exists
     pub fn add_table(&self, table: LookupTable) -> bool {
-        let mut tables = self.tables.lock().unwrap();
+        let mut tables = self.tables();
         let name = table.name.clone();
 
         match tables.entry(name) {
@@ -325,7 +331,7 @@ impl LookupTableManager {
     /// # Returns
     /// Reference-counted table, or None if not found
     pub fn get_table(&self, name: &str) -> Option<Arc<LookupTable>> {
-        let tables = self.tables.lock().unwrap();
+        let tables = self.tables();
         tables.get(name).cloned()
     }
 
@@ -337,25 +343,25 @@ impl LookupTableManager {
     /// # Returns
     /// `true` if the table was removed, `false` if it wasn't found
     pub fn remove_table(&self, name: &str) -> bool {
-        let mut tables = self.tables.lock().unwrap();
+        let mut tables = self.tables();
         tables.remove(name).is_some()
     }
 
     /// Clear all tables from the manager.
     pub fn clear(&self) {
-        let mut tables = self.tables.lock().unwrap();
+        let mut tables = self.tables();
         tables.clear();
     }
 
     /// Get the number of tables in the manager.
     pub fn table_count(&self) -> usize {
-        let tables = self.tables.lock().unwrap();
+        let tables = self.tables();
         tables.len()
     }
 
     /// Get a list of all table names.
     pub fn table_names(&self) -> Vec<String> {
-        let tables = self.tables.lock().unwrap();
+        let tables = self.tables();
         tables.keys().cloned().collect()
     }
 }

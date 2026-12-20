@@ -2309,18 +2309,6 @@ pub fn simulate_skirmish_set_starting_cash(owner: &crate::gui::window_manager::W
         == amount
 }
 
-/// Residual: set superweapon restriction checkbox (0 = unlimited, 1 = limited).
-pub fn simulate_skirmish_set_limit_superweapons(owner: &crate::gui::window_manager::WindowManagerOwner, limit: bool) -> bool {
-    let setup_handle = owner.skirmish_setup();
-
-    let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-    let restriction = if limit { 1 } else { 0 };
-    setup
-        .lobby_mut()
-        .set_superweapon_restriction(restriction);
-    (setup.lobby().get_superweapon_restriction() != 0) == limit
-}
-
 /// Residual: clamp preferred FPS from SliderGameSpeed (1..=60, or 61 = no limit).
 fn simulate_skirmish_set_game_speed_fps(fps: i32) -> Option<i32> {
     if fps < 1 || fps > SKIRMISH_GAME_SPEED_NO_LIMIT {

@@ -110,18 +110,6 @@ pub struct MeshResolveHonesty {
     pub missing: usize,
 }
 
-impl MeshResolveHonesty {
-    /// True when at least one real mesh load was recorded.
-    pub fn honesty_loaded_ok(&self) -> bool {
-        self.loaded > 0
-    }
-
-    /// True when a missing-asset path recorded a placeholder (honest, not silent).
-    pub fn honesty_placeholder_ok(&self) -> bool {
-        self.placeholder > 0
-    }
-}
-
 /// Recent model keys that fell back to the placeholder cube (ring residual).
 pub fn recent_placeholder_model_keys(state: &MeshResolveState) -> Vec<String> {
     state.last_placeholder_keys.clone()

@@ -633,11 +633,6 @@ pub fn residual_credits_is_finished(manager: &CreditsManager) -> bool {
     manager.is_finished
 }
 
-/// Residual: frames since started latch.
-pub fn residual_credits_frames_since_started(manager: &CreditsManager) -> i32 {
-    manager.frames_since_started
-}
-
 /// Residual: init credits without INI/fonts load.
 pub fn simulate_credits_init(owner: &crate::gui::window_manager::WindowManagerOwner) -> bool {
     crate::gui::callbacks::owned_credits_menu::with_credits_for_owner(

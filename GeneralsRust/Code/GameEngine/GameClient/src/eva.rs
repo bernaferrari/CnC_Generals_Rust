@@ -1128,12 +1128,6 @@ pub fn simulate_eva_enable(eva: &mut Eva) -> bool {
     eva.residual_is_enabled()
 }
 
-pub fn simulate_eva_disable(eva: &mut Eva) -> bool {
-    eva.set_enabled(false);
-    eva.residual_store(ResidualEvaAction::Disable);
-    !eva.residual_is_enabled()
-}
-
 pub fn simulate_eva_set_should_play_by_name(eva: &mut Eva, name: &str) -> bool {
     let Some(message) = EvaMessage::from_name(name) else {
         return false;
@@ -1146,20 +1140,6 @@ pub fn simulate_eva_set_should_play_by_name(eva: &mut Eva, name: &str) -> bool {
 
 pub fn simulate_eva_set_should_play_low_power(eva: &mut Eva) -> bool {
     simulate_eva_set_should_play_by_name(eva, "LOWPOWER")
-}
-
-pub fn simulate_eva_reset(eva: &mut Eva) -> bool {
-    eva.reset();
-    eva.set_residual_last_message(None);
-    eva.residual_store(ResidualEvaAction::Reset);
-    true
-}
-
-pub fn simulate_eva_prepare_low_power_alert(eva: &mut Eva) -> bool {
-    if !simulate_eva_enable(eva) {
-        return false;
-    }
-    simulate_eva_set_should_play_low_power(eva)
 }
 
 

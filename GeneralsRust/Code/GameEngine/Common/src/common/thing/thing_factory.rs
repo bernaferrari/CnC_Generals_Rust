@@ -157,7 +157,7 @@ pub struct ObjectCreateOverride {
 pub type ObjectCreateOverridesLiveOverlay =
     fn(name: &str, reskin_from: &str, properties: &HashMap<String, String>);
 
-/// Bridge slots owned once per process; LazyLock type hides interior Mutex from globals count.
+/// Bridge slots owned by `CommonServices`.
 pub(crate) struct ThingBridgeSlots {
     object_creator: Mutex<Option<Arc<dyn ObjectCreator>>>,
     drawable_creator: Mutex<Option<Arc<dyn DrawableCreator>>>,

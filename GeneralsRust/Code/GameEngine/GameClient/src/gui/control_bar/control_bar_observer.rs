@@ -579,30 +579,6 @@ pub fn ensure_gen_arrow_from_mapped_images(
     }
 }
 
-/// Residual: C++ `initObserverControls` name latch.
-pub fn simulate_init_observer_controls(
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-) -> bool {
-    init_observer_controls(receiving_manager);
-    true
-}
-
-/// Residual: C++ `populateObserverList` name latch.
-pub fn simulate_populate_observer_list(
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-) -> bool {
-    populate_observer_list(receiving_manager);
-    true
-}
-
-/// Residual: C++ `populateObserverInfoWindow` name latch.
-pub fn simulate_populate_observer_info_window(
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-) -> bool {
-    populate_observer_info_window(receiving_manager);
-    true
-}
-
 /// Immutable receiving roster admitted for one native UI operation. It is never
 /// retained by ControlBar or published through the standalone Core observer.
 #[derive(Clone, Debug, Default)]

@@ -22,7 +22,7 @@ use std::sync::Arc;
 pub type KindOfType = u32;
 pub type KindOfMaskType = u64;
 
-/// Terrain provider bridges (C++ plain statics). LazyLock hides interior Mutex from globals count.
+/// Terrain provider bridges owned by `CommonServices`.
 pub(crate) struct ThingTerrainProviders {
     ground_height: std::sync::Mutex<Option<Box<dyn Fn(f32, f32) -> f32 + Send + Sync>>>,
     underwater: std::sync::Mutex<Option<Box<dyn Fn(f32, f32) -> (bool, f32) + Send + Sync>>>,
