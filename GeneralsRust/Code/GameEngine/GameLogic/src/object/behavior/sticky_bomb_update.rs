@@ -2,29 +2,27 @@
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
 use crate::common::{
-    AsciiString, Coord3D, KindOf, LOGICFRAMES_PER_SECOND, ModuleData, ObjectID,
-    ObjectStatusMaskType, PlayerMaskType, Real, UnsignedInt,
+    AsciiString, Coord3D, KindOf, LOGICFRAMES_PER_SECOND, ObjectID, ObjectStatusMaskType,
+    PlayerMaskType, UnsignedInt,
 };
 use crate::damage::DamageInfo;
-use crate::effects::FXList;
 use crate::helpers::{
     TheAudio, TheFXListStore, TheGameLogic, ThePartitionManager, TheTerrainLogic,
 };
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::{INVALID_ID as OBJECT_INVALID_ID, Object as GameObject};
-use crate::weapon::{WeaponBonus, WeaponTemplate, with_weapon_store};
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use crate::weapon::{WeaponBonus, with_weapon_store};
+use game_engine::common::ini::INI;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, NameKeyType, Object as ModuleObject,
     StickyBombControlInterface, Thing as ModuleThing,
 };
 use log::warn;
-use std::sync::{Arc, RwLock, Weak};
+use std::sync::{Arc, RwLock};
 
 /// Wave 305: host-only path has no dual-world factory objects.
 #[inline]
@@ -32,110 +30,9 @@ fn dual_world_registry_unavailable() -> bool {
     OBJECT_REGISTRY.is_empty()
 }
 
-#[derive(Clone, Debug)]
-pub struct StickyBombUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub attach_to_bone: AsciiString,
-    pub offset_z: Real,
-    pub geometry_based_damage_weapon_template: Option<Arc<WeaponTemplate>>,
-    /// Authored `GeometryBasedDamageWeapon` name, retained even when no
-    /// WeaponStore is bound at parse so the receiving world can rebind it.
-    pub geometry_based_damage_weapon_name: Option<String>,
-    pub geometry_based_damage_fx: Option<FXList>,
-}
+pub use generals_sim::object::sticky_bomb_update::StickyBombUpdateModuleData;
 
-impl Default for StickyBombUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            attach_to_bone: AsciiString::new(),
-            offset_z: 10.0,
-            geometry_based_damage_weapon_template: None,
-            geometry_based_damage_weapon_name: None,
-            geometry_based_damage_fx: None,
-        }
-    }
-}
-
-
-crate::impl_legacy_module_data_via_base!(StickyBombUpdateModuleData, base);
-
-impl StickyBombUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, STICKY_BOMB_UPDATE_FIELDS)
-    }
-}
-
-fn parse_attach_to_bone(
-    _ini: &mut INI,
-    data: &mut StickyBombUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.attach_to_bone = AsciiString::from(INI::parse_ascii_string(token)?.as_str());
-    Ok(())
-}
-
-fn parse_offset_z(
-    _ini: &mut INI,
-    data: &mut StickyBombUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    data.offset_z = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_geometry_based_damage_weapon(
-    _ini: &mut INI,
-    data: &mut StickyBombUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    let template =
-        with_weapon_store(|weapon_store| weapon_store.find_weapon_template(token).cloned())
-            .ok()
-            .flatten();
-    data.geometry_based_damage_weapon_template = template;
-    data.geometry_based_damage_weapon_name =
-        (!token.eq_ignore_ascii_case("NONE")).then(|| token.to_string());
-    Ok(())
-}
-
-fn parse_geometry_based_damage_fx(
-    _ini: &mut INI,
-    data: &mut StickyBombUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = required_value(tokens)?;
-    if token.eq_ignore_ascii_case("NONE") {
-        data.geometry_based_damage_fx = None;
-    } else {
-        data.geometry_based_damage_fx = TheFXListStore::find_fx_list(token);
-    }
-    Ok(())
-}
-
-use super::behavior_module::required_ini_value as required_value;
-
-const STICKY_BOMB_UPDATE_FIELDS: &[FieldParse<StickyBombUpdateModuleData>] = &[
-    FieldParse {
-        token: "AttachToTargetBone",
-        parse: parse_attach_to_bone,
-    },
-    FieldParse {
-        token: "OffsetZ",
-        parse: parse_offset_z,
-    },
-    FieldParse {
-        token: "GeometryBasedDamageWeapon",
-        parse: parse_geometry_based_damage_weapon,
-    },
-    FieldParse {
-        token: "GeometryBasedDamageFX",
-        parse: parse_geometry_based_damage_fx,
-    },
-];
+impl crate::common::types::ModuleData for StickyBombUpdateModuleData {}
 
 #[derive(Debug)]
 pub struct StickyBombUpdate {
@@ -356,7 +253,18 @@ impl StickyBombUpdate {
 
         let booby_trapped = self.get_target_object();
 
-        let template = self.module_data.read().geometry_based_damage_weapon_template.clone();
+        let (weapon_name, fx_name) = {
+            let data = self.module_data.read();
+            (
+                data.geometry_based_damage_weapon_name.clone(),
+                data.geometry_based_damage_fx.clone(),
+            )
+        };
+        let template = weapon_name.as_deref().and_then(|name| {
+            with_weapon_store(|weapon_store| weapon_store.find_weapon_template(name).cloned())
+                .ok()
+                .flatten()
+        });
         if let Some(template) = template.as_ref() {
             if let (Some(target_arc), Some(object_arc)) = (
                 booby_trapped.as_ref(),
@@ -447,7 +355,7 @@ impl StickyBombUpdate {
                             let _ = victim.attempt_damage(&mut damage_info);
                         }
                     }
-                    if let Some(fx) = self.module_data.read().geometry_based_damage_fx.as_ref() {
+                    if let Some(fx) = fx_name.as_deref().and_then(TheFXListStore::find_fx_list) {
                         let _ = fx.do_fx_at_position_with_radius(&target_pos, secondary_range);
                     }
                 }
@@ -770,6 +678,11 @@ impl StickyBombControlInterface for StickyBombUpdateModule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_engine::common::ini::INIError;
+    use generals_sim::object::sticky_bomb_update::{
+        parse_attach_to_bone, parse_geometry_based_damage_fx, parse_geometry_based_damage_weapon,
+        parse_offset_z,
+    };
 
     #[test]
     fn sticky_bomb_update_exposes_typed_control_interface() {
@@ -807,7 +720,10 @@ mod tests {
 
         assert_eq!(data.attach_to_bone.as_str(), "BOMB_BONE");
         assert_eq!(data.offset_z, 14.5);
-        assert!(data.geometry_based_damage_weapon_template.is_none());
+        assert_eq!(
+            data.geometry_based_damage_weapon_name.as_deref(),
+            Some("DemoTrapDetonationWeapon")
+        );
         assert!(data.geometry_based_damage_fx.is_none());
     }
 

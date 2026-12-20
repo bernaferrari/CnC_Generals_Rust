@@ -7,24 +7,19 @@
 //! Original Author: Mark Lorenzen, June 2003
 //! Rust port: 2025
 
-use std::any::Any;
-use std::sync::{Arc, RwLock, Weak};
+use std::sync::{Arc, RwLock};
 
-use crate::common::{AsciiString, Bool, Coord3D, ObjectID, ObjectStatusTypes, PlayerMaskType, Real, UnsignedInt};
-use crate::effects::FXList;
+use crate::common::{
+    AsciiString, Bool, ObjectID, ObjectStatusTypes, PlayerMaskType, UnsignedInt,
+};
 use crate::helpers::{TheFXListStore, TheGameLogic};
 use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::{INVALID_ID as OBJECT_INVALID_ID, Object as GameObject};
 use crate::upgrade::template::UpgradeTemplate;
-use crate::weapon::WeaponTemplate;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{
-    Module as EngineModule, ModuleData as ThingModuleData, NameKeyType, Object as ModuleObject,
-};
+use game_engine::common::thing::module::{Module as EngineModule, NameKeyType};
 
 /// Wave 334: host-only path has no dual-world factory objects.
 #[inline]
@@ -38,168 +33,9 @@ pub const BUNKER_BUSTER_HARM_AND_FORCE_EXIT_AMOUNT: f32 = 100.0;
 /// Retail WeaponObjects.ini `BunkerBusterBehavior` DetonationFX (StealthJetMissile).
 pub const BUNKER_BUSTER_DETONATION_FX_NAME: &str = "FX_BunkerBusterExplosion";
 
-/// Module data for bunker buster behavior
-#[derive(Clone, Debug)]
-pub struct BunkerBusterBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    /// Upgrade required for bunker buster to be active (optional)
-    pub upgrade_required: Option<AsciiString>,
-    /// FX to play on detonation
-    pub detonation_fx: Option<FXList>,
-    /// FX to play while crashing through bunker
-    pub crash_through_bunker_fx: Option<FXList>,
-    /// Frequency (in frames) for crash FX
-    pub crash_through_bunker_fx_frequency: UnsignedInt,
-    /// Radius of seismic effect
-    pub seismic_effect_radius: Real,
-    /// Magnitude of seismic effect
-    pub seismic_effect_magnitude: Real,
-    /// Shockwave weapon template
-    pub shockwave_weapon_template: Option<Arc<WeaponTemplate>>,
-    /// Occupant damage weapon template
-    pub occupant_damage_weapon_template: Option<Arc<WeaponTemplate>>,
-}
+pub use generals_sim::object::bunker_buster_behavior::BunkerBusterBehaviorModuleData;
 
-impl Default for BunkerBusterBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            upgrade_required: None,
-            detonation_fx: None,
-            crash_through_bunker_fx: None,
-            crash_through_bunker_fx_frequency: 4,
-            seismic_effect_radius: 140.0,
-            seismic_effect_magnitude: 6.0,
-            shockwave_weapon_template: None,
-            occupant_damage_weapon_template: None,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(BunkerBusterBehaviorModuleData, base);
-
-// -------------------------------------------------------------------------------------------------
-// INI parsing helpers
-// -------------------------------------------------------------------------------------------------
-
-use super::behavior_module::first_ini_value_token as first_value_token;
-
-fn parse_ascii_string_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(AsciiString),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(AsciiString::from(value));
-    Ok(())
-}
-
-fn parse_real_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Real),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_real(value)?);
-    Ok(())
-}
-
-fn parse_duration_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(UnsignedInt),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(INI::parse_duration_unsigned_int(value)?);
-    Ok(())
-}
-
-fn parse_fx_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Option<FXList>),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    setter(TheFXListStore::find_fx_list(value));
-    Ok(())
-}
-
-fn parse_weapon_template_field(
-    _ini: &mut INI,
-    setter: &mut dyn FnMut(Option<Arc<WeaponTemplate>>),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    let template =
-        crate::weapon::with_weapon_store(|store| store.find_weapon_template(value).cloned())
-            .ok()
-            .flatten();
-    setter(template);
-    Ok(())
-}
-
-const BUNKER_BUSTER_FIELDS: &[FieldParse<BunkerBusterBehaviorModuleData>] = &[
-    FieldParse {
-        token: "UpgradeRequired",
-        parse: |ini, data, tokens| {
-            parse_ascii_string_field(ini, &mut |v| data.upgrade_required = Some(v), tokens)
-        },
-    },
-    FieldParse {
-        token: "DetonationFX",
-        parse: |ini, data, tokens| parse_fx_field(ini, &mut |v| data.detonation_fx = v, tokens),
-    },
-    FieldParse {
-        token: "CrashThroughBunkerFX",
-        parse: |ini, data, tokens| {
-            parse_fx_field(ini, &mut |v| data.crash_through_bunker_fx = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "CrashThroughBunkerFXFrequency",
-        parse: |ini, data, tokens| {
-            parse_duration_field(
-                ini,
-                &mut |v| data.crash_through_bunker_fx_frequency = v,
-                tokens,
-            )
-        },
-    },
-    FieldParse {
-        token: "SeismicEffectRadius",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.seismic_effect_radius = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "SeismicEffectMagnitude",
-        parse: |ini, data, tokens| {
-            parse_real_field(ini, &mut |v| data.seismic_effect_magnitude = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "ShockwaveWeaponTemplate",
-        parse: |ini, data, tokens| {
-            parse_weapon_template_field(ini, &mut |v| data.shockwave_weapon_template = v, tokens)
-        },
-    },
-    FieldParse {
-        token: "OccupantDamageWeaponTemplate",
-        parse: |ini, data, tokens| {
-            parse_weapon_template_field(
-                ini,
-                &mut |v| data.occupant_damage_weapon_template = v,
-                tokens,
-            )
-        },
-    },
-];
-
-impl BunkerBusterBehaviorModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, BUNKER_BUSTER_FIELDS)
-    }
-}
+impl crate::common::types::ModuleData for BunkerBusterBehaviorModuleData {}
 
 /// Bunker buster behavior module
 ///
@@ -247,9 +83,14 @@ impl BunkerBusterBehavior {
     /// On object created - resolve upgrade names to pointers
     /// Matches C++ BunkerBusterBehavior::onObjectCreated
     fn on_object_created(&mut self) {
-        let guard = self.module_data.read();
-        let data = guard.downcast_ref::<BunkerBusterBehaviorModuleData>().expect("invalid bunker buster module data");
-        if let Some(upgrade_name) = &data.upgrade_required {
+        let upgrade_name = {
+            let guard = self.module_data.read();
+            let data = guard
+                .downcast_ref::<BunkerBusterBehaviorModuleData>()
+                .expect("invalid bunker buster module data");
+            data.upgrade_required.clone()
+        };
+        if let Some(upgrade_name) = upgrade_name {
             let upgrade = crate::upgrade::center::get_upgrade_center();
             if let Ok(center) = upgrade.read() {
                 self.upgrade_required_resolved = center.find_upgrade(upgrade_name.as_str());
@@ -265,8 +106,17 @@ impl BunkerBusterBehavior {
             return;
         }
 
-        let guard = self.module_data.read();
-        let data = guard.downcast_ref::<BunkerBusterBehaviorModuleData>().expect("invalid bunker buster module data");
+        let (occupant_weapon_name, detonation_fx_name, shockwave_weapon_name) = {
+            let guard = self.module_data.read();
+            let data = guard
+                .downcast_ref::<BunkerBusterBehaviorModuleData>()
+                .expect("invalid bunker buster module data");
+            (
+                data.occupant_damage_weapon_template.clone(),
+                data.detonation_fx.clone(),
+                data.shockwave_weapon_template.clone(),
+            )
+        };
         let Some(object_arc) = (if self.object_id == crate::common::INVALID_ID {
             None
         } else {
@@ -298,6 +148,12 @@ impl BunkerBusterBehavior {
         let target_exists = target_arc.is_some();
         let object_for_fx = target_arc.clone().unwrap_or_else(|| object_arc.clone());
 
+        let occupant_weapon = occupant_weapon_name.as_deref().and_then(|name| {
+            crate::weapon::with_weapon_store(|store| store.find_weapon_template(name).cloned())
+                .ok()
+                .flatten()
+        });
+
         if target_exists {
             if let Some(target_arc) = target_arc.as_ref() {
                 if let Ok(target_guard) = target_arc.read() {
@@ -308,9 +164,7 @@ impl BunkerBusterBehavior {
                                     .with_controlling_player(|p| p.get_player_mask())
                                     .unwrap_or_else(PlayerMaskType::none);
 
-                                if let Some(weapon_template) =
-                                    data.occupant_damage_weapon_template.as_ref()
-                                {
+                                if let Some(weapon_template) = occupant_weapon.as_ref() {
                                     let mut damage_info = crate::damage::DamageInfo::with_simple(
                                         BUNKER_BUSTER_HARM_AND_FORCE_EXIT_AMOUNT,
                                         object_guard.get_id(),
@@ -336,7 +190,10 @@ impl BunkerBusterBehavior {
         }
 
         // Play detonation FX
-        if let Some(fx) = &data.detonation_fx {
+        if let Some(fx) = detonation_fx_name
+            .as_deref()
+            .and_then(TheFXListStore::find_fx_list)
+        {
             let _ = fx.do_fx_obj(&object_for_fx, None);
         }
 
@@ -349,13 +206,17 @@ impl BunkerBusterBehavior {
         // TheTerrainVisual->addSeismicSimulation( sim );
 
         // Fire shockwave weapon
-        if let Some(weapon_template) = &data.shockwave_weapon_template {
+        if let Some(weapon_template) = shockwave_weapon_name.as_deref().and_then(|name| {
+            crate::weapon::with_weapon_store(|store| store.find_weapon_template(name).cloned())
+                .ok()
+                .flatten()
+        }) {
             if let Ok(obj_guard) = object_for_fx.read() {
                 let position = *obj_guard.get_position();
                 let source_id = obj_guard.get_id();
                 drop(obj_guard);
                 let _ = crate::weapon::WeaponStore::create_and_fire_temp_weapon(
-                    weapon_template,
+                    &weapon_template,
                     source_id,
                     None,
                     Some(&position),
@@ -440,10 +301,15 @@ impl UpdateModuleInterface for BunkerBusterBehavior {
             return UPDATE_SLEEP_NONE;
         }
 
-        let (crash_frequency, crash_fx) = {
+        let (crash_frequency, crash_fx_name) = {
             let guard = self.module_data.read();
-            let data = guard.downcast_ref::<BunkerBusterBehaviorModuleData>().expect("invalid bunker buster module data");
-            (data.crash_through_bunker_fx_frequency, data.crash_through_bunker_fx.clone())
+            let data = guard
+                .downcast_ref::<BunkerBusterBehaviorModuleData>()
+                .expect("invalid bunker buster module data");
+            (
+                data.crash_through_bunker_fx_frequency,
+                data.crash_through_bunker_fx.clone(),
+            )
         };
 
         // Check if this is a SMART bomb (has AI)
@@ -465,6 +331,9 @@ impl UpdateModuleInterface for BunkerBusterBehavior {
                 // const FXList *crashFX = modData->m_crashThroughBunkerFX;
                 // if ( getObject()->testStatus( OBJECT_STATUS_MISSILE_KILLING_SELF ) && crashFX )
                 if self.test_status_missile_killing_self() {
+                    let crash_fx = crash_fx_name
+                        .as_deref()
+                        .and_then(TheFXListStore::find_fx_list);
                     if let (Some(fx), Some(object_arc)) = (
                         crash_fx.as_ref(),
                         (if self.object_id == crate::common::INVALID_ID {
@@ -605,10 +474,10 @@ mod tests {
 
     fn create_test_data() -> BunkerBusterBehaviorModuleData {
         BunkerBusterBehaviorModuleData {
-            base: BehaviorModuleData::default(),
+            module_tag_name_key: 0,
             upgrade_required: Some(AsciiString::from("Upgrade_BunkerBuster")),
-            detonation_fx: Some(FXList::new("FX_BunkerBusterDetonation")),
-            crash_through_bunker_fx: Some(FXList::new("FX_CrashThroughBunker")),
+            detonation_fx: Some("FX_BunkerBusterDetonation".to_string()),
+            crash_through_bunker_fx: Some("FX_CrashThroughBunker".to_string()),
             crash_through_bunker_fx_frequency: 4,
             seismic_effect_radius: 140.0,
             seismic_effect_magnitude: 6.0,

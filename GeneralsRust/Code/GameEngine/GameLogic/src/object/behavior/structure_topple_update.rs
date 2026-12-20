@@ -7,30 +7,24 @@ use generals_sim::structure_topple::{
 };
 use crate::common::{
     AsciiString, Coord2D, Coord3D, GameLogicRandomValue, GameLogicRandomValueReal, Matrix3D,
-    ModelConditionFlags, ModuleData, ObjectID, PLAYERMASK_ALL, Real, UnsignedInt,
+    ModelConditionFlags, ObjectID, PLAYERMASK_ALL, Real, UnsignedInt,
 };
 use crate::damage::{DamageInfo, DamageType, get_damage_type_flag};
-use crate::effects::{FXList, ObjectCreationList};
 use crate::helpers::{
     TheFXListStore, TheGameLogic, TheObjectCreationListStore, TheTerrainLogic, TheWeaponStore,
-    };
+};
 use crate::modules::{
     BehaviorModuleInterface, DieModuleInterface, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::DrawableArcExt;
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData};
-use crate::object::die::{
-    DieMuxData, DieMuxDataExt, ObjectStatusMask, parse_death_type_flags_tokens,
-    parse_object_status_mask_tokens, parse_veterancy_level_flags_tokens,
-};
+use crate::object::die::DieMuxDataExt;
 use crate::object_creation_list::nuggets::INVALID_ANGLE;
 use crate::scripting::engine::get_script_engine;
 use crate::weapon::with_weapon_store;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
-use std::sync::{Arc, RwLock, Weak};
+use game_engine::common::thing::module::{Module, NameKeyType};
+use std::sync::{Arc, RwLock};
 
 /// Wave 315: host-only path has no dual-world factory objects.
 #[inline]
@@ -38,24 +32,14 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-const ST_PHASE_COUNT: usize = 3;
 const MAX_IDX: usize = 32;
 const TOPPLE_ACCELERATION_FACTOR: Real = 0.02;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StructureTopplePhaseType {
-    Initial = 0,
-    Delay = 1,
-    Final = 2,
-}
+pub use generals_sim::object::structure_topple_update::{
+    AngleFXInfo, FXBoneInfo, StructureTopplePhaseType, StructureToppleUpdateModuleData,
+};
 
-impl StructureTopplePhaseType {
-    pub const COUNT: usize = ST_PHASE_COUNT;
-
-    fn idx(self) -> usize {
-        self as usize
-    }
-}
+impl crate::common::types::ModuleData for StructureToppleUpdateModuleData {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StructureToppleStateType {
@@ -65,379 +49,6 @@ pub enum StructureToppleStateType {
     WaitingForDone,
     Done,
 }
-
-#[derive(Clone, Debug)]
-pub struct FXBoneInfo {
-    pub bone_name: AsciiString,
-    pub particle_system_template: Option<AsciiString>,
-}
-
-#[derive(Clone, Debug)]
-pub struct AngleFXInfo {
-    pub angle: Real,
-    pub fx_list: Option<FXList>,
-}
-
-#[derive(Clone, Debug)]
-pub struct StructureToppleUpdateModuleData {
-    pub base: BehaviorModuleData,
-    pub die_mux_data: DieMuxData,
-    pub min_topple_delay: UnsignedInt,
-    pub max_topple_delay: UnsignedInt,
-    pub structural_integrity: Real,
-    pub structural_decay: Real,
-    pub damage_fx_types: crate::damage::DamageTypeFlags,
-    pub topple_start_fx_list: Option<FXList>,
-    pub topple_delay_fx_list: Option<FXList>,
-    pub topple_fx_list: Option<FXList>,
-    pub topple_done_fx_list: Option<FXList>,
-    pub crushing_fx_list: Option<FXList>,
-    pub crushing_weapon_name: AsciiString,
-    pub min_topple_burst_delay: UnsignedInt,
-    pub max_topple_burst_delay: UnsignedInt,
-    pub ocls: [Vec<Option<Arc<ObjectCreationList>>>; StructureTopplePhaseType::COUNT],
-    pub ocl_count: [UnsignedInt; StructureTopplePhaseType::COUNT],
-    pub fx_bones: Vec<FXBoneInfo>,
-    pub angle_fx: Vec<AngleFXInfo>,
-}
-
-impl Default for StructureToppleUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            die_mux_data: DieMuxData::default(),
-            min_topple_delay: 0,
-            max_topple_delay: 0,
-            structural_integrity: 0.1,
-            structural_decay: 0.0,
-            damage_fx_types: crate::damage::DamageTypeFlags::all_flags(),
-            topple_start_fx_list: None,
-            topple_delay_fx_list: None,
-            topple_fx_list: None,
-            topple_done_fx_list: None,
-            crushing_fx_list: None,
-            crushing_weapon_name: AsciiString::new(),
-            min_topple_burst_delay: 0,
-            max_topple_burst_delay: 0,
-            ocls: std::array::from_fn(|_| Vec::new()),
-            ocl_count: [1; StructureTopplePhaseType::COUNT],
-            fx_bones: Vec::new(),
-            angle_fx: Vec::new(),
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(StructureToppleUpdateModuleData, base);
-
-impl StructureToppleUpdateModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, STRUCTURE_TOPPLE_UPDATE_FIELDS)
-    }
-}
-
-fn parse_duration_frames(tokens: &[&str]) -> Result<UnsignedInt, INIError> {
-    let token = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    INI::parse_duration_unsigned_int(token)
-}
-
-use super::behavior_module::first_ini_value_token as first_value_token;
-
-fn value_tokens<'a>(tokens: &'a [&'a str]) -> impl Iterator<Item = &'a str> + 'a {
-    tokens.iter().copied().filter(|token| *token != "=")
-}
-
-fn parse_min_topple_delay(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.min_topple_delay = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-fn parse_max_topple_delay(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.max_topple_delay = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-fn parse_min_topple_burst_delay(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.min_topple_burst_delay = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-fn parse_max_topple_burst_delay(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.max_topple_burst_delay = parse_duration_frames(tokens)?;
-    Ok(())
-}
-
-fn parse_structural_integrity(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.structural_integrity = INI::parse_real(value)?;
-    Ok(())
-}
-
-fn parse_structural_decay(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let value = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.structural_decay = INI::parse_real(value)?;
-    Ok(())
-}
-
-fn parse_damage_fx_types(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let values: Vec<_> = value_tokens(tokens).collect();
-    data.damage_fx_types = crate::damage::flag_parsing::parse_damage_type_flags_tokens(&values)?;
-    Ok(())
-}
-
-fn parse_fx_list(data_field: &mut Option<FXList>, tokens: &[&str]) -> Result<(), INIError> {
-    let token = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    if token.eq_ignore_ascii_case("NONE") {
-        *data_field = None;
-        return Ok(());
-    }
-    *data_field = TheFXListStore::find_fx_list(token);
-    Ok(())
-}
-
-fn parse_topple_fx(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_list(&mut data.topple_fx_list, tokens)
-}
-
-fn parse_topple_delay_fx(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_list(&mut data.topple_delay_fx_list, tokens)
-}
-
-fn parse_topple_start_fx(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_list(&mut data.topple_start_fx_list, tokens)
-}
-
-fn parse_topple_done_fx(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_list(&mut data.topple_done_fx_list, tokens)
-}
-
-fn parse_crushing_fx(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_fx_list(&mut data.crushing_fx_list, tokens)
-}
-
-fn parse_crushing_weapon_name(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = first_value_token(tokens).ok_or(INIError::InvalidData)?;
-    data.crushing_weapon_name = AsciiString::from(token);
-    Ok(())
-}
-
-fn parse_topple_phase(token: &str) -> Option<StructureTopplePhaseType> {
-    match token.to_ascii_uppercase().as_str() {
-        "INITIAL" => Some(StructureTopplePhaseType::Initial),
-        "DELAY" => Some(StructureTopplePhaseType::Delay),
-        "FINAL" => Some(StructureTopplePhaseType::Final),
-        _ => None,
-    }
-}
-
-fn parse_phase_ocl(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let mut values = value_tokens(tokens);
-    let phase_token = values.next().ok_or(INIError::InvalidData)?;
-    let Some(phase) = parse_topple_phase(phase_token) else {
-        return Err(INIError::InvalidData);
-    };
-    for token in values.map(|t| t.trim()).filter(|t| !t.is_empty()) {
-        let ocl = TheObjectCreationListStore::find_object_creation_list(token);
-        data.ocls[phase.idx()].push(ocl);
-    }
-    Ok(())
-}
-
-fn parse_angle_fx(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let mut values = value_tokens(tokens);
-    let angle_token = values.next().ok_or(INIError::InvalidData)?;
-    let fx_token = values.next().ok_or(INIError::InvalidData)?;
-    let angle_degrees = INI::parse_real(angle_token)?;
-    let angle_radians = angle_degrees * std::f32::consts::PI / 180.0;
-    let fx_list = if fx_token.eq_ignore_ascii_case("NONE") {
-        None
-    } else {
-        TheFXListStore::find_fx_list(fx_token)
-    };
-    data.angle_fx.push(AngleFXInfo {
-        angle: angle_radians,
-        fx_list,
-    });
-    Ok(())
-}
-
-fn parse_death_types(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let values: Vec<_> = value_tokens(tokens).collect();
-    data.die_mux_data.death_types = parse_death_type_flags_tokens(&values)?;
-    Ok(())
-}
-
-fn parse_veterancy_levels(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let values: Vec<_> = value_tokens(tokens).collect();
-    data.die_mux_data.veterancy_levels = parse_veterancy_level_flags_tokens(&values)?;
-    Ok(())
-}
-
-fn parse_exempt_status(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let values: Vec<_> = value_tokens(tokens).collect();
-    data.die_mux_data.exempt_status = parse_object_status_mask_tokens(&values)?;
-    Ok(())
-}
-
-fn parse_required_status(
-    _ini: &mut INI,
-    data: &mut StructureToppleUpdateModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let values: Vec<_> = value_tokens(tokens).collect();
-    data.die_mux_data.required_status = parse_object_status_mask_tokens(&values)?;
-    Ok(())
-}
-
-const STRUCTURE_TOPPLE_UPDATE_FIELDS: &[FieldParse<StructureToppleUpdateModuleData>] = &[
-    FieldParse {
-        token: "DeathTypes",
-        parse: parse_death_types,
-    },
-    FieldParse {
-        token: "VeterancyLevels",
-        parse: parse_veterancy_levels,
-    },
-    FieldParse {
-        token: "ExemptStatus",
-        parse: parse_exempt_status,
-    },
-    FieldParse {
-        token: "RequiredStatus",
-        parse: parse_required_status,
-    },
-    FieldParse {
-        token: "MinToppleDelay",
-        parse: parse_min_topple_delay,
-    },
-    FieldParse {
-        token: "MaxToppleDelay",
-        parse: parse_max_topple_delay,
-    },
-    FieldParse {
-        token: "MinToppleBurstDelay",
-        parse: parse_min_topple_burst_delay,
-    },
-    FieldParse {
-        token: "MaxToppleBurstDelay",
-        parse: parse_max_topple_burst_delay,
-    },
-    FieldParse {
-        token: "StructuralIntegrity",
-        parse: parse_structural_integrity,
-    },
-    FieldParse {
-        token: "StructuralDecay",
-        parse: parse_structural_decay,
-    },
-    FieldParse {
-        token: "DamageFXTypes",
-        parse: parse_damage_fx_types,
-    },
-    FieldParse {
-        token: "TopplingFX",
-        parse: parse_topple_fx,
-    },
-    FieldParse {
-        token: "ToppleDelayFX",
-        parse: parse_topple_delay_fx,
-    },
-    FieldParse {
-        token: "ToppleStartFX",
-        parse: parse_topple_start_fx,
-    },
-    FieldParse {
-        token: "ToppleDoneFX",
-        parse: parse_topple_done_fx,
-    },
-    FieldParse {
-        token: "CrushingFX",
-        parse: parse_crushing_fx,
-    },
-    FieldParse {
-        token: "CrushingWeaponName",
-        parse: parse_crushing_weapon_name,
-    },
-    FieldParse {
-        token: "OCL",
-        parse: parse_phase_ocl,
-    },
-    FieldParse {
-        token: "AngleFX",
-        parse: parse_angle_fx,
-    },
-];
 
 pub struct StructureToppleUpdate {
     object_id: ObjectID,
@@ -513,13 +124,15 @@ impl StructureToppleUpdate {
             return;
         }
 
-        let data = self.module_data.read();
-        let phase_idx = phase.idx();
-        let list_size = data.ocls[phase_idx].len();
+        let (ocls, count) = {
+            let data = self.module_data.read();
+            let phase_idx = phase.idx();
+            (data.ocls[phase_idx].clone(), data.ocl_count[phase_idx] as usize)
+        };
+        let list_size = ocls.len();
         if list_size == 0 {
             return;
         }
-        let count = data.ocl_count[phase_idx] as usize;
         debug_assert!(
             count <= list_size && count <= MAX_IDX,
             "StructureToppleUpdate OCL count exceeds list size or MAX_IDX"
@@ -539,15 +152,17 @@ impl StructureToppleUpdate {
         let primary = *target;
         let secondary = *target;
         for idx in Self::build_non_dup_indices(list_size, count) {
-            if let Some(Some(ocl)) = data.ocls[phase_idx].get(idx) {
-                let _ = ocl.create_with_angle(
-                    &ctx,
-                    Some(&*owner_guard),
-                    &primary,
-                    &secondary,
-                    INVALID_ANGLE,
-                    0,
-                );
+            if let Some(Some(ocl_name)) = ocls.get(idx) {
+                if let Some(ocl) = TheObjectCreationListStore::find_object_creation_list(ocl_name) {
+                    let _ = ocl.create_with_angle(
+                        &ctx,
+                        Some(&*owner_guard),
+                        &primary,
+                        &secondary,
+                        INVALID_ANGLE,
+                        0,
+                    );
+                }
             }
         }
     }
@@ -654,13 +269,18 @@ impl StructureToppleUpdate {
                 .and_then(|b| b.get_last_damage_info().map(|info| info.damage_type))
         });
 
-        let data = self.module_data.read();
-        if Self::should_play_damage_fx(last_damage_type, data.damage_fx_types) {
-            if let Some(fx) = &data.topple_start_fx_list {
+        let (damage_fx_types, start_fx_name) = {
+            let data = self.module_data.read();
+            (data.damage_fx_types, data.topple_start_fx_list.clone())
+        };
+        if Self::should_play_damage_fx(last_damage_type, damage_fx_types) {
+            if let Some(fx) = start_fx_name
+                .as_deref()
+                .and_then(TheFXListStore::find_fx_list)
+            {
                 let _ = fx.do_fx_at_position(building.get_position());
             }
         }
-        drop(data);
         self.do_phase_stuff(StructureTopplePhaseType::Initial, building.get_position());
     }
 
@@ -687,17 +307,27 @@ impl StructureToppleUpdate {
                 .and_then(|b| b.get_last_damage_info().map(|info| info.damage_type))
         });
 
-        let data = self.module_data.read();
-        if Self::should_play_damage_fx(last_damage_type, data.damage_fx_types) {
-            if let Some(fx) = &data.topple_delay_fx_list {
+        let (damage_fx_types, delay_fx_name, fx_bones) = {
+            let data = self.module_data.read();
+            (
+                data.damage_fx_types,
+                data.topple_delay_fx_list.clone(),
+                data.fx_bones.clone(),
+            )
+        };
+        if Self::should_play_damage_fx(last_damage_type, damage_fx_types) {
+            if let Some(fx) = delay_fx_name
+                .as_deref()
+                .and_then(TheFXListStore::find_fx_list)
+            {
                 let _ = fx.do_fx_at_position(&self.delay_burst_location);
             }
         }
 
-        if Self::should_play_damage_fx(last_damage_type, data.damage_fx_types) {
+        if Self::should_play_damage_fx(last_damage_type, damage_fx_types) {
             if let Some(drawable) = building.get_drawable() {
                 if let Some(ps_manager) = crate::helpers::TheParticleSystemManager::get() {
-                    for bone in &data.fx_bones {
+                    for bone in &fx_bones {
                         let Some(system_id) = ps_manager.create_particle_system(
                             bone.particle_system_template.as_ref().map(|s| s.as_str()),
                         ) else {
@@ -737,8 +367,6 @@ impl StructureToppleUpdate {
                 }
             }
         }
-        drop(data);
-
         self.do_phase_stuff(StructureTopplePhaseType::Delay, &self.delay_burst_location);
     }
 
@@ -813,13 +441,23 @@ impl StructureToppleUpdate {
                 .and_then(|b| b.get_last_damage_info().map(|info| info.damage_type))
         });
 
-        let data = self.module_data.read();
-        for info in &data.angle_fx {
-            if info.angle > cur_angle && info.angle <= new_angle {
-                if Self::should_play_damage_fx(last_damage_type, data.damage_fx_types) {
-                    if let Some(fx) = &info.fx_list {
-                        let _ = fx.do_fx_obj(&object_arc, None);
-                    }
+        let (damage_fx_types, angle_fx_names) = {
+            let data = self.module_data.read();
+            let names: Vec<Option<String>> = data
+                .angle_fx
+                .iter()
+                .filter(|info| info.angle > cur_angle && info.angle <= new_angle)
+                .map(|info| info.fx_list.clone())
+                .collect();
+            (data.damage_fx_types, names)
+        };
+        for fx_name in angle_fx_names {
+            if Self::should_play_damage_fx(last_damage_type, damage_fx_types) {
+                if let Some(fx) = fx_name
+                    .as_deref()
+                    .and_then(TheFXListStore::find_fx_list)
+                {
+                    let _ = fx.do_fx_obj(&object_arc, None);
                 }
             }
         }
@@ -857,9 +495,10 @@ impl StructureToppleUpdate {
             geo.get_minor_radius(),
         );
 
+        let crushing_weapon_name = self.module_data.read().crushing_weapon_name.clone();
         let weapon_template = with_weapon_store(|store| {
             store
-                .find_weapon_template(self.module_data.read().crushing_weapon_name.as_str())
+                .find_weapon_template(crushing_weapon_name.as_str())
                 .cloned()
         })
         .ok()
@@ -906,7 +545,10 @@ impl StructureToppleUpdate {
 
         let source_id = building.get_id();
 
-        let data = self.module_data.read();
+        let (damage_fx_types, crushing_fx_name) = {
+            let data = self.module_data.read();
+            (data.damage_fx_types, data.crushing_fx_list.clone())
+        };
         for (ox, oy) in damage_line_offsets(facing_width, topple_angle) {
             let mut target = Coord3D::new(
                 building.get_position().x + jcos + ox,
@@ -919,13 +561,15 @@ impl StructureToppleUpdate {
                 let _ = store.create_and_fire_temp_weapon_at_pos(weapon, source_id, &target);
             }
 
-            if Self::should_play_damage_fx(last_damage_type, data.damage_fx_types) {
-                if let Some(fx) = &data.crushing_fx_list {
+            if Self::should_play_damage_fx(last_damage_type, damage_fx_types) {
+                if let Some(fx) = crushing_fx_name
+                    .as_deref()
+                    .and_then(TheFXListStore::find_fx_list)
+                {
                     let _ = fx.do_fx_at_position(&target);
                 }
             }
         }
-        drop(data);
 
         let mut debris_target = Coord3D::new(
             building.get_position().x + jcos,
@@ -1016,13 +660,18 @@ impl UpdateModuleInterface for StructureToppleUpdate {
                     .unwrap_or(Coord3D::ZERO);
                 self.do_phase_stuff(StructureTopplePhaseType::Final, &pos);
 
-                let data = self.module_data.read();
-                if Self::should_play_damage_fx(last_damage_type, data.damage_fx_types) {
-                    if let Some(fx) = &data.topple_done_fx_list {
+                let (damage_fx_types, done_fx_name) = {
+                    let data = self.module_data.read();
+                    (data.damage_fx_types, data.topple_done_fx_list.clone())
+                };
+                if Self::should_play_damage_fx(last_damage_type, damage_fx_types) {
+                    if let Some(fx) = done_fx_name
+                        .as_deref()
+                        .and_then(TheFXListStore::find_fx_list)
+                    {
                         let _ = fx.do_fx_obj(&object_arc, None);
                     }
                 }
-                drop(data);
                 self.topple_frame = now;
             }
 

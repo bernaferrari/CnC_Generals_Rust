@@ -183,12 +183,7 @@ impl GameLogic {
     fn booby_trap_detonation_data(
         &self,
         template_name: &str,
-    ) -> Option<(
-        Option<std::sync::Arc<generals_sim::weapon::WeaponDefinition>>,
-        Option<String>,
-        Option<gamelogic::effects::FXList>,
-    )> {
-
+    ) -> Option<(Option<String>, Option<String>)> {
         self.receiving_module_content
             .as_ref()?
             .admitted_template(template_name)?
@@ -203,9 +198,9 @@ impl GameLogic {
                     return None;
                 }
                 let guard = module.data.read();
-                let data = guard.downcast_ref::<gamelogic::object::behavior::StickyBombUpdateModuleData>()?;
+                let data = guard
+                    .downcast_ref::<gamelogic::object::behavior::StickyBombUpdateModuleData>()?;
                 Some((
-                    data.geometry_based_damage_weapon_template.as_ref().map(|rule| rule.shared_definition()),
                     data.geometry_based_damage_weapon_name.clone(),
                     data.geometry_based_damage_fx.clone(),
                 ))
@@ -817,7 +812,7 @@ impl GameLogic {
         else {
             return Ok(0);
         };
-        let Some((authored_weapon, authored_weapon_name, damage_fx)) =
+        let Some((authored_weapon_name, damage_fx)) =
             self.booby_trap_detonation_data(&charge_template_name)
         else {
             log::error!("Selected BoobyTrap charge lacks typed StickyBombUpdate data");
@@ -825,12 +820,16 @@ impl GameLogic {
         };
         // C++ INI::parseWeaponTemplate keeps the authored name; rebind it to
         // the receiving Weapon.ini catalog even if parse had no bound store.
-        let authored_name = authored_weapon_name
-            .or_else(|| authored_weapon.as_ref().map(|w| w.name.to_string()));
-        let weapon_was_authored = authored_name.is_some();
-        let weapon = authored_name.and_then(|name| match self.weapon_definitions.as_ref() {
+        let weapon_was_authored = authored_weapon_name.is_some();
+        let weapon = authored_weapon_name.and_then(|name| match self.weapon_definitions.as_ref() {
             Some(catalog) => catalog.get(&name.to_ascii_lowercase()).cloned(),
-            None => authored_weapon.clone(),
+            None => gamelogic::weapon::with_weapon_store(|store| {
+                store
+                    .find_weapon_template(&name)
+                    .map(|rule| rule.shared_definition())
+            })
+            .ok()
+            .flatten(),
         });
         if weapon_was_authored && weapon.is_none() {
             log::error!("Selected StickyBombUpdate weapon is missing from receiving Weapon.ini");
@@ -987,13 +986,13 @@ impl GameLogic {
         via_capture: bool,
         via_death: bool,
         fx_position: Vec3,
-        damage_fx: Option<gamelogic::effects::FXList>,
+        damage_fx: Option<String>,
         secondary_range: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        if let Some(fx) = damage_fx {
+        if let Some(fx_name) = damage_fx {
             let dispatched = self.dispatch_fx_list_at_host_position_oriented_with_effects(
-                fx.name(),
+                &fx_name,
                 fx_position,
                 None,
                 0.0,
@@ -1004,7 +1003,7 @@ impl GameLogic {
             if !dispatched {
                 log::warn!(
                     "Receiving StickyBombUpdate FXList '{}' had no executable FX",
-                    fx.name()
+                    fx_name
                 );
             }
         }

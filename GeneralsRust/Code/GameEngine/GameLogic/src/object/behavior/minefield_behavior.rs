@@ -4,7 +4,11 @@
 //! mine-clearer immunity, scooting after placement, damage synchronization, and
 //! save/load state.
 
-use crate::common::{AsciiString, Bool, Coord3D, INVALID_ID, Int, KindOf, MODELCONDITION_RUBBLE, ModuleData, ObjectID, ObjectStatusMaskType, ObjectStatusTypes, PathfindLayerEnum, Real, Relationship, TheGameLogic, UnsignedInt};
+use crate::common::{
+    AsciiString, Bool, Coord3D, INVALID_ID, Int, KindOf, MODELCONDITION_RUBBLE, ObjectID,
+    ObjectStatusMaskType, ObjectStatusTypes, PathfindLayerEnum, Real, Relationship, TheGameLogic,
+    UnsignedInt,
+};
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::effects::ObjectCreationList;
 use crate::helpers::{TheObjectCreationListStore, TheTerrainLogic, TheWeaponStore};
@@ -14,16 +18,11 @@ use crate::modules::{
 };
 use crate::object::{BehaviorModuleHandle, Object as GameObject};
 use crate::object::behavior::auto_heal_behavior::AutoHealBehaviorModule;
-use crate::object::behavior::behavior_module::{
-    BehaviorModuleData, LandMineInterface,
-};
-use crate::weapon::{WeaponTemplate, with_weapon_store};
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use crate::object::behavior::behavior_module::LandMineInterface;
+use crate::weapon::with_weapon_store;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::update_module::UpdateScheduleContext;
-use game_engine::common::thing::module::{
-    Module as EngineModule, ModuleData as EngineModuleData, NameKeyType,
-};
+use game_engine::common::thing::module::{Module as EngineModule, NameKeyType};
 use game_engine::system::geometry::GeometryType;
 use std::sync::{Arc, RwLock, Weak};
 
@@ -41,230 +40,13 @@ const OBJECT_STATUS_NO_ATTACK_FROM_AI: ObjectStatusMaskType =
 const OBJECT_STATUS_MASKED: ObjectStatusMaskType =
     ObjectStatusMaskType::from_status(ObjectStatusTypes::Masked);
 
-#[derive(Clone, Debug)]
-pub struct MinefieldBehaviorModuleData {
-    pub base: BehaviorModuleData,
-    pub detonation_weapon: Option<Arc<WeaponTemplate>>,
-    pub detonated_by: Int,
-    pub stops_regen_after_creator_dies: Bool,
-    pub regenerates: Bool,
-    pub workers_detonate: Bool,
-    pub creator_death_check_rate: UnsignedInt,
-    pub scoot_from_starting_point_time: UnsignedInt,
-    pub num_virtual_mines: UnsignedInt,
-    pub repeat_detonate_move_thresh: Real,
-    pub health_percent_to_drain_per_second: Real,
-    pub ocl: Option<Arc<ObjectCreationList>>,
-}
+pub use generals_sim::object::minefield_behavior::MinefieldBehaviorModuleData;
 
-impl Default for MinefieldBehaviorModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            detonation_weapon: None,
-            detonated_by: relationship_mask(Relationship::Enemies)
-                | relationship_mask(Relationship::Neutral),
-            stops_regen_after_creator_dies: true,
-            regenerates: false,
-            workers_detonate: false,
-            creator_death_check_rate: LOGICFRAMES_PER_SECOND,
-            scoot_from_starting_point_time: 0,
-            num_virtual_mines: 1,
-            repeat_detonate_move_thresh: 1.0,
-            health_percent_to_drain_per_second: 0.0,
-            ocl: None,
-        }
-    }
-}
-
-crate::impl_behavior_module_data_via_base!(MinefieldBehaviorModuleData, base);
-
-impl MinefieldBehaviorModuleData {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, MINEFIELD_BEHAVIOR_FIELDS)
-    }
-}
-
-fn token<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+impl crate::common::types::ModuleData for MinefieldBehaviorModuleData {}
 
 fn relationship_mask(relationship: Relationship) -> Int {
     1 << (relationship as u8)
 }
-
-fn parse_detonation_weapon(
-    _ini: &mut INI,
-    data: &mut MinefieldBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let name = INI::parse_ascii_string(token(tokens)?)?;
-    data.detonation_weapon =
-        with_weapon_store(|store| store.find_weapon_template(&name).cloned()).unwrap_or(None);
-    Ok(())
-}
-
-fn parse_detonated_by(
-    _ini: &mut INI,
-    data: &mut MinefieldBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let mut mask = 0;
-    for raw in tokens.iter().copied().filter(|token| *token != "=") {
-        for part in raw
-            .split(['|', ',', '+'])
-            .map(str::trim)
-            .filter(|part| !part.is_empty())
-        {
-            match part.to_ascii_uppercase().as_str() {
-                "ALLIES" | "ALLY" => mask |= relationship_mask(Relationship::Allies),
-                "ENEMIES" | "ENEMY" => mask |= relationship_mask(Relationship::Enemies),
-                "NEUTRAL" | "NEUTRALS" => mask |= relationship_mask(Relationship::Neutral),
-                _ => return Err(INIError::InvalidData),
-            }
-        }
-    }
-    data.detonated_by = mask;
-    Ok(())
-}
-
-fn parse_bool_field(out: &mut Bool, tokens: &[&str]) -> Result<(), INIError> {
-    *out = INI::parse_bool(token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_stops_regen_after_creator_dies(
-    _ini: &mut INI,
-    data: &mut MinefieldBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_bool_field(&mut data.stops_regen_after_creator_dies, tokens)
-}
-
-fn parse_regenerates(
-    _ini: &mut INI,
-    data: &mut MinefieldBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_bool_field(&mut data.regenerates, tokens)
-}
-
-fn parse_workers_detonate(
-    _ini: &mut INI,
-    data: &mut MinefieldBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    parse_bool_field(&mut data.workers_detonate, tokens)
-}
-
-fn parse_creator_death_check_rate(
-    _ini: &mut INI,
-    data: &mut MinefieldBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.creator_death_check_rate = INI::parse_duration_unsigned_int(token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_scoot_time(
-    _ini: &mut INI,
-    data: &mut MinefieldBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.scoot_from_starting_point_time = INI::parse_duration_unsigned_int(token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_num_virtual_mines(
-    _ini: &mut INI,
-    data: &mut MinefieldBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.num_virtual_mines = INI::parse_unsigned_int(token(tokens)?)?.max(1);
-    Ok(())
-}
-
-fn parse_repeat_detonate_move_thresh(
-    _ini: &mut INI,
-    data: &mut MinefieldBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.repeat_detonate_move_thresh = INI::parse_real(token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_degen_percent(
-    _ini: &mut INI,
-    data: &mut MinefieldBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.health_percent_to_drain_per_second = INI::parse_percent_to_real(token(tokens)?)?;
-    Ok(())
-}
-
-fn parse_creation_list(
-    _ini: &mut INI,
-    data: &mut MinefieldBehaviorModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    data.ocl = TheObjectCreationListStore::find_object_creation_list(token(tokens)?);
-    Ok(())
-}
-
-const MINEFIELD_BEHAVIOR_FIELDS: &[FieldParse<MinefieldBehaviorModuleData>] = &[
-    FieldParse {
-        token: "DetonationWeapon",
-        parse: parse_detonation_weapon,
-    },
-    FieldParse {
-        token: "DetonatedBy",
-        parse: parse_detonated_by,
-    },
-    FieldParse {
-        token: "StopsRegenAfterCreatorDies",
-        parse: parse_stops_regen_after_creator_dies,
-    },
-    FieldParse {
-        token: "Regenerates",
-        parse: parse_regenerates,
-    },
-    FieldParse {
-        token: "WorkersDetonate",
-        parse: parse_workers_detonate,
-    },
-    FieldParse {
-        token: "CreatorDeathCheckRate",
-        parse: parse_creator_death_check_rate,
-    },
-    FieldParse {
-        token: "ScootFromStartingPointTime",
-        parse: parse_scoot_time,
-    },
-    FieldParse {
-        token: "NumVirtualMines",
-        parse: parse_num_virtual_mines,
-    },
-    FieldParse {
-        token: "RepeatDetonateMoveThresh",
-        parse: parse_repeat_detonate_move_thresh,
-    },
-    FieldParse {
-        token: "DegenPercentPerSecondAfterCreatorDies",
-        parse: parse_degen_percent,
-    },
-    FieldParse {
-        token: "CreationList",
-        parse: parse_creation_list,
-    },
-];
 
 #[derive(Clone, Debug)]
 struct ImmuneInfo {
@@ -404,9 +186,24 @@ impl MinefieldBehavior {
         &mut self,
         position: &Coord3D,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(weapon) = &self.module_data.read().detonation_weapon {
-            if let Some(store) = TheWeaponStore::get() {
-                let _ = store.create_and_fire_temp_weapon_at_pos(weapon, self.object_id, position);
+        let (detonation_weapon_name, num_virtual_mines, ocl_name) = {
+            let data = self.module_data.read();
+            (
+                data.detonation_weapon.clone(),
+                data.num_virtual_mines,
+                data.ocl.clone(),
+            )
+        };
+        if let Some(weapon_name) = detonation_weapon_name.as_deref() {
+            if let Some(weapon) =
+                with_weapon_store(|store| store.find_weapon_template(weapon_name).cloned())
+                    .ok()
+                    .flatten()
+            {
+                if let Some(store) = TheWeaponStore::get() {
+                    let _ =
+                        store.create_and_fire_temp_weapon_at_pos(&weapon, self.object_id, position);
+                }
             }
         }
 
@@ -417,8 +214,7 @@ impl MinefieldBehavior {
         if !self.regenerates && self.virtual_mines_remaining == 0 {
             let _ = TheGameLogic::destroy_object_by_id(self.object_id);
         } else if let Some(owner) = self.owner() {
-            let percent =
-                self.virtual_mines_remaining as Real / self.module_data.read().num_virtual_mines as Real;
+            let percent = self.virtual_mines_remaining as Real / num_virtual_mines as Real;
             let (health, max_health) = owner
                 .read()
                 .ok()
@@ -448,8 +244,10 @@ impl MinefieldBehavior {
 
         self.set_depleted_visuals(self.virtual_mines_remaining == 0);
 
-        if let (Some(ocl), Some(owner)) = (&self.module_data.read().ocl, self.owner()) {
-            let _ = ObjectCreationList::create(ocl, &owner, None);
+        if let (Some(ocl_name), Some(owner)) = (ocl_name.as_deref(), self.owner()) {
+            if let Some(ocl) = TheObjectCreationListStore::find_object_creation_list(ocl_name) {
+                let _ = ObjectCreationList::create(&ocl, &owner, None);
+            }
         }
 
         Ok(())
@@ -1160,6 +958,7 @@ mod tests {
     use super::*;
     use crate::common::ThingTemplate;
     use crate::helpers::TheThingFactory;
+    use crate::weapon::WeaponTemplate;
     use crate::system::engine_stores::{new_for_world, with_active_stores};
     use crate::team::Team;
     use game_engine::common::thing::module_factory::{get_module_factory, init_module_factory};

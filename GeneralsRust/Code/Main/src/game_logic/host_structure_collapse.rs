@@ -669,11 +669,10 @@ pub fn collapse_ini_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostStructure
     }
 }
 
-fn named_fx_slots(list: &[Option<gamelogic::effects::FXList>]) -> Vec<String> {
+fn named_fx_slots(list: &[Option<String>]) -> Vec<String> {
     list.iter()
         .filter_map(|slot| {
-            let fx = slot.as_ref()?;
-            let name = fx.name().trim();
+            let name = slot.as_deref()?.trim();
             (!name.is_empty() && !name.eq_ignore_ascii_case("None")).then(|| name.to_owned())
         })
         .collect()
