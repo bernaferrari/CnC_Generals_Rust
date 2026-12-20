@@ -399,4 +399,38 @@ impl CrushDieModuleData {
     }
 }
 
-pub const CRUSH_DIE_FIELDS: &[FieldParse<CrushDieModuleData>] = die_mux_field_parse!(base);
+// C++ CrushDieModuleData::buildFieldParse (CrushDie.h): the six crush-sound
+// fields ride the die-mux base parse table. Without them every civilian
+// vehicle object (CarCamaro forward) fails admission with Unknown token.
+fn parse_crush_sound(
+    tokens: &[&str],
+    slot: usize,
+    data: &mut CrushDieModuleData,
+) -> Result<(), INIError> {
+    let token = required_value(tokens)?;
+    data.crush_sounds[slot] = if token.eq_ignore_ascii_case("None") {
+        None
+    } else {
+        Some(token.to_string())
+    };
+    Ok(())
+}
+
+fn parse_crush_sound_percent(
+    tokens: &[&str],
+    slot: usize,
+    data: &mut CrushDieModuleData,
+) -> Result<(), INIError> {
+    data.crush_sound_percent[slot] = INI::parse_int(required_value(tokens)?)?;
+    Ok(())
+}
+
+pub const CRUSH_DIE_FIELDS: &[FieldParse<CrushDieModuleData>] = die_mux_field_parse!(
+    base,
+    "TotalCrushSound" => |_ini, data, tokens| parse_crush_sound(tokens, CrushEnum::TotalCrush as usize, data),
+    "BackEndCrushSound" => |_ini, data, tokens| parse_crush_sound(tokens, CrushEnum::BackEndCrush as usize, data),
+    "FrontEndCrushSound" => |_ini, data, tokens| parse_crush_sound(tokens, CrushEnum::FrontEndCrush as usize, data),
+    "TotalCrushSoundPercent" => |_ini, data, tokens| parse_crush_sound_percent(tokens, CrushEnum::TotalCrush as usize, data),
+    "BackEndCrushSoundPercent" => |_ini, data, tokens| parse_crush_sound_percent(tokens, CrushEnum::BackEndCrush as usize, data),
+    "FrontEndCrushSoundPercent" => |_ini, data, tokens| parse_crush_sound_percent(tokens, CrushEnum::FrontEndCrush as usize, data),
+);
