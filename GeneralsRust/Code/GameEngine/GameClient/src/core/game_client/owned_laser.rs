@@ -440,7 +440,7 @@ fn validate_native_tracer_template(template: &ThingTemplate) -> Result<(), Strin
                 .data
                 .read()
                 .as_any()
-                .is::<gamelogic::object::draw::W3DTracerDrawModuleData>()
+                .is::<game_engine::common::thing::draw_module_data::W3DTracerDrawModuleData>()
         {
             return Err("unsupported authored tracer draw callback/data".into());
         }
@@ -493,7 +493,11 @@ impl crate::fx_list::FxDrawableExecution for ClientFxDrawables<'_> {
         }
         for entry in template.get_draw_module_info().iter() {
             if entry.name.as_str() != "W3DLaserDraw"
-                || !entry.data.read().as_any().is::<W3DLaserDrawModuleData>()
+                || !entry
+                    .data
+                    .read()
+                    .as_any()
+                    .is::<game_engine::common::thing::draw_module_data::W3DLaserDrawModuleData>()
             {
                 return Err("ray has unsupported authored draw callback/data".into());
             }
@@ -579,7 +583,11 @@ impl drawable_world::DrawableState {
         let mut beam_count = 0;
         for entry in template.get_draw_module_info().iter() {
             if entry.name.as_str() != "W3DLaserDraw"
-                || !entry.data.read().as_any().is::<W3DLaserDrawModuleData>()
+                || !entry
+                    .data
+                    .read()
+                    .as_any()
+                    .is::<game_engine::common::thing::draw_module_data::W3DLaserDrawModuleData>()
             {
                 return Err(GameClientError::InvalidOperation(
                     "ray has unsupported authored draw callback/data".into(),

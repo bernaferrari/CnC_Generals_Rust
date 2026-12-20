@@ -1833,7 +1833,7 @@ fn leftover_calculate_veterancy_overlay_for_thing(template_name: &str) -> Option
         let module_data = entry.data.read();
         if let Some(data) = module_data
             .as_any()
-            .downcast_ref::<gamelogic::object::create::VeterancyGainCreateModuleData>(
+            .downcast_ref::<generals_sim::object::create_module_data::VeterancyGainCreateModuleData>(
         ) {
             if player_has_science(data.science_required)
                 && (data.starting_level as i32) > (level as i32)

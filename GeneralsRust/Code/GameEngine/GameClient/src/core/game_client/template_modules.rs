@@ -9,11 +9,18 @@ use game_engine::common::name_key_generator::NameKeyNamespace;
 use game_engine::common::thing::module::StaticGameLodLevel;
 use game_engine::common::thing::module::{BaseModuleData, Module, ModuleDataHandle, ModuleInterfaceType};
 use game_engine::common::thing::thing_template::ModuleInfoEntry;
+use game_engine::common::thing::draw_module_data::{
+    W3DDebrisDrawModuleData, W3DDefaultDrawModuleData, W3DDependencyModelDrawModuleData,
+    W3DLaserDrawModuleData, W3DModelDrawModuleData, W3DOverlordAircraftDrawModuleData,
+    W3DOverlordTankDrawModuleData, W3DOverlordTruckDrawModuleData, W3DPoliceCarDrawModuleData,
+    W3DProjectileStreamDrawModuleData, W3DPropDrawModuleData, W3DRopeDrawModuleData,
+    W3DScienceModelDrawModuleData, W3DSupplyDrawModuleData, W3DTankDrawModuleData,
+    W3DTankTruckDrawModuleData, W3DTracerDrawModuleData, W3DTreeDrawModuleData,
+    W3DTruckDrawModuleData,
+};
 use gamelogic::object::draw::{
-    W3DDefaultDraw, W3DDefaultDrawModuleData, W3DDependencyModelDraw,
-    W3DDependencyModelDrawModuleData, W3DProjectileStreamDraw, W3DProjectileStreamDrawModuleData,
-    W3DPropDraw, W3DPropDrawModuleData, W3DRopeDraw, W3DRopeDrawModuleData, W3DSupplyDraw,
-    W3DSupplyDrawModuleData, W3DTracerDraw, W3DTracerDrawModuleData,
+    W3DDefaultDraw, W3DDependencyModelDraw, W3DProjectileStreamDraw, W3DPropDraw, W3DRopeDraw,
+    W3DSupplyDraw, W3DTracerDraw,
 };
 use game_engine::common::thing::beacon_client_update::BeaconClientUpdateModuleData;
 use std::collections::HashSet;

@@ -278,7 +278,9 @@ fn wrap_uv(offset: f32) -> f32 {
     offset - offset.floor()
 }
 
-fn leftover_truck_draw_module_data(template_name: &str) -> Option<W3DTruckDrawModuleData> {
+fn leftover_truck_draw_module_data(
+    template_name: &str,
+) -> Option<game_engine::common::thing::draw_module_data::W3DTruckDrawModuleData> {
     if template_name.is_empty() {
         return None;
     }
@@ -289,24 +291,27 @@ fn leftover_truck_draw_module_data(template_name: &str) -> Option<W3DTruckDrawMo
     let template = factory.find_template(template_name, false)?;
     for entry in template.get_draw_module_info().iter() {
         let data = entry.data.read();
-        if let Some(data) = data.as_any().downcast_ref::<W3DTruckDrawModuleData>() {
+        if let Some(data) = data
+            .as_any()
+            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DTruckDrawModuleData>()
+        {
             return Some(data.clone());
         }
         if let Some(data) = data
             .as_any()
-            .downcast_ref::<W3DOverlordTruckDrawModuleData>()
+            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DOverlordTruckDrawModuleData>()
         {
             return Some(data.base.clone());
         }
         if let Some(data) = data
             .as_any()
-            .downcast_ref::<W3DTankTruckDrawModuleData>()
+            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DTankTruckDrawModuleData>()
         {
             return Some(data.base.clone());
         }
         if let Some(data) = data
             .as_any()
-            .downcast_ref::<W3DPoliceCarDrawModuleData>()
+            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DPoliceCarDrawModuleData>()
         {
             return Some(data.base.clone());
         }
@@ -314,7 +319,9 @@ fn leftover_truck_draw_module_data(template_name: &str) -> Option<W3DTruckDrawMo
     None
 }
 
-fn leftover_tank_draw_module_data(template_name: &str) -> Option<W3DTankDrawModuleData> {
+fn leftover_tank_draw_module_data(
+    template_name: &str,
+) -> Option<game_engine::common::thing::draw_module_data::W3DTankDrawModuleData> {
     if template_name.is_empty() {
         return None;
     }
@@ -325,12 +332,15 @@ fn leftover_tank_draw_module_data(template_name: &str) -> Option<W3DTankDrawModu
     let template = factory.find_template(template_name, false)?;
     for entry in template.get_draw_module_info().iter() {
         let data = entry.data.read();
-        if let Some(data) = data.as_any().downcast_ref::<W3DTankDrawModuleData>() {
+        if let Some(data) = data
+            .as_any()
+            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DTankDrawModuleData>()
+        {
             return Some(data.clone());
         }
         if let Some(data) = data
             .as_any()
-            .downcast_ref::<W3DOverlordTankDrawModuleData>()
+            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DOverlordTankDrawModuleData>()
         {
             return Some(data.base.clone());
         }
@@ -349,18 +359,21 @@ fn leftover_tread_animation_rate(template_name: &str) -> Option<f32> {
     let template = factory.find_template(template_name, false)?;
     for entry in template.get_draw_module_info().iter() {
         let data = entry.data.read();
-        if let Some(data) = data.as_any().downcast_ref::<W3DTankDrawModuleData>() {
+        if let Some(data) = data
+            .as_any()
+            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DTankDrawModuleData>()
+        {
             return Some(data.tread_animation_rate);
         }
         if let Some(data) = data
             .as_any()
-            .downcast_ref::<W3DOverlordTankDrawModuleData>()
+            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DOverlordTankDrawModuleData>()
         {
             return Some(data.base.tread_animation_rate);
         }
         if let Some(data) = data
             .as_any()
-            .downcast_ref::<W3DTankTruckDrawModuleData>()
+            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DTankTruckDrawModuleData>()
         {
             return Some(data.tread_animation_rate);
         }
@@ -910,7 +923,8 @@ fn ensure_live_host_draw(
     };
     let mut has_police = has_police;
     if kind.has_police_light() && !has_police {
-        let mut data = W3DPoliceCarDrawModuleData::new();
+        let mut data =
+            game_engine::common::thing::draw_module_data::W3DPoliceCarDrawModuleData::new();
         if let Some(truck) = leftover_truck_draw_module_data(visual) {
             data.base = truck;
         }
@@ -920,16 +934,18 @@ fn ensure_live_host_draw(
         has_police = true;
     }
     if kind.has_truck_dust() && !has_truck && !has_police {
-        let data =
-            leftover_truck_draw_module_data(visual).unwrap_or_else(W3DTruckDrawModuleData::new);
+        let data = leftover_truck_draw_module_data(visual).unwrap_or_else(
+            game_engine::common::thing::draw_module_data::W3DTruckDrawModuleData::new,
+        );
         let mut draw = W3DTruckDraw::new(data);
         draw.bind_owner_id(e.object_id);
         draw.bind_sounds_from_template(visual);
         push_logic_draw(drawable, "W3DTruckDraw", Box::new(draw));
     }
     if kind.has_tread_debris() && !has_tank {
-        let data =
-            leftover_tank_draw_module_data(visual).unwrap_or_else(W3DTankDrawModuleData::new);
+        let data = leftover_tank_draw_module_data(visual).unwrap_or_else(
+            game_engine::common::thing::draw_module_data::W3DTankDrawModuleData::new,
+        );
         let mut draw = W3DTankDraw::new(data);
         draw.bind_owner_id(e.object_id);
         push_logic_draw(drawable, "W3DTankDraw", Box::new(draw));

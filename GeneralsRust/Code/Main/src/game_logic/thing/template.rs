@@ -437,7 +437,7 @@ impl ReceivingClientTemplate {
     fn particle_uplink_settings(
         &self,
     ) -> Option<generals_sim::special_power_strikes::ParticleUplinkSettings> {
-        use gamelogic::object::behavior::ParticleUplinkCannonUpdateModuleData;
+        use generals_sim::object::particle_uplink_cannon_update::ParticleUplinkCannonUpdateModuleData;
         use generals_sim::damage::{CombatDamage, DeathOutcome};
         use generals_sim::special_power_strikes::{
             ParticleManualDriveSettings, ParticleSwathSettings, ParticleUplinkFxSettings,
@@ -488,7 +488,9 @@ impl ReceivingClientTemplate {
     fn freeze_supply_draw(
         draws: &game_engine::common::thing::thing_template::ModuleInfo,
     ) -> Option<Arc<generals_presentation::supply_draw::SupplyDrawPlan>> {
-        use gamelogic::object::draw::{W3DModelDrawModuleData, W3DSupplyDrawModuleData};
+        use game_engine::common::thing::draw_module_data::{
+            W3DModelDrawModuleData, W3DSupplyDrawModuleData,
+        };
         use generals_presentation::supply_draw::{
             SupplyDrawListener, SupplyDrawPlan, SupplyPublicBonePalette, SupplyPublicBoneState,
         };
@@ -554,7 +556,7 @@ impl ReceivingClientTemplate {
                     && entry
                         .data
                         .read()
-                        .downcast_ref::<gamelogic::object::draw::W3DTreeDrawModuleData>()
+                        .downcast_ref::<game_engine::common::thing::draw_module_data::W3DTreeDrawModuleData>()
                         .is_some_and(|data| !data.do_shadow)
             })
     }
@@ -714,7 +716,7 @@ impl ReceivingClientTemplate {
                 return None;
             }
             let data = entry.data.read();
-            data.downcast_ref::<gamelogic::object::behavior::StickyBombUpdateModuleData>()
+            data.downcast_ref::<generals_sim::object::sticky_bomb_update::StickyBombUpdateModuleData>()
                 .map(|sticky| sticky.offset_z)
         });
         let open_contain_exit = template.behavior_modules().iter().find_map(|entry| {
@@ -730,7 +732,7 @@ impl ReceivingClientTemplate {
         let railed_dock = template.behavior_modules().iter()
             .find(|entry| entry.name.as_str().eq_ignore_ascii_case("RailedTransportDockUpdate"))
             .and_then(|entry| {
-                use gamelogic::object::production::RailedTransportDockUpdateData;
+                use generals_sim::object::dock_module_data::RailedTransportDockUpdateData;
                 entry.data.read().downcast_ref::<RailedTransportDockUpdateData>()
                     .map(RailedTransportDockUpdateData::definition)
             });
@@ -759,7 +761,7 @@ impl ReceivingClientTemplate {
         let railroad = template.behavior_modules().iter()
             .find(|entry| entry.name.as_str().eq_ignore_ascii_case("RailroadBehavior"))
             .and_then(|entry| {
-                use gamelogic::object::update::ai_update::railroad_guide_ai_update::RailroadBehaviorModuleData;
+                use generals_sim::object::railroad_guide_ai_update::RailroadBehaviorModuleData;
                 use generals_sim::railroad::{RailroadDefinition, RailroadTemplateRole};
 
                 let guard = entry.data.read();
@@ -803,7 +805,7 @@ impl ReceivingClientTemplate {
         let spawn_behavior = template.behavior_modules().iter()
             .find(|entry| entry.name.as_str().eq_ignore_ascii_case("SpawnBehavior"))
             .and_then(|entry| {
-                use gamelogic::object::behavior::spawn_behavior::SpawnBehaviorModuleData;
+                use generals_sim::object::spawn_behavior::SpawnBehaviorModuleData;
                 use generals_sim::object::spawn_behavior::SpawnBehaviorDefinition;
                 use generals_sim::object_death::ObjectDeathDieMux;
 
@@ -837,7 +839,7 @@ impl ReceivingClientTemplate {
             }
             let guard = entry.data.read();
             guard
-                .downcast_ref::<gamelogic::object::behavior::AutoHealBehaviorModuleData>()
+                .downcast_ref::<generals_sim::object::auto_heal_behavior::AutoHealBehaviorModuleData>()
                 .is_some_and(|data| data.affects_whole_player && data.initially_active)
         });
         Self {
