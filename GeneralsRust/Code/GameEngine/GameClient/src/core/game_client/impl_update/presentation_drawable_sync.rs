@@ -529,22 +529,41 @@ impl GameClient {
                                     });
                                 }
                             }
+                            let transform_bits_changed =
+                                |prev: Option<[[f32; 4]; 4]>, basic: &BasicDrawable| match prev {
+                                    Some(prev) => prev
+                                        .iter()
+                                        .flatten()
+                                        .zip(basic.native_base_transform().elements.iter().flatten())
+                                        .any(|(a, b)| a.to_bits() != b.to_bits()),
+                                    None => true,
+                                };
+                            let prev_transform_elements = drawable
+                                .downcast_ref::<BasicDrawable>()
+                                .map(|basic| basic.native_base_transform().elements);
                             let position =
                                 Vector3::new(e.position[0], e.position[1], e.position[2]);
                             drawable.set_position(position);
                             if let Some(basic) = drawable.downcast_ref::<BasicDrawable>() {
-                                observe(PresentationDrawableMutation::TransformInstalled {
-                                    source: &e,
-                                    transform: basic.native_base_transform(),
-                                });
+                                if adopted || transform_bits_changed(prev_transform_elements, basic) {
+                                    observe(PresentationDrawableMutation::TransformInstalled {
+                                        source: &e,
+                                        transform: basic.native_base_transform(),
+                                    });
+                                }
                             }
+                            let prev_transform_elements = drawable
+                                .downcast_ref::<BasicDrawable>()
+                                .map(|basic| basic.native_base_transform().elements);
                             let transform = Matrix4::rotation_y(e.orientation);
                             drawable.set_base_transform(transform);
                             if let Some(basic) = drawable.downcast_ref::<BasicDrawable>() {
-                                observe(PresentationDrawableMutation::TransformInstalled {
-                                    source: &e,
-                                    transform: basic.native_base_transform(),
-                                });
+                                if adopted || transform_bits_changed(prev_transform_elements, basic) {
+                                    observe(PresentationDrawableMutation::TransformInstalled {
+                                        source: &e,
+                                        transform: basic.native_base_transform(),
+                                    });
+                                }
                             }
                             if let Some(basic) = drawable.downcast_mut::<BasicDrawable>() {
                                 Self::for_each_owned_terrain_draw_mutation(
@@ -576,6 +595,9 @@ impl GameClient {
                                         }
                                     }
                                 }
+                                // ConditionsMarked stays unconditional: cold-asset
+                                // condition installs retry through re-marking, and the
+                                // receiver already fast-paths settled same-bit marks.
                                 Self::stamp_presentation_object_residual(basic, &e, true);
                                 observe(PresentationDrawableMutation::ConditionsMarked {
                                     source: &e,

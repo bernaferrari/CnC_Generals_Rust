@@ -235,10 +235,12 @@ pub(super) fn frozen_visual_identity_for_draw_model(
                     .animations
                     .iter()
                     .find(|anim| {
-                        let upper = anim.name.to_ascii_uppercase();
-                        upper.ends_with("_RNA")
-                            || upper.ends_with("_RNB")
-                            || upper.ends_with("_RUN")
+                        let name = anim.name.as_str();
+                        ["_RNA", "_RNB", "_RUN"].iter().any(|suffix| {
+                            name.len() >= suffix.len()
+                                && name[name.len() - suffix.len()..]
+                                    .eq_ignore_ascii_case(suffix)
+                        })
                     })
                     .unwrap_or(first)
             } else {
@@ -413,11 +415,71 @@ fn restored_recoil_slots_for_topology(
 /// Draw state.  C++ does not replay a prior drawable broadcast merely because
 /// an asset/topology becomes available later; Main must similarly advance the
 /// per-module observation watermark while deliberately retaining bind/idle.
-fn retain_fire_starts_from_plans(
+/// Per-frame cache of weapon barrel topologies. Keys are the geometry model
+/// pointer plus the shared `slots` allocation pointer; the entry clones the
+/// bindings (bumping the slots `Arc`) so the keyed allocation can never be
+/// freed or reused while the cache lives.
+pub type FrameWeaponTopologyCache = game_engine::common::fast_hash::FxHashMap<
+    (usize, usize, bool),
+    (
+        crate::assets::AuthoredDrawWeaponBoneBindings,
+        Option<std::sync::Arc<crate::assets::W3dWeaponBarrelTopology>>,
+    ),
+>;
+
+pub(crate) fn cached_frame_weapon_topology(
+    cache: &mut FrameWeaponTopologyCache,
+    model: &crate::assets::W3DModel,
+    bindings: &crate::assets::AuthoredDrawWeaponBoneBindings,
+) -> Option<std::sync::Arc<crate::assets::W3dWeaponBarrelTopology>> {
+    let key = (
+        model as *const crate::assets::W3DModel as usize,
+        std::sync::Arc::as_ptr(&bindings.slots) as usize,
+        bindings.source_fields_valid,
+    );
+    if let Some((_, topology)) = cache.get(&key) {
+        return topology.clone();
+    }
+    let topology = model
+        .weapon_barrel_topology_for_authored_bindings(bindings)
+        .map(std::sync::Arc::new);
+    cache.insert(key, (bindings.clone(), topology.clone()));
+    topology
+}
+
+/// Per-frame cache of resolved draw animation bindings, keyed by geometry
+/// model pointer then clip identity, so a frame's worth of objects sharing a
+/// companion clip lock the asset manager at most once per distinct pair.
+pub type FrameAnimationBindingCache = game_engine::common::fast_hash::FxHashMap<
+    usize,
+    game_engine::common::fast_hash::FxHashMap<String, crate::assets::W3dAnimationBinding>,
+>;
+
+pub(crate) fn retain_fire_starts_from_plans(
     drawable_visual_states: &mut native_draw_world::DrawableVisualStates,
     plans: &[crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
 ) {
-    for plan in plans {
+    retain_fire_starts_from_plan_indices(drawable_visual_states, plans, None)
+}
+
+pub(crate) fn retain_fire_starts_from_plan_indices(
+    drawable_visual_states: &mut native_draw_world::DrawableVisualStates,
+    plans: &[crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
+    plan_indices: Option<&[usize]>,
+) {
+    match plan_indices {
+        Some(indices) => {
+            retain_fire_starts_impl(drawable_visual_states, indices.iter().map(|&i| &plans[i]))
+        }
+        None => retain_fire_starts_impl(drawable_visual_states, plans.iter()),
+    }
+}
+
+fn retain_fire_starts_impl<'a>(
+    drawable_visual_states: &mut native_draw_world::DrawableVisualStates,
+    iter: impl Iterator<Item = &'a crate::presentation_frame::FrozenWeaponVisualDispatchPlan>,
+) {
+    for plan in iter {
         if !plan.is_valid() {
             continue;
         }
@@ -464,9 +526,54 @@ fn discharges_from_valid_plans(
     Vec<(u8, u8, u64)>,
     Option<crate::presentation_frame::FrozenWeaponVisualImpulse>,
 ) {
+    discharges_from_valid_plan_indices(
+        plans, object_id, draw_module_index, source_template_name, draw_model, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn discharges_from_valid_plan_indices(
+    plans: &[crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
+    object_id: crate::game_logic::ObjectId,
+    draw_module_index: u32,
+    source_template_name: &str,
+    draw_model: &crate::assets::AuthoredDrawModel,
+    plan_indices: Option<&[usize]>,
+) -> (
+    Vec<(u8, u8, u64)>,
+    Option<crate::presentation_frame::FrozenWeaponVisualImpulse>,
+) {
+    match plan_indices {
+        Some(indices) => discharges_impl(
+            indices.iter().map(|&i| &plans[i]),
+            object_id,
+            draw_module_index,
+            source_template_name,
+            draw_model,
+        ),
+        None => discharges_impl(
+            plans.iter(),
+            object_id,
+            draw_module_index,
+            source_template_name,
+            draw_model,
+        ),
+    }
+}
+
+fn discharges_impl<'a>(
+    iter: impl Iterator<Item = &'a crate::presentation_frame::FrozenWeaponVisualDispatchPlan>,
+    object_id: crate::game_logic::ObjectId,
+    draw_module_index: u32,
+    source_template_name: &str,
+    draw_model: &crate::assets::AuthoredDrawModel,
+) -> (
+    Vec<(u8, u8, u64)>,
+    Option<crate::presentation_frame::FrozenWeaponVisualImpulse>,
+) {
     let mut discharges = Vec::new();
     let mut impulse = None;
-    for plan in plans {
+    for plan in iter {
         if !plan.is_valid() || plan.discharge.source != object_id {
             continue;
         }
@@ -797,6 +904,9 @@ impl RenderPipeline {
         completion_target: Option<&crate::assets::LiveDrawAnimationCompletionTarget>,
         pending_restore: Option<ClientDrawableStateSnapshot>,
         visual_plans: &[crate::presentation_frame::FrozenWeaponVisualDispatchPlan],
+        visual_plan_indices: Option<&[usize]>,
+        frame_binding_cache: &mut FrameAnimationBindingCache,
+        frame_topology_cache: &mut FrameWeaponTopologyCache,
     ) -> (
         Option<crate::assets::W3dAnimationBinding>,
         f32,
@@ -812,9 +922,10 @@ impl RenderPipeline {
             );
             return (None, 0.0, Vec::new());
         };
-        retain_fire_starts_from_plans(
+        retain_fire_starts_from_plan_indices(
             &mut self.native_draw_world.drawable_visual_states,
             visual_plans,
+            visual_plan_indices,
         );
         let key = (NativeDrawOwnerId::Actor(object_id.0), draw_module_index);
         let state = self
@@ -881,12 +992,13 @@ impl RenderPipeline {
                 state.last_seen_weapon_discharge_sequence = sequence;
             }
         }
-        let (discharges, loco_impulse) = discharges_from_valid_plans(
+        let (discharges, loco_impulse) = discharges_from_valid_plan_indices(
             visual_plans,
             object_id,
             draw_module_index,
             source_template_name,
             draw_model,
+            visual_plan_indices,
         );
         if let Some(impulse) = loco_impulse {
             state.loco_acceleration_pitch_rate += impulse.loco_pitch_delta();
@@ -911,11 +1023,14 @@ impl RenderPipeline {
                         draw_model,
                     );
                 }
-                let topology = model
-                    .weapon_barrel_topology_for_authored_bindings(&draw_model.weapon_bone_bindings);
+                let topology = cached_frame_weapon_topology(
+                        frame_topology_cache,
+                        model,
+                        &draw_model.weapon_bone_bindings,
+                    );
                 let controls = recoil_controls_for_topology(
                     state,
-                    topology.as_ref(),
+                    topology.as_deref(),
                     &draw_model.recoil_kinematics,
                     &discharges,
                 );
@@ -932,11 +1047,14 @@ impl RenderPipeline {
         }
 
         if state.force_bind_pose {
-            let topology = model
-                .weapon_barrel_topology_for_authored_bindings(&draw_model.weapon_bone_bindings);
+            let topology = cached_frame_weapon_topology(
+                    frame_topology_cache,
+                    model,
+                    &draw_model.weapon_bone_bindings,
+                );
             let controls = recoil_controls_for_topology(
                 state,
-                topology.as_ref(),
+                topology.as_deref(),
                 &draw_model.recoil_kinematics,
                 &discharges,
             );
@@ -950,22 +1068,28 @@ impl RenderPipeline {
             if let Some((binding, frame)) =
                 state.advance_retained_motion_at_draw(self.animation_sync_ms, should_animate)
             {
-                let topology = model
-                    .weapon_barrel_topology_for_authored_bindings(&draw_model.weapon_bone_bindings);
+                let topology = cached_frame_weapon_topology(
+                        frame_topology_cache,
+                        model,
+                        &draw_model.weapon_bone_bindings,
+                    );
                 let controls = recoil_controls_for_topology(
                     state,
-                    topology.as_ref(),
+                    topology.as_deref(),
                     &draw_model.recoil_kinematics,
                     &discharges,
                 );
                 return (Some(binding), frame, controls);
             }
             state.animation = None;
-            let topology = model
-                .weapon_barrel_topology_for_authored_bindings(&draw_model.weapon_bone_bindings);
+            let topology = cached_frame_weapon_topology(
+                    frame_topology_cache,
+                    model,
+                    &draw_model.weapon_bone_bindings,
+                );
             let controls = recoil_controls_for_topology(
                 state,
-                topology.as_ref(),
+                topology.as_deref(),
                 &draw_model.recoil_kinematics,
                 &discharges,
             );
@@ -976,11 +1100,19 @@ impl RenderPipeline {
             );
             return (None, 0.0, controls);
         };
-        let animation_binding = match Self::cached_draw_animation_binding(
-            self.forward_pass.application_assets.as_deref(),
-            model,
-            expected.hierarchy_animation.as_str(),
-        ) {
+        let cache_model_key = model as *const crate::assets::W3DModel as usize;
+        let pre_cached_binding = frame_binding_cache
+            .get(&cache_model_key)
+            .and_then(|inner| inner.get(expected.hierarchy_animation.as_str()))
+            .cloned();
+        let binding_was_cached = pre_cached_binding.is_some();
+        let animation_binding = match pre_cached_binding.or_else(|| {
+            Self::cached_draw_animation_binding(
+                self.forward_pass.application_assets.as_deref(),
+                model,
+                expected.hierarchy_animation.as_str(),
+            )
+        }) {
             Some(binding) => binding,
             None => {
                 // On a first-ever miss (e.g. a multi-clip running variant not
@@ -1006,7 +1138,9 @@ impl RenderPipeline {
                     Some(binding) => binding,
                     None => {
                         discard_unvisualizable_discharges(state, &discharges);
-                        let topology = model.weapon_barrel_topology_for_authored_bindings(
+                        let topology = cached_frame_weapon_topology(
+                            frame_topology_cache,
+                            model,
                             &draw_model.weapon_bone_bindings,
                         );
                         Self::notify_unplayable_transition_complete(
@@ -1017,17 +1151,26 @@ impl RenderPipeline {
                         return (
                             None,
                             0.0,
-                            hidden_muzzle_controls_for_topology(topology.as_ref()),
+                            hidden_muzzle_controls_for_topology(topology.as_deref()),
                         );
                     }
                 }
             }
         };
+        if !binding_was_cached {
+            frame_binding_cache
+                .entry(cache_model_key)
+                .or_default()
+                .insert(expected.hierarchy_animation.clone(), animation_binding.clone());
+        }
         let Some((num_frames, frame_rate)) = model.animation_binding_metadata(&animation_binding)
         else {
             discard_unvisualizable_discharges(state, &discharges);
-            let topology = model
-                .weapon_barrel_topology_for_authored_bindings(&draw_model.weapon_bone_bindings);
+            let topology = cached_frame_weapon_topology(
+                    frame_topology_cache,
+                    model,
+                    &draw_model.weapon_bone_bindings,
+                );
             Self::notify_unplayable_transition_complete(
                 &mut self.native_draw_world.live_draw_playback,
                 completion_target,
@@ -1036,12 +1179,12 @@ impl RenderPipeline {
             return (
                 None,
                 0.0,
-                hidden_muzzle_controls_for_topology(topology.as_ref()),
+                hidden_muzzle_controls_for_topology(topology.as_deref()),
             );
         };
         let animation_binding_key = animation_binding.state_key();
         let reset_animation = state.animation.as_ref().is_none_or(|animation| {
-            animation.animation_binding_key != Some(animation_binding_key.clone())
+            animation.animation_binding_key.as_ref() != Some(&animation_binding_key)
                 || !animation
                     .animation_identity
                     .eq_ignore_ascii_case(expected.hierarchy_animation.as_str())
@@ -1128,10 +1271,14 @@ impl RenderPipeline {
         }
         let current_frame = animation.current_frame;
         let topology =
-            model.weapon_barrel_topology_for_authored_bindings(&draw_model.weapon_bone_bindings);
+            cached_frame_weapon_topology(
+                frame_topology_cache,
+                model,
+                &draw_model.weapon_bone_bindings,
+            );
         let controls = recoil_controls_for_topology(
             state,
-            topology.as_ref(),
+            topology.as_deref(),
             &draw_model.recoil_kinematics,
             &discharges,
         );

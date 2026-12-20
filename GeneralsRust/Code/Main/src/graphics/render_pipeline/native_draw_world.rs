@@ -97,6 +97,10 @@ impl<'a> NativeDrawServices<'a> {
 pub(super) struct NativeDrawableLifetime {
     pub(super) identity: crate::assets::LiveDrawPlaybackIdentity,
     pub(super) auxiliary: Option<Arc<crate::game_logic::thing::ReceivingDrawModels>>,
+    /// Last condition bits for which every module of this owner was observed
+    /// marked and supported. Cleared on any install/recovery transition so
+    /// same-bit re-marks stay exact.
+    pub(super) last_supported_condition_bits: Option<u128>,
     #[cfg(feature = "game_client")]
     pub(super) last_mirrored_pose: Option<super::native_draw_source::MirroredDrawablePose>,
     #[cfg(feature = "game_client")]

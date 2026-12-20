@@ -100,6 +100,31 @@ impl RenderPipeline {
                         .collect()
                 })
                 .unwrap_or_default();
+        // Retain all weapon fire-starts once per frame before any object's
+        // animation advance inspects recoil state; per-object retention of the
+        // same plans is an exact no-op thanks to the discharge-sequence guard.
+        if !visual_plans.is_empty() {
+            super::super::pipeline_drawable_state::retain_fire_starts_from_plans(
+                &mut self.native_draw_world.drawable_visual_states,
+                &visual_plans,
+            );
+        }
+        // Group valid plan indices by discharge source so each object scans
+        // only its own plans instead of the full slice.
+        let mut visual_plan_indices_by_source: game_engine::common::fast_hash::FxHashMap<
+            crate::game_logic::ObjectId,
+            Vec<usize>,
+        > = game_engine::common::fast_hash::FxHashMap::default();
+        for (index, plan) in visual_plans.iter().enumerate() {
+            visual_plan_indices_by_source
+                .entry(plan.discharge.source)
+                .or_default()
+                .push(index);
+        }
+        let mut frame_binding_cache =
+            super::super::pipeline_drawable_state::FrameAnimationBindingCache::default();
+        let mut frame_topology_cache =
+            super::super::pipeline_drawable_state::FrameWeaponTopologyCache::default();
         let presentation_unit_pass = presentation.is_some();
         // Reset live-identity residual each collect; presentation path must stay at 0.
         self.debug_last_live_unit_identity_reads = 0;
@@ -640,6 +665,9 @@ impl RenderPipeline {
                                     u.draw_animation_completion_target(draw_module_index),
                                     pending_client_drawable_restore,
                                     &visual_plans,
+                                    Some(visual_plan_indices_by_source.get(&object_id).map_or(&[][..], Vec::as_slice)),
+                                    &mut frame_binding_cache,
+                                    &mut frame_topology_cache,
                                 );
                             if trace_id.is_some_and(|id| id == 0 || id == object_id.0)
                                 && matches!(

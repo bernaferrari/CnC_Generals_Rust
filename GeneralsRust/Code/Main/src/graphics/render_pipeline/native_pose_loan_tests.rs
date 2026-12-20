@@ -46,6 +46,7 @@ fn stock_battlemaster_width_comes_from_the_installed_source_tread_pivots() {
     world.native_drawable_lifetimes.insert(
         actual.owner_id(),
         native_draw_world::NativeDrawableLifetime {
+            last_supported_condition_bits: None,
             auxiliary: None,
             identity: actual.clone(),
             last_mirrored_pose: None,
@@ -129,6 +130,7 @@ fn same_id_peer_reset_and_replacement_cannot_query_or_consume_installed_owner() 
                 (
                     *object,
                     native_draw_world::NativeDrawableLifetime {
+                        last_supported_condition_bits: None,
                         auxiliary: None,
                         identity: identity.clone(),
                         last_mirrored_pose: None,
@@ -194,6 +196,7 @@ fn residual_same_id_sibling_from_prior_generation_rejects_whole_source_query() {
                 (
                     *object,
                     native_draw_world::NativeDrawableLifetime {
+                        last_supported_condition_bits: None,
                         auxiliary: None,
                         identity: identity.clone(),
                         last_mirrored_pose: None,
@@ -268,6 +271,7 @@ fn same_object_same_template_client_replacement_requires_actual_constructor_befo
                 (
                     *object,
                     native_draw_world::NativeDrawableLifetime {
+                        last_supported_condition_bits: None,
                         auxiliary: None,
                         identity: identity.clone(),
                         last_mirrored_pose: None,

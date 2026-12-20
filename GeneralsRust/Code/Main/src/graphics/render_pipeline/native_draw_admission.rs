@@ -376,17 +376,13 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
         // the receiving Client mirror can retain its numeric drawable binding.
         if let NativeDrawMutation::TransformInstalled { .. } = &mutation {
             if let Some(identity) = source.and_then(|s| s.identity) {
+                // O(1) common case: the lifetime identity match means every
+                // module state was admitted under this identity. Per-module
+                // drift is re-checked inside the single install pass below.
                 let replacement = self
                     .native_drawable_lifetimes
                     .get(&owner)
-                    .is_some_and(|lifetime| lifetime.identity != *identity)
-                    || self
-                        .drawable_visual_states
-                        .range(native_draw_world::owner_module_keys(owner))
-                        .any(|((object, _), state)| {
-                            *object == owner
-                                && state.native_host_identity.as_ref() != Some(identity)
-                        });
+                    .is_some_and(|lifetime| lifetime.identity != *identity);
                 if replacement {
                     self.receive_native_mutation_for_owner(
                         owner,
@@ -416,6 +412,7 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                         native_draw_world::NativeDrawableLifetime {
                             auxiliary: None,
                             identity: identity.clone(),
+                            last_supported_condition_bits: None,
                             last_mirrored_pose: None,
                             #[cfg(feature = "game_client")]
                             binding: None,
@@ -458,13 +455,28 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                 if let Some(lifetime) = self.native_drawable_lifetimes.get_mut(&owner) {
                     lifetime.last_mirrored_pose = None;
                 }
+                let mut identity_drift = false;
                 for ((object, _), state) in self
                     .drawable_visual_states
                     .range_mut(native_draw_world::owner_module_keys(owner))
                 {
                     if *object == owner {
+                        if state.native_host_identity.as_ref() != source.identity {
+                            identity_drift = true;
+                        }
                         source.install_observed_transform(state, transform);
                     }
+                }
+                if identity_drift {
+                    self.receive_native_mutation_for_owner(
+                        owner,
+                        NativeDrawMutation::Creating {
+                            initial_transform: game_client::drawable::Matrix4::identity(),
+                            sync_ms: self.animation_sync_ms,
+                        },
+                        Some(source),
+                        graphics,
+                    );
                 }
             }
             NativeDrawMutation::ConditionsMarked { bits, .. } => {
@@ -472,6 +484,21 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                 let Some(receiving) = source.receiving else {
                     return;
                 };
+                // Steady-state fast path: every module of this owner was
+                // already marked with these exact bits and observed supported.
+                // Any install/recovery transition clears the lifetime stamp,
+                // so a skipped pass here is exactly the no-op the loop below
+                // would have been.
+                if self
+                    .native_drawable_lifetimes
+                    .get(&owner)
+                    .is_some_and(|lifetime| {
+                        source.identity.is_some_and(|identity| lifetime.identity == *identity)
+                            && lifetime.last_supported_condition_bits == Some(bits)
+                    })
+                {
+                    return;
+                }
                 let Ok(models) = receiving.native_render_draws(bits) else {
                     // A malformed sibling cannot leave an earlier module's
                     // previous condition looking like a successful admission.
@@ -485,6 +512,9 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                             state.installed_draw_pose = InstalledDrawObject::AwaitingAdmission;
                         }
                     }
+                    if let Some(lifetime) = self.native_drawable_lifetimes.get_mut(&owner) {
+                        lifetime.last_supported_condition_bits = None;
+                    }
                     return;
                 };
                 for model in models.iter() {
@@ -493,6 +523,18 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                         .entry((owner, model.module_index))
                         .or_default();
                     state.mark_native_condition(bits, model);
+                }
+                let fully_supported = self
+                    .drawable_visual_states
+                    .range(native_draw_world::owner_module_keys(owner))
+                    .all(|((object, _), state)| {
+                        *object != owner
+                            || (state.native_condition_supported
+                                && state.native_condition_bits == Some(bits))
+                    });
+                if let Some(lifetime) = self.native_drawable_lifetimes.get_mut(&owner) {
+                    lifetime.last_supported_condition_bits =
+                        if fully_supported { Some(bits) } else { None };
                 }
             }
         }
@@ -575,6 +617,11 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
         sync_ms: u32,
         graphics: &mut GraphicsSystem,
     ) {
+        if let Some(lifetime) = self.native_drawable_lifetimes.get_mut(&owner) {
+            // Installs move modules through a transient unsupported state;
+            // the same-bit fast path must re-mark until they settle.
+            lifetime.last_supported_condition_bits = None;
+        }
         let Some(state) = self.drawable_visual_states.get_mut(&(owner, index)) else {
             return;
         };
