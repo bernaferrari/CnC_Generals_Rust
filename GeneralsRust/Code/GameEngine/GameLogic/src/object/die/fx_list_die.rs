@@ -54,13 +54,7 @@ impl FXListDieModuleData {
     }
 }
 
-fn required_value<'a>(tokens: &'a [&str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::behavior::behavior_module::required_ini_value as required_value;
 
 fn value_tokens<'a>(tokens: &'a [&str]) -> impl Iterator<Item = &'a str> + 'a {
     tokens.iter().copied().filter(|token| *token != "=")

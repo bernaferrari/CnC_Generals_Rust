@@ -19,13 +19,7 @@ pub type DeliverPayloadData = generals_sim::object_creation_list::DeliverPayload
     Arc<WeaponTemplate>,
 >;
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::behavior::behavior_module::required_ini_value as required_value;
 
 fn parse_real(tokens: &[&str]) -> Result<Real, INIError> {
     let token = required_value(tokens)?;

@@ -415,13 +415,7 @@ fn parse_ascii_field(setter: &mut dyn FnMut(AsciiString), tokens: &[&str]) -> Re
     Ok(())
 }
 
-fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
-    tokens
-        .iter()
-        .copied()
-        .find(|token| *token != "=")
-        .ok_or(INIError::InvalidData)
-}
+use crate::object::behavior::behavior_module::required_ini_value as required_value;
 
 fn value_tokens<'a>(tokens: &'a [&'a str]) -> Result<Vec<&'a str>, INIError> {
     let values: Vec<_> = tokens
