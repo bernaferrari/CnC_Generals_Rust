@@ -131,9 +131,17 @@ impl GeneralsGpuiHostView {
                 let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
                     return Err("GPUI Metal compositor requires an AppKit view".to_owned());
                 };
-                GpuiNativeHostWindow::attach_below_gpui_view(
-                    appkit.ns_view.as_ptr(), phys_w, phys_h, scale,
-                )?
+                // SAFETY: `gpui::App::open_window` invokes this constructor on
+                // the macOS AppKit main thread with a live `window` whose
+                // `AppKitWindowHandle::ns_view` is non-null and stays alive for the call.
+                unsafe {
+                    GpuiNativeHostWindow::attach_below_gpui_view(
+                        appkit.ns_view.as_ptr(),
+                        phys_w,
+                        phys_h,
+                        scale,
+                    )
+                }?
             }
             #[cfg(not(target_os = "macos"))]
             return Err("Metal compositor unavailable on this platform".into());

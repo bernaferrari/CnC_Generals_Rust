@@ -1,15 +1,11 @@
-//! SIMD-accelerated math operations for performance-critical code paths
+//! Vector, matrix, and skinning math operations for performance-critical code paths
 //!
-//! This module provides SIMD implementations of vector and matrix operations
-//! to match or exceed C++ SSE/AVX performance. Falls back to scalar operations
-//! on non-x86_64 platforms.
+//! Uses safe, portable Rust and `glam` (LLVM auto-vectorizes the batch loops and
+//! `glam` uses native SIMD instructions where available).
 
 use glam::{Mat4, Vec3};
 
-#[cfg(target_arch = "x86_64")]
-use std::arch::x86_64::*;
-
-/// SIMD-optimized vector operations
+/// Vector batch operations
 pub mod vector_ops {
     use super::*;
 
@@ -17,8 +13,8 @@ pub mod vector_ops {
         assert_eq!(a.len(), b.len());
         assert_eq!(a.len(), output.len());
 
-        for i in 0..a.len() {
-            output[i] = a[i].dot(b[i]);
+        for ((va, vb), out) in a.iter().zip(b.iter()).zip(output.iter_mut()) {
+            *out = va.dot(*vb);
         }
     }
 
@@ -26,8 +22,8 @@ pub mod vector_ops {
         assert_eq!(a.len(), b.len());
         assert_eq!(a.len(), output.len());
 
-        for i in 0..a.len() {
-            output[i] = a[i].cross(b[i]);
+        for ((va, vb), out) in a.iter().zip(b.iter()).zip(output.iter_mut()) {
+            *out = va.cross(*vb);
         }
     }
 
@@ -37,405 +33,63 @@ pub mod vector_ops {
         }
     }
 
-    /// Compute dot products for multiple vector pairs using SIMD
-    /// Processes 4 vector pairs per SIMD operation (SSE)
-    #[cfg(target_arch = "x86_64")]
-    #[target_feature(enable = "sse4.1")]
-    // SAFETY: called only through `batch_dot_product`, which verifies the
-    // sse4.1 feature bit at runtime; all intrinsics below use unaligned
-    // loads/stores (_mm_set_ps/_mm_storeu_ps) so no 16-byte alignment is
-    // required, and every index i..i+3 is guarded by `i + 3 < len`.
-    pub unsafe fn vec3_dot_simd_batch(a: &[Vec3], b: &[Vec3], output: &mut [f32]) {
-        assert_eq!(a.len(), b.len());
-        assert_eq!(a.len(), output.len());
-
-        let len = a.len();
-        let mut i = 0;
-
-        // Process 4 vectors at a time using SSE
-        while i + 3 < len {
-            // Load 4 x-components
-            let ax = _mm_set_ps(a[i + 3].x, a[i + 2].x, a[i + 1].x, a[i].x);
-            let bx = _mm_set_ps(b[i + 3].x, b[i + 2].x, b[i + 1].x, b[i].x);
-
-            // Load 4 y-components
-            let ay = _mm_set_ps(a[i + 3].y, a[i + 2].y, a[i + 1].y, a[i].y);
-            let by = _mm_set_ps(b[i + 3].y, b[i + 2].y, b[i + 1].y, b[i].y);
-
-            // Load 4 z-components
-            let az = _mm_set_ps(a[i + 3].z, a[i + 2].z, a[i + 1].z, a[i].z);
-            let bz = _mm_set_ps(b[i + 3].z, b[i + 2].z, b[i + 1].z, b[i].z);
-
-            // Compute dot product: x*x + y*y + z*z
-            let mut dot = _mm_mul_ps(ax, bx);
-            dot = _mm_add_ps(dot, _mm_mul_ps(ay, by));
-            dot = _mm_add_ps(dot, _mm_mul_ps(az, bz));
-
-            // Store results
-            let mut result = [0.0f32; 4];
-            _mm_storeu_ps(result.as_mut_ptr(), dot);
-            output[i] = result[0];
-            output[i + 1] = result[1];
-            output[i + 2] = result[2];
-            output[i + 3] = result[3];
-
-            i += 4;
-        }
-
-        // Handle remaining vectors
-        while i < len {
-            output[i] = a[i].dot(b[i]);
-            i += 1;
-        }
-    }
-
-    /// Fallback for non-x86_64 platforms
-    #[cfg(not(target_arch = "x86_64"))]
+    /// Compute dot products for multiple vector pairs.
     pub fn vec3_dot_simd_batch(a: &[Vec3], b: &[Vec3], output: &mut [f32]) {
         vec3_dot_scalar_batch(a, b, output);
     }
 
-    /// Compute cross products for multiple vector pairs using SIMD
-    #[cfg(target_arch = "x86_64")]
-    #[target_feature(enable = "sse4.1")]
-    // SAFETY: caller checks the sse4.1 CPU feature before invoking; SIMD
-    // accesses are unaligned and lane indices stay in bounds via the
-    // `i + 3 < len` loop guard plus asserted equal slice lengths.
-    pub unsafe fn vec3_cross_simd_batch(a: &[Vec3], b: &[Vec3], output: &mut [Vec3]) {
-        assert_eq!(a.len(), b.len());
-        assert_eq!(a.len(), output.len());
-
-        let len = a.len();
-        let mut i = 0;
-
-        // Process 4 vectors at a time
-        while i + 3 < len {
-            // Cross product formula: (a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x)
-
-            // Load components
-            let ax = _mm_set_ps(a[i + 3].x, a[i + 2].x, a[i + 1].x, a[i].x);
-            let ay = _mm_set_ps(a[i + 3].y, a[i + 2].y, a[i + 1].y, a[i].y);
-            let az = _mm_set_ps(a[i + 3].z, a[i + 2].z, a[i + 1].z, a[i].z);
-
-            let bx = _mm_set_ps(b[i + 3].x, b[i + 2].x, b[i + 1].x, b[i].x);
-            let by = _mm_set_ps(b[i + 3].y, b[i + 2].y, b[i + 1].y, b[i].y);
-            let bz = _mm_set_ps(b[i + 3].z, b[i + 2].z, b[i + 1].z, b[i].z);
-
-            // Compute cross product components
-            let cx = _mm_sub_ps(_mm_mul_ps(ay, bz), _mm_mul_ps(az, by));
-            let cy = _mm_sub_ps(_mm_mul_ps(az, bx), _mm_mul_ps(ax, bz));
-            let cz = _mm_sub_ps(_mm_mul_ps(ax, by), _mm_mul_ps(ay, bx));
-
-            // Store results
-            let mut result_x = [0.0f32; 4];
-            let mut result_y = [0.0f32; 4];
-            let mut result_z = [0.0f32; 4];
-
-            _mm_storeu_ps(result_x.as_mut_ptr(), cx);
-            _mm_storeu_ps(result_y.as_mut_ptr(), cy);
-            _mm_storeu_ps(result_z.as_mut_ptr(), cz);
-
-            for j in 0..4 {
-                output[i + j] = Vec3::new(result_x[j], result_y[j], result_z[j]);
-            }
-
-            i += 4;
-        }
-
-        // Handle remaining vectors
-        while i < len {
-            output[i] = a[i].cross(b[i]);
-            i += 1;
-        }
-    }
-
-    /// Fallback for non-x86_64 platforms
-    #[cfg(not(target_arch = "x86_64"))]
+    /// Compute cross products for multiple vector pairs.
     pub fn vec3_cross_simd_batch(a: &[Vec3], b: &[Vec3], output: &mut [Vec3]) {
         vec3_cross_scalar_batch(a, b, output);
     }
 
-    /// Normalize multiple vectors using SIMD
-    #[cfg(target_arch = "x86_64")]
-    #[target_feature(enable = "sse4.1")]
-    // SAFETY: requires sse4.1, guaranteed by the runtime detection in
-    // `batch_normalize`; all loads/stores are unaligned and element
-    // indices are bounded by `i + 3 < len` with a scalar tail.
-    pub unsafe fn vec3_normalize_simd_batch(vectors: &mut [Vec3]) {
-        let len = vectors.len();
-        let mut i = 0;
-
-        while i + 3 < len {
-            // Load components
-            let x = _mm_set_ps(
-                vectors[i + 3].x,
-                vectors[i + 2].x,
-                vectors[i + 1].x,
-                vectors[i].x,
-            );
-            let y = _mm_set_ps(
-                vectors[i + 3].y,
-                vectors[i + 2].y,
-                vectors[i + 1].y,
-                vectors[i].y,
-            );
-            let z = _mm_set_ps(
-                vectors[i + 3].z,
-                vectors[i + 2].z,
-                vectors[i + 1].z,
-                vectors[i].z,
-            );
-
-            // Compute length squared: x*x + y*y + z*z
-            let mut len_sq = _mm_mul_ps(x, x);
-            len_sq = _mm_add_ps(len_sq, _mm_mul_ps(y, y));
-            len_sq = _mm_add_ps(len_sq, _mm_mul_ps(z, z));
-
-            // Compute reciprocal square root (fast inverse sqrt)
-            let inv_len = _mm_rsqrt_ps(len_sq);
-
-            // Normalize
-            let nx = _mm_mul_ps(x, inv_len);
-            let ny = _mm_mul_ps(y, inv_len);
-            let nz = _mm_mul_ps(z, inv_len);
-
-            // Store results
-            let mut result_x = [0.0f32; 4];
-            let mut result_y = [0.0f32; 4];
-            let mut result_z = [0.0f32; 4];
-
-            _mm_storeu_ps(result_x.as_mut_ptr(), nx);
-            _mm_storeu_ps(result_y.as_mut_ptr(), ny);
-            _mm_storeu_ps(result_z.as_mut_ptr(), nz);
-
-            for j in 0..4 {
-                vectors[i + j] = Vec3::new(result_x[j], result_y[j], result_z[j]);
-            }
-
-            i += 4;
-        }
-
-        // Handle remaining vectors
-        while i < len {
-            vectors[i] = vectors[i].normalize_or_zero();
-            i += 1;
-        }
-    }
-
-    /// Fallback for non-x86_64 platforms
-    #[cfg(not(target_arch = "x86_64"))]
+    /// Normalize multiple vectors in place, returning `Vec3::ZERO` for zero-length vectors.
     pub fn vec3_normalize_simd_batch(vectors: &mut [Vec3]) {
         vec3_normalize_scalar_batch(vectors);
     }
 
-    /// Safe wrapper for SIMD dot product
+    /// Safe wrapper for batch dot product
     pub fn batch_dot_product(a: &[Vec3], b: &[Vec3], output: &mut [f32]) {
-        #[cfg(target_arch = "x86_64")]
-        {
-            if is_x86_feature_detected!("sse4.1") {
-                // SAFETY: sse4.1 detected at runtime immediately above,
-                // satisfying vec3_dot_simd_batch's target_feature
-                // contract; slices were length-checked inside.
-                unsafe {
-                    vec3_dot_simd_batch(a, b, output);
-                }
-            } else {
-                vec3_dot_scalar_batch(a, b, output);
-            }
-        }
-
-        #[cfg(not(target_arch = "x86_64"))]
-        {
-            vec3_dot_simd_batch(a, b, output);
-        }
+        vec3_dot_simd_batch(a, b, output);
     }
 
-    /// Safe wrapper for SIMD cross product
+    /// Safe wrapper for batch cross product
     pub fn batch_cross_product(a: &[Vec3], b: &[Vec3], output: &mut [Vec3]) {
-        #[cfg(target_arch = "x86_64")]
-        {
-            if is_x86_feature_detected!("sse4.1") {
-                // SAFETY: sse4.1 was just detected at runtime, satisfying
-                // vec3_cross_simd_batch's target_feature contract.
-                unsafe {
-                    vec3_cross_simd_batch(a, b, output);
-                }
-            } else {
-                vec3_cross_scalar_batch(a, b, output);
-            }
-        }
-
-        #[cfg(not(target_arch = "x86_64"))]
-        {
-            vec3_cross_simd_batch(a, b, output);
-        }
+        vec3_cross_simd_batch(a, b, output);
     }
 
-    /// Safe wrapper for SIMD normalization
+    /// Safe wrapper for batch normalization
     pub fn batch_normalize(vectors: &mut [Vec3]) {
-        #[cfg(target_arch = "x86_64")]
-        {
-            if is_x86_feature_detected!("sse4.1") {
-                // SAFETY: runtime feature detection above guarantees
-                // vec3_normalize_simd_batch's sse4.1 requirement.
-                unsafe {
-                    vec3_normalize_simd_batch(vectors);
-                }
-            } else {
-                vec3_normalize_scalar_batch(vectors);
-            }
-        }
-
-        #[cfg(not(target_arch = "x86_64"))]
-        {
-            vec3_normalize_simd_batch(vectors);
-        }
+        vec3_normalize_simd_batch(vectors);
     }
 }
 
-/// SIMD-optimized matrix operations
+/// Matrix operations
 pub mod matrix_ops {
     use super::*;
 
-    /// Multiply two 4x4 matrices using SIMD
-    #[cfg(target_arch = "x86_64")]
-    #[target_feature(enable = "sse4.1")]
-    // SAFETY: must be called with sse4.1 enabled (enforced by
-    // multiply_matrices' runtime check); Mat4 columns/rows are 16 bytes of
-    // contiguous f32 read via _mm_loadu_ps (unaligned), and results go to
-    // [f32; 4] stack arrays sized exactly for 4 lanes.
-    pub unsafe fn mat4_mul_simd(a: &Mat4, b: &Mat4) -> Mat4 {
-        // Load matrix B columns
-        let b_col0 = _mm_loadu_ps(b.col(0).as_ref().as_ptr());
-        let b_col1 = _mm_loadu_ps(b.col(1).as_ref().as_ptr());
-        let b_col2 = _mm_loadu_ps(b.col(2).as_ref().as_ptr());
-        let b_col3 = _mm_loadu_ps(b.col(3).as_ref().as_ptr());
-
-        let mut result_cols = [[0.0f32; 4]; 4];
-
-        // Compute each column of the result
-        for i in 0..4 {
-            let a_row = a.row(i);
-
-            // Broadcast each component of the row
-            let a_x = _mm_set1_ps(a_row.x);
-            let a_y = _mm_set1_ps(a_row.y);
-            let a_z = _mm_set1_ps(a_row.z);
-            let a_w = _mm_set1_ps(a_row.w);
-
-            // Multiply and accumulate
-            let mut result = _mm_mul_ps(a_x, b_col0);
-            result = _mm_add_ps(result, _mm_mul_ps(a_y, b_col1));
-            result = _mm_add_ps(result, _mm_mul_ps(a_z, b_col2));
-            result = _mm_add_ps(result, _mm_mul_ps(a_w, b_col3));
-
-            _mm_storeu_ps(result_cols[i].as_mut_ptr(), result);
-        }
-
-        Mat4::from_cols_array_2d(&result_cols).transpose()
-    }
-
-    /// Fallback for non-x86_64 platforms
-    #[cfg(not(target_arch = "x86_64"))]
+    /// Multiply two 4x4 matrices.
     pub fn mat4_mul_simd(a: &Mat4, b: &Mat4) -> Mat4 {
         *a * *b
     }
 
-    /// Transform multiple vectors by a matrix using SIMD
-    #[cfg(target_arch = "x86_64")]
-    #[target_feature(enable = "sse4.1")]
-    // SAFETY: sse4.1 required (checked by transform_points); matrix rows
-    // load unaligned from Mat4's contiguous f32 storage, points index
-    // against asserted-equal slice lengths, stores hit [f32; 4] arrays
-    // sized exactly for 4 lanes.
-    pub unsafe fn mat4_transform_points_simd(matrix: &Mat4, points: &[Vec3], output: &mut [Vec3]) {
+    /// Transform multiple points by a 4x4 affine matrix.
+    pub fn mat4_transform_points_simd(matrix: &Mat4, points: &[Vec3], output: &mut [Vec3]) {
         assert_eq!(points.len(), output.len());
 
-        // Load matrix rows
-        let m_row0 = _mm_loadu_ps(matrix.row(0).as_ref().as_ptr());
-        let m_row1 = _mm_loadu_ps(matrix.row(1).as_ref().as_ptr());
-        let m_row2 = _mm_loadu_ps(matrix.row(2).as_ref().as_ptr());
-        let m_row3 = _mm_loadu_ps(matrix.row(3).as_ref().as_ptr());
-
-        for i in 0..points.len() {
-            let p = points[i];
-
-            // Create point as (x, y, z, 1)
-            let point = _mm_set_ps(1.0, p.z, p.y, p.x);
-
-            // Broadcast components
-            let x = _mm_shuffle_ps(point, point, 0b00_00_00_00);
-            let y = _mm_shuffle_ps(point, point, 0b01_01_01_01);
-            let z = _mm_shuffle_ps(point, point, 0b10_10_10_10);
-            let w = _mm_shuffle_ps(point, point, 0b11_11_11_11);
-
-            // Transform
-            let mut result = _mm_mul_ps(m_row0, x);
-            result = _mm_add_ps(result, _mm_mul_ps(m_row1, y));
-            result = _mm_add_ps(result, _mm_mul_ps(m_row2, z));
-            result = _mm_add_ps(result, _mm_mul_ps(m_row3, w));
-
-            // Store result
-            let mut r = [0.0f32; 4];
-            _mm_storeu_ps(r.as_mut_ptr(), result);
-
-            // Perspective divide if needed
-            if r[3].abs() > 0.0001 {
-                output[i] = Vec3::new(r[0] / r[3], r[1] / r[3], r[2] / r[3]);
-            } else {
-                output[i] = Vec3::new(r[0], r[1], r[2]);
-            }
-        }
-    }
-
-    /// Fallback for non-x86_64 platforms
-    #[cfg(not(target_arch = "x86_64"))]
-    pub fn mat4_transform_points_simd(matrix: &Mat4, points: &[Vec3], output: &mut [Vec3]) {
-        for i in 0..points.len() {
-            output[i] = matrix.transform_point3(points[i]);
+        for (point, out) in points.iter().zip(output.iter_mut()) {
+            *out = matrix.transform_point3(*point);
         }
     }
 
     /// Safe wrapper for matrix multiplication
     pub fn multiply_matrices(a: &Mat4, b: &Mat4) -> Mat4 {
-        #[cfg(target_arch = "x86_64")]
-        {
-            if is_x86_feature_detected!("sse4.1") {
-                // SAFETY: is_x86_feature_detected! above proves sse4.1
-                // support, meeting mat4_mul_simd's target_feature contract.
-                unsafe { mat4_mul_simd(a, b) }
-            } else {
-                *a * *b
-            }
-        }
-
-        #[cfg(not(target_arch = "x86_64"))]
-        {
-            mat4_mul_simd(a, b)
-        }
+        mat4_mul_simd(a, b)
     }
 
     /// Safe wrapper for batch transformation
     pub fn transform_points(matrix: &Mat4, points: &[Vec3], output: &mut [Vec3]) {
-        #[cfg(target_arch = "x86_64")]
-        {
-            if is_x86_feature_detected!("sse4.1") {
-                // SAFETY: sse4.1 confirmed by the runtime detection above;
-                // mat4_transform_points_simd only needs that feature.
-                unsafe {
-                    mat4_transform_points_simd(matrix, points, output);
-                }
-            } else {
-                for i in 0..points.len() {
-                    output[i] = matrix.transform_point3(points[i]);
-                }
-            }
-        }
-
-        #[cfg(not(target_arch = "x86_64"))]
-        {
-            mat4_transform_points_simd(matrix, points, output);
-        }
+        mat4_transform_points_simd(matrix, points, output);
     }
 }
 
@@ -525,7 +179,176 @@ mod tests {
         vector_ops::vec3_normalize_scalar_batch(&mut scalar_normalized);
         vector_ops::batch_normalize(&mut simd_normalized);
         for (scalar, simd) in scalar_normalized.iter().zip(simd_normalized) {
-            assert!((*scalar - simd).length() < 1e-3);
+            assert!((*scalar - simd).length() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn normalize_zero_vectors_produce_zero() {
+        let input = [
+            Vec3::ZERO,
+            Vec3::new(3.0, 4.0, 0.0),
+            Vec3::ZERO,
+            Vec3::new(0.0, 0.0, -2.0),
+            Vec3::ZERO,
+            Vec3::new(1.0, 2.0, 3.0),
+        ];
+
+        let mut via_wrapper = input;
+        let mut via_direct = input;
+        vector_ops::batch_normalize(&mut via_wrapper);
+        vector_ops::vec3_normalize_simd_batch(&mut via_direct);
+
+        let mut expected = input;
+        vector_ops::vec3_normalize_scalar_batch(&mut expected);
+
+        for (i, ((got_wrap, got_dir), exp)) in via_wrapper
+            .iter()
+            .zip(via_direct.iter())
+            .zip(expected.iter())
+            .enumerate()
+        {
+            assert!(
+                got_wrap.is_finite(),
+                "wrapper lane {i} not finite: {got_wrap:?}"
+            );
+            assert!(
+                got_dir.is_finite(),
+                "direct lane {i} not finite: {got_dir:?}"
+            );
+            assert_eq!(*got_wrap, *exp, "wrapper lane {i} mismatch");
+            assert_eq!(*got_dir, *exp, "direct lane {i} mismatch");
+        }
+
+        assert_eq!(via_wrapper[0], Vec3::ZERO);
+        assert_eq!(via_wrapper[2], Vec3::ZERO);
+        assert_eq!(via_wrapper[4], Vec3::ZERO);
+        assert!((via_wrapper[1] - Vec3::new(0.6, 0.8, 0.0)).length() < 1e-6);
+        assert!((via_wrapper[3] - Vec3::new(0.0, 0.0, -1.0)).length() < 1e-6);
+
+        let mut all_zero = [Vec3::ZERO; 4];
+        vector_ops::batch_normalize(&mut all_zero);
+        assert_eq!(all_zero, [Vec3::ZERO; 4]);
+    }
+
+    fn mat4_mul_scalar_ref(a: &Mat4, b: &Mat4) -> Mat4 {
+        let mut cols = [[0.0f32; 4]; 4];
+        for (c, col) in cols.iter_mut().enumerate() {
+            for (r, cell) in col.iter_mut().enumerate() {
+                let mut sum = 0.0f32;
+                for k in 0..4 {
+                    sum += a.col(k)[r] * b.col(c)[k];
+                }
+                *cell = sum;
+            }
+        }
+        Mat4::from_cols_array_2d(&cols)
+    }
+
+    #[test]
+    fn mat4_mul_matches_scalar_reference() {
+        let cases = [
+            (
+                Mat4::from_cols_array_2d(&[
+                    [1.0, 2.0, 0.0, 0.0],
+                    [0.0, 3.0, -1.0, 0.0],
+                    [2.0, 0.0, 1.5, 0.0],
+                    [4.0, -2.0, 5.0, 1.0],
+                ]),
+                Mat4::from_cols_array_2d(&[
+                    [2.0, 0.5, 0.0, 0.0],
+                    [-1.0, 1.0, 3.0, 0.0],
+                    [0.0, -2.0, 1.0, 0.0],
+                    [-3.0, 4.0, 0.5, 1.0],
+                ]),
+            ),
+            (
+                Mat4::from_cols_array_2d(&[
+                    [1.0, -0.5, 2.0, 0.25],
+                    [3.0, 0.0, -1.0, -0.5],
+                    [-2.0, 1.5, 0.5, 0.75],
+                    [0.5, -2.5, 1.25, 1.0],
+                ]),
+                Mat4::from_cols_array_2d(&[
+                    [0.5, 1.0, -1.5, 0.25],
+                    [-2.0, 0.25, 2.0, -0.5],
+                    [1.25, -3.0, 0.5, 0.0],
+                    [4.0, -1.0, 0.75, 1.5],
+                ]),
+            ),
+        ];
+
+        for (case_idx, (a, b)) in cases.iter().enumerate() {
+            let expected = mat4_mul_scalar_ref(a, b);
+            let via_wrapper = matrix_ops::multiply_matrices(a, b);
+            let via_direct = matrix_ops::mat4_mul_simd(a, b);
+
+            for c in 0..4 {
+                for r in 0..4 {
+                    let exp = expected.col(c)[r];
+                    let diff_wrap = (via_wrapper.col(c)[r] - exp).abs();
+                    let diff_dir = (via_direct.col(c)[r] - exp).abs();
+                    assert!(
+                        diff_wrap < 1e-6,
+                        "case {case_idx} wrapper ({c}, {r}) diff {diff_wrap}"
+                    );
+                    assert!(
+                        diff_dir < 1e-6,
+                        "case {case_idx} direct ({c}, {r}) diff {diff_dir}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mat4_transform_points_matches_scalar_reference() {
+        let matrix = Mat4::from_cols_array_2d(&[
+            [1.0, 2.0, -0.5, 0.0],
+            [0.0, 3.0, 1.0, 0.0],
+            [-2.0, 0.5, 1.5, 0.0],
+            [4.0, -2.0, 5.0, 1.0],
+        ]);
+        let points = [
+            Vec3::ZERO,
+            Vec3::new(1.0, 2.0, 3.0),
+            Vec3::new(-2.5, 0.5, 4.0),
+            Vec3::new(3.0, -1.5, 0.25),
+            Vec3::new(0.5, -3.0, -2.0),
+        ];
+
+        let mut via_wrapper = [Vec3::ZERO; 5];
+        let mut via_direct = [Vec3::ZERO; 5];
+        matrix_ops::transform_points(&matrix, &points, &mut via_wrapper);
+        matrix_ops::mat4_transform_points_simd(&matrix, &points, &mut via_direct);
+
+        for (i, p) in points.iter().enumerate() {
+            let expected = Vec3::new(
+                matrix.col(0)[0] * p.x
+                    + matrix.col(1)[0] * p.y
+                    + matrix.col(2)[0] * p.z
+                    + matrix.col(3)[0],
+                matrix.col(0)[1] * p.x
+                    + matrix.col(1)[1] * p.y
+                    + matrix.col(2)[1] * p.z
+                    + matrix.col(3)[1],
+                matrix.col(0)[2] * p.x
+                    + matrix.col(1)[2] * p.y
+                    + matrix.col(2)[2] * p.z
+                    + matrix.col(3)[2],
+            );
+            assert!(
+                (via_wrapper[i] - expected).length() < 1e-6,
+                "wrapper point {i} mismatch: got {:?}, expected {:?}",
+                via_wrapper[i],
+                expected
+            );
+            assert!(
+                (via_direct[i] - expected).length() < 1e-6,
+                "direct point {i} mismatch: got {:?}, expected {:?}",
+                via_direct[i],
+                expected
+            );
         }
     }
 

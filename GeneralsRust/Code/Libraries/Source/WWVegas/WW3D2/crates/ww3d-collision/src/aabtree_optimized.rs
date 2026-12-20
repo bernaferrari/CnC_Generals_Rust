@@ -1,18 +1,15 @@
-//! Optimized AABTree traversal with SIMD and early-out tests
+//! Optimized AABTree traversal with early-out tests
 //!
-//! Performance-optimized version of AABTree matching C++ SSE performance
+//! Stack-based, safe Rust traversal of `AABTree` with slab ray-box culling.
 
 use crate::aabtree::{AABTree, CullNode, MeshGeometry};
-use crate::collision_tests::{AABoxCollisionTest, CollisionTest};
-use crate::intersection::{RayCollisionTest, Triangle};
+use crate::collision_tests::AABoxCollisionTest;
+use crate::intersection::RayCollisionTest;
 use glam::Vec3;
-
-#[cfg(target_arch = "x86_64")]
-use std::arch::x86_64::*;
 
 /// Optimized AABTree extensions
 pub trait AABTreeOptimized {
-    /// Fast ray cast with SIMD optimizations
+    /// Fast ray cast with slab culling and ordered child traversal
     fn cast_ray_optimized(&self, ray_test: &mut RayCollisionTest, mesh: &dyn MeshGeometry) -> bool;
 
     /// Fast AABB cast with early-out
@@ -28,25 +25,7 @@ impl AABTreeOptimized for AABTree {
             return false;
         }
 
-        #[cfg(target_arch = "x86_64")]
-        {
-            if is_x86_feature_detected!("sse4.1") {
-                // SAFETY: `is_x86_feature_detected!("sse4.1")` above confirmed the CPU
-                // supports SSE4.1, so all `cast_ray_simd` intrinsics are legal. The
-                // function itself is safe with respect to memory: it only indexes
-                // bounds-checked slices and stack arrays.
-                // SAFETY: is_x86_feature_detected! above proved sse4.1
-                // support, meeting cast_ray_simd's target_feature
-                // requirement; self.nodes is non-empty (checked above), so
-                // traversal starts at the valid root index 0.
-                unsafe {
-                    return cast_ray_simd(&self.nodes, &self.poly_indices, ray_test, mesh);
-                }
-            }
-        }
-
-        // Fallback to standard traversal
-        self.cast_ray(ray_test, mesh)
+        cast_ray_fast(&self.nodes, &self.poly_indices, ray_test, mesh)
     }
 
     fn cast_aabox_optimized(&self, box_test: &mut AABoxCollisionTest, mesh: &dyn MeshGeometry) -> bool {
@@ -67,17 +46,8 @@ impl AABTreeOptimized for AABTree {
     }
 }
 
-/// SIMD-optimized ray casting
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "sse4.1")]
-// SAFETY: callable only when SSE4.1 is available (callers guard with
-// `is_x86_feature_detected!("sse4.1")`); the body performs no raw pointer
-// dereferences, so this contract is the sole safety requirement.
-// SAFETY: must be invoked with sse4.1 available (the only caller checks
-// is_x86_feature_detected!("sse4.1") first). Node indices are bounds-checked
-// against nodes.len() before every dereference, and all SIMD work uses
-// register/stack values built with _mm_set_ps — no unaligned memory loads.
-unsafe fn cast_ray_simd(
+/// Stack-based ray casting with slab culling and front-to-back child ordering
+fn cast_ray_fast(
     nodes: &[CullNode],
     poly_indices: &[u32],
     ray_test: &mut RayCollisionTest,
@@ -89,25 +59,20 @@ unsafe fn cast_ray_simd(
 
     let mut hit = false;
 
-    // Load ray data into SIMD registers
-    let ray_origin = _mm_set_ps(0.0, ray_test.ray_origin.z, ray_test.ray_origin.y, ray_test.ray_origin.x);
-    let ray_dir = _mm_set_ps(0.0, ray_test.ray_direction.z, ray_test.ray_direction.y, ray_test.ray_direction.x);
-    let inv_dir = _mm_set_ps(
-        0.0,
-        1.0 / ray_test.ray_direction.z,
-        1.0 / ray_test.ray_direction.y,
+    let ray_origin = ray_test.ray_origin;
+    let inv_dir = Vec3::new(
         1.0 / ray_test.ray_direction.x,
+        1.0 / ray_test.ray_direction.y,
+        1.0 / ray_test.ray_direction.z,
     );
 
     while let Some(node_idx) = stack.pop() {
-        if node_idx >= nodes.len() {
+        let Some(node) = nodes.get(node_idx) else {
             continue;
-        }
+        };
 
-        let node = &nodes[node_idx];
-
-        // SIMD AABB-ray intersection test
-        if !test_ray_aabb_simd(ray_origin, inv_dir, node, ray_test.result.fraction) {
+        // Ray-AABB slab intersection test
+        if !test_ray_aabb(ray_origin, inv_dir, node, ray_test.result.fraction) {
             continue;
         }
 
@@ -152,39 +117,17 @@ unsafe fn cast_ray_simd(
     hit
 }
 
-/// SIMD ray-AABB intersection test
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "sse4.1")]
-// SAFETY: callable only when SSE4.1 is available (guarded by
-// `is_x86_feature_detected!` in `cast_ray_optimized`); arguments are plain
-// values and a shared reference, no pointers are dereferenced.
-// SAFETY: requires sse4.1 (guaranteed by cast_ray_simd's caller check);
-// operates purely on __m128 register inputs derived via _mm_set_ps from
-// valid CullNode fields, storing only to [f32; 4] stack arrays sized
-// exactly for 4 lanes.
-unsafe fn test_ray_aabb_simd(
-    ray_origin: __m128,
-    inv_dir: __m128,
-    node: &CullNode,
-    max_dist: f32,
-) -> bool {
-    let min = _mm_set_ps(0.0, node.min.z, node.min.y, node.min.x);
-    let max = _mm_set_ps(0.0, node.max.z, node.max.y, node.max.x);
+/// Ray-AABB intersection test using the slab method
+#[inline]
+fn test_ray_aabb(ray_origin: Vec3, inv_dir: Vec3, node: &CullNode, max_dist: f32) -> bool {
+    let t1 = (node.min - ray_origin) * inv_dir;
+    let t2 = (node.max - ray_origin) * inv_dir;
 
-    let t1 = _mm_mul_ps(_mm_sub_ps(min, ray_origin), inv_dir);
-    let t2 = _mm_mul_ps(_mm_sub_ps(max, ray_origin), inv_dir);
+    let tmin = t1.min(t2);
+    let tmax = t1.max(t2);
 
-    let tmin = _mm_min_ps(t1, t2);
-    let tmax = _mm_max_ps(t1, t2);
-
-    // Extract components
-    let mut tmin_array = [0.0f32; 4];
-    let mut tmax_array = [0.0f32; 4];
-    _mm_storeu_ps(tmin_array.as_mut_ptr(), tmin);
-    _mm_storeu_ps(tmax_array.as_mut_ptr(), tmax);
-
-    let t_enter = tmin_array[0].max(tmin_array[1]).max(tmin_array[2]);
-    let t_exit = tmax_array[0].min(tmax_array[1]).min(tmax_array[2]);
+    let t_enter = tmin.x.max(tmin.y).max(tmin.z);
+    let t_exit = tmax.x.min(tmax.y).min(tmax.z);
 
     t_enter <= t_exit && t_exit >= 0.0 && t_enter <= max_dist
 }
@@ -208,28 +151,31 @@ fn test_ray_against_polys(
     let mut hit = false;
 
     for poly_counter in 0..poly_count {
-        if let Some(&poly_index_u32) = poly_indices.get(poly0 + poly_counter) {
-            let poly_index = poly_index_u32 as usize;
+        let Some(&poly_index_u32) = poly0.checked_add(poly_counter).and_then(|idx| poly_indices.get(idx)) else {
+            continue;
+        };
+        let poly_index = poly_index_u32 as usize;
 
-            if poly_index >= polygons.len() {
-                continue;
-            }
+        let Some(triangle_indices) = polygons.get(poly_index) else {
+            continue;
+        };
 
-            let triangle_indices = &polygons[poly_index];
+        // Build triangle, skipping corrupt vertex indices
+        let (Some(&v0), Some(&v1), Some(&v2)) = (
+            vertices.get(triangle_indices[0] as usize),
+            vertices.get(triangle_indices[1] as usize),
+            vertices.get(triangle_indices[2] as usize),
+        ) else {
+            continue;
+        };
 
-            // Build triangle
-            let v0 = vertices[triangle_indices[0] as usize];
-            let v1 = vertices[triangle_indices[1] as usize];
-            let v2 = vertices[triangle_indices[2] as usize];
+        // Moller-Trumbore intersection
+        if ray_triangle_intersect_fast(ray_test, v0, v1, v2) {
+            hit = true;
+            ray_test.result.surface_type = mesh.get_poly_surface_type(poly_index);
 
-            // Moller-Trumbore intersection
-            if ray_triangle_intersect_fast(ray_test, v0, v1, v2) {
-                hit = true;
-                ray_test.result.surface_type = mesh.get_poly_surface_type(poly_index);
-
-                if ray_test.result.start_bad {
-                    return true;
-                }
+            if ray_test.result.start_bad {
+                return true;
             }
         }
     }
@@ -306,11 +252,9 @@ fn cast_aabox_with_early_out(
     let sweep_max = box_max.max(end_max);
 
     while let Some(node_idx) = stack.pop() {
-        if node_idx >= nodes.len() {
+        let Some(node) = nodes.get(node_idx) else {
             continue;
-        }
-
-        let node = &nodes[node_idx];
+        };
 
         // Quick AABB overlap test
         if !test_aabb_overlap(sweep_min, sweep_max, node.min, node.max) {
@@ -372,34 +316,37 @@ fn test_aabox_against_polys(
     let mut hit = false;
 
     for poly_counter in 0..poly_count {
-        if let Some(&poly_index_u32) = poly_indices.get(poly0 + poly_counter) {
-            let poly_index = poly_index_u32 as usize;
+        let Some(&poly_index_u32) = poly0.checked_add(poly_counter).and_then(|idx| poly_indices.get(idx)) else {
+            continue;
+        };
+        let poly_index = poly_index_u32 as usize;
 
-            if poly_index >= polygons.len() {
-                continue;
-            }
+        let Some(triangle_indices) = polygons.get(poly_index) else {
+            continue;
+        };
 
-            let triangle_indices = &polygons[poly_index];
+        // Build triangle bounds, skipping corrupt vertex indices
+        let (Some(&v0), Some(&v1), Some(&v2)) = (
+            vertices.get(triangle_indices[0] as usize),
+            vertices.get(triangle_indices[1] as usize),
+            vertices.get(triangle_indices[2] as usize),
+        ) else {
+            continue;
+        };
 
-            // Build triangle bounds
-            let v0 = vertices[triangle_indices[0] as usize];
-            let v1 = vertices[triangle_indices[1] as usize];
-            let v2 = vertices[triangle_indices[2] as usize];
+        let tri_min = v0.min(v1).min(v2);
+        let tri_max = v0.max(v1).max(v2);
 
-            let tri_min = v0.min(v1).min(v2);
-            let tri_max = v0.max(v1).max(v2);
+        let box_min = box_test.aabb.center - box_test.aabb.extent;
+        let box_max = box_test.aabb.center + box_test.aabb.extent;
 
-            let box_min = box_test.aabb.center - box_test.aabb.extent;
-            let box_max = box_test.aabb.center + box_test.aabb.extent;
+        // Quick overlap test
+        if test_aabb_overlap(box_min, box_max, tri_min, tri_max) {
+            hit = true;
+            box_test.result.surface_type = mesh.get_poly_surface_type(poly_index);
 
-            // Quick overlap test
-            if test_aabb_overlap(box_min, box_max, tri_min, tri_max) {
-                hit = true;
-                box_test.result.surface_type = mesh.get_poly_surface_type(poly_index);
-
-                if box_test.result.start_bad {
-                    return true;
-                }
+            if box_test.result.start_bad {
+                return true;
             }
         }
     }

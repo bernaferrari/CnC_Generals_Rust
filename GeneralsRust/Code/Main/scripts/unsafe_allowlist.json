@@ -68,14 +68,6 @@
       "constructs": 4,
       "undocumented": 0
     },
-    "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-collision/src/aabtree_optimized.rs": {
-      "constructs": 3,
-      "undocumented": 0
-    },
-    "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-geometry/src/simd_math.rs": {
-      "constructs": 10,
-      "undocumented": 0
-    },
     "Code/Main/src/assets/manager.rs": {
       "constructs": 1,
       "undocumented": 0
@@ -84,8 +76,12 @@
       "constructs": 1,
       "undocumented": 0
     },
+    "Code/Main/src/cnc_game_engine/gpui_single_host.rs": {
+      "constructs": 1,
+      "undocumented": 0
+    },
     "Code/Main/src/cnc_game_engine/host_window.rs": {
-      "constructs": 5,
+      "constructs": 9,
       "undocumented": 0
     },
     "Code/Main/src/cnc_game_engine/multi_instance/mod.rs": {

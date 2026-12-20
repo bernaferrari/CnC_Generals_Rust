@@ -181,7 +181,8 @@ fn macos_make_key_and_accept_mouse(window: &HostWindow) {
 
 #[cfg(target_os = "macos")]
 // SAFETY: ns_view must be a live NSView pointer from a valid window
-// handle (enforced by callers); msg_send! targets follow AppKit
+// handle (enforced by callers) and called on the macOS AppKit main thread;
+// msg_send! targets and argument/return types follow AppKit ABI.
 unsafe fn macos_nsapp_key_window(ns_view: *mut std::ffi::c_void) {
     use objc::runtime::{Object, Sel, YES};
     use objc::{class, msg_send, sel, sel_impl};

@@ -24,7 +24,7 @@ pub struct BrowserWindowRecord {
     pub presented: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct W3DWebBrowser {
     active_windows: HashMap<String, BrowserWindowRecord>,
     dispatch_available: bool,
@@ -35,6 +35,12 @@ pub struct W3DWebBrowser {
 impl Default for W3DWebBrowser {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl Drop for W3DWebBrowser {
+    fn drop(&mut self) {
+        self.clear();
     }
 }
 
@@ -115,23 +121,61 @@ impl W3DWebBrowser {
     }
 
     pub fn clear(&mut self) {
+        native_browser::destroy_all_pages(&mut self.presented_pages);
         self.active_windows.clear();
     }
 }
 
 mod native_browser {
     use std::collections::HashMap;
+    #[cfg(target_os = "macos")]
+    use std::num::NonZeroUsize;
 
-    #[derive(Debug, Clone, Default)]
+    #[derive(Debug, Default)]
     pub struct PresentedPageMap {
         pages: HashMap<String, PresentedPage>,
     }
 
-    #[derive(Debug, Clone)]
+    #[cfg(test)]
+    impl PresentedPageMap {
+        pub(super) fn len(&self) -> usize {
+            self.pages.len()
+        }
+    }
+
+    #[derive(Debug)]
     struct PresentedPage {
         url: String,
         #[cfg(target_os = "macos")]
-        window: usize,
+        window: NativeWindowHandle,
+    }
+
+    #[cfg(target_os = "macos")]
+    #[derive(Debug)]
+    struct NativeWindowHandle {
+        handle: Option<NonZeroUsize>,
+    }
+
+    #[cfg(target_os = "macos")]
+    impl NativeWindowHandle {
+        fn new(handle: NonZeroUsize) -> Self {
+            Self {
+                handle: Some(handle),
+            }
+        }
+
+        fn close(&mut self) {
+            if let Some(handle) = self.handle.take() {
+                destroy_wkwebview(handle.get());
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    impl Drop for NativeWindowHandle {
+        fn drop(&mut self) {
+            self.close();
+        }
     }
 
     pub fn present_page(
@@ -143,6 +187,7 @@ mod native_browser {
         width: i32,
         height: i32,
     ) -> bool {
+        destroy_page(pages, window_name);
         #[cfg(target_os = "macos")]
         {
             if let Some(handle) = present_wkwebview(url, x, y, width, height) {
@@ -150,11 +195,12 @@ mod native_browser {
                     window_name.to_string(),
                     PresentedPage {
                         url: url.to_string(),
-                        window: handle,
+                        window: NativeWindowHandle::new(handle),
                     },
                 );
                 return true;
             }
+            false
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -165,30 +211,50 @@ mod native_browser {
                     url: url.to_string(),
                 },
             );
-            return present_platform_page(url);
+            present_platform_page(url)
         }
-        let _ = url;
-        false
     }
 
     pub fn destroy_page(pages: &mut PresentedPageMap, window_name: &str) {
-        if let Some(page) = pages.pages.remove(window_name) {
+        if let Some(mut page) = pages.pages.remove(window_name) {
             #[cfg(target_os = "macos")]
-            destroy_wkwebview(page.window);
+            page.window.close();
             let _ = page.url;
+        }
+    }
+
+    pub fn destroy_all_pages(pages: &mut PresentedPageMap) {
+        if pages.pages.is_empty() {
+            return;
+        }
+        let names: Vec<String> = pages.pages.keys().cloned().collect();
+        for name in names {
+            destroy_page(pages, &name);
         }
     }
 
     /// Unit tests must not spin up real WKWebView/NSWindow — that OOMs the full
     /// lib suite (SIGKILL while entering `close_browser_window_*` after video tests).
     #[cfg(all(target_os = "macos", test))]
-    fn present_wkwebview(url: &str, x: i32, y: i32, width: i32, height: i32) -> Option<usize> {
+    fn present_wkwebview(
+        url: &str,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> Option<NonZeroUsize> {
         let _ = (url, x, y, width, height);
         None
     }
 
     #[cfg(all(target_os = "macos", not(test)))]
-    fn present_wkwebview(url: &str, x: i32, y: i32, width: i32, height: i32) -> Option<usize> {
+    fn present_wkwebview(
+        url: &str,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> Option<NonZeroUsize> {
         use cocoa::base::{id, nil};
         use cocoa::foundation::{NSPoint, NSRect, NSSize, NSString};
         use objc::{class, msg_send, sel, sel_impl};
@@ -198,10 +264,18 @@ mod native_browser {
         // SAFETY: declares no functions, so there is nothing unsafe to call from it.
         unsafe extern "C" {}
 
-        // SAFETY: Objective-C runtime calls on WKWebView/NSURL/NSWindow with valid
-        // SAFETY: allocations, each nil-checked before further use; all id handles
-        // SAFETY: stay live inside this scope under the owning macOS runloop.
+        // SAFETY: Checks `NSThread.isMainThread` before touching AppKit/WebKit.
+        // SAFETY: Every `+alloc`/`+new` object (`config`, `webview`, `ns_url_str`,
+        // SAFETY: `window`) is nil-checked and balanced with `release` on all
+        // SAFETY: early returns; the returned `NSWindow` has `setReleasedWhenClosed: NO`
+        // SAFETY: so ownership transfers uniquely to `NativeWindowHandle`.
         unsafe {
+            let is_main: objc::runtime::BOOL = msg_send![class!(NSThread), isMainThread];
+            if is_main == objc::runtime::NO {
+                log::warn!("W3DWebBrowser: skipping WKWebView creation off the main thread");
+                return None;
+            }
+
             let frame = NSRect::new(
                 NSPoint::new(x as f64, y as f64),
                 NSSize::new(width.max(1) as f64, height.max(1) as f64),
@@ -211,20 +285,39 @@ mod native_browser {
                 return None;
             }
             let alloc: id = msg_send![class!(WKWebView), alloc];
+            if alloc == nil {
+                let _: () = msg_send![config, release];
+                return None;
+            }
             let webview: id = msg_send![alloc, initWithFrame: frame configuration: config];
+            let _: () = msg_send![config, release];
             if webview == nil {
                 return None;
             }
-            let ns_url_str = NSString::alloc(nil).init_str(url);
+            let ns_url_str: id = NSString::alloc(nil).init_str(url);
+            if ns_url_str == nil {
+                let _: () = msg_send![webview, release];
+                return None;
+            }
             let ns_url: id = msg_send![class!(NSURL), URLWithString: ns_url_str];
+            let _: () = msg_send![ns_url_str, release];
             if ns_url == nil {
+                let _: () = msg_send![webview, release];
                 return None;
             }
             let request: id = msg_send![class!(NSURLRequest), requestWithURL: ns_url];
+            if request == nil {
+                let _: () = msg_send![webview, release];
+                return None;
+            }
             let _: () = msg_send![webview, loadRequest: request];
 
             let style: u64 = 1 << 0; // titled
             let window_alloc: id = msg_send![class!(NSWindow), alloc];
+            if window_alloc == nil {
+                let _: () = msg_send![webview, release];
+                return None;
+            }
             let window: id = msg_send![
                 window_alloc,
                 initWithContentRect: frame
@@ -232,26 +325,37 @@ mod native_browser {
                 backing: 2u64
                 defer: cocoa::base::NO
             ];
-            if window == nil {
+            let Some(handle) = NonZeroUsize::new(window as usize) else {
+                let _: () = msg_send![webview, release];
                 return None;
-            }
+            };
+            let _: () = msg_send![window, setReleasedWhenClosed: cocoa::base::NO];
             let _: () = msg_send![window, setContentView: webview];
+            let _: () = msg_send![webview, release];
             let _: () = msg_send![window, makeKeyAndOrderFront: nil];
-            Some(window as usize)
+            Some(handle)
         }
     }
 
     #[cfg(target_os = "macos")]
     fn destroy_wkwebview(handle: usize) {
-        use cocoa::base::id;
-        use objc::{msg_send, sel, sel_impl};
-        // SAFETY: `handle` is the NSWindow pointer stored by present_wkwebview and
-        // SAFETY: still alive per the create/destroy pairing; orderOut:/close are the
-        // SAFETY: documented teardown messages sent exactly once.
+        use cocoa::base::{id, nil};
+        use objc::{class, msg_send, sel, sel_impl};
+        // SAFETY: `handle` is a non-null `NSWindow` pointer owned exclusively by
+        // SAFETY: `NativeWindowHandle` (non-`Clone`, created with
+        // SAFETY: `setReleasedWhenClosed: NO`, and torn down at most once via
+        // SAFETY: `Option::take`). Checking `NSThread.isMainThread` skips AppKit
+        // SAFETY: teardown (`orderOut:`, `close`, `release`) if called off-main-thread.
         unsafe {
+            let is_main: objc::runtime::BOOL = msg_send![class!(NSThread), isMainThread];
+            if is_main == objc::runtime::NO {
+                log::warn!("W3DWebBrowser: skipping WKWebView teardown off the main thread");
+                return;
+            }
             let window = handle as id;
-            let _: () = msg_send![window, orderOut: cocoa::base::nil];
+            let _: () = msg_send![window, orderOut: nil];
             let _: () = msg_send![window, close];
+            let _: () = msg_send![window, release];
         }
     }
 
@@ -372,5 +476,23 @@ mod tests {
 
         assert!(browser.active_window("MessageBoardWindow").is_none());
         assert_eq!(browser.active_window_count(), 0);
+    }
+
+    #[test]
+    fn clear_destroys_active_windows_and_presented_pages() {
+        crate::test_support::ensure_ambient_host();
+        register_url(
+            "W3DWebBrowserMessageBoardClear",
+            "https://example.invalid/forum",
+        );
+        let window = make_window("MessageBoardClearWindow", 0, 0, 100, 80);
+        let mut browser = W3DWebBrowser::new();
+        assert!(browser.create_browser_window("W3DWebBrowserMessageBoardClear", &window));
+
+        browser.clear();
+
+        assert!(browser.active_window("MessageBoardClearWindow").is_none());
+        assert_eq!(browser.active_window_count(), 0);
+        assert_eq!(browser.presented_pages.len(), 0);
     }
 }

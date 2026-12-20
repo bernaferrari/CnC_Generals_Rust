@@ -278,9 +278,23 @@ impl GpuiNativeHostWindow {
     }
 
     #[cfg(target_os = "macos")]
+    fn is_main_thread() -> bool {
+        // SAFETY: `pthread_main_np` is a thread-safe Darwin libc query taking no arguments.
+        unsafe { libc::pthread_main_np() == 1 }
+    }
+
+    #[cfg(target_os = "macos")]
     /// Attach a dedicated layer-backed `NSView` for `wgpu` directly below
     /// GPUI's `native_view` inside the same macOS `NSWindow`.
-    pub fn attach_below_gpui_view(
+    ///
+    /// # Safety
+    /// - `gpui_ns_view` must be a non-null pointer to a valid, live Objective-C
+    ///   `NSView` that remains alive for the duration of this attach call.
+    /// - Must be called on the macOS AppKit main thread (returns `Err`
+    ///   otherwise rather than issuing cross-thread AppKit calls).
+    // SAFETY: Callers uphold `gpui_ns_view` validity and main-thread invariants above;
+    // the guards below also reject null pointers and off-main-thread calls before AppKit use.
+    pub unsafe fn attach_below_gpui_view(
         gpui_ns_view: *mut std::ffi::c_void,
         phys_width: u32,
         phys_height: u32,
@@ -319,9 +333,13 @@ impl GpuiNativeHostWindow {
         if gpui_ns_view.is_null() {
             return Err("GPUI AppKit NSView pointer is null".to_owned());
         }
+        if !Self::is_main_thread() {
+            return Err("GPUI AppKit NSView attach must run on the macOS main thread".to_owned());
+        }
 
-        // SAFETY: Called on the macOS AppKit main thread inside `gpui::open_window`
-        // with a live `GPUIView` already mounted inside `content_view`.
+        // SAFETY: Verified above that we are on the macOS AppKit main thread
+        // and `gpui_ns_view` is non-null; the caller guarantees it points to a
+        // live `NSView` for the duration of this call.
         let wgpu_view: *mut Object = unsafe {
             let gpui_view: *mut Object = gpui_ns_view.cast();
             let content_view: *mut Object = msg_send![gpui_view, superview];
@@ -465,17 +483,62 @@ impl GpuiNativeHostWindow {
 }
 
 #[cfg(all(gpui_menu_native, target_os = "macos"))]
+#[repr(C)]
+struct DispatchQueue {
+    _private: [u8; 0],
+}
+
+#[cfg(all(gpui_menu_native, target_os = "macos"))]
+#[allow(unsafe_code)]
+// SAFETY: `_dispatch_main_q` and `dispatch_async_f` match the macOS libdispatch
+// ABI (linked via `libSystem`). Only used in `GpuiNativeHostWindow::drop` to
+// transfer an owning `NSView*` to `release_wgpu_view_on_main` on the main queue.
+unsafe extern "C" {
+    static _dispatch_main_q: DispatchQueue;
+    fn dispatch_async_f(
+        queue: *const DispatchQueue,
+        context: *mut std::ffi::c_void,
+        work: extern "C" fn(*mut std::ffi::c_void),
+    );
+}
+
+#[cfg(all(gpui_menu_native, target_os = "macos"))]
+#[allow(unsafe_code)]
+extern "C" fn release_wgpu_view_on_main(context: *mut std::ffi::c_void) {
+    use objc::runtime::Object;
+    use objc::{msg_send, sel, sel_impl};
+    if context.is_null() {
+        return;
+    }
+    let view = context.cast::<Object>();
+    // SAFETY: Invoked on the macOS AppKit main thread with the owning
+    // `NSView*` retained by `alloc`/`initWithFrame` in `attach_below_gpui_view`
+    // and transferred exactly once by `GpuiNativeHostWindow::drop`.
+    unsafe {
+        let _: () = msg_send![view, removeFromSuperview];
+        let _: () = msg_send![view, release];
+    }
+}
+
+#[cfg(all(gpui_menu_native, target_os = "macos"))]
 #[allow(unsafe_code)]
 impl Drop for GpuiNativeHostWindow {
     fn drop(&mut self) {
-        use objc::runtime::Object;
-        use objc::{msg_send, sel, sel_impl};
-        if let Some(address) = self.wgpu_ns_view {
-            let ptr = address.get() as *mut Object;
-            // SAFETY: Matches the owning `alloc`/`initWithFrame` retain count.
-            unsafe {
-                let _: () = msg_send![ptr, removeFromSuperview];
-                let _: () = msg_send![ptr, release];
+        if let Some(address) = self.wgpu_ns_view.take() {
+            let ptr = address.get() as *mut std::ffi::c_void;
+            if Self::is_main_thread() {
+                release_wgpu_view_on_main(ptr);
+            } else {
+                log::warn!(
+                    "GpuiNativeHostWindow dropped off main thread; dispatching NSView release to main queue"
+                );
+                // SAFETY: `_dispatch_main_q` is the global main dispatch queue
+                // in `libSystem`; ownership of the retained `NSView*` transfers
+                // once to `release_wgpu_view_on_main` on the main thread,
+                // avoiding cross-thread AppKit UB.
+                unsafe {
+                    dispatch_async_f(&raw const _dispatch_main_q, ptr, release_wgpu_view_on_main);
+                }
             }
         }
     }
