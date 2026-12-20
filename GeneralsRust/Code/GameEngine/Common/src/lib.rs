@@ -8,6 +8,7 @@
 #![allow(mismatched_lifetime_syntaxes)]
 #![allow(unexpected_cfgs)]
 #![allow(private_interfaces)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 #![cfg_attr(test, cfg(feature = "internal"))]
 
 #[cfg(test)]

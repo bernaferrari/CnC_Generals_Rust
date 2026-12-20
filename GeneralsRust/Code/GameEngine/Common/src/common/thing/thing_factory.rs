@@ -863,7 +863,10 @@ impl ThingFactory {
                 if let Some(variation) = self.find_template(variation_name.as_str(), false) {
                     variation_holder = Some(variation);
                     // Return reference to the held variation
-                    variation_holder.as_ref().unwrap().as_ref()
+                    let Some(variation_holder) = variation_holder.as_deref() else {
+                        return Err(ThingCreationError::TemplateNotFound);
+                    };
+                    variation_holder
                 } else {
                     variation_holder = None;
                     template

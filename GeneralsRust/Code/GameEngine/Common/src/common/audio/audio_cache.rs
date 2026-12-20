@@ -4,6 +4,9 @@
 //! functionality of the C++ AudioFileCache. It manages memory usage and implements
 //! LRU (Least Recently Used) eviction to keep memory usage under control.
 
+// Intentional Mutex poisoning on `self.operation_lock`: see `loader_unwind_leaves_diagnostics_readable_and_poisoned_transaction_excluded`.
+#![allow(clippy::unwrap_used)]
+
 use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;

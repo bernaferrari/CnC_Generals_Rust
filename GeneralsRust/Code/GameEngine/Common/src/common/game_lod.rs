@@ -411,7 +411,7 @@ fn recommended_texture_reduction(requested_level: StaticGameLODLevel) -> i32 {
     }
     if !did_mem_pass() {
         return get_game_lod_manager().static_game_lod_info
-            [StaticGameLODLevel::Low.to_index().unwrap()]
+            [StaticGameLODLevel::Low.to_index().unwrap_or(0)]
         .texture_reduction;
     }
 
@@ -425,7 +425,7 @@ fn recommended_texture_reduction(requested_level: StaticGameLODLevel) -> i32 {
         })
         .unwrap_or(requested_level);
 
-    get_game_lod_manager().static_game_lod_info[ideal_level.to_index().unwrap()].texture_reduction
+    get_game_lod_manager().static_game_lod_info[ideal_level.to_index().unwrap_or(0)].texture_reduction
 }
 
 /// Mirrors C++ `GameLODManager::refreshCustomStaticLODLevel`.
