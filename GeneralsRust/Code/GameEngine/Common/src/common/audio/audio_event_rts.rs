@@ -840,6 +840,10 @@ impl AudioEventRts {
         self.volume = volume;
     }
 
+    pub fn has_caller_volume(&self) -> bool {
+        self.volume != -1.0
+    }
+
     pub fn get_priority(&self) -> AudioPriority {
         self.priority
     }

@@ -13,57 +13,33 @@
 
 use std::sync::Arc;
 
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
+use game_engine::common::thing::module::{Module, NameKeyType};
 
-use crate::common::{Coord3D, ObjectID, Real};
+use crate::common::{Coord3D, ObjectID};
 use crate::helpers::TheGameLogic;
 use crate::modules::BehaviorModuleInterface;
-use crate::object::special_power_module::SpecialPowerModuleData;
+use crate::object::special_power_module::SpecialPowerDataParseFromIni;
 
-/// Module data for CleanupAreaPower.
-/// Matches C++ CleanupAreaPowerModuleData.
-#[derive(Debug, Clone)]
-pub struct CleanupAreaPowerModuleData {
-    pub base: SpecialPowerModuleData,
-    /// Maximum move distance from the cleanup location.
-    /// Matches C++ m_cleanupMoveRange.
-    pub cleanup_move_range: Real,
+pub use generals_sim::object::special_power_data::CleanupAreaPowerModuleData;
+
+pub fn parse_cleanup_area_power_from_ini(
+    data: &mut CleanupAreaPowerModuleData,
+    ini: &mut INI,
+) -> Result<(), INIError> {
+    // The C++ subclass adds its leaf table after SpecialPowerModuleData.
+    ini.init_from_ini_with_inherited_fields(
+        data,
+        |data| &mut data.base,
+        crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
+        generals_sim::object::special_power_data::CLEANUP_AREA_POWER_FIELDS,
+    )
 }
 
-impl Default for CleanupAreaPowerModuleData {
-    fn default() -> Self {
-        Self {
-            base: SpecialPowerModuleData::default(),
-            cleanup_move_range: 0.0,
-        }
-    }
-}
-
-impl CleanupAreaPowerModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // The C++ subclass adds its leaf table after SpecialPowerModuleData.
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
-            CLEANUP_AREA_POWER_FIELDS,
-        )
-    }
-}
-
-impl ModuleData for CleanupAreaPowerModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.base.get_module_tag_name_key()
+impl SpecialPowerDataParseFromIni for CleanupAreaPowerModuleData {
+    fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        parse_cleanup_area_power_from_ini(self, ini)
     }
 }
 
@@ -212,27 +188,6 @@ impl BehaviorModuleInterface for CleanupAreaPower {
     }
 }
 super::interface::impl_special_power_subclass!(CleanupAreaPower);
-
-
-// INI field parsers
-
-fn parse_max_move_distance_from_location(
-    _ini: &mut INI,
-    data: &mut CleanupAreaPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.cleanup_move_range = INI::parse_real(token)?;
-    Ok(())
-}
-
-const CLEANUP_AREA_POWER_FIELDS: &[FieldParse<CleanupAreaPowerModuleData>] = &[FieldParse {
-    token: "MaxMoveDistanceFromLocation",
-    parse: parse_max_move_distance_from_location,
-}];
 
 #[cfg(test)]
 mod tests {

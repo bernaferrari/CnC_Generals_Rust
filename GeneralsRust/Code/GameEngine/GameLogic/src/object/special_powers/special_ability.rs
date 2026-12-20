@@ -8,41 +8,31 @@ use std::sync::Arc;
 
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
+use game_engine::common::thing::module::{Module, NameKeyType};
 
 use crate::common::{Coord3D, ObjectID};
 use crate::helpers::TheGameLogic;
 use crate::modules::BehaviorModuleInterface;
-use crate::object::special_power_module::SpecialPowerModuleData;
+use crate::object::special_power_module::SpecialPowerDataParseFromIni;
 
-#[derive(Debug, Clone, Default)]
-pub struct SpecialAbilityModuleData {
-    pub base: SpecialPowerModuleData,
+pub use generals_sim::object::special_power_data::SpecialAbilityModuleData;
+
+pub fn parse_special_ability_from_ini(
+    data: &mut SpecialAbilityModuleData,
+    ini: &mut INI,
+) -> Result<(), INIError> {
+    // The C++ subclass adds its leaf table after SpecialPowerModuleData.
+    ini.init_from_ini_with_inherited_fields(
+        data,
+        |data| &mut data.base,
+        crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
+        &[],
+    )
 }
 
-impl SpecialAbilityModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // The C++ subclass adds its leaf table after SpecialPowerModuleData.
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
-            &[],
-        )
-    }
-}
-
-impl ModuleData for SpecialAbilityModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.base.get_module_tag_name_key()
+impl SpecialPowerDataParseFromIni for SpecialAbilityModuleData {
+    fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        parse_special_ability_from_ini(self, ini)
     }
 }
 

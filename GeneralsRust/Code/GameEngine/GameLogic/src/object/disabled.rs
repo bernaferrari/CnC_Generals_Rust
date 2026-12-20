@@ -129,7 +129,7 @@ impl Object {
         if sound_name.is_empty() {
             return;
         }
-        let mut event = crate::object::special_power_template::AudioEventRts::new(sound_name);
+        let mut event = crate::common::audio::AudioEventRts::new(sound_name);
         let pos = self.get_position();
         event.set_position(&(pos.x, pos.y, pos.z));
         audio.add_audio_event(&event);

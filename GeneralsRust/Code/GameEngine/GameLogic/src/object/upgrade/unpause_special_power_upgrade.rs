@@ -1,14 +1,15 @@
 use std::sync::Arc;
 
-use crate::common::{AsciiString, ObjectID, UpgradeMaskType};
+use crate::common::{ObjectID, UpgradeMaskType};
 use crate::modules::UpgradeModuleInterface;
 use crate::object::special_power_interface_cast::module_special_power_interface;
+use crate::object::special_power_module::SpecialPowerDataParseFromIni;
 use crate::object::upgrade::upgrade_module::{
-    UpgradeMuxData, mux_can_upgrade, mux_give_self_upgrade_for_object,
+    mux_can_upgrade, mux_give_self_upgrade_for_object,
 };
-use crate::object::{OBJECT_REGISTRY, SpecialPowerTemplate};
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleInterfaceType, NameKeyType};
+use crate::object::OBJECT_REGISTRY;
+use game_engine::common::ini::{INI, INIError};
+use game_engine::common::thing::module::{Module, ModuleInterfaceType, NameKeyType};
 
 /// Wave 448: host-only path has no dual-world factory objects.
 #[inline]
@@ -16,45 +17,24 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-/// Module data describing the unpause special power upgrade.
-#[derive(Debug, Clone)]
-pub struct UnpauseSpecialPowerUpgradeModuleData {
-    module_tag_name_key: NameKeyType,
-    pub upgrade_mux_data: UpgradeMuxData,
-    special_power_template: Option<Arc<SpecialPowerTemplate>>,
+/// Module data describing the unpause special power upgrade (owned by `generals_sim`).
+pub use generals_sim::object::unpause_special_power_upgrade::UnpauseSpecialPowerUpgradeModuleData;
+
+/// Parses `UnpauseSpecialPowerUpgradeModuleData` using `GameLogic`'s canonical
+/// `SpecialPowerStore` so `Arc<SpecialPowerTemplate>` pointer identity is preserved.
+pub fn parse_unpause_special_power_upgrade_from_ini(
+    data: &mut UnpauseSpecialPowerUpgradeModuleData,
+    ini: &mut INI,
+) -> Result<(), INIError> {
+    data.parse_from_ini_with_loader(
+        ini,
+        crate::object::special_power_template::special_power_template_from_ini,
+    )
 }
 
-impl Default for UnpauseSpecialPowerUpgradeModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            upgrade_mux_data: UpgradeMuxData::default(),
-            special_power_template: None,
-        }
-    }
-}
-
-impl UnpauseSpecialPowerUpgradeModuleData {
-    pub fn special_power_template(&self) -> Option<&Arc<SpecialPowerTemplate>> {
-        self.special_power_template.as_ref()
-    }
-
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, UNPAUSE_SPECIAL_POWER_UPGRADE_FIELDS)
-    }
-}
-
-impl ModuleData for UnpauseSpecialPowerUpgradeModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
+impl SpecialPowerDataParseFromIni for UnpauseSpecialPowerUpgradeModuleData {
+    fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        parse_unpause_special_power_upgrade_from_ini(self, ini)
     }
 }
 
@@ -200,28 +180,6 @@ impl UpgradeModuleInterface for UnpauseSpecialPowerUpgrade {
     }
 }
 
-fn parse_special_power_template_field(
-    _ini: &mut INI,
-    data: &mut UnpauseSpecialPowerUpgradeModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    if tokens.is_empty() {
-        return Err(INIError::InvalidData);
-    }
-    let name = AsciiString::from(tokens[0]);
-    data.special_power_template =
-        crate::object::special_power_template::special_power_template_from_ini(_ini, &name);
-    Ok(())
-}
-
-crate::impl_upgrade_mux_field_parsers!(UnpauseSpecialPowerUpgradeModuleData);
-
-const UNPAUSE_SPECIAL_POWER_UPGRADE_FIELDS: &[FieldParse<UnpauseSpecialPowerUpgradeModuleData>] =
-    crate::upgrade_mux_field_table!(FieldParse {
-        token: "SpecialPowerTemplate",
-        parse: parse_special_power_template_field,
-    },);
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,7 +231,7 @@ mod tests {
         OBJECT_REGISTRY.register_object(object_id, &obj_arc);
 
         let mut upg_data = UnpauseSpecialPowerUpgradeModuleData::default();
-        upg_data.special_power_template = Some(Arc::clone(&target_template));
+        upg_data.set_special_power_template(Some(Arc::clone(&target_template)));
         let mut upgrade = UnpauseSpecialPowerUpgrade::new(
             1,
             ModuleDataHandle::new(upg_data),

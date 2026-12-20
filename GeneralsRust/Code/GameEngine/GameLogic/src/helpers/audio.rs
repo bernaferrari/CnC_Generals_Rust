@@ -827,6 +827,10 @@ impl TheAudio {
         self.add_audio_event_with_submission(event, LogicAudioSubmission::Ambient(None))
     }
 
+    pub fn add_engine_audio_event(&self, event: &EngineAudioEventRts) -> u32 {
+        self.add_engine_audio_event_with_submission(event, LogicAudioSubmission::Ambient(None))
+    }
+
     /// The caller already owns this Object's borrow. Resolve submission
     /// locality from it instead of asking audio to reacquire the same object.
     pub(crate) fn add_audio_event_for_owner(&self, event: &AudioEventRts, owner: &Object) -> u32 {
@@ -858,7 +862,21 @@ impl TheAudio {
             return 0;
         }
 
-        let mut engine_event = leftover_event_to_engine(event);
+        let engine_event = leftover_event_to_engine(event);
+        self.add_engine_audio_event_with_submission(&engine_event, submission)
+    }
+
+    fn add_engine_audio_event_with_submission(
+        &self,
+        event: &EngineAudioEventRts,
+        submission: LogicAudioSubmission<'_>,
+    ) -> u32 {
+        #[cfg(test)]
+        if !AUDIO_EVENTS_ENABLED_FOR_TESTS.load(std::sync::atomic::Ordering::SeqCst) {
+            return 0;
+        }
+
+        let mut engine_event = event.clone();
 
         self.with_sink(0, |sink| {
             if let Some(info) = sink.find_audio_event_info(engine_event.get_event_name()) {
@@ -910,6 +928,21 @@ impl TheAudio {
                 0.0
             }
         })
+    }
+
+    pub fn get_engine_audio_length_ms(&self, event: &EngineAudioEventRts) -> u32 {
+        let mut engine_event = event.clone();
+
+        self.with_sink(0.0, |sink| {
+            if let Some(info) = sink.find_audio_event_info(engine_event.get_event_name()) {
+                engine_event.set_audio_event_info(info);
+                sink.get_audio_length_ms(&engine_event)
+            } else {
+                0.0
+            }
+        })
+        .max(0.0)
+        .round() as u32
     }
 
     pub fn set_volume(&self, volume: Real, affect: EngineAudioAffect) {

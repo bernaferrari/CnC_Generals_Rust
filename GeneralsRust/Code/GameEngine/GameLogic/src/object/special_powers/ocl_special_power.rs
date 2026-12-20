@@ -15,15 +15,37 @@
 //!   CREATE_ABOVE_LOCATION (4)       - above the target location (+300 height)
 //!   CREATE_AT_EDGE_FARTHEST_FROM_TARGET (5) - farthest map edge from target
 
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, NameKeyType};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, NameKeyType};
 
-use crate::common::science::ScienceType;
 use crate::common::{AsciiString, Coord3D, ObjectID, Real};
 use crate::helpers::{TheGameLogic, TheObjectCreationListStore, TheTerrainLogic};
 use crate::modules::BehaviorModuleInterface;
-use crate::object::special_power_module::SpecialPowerModuleData;
+use crate::object::special_power_module::SpecialPowerDataParseFromIni;
+
+pub use generals_sim::object::special_power_data::{
+    OCLCreateLocType, OCLUpgrade, OclSpecialPowerModuleData,
+};
+
+pub fn parse_ocl_special_power_from_ini(
+    data: &mut OclSpecialPowerModuleData,
+    ini: &mut INI,
+) -> Result<(), INIError> {
+    // The C++ subclass adds its leaf table after SpecialPowerModuleData.
+    ini.init_from_ini_with_inherited_fields(
+        data,
+        |data| &mut data.base,
+        crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
+        generals_sim::object::special_power_data::OCL_SPECIAL_POWER_FIELDS,
+    )
+}
+
+impl SpecialPowerDataParseFromIni for OclSpecialPowerModuleData {
+    fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        parse_ocl_special_power_from_ini(self, ini)
+    }
+}
 
 /// Wave 406: host-only path has no dual-world factory objects.
 #[inline]
@@ -36,105 +58,6 @@ const CREATE_ABOVE_LOCATION_HEIGHT: Real = 300.0;
 
 /// Matches C++ MAX_ADJUST_RADIUS = 500
 const MAX_ADJUST_RADIUS: Real = 500.0;
-
-/// OCL create location type. Matches C++ OCLCreateLocType enum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum OCLCreateLocType {
-    /// CREATE_AT_EDGE_NEAR_SOURCE
-    CreateAtEdgeNearSource = 0,
-    /// CREATE_AT_EDGE_NEAR_TARGET
-    CreateAtEdgeNearTarget = 1,
-    /// CREATE_AT_LOCATION
-    CreateAtLocation = 2,
-    /// USE_OWNER_OBJECT
-    UseOwnerObject = 3,
-    /// CREATE_ABOVE_LOCATION
-    CreateAboveLocation = 4,
-    /// CREATE_AT_EDGE_FARTHEST_FROM_TARGET
-    CreateAtEdgeFarthestFromTarget = 5,
-}
-
-impl Default for OCLCreateLocType {
-    fn default() -> Self {
-        OCLCreateLocType::CreateAtEdgeNearSource
-    }
-}
-
-/// OCL upgrade pair: a science prerequisite maps to a different OCL.
-/// Matches C++ OCLSpecialPowerModuleData::Upgrades.
-#[derive(Debug, Clone)]
-pub struct OCLUpgrade {
-    /// Science that unlocks this OCL variant
-    pub science: ScienceType,
-    /// Name of the object creation list
-    pub ocl_name: AsciiString,
-}
-
-impl Default for OCLUpgrade {
-    fn default() -> Self {
-        Self {
-            science: crate::common::science::SCIENCE_INVALID,
-            ocl_name: AsciiString::default(),
-        }
-    }
-}
-
-/// Module data for OCLSpecialPower.
-/// Matches C++ OCLSpecialPowerModuleData.
-#[derive(Debug, Clone)]
-pub struct OclSpecialPowerModuleData {
-    pub base: SpecialPowerModuleData,
-    /// Default OCL name (used when no upgrade science is met)
-    pub default_ocl: AsciiString,
-    /// Upgrade OCL pairs: if player has science, use that OCL instead
-    pub upgrade_ocl: Vec<OCLUpgrade>,
-    /// Where created objects originate from
-    pub create_loc: OCLCreateLocType,
-    /// Whether to adjust target position to nearest passable cell
-    pub ocl_adjust_position_to_passable: bool,
-    /// Reference thing template name (for construction site placement)
-    pub reference_thing_name: AsciiString,
-}
-
-impl Default for OclSpecialPowerModuleData {
-    fn default() -> Self {
-        Self {
-            base: SpecialPowerModuleData::default(),
-            default_ocl: AsciiString::default(),
-            upgrade_ocl: Vec::new(),
-            create_loc: OCLCreateLocType::default(),
-            ocl_adjust_position_to_passable: false,
-            reference_thing_name: AsciiString::default(),
-        }
-    }
-}
-
-impl OclSpecialPowerModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // The C++ subclass adds its leaf table after SpecialPowerModuleData.
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
-            OCL_SPECIAL_POWER_FIELDS,
-        )
-    }
-}
-
-impl ModuleData for OclSpecialPowerModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.base.get_module_tag_name_key()
-    }
-}
 
 
 /// OCLSpecialPower module.
@@ -552,134 +475,10 @@ impl BehaviorModuleInterface for OclSpecialPower {
 
 super::interface::impl_special_power_subclass!(OclSpecialPower);
 
-// INI field parsers
-
-fn parse_ocl_field(
-    _ini: &mut INI,
-    data: &mut OclSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.default_ocl = AsciiString::from(*token);
-    Ok(())
-}
-
-fn parse_create_location(
-    _ini: &mut INI,
-    data: &mut OclSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.create_loc = match *token {
-        "CREATE_AT_EDGE_NEAR_SOURCE" => OCLCreateLocType::CreateAtEdgeNearSource,
-        "CREATE_AT_EDGE_NEAR_TARGET" => OCLCreateLocType::CreateAtEdgeNearTarget,
-        "CREATE_AT_LOCATION" => OCLCreateLocType::CreateAtLocation,
-        "USE_OWNER_OBJECT" => OCLCreateLocType::UseOwnerObject,
-        "CREATE_ABOVE_LOCATION" => OCLCreateLocType::CreateAboveLocation,
-        "CREATE_AT_EDGE_FARTHEST_FROM_TARGET" => OCLCreateLocType::CreateAtEdgeFarthestFromTarget,
-        _ => {
-            // Try to parse as index
-            match token.parse::<u8>() {
-                Ok(0) => OCLCreateLocType::CreateAtEdgeNearSource,
-                Ok(1) => OCLCreateLocType::CreateAtEdgeNearTarget,
-                Ok(2) => OCLCreateLocType::CreateAtLocation,
-                Ok(3) => OCLCreateLocType::UseOwnerObject,
-                Ok(4) => OCLCreateLocType::CreateAboveLocation,
-                Ok(5) => OCLCreateLocType::CreateAtEdgeFarthestFromTarget,
-                _ => OCLCreateLocType::default(),
-            }
-        }
-    };
-    Ok(())
-}
-
-fn parse_reference_object(
-    _ini: &mut INI,
-    data: &mut OclSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.reference_thing_name = AsciiString::from(*token);
-    Ok(())
-}
-
-fn parse_ocl_adjust_position(
-    _ini: &mut INI,
-    data: &mut OclSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.ocl_adjust_position_to_passable = INI::parse_bool(token)?;
-    Ok(())
-}
-
-fn parse_upgrade_ocl(
-    ini: &mut INI,
-    data: &mut OclSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    // C++ parseOCLUpgradePair: first token is science (INI::parseScience), second is OCL name
-    let non_eq: Vec<&&str> = tokens.iter().filter(|t| **t != "=").collect();
-    if non_eq.len() < 2 {
-        return Err(INIError::InvalidData);
-    }
-
-    let science_name = *non_eq[0];
-    let science = if science_name.is_empty() {
-        game_engine::common::rts::SCIENCE_INVALID
-    } else if let Some(facts) = ini.receiving_science_names() {
-        facts
-            .science(science_name)
-            .unwrap_or(game_engine::common::rts::SCIENCE_INVALID)
-    } else {
-        game_engine::common::rts::get_science_store()
-            .map(|store| store.get_science_from_internal_name(science_name))
-            .unwrap_or(game_engine::common::rts::SCIENCE_INVALID)
-    };
-    let ocl_name = AsciiString::from(*non_eq[1]);
-
-    data.upgrade_ocl.push(OCLUpgrade { science, ocl_name });
-    Ok(())
-}
-
-const OCL_SPECIAL_POWER_FIELDS: &[FieldParse<OclSpecialPowerModuleData>] = &[
-    FieldParse {
-        token: "OCL",
-        parse: parse_ocl_field,
-    },
-    FieldParse {
-        token: "CreateLocation",
-        parse: parse_create_location,
-    },
-    FieldParse {
-        token: "ReferenceObject",
-        parse: parse_reference_object,
-    },
-    FieldParse {
-        token: "OCLAdjustPositionToPassable",
-        parse: parse_ocl_adjust_position,
-    },
-    FieldParse {
-        token: "UpgradeOCL",
-        parse: parse_upgrade_ocl,
-    },
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use generals_sim::object::special_power_data::parse_upgrade_ocl;
 
     #[test]
     fn test_ocl_special_power_default() {

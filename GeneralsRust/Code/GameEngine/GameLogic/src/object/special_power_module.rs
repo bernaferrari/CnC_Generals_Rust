@@ -12,10 +12,10 @@ use crate::modules::{
     BehaviorModule, BehaviorModuleInterface,
     SpecialPowerModuleInterface as EngineSpecialPowerModuleInterface,
 };
-use crate::object::behavior::behavior_module::BehaviorModuleData;
+use crate::common::audio::AudioEventRts;
 use crate::object::special_power_interface_cast::module_special_power_update_interface;
+use crate::object::special_power_template::SpecialPowerTemplate;
 use crate::object::special_power_template::find_or_create_special_power_template;
-use crate::object::special_power_template::{AudioEventRts, SpecialPowerTemplate};
 use crate::object::special_power_types::SpecialPowerType;
 use crate::object::update::special_power_update::SpecialPowerCommandOption;
 use crate::player::player_list;
@@ -45,37 +45,14 @@ pub enum CooldownGroup {
 /// Command options flags
 pub type SpecialPowerCommandOptions = SpecialPowerCommandOption;
 
-/// Module data for special power modules
-#[derive(Debug, Clone)]
-pub struct SpecialPowerModuleData {
-    pub base: BehaviorModuleData,
-    /// Pointer to the special power template
-    pub special_power_template: Option<Arc<SpecialPowerTemplate>>,
+/// Module data for special power modules (owned by `generals_sim`).
+pub use generals_sim::object::special_power_data::SpecialPowerModuleData;
 
-    /// Initiate sound
-    pub initiate_sound: AudioEventRts,
-
-    /// Update module determines when the special power actually starts
-    pub update_module_starts_attack: bool,
-
-    /// Paused on creation, someone else will unpause (upgrade module or script)
-    pub starts_paused: bool,
-
-    /// Can only be fired via scripts
-    pub scripted_special_power_only: bool,
-}
-
-impl Default for SpecialPowerModuleData {
-    fn default() -> Self {
-        Self {
-            base: BehaviorModuleData::default(),
-            special_power_template: None,
-            initiate_sound: AudioEventRts::default(),
-            update_module_starts_attack: false,
-            starts_paused: false,
-            scripted_special_power_only: false,
-        }
-    }
+/// Parses `SpecialPowerModuleData` and its subclasses using `GameLogic`'s
+/// canonical `SpecialPowerStore` so `Arc<SpecialPowerTemplate>` pointer
+/// identity (`Arc::ptr_eq`) is preserved across modules and upgrades.
+pub trait SpecialPowerDataParseFromIni {
+    fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError>;
 }
 
 /// Special power module interface trait
@@ -765,12 +742,13 @@ impl SpecialPowerModule {
             let audio = crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
                 .and_then(|owner| owner.read().ok().and_then(|guard| TheAudio::of_object(&guard)));
             if let Some(audio) = audio {
-                let mut audio_event = template.get_initiate_sound().clone();
+                let mut audio_event = AudioEventRts::new(template.get_initiate_sound());
                 audio_event.set_object_id(self.owner_object_id);
                 audio.add_audio_event(&audio_event);
 
                 if let Some(pos) = location {
-                    let mut sound_at_location = template.get_initiate_at_target_sound().clone();
+                    let mut sound_at_location =
+                        AudioEventRts::new(template.get_initiate_at_target_sound());
                     let audio_pos = (pos.x, pos.y, pos.z);
                     sound_at_location.set_position(&audio_pos);
                     if let Some(owner) =
@@ -1146,7 +1124,7 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
     }
 
     fn get_initiate_sound(&self) -> AudioEventRts {
-        self.module_data.read().initiate_sound.clone()
+        AudioEventRts::new(self.module_data.read().initiate_sound.as_str())
     }
 
     fn is_script_only(&self) -> bool {
@@ -1390,54 +1368,28 @@ impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
     }
 }
 
-impl SpecialPowerModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        ini.init_from_ini_with_fields(self, SPECIAL_POWER_MODULE_FIELDS)
-    }
+pub fn parse_special_power_module_from_ini(
+    data: &mut SpecialPowerModuleData,
+    ini: &mut INI,
+) -> Result<(), INIError> {
+    ini.init_from_ini_with_fields(data, SPECIAL_POWER_MODULE_FIELDS)
 }
 
-impl ModuleData for SpecialPowerModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(
-        &mut self,
-        key: game_engine::common::thing::module::NameKeyType,
-    ) {
-        ModuleData::set_module_tag_name_key(&mut self.base, key);
-    }
-
-    fn get_module_tag_name_key(&self) -> game_engine::common::thing::module::NameKeyType {
-        ModuleData::get_module_tag_name_key(&self.base)
+impl SpecialPowerDataParseFromIni for SpecialPowerModuleData {
+    fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        parse_special_power_module_from_ini(self, ini)
     }
 }
 
 fn parse_special_power_template_field(
-    _ini: &mut INI,
+    ini: &mut INI,
     data: &mut SpecialPowerModuleData,
     tokens: &[&str],
 ) -> Result<(), INIError> {
     let token = tokens.first().ok_or(INIError::InvalidData)?;
     let name = AsciiString::from(*token);
     data.special_power_template =
-        crate::object::special_power_template::special_power_template_from_ini(_ini, &name);
-    Ok(())
-}
-
-fn parse_bool_field(setter: &mut dyn FnMut(bool), tokens: &[&str]) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    setter(INI::parse_bool(token)?);
-    Ok(())
-}
-
-fn parse_audio_event(
-    _ini: &mut INI,
-    data: &mut SpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    data.initiate_sound = AudioEventRts::new(*token);
+        crate::object::special_power_template::special_power_template_from_ini(ini, &name);
     Ok(())
 }
 
@@ -1448,23 +1400,19 @@ pub(crate) const SPECIAL_POWER_MODULE_FIELDS: &[FieldParse<SpecialPowerModuleDat
     },
     FieldParse {
         token: "UpdateModuleStartsAttack",
-        parse: |_, data, tokens| {
-            parse_bool_field(&mut |v| data.update_module_starts_attack = v, tokens)
-        },
+        parse: generals_sim::object::special_power_data::parse_update_module_starts_attack,
     },
     FieldParse {
         token: "StartsPaused",
-        parse: |_, data, tokens| parse_bool_field(&mut |v| data.starts_paused = v, tokens),
+        parse: generals_sim::object::special_power_data::parse_starts_paused,
     },
     FieldParse {
         token: "InitiateSound",
-        parse: parse_audio_event,
+        parse: generals_sim::object::special_power_data::parse_initiate_sound,
     },
     FieldParse {
         token: "ScriptedSpecialPowerOnly",
-        parse: |_, data, tokens| {
-            parse_bool_field(&mut |v| data.scripted_special_power_only = v, tokens)
-        },
+        parse: generals_sim::object::special_power_data::parse_scripted_special_power_only,
     },
 ];
 

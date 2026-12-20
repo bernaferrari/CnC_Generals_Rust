@@ -3,6 +3,7 @@
 
 use super::helpers::*;
 use super::*;
+use crate::object::special_power_module::SpecialPowerDataParseFromIni;
 
 pub(super) fn ai_update_interface_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = AIUpdateModuleData::default();

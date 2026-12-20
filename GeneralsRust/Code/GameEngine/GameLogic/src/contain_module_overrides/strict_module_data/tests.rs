@@ -748,7 +748,7 @@ fn strict_special_power_subclasses_share_the_original_base_table_and_owned_value
         assert!(base.update_module_starts_attack, "{name}");
         assert!(base.scripted_special_power_only, "{name}");
         assert_eq!(
-            base.initiate_sound.get_event_name(),
+            base.initiate_sound.as_str(),
             "SourceInitiateSound",
             "{name}"
         );
@@ -776,13 +776,18 @@ fn strict_special_power_subclasses_share_the_original_base_table_and_owned_value
     // Fix its same source inheritance without enabling a production module.
     let mut demoralize = DemoralizeSpecialPowerModuleData::default();
     INI::new()
-        .with_inline_source(BODY, |ini| demoralize.parse_from_ini(ini))
+        .with_inline_source(BODY, |ini| {
+            crate::object::special_powers::demoralize_special_power::parse_demoralize_special_power_from_ini(
+                &mut demoralize,
+                ini,
+            )
+        })
         .expect("existing Demoralize data API inherits the same table");
     assert!(demoralize.base.starts_paused);
     assert!(demoralize.base.update_module_starts_attack);
     assert!(demoralize.base.scripted_special_power_only);
     assert_eq!(
-        demoralize.base.initiate_sound.get_event_name(),
+        demoralize.base.initiate_sound.as_str(),
         "SourceInitiateSound"
     );
     assert!(
@@ -846,7 +851,7 @@ fn strict_special_powers_admit_the_real_airforce_ocl_and_cleanup_declarations() 
         .unwrap();
     assert_eq!(cleanup.cleanup_move_range, 300.0);
     assert_eq!(
-        cleanup.base.initiate_sound.get_event_name(),
+        cleanup.base.initiate_sound.as_str(),
         "AmbulanceVoiceDetox"
     );
     assert_eq!(

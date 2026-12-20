@@ -11,81 +11,40 @@
 
 use std::sync::Arc;
 
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
+use game_engine::common::thing::module::{Module, NameKeyType};
 
 use crate::common::{Coord3D, KindOf, ObjectID, Real, Relationship, UnsignedInt};
 use crate::helpers::TheGameLogic;
 use crate::modules::BehaviorModuleInterface;
-use crate::object::special_power_module::SpecialPowerModuleData;
+use crate::object::special_power_module::SpecialPowerDataParseFromIni;
+
+pub use generals_sim::object::special_power_data::DemoralizeSpecialPowerModuleData;
+
+pub fn parse_demoralize_special_power_from_ini(
+    data: &mut DemoralizeSpecialPowerModuleData,
+    ini: &mut INI,
+) -> Result<(), INIError> {
+    // The C++ subclass adds its leaf table after SpecialPowerModuleData.
+    ini.init_from_ini_with_inherited_fields(
+        data,
+        |data| &mut data.base,
+        crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
+        generals_sim::object::special_power_data::DEMORALIZE_SPECIAL_POWER_FIELDS,
+    )
+}
+
+impl SpecialPowerDataParseFromIni for DemoralizeSpecialPowerModuleData {
+    fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        parse_demoralize_special_power_from_ini(self, ini)
+    }
+}
 
 /// Wave 387: host-only path has no dual-world factory objects.
 #[inline]
 fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
-}
-
-/// Module data for DemoralizeSpecialPower.
-/// Matches C++ DemoralizeSpecialPowerModuleData.
-#[derive(Debug, Clone)]
-pub struct DemoralizeSpecialPowerModuleData {
-    pub base: SpecialPowerModuleData,
-    /// Base range for this special power. Matches C++ m_baseRange.
-    pub base_range: Real,
-    /// Additional range per captured unit. Matches C++ m_bonusRangePerCaptured.
-    pub bonus_range_per_captured: Real,
-    /// Maximum range regardless of captured count. Matches C++ m_maxRange.
-    pub max_range: Real,
-    /// Base duration of demoralization in frames. Matches C++ m_baseDurationInFrames.
-    pub base_duration_in_frames: UnsignedInt,
-    /// Additional duration per captured unit in frames. Matches C++ m_bonusDurationPerCapturedInFrames.
-    pub bonus_duration_per_captured_in_frames: UnsignedInt,
-    /// Maximum duration in frames. Matches C++ m_maxDurationInFrames.
-    pub max_duration_in_frames: UnsignedInt,
-    /// FX list name to play. Matches C++ m_fxList.
-    pub fx_list_name: String,
-}
-
-impl Default for DemoralizeSpecialPowerModuleData {
-    fn default() -> Self {
-        Self {
-            base: SpecialPowerModuleData::default(),
-            base_range: 0.0,
-            bonus_range_per_captured: 0.0,
-            max_range: 0.0,
-            base_duration_in_frames: 0,
-            bonus_duration_per_captured_in_frames: 0,
-            max_duration_in_frames: 0,
-            fx_list_name: String::new(),
-        }
-    }
-}
-
-impl DemoralizeSpecialPowerModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // The C++ subclass adds its leaf table after SpecialPowerModuleData.
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
-            DEMORALIZE_SPECIAL_POWER_FIELDS,
-        )
-    }
-}
-
-impl ModuleData for DemoralizeSpecialPowerModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.base.get_module_tag_name_key()
-    }
 }
 
 
@@ -377,132 +336,6 @@ impl BehaviorModuleInterface for DemoralizeSpecialPower {
     }
 }
 super::interface::impl_special_power_subclass!(DemoralizeSpecialPower);
-
-
-// INI field parsers
-
-fn parse_base_range(
-    _ini: &mut INI,
-    data: &mut DemoralizeSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.base_range = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_bonus_range_per_captured(
-    _ini: &mut INI,
-    data: &mut DemoralizeSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.bonus_range_per_captured = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_max_range(
-    _ini: &mut INI,
-    data: &mut DemoralizeSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.max_range = INI::parse_real(token)?;
-    Ok(())
-}
-
-fn parse_base_duration(
-    _ini: &mut INI,
-    data: &mut DemoralizeSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    // C++ uses INI::parseDurationUnsignedInt which converts seconds*30 to frames
-    data.base_duration_in_frames = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_bonus_duration_per_captured(
-    _ini: &mut INI,
-    data: &mut DemoralizeSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.bonus_duration_per_captured_in_frames = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_max_duration(
-    _ini: &mut INI,
-    data: &mut DemoralizeSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.max_duration_in_frames = INI::parse_duration_unsigned_int(token)?;
-    Ok(())
-}
-
-fn parse_fx_list(
-    _ini: &mut INI,
-    data: &mut DemoralizeSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.fx_list_name = (*token).to_string();
-    Ok(())
-}
-
-const DEMORALIZE_SPECIAL_POWER_FIELDS: &[FieldParse<DemoralizeSpecialPowerModuleData>] = &[
-    FieldParse {
-        token: "BaseRange",
-        parse: parse_base_range,
-    },
-    FieldParse {
-        token: "BonusRangePerCaptured",
-        parse: parse_bonus_range_per_captured,
-    },
-    FieldParse {
-        token: "MaxRange",
-        parse: parse_max_range,
-    },
-    FieldParse {
-        token: "BaseDuration",
-        parse: parse_base_duration,
-    },
-    FieldParse {
-        token: "BonusDurationPerCaptured",
-        parse: parse_bonus_duration_per_captured,
-    },
-    FieldParse {
-        token: "MaxDuration",
-        parse: parse_max_duration,
-    },
-    FieldParse {
-        token: "FXList",
-        parse: parse_fx_list,
-    },
-];
 
 #[cfg(test)]
 mod tests {

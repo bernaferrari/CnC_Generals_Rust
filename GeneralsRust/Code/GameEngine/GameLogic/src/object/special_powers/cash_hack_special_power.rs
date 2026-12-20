@@ -14,16 +14,38 @@
 
 use std::sync::Arc;
 
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
+use game_engine::common::thing::module::{Module, NameKeyType};
 use log::warn;
 
-use crate::common::science::ScienceType;
 use crate::common::{Coord3D, Int, ObjectID, Real};
 use crate::helpers::{TheGameLogic, TheGameText, TheInGameUI};
 use crate::modules::BehaviorModuleInterface;
-use crate::object::special_power_module::SpecialPowerModuleData;
+use crate::object::special_power_module::SpecialPowerDataParseFromIni;
+
+pub use generals_sim::object::special_power_data::{
+    CashHackSpecialPowerModuleData, CashHackUpgrade,
+};
+
+pub fn parse_cash_hack_special_power_from_ini(
+    data: &mut CashHackSpecialPowerModuleData,
+    ini: &mut INI,
+) -> Result<(), INIError> {
+    // The C++ subclass adds its leaf table after SpecialPowerModuleData.
+    ini.init_from_ini_with_inherited_fields(
+        data,
+        |data| &mut data.base,
+        crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
+        generals_sim::object::special_power_data::CASH_HACK_SPECIAL_POWER_FIELDS,
+    )
+}
+
+impl SpecialPowerDataParseFromIni for CashHackSpecialPowerModuleData {
+    fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        parse_cash_hack_special_power_from_ini(self, ini)
+    }
+}
 
 fn format_gui_cash(
     world: Option<&std::sync::Arc<crate::system::engine_stores::WorldServices>>,
@@ -39,73 +61,6 @@ fn format_gui_cash(
             .replace("%u", &amount.to_string())
     } else {
         format!("{fallback_prefix}${amount}")
-    }
-}
-
-/// Cash hack upgrade pair: a science prerequisite maps to a different steal amount.
-/// Matches C++ CashHackSpecialPowerModuleData::Upgrades.
-#[derive(Debug, Clone)]
-pub struct CashHackUpgrade {
-    /// Science that unlocks this steal amount
-    pub science: ScienceType,
-    /// Amount to steal when this science is active
-    pub amount_to_steal: Int,
-}
-
-impl Default for CashHackUpgrade {
-    fn default() -> Self {
-        Self {
-            science: crate::common::science::SCIENCE_INVALID,
-            amount_to_steal: 0,
-        }
-    }
-}
-
-/// Module data for CashHackSpecialPower.
-/// Matches C++ CashHackSpecialPowerModuleData.
-#[derive(Debug, Clone)]
-pub struct CashHackSpecialPowerModuleData {
-    pub base: SpecialPowerModuleData,
-    /// Upgrade pairs: science -> amount to steal.
-    /// Matches C++ m_upgrades.
-    pub upgrades: Vec<CashHackUpgrade>,
-    /// Default amount to steal. Matches C++ m_defaultAmountToSteal.
-    pub default_amount_to_steal: Int,
-}
-
-impl Default for CashHackSpecialPowerModuleData {
-    fn default() -> Self {
-        Self {
-            base: SpecialPowerModuleData::default(),
-            upgrades: Vec::new(),
-            default_amount_to_steal: 0,
-        }
-    }
-}
-
-impl CashHackSpecialPowerModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // The C++ subclass adds its leaf table after SpecialPowerModuleData.
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
-            CASH_HACK_SPECIAL_POWER_FIELDS,
-        )
-    }
-}
-
-impl ModuleData for CashHackSpecialPowerModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.base.get_module_tag_name_key()
     }
 }
 
@@ -378,68 +333,10 @@ impl BehaviorModuleInterface for CashHackSpecialPower {
 
 super::interface::impl_special_power_subclass!(CashHackSpecialPower);
 
-// INI field parsers
-
-fn parse_money_amount(
-    _ini: &mut INI,
-    data: &mut CashHackSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.default_amount_to_steal = INI::parse_int(token)?;
-    Ok(())
-}
-
-fn parse_upgrade_money_amount(
-    ini: &mut INI,
-    data: &mut CashHackSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    // C++ parseCashHackUpgradePair (CashHackSpecialPower.cpp:28-37):
-    // first token is Science via INI::parseScience (ScienceStore), second is Int amount.
-    let non_eq: Vec<&&str> = tokens.iter().filter(|t| **t != "=").collect();
-    if non_eq.len() < 2 {
-        return Err(INIError::InvalidData);
-    }
-
-    let science_name = *non_eq[0];
-    let science = if science_name.is_empty() {
-        game_engine::common::rts::SCIENCE_INVALID
-    } else if let Some(facts) = ini.receiving_science_names() {
-        facts
-            .science(science_name)
-            .unwrap_or(game_engine::common::rts::SCIENCE_INVALID)
-    } else {
-        game_engine::common::rts::get_science_store()
-            .map(|store| store.get_science_from_internal_name(science_name))
-            .unwrap_or(game_engine::common::rts::SCIENCE_INVALID)
-    };
-    let amount = INI::parse_int(non_eq[1])?;
-
-    data.upgrades.push(CashHackUpgrade {
-        science,
-        amount_to_steal: amount,
-    });
-    Ok(())
-}
-
-const CASH_HACK_SPECIAL_POWER_FIELDS: &[FieldParse<CashHackSpecialPowerModuleData>] = &[
-    FieldParse {
-        token: "MoneyAmount",
-        parse: parse_money_amount,
-    },
-    FieldParse {
-        token: "UpgradeMoneyAmount",
-        parse: parse_upgrade_money_amount,
-    },
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use generals_sim::object::special_power_data::parse_upgrade_money_amount;
 
     #[test]
     fn test_cash_hack_default() {

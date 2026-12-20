@@ -14,15 +14,36 @@
 use std::sync::Arc;
 
 use game_engine::common::game_common::MAX_TURRETS;
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
+use game_engine::common::thing::module::{Module, NameKeyType};
 
 use crate::ai::CommandSourceType;
-use crate::common::{Coord3D, ObjectID, UnsignedInt};
+use crate::common::{Coord3D, ObjectID};
 use crate::helpers::TheGameLogic;
 use crate::modules::{AIUpdateInterfaceExt, BehaviorModuleInterface};
-use crate::object::special_power_module::SpecialPowerModuleData;
+use crate::object::special_power_module::SpecialPowerDataParseFromIni;
+
+pub use generals_sim::object::special_power_data::FireWeaponPowerModuleData;
+
+pub fn parse_fire_weapon_power_from_ini(
+    data: &mut FireWeaponPowerModuleData,
+    ini: &mut INI,
+) -> Result<(), INIError> {
+    // The C++ subclass adds its leaf table after SpecialPowerModuleData.
+    ini.init_from_ini_with_inherited_fields(
+        data,
+        |data| &mut data.base,
+        crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
+        generals_sim::object::special_power_data::FIRE_WEAPON_POWER_FIELDS,
+    )
+}
+
+impl SpecialPowerDataParseFromIni for FireWeaponPowerModuleData {
+    fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        parse_fire_weapon_power_from_ini(self, ini)
+    }
+}
 
 fn aim_turrets_at_position(
     ai: &std::sync::Arc<std::sync::Mutex<dyn crate::modules::AIUpdateInterface>>,
@@ -55,52 +76,6 @@ fn aim_turrets_at_object(
         }
     }
 }
-
-/// Module data for FireWeaponPower.
-/// Matches C++ FireWeaponPowerModuleData.
-#[derive(Debug, Clone)]
-pub struct FireWeaponPowerModuleData {
-    pub base: SpecialPowerModuleData,
-    /// Maximum number of shots to fire when power is activated.
-    /// Matches C++ m_maxShotsToFire (default 1).
-    pub max_shots_to_fire: UnsignedInt,
-}
-
-impl Default for FireWeaponPowerModuleData {
-    fn default() -> Self {
-        Self {
-            base: SpecialPowerModuleData::default(),
-            max_shots_to_fire: 1, // Matches C++ constructor default
-        }
-    }
-}
-
-impl FireWeaponPowerModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // The C++ subclass adds its leaf table after SpecialPowerModuleData.
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
-            FIRE_WEAPON_POWER_FIELDS,
-        )
-    }
-}
-
-impl ModuleData for FireWeaponPowerModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.base.get_module_tag_name_key()
-    }
-}
-
 
 /// FireWeaponPower module.
 ///
@@ -307,27 +282,6 @@ impl BehaviorModuleInterface for FireWeaponPower {
     }
 }
 super::interface::impl_special_power_subclass!(FireWeaponPower);
-
-
-// INI field parsers
-
-fn parse_max_shots_to_fire(
-    _ini: &mut INI,
-    data: &mut FireWeaponPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.max_shots_to_fire = INI::parse_unsigned_int(token)?;
-    Ok(())
-}
-
-const FIRE_WEAPON_POWER_FIELDS: &[FieldParse<FireWeaponPowerModuleData>] = &[FieldParse {
-    token: "MaxShotsToFire",
-    parse: parse_max_shots_to_fire,
-}];
 
 #[cfg(test)]
 mod tests {

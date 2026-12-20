@@ -158,10 +158,7 @@ impl Object {
                                 }
                             }
                             .to_string();
-                            let mut event =
-                                crate::object::special_power_template::AudioEventRts::new(
-                                    sound_name,
-                                );
+                            let mut event = crate::common::audio::AudioEventRts::new(sound_name);
                             event.set_object_id(object_id);
                             audio.add_audio_event(&event);
                         }

@@ -9,58 +9,34 @@
 
 use std::sync::{Arc, RwLock};
 
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
+use game_engine::common::thing::module::{Module, NameKeyType};
 
-use crate::common::{ObjectID, Real};
+use crate::common::ObjectID;
 use crate::helpers::TheGameLogic;
 use crate::modules::BehaviorModuleInterface;
-use crate::object::special_power_module::SpecialPowerModuleData;
+use crate::object::special_power_module::SpecialPowerDataParseFromIni;
 use crate::team::Team;
 
-/// Module data for DefectorSpecialPower.
-/// Matches C++ DefectorSpecialPowerModuleData.
-#[derive(Debug, Clone)]
-pub struct DefectorSpecialPowerModuleData {
-    pub base: SpecialPowerModuleData,
-    /// The radius around the target for cursor display.
-    /// Matches C++ m_fatCursorRadius.
-    pub fat_cursor_radius: Real,
+pub use generals_sim::object::special_power_data::DefectorSpecialPowerModuleData;
+
+pub fn parse_defector_special_power_from_ini(
+    data: &mut DefectorSpecialPowerModuleData,
+    ini: &mut INI,
+) -> Result<(), INIError> {
+    // The C++ subclass adds its leaf table after SpecialPowerModuleData.
+    ini.init_from_ini_with_inherited_fields(
+        data,
+        |data| &mut data.base,
+        crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
+        generals_sim::object::special_power_data::DEFECTOR_SPECIAL_POWER_FIELDS,
+    )
 }
 
-impl Default for DefectorSpecialPowerModuleData {
-    fn default() -> Self {
-        Self {
-            base: SpecialPowerModuleData::default(),
-            fat_cursor_radius: 0.0,
-        }
-    }
-}
-
-impl DefectorSpecialPowerModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // The C++ subclass adds its leaf table after SpecialPowerModuleData.
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
-            DEFECTOR_SPECIAL_POWER_FIELDS,
-        )
-    }
-}
-
-impl ModuleData for DefectorSpecialPowerModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.base.get_module_tag_name_key()
+impl SpecialPowerDataParseFromIni for DefectorSpecialPowerModuleData {
+    fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        parse_defector_special_power_from_ini(self, ini)
     }
 }
 
@@ -231,28 +207,6 @@ impl BehaviorModuleInterface for DefectorSpecialPower {
     }
 }
 super::interface::impl_special_power_subclass!(DefectorSpecialPower);
-
-
-// INI field parsers
-
-fn parse_fat_cursor_radius(
-    _ini: &mut INI,
-    data: &mut DefectorSpecialPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    data.fat_cursor_radius = INI::parse_real(token)?;
-    Ok(())
-}
-
-const DEFECTOR_SPECIAL_POWER_FIELDS: &[FieldParse<DefectorSpecialPowerModuleData>] =
-    &[FieldParse {
-        token: "FatCursorRadius",
-        parse: parse_fat_cursor_radius,
-    }];
 
 #[cfg(test)]
 mod tests {

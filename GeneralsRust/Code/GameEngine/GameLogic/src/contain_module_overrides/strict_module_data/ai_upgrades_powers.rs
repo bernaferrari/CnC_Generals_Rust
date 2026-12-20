@@ -1,5 +1,6 @@
 //! Strict leftover module-data registrations.
 use super::*;
+use crate::object::special_power_module::SpecialPowerDataParseFromIni;
 use game_engine::common::system::upgrade::{
     ArmorUpgradeModuleData, CommandSetUpgradeModuleData, CostModifierUpgradeModuleData,
     MaxHealthUpgradeModuleData, ModelConditionUpgradeModuleData, PassengersFireUpgradeModuleData,

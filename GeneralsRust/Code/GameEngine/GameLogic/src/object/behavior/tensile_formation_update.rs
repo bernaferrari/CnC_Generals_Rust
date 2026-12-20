@@ -12,7 +12,7 @@ use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::registry::OBJECT_REGISTRY;
-use crate::object::special_power_template::AudioEventRts;
+use crate::common::audio::AudioEventRts;
 use crate::object::{INVALID_ID as OBJECT_INVALID_ID, Object as GameObject};
 use crate::path::{PATHFIND_CELL_SIZE_F, PathfindLayerEnum, grid_to_world, world_to_grid};
 use game_engine::common::ini::INI;

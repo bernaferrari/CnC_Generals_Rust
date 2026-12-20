@@ -3,8 +3,8 @@
 // Author: Rust Port
 // Desc: Special power templates and the system that holds them
 
+use crate::common::AsciiString;
 use crate::common::science::{SCIENCE_INVALID, ScienceType};
-use crate::common::{AsciiString, LOGICFRAMES_PER_SECOND};
 use crate::object::special_power_types::SpecialPowerType;
 use game_engine::common::ini::ini::INI;
 use game_engine::common::ini::ini_special_power::{
@@ -17,7 +17,6 @@ use game_engine::common::rts::special_power::{
     SpecialPowerTemplate as RtsSpecialPowerTemplate, SpecialPowerType as RtsSpecialPowerType,
     get_special_power_store as get_rts_special_power_store,
 };
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -27,229 +26,7 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-pub use crate::common::audio::AudioEventRts;
-
-/// Academy classification type for tracking player behavior
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum AcademyClassificationType {
-    Invalid,
-    Tactical,
-    Strategic,
-    Superweapon,
-    Defensive,
-    Economic,
-}
-
-impl Default for AcademyClassificationType {
-    fn default() -> Self {
-        AcademyClassificationType::Invalid
-    }
-}
-
-/// Special power template - defines a special power's properties
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SpecialPowerTemplate {
-    /// Unique name identifier
-    name: String,
-
-    /// Unique numeric identifier
-    id: u32,
-
-    /// Type enum for fast type checking
-    power_type: SpecialPowerType,
-
-    /// Reload time in frames after using special power
-    reload_time: u32,
-
-    /// Science required to execute this power
-    required_science: ScienceType,
-
-    /// Sound to play when initiated
-    initiate_sound: AudioEventRts,
-
-    /// Sound to play at target location
-    initiate_at_location_sound: AudioEventRts,
-
-    /// Academy classification for AI advice
-    academy_classification: AcademyClassificationType,
-
-    /// Detection time in frames for infiltration powers
-    detection_time: u32,
-
-    /// Lifetime of view object created
-    view_object_duration: u32,
-
-    /// Vision range of view object
-    view_object_range: f32,
-
-    /// Radius cursor size
-    radius_cursor_radius: f32,
-
-    /// Display countdown timer for all players
-    public_timer: bool,
-
-    /// Shared between all command centers
-    shared_n_sync: bool,
-
-    /// Can be fired from side panel
-    shortcut_power: bool,
-}
-
-impl SpecialPowerTemplate {
-    /// Create a new special power template
-    /// Default values match C++ SpecialPowerTemplate constructor (SpecialPower.cpp lines 189-211)
-    pub fn new(name: String, id: u32) -> Self {
-        Self {
-            name,
-            id,
-            power_type: SpecialPowerType::Invalid,
-            reload_time: 0,
-            required_science: SCIENCE_INVALID,
-            initiate_sound: AudioEventRts::default(),
-            initiate_at_location_sound: AudioEventRts::default(),
-            academy_classification: AcademyClassificationType::Invalid,
-            // Default detection time matches C++ DEFAULT_DEFECTION_DETECTION_PROTECTION_TIME_LIMIT
-            // which is LOGICFRAMES_PER_SECOND * 10
-            detection_time: LOGICFRAMES_PER_SECOND * 10,
-            view_object_duration: 0,
-            view_object_range: 0.0,
-            radius_cursor_radius: 0.0,
-            public_timer: false,
-            shared_n_sync: false,
-            shortcut_power: false,
-        }
-    }
-
-    // Getters
-    pub fn get_name(&self) -> &str {
-        &self.name
-    }
-
-    pub fn get_id(&self) -> u32 {
-        self.id
-    }
-
-    pub fn get_special_power_type(&self) -> SpecialPowerType {
-        self.power_type
-    }
-
-    pub fn get_reload_time(&self) -> u32 {
-        self.reload_time
-    }
-
-    pub fn get_required_science(&self) -> ScienceType {
-        self.required_science
-    }
-
-    pub fn get_initiate_sound(&self) -> &AudioEventRts {
-        &self.initiate_sound
-    }
-
-    pub fn get_initiate_at_target_sound(&self) -> &AudioEventRts {
-        &self.initiate_at_location_sound
-    }
-
-    pub fn has_public_timer(&self) -> bool {
-        self.public_timer
-    }
-
-    pub fn is_shared_n_sync(&self) -> bool {
-        self.shared_n_sync
-    }
-
-    pub fn get_detection_time(&self) -> u32 {
-        self.detection_time
-    }
-
-    pub fn get_view_object_duration(&self) -> u32 {
-        self.view_object_duration
-    }
-
-    pub fn get_view_object_range(&self) -> f32 {
-        self.view_object_range
-    }
-
-    pub fn get_radius_cursor_radius(&self) -> f32 {
-        self.radius_cursor_radius
-    }
-
-    pub fn is_shortcut_power(&self) -> bool {
-        self.shortcut_power
-    }
-
-    pub fn get_academy_classification_type(&self) -> AcademyClassificationType {
-        self.academy_classification
-    }
-
-    // Setters (builder pattern)
-    pub fn with_power_type(mut self, power_type: SpecialPowerType) -> Self {
-        self.power_type = power_type;
-        self
-    }
-
-    pub fn with_reload_time(mut self, reload_time: u32) -> Self {
-        self.reload_time = reload_time;
-        self
-    }
-
-    pub fn with_required_science(mut self, science: ScienceType) -> Self {
-        self.required_science = science;
-        self
-    }
-
-    pub fn with_initiate_sound(mut self, sound: AudioEventRts) -> Self {
-        self.initiate_sound = sound;
-        self
-    }
-
-    pub fn with_initiate_at_location_sound(mut self, sound: AudioEventRts) -> Self {
-        self.initiate_at_location_sound = sound;
-        self
-    }
-
-    pub fn with_academy_classification(
-        mut self,
-        classification: AcademyClassificationType,
-    ) -> Self {
-        self.academy_classification = classification;
-        self
-    }
-
-    pub fn with_detection_time(mut self, time: u32) -> Self {
-        self.detection_time = time;
-        self
-    }
-
-    pub fn with_view_object_duration(mut self, duration: u32) -> Self {
-        self.view_object_duration = duration;
-        self
-    }
-
-    pub fn with_view_object_range(mut self, range: f32) -> Self {
-        self.view_object_range = range;
-        self
-    }
-
-    pub fn with_radius_cursor_radius(mut self, radius: f32) -> Self {
-        self.radius_cursor_radius = radius;
-        self
-    }
-
-    pub fn with_public_timer(mut self, public_timer: bool) -> Self {
-        self.public_timer = public_timer;
-        self
-    }
-
-    pub fn with_shared_n_sync(mut self, shared: bool) -> Self {
-        self.shared_n_sync = shared;
-        self
-    }
-
-    pub fn with_shortcut_power(mut self, shortcut: bool) -> Self {
-        self.shortcut_power = shortcut;
-        self
-    }
-}
+pub use generals_sim::special_power_template::{AcademyClassificationType, SpecialPowerTemplate};
 
 /// Special power store - manages all special power templates
 #[derive(Debug, Default)]
@@ -630,16 +407,8 @@ fn convert_from_rts_special_power(src: &RtsSpecialPowerTemplate) -> SpecialPower
         .with_power_type(map_rts_power_type(src.power_type))
         .with_reload_time(src.reload_time)
         .with_required_science(src.required_science)
-        .with_initiate_sound(if src.initiate_sound.is_empty() {
-            AudioEventRts::default()
-        } else {
-            AudioEventRts::new(&src.initiate_sound)
-        })
-        .with_initiate_at_location_sound(if src.initiate_at_location_sound.is_empty() {
-            AudioEventRts::default()
-        } else {
-            AudioEventRts::new(&src.initiate_at_location_sound)
-        })
+        .with_initiate_sound(src.initiate_sound.clone())
+        .with_initiate_at_location_sound(src.initiate_at_location_sound.clone())
         .with_academy_classification(map_rts_academy(src.academy_classification_type))
         .with_detection_time(src.detection_time)
         .with_view_object_duration(src.view_object_duration)
@@ -660,7 +429,7 @@ fn build_from_ini_special_power(
 
     if let Some(enum_value) = props.get("Enum") {
         if let Some(kind) = parse_special_power_enum(enum_value) {
-            template.power_type = kind;
+            template = template.with_power_type(kind);
         }
     }
 
@@ -668,83 +437,84 @@ fn build_from_ini_special_power(
         .get("ReloadTime")
         .and_then(|value| parse_duration_frames(value))
     {
-        template.reload_time = reload;
+        template = template.with_reload_time(reload);
     } else {
-        template.reload_time = ini_template.recharge_time.round().max(0.0) as u32;
+        template = template.with_reload_time(ini_template.recharge_time.round().max(0.0) as u32);
     }
 
     if ini_template.required_science != crate::common::science::SCIENCE_INVALID {
-        template.required_science = ini_template.required_science;
+        template = template.with_required_science(ini_template.required_science);
     } else if let Some(science_value) = props.get("RequiredScience") {
         let sciences: Vec<AsciiString> = science_value
             .split_whitespace()
             .map(AsciiString::from)
             .collect();
-        template.required_science = map_science_from_names(&sciences);
+        template = template.with_required_science(map_science_from_names(&sciences));
     }
 
     if let Some(sound) = props.get("InitiateSound") {
-        template.initiate_sound = AudioEventRts::new(sound.as_str());
+        template = template.with_initiate_sound(sound.clone());
     } else if !ini_template.sound_effect.is_empty() {
-        template.initiate_sound = AudioEventRts::new(ini_template.sound_effect.as_str());
+        template = template.with_initiate_sound(ini_template.sound_effect.as_str().to_string());
     }
 
     if let Some(sound) = props.get("InitiateAtLocationSound") {
-        template.initiate_at_location_sound = AudioEventRts::new(sound.as_str());
+        template = template.with_initiate_at_location_sound(sound.clone());
     }
 
     if let Some(value) = props.get("PublicTimer") {
-        template.public_timer = parse_bool_property(value);
+        template = template.with_public_timer(parse_bool_property(value));
     } else {
-        template.public_timer = ini_template.public_timer;
+        template = template.with_public_timer(ini_template.public_timer);
     }
 
     if let Some(value) = props.get("SharedSyncedTimer") {
-        template.shared_n_sync = parse_bool_property(value);
+        template = template.with_shared_n_sync(parse_bool_property(value));
     } else if ini_template.shared_synced_timer {
-        template.shared_n_sync = true;
+        template = template.with_shared_n_sync(true);
     } else if !ini_template.shared_sync_group.is_empty() {
-        template.shared_n_sync = true;
+        template = template.with_shared_n_sync(true);
     }
 
     if let Some(value) = props.get("ShortcutPower") {
-        template.shortcut_power = parse_bool_property(value);
+        template = template.with_shortcut_power(parse_bool_property(value));
     } else {
-        template.shortcut_power = ini_template.shortcut_power;
+        template = template.with_shortcut_power(ini_template.shortcut_power);
     }
 
     if let Some(value) = props.get("DetectionTime") {
         if let Some(frames) = parse_duration_frames(value) {
-            template.detection_time = frames;
+            template = template.with_detection_time(frames);
         }
     } else {
-        template.detection_time = ini_template.detection_time;
+        template = template.with_detection_time(ini_template.detection_time);
     }
 
     if let Some(value) = props.get("ViewObjectDuration") {
         if let Some(frames) = parse_duration_frames(value) {
-            template.view_object_duration = frames;
+            template = template.with_view_object_duration(frames);
         }
     } else {
-        template.view_object_duration = ini_template.view_object_duration.round().max(0.0) as u32;
+        template = template
+            .with_view_object_duration(ini_template.view_object_duration.round().max(0.0) as u32);
     }
 
     if let Some(value) = props.get("ViewObjectRange") {
         if let Ok(range) = value.parse::<f32>() {
-            template.view_object_range = range;
+            template = template.with_view_object_range(range);
         }
     } else {
-        template.view_object_range = ini_template.range;
+        template = template.with_view_object_range(ini_template.range);
     }
 
     if let Some(value) = props.get("RadiusCursorRadius") {
         if let Ok(radius) = value.parse::<f32>() {
-            template.radius_cursor_radius = radius;
+            template = template.with_radius_cursor_radius(radius);
         }
     }
 
     if let Some(value) = props.get("AcademyClassify") {
-        template.academy_classification = parse_academy_classification(value);
+        template = template.with_academy_classification(parse_academy_classification(value));
     }
 
     template
@@ -910,6 +680,7 @@ mod tests {
 
     #[test]
     fn test_audio_event() {
+        use crate::common::audio::AudioEventRts;
         let mut event = AudioEventRts::new("TestSound");
         event.set_object_id(42);
         event.set_position(&(100.0, 200.0, 50.0));

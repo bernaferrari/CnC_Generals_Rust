@@ -9,57 +9,34 @@
 
 use std::sync::Arc;
 
-use game_engine::common::ini::{FieldParse, INI, INIError};
+use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
+use game_engine::common::thing::module::{Module, NameKeyType};
 
 use crate::common::science::ScienceType;
 use crate::common::{ObjectID, Real};
 use crate::helpers::TheGameLogic;
 use crate::modules::BehaviorModuleInterface;
-use crate::object::special_power_module::SpecialPowerModuleData;
+use crate::object::special_power_module::SpecialPowerDataParseFromIni;
 
-/// Module data for CashBountyPower.
-/// Matches C++ CashBountyPowerModuleData.
-#[derive(Debug, Clone)]
-pub struct CashBountyPowerModuleData {
-    pub base: SpecialPowerModuleData,
-    /// Cash bounty percentage (parsed via INI::parsePercentToReal, 0.0 - 1.0)
-    pub default_bounty: Real,
+pub use generals_sim::object::special_power_data::CashBountyPowerModuleData;
+
+pub fn parse_cash_bounty_power_from_ini(
+    data: &mut CashBountyPowerModuleData,
+    ini: &mut INI,
+) -> Result<(), INIError> {
+    // The C++ subclass adds its leaf table after SpecialPowerModuleData.
+    ini.init_from_ini_with_inherited_fields(
+        data,
+        |data| &mut data.base,
+        crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
+        generals_sim::object::special_power_data::CASH_BOUNTY_POWER_FIELDS,
+    )
 }
 
-impl Default for CashBountyPowerModuleData {
-    fn default() -> Self {
-        Self {
-            base: SpecialPowerModuleData::default(),
-            default_bounty: 0.0,
-        }
-    }
-}
-
-impl CashBountyPowerModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // The C++ subclass adds its leaf table after SpecialPowerModuleData.
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
-            CASH_BOUNTY_POWER_FIELDS,
-        )
-    }
-}
-
-impl ModuleData for CashBountyPowerModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.base.get_module_tag_name_key()
+impl SpecialPowerDataParseFromIni for CashBountyPowerModuleData {
+    fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        parse_cash_bounty_power_from_ini(self, ini)
     }
 }
 
@@ -219,28 +196,6 @@ impl BehaviorModuleInterface for CashBountyPower {
     }
 }
 super::interface::impl_special_power_subclass!(CashBountyPower);
-
-
-// INI field parsers
-
-fn parse_bounty(
-    _ini: &mut INI,
-    data: &mut CashBountyPowerModuleData,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens
-        .iter()
-        .find(|t| **t != "=")
-        .ok_or(INIError::InvalidData)?;
-    // C++ uses INI::parsePercentToReal which converts percentage (e.g., "20%") to real (0.2)
-    data.default_bounty = INI::parse_percent_to_real(token)?;
-    Ok(())
-}
-
-const CASH_BOUNTY_POWER_FIELDS: &[FieldParse<CashBountyPowerModuleData>] = &[FieldParse {
-    token: "Bounty",
-    parse: parse_bounty,
-}];
 
 #[cfg(test)]
 mod tests {

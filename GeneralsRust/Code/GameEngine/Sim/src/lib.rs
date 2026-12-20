@@ -69,6 +69,7 @@ pub mod sneak_attack;
 pub mod special_power;
 pub mod special_power_strikes;
 mod special_power_targeting;
+pub mod special_power_template;
 mod special_power_type;
 pub mod gps_scrambler;
 pub mod inferno_fire;

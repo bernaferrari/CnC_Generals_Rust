@@ -4,54 +4,34 @@
 
 use std::sync::Arc;
 
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
+use game_engine::common::ini::{INI, INIError};
+use game_engine::common::thing::module::{Module, NameKeyType};
 
-use crate::common::{AsciiString, Coord3D, ModelConditionFlags, ObjectID};
+use crate::common::{Coord3D, ModelConditionFlags, ObjectID};
 use crate::helpers::{TheGameLogic, TheThingFactory};
 use crate::modules::BehaviorModuleInterface;
 use crate::object::special_power_module::{
-    SpecialPowerCommandOptions, SpecialPowerModule, SpecialPowerModuleData,
+    SpecialPowerCommandOptions, SpecialPowerDataParseFromIni, SpecialPowerModule,
 };
 
-#[derive(Debug, Clone)]
-pub struct BaikonurLaunchPowerModuleData {
-    pub base: SpecialPowerModuleData,
-    pub detonation_object: AsciiString,
+pub use generals_sim::object::special_power_data::BaikonurLaunchPowerModuleData;
+
+pub fn parse_baikonur_launch_power_from_ini(
+    data: &mut BaikonurLaunchPowerModuleData,
+    ini: &mut INI,
+) -> Result<(), INIError> {
+    // The C++ subclass adds its leaf table after SpecialPowerModuleData.
+    ini.init_from_ini_with_inherited_fields(
+        data,
+        |data| &mut data.base,
+        crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
+        generals_sim::object::special_power_data::BAIKONUR_LAUNCH_POWER_FIELDS,
+    )
 }
 
-impl Default for BaikonurLaunchPowerModuleData {
-    fn default() -> Self {
-        Self {
-            base: SpecialPowerModuleData::default(),
-            detonation_object: AsciiString::default(),
-        }
-    }
-}
-
-impl BaikonurLaunchPowerModuleData {
-    pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
-        // The C++ subclass adds its leaf table after SpecialPowerModuleData.
-        ini.init_from_ini_with_inherited_fields(
-            self,
-            |data| &mut data.base,
-            crate::object::special_power_module::SPECIAL_POWER_MODULE_FIELDS,
-            BAIKONUR_LAUNCH_POWER_FIELDS,
-        )
-    }
-}
-
-impl ModuleData for BaikonurLaunchPowerModuleData {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.base.base.set_module_tag_name_key(key);
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.base.get_module_tag_name_key()
+impl SpecialPowerDataParseFromIni for BaikonurLaunchPowerModuleData {
+    fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
+        parse_baikonur_launch_power_from_ini(self, ini)
     }
 }
 
@@ -233,18 +213,3 @@ impl BehaviorModuleInterface for BaikonurLaunchPower {
     }
 }
 super::interface::impl_special_power_subclass!(BaikonurLaunchPower);
-
-
-fn parse_ascii_string_field(
-    setter: &mut dyn FnMut(AsciiString),
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    setter(AsciiString::from(*token));
-    Ok(())
-}
-
-const BAIKONUR_LAUNCH_POWER_FIELDS: &[FieldParse<BaikonurLaunchPowerModuleData>] = &[FieldParse {
-    token: "DetonationObject",
-    parse: |_, data, tokens| parse_ascii_string_field(&mut |v| data.detonation_object = v, tokens),
-}];
