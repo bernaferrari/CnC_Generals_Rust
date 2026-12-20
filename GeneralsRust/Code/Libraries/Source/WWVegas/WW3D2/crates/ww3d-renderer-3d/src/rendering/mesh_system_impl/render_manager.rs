@@ -287,6 +287,43 @@ impl MeshRenderManager {
         self.depth_format = depth_format;
     }
 
+    /// Pre-compile the canonical combat mesh pipelines plus the lazy shadow
+    /// and indirect-culling pipelines so no material first visible mid-combat
+    /// pays a synchronous driver compile. Called once from
+    /// `WgpuMainRenderer::from_engine` after the render formats are known;
+    /// bare managers in unit tests skip it and stay instant.
+    pub fn prewarm_pipelines(&mut self) {
+        let compiled = self
+            .pipeline_mgr
+            .prewarm_combat_pipelines(self.color_format, self.depth_format);
+        let device = self.gpu_device.wgpu_device();
+        if let Some(indirect) = self.gpu_indirect.as_mut() {
+            indirect.prewarm(device);
+        }
+        if let Some(depth_format) = self.depth_format {
+            let color_format = self.color_format;
+            let shadow_color = self.shadow_color_argb;
+            self.shadow_volumes.get_or_insert_with(|| {
+                let mut renderer = super::shadow_volume::ShadowVolumeRenderer::new(
+                    device,
+                    color_format,
+                    depth_format,
+                );
+                if let Some(argb) = shadow_color {
+                    renderer.set_shadow_color_argb(argb);
+                }
+                renderer
+            });
+            self.soft_shadows.get_or_insert_with(|| {
+                super::soft_shadow::SoftShadowResolve::new(device, color_format, depth_format)
+            });
+        }
+        log::info!(
+            "mesh pipeline prewarm complete: {compiled} pipelines cached ({} driver compiles)",
+            self.pipeline_mgr.compiled_count(),
+        );
+    }
+
     /// Permanent identity two-mat4 storage bound as `instances` for rigid
     /// draws that are not instanced, so bind groups stay cached per page.
     pub(crate) fn rigid_dummy_instances(&mut self) -> Arc<wgpu::Buffer> {

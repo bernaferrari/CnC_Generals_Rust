@@ -116,25 +116,111 @@ impl OcclusionMaskLayer {
     }
 }
 
+/// Canonical shader-module variant: exactly the state that selects the WGSL
+/// source in `get_or_create_with_occlusion`. Two `ShaderClass` bit patterns
+/// that select the same source share one variant and one compiled module.
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+#[repr(u8)]
+enum ShaderVariantId {
+    Line,
+    Skinned,
+    ProjectedShroudSkinned,
+    BasicOpaque,
+    BasicAlpha,
+    BasicAdditive,
+    BasicDecal,
+    ProjectedShroudBasic,
+}
+
+/// Mirror of the source-selection ladder in `get_or_create_with_occlusion`.
+fn shader_variant(vertex_format: VertexFormat, shader: &ShaderClass) -> ShaderVariantId {
+    match vertex_format {
+        VertexFormat::Line => ShaderVariantId::Line,
+        VertexFormat::Skinned => ShaderVariantId::Skinned,
+        VertexFormat::ProjectedShroudSkinned => ShaderVariantId::ProjectedShroudSkinned,
+        VertexFormat::ProjectedShroudBasic => ShaderVariantId::ProjectedShroudBasic,
+        VertexFormat::Basic => {
+            if shader.get_src_blend_func() == SrcBlendFuncType::SrcAlpha
+                && shader.get_dst_blend_func() == DstBlendFuncType::InvSrcAlpha
+            {
+                ShaderVariantId::BasicAlpha
+            } else if shader.get_src_blend_func() == SrcBlendFuncType::One
+                && shader.get_dst_blend_func() == DstBlendFuncType::One
+            {
+                ShaderVariantId::BasicAdditive
+            } else if shader.get_depth_compare() == DepthCompareType::Always
+                && shader.get_depth_mask() == DepthMaskType::Disable
+            {
+                ShaderVariantId::BasicDecal
+            } else {
+                ShaderVariantId::BasicOpaque
+            }
+        }
+    }
+}
+
+/// Canonical pipeline key: exactly the state that affects the resulting
+/// `wgpu::RenderPipelineDescriptor` (and nothing else). `skinned`,
+/// `has_lighting`, `has_fog`, `texture_stage_mask`, and all shader bits that
+/// only feed uniforms or vertex colors (primary/secondary gradient, fog,
+/// texturing, detail funcs, npatch) are intentionally absent: they never
+/// change the compiled pipeline, so two materials differing only in those
+/// bits now share one cache entry instead of recompiling mid-combat.
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub struct PipelineKey {
-    pub shader_bits: u32,
-    pub skinned: bool,
-    pub has_lighting: bool,
-    pub has_fog: bool,
-    pub primitive_topology: u8, // 0=TriangleList, 1=LineList, 2=TriangleStrip
-    pub color_format: wgpu::TextureFormat,
-    pub depth_format: Option<wgpu::TextureFormat>,
-    pub vertex_format: u8, // 0=basic (pos,normal,uv), 1=skinned, 2=line (pos,color)
-    pub depth_bias: i32,
-    pub force_two_sided: bool,
+    shader_variant: u8,
+    alpha_test: bool,
+    /// Canonical decomposition of the final `wgpu::BlendState`:
+    /// `(color_src, color_dst, color_op, alpha_src, alpha_dst, alpha_op)`.
+    blend: (u8, u8, u8, u8, u8, u8),
+    /// Final depth write/compare after the occlusion-layer mutation, so two
+    /// shaders that collapse to the same depth state share one entry.
+    depth_write: bool,
+    depth_compare: u8,
+    cull_back: bool,
+    primitive_topology: u8, // 0=TriangleList, 1=LineList, 2=TriangleStrip
+    vertex_format: u8,      // 0=basic, 1=skinned, 2=line, 3/4=projected shroud
+    color_format: wgpu::TextureFormat,
+    /// Canonical depth format: `None` resolves to `SCENE_DEPTH_FORMAT` before
+    /// keying, so `None` and `Some(SCENE_DEPTH_FORMAT)` share one entry.
+    depth_format: wgpu::TextureFormat,
+    depth_bias: i32,
     occlusion_mask: Option<OcclusionMaskLayer>,
+}
+
+fn blend_factor_id(factor: wgpu::BlendFactor) -> u8 {
+    factor as u8
+}
+
+fn canonical_blend_key(blend: &wgpu::BlendState) -> (u8, u8, u8, u8, u8, u8) {
+    (
+        blend_factor_id(blend.color.src_factor),
+        blend_factor_id(blend.color.dst_factor),
+        blend.color.operation as u8,
+        blend_factor_id(blend.alpha.src_factor),
+        blend_factor_id(blend.alpha.dst_factor),
+        blend.alpha.operation as u8,
+    )
+}
+
+fn compare_function_id(compare: wgpu::CompareFunction) -> u8 {
+    compare as u8
 }
 
 #[derive(Debug)]
 pub struct WgpuPipelineManager {
     gpu_device: Arc<GpuDevice>,
     cache: HashMap<PipelineKey, Arc<wgpu::RenderPipeline>>,
+    /// Naga/wgpu shader modules keyed by the exact state that selects their
+    /// final WGSL source: `(variant, source_unmodified)`. Parsing and
+    /// validating a multi-thousand-line mesh shader is the dominant per-miss
+    /// CPU cost and is invariant across materials.
+    shader_modules: HashMap<(u8, bool), wgpu::ShaderModule>,
+    /// Pipeline layouts keyed by vertex-format id: the bind group layouts
+    /// depend only on the vertex format, never on the material.
+    pipeline_layouts: HashMap<u8, wgpu::PipelineLayout>,
+    /// Actual `device.create_render_pipeline` calls (cache misses only).
+    compiled_count: u64,
 }
 
 impl WgpuPipelineManager {
@@ -142,7 +228,179 @@ impl WgpuPipelineManager {
         Self {
             gpu_device,
             cache: HashMap::new(),
+            shader_modules: HashMap::new(),
+            pipeline_layouts: HashMap::new(),
+            compiled_count: 0,
         }
+    }
+
+    /// Number of real `device.create_render_pipeline` invocations so far.
+    pub fn compiled_count(&self) -> u64 {
+        self.compiled_count
+    }
+
+    /// Number of live entries in the pipeline cache.
+    pub fn cached_count(&self) -> usize {
+        self.cache.len()
+    }
+
+    /// Pre-compile the canonical combat pipeline set so no material variant
+    /// first visible mid-combat pays a synchronous driver compile. Shader
+    /// modules and pipeline layouts are shared across all of these, so the
+    /// cost is one upfront batch of driver pipeline compilations at init.
+    ///
+    /// Returns the number of cache entries present after the call.
+    pub fn prewarm_combat_pipelines(
+        &mut self,
+        color_format: wgpu::TextureFormat,
+        depth_format: Option<wgpu::TextureFormat>,
+    ) -> usize {
+        use crate::rendering::shader_system::shader::{
+            AlphaTestType, CullModeType, DepthCompareType, DepthMaskType, DstBlendFuncType,
+            SrcBlendFuncType,
+        };
+        let shader = |src: SrcBlendFuncType,
+                      dst: DstBlendFuncType,
+                      depth_mask: DepthMaskType,
+                      depth_compare: DepthCompareType,
+                      cull: CullModeType,
+                      alpha_test: AlphaTestType| {
+            let mut shader = ShaderClass::preset_opaque_solid();
+            shader.set_src_blend_func(src);
+            shader.set_dst_blend_func(dst);
+            shader.set_depth_mask(depth_mask);
+            shader.set_depth_compare(depth_compare);
+            shader.set_cull_mode(cull);
+            shader.set_alpha_test(alpha_test);
+            shader
+        };
+        let layers = [
+            None,
+            Some(OcclusionMaskLayer::Building),
+            Some(OcclusionMaskLayer::Unit),
+            Some(OcclusionMaskLayer::SelectionInterior),
+            Some(OcclusionMaskLayer::SelectionEdge),
+        ];
+        let culls = [CullModeType::Enable, CullModeType::Disable];
+        let atests = [AlphaTestType::Disable, AlphaTestType::Enable];
+        let tri = wgpu::PrimitiveTopology::TriangleList;
+
+        // Opaque (Basic + Skinned): the workhorse combat variants, including
+        // every occlusion-mask redraw layer.
+        for vertex_format in [VertexFormat::Basic, VertexFormat::Skinned] {
+            let skinned = matches!(vertex_format, VertexFormat::Skinned);
+            for cull in culls {
+                for atest in atests {
+                    let opaque = shader(
+                        SrcBlendFuncType::One,
+                        DstBlendFuncType::Zero,
+                        DepthMaskType::Enable,
+                        DepthCompareType::Lequal,
+                        cull,
+                        atest,
+                    );
+                    for layer in layers {
+                        self.get_or_create_with_occlusion(
+                            &opaque, 0, skinned, true, true, tri, vertex_format,
+                            color_format, depth_format, 0, false, layer,
+                        );
+                    }
+                    // Alpha blend: fading corpses, smoke, transparent props.
+                    for depth_mask in [DepthMaskType::Disable, DepthMaskType::Enable] {
+                        let alpha = shader(
+                            SrcBlendFuncType::SrcAlpha,
+                            DstBlendFuncType::InvSrcAlpha,
+                            depth_mask,
+                            DepthCompareType::Lequal,
+                            cull,
+                            atest,
+                        );
+                        self.get_or_create(
+                            &alpha, 0, skinned, true, true, tri, vertex_format,
+                            color_format, depth_format, 0, false,
+                        );
+                    }
+                }
+                // Additive: explosions, muzzle flashes, lasers (never alpha
+                // tested in practice; depth writes stay off).
+                for (src, dst) in [
+                    (SrcBlendFuncType::One, DstBlendFuncType::One),
+                    (SrcBlendFuncType::SrcAlpha, DstBlendFuncType::One),
+                ] {
+                    let additive = shader(
+                        src,
+                        dst,
+                        DepthMaskType::Disable,
+                        DepthCompareType::Lequal,
+                        cull,
+                        AlphaTestType::Disable,
+                    );
+                    self.get_or_create(
+                        &additive, 0, skinned, true, true, tri, vertex_format,
+                        color_format, depth_format, 0, false,
+                    );
+                }
+                // Decal: depth compare Always, no depth writes, both blend
+                // flavors and both alpha-test states (scorch marks, cleanup
+                // decals).
+                for (src, dst) in [
+                    (SrcBlendFuncType::SrcAlpha, DstBlendFuncType::InvSrcAlpha),
+                    (SrcBlendFuncType::One, DstBlendFuncType::Zero),
+                ] {
+                    for atest in atests {
+                        let decal = shader(
+                            src,
+                            dst,
+                            DepthMaskType::Disable,
+                            DepthCompareType::Always,
+                            cull,
+                            atest,
+                        );
+                        self.get_or_create(
+                            &decal, 0, skinned, true, true, tri, vertex_format,
+                            color_format, depth_format, 0, false,
+                        );
+                    }
+                }
+            }
+        }
+
+        // Projected shroud (rigid + skinned), both cull modes.
+        let shroud =
+            crate::rendering::projected_shroud::ProjectedShroudMaterialPassContract::CXX.shader();
+        for (vertex_format, skinned) in [
+            (VertexFormat::ProjectedShroudBasic, false),
+            (VertexFormat::ProjectedShroudSkinned, true),
+        ] {
+            for two_sided in [false, true] {
+                self.get_or_create(
+                    &shroud, 0, skinned, true, true, tri, vertex_format,
+                    color_format, depth_format, 0, two_sided,
+                );
+            }
+        }
+
+        // Lines: opaque + alpha presets, depth writes on and off.
+        for (src, dst) in [
+            (SrcBlendFuncType::One, DstBlendFuncType::Zero),
+            (SrcBlendFuncType::SrcAlpha, DstBlendFuncType::InvSrcAlpha),
+        ] {
+            for depth_mask in [DepthMaskType::Enable, DepthMaskType::Disable] {
+                let line = shader(
+                    src,
+                    dst,
+                    depth_mask,
+                    DepthCompareType::Lequal,
+                    CullModeType::Disable,
+                    AlphaTestType::Disable,
+                );
+                self.get_or_create(
+                    &line, 0, false, false, false, wgpu::PrimitiveTopology::LineList,
+                    VertexFormat::Line, color_format, depth_format, 0, false,
+                );
+            }
+        }
+        self.cache.len()
     }
 
     pub fn get_or_create(
@@ -195,21 +453,36 @@ impl WgpuPipelineManager {
             VertexFormat::ProjectedShroudSkinned => 4,
         };
 
-        let key = PipelineKey {
-            shader_bits: shader.get_bits(),
-            skinned,
-            has_lighting,
-            has_fog,
-            primitive_topology: topology_id,
+        let key = canonical_pipeline_key(
+            shader,
+            primitive_topology,
+            vertex_format,
             color_format,
             depth_format,
-            vertex_format: vertex_format_id,
             depth_bias,
             force_two_sided,
             occlusion_mask,
-        };
+        );
         if let Some(p) = self.cache.get(&key) {
             return p.clone();
+        }
+        let variant = shader_variant(vertex_format, shader);
+        let alpha_test = shader.get_alpha_test() == AlphaTestType::Enable;
+        let blend = create_blend_state_from_shader(shader);
+        let bias_state = if depth_bias != 0 {
+            wgpu::DepthBiasState {
+                constant: depth_bias,
+                slope_scale: 0.0,
+                clamp: 0.0,
+            }
+        } else {
+            wgpu::DepthBiasState::default()
+        };
+        let depth_format = depth_format.unwrap_or(ww3d_gpu::SCENE_DEPTH_FORMAT);
+        let mut depth_stencil =
+            create_depth_stencil_state_from_shader(shader, depth_format, bias_state);
+        if let Some(layer) = occlusion_mask {
+            layer.depth_stencil(&mut depth_stencil);
         }
 
         // Load WGSL based on shader flags and vertex format
@@ -260,247 +533,266 @@ impl WgpuPipelineManager {
         // `final_alpha < alpha_threshold` can never fire on (default
         // no-discard); materials with the bit keep the 96/255 reference.
         let material_mesh = matches!(vertex_format, VertexFormat::Basic | VertexFormat::Skinned);
-        let shader_source = gate_alpha_test_discard(&shader, shader_source);
-        let shader_source = if material_mesh {
-            std::borrow::Cow::Owned(mesh_binding_order(&shader_source))
+        // The alpha-test gate only rewrites sources containing the discard
+        // threshold; key the module cache on whether the source survives
+        // unmodified so both alpha-test states share one module elsewhere.
+        let source_has_threshold = shader_source.contains("96.0 / 255.0");
+        let source_unmodified = alpha_test || !source_has_threshold;
+        let module_key = (variant as u8, source_unmodified);
+        let module = if let Some(module) = self.shader_modules.get(&module_key) {
+            module
         } else {
-            shader_source
+            let shader_source = gate_alpha_test_discard(&shader, shader_source);
+            let shader_source = if material_mesh {
+                std::borrow::Cow::Owned(mesh_binding_order(&shader_source))
+            } else {
+                shader_source
+            };
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("WW3D Shader Module"),
+                source: wgpu::ShaderSource::Wgsl(shader_source.into()),
+            });
+            self.shader_modules.entry(module_key).or_insert(module)
         };
 
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("WW3D Shader Module"),
-            source: wgpu::ShaderSource::Wgsl(shader_source.into()),
-        });
-
-        let camera_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Camera BGL"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: !matches!(vertex_format, VertexFormat::Line),
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let model_bgl = if matches!(vertex_format, VertexFormat::Line) {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("Model BGL"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                ],
-            })
+        let pipeline_layout = if let Some(layout) = self.pipeline_layouts.get(&vertex_format_id)
+        {
+            layout
         } else {
-            // Live forward pass: model + lighting + cascade shadow map (PCF).
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("Model+CSM BGL"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: true,
-                            min_binding_size: None,
-                        },
-                        count: None,
+            let camera_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("Camera BGL"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: !matches!(vertex_format, VertexFormat::Line),
+                        min_binding_size: None,
                     },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: true,
-                            min_binding_size: None,
+                    count: None,
+                }],
+            });
+            let model_bgl = if matches!(vertex_format, VertexFormat::Line) {
+                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("Model BGL"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
                         },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
                         },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 3,
+                    ],
+                })
+            } else {
+                // Live forward pass: model + lighting + cascade shadow map (PCF).
+                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("Model+CSM BGL"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: true,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: true,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                multisampled: false,
+                                view_dimension: wgpu::TextureViewDimension::D2Array,
+                                sample_type: wgpu::TextureSampleType::Depth,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 4,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                            count: None,
+                        },
+                    ],
+                })
+            };
+            let uv_bgl = match vertex_format {
+                VertexFormat::Line => None,
+                VertexFormat::Skinned | VertexFormat::ProjectedShroudSkinned => Some(
+                    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                        label: Some("Skinned UV and Bones BGL"),
+                        entries: &[
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 0,
+                                visibility: wgpu::ShaderStages::VERTEX,
+                                ty: wgpu::BindingType::Buffer {
+                                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                                    has_dynamic_offset: false,
+                                    min_binding_size: None,
+                                },
+                                count: None,
+                            },
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 1,
+                                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Buffer {
+                                    ty: wgpu::BufferBindingType::Uniform,
+                                    has_dynamic_offset: true,
+                                    min_binding_size: None,
+                                },
+                                count: None,
+                            },
+                        ],
+                    }),
+                ),
+                VertexFormat::Basic | VertexFormat::ProjectedShroudBasic => Some(
+                    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                        label: Some("UV Transform BGL"),
+                        entries: &[
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 0,
+                                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Buffer {
+                                    ty: wgpu::BufferBindingType::Uniform,
+                                    has_dynamic_offset: true,
+                                    min_binding_size: None,
+                                },
+                                count: None,
+                            },
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 1,
+                                visibility: wgpu::ShaderStages::VERTEX,
+                                ty: wgpu::BindingType::Buffer {
+                                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                                    has_dynamic_offset: false,
+                                    min_binding_size: None,
+                                },
+                                count: None,
+                            },
+                        ],
+                    }),
+                ),
+            };
+            let texture_stages = match vertex_format {
+                VertexFormat::Line => 0,
+                VertexFormat::ProjectedShroudBasic | VertexFormat::ProjectedShroudSkinned => {
+                    TEXTURES_PER_GROUP
+                }
+                VertexFormat::Basic | VertexFormat::Skinned => MAX_TEXTURE_STAGES,
+            };
+            let texture_bgl = (texture_stages != 0).then(|| {
+                let mut entries = Vec::with_capacity(texture_stages * 3 + 2);
+                for i in 0..texture_stages {
+                    let binding_base = (i * 3) as u32;
+                    entries.push(wgpu::BindGroupLayoutEntry {
+                        binding: binding_base,
                         visibility: wgpu::ShaderStages::FRAGMENT,
                         ty: wgpu::BindingType::Texture {
                             multisampled: false,
-                            view_dimension: wgpu::TextureViewDimension::D2Array,
-                            sample_type: wgpu::TextureSampleType::Depth,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 4,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-                        count: None,
-                    },
-                ],
-            })
-        };
-        let uv_bgl = match vertex_format {
-            VertexFormat::Line => None,
-            VertexFormat::Skinned | VertexFormat::ProjectedShroudSkinned => Some(
-                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("Skinned UV and Bones BGL"),
-                    entries: &[
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 0,
-                            visibility: wgpu::ShaderStages::VERTEX,
-                            ty: wgpu::BindingType::Buffer {
-                                ty: wgpu::BufferBindingType::Storage { read_only: true },
-                                has_dynamic_offset: false,
-                                min_binding_size: None,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            sample_type: wgpu::TextureSampleType::Float {
+                                filterable: true,
                             },
-                            count: None,
-                        },
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 1,
-                            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Buffer {
-                                ty: wgpu::BufferBindingType::Uniform,
-                                has_dynamic_offset: true,
-                                min_binding_size: None,
-                            },
-                            count: None,
-                        },
-                    ],
-                }),
-            ),
-            VertexFormat::Basic | VertexFormat::ProjectedShroudBasic => Some(
-                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("UV Transform BGL"),
-                    entries: &[
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 0,
-                            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Buffer {
-                                ty: wgpu::BufferBindingType::Uniform,
-                                has_dynamic_offset: true,
-                                min_binding_size: None,
-                            },
-                            count: None,
-                        },
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 1,
-                            visibility: wgpu::ShaderStages::VERTEX,
-                            ty: wgpu::BindingType::Buffer {
-                                ty: wgpu::BufferBindingType::Storage { read_only: true },
-                                has_dynamic_offset: false,
-                                min_binding_size: None,
-                            },
-                            count: None,
-                        },
-                    ],
-                }),
-            ),
-        };
-        let texture_stages = match vertex_format {
-            VertexFormat::Line => 0,
-            VertexFormat::ProjectedShroudBasic | VertexFormat::ProjectedShroudSkinned => {
-                TEXTURES_PER_GROUP
-            }
-            VertexFormat::Basic | VertexFormat::Skinned => MAX_TEXTURE_STAGES,
-        };
-        let texture_bgl = (texture_stages != 0).then(|| {
-            let mut entries = Vec::with_capacity(texture_stages * 3 + 2);
-            for i in 0..texture_stages {
-                let binding_base = (i * 3) as u32;
-                entries.push(wgpu::BindGroupLayoutEntry {
-                    binding: binding_base,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        multisampled: false,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        sample_type: wgpu::TextureSampleType::Float {
-                            filterable: true,
-                        },
-                    },
-                    count: None,
-                });
-                entries.push(wgpu::BindGroupLayoutEntry {
-                    binding: binding_base + 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        multisampled: false,
-                        view_dimension: wgpu::TextureViewDimension::Cube,
-                        sample_type: wgpu::TextureSampleType::Float {
-                            filterable: true,
-                        },
-                    },
-                    count: None,
-                });
-                entries.push(wgpu::BindGroupLayoutEntry {
-                    binding: binding_base + 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                });
-            }
-            if material_mesh {
-                for binding in MESH_DIFFUSE_COLOR_BINDING..=MESH_DIFFUSE_COLOR_BINDING + 1 {
-                    entries.push(wgpu::BindGroupLayoutEntry {
-                        binding,
-                        visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Storage { read_only: true },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
                         },
                         count: None,
                     });
+                    entries.push(wgpu::BindGroupLayoutEntry {
+                        binding: binding_base + 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            multisampled: false,
+                            view_dimension: wgpu::TextureViewDimension::Cube,
+                            sample_type: wgpu::TextureSampleType::Float {
+                                filterable: true,
+                            },
+                        },
+                        count: None,
+                    });
+                    entries.push(wgpu::BindGroupLayoutEntry {
+                        binding: binding_base + 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    });
                 }
+                if material_mesh {
+                    for binding in MESH_DIFFUSE_COLOR_BINDING..=MESH_DIFFUSE_COLOR_BINDING + 1 {
+                        entries.push(wgpu::BindGroupLayoutEntry {
+                            binding,
+                            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        });
+                    }
+                }
+                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("WW3D Texture and Vertex Color BGL"),
+                    entries: &entries,
+                })
+            });
+
+            let mut bgls = vec![&camera_bgl];
+            if material_mesh {
+                bgls.extend(texture_bgl.iter());
+                bgls.extend(uv_bgl.iter());
+                bgls.push(&model_bgl);
+            } else {
+                // Lines and projected shroud retain their authored shader slots.
+                bgls.push(&model_bgl);
+                bgls.extend(uv_bgl.iter());
+                bgls.extend(texture_bgl.iter());
             }
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("WW3D Texture and Vertex Color BGL"),
-                entries: &entries,
-            })
-        });
 
-        let mut bgls = vec![&camera_bgl];
-        if material_mesh {
-            bgls.extend(texture_bgl.iter());
-            bgls.extend(uv_bgl.iter());
-            bgls.push(&model_bgl);
-        } else {
-            // Lines and projected shroud retain their authored shader slots.
-            bgls.push(&model_bgl);
-            bgls.extend(uv_bgl.iter());
-            bgls.extend(texture_bgl.iter());
-        }
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("WW3D Pipeline Layout"),
+                bind_group_layouts: &bgls.iter().copied().map(Some).collect::<Vec<_>>(),
+                immediate_size: 0,
+            });
 
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("WW3D Pipeline Layout"),
-            bind_group_layouts: &bgls.iter().copied().map(Some).collect::<Vec<_>>(),
-            immediate_size: 0,
-        });
+            self.pipeline_layouts
+                .entry(vertex_format_id)
+                .or_insert(pipeline_layout)
+        };
 
         // Vertex formats based on vertex format type
         let vertex_layout = match vertex_format {
@@ -617,34 +909,27 @@ impl WgpuPipelineManager {
             }
         };
 
-        let blend = create_blend_state_from_shader(shader);
-        let bias_state = if depth_bias != 0 {
-            wgpu::DepthBiasState {
-                constant: depth_bias,
-                slope_scale: 0.0,
-                clamp: 0.0,
-            }
-        } else {
-            wgpu::DepthBiasState::default()
-        };
-
-        let depth_format = depth_format.unwrap_or(ww3d_gpu::SCENE_DEPTH_FORMAT);
-        let mut depth_stencil = create_depth_stencil_state_from_shader(shader, depth_format, bias_state);
-        if let Some(layer) = occlusion_mask {
-            layer.depth_stencil(&mut depth_stencil);
-        }
-
+        self.compiled_count += 1;
+        log::debug!(
+            "mesh pipeline cache miss #{}: variant={} alpha_test={} cull_back={} vf={} occlusion={:?}",
+            self.compiled_count,
+            key.shader_variant,
+            key.alpha_test,
+            key.cull_back,
+            key.vertex_format,
+            key.occlusion_mask,
+        );
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("WW3D Render Pipeline"),
-            layout: Some(&pipeline_layout),
+            layout: Some(pipeline_layout),
             vertex: wgpu::VertexState {
-                module: &module,
+                module,
                 entry_point: Some("vs_main"),
                 buffers: &[Some(vertex_layout)],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             fragment: Some(wgpu::FragmentState {
-                module: &module,
+                module,
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: color_format,
@@ -703,6 +988,246 @@ mod tests {
     use std::sync::Arc;
     use std::sync::mpsc;
     use wgpu::util::DeviceExt;
+
+    use crate::rendering::shader_system::shader::{
+        AlphaTestType, CullModeType, DepthCompareType, DepthMaskType, DstBlendFuncType,
+        FogFuncType, PriGradientType, SrcBlendFuncType, TexturingType,
+    };
+
+    fn key_of(
+        shader: &ShaderClass,
+        vertex_format: VertexFormat,
+        depth_format: Option<wgpu::TextureFormat>,
+        depth_bias: i32,
+        force_two_sided: bool,
+        occlusion_mask: Option<OcclusionMaskLayer>,
+    ) -> PipelineKey {
+        canonical_pipeline_key(
+            shader,
+            wgpu::PrimitiveTopology::TriangleList,
+            vertex_format,
+            wgpu::TextureFormat::Bgra8Unorm,
+            depth_format,
+            depth_bias,
+            force_two_sided,
+            occlusion_mask,
+        )
+    }
+
+    #[test]
+    fn pipeline_key_canonicalization_ignores_non_pipeline_state() {
+        let base = ShaderClass::preset_opaque_solid();
+        let reference = key_of(&base, VertexFormat::Basic, None, 0, false, None);
+
+        // Uniform-only shader bits: primary gradient, fog, texturing all feed
+        // material uniforms or vertex colors, never the pipeline descriptor.
+        for mutate in [
+            (|s: &mut ShaderClass| s.set_pri_gradient(PriGradientType::Add))
+                as fn(&mut ShaderClass),
+            |s: &mut ShaderClass| s.set_fog_func(FogFuncType::Enable),
+            |s: &mut ShaderClass| s.set_texturing(TexturingType::Enable),
+        ] {
+            let mut variant = base;
+            mutate(&mut variant);
+            assert_ne!(
+                variant.get_bits(),
+                base.get_bits(),
+                "test mutation must actually change shader bits"
+            );
+            assert_eq!(
+                key_of(&variant, VertexFormat::Basic, None, 0, false, None),
+                reference,
+                "non-pipeline shader bits must not change the key"
+            );
+        }
+
+        // `skinned`/`has_lighting`/`has_fog` are not even inputs of the key:
+        // they never influenced the descriptor, only the old cache key.
+        // Depth format None resolves to SCENE_DEPTH_FORMAT before keying.
+        assert_eq!(
+            key_of(&base, VertexFormat::Basic, Some(ww3d_gpu::SCENE_DEPTH_FORMAT), 0, false, None),
+            reference,
+            "None and Some(SCENE_DEPTH_FORMAT) must share one key"
+        );
+    }
+
+    #[test]
+    fn pipeline_key_canonicalization_distinguishes_pipeline_state() {
+        let base = ShaderClass::preset_opaque_solid();
+        let reference = key_of(&base, VertexFormat::Basic, None, 0, false, None);
+        let distinct = |mutate: fn(&mut ShaderClass)| {
+            let mut variant = base;
+            mutate(&mut variant);
+            key_of(&variant, VertexFormat::Basic, None, 0, false, None)
+        };
+        assert_ne!(
+            distinct(|s| s.set_alpha_test(AlphaTestType::Enable)),
+            reference,
+            "alpha test"
+        );
+        assert_ne!(
+            distinct(|s| {
+                s.set_src_blend_func(SrcBlendFuncType::SrcAlpha);
+                s.set_dst_blend_func(DstBlendFuncType::InvSrcAlpha);
+            }),
+            reference,
+            "blend funcs"
+        );
+        assert_ne!(
+            distinct(|s| s.set_depth_mask(DepthMaskType::Disable)),
+            reference,
+            "depth mask"
+        );
+        assert_ne!(
+            distinct(|s| s.set_depth_compare(DepthCompareType::Less)),
+            reference,
+            "depth compare"
+        );
+        assert_ne!(
+            distinct(|s| s.set_cull_mode(CullModeType::Disable)),
+            reference,
+            "cull mode"
+        );
+        assert_ne!(
+            key_of(&base, VertexFormat::Basic, None, 0, true, None),
+            reference,
+            "force two sided"
+        );
+        assert_ne!(
+            key_of(&base, VertexFormat::Basic, None, 2, false, None),
+            reference,
+            "depth bias"
+        );
+        for layer in [
+            OcclusionMaskLayer::Building,
+            OcclusionMaskLayer::Unit,
+            OcclusionMaskLayer::SelectionInterior,
+            OcclusionMaskLayer::SelectionEdge,
+        ] {
+            assert_ne!(
+                key_of(&base, VertexFormat::Basic, None, 0, false, Some(layer)),
+                reference,
+                "occlusion layer {layer:?}"
+            );
+        }
+        // Line pipelines ignore the variant ladder, so blend state alone
+        // must distinguish keys there.
+        let line_alpha = {
+            let mut s = base;
+            s.set_src_blend_func(SrcBlendFuncType::SrcAlpha);
+            s.set_dst_blend_func(DstBlendFuncType::InvSrcAlpha);
+            s
+        };
+        assert_ne!(
+            key_of(&line_alpha, VertexFormat::Line, None, 0, false, None),
+            key_of(&base, VertexFormat::Line, None, 0, false, None),
+            "blend distinguishes line pipeline keys"
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn unused_bit_variants_compile_one_pipeline_and_prewarm_covers_combat_presets() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::all(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
+            .expect("native pipeline prewarm GPU adapter");
+        // STANDALONE DEVICE: #[cfg(test)] pipeline cache test, not on the game path.
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: wgpu::Limits {
+                max_bind_groups: 4,
+                max_sampled_textures_per_shader_stage: 17,
+                ..Default::default()
+            },
+            label: Some("pipeline-prewarm-test"),
+            ..Default::default()
+        }))
+        .expect("native pipeline prewarm GPU device");
+        let gpu = Arc::new(GpuDevice::from_shared(Arc::new(device), Arc::new(queue)));
+        let mut manager = WgpuPipelineManager::new(gpu);
+        let color = wgpu::TextureFormat::Bgra8Unorm;
+        // Occlusion-mask pipelines use the stencil aspect, so match the
+        // production scene depth format exactly.
+        let depth = Some(ww3d_gpu::SCENE_DEPTH_FORMAT);
+        let tri = wgpu::PrimitiveTopology::TriangleList;
+
+        // (a) Materials differing only in non-pipeline bits compile once.
+        let base = ShaderClass::preset_opaque_solid();
+        manager.get_or_create(&base, 0, false, true, true, tri, VertexFormat::Basic, color, depth, 0, false);
+        assert_eq!(manager.compiled_count(), 1);
+        for mutate in [
+            (|s: &mut ShaderClass| s.set_pri_gradient(PriGradientType::Add))
+                as fn(&mut ShaderClass),
+            |s: &mut ShaderClass| s.set_fog_func(FogFuncType::Enable),
+            |s: &mut ShaderClass| s.set_texturing(TexturingType::Enable),
+        ] {
+            let mut variant = base;
+            mutate(&mut variant);
+            manager.get_or_create(&variant, 0, false, true, true, tri, VertexFormat::Basic, color, depth, 0, false);
+        }
+        // has_lighting/has_fog/skinned flag variations must also hit the cache.
+        manager.get_or_create(&base, 0, false, false, false, tri, VertexFormat::Basic, color, depth, 0, false);
+        manager.get_or_create(&base, 3, true, false, true, tri, VertexFormat::Basic, color, depth, 0, false);
+        assert_eq!(
+            manager.compiled_count(),
+            1,
+            "materials differing only in unused bits must share one compiled pipeline"
+        );
+
+        // (b) After prewarm, standard combat presets compile nothing new.
+        manager.prewarm_combat_pipelines(color, depth);
+        let compiled_after_prewarm = manager.compiled_count();
+        assert!(
+            compiled_after_prewarm >= 20,
+            "prewarm should compile the combat set, got {compiled_after_prewarm}"
+        );
+        let mut requests = Vec::new();
+        for skinned in [false, true] {
+            let vertex_format = if skinned { VertexFormat::Skinned } else { VertexFormat::Basic };
+            requests.push((ShaderClass::preset_opaque_solid(), vertex_format, skinned));
+            requests.push((ShaderClass::preset_alpha_solid(), vertex_format, skinned));
+            // Alpha-test foliage/chainlink style: opaque + alpha test.
+            let mut atest = ShaderClass::preset_opaque_solid();
+            atest.set_alpha_test(AlphaTestType::Enable);
+            requests.push((atest, vertex_format, skinned));
+            // Additive explosion / muzzle flash.
+            let mut additive = ShaderClass::preset_opaque_solid();
+            additive.set_src_blend_func(SrcBlendFuncType::One);
+            additive.set_dst_blend_func(DstBlendFuncType::One);
+            additive.set_depth_mask(DepthMaskType::Disable);
+            requests.push((additive, vertex_format, skinned));
+        }
+        for (shader, vertex_format, skinned) in &requests {
+            manager.get_or_create(shader, 0, *skinned, true, true, tri, *vertex_format, color, depth, 0, false);
+        }
+        // Occlusion-mask redraws of opaque skinned/rigid meshes.
+        let occluded = ShaderClass::preset_opaque_solid();
+        for layer in [
+            OcclusionMaskLayer::Building,
+            OcclusionMaskLayer::Unit,
+            OcclusionMaskLayer::SelectionInterior,
+            OcclusionMaskLayer::SelectionEdge,
+        ] {
+            manager.get_or_create_with_occlusion(
+                &occluded, 0, false, true, true, tri, VertexFormat::Basic, color, depth, 0,
+                false, Some(layer),
+            );
+        }
+        // Projected shroud, both formats.
+        let shroud = ProjectedShroudMaterialPassContract::CXX.shader();
+        manager.get_or_create(&shroud, 0, false, true, true, tri, VertexFormat::ProjectedShroudBasic, color, depth, 0, false);
+        manager.get_or_create(&shroud, 0, true, true, true, tri, VertexFormat::ProjectedShroudSkinned, color, depth, 0, false);
+        assert_eq!(
+            manager.compiled_count(),
+            compiled_after_prewarm,
+            "no combat preset may compile a pipeline after prewarm (compiled {} -> {})",
+            compiled_after_prewarm,
+            manager.compiled_count()
+        );
+    }
 
     /// Exercise the real WGPU shader/pipeline validator when a software or
     /// hardware adapter is available.  Headless CI is allowed to skip this
@@ -1090,10 +1615,24 @@ mod tests {
             contents: bytemuck::cast_slice(&model[..16]),
             usage: wgpu::BufferUsages::STORAGE,
         });
-        let uv_only = [wgpu::BindGroupEntry {
-            binding: 0,
-            resource: uv_buffer.as_entire_binding(),
-        }];
+        // The rigid UV Transform layout carries the instance storage buffer
+        // at binding 1 (Batch B): opaque.wgsl only fetches it when
+        // mapper_meta.w == 2, but validation requires the binding.
+        let rigid_instances = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("projected-shroud-rigid-instances"),
+            contents: bytemuck::cast_slice(&model[..32]),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let uv_only = [
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uv_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: rigid_instances.as_entire_binding(),
+            },
+        ];
         let uv_and_bones = [
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -1246,6 +1785,71 @@ mod tests {
         drop(bytes);
         readback.unmap();
         pixels
+    }
+}
+
+/// Compute the canonical pipeline key for one draw configuration: exactly the
+/// inputs that change the resulting `wgpu::RenderPipelineDescriptor`. Pure
+/// and GPU-free so unit tests can verify canonicalization directly.
+#[allow(clippy::too_many_arguments)]
+fn canonical_pipeline_key(
+    shader: &ShaderClass,
+    primitive_topology: wgpu::PrimitiveTopology,
+    vertex_format: VertexFormat,
+    color_format: wgpu::TextureFormat,
+    depth_format: Option<wgpu::TextureFormat>,
+    depth_bias: i32,
+    force_two_sided: bool,
+    occlusion_mask: Option<OcclusionMaskLayer>,
+) -> PipelineKey {
+    let topology_id = match primitive_topology {
+        wgpu::PrimitiveTopology::TriangleList => 0,
+        wgpu::PrimitiveTopology::LineList => 1,
+        wgpu::PrimitiveTopology::TriangleStrip => 2,
+        _ => 0,
+    };
+    let vertex_format_id = match vertex_format {
+        VertexFormat::Basic => 0,
+        VertexFormat::Skinned => 1,
+        VertexFormat::Line => 2,
+        VertexFormat::ProjectedShroudBasic => 3,
+        VertexFormat::ProjectedShroudSkinned => 4,
+    };
+    let variant = shader_variant(vertex_format, shader);
+    let alpha_test = shader.get_alpha_test() == AlphaTestType::Enable;
+    let blend = create_blend_state_from_shader(shader);
+    let bias_state = if depth_bias != 0 {
+        wgpu::DepthBiasState {
+            constant: depth_bias,
+            slope_scale: 0.0,
+            clamp: 0.0,
+        }
+    } else {
+        wgpu::DepthBiasState::default()
+    };
+    let depth_format = depth_format.unwrap_or(ww3d_gpu::SCENE_DEPTH_FORMAT);
+    let mut depth_stencil =
+        create_depth_stencil_state_from_shader(shader, depth_format, bias_state);
+    if let Some(layer) = occlusion_mask {
+        layer.depth_stencil(&mut depth_stencil);
+    }
+    PipelineKey {
+        shader_variant: variant as u8,
+        alpha_test,
+        blend: canonical_blend_key(&blend),
+        depth_write: depth_stencil.depth_write_enabled.unwrap_or(false),
+        depth_compare: compare_function_id(
+            depth_stencil.depth_compare.unwrap_or(wgpu::CompareFunction::Always),
+        ),
+        cull_back: !force_two_sided
+            && shader.get_cull_mode()
+                == crate::rendering::shader_system::shader::CullModeType::Enable,
+        primitive_topology: topology_id,
+        vertex_format: vertex_format_id,
+        color_format,
+        depth_format,
+        depth_bias,
+        occlusion_mask,
     }
 }
 

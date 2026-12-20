@@ -187,6 +187,9 @@ impl WgpuMainRenderer {
             guard
                 .mesh_render_manager
                 .set_render_formats(color_format, depth_format);
+            if std::env::var_os("GENERALS_NO_PIPELINE_PREWARM").is_none() {
+                guard.mesh_render_manager.prewarm_pipelines();
+            }
             guard.set_camera(CameraClass::new());
         }
 

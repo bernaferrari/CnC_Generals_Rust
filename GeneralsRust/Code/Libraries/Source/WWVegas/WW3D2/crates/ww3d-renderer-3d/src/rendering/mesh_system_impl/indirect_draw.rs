@@ -140,6 +140,12 @@ impl GpuIndirectDrawSystem {
         }
     }
 
+    /// Compile the culling compute pipeline up front so the first
+    /// indirect-batched frame does not pay a synchronous driver compile.
+    pub fn prewarm(&mut self, device: &wgpu::Device) {
+        self.pipeline_for(device);
+    }
+
     fn pipeline_for(&mut self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
         if self.pipeline.is_none() {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
