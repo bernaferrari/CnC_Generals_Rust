@@ -1985,3 +1985,77 @@ fn translated_crowd_lanes_do_not_expand_neighbors_on_open_ground() {
     }
     assert_eq!(expanded.get(), 0);
 }
+
+#[test]
+fn occupied_goal_rejects_immediately_when_bridge_is_distant() {
+    // With a layer existing only far from the goal, the occupied-goal
+    // early-out must still fire: C++ ground pathing cannot step onto that
+    // distant layer, so flooding the whole map is wasted work.
+    let mut pf = AStarPathfinder::new(20, 20);
+    pf.set_cell_type_on_layer(GridCoord::new(18, 18), PathfindLayerEnum::Top, PathfindCellType::Clear);
+    let start = GridCoord::new(2, 2);
+    let goal = GridCoord::new(8, 8);
+    let extra = |cell: GridCoord, _layer: PathfindLayerEnum| {
+        if cell == goal { OCCUPANCY_REJECT_COST } else { 0 }
+    };
+    let result = pf.find_path_with_start_layer_and_layers_policy(
+        start,
+        goal,
+        PathfindLayerEnum::Ground,
+        PathfindLayerEnum::Ground,
+        SURFACE_GROUND,
+        false,
+        100,
+        false,
+        ObstacleIgnore::Cells(None),
+        Some(&extra as &dyn Fn(GridCoord, PathfindLayerEnum) -> u32),
+        false,
+        None,
+        None,
+        None,
+        false,
+        false,
+        None,
+        None,
+        None,
+    );
+    assert_eq!(result, Err(0), "distant bridge must not defeat the occupied-goal early-out");
+}
+
+#[test]
+fn occupied_goal_near_elevated_layer_still_searches() {
+    // A bridge cell adjacent to the goal can legitimately receive the path,
+    // so the early-out must not fire and the search must examine cells.
+    let mut pf = AStarPathfinder::new(20, 20);
+    pf.set_cell_type_on_layer(GridCoord::new(8, 9), PathfindLayerEnum::Top, PathfindCellType::Clear);
+    let start = GridCoord::new(2, 2);
+    let goal = GridCoord::new(8, 8);
+    let extra = |cell: GridCoord, _layer: PathfindLayerEnum| {
+        if cell == goal { OCCUPANCY_REJECT_COST } else { 0 }
+    };
+    let result = pf.find_path_with_start_layer_and_layers_policy(
+        start,
+        goal,
+        PathfindLayerEnum::Ground,
+        PathfindLayerEnum::Ground,
+        SURFACE_GROUND,
+        false,
+        100,
+        false,
+        ObstacleIgnore::Cells(None),
+        Some(&extra as &dyn Fn(GridCoord, PathfindLayerEnum) -> u32),
+        false,
+        None,
+        None,
+        None,
+        false,
+        false,
+        None,
+        None,
+        None,
+    );
+    assert!(
+        !matches!(result, Err(0)),
+        "layer adjacent to the goal must disable the zero-work rejection"
+    );
+}

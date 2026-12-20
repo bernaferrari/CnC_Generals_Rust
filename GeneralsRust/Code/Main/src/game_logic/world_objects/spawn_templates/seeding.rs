@@ -799,6 +799,46 @@ impl GameLogic {
                     .flatten()
                     .is_some_and(|(idx, _)| !module.condition_states[idx].particle_sys_bones.is_empty())
             });
+        template.particle_sys_bone_condition_mask = if !template.has_particle_sys_bones {
+            0
+        } else if template.has_default_particle_sys_bones {
+            u128::MAX
+        } else {
+            let mut mask = 0u128;
+            for module in &definition.draw_modules {
+                let particle_states: Vec<_> = module
+                    .condition_states
+                    .iter()
+                    .filter(|state| !state.is_transition && !state.particle_sys_bones.is_empty())
+                    .collect();
+                if particle_states.is_empty() {
+                    continue;
+                }
+                // A zero-mask non-particle default state always wins selection
+                // over a zero-overlap particle state (yes_extraneous 0). Without
+                // it a particle state could be selected on zero matching bits,
+                // so the condition mask cannot prove a skip — stay conservative.
+                let has_clean_zero_default = module.condition_states.iter().any(|state| {
+                    !state.is_transition
+                        && state.particle_sys_bones.is_empty()
+                        && state.condition_set_masks().iter().any(|m| *m == Some(0))
+                });
+                let mut module_mask = 0u128;
+                let mut conservative = !has_clean_zero_default;
+                for state in particle_states {
+                    for set_mask in state.condition_set_masks().iter() {
+                        match set_mask {
+                            Some(bits) if *bits != 0 => module_mask |= bits,
+                            // Parse failure or a zero-mask particle state can be
+                            // selected with zero overlap: no skip is provable.
+                            _ => conservative = true,
+                        }
+                    }
+                }
+                mask |= if conservative { u128::MAX } else { module_mask };
+            }
+            if mask == 0 { u128::MAX } else { mask }
+        };
         template.has_origin_particle_sys_bones = template.has_particle_sys_bones
             && definition.draw_modules.iter().any(|module| {
                 module.condition_states.iter().any(|state| {
@@ -1249,4 +1289,60 @@ fn worker_shadow_texture_survives_retail_object_admission_and_partial_refresh() 
     let mut existing = ThingTemplate::new("GLAInfantryWorker");
     GameLogic::apply_authored_template_metadata(&mut existing, definition);
     assert_shadow(&existing);
+}
+
+#[test]
+fn particle_sys_bone_condition_mask_tracks_particle_state_conditions() {
+    let mut parser = crate::assets::IniParser::new();
+    parser
+        .parse_ini_content(
+            "Object BoneMaskProbe\n  Draw = W3DModelDraw BoneDraw\n    DefaultConditionState\n      Model = BoneMaskProbe.w3d\n    End\n    ConditionState = DAMAGED\n      Model = BoneMaskProbeD.w3d\n      ParticleSysBone = fire FireSmall\n    End\n  End\nEnd\n",
+            "BoneMaskProbe.ini",
+        )
+        .unwrap();
+    let definition = parser.get_definition("BoneMaskProbe").unwrap();
+    let mut template = ThingTemplate::new("BoneMaskProbe");
+    GameLogic::apply_authored_template_metadata(&mut template, definition);
+    let bit = |name: &str| {
+        let index = crate::game_logic::host_enum_table_residual::model_condition_bit_name_index(name)
+            .expect("known C++ ModelCondition flag");
+        1u128
+            .checked_shl(u32::try_from(index).unwrap())
+            .expect("condition bit fits retained u128 bank")
+    };
+    let damaged = bit("DAMAGED");
+    let moving = bit("MOVING");
+    assert!(template.has_particle_sys_bones);
+    assert!(
+        !template.has_default_particle_sys_bones,
+        "the clean zero-mask default carries no bones"
+    );
+    assert_eq!(
+        template.particle_sys_bone_condition_mask, damaged,
+        "only the DAMAGED particle state contributes its condition mask"
+    );
+    // The fast skip: MOVING-only bits never select the DAMAGED bone state.
+    assert_eq!(moving & template.particle_sys_bone_condition_mask, 0);
+    // DAMAGED bits must still scan (and therefore emit) the particle bones.
+    assert_ne!(damaged & template.particle_sys_bone_condition_mask, 0);
+}
+
+#[test]
+fn particle_sys_bone_condition_mask_conservative_without_clean_default() {
+    let mut parser = crate::assets::IniParser::new();
+    parser
+        .parse_ini_content(
+            "Object BoneMaskNoDefault\n  Draw = W3DModelDraw BoneDraw\n    ConditionState = DAMAGED\n      Model = BoneMaskNoDefaultD.w3d\n      ParticleSysBone = fire FireSmall\n    End\n  End\nEnd\n",
+            "BoneMaskNoDefault.ini",
+        )
+        .unwrap();
+    let definition = parser.get_definition("BoneMaskNoDefault").unwrap();
+    let mut template = ThingTemplate::new("BoneMaskNoDefault");
+    GameLogic::apply_authored_template_metadata(&mut template, definition);
+    assert!(template.has_particle_sys_bones);
+    assert_eq!(
+        template.particle_sys_bone_condition_mask,
+        u128::MAX,
+        "no zero-mask default means zero-overlap selection is possible"
+    );
 }

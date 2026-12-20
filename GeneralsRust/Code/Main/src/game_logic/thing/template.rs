@@ -1056,6 +1056,11 @@ pub struct ThingTemplate {
     /// condition state authors any ParticleSysBone.
     #[serde(skip)]
     pub(crate) has_default_particle_sys_bones: bool,
+    /// OR of condition-bit masks of every particle-bearing draw state;
+    /// `(model_condition_bits & mask) == 0` proves no ParticleSysBone state
+    /// can be selected. `u128::MAX` when any parse/default case is ambiguous.
+    #[serde(skip)]
+    pub(crate) particle_sys_bone_condition_mask: u128,
     /// Precomputed at admission: true iff any DrawModule authors an origin-bound
     /// (`NONE` or empty bone name) ParticleSysBone that can emit without bone pose data.
     #[serde(skip)]
@@ -1988,6 +1993,7 @@ impl ThingTemplate {
             default_draw_without_fog_memory: false,
             has_particle_sys_bones: false,
             has_default_particle_sys_bones: false,
+            particle_sys_bone_condition_mask: 0,
             has_origin_particle_sys_bones: false,
             has_missile_launcher_behavior: None,
             has_point_defense_laser: None,

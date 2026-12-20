@@ -118,13 +118,31 @@ impl GameLogic {
                 && (!obj.thing().template.has_particle_sys_bones
                     || (!has_bone_poses && !obj.thing().template.has_origin_particle_sys_bones)
                     || (obj.model_condition_bits == 0
-                        && !obj.thing().template.has_default_particle_sys_bones))
+                        && !obj.thing().template.has_default_particle_sys_bones)
+                    || (!obj.thing().template.has_default_particle_sys_bones
+                        && (obj.model_condition_bits
+                            & obj.thing().template.particle_sys_bone_condition_mask)
+                            == 0))
                 && (bone_systems.is_empty() || !bone_systems.contains_key(&id))
             {
                 continue;
             }
             let pos = obj.get_position();
             let yaw = obj.get_orientation();
+            // Without the bone cache the scan runs anyway; do it before the
+            // shroud query so empty objects never take the shroud lock.
+            let pre_scanned = if can_cache_bones {
+                None
+            } else {
+                let bones = self.receiving_particle_sys_bones(
+                    &obj.template_name, obj.model_condition_bits, Some(obj), particle_owner,
+                );
+                let owned = bone_systems.remove(&id).unwrap_or_default();
+                if bones.is_empty() && owned.is_empty() {
+                    continue;
+                }
+                Some((bones, owned))
+            };
             let shrouded = match fx_local_player {
                 Some(player) => {
                     let guard = shroud_guard.get_or_insert_with(|| {
@@ -156,10 +174,16 @@ impl GameLogic {
             }
             // Drop shroud lock before particle sync callbacks that may read shroud.
             shroud_guard = None;
-            let bones = self.receiving_particle_sys_bones(
-                &obj.template_name, obj.model_condition_bits, Some(obj), particle_owner,
-            );
-            let owned = bone_systems.remove(&id).unwrap_or_default();
+            let (bones, owned) = match pre_scanned {
+                Some(pair) => pair,
+                None => {
+                    let bones = self.receiving_particle_sys_bones(
+                        &obj.template_name, obj.model_condition_bits, Some(obj), particle_owner,
+                    );
+                    let owned = bone_systems.remove(&id).unwrap_or_default();
+                    (bones, owned)
+                }
+            };
             if bones.is_empty() && owned.is_empty() {
                 if can_cache_bones {
                     self.particle_bone_sync_cache.insert(id, sync_key);

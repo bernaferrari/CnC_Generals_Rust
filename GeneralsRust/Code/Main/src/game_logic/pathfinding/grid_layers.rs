@@ -133,6 +133,40 @@ impl WallCells {
 }
 
 impl PathfindingGrid {
+    /// Whether any elevated-layer access touches the 3x3 neighborhood of a
+    /// ground cell: a connect-layer ground cell, a bridge layer cell, or a
+    /// wall cell. C++ ground paths can step onto a layer only within one
+    /// expansion of the goal, so a distant bridge or wall must not disable
+    /// the occupied-goal early-out.
+    pub(super) fn has_elevated_layer_near(&self, pos: GridPos) -> bool {
+        if self.bridge_layers.is_empty() && self.wall_cells.bounds().is_none() {
+            return false;
+        }
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let (nx, ny) = (pos.x + dx, pos.y + dy);
+                if nx < 0 || ny < 0 || nx >= self.width || ny >= self.height {
+                    continue;
+                }
+                let idx = ny as usize * self.width as usize + nx as usize;
+                if self.ground_connect.get(idx).copied().unwrap_or(0) != 0 {
+                    return true;
+                }
+                if self
+                    .bridge_layers
+                    .iter()
+                    .any(|layer| layer.cells.contains_key(&(nx, ny)))
+                {
+                    return true;
+                }
+                if self.wall_cells.get(GridPos::new(nx, ny)).is_some() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub(super) fn terrain_zone_passable(ty: PathfindCellType) -> bool {
         // Terrain-only: structures (Obstacle) are ignored for UI zones.
         !matches!(

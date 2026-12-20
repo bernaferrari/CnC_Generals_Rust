@@ -1570,6 +1570,9 @@ impl PathfindingSystem {
                 cell_count += 1;
             }
         }
+        // C++ cleanOpenAndClosedLists (AIPathfind.cpp:4798) charges the
+        // per-frame cell budget with the open+closed list size.
+        self.note_cells_allocated(g_score.len());
         let (dest, dest_layer) = found?;
         let mut key = (dest.x, dest.y, dest_layer as u8);
         if key.2 == PathfindLayerEnum::Ground as u8 && self.grid.is_pinched(dest) {
@@ -2151,6 +2154,9 @@ impl PathfindingSystem {
                 surfaces, is_crusher, seeker_player, self.seeker_crusher_level, ground_source,
             ))
         });
+        // C++ cleanOpenAndClosedLists (AIPathfind.cpp:4798) charges the
+        // per-frame cell budget with start + examined cells.
+        self.note_cells_allocated((examined_cells.max(0) as usize).saturating_add(1));
         self.closest_path_scratch = scratch;
         route
     }

@@ -90,6 +90,7 @@ impl PathfindingSystem {
             map_ready: false,
             crate_astar: None,
             closest_path_scratch: Default::default(),
+            attack_path_scratch: Default::default(),
             bridge_jumps_cache: std::cell::RefCell::new(None),
             path_schedule: Default::default(),
             crowd_flow: Default::default(),
@@ -1072,13 +1073,13 @@ impl PathfindingSystem {
         // Bound the cache to this immutable search. A hash collision only
         // causes a rescan, never a different mover or layer's answer.
         let samples = FootprintSampleCache::new();
-        let unlayered_ground = start_resolved_layer == PathfindLayerEnum::Ground
+        let ground_goal_isolated_from_elevated = start_resolved_layer
+            == PathfindLayerEnum::Ground
             && goal_resolved_layer == PathfindLayerEnum::Ground
-            && self.grid.bridge_layers.is_empty()
-            && self.grid.wall_cells.bounds().is_none();
+            && !self.grid.has_elevated_layer_near(goal);
         // Mirror `AStarPathfinder`'s unlayered occupied-goal rejection before
         // running hierarchical zone pruning or allocating `ignore_cells`.
-        if unlayered_ground
+        if ground_goal_isolated_from_elevated
             && !start_obstacle
             && !ignore_covers(&self.grid, goal)
             && samples

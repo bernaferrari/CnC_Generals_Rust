@@ -21,11 +21,13 @@ struct HordeMember {
     rules: HordeUpdateRules,
     scan: LeftoverHordeScanUnit,
     true_horde_member: bool,
+    scan_due: bool,
 }
 
 impl GameLogic {
     /// One logic frame of every live authored `HordeUpdate` module.
     pub(crate) fn update_horde_modules(&mut self) {
+        let wake_frame = self.frame;
         let members: Vec<HordeMember> = self
             .objects
             .registered()
@@ -34,6 +36,17 @@ impl GameLogic {
                 if !object.is_alive() {
                     return None;
                 }
+                // Pure read-only evaluation of the same wake inputs the update
+                // loop mutates below; a member's fields only change when that
+                // member itself is processed, so this precomputation is exact.
+                let (_, scan_due, ..) = leftover_horde_take_wake(
+                    object.horde_wake_initialized,
+                    object.is_kind_of(KindOf::Infantry),
+                    wake_frame,
+                    object.last_horde_refresh_frame,
+                    object.horde_next_wake_frame,
+                    rules.update_rate_frames,
+                );
                 let position = object.get_position();
                 let geometry = &(*object.geometry_info());
                 Some(HordeMember {
@@ -46,6 +59,7 @@ impl GameLogic {
                     is_infantry: object.is_kind_of(KindOf::Infantry),
                     rules,
                     true_horde_member: object.horde_true_member && object.weapon_bonus_horde,
+                    scan_due,
                     scan: LeftoverHordeScanUnit {
                         x: position.x,
                         // distCalcProc_BoundaryAndBoundary_3D compares geometry
@@ -74,8 +88,19 @@ impl GameLogic {
         // the source's freshly updated state when it updated earlier this frame
         // and its prior state when it has not scanned yet, exactly like reading
         // the other Object's HordeUpdateInterface during the C++ scan.
-        let mut scan_candidates: Vec<Vec<(usize, f32)>> = vec![Vec::new(); members.len()];
+        // Only members whose module scan is due this frame consume candidates;
+        // with none due there is no O(N²) distance scan work at all (C++ scans
+        // neighbors only inside the module update it is due for).
+        let any_due = members.iter().any(|member| member.scan_due);
+        let mut scan_candidates: Vec<Vec<(usize, f32)>> = if any_due {
+            vec![Vec::new(); members.len()]
+        } else {
+            Vec::new()
+        };
         for i in 0..members.len() {
+            if !members[i].scan_due {
+                continue;
+            }
             for j in 0..members.len() {
                 if i == j {
                     continue;

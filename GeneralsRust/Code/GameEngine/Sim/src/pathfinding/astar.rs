@@ -215,6 +215,39 @@ impl AStarPathfinder {
         (layer as u8) > (PathfindLayerEnum::Ground as u8)
     }
 
+    /// Whether any elevated-layer cell touches the 3x3 neighborhood of a
+    /// ground coord. C++ ground paths can step onto a bridge or wall layer
+    /// only within one orthogonal/diagonal expansion of the goal, so a
+    /// distant bridge must not disable the occupied-goal early-out.
+    pub fn has_elevated_layer_near(&self, coord: GridCoord) -> bool {
+        if self.layer_grids.iter().all(Option::is_none) && self.ground_connections.is_empty() {
+            return false;
+        }
+        if self.ground_connections.contains(&coord) {
+            return true;
+        }
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let (nx, ny) = (coord.x + dx, coord.y + dy);
+                if nx < 0 || ny < 0 || nx as usize >= self.width || ny as usize >= self.height {
+                    continue;
+                }
+                for grid in self.layer_grids.iter().flatten() {
+                    if let Some(cell) = grid
+                        .get(nx as usize)
+                        .and_then(|column| column.get(ny as usize))
+                        .and_then(|cell| cell.as_ref())
+                    {
+                        if cell.get_type() != PathfindCellType::Impassable {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+
     #[inline]
     pub(crate) fn obstacle_key(coord: GridCoord, layer: PathfindLayerEnum) -> (i32, i32, u8) {
         (coord.x, coord.y, layer as u8)
@@ -892,7 +925,7 @@ impl AStarPathfinder {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn find_path_with_start_layer_and_layers_policy(
+    pub(crate) fn find_path_with_start_layer_and_layers_policy(
         &self,
         start: GridCoord,
         goal: GridCoord,
@@ -1028,7 +1061,7 @@ impl AStarPathfinder {
 
         // On an unlayered map both normal entry and line seeding must
         // reject the endpoint before we can skip an exhaustive search.
-        let goal_cost = if ordinary_ground && !allow_partial && self.ground_connections.is_empty() {
+        let goal_cost = if ordinary_ground && !allow_partial && !self.has_elevated_layer_near(goal) {
             extra_cost.map(|cost| cost(goal, dest_layer))
         } else {
             None

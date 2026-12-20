@@ -420,7 +420,6 @@ pub struct PathfindingGrid {
     wall_map_initialized: bool,
     /// C++ `m_wallHeight`.
     wall_height: f32,
-
     /// Bump when static cells change so crate A* can resync.
     pub(crate) terrain_gen: u64,
     /// C++ `pathDiameter` for the active query (AIPathfind.cpp:6700). 1 = infantry.
@@ -805,6 +804,8 @@ pub struct PathfindingSystem {
     /// Lazy, per-world crowd flow-field cache and narrow-passage reservations.
     crowd_flow: crowd_flow::HostCrowdFlow,
     closest_path_scratch: system_routes::ClosestPathScratch,
+    /// Reusable flat scratch + budget accounting for attack-path searches.
+    attack_path_scratch: system_attack::AttackPathScratch,
     /// Self-validating cache of `hierarchical_bridge_jumps` keyed by a fast
     /// O(bridge_layers.len()) structural fingerprint so `find_closest_path` never
     /// rescans `HostBridgeLayer::cells` HashMaps on every path query.

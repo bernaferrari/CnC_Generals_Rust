@@ -1,5 +1,141 @@
 use super::*;
 
+const ATTACK_SLOT_PRESENT: u8 = 1;
+const ATTACK_SLOT_CLOSED: u8 = 2;
+const ATTACK_SLOT_HAS_PARENT: u8 = 4;
+
+/// Flat generation-stamped per-cell record for one attack-path search.
+/// Coordinates fit i32 exactly; grids stay far below 32k cells per axis.
+#[derive(Clone, Copy, Debug, Default)]
+struct AttackPathSlot {
+    gen_stamp: u32,
+    g_score: i32,
+    parent_x: i32,
+    parent_y: i32,
+    flags: u8,
+}
+
+/// Instance-owned reusable scratch for `find_attack_firing_position_for_target`
+/// (C++ `Pathfinder::cleanOpenAndClosedLists` buffer reuse), replacing the
+/// per-call SipHash `HashMap`/`HashSet` allocations. `allocated` counts
+/// distinct cells opened during one search — the C++ open+closed list size
+/// charged to the per-frame pathfind cell budget.
+#[derive(Debug)]
+pub(super) struct AttackPathScratch {
+    open: BinaryHeap<std::cmp::Reverse<(i32, i32, i32, i32)>>,
+    slots: Vec<AttackPathSlot>,
+    stamp: u32,
+    width: i32,
+    height: i32,
+    allocated: usize,
+}
+
+impl Default for AttackPathScratch {
+    fn default() -> Self {
+        Self {
+            open: BinaryHeap::new(),
+            slots: Vec::new(),
+            stamp: 0,
+            width: 0,
+            height: 0,
+            allocated: 0,
+        }
+    }
+}
+
+impl AttackPathScratch {
+    fn begin(&mut self, width: i32, height: i32) {
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            for slot in &mut self.slots {
+                slot.gen_stamp = 0;
+                slot.flags = 0;
+            }
+            self.stamp = 1;
+        }
+        if self.width != width || self.height != height {
+            self.width = width;
+            self.height = height;
+            self.slots.clear();
+            self.slots.resize(
+                (width.max(0) as usize) * (height.max(0) as usize),
+                AttackPathSlot::default(),
+            );
+            if self.stamp == 0 {
+                self.stamp = 1;
+            }
+        }
+        self.open.clear();
+        self.allocated = 0;
+    }
+
+    #[inline]
+    fn idx(&self, x: i32, y: i32) -> usize {
+        (y as usize) * (self.width as usize) + x as usize
+    }
+
+    #[inline]
+    fn present(&self, x: i32, y: i32) -> bool {
+        let slot = &self.slots[self.idx(x, y)];
+        slot.gen_stamp == self.stamp && slot.flags & ATTACK_SLOT_PRESENT != 0
+    }
+
+    #[inline]
+    fn g(&self, x: i32, y: i32) -> Option<i32> {
+        self.present(x, y).then(|| self.slots[self.idx(x, y)].g_score)
+    }
+
+    /// Insert or relax the cell's g-score. Returns true when this insertion
+    /// wins (the caller pushes the open entry), mirroring the HashMap write.
+    #[inline]
+    fn insert_g(&mut self, x: i32, y: i32, g: i32) {
+        let idx = self.idx(x, y);
+        let slot = &mut self.slots[idx];
+        if slot.gen_stamp != self.stamp {
+            // First touch this generation: every stale flag (CLOSED,
+            // HAS_PARENT) belongs to the previous search and must reset.
+            slot.gen_stamp = self.stamp;
+            slot.flags = ATTACK_SLOT_PRESENT;
+            slot.g_score = g;
+            self.allocated += 1;
+        } else {
+            slot.flags |= ATTACK_SLOT_PRESENT;
+            slot.g_score = g;
+        }
+    }
+
+    #[inline]
+    fn closed(&self, x: i32, y: i32) -> bool {
+        let slot = &self.slots[self.idx(x, y)];
+        slot.gen_stamp == self.stamp && slot.flags & ATTACK_SLOT_CLOSED != 0
+    }
+
+    #[inline]
+    fn close(&mut self, x: i32, y: i32) {
+        let idx = self.idx(x, y);
+        let slot = &mut self.slots[idx];
+        slot.gen_stamp = self.stamp;
+        slot.flags |= ATTACK_SLOT_CLOSED;
+    }
+
+    #[inline]
+    fn set_parent(&mut self, x: i32, y: i32, px: i32, py: i32) {
+        let idx = self.idx(x, y);
+        let slot = &mut self.slots[idx];
+        slot.gen_stamp = self.stamp;
+        slot.flags |= ATTACK_SLOT_HAS_PARENT;
+        slot.parent_x = px;
+        slot.parent_y = py;
+    }
+
+    #[inline]
+    fn parent(&self, x: i32, y: i32) -> Option<(i32, i32)> {
+        let slot = &self.slots[self.idx(x, y)];
+        (slot.gen_stamp == self.stamp && slot.flags & ATTACK_SLOT_HAS_PARENT != 0)
+            .then_some((slot.parent_x, slot.parent_y))
+    }
+}
+
 impl PathfindingSystem {
     /// C++ `Pathfinder::findAttackPath` (AIPathfind.cpp:10530+).
     ///
@@ -210,12 +346,10 @@ impl PathfindingSystem {
             (-1, -1),
             (1, -1),
         ];
-        let mut open: BinaryHeap<std::cmp::Reverse<(i32, i32, i32, i32)>> = BinaryHeap::new();
-        let mut g_score: HashMap<(i32, i32), i32> = HashMap::new();
-        let mut came_from: HashMap<(i32, i32), (i32, i32)> = HashMap::new();
-        let mut closed: HashSet<(i32, i32)> = HashSet::new();
-        open.push(std::cmp::Reverse((0, 0, start.x, start.y)));
-        g_score.insert((start.x, start.y), 0);
+        let mut scratch = std::mem::take(&mut self.attack_path_scratch);
+        scratch.begin(self.grid.width, self.grid.height);
+        scratch.open.push(std::cmp::Reverse((0, 0, start.x, start.y)));
+        scratch.insert_g(start.x, start.y, 0);
 
         let mut cell_count = 0i32;
         let mut found_cell: Option<GridPos> = None;
@@ -223,11 +357,11 @@ impl PathfindingSystem {
         let mut closest_dist_sqr = f32::MAX;
         let half_cell_sqr = (cell_size * 0.5).powi(2);
 
-        while let Some(std::cmp::Reverse((_f, g, cx, cy))) = open.pop() {
-            if closed.contains(&(cx, cy)) {
+        while let Some(std::cmp::Reverse((_f, g, cx, cy))) = scratch.open.pop() {
+            if scratch.closed(cx, cy) {
                 continue;
             }
-            closed.insert((cx, cy));
+            scratch.close(cx, cy);
             let cell = GridPos::new(cx, cy);
             let world =
                 self.grid
@@ -293,13 +427,12 @@ impl PathfindingSystem {
             cell_count += 1;
             // C++ checkChangeLayers: enqueue connect-layer same-xy at parent cost.
             if let Some(_link) = self.grid.connect_layer_of(cell, layer) {
-                let key = (cx, cy);
-                if !closed.contains(&key) && !g_score.get(&key).is_some_and(|&og| g >= og) {
-                    g_score.insert(key, g);
+                if !scratch.closed(cx, cy) && !scratch.g(cx, cy).is_some_and(|og| g >= og) {
+                    scratch.insert_g(cx, cy, g);
                     if cx != start.x || cy != start.y {
-                        came_from.insert(key, (cx, cy));
+                        scratch.set_parent(cx, cy, cx, cy);
                     }
-                    open.push(std::cmp::Reverse((g, g, cx, cy)));
+                    scratch.open.push(std::cmp::Reverse((g, g, cx, cy)));
                 }
             }
             let mut neighbor_flags = [false; 8];
@@ -307,7 +440,7 @@ impl PathfindingSystem {
                 let nx = cx + dx;
                 let ny = cy + dy;
                 let nc = GridPos::new(nx, ny);
-                if !self.grid.is_valid_pos(nc) || closed.contains(&(nx, ny)) {
+                if !self.grid.is_valid_pos(nc) || scratch.closed(nx, ny) {
                     continue;
                 }
                 if !self.grid.human_extent_allows(nc, is_human) {
@@ -341,22 +474,24 @@ impl PathfindingSystem {
                     }
                 }
                 let ng = g + step;
-                let key = (nx, ny);
-                if g_score.get(&key).is_some_and(|&og| ng >= og) {
+                if scratch.g(nx, ny).is_some_and(|og| ng >= og) {
                     continue;
                 }
-                g_score.insert(key, ng);
-                came_from.insert(key, (cx, cy));
+                scratch.insert_g(nx, ny, ng);
+                scratch.set_parent(nx, ny, cx, cy);
                 let hdx = (nx - victim_cell.x) as f32;
                 let hdy = (ny - victim_cell.y) as f32;
                 let heu = (COST_ORTHO as f32) * (hdx * hdx + hdy * hdy).sqrt();
                 let h_rem = (heu - (attack_dist_cost_units as f32) / 2.0).max(0.0);
                 let f_cost = ng + h_rem as i32;
-                open.push(std::cmp::Reverse((f_cost, ng, nx, ny)));
+                scratch.open.push(std::cmp::Reverse((f_cost, ng, nx, ny)));
             }
         }
 
+        let allocated_cells = scratch.allocated;
         let Some(mut goal_cell) = found_cell.or(closest_cell) else {
+            self.note_cells_allocated(allocated_cells);
+            self.attack_path_scratch = scratch;
             self.grid.set_query_is_human(false);
             return None;
         };
@@ -365,7 +500,7 @@ impl PathfindingSystem {
             let mut chain: Vec<GridPos> = Vec::new();
             let mut cur = (goal_cell.x, goal_cell.y);
             chain.push(GridPos::new(cur.0, cur.1));
-            while let Some(&p) = came_from.get(&cur) {
+            while let Some(p) = scratch.parent(cur.0, cur.1) {
                 chain.push(GridPos::new(p.0, p.1));
                 cur = p;
                 if chain.len() > 64 {
@@ -422,7 +557,7 @@ impl PathfindingSystem {
                 }
             }
             if let Some(lb) = last_blocked {
-                if let Some(&(px, py)) = came_from.get(&(lb.x, lb.y)) {
+                if let Some((px, py)) = scratch.parent(lb.x, lb.y) {
                     goal_cell = GridPos::new(px, py);
                 } else {
                     goal_cell = lb;
@@ -435,6 +570,8 @@ impl PathfindingSystem {
             layer,
             ground_source,
         );
+        self.note_cells_allocated(allocated_cells);
+        self.attack_path_scratch = scratch;
         let path = self.find_path_ex_surfaces(
             from,
             goal,

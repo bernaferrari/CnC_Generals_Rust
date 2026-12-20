@@ -2010,3 +2010,82 @@ fn attack_path_backs_out_of_minimum_range_instead_of_turning_back() {
     assert!(end.distance(target) >= 70.0 + radius, "bad approach {end:?}");
     assert!(end.distance(target) <= 175.0 + radius);
 }
+
+/// Batch C2: attack firing-position search charges the C++ cell budget and
+/// the generation-stamped scratch reproduces identical paths across calls.
+#[test]
+fn attack_firing_position_charges_budget_and_repeats_identically() {
+    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate, Weapon};
+
+    let mut system = PathfindingSystem::new(400.0, 400.0);
+    let mut objects = HostObjectStore::new();
+    let start = Vec3::new(155.0, 0.0, 155.0);
+    let target = Vec3::new(195.0, 0.0, 155.0);
+    let mut template = ThingTemplate::new("GuardVehicle");
+    template.add_kind_of(KindOf::Vehicle);
+    let mut unit = Object::new(template, ObjectId(1), Team::USA);
+    unit.set_position(start);
+    unit.locomotor_surfaces = SURFACE_GROUND;
+    unit.weapon = Some(Weapon {
+        range: 175.0,
+        min_range: 70.0,
+        ..Weapon::default()
+    });
+    let mut other = Object::new(ThingTemplate::new("MovingTarget"), ObjectId(2), Team::GLA);
+    other.set_position(target);
+    objects.admit(unit.id, unit);
+    objects.admit(other.id, other);
+    let ground = PathfindingGround::Flat(0.0);
+
+    let first = system.find_attack_firing_position_for_target(
+        start, target, Some(ObjectId(2)), 175.0, objects.read(), false, Some(ObjectId(1)), &ground,
+    );
+    let allocated_after_first = system.cumulative_cells_allocated();
+    assert!(
+        allocated_after_first > 0,
+        "C++ cleanOpenAndClosedLists must charge the attack search cells"
+    );
+    let second = system.find_attack_firing_position_for_target(
+        start, target, Some(ObjectId(2)), 175.0, objects.read(), false, Some(ObjectId(1)), &ground,
+    );
+    assert!(
+        system.cumulative_cells_allocated() > allocated_after_first,
+        "the repeated search must charge again (no stale free reuse)"
+    );
+    let coords = |route: &Option<PathRoute>| route.as_ref().map(|r| r.coords());
+    assert_eq!(
+        coords(&first),
+        coords(&second),
+        "scratch reuse must reproduce the identical path"
+    );
+    assert!(first.is_some(), "fixture must produce a firing position");
+}
+
+/// Batch C2: find_closest_path charges the C++ cell budget.
+#[test]
+fn find_closest_path_notes_cells_allocated() {
+    let mut sys = PathfindingSystem::new(200.0, 200.0);
+    let from = sys.grid.grid_to_world(
+        GridPos::new(1, 5),
+        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+    );
+    let goal = sys.grid.grid_to_world(
+        GridPos::new(15, 5),
+        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+    );
+    let _ = sys.find_closest_path(
+        from,
+        goal,
+        SURFACE_GROUND,
+        false,
+        true,
+        0.2,
+        &crate::game_logic::pathfinding::PathfindingGround::Flat(0.0),
+        super::super::standalone_path_fixture().read(),
+        crate::game_logic::ObjectId(1),
+    );
+    assert!(
+        sys.cumulative_cells_allocated() > 0,
+        "C++ cleanOpenAndClosedLists must charge closest-path cells"
+    );
+}

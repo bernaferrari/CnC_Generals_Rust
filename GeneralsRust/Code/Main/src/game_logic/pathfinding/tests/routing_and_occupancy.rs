@@ -2659,3 +2659,71 @@ fn move_allies_visits_each_idle_ally_once_in_reverse_waypoint_order() {
     expected.push(ObjectId(3));
     assert_eq!(sys.allies_to_nudge_off_path(ObjectId(1), &route, objects.read()), expected);
 }
+
+/// hq-c2: a distant bridge must not defeat the occupied-goal early-out.
+/// C++ ground pathing cannot step onto a layer nowhere near the goal, so a
+/// fixed enemy on the goal cell rejects the search before any cell expansion.
+#[test]
+fn occupied_goal_with_distant_bridge_rejects_before_allocating_cells() {
+    use crate::game_logic::{GameLogic, Player, Team, ThingTemplate};
+
+    let start = Vec3::new(50.0, 0.0, 50.0);
+    let goal = Vec3::new(100.0, 0.0, 100.0);
+    let ground = PathfindingGround::Flat(0.0);
+    let mut world = GameLogic::new();
+    world.add_player(Player::new(0, Team::USA, "Mover", false));
+    world.add_player(Player::new(1, Team::GLA, "Occupant", false));
+    let mut mover_template = ThingTemplate::new("EarlyOutMover");
+    mover_template.add_kind_of(KindOf::Infantry).set_health(100.0);
+    sphere(&mut mover_template, 2.0);
+    world.templates.insert("EarlyOutMover".into(), mover_template);
+    let mut blocker_template = ThingTemplate::new("EarlyOutBlocker");
+    blocker_template.add_kind_of(KindOf::Vehicle).set_health(100.0);
+    sphere(&mut blocker_template, 2.0);
+    world.templates.insert("EarlyOutBlocker".into(), blocker_template);
+    let mover = world.create_object_for_player("EarlyOutMover", 0, start).unwrap();
+    let blocker = world.create_object_for_player("EarlyOutBlocker", 1, goal).unwrap();
+
+    let mut finder = PathfindingSystem::new(400.0, 400.0);
+    // Bridge deck far in the opposite corner of the map.
+    finder.grid.stamp_bridge_deck(
+        Vec3::new(300.0, 20.0, 300.0),
+        Vec3::new(300.0, 20.0, 320.0),
+        Vec3::new(380.0, 20.0, 300.0),
+        Vec3::new(380.0, 20.0, 320.0),
+        false,
+        &ground,
+    );
+    finder.grid.rebuild_path_zones();
+    stamp_position(&mut finder.grid, world.host_object(blocker).unwrap());
+    finder.set_adjust_goal(false);
+    finder.note_logic_frame(17);
+
+    let route = finder.find_path_ex_surfaces(
+        start,
+        goal,
+        world.host_objects(),
+        false,
+        SURFACE_GROUND,
+        false,
+        Some(mover),
+        &ground,
+    );
+    // C++ doPathfind retries computePath after adjustToPossibleDestination
+    // moves off the occupied cell, so the outer call can still produce a
+    // route. The early-out proof is in the budget: the rejected first search
+    // allocates zero cells and the adjusted neighbor retry costs only a
+    // handful — a full-map flood on this 40x40 grid would examine ~1600.
+    assert!(
+        finder.cumulative_cells_allocated() < 100,
+        "distant bridge must not defeat the occupied-goal early-out: {} cells allocated",
+        finder.cumulative_cells_allocated()
+    );
+    if let Some(route) = route {
+        assert!(
+            route.nodes().last().is_some_and(|node| node.position != goal),
+            "the path must not end on the enemy-occupied cell"
+        );
+    }
+}
+
