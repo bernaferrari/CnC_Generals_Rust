@@ -302,6 +302,7 @@ impl TerrainVisualImpl {
             chunk_texture_bindings: HashMap::new(),
             terrain_material_bind_groups: HashMap::new(),
             active_chunk_texture_ids: None,
+            stable_texture_ids_cache: None,
             terrain_metrics_enabled: std::env::var_os("GENERALS_TERRAIN_METRICS").is_some(),
             terrain_metrics_frame: 0,
             sun_direction: Vec3::new(0.0, -1.0, 0.0),
