@@ -1,0 +1,357 @@
+//! GPUI view rendering for startup, errors, loading overlays, and live gameplay.
+use super::*;
+
+// Keep the full diagnostic in the log. A Rust backtrace can push both the
+// cause and the exit button outside the window on a failed launch.
+fn visible_error(error: &str) -> &str {
+    error.split_once("\nStack backtrace:").map_or(error, |(cause, _)| cause).trim_end()
+}
+
+impl Render for GeneralsGpuiHostView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let foreground = self.foreground(window, cx);
+        let Some(frames) = self.portable.as_ref() else {
+            return foreground;
+        };
+        div().relative().size_full().bg(rgba(0x000000ff))
+            .children(frames.image().map(|frame| {
+                gpui::img(frame).absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Fill)
+            }))
+            .child(foreground)
+            .into_any_element()
+    }
+}
+
+impl GeneralsGpuiHostView {
+    #[cfg(feature = "network")]
+    pub(super) fn lan_loading_status(&self) -> Option<crate::live_multiplayer::LoadingStatus> {
+        let engine = self.engine.as_ref()?;
+        if engine.current_state != super::super::GameState::Loading { return None; }
+        engine.live_multiplayer.as_ref()?.loading_status()
+    }
+
+    #[cfg(feature = "network")]
+    fn leave_loading_match(&mut self, cx: &mut Context<Self>) {
+        if self.lan_loading_status().is_some()
+            && let Some(engine) = self.engine.as_mut()
+            && let Err(error) = engine.return_to_main_menu_after_match()
+        {
+            self.init_error = Some(error);
+        }
+        cx.notify();
+    }
+
+    fn foreground(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if let Some(err) = &self.init_error {
+            return div()
+                .size_full()
+                .bg(rgba(0x09111dff))
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_8()
+                .child(div().w(px(500.)).max_w_full().flex().flex_col().gap_4()
+                    .p_6().bg(rgba(0x101f32ff)).border_1().border_color(rgba(0x37516cff))
+                    .child(div().text_xl().font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgba(0xffd38aff)).child("Unable to continue"))
+                    .child(div().id("session-error-detail").max_h(px(180.)).overflow_y_scroll()
+                        .text_sm().text_color(rgba(0xd0dceaff))
+                        .child(SharedString::from(visible_error(err).to_owned())))
+                    .child(div().id("exit-failed-session").cursor_pointer().px_4().py_2()
+                        .bg(rgba(0xffd38aff)).text_color(rgba(0x09111dff)).text_center()
+                        .hover(|s| s.bg(rgba(0xffe2acff))).child("Exit game")
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.shutdown();
+                            cx.quit();
+                        }))))
+                .into_any_element();
+        }
+
+        if let Some(engine) = self.engine.as_ref()
+            && (matches!(engine.startup_load_state, StartupLoadState::InProgress { .. })
+                || (self.awaiting_main_menu && !self.menu_visible
+                    && engine.current_state == super::super::GameState::Menu))
+        {
+            return engine.startup_screen(window, self.startup_art.clone()).into_any_element();
+        }
+
+        #[cfg(feature = "network")]
+        if let Some(status) = self.lan_loading_status() {
+            let left = status.remaining.as_secs_f32();
+            let fraction = (left / status.timeout.as_secs_f32().max(0.001)).clamp(0., 1.);
+            let seconds = left.ceil() as u32;
+            let accent = if seconds <= 10 { 0xff966bff } else { 0xf3c77bff };
+            let deployment = self.engine.as_ref().and_then(|e| e.gpui_menu.as_ref())
+                .and_then(|host| host.deployment.as_ref());
+            let compact = f32::from(window.viewport_size().width) < 600.;
+            let image = deployment.and_then(|(map, _)| map.image.as_deref());
+            // Paint an opaque deployment scene. The original loading screen
+            // has its own roster and should never bleed through this view.
+            return div().size_full().relative().overflow_hidden().bg(rgba(0x071422ff))
+                .flex().items_center().justify_center().p_4()
+                .track_focus(&self.game_focus)
+                .on_action(cx.listener(|view, _: &Cancel, _, cx| view.leave_loading_match(cx)))
+                .children(image.map(|path| gpui::img(path).absolute().inset_0().size_full()
+                    .object_fit(gpui::ObjectFit::Cover).opacity(0.21)))
+                .child(div().absolute().inset_0().bg(gpui::linear_gradient(155.,
+                    gpui::linear_color_stop(rgba(0x08192e55), 0.),
+                    gpui::linear_color_stop(rgba(0x030b16f5), 1.))))
+                .child(div().relative().w(px(684.)).max_w_full().max_h_full().flex()
+                    .rounded_lg().overflow_hidden().border_1().border_color(rgba(0x42627eff))
+                    .bg(rgba(0x0b1929ff))
+                    .children(image.filter(|_| !compact).map(|path|
+                        div().relative().w(px(246.)).flex_shrink_0().overflow_hidden()
+                            .child(gpui::img(path).absolute().inset_0().size_full()
+                                .object_fit(gpui::ObjectFit::Cover))))
+                    .child(div().min_w(px(0.)).flex_1().flex().flex_col().gap_4().p_6()
+                    .children(deployment.map(|(map, _)| div().flex().flex_col().gap_1()
+                        .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgba(0xe6bc76ff)).child("LOCAL NETWORK"))
+                        .child(div().text_2xl().font_weight(gpui::FontWeight::BOLD)
+                            .text_color(rgba(0xf4f8fcff)).child(map.name.clone()))))
+                    .children(deployment.map(|(_, names)| div().min_h(px(0.)).flex().flex_col()
+                        .id("lan-deployment-roster").overflow_y_scroll()
+                        .children(names.iter().map(|(index, name)| {
+                            let ready = status.loaded_slots & (1u16 << *index) != 0;
+                            div().flex().flex_shrink_0().gap_3().items_center().py_2().border_b_1()
+                                .border_color(rgba(0x243c52ff)).text_sm()
+                                .child(div().flex_1().truncate().text_color(rgba(0xe5eff7ff)).child(name.clone()))
+                                .child(div().text_color(if ready { rgba(0x78d7aeff) } else { rgba(0xb5c8daff) })
+                                    .child(if ready { "Ready" } else { "Loading…" }))
+                        }))))
+                    .child(div().flex().items_center().justify_between().gap_3()
+                        .child(div().flex().flex_col().gap_1()
+                            .child(div().text_lg().font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgba(0xe5eff7ff)).child("Waiting for players"))
+                            .child(div().text_sm().text_color(rgba(0xaac0d5ff))
+                                .child(format!("{} of {} ready", status.ready, status.total))))
+                        .child(div().text_xl().font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgba(accent)).child(format!("{}:{:02}", seconds / 60, seconds % 60))))
+                    .child(div().id("leave-loading-match").tab_index(0).cursor_pointer()
+                        .role(gpui::accesskit::Role::Button).aria_label("Leave game".to_string())
+                        .relative().overflow_hidden().rounded_sm().border_1().border_color(rgba(0x48617aff))
+                        .h(px(44.)).flex().justify_center().items_center().bg(rgba(0x16293fff))
+                        .hover(|d| d.bg(rgba(0x29455fff))).focus_visible(|d| d.border_color(rgba(accent)))
+                        .child(div().absolute().left_0().top_0().bottom_0().w(gpui::relative(fraction))
+                            .bg(rgba((accent & 0xffffff00) | 0x30)).border_r_2().border_color(rgba(accent)))
+                        .child(div().relative().text_color(rgba(0xf2f7fcff)).child("Leave game"))
+                        .on_click(cx.listener(|view,_,_,cx|view.leave_loading_match(cx))))))
+                .into_any_element();
+        }
+
+        if let Some(restore) = self.engine.as_mut()
+            .and_then(|engine| engine.gpui_menu.as_mut())
+            .and_then(|host| host.restore.as_mut())
+        {
+            return restore.render(window);
+        }
+
+        if self.menu_visible
+            && let Some(menu) = &self.menu_view
+        {
+            if let Some(movie) = self.engine.as_ref()
+                .and_then(|engine| engine.gpui_menu.as_ref())
+                .and_then(|host| host.loading_video.render(window))
+            {
+                // The original prelude includes its own text, progress and portraits.
+                return div().relative().size_full().child(movie).into_any_element();
+            }
+            return div().size_full().child(menu.clone()).into_any_element();
+        }
+
+        // Active 3D gameplay: transparent overlay forwarding all mouse/key
+        // input straight to the live WGPU game view right beneath GPUI.
+        // The HUD is a sibling of the battlefield. Listen in the capture
+        // phase so occlusion never breaks an existing drag, even over the
+        // radar. A normal hitbox leaves HUD clicks and wheel events untouched.
+        let owner = cx.entity().downgrade();
+        let pointer = gpui::canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
+                    if phase.bubble() { return; }
+                    let Some(view) = owner.upgrade() else { return };
+                    let hovered = hitbox.is_hovered(window);
+                    view.update(cx, |view, _| view.battlefield_motion(event, hovered));
+                });
+            },
+        ).absolute().inset_0().size_full();
+        let mut viewport = div()
+            .id("generals-live-3d-viewport")
+            .key_context("GeneralsBattlefield")
+            .size_full()
+            .relative()
+            .children(self.engine.as_ref().and_then(|engine| engine.gpui_menu.as_ref())
+                .and_then(|host| host.surface.render_with_hud(window, Some(&host.hud))))
+            .cursor(self.last_cursor)
+            .track_focus(&self.game_focus)
+            .child(pointer)
+            .on_mouse_exit(cx.listener(|view, _: &gpui::MouseExitEvent, _, _| {
+                view.hovered_order = None;
+                if let Some(engine) = view.engine.as_mut() {
+                    engine.mouse_cursor_seen = false;
+                }
+            }));
+        for (button, native) in [
+            (MouseButton::Left, winit::event::MouseButton::Left),
+            (MouseButton::Right, winit::event::MouseButton::Right),
+            (MouseButton::Middle, winit::event::MouseButton::Middle),
+        ] {
+            viewport = viewport
+                .on_mouse_down(
+                    button,
+                    cx.listener(move |view, ev: &gpui::MouseDownEvent, window, cx| {
+                        // A grid rebuild between press and release must never
+                        // turn a production click into a battlefield order.
+                        if view.engine.as_ref().filter(|e| e.native_bar_visible())
+                            .and_then(|e| e.side_layout(window))
+                            .is_some_and(|side| side.covers_deck(ev.position)) {
+                            return;
+                        }
+                        view.game_focus.focus(window, cx);
+                        view.forward_modifiers(ev.modifiers);
+                        if view.economy.open {
+                            view.economy.open = false;
+                            cx.notify();
+                        }
+                        view.forward_mouse_button(ev.position, native, true);
+                    }),
+                )
+                .on_mouse_up(
+                    button,
+                    cx.listener(move |view, ev: &gpui::MouseUpEvent, _, _| {
+                        view.forward_mouse_button(ev.position, native, false);
+                    }),
+                )
+                .on_mouse_up_out(
+                    button,
+                    cx.listener(move |view, ev: &gpui::MouseUpEvent, window, cx| {
+                        if view.held_buttons.contains(&native) || view.hand.owns(native) {
+                            if host_input::inside_game_window(ev.position, window.viewport_size()) {
+                                view.release_over_hud(ev.position, native);
+                            } else {
+                                view.cancel_mouse_capture();
+                            }
+                            cx.stop_propagation();
+                        }
+                    }),
+                );
+        }
+        let viewport = viewport
+            .on_pinch(cx.listener(|view, ev: &gpui::PinchEvent, _, _| {
+                if view.hand.anchor.is_none() && view.can_navigate(false) {
+                    view.forward_cursor(ev.position);
+                    if view.can_navigate(true) {
+                        let factor = view
+                            .engine
+                            .as_ref()
+                            .and_then(|e| e.gpui_menu.as_ref())
+                            .map_or(1., |host| host.play_value("ModernTouch") as f32 / 100.);
+                        view.navigate(host_input::Navigation::Zoom(-ev.delta * 10. * factor));
+                    }
+                }
+            }))
+            .on_scroll_wheel(cx.listener(|view, ev: &gpui::ScrollEvent, _, _| {
+                view.forward_scroll(ev);
+            }))
+            // GPUI normally uses Tab for focus traversal. In an offline match
+            // it belongs to the communicator unless a field or remap owns it.
+            .capture_key_down(cx.listener(|view, ev: &gpui::KeyDownEvent, window, cx| {
+                let Some(engine) = view.engine.as_mut() else { return };
+                if view.economy.open && !view.menu_visible
+                    && ev.keystroke.key == "escape" && engine.native_bar_visible()
+                    && !engine.game_client.diplomacy().is_active()
+                    && !engine.control_bar.get_science_state().is_visible
+                {
+                    view.economy.open = false;
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                let mods = ev.keystroke.modifiers;
+                let tab = ev.keystroke.key == "tab" && !mods.control && !mods.shift
+                    && !mods.alt && !mods.platform;
+                if view.menu_visible || (!tab && ev.keystroke.key != "escape")
+                    || !engine.communicator_accepts_key()
+                    || (!tab && !engine.game_client.diplomacy().is_active())
+                {
+                    return;
+                }
+                if tab {
+                    let map = engine.game_client.meta_map();
+                    let binding = engine.lookup_command_map_remap(&Key::Named(NamedKey::Tab),
+                        Some(&PhysicalKey::Code(KeyCode::Tab)), false, true);
+                    if !binding.as_deref().map_or_else(
+                        || !map.binds_command("DIPLOMACY"),
+                        |command| command.eq_ignore_ascii_case("DIPLOMACY"),
+                    ) {
+                        return;
+                    }
+                }
+                if !ev.is_held {
+                    if tab {
+                        engine.toggle_diplomacy_panel_hotkey();
+                    } else {
+                        engine.dismiss_communicator();
+                    }
+                    cx.notify();
+                }
+                window.prevent_default();
+                cx.stop_propagation();
+            }))
+            .on_key_down(cx.listener(|view, ev: &gpui::KeyDownEvent, window, cx| {
+                if !ev.is_held
+                    && !view.menu_visible
+                    && view.held_buttons.is_empty()
+                    && let Some(engine) = view.engine.as_mut()
+                    && engine.with_build_plans(|plans, engine| plans.clipboard_key(engine, &ev.keystroke, cx))
+                {
+                    view.translated.insert(ev.keystroke.key.clone(), None);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                view.forward_key(&ev.keystroke, true, ev.is_held);
+            }))
+            .on_key_up(cx.listener(|view, ev: &gpui::KeyUpEvent, _, _| {
+                view.forward_key(&ev.keystroke, false, false);
+            }))
+            .on_modifiers_changed(cx.listener(|view, ev: &gpui::ModifiersChangedEvent, _, cx| {
+                view.forward_modifiers(ev.modifiers);
+                cx.notify();
+            }));
+        div()
+            .relative()
+            .size_full()
+            .child(viewport)
+            .when(self.engine.as_ref().is_some_and(|e| e.native_bar_visible()), |view| {
+                view.children(self.factory_tools.overlay(self.engine.as_deref(), window, self.last_modifiers.alt))
+                    .children(self.native_damage(window, cx))
+                    .children(self.native_bar(window, cx))
+                    .children(self.native_radar(window, cx))
+                    .children(self.native_command_grid(window, cx))
+                    .children(self.build_plan_overlay(window, cx))
+                    .children(self.native_observer(window, cx))
+                    .children(self.production_browser(window, cx))
+                    .children(self.alert_history(window, cx))
+            })
+            .children(self.transport(window, cx))
+            .children(self.native_briefing(window, cx))
+            .children(self.promotions(window, cx))
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_error_preserves_causes_without_debug_frames() {
+        let cause = "Could not load data\nMissing Object.ini";
+        assert_eq!(visible_error(cause), cause);
+        assert_eq!(visible_error(&format!("{cause}\n\nStack backtrace:\n  0: main")), cause);
+    }
+}
