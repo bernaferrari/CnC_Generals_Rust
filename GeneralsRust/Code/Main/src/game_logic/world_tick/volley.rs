@@ -88,14 +88,14 @@ fn covered_targets_yield_to_nearby_alternatives_for_the_same_owner_only() {
         world.objects.insert(key, enemy);
     }
     let mut volley = Volley::default();
-    let scan = |v: &Volley| world.scan_enemy(id, 90., 0, Some(v));
+    let scan = |v: &Volley| world.scan_enemy(id, 90., 0, Some(v), None);
     assert_eq!(scan(&volley), Some(near));
     volley.commit(&world, id, near);
     assert_eq!(scan(&volley), Some(near));
     volley.commit(&world, id, near);
     assert_eq!(scan(&volley), Some(far));
     assert_eq!(world.find_closest_enemy(id, 90., 0), Some(near));
-    assert_eq!(world.scan_enemy(id, 41., 0, Some(&volley)), Some(near));
+    assert_eq!(world.scan_enemy(id, 41., 0, Some(&volley), None), Some(near));
     world.objects.get_mut(&id).unwrap().owner_player_id = Some(2);
-    assert_eq!(world.scan_enemy(id, 90., 0, Some(&volley)), Some(near));
+    assert_eq!(world.scan_enemy(id, 90., 0, Some(&volley), None), Some(near));
 }

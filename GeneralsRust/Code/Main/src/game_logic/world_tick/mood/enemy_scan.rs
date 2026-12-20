@@ -3,6 +3,65 @@
 use super::super::super::*;
 use super::Volley;
 
+/// Copyable per-object scan row. Positions and ownership are only used for
+/// conservative pre-rejection; every surviving candidate is re-verified
+/// against the live object in the exact original check order.
+#[derive(Clone, Copy)]
+pub(in super::super) struct MoodScanCandidate {
+    id: ObjectId,
+    x: f32,
+    z: f32,
+    bounding_radius: f32,
+    /// `u32::MAX` when the object has no owning player.
+    owner_player_id: u32,
+    off_map: bool,
+    undetected_defector: bool,
+}
+
+/// One flat L1-resident scan roster, built once per mood auto-acquire tick
+/// and reused by every scanning unit in `ObjectId` iteration order.
+///
+/// Soundness: inside `tick_mood_auto_acquire_with_effects` the only mutation
+/// between scans is `attack_state_enter_with_effects` for the scanning unit
+/// itself. Its sole position write is the aircraft airfield lift, which is
+/// vertical-only (x/z preserved), so no candidate x/z can move mid-tick.
+/// Deaths are impossible in this phase and object spawns change
+/// `registered_len`, which forces a rebuild. All other candidate state
+/// (dead/off_map/distance/ownership/LOS/shroud) is re-verified against the
+/// live object before any skip that affects target selection.
+pub(in super::super) struct MoodScanSnapshot {
+    candidates: Vec<MoodScanCandidate>,
+    has_team_overrides: bool,
+    registry_len: usize,
+}
+
+impl MoodScanSnapshot {
+    pub(in super::super) fn build(logic: &GameLogic) -> Self {
+        let candidates = logic
+            .objects
+            .registered()
+            .filter(|(_, obj)| !obj.status.effectively_dead)
+            .map(|(&oid, obj)| {
+                let pos = obj.get_position();
+                MoodScanCandidate {
+                    id: oid,
+                    x: pos.x,
+                    z: pos.z,
+                    bounding_radius: (*obj.geometry_info()).bounding_circle_radius(),
+                    owner_player_id: obj.owner_player_id.unwrap_or(u32::MAX),
+                    off_map: obj.status.off_map,
+                    undetected_defector: obj.is_undetected_defector(),
+                }
+            })
+            .collect();
+        MoodScanSnapshot {
+            candidates,
+            has_team_overrides: logic.team_factory.has_relationship_overrides(),
+            registry_len: logic.objects.registered_len(),
+        }
+    }
+}
+
 impl GameLogic {
     pub fn find_closest_enemy(
         &self,
@@ -10,7 +69,7 @@ impl GameLogic {
         range: f32,
         qualifiers: u32,
     ) -> Option<ObjectId> {
-        self.scan_enemy(unit_id, range, qualifiers, None)
+        self.scan_enemy(unit_id, range, qualifiers, None, None)
     }
 
     pub(super) fn scan_enemy(
@@ -19,6 +78,7 @@ impl GameLogic {
         range: f32,
         qualifiers: u32,
         volley: Option<&Volley>,
+        snapshot: Option<&MoodScanSnapshot>,
     ) -> Option<ObjectId> {
         use find_enemy_flags::*;
         let Some(me) = self.objects.get(&unit_id) else {
@@ -65,10 +125,98 @@ impl GameLogic {
             None
         };
 
-        for (&oid, obj) in self.objects.registered() {
+        // Flat scan roster: reuse the tick-shared snapshot while the registry
+        // length is unchanged (no mid-tick spawn/removal); otherwise rebuild
+        // so standalone callers always scan the exact live roster.
+        let fallback;
+        let snapshot = match snapshot {
+            Some(snap) if snap.registry_len == self.objects.registered_len() => snap,
+            _ => {
+                fallback = MoodScanSnapshot::build(self);
+                &fallback
+            }
+        };
+        let me_pos = me.get_position();
+        let me_radius = (*me.geometry_info()).bounding_circle_radius();
+        // Zero-lock enemy pre-reject: exact only when no team-factory or
+        // player team overrides exist anywhere, so `object_relationship`
+        // reduces to `player_relationship_from_map` for owned objects
+        // (defector cases bypass the mask and fall through to the full check).
+        let enemy_owner_mask: Option<u64> = if !snapshot.has_team_overrides
+            && !me.is_undetected_defector()
+        {
+            match me.owner_player_id {
+                Some(pid) if pid < 64 => {
+                    let clean = self
+                        .players
+                        .get(&pid)
+                        .is_some_and(|player| player.team_relations.is_empty());
+                    if clean {
+                        use game_engine::common::game_common::Relationship;
+                        let mut mask = 0u64;
+                        for (&target_pid, _) in &self.players {
+                            if target_pid < 64
+                                && Self::player_relationship_from_map(&self.players, pid, target_pid)
+                                    == Relationship::Enemies
+                            {
+                                mask |= 1u64 << target_pid;
+                            }
+                        }
+                        Some(mask)
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        // Hoist the terrain read guard once per scan instead of re-acquiring
+        // it (plus re-looking-up attacker/victim) for every LOS candidate.
+        let los_ground_loan = need_los.then(|| crate::read_or_recover(self.world_services.terrain()));
+        let los_ground_source = los_ground_loan.as_ref().map(|loan| {
+            crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+                loan.geometry(),
+                self.map_loaded,
+                self.terrain.as_ref(),
+                &self.pathfinding_system.grid,
+            )
+        });
+        for cand in &snapshot.candidates {
+            let oid = cand.id;
             if oid == unit_id {
                 continue;
             }
+            if cand.off_map != me_off {
+                continue;
+            }
+            if let Some(mask) = enemy_owner_mask
+                && !cand.undetected_defector
+                && cand.owner_player_id < 64
+                && (mask & (1u64 << cand.owner_player_id)) == 0
+            {
+                continue;
+            }
+            // Conservative squared-distance pre-reject on the flat row:
+            // `distance_to_object` is the 2D center distance minus both
+            // bounding radii (clamped at zero), so a center distance beyond
+            // limit + radii guarantees the exact distance exceeds the limit.
+            // The 1e-3 pad keeps borderline FP candidates on the exact path.
+            let limit = if prio.is_none() {
+                best_dist.map_or(range, |(_, best)| best.min(range))
+            } else {
+                range
+            };
+            let bound = limit + me_radius + cand.bounding_radius + 1e-3;
+            let dx = cand.x - me_pos.x;
+            let dz = cand.z - me_pos.z;
+            if dx * dx + dz * dz > bound * bound {
+                continue;
+            }
+            let Some(obj) = self.objects.get(&oid) else {
+                continue;
+            };
             // C++ AI.cpp:492 PartitionFilterLiveMapEnemies: status bit only.
             if obj.status.effectively_dead || me_off != obj.status.off_map {
                 continue;
@@ -105,8 +253,20 @@ impl GameLogic {
             {
                 continue;
             }
-            if need_los && self.attack_view_blocked(unit_id, Some(oid), opos) {
-                continue;
+            if need_los {
+                let blocked = match &los_ground_source {
+                    Some(ground_source) => self.pathfinding_system.is_attack_view_blocked_for(
+                        me_pos,
+                        opos,
+                        Some(me),
+                        Some(obj),
+                        ground_source,
+                    ),
+                    None => self.attack_view_blocked(unit_id, Some(oid), opos),
+                };
+                if blocked {
+                    continue;
+                }
             }
             if unfogged {
                 // C++ PartitionFilterFreeOfFog: human idle AI only acquires

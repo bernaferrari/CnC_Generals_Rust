@@ -620,6 +620,15 @@ impl InGameUISubsystem {
         &self.presentation_unit_catalog
     }
 
+    /// Mutable catalog access for the host shell's in-place per-tick sync.
+    /// Steady-state movement mutates entries field-wise instead of
+    /// reallocating the whole roster.
+    pub fn presentation_unit_catalog_mut(
+        &mut self,
+    ) -> &mut Vec<crate::gui::ingame_ui::PresentationUnitCatalogEntry> {
+        &mut self.presentation_unit_catalog
+    }
+
     /// C++ HintSpy.cpp:26-35 — live host hover tooltip from presentation catalog.
     pub fn create_mouseover_hint(
         &mut self,

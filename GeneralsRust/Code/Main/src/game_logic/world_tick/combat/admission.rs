@@ -83,16 +83,26 @@ impl GameLogic {
                 }
             }
         }
+        // Neither object nor ground target: `update_combat_with_effects` maps
+        // this combination to `CombatShotResult::NoShot` unconditionally, so
+        // admission can skip without computing any rate of fire.
+        if attacker.target.is_none() && attacker.target_location.is_none() {
+            return AdmissionOutcome::Skip;
+        }
         let current_time = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
 
         // TARGET_FAERIE_FIRE is an attacker WeaponBonusCondition set by
         // FiringTracker after the first shot at a painted victim
         // (FiringTracker.cpp:66-81); the owned rates already carry it.
-        let rates = self.receiving_weapon_rates_of_fire(attacker);
-        let ready = |slot: u8| {
-            attacker.weapon_ready_vs_target_with_owned_rof(
-                slot, self.frame, rates[usize::from(slot)],
-            )
+        // Rates are pure reads of the current bonuses; compute each slot lazily
+        // the first time it is tested so single-slot units skip slots 1/2.
+        let mut rate_cache: [Option<f32>; 3] = [None; 3];
+        let mut ready = |slot: u8| {
+            let index = usize::from(slot);
+            let rate = rate_cache[index].get_or_insert_with(|| {
+                self.receiving_weapon_bonus_fields_for_slot(attacker, slot).2
+            });
+            attacker.weapon_ready_vs_target_with_owned_rof(slot, self.frame, *rate)
         };
         let any_ready = if let Some(policy) = attacker.selected_weapon_choice() {
             if attacker.is_weapon_locked() {

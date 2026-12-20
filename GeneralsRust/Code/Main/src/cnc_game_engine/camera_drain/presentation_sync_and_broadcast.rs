@@ -752,106 +752,141 @@ impl CnCGameEngine {
                     Default::default()
                 };
             let supply_box_value = self.game_logic.supply_box_value();
-            let catalog_unchanged = self
-                .game_client
-                .in_game_ui_subsystem()
-                .is_some_and(|ui| {
-                    presentation_unit_catalog_matches(
-                        ui.presentation_unit_catalog(),
-                        pres,
-                        &object_hotkey_group,
-                        supply_box_value,
-                        &self.game_logic,
-                    )
-                });
-            if !catalog_unchanged {
+            if self.game_client.in_game_ui_subsystem().is_some() {
                 use crate::unit_control::UnitControlSystem;
-                let mut catalog = Vec::with_capacity(pres.objects.len());
-                for o in pres.objects.iter().filter(|o| !o.destroyed) {
-                    catalog.push(game_client::gui::ingame_ui::PresentationUnitCatalogEntry {
-                        object_id: o.id.0,
-                        template_name: o.template_name.clone(),
-                        team_name: o.team.get_name().to_owned(),
-                        selectable: UnitControlSystem::presentation_is_selectable(o),
-                        position: [o.position.x, o.position.y, o.position.z],
-                        // Wave 1024: orientation residual for dual-world pose peel.
-                        orientation: o.orientation,
-                        // Wave 1026: disabled residual for dual-world command availability.
-                        disabled: o.disabled,
-                        // Wave 1028: under-construction residual for dual-world ControlBar.
-                        under_construction: o.under_construction,
-                        construction_percent: o.construction_percent.clamp(0.0, 1.0),
-                        // Wave 1030: garrison residual for dual-world structure inventory.
-                        max_garrison: (o.max_garrison as u32).min(u16::MAX as u32) as u16,
-                        occupant_count: (o.occupant_count as u32).min(u16::MAX as u32) as u16,
-                        rappeller_count: o.rappeller_count,
-                        // Wave 1031: OCL timer residual for dual-world ControlBar OclTimer.
-                        ocl_timer_seconds: o.ocl_timer_seconds,
-                        // Wave 1033: sold residual for dual-world ControlBar clear.
-                        sold: o.sold,
-                        script_unsellable: o.script_unsellable,
-                        // Wave 1034: unselectable residual for dual-world selection.
-                        unselectable: o.unselectable,
-                        // Wave 1035: destroyed/masked residual for dual-world selection.
-                        destroyed: o.destroyed,
-                        masked: o.masked,
-                        // Wave 1036: effectively stealthed residual for dual-world selection.
-                        effectively_stealthed: o.effectively_stealthed,
-                        // Wave 1041: disguise residual for dual portrait/template peel.
-                        disguised: o.disguised,
-                        disguise_as_template: o.disguise_as_template.clone(),
-                        disguise_as_team: o.disguise_as_team.map(|t| t.get_name().to_owned()),
-                        kind_names: Self::presentation_kind_names(
-                            &self.kind_name_cache,
-                            &o.kind_of,
-                        ),
-                        // Wave 979: airborne catalog.
-                        // Wave 971: special-power ready residual for host SP targeting.
-                        special_power_ready: o.special_power_ready,
-                        special_power_module_states: o.special_power_module_states.clone(),
-                        airborne_target: o.airborne_target
-                            || o.kind_of.iter().any(|k| k.name() == "Aircraft"),
-                        // Wave 981: FOW → command-hint shroud residual.
-                        shroud_status: presentation_shroud_status(o.fow_visibility),
-                        // Wave 982: producer/slaver residual for IgnoredInGui mouseover.
-                        slaver_object_id: o.producer_id.map(|id| id.0),
-                        // Wave 1011: health residual for dual-world portrait.
-                        health_current: o.health_current,
-                        health_maximum: if o.health_max > 0.0 {
-                            o.health_max
-                        } else {
-                            1.0
-                        },
-                        // Wave 1012: veterancy chevron residual.
-                        veterancy_overlay: presentation_veterancy_overlay(o.veterancy)
-                            .map(str::to_owned),
-                        // Wave 1013: production queue head residual.
-                        production_progress: o.production_queue.first().map(|p| p.progress_ratio),
-                        production_template: o
-                            .production_queue
-                            .first()
-                            .map(|p| p.template_name.clone()),
-                        production_paused: o.production_paused,
-                        // Wave 1015: command-set residual for dual-world ControlBar.
-                        command_set_name: if !o.command_set_name.is_empty() {
-                            o.command_set_name.clone()
-                        } else {
-                            o.command_set_override.clone()
-                        },
-                        // Wave 1055: host control-group residual for dual group numerals.
-                        hotkey_group: object_hotkey_group.get(&o.id.0).copied().unwrap_or(-1),
-                        caption: self
-                            .game_logic
-                            .beacon_client
+                let build_entry = |
+                    o: &crate::presentation_frame::RenderableObject,
+                    kind_names: std::sync::Arc<Vec<String>>,
+                    hotkey_group: i8,
+                    caption: &str,
+                | game_client::gui::ingame_ui::PresentationUnitCatalogEntry {
+                    object_id: o.id.0,
+                    template_name: o.template_name.clone(),
+                    team_name: o.team.get_name().to_owned(),
+                    selectable: UnitControlSystem::presentation_is_selectable(o),
+                    position: [o.position.x, o.position.y, o.position.z],
+                    orientation: o.orientation,
+                    disabled: o.disabled,
+                    under_construction: o.under_construction,
+                    construction_percent: o.construction_percent.clamp(0.0, 1.0),
+                    max_garrison: (o.max_garrison as u32).min(u16::MAX as u32) as u16,
+                    occupant_count: (o.occupant_count as u32).min(u16::MAX as u32) as u16,
+                    rappeller_count: o.rappeller_count,
+                    ocl_timer_seconds: o.ocl_timer_seconds,
+                    sold: o.sold,
+                    script_unsellable: o.script_unsellable,
+                    unselectable: o.unselectable,
+                    destroyed: o.destroyed,
+                    masked: o.masked,
+                    effectively_stealthed: o.effectively_stealthed,
+                    disguised: o.disguised,
+                    disguise_as_template: o.disguise_as_template.clone(),
+                    disguise_as_team: o.disguise_as_team.map(|t| t.get_name().to_owned()),
+                    kind_names,
+                    special_power_ready: o.special_power_ready,
+                    special_power_module_states: o.special_power_module_states.clone(),
+                    airborne_target: o.airborne_target
+                        || o.kind_of.iter().any(|k| k.name() == "Aircraft"),
+                    shroud_status: presentation_shroud_status(o.fow_visibility),
+                    slaver_object_id: o.producer_id.map(|id| id.0),
+                    health_current: o.health_current,
+                    health_maximum: if o.health_max > 0.0 {
+                        o.health_max
+                    } else {
+                        1.0
+                    },
+                    veterancy_overlay: presentation_veterancy_overlay(o.veterancy)
+                        .map(str::to_owned),
+                    production_progress: o.production_queue.first().map(|p| p.progress_ratio),
+                    production_template: o
+                        .production_queue
+                        .first()
+                        .map(|p| p.template_name.clone()),
+                    production_paused: o.production_paused,
+                    command_set_name: if !o.command_set_name.is_empty() {
+                        o.command_set_name.clone()
+                    } else {
+                        o.command_set_override.clone()
+                    },
+                    hotkey_group,
+                    caption: caption.to_owned(),
+                    warehouse_cash_value: (o.dock_kind
+                        == crate::game_logic::DockKind::SupplyWarehouse)
+                        .then(|| o.authored_warehouse_boxes.wrapping_mul(supply_box_value)),
+                };
+                let kind_cache = &self.kind_name_cache;
+                let beacon_client = &self.game_logic.beacon_client;
+                let mut changed = false;
+                // `BasicDrawable` initializes presentation_hotkey_group = -1 and
+                // presentation_sold = false, so stamping is only observable for
+                // entries whose hotkey/sold values actually changed or that
+                // were never stamped (replaced/pushed with non-default values).
+                let mut drawable_stamps_changed = false;
+                {
+                    let catalog = self
+                        .game_client
+                        .presentation_unit_catalog_entries_mut()
+                        .expect("ui subsystem presence checked above");
+                    let mut write = 0usize;
+                    for o in pres.objects.iter().filter(|o| !o.destroyed) {
+                        let hotkey = object_hotkey_group.get(&o.id.0).copied().unwrap_or(-1);
+                        let caption = beacon_client
                             .caption(crate::game_logic::ObjectId(o.id.0))
-                            .map(str::to_owned)
-                            .unwrap_or_default(),
-                        warehouse_cash_value: (o.dock_kind
-                            == crate::game_logic::DockKind::SupplyWarehouse)
-                            .then(|| o.authored_warehouse_boxes.wrapping_mul(supply_box_value)),
-                    });
+                            .unwrap_or("");
+                        if write < catalog.len() && catalog[write].object_id == o.id.0 {
+                            if !catalog_entry_matches_object(
+                                &catalog[write],
+                                o,
+                                hotkey,
+                                supply_box_value,
+                                caption,
+                            ) {
+                                changed = true;
+                                if catalog[write].hotkey_group != hotkey
+                                    || catalog[write].sold != o.sold
+                                {
+                                    drawable_stamps_changed = true;
+                                }
+                                let kind_names = Self::presentation_kind_names(
+                                    kind_cache,
+                                    &o.kind_of,
+                                );
+                                update_catalog_entry_in_place(
+                                    &mut catalog[write],
+                                    o,
+                                    hotkey,
+                                    supply_box_value,
+                                    caption,
+                                    kind_names,
+                                );
+                            }
+                        } else {
+                            let kind_names = Self::presentation_kind_names(
+                                kind_cache,
+                                &o.kind_of,
+                            );
+                            let fresh = build_entry(o, kind_names, hotkey, caption);
+                            if hotkey != -1 || o.sold {
+                                drawable_stamps_changed = true;
+                            }
+                            if write < catalog.len() {
+                                catalog[write] = fresh;
+                            } else {
+                                catalog.push(fresh);
+                            }
+                            changed = true;
+                        }
+                        write += 1;
+                    }
+                    if catalog.len() != write {
+                        catalog.truncate(write);
+                        changed = true;
+                    }
                 }
-                self.game_client.apply_presentation_unit_catalog(catalog);
+                if changed {
+                    self.game_client
+                        .finish_presentation_unit_catalog_sync(drawable_stamps_changed);
+                }
             }
             // Wave 968: local team residual for host mouseover/ownership path.
             let local_team = self.presentation_or_boot_local_team().get_name();
@@ -1014,92 +1049,323 @@ fn presentation_selection_matches(
 }
 
 #[cfg(feature = "game_client")]
-fn presentation_unit_catalog_matches(
-    existing: &[game_client::gui::ingame_ui::PresentationUnitCatalogEntry],
-    pres: &crate::presentation_frame::PresentationFrame,
-    object_hotkey_group: &game_engine::common::fast_hash::FxHashMap<u32, i8>,
+/// True when the stored entry already equals what a full catalog
+/// rebuild would construct for this object.
+fn catalog_entry_matches_object(
+    entry: &game_client::gui::ingame_ui::PresentationUnitCatalogEntry,
+    o: &crate::presentation_frame::RenderableObject,
+    hotkey_group: i8,
     supply_box_value: i32,
-    logic: &crate::game_logic::GameLogic,
+    caption: &str,
 ) -> bool {
     use crate::unit_control::UnitControlSystem;
-    let mut existing_iter = existing.iter();
-    for o in pres.objects.iter().filter(|o| !o.destroyed) {
-        let Some(entry) = existing_iter.next() else {
-            return false;
-        };
-        let command_set_name = if !o.command_set_name.is_empty() {
-            o.command_set_name.as_str()
-        } else {
-            o.command_set_override.as_str()
-        };
-        let health_maximum = if o.health_max > 0.0 {
-            o.health_max
-        } else {
-            1.0
-        };
-        let warehouse_cash_value = (o.dock_kind == crate::game_logic::DockKind::SupplyWarehouse)
-            .then(|| o.authored_warehouse_boxes.wrapping_mul(supply_box_value));
-        let production_head = o.production_queue.first();
-        let caption = logic
-            .beacon_client
-            .caption(crate::game_logic::ObjectId(o.id.0))
-            .unwrap_or("");
-        let matches = entry.object_id == o.id.0
-            && entry.template_name == o.template_name
-            && entry.team_name == o.team.get_name()
-            && entry.selectable == UnitControlSystem::presentation_is_selectable(o)
-            && entry.position[0].to_bits() == o.position.x.to_bits()
-            && entry.position[1].to_bits() == o.position.y.to_bits()
-            && entry.position[2].to_bits() == o.position.z.to_bits()
-            && entry.orientation.to_bits() == o.orientation.to_bits()
-            && entry.disabled == o.disabled
-            && entry.under_construction == o.under_construction
-            && entry.construction_percent.to_bits()
-                == o.construction_percent.clamp(0.0, 1.0).to_bits()
-            && entry.max_garrison == (o.max_garrison as u32).min(u16::MAX as u32) as u16
-            && entry.occupant_count == (o.occupant_count as u32).min(u16::MAX as u32) as u16
-            && entry.rappeller_count == o.rappeller_count
-            && entry.ocl_timer_seconds == o.ocl_timer_seconds
-            && entry.sold == o.sold
-            && entry.script_unsellable == o.script_unsellable
-            && entry.unselectable == o.unselectable
-            && entry.destroyed == o.destroyed
-            && entry.masked == o.masked
-            && entry.effectively_stealthed == o.effectively_stealthed
-            && entry.disguised == o.disguised
-            && entry.disguise_as_template == o.disguise_as_template
-            && entry.disguise_as_team.as_deref()
-                == o.disguise_as_team.map(|t| t.get_name())
-            && entry.kind_names.len() == o.kind_of.len()
-            && entry
-                .kind_names
-                .iter()
-                .map(String::as_str)
-                .eq(o.kind_of.iter().map(|k| k.name()))
-            && entry.special_power_ready == o.special_power_ready
-            && special_power_states_match(
-                &entry.special_power_module_states,
-                &o.special_power_module_states,
-            )
-            && entry.airborne_target
-                == (o.airborne_target || o.kind_of.iter().any(|k| k.name() == "Aircraft"))
-            && entry.shroud_status == presentation_shroud_status(o.fow_visibility)
-            && entry.slaver_object_id == o.producer_id.map(|id| id.0)
-            && entry.health_current.to_bits() == o.health_current.to_bits()
-            && entry.health_maximum.to_bits() == health_maximum.to_bits()
-            && entry.veterancy_overlay.as_deref() == presentation_veterancy_overlay(o.veterancy)
-            && entry.production_progress.map(f32::to_bits)
-                == production_head.map(|p| p.progress_ratio.to_bits())
-            && entry.production_template.as_deref()
-                == production_head.map(|p| p.template_name.as_str())
-            && entry.production_paused == o.production_paused
-            && entry.command_set_name == command_set_name
-            && entry.hotkey_group == object_hotkey_group.get(&o.id.0).copied().unwrap_or(-1)
-            && entry.caption == caption
-            && entry.warehouse_cash_value == warehouse_cash_value;
-        if !matches {
-            return false;
-        }
+    let command_set_name = if !o.command_set_name.is_empty() {
+        o.command_set_name.as_str()
+    } else {
+        o.command_set_override.as_str()
+    };
+    let health_maximum = if o.health_max > 0.0 {
+        o.health_max
+    } else {
+        1.0
+    };
+    let warehouse_cash_value = (o.dock_kind == crate::game_logic::DockKind::SupplyWarehouse)
+        .then(|| o.authored_warehouse_boxes.wrapping_mul(supply_box_value));
+    let production_head = o.production_queue.first();
+    entry.object_id == o.id.0
+        && entry.template_name == o.template_name
+        && entry.team_name == o.team.get_name()
+        && entry.selectable == UnitControlSystem::presentation_is_selectable(o)
+        && entry.position[0].to_bits() == o.position.x.to_bits()
+        && entry.position[1].to_bits() == o.position.y.to_bits()
+        && entry.position[2].to_bits() == o.position.z.to_bits()
+        && entry.orientation.to_bits() == o.orientation.to_bits()
+        && entry.disabled == o.disabled
+        && entry.under_construction == o.under_construction
+        && entry.construction_percent.to_bits()
+            == o.construction_percent.clamp(0.0, 1.0).to_bits()
+        && entry.max_garrison == (o.max_garrison as u32).min(u16::MAX as u32) as u16
+        && entry.occupant_count == (o.occupant_count as u32).min(u16::MAX as u32) as u16
+        && entry.rappeller_count == o.rappeller_count
+        && entry.ocl_timer_seconds == o.ocl_timer_seconds
+        && entry.sold == o.sold
+        && entry.script_unsellable == o.script_unsellable
+        && entry.unselectable == o.unselectable
+        && entry.destroyed == o.destroyed
+        && entry.masked == o.masked
+        && entry.effectively_stealthed == o.effectively_stealthed
+        && entry.disguised == o.disguised
+        && entry.disguise_as_template == o.disguise_as_template
+        && entry.disguise_as_team.as_deref() == o.disguise_as_team.map(|t| t.get_name())
+        && entry.kind_names.len() == o.kind_of.len()
+        && entry
+            .kind_names
+            .iter()
+            .map(String::as_str)
+            .eq(o.kind_of.iter().map(|k| k.name()))
+        && entry.special_power_ready == o.special_power_ready
+        && special_power_states_match(
+            &entry.special_power_module_states,
+            &o.special_power_module_states,
+        )
+        && entry.airborne_target
+            == (o.airborne_target || o.kind_of.iter().any(|k| k.name() == "Aircraft"))
+        && entry.shroud_status == presentation_shroud_status(o.fow_visibility)
+        && entry.slaver_object_id == o.producer_id.map(|id| id.0)
+        && entry.health_current.to_bits() == o.health_current.to_bits()
+        && entry.health_maximum.to_bits() == health_maximum.to_bits()
+        && entry.veterancy_overlay.as_deref() == presentation_veterancy_overlay(o.veterancy)
+        && entry.production_progress.map(f32::to_bits)
+            == production_head.map(|p| p.progress_ratio.to_bits())
+        && entry.production_template.as_deref()
+            == production_head.map(|p| p.template_name.as_str())
+        && entry.production_paused == o.production_paused
+        && entry.command_set_name == command_set_name
+        && entry.hotkey_group == hotkey_group
+        && entry.caption == caption
+        && entry.warehouse_cash_value == warehouse_cash_value
+}
+
+#[inline]
+fn catalog_assign_string(dst: &mut String, src: &str) {
+    if dst != src {
+        dst.clear();
+        dst.push_str(src);
     }
-    existing_iter.next().is_none()
+}
+
+#[inline]
+fn catalog_assign_opt_string(dst: &mut Option<String>, src: Option<&str>) {
+    if dst.as_deref() != src {
+        *dst = src.map(str::to_owned);
+    }
+}
+
+/// Mutate one catalog entry field-wise so it equals a full rebuild's output,
+/// allocating only for string/vector fields whose values actually changed.
+fn update_catalog_entry_in_place(
+    entry: &mut game_client::gui::ingame_ui::PresentationUnitCatalogEntry,
+    o: &crate::presentation_frame::RenderableObject,
+    hotkey_group: i8,
+    supply_box_value: i32,
+    caption: &str,
+    kind_names: std::sync::Arc<Vec<String>>,
+) {
+    use crate::unit_control::UnitControlSystem;
+    catalog_assign_string(&mut entry.template_name, &o.template_name);
+    catalog_assign_string(&mut entry.team_name, o.team.get_name());
+    entry.selectable = UnitControlSystem::presentation_is_selectable(o);
+    entry.position = [o.position.x, o.position.y, o.position.z];
+    entry.orientation = o.orientation;
+    entry.disabled = o.disabled;
+    entry.under_construction = o.under_construction;
+    entry.construction_percent = o.construction_percent.clamp(0.0, 1.0);
+    entry.max_garrison = (o.max_garrison as u32).min(u16::MAX as u32) as u16;
+    entry.occupant_count = (o.occupant_count as u32).min(u16::MAX as u32) as u16;
+    entry.rappeller_count = o.rappeller_count;
+    entry.ocl_timer_seconds = o.ocl_timer_seconds;
+    entry.sold = o.sold;
+    entry.script_unsellable = o.script_unsellable;
+    entry.unselectable = o.unselectable;
+    entry.destroyed = o.destroyed;
+    entry.masked = o.masked;
+    entry.effectively_stealthed = o.effectively_stealthed;
+    entry.disguised = o.disguised;
+    catalog_assign_opt_string(&mut entry.disguise_as_template, o.disguise_as_template.as_deref());
+    catalog_assign_opt_string(
+        &mut entry.disguise_as_team,
+        o.disguise_as_team.map(|t| t.get_name()),
+    );
+    // The kind-name cache is content-keyed, so pointer equality implies value
+    // equality; assigning the cached arc matches a full rebuild exactly.
+    if !std::sync::Arc::ptr_eq(&entry.kind_names, &kind_names) {
+        entry.kind_names = kind_names;
+    }
+    entry.special_power_ready = o.special_power_ready;
+    if !special_power_states_match(
+        &entry.special_power_module_states,
+        &o.special_power_module_states,
+    ) {
+        entry.special_power_module_states = o.special_power_module_states.clone();
+    }
+    entry.airborne_target =
+        o.airborne_target || o.kind_of.iter().any(|k| k.name() == "Aircraft");
+    entry.shroud_status = presentation_shroud_status(o.fow_visibility);
+    entry.slaver_object_id = o.producer_id.map(|id| id.0);
+    entry.health_current = o.health_current;
+    entry.health_maximum = if o.health_max > 0.0 {
+        o.health_max
+    } else {
+        1.0
+    };
+    catalog_assign_opt_string(
+        &mut entry.veterancy_overlay,
+        presentation_veterancy_overlay(o.veterancy),
+    );
+    let production_head = o.production_queue.first();
+    entry.production_progress = production_head.map(|p| p.progress_ratio);
+    catalog_assign_opt_string(
+        &mut entry.production_template,
+        production_head.map(|p| p.template_name.as_str()),
+    );
+    entry.production_paused = o.production_paused;
+    let command_set_name = if !o.command_set_name.is_empty() {
+        o.command_set_name.as_str()
+    } else {
+        o.command_set_override.as_str()
+    };
+    catalog_assign_string(&mut entry.command_set_name, command_set_name);
+    entry.hotkey_group = hotkey_group;
+    catalog_assign_string(&mut entry.caption, caption);
+    entry.warehouse_cash_value = (o.dock_kind == crate::game_logic::DockKind::SupplyWarehouse)
+        .then(|| o.authored_warehouse_boxes.wrapping_mul(supply_box_value));
+}
+
+
+#[cfg(test)]
+mod catalog_in_place_tests {
+    use super::*;
+    use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
+    use crate::presentation_frame::PresentationFrame;
+
+    fn sample_object(name: &str) -> crate::presentation_frame::RenderableObject {
+        let mut logic = GameLogic::new();
+        let mut t = ThingTemplate::new(name);
+        t.add_kind_of(KindOf::Infantry);
+        t.add_kind_of(KindOf::Selectable);
+        logic.templates.insert(name.into(), t);
+        logic
+            .create_object(name, Team::USA, glam::Vec3::new(10.0, 0.0, 0.0))
+            .expect("fixture object");
+        let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        frame
+            .objects
+            .iter()
+            .find(|o| o.template_name == name)
+            .cloned()
+            .expect("fixture renderable")
+    }
+
+    fn fresh_entry(
+        o: &crate::presentation_frame::RenderableObject,
+        hotkey: i8,
+        supply: i32,
+        caption: &str,
+    ) -> game_client::gui::ingame_ui::PresentationUnitCatalogEntry {
+        let kind_names = std::sync::Arc::new(
+            o.kind_of.iter().map(|k| k.name().to_owned()).collect::<Vec<_>>(),
+        );
+        let mut entry = game_client::gui::ingame_ui::PresentationUnitCatalogEntry {
+            object_id: 0,
+            template_name: String::new(),
+            team_name: String::new(),
+            selectable: false,
+            position: [0.0; 3],
+            orientation: 0.0,
+            disabled: false,
+            under_construction: false,
+            construction_percent: 0.0,
+            max_garrison: 0,
+            occupant_count: 0,
+            rappeller_count: 0,
+            ocl_timer_seconds: 0,
+            sold: false,
+            script_unsellable: false,
+            unselectable: false,
+            destroyed: false,
+            masked: false,
+            effectively_stealthed: false,
+            disguised: false,
+            disguise_as_template: None,
+            disguise_as_team: None,
+            kind_names,
+            special_power_ready: false,
+            special_power_module_states: Vec::new(),
+            airborne_target: false,
+            shroud_status: presentation_shroud_status(o.fow_visibility),
+            slaver_object_id: None,
+            health_current: 0.0,
+            health_maximum: 1.0,
+            veterancy_overlay: None,
+            production_progress: None,
+            production_template: None,
+            production_paused: false,
+            command_set_name: String::new(),
+            hotkey_group: -1,
+            caption: String::new(),
+            warehouse_cash_value: None,
+        };
+        entry.object_id = o.id.0;
+        update_catalog_entry_in_place(&mut entry, o, hotkey, supply, caption, {
+            std::sync::Arc::new(
+                o.kind_of.iter().map(|k| k.name().to_owned()).collect::<Vec<_>>(),
+            )
+        });
+        entry
+    }
+
+    /// In-place mutation must reach the exact state a full rebuild produces,
+    /// across steady-state movement, health/veterancy drift, and disguise or
+    /// production template string churn.
+    #[test]
+    fn in_place_update_matches_full_rebuild_across_field_changes() {
+        let base = sample_object("CatalogParityUnit");
+        let hotkey = 3i8;
+        let supply = 75i32;
+        let caption = "beacon text";
+        let reference = fresh_entry(&base, hotkey, supply, caption);
+        assert!(catalog_entry_matches_object(&reference, &base, hotkey, supply, caption));
+
+        // Steady-state movement: entry starts matching, then the object moves.
+        let mut moved = base.clone();
+        moved.position.x += 5.0;
+        moved.orientation = 0.5;
+        moved.health_current -= 10.0;
+        assert!(!catalog_entry_matches_object(&reference, &moved, hotkey, supply, caption));
+        let mut entry = reference.clone();
+        let kind_names = std::sync::Arc::new(
+            moved.kind_of.iter().map(|k| k.name().to_owned()).collect::<Vec<_>>(),
+        );
+        update_catalog_entry_in_place(&mut entry, &moved, hotkey, supply, caption, kind_names);
+        assert!(catalog_entry_matches_object(&entry, &moved, hotkey, supply, caption));
+        let rebuilt = fresh_entry(&moved, hotkey, supply, caption);
+        assert!(
+            catalog_entry_matches_object(&entry, &moved, hotkey, supply, caption)
+                && entry.template_name == rebuilt.template_name
+                && entry.team_name == rebuilt.team_name
+                && entry.caption == rebuilt.caption
+                && entry.command_set_name == rebuilt.command_set_name
+                && entry.disguise_as_template == rebuilt.disguise_as_template
+                && entry.veterancy_overlay == rebuilt.veterancy_overlay
+                && entry.production_template == rebuilt.production_template
+                && entry.kind_names == rebuilt.kind_names,
+            "in-place result must equal full rebuild"
+        );
+
+        // String churn: disguise + production template + command set.
+        let mut churned = moved.clone();
+        churned.disguise_as_template = Some("DisguiseTank".to_owned());
+        churned.disguised = true;
+        churned.command_set_name = "AltCommandSet".to_owned();
+        churned.template_name = "RenamedTemplate".to_owned();
+        let kind_names = std::sync::Arc::new(
+            churned.kind_of.iter().map(|k| k.name().to_owned()).collect::<Vec<_>>(),
+        );
+        update_catalog_entry_in_place(&mut entry, &churned, hotkey, supply, caption, kind_names);
+        let rebuilt = fresh_entry(&churned, hotkey, supply, caption);
+        assert!(
+            entry.template_name == rebuilt.template_name
+                && entry.disguise_as_template == rebuilt.disguise_as_template
+                && entry.disguise_as_team == rebuilt.disguise_as_team
+                && entry.command_set_name == rebuilt.command_set_name
+                && entry.caption == rebuilt.caption
+                && entry.kind_names == rebuilt.kind_names,
+            "string churn must match full rebuild"
+        );
+        assert!(catalog_entry_matches_object(&entry, &churned, hotkey, supply, caption));
+
+        // Caption and hotkey residuals.
+        assert!(!catalog_entry_matches_object(&entry, &churned, 4, supply, caption));
+        assert!(!catalog_entry_matches_object(&entry, &churned, hotkey, supply, "other"));
+    }
 }

@@ -1688,3 +1688,173 @@ mod mood_matrix_cluster {
         let _ = AFFECT_RANGE_IGNORE_ALL; // keep import used if attitude paths change
     }
 }
+
+mod snapshot_parity {
+    use super::*;
+    use crate::game_logic::{
+        GameLogic, KindOf, Object, ObjectId, Player, Team, ThingTemplate, Weapon,
+        find_enemy_flags,
+    };
+
+    fn armed_infantry(template: &str) -> ThingTemplate {
+        let mut t = ThingTemplate::new(template);
+        t.add_kind_of(KindOf::Infantry);
+        t.add_kind_of(KindOf::Attackable);
+        t
+    }
+
+    fn insert_unit(
+        logic: &mut GameLogic,
+        template: ThingTemplate,
+        id: u32,
+        team: Team,
+        pos: glam::Vec3,
+        owner: Option<u32>,
+    ) -> ObjectId {
+        let oid = ObjectId(id);
+        logic.objects.insert(oid, {
+            let mut o = Object::new(template, oid, team);
+            o.set_position(pos);
+            o.owner_player_id = owner;
+            crate::fixture_content::arm_with_stats(
+                &mut o,
+                Weapon {
+                    range: 500.0,
+                    can_target_ground: true,
+                    damage: 5.0,
+                    ..Default::default()
+                },
+            );
+            o
+        });
+        oid
+    }
+
+    /// The shared-snapshot fast path must select the exact same target as the
+    /// live-roster scan across mixed ownership, ownerless legacies, undetected
+    /// defectors, off-map candidates, tie distances, and LOS qualifiers.
+    #[test]
+    fn snapshot_scan_matches_live_scan_across_mixed_rosters() {
+        let mut logic = GameLogic::new();
+        let mut p1 = Player::new(1, Team::USA, "A", false);
+        p1.alliance_team = 0;
+        let mut p2 = Player::new(2, Team::GLA, "B", false);
+        p2.alliance_team = 1;
+        let mut p3 = Player::new(3, Team::China, "C", false);
+        p3.alliance_team = 0;
+        logic.add_player(p1);
+        logic.add_player(p2);
+        logic.add_player(p3);
+
+        let hunter = insert_unit(
+            &mut logic,
+            armed_infantry("SnapHunter"),
+            900,
+            Team::USA,
+            glam::Vec3::ZERO,
+            Some(1),
+        );
+        // Enemy in range (owner player 2, enemies with player 1).
+        insert_unit(
+            &mut logic,
+            armed_infantry("SnapEnemyNear"),
+            901,
+            Team::GLA,
+            glam::Vec3::new(100.0, 0.0, 0.0),
+            Some(2),
+        );
+        // Allied same-team player (alliance 0) must never be picked.
+        insert_unit(
+            &mut logic,
+            armed_infantry("SnapAlly"),
+            902,
+            Team::USA,
+            glam::Vec3::new(50.0, 0.0, 0.0),
+            Some(3),
+        );
+        // Ownerless legacy object (no ownership provenance path).
+        insert_unit(
+            &mut logic,
+            armed_infantry("SnapOwnerless"),
+            903,
+            Team::GLA,
+            glam::Vec3::new(120.0, 0.0, 0.0),
+            None,
+        );
+        // Undetected defector enemy: treated as allied, never acquired.
+        let defector = insert_unit(
+            &mut logic,
+            armed_infantry("SnapDefector"),
+            904,
+            Team::GLA,
+            glam::Vec3::new(60.0, 0.0, 0.0),
+            Some(2),
+        );
+        if let Some(o) = logic.host_object_mut(defector) {
+            o.defection_helper = Some(crate::game_logic::host_defection_helper::HostDefectionHelperData {
+                undetected_defector: true,
+                ..Default::default()
+            });
+        }
+        // Off-map enemy must be rejected for an on-map hunter.
+        let off = insert_unit(
+            &mut logic,
+            armed_infantry("SnapOffMap"),
+            905,
+            Team::GLA,
+            glam::Vec3::new(30.0, 0.0, 0.0),
+            Some(2),
+        );
+        if let Some(o) = logic.host_object_mut(off) {
+            o.status.off_map = true;
+        }
+        // Far enemy outside any realistic vision range.
+        insert_unit(
+            &mut logic,
+            armed_infantry("SnapEnemyFar"),
+            906,
+            Team::GLA,
+            glam::Vec3::new(300.0, 0.0, 0.0),
+            Some(2),
+        );
+        // Tie-distance pair: ascending ObjectId must win either way.
+        insert_unit(
+            &mut logic,
+            armed_infantry("SnapTieA"),
+            907,
+            Team::GLA,
+            glam::Vec3::new(150.0, 0.0, 0.0),
+            Some(2),
+        );
+        insert_unit(
+            &mut logic,
+            armed_infantry("SnapTieB"),
+            908,
+            Team::GLA,
+            glam::Vec3::new(-150.0, 0.0, 0.0),
+            Some(2),
+        );
+
+        let snapshot = super::enemy_scan::MoodScanSnapshot::build(&logic);
+        for flags in [
+            0u32,
+            find_enemy_flags::CAN_ATTACK,
+            find_enemy_flags::CAN_ATTACK | find_enemy_flags::ATTACK_BUILDINGS,
+            find_enemy_flags::CAN_ATTACK | find_enemy_flags::CAN_SEE,
+        ] {
+            for range in [50.0f32, 160.0, 9999.0] {
+                let live = logic.scan_enemy(hunter, range, flags, None, None);
+                let snapped = logic.scan_enemy(hunter, range, flags, None, Some(&snapshot));
+                assert_eq!(
+                    live, snapped,
+                    "flags={flags} range={range}: snapshot must match live scan"
+                );
+            }
+        }
+        // And the closest legal enemy is actually found through the snapshot.
+        assert_eq!(
+            logic.scan_enemy(hunter, 160.0, find_enemy_flags::CAN_ATTACK, None, Some(&snapshot)),
+            logic.scan_enemy(hunter, 160.0, find_enemy_flags::CAN_ATTACK, None, None),
+        );
+    }
+}

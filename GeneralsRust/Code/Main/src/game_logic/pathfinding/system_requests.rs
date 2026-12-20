@@ -1496,22 +1496,29 @@ impl PathfindingSystem {
                 }
             }
         }
-        let mut skip_ids: Vec<u32> = Vec::new();
+        let mut skip_ids = [0u32; 5];
+        let mut skip_len = 0usize;
         if let Some(atk) = attacker {
-            skip_ids.push(atk.id.0);
+            skip_ids[skip_len] = atk.id.0;
+            skip_len += 1;
             if let Some(c) = atk.contained_by {
-                skip_ids.push(c.0);
+                skip_ids[skip_len] = c.0;
+                skip_len += 1;
             }
             if let Some(p) = atk.producer_id {
-                skip_ids.push(p.0);
+                skip_ids[skip_len] = p.0;
+                skip_len += 1;
             }
         }
         if let Some(v) = victim {
-            skip_ids.push(v.id.0);
+            skip_ids[skip_len] = v.id.0;
+            skip_len += 1;
             if let Some(p) = v.producer_id {
-                skip_ids.push(p.0);
+                skip_ids[skip_len] = p.0;
+                skip_len += 1;
             }
         }
+        let skip_ids = &skip_ids[..skip_len];
         let skip_count = if attacker.is_some() {
             let layer = self.grid.layer_for_destination(from, ground_source);
             if !matches!(
@@ -1526,7 +1533,7 @@ impl PathfindingSystem {
             0
         };
         self.grid
-            .is_attack_view_blocked_static_ex(from, to, skip_count, &skip_ids)
+            .is_attack_view_blocked_static_ex(from, to, skip_count, skip_ids)
     }
 
     pub(super) fn sample_terrain_height(

@@ -61,6 +61,10 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let mut volley = self.motion_rules.enhanced().then(super::mood::Volley::default);
+        // Flat scan roster shared by every scanning unit this tick; built
+        // lazily on the first eligible unit and rebuilt automatically inside
+        // `scan_enemy` if the registry length ever changes mid-tick.
+        let mut scan_snapshot: Option<super::mood::MoodScanSnapshot> = None;
         for &id in object_ids {
             let do_check = {
                 let Some(o) = self.objects.get(&id) else {
@@ -78,8 +82,16 @@ impl GameLogic {
                 want
             };
             if do_check {
+                if scan_snapshot.is_none() {
+                    scan_snapshot = Some(super::mood::MoodScanSnapshot::build(self));
+                }
                 // C++ AutoAcquireEnemiesWhenIdle applies to player and AI units.
-                if let Some(target) = self.acquire_for_volley(id, presentation_effects, volley.as_ref())?
+                if let Some(target) = self.acquire_for_volley(
+                    id,
+                    presentation_effects,
+                    volley.as_ref(),
+                    scan_snapshot.as_ref(),
+                )?
                     && let Some(volley) = volley.as_mut()
                 {
                     volley.commit(self, id, target);

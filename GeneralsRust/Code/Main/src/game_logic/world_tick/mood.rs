@@ -12,6 +12,7 @@ use super::super::*;
 #[path = "volley.rs"]
 mod volley;
 pub(super) use volley::Volley;
+pub(super) use enemy_scan::MoodScanSnapshot;
 
 mod attack_admission;
 mod enemy_scan;
@@ -117,7 +118,7 @@ impl GameLogic {
         called_by_ai: bool,
         called_during_idle: bool,
     ) -> Option<ObjectId> {
-        self.mood_target(unit_id, called_by_ai, called_during_idle, None)
+        self.mood_target(unit_id, called_by_ai, called_during_idle, None, None)
     }
 
     fn mood_target(
@@ -126,6 +127,7 @@ impl GameLogic {
         called_by_ai: bool,
         called_during_idle: bool,
         volley: Option<&Volley>,
+        snapshot: Option<&enemy_scan::MoodScanSnapshot>,
     ) -> Option<ObjectId> {
         use game_engine::common::thing::ai_update_data::{
             AUTO_ACQUIRE_IDLE, AUTO_ACQUIRE_IDLE_ATTACK_BUILDINGS,
@@ -269,7 +271,7 @@ impl GameLogic {
         if self.aidata_attack_ignore_insignificant_buildings() {
             flags |= IGNORE_INSIGNIFICANT_BUILDINGS;
         }
-        self.scan_enemy(unit_id, range, flags, volley)
+        self.scan_enemy(unit_id, range, flags, volley, snapshot)
     }
 
     /// C++ `TheAI->getAiData()->m_attackIgnoreInsignificantBuildings`.
@@ -297,7 +299,7 @@ impl GameLogic {
         unit_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
-        self.acquire_for_volley(unit_id, presentation_effects, None)
+        self.acquire_for_volley(unit_id, presentation_effects, None, None)
     }
 
     pub(super) fn acquire_for_volley(
@@ -305,6 +307,7 @@ impl GameLogic {
         unit_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         volley: Option<&Volley>,
+        snapshot: Option<&enemy_scan::MoodScanSnapshot>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         let Some(eligible) = self.objects.get(&unit_id).map(|o| {
             let idle = matches!(o.ai_state(), AIState::Idle) && !o.status.attacking;
@@ -329,7 +332,7 @@ impl GameLogic {
         if !self.mood_allows_attack(unit_id) {
             return Ok(None);
         }
-        let Some(victim) = self.mood_target(unit_id, true, true, volley) else {
+        let Some(victim) = self.mood_target(unit_id, true, true, volley, snapshot) else {
             return Ok(None);
         };
         // Host-immediate attack enter + decision log inside attack_state_enter.

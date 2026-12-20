@@ -430,6 +430,17 @@ pub(crate) fn split_superweapon_power_key(power_key: &str, local_player_id: u32)
     (local_player_id, power_key)
 }
 
+/// Facts derived purely from an object's template identity and template
+/// name, memoized once per frame instead of recomputed per object.
+struct TemplateStaticMemo {
+    kind_of: Vec<KindOf>,
+    command_set_name: Option<String>,
+    authors_hijacked_vehicle_crate_collide: bool,
+    can_toggle_overcharge: bool,
+    is_supply_drop_zone: bool,
+    default_shadow_type_bits: u32,
+}
+
 impl PresentationFrame {
     /// Freeze a query frame from this world, leaving accepted weapon discharges pending.
     /// Completed health and construction receipts are captured in the frame.
@@ -596,6 +607,13 @@ impl PresentationFrame {
         > = game_engine::common::fast_hash::FxHashMap::default();
         let mut house_color_memo: game_engine::common::fast_hash::FxHashMap<u32, Option<[f32; 4]>> =
             game_engine::common::fast_hash::FxHashMap::default();
+        // Template-static facts repeat identically across the hundreds of
+        // objects sharing one template; compute them once per frame per
+        // (template identity, template name) instead of once per object.
+        let mut template_static_memo: game_engine::common::fast_hash::FxHashMap<
+            (usize, &str),
+            TemplateStaticMemo,
+        > = game_engine::common::fast_hash::FxHashMap::default();
         let beacons_empty = logic.beacon_client.is_empty();
         for (obj, fow_visibility, drawable_shroud) in frozen_object_shrouds {
             // These facts also belong to registered Objects with hidden meshes.
@@ -646,9 +664,10 @@ impl PresentationFrame {
                 continue;
             }
 
-            // One ordinary lookup serves the snapshot. Keep its reset mask and
-            // the existing per-field fallbacks for linked teardown objects.
-            let canonical = logic.host_object(obj.id);
+            // `obj` is borrowed directly from the registered roster this frame
+            // freezes; `host_object` would resolve the same slot. The reset
+            // lookup-hiding window cannot overlap this &mut borrow.
+            let canonical = Some(obj);
             let power_plant_rods = logic
                 .host_objects()
                 .power_plant_rods(obj.id)
@@ -695,6 +714,29 @@ impl PresentationFrame {
             let is_unit = obj.is_kind_of(KindOf::Infantry)
                 || obj.is_kind_of(KindOf::Vehicle)
                 || obj.is_kind_of(KindOf::Aircraft);
+            let template_static = template_static_memo
+                .entry((
+                    std::ptr::from_ref(obj.get_template()) as usize,
+                    obj.template_name.as_str(),
+                ))
+                .or_insert_with(|| TemplateStaticMemo {
+                    kind_of: super::kind_facts::ordered_host_kind_facts(obj),
+                    command_set_name: logic.command_set_for_template(&obj.template_name),
+                    authors_hijacked_vehicle_crate_collide: obj
+                        .thing()
+                        .template
+                        .authors_behavior_module("ConvertToHijackedVehicleCrateCollide"),
+                    can_toggle_overcharge: obj.thing().template.supports_overcharge(),
+                    is_supply_drop_zone:
+                        crate::game_logic::host_supply_drop_zone::is_supply_drop_zone_template(
+                            &obj.template_name,
+                        ),
+                    default_shadow_type_bits:
+                        crate::game_logic::host_battlemaster::leftover_template_shadow_type(
+                            &obj.template_name,
+                            obj.thing().template.shadow_type,
+                        ),
+                });
             // Prefer the explicitly authored template model only when the
             // loaded Object INI has no retained ConditionState table.  A
             // source-authored Draw state below takes precedence; the render
@@ -811,12 +853,7 @@ impl PresentationFrame {
                 .debris_draw
                 .as_ref()
                 .map(|debris| debris.shadow_type)
-                .unwrap_or_else(|| {
-                    crate::game_logic::host_battlemaster::leftover_template_shadow_type(
-                        &obj.template_name,
-                        obj.thing().template.shadow_type,
-                    )
-                });
+                .unwrap_or(template_static.default_shadow_type_bits);
             // While off the ground a contact decal cannot represent the
             // light direction or body pose. Send the posed mesh to stencil.
             use crate::game_logic::host_enum_table_residual::{SHADOW_DECAL, SHADOW_VOLUME};
@@ -1071,10 +1108,8 @@ impl PresentationFrame {
                 capturable: obj.thing().template.capturable,
                 immune_to_capture: obj.thing().template.immune_to_capture,
                 capture_garrisonable: obj.thing().template.garrison_contain_max.is_some(),
-                authors_hijacked_vehicle_crate_collide: obj
-                    .thing()
-                    .template
-                    .authors_behavior_module("ConvertToHijackedVehicleCrateCollide"),
+                authors_hijacked_vehicle_crate_collide: template_static
+                    .authors_hijacked_vehicle_crate_collide,
                 capture_power: obj.thing().template.capture_power,
                 capture_power_ready: obj
                     .thing()
@@ -1133,9 +1168,7 @@ impl PresentationFrame {
                 construction_percent: auth_construction_percent.clamp(0.0, 1.0),
                 // Wave 1031: OCL timer residual for dual-world ControlBar OclTimer context.
                 ocl_timer_seconds:
-                    if crate::game_logic::host_supply_drop_zone::is_supply_drop_zone_template(
-                        &obj.template_name,
-                    ) {
+                    if template_static.is_supply_drop_zone {
                         logic
                             .supply_drop_zones()
                             .remaining_ocl_timer_seconds(obj.id, logic.get_frame())
@@ -1359,7 +1392,7 @@ impl PresentationFrame {
                     .command_set_override
                     .clone()
                     .filter(|name| !name.is_empty())
-                    .or_else(|| logic.command_set_for_template(&obj.template_name))
+                    .or_else(|| template_static.command_set_name.clone())
                     .unwrap_or_default(),
                 is_detector: obj.detector.enabled,
                 active_weapon_slot: obj.active_weapon_slot,
@@ -1368,7 +1401,7 @@ impl PresentationFrame {
                 is_panicking: obj.is_panicking,
                 moving_backwards: obj.moving_backwards,
                 overcharge_enabled: obj.overcharge_enabled,
-                can_toggle_overcharge: obj.thing().template.supports_overcharge(),
+                can_toggle_overcharge: template_static.can_toggle_overcharge,
                 // Wave 519: shock / power-plant rods / jet slow-death residuals.
                 shock_was_airborne: obj.shock.was_airborne,
                 shock_allow_bounce: obj.shock.allow_bounce,
@@ -1386,7 +1419,7 @@ impl PresentationFrame {
                 show_health_bar: obj.show_health_bar,
                 guard_radius: obj.guard_radius,
                 has_mine: obj.mine_data.is_some(),
-                kind_of: super::kind_facts::ordered_host_kind_facts(obj),
+                kind_of: template_static.kind_of.clone(),
                 is_structure,
                 is_unit,
                 // Prefer host Object::is_mobile so dozers/workers without an explicit
