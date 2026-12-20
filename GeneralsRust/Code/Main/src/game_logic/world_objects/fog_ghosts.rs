@@ -320,12 +320,11 @@ impl GameLogic {
         // Preserve C++ manager head-to-tail order (including saved order).
         for (scene_id, parent, previous, current, all_cells_shrouded) in transitions {
             if current == ObjectShroudStatus::Fogged
-                && parent.is_some()
+                && let Some(id) = parent
                 && (previous.unwrap_or(ObjectShroudStatus::Invalid as u8)
                     < ObjectShroudStatus::Fogged as u8
-                    || parent.and_then(|id| self.objects.get(&id)).is_some_and(|o| self.chart_landmark(o)))
+                    || self.objects.get(&id).is_some_and(|o| self.chart_landmark(o)))
             {
-                let id = parent.unwrap();
                 let Some(draw) = self.host_ghost_draws.get(&id) else {
                     continue;
                 };

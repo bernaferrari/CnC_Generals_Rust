@@ -106,7 +106,9 @@ impl GameLogic {
         if child.contained_by == Some(parent_id) {
             return Ok(false);
         }
-        let parent = self.objects.get_mut(&parent_id).unwrap();
+        let Some(parent) = self.objects.get_mut(&parent_id) else {
+            return Ok(false);
+        };
         parent.arm_containment_door(exit.door_open_time);
         parent.exit_path_cursor = exit.next;
         let Some((start, mut end)) = exit.path else {
@@ -121,10 +123,10 @@ impl GameLogic {
         {
             return Ok(true);
         }
-        self.objects
-            .get_mut(&child_id)
-            .unwrap()
-            .set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
+        let Some(child) = self.objects.get_mut(&child_id) else {
+            return Ok(true);
+        };
+        child.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
         self.set_owned_pathfinder_layer(child_id, layer);
         self.update_owned_pathfinder_position(child_id);
         let has_ai = self
@@ -139,8 +141,9 @@ impl GameLogic {
                 && parent.has_ai_update_interface()
                 && parent.ai_state() == AIState::Idle
         });
-        if refresh_parent {
-            let parent = self.objects.get_mut(&parent_id).unwrap();
+        if refresh_parent
+            && let Some(parent) = self.objects.get_mut(&parent_id)
+        {
             let radius = parent.geometry_info().bounding_circle_radius();
             if self.pathfinding_system.map_ready {
                 self.pathfinding_system.grid.clear_path_position_square(

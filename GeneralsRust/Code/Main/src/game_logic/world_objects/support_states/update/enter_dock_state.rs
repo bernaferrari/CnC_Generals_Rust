@@ -785,10 +785,12 @@ impl GameLogic {
                 if !admitted {
                     return Ok(());
                 }
-                self.objects.get_mut(&object_id).unwrap()
-                    .finish_containment_reference_with_partition_owner(
-                        Some(container_id), enclosing_garrison, &mut self.partition_manager,
-                    );
+                let Some(object) = self.objects.get_mut(&object_id) else {
+                    return Ok(());
+                };
+                object.finish_containment_reference_with_partition_owner(
+                    Some(container_id), enclosing_garrison, &mut self.partition_manager,
+                );
             }
             let Some(obj) = self.objects.get_mut(&containment_actor_id) else {
                 return Ok(());

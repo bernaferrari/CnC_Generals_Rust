@@ -569,8 +569,8 @@ impl GameLogic {
 
         // The authored weapon-set condition was applied above.  The slot
         // ordinal is only a presentation mirror, never a synthetic weapon.
-        self.objects.get_mut(&container_id).unwrap().combat_cycle_rider = plan.rider.slot;
         if let Some(container) = self.objects.get_mut(&container_id) {
+            container.combat_cycle_rider = plan.rider.slot;
             container.set_rider_change_veterancy_level_with_health_bonus_table(
                 plan.incoming_veterancy,
                 &veterancy_health_bonus,
@@ -587,7 +587,10 @@ impl GameLogic {
         if !same_rider(self) || !same_container(self) {
             return Ok(false);
         }
-        self.objects.get_mut(&rider_id).unwrap().finish_containment_reference_with_partition_owner(
+        let Some(rider) = self.objects.get_mut(&rider_id) else {
+            return Ok(false);
+        };
+        rider.finish_containment_reference_with_partition_owner(
             Some(container_id), true, &mut self.partition_manager,
         );
         self.admit_object_drawable_deselection(rider_id);
@@ -724,7 +727,9 @@ impl GameLogic {
                 .then_some(container.movement.velocity);
             let aggressive = container.transport_go_aggressive_on_exit();
             let delay = container.transport_exit_delay_frames();
-            let rider = self.objects.get_mut(&rider_id).unwrap();
+            let Some(rider) = self.objects.get_mut(&rider_id) else {
+                return false;
+            };
             if airborne {
                 rider.physics_motion.allow_to_fall = true;
             }
@@ -735,7 +740,9 @@ impl GameLogic {
                 rider.set_ai_attitude(crate::game_logic::host_strategy_center::HostAiAttitude::Aggressive);
             }
             self.reset_rider_mood_check_on_exit(container_id, rider_id);
-            let container = self.objects.get_mut(&container_id).unwrap();
+            let Some(container) = self.objects.get_mut(&container_id) else {
+                return false;
+            };
             container.frame_exit_not_busy = self.frame.wrapping_add(delay);
             if container.contained_unit_ids().is_empty() {
                 container.model_condition_bits &=

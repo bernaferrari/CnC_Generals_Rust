@@ -89,10 +89,10 @@ impl GameLogic {
                 .unit_ai_runtime(object_id)
                 .and_then(|runtime| runtime.guard_scan_deadline());
             self.return_guard_to_post(object_id);
-            if let Some(deadline) = deadline {
-                self.unit_ai_runtime_mut(object_id)
-                    .unwrap()
-                    .set_guard_scan_deadline(Some(deadline));
+            if let Some(deadline) = deadline
+                && let Some(runtime) = self.unit_ai_runtime_mut(object_id)
+            {
+                runtime.set_guard_scan_deadline(Some(deadline));
             }
         }
         let returning = matches!(

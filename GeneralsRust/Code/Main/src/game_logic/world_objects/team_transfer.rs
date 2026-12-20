@@ -499,11 +499,10 @@ impl GameLogic {
             .read()
             .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
         let name = selected.get_name().as_str();
-        if selected.get_controlling_player_id().is_none()
-            || factory.find_team_prototype(name).is_none()
-            || !self
-                .players
-                .contains_key(&selected.get_controlling_player_id().unwrap())
+        if factory.find_team_prototype(name).is_none()
+            || selected
+                .get_controlling_player_id()
+                .is_none_or(|controller_id| !self.players.contains_key(&controller_id))
         {
             return Err(invalid(
                 "Garrison destination Team lacks receiving controller or prototype",

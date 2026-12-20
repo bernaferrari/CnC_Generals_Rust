@@ -763,15 +763,19 @@ impl GameLogic {
         {
             return;
         }
-        self.objects
-            .get_mut(&rider_id)
-            .unwrap()
-            .set_orientation_with_partition_owner(orientation, &mut self.partition_manager);
-        let layer = self.objects.get(&building_id).unwrap().pathfind_layer;
+        let Some(rider) = self.objects.get_mut(&rider_id) else {
+            return;
+        };
+        rider.set_orientation_with_partition_owner(orientation, &mut self.partition_manager);
+        let Some(layer) = self.objects.get(&building_id).map(|b| b.pathfind_layer) else {
+            return;
+        };
         self.set_parachute_pathfind_layer_owned(rider_id, layer);
         // Natural rally is queried AFTER the pose callback, and its source
         // full transform height is deliberately not snapped to the terrain.
-        let building = self.objects.get(&building_id).unwrap();
+        let Some(building) = self.objects.get(&building_id) else {
+            return;
+        };
         let p = exit.natural_rally_point_with_path_offset(
             generals_sim::pathfinding::PATHFIND_CELL_SIZE_F,
         );
@@ -785,7 +789,9 @@ impl GameLogic {
             .building_data
             .as_ref()
             .and_then(|data| data.rally_point);
-        let rider = self.objects.get(&rider_id).unwrap();
+        let Some(rider) = self.objects.get(&rider_id) else {
+            return;
+        };
         let ai = rider.has_ai_update_interface();
         let mut path = vec![natural];
         if ai && (rider.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_GROUND) != 0 {
@@ -796,8 +802,10 @@ impl GameLogic {
             }
         }
         if ai {
-            self.objects.get_mut(&rider_id).unwrap().last_command_source =
-                crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
+            if let Some(rider) = self.objects.get_mut(&rider_id) {
+                rider.last_command_source =
+                    crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI;
+            }
             self.follow_exit_production_path(rider_id, &path, Some(building_id));
         }
     }

@@ -123,7 +123,9 @@ impl GameLogic {
             }
             SpawnExit::Production(exit) => {
                 let (origin, forward, orientation, layer, rally, velocity) = {
-                    let owner = self.host_object(exit_owner).unwrap();
+                    let Some(owner) = self.host_object(exit_owner) else {
+                        return Ok(false);
+                    };
                     (owner.get_position(), owner.thing().get_direction_vector(), owner.get_orientation(), owner.pathfind_layer,
                         owner.building_data.as_ref().and_then(|data| data.rally_point), owner.movement.velocity)
                 };
@@ -370,7 +372,9 @@ impl GameLogic {
                 }
             } else if let SpawnExit::Production(exit) = exit {
                 if exit.is_queue() {
-                    let parent = self.host_object(parent_id).unwrap();
+                    let Some(parent) = self.host_object(parent_id) else {
+                        return Ok(false);
+                    };
                     let origin = parent.get_position();
                     let planar_distance = |child: &Object| {
                         let position = child.get_position();

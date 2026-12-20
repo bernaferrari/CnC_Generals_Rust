@@ -72,7 +72,9 @@ impl GameLogic {
         }
         let rules = rules.clone();
         if resize {
-            let object = self.objects.get_mut(&id).unwrap();
+            let Some(object) = self.objects.get_mut(&id) else {
+                return;
+            };
             object.radar_upgrade_executed.resize(rules.len(), false);
             object.radar_upgrade_contributors.resize(rules.len(), Vec::new());
         }
@@ -111,7 +113,13 @@ impl GameLogic {
                 self.remove_object_upgrade_with_receiving_rules(id, upgrade);
             }
             self.grant_radar_upgrade_slot(id, index, rule.disable_proof);
-            self.objects.get_mut(&id).unwrap().radar_upgrade_executed[index] = true;
+            if let Some(slot) = self
+                .objects
+                .get_mut(&id)
+                .and_then(|object| object.radar_upgrade_executed.get_mut(index))
+            {
+                *slot = true;
+            }
         }
     }
 
@@ -124,7 +132,9 @@ impl GameLogic {
         let Some(owner) = self.player_owner_for_host_object(object) else {
             return;
         };
-        let object = self.objects.get_mut(&id).unwrap();
+        let Some(object) = self.objects.get_mut(&id) else {
+            return;
+        };
         object.radar_upgrade_contributors[index].push(owner);
         if let Some(frames) = object.thing().template.radar_extend_frames {
             object.extend_radar(self.frame.wrapping_add(frames));
@@ -156,7 +166,10 @@ impl GameLogic {
         };
         let proof = rule.disable_proof;
         let owner = self.player_owner_for_host_object(object);
-        let contributors = &mut self.objects.get_mut(&id).unwrap().radar_upgrade_contributors[index];
+        let Some(object) = self.objects.get_mut(&id) else {
+            return;
+        };
+        let contributors = &mut object.radar_upgrade_contributors[index];
         // One callback transfers one contribution. Duplicate grants remain.
         let old = contributors.pop();
         if let Some(owner) = owner {
@@ -282,7 +295,10 @@ impl GameLogic {
         {
             return;
         }
-        let edges = self.objects.get_mut(&id).unwrap().take_radar_disabled_edges();
+        let Some(object) = self.objects.get_mut(&id) else {
+            return;
+        };
+        let edges = object.take_radar_disabled_edges();
         for edge in edges {
             let Some(owner) = edge.player_id else {
                 continue;
@@ -333,7 +349,9 @@ impl GameLogic {
         if let Some(owner) = self.player_owner_for_host_object(object) {
             self.change_host_radar_provider(owner, proof, false);
         }
-        let object = self.objects.get_mut(&id).unwrap();
+        let Some(object) = self.objects.get_mut(&id) else {
+            return;
+        };
         object.radar_upgrade_executed[index] = false;
         object.radar_upgrade_contributors[index].clear();
         if let Some(slot) = self

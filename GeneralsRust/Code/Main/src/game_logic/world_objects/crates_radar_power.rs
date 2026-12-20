@@ -983,7 +983,9 @@ impl GameLogic {
             .iter()
             .chain(overflow_player_ids.iter())
         {
-            let player = self.players.get_mut(&id).unwrap();
+            let Some(player) = self.players.get_mut(&id) else {
+                continue;
+            };
             let had = player.has_radar();
             let brownout = !player.has_sufficient_energy_at(self.frame);
             if brownout {

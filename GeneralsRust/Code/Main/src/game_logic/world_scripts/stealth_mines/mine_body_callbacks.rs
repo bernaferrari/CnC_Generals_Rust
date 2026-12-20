@@ -52,14 +52,14 @@ impl GameLogic {
             }
             let health = obj.health.current;
             let max_health = obj.health.maximum.max(obj.max_health).max(1.0);
-            let step = self
+            let Some(mine_data) = self
                 .objects
                 .get_mut(&mine_id)
-                .unwrap()
-                .mine_data
-                .as_mut()
-                .unwrap()
-                .apply_on_damage_step(health, max_health, healing, self_drain);
+                .and_then(|object| object.mine_data.as_mut())
+            else {
+                return Ok(false);
+            };
+            let step = mine_data.apply_on_damage_step(health, max_health, healing, self_drain);
             match step {
                 crate::game_logic::host_mines::MineOnDamageStep::Done => break,
                 crate::game_logic::host_mines::MineOnDamageStep::Continue => continue,

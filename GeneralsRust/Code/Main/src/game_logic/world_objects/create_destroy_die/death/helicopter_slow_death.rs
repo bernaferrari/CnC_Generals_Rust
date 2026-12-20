@@ -40,7 +40,9 @@ impl GameLogic {
             hit_ground: None,
             retired: false,
         };
-        let object = self.objects.get_mut(&id).unwrap();
+        let Some(object) = self.objects.get_mut(&id) else {
+            return Ok(());
+        };
         // A scale-zero LOD skip in the base begin callback can queue removal
         // before installing the base receipt; the derived begin still runs in
         // C++ dispatch order, but there is no continuation left to annotate.
@@ -103,7 +105,9 @@ impl GameLogic {
     ) -> GameLogicResult<bool> {
         let object = &self.objects[&id];
         let birth = (object.visual_object_generation, self.visual_world_epoch);
-        let receipt = object.native_die_runtime.slow_death.unwrap();
+        let Some(receipt) = object.native_die_runtime.slow_death else {
+            return Ok(false);
+        };
         if receipt.helicopter.is_some_and(|flight| flight.retired) {
             return Ok(true);
         }
@@ -128,12 +132,14 @@ impl GameLogic {
             return Ok(base_done);
         }
 
-        let flight = self.objects[&id]
-            .native_die_runtime
-            .slow_death
-            .unwrap()
-            .helicopter
-            .unwrap();
+        let Some(flight) = self
+            .objects
+            .get(&id)
+            .and_then(|object| object.native_die_runtime.slow_death)
+            .and_then(|receipt| receipt.helicopter)
+        else {
+            return Ok(base_done);
+        };
         if let Some(ground_frame) = flight.hit_ground {
             // Enhanced: the wreck ploughs on until friction stops it.
             self.tick_crash_skid(id, effects)?;
@@ -198,7 +204,9 @@ impl GameLogic {
         }
         let (sin, cos) = f64::from(flight.forward_angle).sin_cos();
         let force = Vec3::new(cos as f32, 0.0, sin as f32) * flight.forward_speed;
-        let object = self.objects.get_mut(&id).unwrap();
+        let Some(object) = self.objects.get_mut(&id) else {
+            return Ok(false);
+        };
         if object.authors_behavior_module("PhysicsBehavior") {
             object.apply_motive_force(force, self.frame);
         }
@@ -206,12 +214,9 @@ impl GameLogic {
         flight.forward_speed *= definition.forward_damping;
         let blade_due = flight.blade_frames == 1;
         flight.blade_frames = flight.blade_frames.saturating_sub(1);
-        object
-            .native_die_runtime
-            .slow_death
-            .as_mut()
-            .unwrap()
-            .helicopter = Some(flight);
+        if let Some(receipt) = object.native_die_runtime.slow_death.as_mut() {
+            receipt.helicopter = Some(flight);
+        }
         if blade_due {
             self.run_authored_helicopter_blade(id, definition, effects)?;
         }
@@ -276,17 +281,15 @@ impl GameLogic {
         if position.y > support + 1.0 && !hit_tree {
             return Ok(());
         }
-        self.objects
+        let Some(helicopter) = self
+            .objects
             .get_mut(&id)
-            .unwrap()
-            .native_die_runtime
-            .slow_death
-            .as_mut()
-            .unwrap()
-            .helicopter
-            .as_mut()
-            .unwrap()
-            .hit_ground = Some(self.frame);
+            .and_then(|object| object.native_die_runtime.slow_death.as_mut())
+            .and_then(|receipt| receipt.helicopter.as_mut())
+        else {
+            return Ok(());
+        };
+        helicopter.hit_ground = Some(self.frame);
         // Enhanced: the wreck lands on whatever is beneath it, then skids.
         let landed = self.apply_crash_landing_impact(id, effects)?;
         if !self.spawn_identity_matches(id, birth.0, birth.1) {
@@ -311,7 +314,9 @@ impl GameLogic {
         if !self.spawn_identity_matches(id, birth.0, birth.1) {
             return Ok(());
         }
-        let object = self.objects.get_mut(&id).unwrap();
+        let Some(object) = self.objects.get_mut(&id) else {
+            return Ok(());
+        };
         if object.has_drawable {
             let bit = crate::game_logic::host_enum_table_residual::special_damaged_model_bit();
             object.model_condition_bits |= 1 << bit;
@@ -332,17 +337,19 @@ impl GameLogic {
         definition: &NativeHelicopterSlowDeath,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
-        let object = self.objects.get_mut(&id).unwrap();
+        let Some(object) = self.objects.get_mut(&id) else {
+            return Ok(());
+        };
         let birth = (object.visual_object_generation, self.visual_world_epoch);
-        object
+        let Some(helicopter) = object
             .native_die_runtime
             .slow_death
             .as_mut()
-            .unwrap()
-            .helicopter
-            .as_mut()
-            .unwrap()
-            .retired = true;
+            .and_then(|receipt| receipt.helicopter.as_mut())
+        else {
+            return Ok(());
+        };
+        helicopter.retired = true;
         if !self.run_authored_death_fx_and_ocl(
             id,
             definition.effects.fx_final_blow_up.as_deref(),

@@ -45,7 +45,13 @@ impl HostScriptExecutionDriver<'_> {
             ScriptNamedCommand::Stop { .. } => self.world.apply_owned_script_idle(id),
             ScriptNamedCommand::Guard { .. } => {
                 // CPP4793 differs from NamedGuard: no leaveGroup.
-                let position = self.world.host_object(id).unwrap().get_position();
+                let Some(position) = self
+                    .world
+                    .host_object(id)
+                    .map(|object| object.get_position())
+                else {
+                    return ScriptOwnerQuery::Missing;
+                };
                 self.world.apply_unit_locomotor_set(id, "normal");
                 self.world.apply_owned_script_guard_position(id, position);
             }

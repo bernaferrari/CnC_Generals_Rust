@@ -54,12 +54,10 @@ impl GameLogic {
                 self.admit_local_drawable_deselected(id);
             }
         }
-        if replace {
-            self.players
-                .get_mut(&player_id)
-                .unwrap()
-                .selected_objects
-                .clear();
+        if replace
+            && let Some(player) = self.players.get_mut(&player_id)
+        {
+            player.selected_objects.clear();
         }
         for &id in ids {
             if let Some(object) = self.objects.get_mut(&id) {
@@ -70,7 +68,10 @@ impl GameLogic {
             if local {
                 self.admit_local_drawable_selected(id);
             }
-            let selected = &mut self.players.get_mut(&player_id).unwrap().selected_objects;
+            let Some(player) = self.players.get_mut(&player_id) else {
+                return;
+            };
+            let selected = &mut player.selected_objects;
             if !selected.contains(&id) {
                 selected.push(id);
             }

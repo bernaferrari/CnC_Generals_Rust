@@ -45,12 +45,19 @@ impl GameLogic {
             if let Some(neutral) = neutral_team {
                 self.bind_loaded_team_for_energy(id, neutral)?;
             }
-            let status = &mut self.objects.get_mut(&id).unwrap().status;
+            let status = &mut self
+                .objects
+                .get_mut(&id)
+                .ok_or("saved Team member is absent")?
+                .status;
             status.script_status_disabled = saved_status.script_status_disabled;
             status.script_status_underpowered = saved_status.script_status_underpowered;
             // Object::xfer changes Team before it transfers m_disabledMask.
             self.bind_loaded_team_for_energy(id, team)?;
-            let object = self.objects.get_mut(&id).unwrap();
+            let object = self
+                .objects
+                .get_mut(&id)
+                .ok_or("saved Team member is absent")?;
             object.status = saved_status;
             object.radar_upgrade_executed = radar_upgrades;
             object.authored_special_power_timers = power_timers;
@@ -100,7 +107,10 @@ impl GameLogic {
                 .remove_member(id.0);
             self.adjust_object_team_energy(id, false);
         }
-        let object = self.objects.get_mut(&id).unwrap();
+        let object = self
+            .objects
+            .get_mut(&id)
+            .ok_or("saved Team member is absent")?;
         {
             let mut team = team.write().map_err(|e| e.to_string())?;
             object.team_instance_id = Some(destination);

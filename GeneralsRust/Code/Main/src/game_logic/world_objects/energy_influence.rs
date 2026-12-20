@@ -272,8 +272,9 @@ impl GameLogic {
                     log::error!("Dozer {id:?} could not enter idle while disabling: {error}");
                 }
             }
-            let object = self.objects.get_mut(&id).unwrap();
-            object.on_disabled_edge(true);
+            if let Some(object) = self.objects.get_mut(&id) {
+                object.on_disabled_edge(true);
+            }
         }
 
         self.admit_host_radar_disabled_edges(id);

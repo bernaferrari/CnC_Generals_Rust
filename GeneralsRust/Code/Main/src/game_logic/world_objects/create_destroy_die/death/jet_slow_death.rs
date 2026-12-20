@@ -41,8 +41,10 @@ impl GameLogic {
         )? {
             self.request_object_destruction_with_effects(id, killer, effects)?;
         }
-        if self.spawn_identity_matches(id, birth.0, birth.1) {
-            self.objects.get_mut(&id).unwrap().status.deck_height_offset = false;
+        if self.spawn_identity_matches(id, birth.0, birth.1)
+            && let Some(object) = self.objects.get_mut(&id)
+        {
+            object.status.deck_height_offset = false;
         }
         Ok(())
     }
@@ -54,7 +56,10 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        self.objects.get_mut(&id).unwrap().jet_slow_death = Some(HostJetSlowDeathData {
+        let Some(object) = self.objects.get_mut(&id) else {
+            return Ok(());
+        };
+        object.jet_slow_death = Some(HostJetSlowDeathData {
             active: true,
             death_frame: self.frame,
             roll_rate: jet.roll_rate,
@@ -71,7 +76,9 @@ impl GameLogic {
         )? {
             return Ok(());
         }
-        let object = self.objects.get_mut(&id).unwrap();
+        let Some(object) = self.objects.get_mut(&id) else {
+            return Ok(());
+        };
         let position = object.get_position();
         object.max_lift = -object.physics_gravity() * (1.0 - jet.fall_how_fast);
         object.movement.turn_rate = 0.0;
@@ -93,7 +100,9 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<bool> {
         let object = &self.objects[&id];
         let birth = (object.visual_object_generation, self.visual_world_epoch);
-        let state = object.jet_slow_death.as_ref().unwrap();
+        let Some(state) = object.jet_slow_death.as_ref() else {
+            return Ok(false);
+        };
         if !state.is_active() {
             return Ok(state.done);
         }
@@ -124,8 +133,12 @@ impl GameLogic {
                 return Ok(base_done);
             }
         }
-        let object = self.objects.get_mut(&id).unwrap();
-        let state = object.jet_slow_death.as_mut().unwrap();
+        let Some(object) = self.objects.get_mut(&id) else {
+            return Ok(base_done);
+        };
+        let Some(state) = object.jet_slow_death.as_mut() else {
+            return Ok(base_done);
+        };
         object.shock.roll_rate = state.roll_rate;
         state.roll_rate *= definition.roll_rate_delta;
 
@@ -199,8 +212,12 @@ impl GameLogic {
             )? {
                 return Ok(base_done);
             }
-            let object = self.objects.get_mut(&id).unwrap();
-            let state = object.jet_slow_death.as_mut().unwrap();
+            let Some(object) = self.objects.get_mut(&id) else {
+                return Ok(base_done);
+            };
+            let Some(state) = object.jet_slow_death.as_mut() else {
+                return Ok(base_done);
+            };
             state.hit_ground = true;
             state.hit_ground_frame = self.frame;
             object.shock.pitch_rate = definition.pitch_rate;
@@ -218,15 +235,14 @@ impl GameLogic {
                 effects,
             )?
         {
-            let state = self
+            if let Some(state) = self
                 .objects
                 .get_mut(&id)
-                .unwrap()
-                .jet_slow_death
-                .as_mut()
-                .unwrap();
-            state.death_frame = 0;
-            state.secondary_fired = true;
+                .and_then(|object| object.jet_slow_death.as_mut())
+            {
+                state.death_frame = 0;
+                state.secondary_fired = true;
+            }
         }
         Ok(base_done)
     }

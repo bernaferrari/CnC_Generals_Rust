@@ -2026,7 +2026,9 @@ impl GameLogic {
                 .iter()
                 .map(|wp| glam::Vec3::new(wp.x + offset.x, wp.y, wp.z + offset.y))
                 .collect();
-            let goal = *unit_wps.last().unwrap();
+            let Some(&goal) = unit_wps.last() else {
+                continue;
+            };
             let via = &unit_wps[..unit_wps.len().saturating_sub(1)];
             let adjusts = self.note_move_to_request_path(unit_id);
             if !exact {
@@ -2148,7 +2150,9 @@ impl GameLogic {
         self.drop_jet_targeters_on_attack_exit(id);
         self.clear_unit_movement_path(id);
         let frame = self.frame;
-        let (object, audio_events) = self.host_object_and_audio_events_mut(id).unwrap();
+        let Some((object, audio_events)) = self.host_object_and_audio_events_mut(id) else {
+            return Ok(());
+        };
         Self::clear_owned_named_ai_goal(
             object,
             frame,

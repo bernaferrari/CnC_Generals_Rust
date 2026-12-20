@@ -29,8 +29,14 @@ impl GameLogic {
         // HelixContain::addToContain bypasses OpenContain entirely for its
         // separate portable slot: only the ID and contained-by pointer change.
         if host.is_helix_transport {
-            self.objects.get_mut(&occupant_id).unwrap().contained_by = Some(host_id);
-            self.objects.get_mut(&host_id).unwrap().overlord_portable_occupant = Some(occupant_id);
+            let Some(occupant) = self.objects.get_mut(&occupant_id) else {
+                return false;
+            };
+            occupant.contained_by = Some(host_id);
+            let Some(host) = self.objects.get_mut(&host_id) else {
+                return false;
+            };
+            host.overlord_portable_occupant = Some(occupant_id);
             return true;
         }
         let experience_sink = host.is_overlord_style_container()
@@ -40,7 +46,9 @@ impl GameLogic {
             && occupant.is_kind_of(KindOf::PortableStructure);
         let (host_birth, occupant_birth) = (host.visual_object_generation, occupant.visual_object_generation);
         let epoch = self.visual_world_epoch;
-        let host = self.objects.get_mut(&host_id).unwrap();
+        let Some(host) = self.objects.get_mut(&host_id) else {
+            return false;
+        };
         let old_index = host.occupants.iter().position(|&id| id == occupant_id);
         if old_index != Some(0) {
             if let Some(index) = old_index {
@@ -55,23 +63,33 @@ impl GameLogic {
         if !self.spawn_identity_matches(occupant_id, occupant_birth, epoch) {
             // The callback can retire the new rider before onContainedBy
             // installs its back-reference. Remove the staged roster entry.
-            if old_index.is_none() {
-                self.objects.get_mut(&host_id).unwrap().occupants.retain(|&id| id != occupant_id);
+            if old_index.is_none()
+                && let Some(host) = self.objects.get_mut(&host_id)
+            {
+                host.occupants.retain(|&id| id != occupant_id);
             }
             return false;
         }
-        let host = self.objects.get_mut(&host_id).unwrap();
+        let Some(host) = self.objects.get_mut(&host_id) else {
+            return false;
+        };
         host.overlord_portable_occupant = Some(occupant_id);
         let bit = crate::game_logic::host_enum_table_residual::loaded_model_bit();
         host.model_condition_bits |= 1u128 << bit;
         host.overlord_redirection_active = host.is_overlord_style_container();
         if experience_sink {
-            self.objects.get_mut(&occupant_id).unwrap().set_experience_sink(Some(host_id));
+            let Some(occupant) = self.objects.get_mut(&occupant_id) else {
+                return false;
+            };
+            occupant.set_experience_sink(Some(host_id));
         }
         if grant_stealth {
             self.receive_stealth_grant(occupant_id, true, 0);
         }
-        self.objects.get_mut(&occupant_id).unwrap().finish_containment_reference_with_partition_owner(
+        let Some(occupant) = self.objects.get_mut(&occupant_id) else {
+            return false;
+        };
+        occupant.finish_containment_reference_with_partition_owner(
             Some(host_id), false, &mut self.partition_manager,
         );
         true

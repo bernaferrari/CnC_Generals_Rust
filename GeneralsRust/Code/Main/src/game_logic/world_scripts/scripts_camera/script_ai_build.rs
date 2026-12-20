@@ -103,11 +103,9 @@ impl GameLogic {
             };
             if let Some((position, angle)) =
                 self.ordinary_nearest_team_build_site(player, building, position, effects)
+                && let Some(ai_player) = self.ai_manager.ai_players.get_mut(&player)
             {
-                self.ai_manager
-                    .ai_players
-                    .get_mut(&player)
-                    .unwrap()
+                ai_player
                     .building_queue
                     .insert(0, ordinary_priority_build_row(building, position, angle));
             }
@@ -121,12 +119,10 @@ impl GameLogic {
         }) else {
             return Ok(());
         };
-        if !building.trim().is_empty() {
-            self.ai_manager
-                .ai_players
-                .get_mut(&player)
-                .unwrap()
-                .add_building(building, position, 2);
+        if !building.trim().is_empty()
+            && let Some(ai_player) = self.ai_manager.ai_players.get_mut(&player)
+        {
+            ai_player.add_building(building, position, 2);
         }
         Ok(())
     }

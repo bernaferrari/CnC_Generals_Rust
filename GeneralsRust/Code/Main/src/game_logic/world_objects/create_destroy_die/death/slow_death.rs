@@ -293,7 +293,9 @@ impl GameLogic {
             .next_real(fling.min_force, fling.max_force);
         let force =
             generals_sim::object_creation_list::calc_random_force_xyz(azimuth, pitch, magnitude);
-        let object = self.objects.get_mut(&id).unwrap();
+        let Some(object) = self.objects.get_mut(&id) else {
+            return false;
+        };
         object.physics_motion.allow_to_fall = true;
         object.apply_physics_force(Vec3::new(force.x, force.z, force.y), self.frame);
         object.set_extra_bounciness(-1.0);
@@ -334,9 +336,15 @@ impl GameLogic {
         sink_rate: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let object = self.objects.get_mut(&id).unwrap();
-        let timer = object.slow_death.as_mut().unwrap();
-        let receipt = object.native_die_runtime.slow_death.as_mut().unwrap();
+        let Some(object) = self.objects.get_mut(&id) else {
+            return Ok(false);
+        };
+        let (Some(timer), Some(receipt)) = (
+            object.slow_death.as_mut(),
+            object.native_die_runtime.slow_death.as_mut(),
+        ) else {
+            return Ok(false);
+        };
         timer.sink_at_frame = timer.sink_at_frame.wrapping_add(1);
         timer.destroy_at_frame = timer.destroy_at_frame.wrapping_add(1);
         receipt.midpoint_frame = receipt.midpoint_frame.wrapping_add(1);
@@ -426,13 +434,15 @@ impl GameLogic {
                     return Ok(true);
                 }
                 let scale_frame = |frame: u32| (frame as f32 * time_scale) as u32;
-                let object = self.objects.get_mut(&id).unwrap();
-                let timer = object.slow_death.as_mut().unwrap();
-                timer.sink_at_frame = scale_frame(timer.sink_at_frame);
-                timer.destroy_at_frame = scale_frame(timer.destroy_at_frame);
-                timer.accelerated_time_scale = time_scale;
-                if let Some(receipt) = object.native_die_runtime.slow_death.as_mut() {
-                    receipt.midpoint_frame = scale_frame(receipt.midpoint_frame);
+                if let Some(object) = self.objects.get_mut(&id) {
+                    if let Some(timer) = object.slow_death.as_mut() {
+                        timer.sink_at_frame = scale_frame(timer.sink_at_frame);
+                        timer.destroy_at_frame = scale_frame(timer.destroy_at_frame);
+                        timer.accelerated_time_scale = time_scale;
+                    }
+                    if let Some(receipt) = object.native_die_runtime.slow_death.as_mut() {
+                        receipt.midpoint_frame = scale_frame(receipt.midpoint_frame);
+                    }
                 }
             }
         }
@@ -466,23 +476,37 @@ impl GameLogic {
                 return Ok(false);
             }
             // The flight update may have postponed the sink deadline.
-            let timer = self.objects[&id].slow_death.as_ref().unwrap();
+            let Some(timer) = self
+                .objects
+                .get(&id)
+                .and_then(|object| object.slow_death.as_ref())
+            else {
+                return Ok(false);
+            };
             // C++ divides the authored sink rate by m_acceleratedTimeScale.
             let sink_rate = timer.sink_rate_per_frame / timer.accelerated_time_scale;
             let sinking = self.frame >= timer.sink_at_frame && timer.sink_rate_per_frame > 0.0;
             if sinking && !self.sink_authored_slow_death(id, birth, sink_rate, effects) {
                 return Ok(false);
             }
-            let object = self.objects.get_mut(&id).unwrap();
-            if sinking {
-                object.slow_death.as_mut().unwrap().phase = HostSlowDeathPhase::Sinking;
+            let Some(object) = self.objects.get_mut(&id) else {
+                return Ok(false);
+            };
+            if sinking
+                && let Some(timer) = object.slow_death.as_mut()
+            {
+                timer.phase = HostSlowDeathPhase::Sinking;
             }
             (object, expedited_retirement)
         } else {
             (object, false)
         };
-        let receipt = object.native_die_runtime.slow_death.unwrap();
-        let timer = object.slow_death.as_mut().unwrap();
+        let (Some(receipt), Some(timer)) = (
+            object.native_die_runtime.slow_death,
+            object.slow_death.as_mut(),
+        ) else {
+            return Ok(expedited_retirement);
+        };
         let done = self.frame >= timer.destroy_at_frame;
         if done {
             timer.phase = HostSlowDeathPhase::Done;

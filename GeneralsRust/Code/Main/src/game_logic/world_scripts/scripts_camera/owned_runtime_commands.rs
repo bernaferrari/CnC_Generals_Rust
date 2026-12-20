@@ -208,7 +208,10 @@ impl GameLogic {
             self.host_object_leave_group(id);
             self.apply_unit_locomotor_set(id, "normal");
             self.receiving_jet_producer_location_owned(id);
-            self.host_object_mut(id).unwrap().last_command_source =
+            let Some(object) = self.host_object_mut(id) else {
+                return;
+            };
+            object.last_command_source =
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
             self.host_script_issue_follow_waypoint_path(
                 &[id],
@@ -232,9 +235,10 @@ impl GameLogic {
             }
             // CPP433 clears the waypoint queue before leaveGroup, Normal and
             // aiMoveToPosition.
-            self.host_object_mut(id)
-                .unwrap()
-                .clear_pending_waypoint_labels();
+            let Some(object) = self.host_object_mut(id) else {
+                return;
+            };
+            object.clear_pending_waypoint_labels();
             self.host_object_leave_group(id);
             self.apply_unit_locomotor_set(id, "normal");
             self.unit_command_script_move_to(id, destination);

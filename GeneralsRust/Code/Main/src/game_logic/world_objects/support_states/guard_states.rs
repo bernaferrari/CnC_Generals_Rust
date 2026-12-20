@@ -671,8 +671,7 @@ impl GameLogic {
             0
         };
         self.unit_ai_runtime_mut(object_id)
-            .unwrap()
-            .guard_scan_due(now, rate, |_| delay)
+            .is_some_and(|runtime| runtime.guard_scan_due(now, rate, |_| delay))
     }
 
     fn guard_initial_scan_deadline(&mut self, returning: bool) -> u32 {
@@ -766,7 +765,9 @@ impl GameLogic {
         }
         self.apply_arrival_goal_snap(id, Some(goal));
         let deadline = self.guard_initial_scan_deadline(false);
-        let unit = self.objects.get_mut(&id).unwrap();
+        let Some(unit) = self.objects.get_mut(&id) else {
+            return;
+        };
         unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
             &mut self.queued_audio_events,
         ));

@@ -57,13 +57,10 @@ impl GameLogic {
         position.z -= offset.y;
         if let Some((position, angle)) =
             self.ordinary_supply_build_site(player, building, position, effects)
+            && let Some(ai_player) = self.ai_manager.ai_players.get_mut(&player)
         {
             let row = ordinary_priority_build_row(building, position, angle);
-            self.ai_manager
-                .ai_players
-                .get_mut(&player)
-                .unwrap()
-                .admit_ordinary_supply_row(row, build.warehouse);
+            ai_player.admit_ordinary_supply_row(row, build.warehouse);
         }
     }
 
