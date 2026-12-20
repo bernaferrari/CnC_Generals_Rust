@@ -68,9 +68,9 @@ fn table_text(report: &ScoreSummary) -> String {
         let Some(values) = row.totals else {
             continue;
         };
-        write!(tsv, "\n{map}\t{seconds}\t{}", text(&row.cells[0])).unwrap();
+        let _ = write!(tsv, "\n{map}\t{seconds}\t{}", text(&row.cells[0]));
         for value in values {
-            write!(tsv, "\t{value}").unwrap();
+            let _ = write!(tsv, "\t{value}");
         }
     }
     tsv

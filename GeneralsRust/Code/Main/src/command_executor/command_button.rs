@@ -263,8 +263,7 @@ impl<'a> CommandExecutor<'a> {
                 // Authored special-power waypoint cast; reuse positional dispatch
                 // at the final waypoint (script COMMAND_FIRED_BY_SCRIPT residual
                 // is applied inside special-power admission).
-                let last = *waypoints.last().unwrap();
-                self.execute_do_command_button(units, button, Some(last), None)
+                self.execute_do_command_button(units, button, waypoints.last().copied(), None)
             }
             _ => Ok(CommandResult::Success),
         }

@@ -63,14 +63,16 @@ impl<'a> CommandExecutor<'a> {
             let can_issue = self
                 .game_logic
                 .host_object(unit_id)
-                .map(|unit| {
+                .is_some_and(|unit| {
                     unit.is_alive()
                         && unit.can_move()
                         && self
                             .game_logic
-                            .can_hijack_vehicle(unit_id, self.game_logic.host_object(target_id).unwrap())
-                })
-                .unwrap_or(false);
+                            .host_object(target_id)
+                            .is_some_and(|target| {
+                                self.game_logic.can_hijack_vehicle(unit_id, target)
+                            })
+                });
             if !can_issue {
                 continue;
             }

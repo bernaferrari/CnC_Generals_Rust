@@ -358,10 +358,10 @@ fn run_mode(
                     }
                     if snap.state == "InGame" && snap.logic_frame > 0 {
                         if boot_to_ingame.is_none() {
-                            boot_to_ingame = Some(started.elapsed().as_secs_f32());
+                            let secs = started.elapsed().as_secs_f32();
+                            boot_to_ingame = Some(secs);
                             eprintln!(
-                                "lone_eagle_bench: boot_to_InGame={:.2}s ({launch})",
-                                boot_to_ingame.unwrap()
+                                "lone_eagle_bench: boot_to_InGame={secs:.2}s ({launch})"
                             );
                         }
                         // Let AI settle a few frames, then measure.
