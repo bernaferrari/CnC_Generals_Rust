@@ -1164,7 +1164,10 @@ impl GameLogic {
                 continue;
             }
             data.launch = launch;
-            self.objects.get_mut(&tid).unwrap().a10_strike_transport = Some(data);
+            let Some(transport) = self.objects.get_mut(&tid) else {
+                continue;
+            };
+            transport.a10_strike_transport = Some(data);
             let bound = self.a10_strike_flight_reg.bind_transport(delivery_id, tid);
             assert!(bound, "new A10 transport ID must bind exactly once");
             let identity = &self

@@ -295,7 +295,10 @@ impl super::super::GameLogic {
                     {
                         return Ok(());
                     }
-                    self.objects.get_mut(&self_id).unwrap().finish_containment_reference_with_partition_owner(
+                    let Some(self_obj) = self.objects.get_mut(&self_id) else {
+                        return Ok(());
+                    };
+                    self_obj.finish_containment_reference_with_partition_owner(
                         Some(other_id), enclosing, &mut self.partition_manager,
                     );
                     self.play_container_load_sound(other_id, effects);

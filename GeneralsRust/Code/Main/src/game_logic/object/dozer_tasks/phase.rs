@@ -168,9 +168,10 @@ impl GameLogic {
         match phase {
             ActionState::PickPosition { .. } => {
                 if facts.target_exists {
-                    facts.picked_position = match start {
-                        Some(point) => point,
-                        None => self.dozer_pick_action_position_owned(id, target.unwrap())?,
+                    facts.picked_position = match (start, target) {
+                        (Some(point), _) => point,
+                        (None, Some(target)) => self.dozer_pick_action_position_owned(id, target)?,
+                        (None, None) => Vec3::ZERO,
                     };
                     facts.ignore_obstacle_count = if start.is_some() { 1 } else { 2 };
                 }
@@ -280,7 +281,9 @@ impl GameLogic {
                         self.dozer_primary_reset_owned(id); // original STATE_FAILURE retains the request
                         return Ok(());
                     }
-                    let sub = self.objects.get(&id).unwrap().dozer_tasks.build_sub_task;
+                    let Some(sub) = self.objects.get(&id).map(|o| o.dozer_tasks.build_sub_task) else {
+                        return Ok(());
+                    };
                     if sub == DozerBuildSubTask::SelectBuildDockLocation {
                         if let Some(destination) = action {
                             if let Some(actor) = self.objects.get_mut(&id) {

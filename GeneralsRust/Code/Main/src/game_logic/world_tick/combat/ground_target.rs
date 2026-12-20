@@ -105,10 +105,11 @@ impl GameLogic {
                 .filter(|attacker| attacker.pre_attack_target.is_none() && attacker.pre_attack_ready_at > 0.0)
                 .map(|attacker| self.receiving_weapon_rates_of_fire(attacker));
             if let Some(rates) = rates {
-                let attacker = self.objects.get_mut(&attacker_id).unwrap();
-                attacker.pre_attack_ready_at = 0.0;
-                attacker.clear_leech_range_mode_for_all_weapons();
-                attacker.refresh_weapon_fire_status_at_frame(self.frame, &rates);
+                if let Some(attacker) = self.objects.get_mut(&attacker_id) {
+                    attacker.pre_attack_ready_at = 0.0;
+                    attacker.clear_leech_range_mode_for_all_weapons();
+                    attacker.refresh_weapon_fire_status_at_frame(self.frame, &rates);
+                }
             }
         }
         if can_fire_at_location {
@@ -178,10 +179,11 @@ impl GameLogic {
                     .filter(|attacker| attacker.pre_attack_target.is_none() && attacker.pre_attack_ready_at > 0.0)
                     .map(|attacker| self.receiving_weapon_rates_of_fire(attacker));
                 if let Some(rates) = rates {
-                    let attacker = self.objects.get_mut(&attacker_id).unwrap();
-                    attacker.pre_attack_ready_at = 0.0;
-                    attacker.clear_leech_range_mode_for_all_weapons();
-                    attacker.refresh_weapon_fire_status_at_frame(self.frame, &rates);
+                    if let Some(attacker) = self.objects.get_mut(&attacker_id) {
+                        attacker.pre_attack_ready_at = 0.0;
+                        attacker.clear_leech_range_mode_for_all_weapons();
+                        attacker.refresh_weapon_fire_status_at_frame(self.frame, &rates);
+                    }
                 }
                 return CombatShotResult::NoShot;
             }

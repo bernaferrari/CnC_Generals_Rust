@@ -106,7 +106,7 @@ impl ClosestPathQueue {
             return None;
         }
         let top = self.data[0];
-        let last = self.data.pop().unwrap();
+        let last = self.data.pop()?;
         let new_len = len - 1;
         if new_len == 0 {
             return Some(top);
@@ -495,15 +495,19 @@ impl PathfindingSystem {
                 == PathfindCellType::Cliff;
             if let Some((prev, prev_cliff)) = previous {
                 if (x, y) == (prev.0, prev.1) {
-                    *layers.last_mut().unwrap() = if layer == PathfindLayerEnum::Ground {
-                        prev.2
-                    } else {
-                        lid
-                    };
+                    if let Some(last) = layers.last_mut() {
+                        *last = if layer == PathfindLayerEnum::Ground {
+                            prev.2
+                        } else {
+                            lid
+                        };
+                    }
                     continue;
                 }
-                if cliff && !prev_cliff {
-                    *flags.last_mut().unwrap() = false;
+                if cliff && !prev_cliff
+                    && let Some(last) = flags.last_mut()
+                {
+                    *last = false;
                 }
             }
             points.push(self.grid.adjust_coord_to_cell_on_layer(
@@ -907,7 +911,7 @@ impl PathfindingSystem {
         };
         // Walk original path reverse; stop at first blocked / occupied node.
         let mut start_node_idx = 0usize;
-        let mut goal_pos = *original.last().unwrap();
+        let mut goal_pos = *original.last()?;
         let mut goal_delta = xz_dist_sq(goal_pos, from);
         for idx in (1..original.len()).rev() {
             let cell = self.grid.world_to_grid(original[idx]);

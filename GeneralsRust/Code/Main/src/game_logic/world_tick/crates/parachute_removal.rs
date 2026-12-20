@@ -55,16 +55,21 @@ impl GameLogic {
         if !original(self) {
             return Ok(());
         }
-        self.objects.get_mut(&rider_id).unwrap().set_status_parachuting(false);
-        self.objects
-            .get_mut(&container_id)
-            .unwrap()
-            .set_status_no_collisions(true);
+        let Some(rider) = self.objects.get_mut(&rider_id) else {
+            return Ok(());
+        };
+        rider.set_status_parachuting(false);
+        let Some(container) = self.objects.get_mut(&container_id) else {
+            return Ok(());
+        };
+        container.set_status_no_collisions(true);
         if !self.position_parachute_rider_owned(container_id, rider_id, effects)? || !original(self)
         {
             return Ok(());
         }
-        let rider = self.objects.get_mut(&rider_id).unwrap();
+        let Some(rider) = self.objects.get_mut(&rider_id) else {
+            return Ok(());
+        };
         let para = host_enum_table_residual::parachuting_model_bit();
         let free = host_enum_table_residual::freefall_model_bit();
         rider.model_condition_bits &= !((1u128 << para) | (1u128 << free));
@@ -81,9 +86,10 @@ impl GameLogic {
             rider.physics_motion.allow_to_fall = true;
             rider.apply_physics_force(Vec3::ZERO, self.frame);
         }
-        self.objects
-            .get_mut(&container_id)
-            .unwrap()
+        let Some(container) = self.objects.get_mut(&container_id) else {
+            return Ok(());
+        };
+        container
             .parachute_attachments
             .as_mut()
             .ok_or_else(|| {
@@ -96,7 +102,9 @@ impl GameLogic {
         if !original(self) {
             return Ok(());
         }
-        let rider = self.objects.get(&rider_id).unwrap();
+        let Some(rider) = self.objects.get(&rider_id) else {
+            return Ok(());
+        };
         let position = rider.get_position();
         if rider.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
             && self.water_surface_at(position).is_some_and(|water| {
@@ -118,7 +126,9 @@ impl GameLogic {
         if !original(self) {
             return Ok(());
         }
-        let rider = self.objects.get(&rider_id).unwrap();
+        let Some(rider) = self.objects.get(&rider_id) else {
+            return Ok(());
+        };
         let position = rider.get_position();
         let offmap = host_deliver_payload::is_off_map_residual(
             position,

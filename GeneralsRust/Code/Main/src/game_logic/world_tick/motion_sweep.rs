@@ -610,7 +610,9 @@ impl GameLogic {
             } else if wreck.is_some() {
                 hull.hit(peer, travel)
             } else if armed && other.is_kind_of(KindOf::Structure) {
-                traffic.unwrap().obstacle_hit(peer, travel)
+                traffic
+                    .get_or_insert_with(|| TrafficShape::new(hull, o))
+                    .obstacle_hit(peer, travel)
             } else if chassis && GroundRole::of(other) == Some(GroundRole::Vehicle)
                 && separate_traffic(self, o, other)
             {
@@ -718,11 +720,12 @@ impl GameLogic {
         }
         let step = pass.advance(self, o, to, velocity);
         if step.blocked || to != requested || step.velocity != o.movement.velocity {
-            let o = self.objects.get_mut(&id).unwrap();
-            o.movement.velocity = step.velocity;
-            o.invalidate_velocity_magnitude();
-            if step.blocked || to != requested {
-                o.is_blocked = true;
+            if let Some(o) = self.objects.get_mut(&id) {
+                o.movement.velocity = step.velocity;
+                o.invalidate_velocity_magnitude();
+                if step.blocked || to != requested {
+                    o.is_blocked = true;
+                }
             }
         }
         step.end
@@ -820,9 +823,10 @@ impl GameLogic {
             floor
         };
         if velocity != o.movement.velocity {
-            let o = self.objects.get_mut(&id).unwrap();
-            o.movement.velocity = velocity;
-            o.invalidate_velocity_magnitude();
+            if let Some(o) = self.objects.get_mut(&id) {
+                o.movement.velocity = velocity;
+                o.invalidate_velocity_magnitude();
+            }
         }
         MotionContact::Swept(floor, pos)
     }

@@ -487,10 +487,9 @@ impl GameLogic {
     }
 
     fn assign_rtb_path(&mut self, jet_id: ObjectId, points: &[glam::Vec3]) -> bool {
-        if points.is_empty() {
+        let Some(&dest) = points.last() else {
             return false;
-        }
-        let dest = *points.last().unwrap();
+        };
         let via: Vec<glam::Vec3> = points[..points.len() - 1].to_vec();
         if self.assign_unit_path(jet_id, dest, &via) {
             return true;

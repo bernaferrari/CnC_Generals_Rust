@@ -712,8 +712,9 @@ impl GameLogic {
                         // close-enough distance to the last node, with the C++
                         // ground sanity refusing to plant when 2D to it exceeds
                         // 4*PATHFIND_CELL_SIZE (AIStates.cpp:1887-1904).
-                        if !obj.movement.has_next_path_node() {
-                            let last = *obj.movement.path.last().unwrap();
+                        if !obj.movement.has_next_path_node()
+                            && let Some(&last) = obj.movement.path.last()
+                        {
                             if generals_sim::object::path_progression::evaluate_final_path_arrival(
                                 obj.host_locomotor_distance_to_goal(current_pos, last),
                                 close_enough,

@@ -94,10 +94,10 @@ impl GameLogic {
         if !original(self) {
             return Ok(());
         }
-        let ratio = self
-            .objects
-            .get(&id)
-            .unwrap()
+        let Some(object) = self.objects.get(&id) else {
+            return Ok(());
+        };
+        let ratio = object
             .thing()
             .template
             .contain_module
@@ -111,7 +111,10 @@ impl GameLogic {
             .free_fall_damage_percent;
         if ratio > 0. {
             // Source max health is reread AFTER removeAllContained callbacks.
-            let amount = self.objects.get(&rider).unwrap().health.maximum * ratio;
+            let Some(rider_obj) = self.objects.get(&rider) else {
+                return Ok(());
+            };
+            let amount = rider_obj.health.maximum * ratio;
             let context = DamageHitContext::new(
                 input.source.and_then(|source| self.objects.get(&source)),
                 None,
@@ -131,7 +134,9 @@ impl GameLogic {
         if !original(self) {
             return Ok(());
         }
-        let rider = self.objects.get_mut(&rider).unwrap();
+        let Some(rider) = self.objects.get_mut(&rider) else {
+            return Ok(());
+        };
         if rider
             .thing()
             .template

@@ -642,7 +642,9 @@ impl Object {
             if weapon.frame_clock_active {
                 let ready = (current_time * 30.0).round() as u32 >= weapon.next_fire_frame;
                 if ready && weapon.reloading_clip {
-                    self.weapon_slot_mut(slot).unwrap().reloading_clip = false;
+                    if let Some(weapon) = self.weapon_slot_mut(slot) {
+                        weapon.reloading_clip = false;
+                    }
                     completed = true;
                 }
                 continue;
@@ -1633,14 +1635,18 @@ impl Object {
                         rates[slot as usize],
                         Some(random),
                     );
-                    self.weapon_slot_mut(slot).unwrap().next_fire_frame = frame.wrapping_add(delay);
-                    self.weapon_slot_mut(slot).unwrap().reload_started_frame = frame;
+                    if let Some(weapon) = self.weapon_slot_mut(slot) {
+                        weapon.next_fire_frame = frame.wrapping_add(delay);
+                        weapon.reload_started_frame = frame;
+                    }
                     // C++ bonus callback propagates RELOADING_CLIP even if the
                     // initiating slot was BETWEEN_FIRING_SHOTS. Later slots
                     // observe that mutation in WeaponSet's source order.
                     self.copy_authored_weapon_deadline(slot, true);
                 }
-                let weapon = self.weapon_slot_mut(slot).unwrap();
+                let Some(weapon) = self.weapon_slot_mut(slot) else {
+                    continue;
+                };
                 weapon.frame_clock_active = true;
                 weapon.last_bonus_rof = rates[slot as usize];
                 continue;

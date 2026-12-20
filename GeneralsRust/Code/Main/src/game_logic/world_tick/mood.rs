@@ -58,7 +58,9 @@ impl GameLogic {
         });
         if let Some((true, true, ultra, pos, radius, layer)) = prep {
             self.register_path_goal_on_layer(unit_id, pos, layer);
-            let new_cell = self.objects.get(&unit_id).unwrap().pathfind_goal_cell;
+            let Some(new_cell) = self.objects.get(&unit_id).map(|obj| obj.pathfind_goal_cell) else {
+                return;
+            };
             let goal = if !ultra && new_cell.0 >= 0 && new_cell.1 >= 0 && self.frame <= 1 {
                 let grid = &self.pathfinding_system.grid;
                 let (_, center) =

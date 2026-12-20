@@ -318,9 +318,15 @@ impl super::super::GameLogic {
         let outward = blocker.disc_contact(muzzle - blocker.center).0;
         let step = rate.to_degrees().min(5.).copysign(gun.axes[1].dot(outward));
         for angle in [from.0 + step, from.0 - step] {
-            self.objects.get_mut(&id).unwrap().turret_ai.turret_angle_deg = angle;
+            let Some(object) = self.objects.get_mut(&id) else {
+                return false;
+            };
+            object.turret_ai.turret_angle_deg = angle;
             self.admit_turret_turn(id, from);
-            let ai = &mut self.objects.get_mut(&id).unwrap().turret_ai;
+            let Some(object) = self.objects.get_mut(&id) else {
+                return false;
+            };
+            let ai = &mut object.turret_ai;
             if ai.turret_angle_deg != from.0 {
                 ai.turret_rotating = true;
                 return true;
@@ -423,7 +429,10 @@ impl super::super::GameLogic {
             return true;
         }
         let t = safe as f32 / steps as f32;
-        let ai = &mut self.objects.get_mut(&id).unwrap().turret_ai;
+        let Some(object) = self.objects.get_mut(&id) else {
+            return false;
+        };
+        let ai = &mut object.turret_ai;
         ai.turret_rotating = safe > 0 && dy != 0.;
         ai.turret_angle_deg = from.0 + t * dy;
         ai.turret_pitch_deg = from.1 + t * dp;

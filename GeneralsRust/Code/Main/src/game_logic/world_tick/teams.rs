@@ -1188,7 +1188,9 @@ impl GameLogic {
             .copied()
             .map(|p| leftover_apply_wander_group_offset(p, offset))
             .collect();
-        let goal = *offset_pts.last().unwrap();
+        let Some(&goal) = offset_pts.last() else {
+            return;
+        };
         let via = &offset_pts[..offset_pts.len().saturating_sub(1)];
         let _ = self.unit_command_waypoint_path_prep(id, false);
         if self.host_object(id).is_some_and(|unit| {

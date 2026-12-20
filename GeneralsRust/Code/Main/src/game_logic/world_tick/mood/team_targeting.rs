@@ -328,12 +328,12 @@ impl GameLogic {
         let Some(team) = self.receiving_common_target_team(object_id) else {
             return;
         };
-        if target.is_none() {
+        let Some(target) = target else {
             if let Ok(mut team) = team.write() {
                 team.set_receiving_common_target(generals_game_domain::primitives::INVALID_ID);
             }
             return;
-        }
+        };
         let owner_pid = team
             .read()
             .ok()
@@ -351,7 +351,7 @@ impl GameLogic {
             return;
         }
         if let Ok(mut team) = team.write() {
-            team.set_receiving_common_target(target.unwrap().0);
+            team.set_receiving_common_target(target.0);
         }
     }
 }

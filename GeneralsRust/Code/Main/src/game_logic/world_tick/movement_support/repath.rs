@@ -101,9 +101,12 @@ impl GameLogic {
                 let stuck = obj.is_blocked_and_stuck;
                 let aircraft = obj.is_kind_of(KindOf::Aircraft)
                     || obj.object_type == crate::game_logic::ObjectType::Aircraft;
-                let goal = obj
+                let Some(goal) = obj
                     .requested_destination
-                    .unwrap_or_else(|| *obj.movement.path.last().unwrap());
+                    .or_else(|| obj.movement.path.last().copied())
+                else {
+                    continue;
+                };
                 self.pathfinding_system.set_ignore_obstacle(ignore);
                 if (surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) != 0
                     && !crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(obj)

@@ -1692,10 +1692,9 @@ impl GameLogic {
                 continue;
             };
             if !rider.hijacker.in_vehicle {
-                self.objects
-                    .get_mut(&rider_id)
-                    .unwrap()
-                    .hijacker.clear_airborne_when_idle();
+                if let Some(rider) = self.objects.get_mut(&rider_id) {
+                    rider.hijacker.clear_airborne_when_idle();
+                }
                 continue;
             }
             let vehicle_id = rider.hijacker.vehicle_id;
@@ -1711,7 +1710,9 @@ impl GameLogic {
                 let was_airborne = rider.hijacker.was_airborne;
                 let has_ai = rider.has_ai_update_interface();
                 {
-                    let rider = self.objects.get_mut(&rider_id).unwrap();
+                    let Some(rider) = self.objects.get_mut(&rider_id) else {
+                        continue;
+                    };
                     self.partition_manager.attach_receiving_object(rider);
                     let pos = rider.get_position();
                     let footprint = super::collide_dispatch::host_object_footprint(rider);

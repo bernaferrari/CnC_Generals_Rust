@@ -398,7 +398,9 @@ impl super::GameLogic {
         let (veteran, elite, hero) = super::host_unit_training::veterancy_weapon_set_flags(level);
         // Object.cpp:3095-3122 mutates VETERAN, ELITE, HERO individually.
         for (index, enabled) in [veteran, elite, hero].into_iter().enumerate() {
-            let object = self.objects.get_mut(&id).unwrap();
+            let Some(object) = self.objects.get_mut(&id) else {
+                return;
+            };
             let flag = match index {
                 0 => &mut object.weapon_bonus_veteran,
                 1 => &mut object.weapon_bonus_elite,
@@ -409,7 +411,9 @@ impl super::GameLogic {
                 self.notify_owned_weapon_bonus_change(id);
             }
         }
-        self.objects.get_mut(&id).unwrap().finish_veterancy_weapon_stats(previous, level);
+        if let Some(object) = self.objects.get_mut(&id) {
+            object.finish_veterancy_weapon_stats(previous, level);
+        }
     }
 }
 

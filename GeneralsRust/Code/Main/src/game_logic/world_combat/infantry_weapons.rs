@@ -295,7 +295,9 @@ impl GameLogic {
                 continue;
             };
             let position = object.get_position();
-            let enabled = object.float_update.as_ref().unwrap().enabled;
+            let Some(enabled) = object.float_update.as_ref().map(|float| float.enabled) else {
+                continue;
+            };
             if enabled {
                 if let Some(water_y) = self.water_surface_at(position) {
                     let mut target = position;
@@ -317,20 +319,20 @@ impl GameLogic {
             data.tick_sway(frame);
             let (yaw, pitch) = (data.yaw, data.pitch);
             self.float_update_reg.record_sway();
-            if effects.view.is_none() {
+            let Some(local_player_id) = effects.view.as_ref().map(|view| view.local_player_id()) else {
                 continue;
-            } // Explicit headless: there is no Drawable to mutate.
+            }; // Explicit headless: there is no Drawable to mutate.
             let source = self
-                .current_native_slave_source(id, effects.view.as_ref().unwrap().local_player_id())
+                .current_native_slave_source(id, local_player_id)
                 .map_err(|error| {
                     generals_sim::GameLogicError::Configuration(format!(
                         "FloatUpdate receiving source: {error}"
                     ))
                 })?;
-            let previous = effects
-                .view
-                .as_deref_mut()
-                .unwrap()
+            let Some(view) = effects.view.as_deref_mut() else {
+                continue;
+            };
+            let previous = view
                 .drawable_instance_transform(&source)
                 .map_err(generals_sim::GameLogicError::Configuration)?;
             if let Some(previous) = previous {
@@ -340,11 +342,10 @@ impl GameLogic {
                 let matrix = crate::game_logic::host_float_update::rebuild_receiving_instance(
                     previous, yaw, pitch,
                 );
-                effects
-                    .view
-                    .as_deref_mut()
-                    .unwrap()
-                    .set_drawable_instance_transform(&source, Some(matrix))
+                let Some(view) = effects.view.as_deref_mut() else {
+                    continue;
+                };
+                view.set_drawable_instance_transform(&source, Some(matrix))
                     .map_err(generals_sim::GameLogicError::Configuration)?;
             }
         }
@@ -2180,10 +2181,10 @@ impl GameLogic {
                     data.init_links(id, pos, &members);
                 }
             }
-            let result = {
-                let data = obj.tensile_formation.as_mut().unwrap();
-                data.tick(frame, pos, health_frac, normal, &ground_height_at, &members)
+            let Some(data) = obj.tensile_formation.as_mut() else {
+                continue;
             };
+            let result = data.tick(frame, pos, health_frac, normal, &ground_height_at, &members);
             if result.became_enabled {
                 self.tensile_formation_reg.record_enable();
             }

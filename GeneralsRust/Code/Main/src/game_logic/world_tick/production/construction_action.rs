@@ -82,7 +82,11 @@ impl GameLogic {
         }
         after_completion(self, builder, site);
         // CPP628-641 reads the live end dock AFTER every completion callback.
-        let actor = self.objects.get(&builder).unwrap();
+        let Some(actor) = self.objects.get(&builder) else {
+            return Err(generals_sim::GameLogicError::Configuration(
+                "Dozer BUILD actor missing after completion".into(),
+            ));
+        };
         let mut end = actor.dozer_tasks.docks[0][2]
             .point()
             .unwrap_or_else(|| actor.get_position());

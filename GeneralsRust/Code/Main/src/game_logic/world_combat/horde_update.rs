@@ -215,12 +215,17 @@ impl GameLogic {
         };
         if *flag == enabled { return; }
         *flag = enabled;
-        let rates = self.receiving_weapon_rates_of_fire(self.objects.get(&id).unwrap());
-        self.objects.get_mut(&id).unwrap().on_owned_weapon_bonus_change(
-            self.frame,
-            &rates,
-            &self.logic_random,
-        );
+        let Some(object) = self.objects.get(&id) else {
+            return;
+        };
+        let rates = self.receiving_weapon_rates_of_fire(object);
+        if let Some(object) = self.objects.get_mut(&id) {
+            object.on_owned_weapon_bonus_change(
+                self.frame,
+                &rates,
+                &self.logic_random,
+            );
+        }
     }
 
     /// Re-derive the residual weapon stats that still bake HORDE /

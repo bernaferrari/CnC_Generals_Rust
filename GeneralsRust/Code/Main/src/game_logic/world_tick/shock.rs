@@ -426,7 +426,9 @@ impl GameLogic {
                     None
                 };
                 if let Some(id) = crushed {
-                    let wreck = self.objects.get_mut(&id).unwrap();
+                    let Some(wreck) = self.objects.get_mut(&id) else {
+                        continue;
+                    };
                     // Retire the physical shell and its mesh together. The
                     // death owner still dispatches scheduled weapons and credit.
                     super::contact_policy::flatten_wreck(wreck);

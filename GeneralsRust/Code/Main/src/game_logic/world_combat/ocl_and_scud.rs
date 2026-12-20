@@ -1213,8 +1213,10 @@ impl GameLogic {
             ) {
                 Ok(Some(birth @ (cid, (generation, epoch)))) => {
                     created.push(birth);
-                    if self.spawn_identity_matches(cid, generation, epoch) {
-                        self.objects.get_mut(&cid).unwrap().producer_id = Some(source_id);
+                    if self.spawn_identity_matches(cid, generation, epoch)
+                        && let Some(object) = self.objects.get_mut(&cid)
+                    {
+                        object.producer_id = Some(source_id);
                     }
                     Some(birth)
                 }

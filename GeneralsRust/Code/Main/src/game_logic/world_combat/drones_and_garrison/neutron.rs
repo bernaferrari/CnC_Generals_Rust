@@ -283,7 +283,9 @@ impl GameLogic {
                     }
                 }
                 NeutronEffect::UnmanVehicle => {
-                    let object = self.objects.get_mut(&id).unwrap();
+                    let Some(object) = self.objects.get_mut(&id) else {
+                        continue;
+                    };
                     if !object.is_unmanned() {
                         object.status.unmanned_owner_team = Some(object.team);
                         object.status.unmanned_owner_player_id = object.owner_player_id;
@@ -299,7 +301,10 @@ impl GameLogic {
                         }
                     }
                     self.deselect_drawable(id);
-                    self.objects.get_mut(&id).unwrap().set_terrain_decal(
+                    let Some(object) = self.objects.get_mut(&id) else {
+                        continue;
+                    };
+                    object.set_terrain_decal(
                         crate::game_logic::host_battlemaster::TERRAIN_DECAL_NONE,
                     );
                     self.transfer_unmanned_to_neutral_team(id, effects)?;

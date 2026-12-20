@@ -146,7 +146,9 @@ impl GameLogic {
             }
         }
         let mask_became_clear = {
-            let object = self.objects.get_mut(&id).unwrap();
+            let Some(object) = self.objects.get_mut(&id) else {
+                return;
+            };
             // A child's recovery can reenter the parent and clear it while
             // this invocation is suspended. C++ still runs the outer edge.
             object.clear_timed_disable_mask(effect) && !object.has_disabled_type()
@@ -157,7 +159,9 @@ impl GameLogic {
         if !self.spawn_identity_matches(id, birth, epoch) {
             return;
         }
-        let object = self.objects.get_mut(&id).unwrap();
+        let Some(object) = self.objects.get_mut(&id) else {
+            return;
+        };
         if object.has_disabled_type() {
             return;
         }

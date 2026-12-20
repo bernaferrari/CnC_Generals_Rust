@@ -1402,11 +1402,13 @@ impl GameLogic {
                         true,
                     );
                 }
-                self.objects.get_mut(&id).unwrap().set_ai_state(
-                    AIState::Idle,
-                    self.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
+                if let Some(occupant) = self.objects.get_mut(&id) {
+                    occupant.set_ai_state(
+                        AIState::Idle,
+                        self.frame,
+                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+                    );
+                }
                 id
             };
             // C++ bustTheBunker (BunkerBusterBehavior.cpp:186-197): with an

@@ -17,15 +17,21 @@ impl GameLogic {
         let level = level.map(|level| level.clamp(1, 3));
         if old != level {
             if old.is_some() {
-                self.objects.get_mut(&id).unwrap().clear_weapon_bonus_frenzy();
+                if let Some(object) = self.objects.get_mut(&id) {
+                    object.clear_weapon_bonus_frenzy();
+                }
                 self.notify_owned_weapon_bonus_change(id);
             }
             if let Some(level) = level {
-                self.objects.get_mut(&id).unwrap().apply_weapon_bonus_frenzy(level, until);
+                if let Some(object) = self.objects.get_mut(&id) {
+                    object.apply_weapon_bonus_frenzy(level, until);
+                }
                 self.notify_owned_weapon_bonus_change(id);
             }
         } else if let Some(level) = level {
-            self.objects.get_mut(&id).unwrap().apply_weapon_bonus_frenzy(level, until);
+            if let Some(object) = self.objects.get_mut(&id) {
+                object.apply_weapon_bonus_frenzy(level, until);
+            }
         }
     }
 

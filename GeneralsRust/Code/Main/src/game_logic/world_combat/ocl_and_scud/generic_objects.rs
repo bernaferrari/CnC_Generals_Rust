@@ -150,8 +150,11 @@ impl GameLogic {
             ) {
                 Ok(Some(birth @ (id, (generation, epoch)))) => {
                     created.push(birth);
-                    if source_matches(self) && self.spawn_identity_matches(id, generation, epoch) {
-                        self.objects.get_mut(&id).unwrap().producer_id = Some(source_id);
+                    if source_matches(self)
+                        && self.spawn_identity_matches(id, generation, epoch)
+                        && let Some(object) = self.objects.get_mut(&id)
+                    {
+                        object.producer_id = Some(source_id);
                     }
                     Some(birth)
                 }
@@ -270,7 +273,9 @@ impl GameLogic {
                     .get(&source_id)
                     .and_then(|projectile| projectile.target_id)
                     .or_else(|| self.objects.get(&source_id).and_then(|source| source.target));
-                let child = self.objects.get_mut(&created_id).unwrap();
+                let Some(child) = self.objects.get_mut(&created_id) else {
+                    return Ok(());
+                };
                 child.producer_id = Some(source_id);
                 if child.has_native_emp_update() {
                     child.target = source_victim;
@@ -451,13 +456,12 @@ impl GameLogic {
                         presentation_effects,
                     );
                 } else {
-                    self.objects
-                        .get_mut(&created_id)
-                        .unwrap()
-                        .set_orientation_with_partition_owner(
+                    if let Some(object) = self.objects.get_mut(&created_id) {
+                        object.set_orientation_with_partition_owner(
                             source_orientation,
                             &mut self.partition_manager,
                         );
+                    }
                     self.set_owned_object_position_with_effects(
                         created_id,
                         spawn_position,

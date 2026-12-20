@@ -305,12 +305,18 @@ impl GameLogic {
             } else if speed {
                 if level == 1 {
                     // FAST set while MEAN is still present, then MEAN cleared.
-                    self.objects.get_mut(&id).unwrap().continuous_fire_level = 3;
+                    if let Some(object) = self.objects.get_mut(&id) {
+                        object.continuous_fire_level = 3;
+                    }
                     self.notify_owned_weapon_bonus_change(id);
-                    self.objects.get_mut(&id).unwrap().continuous_fire_level = 2;
+                    if let Some(object) = self.objects.get_mut(&id) {
+                        object.continuous_fire_level = 2;
+                    }
                     self.notify_owned_weapon_bonus_change(id);
                 } else {
-                    self.objects.get_mut(&id).unwrap().continuous_fire_level = 1;
+                    if let Some(object) = self.objects.get_mut(&id) {
+                        object.continuous_fire_level = 1;
+                    }
                     self.notify_owned_weapon_bonus_change(id);
                 }
             }
@@ -326,14 +332,18 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else { return };
         let level = object.continuous_fire_level;
         if level & 2 != 0 {
-            self.objects.get_mut(&id).unwrap().continuous_fire_level &= !2;
+            if let Some(object) = self.objects.get_mut(&id) {
+                object.continuous_fire_level &= !2;
+            }
             self.notify_owned_weapon_bonus_change(id);
         }
         if level & 1 != 0 {
-            self.objects.get_mut(&id).unwrap().continuous_fire_level &= !1;
+            if let Some(object) = self.objects.get_mut(&id) {
+                object.continuous_fire_level &= !1;
+            }
             self.notify_owned_weapon_bonus_change(id);
         }
-        let object = self.objects.get_mut(&id).unwrap();
+        let Some(object) = self.objects.get_mut(&id) else { return };
         if level == 0 {
             object.continuous_fire_coast_until_frame = 0;
         }
@@ -346,7 +356,8 @@ impl GameLogic {
         let until = object.continuous_fire_coast_until_frame;
         if until == 0 || self.frame <= until { return; }
         if !(0..3).any(|slot| object.borrow_selected_native_weapon_rule(slot).is_some()) { return; }
-        self.objects.get_mut(&id).unwrap().continuous_fire_coast_until_frame = self.frame.wrapping_add(30);
+        let Some(object) = self.objects.get_mut(&id) else { return };
+        object.continuous_fire_coast_until_frame = self.frame.wrapping_add(30);
         self.cool_down_owned_firing_tracker(id);
     }
 

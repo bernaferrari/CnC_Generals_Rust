@@ -385,7 +385,9 @@ impl GameLogic {
         let speed = (velocity.length() - load * 0.22 * drag * DT).max(0.);
         let push = velocity.normalize_or_zero() * (speed * DT);
         // Stop by default on a rejected sweep or a drop outside support.
-        let o = self.objects.get_mut(&id).unwrap();
+        let Some(o) = self.objects.get_mut(&id) else {
+            return;
+        };
         o.movement.velocity = Vec3::ZERO;
         o.invalidate_velocity_magnitude();
         self.apply_contact_correction(id, Correction { actor, start, push, limit: 2., rolling: true }, effects);
@@ -408,11 +410,12 @@ impl GameLogic {
         if let Some(normal) = push.try_normalize() {
             let inward = -body.movement.velocity.dot(normal);
             if inward > 0. {
-                let body = self.objects.get_mut(&id).unwrap();
-                body.movement.velocity += normal * inward;
-                body.invalidate_velocity_magnitude();
-                let force = inward * body.physics_structure_stiffness() * body.physics_get_mass();
-                body.apply_physics_force(normal * force, self.frame);
+                if let Some(body) = self.objects.get_mut(&id) {
+                    body.movement.velocity += normal * inward;
+                    body.invalidate_velocity_magnitude();
+                    let force = inward * body.physics_structure_stiffness() * body.physics_get_mass();
+                    body.apply_physics_force(normal * force, self.frame);
+                }
             }
         }
         true

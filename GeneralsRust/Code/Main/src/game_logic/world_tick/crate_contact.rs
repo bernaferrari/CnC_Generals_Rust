@@ -200,16 +200,14 @@ impl GameLogic {
         let can_gain_level =
             picker.is_trainable() && picker.experience.level != VeterancyLevel::Heroic;
         let play_sound = if can_upgrade_armor {
-            self.objects
-                .get_mut(&picker_id)
-                .unwrap()
-                .apply_salvage_armor_upgrade();
+            if let Some(picker) = self.objects.get_mut(&picker_id) {
+                picker.apply_salvage_armor_upgrade();
+            }
             Some(true)
         } else if can_upgrade_weapon && self.test_authored_salvage_chance(data.weapon_chance) {
-            self.objects
-                .get_mut(&picker_id)
-                .unwrap()
-                .apply_salvage_weapon_upgrade(self.frame);
+            if let Some(picker) = self.objects.get_mut(&picker_id) {
+                picker.apply_salvage_weapon_upgrade(self.frame);
+            }
             Some(true)
         } else if can_gain_level && self.test_authored_salvage_chance(data.level_chance) {
             let health_bonus = self.veterancy_health_bonus;

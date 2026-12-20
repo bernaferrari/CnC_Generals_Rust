@@ -103,15 +103,19 @@ impl GameLogic {
             if !self.spawn_identity_matches(unit_id, rider_birth, epoch) {
                 return true;
             }
-            let rider = self.objects.get_mut(&unit_id).unwrap();
+            let Some(rider) = self.objects.get_mut(&unit_id) else {
+                return true;
+            };
             rider.stamp_safe_occlusion_frame(self.frame);
             if self.spawn_identity_matches(exit_tunnel, exit_birth, epoch) {
                 self.play_container_exit_sound(exit_tunnel, effects);
             }
         }
-        self.objects.get_mut(&unit_id).unwrap().finish_containment_reference_with_partition_owner(
-            None, true, &mut self.partition_manager,
-        );
+        if let Some(rider) = self.objects.get_mut(&unit_id) {
+            rider.finish_containment_reference_with_partition_owner(
+                None, true, &mut self.partition_manager,
+            );
+        }
         let entry = self
             .tunnel_network
             .record_exit(player_id, unit_id, exit_tunnel);
@@ -170,7 +174,9 @@ impl GameLogic {
             return Ok(false);
         }
         if let Some((index, event)) = cave_capture {
-            let cave = self.objects.get_mut(&entrance).unwrap();
+            let Some(cave) = self.objects.get_mut(&entrance) else {
+                return Ok(false);
+            };
             if let Some(building) = cave.building_data.as_mut()
                 && (cave.team_instance_id.is_none() || building.original_team_instance_id.is_none())
             {

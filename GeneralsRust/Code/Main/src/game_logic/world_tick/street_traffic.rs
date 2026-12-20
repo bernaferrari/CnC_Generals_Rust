@@ -501,10 +501,10 @@ impl GameLogic {
             }
         });
         if let Some((_, heading)) = detour {
-            let i = (0..5)
+            if let Some(i) = (0..5)
                 .max_by(|&a, &b| headings[a].dot(heading).total_cmp(&headings[b].dot(heading)))
-                .unwrap();
-            if room[i] >= look {
+                && room[i] >= look
+            {
                 return Some(TrafficPlan { heading, speed_limit: limit });
             }
         }

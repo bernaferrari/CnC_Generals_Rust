@@ -56,11 +56,14 @@ impl GameLogic {
             // DeliveringState runs before the dive body and parent AI update.
             // The interval is admitted once; each item is counted only after
             // its synchronous constructor/configuration attempt has returned.
-            let attempts = {
-                let object = self.objects.get_mut(&id).unwrap();
+            let Some(attempts) = self.objects.get_mut(&id).and_then(|object| {
                 let position = object.get_position();
-                let data = object.a10_strike_transport.as_mut().unwrap();
-                data.begin_visible_payload_interval(self.frame, position)
+                object
+                    .a10_strike_transport
+                    .as_mut()
+                    .map(|data| data.begin_visible_payload_interval(self.frame, position))
+            }) else {
+                continue;
             };
             for _ in 0..attempts {
                 let Some(owner) =

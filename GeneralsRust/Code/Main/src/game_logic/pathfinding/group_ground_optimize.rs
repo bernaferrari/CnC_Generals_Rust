@@ -114,13 +114,18 @@ pub(super) fn build(
     // visited anchor, without repeatedly collapsing the same anchor.
     anchor = 0;
     while let Some(middle) = next[anchor] {
-        if let Some(after) = next[middle] {
+        let next_anchor = if let Some(after) = next[middle] {
             let d = nodes[middle].position - nodes[anchor].position;
             if d.x * d.x + d.z * d.z < grid.grid_size * grid.grid_size * 3.9 {
                 next[anchor] = Some(after);
+                after
+            } else {
+                middle
             }
-        }
-        anchor = next[anchor].unwrap();
+        } else {
+            middle
+        };
+        anchor = next_anchor;
     }
     let mut result = Vec::new();
     anchor = 0;
