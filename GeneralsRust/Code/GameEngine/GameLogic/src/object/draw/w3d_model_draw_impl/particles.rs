@@ -83,11 +83,6 @@ impl W3DModelDraw {
         }
     }
 
-    #[cfg(test)]
-    fn recalc_bones_for_client_particle_systems(&mut self) {
-        self.recalc_bones_for_client_particle_systems_for_owner(None);
-    }
-
     fn recalc_bones_for_client_particle_systems_for_owner(
         &mut self,
         driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,

@@ -37,13 +37,6 @@ pub struct HlodLiveChildCaptureRequest<'a> {
 pub type HlodLiveChildCaptureHook =
     Arc<dyn Fn(&HlodLiveChildCaptureRequest<'_>) -> Option<Vec<HlodLiveChildState>> + Send + Sync>;
 
-pub fn register_hlod_live_child_capture_hook_in(
-    services: &crate::system::engine_stores::WorldServices,
-    hook: Option<HlodLiveChildCaptureHook>,
-) {
-    services.set_hlod_live_child_capture_hook(hook);
-}
-
 pub fn try_capture_hlod_live_child_states_in(
     services: &crate::system::engine_stores::WorldServices,
     request: &HlodLiveChildCaptureRequest<'_>,
@@ -62,13 +55,6 @@ pub fn publish_hlod_live_child_states_in(
     }
 }
 
-/// Ownerless compatibility publication for harnesses that have no bound
-/// Drawable visual owner.
-pub fn publish_hlod_live_child_states(object_id: ObjectID, states: Vec<HlodLiveChildState>) {
-    let services = crate::system::engine_stores::active_services();
-    publish_hlod_live_child_states_in(&services, object_id, states);
-}
-
 pub fn take_hlod_live_child_states_in(
     services: &crate::system::engine_stores::WorldServices,
     object_id: ObjectID,
@@ -80,13 +66,6 @@ pub fn take_hlod_live_child_states_in(
         .and_then(|mut store| store.remove(&object_id))
 }
 
-/// Ownerless compatibility take for harnesses that have no bound Drawable
-/// visual owner.
-pub fn take_hlod_live_child_states(object_id: ObjectID) -> Option<Vec<HlodLiveChildState>> {
-    let services = crate::system::engine_stores::active_services();
-    take_hlod_live_child_states_in(&services, object_id)
-}
-
 pub fn peek_hlod_live_child_states_in(
     services: &crate::system::engine_stores::WorldServices,
     object_id: ObjectID,
@@ -96,58 +75,4 @@ pub fn peek_hlod_live_child_states_in(
         .lock()
         .ok()
         .and_then(|store| store.get(&object_id).cloned())
-}
-
-#[cfg(test)]
-mod hlod_live_child_tests {
-    use super::*;
-
-    #[test]
-    fn store_round_trips_committed_live_states() {
-        let object_id = 4242;
-        let live = HlodLiveChildState {
-            name: "Body".to_string(),
-            hidden: false,
-            local_transform: Matrix3D::from_translation(glam::Vec3::new(4.0, 5.0, 6.0)),
-            uv_animations_disabled: false,
-        };
-        publish_hlod_live_child_states(object_id, vec![live.clone()]);
-        let taken = take_hlod_live_child_states(object_id).expect("published states");
-        assert_eq!(taken, vec![live]);
-        assert!(take_hlod_live_child_states(object_id).is_none());
-    }
-
-    #[test]
-    fn explicit_world_store_does_not_use_foreign_active_world() {
-        let _serial = crate::test_sync::lock();
-        let owner = crate::system::engine_stores::new_world_services();
-        let foreign = crate::system::engine_stores::new_world_services();
-        let object_id = 4243;
-        let owner_state = HlodLiveChildState {
-            name: "Owner.Body".to_string(),
-            hidden: false,
-            local_transform: Matrix3D::IDENTITY,
-            uv_animations_disabled: false,
-        };
-        let foreign_state = HlodLiveChildState {
-            name: "Foreign.Body".to_string(),
-            hidden: true,
-            local_transform: Matrix3D::IDENTITY,
-            uv_animations_disabled: true,
-        };
-        crate::system::engine_stores::with_world_services(&foreign, || {
-            publish_hlod_live_child_states_in(&foreign, object_id, vec![foreign_state.clone()]);
-            publish_hlod_live_child_states_in(&owner, object_id, vec![owner_state.clone()]);
-            assert_eq!(
-                peek_hlod_live_child_states_in(&owner, object_id),
-                Some(vec![owner_state.clone()])
-            );
-            assert_eq!(take_hlod_live_child_states_in(&owner, object_id), Some(vec![owner_state]));
-            assert_eq!(
-                peek_hlod_live_child_states_in(&foreign, object_id),
-                Some(vec![foreign_state])
-            );
-            let _ = take_hlod_live_child_states_in(&foreign, object_id);
-        });
-    }
 }

@@ -357,35 +357,6 @@ impl Object {
         })
     }
 
-    /// Attach an already-built proxy to exercise loadPostProcess in tests.
-    #[cfg(test)]
-    pub(crate) fn attach_update_module_registration(
-        &mut self,
-        module: UpdateModulePtr,
-        entry: Option<&Arc<ModuleEntry>>,
-    ) -> Result<(), String> {
-        let module_index = entry
-            .map(|entry| {
-                self.modules
-                    .iter()
-                    .position(|installed| Arc::ptr_eq(installed, entry))
-                    .ok_or("update entry does not belong to this Object")
-            })
-            .transpose()?;
-        let module_name = module
-            .read()
-            .map_err(|_| "update registration proxy poisoned")?
-            .module_name()
-            .into();
-        self.update_module_registrations
-            .push(InstalledUpdateRegistration {
-                module_index,
-                module_name,
-                module,
-            });
-        Ok(())
-    }
-
     /// Check if object is moving
     pub fn is_moving(&self) -> bool {
         if let Some(ai) = &self.ai {

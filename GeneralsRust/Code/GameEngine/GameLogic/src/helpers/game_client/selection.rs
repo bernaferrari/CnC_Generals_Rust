@@ -2128,24 +2128,6 @@ impl ClientSelectionPort {
         })
     }
 
-    /// C++ `areSelectedObjectsControllable` using this world's controller
-    /// facts. The legacy Rust manager stores IDs unordered; this preserves the
-    /// existing first-ID behavior rather than inventing selection ordering.
-    pub fn selected_objects_controllable(&self, player_id: Int) -> Option<bool> {
-        let selected = self.selected_ids(player_id)?;
-        let Some(first) = selected.first() else {
-            return Some(false);
-        };
-        Some(
-            self.stores
-                .object_registry()
-                .with_object(*first, |object| {
-                    object.get_controlling_player_id().map(|owner| owner as Int) == Some(player_id)
-                })
-                .unwrap_or(false),
-        )
-    }
-
     /// C++ `isAnySelectedKindOf` / `isAllSelectedKindOf` against this world's
     /// object templates. Missing objects are skipped exactly as the prior
     /// client-side lookup skipped registry misses; empty selections preserve

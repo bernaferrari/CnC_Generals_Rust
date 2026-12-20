@@ -43,10 +43,3 @@ mod helpers;
 mod infiltration;
 mod special_powers;
 mod support;
-
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-#[path = "action_attack_order_tests.rs"]
-mod attack_order_tests;

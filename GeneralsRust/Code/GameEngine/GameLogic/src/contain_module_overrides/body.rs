@@ -399,22 +399,3 @@ pub(crate) fn has_owned_empty_body_delete(module: &dyn Module) -> bool {
             .as_any()
             .is::<BodyBindingModule<BodyModuleData, InactiveBody>>()
 }
-
-/// Receiving catalog selection for the actual Body binding; the original full
-/// ActiveBody serializer remains shared with the compatibility adapter.
-
-/// Native Object restore has no receiving particle manager yet, so decoded
-/// process-local particle IDs must be rejected before candidate admission.
-#[cfg(test)]
-pub(crate) fn validate_native_active_body_restore_particles(
-    module: &dyn Module,
-) -> Option<Result<(), String>> {
-    let binding = module
-        .as_any()
-        .downcast_ref::<BodyBindingModule<ActiveBodyModuleData, ActiveBody>>()?;
-    Some(
-        binding
-            .snapshot_body()
-            .and_then(|body| body.validate_native_restore_particles()),
-    )
-}

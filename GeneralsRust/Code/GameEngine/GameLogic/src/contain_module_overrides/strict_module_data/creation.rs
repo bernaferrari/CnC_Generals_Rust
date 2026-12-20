@@ -52,14 +52,3 @@ pub(super) fn register(factory: &mut impl DataParserRegistrar) {
         default
     );
 }
-
-#[cfg(test)]
-pub(super) const NAMES: &[&str] = &[
-    "GrantUpgradeCreate",
-    "LockWeaponCreate",
-    "PreorderCreate",
-    "SpecialPowerCreate",
-    "SupplyCenterCreate",
-    "SupplyWarehouseCreate",
-    "VeterancyGainCreate",
-];

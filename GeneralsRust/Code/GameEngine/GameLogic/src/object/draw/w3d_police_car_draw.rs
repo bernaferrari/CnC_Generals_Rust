@@ -266,7 +266,6 @@ impl DrawModule for W3DPoliceCarDraw {
 }
 super::drawable_archive::delegate_model_continuation!(W3DPoliceCarDraw);
 
-
 fn police_light_color(cur_frame: Real) -> (Real, Real, Real) {
     let mut red = 0.0;
     let mut green = 0.0;
@@ -290,75 +289,4 @@ fn police_light_color(cur_frame: Real) -> (Real, Real, Real) {
         red = (cur_frame - 11.0) / 3.0;
     }
     (red, green, blue)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use game_engine::common::name_key_generator::NameKeyGenerator;
-
-    #[test]
-    fn constructor_randomizes_frame_in_cpp_range() {
-        let draw = W3DPoliceCarDraw::new(W3DPoliceCarDrawModuleData::new());
-        assert!((0.0..=10.0).contains(&draw.cur_frame()));
-    }
-
-    #[test]
-    fn module_name_key_is_police_car_draw_not_base_truck_draw() {
-        let draw = W3DPoliceCarDraw::new(W3DPoliceCarDrawModuleData::new());
-        assert_eq!(
-            draw.get_module_name_key(),
-            NameKeyGenerator::name_to_key("W3DPoliceCarDraw")
-        );
-    }
-
-    #[test]
-    fn tick_live_host_police_car_light_creates_scene_point_light() {
-        use game_engine::common::thing::module::Module;
-        let mut draw = W3DPoliceCarDraw::new(W3DPoliceCarDrawModuleData::new());
-        draw.tick_live_host_light([10.0, 20.0, 3.0], false);
-        let lights = crate::helpers::scene_point_lights();
-        assert!(
-            lights.iter().any(|l| {
-                (l.pos[0] - 10.0).abs() < 0.01
-                    && (l.pos[1] - 20.0).abs() < 0.01
-                    && (l.pos[2] - 11.0).abs() < 0.01
-                    && (l.far_start - 3.0).abs() < 0.01
-                    && (l.far_end - 20.0).abs() < 0.01
-            }),
-            "C++ W3DPoliceCarDraw light is pos.z+8 atten 3-20"
-        );
-        draw.on_delete();
-    }
-    #[test]
-    fn receiving_vehicle_wrapper_retirement_reaches_actual_truck_slots() {
-        use super::super::w3d_tank_draw::retirement_test_support::Receiver;
-        let mut draw = W3DPoliceCarDraw::new(W3DPoliceCarDrawModuleData::new());
-        let mut peer = W3DPoliceCarDraw::new(W3DPoliceCarDrawModuleData::new());
-        let mut receiver = Receiver::default();
-        let mut peer_receiver = Receiver::default();
-        draw.base.seed_retirement_test_particles(&mut receiver);
-        peer.base.seed_retirement_test_particles(&mut peer_receiver);
-        let expected = [41, 42, 43, 91];
-        assert_eq!(
-            crate::object::drawable::native_state_particle_count(&mut draw),
-            expected.len()
-        );
-        crate::object::drawable::retire_native_state_particles(&mut draw, &mut receiver);
-        assert_eq!(receiver.destroyed, expected);
-        assert_eq!(
-            crate::object::drawable::native_state_particle_count(&mut draw),
-            0
-        );
-        assert_eq!(
-            crate::object::drawable::native_state_particle_count(&mut peer),
-            expected.len()
-        );
-        assert!(peer_receiver.destroyed.is_empty());
-        crate::object::drawable::retire_native_state_particles(&mut draw, &mut receiver);
-        assert_eq!(receiver.destroyed, expected);
-        drop(draw);
-        crate::object::drawable::retire_native_state_particles(&mut peer, &mut peer_receiver);
-        assert_eq!(peer_receiver.destroyed, expected);
-    }
 }

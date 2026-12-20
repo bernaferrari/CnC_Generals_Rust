@@ -8,106 +8,10 @@ use std::any::Any;
 
 pub use game_engine::common::thing::draw_module_data::W3DPropDrawModuleData;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn module_data(model_name: &str) -> W3DPropDrawModuleData {
-        let mut data = W3DPropDrawModuleData::new();
-        data.model_name = AsciiString::from(model_name);
-        data
-    }
-
-    #[test]
-    fn transform_at_origin_does_not_add_prop() {
-        let mut draw = W3DPropDraw::new(module_data("Tree01"));
-        draw.bind_owner_id(42);
-
-        draw.react_to_current_transform(Coord3D::new(0.0, 0.0, 5.0), 1.0, 2.0);
-
-        assert!(!draw.prop_added());
-        assert_eq!(draw.take_pending_prop_add(), None);
-    }
-
-    #[test]
-    fn current_transform_adds_terrain_prop_once() {
-        let mut draw = W3DPropDraw::new(module_data("Tree01"));
-        draw.bind_owner_id(42);
-
-        draw.react_to_current_transform(Coord3D::new(10.0, 20.0, 5.0), 1.5, 2.0);
-        draw.react_to_current_transform(Coord3D::new(30.0, 40.0, 5.0), 3.5, 4.0);
-
-        assert!(draw.prop_added());
-        assert_eq!(
-            draw.take_pending_prop_add(),
-            Some(TerrainPropAddRequest {
-                drawable_id: 42,
-                location: Coord3D::new(10.0, 20.0, 5.0),
-                orientation: 1.5,
-                scale: 2.0,
-                model_name: "Tree01".into(),
-            })
-        );
-        assert_eq!(draw.take_pending_prop_add(), None);
-    }
-
-    #[test]
-    fn owned_transform_is_one_shot_and_independent_for_equal_drawable_ids() {
-        let mut first = W3DPropDraw::new(module_data("Oak"));
-        let mut peer = W3DPropDraw::new(module_data("Rock"));
-        assert_eq!(
-            first.react_to_owned_transform(42, Coord3D::new(0.0, 0.0, 9.0), 0.0, 1.0),
-            None
-        );
-        let a = first
-            .react_to_owned_transform(42, Coord3D::new(10.0, 20.0, 3.0), 0.5, 2.0)
-            .unwrap();
-        let b = peer
-            .react_to_owned_transform(42, Coord3D::new(30.0, 40.0, 7.0), 1.5, 3.0)
-            .unwrap();
-        assert_eq!(a.drawable_id, b.drawable_id);
-        assert_eq!(a.location, Coord3D::new(10.0, 20.0, 3.0));
-        assert_eq!(a.model_name.as_str(), "Oak");
-        assert_eq!(b.location, Coord3D::new(30.0, 40.0, 7.0));
-        assert_eq!(b.model_name.as_str(), "Rock");
-        assert_eq!(
-            first.react_to_owned_transform(42, Coord3D::new(99.0, 99.0, 9.0), 0.0, 1.0),
-            None
-        );
-        assert_eq!(first.take_pending_prop_add(), None);
-        assert_eq!(peer.take_pending_prop_add(), None);
-    }
-
-    #[test]
-    fn do_draw_module_is_cpp_noop() {
-        let mut draw = W3DPropDraw::new(module_data("Tree01"));
-        draw.bind_owner_id(42);
-
-        draw.do_draw_module(
-            &Matrix3D::IDENTITY,
-            &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-        );
-
-        assert!(!draw.prop_added());
-        assert_eq!(draw.take_pending_prop_add(), None);
-    }
-
-    #[test]
-    fn hidden_and_shroud_do_not_affect_visibility_for_cpp_prop_draw() {
-        let mut draw = W3DPropDraw::new(module_data("Tree01"));
-
-        draw.set_hidden(true);
-        draw.set_fully_obscured_by_shroud(true);
-
-        assert!(draw.is_visible());
-    }
-}
-
 pub struct W3DPropDraw {
     data: ModuleDataHandle,
     owner_id: Option<ObjectID>,
     prop_added: bool,
-    pending_prop_add: Option<TerrainPropAddRequest>,
 }
 impl W3DPropDraw {
     pub fn new(data: W3DPropDrawModuleData) -> Self {
@@ -119,7 +23,6 @@ impl W3DPropDraw {
             data,
             owner_id: None,
             prop_added: false,
-            pending_prop_add: None,
         }
     }
     pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
@@ -151,12 +54,12 @@ impl W3DPropDraw {
             }
             return;
         };
-        let Some(request) =
-            self.react_to_owned_transform(drawable_id, position, orientation, scale)
-        else {
+        if self
+            .react_to_owned_transform(drawable_id, position, orientation, scale)
+            .is_none()
+        {
             return;
-        };
-        self.pending_prop_add = Some(request);
+        }
         if let Some(visual) = TheTerrainVisual::get() {
             visual.add_prop(
                 drawable_id,
@@ -193,10 +96,6 @@ impl W3DPropDraw {
             scale,
             model_name: data.model_name.as_str().to_owned(),
         })
-    }
-
-    pub fn take_pending_prop_add(&mut self) -> Option<TerrainPropAddRequest> {
-        self.pending_prop_add.take()
     }
 
     pub fn prop_added(&self) -> bool {

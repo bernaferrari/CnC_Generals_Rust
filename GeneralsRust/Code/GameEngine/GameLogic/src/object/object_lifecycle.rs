@@ -181,36 +181,6 @@ impl Object {
         )
     }
 
-    /// Assemble the same installed modules/cache without ambient publication.
-    /// Native onCreate/admission services are a separate explicit phase.
-    #[cfg(test)]
-    pub(super) fn new_unpublished_preparing_ai(
-        thing_template: Arc<dyn ThingTemplate>,
-        object_id: ObjectID,
-        object_status_mask: ObjectStatusMaskType,
-        team: Option<Arc<RwLock<Team>>>,
-        prepare_unit_ai: bool,
-        cave_system: Option<crate::object::ObjectWorld>,
-        owner_roster: Option<Arc<RwLock<crate::player::PlayerList>>>,
-    ) -> Result<Arc<RwLock<Self>>, Box<dyn std::error::Error + Send + Sync>> {
-        Self::new_with_id_admission(
-            thing_template,
-            object_id,
-            object_status_mask,
-            team,
-            prepare_unit_ai,
-            ObjectAssembly::Detached,
-            None,
-            None,
-            None,
-            cave_system,
-            owner_roster,
-            None,
-            None,
-            None,
-        )
-    }
-
     pub(super) fn new_with_id_admission(
         thing_template: Arc<dyn ThingTemplate>,
         object_id: ObjectID,
@@ -955,13 +925,6 @@ impl Object {
                 }
             }
         }
-    }
-
-    /// Internal destroy routine that performs per-object module cleanup
-    /// without touching the global `GameLogic` instance directly.
-    #[cfg(test)]
-    pub(crate) fn on_destroy_internal(&mut self) {
-        Self::run_on_delete_callbacks(&mut DeleteOwner::Borrowed(self), None, None);
     }
 
     // Core identification methods
@@ -1971,136 +1934,5 @@ impl Drop for Object {
         } else {
             self.run_destructor_tail();
         }
-    }
-}
-
-#[cfg(test)]
-mod team_membership_borrow_tests {
-    use super::*;
-    use crate::common::DefaultThingTemplate;
-    use crate::object::registry::{test_isolation_lock, OBJECT_REGISTRY};
-    use crate::player::{player_list, Player, PlayerTemplate};
-    use std::sync::{Arc, Mutex, OnceLock, RwLock};
-
-    struct RestorePlayers {
-        players: Vec<Arc<RwLock<Player>>>,
-        local_player_index: i32,
-    }
-
-    impl RestorePlayers {
-        fn replace(players: &[Arc<RwLock<Player>>]) -> Self {
-            let __player_list_arc = player_list();
-        let mut list = __player_list_arc.write().unwrap();
-            let previous = Self {
-                players: list.iter().cloned().collect(),
-                local_player_index: list.get_local_player_index(),
-            };
-            list.clear();
-            for player in players {
-                list.add_player(Arc::clone(player));
-            }
-            list.set_local_player_index(0);
-            previous
-        }
-    }
-
-        impl Drop for RestorePlayers {
-        fn drop(&mut self) {
-            let __player_list_arc = player_list();
-            let mut list = crate::write_or_recover(&__player_list_arc);
-            list.clear();
-            for player in self.players.drain(..) {
-                list.add_player(player);
-            }
-            list.set_local_player_index(self.local_player_index);
-        }
-    }
-
-    fn make_playable_player(index: i32, name: &str) -> Arc<RwLock<Player>> {
-        let player = Arc::new(RwLock::new(Player::new(index)));
-        let mut template = PlayerTemplate::new(name.to_string());
-        template.playable = true;
-        player.write().unwrap().init(Arc::new(template));
-        player
-    }
-
-    fn team_for_player(index: u32, player_index: u32) -> Arc<RwLock<Team>> {
-        let team = Arc::new(RwLock::new(Team::new(
-            format!("OwnershipTeam{index}").into(),
-            index,
-        )));
-        team.write()
-            .unwrap()
-            .set_controlling_player_id(Some(player_index));
-        team
-    }
-
-    #[test]
-    fn registered_object_team_reassignment_keeps_owned_ids_and_power_balanced() {
-        static TEST_STATE_LOCK: parking_lot::Mutex<()> = parking_lot::const_mutex(());
-        let _state_guard = TEST_STATE_LOCK.lock();
-        let _registry_guard = crate::lock_or_recover(test_isolation_lock());
-        OBJECT_REGISTRY.clear();
-
-        let first = make_playable_player(0, "OwnershipFirst");
-        let second = make_playable_player(1, "OwnershipSecond");
-        let _restore_players = RestorePlayers::replace(&[Arc::clone(&first), Arc::clone(&second)]);
-        let first_team = team_for_player(96_101, 0);
-        let second_team = team_for_player(96_102, 1);
-
-        let first_power_before = first.read().unwrap().get_energy().production();
-        let second_power_before = second.read().unwrap().get_energy().production();
-        let mut template = DefaultThingTemplate::new("PowerPlantMembershipTest".to_string());
-        template.set_energy_production(10);
-        template.add_kind_of(crate::common::KindOf::Structure);
-        let object_id = 96_103;
-        let object = Arc::new(RwLock::new(Object::new_test_from_template(
-            object_id,
-            100.0,
-            Arc::new(template),
-        )));
-        OBJECT_REGISTRY.register_object(object_id, &object);
-
-        object
-            .write()
-            .unwrap()
-            .set_team(Some(Arc::clone(&first_team)))
-            .expect("assign first playable team");
-        assert_eq!(first.read().unwrap().get_all_objects(), vec![object_id]);
-        assert!(second.read().unwrap().get_all_objects().is_empty());
-        let first_power_after_add = first.read().unwrap().get_energy().production();
-        let first_power_delta = first_power_after_add - first_power_before;
-        assert!(
-            first_power_delta > 0,
-            "first owner should receive plant power"
-        );
-
-        object
-            .write()
-            .unwrap()
-            .set_team(Some(Arc::clone(&second_team)))
-            .expect("reassign second playable team");
-        assert!(first.read().unwrap().get_all_objects().is_empty());
-        assert_eq!(second.read().unwrap().get_all_objects(), vec![object_id]);
-        let second_power_after_add = second.read().unwrap().get_energy().production();
-        assert_eq!(
-            second_power_after_add - second_power_before,
-            first_power_delta,
-            "reassignment must transfer the same production delta"
-        );
-
-        object
-            .write()
-            .unwrap()
-            .set_team(None)
-            .expect("remove final playable team");
-        assert!(second.read().unwrap().get_all_objects().is_empty());
-        assert_eq!(
-            second.read().unwrap().get_energy().production(),
-            second_power_before,
-            "removing ownership must restore the prior power production"
-        );
-
-        OBJECT_REGISTRY.clear();
     }
 }

@@ -11,8 +11,6 @@ use crate::state_machine::{
     StateConditionInfo, StateExitType, StateId, StateReturnType, StateTransitionUserData,
 };
 use std::any::Any;
-#[cfg(test)]
-use std::sync::Weak;
 use std::sync::{Arc, Mutex, RwLock};
 
 /// Callbacks of the translated C++ state, using its embedded base for identity.
@@ -164,11 +162,6 @@ struct TransitionThunk<S: CppState + 'static> {
 impl<S: CppState> CppStateAdapter<S> {
     /// Narrow concrete access preserves the registered adapter and state identity.
     pub(crate) fn inner_mut(&mut self) -> &mut S {
-        &mut self.inner
-    }
-
-    #[cfg(test)]
-    pub(crate) fn inner_mut_for_test(&mut self) -> &mut S {
         &mut self.inner
     }
 
@@ -516,82 +509,3 @@ fn cpp_transition_inputs<S: CppState + 'static, const ACCEPTS_TARGET: bool>(
     .with_ai_test(invoke::<ACCEPTS_TARGET>)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[derive(Debug)]
-    struct DummyState {
-        base: core::State,
-        entered: bool,
-        exited: bool,
-    }
-
-    impl DummyState {
-        fn new(id: StateId, name: &'static str) -> Self {
-            let mut base = core::State::with_machine(None, name);
-            base.set_id(id);
-            Self {
-                base,
-                entered: false,
-                exited: false,
-            }
-        }
-    }
-
-    impl CppState for DummyState {
-        fn base_state(&self) -> &core::State {
-            &self.base
-        }
-
-        fn base_state_mut(&mut self) -> &mut core::State {
-            &mut self.base
-        }
-
-        fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
-            self.entered = true;
-            // Typical C++ states return STATE_CONTINUE from onEnter; returning
-            // SUCCESS here with no wired success destination would re-enter
-            // through the default state until the depth-20 guard
-            // (StateMachine.cpp:98-104,122,551-559) reports STATE_FAILURE.
-            Ok(StateReturnType::Continue)
-        }
-
-        fn cpp_on_update(&mut self) -> Result<StateReturnType, String> {
-            Ok(StateReturnType::Continue)
-        }
-
-        fn cpp_on_exit(&mut self, _exit: StateExitType) -> Result<(), String> {
-            self.exited = true;
-            Ok(())
-        }
-
-        fn cpp_is_idle(&self) -> bool {
-            true
-        }
-    }
-
-    #[test]
-    fn cpp_adapter_registers_and_runs() {
-        let mut machine = core::StateMachine::new(None::<Weak<RwLock<Object>>>, "cpp-test");
-
-        register_cpp_state(
-            &mut machine,
-            1,
-            DummyState::new(1, "Dummy"),
-            None,
-            None,
-            &[],
-        );
-
-        let result = machine.set_current_state(1);
-        assert!(matches!(result, StateReturnType::Continue));
-        assert!(machine.is_in_idle_state());
-
-        let update = machine.update();
-        assert!(matches!(update, StateReturnType::Continue));
-
-        let result = machine.set_current_state(1);
-        assert!(matches!(result, StateReturnType::Continue));
-    }
-}

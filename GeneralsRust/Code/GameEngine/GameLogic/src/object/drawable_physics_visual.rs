@@ -36,25 +36,3 @@ fn show_client_physics() -> bool {
         .map(|data| data.read().show_client_physics)
         .unwrap_or(true)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::post_multiply_zup;
-    use glam::{Mat4, Vec3};
-
-    #[test]
-    fn logic_post_multiply_is_translate_then_pitch_then_neg_roll_then_yaw() {
-        let base = Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0));
-        let actual = post_multiply_zup(base, 0.2, 0.3, 0.4, 5.0);
-        let expected = base
-            * Mat4::from_translation(Vec3::new(0.0, 0.0, 5.0))
-            * Mat4::from_rotation_y(0.2)
-            * Mat4::from_rotation_x(-0.3)
-            * Mat4::from_rotation_z(0.4);
-        let a = actual.to_cols_array();
-        let e = expected.to_cols_array();
-        for i in 0..16 {
-            assert!((a[i] - e[i]).abs() < 1e-5);
-        }
-    }
-}

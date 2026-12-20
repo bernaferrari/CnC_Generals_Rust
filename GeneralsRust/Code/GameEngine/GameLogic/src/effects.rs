@@ -15,10 +15,6 @@ pub type ParticleSystemID = crate::common::ParticleSystemId;
 /// Particle system handle (in this port, the runtime ID is the handle).
 pub type ParticleSystem = ParticleSystemID;
 
-#[cfg(test)]
-#[path = "effects_catalog_tests.rs"]
-mod catalog_tests;
-
 /// Immutable named reference to a client FX definition. Module data already
 /// owns this value; its copy-on-write name needs no additional Arc wrapper.
 #[derive(Debug, Clone)]

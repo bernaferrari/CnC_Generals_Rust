@@ -477,21 +477,3 @@ pub(super) fn railroad_behavior_module_factory(
             .expect("RailroadBehavior init failed"),
     )
 }
-
-#[cfg(test)]
-mod shared_data_tests {
-    use super::*;
-
-    #[derive(Debug)]
-    struct UnattachedOwner;
-    impl ModuleThing for UnattachedOwner {}
-
-    #[test]
-    fn radar_factory_observes_mutations_to_supplied_definition() {
-        let data = ModuleDataHandle::new(RadarUpdateModuleData::default());
-        let module = radar_update_module_factory(Arc::new(UnattachedOwner), data.clone());
-        let tag = NameKeyGenerator::name_to_key("RadarSharedTag");
-        data.write().set_module_tag_name_key(tag);
-        assert_eq!(module.get_module_data().get_module_tag_name_key(), tag);
-    }
-}

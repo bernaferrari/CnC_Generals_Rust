@@ -522,22 +522,6 @@ impl W3DModelDraw {
         }
     }
 
-    /// Update model condition state based on current conditions
-    ///
-    /// Finds the best matching ModelConditionInfo and switches to it if different
-    pub fn update_model_condition_state(&mut self, conditions: ModelConditionFlags) {
-        let conditions = self.apply_pending_carrying(conditions);
-        if conditions == self.last_model_conditions {
-            return;
-        }
-
-        self.last_model_conditions = conditions;
-
-        if let Some(state_index) = self.find_best_state_index(&conditions) {
-            self.set_model_state(state_index);
-        }
-    }
-
     /// Set animation to loop in N frames
     ///
     /// This call says, "I want the current animation (if any) to take n frames to complete a single cycle".

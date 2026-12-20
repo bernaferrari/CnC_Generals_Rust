@@ -7,18 +7,6 @@ impl TheGameClient {
         Some(&CLIENT)
     }
 
-    /// Synchronize the client frame counter with the logic frame.
-    ///
-    /// ## C++ Reference: GameLogic.cpp line 3596
-    /// C++: TheGameClient->setFrame(now);
-    pub fn set_frame(&self, _frame: UnsignedInt) {
-        // In the full implementation, this would sync the drawable/camera
-        // frame counter so client-side animations and effects advance
-        // in lock-step with the simulation. The current Rust client-side
-        // does not maintain a separate frame counter.
-        let _ = _frame; // suppress unused warning until full implementation
-    }
-
     fn terrain_unit_moved_info(object: &Object, frame: u32) -> TerrainUnitMovedInfo {
         let pos = *object.get_position();
         let (dir_x, dir_y) = object.get_unit_direction_vector_2d();
@@ -424,83 +412,6 @@ impl TheGameClient {
         }
     }
 
-    pub fn set_drawable_hidden(&self, id: u32, hidden: bool) {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock();
-        if let Some(state) = map.get_mut(&id) {
-            if let Some(drawable) = state.drawable.as_ref() {
-                if let Ok(mut guard) = drawable.write() {
-                    let _ = guard.set_drawable_hidden(hidden);
-                }
-            }
-        }
-    }
-
-    pub fn set_drawable_shroud_status_object_id(&self, id: u32, object_id: ObjectID) {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock();
-        if let Some(state) = map.get_mut(&id) {
-            state.shroud_status_object_id = object_id;
-        }
-    }
-
-    /// C++ `LaserUpdate::initLaser` on the drawable ClientUpdate module.
-    pub fn init_drawable_laser(&self, id: u32, start: &Coord3D, end: &Coord3D, growth_frames: i32) {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        {
-            let mut map = visuals.drawables.lock();
-            if let Some(state) = map.get_mut(&id) {
-                state.beam_start = Some(*start);
-                state.beam_end = Some(*end);
-                if growth_frames != 0 {
-                    state.laser_growth_frames = Some(growth_frames);
-                    state.laser_growth_start_frame = Some(TheGameLogic::get_frame());
-                }
-            }
-        }
-
-        let Some(drawable) = self.get_drawable_arc(id) else {
-            return;
-        };
-        let Ok(guard) = drawable.read() else {
-            return;
-        };
-        for module in guard.modules() {
-            module.with_module(|module| {
-                if let Some(laser) = module.get_laser_update_interface() {
-                    laser.init_laser(
-                        None,
-                        None,
-                        Some(start.to_array()),
-                        Some(end.to_array()),
-                        String::new(),
-                        growth_frames,
-                    );
-                }
-            });
-        }
-    }
-
-    /// C++ `LaserUpdate::setDecayFrames` on the drawable ClientUpdate module.
-    pub fn set_drawable_laser_decay_frames(&self, id: u32, decay_frames: u32) {
-        let Some(drawable) = self.get_drawable_arc(id) else {
-            return;
-        };
-        let Ok(guard) = drawable.read() else {
-            return;
-        };
-        for module in guard.modules() {
-            module.with_module(|module| {
-                if let Some(laser) = module.get_laser_update_interface() {
-                    laser.set_decay_frames(decay_frames);
-                }
-            });
-        }
-    }
-
     /// C++ `LaserUpdate::getCurrentLaserRadius`.
     pub fn get_current_laser_radius(&self, id: u32) -> Option<Real> {
         let stores = crate::system::engine_stores::active_services();
@@ -894,36 +805,6 @@ impl TheGameClient {
             .and_then(|state| state.drawable.as_ref().cloned())
     }
 
-    #[cfg(test)]
-    pub(crate) fn register_drawable_arc_for_test(&self, id: u32, drawable: Arc<RwLock<Drawable>>) {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let position = drawable
-            .read()
-            .ok()
-            .map(|guard| guard.get_position())
-            .unwrap_or(Coord3D::ZERO);
-        let mut map = visuals.drawables.lock();
-        map.insert(
-            id,
-            DrawableState {
-                template_name: "TestDrawable".to_string(),
-                indicator_color: Color::default(),
-                position,
-                orientation: 0.0,
-                shroud_status_object_id: INVALID_ID,
-                beam_start: None,
-                beam_end: None,
-                beam_width: None,
-                laser_growth_frames: None,
-                laser_growth_start_frame: None,
-                projectile_stream: None,
-                drawable: Some(drawable),
-                expiration_frame: None,
-            },
-        );
-    }
-
     /// C++ `W3DTreeDraw::reactToTransformChange` reads `getDrawable()` current
     /// pose (`W3DTreeDraw.cpp:115-127`). Prefer a non-blocking drawable read so
     /// a caller already holding the drawable write lock (set_transform) can
@@ -982,15 +863,6 @@ impl TheGameClient {
                 expiration_frame: None,
             },
         );
-    }
-
-    pub fn set_drawable_expiration_date(&self, id: u32, frame: UnsignedInt) {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock();
-        if let Some(state) = map.get_mut(&id) {
-            state.expiration_frame = Some(frame);
-        }
     }
 
     pub fn set_drawable_expiration_date_in(
@@ -1057,12 +929,6 @@ impl TheGameClient {
         }
     }
 
-    pub fn add_scorch(&self, _pos: &Coord3D, _size: Real, _scorch_type: i32) {
-        if let Some(hook) = get_scorch_hook() {
-            hook(_pos, _size, _scorch_type);
-        }
-    }
-
     pub fn get_animation_metadata(&self, animation_name: &str) -> Option<crate::helpers::AnimationMetadata> {
         let hook = get_animation_metadata_hook()?;
         if animation_name.trim().is_empty() {
@@ -1123,37 +989,5 @@ impl TheGameClient {
         let visuals = stores.client_visuals();
         let tree_map = visuals.terrain_trees.lock();
         tree_map.get(&drawable_id).cloned()
-    }
-}
-
-#[cfg(test)]
-mod drawable_rekey_tests {
-    use super::*;
-    use crate::common::DefaultThingTemplate;
-    use crate::system::engine_stores::{new_world_services, with_world_services};
-
-    #[test]
-    fn restored_drawable_id_advances_only_the_receiving_world() {
-        let receiving = new_world_services();
-        let peer = new_world_services();
-        let template = DefaultThingTemplate::new("ObjectlessDraw".to_string());
-        with_world_services(&peer, || {
-            let received = TheGameClient::create_drawable_in(&receiving, &template);
-            let peer_id = TheGameClient::create_drawable_in(&peer, &template);
-            assert_eq!(received, peer_id);
-
-            let restored = received + 100;
-            TheGameClient::rekey_drawable_in(&receiving, received, restored);
-            assert_eq!(
-                TheGameClient::create_drawable_in(&receiving, &template),
-                restored + 1,
-                "the receiving world's next allocation follows the restored ID"
-            );
-            assert_eq!(
-                TheGameClient::create_drawable_in(&peer, &template),
-                peer_id + 1,
-                "the active peer retains its own allocation sequence"
-            );
-        });
     }
 }

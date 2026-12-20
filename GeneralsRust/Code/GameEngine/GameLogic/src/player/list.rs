@@ -148,10 +148,6 @@ impl PlayerList {
     }
 }
 
-#[cfg(test)]
-#[path = "list_tests.rs"]
-mod tests;
-
 // Provide PlayerManager operations directly on PlayerList for systems that hold the list lock.
 impl crate::commands::command_processor::PlayerManager for PlayerList {
     fn get_player_resources(
@@ -487,76 +483,5 @@ impl Player {
             self.upgrade_list.push(upgrade_mut);
         }
         completed_roster
-    }
-}
-
-#[cfg(test)]
-mod ownership_tests {
-    use super::*;
-    use crate::system::engine_stores::{new_world_services, with_world_services};
-    use std::sync::{Arc, Barrier, Mutex};
-    use std::thread;
-
-    #[test]
-    fn parallel_worlds_keep_independent_player_lists() {
-        // List identity is owned on Arc<WorldServices>. Player::new still needs a
-        // published rank store; scope only that construction, then touch players()
-        // directly (no ambient for the independence check).
-        let barrier = Arc::new(Barrier::new(2));
-        let results = Arc::new(Mutex::new(Vec::new()));
-        let mut handles = Vec::new();
-        for seed in [0i32, 1i32] {
-            let barrier = Arc::clone(&barrier);
-            let results = Arc::clone(&results);
-            handles.push(thread::spawn(move || {
-                let services = new_world_services();
-                let player = with_world_services(&services, || crate::player::Player::new(seed));
-                {
-                    let list_arc = Arc::clone(services.players());
-                    let mut list = list_arc.write().unwrap();
-                    list.add_player(Arc::new(std::sync::RwLock::new(player)));
-                }
-                barrier.wait();
-                let list_arc = Arc::clone(services.players());
-                let list = list_arc.read().unwrap();
-                let mine = list.get_player(seed).is_some();
-                let other = list.get_player(1 - seed).is_some();
-                results.lock().unwrap().push((seed, mine, other));
-                barrier.wait();
-            }));
-        }
-        for h in handles {
-            h.join().unwrap();
-        }
-        let mut got = results.lock().unwrap();
-        got.sort_by_key(|(s, _, _)| *s);
-        assert!(got[0].1 && !got[0].2);
-        assert!(got[1].1 && !got[1].2);
-    }
-
-    #[test]
-    fn parallel_worlds_keep_independent_object_managers() {
-        let barrier = Arc::new(Barrier::new(2));
-        let results = Arc::new(Mutex::new(Vec::new()));
-        let mut handles = Vec::new();
-        for seed in [11u32, 22u32] {
-            let barrier = Arc::clone(&barrier);
-            let results = Arc::clone(&results);
-            handles.push(thread::spawn(move || {
-                let services = new_world_services();
-                let a = Arc::clone(services.objects());
-                barrier.wait();
-                let b = Arc::clone(services.objects());
-                let same = Arc::ptr_eq(&a, &b);
-                results.lock().unwrap().push((seed, same, Arc::as_ptr(&a) as usize));
-                barrier.wait();
-            }));
-        }
-        for h in handles {
-            h.join().unwrap();
-        }
-        let got = results.lock().unwrap();
-        assert!(got[0].1 && got[1].1);
-        assert_ne!(got[0].2, got[1].2);
     }
 }

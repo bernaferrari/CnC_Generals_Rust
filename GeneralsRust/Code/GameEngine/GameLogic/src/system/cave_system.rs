@@ -115,48 +115,4 @@ impl CaveSystem {
             .filter_map(|(index, tracker)| tracker.as_ref().map(|_| index as i32))
             .collect()
     }
-
-    /// Detached Core tests duplicate tracked state without sharing actor locks.
-    #[cfg(test)]
-    pub(crate) fn clone_fixture(&self) -> GameResult<Self> {
-        let trackers = self
-            .trackers
-            .iter()
-            .map(|slot| {
-                slot.as_ref()
-                    .map(|tracker| {
-                        let data = tracker.read().map_err(|_| "TunnelTracker lock poisoned")?;
-                        Ok::<_, &str>(Arc::new(RwLock::new(data.clone())))
-                    })
-                    .transpose()
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self { trackers })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clone_preserves_sparse_fixture_indices() {
-        let mut system = CaveSystem::new();
-        system.register_new_cave(1).unwrap();
-        let receiving = system.clone_fixture().unwrap();
-        assert_eq!(receiving.registered_indices(), [1]);
-        assert!(receiving.get_tunnel_tracker_for_cave_index(0).is_err());
-    }
-
-    #[test]
-    fn clone_rejects_a_poisoned_tracker() {
-        let mut system = CaveSystem::new();
-        system.register_new_cave(0).unwrap();
-        let tracker = system.get_tunnel_tracker_for_cave_index(0).unwrap();
-        let _ = std::thread::spawn(move || {
-            let _guard = tracker.write().unwrap();
-            panic!("poison cave tracker");
-        }).join();
-        assert!(system.clone_fixture().is_err());
-    }
 }

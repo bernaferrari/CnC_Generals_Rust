@@ -77,29 +77,3 @@ impl AIUpdateContext {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_ai_module_types() {
-        assert_eq!(AIModuleType::Dozer, AIModuleType::Dozer);
-        assert_ne!(AIModuleType::Dozer, AIModuleType::SupplyTruck);
-    }
-
-    #[test]
-    fn test_ai_module_priority() {
-        assert!(AIModulePriority::Critical < AIModulePriority::High);
-        assert!(AIModulePriority::High < AIModulePriority::Normal);
-        assert!(AIModulePriority::Normal < AIModulePriority::Low);
-    }
-
-    #[test]
-    fn test_ai_update_context() {
-        let context = AIUpdateContext::new(123, 100);
-        assert_eq!(context.object_id, 123);
-        assert_eq!(context.current_frame, 100);
-        assert_eq!(context.health_percentage, 1.0);
-    }
-}

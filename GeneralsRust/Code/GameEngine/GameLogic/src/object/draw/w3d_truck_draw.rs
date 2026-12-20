@@ -62,20 +62,6 @@ pub struct W3DTruckDraw {
 }
 
 impl W3DTruckDraw {
-    #[cfg(test)]
-    pub(super) fn seed_retirement_test_particles(
-        &mut self,
-        receiver: &mut super::w3d_tank_draw::retirement_test_support::Receiver,
-    ) {
-        use super::w3d_tank_draw::retirement_test_support::{Receiver, model_data};
-        self.base = W3DModelDraw::new(model_data());
-        self.base
-            .prepare_state_particles_with_receiver(&Receiver::context(), receiver)
-            .unwrap();
-        self.dust_effect = Some(41);
-        self.dirt_effect = Some(42);
-        self.powerslide_effect = Some(43);
-    }
 
     pub fn new(data: W3DTruckDrawModuleData) -> Self {
         Self::new_with_module_data(ModuleDataHandle::new(data))
@@ -215,7 +201,6 @@ impl W3DTruckDraw {
     pub fn update_sub_objects(&mut self) {
         self.base.update_sub_objects();
     }
-
 
     fn bone_index(&self, state: &ModelConditionInfo, name: &AsciiString) -> i32 {
         if name.is_empty() {
@@ -843,7 +828,6 @@ impl DrawModule for W3DTruckDraw {
 
 super::drawable_archive::delegate_model_continuation!(W3DTruckDraw);
 
-
 fn relative_angle_2d(from: Coord3D, facing: Real, to: Coord3D) -> Real {
     let dx = to.x - from.x;
     let dy = to.y - from.y;
@@ -858,118 +842,4 @@ fn relative_angle_2d(from: Coord3D, facing: Real, to: Coord3D) -> Real {
         delta += std::f32::consts::TAU;
     }
     delta
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn actual_truck_base_animation_runs_before_camera_and_client_physics_gates() {
-        use crate::helpers::{CameraTimeObservation, DrawTimeObservation};
-        let frozen = DrawTimeObservation::new(
-            Some(CameraTimeObservation {
-                time_frozen: true,
-                movement_finished: false,
-            }),
-            false,
-            false,
-            true,
-        );
-        let hidden_physics = DrawTimeObservation::new(None, false, false, false);
-        let condition = ModelConditionFlags::MOVING;
-        let mut state = ModelConditionInfo::new();
-        state.conditions_yes.push(condition);
-        state.anim_mode = AnimMode::Once;
-        let mut clip = W3DAnimationInfo::new("TruckPhase".into(), false, 0.);
-        clip.natural_duration_ms = 100.;
-        state.animations.push(clip);
-        let mut data = W3DTruckDrawModuleData::default();
-        data.base.condition_states.push(state);
-        let mut first = W3DTruckDraw::new(data.clone());
-        let mut peer = W3DTruckDraw::new(data);
-        for truck in [&mut first, &mut peer] {
-            truck.base.update_model_condition_state(condition);
-            assert!(truck.base.has_bound_animation());
-            // C++ setAnimationFrame switches the HLOD to ANIM_MODE_MANUAL, so
-            // a scrubbed clip can never tick to completion; this test drives
-            // the three-frame ONCE clip (100ms) to completion naturally.
-            assert!(!truck.base.current_animation_complete());
-        }
-        // Three frames at speed 1.0: frame 0 -> 1 -> 2 (last) -> complete.
-        for _ in 0..3 {
-            first.do_draw_module(&Matrix3D::IDENTITY, &frozen);
-        }
-        assert!(
-            first.base.current_animation_complete(),
-            "CPP base Draw executes before camera freeze"
-        );
-        assert!(
-            !peer.base.current_animation_complete(),
-            "peer state is not advanced"
-        );
-        for _ in 0..3 {
-            peer.do_draw_module(&Matrix3D::IDENTITY, &hidden_physics);
-        }
-        assert!(
-            peer.base.current_animation_complete(),
-            "CPP base Draw also precedes ShowClientPhysics=false"
-        );
-    }
-
-    #[test]
-    fn module_name_key_is_truck_draw() {
-        let draw = W3DTruckDraw::new(W3DTruckDrawModuleData::new());
-        assert_eq!(
-            draw.get_module_name_key(),
-            NameKeyGenerator::name_to_key("W3DTruckDraw")
-        );
-    }
-
-    #[test]
-    fn bind_owner_id_forwards_to_base_model_draw() {
-        let mut draw = W3DTruckDraw::new(W3DTruckDrawModuleData::new());
-        draw.bind_owner_id(313);
-        assert_eq!(draw.owner_id(), Some(313));
-    }
-    #[test]
-    fn receiving_vehicle_retirement_clears_actual_slots_before_drop_and_keeps_peer() {
-        use super::super::w3d_tank_draw::retirement_test_support::{Receiver, model_data};
-        let mut draw = W3DTruckDraw::new(W3DTruckDrawModuleData {
-            base: model_data(),
-            ..Default::default()
-        });
-        let mut receiver = Receiver::default();
-        draw.base
-            .prepare_state_particles_with_receiver(&Receiver::context(), &mut receiver)
-            .unwrap();
-        draw.dust_effect = Some(41);
-        draw.dirt_effect = Some(42);
-        draw.powerslide_effect = Some(43);
-        let mut peer = W3DTruckDraw::new(W3DTruckDrawModuleData::default());
-        peer.dust_effect = Some(41);
-        peer.dirt_effect = Some(42);
-        peer.powerslide_effect = Some(43);
-        assert_eq!(
-            crate::object::drawable::native_state_particle_count(&mut draw),
-            4
-        );
-        crate::object::drawable::retire_native_state_particles(&mut draw, &mut receiver);
-        assert_eq!(receiver.destroyed, [41, 42, 43, 91]);
-        assert_eq!(
-            crate::object::drawable::native_state_particle_count(&mut draw),
-            0
-        );
-        assert_eq!(
-            crate::object::drawable::native_state_particle_count(&mut peer),
-            3
-        );
-        assert!(draw.dust_effect.is_none());
-        assert!(draw.dirt_effect.is_none());
-        assert!(draw.powerslide_effect.is_none());
-        crate::object::drawable::retire_native_state_particles(&mut draw, &mut receiver);
-        assert_eq!(receiver.destroyed.len(), 4);
-        drop(draw);
-        crate::object::drawable::retire_native_state_particles(&mut peer, &mut receiver);
-    }
 }

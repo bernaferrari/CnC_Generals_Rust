@@ -14,7 +14,6 @@ use std::any::Any;
 
 pub use game_engine::common::thing::draw_module_data::W3DProjectileStreamDrawModuleData;
 
-
 pub struct W3DProjectileStreamDraw {
     data: game_engine::common::thing::module::ModuleDataHandle,
     cached_lines: Vec<Vec<Coord3D>>,
@@ -194,57 +193,4 @@ impl DrawModule for W3DProjectileStreamDraw {
     ) {
     }
     fn react_to_geometry_change(&mut self) {}
-}
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn point(x: Real, y: Real, z: Real) -> Coord3D {
-        Coord3D::new(x, y, z)
-    }
-
-    #[test]
-    fn module_name_key_is_projectile_stream_draw() {
-        let draw = W3DProjectileStreamDraw::new(W3DProjectileStreamDrawModuleData::new());
-        assert_eq!(
-            draw.get_module_name_key(),
-            NameKeyGenerator::name_to_key("W3DProjectileStreamDraw")
-        );
-    }
-
-    #[test]
-    fn bind_owner_id_sets_owner() {
-        let mut draw = W3DProjectileStreamDraw::new(W3DProjectileStreamDrawModuleData::new());
-        draw.bind_owner_id(42);
-        assert_eq!(draw.owner_id(), Some(42));
-    }
-
-    #[test]
-    fn build_lines_splits_on_zero_and_skips_single_points() {
-        let draw = W3DProjectileStreamDraw::new(W3DProjectileStreamDrawModuleData::new());
-        let zero = Coord3D::origin();
-        let lines = draw.build_lines_from_points(&[
-            point(1.0, 0.0, 0.0),
-            point(2.0, 0.0, 0.0),
-            zero,
-            point(3.0, 0.0, 0.0),
-            zero,
-            point(4.0, 0.0, 0.0),
-            point(5.0, 0.0, 0.0),
-        ]);
-
-        assert_eq!(lines.len(), 2);
-        assert_eq!(lines[0], vec![point(1.0, 0.0, 0.0), point(2.0, 0.0, 0.0)]);
-        assert_eq!(lines[1], vec![point(4.0, 0.0, 0.0), point(5.0, 0.0, 0.0)]);
-    }
-
-    #[test]
-    fn geometry_change_keeps_cached_lines_like_cpp() {
-        let mut draw = W3DProjectileStreamDraw::new(W3DProjectileStreamDrawModuleData::new());
-        draw.cached_lines = vec![vec![point(1.0, 2.0, 3.0), point(4.0, 5.0, 6.0)]];
-        draw.react_to_geometry_change();
-        assert_eq!(draw.cached_lines().len(), 1);
-    }
 }

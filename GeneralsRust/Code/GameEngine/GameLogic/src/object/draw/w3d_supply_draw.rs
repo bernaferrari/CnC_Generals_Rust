@@ -363,36 +363,3 @@ impl ObjectDrawInterface for W3DSupplyDraw {
     }
 }
 super::drawable_archive::delegate_model_continuation!(W3DSupplyDraw);
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use game_engine::common::name_key_generator::NameKeyGenerator;
-
-    #[test]
-    fn constructor_matches_cpp_runtime_defaults() {
-        let draw = W3DSupplyDraw::new(W3DSupplyDrawModuleData::new());
-        assert_eq!(draw.total_bones(), -1);
-        assert_eq!(draw.last_number_shown, 0);
-    }
-
-    #[test]
-    fn geometry_change_hook_is_noop() {
-        let mut draw = W3DSupplyDraw::new(W3DSupplyDrawModuleData::new());
-        draw.total_bones = 7;
-
-        draw.react_to_geometry_change();
-
-        assert_eq!(draw.total_bones(), 7);
-    }
-
-    #[test]
-    fn module_name_key_is_supply_draw_not_base_model_draw() {
-        let draw = W3DSupplyDraw::new(W3DSupplyDrawModuleData::new());
-        assert_eq!(
-            draw.get_module_name_key(),
-            NameKeyGenerator::name_to_key("W3DSupplyDraw")
-        );
-    }
-}

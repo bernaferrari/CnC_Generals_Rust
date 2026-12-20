@@ -129,25 +129,3 @@ pub(super) fn register(factory: &mut impl DataParserRegistrar) {
         default
     );
 }
-
-#[cfg(test)]
-pub(super) const NAMES: &[&str] = &[
-    "FireWeaponCollide",
-    "SquishCollide",
-    "ConvertToCarBombCrateCollide",
-    "ConvertToHijackedVehicleCrateCollide",
-    "HealCrateCollide",
-    "SabotageCommandCenterCrateCollide",
-    "SabotageFakeBuildingCrateCollide",
-    "SabotageInternetCenterCrateCollide",
-    "SabotageMilitaryFactoryCrateCollide",
-    "SabotagePowerPlantCrateCollide",
-    "SabotageSuperweaponCrateCollide",
-    "SabotageSupplyCenterCrateCollide",
-    "SabotageSupplyDropzoneCrateCollide",
-    "MoneyCrateCollide",
-    "SalvageCrateCollide",
-    "ShroudCrateCollide",
-    "UnitCrateCollide",
-    "VeterancyCrateCollide",
-];

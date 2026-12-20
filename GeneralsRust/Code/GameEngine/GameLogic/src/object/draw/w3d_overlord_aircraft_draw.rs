@@ -148,37 +148,3 @@ impl DrawModule for W3DOverlordAircraftDraw {
     }
 }
 super::drawable_archive::delegate_model_continuation!(W3DOverlordAircraftDraw);
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use game_engine::common::name_key_generator::NameKeyGenerator;
-
-    #[test]
-    fn bind_owner_id_sets_wrapper_owner() {
-        let mut draw = W3DOverlordAircraftDraw::new(W3DOverlordAircraftDrawModuleData::new());
-        draw.bind_owner_id(77);
-        assert_eq!(draw.owner_id(), Some(77));
-    }
-
-    #[test]
-    fn module_name_key_is_overlord_aircraft_draw() {
-        let draw = W3DOverlordAircraftDraw::new(W3DOverlordAircraftDrawModuleData::new());
-        assert_eq!(
-            draw.get_module_name_key(),
-            NameKeyGenerator::name_to_key("W3DOverlordAircraftDraw")
-        );
-    }
-
-    #[test]
-    fn do_draw_module_invokes_rider_path_from_container_draw() {
-        let mut draw = W3DOverlordAircraftDraw::new(W3DOverlordAircraftDrawModuleData::new());
-        draw.bind_owner_id(77);
-        draw.do_draw_module(
-            &Matrix3D::IDENTITY,
-            &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-        );
-        draw.set_hidden(true);
-    }
-}

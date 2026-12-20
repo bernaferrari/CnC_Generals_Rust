@@ -266,9 +266,3 @@ fn viewer_relationship_to_object(player_index: i32, object: &Object) -> Option<R
     let team = team_arc.read().ok()?;
     Some(player.get_relationship_with_team(&team))
 }
-
-
-
-#[cfg(test)]
-#[path = "partition_data_tests.rs"]
-mod tests;

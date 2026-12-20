@@ -130,17 +130,3 @@ pub fn set_overlord_rider_hidden(owner_id: ObjectID, hidden: bool) {
         drawable.set_drawable_hidden(hidden);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_owner_is_noop() {
-        draw_overlord_rider(
-            INVALID_ID,
-            &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-        );
-        set_overlord_rider_hidden(INVALID_ID, true);
-    }
-}

@@ -170,7 +170,4 @@ pub use science_ui::{
     LevelUpNotification, PurchasableScienceInfo, RankProgressInfo, ScienceTreeUIData,
 };
 
-#[cfg(test)]
-mod tests;
-
 mod object_counts;

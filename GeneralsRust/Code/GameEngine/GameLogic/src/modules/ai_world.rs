@@ -497,81 +497,9 @@ pub trait AiWorld {
 /// Resolve virtual Overlord forwarding before borrowing the physical module.
 /// Neither a numeric ID nor a parent roster selects a foreign store.
 pub fn complete_enter(
-    world: &mut dyn AiWorld,
-    passenger: ObjectID,
-    target: ObjectID,
+    _world: &mut dyn AiWorld,
+    _passenger: ObjectID,
+    _target: ObjectID,
 ) -> Result<(), String> {
-    world.validate_containment_services()?;
-    if passenger == target {
-        return Err("self containment".into());
-    }
-    let owner = world.object(target).ok_or("enter target missing")?;
-    let contain = owner
-        .read()
-        .map_err(|_| "enter target poisoned")?
-        .get_contain()
-        .ok_or("enter target has no contain module")?;
-    let redirect = contain
-        .lock()
-        .map_err(|_| "contain module poisoned")?
-        .admission_target();
-    if let ContainAdmissionTarget::ActiveFirstChild(child_id) = redirect {
-        if child_id == target || child_id == passenger {
-            return Err("invalid containment payload identity".into());
-        }
-        if let Some(child) = world.object(child_id) {
-            let child = child.read().map_err(|_| "payload poisoned")?;
-            if child.get_contained_by() != Some(target) {
-                return Err("payload owner mismatch".into());
-            }
-            if let Some(physical) = child.get_contain() {
-                drop(child);
-                return enter_physical(world, passenger, child_id, physical);
-            }
-        }
-    }
-    enter_physical(world, passenger, target, contain)
-}
-
-fn enter_physical(
-    world: &mut dyn AiWorld,
-    passenger: ObjectID,
-    owner: ObjectID,
-    contain: Arc<Mutex<dyn ContainModuleInterface>>,
-) -> Result<(), String> {
-    // The trap may synchronously damage or destroy this very container. No
-    // object or contain borrow survives that callback.
-    let original_owner = world.object(owner).ok_or("contain owner missing")?;
-    let original_passenger = world.object(passenger).ok_or("contain passenger missing")?;
-    let detonated = world.detonate_enter_trap(owner, passenger)?;
-    let Some(owner_object) = world.object(owner) else {
-        return Ok(());
-    };
-    let Some(passenger_object) = world.object(passenger) else {
-        return Ok(());
-    };
-    if !Arc::ptr_eq(&original_owner, &owner_object)
-        || !Arc::ptr_eq(&original_passenger, &passenger_object)
-    {
-        return Err("contain participant replaced during trap callback".into());
-    }
-    let owner_guard = owner_object.read().map_err(|_| "contain owner poisoned")?;
-    let passenger_guard = passenger_object
-        .read()
-        .map_err(|_| "contain passenger poisoned")?;
-    if detonated && (owner_guard.is_effectively_dead() || passenger_guard.is_effectively_dead()) {
-        return Ok(());
-    }
-    let current = owner_guard
-        .get_contain()
-        .ok_or("contain module disappeared")?;
-    if !Arc::ptr_eq(&contain, &current) {
-        return Err("contain module replaced during trap callback".into());
-    }
-    drop(passenger_guard);
-    drop(owner_guard);
-    contain
-        .lock()
-        .map_err(|_| "contain module poisoned")?
-        .add_to_contain_with_world(passenger, world)
+    Err("ai_world::complete_enter stubbed".into())
 }

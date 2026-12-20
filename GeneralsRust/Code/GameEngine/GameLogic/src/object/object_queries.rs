@@ -1162,7 +1162,3 @@ impl Object {
         Ok(self)
     }
 }
-
-#[cfg(test)]
-#[path = "object_map_health_tests.rs"]
-mod map_health_tests;

@@ -28,9 +28,6 @@ impl Pathfinder {
     ) {
     }
 
-    #[cfg(test)]
-    pub fn set_cell_type_for_test(&mut self, _pos: &Coord3D, _cell_type: PathfindCellType) {}
-
     pub fn update_aircraft_goal(
         &mut self,
         _goal_pos: &Coord3D,

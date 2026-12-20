@@ -24,20 +24,3 @@ pub(super) fn register(factory: &mut impl DataParserRegistrar) {
     register_contain!(factory, "HealContain", HealContainModuleData);
     register_contain!(factory, "CaveContain", CaveContainModuleData);
 }
-
-#[cfg(test)]
-pub(super) const NAMES: &[&str] = &[
-    "OpenContain",
-    "TransportContain",
-    "GarrisonContain",
-    "TunnelContain",
-    "OverlordContain",
-    "HelixContain",
-    "ParachuteContain",
-    "MobNexusContain",
-    "RailedTransportContain",
-    "RiderChangeContain",
-    "InternetHackContain",
-    "HealContain",
-    "CaveContain",
-];

@@ -35,11 +35,6 @@ fn queue_team_script_event(
     }
 }
 
-#[cfg(test)]
-fn drain_pending_team_script_events() -> Vec<PendingTeamScriptEvent> {
-    take_team_script_events(&crate::system::engine_stores::active_services())
-}
-
 fn take_team_script_events(
     world: &crate::system::engine_stores::WorldServices,
 ) -> Vec<PendingTeamScriptEvent> {

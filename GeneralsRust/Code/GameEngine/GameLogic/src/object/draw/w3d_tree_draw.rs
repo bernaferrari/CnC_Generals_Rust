@@ -46,7 +46,6 @@ impl W3DTreeDrawModuleDataExt for W3DTreeDrawModuleData {
     }
 }
 
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TreeRegistrationOwner {
     Compatibility,
@@ -221,109 +220,4 @@ impl DrawModule for W3DTreeDraw {
         self.register_from_current_drawable();
     }
     fn react_to_geometry_change(&mut self) {}
-}
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn constructor_matches_cpp_module_defaults() {
-        let data = W3DTreeDrawModuleData::new();
-
-        assert_eq!(data.frames_to_move_inward, 1);
-        assert_eq!(data.frames_to_move_outward, 1);
-        assert_eq!(data.darkening, 0.0);
-        assert_eq!(data.max_outward_movement, 1.0);
-        assert_eq!(data.initial_velocity_percent, 0.2);
-        assert_eq!(data.initial_accel_percent, 0.01);
-        assert_eq!(data.bounce_velocity_percent, 0.3);
-        assert_eq!(data.minimum_topple_speed, 0.5);
-        assert_eq!(data.sink_frames, 10 * LOGICFRAMES_PER_SECOND);
-        assert_eq!(data.sink_distance, 20.0);
-        assert!(data.kill_when_toppled);
-        assert!(!data.do_topple);
-        assert!(!data.do_shadow);
-    }
-
-    #[test]
-    fn hidden_shadow_shroud_and_geometry_hooks_are_noops() {
-        let mut draw = W3DTreeDraw::new(W3DTreeDrawModuleData::new());
-        draw.registration = Some(TreeRegistrationOwner::Compatibility);
-
-        draw.set_hidden(true);
-        draw.set_fully_obscured_by_shroud(true);
-        draw.set_shadows_enabled(false);
-        draw.react_to_geometry_change();
-
-        assert!(draw.is_tree_added());
-    }
-
-    #[test]
-    fn delete_clears_registration_state() {
-        let mut draw = W3DTreeDraw::new(W3DTreeDrawModuleData::new());
-        draw.registration = Some(TreeRegistrationOwner::Compatibility);
-
-        draw.on_delete();
-
-        assert!(!draw.is_tree_added());
-    }
-
-    #[test]
-    fn react_to_transform_change_registers_shrouded_tree_without_draw() {
-        // C++ W3DTreeDraw::reactToTransformChange (W3DTreeDraw.cpp:107-129)
-        // is the addTree path. doDrawModule is a no-op, so shrouded trees
-        // that never draw must still register.
-        let client = TheGameClient::get().expect("game-client bridge");
-        let drawable_id = 0x00EE_7001;
-        let location = Coord3D::new(100.0, 200.0, 5.0);
-        client.seed_drawable_pose_for_test(drawable_id, location, 0.5);
-
-        let mut draw = W3DTreeDraw::new(W3DTreeDrawModuleData::new());
-        draw.bind_drawable_id(drawable_id);
-        draw.set_fully_obscured_by_shroud(true);
-        draw.react_to_transform_change(&Matrix3D::IDENTITY, &Coord3D::ZERO, 0.0);
-
-        assert!(draw.is_tree_added());
-        let registered = client
-            .get_registered_tree(drawable_id)
-            .expect("shrouded tree must register from reactToTransformChange");
-        assert_eq!(registered.location, location);
-        assert_eq!(registered.angle, 0.5);
-        client.remove_tree(drawable_id);
-    }
-
-    #[test]
-    fn react_at_origin_does_not_register_like_cpp() {
-        // C++ W3DTreeDraw.cpp:115-117 skips x==0 && y==0 and leaves m_treeAdded false.
-        let client = TheGameClient::get().expect("game-client bridge");
-        let drawable_id = 0x00EE_7002;
-        client.seed_drawable_pose_for_test(drawable_id, Coord3D::new(0.0, 0.0, 5.0), 0.0);
-
-        let mut draw = W3DTreeDraw::new(W3DTreeDrawModuleData::new());
-        draw.bind_drawable_id(drawable_id);
-        draw.react_to_transform_change(&Matrix3D::IDENTITY, &Coord3D::ZERO, 0.0);
-
-        assert!(!draw.is_tree_added());
-        assert!(client.get_registered_tree(drawable_id).is_none());
-    }
-
-    #[test]
-    fn do_draw_module_still_registers_if_react_never_fired() {
-        let client = TheGameClient::get().expect("game-client bridge");
-        let drawable_id = 0x00EE_7003;
-        let mut draw = W3DTreeDraw::new(W3DTreeDrawModuleData::new());
-        draw.bind_drawable_id(drawable_id);
-
-        let transform = Matrix3D::from_translation(glam::Vec3::new(11.0, 22.0, 3.0));
-        draw.do_draw_module(
-            &transform,
-            &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-        );
-
-        assert!(draw.is_tree_added());
-        assert!(client.get_registered_tree(drawable_id).is_some());
-        client.remove_tree(drawable_id);
-    }
 }

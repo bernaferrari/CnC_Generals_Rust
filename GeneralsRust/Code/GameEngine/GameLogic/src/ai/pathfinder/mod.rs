@@ -42,9 +42,6 @@ impl Pathfinder {
         self.inner = ClassicPathfindingSystem::new(width, height);
     }
 
-    #[cfg(test)]
-    pub(crate) fn mark_current_map_ready(&mut self) {}
-
     pub fn rebuild_from_terrain(&mut self, _terrain: &TerrainLogic) {}
 
     pub(crate) fn rebuild_from_terrain_after_load<'a>(
@@ -124,11 +121,6 @@ impl Pathfinder {
     pub fn add_wall_piece(&mut self, _wall_piece_id: ObjectID) {}
 
     pub fn remove_wall_piece(&mut self, _wall_piece_id: ObjectID) {}
-
-    #[cfg(test)]
-    pub(crate) fn wall_piece_count(&self) -> usize {
-        0
-    }
 
     pub(crate) fn reclassify_allocated_wall_with_lookup(
         &mut self,

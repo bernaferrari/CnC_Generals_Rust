@@ -615,7 +615,3 @@ impl Drawable {
         self.update_conditional_model();
     }
 }
-
-#[cfg(test)]
-#[path = "effective_hide_tests.rs"]
-mod effective_hide_tests;

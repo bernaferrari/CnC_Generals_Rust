@@ -85,23 +85,3 @@ pub(super) fn register(factory: &mut impl DataParserRegistrar) {
         default
     );
 }
-
-#[cfg(test)]
-pub(super) const NAMES: &[&str] = &[
-    "DestroyDie",
-    "KeepObjectDie",
-    "UpgradeDie",
-    "CreateObjectDie",
-    "CreateCrateDie",
-    "FXListDie",
-    "CrushDie",
-    "EjectPilotDie",
-    "RebuildHoleExposeDie",
-    "SpecialPowerCompletionDie",
-    "DamDie",
-    "HelicopterSlowDeathBehavior",
-    "SlowDeathBehavior",
-    "PoisonedBehavior",
-    "JetSlowDeathBehavior",
-    "InstantDeathBehavior",
-];

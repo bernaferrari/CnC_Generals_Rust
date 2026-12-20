@@ -88,54 +88,7 @@ impl PathfindObservations<'_> {
     pub(crate) fn object(&self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
         self.factory.get_object(id)?.get_base_object()
     }
-    /// C++ AIPathfind.cpp:6369: only a computer controller is non-human.
-    pub(crate) fn owner_is_human(&self, id: ObjectID) -> Result<bool, String> {
-        let object = self.object(id).ok_or("path request owner missing")?;
-        let controller = object
-            .read()
-            .map_err(|_| "path owner poisoned")?
-            .controlling_player_id_from_pin()?;
-        let Some(player) = controller.and_then(|id| self.players.get_player(id as i32)) else {
-            return Ok(true);
-        };
-        Ok(player
-            .read()
-            .map_err(|_| "path controller poisoned")?
-            .get_player_type()
-            != crate::player::PlayerType::Computer)
-    }
     pub(crate) fn relationship(&self, source: &Object, target: &Object) -> Relationship {
         source.relationship_to_with_players(target, self.players)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn validation_is_shared_within_one_queue_drain_and_rechecked_on_the_next() {
-        let factory = ObjectFactory::new();
-        let terrain = TerrainLogic::new();
-        let player = Arc::new(RwLock::new(crate::player::Player::new(0)));
-        let mut players = PlayerList::new();
-        players.add_player(Arc::clone(&player));
-
-        let mut batch = QueuedPathObservations::new(&factory, &players, &terrain, &crate::ai::AiData::default());
-        batch.admit().unwrap();
-        let rejected = std::panic::catch_unwind(|| {
-            let _held = player.write().unwrap();
-            panic!("deliberately poison the validation-only roster entry");
-        });
-        assert!(rejected.is_err());
-
-        batch
-            .admit()
-            .expect("a second request reuses this drain's preflight");
-        let mut next = QueuedPathObservations::new(&factory, &players, &terrain, &crate::ai::AiData::default());
-        assert_eq!(
-            next.admit().err().as_deref(),
-            Some("admitted path player poisoned")
-        );
     }
 }

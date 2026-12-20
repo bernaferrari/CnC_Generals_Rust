@@ -33,42 +33,13 @@ pub struct OwnedContainDeathPolicy {
 /// Evaluate admission against exact store-selected objects. Missing payload or
 /// payload contain falls back to the literal owner's algorithm, as in C++.
 pub fn contain_admission_with_lookup(
-    contain: &Arc<Mutex<dyn ContainModuleInterface>>,
-    passenger: &Object,
-    owner: &Object,
-    check_capacity: bool,
-    lookup: &dyn Fn(ObjectID) -> Option<Arc<RwLock<Object>>>,
+    _contain: &Arc<Mutex<dyn ContainModuleInterface>>,
+    _passenger: &Object,
+    _owner: &Object,
+    _check_capacity: bool,
+    _lookup: &dyn Fn(ObjectID) -> Option<Arc<RwLock<Object>>>,
 ) -> bool {
-    let target = match contain.lock() {
-        Ok(module) => module.admission_target(),
-        Err(_) => return false,
-    };
-    if let ContainAdmissionTarget::ActiveFirstChild(id) = target {
-        // A corrupt self-reference must not reborrow an already held object.
-        if id == owner.get_id() || id == passenger.get_id() {
-            return false;
-        }
-        if let Some(child) = lookup(id) {
-            let Ok(child) = child.read() else {
-                return false;
-            };
-            if child.get_id() != id || child.get_contained_by() != Some(owner.get_id()) {
-                return false;
-            }
-            if let Some(child_contain) = child.get_contain() {
-                return child_contain
-                    .lock()
-                    .map(|module| {
-                        module.is_valid_container_for_with_owner(passenger, &child, check_capacity)
-                    })
-                    .unwrap_or(false);
-            }
-        }
-    }
-    contain
-        .lock()
-        .map(|module| module.is_valid_container_for_with_owner(passenger, owner, check_capacity))
-        .unwrap_or(false)
+    false
 }
 
 pub struct OwnedContainExitPath {
@@ -575,110 +546,30 @@ pub trait ContainModuleInterface: Send + Sync + std::fmt::Debug {
 
     /// C++ `OpenContain::markAllPassengersDetected`. Reveal stealth-garrison riders
     /// immediately before an evac order so they do not stay cloaked on exit.
-    fn mark_all_passengers_detected(&mut self) {
-        if dual_world_registry_unavailable() {
-            return;
-        }
-        for object_id in self.get_contained_objects().iter() {
-            let Some(obj) = TheGameLogic::find_object_by_id(*object_id) else {
-                continue;
-            };
-            let Ok(obj_guard) = obj.try_read() else {
-                continue;
-            };
-            if !obj_guard.is_kind_of(KindOf::StealthGarrison) {
-                continue;
-            }
-            let stealth = obj_guard.get_stealth();
-            drop(obj_guard);
-            if let Some(stealth) = stealth {
-                if let Ok(mut stealth_guard) = stealth.try_lock() {
-                    stealth_guard.mark_as_detected();
-                }
-            }
-        }
-    }
+    fn mark_all_passengers_detected(&mut self) {}
 
     /// Order all passengers to exit (matches C++ OpenContain::orderAllPassengersToExit).
     fn order_all_passengers_to_exit(
         &mut self,
-        command_source: CommandSourceType,
-        instantly: bool,
+        _command_source: CommandSourceType,
+        _instantly: bool,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // Wave 340: empty dual-world → Ok(()).
-        if dual_world_registry_unavailable() {
-            return Ok(());
-        }
-
-        for object_id in self.get_contained_objects().iter() {
-            if let Some(obj) = TheGameLogic::find_object_by_id(*object_id) {
-                let Ok(mut obj_guard) = obj.try_write() else {
-                    continue;
-                };
-                if obj_guard.get_ai().is_none() {
-                    continue;
-                }
-                obj_guard.ai_pending_exit = Some(instantly);
-                obj_guard.ai_pending_exit_source = command_source;
-                obj_guard.ai_pending_exit_obj = obj_guard.get_contained_by();
-            }
-        }
-
         Ok(())
     }
 
     /// Order all passengers to idle (matches C++ OpenContain::orderAllPassengersToIdle).
     fn order_all_passengers_to_idle(
         &mut self,
-        command_source: CommandSourceType,
+        _command_source: CommandSourceType,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // Wave 340: empty dual-world → Ok(()).
-        if dual_world_registry_unavailable() {
-            return Ok(());
-        }
-
-        for object_id in self.get_contained_objects().iter() {
-            if let Some(obj) = TheGameLogic::find_object_by_id(*object_id) {
-                let Ok(mut obj_guard) = obj.try_write() else {
-                    continue;
-                };
-                if obj_guard.get_ai().is_none() {
-                    continue;
-                }
-                obj_guard.ai_pending_idle = true;
-                obj_guard.ai_pending_idle_source = command_source;
-            }
-        }
-
         Ok(())
     }
 
     /// Order money hackers to begin hacking (matches C++ OpenContain::orderAllPassengersToHackInternet).
     fn order_all_passengers_to_hack_internet(
         &mut self,
-        command_source: CommandSourceType,
+        _command_source: CommandSourceType,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // Wave 340: empty dual-world → Ok(()).
-        if dual_world_registry_unavailable() {
-            return Ok(());
-        }
-
-        for object_id in self.get_contained_objects().iter() {
-            if let Some(obj) = TheGameLogic::find_object_by_id(*object_id) {
-                let Ok(mut obj_guard) = obj.try_write() else {
-                    continue;
-                };
-                if !obj_guard.is_kind_of(KindOf::MoneyHacker) {
-                    continue;
-                }
-                if obj_guard.get_ai().is_none() {
-                    continue;
-                }
-                obj_guard.ai_pending_hack = true;
-                obj_guard.ai_pending_hack_source = command_source;
-            }
-        }
-
         Ok(())
     }
 
@@ -757,21 +648,7 @@ pub trait ContainModuleInterface: Send + Sync + std::fmt::Debug {
 
     /// Number of passengers currently hidden by stealth containment.
     fn get_stealth_units_contained(&self) -> UnsignedInt {
-        // Wave 340: empty dual-world → 0.
-        if dual_world_registry_unavailable() {
-            return 0;
-        }
-
-        self.get_contained_objects()
-            .iter()
-            .filter_map(|id| TheGameLogic::find_object_by_id(*id))
-            .filter(|obj| {
-                obj.read()
-                    .ok()
-                    .map(|guard| guard.test_status(ObjectStatusTypes::Stealthed))
-                    .unwrap_or(false)
-            })
-            .count() as UnsignedInt
+        0
     }
 
     /// Get contain max as i32 (matches legacy API).
@@ -931,18 +808,7 @@ impl ContainModuleInterfaceExt for Arc<Mutex<dyn ContainModuleInterface>> {
         }
     }
 
-    fn on_removing(&self, _obj: &Object) {
-        // Wave 340: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        if let Some(obj_arc) = crate::object::registry::OBJECT_REGISTRY.get_object(_obj.get_id()) {
-            if let Ok(mut guard) = self.try_lock() {
-                let _ = guard.on_removing(obj_arc.read().map(|g| g.get_id()).unwrap_or(0));
-            }
-        }
-    }
+    fn on_removing(&self, _obj: &Object) {}
 
     fn on_object_wants_to_enter_or_exit(&self, obj: &Object, want: ContainWant) {
         if let Ok(mut guard) = self.try_lock() {

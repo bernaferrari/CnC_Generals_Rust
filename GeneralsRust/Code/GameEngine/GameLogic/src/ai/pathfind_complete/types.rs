@@ -11,19 +11,6 @@ pub use generals_sim::pathfinding::{
 pub const ZONE_BLOCK_SIZE: i32 = 10;
 pub const UNINITIALIZED_ZONE: u16 = 0;
 
-#[inline]
-pub(crate) fn dual_world_registry_unavailable() -> bool {
-    OBJECT_REGISTRY.is_empty()
-}
-
-pub fn compute_point_on_path_from_waypoints(pos: &Coord3D, waypoints: &[Coord3D]) -> Coord3D {
-    waypoints.first().copied().unwrap_or(*pos)
-}
-
-pub fn peek_point_on_path_from_waypoints(pos: &Coord3D, waypoints: &[Coord3D]) -> Coord3D {
-    compute_point_on_path_from_waypoints(pos, waypoints)
-}
-
 #[derive(Debug, Clone)]
 pub struct PathRequest {
     pub object_id: ObjectID,
@@ -78,15 +65,6 @@ impl PathResult {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct GoalCell;
-
-impl GoalCell {
-    pub(crate) fn new() -> Self {
-        Self
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct BridgeLayer {
     pub layer_id: u32,
@@ -102,24 +80,14 @@ pub struct BridgeLayer {
 
 impl BridgeLayer {
     pub fn new(layer_id: u32, bounds: (GridCoord, GridCoord)) -> Self {
-        Self::with_meta(layer_id, bounds, INVALID_ID, bounds.0, bounds.1)
-    }
-
-    pub fn with_meta(
-        layer_id: u32,
-        bounds: (GridCoord, GridCoord),
-        bridge_object_id: ObjectID,
-        start_cell: GridCoord,
-        end_cell: GridCoord,
-    ) -> Self {
         Self {
             layer_id,
             bounds,
             destroyed: false,
             zone: 0,
-            bridge_object_id,
-            start_cell,
-            end_cell,
+            bridge_object_id: INVALID_ID,
+            start_cell: bounds.0,
+            end_cell: bounds.1,
             ground_connect_cells: Vec::new(),
             cell_types: HashMap::new(),
         }
@@ -132,82 +100,10 @@ impl BridgeLayer {
             && coord.y <= self.bounds.1.y
     }
 
-    pub fn reclassify_cells(&mut self) {}
-
     pub fn cell_type_at(&self, _coord: GridCoord) -> Option<PathfindCellType> {
         None
     }
-
-    pub fn set_ground_connect_cells(&mut self, cells: Vec<GridCoord>) {
-        self.ground_connect_cells = cells;
-    }
-
-    pub fn connects_zones(
-        &self,
-        _zone_at: impl Fn(GridCoord) -> u16,
-        _zone1: u16,
-        _zone2: u16,
-    ) -> bool {
-        false
-    }
 }
-
-pub(crate) fn clip_line_cells(
-    _p1: GridCoord,
-    _p2: GridCoord,
-    _extent: (GridCoord, GridCoord),
-) -> Option<(GridCoord, GridCoord)> {
-    None
-}
-
-#[derive(Debug, Clone)]
-pub struct CheckMovementInfo {
-    pub cell: GridCoord,
-    pub layer: PathfindLayerEnum,
-    pub center_in_cell: bool,
-    pub radius: i32,
-    pub consider_transient: bool,
-    pub acceptable_surfaces: LocomotorSurfaceTypeMask,
-    pub ally_fixed_count: i32,
-    pub ally_moving: bool,
-    pub ally_goal: bool,
-    pub enemy_fixed: bool,
-}
-
-impl Default for CheckMovementInfo {
-    fn default() -> Self {
-        Self {
-            cell: GridCoord::new(0, 0),
-            layer: PathfindLayerEnum::Ground,
-            center_in_cell: true,
-            radius: 0,
-            consider_transient: false,
-            acceptable_surfaces: SURFACE_GROUND,
-            ally_fixed_count: 0,
-            ally_moving: false,
-            ally_goal: false,
-            enemy_fixed: false,
-        }
-    }
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct ObjectPathQueue;
-
-impl ObjectPathQueue {
-    pub(crate) fn new() -> Self {
-        Self
-    }
-}
-
-pub(crate) struct AdjustmentOwner<'a> {
-    pub source: &'a crate::object::Object,
-    pub request: PathRequest,
-    pub aircraft_goal_only: bool,
-}
-
-#[derive(Debug, Clone, Default)]
-pub(crate) struct BlockCombiner;
 
 #[derive(Debug, Default)]
 pub(crate) struct ZoneManager;

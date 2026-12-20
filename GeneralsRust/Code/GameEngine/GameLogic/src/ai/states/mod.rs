@@ -126,70 +126,9 @@ impl AICommandParms {
     }
 }
 
-/// Storage for AI command parameters (for serialization).
-pub struct AICommandParmsStorage {
-    pub cmd: AICommandType,
-    pub cmd_source: CommandSourceType,
-    pub pos: Coord3D,
-    pub obj: ObjectID,
-    pub other_obj: ObjectID,
-    pub team_name: String,
-    pub coords: Vec<Coord3D>,
-    pub waypoint: Option<Arc<Waypoint>>,
-    pub polygon: Option<Arc<PolygonTrigger>>,
-    pub int_value: i32,
-    pub damage: DamageInfo,
-    pub command_button: Option<Arc<CommandButton>>,
-    pub command_button_name: String,
-    pub path: Option<Arc<Mutex<Path>>>,
-}
-
-impl AICommandParmsStorage {
-    pub fn store(&mut self, parms: &AICommandParms) {
-        self.cmd = parms.cmd;
-        self.cmd_source = parms.cmd_source;
-        self.pos = parms.pos;
-        self.obj = parms.obj;
-        self.other_obj = parms.other_obj;
-        self.team_name = String::new();
-        self.coords = parms.coords.clone();
-        self.waypoint = parms.waypoint.clone();
-        self.polygon = parms.polygon.clone();
-        self.int_value = parms.int_value;
-        self.damage = parms.damage.clone();
-        self.command_button = parms.command_button.clone();
-        self.command_button_name = parms.command_button_name.clone();
-        self.path = parms.path.clone();
-    }
-}
-
-/// Full attack command emitted by native terminal callbacks.
-#[derive(Debug)]
-pub(crate) struct TerminalAttackCommand {
-    params: AiCommandParams,
-}
-
-impl TerminalAttackCommand {
-    pub(crate) fn params(&self) -> &AiCommandParams {
-        &self.params
-    }
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct TemporaryLifecycleObservation {
-    pub(crate) phase: &'static str,
-    pub(crate) callback_state: u32,
-    pub(crate) published_temporary: Option<u32>,
-    pub(crate) ordinary_state: Option<u32>,
-    pub(crate) path_index: Option<i32>,
-    pub(crate) through_units: Option<bool>,
-    pub(crate) current_victim: Option<ObjectID>,
-}
-
+/// Stubbed `AIStateMachine` data.
 #[derive(Debug, Default)]
 pub(super) struct AIStateMachineData {
-    #[cfg(test)]
-    observations: Vec<TemporaryLifecycleObservation>,
     goal_path: Vec<Coord3D>,
     goal_waypoint: Option<Arc<Waypoint>>,
     pending_goal_waypoint_name: Option<String>,
@@ -516,16 +455,6 @@ impl AIStateMachine {
         StateReturnType::Continue
     }
 
-    #[cfg(test)]
-    pub(crate) fn temporary_lifecycle_observations(&self) -> &[TemporaryLifecycleObservation] {
-        &self.data.observations
-    }
-
-    #[cfg(test)]
-    pub(crate) fn temporary_frame_end_for_test(&self) -> u32 {
-        self.data.temporary_state_frame_end
-    }
-
     pub fn get_temporary_state(&self) -> Option<u32> {
         self.data.temporary_state_id
     }
@@ -536,18 +465,6 @@ impl AIStateMachine {
         _after_body: impl FnMut(&mut AIStateMachineDriver<'_>, &mut A, &mut dyn std::any::Any),
     ) -> StateReturnType {
         StateReturnType::Continue
-    }
-
-    pub(crate) fn update_with_synchronous_commands<A: StateMachineAI + ?Sized>(
-        &mut self,
-        _ai: &mut A,
-        _dispatch: impl FnMut(
-            &mut AIStateMachineDriver<'_>,
-            &mut A,
-            TerminalAttackCommand,
-        ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
-    ) -> Result<StateReturnType, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(StateReturnType::Continue)
     }
 
     pub fn get_current_state_name(&self) -> String {
@@ -681,10 +598,6 @@ impl AIEnterState {
             preset_goal_id: INVALID_ID,
         }
     }
-
-    pub(crate) fn is_within_goal_border(_owner: &Object, _goal: &Object) -> bool {
-        false
-    }
 }
 
 impl_noop_state!(AIEnterState, base.base);
@@ -704,22 +617,6 @@ impl AIIdleState {
 }
 
 impl_noop_state!(AIIdleState, base);
-
-/// Stubbed `AIBusyState`.
-#[derive(Debug)]
-pub struct AIBusyState {
-    pub(crate) base: State,
-}
-
-impl AIBusyState {
-    pub fn new(machine: &StateMachine) -> Self {
-        Self {
-            base: State::new(machine, "AIBusy"),
-        }
-    }
-}
-
-impl_noop_state!(AIBusyState, base);
 
 pub mod helpers {
     use super::*;
@@ -845,12 +742,6 @@ pub mod attack_machine {
             Ok(())
         }
     }
-
-    pub(crate) fn seed_team_target_if_attack_common(_team: &mut Team, _victim_id: ObjectID) {}
-
-    pub(crate) fn attack_can_pursue(_source: &Object, _weapon: &Weapon, _victim: &Object) -> bool {
-        false
-    }
 }
 
 pub mod follow_path {
@@ -882,129 +773,7 @@ pub mod follow_path {
     }
 
     impl_noop_state!(AIFollowPathState, base.base);
-
-    #[derive(Debug)]
-    pub struct AIFollowExitProductionPathState {
-        pub(crate) base: AIFollowPathState,
-    }
-
-    impl AIFollowExitProductionPathState {
-        pub fn new(machine: &StateMachine) -> Self {
-            Self {
-                base: AIFollowPathState::new(machine, true),
-            }
-        }
-
-        pub fn set_path(&mut self, path: Vec<Coord3D>) {
-            self.base.set_path(path);
-        }
-
-        pub fn append_path(&mut self, pos: Coord3D) {
-            self.base.append_path(pos);
-        }
-    }
-
-    impl_noop_state!(AIFollowExitProductionPathState, base.base.base);
-}
-
-pub mod waypoint {
-    use super::*;
-
-    #[derive(Debug, Default)]
-    pub(crate) struct FollowWaypointPathCore;
-
-    impl FollowWaypointPathCore {
-        pub(crate) fn resolve_loaded_waypoints(
-            &mut self,
-            _runtime: Option<&dyn crate::modules::ai_state_runtime::AiStateRuntime>,
-        ) -> Result<(), String> {
-            Ok(())
-        }
-    }
-
-    #[derive(Debug)]
-    pub struct AIFollowWaypointPathAsTeamState {
-        pub(crate) base: State,
-        pub(crate) core: FollowWaypointPathCore,
-    }
-
-    impl AIFollowWaypointPathAsTeamState {
-        pub fn new(machine: &StateMachine) -> Self {
-            Self {
-                base: State::new(machine, "AIFollowWaypointPathAsTeam"),
-                core: FollowWaypointPathCore,
-            }
-        }
-    }
-
-    impl_noop_state!(AIFollowWaypointPathAsTeamState, base);
-
-    #[derive(Debug)]
-    pub struct AIFollowWaypointPathAsIndividualsState {
-        pub(crate) base: State,
-        pub(crate) core: FollowWaypointPathCore,
-    }
-
-    impl AIFollowWaypointPathAsIndividualsState {
-        pub fn new(machine: &StateMachine) -> Self {
-            Self {
-                base: State::new(machine, "AIFollowWaypointPathAsIndividuals"),
-                core: FollowWaypointPathCore,
-            }
-        }
-    }
-
-    impl_noop_state!(AIFollowWaypointPathAsIndividualsState, base);
-
-    #[derive(Debug)]
-    pub struct AIFollowWaypointPathAsTeamExactState {
-        pub(crate) base: State,
-    }
-
-    impl AIFollowWaypointPathAsTeamExactState {
-        pub fn new(machine: &StateMachine) -> Self {
-            Self {
-                base: State::new(machine, "AIFollowWaypointPathAsTeamExact"),
-            }
-        }
-
-        pub(crate) fn resolve_last_waypoint(
-            &mut self,
-            _ai: Option<&dyn crate::modules::ai_state_runtime::AiStateRuntime>,
-        ) -> Result<(), String> {
-            Ok(())
-        }
-    }
-
-    impl_noop_state!(AIFollowWaypointPathAsTeamExactState, base);
-
-    #[derive(Debug)]
-    pub struct AIFollowWaypointPathAsIndividualsExactState {
-        pub(crate) base: State,
-    }
-
-    impl AIFollowWaypointPathAsIndividualsExactState {
-        pub fn new(machine: &StateMachine) -> Self {
-            Self {
-                base: State::new(machine, "AIFollowWaypointPathAsIndividualsExact"),
-            }
-        }
-
-        pub(crate) fn resolve_last_waypoint(
-            &mut self,
-            _ai: Option<&dyn crate::modules::ai_state_runtime::AiStateRuntime>,
-        ) -> Result<(), String> {
-            Ok(())
-        }
-    }
-
-    impl_noop_state!(AIFollowWaypointPathAsIndividualsExactState, base);
 }
 
 pub use attack_machine::{AttackExitConditionsInterface, AttackStateMachine, AttackSubStateId};
-pub(crate) use attack_machine::seed_team_target_if_attack_common;
-pub use follow_path::{AIFollowExitProductionPathState, AIFollowPathState};
-pub use waypoint::{
-    AIFollowWaypointPathAsIndividualsExactState, AIFollowWaypointPathAsIndividualsState,
-    AIFollowWaypointPathAsTeamExactState, AIFollowWaypointPathAsTeamState,
-};
+pub use follow_path::AIFollowPathState;

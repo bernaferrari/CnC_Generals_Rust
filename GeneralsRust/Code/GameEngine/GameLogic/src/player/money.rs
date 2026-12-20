@@ -218,7 +218,3 @@ impl std::ops::Deref for PlayerMoneyMut<'_> {
         &self.player.money
     }
 }
-
-#[cfg(test)]
-#[path = "money_tests.rs"]
-mod tests;

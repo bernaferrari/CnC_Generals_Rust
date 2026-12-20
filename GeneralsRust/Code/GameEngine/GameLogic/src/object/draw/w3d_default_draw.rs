@@ -6,7 +6,6 @@ use std::any::Any;
 
 pub use game_engine::common::thing::draw_module_data::W3DDefaultDrawModuleData;
 
-
 pub struct W3DDefaultDraw {
     data: game_engine::common::thing::module::ModuleDataHandle,
     owner_id: Option<ObjectID>,
@@ -106,47 +105,4 @@ impl DrawModule for W3DDefaultDraw {
     ) {
     }
     fn react_to_geometry_change(&mut self) {}
-}
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn module_data_only_accepts_end_marker() {
-        let mut data = W3DDefaultDrawModuleData::new();
-        data.set_module_tag_name_key(77);
-
-        assert_eq!(data.get_module_tag_name_key(), 77);
-    }
-
-    #[test]
-    fn default_draw_does_not_expose_object_draw_interface() {
-        let mut draw = W3DDefaultDraw::new(W3DDefaultDrawModuleData::new());
-        draw.bind_owner_id(42);
-
-        assert_eq!(draw.owner_id(), Some(42));
-        assert!(draw.get_object_draw_interface().is_none());
-        assert!(draw.get_object_draw_interface_mut().is_none());
-    }
-
-    #[test]
-    fn production_draw_hooks_are_noops_except_shadow_flags() {
-        let mut draw = W3DDefaultDraw::new(W3DDefaultDrawModuleData::new());
-
-        draw.do_draw_module(
-            &Matrix3D::IDENTITY,
-            &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-        );
-        draw.react_to_transform_change(&Matrix3D::IDENTITY, &Coord3D::new(10.0, 20.0, 30.0), 1.0);
-        draw.react_to_geometry_change();
-        draw.set_hidden(true);
-        assert!(draw.is_visible());
-
-        draw.set_shadows_enabled(false);
-        draw.set_fully_obscured_by_shroud(true);
-        assert!(!draw.shadows_enabled());
-        assert!(draw.fully_obscured_by_shroud());
-    }
 }

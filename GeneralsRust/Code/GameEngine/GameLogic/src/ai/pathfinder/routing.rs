@@ -66,11 +66,6 @@ impl Pathfinder {
         Ok(())
     }
 
-    #[cfg(test)]
-    pub(crate) fn pending_path_request_count(&self) -> usize {
-        0
-    }
-
     pub fn queue_for_path(&mut self, _object_id: ObjectID) -> bool {
         false
     }

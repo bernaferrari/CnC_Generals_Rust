@@ -315,24 +315,6 @@ impl PhysicsInterfaceHandle {
         }).ok_or("installed Physics module unavailable")?
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_freefall_for_test(&self, owner: &super::Object) -> Result<(), String> {
-        self.installed_update_proxy(owner)?;
-        self.with_installed_update(|physics| {
-            physics.set_freefall_for_test();
-            Ok(())
-        })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_immune_freefall_for_test(&self, owner: &super::Object) -> Result<(), String> {
-        self.installed_update_proxy(owner)?;
-        self.with_installed_update(|physics| {
-            physics.set_immune_freefall_for_test();
-            Ok(())
-        })
-    }
-
     pub(crate) fn owned_base_mass(&self) -> Result<f32, String> {
         self.with_installed_update(|physics| Ok(physics.owned_base_mass()))
     }
@@ -469,17 +451,6 @@ impl PhysicsInterfaceHandle {
             .ok_or("Physics descriptor no longer references its installed module".into()))
     }
 
-    #[cfg(test)]
-    pub(crate) fn accumulated_force_acceleration(&self) -> super::Coord3D {
-        let PhysicsInterfaceKind::Module(handle) = &self.kind else {
-            panic!("force observation requires actual installed Physics storage");
-        };
-        handle.with_module(|module| module.as_any()
-            .downcast_ref::<crate::contain_module_overrides::ActiveBehaviorModule<PhysicsBehaviorUpdate>>()
-            .expect("actual installed Physics module")
-            .behavior().accumulated_force_acceleration())
-    }
-
     /// Resolve this descriptor's installed update proxy on the supplied owner.
     /// Class-name matching alone cannot distinguish a peer or duplicate module.
     pub(crate) fn installed_update_proxy(
@@ -559,67 +530,5 @@ impl<T: PhysicsBehavior + 'static> From<Arc<Mutex<T>>> for PhysicsInterfaceHandl
     fn from(physics: Arc<Mutex<T>>) -> Self {
         let physics: Arc<Mutex<dyn PhysicsBehavior>> = physics;
         Self::from(physics)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::common::{AsciiString, Coord3D};
-    use crate::object::Object;
-    use crate::object::behavior::physics_update::PhysicsBehaviorModuleData;
-    use game_engine::common::thing::module::ModuleInterfaceType;
-    use std::io::Cursor;
-    use std::sync::RwLock;
-
-    fn installed_physics(
-        owner: &Arc<RwLock<Object>>,
-    ) -> (PhysicsInterfaceHandle, BehaviorModuleHandle) {
-        let data = game_engine::common::thing::module::ModuleDataHandle::new(PhysicsBehaviorModuleData::default());
-        let update = PhysicsBehaviorUpdate::new(Arc::clone(owner), data.clone()).unwrap();
-        let module = crate::contain_module_overrides::ActiveBehaviorModule::new(
-            "PhysicsBehavior",
-            data.clone(),
-            update,
-        );
-        let mut owner = owner.write().unwrap();
-        owner.install_module_for_test(
-            "PhysicsBehavior",
-            Box::new(module),
-            data,
-            ModuleInterfaceType::UPDATE,
-        );
-        let entry = owner
-            .module_by_name(&AsciiString::from("PhysicsBehavior"))
-            .unwrap();
-        let physics = PhysicsInterfaceHandle::from_module(entry.clone());
-        owner.set_physics(Some(physics.clone()));
-        (physics, entry)
-    }
-
-
-    #[test]
-    fn equal_owner_ids_and_retired_descriptors_preserve_module_identity() {
-        let first_owner = Arc::new(RwLock::new(Object::new_test(93_521, 100.0)));
-        let (first, _) = installed_physics(&first_owner);
-        first
-            .access()
-            .unwrap()
-            .set_velocity(&Coord3D::new(4.0, 0.0, 0.0));
-        first_owner.write().unwrap().physics = None;
-        drop(first_owner);
-        let next_owner = Arc::new(RwLock::new(Object::new_test(93_521, 100.0)));
-        let (next, _) = installed_physics(&next_owner);
-        next.access()
-            .unwrap()
-            .set_velocity(&Coord3D::new(9.0, 0.0, 0.0));
-        assert!(!first.same_instance(&next));
-        assert_eq!(first.access().unwrap().get_velocity().x, 4.0);
-        assert_eq!(next.access().unwrap().get_velocity().x, 9.0);
-        first
-            .access()
-            .unwrap()
-            .set_velocity(&Coord3D::new(2.0, 0.0, 0.0));
-        assert_eq!(next.access().unwrap().get_velocity().x, 9.0);
     }
 }

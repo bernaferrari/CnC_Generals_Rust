@@ -9,9 +9,6 @@ impl crate::drawable::Drawable for Drawable {
     /// Draw the drawable at a specific position
     /// Reference: C++ Drawable.cpp - rendering is delegated to draw modules
     fn draw(&mut self, transform: Option<&Matrix3D>, time: &crate::helpers::DrawTimeObservation) {
-        #[cfg(test)]
-        let _draw_depth = super::draw_call_log::enter(self.drawable_id);
-
         // This happens before the hidden early-out.  The bridge represents the
         // current C++ Drawable::draw() result, not the last visible frame.
         if let Some(client) = TheGameClient::get() {

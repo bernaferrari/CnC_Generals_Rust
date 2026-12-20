@@ -31,14 +31,10 @@ mod zone_modify;
 pub(crate) use observations::PathfindObservations;
 pub use observations::QueuedPathObservations;
 pub use system::PathfindingSystem;
-pub(crate) use types::{
-    AdjustmentOwner, BlockCombiner, GoalCell, ObjectPathQueue, ZoneManager, clip_line_cells,
-    dual_world_registry_unavailable,
-};
+pub(crate) use types::ZoneManager;
 pub use types::{
-    BridgeLayer, CheckMovementInfo, LAYER_Z_CLOSE_ENOUGH_F, LocomotorSurfaceTypeMask,
-    MAX_PATH_ITERATIONS, MAX_WALL_PIECES, PATHFIND_CELLS_PER_FRAME, PATHFIND_QUEUE_LEN,
-    PathRequest, PathResult, SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE,
-    SURFACE_WATER, UNINITIALIZED_ZONE, ZONE_BLOCK_SIZE, compute_point_on_path_from_waypoints,
-    peek_point_on_path_from_waypoints,
+    BridgeLayer, LAYER_Z_CLOSE_ENOUGH_F, LocomotorSurfaceTypeMask, MAX_PATH_ITERATIONS,
+    MAX_WALL_PIECES, PATHFIND_CELLS_PER_FRAME, PATHFIND_QUEUE_LEN, PathRequest, PathResult,
+    SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE, SURFACE_WATER, UNINITIALIZED_ZONE,
+    ZONE_BLOCK_SIZE,
 };

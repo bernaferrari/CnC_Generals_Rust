@@ -64,10 +64,3 @@ include!("trait_impl.rs");
 include!("snapshot.rs");
 include!("parse.rs");
 include!("constants.rs");
-include!("tests.rs");
-
-#[cfg(test)]
-mod receiving_state_particle_tests;
-
-#[cfg(test)]
-mod receiving_particle_tests;

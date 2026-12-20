@@ -220,33 +220,6 @@ impl DrawModule for W3DDependencyModelDraw {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use game_engine::common::name_key_generator::NameKeyGenerator;
-
-    #[test]
-    fn constructor_starts_with_dependency_uncleared() {
-        let draw = W3DDependencyModelDraw::new(W3DDependencyModelDrawModuleData::new());
-        assert!(!draw.dependency_cleared);
-    }
-
-    #[test]
-    fn notify_draw_module_dependency_cleared_latches_until_draw() {
-        let mut draw = W3DDependencyModelDraw::new(W3DDependencyModelDrawModuleData::new());
-        draw.notify_draw_module_dependency_cleared();
-        assert!(draw.dependency_cleared);
-    }
-
-    #[test]
-    fn module_name_key_is_dependency_model_draw_not_base_model_draw() {
-        let draw = W3DDependencyModelDraw::new(W3DDependencyModelDrawModuleData::new());
-        assert_eq!(
-            draw.get_module_name_key(),
-            NameKeyGenerator::name_to_key("W3DDependencyModelDraw")
-        );
-    }
-}
 impl ObjectDrawInterface for W3DDependencyModelDraw {
     fn native_state_particle_count(&self) -> usize {
         self.base.native_state_particle_count()
@@ -464,4 +437,3 @@ impl DrawableContinuation for W3DDependencyModelDraw {
         Ok(())
     }
 }
-

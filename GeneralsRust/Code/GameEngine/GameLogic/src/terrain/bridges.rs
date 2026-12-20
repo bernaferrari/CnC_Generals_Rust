@@ -278,16 +278,6 @@ impl TerrainLogic {
         self.add_bridge_to_logic(bridge_info, template_name);
     }
 
-    /// C++ TerrainLogic::loadPostProcess (TerrainLogic.cpp:2994–3009).
-    /// The restoring GameLogic answers whether the bridge object still exists.
-    #[cfg(test)]
-    pub(crate) fn remove_orphaned_bridges(
-        &mut self,
-        has_object: impl FnMut(ObjectID) -> bool,
-    ) -> Vec<PathfindLayerEnum> {
-        self.map.geometry.bridges.remove_orphans(has_object)
-    }
-
     /// Update bridge damage states
     pub fn update_bridge_damage_states(&mut self) {
         self.map.geometry.bridges.begin_damage_frame();

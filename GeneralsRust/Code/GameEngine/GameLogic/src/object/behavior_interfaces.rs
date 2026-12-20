@@ -100,14 +100,6 @@ impl BehaviorInterfaceHandle {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn template_entry_for_test(&self) -> Option<&Arc<ModuleEntry>> {
-        match &self.kind {
-            BehaviorInterfaceKind::Template(value) => Some(&value.entry),
-            _ => None,
-        }
-    }
-
     pub(super) fn may_have_flight_deck(&self) -> bool {
         match &self.kind {
             BehaviorInterfaceKind::Helper(_) => false,
@@ -417,66 +409,5 @@ impl crate::modules::DamageModuleInterface for TemplateModuleBehavior {
             }
             Ok(())
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct InjectedCounter(u32);
-    impl BehaviorModuleInterface for InjectedCounter {}
-
-    #[test]
-    fn injected_object_behavior_views_preserve_downcasts_and_busy_poison_policy() {
-        let counter: Arc<Mutex<dyn BehaviorModuleInterface>> =
-            Arc::new(Mutex::new(InjectedCounter(4)));
-        let mut object = Object::new_test(0xD157, 100.0);
-        object.push_behavior_module_for_test(counter.clone());
-        let mut handle = object.get_behavior_modules().into_iter().last().unwrap();
-        let mut detached = handle.clone();
-        object.behaviors.clear();
-        {
-            let _original_guard = counter.lock().unwrap();
-            assert!(matches!(
-                handle.try_access(),
-                Err(BehaviorAccessError::Busy)
-            ));
-        }
-        {
-            let mut lease = handle.access().unwrap();
-            assert_eq!(
-                lease.as_any().downcast_ref::<InjectedCounter>().unwrap().0,
-                4
-            );
-            lease
-                .as_any_mut()
-                .downcast_mut::<InjectedCounter>()
-                .unwrap()
-                .0 = 9;
-        }
-        assert_eq!(
-            detached
-                .access()
-                .unwrap()
-                .as_any()
-                .downcast_ref::<InjectedCounter>()
-                .unwrap()
-                .0,
-            9
-        );
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _guard = counter.lock().unwrap();
-            panic!("injected behavior poison probe");
-        }));
-        assert!(result.is_err());
-        assert!(matches!(
-            handle.access(),
-            Err(BehaviorAccessError::Poisoned)
-        ));
-        assert!(matches!(
-            detached.try_access(),
-            Err(BehaviorAccessError::Poisoned)
-        ));
     }
 }

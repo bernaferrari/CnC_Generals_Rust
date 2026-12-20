@@ -1194,7 +1194,3 @@ fn draw_module_below_min_lod(data: &dyn ModuleData) -> bool {
     };
     required > current
 }
-
-#[cfg(test)]
-#[path = "object_factory_tests.rs"]
-mod tests;

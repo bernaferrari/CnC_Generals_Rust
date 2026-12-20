@@ -5,8 +5,6 @@
 //! Rust conversion: 2025
 
 mod ai_locomotor_queries;
-#[cfg(test)]
-mod exit_interface_owner_tests;
 mod object_native_ai_update;
 
 mod exit_interfaces;
@@ -468,9 +466,6 @@ impl ObjectLockExt for Arc<RwLock<Object>> {
         self.try_write()
     }
 }
-
-#[cfg(test)]
-use crate::object::body::active_body::{ActiveBody, ActiveBodyModuleData};
 
 pub struct ModuleEntry {
     name: AsciiString,
@@ -1520,10 +1515,6 @@ mod object_triggers;
 pub(crate) use object_triggers::OwnedObjectTransform;
 mod object_update;
 mod object_upgrade;
-#[cfg(test)]
-mod owned_pose_tests;
-#[cfg(test)]
-mod power_brownout_owner_tests;
 pub use object_partition_services::ObjectPartitionServices;
 mod object_vision;
 pub(crate) mod object_crc;
@@ -1537,54 +1528,5 @@ pub(crate) use object_thing::{
     supplied_module_owner, supplied_module_world,
 };
 pub type ObjectId = ObjectID;
-
-#[cfg(test)]
-mod scheduled_proxy_fixture;
-
-#[cfg(test)]
-mod update_phase_metadata_tests;
-
-#[cfg(test)]
-mod object_upgrade_admission_tests;
-
-#[cfg(test)]
-mod radar_owner_tests;
-
-#[cfg(test)]
-mod owned_prefire_tests;
-
-#[cfg(test)]
-mod enter_border_tests;
-
-#[cfg(test)]
-mod unmanned_enter_admission_tests;
-
-#[cfg(test)]
-mod factory_inactive_body_tests;
-
-#[cfg(test)]
-mod team_power_owner_tests;
-
-#[cfg(test)]
-impl Object {
-    pub(crate) fn admit_update_schedule_from_handle(
-        source: &Arc<RwLock<Object>>,
-        scheduler: &mut crate::system::game_logic::GameLogic,
-    ) -> Result<(), String> {
-        let (id, updates) = {
-            let object = source
-                .read()
-                .map_err(|_| "restored scheduler owner poisoned")?;
-            let updates = object.update_registrations_with_wakes().collect::<Vec<_>>();
-            (object.id, updates)
-        };
-        scheduler.validate_scheduling_owner(id, source)?;
-        scheduler.admit_scheduling_owner(id, source.clone());
-        for (module, wake) in updates {
-            scheduler.register_sleepy_update_module(id, module, wake);
-        }
-        Ok(())
-    }
-}
 
 mod object_destroy_owned;

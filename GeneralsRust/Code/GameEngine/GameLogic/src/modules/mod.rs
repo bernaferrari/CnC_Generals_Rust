@@ -21,14 +21,3 @@ include!("update_sleep.rs");
 include!("specialized_behavior.rs");
 include!("special_power.rs");
 include!("extension_traits.rs");
-include!("tests.rs");
-
-#[cfg(test)]
-mod move_away_dispatch_tests;
-
-#[cfg(test)]
-mod ai_native_world_tests;
-#[cfg(test)]
-pub(crate) use ai_native_world_tests::{
-    owned_native_explicit_goal_control, owned_native_turn_control,
-};

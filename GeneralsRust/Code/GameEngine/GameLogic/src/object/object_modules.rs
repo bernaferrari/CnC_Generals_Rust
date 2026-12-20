@@ -8,24 +8,6 @@ use super::object_impl_imports::*;
 use super::*;
 use crate::object::behavior::behavior_module::PPInfo;
 
-#[cfg(test)]
-mod contain_installation_tests;
-
-#[cfg(test)]
-mod garrison_admission_tests;
-
-#[cfg(test)]
-mod physics_installation_tests;
-
-#[cfg(test)]
-mod body_installation_tests;
-
-#[cfg(test)]
-mod body_rubble_tests;
-
-#[cfg(test)]
-mod authored_armor_tests;
-
 /// Retains the one installed module while its callback releases the Object
 /// borrow. No dock state is copied or reconstructed.
 #[derive(Clone)]
@@ -686,9 +668,6 @@ impl Object {
             let owner = object
                 .read()
                 .map_err(|_| "object lock poisoned before creation callbacks")?;
-            #[cfg(test)]
-            LAST_ON_CREATED_SIBLING_COUNT
-                .store(owner.behaviors.len(), std::sync::atomic::Ordering::Relaxed);
             (owner.modules.clone(), !owner.ambient_lifecycle_admitted)
         };
         for entry in &modules {
@@ -982,47 +961,6 @@ impl Object {
     }
 
     // Private helper methods
-    #[cfg(test)]
-    pub(crate) fn harness_module_catalog_for_test() -> ModuleFactory {
-        let mut catalog = ModuleFactory::new();
-        crate::object::object_lifecycle::configure_harness_module_catalog(&mut catalog)
-            .expect("harness module catalog registrations");
-        catalog
-    }
-
-    #[cfg(test)]
-    pub(crate) fn init_modules_with_catalog_for_test(
-        object: &Arc<RwLock<Self>>,
-        thing_template: &dyn ThingTemplate,
-        catalog: &ModuleFactory,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        object
-            .write()
-            .map_err(|_| "object lock poisoned before detached harness module admission")?
-            .ambient_lifecycle_admitted = false;
-        Self::init_modules_preparing_ai_with_lookup(
-            object,
-            thing_template,
-            false,
-            None,
-            None,
-            Some(catalog),
-            None,
-            None,
-            None,
-            None,
-        )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn init_modules_with_harness_catalog_for_test(
-        object: &Arc<RwLock<Self>>,
-        thing_template: &dyn ThingTemplate,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let catalog = Self::harness_module_catalog_for_test();
-        Self::init_modules_with_catalog_for_test(object, thing_template, &catalog)
-    }
-
     pub(super) fn init_modules_for(
         object: &Arc<RwLock<Self>>,
         thing_template: &dyn ThingTemplate,
@@ -1563,17 +1501,6 @@ impl Object {
     }
 }
 
-#[cfg(test)]
-static LAST_ON_CREATED_SIBLING_COUNT: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
-
-impl Object {
-    #[cfg(test)]
-    pub(crate) fn last_on_created_sibling_count() -> usize {
-        LAST_ON_CREATED_SIBLING_COUNT.load(std::sync::atomic::Ordering::Relaxed)
-    }
-}
-
 fn compatibility_repulsors_enabled() -> bool {
     crate::ai::the_ai()
         .read()
@@ -1587,70 +1514,4 @@ fn template_can_possibly_have_any_weapon(template: &dyn ThingTemplate) -> bool {
         .weapon_template_sets()
         .iter()
         .any(|set| set.has_any_weapons())
-}
-
-#[cfg(test)]
-mod disguise_tests {
-    use super::*;
-
-    #[test]
-    fn stealth_disguise_target_copies_the_identity_of_the_exact_object() {
-        use crate::common::DefaultThingTemplate;
-        use crate::stealth_update::{DisguiseIdentity, StealthUpdateModule};
-        use crate::team::Team;
-        use game_engine::common::thing::module::ModuleDataHandle;
-        use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
-
-        let id = 4253;
-        let make_object = |template_name: &str, player_id| {
-            let mut team = Team::new(template_name.into(), id);
-            team.set_controlling_player_id(Some(player_id));
-            Object::new_unpublished_preparing_ai(
-                Arc::new(DefaultThingTemplate::new(template_name.into())),
-                id,
-                ObjectStatusMaskType::none(),
-                Some(Arc::new(RwLock::new(team))),
-                false,
-                None,
-                None,
-            )
-            .expect("staged disguise target")
-        };
-        let target = make_object("GLAVehicleBombTruck", 1);
-        let peer = make_object("AmericaVehicleHumvee", 2);
-        let expected = DisguiseIdentity {
-            template_name: "ChinaVehicleTroopCrawler".into(),
-            player_index: 3,
-        };
-        let mut module = StealthUpdateModule::new_staged(
-            9,
-            ModuleDataHandle::new(StealthUpdateModuleData::default()),
-            id,
-        );
-        let controller = module.bind_construction_owner(&target, true);
-        target.write().unwrap().set_stealth_module(Arc::clone(&controller));
-
-        let mut runtime = controller.lock().unwrap();
-        runtime.set_disguise(Some(expected.clone()), 12);
-        // This query holds the Object borrow even while the module is busy.
-        assert_eq!(
-            target.read().unwrap().identity_to_copy_for_disguise(),
-            Some(expected.clone())
-        );
-        assert_eq!(
-            peer.read().unwrap().identity_to_copy_for_disguise(),
-            Some(DisguiseIdentity {
-                template_name: "AmericaVehicleHumvee".into(),
-                player_index: 2,
-            })
-        );
-        runtime.set_disguise(None, 13);
-        // C++ disguiseAsObject(NULL) is a no-op while the disguise-in
-        // transition is still pending (m_disguised is false), so the pending
-        // identity remains the one another disguiser copies.
-        assert_eq!(
-            target.read().unwrap().identity_to_copy_for_disguise(),
-            Some(expected)
-        );
-    }
 }

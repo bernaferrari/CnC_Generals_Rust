@@ -201,37 +201,3 @@ pub(super) fn register(factory: &mut impl DataParserRegistrar) {
         default
     );
 }
-
-#[cfg(test)]
-pub(super) const NAMES: &[&str] = &[
-    "AnimationSteeringUpdate",
-    "AssistedTargetingUpdate",
-    "AutoDepositUpdate",
-    "AutoFindHealingUpdate",
-    "BaseRegenerateUpdate",
-    "BattlePlanUpdate",
-    "CleanupHazardUpdate",
-    "CommandButtonHuntUpdate",
-    "SpyVisionUpdate",
-    "SlavedUpdate",
-    "MobMemberSlavedUpdate",
-    "FireSpreadUpdate",
-    "RebuildHoleBehavior",
-    "OverchargeBehavior",
-    "AutoHealBehavior",
-    "CountermeasuresBehavior",
-    "DumbProjectileBehavior",
-    "BridgeBehavior",
-    "BridgeScaffoldBehavior",
-    "BridgeTowerBehavior",
-    "StructureCollapseUpdate",
-    "StructureToppleUpdate",
-    "GrantStealthBehavior",
-    "StealthUpdate",
-    "TransitionDamageFX",
-    "EMPUpdate",
-    "BoneFXUpdate",
-    "BoneFXDamage",
-    "SpawnBehavior",
-    "ParticleUplinkCannonUpdate",
-];

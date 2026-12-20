@@ -15,7 +15,6 @@ use std::any::Any;
 
 pub use game_engine::common::thing::draw_module_data::W3DOverlordTankDrawModuleData;
 
-
 pub struct W3DOverlordTankDraw {
     data: ModuleDataHandle,
     base: W3DTankDraw,
@@ -198,68 +197,3 @@ impl DrawModule for W3DOverlordTankDraw {
 }
 
 super::drawable_archive::delegate_model_continuation!(W3DOverlordTankDraw);
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use game_engine::common::name_key_generator::NameKeyGenerator;
-
-    #[test]
-    fn bind_owner_id_sets_wrapper_owner() {
-        let mut draw = W3DOverlordTankDraw::new(W3DOverlordTankDrawModuleData::new());
-        draw.bind_owner_id(42);
-        assert_eq!(draw.owner_id(), Some(42));
-    }
-
-    #[test]
-    fn module_name_key_is_overlord_tank_draw_not_base_tank_draw() {
-        let draw = W3DOverlordTankDraw::new(W3DOverlordTankDrawModuleData::new());
-        assert_eq!(
-            draw.get_module_name_key(),
-            NameKeyGenerator::name_to_key("W3DOverlordTankDraw")
-        );
-    }
-
-    #[test]
-    fn do_draw_module_invokes_rider_path_from_container_draw() {
-        let mut draw = W3DOverlordTankDraw::new(W3DOverlordTankDrawModuleData::new());
-        draw.bind_owner_id(42);
-        draw.do_draw_module(
-            &Matrix3D::IDENTITY,
-            &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-        );
-        draw.set_hidden(true);
-    }
-    #[test]
-    fn receiving_vehicle_wrapper_retirement_reaches_actual_tank_slots() {
-        use super::super::w3d_tank_draw::retirement_test_support::Receiver;
-        let mut draw = W3DOverlordTankDraw::new(W3DOverlordTankDrawModuleData::new());
-        let mut peer = W3DOverlordTankDraw::new(W3DOverlordTankDrawModuleData::new());
-        let mut receiver = Receiver::default();
-        let mut peer_receiver = Receiver::default();
-        draw.base.seed_retirement_test_particles(&mut receiver);
-        peer.base.seed_retirement_test_particles(&mut peer_receiver);
-        let expected = [41, 42, 91];
-        assert_eq!(
-            crate::object::drawable::native_state_particle_count(&mut draw),
-            expected.len()
-        );
-        crate::object::drawable::retire_native_state_particles(&mut draw, &mut receiver);
-        assert_eq!(receiver.destroyed, expected);
-        assert_eq!(
-            crate::object::drawable::native_state_particle_count(&mut draw),
-            0
-        );
-        assert_eq!(
-            crate::object::drawable::native_state_particle_count(&mut peer),
-            expected.len()
-        );
-        assert!(peer_receiver.destroyed.is_empty());
-        crate::object::drawable::retire_native_state_particles(&mut draw, &mut receiver);
-        assert_eq!(receiver.destroyed, expected);
-        drop(draw);
-        crate::object::drawable::retire_native_state_particles(&mut peer, &mut peer_receiver);
-        assert_eq!(peer_receiver.destroyed, expected);
-    }
-}

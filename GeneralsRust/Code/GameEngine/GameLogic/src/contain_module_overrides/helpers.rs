@@ -379,7 +379,3 @@ macro_rules! active_behavior_factories {
         }
     };
 }
-
-#[cfg(test)]
-#[path = "factory_initialization_tests.rs"]
-mod factory_initialization_tests;

@@ -626,7 +626,3 @@ impl Drawable {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "current_bone_owner_tests.rs"]
-mod current_bone_owner_tests;

@@ -10,8 +10,6 @@ use game_engine::common::thing::module::{
     BaseModuleData, CreateInterface, DeletionLifetimeInterface, Drawable as ModuleDrawableTrait,
     Module, ModuleData, ModuleDataHandle, ModuleDataRead, ModuleType, NameKeyType, Object as ModuleObjectTrait, Thing as ModuleThing,
 };
-#[cfg(test)]
-use game_engine::common::thing::module_factory::register_module_override;
 use log::warn;
 use generals_sim::fire_spread::{FireSpreadUpdateModuleData, FlammableUpdateModuleData};
 use generals_sim::object::animation_steering::AnimationSteeringUpdateModuleData;
@@ -367,23 +365,11 @@ mod leftover;
 mod production;
 mod receiving_registration_keys;
 mod strict_module_data;
-#[cfg(test)]
-mod template_locomotor;
 mod update_modules;
 
 #[cfg(test)]
-mod registration_tests;
-
-#[cfg(test)]
-mod body_definition_snapshot_tests;
-
-#[cfg(test)]
-pub(crate) use body::validate_native_active_body_restore_particles;
-#[cfg(test)]
 pub(crate) use body::with_active as with_active_body_binding_for_test;
 pub(crate) use body::{install_body_for_module_with_definitions, register_inert_active_body};
-#[cfg(test)]
-pub(crate) use body::{with_active, with_active_mut};
 pub(crate) use contain::contain_handle_for_module;
 pub(crate) use contain::{open_contain_data_view, transport_contain_data_view};
 pub use contain::{ContainModuleDataAdapter, ContainModuleDataKind};
@@ -392,18 +378,6 @@ pub use install::{
     ensure_module_overrides_installed, register_module_overrides,
     register_native_module_data_catalog, register_native_module_overrides,
 };
-
-/// Factory fixtures reset the global factory on their own test thread. Register
-/// the real body callbacks there without relying on the process-wide installer.
-#[cfg(test)]
-pub(crate) fn register_active_body_override_for_test() -> Result<(), String> {
-    register_module_override(
-        "ActiveBody",
-        ModuleType::Behavior,
-        body::active_body_module_factory,
-        body::active_body_module_data_factory,
-    )
-}
 
 pub(crate) use update_modules::register_inert_auto_heal;
 

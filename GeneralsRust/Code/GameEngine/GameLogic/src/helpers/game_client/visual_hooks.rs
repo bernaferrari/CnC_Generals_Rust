@@ -49,13 +49,6 @@ impl ClientHlodLiveChildPort {
     ) -> Option<Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>> {
         crate::object::draw::w3d_model_draw::peek_hlod_live_child_states_in(&self.stores, object_id)
     }
-
-    pub fn take(
-        &self,
-        object_id: ObjectID,
-    ) -> Option<Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>> {
-        crate::object::draw::w3d_model_draw::take_hlod_live_child_states_in(&self.stores, object_id)
-    }
 }
 
 /// Narrow client visual hook access pinned to one admitted logic world.

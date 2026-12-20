@@ -4,7 +4,6 @@
 use super::*;
 use crate::common::Region3D;
 use crate::object::Object;
-use crate::path::pathfind_layer_classify::WallFootprint;
 use crate::terrain::{Bridge, TerrainLogic};
 
 pub struct PathfindingSystem {
@@ -73,12 +72,9 @@ impl PathfindingSystem {
     pub fn zone_interacts_with_bridge(&self, _cell: GridCoord) -> bool {
         false
     }
-    pub(crate) fn expand_cliff_cells_like_cpp(&mut self) {}
-
     pub fn crc(&self, _crc: &mut game_engine::common::crc::WordCrc) {}
     pub fn set_debug_path(&mut self, _path: Option<PathResult>) {}
     pub fn set_debug_path_position(&mut self, _pos: Coord3D) {}
-    pub fn set_ignore_obstacle_id(&mut self, _id: ObjectID) {}
     pub fn ignore_obstacle_id(&self) -> ObjectID {
         INVALID_ID
     }
@@ -89,24 +85,12 @@ impl PathfindingSystem {
 
     pub fn set_logical_extent(&mut self, _lo: ICoord2D, _hi: ICoord2D) {}
 
-    pub fn queue_path_request(&mut self, _request: PathRequest) -> Result<(), String> {
-        Ok(())
-    }
-
     pub(crate) fn pending_path_request_count(&self) -> usize {
         0
     }
 
     pub fn queue_for_path(&mut self, _object_id: ObjectID) -> bool {
         false
-    }
-
-    pub fn process_queue_with_ai(
-        &mut self,
-        _max_per_frame: usize,
-        _do_pathfind: impl FnMut(&mut dyn crate::modules::AIUpdateInterface, &mut PathfindingSystem),
-    ) -> usize {
-        0
     }
 
     pub fn process_queue_with_owner(
@@ -122,69 +106,7 @@ impl PathfindingSystem {
         PathResult::none()
     }
 
-    pub(crate) fn find_path_with_observations(
-        &mut self,
-        _request: PathRequest,
-        _downhill_only: Option<bool>,
-        _observations: Option<&PathfindObservations>,
-    ) -> Result<PathResult, String> {
-        Ok(PathResult::none())
-    }
-
-    pub(crate) fn find_path_internal_with_observations(
-        &mut self,
-        _request: PathRequest,
-        _downhill_policy: Option<bool>,
-        _observations: Option<&PathfindObservations>,
-    ) -> Result<PathResult, String> {
-        Ok(PathResult::none())
-    }
-
     pub fn find_closest_path(&mut self, _request: PathRequest) -> PathResult {
-        PathResult::none()
-    }
-
-    pub(crate) fn find_closest_path_with_movement_policy(
-        &mut self,
-        _request: PathRequest,
-        _downhill_only: Option<bool>,
-        _aircraft_goal_only: Option<bool>,
-    ) -> PathResult {
-        PathResult::none()
-    }
-
-    pub(crate) fn find_closest_path_with_observations(
-        &mut self,
-        _request: PathRequest,
-        _downhill_only: Option<bool>,
-        _aircraft_goal_only: Option<bool>,
-        _observations: Option<&PathfindObservations>,
-    ) -> Result<PathResult, String> {
-        Ok(PathResult::none())
-    }
-
-    pub(crate) fn find_ground_approach_path_with_observations(
-        &mut self,
-        _request: PathRequest,
-        _downhill_only: bool,
-        _observations: &PathfindObservations,
-        _requested_destination: &mut Coord3D,
-        _blocked_and_stuck: bool,
-    ) -> Result<PathResult, String> {
-        Ok(PathResult::none())
-    }
-
-    pub fn find_ground_path(
-        &mut self,
-        _from: Coord3D,
-        _to: Coord3D,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _is_crusher: bool,
-        _unit_radius: f32,
-        _allow_partial: bool,
-        _move_allies: bool,
-        _ignore_obstacle_id: Option<ObjectID>,
-    ) -> PathResult {
         PathResult::none()
     }
 
@@ -210,29 +132,6 @@ impl PathfindingSystem {
         _repulsor_radius: f32,
     ) -> PathResult {
         PathResult::none()
-    }
-
-    pub(crate) fn find_safe_path_with_movement_policy(
-        &mut self,
-        _request: PathRequest,
-        _repulsor_pos1: &Coord3D,
-        _repulsor_pos2: &Coord3D,
-        _repulsor_radius: f32,
-        _downhill_only: Option<bool>,
-    ) -> PathResult {
-        PathResult::none()
-    }
-
-    pub(crate) fn find_safe_path_with_observations(
-        &mut self,
-        _request: PathRequest,
-        _repulsor_pos1: &Coord3D,
-        _repulsor_pos2: &Coord3D,
-        _repulsor_radius: f32,
-        _downhill_only: Option<bool>,
-        _observations: Option<&PathfindObservations<'_>>,
-    ) -> Result<PathResult, String> {
-        Ok(PathResult::none())
     }
 
     pub fn patch_path(
@@ -337,36 +236,6 @@ impl PathfindingSystem {
     ) {
     }
 
-    pub fn slow_does_path_exist_ex(
-        &mut self,
-        _start: &Coord3D,
-        _end: &Coord3D,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _is_crusher: bool,
-        _ignore_obstacle_id: Option<ObjectID>,
-        _object_id: ObjectID,
-    ) -> bool {
-        false
-    }
-
-    pub(crate) fn adjust_destination_from_with_observations(
-        &self,
-        _from: Option<&Coord3D>,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _is_crusher: bool,
-        _dest: &mut Coord3D,
-        _unit_radius: f32,
-        _ignore_obstacle_id: Option<ObjectID>,
-        _observations: Option<&PathfindObservations<'_>>,
-        _owner: Option<&AdjustmentOwner<'_>>,
-    ) -> bool {
-        false
-    }
-
-    pub fn check_for_movement(&self, _obj_id: ObjectID, _info: &mut CheckMovementInfo) -> bool {
-        false
-    }
-
     pub fn check_for_possible(
         &self,
         _is_crusher: bool,
@@ -379,19 +248,6 @@ impl PathfindingSystem {
         _dest: &mut Coord3D,
         _starting_in_obstacle: bool,
         _terrain_height: impl FnOnce(f32, f32, CommonPathfindLayerEnum) -> f32,
-    ) -> bool {
-        false
-    }
-
-    pub(crate) fn adjust_to_possible_destination_with_observations(
-        &self,
-        _start: &Coord3D,
-        _dest: &mut Coord3D,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _is_crusher: bool,
-        _unit_radius: f32,
-        _observations: Option<&PathfindObservations<'_>>,
-        _owner: &AdjustmentOwner<'_>,
     ) -> bool {
         false
     }
@@ -430,20 +286,6 @@ impl PathfindingSystem {
         false
     }
 
-    pub(crate) fn snap_closest_goal_position_with_owner(
-        &self,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _is_crusher: bool,
-        _pos: &mut Coord3D,
-        _unit_radius: f32,
-        _unit_id: ObjectID,
-        _ignore_obstacle_id: Option<ObjectID>,
-        _aircraft_goal_only: Option<bool>,
-        _source: Option<&Object>,
-        _observations: Option<&PathfindObservations<'_>>,
-    ) {
-    }
-
     pub fn snap_position(&self, pos: &Coord3D) -> Coord3D {
         *pos
     }
@@ -475,37 +317,6 @@ impl PathfindingSystem {
     ) {
     }
 
-    pub fn update_goal(
-        &mut self,
-        _cell: GridCoord,
-        _unit_id: ObjectID,
-        _layer: PathfindLayerEnum,
-        _radius: i32,
-        _center_in_cell: bool,
-        _interacts_with_bridge_end: bool,
-    ) {
-    }
-
-    pub fn update_pos(
-        &mut self,
-        _cell: GridCoord,
-        _unit_id: ObjectID,
-        _layer: PathfindLayerEnum,
-        _radius: i32,
-        _center_in_cell: bool,
-        _interacts_with_bridge_end: bool,
-    ) {
-    }
-
-    pub fn remove_pos(
-        &mut self,
-        _unit_id: ObjectID,
-        _radius: i32,
-        _center_in_cell: bool,
-        _layer: PathfindLayerEnum,
-    ) {
-    }
-
     pub fn remove_unit_from_pathfind_map(
         &mut self,
         _unit_id: ObjectID,
@@ -513,17 +324,6 @@ impl PathfindingSystem {
         _center_in_cell: bool,
         _layer: PathfindLayerEnum,
     ) {
-    }
-
-    pub(crate) fn update_unit_position_after_movement(
-        &mut self,
-        _object: &Object,
-        _previous: &Coord3D,
-        _current_cell: &mut ICoord2D,
-        _ground_movement: bool,
-        _interacts_with_bridge_end: bool,
-    ) -> Result<(), String> {
-        Ok(())
     }
 
     pub(crate) fn set_goal_cells(
@@ -535,18 +335,6 @@ impl PathfindingSystem {
         _layer: PathfindLayerEnum,
         _do_ground: bool,
         _do_layer: bool,
-    ) {
-    }
-
-    pub(crate) fn clear_pos_cells(
-        &mut self,
-        _unit_id: ObjectID,
-        _center_cell: ICoord2D,
-        _radius: i32,
-        _center_in_cell: bool,
-        _layer: PathfindLayerEnum,
-        _clear_ground: bool,
-        _clear_layer: bool,
     ) {
     }
 
@@ -580,10 +368,6 @@ impl PathfindingSystem {
     ) {
     }
 
-    pub(crate) fn compute_radius_and_center(_unit_radius: f32) -> (i32, bool) {
-        (0, true)
-    }
-
     pub fn add_bridge(&mut self, _bounds: (GridCoord, GridCoord)) -> u32 {
         0
     }
@@ -602,22 +386,7 @@ impl PathfindingSystem {
         0
     }
 
-    pub(crate) fn classify_terrain_bridges(&mut self, _terrain: &TerrainLogic) {}
-
     pub fn set_bridge_destroyed(&mut self, _layer_id: u32, _destroyed: bool) {}
-
-    pub(crate) fn set_terrain_bridge_destroyed(
-        &mut self,
-        _layer_id: u32,
-        _destroyed: bool,
-        _bridge: &Bridge,
-        _terrain: &TerrainLogic,
-    ) {
-    }
-
-    pub fn find_broken_bridge_layer(&self, _from: &Coord3D, _to: &Coord3D) -> Option<ObjectID> {
-        None
-    }
 
     pub fn bridge_by_layer_id(&self, _layer_id: u32) -> Option<&BridgeLayer> {
         None
@@ -686,27 +455,6 @@ impl PathfindingSystem {
         false
     }
 
-    pub(crate) fn client_safe_quick_does_path_exist_ignoring(
-        &self,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _from: &Coord3D,
-        _to: &Coord3D,
-        _ignore_obstacle_id: Option<ObjectID>,
-    ) -> bool {
-        false
-    }
-
-    pub(crate) fn client_safe_quick_does_path_exist_with_observations(
-        &self,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _from: &Coord3D,
-        _to: &Coord3D,
-        _ignore_obstacle_id: Option<ObjectID>,
-        _observations: Option<&PathfindObservations<'_>>,
-    ) -> bool {
-        false
-    }
-
     pub(crate) fn client_safe_quick_does_path_exist_with_terrain(
         &self,
         _surfaces: LocomotorSurfaceTypeMask,
@@ -737,17 +485,6 @@ impl PathfindingSystem {
         _to: &Coord3D,
         _surfaces: LocomotorSurfaceTypeMask,
         _ignore_obstacle_id: Option<ObjectID>,
-    ) -> bool {
-        false
-    }
-
-    pub(crate) fn is_line_passable_for_surfaces_with_observations(
-        &self,
-        _from: &Coord3D,
-        _to: &Coord3D,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _ignore: Option<ObjectID>,
-        _observations: Option<&PathfindObservations>,
     ) -> bool {
         false
     }
@@ -863,25 +600,8 @@ impl PathfindingSystem {
         Ok(())
     }
 
-    pub(crate) fn removal_reaches_wall_side_effects(_obj: &Object) -> bool {
-        false
-    }
-
     pub fn add_wall_piece(&mut self, _wall_piece_id: ObjectID) {}
     pub fn remove_wall_piece(&mut self, _wall_piece_id: ObjectID) {}
-
-    pub(crate) fn wall_layer_is_allocated(&self) -> bool {
-        false
-    }
-
-    pub(crate) fn wall_piece_ids(&self) -> &[ObjectID] {
-        &self.wall_pieces
-    }
-
-    pub(in crate::ai) fn allocate_wall_cells(&mut self, _pieces: &[WallFootprint]) {}
-    pub(in crate::ai) fn classify_allocated_wall_cells(&mut self, _pieces: &[WallFootprint]) {}
-
-    pub(crate) fn reclassify_wall_cells_from_footprints(&mut self, _pieces: &[WallFootprint]) {}
 
     pub fn wall_piece_count(&self) -> usize {
         self.wall_pieces.len()
@@ -899,14 +619,6 @@ impl PathfindingSystem {
         desired_layer
     }
 
-    pub fn get_stored_cell_type_at_layer(
-        &self,
-        _pos: &Coord3D,
-        _layer: PathfindLayerEnum,
-    ) -> Option<PathfindCellType> {
-        None
-    }
-
     pub fn iterate_cells_along_line_world<F>(
         &self,
         _start_world: &Coord3D,
@@ -920,24 +632,4 @@ impl PathfindingSystem {
         0
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn set_pos_cells(
-        &mut self,
-        _unit_id: ObjectID,
-        _center_cell: ICoord2D,
-        _radius: i32,
-        _center_in_cell: bool,
-        _layer: PathfindLayerEnum,
-        _do_ground: bool,
-        _do_layer: bool,
-    ) {
-    }
-
-    pub(crate) fn get_goal_unit(&self, _coord: GridCoord, _layer: PathfindLayerEnum) -> ObjectID {
-        INVALID_ID
-    }
-
-    pub(crate) fn pos_unit_at(&self, _cell: GridCoord, _layer: PathfindLayerEnum) -> ObjectID {
-        INVALID_ID
-    }
 }

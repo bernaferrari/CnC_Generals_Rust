@@ -80,18 +80,3 @@ pub(super) fn register(factory: &mut impl DataParserRegistrar) {
         default
     );
 }
-
-#[cfg(test)]
-pub(super) const NAMES: &[&str] = &[
-    "DefaultProductionExitUpdate",
-    "QueueProductionExitUpdate",
-    "SpawnPointProductionExitUpdate",
-    "SupplyCenterProductionExitUpdate",
-    "FlightDeckBehavior",
-    "ProductionUpdate",
-    "RepairDockUpdate",
-    "RailedTransportDockUpdate",
-    "SupplyCenterDockUpdate",
-    "SupplyWarehouseDockUpdate",
-    "SupplyWarehouseCripplingBehavior",
-];

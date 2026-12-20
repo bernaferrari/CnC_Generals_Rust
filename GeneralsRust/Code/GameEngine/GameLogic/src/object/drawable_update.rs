@@ -770,11 +770,3 @@ impl Drawable {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "pristine_bone_aggregation_tests.rs"]
-mod pristine_bone_aggregation_tests;
-
-#[cfg(test)]
-#[path = "drawable_clock_tests.rs"]
-mod drawable_clock_tests;

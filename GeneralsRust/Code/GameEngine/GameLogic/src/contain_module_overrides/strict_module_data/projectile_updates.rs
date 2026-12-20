@@ -76,20 +76,3 @@ pub(super) fn register(factory: &mut impl DataParserRegistrar) {
         default
     );
 }
-
-#[cfg(test)]
-pub(super) const NAMES: &[&str] = &[
-    "BattleBusSlowDeathBehavior",
-    "NeutronMissileSlowDeathBehavior",
-    "NeutronMissileUpdate",
-    "ToppleUpdate",
-    "LifetimeUpdate",
-    "OCLUpdate",
-    "RadiusDecalUpdate",
-    "StickyBombUpdate",
-    "DemoTrapUpdate",
-    "PointDefenseLaserUpdate",
-    "ProjectileStreamUpdate",
-    "SmartBombTargetHomingUpdate",
-    "TensileFormationUpdate",
-];

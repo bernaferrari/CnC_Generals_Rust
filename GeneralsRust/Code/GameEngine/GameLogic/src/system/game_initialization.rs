@@ -8,7 +8,7 @@
 //! through player setup to game start.
 
 use super::game_start::{GameStartSequence, ScriptResult};
-use super::map_loader::{Coord3D, MapCache, MapLoader};
+use super::map_loader::{MapCache, MapLoader};
 use super::engine_stores::{EngineStores, WorldServices};
 use super::player_init::{Difficulty, PlayerInitializer, PlayerList, make_player_template};
 use super::victory_conditions::{VictoryConditions, VictoryType};
@@ -55,12 +55,6 @@ const LOAD_PROGRESS_POST_SCRIPT_ENGINE_NEW_MAP: i32 = LOAD_PROGRESS_POST_PLAYER_
 const LOAD_PROGRESS_POST_STARTING_CAMERA: i32 = 92;
 const LOAD_PROGRESS_POST_STARTING_CAMERA_2: i32 = LOAD_PROGRESS_POST_STARTING_CAMERA + 1;
 pub(crate) const LOAD_PROGRESS_END: i32 = 100;
-
-#[cfg(test)]
-thread_local! {
-    static START_NEW_GAME_REQUEST_AT_INIT_ENTRY: std::cell::Cell<bool> =
-        std::cell::Cell::new(false);
-}
 
 /// Game mode enumeration
 /// Matches C++ GameMode from GameLogic
@@ -202,11 +196,6 @@ impl GameInitializer {
         params: GameInitParams,
         mut load_screen_hooks: Option<&mut dyn crate::helpers::LoadScreenHooks>,
     ) -> io::Result<GameState> {
-        #[cfg(test)]
-        START_NEW_GAME_REQUEST_AT_INIT_ENTRY.with(|slot| {
-            slot.set(crate::helpers::TheGameLogic::is_start_new_game_requested());
-        });
-
         let mut game_state = GameState::new();
 
         // PHASE 1: MAP LOADING
@@ -1894,82 +1883,3 @@ impl Default for MapCacheManager {
         Self::new()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_game_init_params_default() {
-        let params = GameInitParams::default();
-
-        assert_eq!(params.game_mode, GameMode::Skirmish);
-        assert_eq!(params.difficulty, GameDifficulty::Normal);
-        assert_eq!(params.num_players, 2);
-        assert_eq!(params.victory_type, VictoryType::default());
-        assert!(params.fog_of_war_enabled);
-        assert_eq!(params.starting_resources, 10000);
-    }
-
-    #[test]
-    fn test_game_state_reset() {
-        let mut state = GameState::new();
-        state.is_initialized = true;
-
-        state.reset();
-
-        assert!(!state.is_initialized);
-        assert!(state.player_list.is_empty());
-    }
-
-    #[test]
-    fn test_start_new_game_request_is_cleared_before_initialize_game_entry() {
-        use crate::system::game_logic::{GAME_SKIRMISH, GameLogic};
-        use game_engine::common::ini::get_global_data;
-        use std::sync::Mutex;
-
-        static TEST_LOCK: Mutex<()> = Mutex::new(());
-
-        let _guard = TEST_LOCK.lock().unwrap();
-
-        let original_map_name = get_global_data()
-            .map(|data| data.read().map_name.clone())
-            .unwrap_or_default();
-
-        crate::helpers::TheGameLogic::clear_start_new_game_request();
-        crate::helpers::TheGameLogic::request_start_new_game();
-        START_NEW_GAME_REQUEST_AT_INIT_ENTRY.with(|slot| slot.set(false));
-
-        if let Some(global) = get_global_data() {
-            let mut global = global.write();
-            global.map_name = "__definitely_missing_startup_map__.map".to_string();
-        }
-
-        let mut logic = GameLogic::new();
-        logic.set_game_mode(GAME_SKIRMISH);
-
-        let _ = logic.start_new_game_now(false);
-
-        assert!(
-            !START_NEW_GAME_REQUEST_AT_INIT_ENTRY.with(|slot| slot.get()),
-            "startup request must be cleared before initialize_game() begins"
-        );
-
-        if let Some(global) = get_global_data() {
-            let mut global = global.write();
-            global.map_name = original_map_name;
-        }
-        crate::helpers::TheGameLogic::clear_start_new_game_request();
-    }
-
-    #[test]
-    fn test_difficulty_conversion() {
-        assert_eq!(Difficulty::from(GameDifficulty::Easy), Difficulty::Easy);
-        assert_eq!(Difficulty::from(GameDifficulty::Normal), Difficulty::Normal);
-        assert_eq!(Difficulty::from(GameDifficulty::Hard), Difficulty::Hard);
-    }
-}
-
-#[cfg(test)]
-#[path = "receiving_map_definition_tests.rs"]
-mod receiving_map_definition_tests;

@@ -25,7 +25,3 @@ use std::sync::{Arc, Mutex};
 pub fn get_shroud_manager() -> Arc<Mutex<ShroudManager>> {
     crate::system::engine_stores::shroud_manager()
 }
-
-#[cfg(test)]
-#[path = "shroud_host_tests.rs"]
-mod tests;

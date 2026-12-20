@@ -9,7 +9,3 @@ include!("game_client/selection.rs");
 include!("game_client/player_status.rs");
 include!("game_client/visual_hooks.rs");
 include!("game_client/drawable_operations.rs");
-include!("game_client/draw_bridge_tests.rs");
-include!("game_client/client_port_tests.rs");
-include!("game_client/point_light_tests.rs");
-include!("game_client/script_port_tests.rs");

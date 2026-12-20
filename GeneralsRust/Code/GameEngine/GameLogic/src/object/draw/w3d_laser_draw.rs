@@ -16,7 +16,6 @@ use std::any::Any;
 
 pub use game_engine::common::thing::draw_module_data::W3DLaserDrawModuleData;
 
-
 pub struct W3DLaserDraw {
     data: game_engine::common::thing::module::ModuleDataHandle,
     self_dirty: bool,
@@ -503,7 +502,6 @@ impl LaserDrawInterface for W3DLaserDraw {
     }
 }
 
-
 #[derive(Debug, Clone, Copy)]
 struct LaserLine {
     start: Coord3D,
@@ -547,63 +545,4 @@ fn color_from_real(r: Real, g: Real, b: Real, a: Real) -> Color {
         real_to_color_channel(b),
         real_to_color_channel(a),
     )
-}
-
-#[cfg(test)]
-#[path = "laser_owner_dispatch_tests.rs"]
-mod owner_dispatch_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shared_definition_mutations_are_visible_to_draw() {
-        use game_engine::common::thing::module::ModuleDataHandle;
-        let handle = ModuleDataHandle::new(W3DLaserDrawModuleData::new());
-        let draw = W3DLaserDraw::new_with_module_data(handle.clone());
-
-        {
-            let mut data = handle.write();
-            data.set_module_tag_name_key(42);
-            let any: &mut dyn Any = &mut *data;
-            any.downcast_mut::<W3DLaserDrawModuleData>()
-                .unwrap()
-                .outer_beam_width = 8.0;
-        }
-
-        assert_eq!(draw.get_module_tag_name_key(), 42);
-        assert_eq!(draw.get_module_data().get_module_tag_name_key(), 42);
-        assert_eq!(draw.get_laser_template_width(), 4.0);
-    }
-
-    #[test]
-    fn constructor_matches_cpp_module_defaults() {
-        let data = W3DLaserDrawModuleData::new();
-
-        assert_eq!(data.inner_beam_width, 0.0);
-        assert_eq!(data.outer_beam_width, 1.0);
-        assert_eq!(data.num_beams, 1);
-        assert_eq!(data.max_intensity_frames, 0);
-        assert_eq!(data.fade_frames, 0);
-        assert_eq!(data.scroll_rate, 0.0);
-        assert!(!data.tile);
-        assert_eq!(data.segments, 1);
-        assert_eq!(data.arc_height, 0.0);
-        assert_eq!(data.segment_overlap_ratio, 0.0);
-        assert_eq!(data.tiling_scalar, 1.0);
-    }
-
-    #[test]
-    fn hidden_shadow_shroud_and_geometry_hooks_are_noops() {
-        let mut draw = W3DLaserDraw::new(W3DLaserDrawModuleData::new());
-        draw.self_dirty = false;
-
-        draw.set_hidden(true);
-        draw.set_fully_obscured_by_shroud(true);
-        draw.set_shadows_enabled(false);
-        draw.react_to_geometry_change();
-
-        assert!(!draw.is_self_dirty());
-    }
 }

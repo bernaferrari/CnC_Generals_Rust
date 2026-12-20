@@ -143,15 +143,6 @@ impl TerrainLogic {
             .flatten_terrain_at_with_effects(x, y, radius, effect)
     }
 
-    /// Set raw map height at grid position — only lowers, never raises.
-    /// Reference: C++ W3DTerrainVisual::setRawMapHeight() in W3DTerrainVisual.cpp:909-937
-    ///
-    /// C++ adds getBorderSizeInline() to the incoming playable-grid coords
-    /// before indexing the full (playable + 2*border) height buffer.
-    #[cfg(test)]
-    pub(super) fn set_raw_map_height(&mut self, x: i32, y: i32, height: i32) {
-        self.set_raw_map_height_with_effects(x, y, height, &mut compatibility_height_change);
-    }
     /// Apply one strict lower-write and notify only after canonical bytes and
     /// cliff bits have changed. The sink belongs to the driving world.
     pub fn set_raw_map_height_with_effects(
@@ -163,13 +154,6 @@ impl TerrainLogic {
     ) {
         self.map.geometry.height_map
             .set_raw_map_height_with_effects(x, y, height, effect);
-    }
-
-    /// Get raw map height at grid position.
-    /// Reference: C++ W3DTerrainVisual::getRawMapHeight() in W3DTerrainVisual.cpp:941-951
-    #[cfg(test)]
-    pub(super) fn get_raw_map_height(&self, x: i32, y: i32) -> i32 {
-        self.map.geometry.height_map.get_raw_map_height(x, y)
     }
 }
 

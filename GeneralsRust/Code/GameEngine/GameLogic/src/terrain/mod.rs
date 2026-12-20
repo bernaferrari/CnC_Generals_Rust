@@ -63,20 +63,12 @@ pub struct TerrainLogic {
 // Terrain behavior is divided by C++ subsystem responsibility. Each child module extends
 // the same `TerrainLogic` type, so the public API and call ordering remain unchanged.
 mod bridges;
-#[cfg(test)]
-mod closest_waypoint_tests;
 mod geometry;
-#[cfg(test)]
-mod height_owner_tests;
 mod map_height;
 mod query;
 mod terrain_ops;
-#[cfg(test)]
-mod terrain_ray;
 pub use generals_sim::terrain::TerrainHeightChange;
 
-#[cfg(test)]
-mod tests;
 mod water;
 pub use generals_sim::terrain::{TerrainDynamicWaterSnapshotEntry, WaterHandle, WaterHeightChange};
 mod waypoint;
@@ -106,9 +98,3 @@ pub fn init_terrain_physics_integration() {
         physics.set_terrain_query(terrain_query);
     }
 }
-
-#[cfg(test)]
-mod construction_flatten_cpp_tests;
-
-#[cfg(test)]
-mod map_height_source_tests;

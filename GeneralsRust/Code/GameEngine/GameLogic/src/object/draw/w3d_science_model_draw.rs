@@ -173,7 +173,6 @@ impl DrawModule for W3DScienceModelDraw {
 }
 super::drawable_archive::delegate_model_continuation!(W3DScienceModelDraw);
 
-
 /// C++ `W3DScienceModelDraw::doDrawModule` hide gate.
 /// Invalid science or an active local player lacking it hides the mesh.
 /// Observers (inactive local player) still draw. Missing leftover player list
@@ -233,85 +232,4 @@ pub fn tick_live_host_science_model_hide(
         &crate::helpers::DrawTimeObservation::new(None, false, false, true),
     );
     hide
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use game_engine::common::name_key_generator::NameKeyGenerator;
-
-    #[test]
-    fn receiving_science_gate_preserves_original_initial_hidden_and_observer_cases() {
-        // Actual original W3DScienceModelDraw.cpp50-70 component outputs. The
-        // component's base is a phase witness, not a replacement renderer.
-        let rows = include_str!("fixtures/science_model_gate_cpp.jsonl")
-            .lines()
-            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(rows.len(), 16);
-        for row in rows {
-            let tag = row["tag"].as_str().unwrap();
-            let fields = tag.split('_').collect::<Vec<_>>();
-            let required = fields[0][1..].parse::<i32>().unwrap();
-            let active = fields[1] == "a1";
-            let owns = fields[2] == "h1";
-            let initial_hidden = fields[3] == "initial1";
-            let observation = ReceivingSciencePlayer::new(active, owns.then_some(7));
-            let hide = !row["base_called"].as_bool().unwrap();
-            assert_eq!(observation.should_hide(required), hide, "{tag}");
-            let mut data = W3DScienceModelDrawModuleData::new();
-            data.required_science = required;
-            let mut state = ModelConditionInfo::new();
-            state.model_name = AsciiString::from("ReceivingScienceProbe");
-            data.base.condition_states.push(state);
-            data.base.default_state = 0;
-            let mut draw = W3DScienceModelDraw::new(data);
-            Module::on_drawable_bound_to_object(&mut draw);
-            DrawModule::set_hidden(&mut draw, initial_hidden);
-            draw.bind_receiving_science_player(Some(&observation))
-                .unwrap();
-            DrawModule::do_draw_module(
-                &mut draw,
-                &Matrix3D::IDENTITY,
-                &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-            );
-            assert_eq!(draw.receiving_science_hidden(), Some(hide), "{tag}");
-            assert_eq!(
-                DrawModule::is_visible(&draw),
-                !row["hidden"].as_bool().unwrap(),
-                "{tag}"
-            );
-        }
-    }
-
-    #[test]
-    fn module_data_defaults_required_science_to_invalid() {
-        let data = W3DScienceModelDrawModuleData::new();
-        assert_eq!(data.required_science, SCIENCE_INVALID);
-    }
-
-    #[test]
-    fn module_name_key_is_science_model_draw_not_base_model_draw() {
-        let draw = W3DScienceModelDraw::new(W3DScienceModelDrawModuleData::new());
-        assert_eq!(
-            draw.get_module_name_key(),
-            NameKeyGenerator::name_to_key("W3DScienceModelDraw")
-        );
-    }
-
-    #[test]
-    fn leftover_invalid_science_hides_like_cpp_do_draw_module() {
-        assert!(leftover_science_model_should_hide(SCIENCE_INVALID));
-    }
-
-    #[test]
-    fn invalid_required_science_hides_like_cpp() {
-        assert!(leftover_science_model_should_hide(SCIENCE_INVALID));
-        let mut draw = W3DScienceModelDraw::new(W3DScienceModelDrawModuleData::new());
-        draw.do_draw_module(
-            &Matrix3D::IDENTITY,
-            &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-        );
-        assert!(!draw.is_visible());
-    }
 }

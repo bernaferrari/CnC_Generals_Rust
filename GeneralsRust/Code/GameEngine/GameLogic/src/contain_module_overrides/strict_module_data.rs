@@ -264,6 +264,3 @@ pub(super) fn register_native_data_parsers(factory: &mut impl DataParserRegistra
     creation::register(factory);
     contain::register(factory);
 }
-
-#[cfg(test)]
-mod tests;

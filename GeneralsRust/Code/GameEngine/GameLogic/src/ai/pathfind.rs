@@ -96,11 +96,6 @@ impl Path {
         false
     }
 
-    #[cfg(test)]
-    pub(crate) fn positions_for_test(&self) -> Vec<Coord3D> {
-        Vec::new()
-    }
-
     pub fn get_first_node(&self) -> Option<&PathNode> {
         None
     }
